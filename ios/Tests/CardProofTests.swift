@@ -45,6 +45,8 @@ final class CardProofTests: XCTestCase {
     private var facesAsked: [String] = []
     /// Of each card proof of a model that keeps one, not a withdrawal: what was asked of the card after it, the last one last.
     private var askings: [Asking] = []
+    /// The card's image does not come, for as long as this is set.
+    private var imageHeld = false
     private var screens: Set<AnyCancellable> = []
     /// Done once, as the next face is being chosen: before the server has its `card-face`.
     private var whileChoosing: (() -> Void)?
@@ -485,7 +487,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(demonstration(on: model.screen)?.played, true)
 
         // Done: the home screen, with the card. Only the home screen asks about the reminder, and the card is tapped no more.
-        try await press("完成", in: model)
+        try await finish(model)
         XCTAssertEqual(model.screen.step, .home)
         XCTAssertNil(model.screen.place)
         XCTAssertEqual(scheduleOpened, 0)
@@ -1164,7 +1166,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, chosen)
         XCTAssertTrue(model.screen.texts.contains("個人檔案上有舊的連結的話，請換成這一個。"), "\(model.screen.texts)")
         await Snapshot.save(model, as: "new-card-hang")
-        try await press("完成", in: model)
+        try await finish(model)
         XCTAssertEqual(keptStore.proof?.account, "carol.tw")
 
         // Another card that has an island proof, of the same account too: the accounts as that card has them, and nothing sent.
@@ -1323,6 +1325,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.place, Route.Place(step: 3, of: 4))
         XCTAssertTrue(model.screen.texts.contains("改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。這次會用掉一次改帳號的機會，之後還可以改 4 次。"), "\(model.screen.texts)")
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "改成 @carol.tw"])
+        imageHeld = true
         try await press("改成 @carol.tw", in: model)
         XCTAssertEqual(card.taps - taps, 2, "the one it left, and this one; the other card had the tap between")
         XCTAssertEqual(card.signatures - signatures, 2, "two signatures for the card proof")
@@ -1338,10 +1341,28 @@ final class CardProofTests: XCTestCase {
             Button(label: "複製連結", action: .copyLink, main: true),
             Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @carol.tw 的 Threads 個人檔案"),
         ])))
+        // The new card's image does not come: 完成 says that it waits, 5 seconds at most, and the home screen is there with no
+        // card put down, nor the one of @alice, which the phone still has (#1015).
+        XCTAssertNotNil(keptStore.proof?.cardImage)
+        XCTAssertNotEqual(keptStore.proof?.cardImageOf, keptStore.proof?.cardImageVersion)
+        let pressed = ProcessInfo.processInfo.systemUptime
         try await press("完成", in: model)
+        XCTAssertEqual(model.screen.step, .hang)
+        XCTAssertEqual(model.screen.buttons, [Button(label: "進行中……", action: .restart, enabled: false)])
+        for _ in 0..<800 where model.screen.step != .home { try await Task.sleep(nanoseconds: 10_000_000) }
+        let waited = ProcessInfo.processInfo.systemUptime - pressed
+        XCTAssertGreaterThan(waited, 4.5)
+        XCTAssertLessThan(waited, 7)
         guard case .kept(let home) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
         XCTAssertEqual(home.card.label, "@carol.tw")
         XCTAssertEqual(home.finished?.title, "島民證明改到 @carol.tw 了")
+        XCTAssertEqual(home.finished?.cardLands, false)
+        XCTAssertNil(home.image, "not the card of the account before")
+        // Once it is here it is shown, and nothing lands then.
+        imageHeld = false
+        try await until("the new card's image") { if case .kept(let home) = model.screen.home { return home.image != nil } else { return false } }
+        guard case .kept(let late) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
+        XCTAssertEqual(late.finished?.cardLands, false)
     }
 
     /// 停用 @carol.tw 的島民證明 of the settings: two screens, the confirmation the last, then the home screen as without an
@@ -2861,7 +2882,10 @@ final class CardProofTests: XCTestCase {
         let backend = self.backend!
         let asked = CountingBackend(HTTPBackend(site: backend.origin, publicFiles: backend.origin))
         // Until the app asked for the card, the server sends no other answer (Asking).
-        let hold: @MainActor (String) async -> Void = { [unowned self] in await self.askings.last?.hold($0) }
+        let hold: @MainActor (String) async -> Void = { [unowned self] what in
+            await self.askings.last?.hold(what)
+            while what == "card-image", self.imageHeld { try? await Task.sleep(nanoseconds: 20_000_000) }
+        }
         if keeping {
             asked.submitAnswered = { [unowned self] in self.submissionAnswered($0) }
             asked.hold = hold
@@ -3040,6 +3064,14 @@ final class CardProofTests: XCTestCase {
         model.perform(button.action)
         while let work = model.work { await work.value }
         checkAgainstTheCopy(model.screen, file: file, line: line)
+    }
+
+    /// 完成 of 放到 Threads 個人檔案 after a card proof: the home screen, once the card it puts down is here.
+    private func finish(_ model: CardProofModel, file: StaticString = #filePath, line: UInt = #line) async throws {
+        // Drawn no more: the home screen's card is put down where it is seen.
+        Snapshot.clear()
+        try await press("完成", in: model, file: file, line: line)
+        try await until("the home screen") { model.screen.step == .home }
     }
 
     /// Every sentence on the screen is one of design/copy/card-proof.md.
