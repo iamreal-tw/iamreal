@@ -259,7 +259,9 @@ final class FacesTests: XCTestCase {
     /// permit, and without one. Pictures for a person to look at (#902): how many faces the page shows when it opens.
     func testThePageOfFacesAsTheAppDrawsItOnAPhone390Wide() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
-        let thumbnail = try Repository.data("design/screens/proof-og-image.png")
+        // The card of the link preview: a thumbnail has the card's shape.
+        let preview = try XCTUnwrap(UIImage(data: try Repository.data("design/screens/proof-og-image.png"))?.cgImage)
+        let thumbnail = try XCTUnwrap(preview.cropping(to: InterimCard.Place.recent.card).flatMap { UIImage(cgImage: $0).pngData() })
         let codes = (1...8).map { "face-\($0)" }
         let faces = codes.enumerated().map { #"{"code":"\#($1)","name":"台灣百合・\#($0 + 1)","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(Self.thumb("a"))"}"# }
         let body = #"{"faces":[\#(faces.joined(separator: ","))],"categories":[{"code":"hot","name":"熱門","faces":[\#(codes.map { "\"\($0)\"" }.joined(separator: ","))]},{"code":"glass","name":"海棠花玻璃","faces":["face-1"]},{"code":"animals","name":"台灣的動物","faces":["face-2"]},{"code":"taiwan","name":"台灣","faces":["face-3"]}],"row":[]}"#
@@ -282,6 +284,22 @@ final class FacesTests: XCTestCase {
         state.ends = true
         let drawn = await ScreensTests.draw(ScreenView(screen: screens.yours(state), copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }), height: 844 - 47 - 34)
         try ScreensTests.save(try XCTUnwrap(drawn), as: "card-proof-app-6-updated-phone")
+    }
+
+    /// A thumbnail of another shape than the card's does not stretch its tile: the columns stay where they are.
+    @MainActor
+    func testATileIsAsWideAsItsColumnWhateverThePicture() throws {
+        func size(_ picture: CGSize?) -> CGSize {
+            let data = picture.map { size in UIGraphicsImageRenderer(size: size).pngData { $0.fill(CGRect(origin: .zero, size: size)) } }
+            let tile = FaceTile(code: "a", name: "甲", thumbnail: data, picked: false, action: .pickFace("a"))
+            return UIHostingController(rootView: FacesView.Tile(tile: tile) { _ in }).sizeThatFits(in: CGSize(width: 170, height: 1000))
+        }
+        let empty = size(nil)
+        XCTAssertEqual(empty.width, 170, accuracy: 0.5)
+        for picture in [CGSize(width: 360, height: 227), CGSize(width: 1200, height: 630), CGSize(width: 200, height: 600)] {
+            XCTAssertEqual(size(picture).width, empty.width, accuracy: 0.5, "\(picture)")
+            XCTAssertEqual(size(picture).height, empty.height, accuracy: 0.5, "\(picture)")
+        }
     }
 
     func testAtTheLimitOfADayThePageSaysTomorrowBeforeTheCardIsRead() throws {

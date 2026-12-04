@@ -1201,10 +1201,13 @@ time {
   min-height: var(--min-target);
 }
 
+/* Of the card's shape whatever the picture's: what is outside is cut off. */
 .face-thumb img {
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 360 / 227;
+  object-fit: cover;
 }
 
 .face-thumb[aria-pressed="true"] {
