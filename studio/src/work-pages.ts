@@ -94,7 +94,7 @@ function checked(work: Work): Html {
 <ul>
 ${faint.map((c) => html`<li>${BLOCKS[c.block]}後面的圖${picture}，${words}的${c.block === "mark" ? "記號" : "字"}讀不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
 </ul>
-<p>你可以換字的顏色、加上漸層，或修改圖檔之後再換圖。</p>
+<p>你可以換字的顏色${work.ink === "light" && !work.shade ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>
 </div>`;
 }
 

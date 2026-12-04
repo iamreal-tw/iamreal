@@ -2,7 +2,9 @@
 // the local workerd (#767): a designer signs up, types the code of the mail,
 // sees the account waiting and logs out, once at a desktop's width and once
 // at a phone's; then a maintainer opens the review pages (#768), approves
-// one of the two, does not approve the other, and disables the first. The browser fills in `Origin` and `Sec-Fetch-Site` itself,
+// one of the two, does not approve the other, and disables the first; in
+// between, the approved one uploads a face, sees which words cannot be read
+// on it and gives it words that can (#769). The browser fills in `Origin` and `Sec-Fetch-Site` itself,
 // by the studio's own `Referrer-Policy`, and keeps the session's cookie by
 // its own rules: studio/test/studio.test.ts writes those headers and that
 // cookie itself, and cannot see whether a browser's are taken.
@@ -23,10 +25,13 @@
 // (--host-resolver-rules). There it sends `Sec-Fetch-Site` and keeps the
 // cookie as it does on the deployed site. The mails are read from the test
 // build's stand-in for the mail binding: none is sent.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { VARS, startStudio } from "../../studio/test/harness.ts";
+import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
+import { readPng } from "../../worker/src/png-read.ts";
+import { Canvas, png } from "../../worker/src/raster.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
 
@@ -222,6 +227,53 @@ try {
   await page.goto(`${ORIGIN}/`);
   await shot("studio-approved-phone.png");
 
+  // The designer uploads a face (#769): this project's own lily, at a face's size. Its ground is light, so that the white words a new work has cannot be read on it, and ink ones can.
+  const lily = await readPng(readFileSync(join(web, "..", "design", "faces", "lily.png")), 1200, 757);
+  const face = new Canvas(FACE_WIDTH, FACE_HEIGHT, [255, 255, 255]);
+  face.picture(lily, 0, 0, FACE_WIDTH, FACE_HEIGHT);
+  const files = { face: join(out, "face.png"), small: join(out, "small.png") };
+  writeFileSync(files.face, await png(face));
+  writeFileSync(files.small, readFileSync(join(web, "..", "design", "faces", "lily.png")));
+  /** Chooses a file in the field, as the browser's own dialog does. */
+  const choose = async (selector: string, file: string): Promise<void> => {
+    const { root } = await page.send("DOM.getDocument");
+    const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector });
+    await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
+  };
+  /** Every picture of the page is there, and how wide each is. */
+  const pictures = (): Promise<number[]> => page.eval<number[]>("[...document.images].map((i) => (i.complete ? i.naturalWidth : 0))");
+  /** The page of the work, at both widths. */
+  const both = async (name: string): Promise<void> => {
+    for (const [w, which] of [[PHONE, "phone"], [DESKTOP, "desktop"]] as const) {
+      await width(w);
+      await page.goto(await here());
+      check((await sideways()) === 0, `${which}: ${name} does not scroll sideways`, String(await sideways()));
+      await shot(`studio-${name}-${which}.png`);
+    }
+  };
+  await width(DESKTOP);
+  await page.goto(`${ORIGIN}/`);
+  await choose("#picture", files.small);
+  await loads(page, () => page.clickButton("上傳"));
+  check((await page.text(".problem")) === "圖的大小不是 2022 × 1276 像素，請改成這個大小之後再輸出。", "a picture of another size is not taken, and the page says why", await page.text("main"));
+  await choose("#picture", files.face);
+  await loads(page, () => page.clickButton("上傳"));
+  must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a face is uploaded by the browser's own form, and its page opens", `${await here()}: ${await page.text("body")}`);
+  check((await page.text(".problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "the page says which words cannot be read", await page.text("main"));
+  check(JSON.stringify(await pictures()) === "[1200,1200]", "and shows the card of two accounts", JSON.stringify(await pictures()));
+  await both("work-faint");
+  await page.type("#name", "百合");
+  await page.click('input[name="ink"][value="dark"]');
+  await page.click('input[name="subject"][value="plants"]');
+  await loads(page, () => page.clickButton("儲存"));
+  must((await page.text("h1")) === "百合" && (await page.text("main")).includes("字讀得清楚。"), "with ink words they can be read", await page.text("main"));
+  check(JSON.stringify(await pictures()) === "[1200,1200]", "and the two cards are shown again", JSON.stringify(await pictures()));
+  await both("work");
+  await loads(page, () => page.click('main a[href="/"]'));
+  check((await page.text("main")).includes("還沒上架的作品：1 件，最多 10 件。") && JSON.stringify(await pictures()) === "[360]", "the designer's page lists the work", await page.text("main"));
+  await both("works");
+  check((await page.eval<number>("document.scripts.length")) === 0, "the pages of works have no script");
+
   // Not approving Bob deletes the sign-up.
   await loads(reviewer, () => reviewer.click(buttonOf("/admin/signups/reject", "bob@example.com")));
   check((await reviewer.text("main")).includes("現在沒有等待核准的註冊。"), "不核准: the sign-up is gone from the list", await reviewer.text("main"));
@@ -250,10 +302,10 @@ try {
   // Everything the pages asked for was the studio's own. (The browser's own pages, chrome:// and chrome-extension://, are not the studio's asking.)
   const asked = browser.requests.filter((r) => /^https?:/.test(r.url));
   const others = [...new Set(asked.map((r) => r.url).filter((u) => !u.startsWith(`${ORIGIN}/`)))];
-  check(others.length === 0, "the pages asked for nothing but the studio's own pages and style sheet", JSON.stringify(others));
+  check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
-  const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /login", "POST /login/code", "POST /logout", "POST /signup"]), "and for these paths only", JSON.stringify(paths));
+  const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/^\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();

@@ -78,7 +78,9 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes(`${SETTING.host}還沒有名稱的作品每個字`));
   const [intro, line, what] = block(COPY, "一件作品", 1);
   assert.equal(line, FAINT);
-  assert.ok(textOf(workPage(SETTING, work({}, { signed: 2.4199 }))).includes(intro! + line! + what!));
+  assert.ok(textOf(workPage(SETTING, work({ shade: false }, { signed: 2.4199 }))).includes(intro! + line! + what!));
+  // The shade is named only where it can still be laid.
+  assert.ok(textOf(workPage(SETTING, work({}, { signed: 2.4199 }))).includes(intro! + line! + what!.replace("、加上漸層", "")));
   // The other blocks' names, in the order they are listed; and of ink words the other way round.
   const others = block(COPY, "一件作品", 2);
   const all = textOf(workPage(SETTING, work({ ink: "dark" }, Object.fromEntries(WORD_BLOCKS.map((b) => [b, 1.5])))));

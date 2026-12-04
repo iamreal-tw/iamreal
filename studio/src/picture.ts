@@ -15,7 +15,7 @@ import { FACE_HEIGHT, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../.
 import { TOKENS, type WordBlock, drawCardImage } from "../../worker/src/pages/card-image.ts";
 import type { PictureFace } from "../../worker/src/pages/proof-card.ts";
 import { type PngRefusal, PngRefused, readPng } from "../../worker/src/png-read.ts";
-import { type Outline, type Pixels, colour, png, roundLine } from "../../worker/src/raster.ts";
+import { type Outline, type Pixels, colour, png } from "../../worker/src/raster.ts";
 import type { Pictures, WordsOn } from "./work.ts";
 
 /** A work as the drawing takes a face: of the list's fields only how its words are drawn is drawn. */
@@ -40,7 +40,23 @@ export const measure = (pixels: Pixels, words: WordsOn): BlockContrast[] => cont
 export const measureKept = async (whole: Uint8Array, words: WordsOn): Promise<BlockContrast[]> => measure(await readPng(whole, FACE_WIDTH, FACE_HEIGHT), words);
 
 /** How far the frame of a block is from its words, and how wide its line and the white around the line are, in pixels of the image. */
-const FRAME = { away: 8, line: 3, around: 7 } as const;
+const FRAME = { away: 6, line: 3, around: 7 } as const;
+
+/** The smallest rectangle that has all of `outlines` in it, and its line's `width`, FRAME.away from them: its four sides. */
+function frameOf(outlines: readonly Outline[], width: number): Outline[] {
+  const all = outlines.flat();
+  const [xs, ys] = [all.map((p) => p.x), all.map((p) => p.y)];
+  const [left, right] = [Math.min(...xs) - FRAME.away, Math.max(...xs) + FRAME.away];
+  const [top, bottom] = [Math.min(...ys) - FRAME.away, Math.max(...ys) + FRAME.away];
+  const half = width / 2;
+  const side = (x0: number, y0: number, x1: number, y1: number): Outline => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  return [
+    side(left - half, top - half, right + half, top + half),
+    side(left - half, bottom - half, right + half, bottom + half),
+    side(left - half, top + half, left + half, bottom - half),
+    side(right - half, top + half, right + half, bottom - half),
+  ];
+}
 
 /**
  * The card of `account` on a work, as the link preview of a card draws it
@@ -55,13 +71,8 @@ export async function previewOf(copy: Uint8Array, words: WordsOn, contrasts: rea
     { words: checkWords(account), face: faceOf(words), over: "none", picture },
     { drawn: (block, outlines) => faint.has(block) && points.set(block, [...(points.get(block) ?? []), ...outlines]) },
   );
-  for (const outlines of points.values()) {
-    const all = outlines.flat();
-    const [left, right] = [Math.min(...all.map((p) => p.x)) - FRAME.away, Math.max(...all.map((p) => p.x)) + FRAME.away];
-    const [top, bottom] = [Math.min(...all.map((p) => p.y)) - FRAME.away, Math.max(...all.map((p) => p.y)) + FRAME.away];
-    const round = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }, { x: left, y: top }];
-    canvas.fill(roundLine(round, FRAME.around), colour(TOKENS["--bg"]));
-    canvas.fill(roundLine(round, FRAME.line), colour(TOKENS["--you"]));
-  }
+  // All of the white first: two blocks close to each other have frames that meet.
+  for (const outlines of points.values()) canvas.fill(frameOf(outlines, FRAME.around), colour(TOKENS["--bg"]));
+  for (const outlines of points.values()) canvas.fill(frameOf(outlines, FRAME.line), colour(TOKENS["--you"]));
   return png(canvas);
 }

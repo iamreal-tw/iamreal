@@ -128,6 +128,7 @@ input[type="file"] { display: block; width: 100%; padding: 14px; border: 1px sol
 fieldset { margin: 24px 0 0; padding: 0; border: 0; min-width: 0; }
 legend { margin: 0 0 6px; padding: 0; color: var(--ink); font-weight: var(--weight-heading); }
 fieldset .note { margin: 0 0 6px; }
+button + .note { margin-top: 12px; }
 .problem p { margin: 0; }
 .problem ul { margin: 8px 0; padding-left: 1.2em; font-weight: normal; }
 .works { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
