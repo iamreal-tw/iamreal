@@ -3832,7 +3832,14 @@ try {
   // account typed: the account as it is, straight to the confirmation.
   await firstWithTheCardsAccount("alice");
   // With another account typed: not what the card has. After it, the phone keeps this one.
+  // The card's image does not come: the home screen waits for it no longer than 5 seconds (#1015). It is let go before the app's
+  // request has waited its 30 seconds.
+  const letImageGo = holdAnswer(CARD_IMAGE);
   await anotherAccountTyped("alice", tomorrow);
+  const without = !imageIsNow();
+  letImageGo();
+  check(without, "an update: the home screen came up without the card's image, which did not come");
+  check(await waitUntil(imageIsNow, 20_000), "an update: the card's image is kept once it came, the home screen up");
   await homeSaysDone(app("home.finished_updated"), "updated on a phone that kept nothing");
   check(cardTold(HANDLE.alice).test((await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000)).description), "the phone keeps the island proof of the card from now on");
   check(storedDay() === weeksAfter(tomorrow, 12), `the card proof set the reminder again, from its day: ${storedDay()}`);
@@ -3841,8 +3848,6 @@ try {
   // The first request for this card proof's challenge, the start's (#553), gets no answer: the app asks once more by itself, and the card proof goes on (#404).
   const challengesBefore = challengesAsked;
   dropNextChallenge = true;
-  // The card's image does not come: the home screen waits for it no longer than 5 seconds (#1015).
-  const letImageGo = holdAnswer(CARD_IMAGE);
   const switched = await cardProof({
     what: "改成別的帳號 of the settings: @bob in place of @alice",
     name: "switch",
@@ -3857,10 +3862,7 @@ try {
   check(!dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
   await hangStep({ name: "switch", at: step(4, 4), shortId: switched, account: HANDLE.bob });
   press(say("common.done"));
-  await atHome("the home screen, after 完成, without the card's image", 20_000);
-  check(!imageIsNow(), "改成別的帳號: the home screen came up without the card's image, which did not come");
-  letImageGo();
-  check(await waitUntil(imageIsNow, 20_000), "改成別的帳號: the card's image is kept once it came, the home screen up");
+  await atHome("the home screen, after 完成", 10_000);
   const bobs = await waitUntil(() => visible().some((n) => n.id === "home-card" && cardTold(HANDLE.bob).test(n.description)), 20_000);
   check(bobs, `the home screen shows the card of ${HANDLE.bob}`);
   await homeSaysDone(app("home.finished_switched", { account: HANDLE.bob }), "改成別的帳號");
