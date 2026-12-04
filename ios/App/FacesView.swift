@@ -25,20 +25,14 @@ enum FacesView {
 
         var body: some View {
             Group {
-                if let image = faces.image, let picture = UIImage(data: image) {
-                    if faces.whole {
-                        Image(uiImage: picture).resizable().scaledToFit()
-                    } else {
-                        LandingCardImage(picture: picture, frame: CardLanding.Frame())
-                    }
-                } else if let interim = faces.interim, !faces.whole, let picture = UIImage(data: interim.thumbnail) {
+                if let image = faces.image, let picture = CardPicture.of(image) {
+                    LandingCardImage(picture: picture, frame: CardLanding.Frame())
+                } else if let interim = faces.interim, let picture = UIImage(data: interim.thumbnail) {
                     Color.clear.aspectRatio(FacesView.cardAspect, contentMode: .fit)
                         .overlay { GeometryReader { box in
                             Image(uiImage: picture).resizable().frame(width: box.size.width, height: box.size.height)
                                 .clipShape(RoundedRectangle(cornerRadius: IntroPictureView.corner * box.size.width))
                         } }
-                } else if let interim = faces.interim, let picture = UIImage(data: interim.thumbnail) {
-                    Interim(picture: picture, place: interim.place)
                 } else {
                     drawn
                 }
@@ -72,25 +66,6 @@ enum FacesView {
             .aspectRatio(FacesView.cardAspect, contentMode: .fit)
             .background(Theme.soft.color)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
-        }
-    }
-
-    /// A thumbnail where the card is on the server's image, on white as it is there.
-    private struct Interim: View {
-        let picture: UIImage
-        let place: InterimCard.Place
-
-        var body: some View {
-            let image = InterimCard.Place.image
-            Color.white
-                .aspectRatio(image.width / image.height, contentMode: .fit)
-                .overlay(GeometryReader { box in
-                    let scale = box.size.width / image.width
-                    Image(uiImage: picture).resizable()
-                        .frame(width: place.card.width * scale, height: place.card.height * scale)
-                        .clipShape(RoundedRectangle(cornerRadius: place.radius * scale))
-                        .offset(x: place.card.minX * scale, y: place.card.minY * scale)
-                })
         }
     }
 

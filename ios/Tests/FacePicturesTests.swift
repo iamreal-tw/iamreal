@@ -115,6 +115,13 @@ final class FacePicturesTests: XCTestCase {
         XCTAssertEqual(pictures.previews, [:])
     }
 
+    /// The card is cut out where the image has it: smaller with the amber line under it, whatever day the phone has.
+    func testWhereTheCardIsOnAnImageIsToldByTheImage() throws {
+        let place = { (name: String) in InterimCard.Place.of(try XCTUnwrap(UIImage(data: Repository.data("design/screens/\(name).png")))) }
+        XCTAssertEqual(try place("proof-og-image"), .recent)
+        XCTAssertEqual(try place("proof-og-image-over"), .stale)
+    }
+
     /// Where the thumbnail is laid is where docs/api/card-proof.md says the card is on the server's image.
     func testTheInterimCardIsWhereTheServersIs() throws {
         let doc = String(decoding: try Repository.data("docs/api/card-proof.md"), as: UTF8.self).split(whereSeparator: \.isWhitespace).joined(separator: " ")

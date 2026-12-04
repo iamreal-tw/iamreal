@@ -14,10 +14,10 @@ data class Category(val code: String, val name: String, val faces: List<Face>)
 
 /**
  * The list of faces as the server gives it, for the two screens of choosing one (design/copy/card-proof.md, "你的島民證明和卡面"):
- * the row under the card, and the categories of the page of faces, in the server's order. Which faces and categories there
+ * its categories, in the server's order. Which faces and categories there
  * are is the server's to say (#736, 定了的, 20): the app decides nothing with it.
  */
-class FaceList(val faces: List<Face>, val categories: List<Category>, val row: List<Face>) {
+class FaceList(val faces: List<Face>, val categories: List<Category>) {
     fun face(code: String): Face? = faces.firstOrNull { it.code == code }
 
     companion object {
@@ -26,8 +26,8 @@ class FaceList(val faces: List<Face>, val categories: List<Category>, val row: L
 
         /**
          * The answer of `GET /api/v1/faces`; null when it cannot be read. A face whose code or thumbnail is not in its format is
-         * left out, and so is a code of the row or a category that names no face of the list, and a category left with none. A
-         * field the app does not know is ignored.
+         * left out, and so is a code of a category that names no face of the list, and a category left with none. A
+         * field the app does not use is ignored.
          */
         fun read(body: ByteArray): FaceList? = try {
             val answer = JSONObject(String(body, Charsets.UTF_8))
@@ -45,7 +45,7 @@ class FaceList(val faces: List<Face>, val categories: List<Category>, val row: L
             val categories = (0 until groups.length()).map { groups.getJSONObject(it) }
                 .map { Category(it.getString("code"), it.getString("name"), codes(it.getJSONArray("faces"))) }
                 .filter { it.faces.isNotEmpty() }
-            FaceList(faces, categories, codes(answer.getJSONArray("row")))
+            FaceList(faces, categories)
         } catch (e: JSONException) {
             null
         }

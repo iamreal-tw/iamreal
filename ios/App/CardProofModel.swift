@@ -1759,8 +1759,6 @@ final class CardProofModel: ObservableObject {
         state.picked = picked
         state.preview = picked.flatMap { pictures.previews[$0] }
         state.previewLost = picked.map(pictures.previewsLost.contains) ?? false
-        // The card of a card proof done just now is not of more than 90 days ago.
-        state.stale = finished == nil && deps.kept?.proof.map { Screens.isStale($0.lastCardProof, today: Self.taiwanDay(deps.flow.clock())) } == true
         state.expired = permitLapsed
         state.failure = faceFailure
         state.permit = permitNow != nil

@@ -123,15 +123,12 @@ struct KeptCardView: View {
     var refreshName: String
     /// The card is on its way down, drawn over the whole screen (ScreenView): its place is kept.
     var away = false
-    /// More than three months since the last card proof: the image may have the card smaller, with the amber line under it,
-    /// and is shown whole.
-    var whole = false
     var perform: (Action) -> Void
     var refresh: (() async -> Void)?
 
     var body: some View {
         SwiftUI.Button { perform(card.action) } label: {
-            KeptCardPicture(image: image, account: card.label, name: name, whole: whole)
+            KeptCardPicture(image: image, account: card.label, name: name)
                 .anchorPreference(key: CardPlace.self, value: .bounds) { $0 }
                 .opacity(away ? 0 : 1)
                 .frame(maxWidth: .infinity)
@@ -151,7 +148,6 @@ struct KeptCardPicture: View {
     let image: Data?
     let account: String
     let name: String
-    var whole = false
     var landing: Landing = .rest
 
     var body: some View {
@@ -159,9 +155,7 @@ struct KeptCardPicture: View {
         let picture = image.flatMap(CardPicture.of)
         TimelineView(.animation(minimumInterval: nil, paused: !landing.moves)) { now in
             let frame = CardLanding.at(landing.ms(now.date))
-            if let picture, whole {
-                Image(uiImage: picture).resizable().scaledToFit()
-            } else if let picture {
+            if let picture {
                 LandingCardImage(picture: picture, frame: frame)
             } else {
                 drawn.modifier(LandingCardImage.Coming(frame: frame, height: 220))

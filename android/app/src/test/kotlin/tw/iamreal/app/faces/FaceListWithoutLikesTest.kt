@@ -27,11 +27,9 @@ class FaceListWithoutLikesTest {
         assertEquals(listOf("black-bear", "glass-white"), without.faces.map { it.code })
         assertEquals(Face("black-bear", "台灣黑熊", "島民證明提供", null, "/face-img/black-bear.360.png"), without.face("black-bear"))
         assertEquals(listOf("熱門", "台灣的動物"), without.categories.map { it.name })
-        assertEquals(listOf("glass-white", "black-bear"), without.row.map { it.code })
 
         val with = FaceList.read(answer(likes = true))!!
         assertEquals(with.faces, without.faces)
         assertEquals(with.categories, without.categories)
-        assertEquals(with.row, without.row)
     }
 }

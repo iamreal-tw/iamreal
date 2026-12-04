@@ -5,7 +5,7 @@ import org.junit.Test
 import tw.iamreal.app.card.CardException
 import tw.iamreal.app.flow.Stop
 
-/** The button of 用自然人憑證簽署 after each stop of its tap (design/copy/card-proof.md, "app 的走法"). */
+/** The button of 用自然人憑證簽署 after each stop of its tap (design/copy/card-proof.md, "app 的來意和步數"). */
 class ReadViewTest {
     private fun card(reason: CardException.Reason) = Stop("card", mapOf("reason" to reason.name))
 

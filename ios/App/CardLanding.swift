@@ -1,21 +1,70 @@
 import SwiftUI
 import UIKit
 
-/// The kept card's picture, decoded before the home screen is drawn with it: what is put down there is whole from its first
-/// frame. The last one only.
+/// The server's image of a card, and where the card is on it. The last few are kept decoded, the kept card's from before the home
+/// screen is drawn with it: what is put down there is whole from its first frame.
 @MainActor
-enum CardPicture {
-    private static var last: (of: Data, picture: UIImage)?
+struct CardPicture {
+    let image: UIImage
+    let place: InterimCard.Place
+
+    private static var decoded: [(of: Data, picture: CardPicture)] = []
 
     static func decode(_ image: Data) async {
-        guard last?.of != image, let picture = await UIImage(data: image)?.byPreparingForDisplay() else { return }
-        last = (image, picture)
+        guard !isDecoded(image), let picture = await UIImage(data: image)?.byPreparingForDisplay() else { return }
+        keep(image, picture)
     }
 
-    static func isDecoded(_ image: Data) -> Bool { last?.of == image }
+    static func isDecoded(_ image: Data) -> Bool { decoded.contains { $0.of == image } }
 
     /// Decoded as it is drawn, when it was not before.
-    static func of(_ image: Data) -> UIImage? { last.flatMap { $0.of == image ? $0.picture : nil } ?? UIImage(data: image) }
+    static func of(_ image: Data) -> CardPicture? {
+        decoded.first { $0.of == image }?.picture ?? UIImage(data: image).map { keep(image, $0) }
+    }
+
+    @discardableResult
+    private static func keep(_ image: Data, _ picture: UIImage) -> CardPicture {
+        let made = CardPicture(image: picture, place: InterimCard.Place.of(picture))
+        decoded = Array(([(image, made)] + decoded.filter { $0.of != image }).prefix(3))
+        return made
+    }
+}
+
+extension InterimCard.Place {
+    /// Where the card is on the server's image, by the image itself: the one the phone keeps may be from before the 90 days were
+    /// over, or the card may have had another card proof since. `stale` has the colour of its line under the card
+    /// (design/tokens.json, --stale), and on both sides of it only white and its shadow, where `recent` has the card.
+    static func of(_ picture: UIImage) -> InterimCard.Place {
+        let width = Int(image.width), height = Int(image.height)
+        guard let drawn = picture.cgImage, drawn.width == width, drawn.height == height else { return recent }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let there = pixels.withUnsafeMutableBytes { bytes in
+            // The image's own colours, not converted.
+            guard let space = drawn.colorSpace?.model == .rgb ? drawn.colorSpace : CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(
+                      data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(drawn, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard there else { return recent }
+        func at(_ x: Int, _ y: Int) -> (UInt8, UInt8, UInt8) {
+            let i = (y * width + x) * 4
+            return (pixels[i], pixels[i + 1], pixels[i + 2])
+        }
+        let small = stale.card, large = recent.card
+        let line = (Int(small.maxY)..<Int(large.maxY)).contains { y in (Int(small.minX)..<Int(small.maxX)).contains { at($0, y) == (0x8A, 0x5A, 0x00) } }
+        guard line else { return recent }
+        let sides = Array(stride(from: Int(large.minX) + 8, to: Int(small.minX), by: 8)) + Array(stride(from: Int(small.maxX) + 8, to: Int(large.maxX), by: 8))
+        let bare = sides.allSatisfy { x in
+            stride(from: Int(large.minY) + 40, to: Int(small.maxY), by: 20).allSatisfy { y in
+                let (red, green, blue) = at(x, y)
+                return red == green && green == blue
+            }
+        }
+        return bare ? stale : recent
+    }
 }
 
 /// The card put down on the table, once, as the home screen comes up after
@@ -131,7 +180,7 @@ struct CardPlace: PreferenceKey {
 /// own, for the image's are cut off: from that of a card held above the
 /// table to that of one lying on it.
 struct LandingCardImage: View {
-    let picture: UIImage
+    let picture: CardPicture
     let frame: CardLanding.Frame
 
     var body: some View {
@@ -143,12 +192,13 @@ struct LandingCardImage: View {
     }
 
     private func cut(width: CGFloat) -> some View {
-        let scale = width / IntroPictureView.cardWidth
-        let size = CGSize(width: width, height: IntroPictureView.cardHeight * scale)
+        let place = picture.place.card
+        let scale = width / place.width
+        let size = CGSize(width: width, height: width * IntroPictureView.cardHeight / IntroPictureView.cardWidth)
         let shape = RoundedRectangle(cornerRadius: IntroPictureView.corner * width)
-        return Image(uiImage: picture).resizable().interpolation(.high)
+        return Image(uiImage: picture.image).resizable().interpolation(.high)
             .frame(width: IntroPictureView.image.width * scale, height: IntroPictureView.image.height * scale)
-            .offset(x: -IntroPictureView.cardOrigin.x * scale, y: -IntroPictureView.cardOrigin.y * scale)
+            .offset(x: -place.minX * scale, y: -place.minY * scale)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .clipShape(shape)
             .background(

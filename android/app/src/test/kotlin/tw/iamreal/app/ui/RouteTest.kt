@@ -14,7 +14,7 @@ import java.time.LocalDate
 
 /**
  * The screens of each way through a card proof, and what is written above them: "第 2 步，共 4 步". The expected ones are the
- * lists of design/copy/card-proof.md, "app 的走法", written out.
+ * lists of design/copy/card-proof.md, "app 的來意和步數", written out.
  */
 class RouteTest {
     private val messages = Messages(Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText()))
@@ -144,7 +144,7 @@ class RouteTest {
         assertEquals(false, as_(status("alice"), rows = listOf(same, Row("other", false, "refresh", "x", "x", null, null))))
     }
 
-    /** design/copy/card-proof.md, "app 的走法": straight to the confirmation only when the list the card signed does what was pressed. */
+    /** design/copy/card-proof.md, "app 的來意和步數": straight to the confirmation only when the list the card signed does what was pressed. */
     @Test
     fun `the confirmation is next only when the list the card signed does what was pressed`() {
         val pressed = { purpose: Purpose, kind: String, current: String?, accounts: List<Pair<String, String>> ->

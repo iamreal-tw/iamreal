@@ -1767,27 +1767,14 @@ internal class Model(
         }
     }
 
-    /**
-     * [then] once the card as it is now is here to be put down, its image downloaded and decoded ([keptPicture]). Without it when there
-     * is nothing more to wait for, and after [IMAGE_MS]: the home screen then puts no card down, and has the image when it comes.
-     */
+    /** [then] once the card as it is now is here to be put down, its image downloaded and decoded ([keptPicture]), or will not be ([PictureWait]). */
     private fun whenPictureHere(then: () -> Unit) {
-        val go = object : Runnable {
-            override fun run() {
-                if (onPicture !== this) return
-                onPicture = null
-                then()
-            }
-        }
-        onPicture = go
-        if (keptPicture != null) return go.run()
+        val nothingMore = pictureWait.start(here = keptPicture != null, then)
         // After everything there is to ask and write of it, which is queued by now.
-        keeper.execute { imager.execute { main.post(go) } }
-        main.postDelayed(go, IMAGE_MS)
+        keeper.execute { imager.execute { main.post(nothingMore) } }
     }
 
-    /** What waits for [keptPicture]; the last to wait is the one that goes on. */
-    private var onPicture: Runnable? = null
+    private val pictureWait = PictureWait { ms, run -> main.postDelayed(run, ms) }
 
     // The faces --------------------------------------------------------------------------------
 
@@ -2085,7 +2072,7 @@ internal class Model(
         keptImage = keptProofs.image
         // Another by now: whoever changed it tells so too.
         keptPicture = picture.takeIf { png === keptProofs.imageNow }
-        if (keptPicture != null) onPicture?.run()
+        if (keptPicture != null) pictureWait.came()
         if (kept == null) onForgotten()
         // The server has no such card any more, told while its link was shown: the introduction, not a screen with nothing on it.
         if (kept == null && hangFromHome) backFromHangFromHome()
@@ -2345,10 +2332,6 @@ internal class Model(
          * before its answer came (docs/api/card-proof.md, `face_permit`).
          */
         const val PERMIT_MS = 29 * 60_000L
-
-        /** How long the home screen waits for the image of the card it puts down: the test site takes about 2 seconds (#1015). */
-        const val IMAGE_MS = 5_000L
-
         /** The items of 感應卡片: read, checked, not revoked. */
         const val CARD_ITEMS = 3
 
