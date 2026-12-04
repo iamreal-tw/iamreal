@@ -48,7 +48,6 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(list.faces.map(\.code), ["black-bear", "glass-night", "glass-white"])
         XCTAssertEqual(list.categories.map(\.name), ["海棠花玻璃", "台灣的動物"])
         XCTAssertEqual(list.categories.first?.faces, ["glass-white", "glass-night", "black-bear"])
-        XCTAssertEqual(list.row, ["glass-night", "black-bear"])
         XCTAssertNil(FaceList(Data("[]".utf8)))
         XCTAssertFalse(FaceList.isThumbnail("/face-img/../api/v1/x.360.png"))
         XCTAssertFalse(FaceList.isThumbnail("/faces/\(String(repeating: "a", count: 64)).360.png"), "the path before #810")
@@ -510,7 +509,7 @@ final class FacesTests: XCTestCase {
         let pages = Pages(proofsToday: 1)
         let model = model(faces, pages)
         model.perform(.allFaces)
-        XCTAssertEqual(model.screen.faces?.kind, .page)
+        XCTAssertNotNil(model.screen.faces)
         try await until("the list and the card's records today") { model.screen.faces?.tiles.count == 3 && pages.asked == ["card-page 7K2Q9FM4XD"] }
         XCTAssertNil(model.screen.faces?.above)
         XCTAssertEqual(model.screen.buttons.last?.enabled, false)
@@ -578,9 +577,9 @@ final class FacesTests: XCTestCase {
         try await until("the list") { model.screen.faces?.tiles.count == 3 }
         for code in ["glass-night", "glass-white", "glass-night"] { model.perform(.pickFace(code)) }
         try await until("the preview") { model.screen.faces?.image == Data("glass-night".utf8) }
-        model.leftFront()
-        // Longer than the row waits for another press.
-        try await Task.sleep(nanoseconds: FaceChoosing.quiet + 500_000_000)
+        model.seen(.gone)
+        model.seen(.front)
+        try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertEqual(model.screen.buttons.map(\.enabled), [true, true])
         // Back to the one 使用中: the card, and nothing to choose.
         model.perform(.pickFace("black-bear"))
@@ -776,7 +775,7 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(model.screen.buttons.last?.enabled, false)
         // Pressed all the same: nothing starts.
         model.perform(.useFace)
-        XCTAssertEqual(model.screen.faces?.kind, .page)
+        XCTAssertNotNil(model.screen.faces)
     }
 
     // MARK: How soon the pictures come (#880)

@@ -1,5 +1,6 @@
 package tw.iamreal.app.ui
 
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -9,6 +10,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import java.security.SecureRandom
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
@@ -1704,11 +1707,11 @@ internal class Model(
             {
                 run(events(f) {
                     doneCount++
-                    show(doneCount, true)
+                    // The last one goes on until the next screen is there: the home screen waits for the card it puts down.
+                    if (doneCount < 2) show(doneCount, true)
                 })
             },
             { done ->
-                show(2, false)
                 this.done = done
                 dropAll(keepDone = true)
                 keep(done)
@@ -1760,23 +1763,31 @@ internal class Model(
         when {
             !messages.hadAccount(d) -> step = Step.FACES
             messages.ending(d) == Ending.CHANGED -> step = Step.HANG
-            else -> whenKept { if (done === d) finish() }
+            else -> whenPictureHere { if (done === d) finish() }
         }
     }
 
-    /** [then] once the card kept is as the server has it, with its image; after [IMAGE_MS] without it. */
-    private fun whenKept(then: () -> Unit) {
-        var went = false
-        val go = Runnable {
-            if (!went) {
-                went = true
+    /**
+     * [then] once the card as it is now is here to be put down, its image downloaded and decoded ([keptPicture]). Without it when there
+     * is nothing more to wait for, and after [IMAGE_MS]: the home screen then puts no card down, and has the image when it comes.
+     */
+    private fun whenPictureHere(then: () -> Unit) {
+        val go = object : Runnable {
+            override fun run() {
+                if (onPicture !== this) return
+                onPicture = null
                 then()
             }
         }
+        onPicture = go
+        if (keptPicture != null) return go.run()
         // After everything there is to ask and write of it, which is queued by now.
-        keeper.execute { main.post(go) }
+        keeper.execute { imager.execute { main.post(go) } }
         main.postDelayed(go, IMAGE_MS)
     }
+
+    /** What waits for [keptPicture]; the last to wait is the one that goes on. */
+    private var onPicture: Runnable? = null
 
     // The faces --------------------------------------------------------------------------------
 
@@ -1889,7 +1900,8 @@ internal class Model(
         keeping?.get()
         keptProofs.chose(c.shortId, c.ordinal, now.face, now.cardImageVersion, now.image)
         keptChanged()
-        keeper.execute {
+        // Not after what the card proof asked of the card with the face before.
+        imager.execute {
             if (now.face?.name?.isEmpty() == true) keptProofs.refresh() else keptProofs.fillImage()
             keptChanged()
         }
@@ -1968,13 +1980,13 @@ internal class Model(
     private fun faceChosen(c: FaceChoice) {
         facesBusy = true
         facesGoingOn = true
-        whenKept {
-            if (faceChoice !== c) return@whenKept
+        whenPictureHere {
+            if (faceChoice !== c) return@whenPictureHere
             facesBusy = false
             closeFaces()
             // As every other day: nothing was just finished but the face.
             finished = null
-            cardLands = true
+            cardLands = keptPicture != null
         }
     }
 
@@ -2038,6 +2050,10 @@ internal class Model(
     var keptImage by mutableStateOf<ByteArray?>(null)
         private set
 
+    /** [keptImage] decoded, when it is the card's as it is now; null until then: the home screen draws the card itself. */
+    var keptPicture by mutableStateOf<ImageBitmap?>(null)
+        private set
+
     /** Pulled down: `card-page` is under way. */
     var refreshing by mutableStateOf(false)
         private set
@@ -2045,13 +2061,31 @@ internal class Model(
     /** What is kept, read and written one at a time, never in the way of a card proof's requests. */
     private val keeper = Executors.newSingleThreadExecutor { Thread(it, "kept") }.also { it.execute { keptChanged() } }
 
+    /** The image of the card with the face just chosen. */
+    private val imager = Executors.newSingleThreadExecutor { Thread(it, "card image") }
+
     /** Keeping what the last card proof got: until it is done, a face chosen for that card has nothing to be written to. */
     @Volatile
     private var keeping: Future<*>? = null
 
-    private fun keptChanged() = main.post {
+    /** Not on the main thread: the image is decoded here, so that the screen has it whole from its first frame. */
+    private fun keptChanged() {
+        val png = keptProofs.imageNow
+        val picture = png?.let { decoded?.takeIf { (of, _) -> of === png }?.second ?: BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+        if (png != null && picture != null) decoded = png to picture
+        main.post { keptIs(png, picture) }
+    }
+
+    /** The image decoded last, and what from: it is told of more than once. */
+    @Volatile
+    private var decoded: Pair<ByteArray, ImageBitmap>? = null
+
+    private fun keptIs(png: ByteArray?, picture: ImageBitmap?) {
         kept = keptProofs.kept
         keptImage = keptProofs.image
+        // Another by now: whoever changed it tells so too.
+        keptPicture = picture.takeIf { png === keptProofs.imageNow }
+        if (keptPicture != null) onPicture?.run()
         if (kept == null) onForgotten()
         // The server has no such card any more, told while its link was shown: the introduction, not a screen with nothing on it.
         if (kept == null && hangFromHome) backFromHangFromHome()
@@ -2067,6 +2101,8 @@ internal class Model(
             kept = null
             keptImage = null
         }
+        // What was drawn before this card proof is not put down.
+        keptPicture = null
         val got = Got(d.shortId, d.accounts.firstOrNull { it.first == Platforms.THREADS.platform }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion, keptPermitOf(d))
         keeping = keeper.submit {
             keptProofs.keep(got)
@@ -2111,6 +2147,7 @@ internal class Model(
         kept = null
         onForgotten()
         keptImage = null
+        keptPicture = null
         hangFromHome = false
         // Nor what the page of faces has, and the permit to change its face, in memory.
         show(null)
@@ -2168,10 +2205,22 @@ internal class Model(
         cancel()
         withdrawn = said
         finished = did?.let { JustFinished(it, taiwanToday(), others) }
-        cardLands = did != null
+        cardLands = did != null && keptPicture != null
         // The face the card proof was for.
         if (c?.state?.failed == Failed.NotChanged) notice = copy.say("app_faces.not_changed")
         if (c?.settled == false) refreshKept()
+    }
+
+    /** 完成 of 放到 Threads was pressed, and waits for the card the home screen puts down. */
+    var finishing by mutableStateOf(false)
+        private set
+
+    /** 完成 of 放到 Threads: the home screen, once the card it puts down is here. */
+    fun finishHanging() {
+        val d = done ?: return
+        if (finishing) return
+        finishing = true
+        whenPictureHere { if (done === d) finish() }
     }
 
     /**
@@ -2284,6 +2333,7 @@ internal class Model(
             show(null)
             facesPage = false
             done = null
+            finishing = false
             single = null
             hangDemo = null
         }
@@ -2296,8 +2346,8 @@ internal class Model(
          */
         const val PERMIT_MS = 29 * 60_000L
 
-        /** How long the home screen waits for the image of the card it puts down. */
-        const val IMAGE_MS = 2_000L
+        /** How long the home screen waits for the image of the card it puts down: the test site takes about 2 seconds (#1015). */
+        const val IMAGE_MS = 5_000L
 
         /** The items of 感應卡片: read, checked, not revoked. */
         const val CARD_ITEMS = 3

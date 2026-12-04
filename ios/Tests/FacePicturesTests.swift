@@ -6,11 +6,12 @@ import XCTest
 /// the screen is FacesTests'; through the Worker, CardProofTests'.
 @MainActor
 final class FacePicturesTests: XCTestCase {
-    /// Twelve faces, the last four of them the row; each request waits until it is let go.
+    /// Twelve faces, the first four of them the first category; each request waits until it is let go.
     @MainActor
     private final class Server: FaceBackend {
         static let codes = (1...12).map { "face-\($0)" }
-        static let row = Array(codes.suffix(4))
+        static let first = Array(codes.prefix(4))
+        static let second = Array(codes.suffix(8))
 
         var asked: [String] = []
         var holds = false
@@ -34,7 +35,7 @@ final class FacePicturesTests: XCTestCase {
             let faces = Self.codes.enumerated().map { i, code -> [String: Any] in
                 ["code": code, "name": code, "credit": "島民證明提供", "credit_url": NSNull(), "thumbnail": "/face-img/\(String(format: "%064x", i)).360.png"]
             }
-            return try JSONSerialization.data(withJSONObject: ["faces": faces, "categories": [["code": "popular", "name": "熱門", "faces": Self.codes]], "row": Self.row])
+            return try JSONSerialization.data(withJSONObject: ["faces": faces, "categories": [["code": "popular", "name": "熱門", "faces": Self.first], ["code": "animals", "name": "台灣的動物", "faces": Self.second]]])
         }
 
         func thumbnail(_ path: String) async throws -> Data {
@@ -56,16 +57,16 @@ final class FacePicturesTests: XCTestCase {
         XCTAssertTrue(condition(), what)
     }
 
-    /// Before 你的島民證明: nothing of the card is asked with, and the row's thumbnails only.
-    func testPreparedAreTheListAndTheRow() async throws {
+    /// Before 選一張卡面: nothing of the card is asked with, and the first category's thumbnails only.
+    func testPreparedAreTheListAndTheFirstCategory() async throws {
         let server = Server()
         let pictures = FacePictures(server, clock: Date.init)
         async let first: Void = pictures.prepare()
         async let second: Void = pictures.prepare()
         _ = await (first, second)
-        try await until("the row") { pictures.thumbnails.count == 4 }
+        try await until("the first category") { pictures.thumbnails.count == 4 }
         XCTAssertEqual(server.asked.first, "faces")
-        XCTAssertEqual(server.asked.dropFirst().sorted(), Server.row.map { "thumbnail \($0)" }.sorted(), "each once, none of the others")
+        XCTAssertEqual(server.asked.dropFirst().sorted(), Server.first.map { "thumbnail \($0)" }.sorted(), "each once, none of the others")
     }
 
     func testWhatIsShownLastIsFetchedNextAFewAtATime() async throws {
@@ -76,12 +77,12 @@ final class FacePicturesTests: XCTestCase {
         server.holds = true
         pictures.show(Server.codes)
         try await until("the first") { server.asked.count == FacePictures.atATime }
-        pictures.show(Server.row)
+        pictures.show(Array(Server.codes.suffix(4)))
         try await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertEqual(server.asked.sorted(), Server.codes.prefix(4).map { "thumbnail \($0)" }.sorted(), "no more than these on their way")
         server.letGo()
         try await until("the next") { server.asked.count == 2 * FacePictures.atATime }
-        XCTAssertEqual(server.asked.suffix(4).sorted(), Server.row.map { "thumbnail \($0)" }.sorted())
+        XCTAssertEqual(server.asked.suffix(4).sorted(), Server.codes.suffix(4).map { "thumbnail \($0)" }.sorted())
     }
 
     func testAPreviewIsAskedForOnceAndAgainWhenItDidNotCome() async throws {
@@ -98,17 +99,6 @@ final class FacePicturesTests: XCTestCase {
         await pictures.preview(shortID: "7K2Q9FM4XD", "face-2")
         XCTAssertEqual(pictures.previews["face-2"], Data("face-2".utf8))
         XCTAssertEqual(pictures.previewsLost, [])
-    }
-
-    /// The row's previews before any is pressed: not the card's own face, and none after the server turned one away.
-    func testTheRowIsPreviewedUntilOneIsTurnedAway() async throws {
-        let server = Server()
-        let pictures = FacePictures(server, clock: Date.init)
-        await pictures.loadList()
-        server.asked = []
-        server.failing = ["preview 7K2Q9FM4XD face-11"]
-        await pictures.previewRow(shortID: "7K2Q9FM4XD", besides: "face-9")
-        XCTAssertEqual(server.asked, ["preview 7K2Q9FM4XD face-10", "preview 7K2Q9FM4XD face-11"])
     }
 
     /// The screens left: no picture of the card stays, nor one that comes later.

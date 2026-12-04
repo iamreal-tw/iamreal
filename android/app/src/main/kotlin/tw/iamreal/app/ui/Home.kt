@@ -318,7 +318,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing,
         ) {
             top()
             view.finishedTitle?.let { Title(it, Modifier.comesUp(CardLanding.Words.TITLE, landing).focusRequester(headline).focusable().semantics { heading() }.testTag("home-finished")) }
-            KeptCard(m.copy, kept.account, m.keptImage, view.cardTold, "home-card", landing, whole = view.stale) { outside.open(view.page) }
+            KeptCard(m.copy, kept.account, m.keptPicture, view.cardTold, "home-card", landing, whole = view.stale) { outside.open(view.page) }
             val rest = Modifier.comesUp(CardLanding.Words.REST, landing)
             BasicText(
                 view.checked,
@@ -395,7 +395,7 @@ private fun HomeRowLine(row: HomeRow, onClick: () -> Unit) {
  * while it comes down it is drawn over the whole screen ([LandingCard]), and its place here is kept.
  */
 @Composable
-internal fun KeptCard(c: Copy, account: String, image: ByteArray?, told: String, tag: String, landing: Landing? = null, whole: Boolean = false, onOpen: (() -> Unit)? = null) {
+internal fun KeptCard(c: Copy, account: String, picture: ImageBitmap?, told: String, tag: String, landing: Landing? = null, whole: Boolean = false, onOpen: (() -> Unit)? = null) {
     val place = if (landing == null) Modifier else Modifier.onGloballyPositioned { card -> landing.within?.takeIf { it.isAttached }?.let { landing.place = it.localBoundingBoxOf(card, clipBounds = false) } }
     val tap = Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onOpen) else Modifier).clearAndSetSemantics {
         contentDescription = told
@@ -406,8 +406,7 @@ internal fun KeptCard(c: Copy, account: String, image: ByteArray?, told: String,
         alpha = if (landing?.comesDown == true) 0f else 1f
         compositingStrategy = CompositingStrategy.ModulateAlpha
     }) {
-        val picture = if (whole) remember(image) { image?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } } else null
-        if (picture != null) Image(picture, null, Modifier.fillMaxWidth().aspectRatio(picture.width.toFloat() / picture.height)) else CardPicture(c, account, image)
+        if (whole && picture != null) Image(picture, null, Modifier.fillMaxWidth().aspectRatio(picture.width.toFloat() / picture.height)) else CardPicture(c, account, picture)
     }
 }
 

@@ -160,7 +160,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                 }
             }
         }
-        if (home) m.kept?.let { LandingCard(m.copy, it.account, m.keptImage, landing) }
+        if (home) m.kept?.let { LandingCard(m.copy, it.account, m.keptPicture, landing) }
         m.panel?.let { TapPanel(m, it) }
     }
 }
@@ -541,10 +541,10 @@ private fun HangFromHome(m: Model, outside: Outside) {
     HangDone(c) { m.backFromHangFromHome() }
 }
 
-/** The end of step 6: 完成, whether or not the link is on the profile, which nothing checks (ADR-0003). */
+/** The end of step 6: 完成, whether or not the link is on the profile, which nothing checks (ADR-0003). [waits]: pressed, for the home screen's card. */
 @Composable
-private fun HangDone(c: Copy, onClick: () -> Unit) {
-    Actions { Button(c.say("common.done"), Modifier.fillMaxWidth().testTag("hang-done"), onClick = onClick) }
+private fun HangDone(c: Copy, waits: Boolean = false, onClick: () -> Unit) {
+    Actions { Button(c.say(if (waits) "common.working" else "common.done"), Modifier.fillMaxWidth().testTag("hang-done"), enabled = !waits, onClick = onClick) }
 }
 
 /** The card declares accounts: what it declares and when it last did, "更新島民證明", and the other things to do. */
@@ -837,7 +837,7 @@ private fun Hang(m: Model, outside: Outside) {
     val view = m.messages.done(d, m.single)
     val account = d.accounts.firstOrNull { (platform, _) -> Platforms.of(platform) != null }?.let { Platforms.handle(it.first, it.second) }
     HangWhole(m, outside, view.hangTitle, view.why, view.profiles, view.demoLines, account, view.notes, d.shortId, replaces = m.newCard)
-    HangDone(c) { m.finish() }
+    HangDone(c, waits = m.finishing) { m.finishHanging() }
 }
 
 /**

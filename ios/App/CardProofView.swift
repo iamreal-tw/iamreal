@@ -247,7 +247,7 @@ struct ScreenView: View {
                 }
                 FacesView.Card(faces: faces).frame(maxWidth: FacesView.pageCard).frame(maxWidth: .infinity)
                     .accessibilityAddTraits(screen.place == nil ? .isHeader : [])
-                FacesView.Caption(faces: faces, centred: true)
+                FacesView.Caption(faces: faces)
                 FacesView.Tabs(faces: faces, perform: perform).padding(.top, 6)
             }
             .padding(.horizontal, Theme.gutter.value)

@@ -262,17 +262,9 @@ struct HomeAsk: Equatable {
     var texts: [String] { [question, yes.label, no.label] }
 }
 
-/// "你的島民證明" and the page of faces (design/copy/card-proof.md, 你的島民證明和卡面):
-/// the same parts in two arrangements. The buttons at the bottom are the screen's.
+/// 選一張卡面 of a card proof and the page of faces (design/copy/card-proof.md, 你的島民證明和卡面): the card fixed on top, the
+/// categories, the grid. The buttons at the bottom are the screen's.
 struct FacePicker: Equatable {
-    enum Kind: Equatable {
-        /// In the card proof, after the record: the card, a row of faces, 看全部.
-        case yours
-        /// The page of faces: the card fixed on top, the categories, the grid.
-        case page
-    }
-
-    var kind: Kind
     var title: String
     /// The card as the server drew it, with its face now or the one picked; none until it came.
     var image: Data?
@@ -292,21 +284,14 @@ struct FacePicker: Equatable {
     /// The credit at the end of the caption, and where it leads: the credit is a link then.
     var credit: String?
     var creditURL: URL?
-    /// Under the card: the face was not changed (app_faces.not_changed).
-    var notChanged: String?
-    /// "選一張卡面" and 看全部 above the row (yours); nil without a list.
-    var pick: String?
-    var all: Button?
-    /// 換一張卡面 in place of the row (yours), for a card that had an account before (#1002).
-    var change: Button?
-    /// In place of the row or the grid: the list could not be had.
+    /// In place of the grid: the list could not be had.
     var unavailable: String?
-    /// The categories as tabs (page), and which is chosen.
+    /// The categories as tabs, and which is chosen.
     var categories: [Button]
     var category: Int?
-    /// The faces of the row, or of the category chosen.
+    /// The faces of the category chosen.
     var tiles: [FaceTile]
-    /// The faces of every category, in the order of the tabs: the pages slid between (page).
+    /// The faces of every category, in the order of the tabs: the pages slid between.
     var pages: [[FaceTile]] = []
     /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
     var above: String?
@@ -315,12 +300,9 @@ struct FacePicker: Equatable {
     /// Above the button at the bottom, why the face pressed was not chosen: choosing again takes a card proof
     /// (faces.expired), or the code of any other reason, and the request's ID under it.
     var failed: [String] = []
-    /// 你的島民證明, above its title: what the server recorded is not what step 5 said, or cannot be read.
-    var notes: [Block] = []
-
     var texts: [String] {
-        notes.flatMap(\.texts) + [title] + (caption.map { [$0] } ?? []) + (notChanged.map { [$0] } ?? []) + (pick.map { [$0] } ?? []) + (all.map { [$0.label] } ?? [])
-            + (change.map { [$0.label] } ?? []) + (unavailable.map { [$0] } ?? []) + categories.map(\.label) + tiles.flatMap { [$0.name] + ($0.badge.map { [$0] } ?? []) } + (above.map { [$0] } ?? [])
+        [title] + (caption.map { [$0] } ?? []) + (unavailable.map { [$0] } ?? []) + categories.map(\.label)
+            + tiles.flatMap { [$0.name] + ($0.badge.map { [$0] } ?? []) } + (above.map { [$0] } ?? [])
             + failed
     }
 }
