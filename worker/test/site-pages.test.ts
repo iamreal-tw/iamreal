@@ -808,7 +808,7 @@ describe("for developers", () => {
 });
 
 describe("why a proof", () => {
-  test("every sentence of why.md, in order, then the foot; one post, three threads of comments with one, three and five small cards, three boxes, one button; the drawings hidden from a screen reader; the preview; counted", async () => {
+  test("every sentence of why.md, in order, then the foot; one post, three threads of comments with one, three and five small cards, two boxes, one button; the drawings hidden from a screen reader; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/why");
     const page = await res.text();
@@ -848,9 +848,9 @@ describe("why a proof", () => {
     assert.deepEqual(rows[1], rows[0]);
     assert.deepEqual(rows[2], rows[0]);
     assert.doesNotMatch(figure, /<p class="card-|@/, "the small cards have no words");
-    // Three boxes: now in a solid frame, the two still to come dashed.
+    // Two boxes: now in a solid frame, what is hoped for dashed.
     const boxes = [...main.matchAll(/<div class="tier (now|later)"><p class="when">([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);
-    assert.deepEqual(boxes, [["now", "現在"], ["later", "之後"], ["later", "願景"]]);
+    assert.deepEqual(boxes, [["now", "現在"], ["later", "願景"]]);
     // The one link is the button, to where the navigation bar's goes.
     assert.deepEqual(main.match(/<a\s[^>]*>[^<]*<\/a>/g), ['<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>']);
     // No word the outward words leave out (GLOSSARY.md, 對外), and none of the words the page had before (#713).

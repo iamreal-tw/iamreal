@@ -1,7 +1,7 @@
 // Why a proof (/why): design/copy/why.md, laid out after design/DESIGN.md and
 // design/screens/why-desktop.png, why-phone.png. Two sections: why, with one
 // example post and the question under it; what we can change together, with the same thread of comments drawn three
-// times, the three boxes and the button.
+// times, the two boxes and the button.
 //
 // The page is of the home page's layer (docs/design/principles.md, 首頁和事實頁)
 // but has its own class, why-page, and its own rules in the style sheet: the
@@ -99,7 +99,6 @@ ${THREADS.map((t) => thread(t, faces))}
 </figure>
 <div class="tiers">
 ${tier("now", "現在", "查一個帳號有沒有島民證明", "任何人都能查一個 Threads 帳號有沒有島民證明，以及每一張上次用自然人憑證簽署是幾天前。")}
-${tier("later", "之後", "讓操作行為更容易被檢視", "任何人都能用公開的資料做服務或外掛。")}
 ${tier("later", "願景", "讓網路聲量變得更真實", "我們在意隱私，也在意每一個人的意見。我們希望島民證明能帶來更正向的網路討論環境：就像投票是一人一票，而不是誰講話比較大聲，誰就說了算。")}
 </div>
 <p class="closing"><span class="line">平台不會替我們做這件事。</span><span class="line">我們自己來。</span></p>

@@ -259,7 +259,7 @@ ${cards.some((card) => currentOf(card) !== null) ? html`${bottom(shortId, false)
   }
   return {
     title: titleOf(cards),
-    ...(account === null ? {} : { description: `到 @${account} 的 Threads 個人檔案，看看有沒有這張證明。` }),
+    ...(account === null ? {} : { description: `到 @${account} 的 Threads 個人檔案，看看有沒有這張證明的連結。` }),
     kind: "proof",
     noindex: true,
     content,

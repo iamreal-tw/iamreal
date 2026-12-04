@@ -155,7 +155,7 @@ export const TICK_SVG = new Html(
  */
 export const INTRO = [
   "島民證明是有人用一張自然人憑證自願簽署的證明，表示這個 Threads 帳號是台灣人，並非 Threads 或政府核發的認證。",
-  "一張自然人憑證只能對應一個 Threads 帳號，最多可變更 5 次。",
+  "一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次。",
 ] as const;
 
 /** The five links of the navigation bar (home.md, 導覽列), each the whole title of its page, and its one button. */
