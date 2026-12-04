@@ -135,6 +135,19 @@ jobs:
           name: screens-ios
           path: web/test-output/app/screens-ios
           if-no-files-found: error
+      # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
+      # have made-up cards and accounts only; anyone can download these.
+      - name: What Xcode and macOS wrote about the failure
+        if: failure()
+        run: mkdir -p "$RUNNER_TEMP/ios-failure" && { cp -R ios/build/Logs/Test/*.xcresult "$RUNNER_TEMP/ios-failure/" || true; cp "$HOME"/Library/Logs/DiagnosticReports/IamrealApp*.ips "$RUNNER_TEMP/ios-failure/" || true; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ios-failure
+          path: ${{ runner.temp }}/ios-failure
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
 
   ios-builds:
     runs-on: xcode-27

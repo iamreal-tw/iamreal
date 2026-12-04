@@ -799,6 +799,15 @@ const IOS_CORE_DEVICE: readonly YamlMap[] = [
  */
 const XCODEBUILD = 'xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build';
 const IOS_CHECK_SETUP: readonly YamlMap[] = [step("actions/checkout"), ...cacheSteps("read", IOS_CACHES), OLD_SOURCES_STEP, ...IOS_CORE_SIMULATOR];
+/** The last steps of ios-tests, when one before failed: what Xcode and macOS wrote about it, kept for a week. A test that crashed says where only there. */
+const IOS_FAILURE_STEPS: readonly YamlMap[] = [
+  {
+    name: "What Xcode and macOS wrote about the failure",
+    if: "failure()",
+    run: 'mkdir -p "$RUNNER_TEMP/ios-failure" && { cp -R ios/build/Logs/Test/*.xcresult "$RUNNER_TEMP/ios-failure/" || true; cp "$HOME"/Library/Logs/DiagnosticReports/IamrealApp*.ips "$RUNNER_TEMP/ios-failure/" || true; }',
+  },
+  { uses: uses("actions/upload-artifact"), if: "failure()", with: { name: "ios-failure", path: "${{ runner.temp }}/ios-failure", "if-no-files-found": "ignore", "retention-days": "7", overwrite: "true" } },
+];
 export const IOS_JOBS: Readonly<Record<string, YamlMap>> = {
   [IOS_TESTS_JOB]: {
     "runs-on": IOS_RUNNER,
@@ -809,6 +818,7 @@ export const IOS_JOBS: Readonly<Record<string, YamlMap>> = {
       ...IOS_CHECK_SETUP,
       { name: "Build the app and run its tests in the simulator", "working-directory": "ios", run: `${XCODEBUILD} test` },
       { uses: uses("actions/upload-artifact"), with: screensArtifact("ios") },
+      ...IOS_FAILURE_STEPS,
     ],
   },
   [IOS_BUILDS_JOB]: {
@@ -2310,6 +2320,8 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
           sp("not a map");
           continue;
         }
+        // Two steps run only after a failure, exactly the ones written above; every other step has no if, so none is skipped.
+        if (name === IOS_TESTS_JOB && IOS_FAILURE_STEPS.some((x) => same(s, x))) continue;
         const wrongStep = extra(s, ["name", "uses", "with", "run", "working-directory", "id", "env"]);
         if (wrongStep.length) sp(`keys not allowed: ${wrongStep.join(", ")}`);
         // One step has an id and one an env (#825): the one that restores Gradle's caches, and the one that runs Gradle and is told whether they were restored.

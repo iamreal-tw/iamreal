@@ -694,6 +694,14 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     changes: [(f) => void (f[I] = f[I]!.replace(/\n  ios-builds:\n[\s\S]*?\n(?=  # The check of the two)/, "\n"))],
     problem: /^checks-ios\.yml: the jobs are not exactly ios-tests, ios-builds, ios and the one that comments/,
   },
+  "436 the iOS tests skipped unless something failed before": {
+    changes: [replace(I, "      - name: Build the app and run its tests in the simulator\n", "      - name: Build the app and run its tests in the simulator\n        if: failure()\n")],
+    problem: /^checks-ios\.yml: job ios-tests: step \d+: keys not allowed: if/,
+  },
+  "437 the failure of the iOS tests kept under another name": {
+    changes: [replace(I, "          name: ios-failure\n", "          name: screens-ios\n")],
+    problem: /^checks-ios\.yml: job ios-tests: step \d+: keys not allowed: if/,
+  },
   "431 the iOS check not waiting for the builds": {
     changes: [replace(I, "      - ios-builds\n", "")],
     problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
