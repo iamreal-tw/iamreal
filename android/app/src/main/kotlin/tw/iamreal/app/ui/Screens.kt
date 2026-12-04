@@ -292,9 +292,9 @@ private fun Read(m: Model, outside: Outside) {
         m.readStop?.let { StopNotes(m, it) }
     }
     // "感應卡片" right under the demonstration, where it is seen without scrolling; the list only once it is pressed.
-    val place = readListPlace(m.readButton, m.readBusy)
+    val place = readListPlace(m.readButton, m.readBusy, begun = m.readItems.any { it != ItemState.NONE })
     if (place == ReadList.ABOVE) list()
-    // Too many people before the card was asked for: nothing of the list was begun.
+    // Too many people before the card was asked for, or no connection for 重新輸入 PIN 碼: nothing of the list was begun.
     if (place == ReadList.NONE) {
         m.readMessage?.let { Problem(it) }
         m.readStop?.let { StopNotes(m, it) }
