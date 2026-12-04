@@ -104,6 +104,9 @@ struct SettingsScreen: Equatable {
         var switchAccount: String
         /// Under it, the account it is now.
         var switchAccountNow: String
+        var newCard: String
+        /// Under it, what it is for.
+        var newCardMeans: String
         var withdraw: String
         /// Under it, what it does.
         var withdrawMeans: String
@@ -197,7 +200,7 @@ struct ReminderScreens {
             return UnderWay(title: appCopy("settings.switch_account"), text: appCopy("settings.switch_under_way", ["account": account]))
         case .withdraw:
             return UnderWay(title: appCopy("settings.withdraw", ["account": account]), text: appCopy("settings.withdraw_under_way"))
-        case .get, .update, .face:
+        case .get, .newCard, .update, .face:
             return nil
         }
     }
@@ -211,6 +214,8 @@ struct ReminderScreens {
                 title: appCopy("settings.proof"),
                 switchAccount: appCopy("settings.switch_account"),
                 switchAccountNow: appCopy("settings.switch_account_now", ["account": account]),
+                newCard: appCopy("settings.new_card"),
+                newCardMeans: appCopy("settings.new_card_means"),
                 withdraw: appCopy("settings.withdraw", ["account": account]),
                 withdrawMeans: appCopy("settings.withdraw_means"),
                 forget: appCopy("settings.forget"),

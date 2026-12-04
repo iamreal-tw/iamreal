@@ -6,6 +6,8 @@ import Foundation
 enum Intent: Equatable {
     /// 取得我的島民證明 of the home screen.
     case get
+    /// The same with a new card, from 換了新的自然人憑證 or 這是另一張自然人憑證: the phone keeps the old card's until it is done.
+    case newCard
     /// 更新島民證明 of the home screen.
     case update
     /// 把島民證明改到別的 Threads 帳號 of the settings.
@@ -18,7 +20,7 @@ enum Intent: Equatable {
     /// The account is typed before the PIN: a first island proof, and another account (design/copy/card-proof.md, app：只感應一次).
     var fillsFirst: Bool {
         switch self {
-        case .get, .switchAccount: return true
+        case .get, .newCard, .switchAccount: return true
         case .update, .withdraw, .face: return false
         }
     }
@@ -37,7 +39,7 @@ enum Intent: Equatable {
         // The account as it is.
         case .update, .face: return outcome == .unchanged
         // A card without an account, or the one typed is the one it has.
-        case .get: return outcome != .withdrawn && rows.allSatisfy { $0.current == nil || $0.kind == "refresh" }
+        case .get, .newCard: return outcome != .withdrawn && rows.allSatisfy { $0.current == nil || $0.kind == "refresh" }
         case .switchAccount: return rows.contains { $0.kind == "switch" && $0.current != nil }
         // The card having another account than the one named is not what was pressed.
         case .withdraw: return outcome == .withdrawn && rows.allSatisfy { $0.kind != "withdraw" || $0.current == kept }
@@ -98,7 +100,7 @@ struct Route: Equatable {
     /// signing of another account; the signing alone of the others.
     private var signing: Int {
         switch intent {
-        case .get: return 3
+        case .get, .newCard: return 3
         case .switchAccount: return 2
         case .update, .withdraw, .face: return 1
         }
@@ -116,14 +118,14 @@ struct Route: Equatable {
         if accounts == nil {
             switch intent {
             case .update, .face: return nil
-            case .get, .switchAccount, .withdraw: break
+            case .get, .newCard, .switchAccount, .withdraw: break
             }
         }
         let first = intent.fillsFirst
         // The accounts as the card has them are the step they were typed at, or one more after the signing.
         let accountsStep = first ? signing - 1 : signing + 1
         let confirm = (first || accounts == nil ? signing : accountsStep) + 1
-        let had = self.had ?? accounts.map { $0 != .fill } ?? (intent != .get)
+        let had = self.had ?? accounts.map { $0 != .fill } ?? (intent != .get && intent != .newCard)
         // After the confirmation: choosing a face, where the card had no account; hanging the link, where an account is new to it.
         let after: Int
         switch outcome {
@@ -142,7 +144,7 @@ struct Route: Equatable {
         case .confirm: return Place(step: confirm, of: last)
         case .yours: return Place(step: confirm + 1, of: last)
         case .hang: return Place(step: last, of: last)
-        case .unavailable, .home, .faces, .withdrawn: return nil
+        case .unavailable, .home, .faces, .withdrawn, .newCard, .anotherCard: return nil
         }
     }
 }

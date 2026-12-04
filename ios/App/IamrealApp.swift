@@ -45,6 +45,7 @@ struct IamrealApp: App {
             kept: kept))
         let model = CardProofModel.ofThisBuild(copy: copy, appCopy: appCopy, reminders: reminders, pages: pages, kept: kept)
         pages.startCardProof = { [weak model] in model?.perform(.start($0)) }
+        pages.showNewCard = { [weak model] in model?.perform(.newCard) }
         notifier.snoozed = { [weak model] in await model?.snoozeReminder() }
         notifier.opened = { [weak model, weak pages] in
             pages?.close()

@@ -20,6 +20,8 @@ struct TestBackend {
     /// The card's key: PKCS #1 RSAPrivateKey, DER.
     let privateKey: Data
     let pin: String
+    /// Another card, of the same PIN; `expired`: the certificate it had before.
+    let second: (certificates: [Data], expired: [Data], privateKey: Data)
 
     static func load() throws -> TestBackend {
         // Not a file of the repository: the script writes it for the length of its run.
@@ -29,6 +31,7 @@ struct TestBackend {
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: file) as? [String: Any])
         let time = ISO8601DateFormatter()
         time.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let second = try XCTUnwrap(json["second"] as? [String: Any])
         return TestBackend(
             origin: try XCTUnwrap(URL(string: try XCTUnwrap(json["origin"] as? String))),
             start: try XCTUnwrap(time.date(from: try XCTUnwrap(json["now"] as? String))),
@@ -36,7 +39,11 @@ struct TestBackend {
             certificates: try XCTUnwrap(json["certificates"] as? [String]).map { try XCTUnwrap(Data(base64Encoded: $0)) },
             signing: try XCTUnwrap(json["signing"] as? Int),
             privateKey: try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(json["private_key"] as? String))),
-            pin: try XCTUnwrap(json["pin"] as? String))
+            pin: try XCTUnwrap(json["pin"] as? String),
+            second: (
+                certificates: try XCTUnwrap(second["certificates"] as? [String]).map { try XCTUnwrap(Data(base64Encoded: $0)) },
+                expired: try XCTUnwrap(second["expired"] as? [String]).map { try XCTUnwrap(Data(base64Encoded: $0)) },
+                privateKey: try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(second["private_key"] as? String)))))
     }
 
     /// From now on the Worker's clock shows `time`.

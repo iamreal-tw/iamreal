@@ -91,6 +91,8 @@
     "proof": "這支手機記著的島民證明",
     "switch_account": "把島民證明改到別的 Threads 帳號",
     "switch_account_now": "現在是 {account}",
+    "new_card": "我換了新的自然人憑證",
+    "new_card_means": "用新卡取得一張新的島民證明",
     "withdraw": "停用 {account} 的島民證明",
     "withdraw_means": "在網站上搜尋這個帳號會找不到它，但以前的紀錄仍會公開。",
     "switch_under_way": "現在是 {account}。最後按下確認之前，什麼都不會改變。",

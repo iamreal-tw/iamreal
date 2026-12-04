@@ -16,6 +16,8 @@ struct Screens {
     let host: String
     /// The build has a page in the store that a button can open.
     var storePage = false
+    /// The settings have 我換了新的自然人憑證: an expired certificate says so.
+    var newCardInSettings = false
 
     /// The store the app is updated from, as the copy's `{store}` (design/copy/card-proof.md: App Store on an iPhone).
     static let store = "App Store"
@@ -84,6 +86,34 @@ struct Screens {
             if index == reached, running { return Item(label: label, state: .working, status: copy("common.working")) }
             return Item(label: label, state: .pending, status: "")
         }
+    }
+
+    // Another card than the one of the island proof kept --------------------------------------
+
+    /// 換了新的自然人憑證, from the settings.
+    func newCard() -> Screen {
+        let platform = ["platform": Platform.threads.name]
+        return Screen(step: .newCard, blocks: [
+            .title(copy("app_new_card.title")),
+            .text(copy("app_new_card.intro")),
+            .points([
+                copy("app_new_card.same_account", platform), copy("app_new_card.link", platform),
+                copy("app_new_card.old_stays"), copy("app_new_card.renewed"),
+            ], bold: ""),
+        ], buttons: [Button(label: copy("app_new_card.button"), action: .start(.newCard))], cancel: cancel)
+    }
+
+    /// 這是另一張自然人憑證: an update was signed by a card that never had an island proof. Nothing was sent, and nothing is until
+    /// the confirmation.
+    func anotherCard() -> Screen {
+        Screen(step: .anotherCard, blocks: [
+            .title(copy("app_new_card.another_title")),
+            .text(copy("app_new_card.another_none") + "\n" + copy("app_new_card.another_nothing")),
+            .points([copy("app_new_card.another_new"), copy("app_new_card.another_wrong")], bold: ""),
+        ], buttons: [
+            Button(label: copy("app_new_card.another_change"), action: .pinAgain),
+            Button(label: copy("app_new_card.another_button"), action: .getWithThisCard),
+        ], cancel: cancel)
     }
 
     // The PIN ------------------------------------------------------------------
@@ -310,8 +340,14 @@ struct Screens {
             return Screen(step: .read, blocks: [title, halted(stop, at: list.checked)], buttons: [back, Button(label: copy("progress.retry"), action: .retryCardState)], cancel: cancel)
         case .over(let stop, let reached):
             let why = reached.map { [halted(stop, at: $0)] } ?? message(stop, tap: 1).map(Block.message) + report(stop)
-            return Screen(step: .read, blocks: [title] + why, buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain])
+            return Screen(step: .read, blocks: [title] + why, buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain],
+                          // The settings, which the sentence names, are on the home screen.
+                          cancel: newCardInSettings && Self.isExpired(stop) ? cancel : nil)
         }
+    }
+
+    private static func isExpired(_ stop: Flow.Stop) -> Bool {
+        if case .certificate("expired", _) = stop { return true } else { return false }
     }
 
     /// A sentence that speaks of the card's accounts: by the platforms the app knows; with one, it names it.
@@ -873,8 +909,13 @@ struct Screens {
     /// it. `copied`: the link was copied. Nothing checks that the link is
     /// on the profile (ADR-0003): 完成 goes back to the home screen. `demoPlaying`: the demonstration is playing;
     /// `demoPlayed`: it has played since the screen came up.
-    func hang(_ done: Flow.Done, single: String?, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
+    /// `newCard`: the profile may have the link of the old card's island proof.
+    func hang(_ done: Flow.Done, single: String?, newCard: Bool = false, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         var blocks = hangWhole(done.accounts, shortID: done.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
+        // Right above the link.
+        if newCard, let link = blocks.firstIndex(where: { if case .link = $0 { return true } else { return false } }) {
+            blocks.insert(.text(copy("app_new_card.replace_link")), at: link)
+        }
         // The rare cases: a withdrawn account's link, the other cards that declare an account.
         let withdrew = done.answer.kinds.map { $0.contains { $0.kind == "withdraw" } } ?? done.expected.contains { $0.kind == "withdraw" }
         if withdrew { blocks.append(.small(copy("done.withdrawn_link"))) }
@@ -1058,7 +1099,7 @@ struct Screens {
         case .certificate(let problem, let date):
             let day = date.flatMap(Self.dateOfCertificateTime)
             switch (problem, day) {
-            case ("expired", let day?): return [copy("stops.expired", ["expiry_date": day])]
+            case ("expired", let day?): return [copy("stops.expired", ["expiry_date": day])] + (newCardInSettings ? [copy("app_new_card.expired")] : [])
             case ("not_yet_valid", let day?): return [copy("stops.not_yet_valid", ["valid_from": day])]
             case ("not_citizen_primary", _): return [copy("stops.not_citizen_primary")]
             case ("unsupported_format", _): return [copy("stops.unsupported_format")]

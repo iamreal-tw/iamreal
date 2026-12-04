@@ -31,6 +31,10 @@ struct Screen: Equatable {
         case faces
         /// Every account withdrawn, and the server recorded otherwise than step 5 said.
         case withdrawn
+        /// 換了新的自然人憑證, opened from the settings: what a new card means, and its first island proof.
+        case newCard
+        /// 這是另一張自然人憑證: an update was signed by another card than the one of the island proof kept, and nothing was sent.
+        case anotherCard
     }
 
     var step: Step
@@ -629,6 +633,10 @@ enum Action: Equatable {
     case shareOn(String)
     /// "放到 Threads 個人檔案上" of the home screen: the same screen for the island proof kept.
     case hangKept
+    /// 我換了新的自然人憑證 of the settings: what it means, before its card proof starts.
+    case newCard
+    /// 用這張卡取得島民證明 of 這是另一張自然人憑證: to the confirmation.
+    case getWithThisCard
     /// The system's share sheet, with the sentence and the card's page.
     case share
     /// The page of the account typed on a platform.

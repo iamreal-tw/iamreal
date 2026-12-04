@@ -387,6 +387,182 @@ final class CardProofTests: XCTestCase {
         print("the flow tried: \(during)")
     }
 
+    /// A card that is not the one of the island proof kept: an update it signed is never made public, whatever the card has. On
+    /// to its own island proof only by two buttons, and the one kept stays until that is done.
+    func testAnUpdateSignedByAnotherCardPublishesNothing() async throws {
+        tried = true
+        try await backend.setClock(now)
+        let model = makeModel(keeping: true)
+        while let work = model.work { await work.value }
+        let new = FakeCard(certificates: backend.second.certificates, privateKey: backend.second.privateKey, pin: backend.pin)
+        func at(_ step: Screen.Step, _ place: (Int, Int)? = nil, line: UInt = #line) {
+            XCTAssertEqual(model.screen.step, step, "\(model.screen.texts)", line: line)
+            XCTAssertEqual(model.screen.place, place.map { Route.Place(step: $0.0, of: $0.1) }, line: line)
+        }
+        /// Nothing was sent since the record number `count`, and the phone keeps the island proof it kept.
+        func nothingSent(_ count: Int, _ kept: String?, line: UInt = #line) {
+            XCTAssertEqual(asked.submitted.count, count, line: line)
+            XCTAssertEqual(keptStore.proof?.shortID, kept, line: line)
+            XCTAssertFalse(model.holdsPIN, line: line)
+            XCTAssertEqual(model.pinText, "", line: line)
+        }
+        func sign(with other: FakeCard?) async throws {
+            model.pinText = backend.pin
+            card.nextTapFinds = other
+            try await press("感應卡片，簽署並公開", in: model)
+        }
+        func get(with other: FakeCard?, typing account: String?) async throws {
+            card.nextTapFinds = other
+            try await press("開始感應", in: model)
+            try await press("下一步", in: model)
+            if let account { model.type(account, on: "threads") }
+            try await press("下一步", in: model)
+            model.pinText = backend.pin
+            card.nextTapFinds = other
+            try await press("感應卡片，開始簽署", in: model)
+        }
+
+        try await press("取得我的島民證明", in: model)
+        try await get(with: nil, typing: "alice")
+        try await press("公開島民證明", in: model)
+        try await press("選這張卡面", in: model)
+        for _ in 0..<100 where model.screen.step == .yours { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertFalse(model.screen.texts.contains("個人檔案上有舊的連結的話，請換成這一個。"), "\(model.screen.texts)")
+        try await press("完成", in: model)
+        let old = try XCTUnwrap(keptStore.proof?.shortID)
+        nothingSent(1, old)
+
+        // An expired certificate: no PIN to the card, and the way for a new one.
+        let expired = FakeCard(certificates: backend.second.expired, privateKey: backend.second.privateKey, pin: backend.pin)
+        try await press("更新島民證明", in: model)
+        try await sign(with: expired)
+        at(.read)
+        XCTAssertEqual(expired.pinsReceived, 0)
+        XCTAssertTrue(model.screen.texts.contains("如果換了新卡，請到設定按「我換了新的自然人憑證」。"), "\(model.screen.texts)")
+        await Snapshot.save(model, as: "new-card-expired")
+        nothingSent(1, old)
+        try await press("取消", in: model)
+
+        // The new card, which never had an island proof: stopped, for as long as it takes, and left.
+        let faces = try await HTTPBackend(site: backend.origin, publicFiles: backend.origin).faces()
+        let face = try XCTUnwrap(Self.secondFace(faces))
+        for intent in [Intent.update, .face(face)] {
+            try await start(intent, in: model)
+            try await sign(with: new)
+            at(.anotherCard)
+            if intent == .update {
+                await Snapshot.save(model, as: "new-card-3-another")
+                await Snapshot.small(model, as: "new-card-3-another-se")
+            }
+            nothingSent(1, old)
+            model.seen(.gone)
+            pass(120)
+            model.seen(.front)
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+            at(.anotherCard)
+            nothingSent(1, old)
+            // The wrong card: the sign page again, its PIN typed again, and the screen says what it did.
+            try await press("換一張卡片", in: model)
+            at(.pin)
+            nothingSent(1, old)
+            XCTAssertFalse(model.holdsSignatures)
+            if intent != .update { XCTAssertNotNil(model.screen.underWay) }
+            try await press("取消", in: model)
+            at(.home)
+        }
+        // Held for five minutes: over.
+        try await press("更新島民證明", in: model)
+        try await sign(with: new)
+        at(.anotherCard)
+        pass(CardProofFlow.heldSeconds + 1)
+        model.seen(.front)
+        at(.home)
+        nothingSent(1, old)
+        XCTAssertFalse(model.holdsSignatures)
+        // The wrong card, and then the one kept: updated.
+        try await press("更新島民證明", in: model)
+        try await sign(with: new)
+        try await press("換一張卡片", in: model)
+        try await sign(with: nil)
+        at(.home)
+        nothingSent(2, old)
+
+        // From the settings, given up at the confirmation: the old one stays.
+        model.perform(.newCard)
+        at(.newCard)
+        await Snapshot.save(model, as: "new-card-2-means")
+        await Snapshot.small(model, as: "new-card-2-means-se")
+        try await press("取消", in: model)
+        at(.home)
+        model.perform(.newCard)
+        try await press("用新卡取得島民證明", in: model)
+        at(.card, (1, 6))
+        try await get(with: new, typing: nil)
+        at(.confirm, (4, 6))
+        XCTAssertTrue(model.screen.texts.contains("@alice"), "the account it had, filled in: \(model.screen.texts)")
+        nothingSent(2, old)
+        try await press("取消", in: model)
+        nothingSent(2, old)
+
+        // From the update: the confirmation, which waits; back; and given up.
+        for givenUp in [true, false] {
+            try await press("更新島民證明", in: model)
+            try await sign(with: new)
+            let taps = new.taps
+            try await press("用這張卡取得島民證明", in: model)
+            at(.confirm, (4, 6))
+            if givenUp { await Snapshot.save(model, as: "new-card-4-confirm") }
+            pass(120)
+            try await Task.sleep(nanoseconds: 1_500_000_000)
+            at(.confirm, (4, 6))
+            nothingSent(2, old)
+            try await press("上一步", in: model)
+            at(.anotherCard)
+            try await press("用這張卡取得島民證明", in: model)
+            at(.confirm, (4, 6))
+            nothingSent(2, old)
+            XCTAssertEqual(new.taps, taps, "no other tap")
+            if givenUp {
+                try await press("取消", in: model)
+                at(.home)
+                nothingSent(2, old)
+            }
+        }
+        try await press("公開島民證明", in: model)
+        at(.yours, (5, 6))
+        let its = try XCTUnwrap(keptStore.proof?.shortID)
+        XCTAssertNotEqual(its, old)
+        nothingSent(3, its)
+        for _ in 0..<100 where model.screen.faces?.image == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        try await press("選這張卡面", in: model)
+        for _ in 0..<100 where model.screen.step == .yours { try await Task.sleep(nanoseconds: 50_000_000) }
+        at(.hang, (6, 6))
+        XCTAssertTrue(model.screen.texts.contains("個人檔案上有舊的連結的話，請換成這一個。"), "\(model.screen.texts)")
+        await Snapshot.save(model, as: "new-card-6-hang")
+        try await press("完成", in: model)
+        XCTAssertEqual(keptStore.proof?.account, "alice")
+
+        // Another card that has an island proof, of the same account too: the accounts as that card has them.
+        for intent in [Intent.update, .face(face)] {
+            try await start(intent, in: model)
+            try await sign(with: nil)
+            at(.accounts, model.screen.place.map { ($0.step, $0.of) })
+            nothingSentButPIN(3, its)
+            if intent == .update { await Snapshot.save(model, as: "new-card-has-one") }
+            try await press("取消", in: model)
+            nothingSent(3, its)
+        }
+        func nothingSentButPIN(_ count: Int, _ kept: String?, line: UInt = #line) {
+            XCTAssertEqual(asked.submitted.count, count, line: line)
+            XCTAssertEqual(keptStore.proof?.shortID, kept, line: line)
+        }
+        // The new one as any other day.
+        try await press("更新島民證明", in: model)
+        try await sign(with: new)
+        at(.home)
+        nothingSent(4, its)
+    }
+
     private static func secondFace(_ faces: Data) -> String? {
         ((try? JSONSerialization.jsonObject(with: faces)) as? [String: Any])?["faces"].flatMap { $0 as? [[String: Any]] }?.dropFirst().first?["code"] as? String
     }
@@ -3015,12 +3191,12 @@ final class CardProofTests: XCTestCase {
         switch intent {
         case .get: try await press("取得我的島民證明", in: model)
         case .update: try await press("更新島民證明", in: model)
-        case .switchAccount, .withdraw, .face:
+        case .switchAccount, .withdraw, .face, .newCard:
             model.perform(.start(intent))
             while let work = model.work { await work.value }
             checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
         }
-        XCTAssertEqual(model.screen.step, intent == .get ? .card : intent.fillsFirst ? .accounts : .pin, "\(model.screen.texts)")
+        XCTAssertEqual(model.screen.step, intent == .get || intent == .newCard ? .card : intent.fillsFirst ? .accounts : .pin, "\(model.screen.texts)")
     }
 
     /// To 輸入 PIN 碼: `account` typed where it is typed first. @bob is an account of the document's examples.

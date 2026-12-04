@@ -461,7 +461,7 @@ struct ScreenView: View {
         switch block {
         case .title(let text):
             // Under the steps; with none to count, right where the steps would be.
-            display(text, Theme.sizeTitle, Theme.leadingTitle).padding(.top, !first ? 20 : screen.place == nil && (screen.step == .pin || screen.step == .read) ? 0 : 28)
+            display(text, Theme.sizeTitle, Theme.leadingTitle).padding(.top, !first ? 20 : screen.place == nil && [.pin, .read, .newCard, .anotherCard].contains(screen.step) ? 0 : 28)
         case .heading(let text):
             display(text, Theme.sizeTitle, Theme.leadingTitle).padding(.top, 40)
         case .subheading(let text):
@@ -557,17 +557,23 @@ struct ScreenView: View {
             Parts.linkedSentence(before, link.label, after, small: small) { perform(link.action) }
                 .padding(.top, 12)
         case .points(let points, let bold):
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Theme.spacing(Theme.leadingKicker, Theme.sizeBody) - 2.5 + 10) {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, point in
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
-                        Circle().fill(Theme.ink.color).frame(width: 6, height: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 4 }
-                        Self.emphasised(point, bold).font(Theme.body(Theme.sizeBody))
-                            .lineSpacing(Theme.spacing(Theme.leadingBody, Theme.sizeBody) * 0.8)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    Self.emphasised(point, bold).font(Theme.body(Theme.sizeBody))
+                        .lineSpacing(Theme.spacing(Theme.leadingKicker, Theme.sizeBody) - 2.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 20)
+                        // In the middle of the first line.
+                        .overlay(alignment: .topLeading) {
+                            Text(" ").font(Theme.body(Theme.sizeBody))
+                                .overlay { Circle().fill(Theme.ink.color).frame(width: 6, height: 6) }
+                                .padding(.leading, 3)
+                                .accessibilityHidden(true)
+                        }
                 }
             }
-            .padding(.top, 28)
+            .padding(.top, 20)
         case .question(let question, let answer):
             VStack(spacing: 0) {
                 Divider().overlay(Theme.line.color)

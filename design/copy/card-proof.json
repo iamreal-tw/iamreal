@@ -409,5 +409,23 @@
     "switch_now": "現在是 {account}，要改成哪個帳號？",
     "face_title": "選一張卡面",
     "face_use": "選這張卡面"
+  },
+  "app_new_card": {
+    "title": "換了新的自然人憑證",
+    "intro": "新卡要重新取得一張島民證明。",
+    "same_account": "可以填同一個 {platform} 帳號。島民編號和連結會換成新的。",
+    "link": "取得之後，記得把 {platform} 個人檔案上的連結換掉。",
+    "old_stays": "舊的島民證明會留在證明紀錄裡，無法刪除。它的簽署日期會停住，不用另外停用。",
+    "renewed": "如果只是展期、卡片沒有換，照常更新就好，不用重新取得。",
+    "button": "用新卡取得島民證明",
+    "another_title": "這是另一張自然人憑證",
+    "another_none": "這張卡片還沒有島民證明。",
+    "another_nothing": "剛才沒有公開任何東西。",
+    "another_new": "如果你換了新卡，可以用它取得一張新的島民證明，連結會和原本的不同。",
+    "another_wrong": "如果拿錯卡片，請換成原本那一張再更新。",
+    "another_button": "用這張卡取得島民證明",
+    "another_change": "換一張卡片",
+    "expired": "如果換了新卡，請到設定按「我換了新的自然人憑證」。",
+    "replace_link": "個人檔案上有舊的連結的話，請換成這一個。"
   }
 }

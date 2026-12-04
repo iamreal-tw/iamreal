@@ -76,7 +76,7 @@ final class CardProofModel: ObservableObject {
     var copy: Copy { deps.copy }
 
     private let deps: Dependencies
-    private let screens: Screens
+    private var screens: Screens
     private var flow: CardProofFlow?
     /// The body of GET /api/v1/config, asked for when the app opens.
     private var config: Data?
@@ -150,6 +150,8 @@ final class CardProofModel: ObservableObject {
     private var cardCame = false
     /// What 用自然人憑證簽署 says an update makes public: only that is sent without a confirmation.
     private var published: (account: String, date: String, shortID: String)?
+    /// What the card proof was for before 用這張卡取得島民證明 made it a new card's: 上一步 of its confirmation goes back to that.
+    private var cameFor: Intent?
     private var copied = false
     /// The app was opened from the reminder: step 1 says so until the card proof starts.
     private var fromReminder: FromReminder?
@@ -315,6 +317,11 @@ final class CardProofModel: ObservableObject {
             // Not from a screen that stands in the place of the home screen.
             guard deps.canReadCards(), !version.stops else { return }
             begin(intent)
+        case .newCard:
+            guard work == nil, flow == nil, deps.canReadCards(), !version.stops else { return }
+            reset()
+            screen = screens.newCard()
+        case .getWithThisCard: getWithThisCard()
         case .pinAgain: run { await self.pinAgain() }
         case .back: back()
         case .readFirst: run { await self.readFirst() }
@@ -324,7 +331,7 @@ final class CardProofModel: ObservableObject {
             toCard()
         case .toAccount:
             guard screen.step == .card, work == nil, flow?.cardRead == true else { return }
-            fillFirst(.get, account: typed[Platform.threads.id] ?? "")
+            fillFirst(route?.intent ?? .get, account: typed[Platform.threads.id] ?? "")
         case .toRead: toRead()
         case .readCard: run { await self.readCard() }
         case .confirmCard: run { await self.confirmCard() }
@@ -605,6 +612,10 @@ final class CardProofModel: ObservableObject {
         case .get:
             typed = [Platform.threads.id: account]
             toCard()
+        case .newCard:
+            // Most keep their account: filled in, and can be changed.
+            typed = [Platform.threads.id: account.isEmpty ? deps.kept?.proof?.account ?? "" : account]
+            toCard()
         case .switchAccount: fillFirst(.switchAccount, account: account)
         default: toPIN()
         }
@@ -790,6 +801,9 @@ final class CardProofModel: ObservableObject {
         return screens.card(state, came: cardCame, demoPlaying: sensePlaying, demoPlayed: sensePlayed)
     }
 
+    /// The settings have 我換了新的自然人憑證, and this card proof did not come from there.
+    private var saysNewCard: Bool { deps.kept?.proof != nil && route?.intent != .newCard }
+
     private func toCard() {
         sensePlaying = true
         screen = card(.waiting)
@@ -820,6 +834,7 @@ final class CardProofModel: ObservableObject {
             guard self.flow === flow else { return }
             let stop = error as? CardProofFlow.Stop ?? .state
             if stop == .card(.cancelled) { return screen = card(.waiting) }
+            screens.newCardInSettings = saysNewCard
             // A certificate refused: the card was read, and stopped at its check.
             if reached == 0, case .certificate = stop { reached = 1 }
             screen = card(.halted(stop, reached: reached))
@@ -850,7 +865,7 @@ final class CardProofModel: ObservableObject {
         case .recorded: return screens.recorded(finished.done, single: finished.single) ?? screen
         case .yours: return screens.firstFace(faceState())
         case .hang:
-            return screens.hang(finished.done, single: finished.single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
+            return screens.hang(finished.done, single: finished.single, newCard: route?.intent == .newCard, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         case .withdrawn:
             return screens.withdrawn(finished.done, single: finished.single)
         }
@@ -932,6 +947,7 @@ final class CardProofModel: ObservableObject {
         reached = 0
         cardCame = false
         published = nil
+        cameFor = nil
         permit = nil
         choosing = nil
         previewed = nil
@@ -1010,12 +1026,19 @@ final class CardProofModel: ObservableObject {
             screen = status.map { accounts($0) } ?? accountsBefore()
         case .accounts:
             // The account of a first island proof, typed after its card was read: the card again.
-            guard beforePIN, route?.intent == .get, let flow, flow.cardRead else { return }
+            guard beforePIN, route?.intent != .switchAccount, let flow, flow.cardRead else { return }
             screen = card(.read(flow.maskedName))
         case .confirm:
             guard let status, (try? flow?.back()) != nil else { return }
             consequence = nil
             route?.outcome = nil
+            // To 這是另一張自然人憑證, where this one came from.
+            if let cameFor {
+                route = Route(cameFor)
+                self.cameFor = nil
+                screen = screens.anotherCard()
+                return
+            }
             // The accounts as the card has them, its field as it was typed: from here on a screen of this card proof.
             if route?.accounts == nil { route?.accounts = Self.declares(status) ? .declared : .fill }
             screen = accounts(status)
@@ -1155,7 +1178,7 @@ final class CardProofModel: ObservableObject {
         let threads = Platform.threads
         guard status == nil else { return .list }
         switch route?.intent {
-        case .get, .switchAccount:
+        case .get, .newCard, .switchAccount:
             return .declares(Platform.handle(threads.id, threads.tidy(typed[threads.id] ?? "")))
         case .withdraw:
             return deps.kept?.proof.map { .withdraws(Platform.handle($0.platform, $0.account)) } ?? .list
@@ -1261,6 +1284,7 @@ final class CardProofModel: ObservableObject {
     /// The tap of 感應卡片, or what comes before and after it, stopped: where that is said, and the way on
     /// (card-proof.md, app：只感應一次).
     private func readStopped(_ stop: CardProofFlow.Stop) {
+        screens.newCardInSettings = saysNewCard
         let why = screens.message(stop, tap: 1)
         switch stop {
         case .pinRefused, .heldTooLong:
@@ -1306,7 +1330,7 @@ final class CardProofModel: ObservableObject {
     /// withdrawal; the one the phone remembers for an update.
     private func listBefore() -> [String: String] {
         switch route?.intent {
-        case .get, .switchAccount: return typed
+        case .get, .newCard, .switchAccount: return typed
         case .update, .face: return deps.kept?.proof.map { [$0.platform: $0.account] } ?? [:]
         case .withdraw, nil: return [:]
         }
@@ -1369,6 +1393,15 @@ final class CardProofModel: ObservableObject {
         self.status = status
         route?.had = status.rows.contains { $0.current != nil }
         openAccounts(status)
+        if signedByNewCard(signed) {
+            // No tap follows with this PIN, and nothing the screen said is to be sent any more.
+            published = nil
+            typed = listBefore()
+            flow?.pinDone()
+            dropField()
+            screen = screens.anotherCard()
+            return
+        }
         guard let consequence = signed.consequence, signed.sameList, !status.dailyLimit,
               route?.intent.isWhatWasPressed(consequence, kept: deps.kept?.proof?.account) == true
         else {
@@ -1394,6 +1427,32 @@ final class CardProofModel: ObservableObject {
         route?.direct = true
         Task { await pictures.prepare() }
         await proveAndSubmit()
+    }
+
+    /// An update, or one for another face, signed by another card than the one of the island proof kept, which never had one
+    /// itself: likely the cardholder's new card, or the wrong one.
+    private func signedByNewCard(_ signed: CardProofFlow.Signed) -> Bool {
+        switch route?.intent {
+        case .update, .face: break
+        default: return false
+        }
+        guard let kept = deps.kept?.proof, signed.consequence != nil, signed.sameList else { return false }
+        return signed.status.shortID != kept.shortID && signed.status.lastCardProof == nil && !signed.status.dailyLimit && !Self.declares(signed.status)
+    }
+
+    /// 用這張卡取得島民證明: the confirmation of the list this card signed, and from there as its first island proof.
+    private func getWithThisCard() {
+        guard screen.step == .anotherCard, work == nil, let flow, let status, let intent = route?.intent else { return }
+        do {
+            consequence = try flow.choose(typed)
+        } catch {
+            return endOnHome(error as? CardProofFlow.Stop ?? .state)
+        }
+        guard !flow.needsTap else { return goHome() }
+        cameFor = intent
+        route = Route(.newCard)
+        route?.had = Self.declares(status)
+        toConfirmation()
     }
 
     /// The confirmation is next, and no tap follows: the PIN goes now, in
