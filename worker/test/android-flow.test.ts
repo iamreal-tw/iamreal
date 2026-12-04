@@ -87,6 +87,11 @@ test("flow.ts --all-of: passes with a done.json of each part, as the artifacts a
     writeFileSync(join(of, "done.json"), JSON.stringify(d));
   }
   assert.equal(all(), 0);
+  // The system gave up the app's window once in two parts: said, as a run of the whole flow would, and the flow has passed.
+  for (const d of passed().slice(0, 2)) writeFileSync(join(dir, `android-flow-${d.part}`, "test-output", `part-${d.part}`, "done.json"), JSON.stringify({ ...d, lostWindows: 1 }));
+  const warned = spawnSync(process.execPath, ["--experimental-strip-types", join(REPO, "android", "test", "flow.ts"), "--all-of", dir], { encoding: "utf8" });
+  assert.equal(warned.status, 0);
+  assert.match(warned.stdout, /^warning: the system gave up the app's window 2 times in all the parts/m);
   rmSync(join(dir, "android-flow-4"), { recursive: true });
   assert.equal(all(), 1);
 });
