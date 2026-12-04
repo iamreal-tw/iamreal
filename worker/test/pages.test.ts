@@ -803,7 +803,7 @@ describe("the home page", () => {
 });
 
 describe("every page", () => {
-  test("the production log: no mark of a test log, and noindex only on the pages that name an account; the pages are otherwise the same", async () => {
+  test("the production log: no mark of a test log, and noindex only on the pages under /p/ and /threads/; the pages are otherwise the same", async () => {
     await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:alice")], { kind: "production" });
     for (const path of ["/", `/p/${CARD_A}`, "/p/7K2Q9FM4XE", "/threads/@alice", "/threads/@a-b", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/how", "/hang", `/hang/${CARD_A}`]) {
       const { page } = await getPage(worker, path, { test: false });

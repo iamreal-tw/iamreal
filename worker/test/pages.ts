@@ -289,8 +289,8 @@ export const FEEDBACK_SCRIPT = '<script src="/feedback.js" defer></script>';
 /** How the timeline of the demonstration starts in that page: data, which a browser does not run. */
 export const DEMO_DATA = '<script type="application/json" id="hang-timeline">';
 
-/** The paths of the pages that name someone's account: not to be indexed on any site (design/copy/proof-page.md, 搜尋引擎). */
-export const NAMES_AN_ACCOUNT = /^\/(?:p\/|threads\/@)/;
+/** The paths of the pages of a card and of the lookup of an account: not to be indexed on any site (design/copy/proof-page.md, 搜尋引擎). */
+export const NOT_INDEXED = /^\/(?:p\/|threads\/@)/;
 
 /**
  * Requests a page and checks what every page of the visitors must be: the
@@ -304,7 +304,7 @@ export const NAMES_AN_ACCOUNT = /^\/(?:p\/|threads\/@)/;
  * preview's one image if the page has a link preview (`previewImageMeta`);
  * the navigation bar and the foot; and, on a test log, the mark with the date it was
  * last cleared on, above everything else, and `noindex`, which the pages of
- * `NAMES_AN_ACCOUNT` have on the production log's too. Returns the status and
+ * `NOT_INDEXED` have on the production log's too. Returns the status and
  * the body.
  */
 export async function getPage(worker: TestWorker, path: string, expect: { test?: boolean; cache?: string } = {}): Promise<{ status: number; page: string; res: Response }> {
@@ -357,7 +357,7 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   const frame = page.includes("<main>") ? page.slice(0, page.indexOf("<main>")) + page.slice(page.indexOf("</main>")) : page;
   assert.equal(frame.includes("測試的證明紀錄"), test, `${path}: says 測試的證明紀錄 outside its own text`);
   // On the production log's site, only the pages under /p/ and /threads/ ask not to be indexed (proof-page.md, 搜尋引擎).
-  assert.equal(page.includes('<meta name="robots" content="noindex">'), test || NAMES_AN_ACCOUNT.test(path), `${path}: noindex in the page`);
+  assert.equal(page.includes('<meta name="robots" content="noindex">'), test || NOT_INDEXED.test(path), `${path}: noindex in the page`);
   if (test) {
     assert.ok(page.includes(mark), `${path}: the mark of the test log, with the date`);
     assert.ok(page.indexOf(mark) < page.indexOf("<main>"), `${path}: the mark is above everything else`);
