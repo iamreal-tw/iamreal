@@ -99,8 +99,8 @@ function chunksOf(file: Uint8Array): string[] {
   assert.equal(at, b.length, "nothing after the last chunk");
   return types;
 }
-const READ = "每個字和它後面的圖，對比都達到 3 以上，字讀得清楚。";
-const NOT_READ = "有字讀不清楚";
+const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到 3 以上。";
+const NOT_READ = "下列的字或記號不清楚";
 
 describe("a work", () => {
   test("uploaded by an approved account: its page says its words can be read and shows the two cards, each the one the back end draws", async () => {
@@ -119,7 +119,7 @@ describe("a work", () => {
     }
     // The designer's page lists it, with its thumbnail.
     const desk = await (await get("/", alice)).text();
-    assert.ok(desk.includes("還沒上架的作品：1 件，最多 10 件。") && desk.includes(`href="${path}"`) && desk.includes("草稿，字讀得清楚"));
+    assert.ok(desk.includes("還沒上架的作品：1 件，最多 10 件。") && desk.includes(`href="${path}"`) && desk.includes("草稿，字和記號都清楚"));
     await bytesOf(await get(`${path}/thumbnail.png`, alice));
   });
 
@@ -146,7 +146,7 @@ describe("a work", () => {
       if (r === 0xbf && g === 0x21 && b === 0x50 && plain.rgb[i] !== r) red++;
     }
     assert.ok(red > 500, `a frame of the red of design/tokens.json: ${red} pixels`);
-    assert.ok((await (await get("/", alice)).text()).includes("草稿，有字讀不清楚"));
+    assert.ok((await (await get("/", alice)).text()).includes("草稿，有字或記號不清楚"));
   });
 
   test("other words, or other shade: the check and the card follow; a name and subjects are kept as they are", async () => {
@@ -363,7 +363,7 @@ describe("how many", () => {
     await studio.fillWorks(WORKS_MOST_ALL);
     const res = await upload("/works", dark, alice);
     assert.equal(res.status, 503);
-    assert.ok((await res.text()).includes(WORK_PROBLEMS.studio_full));
+    assert.match(await res.text(), /空間已經滿了，目前無法上傳新的作品。請寫信到<a href="https:\/\/[a-z.]+\/privacy">隱私權說明<\/a>/);
     assert.equal((await upload(`${path}/picture`, light, alice)).status, 303);
     assert.equal((await post(`${path}/delete`, { confirm: "yes" }, alice)).status, 303);
     await add(alice, dark);

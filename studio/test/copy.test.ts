@@ -75,21 +75,21 @@ test("the page of an account that is approved is the copy file's, with its works
 
 test("the page of a work is the copy file's, and what is wrong with it is the copy file's line for each block", () => {
   assert.equal(textOf(workPage(SETTING, work())), bar() + shown(block(COPY, "一件作品")));
-  assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes(`${SETTING.host}還沒有名稱的作品每個字`));
+  assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes(`${SETTING.host}還沒有名稱的作品卡上的字和記號都清楚`));
   const [intro, line, what] = block(COPY, "一件作品", 1);
   assert.equal(line, FAINT);
   assert.ok(textOf(workPage(SETTING, work({ shade: false }, { signed: 2.4199 }))).includes(intro! + line! + what!));
   // The shade is named only where it can still be laid.
   assert.ok(textOf(workPage(SETTING, work({}, { signed: 2.4199 }))).includes(intro! + line! + what!.replace("、加上漸層", "")));
   // The other blocks' names, in the order they are listed; and of ink words the other way round.
-  const others = block(COPY, "一件作品", 2);
+  const others = block(COPY, "一件作品", 2).map((name) => shown([name]));
   const all = textOf(workPage(SETTING, work({ ink: "dark" }, Object.fromEntries(WORD_BLOCKS.map((b) => [b, 1.5])))));
-  assert.deepEqual([...all.matchAll(/。?([^。：]+)後面的圖太暗，墨色的(字|記號)讀不清楚（對比 1\.50，要 3 以上）/g)].map((m) => m[1]), others);
-  assert.ok(all.includes("左上角的記號後面的圖太暗，墨色的記號讀不清楚"));
+  assert.deepEqual([...all.matchAll(/。?([^。：]+)後面的圖太暗，墨色的(?:字讀|記號看)不清楚（對比 1\.50，要 3 以上）/g)].map((m) => m[1]), others);
+  assert.ok(all.includes("左上角的記號後面的圖太暗，墨色的記號看不清楚"));
 });
 
 test("what is wrong with an upload is the copy file's list, each line once", () => {
-  assert.deepEqual(Object.values(WORK_PROBLEMS), block(COPY, "作品的錯誤訊息"));
+  assert.deepEqual(Object.values(WORK_PROBLEMS), block(COPY, "作品的錯誤訊息").map((line) => line.replace("[隱私權說明](網址)", "隱私權說明")));
   assert.ok(textOf(deskPage(SETTING, ALICE, [], "studio_full")).includes(WORK_PROBLEMS.studio_full));
   assert.ok(textOf(workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
 });
