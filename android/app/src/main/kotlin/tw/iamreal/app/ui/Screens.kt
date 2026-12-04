@@ -329,7 +329,7 @@ private fun Pin(m: Model) {
         if (m.offersOtherCard) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Small(c.say("app_pin.other_card"))
-                TextButton(c.say("app_pin.change_card")) { m.changeCard() }
+                TextButton(c.say("app_pin.change_card"), enabled = !busy) { m.changeCard() }
             }
         }
     }

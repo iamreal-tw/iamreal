@@ -126,10 +126,13 @@ class InterruptionsViewTest {
 
     @Test
     fun `換一張卡片 is there at the second tap, until the card signed or the card proof is over`() {
-        assertEquals(true, offersOtherCard(thirdTap = false, retry = false, ended = false))
-        assertEquals(false, offersOtherCard(thirdTap = true, retry = false, ended = false))
-        assertEquals(false, offersOtherCard(thirdTap = false, retry = true, ended = false))
-        assertEquals(false, offersOtherCard(thirdTap = false, retry = false, ended = true))
+        assertEquals(true, offersOtherCard(thirdTap = false, busy = null, retry = false, ended = false))
+        // The tap under way: there, and shut. The card signed, and its state asked for: gone.
+        assertEquals(true, offersOtherCard(thirdTap = false, busy = "", retry = false, ended = false))
+        assertEquals(false, offersOtherCard(thirdTap = false, busy = copy.say("app_pin.signed"), retry = false, ended = false))
+        assertEquals(false, offersOtherCard(thirdTap = true, busy = null, retry = false, ended = false))
+        assertEquals(false, offersOtherCard(thirdTap = false, busy = null, retry = true, ended = false))
+        assertEquals(false, offersOtherCard(thirdTap = false, busy = null, retry = false, ended = true))
     }
 
     @Test
