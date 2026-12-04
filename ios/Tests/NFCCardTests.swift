@@ -68,18 +68,7 @@ final class NFCCardTests: XCTestCase {
         XCTAssertTrue(document.contains("| 感應沒有完成 | \(failed) |"))
     }
 
-    func testATapThatReadTheCertificatesClosesThePanelAsDone() async throws {
-        let panel = Panel(card: try SimulatedGpkiCard())
-        let read = try await card(over: panel).tap(.readCertificates) { try await $0.certificates() }
-        XCTAssertEqual(read.count, 2)
-        XCTAssertEqual(panel.told, [
-            .wait(copy("app_panel.iphone_wait")),
-            .say(copy("app_panel.reading")),
-            .finish(copy("app_panel.read")),
-        ])
-    }
-
-    /// Given up by the app, the PIN's five minutes over (issue #947): the panel closes as a failure, before a card came and
+    /// Given up by the app, which was left (issue #947): the panel closes as a failure, before a card came and
     /// with one there, and the tap is over.
     func testATapBrokenOffByTheAppClosesThePanel() async throws {
         for there in [false, true] {
@@ -88,7 +77,7 @@ final class NFCCardTests: XCTestCase {
             let card = card(over: panel)
             var began = false
             let tap = Task {
-                try await card.tap(.sign) { _ in
+                try await card.tap { _ in
                     began = true
                     try? await Task.sleep(nanoseconds: 60_000_000_000)
                     throw CardFailure.dropped(.notSent)
@@ -101,15 +90,16 @@ final class NFCCardTests: XCTestCase {
             XCTAssertTrue(panel.told.contains(.fail(failed)), "there: \(there): \(panel.told)")
             XCTAssertFalse(panel.told.contains(.finish(copy("app_panel.signed"))))
             // Another tap can begin.
-            _ = try await self.card(over: Panel(card: try SimulatedGpkiCard())).tap(.readCertificates) { try await $0.certificates() }
+            _ = try await self.card(over: Panel(card: try SimulatedGpkiCard())).tap { try await $0.certificates() }
         }
     }
 
-    func testATapThatSignedClosesThePanelAsDone() async throws {
+    func testATapThatReadTheCertificatesAndSignedClosesThePanelAsDone() async throws {
         let panel = Panel(card: try SimulatedGpkiCard())
         let message = self.message
-        let signature = try await card(over: panel).tap(.sign) { try await $0.sign(message, pin: PIN("123456")) }
-        XCTAssertEqual(signature.count, 256)
+        let (read, signatures) = try await card(over: panel).tap { (try await $0.certificates(), try await $0.signTwo(message, message, pin: PIN("123456"))) }
+        XCTAssertEqual(read.count, 2)
+        XCTAssertEqual([signatures.0.count, signatures.1.count], [256, 256])
         XCTAssertEqual(panel.told, [
             .wait(copy("app_panel.iphone_wait")),
             .say(copy("app_panel.signing")),
@@ -121,7 +111,7 @@ final class NFCCardTests: XCTestCase {
     func testAWrongPINClosesThePanelAsAFailure() async throws {
         let panel = Panel(card: try SimulatedGpkiCard())
         let message = self.message
-        let why = await stopped { _ = try await self.card(over: panel).tap(.sign) { try await $0.sign(message, pin: PIN("654321")) } }
+        let why = await stopped { _ = try await self.card(over: panel).tap { try await $0.sign(message, pin: PIN("654321")) } }
         XCTAssertEqual(why, .pinIncorrect)
         XCTAssertEqual(Array(panel.told.dropFirst(2)), [.fail(failed)])
     }
@@ -146,13 +136,11 @@ final class NFCCardTests: XCTestCase {
             (NFCReaderError(.readerErrorUnsupportedFeature), .failed(code: "nfc")),
             (Other(), .failed(code: "nfc")),
         ]
-        for purpose in [TapPurpose.readCertificates, .sign] {
-            for (thrown, expected) in stops {
-                let panel = Panel(card: try SimulatedGpkiCard())
-                let why = await stopped { try await self.card(over: panel).tap(purpose) { _ in throw thrown } }
-                XCTAssertEqual(why, expected, "\(thrown)")
-                XCTAssertEqual(Array(panel.told.dropFirst(2)), [.fail(failed)], "\(thrown)")
-            }
+        for (thrown, expected) in stops {
+            let panel = Panel(card: try SimulatedGpkiCard())
+            let why = await stopped { try await self.card(over: panel).tap { _ in throw thrown } }
+            XCTAssertEqual(why, expected, "\(thrown)")
+            XCTAssertEqual(Array(panel.told.dropFirst(2)), [.fail(failed)], "\(thrown)")
         }
     }
 
@@ -160,13 +148,13 @@ final class NFCCardTests: XCTestCase {
     func testATapCancelledOnThePanelIsNotClosedAgain() async throws {
         let panel = Panel(card: try SimulatedGpkiCard())
         let why = await stopped {
-            try await self.card(over: panel).tap(.readCertificates) { _ in
+            try await self.card(over: panel).tap { _ in
                 panel.cancelled = true
                 throw NFCReaderError(.readerTransceiveErrorSessionInvalidated)
             }
         }
         XCTAssertEqual(why, .cancelled)
-        XCTAssertEqual(panel.told.count, 2, "waiting and reading, and nothing after: \(panel.told)")
+        XCTAssertEqual(panel.told.count, 2, "waiting and signing, and nothing after: \(panel.told)")
     }
 
     /// Cancelled on the panel after the PIN went to the card: a dropped
@@ -176,7 +164,7 @@ final class NFCCardTests: XCTestCase {
         let panel = Panel(card: try SimulatedGpkiCard())
         let message = self.message
         let why = await stopped {
-            try await self.card(over: panel).tap(.sign) { connection in
+            try await self.card(over: panel).tap { connection in
                 _ = try? await connection.sign(message, pin: PIN("654321"))
                 panel.cancelled = true
                 throw NFCReaderError(.readerTransceiveErrorSessionInvalidated)
@@ -189,7 +177,7 @@ final class NFCCardTests: XCTestCase {
     /// No card came: the system closed the panel, and the app closes nothing.
     func testAPanelThatClosedWithoutACardIsNotClosedAgain() async throws {
         let panel = Panel(card: nil)
-        let why = await stopped { try await self.card(over: panel).tap(.readCertificates) { _ in } }
+        let why = await stopped { try await self.card(over: panel).tap { _ in } }
         XCTAssertEqual(why, .noTap)
         XCTAssertEqual(panel.told, [.wait(copy("app_panel.iphone_wait"))])
     }
@@ -197,7 +185,7 @@ final class NFCCardTests: XCTestCase {
     /// A phone that cannot read a card now opens no panel.
     func testNoPanelWhenReadingIsNotAvailable() async throws {
         let panel = Panel(card: try SimulatedGpkiCard())
-        let why = await stopped { try await self.card(over: panel, available: false).tap(.readCertificates) { _ in } }
+        let why = await stopped { try await self.card(over: panel, available: false).tap { _ in } }
         XCTAssertEqual(why, .noTap)
         XCTAssertEqual(panel.told, [])
     }

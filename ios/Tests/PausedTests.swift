@@ -4,7 +4,7 @@ import XCTest
 
 /// The maintainer stopped taking card proofs (docs/api/card-proof.md,
 /// `paused`; #394): step 1 says so in place of common.next; a `config` that
-/// says so on the way stops step 2 before the card is read; `challenges`
+/// says so on the way stops the start before a PIN is asked for; `challenges`
 /// and `records` answered `paused` stop with stops.paused and only a new
 /// card proof. Against a fake back end: its `config` says `paused` or not,
 /// and its `challenges` and `records` answer `paused`, as the Worker does
@@ -111,43 +111,67 @@ final class PausedTests: XCTestCase {
         XCTAssertEqual(backend.configs, 2)
     }
 
-    func testConfigSaysSoOnTheWayStepTwoStopsBeforeTheCard() async throws {
+    func testConfigSaysSoOnTheWayTheStartStops() async throws {
         let backend = PausedBackend(paused: true)
         // The start's config said nothing of it yet: stopped since.
         backend.pausedAtStart = false
         let model = model(backend)
-        // Step 1 did not hear it yet (the config had not answered): step 2's first item stops.
+        // Step 1 did not hear it yet (the config had not answered): the start stops there.
         model.perform(.start(.get))
         await model.work?.value
+        XCTAssertEqual(model.screen.step, .home)
+        XCTAssertTrue(says(model.screen, copy("before.paused")))
+        XCTAssertEqual(model.screen.buttons, [])
+        XCTAssertEqual(model.screen.warnings, [], "said once, in place of the button")
+        // Once resumed, and the app in front again, a card proof starts.
+        backend.paused = false
+        model.cameBack()
+        try await until("common.next again") { model.screen.buttons.map(\.action) == [.start(.get)] }
+        model.perform(.start(.get))
+        await model.work?.value
+        XCTAssertEqual(model.screen.step, .accounts)
+    }
+
+    /// Stopped since the start: the challenge of the tap says so, and the PIN is gone. 回到開頭 only.
+    func testChallengesAnsweredPausedEndsTheCardProofBeforeTheTap() async throws {
+        let model = model(PausedBackend(paused: false))
+        model.perform(.start(.update))
+        await model.work?.value
+        XCTAssertEqual(model.screen.step, .pin)
+        model.pinText = "123456"
+        model.perform(.toRead)
         model.perform(.readCard)
         await model.work?.value
         XCTAssertEqual(model.screen.step, .read)
-        XCTAssertEqual(why(model.screen), [copy("stops.paused")], "under 連上島民證明的伺服器, before the card (no app_stops.no_tap)")
-        XCTAssertEqual(model.screen.buttons, [Button(label: copy("app_read.restart"), action: .readAgain)], "a new card proof, not the tap again")
-        // Back at step 1, it says so; once resumed, a card proof asks again and goes on to the card.
-        model.perform(.back)
-        try await until("step 1 says card proofs are stopped") { says(model.screen, copy("before.paused")) }
-        let asked = backend.configs
-        backend.paused = false
-        model.perform(.readAgain)
-        model.perform(.readCard)
-        await model.work?.value
-        // The kept answer said paused: asked again at once, and the card proof goes on to the card (none comes here).
-        XCTAssertEqual(backend.configs, asked + 1)
-        XCTAssertEqual(why(model.screen), [copy("app_stops.no_tap", ["spot": copy("app_read.spot_iphone")])])
+        XCTAssertEqual(why(model.screen), [copy("stops.paused"), copy("stops.request_id", ["request_id": "0123456789abcdef"])], "not app_stops.no_tap: no panel")
+        XCTAssertEqual(model.screen.buttons, [Button(label: copy("accounts.restart"), action: .restart)])
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertEqual(model.pinText, "")
+    }
+
+    /// 重新輸入 PIN 碼 while card proofs are stopped: said on the same screen, with 回到開頭 in place of the button.
+    func testAnotherCardProofThatCannotBeginSaysSoWhereItsButtonIs() {
+        let stop = Flow.Stop.server(BackendFailure(code: "paused", requestID: nil))
+        for screen in [screens.read(.over(stop, reached: nil)), screens.progressOver(stop)] {
+            XCTAssertTrue(says(screen, copy("stops.paused")))
+            XCTAssertEqual(screen.buttons, [Button(label: copy("accounts.restart"), action: .restart)])
+        }
+        let other = Flow.Stop.server(BackendFailure(code: "network", requestID: nil))
+        for screen in [screens.read(.over(other, reached: nil)), screens.progressOver(other)] {
+            XCTAssertTrue(says(screen, copy("stops.server_unreadable", ["code": "network"])))
+            XCTAssertEqual(screen.buttons, [Button(label: copy("app_read.pin_again"), action: .pinAgain)])
+        }
     }
 
     func testChallengesOrRecordsAnsweredPausedOnlyANewCardProof() {
         let stop = Flow.Stop.server(BackendFailure(code: "paused", requestID: "0123456789abcdef"))
-        // challenges: on 輸入 PIN 碼, before the card signs; records: under 送出. Only 回到開頭: not progress.retry, it would be paused again.
+        // challenges: on 感應卡片, before the tap; records: under 送出. Only 回到開頭: not progress.retry, it would be paused again.
         let said = [copy("stops.paused"), copy("stops.request_id", ["request_id": "0123456789abcdef"])]
         let start = [Button(label: copy("accounts.restart"), action: .restart)]
-        let pin = screens.pin(name: "王小明", state: .stopped(screens.message(stop, tap: 2)), stop: stop)
-        XCTAssertEqual(pin.blocks.compactMap { if case .message(let text) = $0 { return text } else { return nil } }, said)
-        XCTAssertEqual(pin.buttons, start)
-        let sending = screens.progress(reached: 1, stop: stop, submitFailed: false)
-        XCTAssertEqual(why(sending), said)
-        XCTAssertEqual(sending.buttons, start)
+        for screen in [screens.read(.over(stop, reached: 0)), screens.progress(reached: 1, stop: stop, submitFailed: false)] {
+            XCTAssertEqual(why(screen), said)
+            XCTAssertEqual(screen.buttons, start)
+        }
     }
 
     private func copy(_ key: String, _ values: [String: String] = [:]) -> String { sentences(key, values) }

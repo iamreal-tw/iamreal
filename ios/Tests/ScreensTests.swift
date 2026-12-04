@@ -96,9 +96,9 @@ final class ScreensTests: XCTestCase {
         return [
             ("app-home-intro-phone", screens.home(nil, Self.homeState())),
             // The demonstration at rest: the card in place behind the top of the phone.
-            ("card-proof-app-2-read-iphone-phone", screens.read(reached: 0, running: false, stop: nil, demoPlayed: true)),
+            ("card-proof-app-2-read-iphone-phone", screens.read(.waiting, demoPlayed: true)),
             ("card-proof-app-4-accounts-phone", screens.accountsBefore(switching: false, typed: ["threads": "alice"], errors: [:])),
-            ("card-proof-app-3-pin-phone", screens.pin(name: "王小明", state: .waiting([]))),
+            ("card-proof-app-3-pin-phone", screens.pin(state: .waiting([]))),
             ("card-proof-app-5-confirm-phone", screens.confirm(newCard, consequence)),
             ("card-proof-app-5-progress-phone", screens.progress(reached: 0, stop: nil)),
             ("card-proof-app-6-hang-phone", screens.hang(done, single: "Threads", copied: false)),
@@ -148,7 +148,9 @@ final class ScreensTests: XCTestCase {
         XCTAssertNotEqual(screens.accounts(limit, typed: [:], errors: [:], message: nil).page, screens.hangFromLimit(limit, copied: false).page)
         XCTAssertEqual(screens.hangFromLimit(limit, copied: true).page, screens.hangFromLimit(limit, copied: false).page)
         // Step 3 while the card signs.
-        XCTAssertEqual(screens.pin(name: "王小明", state: .waiting(["x"])).page, screens.pin(name: "王小明", state: .waiting([])).page)
+        XCTAssertEqual(screens.pin(state: .waiting(["x"])).page, screens.pin(state: .waiting([])).page)
+        // 感應卡片, whatever it comes to.
+        XCTAssertEqual(Set([.waiting, .running(reached: 0), .running(reached: 2), .tapAgain(.card(.noTap)), .over(.card(.locked), reached: 0)].map { screens.read($0).page }).count, 1)
         // When the card declares no account the app knows, switching shows what the card declares: that page.
         let elsewhere = Flow.CardStatus(
             shortID: "7K2Q9FM4XD", lastCardProof: "2026-11-04", daysSince: 12, dailyLimit: false, recordsPerDay: 3, knownPlatforms: ["threads"],
@@ -200,46 +202,34 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(CardProofModel.moica.absoluteString, "https://moica.nat.gov.tw/rac.html")
     }
 
-    /// 輸入 PIN 碼 says how to come to another card before a PIN is sent, and two things under the field; what who holds the
-    /// card and the PIN can look up is in the FAQ (ADR-0004).
-    func testThePINStepSaysHowToTakeAnotherCardAndTwoThingsUnderTheField() {
-        let screen = screens.pin(name: "王小明", state: .waiting([]))
-        XCTAssertEqual(screen.texts, [
+    /// 輸入 PIN 碼 says two things under the field, and nothing of a card, which was not read yet; what who holds the
+    /// card and the PIN can look up is in the FAQ (ADR-0004). 上一步 only where a screen came before it.
+    func testThePINStepSaysTwoThingsUnderTheField() {
+        let texts = [
             "輸入 PIN 碼",
-            "已讀到卡片", "王小明", "（姓名只顯示在這裡，不會送出。）",
-            "不是你要用的卡片？", "換一張卡片",
             "PIN 碼",
             "感應之後，你會先看到要公開的內容；按下確認之前，不會公開任何東西。",
             copy("app_pin.stays"),
-            "上一步", "感應卡片",
-        ])
-        document.check(screen)
+        ]
+        let screen = screens.pin(state: .waiting([]))
+        XCTAssertEqual(screen.texts, texts + ["上一步", "下一步"])
+        XCTAssertEqual(screen.buttons, [Button(label: "上一步", action: .back), Button(label: "下一步", action: .toRead)])
+        let first = screens.pin(state: .waiting([]), first: true)
+        XCTAssertEqual(first.texts, texts + ["下一步", "取消"])
+        // For another list, once the card has signed: the tap begins here.
+        let again = screens.pin(state: .waiting([]), again: true)
+        XCTAssertEqual(again.buttons, [Button(label: "上一步", action: .back), Button(label: "感應卡片", action: .confirmCard)])
+        for screen in [screen, first, again] { document.check(screen) }
     }
 
-    /// 換一張卡片 under the name: at the second tap, until the card signed or the card proof ended there (card-proof.md, app：感應兩次,
-    /// 輸入 PIN 碼). While a tap is under way it is there and shut, as 上一步 is.
-    func testAnotherCardIsOneButtonAwayUntilTheCardSigned() {
-        func offered(_ state: Screens.PINState, again: Bool = false, typed: Bool = false) -> Block? {
-            let screen = screens.pin(name: "王小明", state: state, again: again, typed: typed)
-            document.check(screen)
-            return screen.blocks.first { if case .aside = $0 { return true } else { return false } }
-        }
-        for state in [Screens.PINState.waiting([]), .tapAgain([])] {
-            XCTAssertEqual(offered(state), .aside("不是你要用的卡片？", Button(label: "換一張卡片", action: .changeCard)), "\(state)")
-            for typed in [false, true] { XCTAssertNil(offered(state, again: true, typed: typed), "the third tap: \(state)") }
-        }
-        XCTAssertEqual(offered(.tapping), .aside("不是你要用的卡片？", Button(label: "換一張卡片", action: .changeCard, enabled: false)))
-        for state in [Screens.PINState.signed, .retry([]), .stopped([])] { XCTAssertNil(offered(state), "\(state)") }
-    }
-
-    /// The account typed before the PIN (card-proof.md, app：感應兩次, 你的帳號（輸入 PIN 之前）): nothing of the card's state,
-    /// which is not known, and 上一步 to the card.
+    /// The account typed before the PIN (card-proof.md, app：只感應一次, 你的帳號（輸入 PIN 之前）): nothing of the card's state,
+    /// which is not known. The first screen: no 上一步.
     func testTheAccountBeforeThePINSaysNothingOfWhatTheCardDeclares() {
         let first = screens.accountsBefore(switching: false, typed: ["threads": ""], errors: [:])
-        XCTAssertEqual(first.texts, ["你的 Threads 帳號", "填上你的 Threads 帳號。", "Threads", "預覽", "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能改 5 次。", "上一步", "下一步", "取消"])
-        XCTAssertEqual(first.buttons, [Button(label: "上一步", action: .back), Button(label: "下一步", action: .toConfirm)])
+        XCTAssertEqual(first.texts, ["你的 Threads 帳號", "填上你的 Threads 帳號。", "Threads", "預覽", "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能改 5 次。", "下一步", "取消"])
+        XCTAssertEqual(first.buttons, [Button(label: "下一步", action: .toConfirm)])
         let another = screens.accountsBefore(switching: true, typed: ["threads": ""], errors: [:])
-        XCTAssertEqual(another.texts, ["你的 Threads 帳號", "改成別的帳號", "Threads", "預覽", "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能改 5 次。", "這張卡片還可以改幾次，會寫在確認的畫面上。", "上一步", "下一步", "取消"])
+        XCTAssertEqual(another.texts, ["你的 Threads 帳號", "改成別的帳號", "Threads", "預覽", "請預覽你的 Threads 個人檔案，避免打錯帳號。一張卡片終身最多只能改 5 次。", "這張卡片還可以改幾次，會寫在確認的畫面上。", "下一步", "取消"])
         for screen in [first, another] { document.check(screen) }
         // Another page than the accounts as the card has them, which come after the tap.
         XCTAssertNotEqual(first.page, screens.accounts(newCard, typed: ["threads": ""], errors: [:], message: nil).page)
@@ -376,7 +366,7 @@ final class ScreensTests: XCTestCase {
             let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再取得或更新島民證明。"
             let screen = screens.accounts(card(days: 0, dailyLimit: true, recordsPerDay: limit), mode: .open, typed: [:], errors: [:], message: nil)
             XCTAssertTrue(screen.texts.contains(want), "\(limit): \(screen.texts)")
-            XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 2, recordsPerDay: limit), [want])
+            XCTAssertEqual(screens.message(.blocked(reason: "daily_limit", platform: nil), tap: 1, recordsPerDay: limit), [want])
             let refused = BackendFailure(code: "daily_limit", requestID: "0123456789abcdef", status: 400)
             XCTAssertEqual(screens.message(.server(refused), tap: 3, recordsPerDay: limit), [want, "回報問題時請附上這個編號：0123456789abcdef"])
             XCTAssertTrue(screens.progress(reached: 1, stop: .server(refused), recordsPerDay: limit).texts.contains(want), "\(limit)")
@@ -748,18 +738,23 @@ final class ScreensTests: XCTestCase {
         document.check(screen)
     }
 
-    /// Why the card proof before ended, on the home screen (card-proof.md, PIN 碼不正確之後, and app：感應兩次, 確認): a PIN the
+    /// Why the card proof before ended, on the home screen (card-proof.md, PIN 碼不正確之後, and app：只感應一次, 確認): a PIN the
     /// card refused, with what it said is left, and the confirmation not pressed in time.
     func testTheHomeScreenSaysWhyTheCardProofEnded() {
-        func lines(_ left: Int?) -> [String] { screens.pinRefusedNote(triesLeft: left).text.components(separatedBy: "\n") }
+        func lines(_ left: Int?, name: String = "") -> [String] { screens.pinRefusedNote(triesLeft: left, name: name).text.components(separatedBy: "\n") }
         let (refused, again) = ("PIN 碼不正確，這次沒有完成，也沒有公開任何東西。", "請先確認 PIN 碼，再重新開始。")
         XCTAssertEqual(lines(2), [refused, "卡片回報還剩 2 次輸入機會；累計輸入錯誤三次，卡片會被鎖住。", again])
         XCTAssertEqual(lines(1), [refused, "卡片回報只剩 1 次輸入機會：再輸入錯誤一次，卡片就會被鎖住。", again])
         // A card that did not say, or says a number no sentence is for.
         for left in [nil, 5] { XCTAssertEqual(lines(left), [refused, "累計輸入錯誤三次，卡片會被鎖住。", again]) }
         XCTAssertEqual(lines(0), ["PIN 碼不正確，已經累計輸入錯誤三次，卡片被鎖住了。這次沒有完成，也沒有公開任何東西。", "請到內政部憑證管理中心的網站解鎖。"])
+        // Whose card it was, after the first line: masked, as the core gives it, and no line of it when there is none.
+        for left in [2, 1, nil, 0] {
+            let without = lines(left)
+            XCTAssertEqual(lines(left, name: "王○明"), [without[0], "這張卡片是 王○明 的。"] + without.dropFirst(), "\(String(describing: left))")
+        }
         XCTAssertEqual(screens.heldTooLongNote().text, "超過 5 分鐘沒有按下確認，這次已經結束，沒有公開任何東西。請重新開始。")
-        for note in [screens.pinRefusedNote(triesLeft: 2), screens.pinRefusedNote(triesLeft: 1), screens.pinRefusedNote(triesLeft: nil), screens.pinRefusedNote(triesLeft: 0), screens.heldTooLongNote()] {
+        for note in [2, 1, nil, 0].flatMap({ left in ["", "王○明"].map { screens.pinRefusedNote(triesLeft: left, name: $0) } }) + [screens.heldTooLongNote()] {
             let home = screens.home(nil, Self.homeState(ended: note))
             XCTAssertEqual(home.warnings, [note])
             XCTAssertTrue(note.stop)
@@ -768,37 +763,33 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// What a tap that ended says, by which it was (card-proof.md, app：感應兩次): 1 reads the card, 2 has it sign, 3 has it sign another list.
+    /// What a tap that ended says, by which it was (card-proof.md, app：只感應一次): 1, or 3 for another list than the one the card signed.
     func testWhatATapThatEndedSaysByWhichTapItWas() {
         let left = Flow.Stop.card(.dropped(.notSent))
         XCTAssertEqual(screens.message(left, tap: 1), ["卡片在讀取途中離開了手機。請再感應一次，感應時不要移動卡片。"])
+        XCTAssertEqual(screens.message(.card(.dropped(.accepted)), tap: 1), ["卡片在感應途中離開了手機。PIN 碼還在，不用再輸入，請再感應一次。"])
         for fate in [PINFate.notSent, .accepted] {
-            XCTAssertEqual(screens.message(.card(.dropped(fate)), tap: 2), ["卡片在感應途中離開了手機。PIN 碼還在，不用再輸入，請再感應一次。"])
             XCTAssertEqual(screens.message(.card(.dropped(fate)), tap: 3), ["卡片在感應途中離開了手機。請再感應一次。"])
         }
         // A PIN the card may have counted is typed again, at either: at the third it can be one typed again.
-        for tap in [2, 3] { XCTAssertEqual(screens.message(.card(.dropped(.sent)), tap: tap), [copy("app_stops.pin_maybe_received")]) }
-        XCTAssertEqual(screens.message(.card(.otherCard), tap: 2), ["這不是剛才讀到的那張卡片，PIN 碼沒有送出。請換回剛才那張卡片，再感應一次。"])
+        for tap in [1, 3] { XCTAssertEqual(screens.message(.card(.dropped(.sent)), tap: tap), [copy("app_stops.pin_maybe_received")]) }
+        XCTAssertEqual(screens.message(.card(.otherCard), tap: 1), ["這不是剛才讀到的那張卡片，PIN 碼沒有送出。請換回剛才那張卡片，再感應一次。"])
         XCTAssertEqual(screens.message(.card(.otherCard), tap: 3), ["這不是一開始讀到的那張卡片，PIN 碼沒有送出。請換回那張卡片，再感應一次。"])
         // The panel closed by the cardholder: said only at the third, which a button of 你的帳號 opened.
         XCTAssertEqual(screens.message(.card(.cancelled), tap: 1), [])
-        XCTAssertEqual(screens.message(.card(.cancelled), tap: 2), [])
         XCTAssertEqual(screens.message(.card(.cancelled), tap: 3), ["已取消感應，沒有公開任何東西。"])
-        // With the PIN kept, the same tap again: at the second, or back; at the third, or out, as the accounts are behind it.
-        let second = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 2)))
-        XCTAssertEqual(second.buttons, [Button(label: "上一步", action: .back), Button(label: "再感應一次", action: .confirmCard)])
-        XCTAssertNil(second.cancel)
-        let third = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 3)), again: true)
+        // With the PIN kept since the first, the same tap again, or out, as the accounts are behind it.
+        let third = screens.pin(state: .tapAgain(screens.message(left, tap: 3)), again: true)
         XCTAssertEqual(third.buttons, [Button(label: "再感應一次", action: .confirmCard)])
         XCTAssertEqual(third.cancel?.label, "取消")
-        // The PIN typed again for the third tap: as at the second, back to the accounts.
-        let typed = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 3)), again: true, typed: true)
-        XCTAssertEqual(typed.buttons, second.buttons)
+        // The PIN typed again for it: back to the accounts.
+        let typed = screens.pin(state: .tapAgain(screens.message(left, tap: 3)), again: true, typed: true)
+        XCTAssertEqual(typed.buttons, [Button(label: "上一步", action: .back), Button(label: "再感應一次", action: .confirmCard)])
         XCTAssertNil(typed.cancel)
-        document.check(typed)
-        let maybe = screens.pin(name: "王小明", state: .waiting(screens.message(.card(.dropped(.sent)), tap: 2)))
-        XCTAssertEqual(maybe.buttons.map(\.label), ["上一步", "感應卡片"])
-        for screen in [second, third, maybe] { document.check(screen) }
+        // The card may have counted it: typed again, on the PIN's screen.
+        let maybe = screens.pin(state: .waiting(screens.message(.card(.dropped(.sent)), tap: 1)))
+        XCTAssertEqual(maybe.buttons.map(\.label), ["上一步", "下一步"])
+        for screen in [third, typed, maybe] { document.check(screen) }
     }
 
     /// Whether a PIN can be typed on `screen`.
@@ -809,25 +800,25 @@ final class ScreensTests: XCTestCase {
     /// The field is shut while the PIN typed is kept or goes to the card (card-proof.md, step 3, app: 欄位不能改), and once the
     /// card proof ended there: one typed then would take the place of a PIN the card may have accepted.
     func testThePINsFieldIsOpenOnlyWhileAPINIsAskedFor() {
-        for state in [Screens.PINState.waiting([]), .waiting(["x"])] { XCTAssertTrue(pinOpen(screens.pin(name: "王小明", state: state)), "\(state)") }
-        for state in [Screens.PINState.tapping, .signed, .tapAgain(["x"]), .retry(["x"]), .stopped(["x"])] {
-            XCTAssertFalse(pinOpen(screens.pin(name: "王小明", state: state)), "\(state)")
+        for state in [Screens.PINState.waiting([]), .waiting(["x"])] { XCTAssertTrue(pinOpen(screens.pin(state: state)), "\(state)") }
+        for state in [Screens.PINState.tapping, .tapAgain(["x"]), .stopped(["x"])] {
+            XCTAssertFalse(pinOpen(screens.pin(state: state, again: true)), "\(state)")
         }
     }
 
     /// Where the phone cannot talk to the card at the third tap, the only way is back to the start; so where the server takes no
-    /// card proof for now. Another stop has the card read again.
+    /// card proof for now. Another stop leads to the PIN again.
     func testAStopOfThePINStepThatEndsTheCardProof() {
-        func stopped(_ stop: Flow.Stop, again: Bool) -> Screen {
-            let screen = screens.pin(name: "王小明", state: .stopped(screens.message(stop, tap: again ? 3 : 2)), stop: stop, again: again)
+        func stopped(_ stop: Flow.Stop) -> Screen {
+            let screen = screens.pin(state: .stopped(screens.message(stop, tap: 3)), stop: stop, again: true)
             document.check(screen)
             return screen
         }
-        let (start, read) = ([Button(label: "回到開頭", action: .restart)], [Button(label: "再感應一次卡片", action: .readAgain)])
-        XCTAssertEqual(stopped(.card(.channel), again: true).buttons, start)
-        XCTAssertEqual(stopped(.server(BackendFailure(code: "paused", requestID: nil)), again: false).buttons, start)
-        XCTAssertEqual(stopped(.card(.locked), again: false).buttons, read)
-        XCTAssertEqual(stopped(.challengeNotToday, again: false).buttons, read)
+        let (start, again) = ([Button(label: "回到開頭", action: .restart)], [Button(label: "重新輸入 PIN 碼", action: .pinAgain)])
+        XCTAssertEqual(stopped(.card(.channel)).buttons, start)
+        XCTAssertEqual(stopped(.server(BackendFailure(code: "paused", requestID: nil))).buttons, start)
+        XCTAssertEqual(stopped(.card(.locked)).buttons, again)
+        XCTAssertEqual(stopped(.challengeNotToday).buttons, again)
     }
 
     /// Step 1 opened from the notification: the note on top, as app.md writes it.
@@ -840,18 +831,18 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(snoozed, Notice(text: "會在 2027-02-15（星期一）晚上 9:00 再提醒你。", button: nil))
         // The settings are on the home screen only.
         XCTAssertEqual(screens.home(nil, Self.homeState()).settings, Button(label: "設定", action: .openSettings))
-        XCTAssertNil(screens.read(reached: 0, running: false, stop: nil).settings)
+        XCTAssertNil(screens.read(.waiting).settings)
     }
 
     /// Where the card goes on an iPhone: drawn under the first sentence of
     /// step 2 before the tap, while it goes on under the system's panel,
-    /// and when it stopped; not once the card is read. The sentence
+    /// and when it stopped; not once the card has signed. The sentence
     /// VoiceOver reads in its place is card-proof.md's.
     func testTheReadingStepShowsWhereTheCardGoesUntilItIsRead() throws {
         let shown = [
-            screens.read(reached: 0, running: false, stop: nil),
-            screens.read(reached: 1, running: true, stop: nil),
-            screens.read(reached: 1, running: false, stop: .card(.noTap)),
+            screens.read(.waiting),
+            screens.read(.running(reached: 0)),
+            screens.read(.tapAgain(.card(.noTap))),
         ]
         for screen in shown {
             guard case .senseDemo(let demo) = screen.blocks[2] else { return XCTFail("no demonstration after the first sentence: \(screen.blocks)") }
@@ -861,8 +852,10 @@ final class ScreensTests: XCTestCase {
         }
         // The sentence above it is the copy's, as before.
         XCTAssertEqual(shown[0].texts[1], "按「感應卡片」，再把自然人憑證平貼在手機背面的上方，不要移動，直到畫面說可以拿開。")
-        let read = screens.read(reached: 4, running: false, stop: nil)
-        XCTAssertFalse(read.blocks.contains { if case .senseDemo = $0 { return true } else { return false } })
+        for signed in [screens.read(.running(reached: 2)), screens.read(.retry(.server(CountingBackend.busy))), screens.read(.over(.revocation(problem: "revoked", days: nil), reached: 2))] {
+            XCTAssertFalse(signed.blocks.contains { if case .senseDemo = $0 { return true } else { return false } })
+            XCTAssertEqual(signed.texts[1], "可以把卡片拿開了。")
+        }
     }
 
     /// The demonstration's one button: it stops it while it plays, and plays it again otherwise. While a tap is
@@ -873,51 +866,63 @@ final class ScreensTests: XCTestCase {
             for case .senseDemo(let demo) in screen.blocks { return demo }
             throw XCTSkip("no demonstration")
         }
-        let playing = try demo(screens.read(reached: 0, running: false, stop: nil, demoPlaying: true))
+        let playing = try demo(screens.read(.waiting, demoPlaying: true))
         XCTAssertEqual(playing.control, Button(label: "停止播放", action: .stopDemo))
         XCTAssertTrue(playing.playing && playing.played)
-        let before = try demo(screens.read(reached: 0, running: false, stop: nil))
+        let before = try demo(screens.read(.waiting))
         XCTAssertEqual(before.control, Button(label: "再看一次", action: .playDemo))
         XCTAssertFalse(before.playing || before.played)
-        let rested = try demo(screens.read(reached: 0, running: false, stop: nil, demoPlayed: true))
+        let rested = try demo(screens.read(.waiting, demoPlayed: true))
         XCTAssertTrue(!rested.playing && rested.played)
-        let tapping = try demo(screens.read(reached: 1, running: true, stop: nil, demoPlaying: true))
+        let tapping = try demo(screens.read(.running(reached: 0), demoPlaying: true))
         XCTAssertEqual(tapping.control, Button(label: "再看一次", action: .playDemo, enabled: false))
         XCTAssertTrue(!tapping.playing && tapping.played, "at rest under the system's panel")
-        document.check(screens.read(reached: 0, running: false, stop: nil, demoPlaying: true))
+        document.check(screens.read(.waiting, demoPlaying: true))
     }
 
     /// Before "感應卡片" is pressed, only the words, the demonstration and the buttons: no list (#738). While the card
     /// is read, "感應卡片" still right under the demonstration and the list under the buttons; once the list has
-    /// something to say (where it stopped and why, all done), the list and then the buttons (card-proof.md,
+    /// something to say (where it stopped and why), the list and then the buttons (card-proof.md,
     /// "2. 讀取卡片", app).
     func testTheReadingStepShowsItsListOnlyOnceTheButtonIsPressed() {
         func isList(_ block: Block) -> Bool { if case .items = block { return true } else { return false } }
         func isDemo(_ block: Block) -> Bool { if case .senseDemo = block { return true } else { return false } }
-        let labels = ["read.server", "read.certificate", "read.check", "read.crl"].map { copy($0) }
-        let before = screens.read(reached: 0, running: false, stop: nil)
+        let labels = ["read.certificate", "read.check", "read.crl"].map { copy($0) } + [copy("app_read.state_single", ["platform": "Threads"])]
+        let before = screens.read(.waiting)
         XCTAssertTrue(before.blocks.last.map(isDemo) ?? false, "the demonstration right above the buttons: \(before.blocks)")
         XCTAssertFalse(before.blocks.contains(where: isList), "no list above the buttons: \(before.blocks)")
         XCTAssertEqual(before.under, [], "no list under the buttons")
         XCTAssertEqual(before.buttons.map(\.label), ["上一步", "感應卡片"])
         XCTAssertEqual(before.texts.last, "感應卡片")
-        // read.certificate is also the step's title.
-        for label in labels where label != copy("read.title") { XCTAssertFalse(before.texts.contains(label), label) }
+        for label in labels { XCTAssertFalse(before.texts.contains(label), label) }
         document.check(before)
-        for screen in [screens.read(reached: 0, running: true, stop: nil), screens.read(reached: 1, running: true, stop: nil)] {
+        do {
+            let screen = screens.read(.running(reached: 0))
             XCTAssertTrue(screen.blocks.last.map(isDemo) ?? false, "the demonstration right above the buttons: \(screen.blocks)")
             XCTAssertEqual(screen.under.count, 1)
             XCTAssertTrue(isList(screen.under[0]), "the list under the buttons")
             XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "感應卡片"])
             // In the order it is drawn: the list's words after the buttons'.
+            XCTAssertEqual(screen.buttons.map(\.enabled), [false, false])
             let tap = screen.texts.lastIndex(of: "感應卡片")!
             for label in labels { XCTAssertGreaterThan(screen.texts.lastIndex(of: label) ?? -1, tap, label) }
             document.check(screen)
         }
-        // Stopped, and all done: the list stays, above the buttons; tapped again, it is there under them.
-        for screen in [screens.read(reached: 0, running: false, stop: .card(.noTap)), screens.read(reached: 1, running: false, stop: .card(.noTap)), screens.read(reached: 4, running: false, stop: nil)] {
+        // Stopped: the list above the buttons; tapped again, it is there under them.
+        for state in [Screens.ReadState.tapAgain(.card(.noTap)), .retry(.server(CountingBackend.busy)), .over(.card(.locked), reached: 0)] {
+            let screen = screens.read(state)
             XCTAssertTrue(screen.blocks.last.map(isList) ?? false, "the list above the buttons: \(screen.blocks)")
             XCTAssertEqual(screen.under, [])
+        }
+        // The card has signed: its two items are done at once, and nothing is to be pressed; it goes on by itself.
+        for (reached, states) in [(2, [Item.State.done, .done, .working, .pending]), (3, [.done, .done, .done, .working])] {
+            let screen = screens.read(.running(reached: reached))
+            guard case .items(let items)? = screen.blocks.last else { return XCTFail("no list: \(screen.blocks)") }
+            XCTAssertEqual(items.map(\.label), labels)
+            XCTAssertEqual(items.map(\.state), states)
+            XCTAssertEqual(screen.buttons, [])
+            XCTAssertNil(screen.cancel)
+            document.check(screen)
         }
     }
 
@@ -934,23 +939,40 @@ final class ScreensTests: XCTestCase {
         XCTAssertNil(SideBySide.places(ideal: [60, 60, 60], width: 342, firstOnRight: true))
     }
 
-    /// The card left during the first tap: step 2 says so, and the same tap is done again.
-    func testACardThatLeftTheFirstTapIsTappedAgain() {
-        let screen = screens.read(reached: 1, running: false, stop: .card(.dropped(.notSent)))
-        XCTAssertTrue(screen.texts.contains(copy("app_stops.read_dropped")))
-        XCTAssertEqual(screen.buttons.map(\.action), [.readCard])
-        XCTAssertEqual(screen.buttons.map(\.label), [copy("app_read.tap_again")])
-        document.check(screen)
+    /// The tap ended with the PIN kept: 感應卡片 says why, and the same tap is made again, or 上一步 leads to the PIN.
+    func testATapThatLostTheCardIsMadeAgain() {
+        for (failure, key) in [(CardFailure.dropped(.notSent), "app_stops.read_dropped"), (.dropped(.accepted), "app_stops.dropped_pin_kept"), (.otherCard, "app_stops.other_card")] {
+            let screen = screens.read(.tapAgain(.card(failure)))
+            XCTAssertTrue(screen.texts.contains(copy(key)), "\(failure)")
+            XCTAssertEqual(screen.buttons, [Button(label: copy("common.back"), action: .back), Button(label: copy("app_read.tap_again"), action: .readCard)], "\(failure)")
+            XCTAssertFalse(screen.texts.contains(copy("stops.report")), "\(failure)")
+            document.check(screen)
+        }
+    }
+
+    /// What ends the card proof on 感應卡片 is said under the item it stopped at, with one way on: from the PIN again, or back to the
+    /// start while the server takes no card proof.
+    func testAStopThatEndsTheCardProofLeadsToThePINAgain() {
+        let again = [Button(label: "重新輸入 PIN 碼", action: .pinAgain)]
+        for (stop, reached): (Flow.Stop, Int) in [
+            (.card(.channel), 0), (.card(.firstGeneration), 0), (.card(.locked), 0), (.challengeNotToday, 0),
+            (.certificate(problem: "expired", date: "261101000000"), 1), (.revocation(problem: "revoked", days: nil), 2), (.artifact, 2), (.cardSignature, 3),
+        ] {
+            let screen = screens.read(.over(stop, reached: reached))
+            guard case .items(let items)? = screen.blocks.last else { return XCTFail("no list: \(screen.blocks)") }
+            XCTAssertEqual(items.map(\.state), (0..<4).map { $0 < reached ? .done : $0 == reached ? .halted : .pending }, "\(stop)")
+            XCTAssertEqual(items[reached].why, screens.message(stop, tap: 1), "\(stop)")
+            XCTAssertEqual(screen.buttons, again, "\(stop)")
+            document.check(screen)
+        }
     }
 
     /// The stops only the app has, with the card: each sentence is card-proof.md's.
     func testTheCardsOwnStopsAreInTheDocument() {
         for (stop, key) in [(Flow.Stop.card(.channel), "app_stops.channel"), (.card(.firstGeneration), "app_stops.first_generation"), (.card(.locked), "stops.card_locked")] {
-            XCTAssertEqual(screens.message(stop, tap: 2), [copy(key)])
+            XCTAssertEqual(screens.message(stop, tap: 1), [copy(key)])
         }
-        document.check(screens.pin(name: "王小明", state: .waiting([copy("app_pin.pin_format")])))
-        document.check(screens.pin(name: "王小明", state: .waiting(screens.message(.card(.channel), tap: 2))))
-        document.check(screens.read(reached: 1, running: false, stop: .card(.firstGeneration)))
+        document.check(screens.pin(state: .waiting([copy("app_pin.pin_format")])))
     }
 
     /// No screen links out (docs/design/principles.md, principle 1), but
