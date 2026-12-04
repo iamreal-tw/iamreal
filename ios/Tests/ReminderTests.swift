@@ -259,6 +259,19 @@ final class ReminderTests: XCTestCase {
         XCTAssertEqual(pages.schedule.options.map(\.selected), [true, false, false, false])
     }
 
+    /// A server that lets a card proof start, and nothing more.
+    private final class StartingBackend: Backend {
+        func config(start: Bool) async throws -> Data {
+            Data(#"{"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}]}"#.utf8)
+        }
+        func crlIndex() async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
+        func crl(sha256: String) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
+        func cardState(_ body: Data) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
+        func challenge() async throws -> String { "\(CardProofFlow.dateInTaiwan(Date())).\(String(repeating: "0", count: 26))" }
+        func submit(_ body: Data) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
+        func count(_ body: Data) async {}
+    }
+
     /// Opened from the notification, step 1 says so until a card proof is
     /// done; "一週後再提醒我", there or on the notification, says when it comes now.
     func testStepOneFromTheReminderUntilACardProofIsDone() async {
@@ -267,7 +280,7 @@ final class ReminderTests: XCTestCase {
         let model = CardProofModel(CardProofModel.Dependencies(
             flow: CardProofFlow.Dependencies(
                 proofLog: .test,
-                backend: HTTPBackend(site: URL(string: "https://test.invalid")!, publicFiles: URL(string: "https://test.invalid")!),
+                backend: StartingBackend(),
                 card: NoCardReader(), clock: Date.init, crlNumbers: MemoryCRLNumbers(),
                 openSession: { try DeviceCore.Session(.test) }, proofFiles: BundledFile.proofFiles(for:)),
             copy: Copy.bundled(), appCopy: Copy.bundled("app"), reminders: reminders,
@@ -282,11 +295,11 @@ final class ReminderTests: XCTestCase {
         XCTAssertNotEqual(opened, before)
         model.openedFromReminder()
         XCTAssertNotEqual(model.screen.page, opened)
-        // Step 2 and back: still there.
+        // A card proof begun and given up: still there.
         model.perform(.start(.get))
         await model.work?.value
-        XCTAssertEqual(model.screen.step, .read)
-        model.perform(.back)
+        XCTAssertEqual(model.screen.step, .accounts)
+        model.perform(.restart)
         XCTAssertEqual(model.screen.step, .home)
         XCTAssertNotNil(model.screen.notice?.button)
         // Pressed on the notification while step 1 is up.

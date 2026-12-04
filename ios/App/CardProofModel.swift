@@ -272,7 +272,7 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The PIN of the tap for another list is one typed again for it, the one the card accepted gone: until the card signed, it is
-    /// the field's (card-proof.md, 確認和進行中). False for the one kept since the first tap.
+    /// the field's (card-proof.md, 確認和進行中). False for the one kept since the tap.
     private var typedForThird = false
 
     /// The app was left while a tap with the PIN, or what comes before or after it, was under way: the PIN is gone, whatever it stops at.
@@ -457,9 +457,11 @@ final class CardProofModel: ObservableObject {
     /// Step 1 shows: the first screen of a card proof (spec/counts.md,
     /// `open`). A new attempt, unless the one there has no card asked for
     /// yet: step 1 drawn again, also after its start was turned away, is
-    /// the same screen.
+    /// the same screen. Drawn again while the server is asked to let a card
+    /// proof start, it is that card proof's, which keeps its attempt.
     private func opened() {
         guard let counts = deps.flow.counts, attempt?.tapped ?? true else { return }
+        if starting != nil, let attempt, !attempt.begun { return }
         attempt = counts.attempt()
         attempt?.step("open")
     }
@@ -678,17 +680,16 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The app was left or the phone locked: the PIN goes at once (issue #947), whatever the
-    /// system does with the app from here on. A panel that waits for a card closes. Before the card has signed, 感應卡片 goes back to
+    /// system does with the app from here on. A tap under way is broken off, its panel closed. Before the card has signed, 感應卡片 goes back to
     /// the PIN's screen; there the field is empty, and nothing is said of a PIN that was kept. The card's signatures stay, for their five minutes.
     private func dropPINOnLeaving() {
         guard holdsPIN else { return }
-        flow?.pinDone()
+        flow?.forgetPIN()
         pin?.clear()
         pin = nil
         dropField()
         if work != nil {
             leftWithPIN = true
-            if flow?.waitsForCard == true { work?.cancel() }
         } else if screen.step == .pin || screen.step == .read, flow?.signed != true || status != nil {
             toPIN()
         }

@@ -25,7 +25,9 @@ protocol CardConnection {
     /// The certificates on the card (DER), in the card's order. No PIN.
     func certificates() async throws -> [Data]
     /// Sends the PIN to the card and has it sign `message` (RSA PKCS #1
-    /// v1.5 with SHA-256): 256 bytes.
+    /// v1.5 with SHA-256): 256 bytes. `pin` is overwritten once the card
+    /// has answered it, here and in `signTwo`; its caller overwrites it in
+    /// any case.
     func sign(_ message: Data, pin: PIN) async throws -> Data
     /// Sends the PIN to the card once and has it sign `first`, then
     /// `second`, in this one connection (spec/card-channel.md, `sign_two`):
@@ -66,7 +68,8 @@ enum CardFailure: Error, Equatable {
     /// No card came, or reading is not possible on this device.
     case noTap
     /// The cardholder closed the panel of the tap before the PIN went to
-    /// the card: nothing was read or signed.
+    /// the card, or the app gave the tap up (it was left, issue #947): no
+    /// signature came of it. Given up, the card may have accepted the PIN.
     case cancelled
     /// The card answered that the PIN is not the one it has.
     case pinIncorrect

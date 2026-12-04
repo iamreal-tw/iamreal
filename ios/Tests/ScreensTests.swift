@@ -802,7 +802,7 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// Where the phone cannot talk to the card at the third tap, the only way is back to the start; so where the server takes no
+    /// Where the phone cannot talk to the card at the tap for another list, the only way is back to the start; so where the server takes no
     /// card proof for now. Another stop leads to the PIN again.
     func testAStopOfThePINStepThatEndsTheCardProof() {
         func stopped(_ stop: Flow.Stop) -> Screen {
@@ -831,7 +831,7 @@ final class ScreensTests: XCTestCase {
     }
 
     /// Where the card goes on an iPhone: drawn under the first sentence of
-    /// step 2 before the tap, while it goes on under the system's panel,
+    /// 感應卡片 before the tap, while it goes on under the system's panel,
     /// and when it stopped; not once the card has signed. The sentence
     /// VoiceOver reads in its place is card-proof.md's.
     func testTheReadingStepShowsWhereTheCardGoesUntilItIsRead() throws {
@@ -959,7 +959,8 @@ final class ScreensTests: XCTestCase {
             XCTAssertEqual(items.map(\.state), (0..<4).map { $0 < reached ? .done : $0 == reached ? .halted : .pending }, "\(stop)")
             XCTAssertEqual(items[reached].why, screens.message(stop, tap: 1), "\(stop)")
             XCTAssertEqual(screen.buttons, again, "\(stop)")
-            document.check(screen)
+            // The document writes a code as `X`.
+            document.check(screen, values: ["card_signature": "`X`"])
         }
     }
 
@@ -1131,7 +1132,7 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// The demonstration of step 2 at moments of its timeline, drawn as the
+    /// The demonstration of where the card goes at moments of its timeline, drawn as the
     /// app draws it, 350 points wide, to
     /// web/test-output/app/screens-ios/demo/: the phone alone, the card
     /// coming in, in place behind the top of the phone, the ring, leaving,

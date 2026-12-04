@@ -38,6 +38,11 @@ final class FakeCard: Card {
     var whileWaiting: (() async -> Void)?
     /// Done once, when the next tap has read the certificates: before they are checked and a PIN goes to the card.
     var onceRead: (() async -> Void)?
+    /// Done once, when the next tap has handed the PIN over: before it goes to the card, as the real one first reads its keys and
+    /// sets up the channel.
+    var onceHanded: (() async -> Void)?
+    /// Done once, when the card has accepted the PIN of the next tap: before its first signature.
+    var onceAccepted: (() async -> Void)?
 
     init(certificates: [Data], privateKey: Data, pin: String) {
         self.certificates = certificates
@@ -73,23 +78,34 @@ final class FakeCard: Card {
         }
 
         func sign(_ message: Data, pin: PIN) async throws -> Data {
-            try verify(pin)
+            try await verify(pin)
             return try signVerified(message)
         }
 
         func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data) {
-            try verify(pin)
+            try await verify(pin)
             return (try signVerified(first), try signVerified(second))
         }
 
-        private func verify(_ pin: PIN) throws {
+        private func verify(_ pin: PIN) async throws {
+            let handed = card.onceHanded
+            card.onceHanded = nil
+            await handed?()
+            // Given up by the app: no other command goes to the card (GpkiCard).
+            if Task.isCancelled { throw CardFailure.cancelled }
             if !card.nextSignsFail.isEmpty { throw card.nextSignsFail.removeFirst() }
             card.pinsReceived += 1
             if card.triesLeft == 0 {
                 card.refusal = .lockedBefore
                 throw CardFailure.locked
             }
-            guard pin.withBytes({ Array($0) }) != Array(card.pin.utf8) else { return }
+            if pin.withBytes({ Array($0) }) == Array(card.pin.utf8) {
+                let accepted = card.onceAccepted
+                card.onceAccepted = nil
+                await accepted?()
+                if Task.isCancelled { throw CardFailure.cancelled }
+                return
+            }
             guard let left = card.triesLeft.map({ $0 - 1 }) else { throw CardFailure.pinIncorrect }
             card.triesLeft = left
             card.refusal = left == 0 ? .lockedByThisPIN : .incorrect(triesLeft: left)
