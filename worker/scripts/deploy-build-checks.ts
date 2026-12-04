@@ -190,6 +190,8 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://${site.host}${image.path}",
   "https://moica.nat.gov.tw/",
   "https://moica.nat.gov.tw/rac_plugin.html",
+  // The government certificate policy, which /how links to for the date it advises against RSA keys from (design/copy/how.md, section 7). A link only.
+  "https://grca.nat.gov.tw/download/gpki_CP_v2.0.3.pdf",
   "https://github.com/iamreal-tw/iamreal/commits/main/design/copy/privacy",
   // The privacy statement's link to the list of what a count can carry (src/pages/privacy/07-cookies-and-counts.ts). A link only.
   "https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md",
