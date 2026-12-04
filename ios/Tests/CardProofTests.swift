@@ -338,6 +338,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, .pin)
         XCTAssertTrue(model.screen.texts.contains("請輸入 PIN 碼。"))
         XCTAssertEqual(card.taps, 4, "no tap without a PIN")
+        try await until("the start's challenge") { asked.asked["challenges"] != nil }
         XCTAssertEqual(asked.asked["challenges"], 1, "the challenge was asked for at the start")
         // Another card than the one that was read gets no PIN.
         card.nextTapFinds = other
@@ -2870,6 +2871,7 @@ final class CardProofTests: XCTestCase {
             XCTAssertEqual(model.screen.step, .card)
             XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 6))
             XCTAssertEqual(model.pinText, "")
+            try await until("a challenge of its own") { asked.asked["challenges", default: 0] > challenges }
             XCTAssertEqual(asked.asked["challenges", default: 0], challenges + 1, "a challenge of its own")
             XCTAssertEqual(asked.startRequests, 1, "the mark is the home screen's")
             try await readsFirst(model, .get)
@@ -3109,9 +3111,12 @@ final class CardProofTests: XCTestCase {
     }
 
     /// To 用自然人憑證簽署: the card read and `account` typed where they come first. @bob is an account of the document's examples.
+    /// The start asks for its challenge on the side: it has been asked for after this, and what a test counts is the tap's.
     private func toPIN(_ model: CardProofModel, for intent: Intent = .get, typing account: String = "bob") async throws {
+        let challenges = asked.asked["challenges", default: 0]
         try await start(intent, in: model)
         try await readsFirst(model, intent)
+        try await until("the start's challenge") { asked.asked["challenges", default: 0] > challenges }
         if intent.fillsFirst {
             model.type(account, on: "threads")
             try await press("下一步", in: model)

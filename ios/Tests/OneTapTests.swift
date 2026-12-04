@@ -11,7 +11,9 @@ import XCTest
 final class OneTapTests: XCTestCase {
     private typealias Flow = CardProofFlow
 
-    /// The files of one mirror; the requests made of the server, in their order.
+    /// The files of one mirror; the requests made of the server, in their order. On the main actor as the test is: the app asks
+    /// for the challenge on the side, while the test reads `asked`.
+    @MainActor
     private final class MirrorBackend: Backend {
         var files: [String: Data] = [:]
         let today: String

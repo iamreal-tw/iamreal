@@ -111,6 +111,7 @@ final class BusyTests: XCTestCase {
     // The start, and the tap --------------------------------------------------------------
 
     /// `config` with the mark answered or turned away as the test says, and without it as `plain` says; the CRL never comes.
+    @MainActor
     private final class BusyBackend: Backend {
         var start: BackendFailure?
         var plain: BackendFailure?
@@ -221,6 +222,7 @@ final class BusyTests: XCTestCase {
     }
 
     /// As BusyBackend, with challenges dated today: the tap comes.
+    @MainActor
     private final class ChallengedBackend: Backend {
         let busy = BusyBackend()
         var turnAway: BackendFailure?
@@ -240,6 +242,13 @@ final class BusyTests: XCTestCase {
         }
         func submit(_ body: Data) async throws -> Data { try await busy.submit(body) }
         func count(_ body: Data) async {}
+
+        /// The start asks for its challenge on the side, maybe after the first screen is up: what a test counts after this is
+        /// the tap's.
+        func startAsked() async throws {
+            for _ in 0..<500 where challenges == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+            XCTAssertEqual(challenges, 1, "the start's challenge")
+        }
     }
 
     /// The first screen comes up on the start's answer alone: no other config is asked for, and the challenge is still on its way;
@@ -252,6 +261,7 @@ final class BusyTests: XCTestCase {
         let model = model(backend, card)
         await toSign(model)
         XCTAssertEqual(backend.busy.asked, [true])
+        try await backend.startAsked()
         model.perform(.toRead)
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(backend.challenges, 1)
@@ -327,9 +337,9 @@ final class BusyTests: XCTestCase {
         let card = CountedNoCard()
         let model = model(backend, card)
         await toSign(model)
-        let asked = backend.challenges
+        try await backend.startAsked()
         await perform(.toRead, on: model)
-        XCTAssertEqual(backend.challenges, asked + 1)
+        XCTAssertEqual(backend.challenges, 2, "the start's, turned away, and the tap's")
         XCTAssertEqual(card.taps, 0)
         XCTAssertEqual(model.screen.step, .read)
         XCTAssertTrue(model.holdsPIN)
