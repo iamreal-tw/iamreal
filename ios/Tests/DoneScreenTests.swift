@@ -67,6 +67,22 @@ final class DoneScreenTests: XCTestCase {
         Flow.Recorded(platform: platform, kind: kind, username: username, accountCards: cards)
     }
 
+    /// What the home screen says right after it (#1003).
+    func testWhatTheHomeScreenSaysRightAfterACardProof() {
+        func said(_ kind: String, _ username: String, current: String?, previous: String?, read: Bool = true) -> Screens.Finished? {
+            Screens.finished(done([row("threads", kind, username, current: current, previous: previous)], read ? [recorded("threads", kind, username)] : nil))
+        }
+        XCTAssertEqual(said("first", "alice", current: nil, previous: nil), .got)
+        // Got again after a withdrawal, with the account it had and with another: the card has no account when it begins.
+        XCTAssertEqual(said("refresh", "alice", current: nil, previous: "alice"), .got)
+        XCTAssertEqual(said("switch", "bob", current: nil, previous: "alice"), .got)
+        XCTAssertEqual(said("refresh", "alice", current: "alice", previous: "alice"), .updated)
+        XCTAssertEqual(said("switch", "bob", current: "alice", previous: "alice"), .switched)
+        // The answer's kinds cannot be read: as step 5 said.
+        XCTAssertEqual(said("refresh", "alice", current: "alice", previous: "alice", read: false), .updated)
+        XCTAssertNil(said("withdraw", "alice", current: "alice", previous: "alice"))
+    }
+
     /// The blocks after "公開的是這一筆紀錄", as their texts.
     private func record(of screen: Screen) throws -> [[String]] {
         let from = try XCTUnwrap(screen.blocks.firstIndex(of: .heading(copy("done.recorded"))))
@@ -80,12 +96,13 @@ final class DoneScreenTests: XCTestCase {
 
     /// The buttons and links among the blocks, with whether each is the main button.
     private func inline(_ screen: Screen) -> [(action: Action, main: Bool)] {
-        screen.blocks.compactMap { block in
+        screen.blocks.flatMap { block -> [(action: Action, main: Bool)] in
             switch block {
-            case .button(let button, let main): return (button.action, main)
-            case .linked(_, let link, _, _): return (link.action, false)
-            case .action(let link): return (link.action, false)
-            default: return nil
+            case .button(let button, let main): return [(button.action, main)]
+            case .buttons(let buttons): return buttons.map { ($0.action, false) }
+            case .linked(_, let link, _, _): return [(link.action, false)]
+            case .action(let link): return [(link.action, false)]
+            default: return []
             }
         }
     }
@@ -103,34 +120,27 @@ final class DoneScreenTests: XCTestCase {
         XCTAssertEqual(screen.texts, [
             "放到 Threads 個人檔案",
             "把連結貼到個人檔案，大家就看得到。",
-            "複製連結",
             "iamreal.tw/p/7K2Q9FM4XD",
-            "複製連結",
-            "到 Threads 貼上",
+            "複製連結", "打開 Threads",
             // The demonstration: what VoiceOver reads in its place, and its one button.
             "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
             "播放教學",
             // The line under it, one for each part of it; the screen shows the one it is at.
             "按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了",
-            "打開 Threads",
-            "我放好了",
-            "之後再放",
+            "完成",
         ])
-        // 1: the link and copying it. 2: the demonstration, its line, the profile's button.
-        let one = try XCTUnwrap(screen.blocks.firstIndex(of: .part(1, "複製連結")))
-        XCTAssertEqual(Array(screen.blocks[(one + 1)...(one + 3)]), [
-            .link("iamreal.tw/p/7K2Q9FM4XD"),
-            .button(Button(label: "複製連結", action: .copyLink), main: false),
-            .part(2, "到 Threads 貼上"),
-        ])
-        guard case .demo = screen.blocks[one + 4], case .demoLine = screen.blocks[one + 5] else { return XCTFail("the demonstration, then its line: \(screen.blocks)") }
-        XCTAssertEqual(screen.blocks[one + 6], .button(Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @alice 的 Threads 個人檔案"), main: false))
+        // The link, the two buttons in one row, as the demonstration's first frame draws them, then the demonstration and its line.
+        let link = try XCTUnwrap(screen.blocks.firstIndex(of: .link("iamreal.tw/p/7K2Q9FM4XD")))
+        XCTAssertEqual(screen.blocks[link + 1], .buttons([
+            Button(label: "複製連結", action: .copyLink),
+            Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @alice 的 Threads 個人檔案"),
+        ]))
+        guard case .demo = screen.blocks[link + 2], case .demoLine = screen.blocks[link + 3] else { return XCTFail("the demonstration, then its line: \(screen.blocks)") }
         // No link to the card's page.
         XCTAssertTrue(inline(screen).allSatisfy { !$0.main && $0.action != .openProof })
-        // 我放好了 the main button, 之後再放 a link under it: both to the home screen. No way back: the record was sent.
+        // 完成, to the home screen. No way back: the record was sent.
         XCTAssertTrue(screen.mainButton)
-        XCTAssertEqual(screen.buttons, [Button(label: "我放好了", action: .restart)])
-        XCTAssertEqual(screen.links, [Button(label: "之後再放", action: .restart)])
+        XCTAssertEqual(screen.buttons, [Button(label: "完成", action: .restart)])
         XCTAssertNil(screen.settings)
         // As step 5 said: the record is not shown again.
         XCTAssertNil(screen.blocks.firstIndex(of: .heading(copy("done.recorded"))))
@@ -186,10 +196,8 @@ final class DoneScreenTests: XCTestCase {
 
     func testTheCopiedLinkSaysSo() {
         let screen = screens.hang(again, single: "Threads", copied: true)
-        XCTAssertTrue(screen.blocks.contains(.button(Button(label: "已複製", action: .copyLink), main: false)))
-        // The first thing's heading stays 複製連結; the button is the one that changes.
-        XCTAssertFalse(screen.blocks.contains(.button(Button(label: "複製連結", action: .copyLink), main: false)))
-        XCTAssertTrue(screen.blocks.contains(.part(1, "複製連結")))
+        XCTAssertTrue(screen.texts.contains("已複製"))
+        XCTAssertFalse(screen.texts.contains("複製連結"))
     }
 
     // 你的島民證明: the rare cases ---------------------------------------------------------------

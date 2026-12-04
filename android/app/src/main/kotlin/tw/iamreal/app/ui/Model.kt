@@ -375,6 +375,21 @@ internal class Model(
     var withdrawn by mutableStateOf<List<String>>(emptyList())
         private set
 
+    /**
+     * On the home screen, after a card proof that left an account (#1003): what it did, said over the card with a sentence to
+     * share it (design/copy/app.md, "有島民證明時"). In memory only: gone with the next card proof, or with the app.
+     */
+    var finished by mutableStateOf<Finished?>(null)
+        private set
+
+    /** The home screen comes up after it for the first time: its card is put down ([CardLanding]), once. */
+    var cardLands by mutableStateOf(false)
+        private set
+
+    fun cardLanded() {
+        cardLands = false
+    }
+
     /** The home screen's button was pressed, and the server has not answered yet ([start]). */
     var starting by mutableStateOf(false)
         private set
@@ -681,6 +696,8 @@ internal class Model(
         this.purpose = purpose
         notice = null
         withdrawn = emptyList()
+        finished = null
+        cardLands = false
         startTurnedAway = false
         starting = true
         val f = newFlow(null)
@@ -1739,7 +1756,7 @@ internal class Model(
         hangFromHome = true
     }
 
-    /** 我放好了 and 之後再放 of step 6 shown from the home screen: the home screen again. */
+    /** 完成 of step 6 shown from the home screen: the home screen again. */
     fun backFromHangFromHome() {
         hangFromHome = false
         hangDemo = null
@@ -1765,15 +1782,18 @@ internal class Model(
     }
 
     /**
-     * The card proof is done, and its last screen with it: 我放好了 and 之後再放 of step 6 (nothing checks the profile,
+     * The card proof is done, and its last screen with it: 完成 of step 6 (nothing checks the profile,
      * ADR-0003), 下一步 of 你的島民證明 where there is no step 6 and of the screen of a withdrawal recorded otherwise. The home
      * screen, with what the phone keeps now.
      */
     fun finish() {
         val d = done ?: return
         val said = if (d.accounts.isEmpty()) messages.withdrawn(single) else emptyList()
+        val did = messages.finished(d)
         cancel()
         withdrawn = said
+        finished = did
+        cardLands = did != null
     }
 
     /**
@@ -1804,6 +1824,8 @@ internal class Model(
     fun leftApp() {
         if (attempt?.done == true) attempt = null
         withdrawn = emptyList()
+        finished = null
+        cardLands = false
     }
 
     /** "取消" on the panel of a tap. */

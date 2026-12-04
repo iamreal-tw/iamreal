@@ -21,8 +21,8 @@ class HomeViewTest {
 
     private val off = HomeReminder(on = false, day = null, ask = false, expires = null)
 
-    private fun on(today: String, kept: KeptProof = alice, reminder: HomeReminder = off, paused: Boolean = false) =
-        homeView(app, card, kept, LocalDate.parse(today), reminder, "https://test.iamreal.tw", paused)
+    private fun on(today: String, kept: KeptProof = alice, reminder: HomeReminder = off, paused: Boolean = false, finished: Finished? = null) =
+        homeView(app, card, kept, LocalDate.parse(today), reminder, "https://test.iamreal.tw", paused, finished)
 
     @Test
     fun `12 days on, the date line, and 分享到 Threads is the main button`() {
@@ -33,6 +33,19 @@ class HomeViewTest {
         assertEquals("分享到 Threads", v.main.label)
         assertEquals(listOf("換一張卡面", "更新島民證明", "放到 Threads 個人檔案上", "提醒我更新"), v.rows.map { it.label })
         assertEquals(listOf(HomeAction.FACES, HomeAction.UPDATE, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
+    }
+
+    @Test
+    fun `right after a card proof, that it is done and to share it, and nothing of it otherwise`() {
+        val share = "分享給朋友，讓更多人知道島民證明。"
+        for ((did, title) in listOf(Finished.GOT to "你的島民證明完成了", Finished.UPDATED to "島民證明更新好了", Finished.SWITCHED to "島民證明改到 @alice 了")) {
+            val v = on("2026-11-06", finished = did)
+            assertEquals(title to share, v.finishedTitle to v.finishedShare)
+            assertEquals(HomeAction.SHARE, v.main.action)
+        }
+        val usual = on("2026-11-06")
+        assertNull(usual.finishedTitle)
+        assertNull(usual.finishedShare)
     }
 
     @Test

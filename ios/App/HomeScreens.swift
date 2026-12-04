@@ -23,6 +23,9 @@ extension Screens {
         var ended: Notice?
         /// The card proof done last withdrew every account: what to say of it (withdrawnNote).
         var withdrawn: Notice?
+        /// What the card proof just done did, when it left an account; and whether the card is still to be put down.
+        var finished: Finished?
+        var cardLands = false
         /// The server turned the start away as too many: said right above
         /// the button, which stays (card-proof.md, step 1, 人太多的時候).
         var busy = false
@@ -31,6 +34,27 @@ extension Screens {
         var reminder = HomeReminder()
         /// Today, Taiwan's date: how long ago the last card proof was is counted to it.
         var today: Day
+    }
+
+    /// What a card proof that left an account did, as the home screen says it right after it (#1003).
+    enum Finished: Equatable { case got, updated, switched }
+
+    /// The card's first account, also after a withdrawal; the same account
+    /// again; or another in its place. Nil when no account is left.
+    static func finished(_ done: Flow.Done) -> Finished? {
+        switch outcome(done) {
+        case .withdrawn: return nil
+        case .unchanged: return .updated
+        case .changed: return done.expected.contains { $0.current != nil } ? .switched : .got
+        }
+    }
+
+    private func finishedTitle(_ finished: Finished, account: String) -> String {
+        switch finished {
+        case .got: return appCopy("home.finished_got")
+        case .updated: return appCopy("home.finished_updated")
+        case .switched: return appCopy("home.finished_switched", ["account": account])
+        }
     }
 
     /// More days than this since the last card proof, and it is more than
@@ -145,7 +169,8 @@ extension Screens {
             rows.append(remindRow(state.reminder))
         }
         let home = HomeKept(
-            image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"))
+            image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"),
+            finished: state.finished.map { HomeFinished(title: finishedTitle($0, account: handle), share: appCopy("home.finished_share"), cardLands: state.cardLands) })
         if stale {
             // Stopped card proofs: no button to start one, the message in its place.
             return Screen(step: .home, blocks: blocks, buttons: state.paused ? [] : [update], warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
@@ -182,7 +207,7 @@ extension Screens {
     }
 
     /// "放到 Threads 個人檔案上" of the home screen: the card proof's screen
-    /// for the island proof kept, with the same two ways back here. None of
+    /// for the island proof kept, with the same way back here. None of
     /// a card proof's steps, and no notes of a record.
     func hangKept(_ kept: KeptProof, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
         let account = Flow.Account(platform: kept.platform, username: kept.account)

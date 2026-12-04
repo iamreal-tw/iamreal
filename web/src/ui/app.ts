@@ -1548,7 +1548,7 @@ export function startApp(o: AppOptions): void {
     const t = COPY.done;
     const h = COPY.hang;
     const toPage = (): void => toCardPage(view.shortId);
-    // One main button a screen (design/DESIGN.md): hang.hung. Copying is the first of the two things, a second button.
+    // One main button a screen (design/DESIGN.md): common.done. Copying is the first of the two things, a second button.
     const copy = secondary(h.copy, () => {
       // Pressed is counted, whether or not the clipboard took it.
       pageCounts().action("done_copy_link");
@@ -1595,9 +1595,8 @@ export function startApp(o: AppOptions): void {
           ),
         ),
         ...notes,
-        // Nothing checks that the link is on the profile (ADR-0003): both go on.
-        actionsEnd(primary(h.hung, toPage)),
-        actionsEnd(textButton(h.later, toPage)),
+        // Nothing checks that the link is on the profile (ADR-0003).
+        actionsEnd(primary(COPY.common.done, toPage)),
       ),
     );
   }

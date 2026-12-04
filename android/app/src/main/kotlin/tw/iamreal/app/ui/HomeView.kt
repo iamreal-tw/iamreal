@@ -17,6 +17,9 @@ internal data class HomeRow(val action: HomeAction, val label: String, val value
  */
 internal data class HomeReminder(val on: Boolean, val day: LocalDate?, val ask: Boolean, val expires: String?)
 
+/** What the card proof just done did, as the home screen says it once ([homeView]): not kept on the phone. */
+internal enum class Finished { GOT, UPDATED, SWITCHED }
+
 /** In the place of the reminder's row, once: whether to turn it on, and the two answers. */
 internal data class HomeAsk(val question: String, val yes: String, val no: String)
 
@@ -35,6 +38,9 @@ internal class HomeView(
     val shared: String,
     val cardTold: String,
     val page: String,
+    /** Above the card and above the main button, right after a card proof (#1003): that it is done, and to share it. */
+    val finishedTitle: String?,
+    val finishedShare: String?,
 )
 
 /**
@@ -59,6 +65,7 @@ internal fun homeView(
     reminder: HomeReminder,
     site: String,
     paused: Boolean = false,
+    finished: Finished? = null,
 ): HomeView {
     val days = ChronoUnit.DAYS.between(kept.lastCardProof, today).coerceAtLeast(0)
     val stale = isStale(kept.lastCardProof, today)
@@ -87,6 +94,13 @@ internal fun homeView(
         shared = Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
         cardTold = Messages.cardTold(card, threads.name, account, kept.ordinal, kept.lastCardProof.toString()),
         page = page,
+        finishedTitle = when (finished) {
+            null -> null
+            Finished.GOT -> app.say("home.finished_got")
+            Finished.UPDATED -> app.say("home.finished_updated")
+            Finished.SWITCHED -> app.say("home.finished_switched", "account" to account)
+        },
+        finishedShare = finished?.let { app.say("home.finished_share") },
     )
 }
 

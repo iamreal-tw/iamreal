@@ -16,7 +16,8 @@ enum Snapshot {
         window.rootViewController = UIHostingController(rootView: CardProofView(model: model))
         window.makeKeyAndVisible()
         // One turn of the run loop, for SwiftUI to lay the screen out.
-        try? await Task.sleep(nanoseconds: 300_000_000)
+        // Right after a card proof, for the card to be put down as well (CardLanding).
+        try? await Task.sleep(nanoseconds: model.screen.saysFinished ? 1_200_000_000 : 300_000_000)
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }

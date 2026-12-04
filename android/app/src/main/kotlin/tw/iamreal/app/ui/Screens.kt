@@ -42,7 +42,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.SpanStyle
@@ -439,7 +438,7 @@ private fun HangFromLimit(m: Model, outside: Outside) {
     val status = m.status ?: return
     val view = m.messages.hangFromLimit(status, m.single)
     val wide = Modifier.fillMaxWidth()
-    HangWhole(m, outside, view.title, view.why, view.pasteTitle, view.profiles, view.demoLines, view.account, emptyList(), status.shortId)
+    HangWhole(m, outside, view.title, view.why, view.profiles, view.demoLines, view.account, emptyList(), status.shortId)
     Actions {
         Button(c.say("accounts.restart"), wide) { m.cancel() }
         Button(c.say("common.back"), wide) { m.backFromHangFromLimit() }
@@ -448,22 +447,21 @@ private fun HangFromLimit(m: Model, outside: Outside) {
 
 /**
  * Step 6 for the island proof the phone keeps, from the home screen's "放到 Threads 個人檔案上" (design/copy/app.md,
- * "主畫面"): no new record, so no date and no step; its two buttons both back to the home screen.
+ * "主畫面"): no new record, so no date and no step; 完成 goes back to the home screen.
  */
 @Composable
 private fun HangFromHome(m: Model, outside: Outside) {
     val c = m.copy
     val kept = m.kept ?: return
     val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
-    HangWhole(m, outside, view.title, view.why, view.pasteTitle, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
-    Hung(c) { m.backFromHangFromHome() }
+    HangWhole(m, outside, view.title, view.why, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
+    HangDone(c) { m.backFromHangFromHome() }
 }
 
-/** The end of step 6: one main button a screen (design/DESIGN.md), 我放好了; 之後再放 a quiet line under it. Nothing checks the profile (ADR-0003): both do [onClick]. */
+/** The end of step 6: 完成, whether or not the link is on the profile, which nothing checks (ADR-0003). */
 @Composable
-private fun Hung(c: Copy, onClick: () -> Unit) {
-    Actions { Button(c.say("hang.hung"), Modifier.fillMaxWidth().testTag("hang-hung"), primary = true, onClick = onClick) }
-    TextButton(c.say("hang.later"), Modifier.testTag("hang-later"), onClick = onClick)
+private fun HangDone(c: Copy, onClick: () -> Unit) {
+    Actions { Button(c.say("common.done"), Modifier.fillMaxWidth().testTag("hang-done"), primary = true, onClick = onClick) }
 }
 
 /** The card declares accounts: what it declares and when it last did, "更新島民證明", and the other things to do. */
@@ -736,7 +734,7 @@ internal fun LinkInSentence(sentence: String, link: String, tag: String, small: 
 /** The card's link as the screen writes it, without a scheme: what goes on the profile. */
 @Composable
 private fun ProofLink(link: String) =
-    BasicText(link, Modifier.background(Colours.soft).padding(horizontal = 12.dp, vertical = 8.dp).testTag("proof-link"), style = TextStyle(color = Colours.ink, fontSize = 15.sp, fontFamily = Type.mono))
+    BasicText(link, Modifier.fillMaxWidth().background(Colours.soft).padding(horizontal = 12.dp, vertical = 8.dp).testTag("proof-link"), style = TextStyle(color = Colours.ink, fontSize = 15.sp, fontFamily = Type.mono))
 
 /** What the proof log recorded, as the server says it: shown only where that is not what step 5 said. */
 @Composable
@@ -759,9 +757,8 @@ internal fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
 }
 
 /**
- * Step 6: put the link on the profile, two things (design/copy/card-proof.md, "6. 掛上去", app): copy the link, and paste it on
- * Threads. Only where an account is new or changed ([Ending]). No way back to step 5: it has submitted. Nothing checks that the
- * link is on the profile (ADR-0003): 我放好了 and 之後再放 both end the card proof. Where what was recorded is not what step 5 said,
+ * Step 6: put the link on the profile (design/copy/card-proof.md, "6. 掛上去", app). Only where an account is new or changed ([Ending]). No way back to step 5: it has submitted. Nothing checks that the
+ * link is on the profile (ADR-0003): 完成 ends the card proof. Where what was recorded is not what step 5 said,
  * 你的島民證明 has said so.
  */
 @Composable
@@ -770,14 +767,14 @@ private fun Hang(m: Model, outside: Outside) {
     val d = m.done ?: return
     val view = m.messages.done(d, m.single)
     val account = d.accounts.firstOrNull { (platform, _) -> Platforms.of(platform) != null }?.let { Platforms.handle(it.first, it.second) }
-    HangWhole(m, outside, view.hangTitle, view.why, view.pasteTitle, view.profiles, view.demoLines, account, view.notes, d.shortId)
-    Hung(c) { m.finish() }
+    HangWhole(m, outside, view.hangTitle, view.why, view.profiles, view.demoLines, account, view.notes, d.shortId)
+    HangDone(c) { m.finish() }
 }
 
 /**
- * Step 6 from its title to its second thing (design/copy/card-proof.md, "6. 掛上去", app): 1 the link and 複製連結; 2 the
- * demonstration, the line under it that follows it, and the profile's button; then the rare cases. Step 6's, and 重新放上連結's
- * of step 4 on a day with 3 records. `account`: the account the demonstration draws.
+ * Step 6 without its last buttons (design/copy/card-proof.md, "6. 掛上去", app): the link; 複製連結 and 打開 Threads side by side,
+ * as the demonstration's first frame draws them; the demonstration, and the line under it that follows it; then the rare cases.
+ * Step 6's, and 重新放上連結's of step 4 on a day with 3 records. `account`: the account the demonstration draws.
  */
 @Composable
 private fun HangWhole(
@@ -785,7 +782,6 @@ private fun HangWhole(
     outside: Outside,
     title: String,
     why: String,
-    pasteTitle: String,
     profiles: List<Messages.OpensProfile>,
     demoLines: List<String>,
     account: String?,
@@ -799,14 +795,15 @@ private fun HangWhole(
     var copied by remember { mutableStateOf(false) }
     Title(title)
     Body(why)
-    HangPart(1, c.say("hang.copy"))
     ProofLink(link)
-    Button(if (copied) c.say("done.copied") else c.say("hang.copy"), wide.padding(top = 4.dp).testTag("hang-copy")) {
-        m.copiedLink()
-        outside.copy(url)
-        copied = true
+    SideBySide(wide.padding(top = 4.dp, bottom = 12.dp)) {
+        Button(if (copied) c.say("done.copied") else c.say("hang.copy"), wide.testTag("hang-copy")) {
+            m.copiedLink()
+            outside.copy(url)
+            copied = true
+        }
+        for (pr in profiles) Button(pr.label, wide.testTag("hang-open"), told = pr.told) { outside.open(pr.address) }
     }
-    HangPart(2, pasteTitle)
     // The demonstration, with the account and the link of this card proof; under it the line of the part it is at, hidden from a
     // screen reader (it keeps changing): the demonstration reads as the whole sentence (card-proof.md, "示範").
     val demo = m.hangDemo
@@ -822,17 +819,7 @@ private fun HangWhole(
             style = TextStyle(color = Colours.ink, fontSize = 17.sp, lineHeight = 1.6.em, fontWeight = Type.weightHeading),
         )
     }
-    for (pr in profiles) Button(pr.label, wide.padding(top = 4.dp), told = pr.told) { outside.open(pr.address) }
     for (note in notes) Small(note)
-}
-
-/** The heading of one of step 6's two things: its number as the steps draw theirs, and its words. */
-@Composable
-private fun HangPart(n: Int, words: String) {
-    Row(Modifier.fillMaxWidth().padding(top = 20.dp).semantics(mergeDescendants = true) { heading() }) {
-        BasicText("$n", Modifier.width(36.dp).alignByBaseline(), style = TextStyle(color = Colours.ink, fontSize = 22.sp, lineHeight = 1.4.em, fontWeight = Type.weightHeading, fontFamily = Type.display))
-        BasicText(words, Modifier.weight(1f).alignByBaseline(), style = TextStyle(color = Colours.ink, fontSize = 17.sp, lineHeight = 1.6.em, fontWeight = Type.weightHeading))
-    }
 }
 
 /**

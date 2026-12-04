@@ -795,6 +795,26 @@ async function atHome(what: string, ms = 60_000): Promise<Node> {
   }
   throw new Error(`${what}: the screen never showed the home screen. It shows: ${JSON.stringify(textsOf(last))}`);
 }
+/**
+ * Right after a card proof, the home screen says over its card that it is done, and over 分享到 Threads to share it
+ * (design/copy/app.md, "有島民證明時"; #1003). `title` undefined: at any other time it says neither.
+ */
+async function homeSaysDone(title: string | undefined, what: string): Promise<void> {
+  if (title !== undefined) await waitNode((n) => n.id === "home-finished", `the home screen's headline, ${what}`, 20_000);
+  // The card at rest, after its 640 ms.
+  await sleep(1_000);
+  toTop();
+  const now = visible();
+  const said = now.find((n) => n.id === "home-finished");
+  const share = now.find((n) => n.id === "home-finished-share");
+  if (title === undefined) {
+    check(said === undefined && share === undefined, `${what}: the home screen does not say that a card proof was done`);
+    return;
+  }
+  const card = now.find((n) => n.id === "home-card");
+  check(said?.text === title && card !== undefined && said.bottom <= card.top, `${what}: ${title}, above the card (${said?.text})`);
+  check(share?.text === app("home.finished_share") && card !== undefined && share.top >= card.bottom, `${what}: under the card, ${app("home.finished_share")}`);
+}
 /** Begins a card proof from the home screen. */
 const startFromHome = (): void => emulator.tap(find(atHomeButton, "the home screen's button for a card proof"));
 /** The introduction's headline, in its two lines. */
@@ -1344,18 +1364,17 @@ const DEMO_LINES = [
   say("done.step_paste"),
   say("hang.demo_result"),
 ];
-/** What step 6 says (design/copy/card-proof.md, "6. 掛上去", app): two things, then 我放好了 and 之後再放. */
+/** What step 6 says (design/copy/card-proof.md, "6. 掛上去", app), but the link: the two buttons, then 完成. */
 const wholeHang = (_account: string): string[] => [
   say("hang.title_single", { platform: THREADS }),
   WHY,
   say("hang.copy"),
-  say("hang.part_paste", { platform: THREADS }),
   OPEN,
-  say("hang.hung"),
-  say("hang.later"),
+  say("common.done"),
 ];
-/** What step 6 no longer says (#739): the button to the card's page, the words for a card hung before, 下一步. */
+/** What step 6 no longer says (#739, #1000): the heading of the web's second thing, the button to the card's page, the words for a card hung before, 下一步. */
 const NOT_ON_HANG = [
+  say("hang.part_paste", { platform: THREADS }),
   say("done.open_proof"),
   say("hang.rehang"),
   say("common.next"),
@@ -1413,7 +1432,7 @@ async function demonstration(record: boolean): Promise<void> {
 }
 
 /**
- * Step 6 (design/copy/card-proof.md, "6. 掛上去", app), where an account is new or changed: two things (#739). `buttons`: presses what opens something outside the app. Leaves step 6 on the screen, from its top.
+ * Step 6 (design/copy/card-proof.md, "6. 掛上去", app), where an account is new or changed. `buttons`: presses what opens something outside the app. Leaves step 6 on the screen, from its top.
  */
 async function hangStep(o: { name: string; shortId: string; account: string; buttons?: boolean; design?: string; record?: boolean }): Promise<void> {
   const link = `${SITE}/p/${o.shortId}`;
@@ -1427,21 +1446,20 @@ async function hangStep(o: { name: string; shortId: string; account: string; but
   check(!s.includes(say("app_demo_hang.found")) && !s.includes(say("app_demo_hang.row_bio")), "step 6: what is drawn in the demonstration is not read");
   check(!DEMO_LINES.some((x) => s.includes(x)), "step 6: the line under the demonstration is not read");
   {
-    // 1 above 2: copying the link above the demonstration, the profile's button under it.
-    // One look at the screen from the step's top: 複製連結 and the top of the demonstration. 打開 Threads is under it.
+    // As the demonstration's first frame draws them (#1000): 複製連結 on the left, 打開 Threads beside it, both above the
+    // demonstration. One look at the screen from the step's top.
     toTop();
     const now = visible();
     const copy = now.find((n) => n.id === "hang-copy");
+    const open = now.find((n) => n.id === "hang-open");
     const picture = now.find((n) => n.id === "hang-demo");
-    if (check(copy !== undefined && picture !== undefined, "step 6: 複製連結 and the top of the demonstration are on the screen together")) {
-      check(copy!.bottom < picture!.top, "step 6: 複製連結 is above the demonstration");
+    if (check(copy !== undefined && open !== undefined && picture !== undefined, "step 6: the two buttons and the top of the demonstration are on the screen together")) {
+      check(copy!.top === open!.top && copy!.bottom === open!.bottom && copy!.right < open!.left, "step 6: 複製連結 and 打開 Threads are side by side, 複製連結 on the left");
+      check(copy!.right - copy!.left === open!.right - open!.left, "step 6: the two buttons are as wide as each other");
+      check(open!.bottom < picture!.top, "step 6: the two buttons are above the demonstration");
+      const told = say("done.open_profile", { account: o.account, platform: THREADS });
+      check(open!.description === told, `step 6: 打開 Threads reads to a screen reader as "${told}" ("${open!.description}")`);
     }
-    // Scrolled to 打開 Threads: the demonstration, where it is still on the screen, ends above it.
-    const open = find((n) => n.text === OPEN, "打開 Threads");
-    const demo = visible().find((n) => n.id === "hang-demo");
-    check(demo === undefined || open.top >= demo.bottom - 1, "step 6: 打開 Threads is under the demonstration");
-    const told = say("done.open_profile", { account: o.account, platform: THREADS });
-    check(open.description === told, `step 6: 打開 Threads reads to a screen reader as "${told}" ("${open.description}")`);
   }
   check(!s.includes(app("settings.open")), "step 6 has no 設定 in its header");
   const absent = [...NOT_ON_HANG, say("common.back"), say("done.withdrawn_link"), say("done.share", { platform: THREADS }), app("reminder.title"), app("home.remind_ask"), ...neverAfter(o.account)];
@@ -2324,7 +2342,7 @@ const cardRequests = (): number => (asked.get("POST /api/v1/card-page") ?? 0) + 
  */
 async function homeWithProof(o: { shortId: string; account: string; shared: string; port: number }): Promise<void> {
   console.log("\nthe home screen with the island proof kept");
-  await atHome("the home screen, after 我放好了", 10_000);
+  await atHome("the home screen, after 完成", 10_000);
   const told = cardTold(o.account);
   {
     shot("home-kept");
@@ -2372,18 +2390,15 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
   emulator.shell("input keyevent KEYCODE_BACK");
   await backHome();
 
-  // 放到 Threads 個人檔案上: step 6 for the account kept, out of the count; 我放好了 and 之後再放 both lead back here.
-  for (const way of ["hang.hung", "hang.later"]) {
+  // 放到 Threads 個人檔案上: step 6 for the account kept, out of the count; 完成 leads back here.
+  {
     press(app("home.hang"));
-    // Not 打開 Threads: it is further down than the screen.
-    await waitText(say("hang.part_paste", { platform: THREADS }), "step 6 from the home screen", 10_000);
-    if (way === "hang.hung") {
-      const s = wholeScreen();
-      shows(s, "step 6 from the home screen,", wholeHang(o.account));
-      check(!anyStep(s) && ![say("common.next"), say("common.back"), app("settings.open")].some((x) => s.includes(x)), "step 6 from the home screen: no step, no 下一步, 上一步 or 設定");
-    }
-    press(say(way));
-    await atHome(`the home screen, after ${say(way)}`, 10_000);
+    await waitText(OPEN, "step 6 from the home screen", 10_000);
+    const s = wholeScreen();
+    shows(s, "step 6 from the home screen,", wholeHang(o.account));
+    check(!anyStep(s) && ![say("common.next"), say("common.back"), app("settings.open")].some((x) => s.includes(x)), "step 6 from the home screen: no step, no 下一步, 上一步 or 設定");
+    press(say("common.done"));
+    await atHome("the home screen, after 完成", 10_000);
   }
   emulator.shell("input keyevent KEYCODE_BACK");
   await sleep(1_500);
@@ -2397,6 +2412,7 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
     emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     await atHome("the app opened again without a network", 20_000);
     check(told.test(find((n) => n.id === "home-card", "the card, offline").description), "the app opened again without a network shows the island proof kept");
+    await homeSaysDone(undefined, "the app opened again");
     await sleep(2_000);
   } finally {
     emulator.adb("reverse", `tcp:${DEVICE_PORT}`, `tcp:${o.port}`);
@@ -2657,6 +2673,7 @@ async function facesFromHome(shortId: string): Promise<void> {
   check(page.includes(FACES.light.name), `the card's page, /p/${shortId}, names the face ${FACES.light.name}`);
   const version = new RegExp(`<meta property="og:image" content="[^"]*/${shortId}/card\\.png\\?v=([0-9a-f]+)">`).exec(page)?.[1];
   await atHome("the home screen, after the face was changed", 10_000);
+  await homeSaysDone(app("home.finished_updated"), "更新島民證明後換上");
   await waitUntil(() => version !== undefined && emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${version}<`), 20_000);
   check(emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${FACES.light.code}<`) && version !== undefined && emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${version}<`), `the phone keeps the face chosen and the new version of the link (${version})`);
   press(app("home.share"));
@@ -2749,10 +2766,10 @@ async function atDailyLimit(account: string): Promise<void> {
   shows(s, "step 4, the day's limit,", [step(3, 4), account, limit, LOOK, say("accounts.restart"), say("hang.rehang")]);
   for (const a of [say("accounts.refresh"), say("accounts.switch"), say("accounts.withdraw", { account }), say("common.next")]) check(!s.includes(a), `step 4, the day's limit, does not say "${a}"`);
   press(say("hang.rehang"));
-  await waitText(say("hang.part_paste", { platform: THREADS }), "step 6 from the day's limit", 10_000);
+  await waitText(OPEN, "step 6 from the day's limit", 10_000);
   const hang = wholeScreen();
-  shows(hang, "step 6 from the day's limit,", [...wholeHang(account).filter((x) => x !== say("hang.hung") && x !== say("hang.later")), say("accounts.restart"), say("common.back")]);
-  check(!anyStep(hang) && ![say("hang.hung"), say("hang.later")].some((x) => hang.includes(x)), "step 6 from the day's limit: no step, no 我放好了 or 之後再放");
+  shows(hang, "step 6 from the day's limit,", [...wholeHang(account).filter((x) => x !== say("common.done")), say("accounts.restart"), say("common.back")]);
+  check(!anyStep(hang) && !hang.includes(say("common.done")), "step 6 from the day's limit: no step, no 完成");
   press(say("common.back"));
   await waitText(limit, "step 4 again, the day's limit", 10_000);
   press(say("accounts.restart"));
@@ -3413,10 +3430,11 @@ try {
   await waitText(say("done.copied"), "the button after the link was copied, in the app opened again", 10_000);
   await sleep(2_000);
   check(!countsSent.slice(countedBefore).some((c) => c.event === "action"), "step 6 in the app opened again: 複製連結 sends no count");
-  // 我放好了: the home screen, with the island proof kept.
-  press(say("hang.hung"));
-  await atHome("the home screen, after 我放好了", 10_000);
+  // 完成: the home screen, with the island proof kept.
+  press(say("common.done"));
+  await atHome("the home screen, after 完成", 10_000);
   await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000);
+  await homeSaysDone(app("home.finished_got"), "the first island proof");
   check(!anyStep(textsOf(visible())), "the first island proof: six screens, then the home screen with the card");
   await storeShot("phone-4-home.png");
   await reminderFromHome(shortId);
@@ -3449,6 +3467,7 @@ try {
   });
   check(again === shortId, "the same card has the same short ID");
   await facesStep({ name: "again", at: step(4, 4), then: "home" });
+  await homeSaysDone(app("home.finished_updated"), "更新島民證明");
   check(storedDay() === weeksAfter(today, 12), `the card proof set the reminder again, 12 weeks on: ${storedDay()}`);
   await facesFromHome(shortId);
   await atDailyLimit(HANDLE.alice);
@@ -3477,6 +3496,7 @@ try {
     date: tomorrow,
   });
   await facesStep({ name: "other-phone", at: step(5, 5), then: "home" });
+  await homeSaysDone(app("home.finished_updated"), "updated on a phone that kept nothing");
   check(cardTold(HANDLE.alice).test((await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000)).description), "the phone keeps the island proof of the card from now on");
   check(storedDay() === weeksAfter(tomorrow, 12), `the card proof set the reminder again, from its day: ${storedDay()}`);
 
@@ -3513,12 +3533,13 @@ try {
   });
   check(!dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
   await facesStep({ name: "switch", at: step(5), then: "hang", viaPage: "dark" });
-  // Another account: step 6 as the first time. 之後再放 goes home as 我放好了 does.
+  // Another account: step 6 as the first time.
   await hangStep({ name: "switch", shortId: switched, account: HANDLE.bob });
-  press(say("hang.later"));
-  await atHome("the home screen, after 之後再放", 10_000);
+  press(say("common.done"));
+  await atHome("the home screen, after 完成", 10_000);
   const bobs = await waitUntil(() => visible().some((n) => n.id === "home-card" && cardTold(HANDLE.bob).test(n.description)), 20_000);
   check(bobs, `the home screen shows the card of ${HANDLE.bob}`);
+  await homeSaysDone(app("home.finished_switched", { account: HANDLE.bob }), "改成別的帳號");
   await updateWithoutAccount(HANDLE.bob);
   await noChannelAtTheThirdTap(HANDLE.bob);
   await pinTooOldForTheThirdTap(HANDLE.bob);

@@ -453,13 +453,28 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(proof?.forget, "讓這支手機忘記這張島民證明")
     }
 
-    /// The same screen as the card proof's, with the same two ways to the home screen (card-proof.md, 6. 掛上去, app).
+    /// The same screen as the card proof's, with the same way to the home screen (card-proof.md, 6. 掛上去, app).
     func testTheKeptProofsHangingIsTheCardProofsScreen() {
         let screen = screens.hangKept(Self.alice, copied: false)
         XCTAssertNil(screen.place)
-        XCTAssertEqual(screen.buttons, [Button(label: "我放好了", action: .restart)])
-        XCTAssertEqual(screen.links, [Button(label: "之後再放", action: .restart)])
+        XCTAssertEqual(screen.buttons, [Button(label: "完成", action: .restart)])
         XCTAssertTrue(screen.texts.contains { $0.contains("7K2Q9FM4XD") })
+    }
+
+    /// Right after a card proof: that it is done, over the card; to share it, over the button. Nothing of it otherwise.
+    func testRightAfterACardProofItSaysItIsDone() throws {
+        for (did, title) in [(Screens.Finished.got, "你的島民證明完成了"), (.updated, "島民證明更新好了"), (.switched, "島民證明改到 @alice 了")] {
+            var state = state(Day(2026, 11, 6))
+            state.finished = did
+            state.cardLands = true
+            let screen = screens.home(Self.alice, state)
+            guard case .kept(let kept) = screen.home else { return XCTFail("not the card") }
+            XCTAssertEqual(kept.finished, HomeFinished(title: title, share: "分享給朋友，讓更多人知道島民證明。", cardLands: true))
+            XCTAssertEqual(Array(screen.texts.prefix(5)), [title, try XCTUnwrap(kept.card.spoken), "上次用自然人憑證簽署：今天", "分享給朋友，讓更多人知道島民證明。", "分享到 Threads"])
+            try CopyDocument.load().check(screen)
+        }
+        guard case .kept(let usual) = screens.home(Self.alice, state(Day(2026, 11, 6))).home else { return XCTFail("not the card") }
+        XCTAssertNil(usual.finished)
     }
 
     func testDaysAreCountedByTheCalendar() {
