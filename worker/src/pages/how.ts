@@ -1,12 +1,12 @@
 // How it works (/how): design/copy/how.md. A fact page in paragraphs for
 // whoever wants to know how a proof works and how far to trust it: what the
 // card signs, what the device works out, what goes into the proof log, the
-// two things anyone can verify, and the eight things a proof cannot
+// two things anyone can verify, and the nine things a proof cannot
 // guarantee; then three ways on. No button to get one (#713).
 //
 // Each section is laid out its own way (design/DESIGN.md, 版面): the card's
 // two texts side by side, the fields of a record as rows, the two things as
-// big numbers, the eight things in two columns, each led by its first
+// big numbers, the nine things in two columns, each led by its first
 // sentence in bold.
 import { html } from "./html.ts";
 import type { Document } from "./layout.ts";
@@ -68,12 +68,13 @@ const CONTENT = html`<section class="intro">
 </section>
 <section class="part limits">
 <h2>島民證明無法保證的事</h2>
-<ul class="eight">
+<ul class="nine">
 <li><strong>帳號是誰的。</strong>沒有人檢查帳號屬於誰，任何持卡人都可以填上任何帳號。帳號主人是否承認，要看他的 Threads 個人檔案上有沒有這張島民證明的連結。</li>
 <li><strong>使用卡片的人是不是卡片上的那個人。</strong>卡片可能被借用、出售或遺失。</li>
 <li><strong>取得或更新島民證明那一天之後的事。</strong>證明確認的是那一天卡片上的自然人憑證在效期內，而且不在當時所用的廢止清冊上；清冊比實際的廢止晚幾小時到幾天。之後卡片上的自然人憑證是否被廢止，要等下一次更新島民證明才知道。</li>
 <li><strong>對拿得到卡片的人保密。</strong>能讓這張卡片簽章的人，例如取得卡片和 PIN 碼的人，算得出同一個島民編號，再對照證明紀錄，就查得出這張卡片對應過哪些帳號。</li>
-<li><strong>永久的匿名。</strong>從證明紀錄查不出是哪一張卡片，前提是卡片上的 RSA 2048 位元金鑰目前沒有已知的破解方法。證明紀錄永久公開；金鑰將來如果被破解，持有那張憑證公鑰的人（例如簽發憑證的內政部）就能查出它對應過哪些帳號。</li>
+<li><strong>永久的匿名。</strong>從證明紀錄查不出是哪一張卡片，前提是卡片上的 RSA 2048 位元金鑰目前沒有已知的破解方法。證明紀錄永久公開；金鑰將來如果被破解，持有那張憑證公鑰的人（例如簽發憑證的內政部）就能查出它對應過哪些帳號。<a href="https://grca.nat.gov.tw/download/gpki_CP_v2.0.3.pdf">政府的憑證政策</a>建議用戶自 2035 年 1 月 1 日起不再使用 RSA 金鑰。這是建議汰換的時間，不是預估被破解的時間。</li>
+<li><strong>永遠分得出真假。</strong>島民證明能通過驗證，靠的是證明所使用的密碼技術目前沒有已知的破解方法。這些技術將來如果被破解，就可能出現通過驗證的假島民證明；我們得知後會暫停開放取得和更新島民證明。</li>
 <li><strong>隱藏自然人憑證大約何時簽發。</strong>紀錄裡看得出發證金鑰是第幾代；同一個島民編號前後兩筆紀錄的發證金鑰換了代，就看得出這張自然人憑證在這兩筆紀錄之間展期過。</li>
 <li><strong>內政部讀卡元件的行為。</strong>我們沒有檢查過這個元件會不會保存或傳送它經手的資料。</li>
 <li><strong>島民證明的演算法是否經過外部專家的審查。</strong>這套演算法由 AI 做過設計層面的檢查，還沒有外部的專家審查過。</li>

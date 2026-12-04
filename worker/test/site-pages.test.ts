@@ -868,7 +868,7 @@ describe("why a proof", () => {
 });
 
 describe("how it works", () => {
-  test("every sentence of how.md, in order, then the foot; its title the <h1> and each section's heading an <h2>; the two things anyone can verify a numbered list; the eight things it cannot guarantee, each led by its first sentence in bold; its four links, to the privacy statement and the three ways on, and no button to get one; the preview; counted", async () => {
+  test("every sentence of how.md, in order, then the foot; its title the <h1> and each section's heading an <h2>; the two things anyone can verify a numbered list; the nine things it cannot guarantee, each led by its first sentence in bold; its five links, to the privacy statement, the government's certificate policy and the three ways on, and no button to get one; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/how");
     const page = await res.text();
@@ -888,21 +888,24 @@ describe("how it works", () => {
     const two = block("how.md", "6. ").filter((l) => /^\d+\. /.test(l));
     assert.equal(two.length, 2);
     assert.deepEqual([...main.matchAll(/<ol[^>]*>([\s\S]*?)<\/ol>/g)].map((m) => [...m[1]!.matchAll(/<li>([^<]*)<\/li>/g)].map((li) => li[1])), [two.map((l) => l.replace(/^\d+\. /, ""))]);
-    // Section 7: eight things, each led by its first sentence in bold.
+    // Section 7: nine things, each led by its first sentence in bold. A thing's words are how.md's; the page
+    // makes some of them a link, checked below.
     const limits = block("how.md", "7. ").filter((l) => l.startsWith("· ")).map((l) => l.slice(2));
-    assert.equal(limits.length, 8, "how.md section 7 has eight things");
+    assert.equal(limits.length, 9, "how.md section 7 has nine things");
+    const things = [...main.matchAll(/<li><strong>([^<]*)<\/strong>(.*?)<\/li>/g)].map((m) => m[1] + m[2]!.replace(/<a\s[^>]*>([^<]*)<\/a>/g, "$1"));
     for (const limit of limits) {
       const lead = limit.slice(0, limit.indexOf("。") + 1);
-      assert.ok(main.includes(`<li><strong>${lead}</strong>${limit.slice(lead.length)}</li>`), `the thing ${lead}`);
+      assert.ok(main.includes(`<li><strong>${lead}</strong>`) && things.includes(limit), `the thing ${lead}`);
     }
     // Section 4: each item's words before its colon in bold.
     for (const item of block("how.md", "4. ").filter((l) => l.startsWith("· ") && l.includes("："))) {
       const [name, rest] = item.slice(2).split("：");
       assert.ok(main.includes(`<li><strong>${name}</strong>：${rest}</li>`), `the item ${name}`);
     }
-    // The page's four links, where how.md says they go; nothing else in <main> is a link, so no button to get one.
+    // The page's five links, where how.md says they go; nothing else in <main> is a link, so no button to get one.
     const linked: [string, string, string][] = [
       ["4. ", "隱私權說明", "/privacy"],
+      ["7. ", "政府的憑證政策", "https://grca.nat.gov.tw/download/gpki_CP_v2.0.3.pdf"],
       ["8. ", "如何驗證證明紀錄", "/verify"],
       ["8. ", "用島民證明開發服務", "/developers"],
       ["8. ", "GitHub 原始碼", "https://github.com/iamreal-tw/iamreal"],
