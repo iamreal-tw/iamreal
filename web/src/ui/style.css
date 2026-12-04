@@ -308,6 +308,11 @@ code,
   line-height: 1.75;
 }
 
+/* An account in a point: as the words around it; only the words to heed are bold. */
+.facts .acct {
+  font: inherit;
+}
+
 .facts li::before {
   content: "";
   width: 6px;
@@ -865,7 +870,6 @@ strong.heed {
 /* On one line whatever its length (oneLine in dom.ts). */
 .framed .who {
   margin: 8px 0 0;
-  overflow: hidden;
   font-family: var(--font-display);
   font-size: var(--size-signed-account);
   font-weight: var(--weight-heading);
@@ -881,6 +885,7 @@ strong.heed {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   font-size: 15px;
+  line-height: var(--leading-small);
 }
 
 .framed dl > div {

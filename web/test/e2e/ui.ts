@@ -669,6 +669,8 @@ interface ConfirmSeen {
   points: string[];
   /** The words in bold ink in the points. */
   heed: string[];
+  /** Everything bold in the points. */
+  bold: string[];
   withdrawStays: boolean;
   /** One platform, in the frame: the sentence, the account, and each fact's name and value; "" or none when not there. */
   said: string;
@@ -703,6 +705,7 @@ async function waitConfirm(): Promise<ConfirmSeen> {
     listedTogether: await page.eval<boolean>(`!!document.querySelector('[data-step="confirm"] [data-listed-together]')`),
     points: await page.eval<string[]>(`[...document.querySelectorAll('[data-points] li')].map((e) => e.innerText)`),
     heed: await page.eval<string[]>(`[...document.querySelectorAll('[data-points] strong.heed')].map((e) => e.innerText)`),
+    bold: await page.eval<string[]>(`[...document.querySelectorAll('[data-points] *')].filter((e) => Number(getComputedStyle(e).fontWeight) > 500).map((e) => e.innerText)`),
     withdrawStays: await page.eval<boolean>(`!!document.querySelector('[data-withdraw-stays]')`),
     said: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-sentence]')?.innerText ?? ""`),
     account: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-framed-account]')?.innerText ?? ""`),
@@ -1023,8 +1026,8 @@ function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, na
   // Its one link (card-proof.md, step 5): the privacy statement, in a new tab.
   check(c.agree === fill(empty ? a.agree_withdraw : a.agree_publish, { privacy_statement: f.privacy_statement }), `${label}: step 5, the line above the buttons "${c.agree}"`);
   check(c.title === (empty ? a.confirm_title_withdraw : a.confirm_title), `${label}: step 5's heading "${c.title}"`);
-  // The order a screen reader has them in.
-  check(JSON.stringify(c.order) === JSON.stringify(["h1", "data-intro", "data-record", "data-points", "data-agree", "buttons"]), `${label}: step 5, the heading, what is made public, the points, the privacy statement, the buttons ${JSON.stringify(c.order)}`);
+  // The order a screen reader has them in; 取消 is the last, in a row of its own.
+  check(JSON.stringify(c.order) === JSON.stringify(["h1", "data-intro", "data-record", "data-points", "data-agree", "buttons", "buttons"]), `${label}: step 5, the heading, what is made public, the points, the privacy statement, the buttons ${JSON.stringify(c.order)}`);
   check(JSON.stringify(c.links) === JSON.stringify([`${f.privacy_statement} /privacy _blank noopener noreferrer`]), `${label}: step 5 links to the privacy statement only, in a new tab ${JSON.stringify(c.links)}`);
   // Hang it is there only when an account is new or changed; with everything withdrawn step 5 is the last.
   const steps = empty ? 5 : want.every((r) => r[3].includes(C.kinds.unchanged)) ? 6 : 7;
@@ -1052,6 +1055,7 @@ function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, na
   }
   const points = [...does, a.private, fill(empty ? a.withdraw_kept : a.kept_forever, { cannot_delete: a.cannot_delete })];
   check(JSON.stringify(c.points) === JSON.stringify(points), `${label}: step 5's points ${JSON.stringify(c.points)}`);
+  check(c.bold.length === 1, `${label}: step 5, nothing else in the points is bold, an account neither ${JSON.stringify(c.bold)}`);
   check(JSON.stringify(c.heed) === JSON.stringify([a.cannot_delete]), `${label}: step 5, "${a.cannot_delete}" in bold ${JSON.stringify(c.heed)}`);
   check(c.listedTogether === (!empty && single === null), `${label}: step 5 ${!empty && single === null ? "says" : "does not say"} the accounts are listed together`);
   check(c.withdrawStays === (!empty && single === null && want.some((r) => r[3].includes(C.kinds.withdraw))), `${label}: step 5, that a withdrawn account's records stay`);
