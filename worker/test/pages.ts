@@ -289,8 +289,8 @@ export const FEEDBACK_SCRIPT = '<script src="/feedback.js" defer></script>';
 /** How the timeline of the demonstration starts in that page: data, which a browser does not run. */
 export const DEMO_DATA = '<script type="application/json" id="hang-timeline">';
 
-/** The paths of the pages of a card and of the lookup of an account: not to be indexed on any site (design/copy/proof-page.md, 搜尋引擎). */
-export const NOT_INDEXED = /^\/(?:p\/|threads\/@)/;
+/** The paths of the pages of a card, of the lookup of an account and of hanging a card's proof: not to be indexed on any site (design/copy/proof-page.md, 搜尋引擎). */
+export const NOT_INDEXED = /^\/(?:p\/|threads\/@|hang\/)/;
 
 /**
  * Requests a page and checks what every page of the visitors must be: the
@@ -356,7 +356,7 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   // The mark is outside the page's own text, which may speak of the test log itself (design/copy/privacy/, section 14).
   const frame = page.includes("<main>") ? page.slice(0, page.indexOf("<main>")) + page.slice(page.indexOf("</main>")) : page;
   assert.equal(frame.includes("測試的證明紀錄"), test, `${path}: says 測試的證明紀錄 outside its own text`);
-  // On the production log's site, only the pages under /p/ and /threads/ ask not to be indexed (proof-page.md, 搜尋引擎).
+  // On the production log's site, only the pages under /p/, /threads/ and /hang/ ask not to be indexed (proof-page.md, 搜尋引擎).
   assert.equal(page.includes('<meta name="robots" content="noindex">'), test || NOT_INDEXED.test(path), `${path}: noindex in the page`);
   if (test) {
     assert.ok(page.includes(mark), `${path}: the mark of the test log, with the date`);

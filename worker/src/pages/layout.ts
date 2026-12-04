@@ -89,7 +89,7 @@ export interface Document {
   readonly description?: string;
   /**
    * True for a page that asks not to be indexed on the production log's site
-   * too: the ones under /p/ and /threads/, which name someone's account
+   * too: the ones under /p/, /threads/ and /hang/, which name someone's account
    * (proof-page.md, 搜尋引擎). On a test log's site every page asks.
    */
   readonly noindex?: boolean;
