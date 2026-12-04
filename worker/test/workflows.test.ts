@@ -24,8 +24,10 @@ import {
   BB_AMD64_LINUX_SHA256,
   CACHE_KEY_FILES,
   CACHE_MODE,
+  BROWSER_JOBS,
   BROWSER_PARTS,
   BROWSER_PATHS,
+  BROWSER_TESTS_JOB,
   CHANGED_PATHS_SCRIPT,
   CHANGES_JOB,
   CHECK_BB,
@@ -1058,6 +1060,24 @@ test("the parts of the browser tests are the scripts of web/ that test in a brow
   const browserTests = Object.keys(scripts).filter((name) => name.startsWith("test:"));
   assert.deepEqual(BROWSER_PARTS.flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui").sort());
   for (const half of ["1", "2"]) assert.equal(scripts[`test:ui:${half}`], `${scripts["test:ui"]} ${half}`);
+});
+
+test("a part of the browser tests fails when one of its tests does, and the check passes only when every part did: their commands, run (#1034)", (t) => {
+  const command = (job: string, name: string): string => (BROWSER_JOBS[job]!.steps as Record<string, string>[]).find((s) => s.name === name)!.run!;
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-browser-parts-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // A pnpm that says what it was asked for, and fails for $FAILS.
+  writeFileSync(join(dir, "pnpm"), '#!/bin/sh\necho "$*"\n[ "$2" != "$FAILS" ]\n', { mode: 0o755 });
+  const sh = (run: string, env: Record<string, string>) => spawnSync("bash", ["-e", "-c", run], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH ?? ""}`, ...env } });
+  for (const part of BROWSER_PARTS) {
+    const tests = part.split(" ");
+    const all = sh(command(BROWSER_TESTS_JOB, "The tests of this part, one after the other"), { TESTS: part, FAILS: "" });
+    assert.equal(all.status, 0, all.stderr);
+    assert.deepEqual(all.stdout.trim().split("\n"), tests.map((name) => `run ${name}`));
+    for (const name of tests) assert.notEqual(sh(command(BROWSER_TESTS_JOB, "The tests of this part, one after the other"), { TESTS: part, FAILS: name }).status, 0, name);
+  }
+  const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) => sh(command("browser", "Every part passed"), { RESULT }).status === 0);
+  assert.deepEqual(passing, ["success"]);
 });
 
 test("every job of checks.yml uses the bb of bb.js 6.0.0: the SHA-256 it checks is that file's", () => {
