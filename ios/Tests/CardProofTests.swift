@@ -298,7 +298,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.texts, [
             "輸入 PIN 碼",
             "已讀到卡片", "測試用戶", "（姓名只顯示在這裡，不會送出。）",
-            "不是你要用的卡片？按「上一步」，換一張再感應。",
+            "不是你要用的卡片？", "換一張卡片",
             "PIN 碼",
             "感應之後，你會先看到要公開的內容；按下確認之前，不會公開任何東西。",
             stays,
@@ -2446,7 +2446,7 @@ final class CardProofTests: XCTestCase {
             while let work = model.work { await work.value }
             checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
         }
-        XCTAssertEqual(model.screen.step, .read)
+        XCTAssertEqual(model.screen.step, .read, "\(model.screen.texts)")
     }
 
     /// To 輸入 PIN 碼: the card read, and `account` typed where it is typed first. @bob is an account of the document's examples.
