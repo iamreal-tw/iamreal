@@ -41,7 +41,7 @@
 //
 // Their style sheet (/pages.css), the counts' script (/count.js), the copy
 // buttons' script that /faq, /verify and /hang/… load (/copy.js), the player of the demonstration that /hang and
-// /hang/… load (/demo.js), the script of the deck of cards that the home page loads (/deck.js), the feedback form's script that /feedback loads (/feedback.js) and the card proof page (/proof and everything
+// /hang/… load (/demo.js), the script of the deck of cards that the home page loads (/deck.js), the script of 更多 that /proof-log loads (/more.js), the feedback form's script that /feedback loads (/feedback.js) and the card proof page (/proof and everything
 // under it) are not: they are files of Static Assets, which
 // sends them itself, and a request for one of those paths does not run the
 // Worker at all (wrangler.jsonc, "assets"; README.md, "Static Assets"). The
