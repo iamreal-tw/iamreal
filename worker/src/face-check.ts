@@ -61,7 +61,7 @@ function luminance(r: number, g: number, b: number): number {
 /** The contrast ratio of two relative luminances. */
 const ratio = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
-/** The words a card of this account is measured with, and drawn with where the measure is shown (studio/src/preview.ts). */
+/** The words a card of this account is measured with, and drawn with where the measure is shown (studio/src/picture.ts). */
 export const checkWords = (account: string): CardWords => ({ account, checkedOn: CHECK_DAY, ordinal: CHECK_ORDINAL });
 
 /** The least contrast of each block of the words of one account's card on `face`, whose picture is `picture`: one entry a block, in the order of WORD_BLOCKS. */

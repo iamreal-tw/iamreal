@@ -2,7 +2,7 @@
 
 **這個目錄讓人檢查的事：設計師後台和過卡分得開。** 這裡是投稿卡面的設計師註冊、登入的地方，也是維護者核准註冊、停用帳號的地方（[審核頁](#審核頁)），Cloudflare 上的另一個 Worker（規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) 第 11 點）。它拿不到證明紀錄、連線紀錄和過卡的任何資料；後端（[`worker/`](../worker)）拿不到設計師的 email。能寄信給任何人的綁定只在這裡。
 
-它引用 `worker/` 的六樣東西，都是不碰綁定的程式：照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、讀卡面的 PNG、畫島民證明卡、檢查對比的程式（`worker/src/png-read.ts`、`face-copies.ts`、`face-check.ts`、`pages/card-image.ts` 和它們用到的，[作品](#作品)）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具，用來把後端一起跑起來比對，以及在測試限流之前等到這一分鐘還剩足夠的時間。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
+它引用 `worker/` 的六樣東西，都是不碰綁定的程式：照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、讀卡面的 PNG、畫島民證明卡、檢查對比的程式（`worker/src/png-read.ts`、`face-copies.ts`、`face-check.ts`、`pages/card-image.ts` 和它們用到的，[作品](#作品)）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
 
 ## 現在有什麼
 
@@ -159,9 +159,9 @@ pnpm typecheck   # 型別檢查
 
 **圖怎麼收。** 圖是別人傳進來的檔案，所以：
 
-1. 先看登入、帳號有沒有核准、還能不能上傳，再讀內容；讀到 12 MiB（加表單自己的幾行）就停，不看 `Content-Length` 寫多少
-2. 照後端收卡面的同一份程式讀（`worker/src/png-read.ts`）：檔頭是 PNG、2022 × 1276、8 位元的 RGB 或 RGBA、不交錯、沒有透明、讀得到最後。尺寸在解壓縮之前就看，解壓縮只讀到這個尺寸該有的大小。檔名和瀏覽器說的類型不看
-3. **不保存原本的檔案。** 從讀出來的像素重新寫一張 PNG，裡面只有尺寸和像素。中繼資料不是一種一種挑出來刪的，是沒有抄過去：作者、地點、軟體、色彩描述檔、接在檔尾的東西，不認得的也一樣沒有。重新寫的檔最大約 7.8 MB，小於後端收卡面的 12 MiB
+1. 先看登入、帳號有沒有核准、還能不能上傳，再讀內容；讀到 12 MiB（加表單自己的幾行）就停；`Content-Length` 寫得更大的直接拒絕，沒有寫或寫得不對也過不了這個上限
+2. 照後端收卡面的同一份程式讀（`worker/src/png-read.ts`）：檔頭是 PNG、2022 × 1276、8 位元的 RGB 或 RGBA、不交錯、沒有透明、讀得到最後，最後之後沒有別的東西。尺寸在解壓縮之前就看；解壓縮用自己的程式（`worker/src/inflate.ts`），輸出只有這個尺寸該有的大小，多一個位元組就拒絕。檔名和瀏覽器說的類型不看
+3. **不保存原本的檔案。** 從讀出來的像素重新寫一張 PNG，裡面只有尺寸和像素。中繼資料不是一種一種挑出來刪的，是沒有抄過去：作者、地點、軟體、色彩描述檔，不認得的也一樣沒有。重新寫的檔最大約 7.7 MB，小於後端收卡面的 12 MiB
 
 **圖存放在哪裡。** 存放在帳號的 Durable Object 裡，不用 R2 的儲存桶：沒有公開的網址可以設錯，不用多一個綁定、生命週期規則和儀表板的設定；停用帳號時，帳號、作品和圖在同一筆交易裡刪掉。讀圖只有上面那幾條路徑，每次都看登入，回應是 `no-store`。
 
@@ -176,9 +176,12 @@ pnpm typecheck   # 型別檢查
 | 一張圖 | 12 MiB（`FACE_MOST_BYTES`，後端的上限） | `413`，頁面寫原因 |
 | 一個帳號還沒上架的作品 | 10 件（規格 #764） | 沒有上傳的表單；仍然送出請求時回 `409` |
 | 一個帳號一天上傳 | 30 次，新的和換圖合計，沒被接受的也算 | `429`，頁面寫明天再上傳 |
+| 同時處理的上傳 | 每一份執行中的 Worker 2 件（`src/uploads.ts`） | `503`，頁面寫過一分鐘再上傳；不算進每天的次數 |
 | 整個後台的作品 | 500 件 | `503`，頁面寫空間滿了、寫信給我們。換圖、儲存、刪除照常 |
 
-最後一個是因為作品和登入在同一個物件：一個 SQLite 的 Durable Object 最多 10 GB（[Limits](https://developers.cloudflare.com/durable-objects/platform/limits/)），滿了之後連登入都寫不進去。一件作品的三張圖最多約 11 MB，500 件約 5.4 GB。要放更多件時，把圖搬到 R2，不是把數字調大。
+同時 2 件是因為 Cloudflare 給每一份執行中的 Worker 128 MB，所有請求共用，處理一件最多用掉約 50 MB。不排隊等：Worker 裡一個請求等另一個請求，那一個斷線時就永遠等不到。一件最多算 2 分鐘，斷線的上傳不會一直佔著。
+
+500 件是因為作品和登入在同一個物件：一個 SQLite 的 Durable Object 最多 10 GB（[Limits](https://developers.cloudflare.com/durable-objects/platform/limits/)），滿了之後連登入都寫不進去。一件作品的三張圖最多約 11 MB，500 件約 5.4 GB。要放更多件時，把圖搬到 R2，不是把數字調大。
 
 同時改同一件作品時，每次寫入都比對改過幾次（`revision`）：對比是照舊的那一份量的，就重量再寫，所以存著的對比總是現在這張圖、現在這種字的。
 
@@ -332,7 +335,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 - 時鐘：`#target` 換成 `test-build/target.ts`
 - 寄信的綁定換成一個收著信的替身，測試讀得到每一封；也可以讓它每一封都失敗
 - 蓋掉設定（每天的上限；瀏覽器的測試把網域蓋成 `127.0.0.1`）
-- 帳號的物件多四個方法：跑一次清理、列出每一張表的每一列、把作品補到某個件數、全部清空
+- 帳號的物件多五扇門：跑一次清理、列出每一張表的每一列、把作品補到某個件數、把帳號變回有設計師編號之前的樣子、全部清空
 - Access 團隊網域的金鑰換成測試自己做的（`worker/test/access.ts` 簽 JWT，和管理後台的測試同一個工具），不向任何主機要
 - 一扇門跑一次每小時的排程
 
@@ -340,7 +343,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 |---|---|
 | `test/studio.test.ts` | 路徑表；註冊到登出走一次；驗證碼錯的、過期的、用過的、錯 5 次；只存雜湊；註冊過和沒註冊過的 email 的回應逐位元組相同；沒登入、登出之後、別人的 cookie、從別的網站送來的請求 |
 | `test/review.test.ts` | 審核頁的路徑表；每一條在沒有有效的 JWT、管理後台的 JWT、service token、別的網域、別的網站送來時都被拒絕；註冊到核准、收到信；不核准和放了 30 天的註冊在儲存裡沒有 email；停用後不能登入、不能再註冊，只留雜湊；通知信裡沒有設計師的資料 |
-| `test/works.test.ts` | 上傳到兩張預覽，和後端畫的逐位元組相同；讀不清楚的字；換字、換圖、刪除；每一種不收的檔；存著的檔只有尺寸和像素；沒登入、登出後、別的設計師、別的網站都讀不到也改不了；停用時一起刪；四個上限 |
+| `test/works.test.ts` | 上傳到兩張預覽，和後端畫的逐位元組相同；讀不清楚的字；換字、換圖、刪除；每一種不收的檔；存著的檔只有尺寸和像素；沒登入、登出後、別的設計師都讀不到也改不了；別的網站改不了；停用時一起刪；同時改同一件時，存著的對比是現在這張圖的；每一種上限 |
 | `test/limits.test.ts` | 照 IP 的兩類；每天的三個上限；存的是雜湊；過期的東西什麼時候刪 |
 | `test/copy.test.ts` | 每一頁和每一封信的字就是 `design/copy/studio.md` 的 |
 | `test/style.test.ts` | 樣式表的數值是 `design/tokens.json` 的 |
@@ -396,7 +399,7 @@ IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/s
 | `src/forms.ts` | 讀表單和上傳的檔案：大小的上限、email 的寫法、一行字的長度 |
 | `src/routes.ts` | 路徑表 |
 | `src/accounts.ts`、`src/account.ts`、`src/account-times.ts` | 存帳號的 Durable Object；帳號的型別；留多久的數字 |
-| `src/work.ts`、`src/picture.ts`、`src/work-pages.ts` | [作品](#作品)：型別和上限；讀圖、量對比、畫預覽；頁面 |
+| `src/work.ts`、`src/picture.ts`、`src/work-pages.ts`、`src/uploads.ts` | [作品](#作品)：型別和上限；讀圖、量對比、畫預覽；頁面；同時處理幾件上傳 |
 | `src/review/` | 審核頁：`routes.ts`（路徑表）、`index.ts`（檢查的順序、每條路徑的回答）、`access.ts`（接上驗 JWT 的程式）、`pages.ts`（頁面） |
 | `src/notice.ts` | 每小時的通知信 |
 | `src/mail.ts`、`src/mails.ts` | 寄信；每一種信的字 |

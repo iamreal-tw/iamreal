@@ -72,7 +72,7 @@ function chunk(type: string, data: Uint8Array): Buffer {
  * before filtering, and `filters` says which filter each row is written
  * with (0 to 4, the last repeated; None if not given).
  */
-export function encodePng(o: { width: number; height: number; colourType: number; depth?: number; interlace?: number; rows: readonly Uint8Array[]; filters?: readonly number[]; extra?: readonly Buffer[] }): Uint8Array {
+export function encodePng(o: { width: number; height: number; colourType: number; depth?: number; interlace?: number; rows: readonly Uint8Array[]; filters?: readonly number[]; extra?: readonly Buffer[]; idat?: (data: Buffer) => readonly Uint8Array[] }): Uint8Array {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(o.width, 0);
   header.writeUInt32BE(o.height, 4);
@@ -93,7 +93,7 @@ export function encodePng(o: { width: number; height: number; colourType: number
       raw.push((row[i]! - predicted) & 0xff);
     }
   }
-  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), ...(o.extra ?? []), chunk("IDAT", deflateSync(Buffer.from(raw))), chunk("IEND", new Uint8Array(0))]));
+  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), ...(o.extra ?? []), ...(o.idat ?? ((data) => [data]))(deflateSync(Buffer.from(raw))).map((data) => chunk("IDAT", data)), chunk("IEND", new Uint8Array(0))]));
 }
 
 /** A chunk that says nothing of the pixels, for `encodePng`'s `extra`: text. */

@@ -10,7 +10,7 @@ import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { Account } from "./account.ts";
 import { accountPart, page } from "./pages.ts";
 import type { StudioSetting } from "./setting.ts";
-import { SUBJECTS, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work } from "./work.ts";
+import { SUBJECTS, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields } from "./work.ts";
 
 const MEGABYTES = FACE_MOST_BYTES / 1024 / 1024;
 
@@ -26,6 +26,7 @@ export const WORK_PROBLEMS = {
   works: `還沒上架的作品已經有 ${WORKS_MOST} 件。請先刪除一件，才能再上傳新的作品。`,
   studio_full: "設計師後台存放作品的空間已經滿了，目前無法上傳新的作品。請寫信到隱私權說明上的聯絡信箱告訴我們。",
   uploads: `今天已經上傳 ${UPLOADS_PER_DAY} 次，達到每天的上限，請明天再上傳。`,
+  busy: "同時上傳的人太多，請過一分鐘再上傳。",
   name: `作品的名稱最多 ${NAME_MOST} 個字，不能換行。`,
   confirm: "請先勾選「確定刪除這件作品」。",
 } as const satisfies Record<PngRefusal | UploadRefusal, string> & Record<string, string>;
@@ -47,7 +48,7 @@ export const TEMPLATE = {
 /** The field that takes a picture. `id` tells two of a page apart. */
 const pictureField = (id: string): Html => html`<label for="${id}">圖檔</label>
 <input id="${id}" name="picture" type="file" accept="image/png" required aria-describedby="${id}-note">
-<p class="note" id="${id}-note">PNG，${FACE_WIDTH} × ${FACE_HEIGHT} 像素，最大 ${MEGABYTES} MB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
+<p class="note" id="${id}-note">PNG，sRGB，${FACE_WIDTH} × ${FACE_HEIGHT} 像素，最大 ${MEGABYTES} MB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
 
 /** What a work is called while it has no name. */
 const nameOf = (work: Work): string => (work.name === "" ? "還沒有名稱的作品" : work.name);
@@ -87,31 +88,31 @@ ${accountPart(account)}
 }
 
 /** What each block of the card's words is called. */
-const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
+const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
 /** How well the words can be read on a work: one sentence, or each block that cannot be, how far it is from CONTRAST_LEAST and what can be done. */
 function checked(work: Work): Html {
   const faint = tooFaint(leastOf(work.contrasts));
   if (faint.length === 0) return html`<p>卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
-  const [picture, words] = work.ink === "light" ? ["太亮", "白色"] : ["太暗", "墨色"];
+  const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
   return html`<div class="problem" role="status">
 <p>下列的字或記號不清楚，位置在預覽上用紅框標示：</p>
 <ul>
-${faint.map((c) => html`<li>${BLOCKS[c.block]}後面的圖${picture}，${words}的${c.block === "mark" ? "記號看" : "字讀"}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
+${faint.map((c) => html`<li>${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
 </ul>
 <p>你可以換字的顏色${work.ink === "light" && !work.shade ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>
 </div>`;
 }
 
-/** The page of a work (`/works/<ID>`; design/copy/studio.md, "一件作品"). `typed` is the name a form sent that is not taken, to show again. */
-export function workPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null, typed = work.name): string {
+/** The page of a work (`/works/<ID>`; design/copy/studio.md, "一件作品"). `typed` is what a form sent that is not taken, to show again. */
+export function workPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null, typed: WorkFields = work): string {
   const [short, long] = CHECK_ACCOUNTS;
   // The address of a preview changes with the work, so that a browser never shows the one before.
   const preview = (which: "short" | "long", account: string, says: string): Html => html`<figure>
 <img src="/works/${work.id}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="1200" height="630">
 <figcaption class="note">${says}</figcaption>
 </figure>`;
-  const ink = (value: Work["ink"], says: string): Html => html`<label class="check"><input type="radio" name="ink" value="${value}"${new Html(work.ink === value ? " checked" : "")}> ${says}</label>`;
+  const ink = (value: Work["ink"], says: string): Html => html`<label class="check"><input type="radio" name="ink" value="${value}"${new Html(typed.ink === value ? " checked" : "")}> ${says}</label>`;
   return page(
     setting,
     nameOf(work),
@@ -124,7 +125,7 @@ ${preview("long", long, `${long.length} 個字元的帳號（Threads 帳號的�
 <p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
 <form method="post" action="/works/${work.id}">
 <label for="name">名稱</label>
-<input id="name" name="name" type="text" autocomplete="off" value="${typed}" aria-describedby="name-note">
+<input id="name" name="name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="name-note">
 <p class="note" id="name-note">作品上架時顯示的名稱，最多 ${NAME_MOST} 個字。</p>
 <fieldset>
 <legend>字的顏色</legend>
@@ -133,13 +134,13 @@ ${ink("dark", "墨色（接近黑色）")}
 </fieldset>
 <fieldset>
 <legend>漸層</legend>
-<label class="check"><input type="checkbox" name="shade" value="yes"${new Html(work.shade ? " checked" : "")}> 在白色的字後面加一層深色的漸層</label>
-<p class="note">漸層由網站與 App 畫在圖和字的中間，不會改動你的圖檔。墨色的字後面沒有漸層。</p>
+<label class="check"><input type="checkbox" name="shade" value="yes"${new Html(typed.shade ? " checked" : "")}> 在白色的字後面加一層深色的漸層</label>
+<p class="note">畫卡片時，漸層加在圖和字的中間，不會改動你的圖檔。墨色的字後面沒有漸層。</p>
 </fieldset>
 <fieldset>
 <legend>分類</legend>
 <p class="note">這張圖畫的是什麼？可複選。</p>
-${Object.entries(SUBJECTS).map(([code, says]) => html`<label class="check"><input type="checkbox" name="subject" value="${code}"${new Html((work.subjects as readonly string[]).includes(code) ? " checked" : "")}> ${says}</label>`)}
+${Object.entries(SUBJECTS).map(([code, says]) => html`<label class="check"><input type="checkbox" name="subject" value="${code}"${new Html((typed.subjects as readonly string[]).includes(code) ? " checked" : "")}> ${says}</label>`)}
 </fieldset>
 <button type="submit">儲存</button>
 <p class="note">儲存之後，預覽和檢查的結果會跟著更新。</p>

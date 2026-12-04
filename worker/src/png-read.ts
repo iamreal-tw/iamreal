@@ -7,9 +7,12 @@
 // the whole card. Anything else is refused by name (`PngRefusal`), never
 // drawn as something close to it.
 //
-// The size is read before anything is inflated, and nothing more is
-// inflated than a picture of that size takes, so a small file cannot make
-// the Worker fill its memory.
+// A designer's file comes here too (studio/src/picture.ts). The size is read
+// before anything is inflated, nothing more is inflated than a picture of
+// that size takes (inflate.ts), and what is kept of the file is one copy of
+// its data, in however many chunks it comes: so a file cannot make the
+// Worker fill its memory.
+import { InflateError, inflate } from "./inflate.ts";
 import type { Pixels } from "./raster.ts";
 
 /**
@@ -56,27 +59,6 @@ export function pngSize(file: Uint8Array): { width: number; height: number } | n
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
-/** Inflates zlib data to exactly `length` bytes, or throws: more is not read, less is not a picture. */
-async function inflate(data: Uint8Array[], length: number): Promise<Uint8Array> {
-  const out = new Uint8Array(length);
-  let at = 0;
-  const reader = new Blob(data as Uint8Array<ArrayBuffer>[]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (at + value.length > length) throw new PngRefused("damaged");
-      out.set(value, at);
-      at += value.length;
-    }
-  } catch (e) {
-    await reader.cancel().catch(() => {});
-    throw e instanceof PngRefused ? e : new PngRefused("damaged");
-  }
-  if (at !== length) throw new PngRefused("damaged");
-  return out;
-}
-
 /**
  * The pixels of a PNG that is `width` by `height`, or throws PngRefused.
  * Chunks other than IHDR, IDAT and IEND are passed over: what they say
@@ -90,7 +72,9 @@ export async function readPng(file: Uint8Array, width: number, height: number): 
   const [depth, colourType, compression, filterMethod, interlace] = file.subarray(24, 29);
   if (depth !== 8 || (colourType !== 2 && colourType !== 6) || compression !== 0 || filterMethod !== 0 || interlace !== 0) throw new PngRefused("format");
   const channels = colourType === 6 ? 4 : 3;
-  const data: Uint8Array[] = [];
+  // What the IDAT chunks hold, one after another: `held` bytes of it.
+  const data = new Uint8Array(file.length);
+  let held = 0;
   let ended = false;
   for (let at = 8; at < file.length; ) {
     if (ended || at + 12 > file.length) throw new PngRefused("not_png");
@@ -101,14 +85,22 @@ export async function readPng(file: Uint8Array, width: number, height: number): 
       if (crc32(file.subarray(at + 4, at + 8 + length)) !== view.getUint32(at + 8 + length)) throw new PngRefused("damaged");
     }
     if (type === "IHDR" && at !== 8) throw new PngRefused("not_png");
-    if (type === "IDAT") data.push(file.subarray(at + 8, at + 8 + length));
+    if (type === "IDAT") {
+      data.set(file.subarray(at + 8, at + 8 + length), held);
+      held += length;
+    }
     if (type === "IEND") ended = true;
     at += 12 + length;
   }
-  if (!ended || data.length === 0) throw new PngRefused("not_png");
+  if (!ended || held === 0) throw new PngRefused("not_png");
 
   const stride = width * channels;
-  const raw = await inflate(data, (stride + 1) * height);
+  let raw: Uint8Array;
+  try {
+    raw = inflate(data.subarray(0, held), (stride + 1) * height);
+  } catch (e) {
+    throw e instanceof InflateError ? new PngRefused("damaged") : e;
+  }
   // Each row's filter undone in place (https://www.w3.org/TR/png-3/#9Filters): a byte is what is stored plus what the
   // filter predicts from the byte one pixel to the left (a), the one above (b) and the one above that to the left (c).
   const rgb = new Uint8Array(width * height * 3);

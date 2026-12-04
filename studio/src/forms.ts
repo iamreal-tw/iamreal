@@ -7,31 +7,24 @@ const MAX_FORM_BYTES = 4096;
 /** Room for what a form with a file says besides the file: its own lines. */
 const FILE_FORM_BYTES = 4096;
 
-/** A request's body, or null if it is larger than `most`: no more than that and one piece as it came are read of it, whatever length it says it has or says nothing of. */
+/** A request's body, or null if it is larger than `most`, whatever length it says it has or says nothing of. Read into one piece of memory, of no more than `most` bytes. */
 async function bodyUpTo(request: Request, most: number): Promise<Uint8Array<ArrayBuffer> | null> {
   const declared = request.headers.get("Content-Length");
   if (declared !== null && !(Number(declared) <= most)) return null;
   if (request.body === null) return new Uint8Array();
-  const reader = request.body.getReader();
-  const pieces: Uint8Array[] = [];
+  const body = new Uint8Array(declared === null ? most : Number(declared));
   let length = 0;
+  const reader = request.body.getReader();
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) break;
-    length += value.length;
-    if (length > most) {
+    if (done) return body.subarray(0, length);
+    if (length + value.length > body.length) {
       await reader.cancel();
       return null;
     }
-    pieces.push(value);
+    body.set(value, length);
+    length += value.length;
   }
-  const body = new Uint8Array(length);
-  let at = 0;
-  for (const piece of pieces) {
-    body.set(piece, at);
-    at += piece.length;
-  }
-  return body;
 }
 
 const isOf = (request: Request, type: string): boolean => (request.headers.get("Content-Type") ?? "").toLowerCase().startsWith(type);

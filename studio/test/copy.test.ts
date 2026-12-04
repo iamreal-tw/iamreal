@@ -84,8 +84,8 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   // The other blocks' names, in the order they are listed; and of ink words the other way round.
   const others = block(COPY, "一件作品", 2).map((name) => shown([name]));
   const all = textOf(workPage(SETTING, work({ ink: "dark" }, Object.fromEntries(WORD_BLOCKS.map((b) => [b, 1.5])))));
-  assert.deepEqual([...all.matchAll(/。?([^。：]+)後面的圖太暗，墨色的(?:字讀|記號看)不清楚（對比 1\.50，要 3 以上）/g)].map((m) => m[1]), others);
-  assert.ok(all.includes("左上角的記號後面的圖太暗，墨色的記號看不清楚"));
+  assert.deepEqual([...all.matchAll(/。?([^。：]+)後面的圖太暗，墨色的(?:字讀|島看)不清楚（對比 1\.50，要 3 以上）/g)].map((m) => m[1]), others);
+  assert.ok(all.includes("左上角記號裡的台灣島後面的圖太暗，墨色的島看不清楚"));
 });
 
 test("what is wrong with an upload is the copy file's list, each line once", () => {

@@ -43,6 +43,7 @@ import { measure, measureKept, previewOf, takePicture } from "./picture.ts";
 import { type RouteKey, routeOf } from "./routes.ts";
 import { type CodeLimits, type StudioSetting, codeLimitsOf, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
+import { Uploads } from "./uploads.ts";
 import { FIRST_WORDS, type PictureKind, type Work, type WorkFields, isSubject } from "./work.ts";
 import { type WorkProblem, deskPage, workPage } from "./work-pages.ts";
 
@@ -109,7 +110,7 @@ const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promi
     return work === null ? text(404, "not found\n") : answers(asked, designer, work);
   });
 
-const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, studio_full: 503, uploads: 429 };
+const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, studio_full: 503, uploads: 429, busy: 503 };
 const statusOf = (problem: WorkProblem): number => WORK_STATUS[problem] ?? 400;
 
 const workAddress = (id: string): string => `/works/${id}`;
@@ -125,10 +126,26 @@ const pictureOf = (kind: PictureKind, made: (bytes: Uint8Array, work: Work) => P
 /** The card of one of the accounts the words are measured with, on a work. */
 const preview = (account: string): ((asked: Asked) => Promise<Response>) => pictureOf("copy", (copy, work) => previewOf(copy, work, work.contrasts, account));
 
-/** The file of a request that uploads one, for a work more (`another`) or for one there is: counted and looked at for whether it may be uploaded before it is read. Or why there is none; null for what is no such form. */
-async function uploaded({ request, env }: Asked, { token }: Designer, another: boolean): Promise<Uint8Array | WorkProblem | null> {
-  const refused = await accountsOf(env).mayUpload(token, another, now().getTime());
-  return refused ?? (await fileOf(request, "picture", FACE_MOST_BYTES));
+/** The uploads this copy of the Worker works on now. */
+const UPLOADS = new Uploads();
+
+/**
+ * An upload, for a work more (`another`) or for one there is: `takes` gets
+ * its file, and `refused` answers why there is none. Counted, and looked at
+ * for whether it may be uploaded, before anything of it is read.
+ */
+async function upload({ request, env }: Asked, { token }: Designer, another: boolean, refused: (problem: WorkProblem) => Response | Promise<Response>, takes: (file: Uint8Array) => Promise<Response>): Promise<Response> {
+  const done = UPLOADS.start(now().getTime());
+  if (done === null) return refused("busy");
+  try {
+    const no = await accountsOf(env).mayUpload(token, another, now().getTime());
+    if (no !== null) return await refused(no);
+    const file = await fileOf(request, "picture", FACE_MOST_BYTES);
+    if (file === null) return text(400, "bad request\n");
+    return await (typeof file === "string" ? refused(file) : takes(file));
+  } finally {
+    done();
+  }
 }
 
 /** What each route of STUDIO_ROUTES (routes.ts) answers: one for each, and no other. */
@@ -189,13 +206,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { env, setting } = asked;
     const accounts = accountsOf(env);
     const refused = async (problem: WorkProblem): Promise<Response> => page(statusOf(problem), deskPage(setting, designer.account, await accounts.works(designer.token, now().getTime()), problem));
-    const file = await uploaded(asked, designer, true);
-    if (file === null) return text(400, "bad request\n");
-    if (typeof file === "string") return refused(file);
-    const taken = await takePicture(file, FIRST_WORDS);
-    if (typeof taken === "string") return refused(taken);
-    const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...FIRST_WORDS }, taken.contrasts, taken.pictures, now().getTime());
-    return typeof added === "string" ? refused(added) : seeOther(workAddress(added.id));
+    return upload(asked, designer, true, refused, async (file) => {
+      const taken = await takePicture(file, FIRST_WORDS);
+      if (typeof taken === "string") return refused(taken);
+      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...FIRST_WORDS }, taken.contrasts, taken.pictures, now().getTime());
+      return typeof added === "string" ? refused(added) : seeOther(workAddress(added.id));
+    });
   }),
   "GET /works/:work": ofWork(async ({ setting }, _designer, work) => page(200, workPage(setting, work))),
   "POST /works/:work": ofWork(async ({ request, env, setting }, { token }, work) => {
@@ -204,8 +220,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const ink = form?.get("ink");
     if (form === null || (ink !== "light" && ink !== "dark")) return text(400, "bad request\n");
     const name = (form.get("name") ?? "").trim();
-    if (name !== "" && !isWords(name, WORK_NAME_MOST)) return page(400, workPage(setting, work, "name", name));
     const fields: WorkFields = { name, ink, shade: form.get("shade") === "yes", subjects: [...new Set(form.getAll("subject").filter(isSubject))] };
+    if (name !== "" && !isWords(name, WORK_NAME_MOST)) return page(400, workPage(setting, work, "name", fields));
     // Written only over the work it was measured of: if that changed meanwhile, what it is now is measured. A change that leaves the words as they were measures nothing.
     for (let of: Work | null = work; of !== null; of = await accounts.work(token, work.id, now().getTime())) {
       let contrasts = of.contrasts;
@@ -223,17 +239,16 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { env, setting } = asked;
     const accounts = accountsOf(env);
     const refused = (problem: WorkProblem): Response => page(statusOf(problem), workPage(setting, work, problem));
-    const file = await uploaded(asked, designer, false);
-    if (file === null) return text(400, "bad request\n");
-    if (typeof file === "string") return refused(file);
-    const taken = await takePicture(file, work);
-    if (typeof taken === "string") return refused(taken);
-    // As above: over the work whose words the picture was measured with.
-    for (let of: Work | null = work; of !== null; of = await accounts.work(designer.token, work.id, now().getTime())) {
-      const contrasts = of === work ? taken.contrasts : measure(taken.pixels, of);
-      if (await accounts.changeWork(designer.token, of, of, contrasts, taken.pictures, now().getTime())) return seeOther(workAddress(work.id));
-    }
-    return text(404, "not found\n");
+    return upload(asked, designer, false, refused, async (file) => {
+      const taken = await takePicture(file, work);
+      if (typeof taken === "string") return refused(taken);
+      // As above: over the work whose words the picture was measured with.
+      for (let of: Work | null = work; of !== null; of = await accounts.work(designer.token, work.id, now().getTime())) {
+        const contrasts = of === work ? taken.contrasts : measure(taken.pixels, of);
+        if (await accounts.changeWork(designer.token, of, of, contrasts, taken.pictures, now().getTime())) return seeOther(workAddress(work.id));
+      }
+      return text(404, "not found\n");
+    });
   }),
   "POST /works/:work/delete": ofWork(async ({ request, env, setting }, { token }, work) => {
     const form = await formOf(request);

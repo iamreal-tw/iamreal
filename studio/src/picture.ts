@@ -7,8 +7,8 @@
 //
 // The file itself is never kept. Its pixels are read and written again as a
 // new PNG (raster.ts, `png`), which holds a size and pixels and nothing
-// else: whatever else the file held (text, a place, a profile, bytes after
-// its end) is gone, whether this code knows of it or not.
+// else: whatever else the file held (text, a place, a profile) is
+// gone, whether this code knows of it or not.
 import { type BlockContrast, checkWords, contrastsOf, tooFaint } from "../../worker/src/face-check.ts";
 import { pageCopyOf, thumbnailOf } from "../../worker/src/face-copies.ts";
 import { FACE_HEIGHT, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts";
@@ -30,7 +30,8 @@ export async function takePicture(file: Uint8Array, words: WordsOn): Promise<{ p
     if (e instanceof PngRefused) return e.why;
     throw e;
   }
-  return { pictures: { whole: await png(pixels), copy: await pageCopyOf(pixels), thumbnail: await thumbnailOf(pixels) }, pixels, contrasts: measure(pixels, words) };
+  const copy = await pageCopyOf(pixels);
+  return { pictures: { whole: await png(pixels), copy, thumbnail: await thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT)) }, pixels, contrasts: measure(pixels, words) };
 }
 
 /** The contrast of every block of words on a picture, with each account. */

@@ -6,12 +6,13 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { accessJwt, ADMIN, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { DARK, darkPicture, encodePng, lightPicture, smallPicture, textChunk } from "../../worker/test/face-pictures.ts";
-import { CHECK_ACCOUNTS, checkWords, contrastsOf, faceContrast } from "../../worker/src/face-check.ts";
+import { type BlockContrast, CHECK_ACCOUNTS, checkWords, contrastsOf, faceContrast } from "../../worker/src/face-check.ts";
 import { pageCopyOf } from "../../worker/src/face-copies.ts";
 import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts";
 import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import type { PictureFace } from "../../worker/src/pages/proof-card.ts";
 import { readPng } from "../../worker/src/png-read.ts";
+import { UPLOADS_AT_ONCE, UPLOAD_LONGEST, Uploads } from "../src/uploads.ts";
 import { WORKS_MOST, WORKS_MOST_ALL, UPLOADS_PER_DAY } from "../src/work.ts";
 import { WORK_PROBLEMS } from "../src/work-pages.ts";
 import { ORIGIN, type TestStudio, startStudio } from "./harness.ts";
@@ -99,6 +100,8 @@ function chunksOf(file: Uint8Array): string[] {
   assert.equal(at, b.length, "nothing after the last chunk");
   return types;
 }
+/** Contrasts to a millionth: the last digits of what workerd and Node work out may differ. */
+const rounded = (contrasts: readonly BlockContrast[]): unknown[] => contrasts.map((c) => [c.block, c.account, c.contrast.toFixed(6)]);
 const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到 3 以上。";
 const NOT_READ = "下列的字或記號不清楚";
 
@@ -130,7 +133,7 @@ describe("a work", () => {
     assert.ok(page.includes(NOT_READ) && !page.includes(READ));
     const pixels = await readPng(light, FACE_WIDTH, FACE_HEIGHT);
     const [kept] = (await studio.stored()).works;
-    assert.deepEqual(JSON.parse(kept!.contrasts as string), contrastsOf(FACE, pixels));
+    assert.deepEqual(rounded(JSON.parse(kept!.contrasts as string) as BlockContrast[]), rounded(contrastsOf(FACE, pixels)));
     // The words that fail are the ones the list of faces would not take, and the page has a line for each.
     const faint = faceContrast(FACE, pixels).filter((c) => c.contrast < 3);
     assert.ok(faint.length > 0);
@@ -172,10 +175,11 @@ describe("a work", () => {
   test("a name of 41 characters, or no colour, changes nothing", async () => {
     const alice = await designer();
     const path = await add(alice, dark);
-    const long = await post(path, { name: "字".repeat(41), ink: "dark" }, alice);
+    const long = await post(path, { name: "字".repeat(41), ink: "dark", subject: "food" }, alice);
     assert.equal(long.status, 400);
     const page = await long.text();
     assert.ok(page.includes(WORK_PROBLEMS.name) && page.includes(`value="${"字".repeat(41)}"`));
+    assert.ok(page.includes('value="dark" checked') && page.includes('value="food" checked') && !page.includes('value="yes" checked'), "the rest of what was typed is there to be sent again");
     assert.equal((await post(path, { name: "x" }, alice)).status, 400);
     const [kept] = (await studio.stored()).works;
     assert.deepEqual([kept!.name, kept!.ink, kept!.revision], ["", "light", 1]);
@@ -195,6 +199,25 @@ describe("a work", () => {
     assert.equal(small.status, 400);
     assert.ok((await small.text()).includes(WORK_PROBLEMS.size));
     assert.ok((await (await get(path, alice)).text()).includes(READ));
+  });
+
+  test("changed several times at once: what is kept of the contrast is of the picture and the words that are kept", async () => {
+    const alice = await designer();
+    const path = await add(alice, light);
+    const changes = await Promise.all([
+      upload(`${path}/picture`, dark, alice),
+      post(path, { name: "a", ink: "dark" }, alice),
+      upload(`${path}/picture`, light, alice),
+      post(path, { name: "b", ink: "light" }, alice),
+      post(path, { name: "c", ink: "light", shade: "yes" }, alice),
+    ]);
+    assert.deepEqual(changes.map((r) => r.status), [303, 303, 303, 303, 303]);
+    const { works, pictures } = await studio.stored();
+    const [kept] = works;
+    assert.equal(kept!.revision, 6);
+    const whole = Buffer.concat(pictures.filter((p) => p.kind === "whole").sort((a, b) => Number(a.part) - Number(b.part)).map((p) => Buffer.from(p.bytes as string, "base64")));
+    const pixels = await readPng(new Uint8Array(whole), FACE_WIDTH, FACE_HEIGHT);
+    assert.deepEqual(rounded(JSON.parse(kept!.contrasts as string) as BlockContrast[]), rounded(contrastsOf({ ...FACE, ink: kept!.ink as "dark" | "light", shade: kept!.shade === 1 }, pixels)));
   });
 
   test("deleted, once the box is ticked: nothing of it is kept", async () => {
@@ -219,7 +242,7 @@ describe("a file", () => {
     return Array.from({ length: FACE_HEIGHT }, () => row);
   };
 
-  test("is kept without what it says besides its pixels: text, a profile, bytes after its end", async () => {
+  test("is kept without what it says besides its pixels: text", async () => {
     const alice = await designer();
     const said = encodePng({ width: FACE_WIDTH, height: FACE_HEIGHT, colourType: 6, rows: rows(4), extra: [textChunk()] });
     assert.ok(Buffer.from(said).includes("a test"));
@@ -260,6 +283,7 @@ describe("a file", () => {
     const refused: [string, Uint8Array | null, number, string][] = [
       ["a JPEG called .png", Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, ...new Uint8Array(100)]), 400, WORK_PROBLEMS.not_png],
       ["cut short", cut, 400, WORK_PROBLEMS.not_png],
+      ["something after its end", Uint8Array.from([...dark, 1]), 400, WORK_PROBLEMS.not_png],
       ["another size", await smallPicture(), 400, WORK_PROBLEMS.size],
       ["clear pixels", encodePng({ width: FACE_WIDTH, height: FACE_HEIGHT, colourType: 6, rows: rows(4, 254) }), 400, WORK_PROBLEMS.transparent],
       ["interlaced", encodePng({ width: FACE_WIDTH, height: FACE_HEIGHT, colourType: 2, interlace: 1, rows: rows(3) }), 400, WORK_PROBLEMS.format],
@@ -327,6 +351,7 @@ describe("who can", () => {
     const kept = await add(bob, dark);
     assert.equal((await post("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" }, null, { ...SAME, ...(await jwt()) })).status, 303);
     const stored = await studio.stored();
+    assert.equal(stored.sends.filter((s) => String(s.key).startsWith("uploads:")).length, 1, "nor how many times it uploaded today");
     assert.deepEqual(stored.works.map((w) => `/works/${w.id}`), [kept]);
     assert.deepEqual([...new Set(stored.pictures.map((p) => `/works/${p.work}`))], [kept]);
   });
@@ -355,6 +380,28 @@ describe("how many", () => {
     const both = await Promise.all([upload("/works", dark, alice), upload("/works", dark, alice)]);
     assert.deepEqual(both.map((r) => r.status).sort(), [303, 409]);
     assert.equal((await studio.stored()).works.length, WORKS_MOST);
+  });
+
+  test(`${UPLOADS_AT_ONCE} uploads are worked on at once, and one more is to be tried again; one that never ended counts for two minutes`, () => {
+    const uploads = new Uploads();
+    const first = uploads.start(0)!;
+    assert.ok(uploads.start(1000) !== null);
+    assert.equal(uploads.start(1000), null);
+    first();
+    assert.ok(uploads.start(2000) !== null);
+    assert.equal(uploads.start(UPLOAD_LONGEST + 999), null);
+    assert.ok(uploads.start(UPLOAD_LONGEST + 1000) !== null);
+  });
+
+  test("of many uploads at once each is taken or is told to try again, and the ones that are not taken are not counted", async () => {
+    const alice = await designer();
+    const all = await Promise.all(Array.from({ length: 6 }, () => upload("/works", dark, alice)));
+    const taken = all.filter((r) => r.status === 303).length;
+    for (const res of all) if (res.status !== 303) assert.ok(res.status === 503 && (await res.text()).includes(WORK_PROBLEMS.busy));
+    assert.ok(taken >= 1);
+    const stored = await studio.stored();
+    assert.equal(stored.works.length, taken);
+    assert.equal(stored.sends.find((s) => String(s.key).startsWith("uploads:"))!.n, taken);
   });
 
   test("when the studio has as many as it keeps in all, the page says so, and what is there can still be changed", async () => {

@@ -84,6 +84,9 @@ export const PENDING_MS = PENDING_DAYS * 24 * 60 * 60 * 1000;
  */
 export type CodeAsked = { readonly kind: "limited" } | { readonly kind: "code"; readonly code: string } | { readonly kind: "not_registered" } | { readonly kind: "disabled" };
 
+/** The key in `sends` of how many pictures a designer uploaded. */
+const uploadsOf = (designer: string): string => `uploads:${designer}`;
+
 /** The most bytes of a picture in one row: 1 MiB. */
 const PART_BYTES = 1024 * 1024;
 
@@ -337,7 +340,7 @@ export class Accounts extends DurableObject<Env> {
     if (designer === null) return "works";
     const full = another ? this.#noRoom(designer) : null;
     if (full !== null) return full;
-    const [day, key] = [dayOf(time), `uploads:${designer}`];
+    const [day, key] = [dayOf(time), uploadsOf(designer)];
     const uploaded = sql.exec<{ n: number }>("SELECT n FROM sends WHERE day = ? AND key = ?", day, key).toArray()[0]?.n ?? 0;
     if (uploaded >= UPLOADS_PER_DAY) return "uploads";
     sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
@@ -443,6 +446,7 @@ export class Accounts extends DurableObject<Env> {
       if (account === undefined) return false;
       sql.exec("DELETE FROM pictures WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
       sql.exec("DELETE FROM works WHERE designer = ?", account.designer);
+      sql.exec("DELETE FROM sends WHERE key = ?", uploadsOf(account.designer));
       sql.exec("DELETE FROM accounts WHERE email = ?", email);
       sql.exec("DELETE FROM sessions WHERE email = ?", email);
       sql.exec("DELETE FROM codes WHERE email = ?", email);
