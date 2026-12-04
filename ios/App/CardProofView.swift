@@ -52,7 +52,7 @@ struct ScreenView: View {
             header
             // Another page is another view, from its top: nothing of the page before (a button at the same
             // place, how far it was scrolled) carries over to it.
-            if let faces = screen.faces, faces.kind == .page {
+            if let faces = screen.faces {
                 facesPage(faces).id(screen.page)
             } else if unscrolled {
                 content.id(screen.page)
@@ -125,17 +125,6 @@ struct ScreenView: View {
                 warningsAndNotice
                 // The home screen and the screens shown from it are none of the card proof's steps.
                 if let place = screen.place { stepBars(place) }
-                if let faces = screen.faces {
-                    ForEach(Array(faces.notes.enumerated()), id: \.offset) { _, note in self.block(note, first: false) }
-                    display(faces.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, screen.place == nil ? 0 : 28)
-                    FacesView.Card(faces: faces).padding(.top, 20)
-                    FacesView.Caption(faces: faces)
-                    if let change = faces.change {
-                        self.button(change, main: false).padding(.top, 20)
-                    } else {
-                        FacesView.Row(faces: faces, perform: perform)
-                    }
-                }
                 if case .kept(let kept) = screen.home {
                     if let finished = kept.finished {
                         display(finished.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, 8)
@@ -143,7 +132,7 @@ struct ScreenView: View {
                             // VoiceOver begins here as the card is put down: not every time the screen comes up.
                             .onAppear { if finished.cardLands { Task { readOut = finished.title } } }
                     }
-                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, lands: kept.finished?.cardLands ?? false, perform: perform, refresh: refresh).padding(.top, 8)
+                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, lands: kept.lands, perform: perform, refresh: refresh).padding(.top, 8)
                     // As on the island proof's page: a small heading, or after three months the amber line.
                     Text(kept.checked)
                         .font(kept.stale ? Theme.body(Theme.sizeBody, Theme.weightHeading) : Theme.display(Theme.sizeHeading))
@@ -151,12 +140,10 @@ struct ScreenView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, 12)
+                    ForEach(kept.finished?.others ?? [], id: \.self) { other in small(other).padding(.top, 8) }
                 }
                 ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
                     self.block(block, first: index == 0)
-                }
-                if let failed = screen.faces?.failed, !failed.isEmpty {
-                    StopBox(lines: failed).padding(.top, 28)
                 }
                 if case .kept(let kept) = screen.home, let finished = kept.finished {
                     Text(finished.share).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
@@ -185,8 +172,13 @@ struct ScreenView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 warningsAndNotice
+                // As a step of the card proof: which, and what to do.
+                if let place = screen.place {
+                    stepBars(place).padding(.top, Self.contentTop - 8)
+                    display(faces.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, 28).padding(.bottom, 12)
+                }
                 FacesView.Card(faces: faces).frame(maxWidth: FacesView.pageCard).frame(maxWidth: .infinity)
-                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityAddTraits(screen.place == nil ? .isHeader : [])
                 FacesView.Caption(faces: faces, centred: true)
                 FacesView.Tabs(faces: faces, perform: perform).padding(.top, 6)
             }
@@ -251,16 +243,18 @@ struct ScreenView: View {
                 // Close under the sentence to share, when it is there.
                 .padding(.top, screen.saysFinished ? 12 : 36)
             }
+            if let agree = screen.agree { self.block(agree, first: false) }
             if !screen.buttons.isEmpty {
                 // The way on, the last of them, first: on the right side by side, on top one under the other. Each
                 // button is known by its words, not its place: another step's button at the same place is another
                 // button, not this one changed.
-                ButtonRow(firstOnRight: true) {
+                ButtonRow(firstOnRight: true, narrow: screen.buttons.first?.label == copy("common.back") ? SideBySide.back : nil) {
                     ForEach(Array(screen.buttons.enumerated().reversed()), id: \.element.label) { index, button in
                         self.button(button, main: screen.mainButton && index == screen.buttons.count - 1)
                     }
                 }
-                .padding(.top, screen.top != nil ? SideBySide.spacing : screen.faces?.kind == .page ? (screen.faces?.above == nil && screen.faces?.failed.isEmpty != false ? 0 : 12) : 36)
+                // Close under what pressing them accepts.
+                .padding(.top, screen.top != nil ? SideBySide.spacing : screen.agree != nil ? 0 : 36)
                 .background(GeometryReader { place in
                     Color.clear.preference(key: MainButtonFrame.self, value: place.frame(in: .named("content")))
                 })
@@ -289,12 +283,14 @@ struct ScreenView: View {
             if let cancel = screen.cancel {
                 SwiftUI.Button { perform(cancel.action) } label: {
                     Text(cancel.label)
-                        .font(Theme.body(Theme.sizeKicker))
+                        .font(Theme.body(Theme.sizeBody))
                         .underline()
                         .foregroundColor(Theme.text.color)
+                        .padding(.horizontal, 24)
                         .frame(minHeight: Theme.minTarget.value)
                 }
-                .padding(.top, 16)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 4)
             }
         }
     }
@@ -390,7 +386,8 @@ struct ScreenView: View {
     private func block(_ block: Block, first: Bool) -> some View {
         switch block {
         case .title(let text):
-            display(text, Theme.sizeTitle, Theme.leadingTitle).padding(.top, first ? 28 : 20)
+            // Under the steps; with none to count, right where the steps would be.
+            display(text, Theme.sizeTitle, Theme.leadingTitle).padding(.top, !first ? 20 : screen.place == nil && (screen.step == .pin || screen.step == .read) ? 0 : 28)
         case .heading(let text):
             display(text, Theme.sizeTitle, Theme.leadingTitle).padding(.top, 40)
         case .subheading(let text):
@@ -416,21 +413,43 @@ struct ScreenView: View {
             display(text, Theme.sizeLead, Theme.leadingHeading).padding(.top, 28)
         case .small(let text):
             small(text).padding(.top, 12)
-        case .printed(let sentence, let notes):
-            // Between a rule in ink and a hairline, as on the web (web/src/ui/style.css, .printed).
-            VStack(alignment: .leading, spacing: 6) {
-                Text(sentence)
+        case .signed(let sentence, let facts):
+            // All of what is signed or made public, and nothing else, in one frame. A line for who, and one for whom.
+            VStack(alignment: .leading, spacing: 10) {
+                Text(sentence.replacingOccurrences(of: "，", with: "，\n"))
                     .font(Theme.display(Theme.sizeLead))
                     .lineSpacing(Theme.spacing(Theme.leadingHeading, Theme.sizeLead))
                     .foregroundColor(Theme.ink.color)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                ForEach(Array(notes.enumerated()), id: \.offset) { _, note in small(note) }
+                    .accessibilityLabel(sentence)
+                if !facts.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(facts, id: \.label) { fact in
+                            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                                Text(fact.label).foregroundColor(Theme.mute.color).fixedSize()
+                                Text(fact.value).foregroundColor(Theme.ink.color).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .font(Theme.body(Theme.sizeSmall))
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
             }
-            .padding(.vertical, 14)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.ink.color).frame(height: 1.5) }
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line.color).frame(height: 1) }
-            .padding(.top, 24)
+            .padding(16)
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel.value).stroke(Theme.frame.color, lineWidth: 1))
+            .padding(.top, 12)
+        case .notes(let notes, let bold):
+            // Between two notes more than between the lines of one.
+            VStack(alignment: .leading, spacing: Theme.spacing(Theme.leadingSmall, Theme.sizeSmall) + 6) {
+                ForEach(notes, id: \.self) { note in
+                    Self.emphasised(note, bold).font(Theme.body(Theme.sizeSmall))
+                        .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeSmall))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(.top, 12)
         case .demoLine(let lines):
             // The part the demonstration is at; hidden from VoiceOver, which reads the demonstration's whole sentence.
             // No timeline, no picture: no line either.
@@ -443,8 +462,9 @@ struct ScreenView: View {
                     .padding(.top, 12)
             }
         case .linked(let before, let link, let after, let small):
+            // Its height to press is more than its words take: less room over them.
             Parts.linkedSentence(before, link.label, after, small: small) { perform(link.action) }
-                .padding(.top, 28)
+                .padding(.top, 12)
         case .points(let points, let bold):
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, point in
@@ -539,7 +559,7 @@ struct ScreenView: View {
         case .buttons(let buttons):
             // Each known by its place: 複製連結 that turned into 已複製 is the same button, and VoiceOver stays on it.
             ButtonRow(firstOnRight: false) {
-                ForEach(Array(buttons.enumerated()), id: \.offset) { _, button in self.button(button, main: false) }
+                ForEach(Array(buttons.enumerated()), id: \.offset) { _, button in self.button(button, main: button.main) }
             }
             .padding(.top, 12)
         case .demo(let demo):
@@ -788,11 +808,13 @@ struct StopBox: View {
 /// one under the other.
 struct ButtonRow<Content: View>: View {
     var firstOnRight: Bool
+    /// The second button is the way back: this wide, and the first has the rest.
+    var narrow: CGFloat?
     @ViewBuilder var content: Content
 
     var body: some View {
         if #available(iOS 16.0, *) {
-            Halves(firstOnRight: firstOnRight) { content }
+            Halves(firstOnRight: firstOnRight, narrow: narrow) { content }
         } else {
             VStack(spacing: SideBySide.spacing) { content }
         }
@@ -801,9 +823,16 @@ struct ButtonRow<Content: View>: View {
     @available(iOS 16.0, *)
     private struct Halves: Layout {
         var firstOnRight: Bool
+        var narrow: CGFloat?
 
         private func beside(_ subviews: Subviews, width: CGFloat) -> SideBySide.Places? {
-            SideBySide.places(ideal: subviews.map { $0.sizeThatFits(.unspecified).width }, width: width, firstOnRight: firstOnRight)
+            SideBySide.places(ideal: subviews.map { $0.sizeThatFits(.unspecified).width }, width: width, firstOnRight: firstOnRight, narrow: narrow)
+        }
+
+        /// How wide the button `index` is, side by side with the other.
+        private func across(_ index: Int, _ width: CGFloat) -> CGFloat {
+            guard let narrow else { return SideBySide.half(width) }
+            return index == 0 ? width - SideBySide.spacing - narrow : narrow
         }
 
         func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -811,8 +840,7 @@ struct ButtonRow<Content: View>: View {
             let width = proposal.width.flatMap { $0.isFinite ? $0 : nil }
                 ?? subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +) + SideBySide.spacing * CGFloat(max(subviews.count - 1, 0))
             if beside(subviews, width: width) != nil {
-                let half = ProposedViewSize(width: SideBySide.half(width), height: nil)
-                return CGSize(width: width, height: subviews.map { $0.sizeThatFits(half).height }.max() ?? 0)
+                return CGSize(width: width, height: subviews.indices.map { subviews[$0].sizeThatFits(ProposedViewSize(width: across($0, width), height: nil)).height }.max() ?? 0)
             }
             let whole = ProposedViewSize(width: width, height: nil)
             let heights = subviews.map { $0.sizeThatFits(whole).height }
@@ -821,10 +849,9 @@ struct ButtonRow<Content: View>: View {
 
         func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
             if let places = beside(subviews, width: bounds.width) {
-                let half = SideBySide.half(bounds.width)
-                let each = ProposedViewSize(width: half, height: nil)
-                subviews[places.left].place(at: bounds.origin, proposal: each)
-                subviews[places.right].place(at: CGPoint(x: bounds.maxX - half, y: bounds.minY), proposal: each)
+                let (left, right) = (across(places.left, bounds.width), across(places.right, bounds.width))
+                subviews[places.left].place(at: bounds.origin, proposal: ProposedViewSize(width: left, height: nil))
+                subviews[places.right].place(at: CGPoint(x: bounds.maxX - right, y: bounds.minY), proposal: ProposedViewSize(width: right, height: nil))
                 return
             }
             let whole = ProposedViewSize(width: bounds.width, height: nil)
@@ -840,6 +867,8 @@ struct ButtonRow<Content: View>: View {
 /// Whether two buttons go side by side, and which on which side (ButtonRow).
 enum SideBySide {
     static let spacing: CGFloat = 12
+    /// How wide 上一步 is beside the way on.
+    static let back: CGFloat = 104
 
     struct Places: Equatable {
         var left: Int
@@ -852,8 +881,14 @@ enum SideBySide {
     /// By how wide each button would be with its words on one line
     /// (`ideal`): which goes on the left and which on the right, or nil for
     /// one under the other.
-    static func places(ideal: [CGFloat], width: CGFloat, firstOnRight: Bool) -> Places? {
-        guard ideal.count == 2, ideal.allSatisfy({ $0 <= half(width) }) else { return nil }
+    /// `narrow`: the second is this wide, and the first has the rest.
+    static func places(ideal: [CGFloat], width: CGFloat, firstOnRight: Bool, narrow: CGFloat? = nil) -> Places? {
+        guard ideal.count == 2 else { return nil }
+        if let narrow {
+            guard ideal[0] <= width - spacing - narrow, ideal[1] <= narrow else { return nil }
+        } else {
+            guard ideal.allSatisfy({ $0 <= half(width) }) else { return nil }
+        }
         return firstOnRight ? Places(left: 1, right: 0) : Places(left: 0, right: 1)
     }
 }

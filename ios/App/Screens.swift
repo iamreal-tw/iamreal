@@ -110,26 +110,28 @@ struct Screens {
         let open: Bool
         if case .waiting = state { open = true } else { open = false }
         var blocks: [Block] = [.title(copy("app_sign.title"))]
+        var agrees: Block?
         var publishes = false
-        var follows = copy("app_sign.confirm_follows")
         switch signs {
         case .list: break
         case .declares(let account):
-            blocks += [.text(copy("app_sign.intro_sign")), .printed(sentence(account), notes: [])]
+            blocks += [.text(copy("app_sign.intro_sign")), .signed(sentence(account), [])]
         case .withdraws(let account):
-            blocks += [.text(copy("app_sign.intro_sign")), .printed(copy("app_sign.withdraw", ["account": account]), notes: [])]
-            follows = copy("app_sign.confirm_follows_withdraw")
+            blocks += [.text(copy("app_sign.intro_sign")), .signed(copy("app_sign.withdraw", ["account": account]), [])]
         case .publishes(let account, let date, let shortID):
             publishes = true
             blocks += [
                 .text(copy("app_sign.intro_publish")),
-                .printed(sentence(account), notes: [copy("confirm.dated", ["date": date, "short_id": shortID]), copy("confirm.unchanged")]),
-                .points([copy("app_sign.private"), copy("app_sign.cannot_delete")], bold: copy("app_sign.cannot_delete")),
+                .signed(sentence(account), facts(date: date, today: true, shortID: shortID)),
+                .notes([copy("app_sign.private"), copy("app_sign.cannot_delete")], bold: copy("app_sign.cannot_delete")),
             ]
+            agrees = agree("app_sign.agree_sign")
         }
         blocks.append(.pinField(label: copy("app_sign.pin_label"), open: open))
         let back = Button(label: copy("common.back"), action: .back)
-        var way: Button? = first ? self.cancel : back
+        // 上一步 is a button, where there is a screen to go back to; 取消 is always there, but while a tap is on.
+        var way: Button? = first ? nil : back
+        var cancel: Button? = self.cancel
         let on = again
             ? Button(label: copy("app_sign.button_sign"), action: .confirmCard)
             : Button(label: copy(publishes ? "app_sign.button_publish" : "app_sign.button_sign"), action: .toRead)
@@ -140,12 +142,12 @@ struct Screens {
             blocks += stop.map(report) ?? []
         case .tapping:
             buttons = [Button(label: on.label, action: on.action, enabled: false)]
-            way = nil
+            (way, cancel) = (nil, nil)
         case .tapAgain(let why):
             blocks += why.map(Block.message)
             blocks += stop.map(report) ?? []
             buttons = [Button(label: copy("app_read.tap_again"), action: .confirmCard)]
-            way = again && !typed ? self.cancel : back
+            way = again && !typed ? nil : back
         case .stopped(let why):
             blocks += why.map(Block.message)
             blocks += stop.map(report) ?? []
@@ -153,11 +155,10 @@ struct Screens {
             // back to the start (card-proof.md, step 5, and its app).
             let start = (again && stop == .card(.channel)) || stop.map(Self.isPaused) == true
             buttons = [start ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain]
-            way = nil
+            (way, cancel) = (nil, nil)
         }
         blocks.append(.small(copy("app_sign.stays")))
-        if publishes { blocks.append(agree("app_sign.agree_sign")) }
-        return Screen(step: .pin, blocks: blocks, buttons: buttons, under: publishes ? [] : [.small(follows)], cancel: way)
+        return Screen(step: .pin, blocks: blocks, buttons: (way.map { [$0] } ?? []) + buttons, agree: agrees, cancel: cancel)
     }
 
     /// What the card is to sign, on 用自然人憑證簽署. The accounts as the screens write them.
@@ -168,6 +169,14 @@ struct Screens {
         case withdraws(String)
         /// An update, made public once the card signed: all that will be.
         case publishes(String, date: String, shortID: String)
+    }
+
+    /// What is known of a record besides its sentence. `today`: its date is the one that changes.
+    private func facts(date: String, today: Bool = false, shortID: String) -> [Fact] {
+        [
+            Fact(label: copy("app_sign.date"), value: today ? copy("app_sign.date_today", ["date": date]) : date),
+            Fact(label: copy("confirm.short_id_label"), value: copy("confirm.short_id", ["short_id": shortID])),
+        ]
     }
 
     /// The sentence a record makes public, of `account` on Threads.
@@ -280,9 +289,9 @@ struct Screens {
         }
         switch state {
         case .waiting:
-            return Screen(step: .read, blocks: [title], buttons: [back, Button(label: copy("app_read.tap_again"), action: .readCard)])
+            return Screen(step: .read, blocks: [title], buttons: [back, Button(label: copy("app_read.tap_again"), action: .readCard)], cancel: cancel)
         case .turnedAway(let stop):
-            return Screen(step: .read, blocks: [title] + message(stop, tap: 1).map(Block.message), buttons: [back, Button(label: copy("progress.retry"), action: .readCard)])
+            return Screen(step: .read, blocks: [title] + message(stop, tap: 1).map(Block.message), buttons: [back, Button(label: copy("progress.retry"), action: .readCard)], cancel: cancel)
         case .running(let reached):
             if reached == 0, !came {
                 // No button of its own: the system's panel is under it.
@@ -295,9 +304,9 @@ struct Screens {
             let keep = list == .publishes ? [Block.text(copy("app_progress.keep_open"))] : []
             return Screen(step: .read, blocks: [title, .text(copy("app_read.lift"))] + keep + [progress])
         case .tapAgain(let stop):
-            return Screen(step: .read, blocks: [title, halted(stop, at: 0)], buttons: [back, Button(label: copy("app_read.tap_again"), action: .readCard)])
+            return Screen(step: .read, blocks: [title, halted(stop, at: 0)], buttons: [back, Button(label: copy("app_read.tap_again"), action: .readCard)], cancel: cancel)
         case .retry(let stop):
-            return Screen(step: .read, blocks: [title, halted(stop, at: list.checked)], buttons: [back, Button(label: copy("progress.retry"), action: .retryCardState)])
+            return Screen(step: .read, blocks: [title, halted(stop, at: list.checked)], buttons: [back, Button(label: copy("progress.retry"), action: .retryCardState)], cancel: cancel)
         case .over(let stop, let reached):
             let why = reached.map { [halted(stop, at: $0)] } ?? message(stop, tap: 1).map(Block.message) + report(stop)
             return Screen(step: .read, blocks: [title] + why, buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain])
@@ -429,12 +438,12 @@ struct Screens {
 
     /// The account typed before the PIN (card-proof.md, app：只感應一次, 你的帳號（輸入 PIN 之前）): nothing of what the card
     /// declares, which is not known yet. `switching`: for another account. The first screen: 取消, and no 上一步.
-    func accountsBefore(switching: Bool, typed: [String: String], errors: [String: String]) -> Screen {
+    func accountsBefore(switching: Bool, now: String?, typed: [String: String], errors: [String: String]) -> Screen {
         let threads = Platform.threads
         let row = Flow.StatusRow(platform: threads.id, known: true, current: nil, lastDeclared: nil, switchCount: 0, switchesLeft: 0)
         let blocks: [Block] = [
             accountsTitle(threads.name),
-            switching ? .subheading(copy("accounts.switch")) : .text(copy("accounts.fill_one_single", ["platform": threads.name])),
+            switching ? now.map { .text(copy("app_sign.switch_now", ["account": $0])) } ?? .subheading(copy("accounts.switch")) : .text(copy("accounts.fill_one_single", ["platform": threads.name])),
             field(row, threads, typed: typed, errors: errors, lines: []),
         ] + previewNote(threads.name, counted: false) + (switching ? [.text(copy("app_accounts.switches_later"))] : [])
         return Screen(
@@ -663,27 +672,26 @@ struct Screens {
         let empty = consequence.accounts.isEmpty
         let unchanged = Self.allUnchanged(consequence.rows)
         // The first point says no record can be deleted, in ink and bold: red is for the way on, not for a warning.
-        let cannotDelete = copy(empty ? "confirm.cannot_delete" : "app_sign.cannot_delete")
+        let cannotDelete = copy("app_sign.cannot_delete")
         let points = empty
-            ? [copy("confirm.stays_withdraw", ["cannot_delete": cannotDelete]), copy("confirm.private")]
+            ? [copy("app_sign.private"), copy("app_sign.withdraw_kept", ["cannot_delete": cannotDelete])]
             : [copy("app_sign.private"), copy("app_sign.kept_forever", ["cannot_delete": cannotDelete])]
         var blocks: [Block] = [.title(copy(empty ? "app_sign.confirm_title_withdraw" : "app_sign.confirm_title"))]
         let button: String
         if let single, consequence.rows.count == 1, let only = consequence.rows.first {
             let account = Platform.handle(only.platform, only.username)
             blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("app_sign.confirm_intro")))
-            var notes = [copy("confirm.dated", ["date": consequence.today, "short_id": status.shortID])]
-            if !empty, unchanged { notes.append(copy("confirm.unchanged")) }
-            let said = ["platform": single, "account": account]
-            blocks.append(.printed(empty ? copy("confirm.withdrawn", said) : copy("confirm.sentence", said), notes: notes))
+            blocks.append(.signed(
+                empty ? copy("app_sign.withdraw", ["account": account]) : copy("confirm.sentence", ["platform": single, "account": account]),
+                facts(date: consequence.today, today: !empty && unchanged, shortID: status.shortID)))
             // A switch: what anyone can tell afterwards, and what it uses up; as plain to see as the sentence, apart from the points.
             if only.kind == "switch" {
                 let linked = copy("confirm.linked", ["previous": Platform.handle(only.platform, only.previous ?? ""), "account": account])
                 blocks.append(.lead(linked + switchUse(only)))
             }
             // What a withdrawal does, before what it does not: the account's search finds the card no more.
-            let does = empty ? [copy("confirm.withdraw_search", ["account": account])] : []
-            blocks.append(.points(does + points, bold: cannotDelete))
+            let does = empty ? [copy("app_sign.withdraw_search", ["account": account])] : []
+            blocks.append(.notes(does + points, bold: cannotDelete))
             button = empty
                 ? copy("confirm.button_withdraw", ["account": account])
                 : unchanged ? copy("confirm.button_refresh")
@@ -700,14 +708,14 @@ struct Screens {
                 if consequence.rows.contains(where: { $0.kind == "withdraw" }) { blocks.append(.text(copy("confirm.withdraw_stays"))) }
                 blocks.append(.lead(copy("confirm.listed_together")))
             }
-            blocks.append(.points(points, bold: cannotDelete))
+            blocks.append(.notes(points, bold: cannotDelete))
             button = empty ? copy("confirm.button_withdraw_all") : unchanged ? copy("confirm.button_refresh") : copy("confirm.button_declare")
         }
         // Above the buttons: the one link out of this screen, and the card proof is still here on the way back.
-        blocks.append(agree(empty ? "app_sign.agree_withdraw" : "app_sign.agree_publish"))
         return Screen(
             step: .confirm, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), Button(label: button, action: .declare)],
+            agree: agree(empty ? "app_sign.agree_withdraw" : "app_sign.agree_publish"),
             cancel: cancel)
     }
 
@@ -840,15 +848,14 @@ struct Screens {
 
     /// Above the title of 你的島民證明 (card-proof.md, 少見的情況): what was
     /// recorded is not what step 5 said, or the answer's kinds could not be read.
-    func yoursNotes(_ done: Flow.Done) -> [Block] {
+    func recordNotes(_ done: Flow.Done) -> [Block] {
         mismatch(done) + (done.answer.kinds == nil ? [.text(copy("done.kinds_unreadable"))] : [])
     }
 
-    /// Above 下一步 of 你的島民證明: the other cards that declare an account,
-    /// when no 放到 Threads 個人檔案 follows to say it, and what was recorded
-    /// where it is not what step 5 said.
-    func yoursRecord(_ done: Flow.Done, single: String?) -> [Block] {
-        (Self.outcome(done) == .changed ? [] : otherCards(done)) + record(done, single: single)
+    /// The other cards that declare the account, on the home screen after an update: no 放到 Threads 個人檔案 says it.
+    func othersOnHome(_ done: Flow.Done) -> [String] {
+        guard Self.hadAccount(done), Self.outcome(done) == .unchanged else { return [] }
+        return otherCards(done).flatMap(\.texts)
     }
 
     /// A sentence for each account that another card declares too.
@@ -875,7 +882,7 @@ struct Screens {
 
     /// 放到 Threads 個人檔案 with its way on, to the home screen.
     func hangScreen(_ blocks: [Block]) -> Screen {
-        Screen(step: .hang, blocks: blocks, buttons: [Button(label: copy("common.done"), action: .restart)])
+        Screen(step: .hang, blocks: blocks, buttons: [Button(label: copy("common.done"), action: .restart)], mainButton: false)
     }
 
     /// Every account withdrawn, and the server recorded otherwise than step
@@ -887,6 +894,16 @@ struct Screens {
             blocks: mismatch(done) + [.title(copy("done.withdraw_all"))] + record(done, single: single),
             buttons: [Button(label: copy("common.next"), action: .restart)])
     }
+
+    /// Before the home screen, or the step that follows: what the server recorded is not what the confirmation said, or cannot
+    /// be read. Nil: nothing to say.
+    func recorded(_ done: Flow.Done, single: String?) -> Screen? {
+        let blocks = recordNotes(done) + record(done, single: single)
+        return blocks.isEmpty ? nil : Screen(step: .withdrawn, blocks: blocks, buttons: [Button(label: copy("common.next"), action: .afterRecorded)])
+    }
+
+    /// On the home screen after a card proof for another face, which the server did not choose.
+    func faceNotChangedNote() -> Notice { Notice(text: copy("app_faces.not_changed"), button: nil, stop: true) }
 
     /// What the home screen says on top once every account was withdrawn:
     /// that it was, and that the link on the profile can go.
@@ -919,7 +936,7 @@ struct Screens {
             .title(single.map { copy("hang.title_single", ["platform": $0]) } ?? copy("hang.title")),
             .text(single != nil ? copy("hang.why_single") : copy("done.anyone")),
             .link(address(shortID)),
-            .buttons([Button(label: copied ? copy("done.copied") : copy("hang.copy"), action: .copyLink)] + profiles),
+            .buttons([Button(label: copied ? copy("done.copied") : copy("hang.copy"), action: .copyLink, main: true)] + profiles),
         ]
         if let demo = hangDemo(accounts, shortID: shortID, playing: demoPlaying, played: demoPlayed) {
             blocks.append(.demo(demo))

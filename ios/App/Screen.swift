@@ -46,6 +46,8 @@ struct Screen: Equatable {
     /// there are more than two, the way on on top (design/DESIGN.md, the
     /// components: buttons).
     var buttons: [Button] = []
+    /// Right above `buttons`: what pressing them accepts, with its link.
+    var agree: Block?
     /// The screen's main button alone above `buttons`, as wide as the
     /// screen: the home screen's sharing (design/DESIGN.md, the components: buttons).
     var top: Button?
@@ -114,7 +116,7 @@ struct Screen: Equatable {
     /// Every sentence on the screen, in its order: for tests. The
     /// header's are not among them: they are not card-proof.md's.
     var texts: [String] {
-        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + (cancel.map { [$0.label] } ?? [])
+        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (agree?.texts ?? []) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + (cancel.map { [$0.label] } ?? [])
     }
 
     /// The home screen right after a card proof.
@@ -139,7 +141,7 @@ enum Home: Equatable {
     var texts: [String] {
         switch self {
         case .intro(let intro): return intro.title + [intro.lead]
-        case .kept(let kept): return (kept.finished.map { [$0.title] } ?? []) + [kept.card.spoken ?? kept.card.label, kept.checked] + (kept.finished.map { [$0.share] } ?? [])
+        case .kept(let kept): return (kept.finished.map { [$0.title] } ?? []) + [kept.card.spoken ?? kept.card.label, kept.checked] + (kept.finished.map { $0.others + [$0.share] } ?? [])
         }
     }
 
@@ -211,6 +213,8 @@ struct HomeKept: Equatable {
     var refresh: String
     /// Right after a card proof.
     var finished: HomeFinished?
+    /// The card is put down now: right after a card proof, or with the face just chosen.
+    var lands = false
 }
 
 /// What the home screen says right after a card proof that left an account
@@ -220,6 +224,8 @@ struct HomeFinished: Equatable {
     var share: String
     /// The screen comes up for the first time: its card is put down (CardLanding).
     var cardLands: Bool
+    /// Under the day, in small words: the other cards that declare the account (done.other_cards).
+    var others: [String] = []
 }
 
 /// One row under the home screen's buttons: what it does, and on the
@@ -379,10 +385,11 @@ enum Block: Equatable {
     case lead(String)
     /// A note in small words.
     case small(String)
-    /// The sentence a record makes public, printed as the card's page will
-    /// show it, a little larger and in ink; `notes`: the small lines under
-    /// it (step 5 with one platform).
-    case printed(String, notes: [String])
+    /// What the card is to sign, or a record makes public, in a frame: the
+    /// sentence, and what is only known once the card signed, each with its label.
+    case signed(String, [Fact])
+    /// Small words under it, a paragraph each; `bold`: the words among them in bold.
+    case notes([String], bold: String)
     /// The line under the demonstration of 放到 Threads 個人檔案, one for each of its parts (the
     /// two buttons, the four steps, the result): the screen shows the one the
     /// demonstration is at. Not read out: the demonstration reads its whole sentence.
@@ -426,7 +433,8 @@ enum Block: Equatable {
              .lead(let text), .small(let text), .message(let text), .link(let text), .declared(let text):
             return [text]
         case .sentences(let lines), .demoLine(let lines): return lines
-        case .printed(let sentence, let notes): return [sentence] + notes
+        case .signed(let sentence, let facts): return [sentence] + facts.flatMap { [$0.label, $0.value] }
+        case .notes(let notes, _): return notes
         case .linked(let before, let link, let after, _): return [before + link.label + after]
         case .points(let points, _): return points
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
@@ -441,6 +449,11 @@ enum Block: Equatable {
         case .senseDemo(let demo): return [demo.description, demo.control.label]
         }
     }
+}
+
+struct Fact: Equatable {
+    var label: String
+    var value: String
 }
 
 /// The demonstration of 感應卡片 (design/copy/card-proof.md, the section on
@@ -540,6 +553,8 @@ struct Button: Equatable {
     var label: String
     var action: Action
     var enabled = true
+    /// Among the text (`Block.buttons`): the main button of the screen.
+    var main = false
     /// What VoiceOver reads in the place of the label, where the label is
     /// a short form of it.
     var spoken: String?
@@ -635,8 +650,10 @@ enum Action: Equatable {
     case chooseFace
     /// The page of faces' button without a permit, 更新島民證明後換上.
     case useFace
-    /// 下一步 of 你的島民證明: on, once the server has the face pressed.
-    case afterYours
+    /// 選這張卡面: on, once the server has the face previewed, if it is another.
+    case useFirstFace
+    /// 下一步 of what was recorded, where it is not what the confirmation said.
+    case afterRecorded
     /// 回報問題 under why a step stopped: the feedback in the app, with the
     /// server's request ID, if there was one, as the first line of its text.
     case report(String?)

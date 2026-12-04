@@ -160,9 +160,12 @@ final class CardProofModel: ObservableObject {
     /// When the confirmation came up, by the clock that only goes forward.
     private var confirmShown: TimeInterval = 0
 
-    /// The screens after the record was sent: 你的島民證明, then 放到 Threads 個人檔案; or the one that says what was
-    /// recorded when every account was withdrawn.
-    private enum After { case yours, hang, withdrawn }
+    /// The screens after the record was sent: for a card that had no account, 選一張卡面; then, unless the account is the one it
+    /// had, 放到 Threads 個人檔案. Before them, what was recorded where it is not what the confirmation said. `going`: none of them yet,
+    /// and the list of the submission stays; `withdrawn`: the one that says what was recorded when every account was withdrawn.
+    private enum After { case going, recorded, yours, hang, withdrawn }
+    /// How long the home screen waits for the card's new image at most, in seconds: the card put down there is the new one.
+    private static let cardImageSeconds = 2.0
 
     // Choosing a face (#736, 定了的, 19 to 24) --------------------------------------------
 
@@ -236,7 +239,7 @@ final class CardProofModel: ObservableObject {
     func openedFromReminder() {
         fromReminder = .asked
         // Nor what was pressed and is on its way: the start of a card proof, or the reading that waits for the server.
-        if choosing?.settled != false, !goingOn, finished != nil || (flow == nil && work == nil) {
+        if choosing?.settled != false, !goingOn, (finished != nil && after != .going) || (flow == nil && work == nil) {
             homeAnew += 1
             goHome()
         } else {
@@ -380,13 +383,16 @@ final class CardProofModel: ObservableObject {
         case .pickFace(let code): pickFace(code)
         case .allFaces: openFacesPage()
         case .faceCategory(let code):
-            guard facesPage else { return }
+            guard facesShown else { return }
             faceCategory = code
             showFaces()
             redraw()
         case .chooseFace: chooseFace()
         case .useFace: useFace()
-        case .afterYours: run { await self.afterYours() }
+        case .useFirstFace: useFirstFace()
+        case .afterRecorded:
+            guard finished != nil, after == .recorded else { return }
+            run { await self.afterRecorded(nil) }
         case .adjustReminder: deps.openSchedule()
         case .answerReminder(let open):
             // The screen follows the reminder: its row in the place of the question.
@@ -432,7 +438,7 @@ final class CardProofModel: ObservableObject {
     /// The card proof is over, done or not: everything of it is dropped, and the home screen is up.
     private func goHome() {
         if let did = finished.flatMap({ Screens.finished($0.done) }) {
-            justFinished = Screens.JustFinished(did: did, on: Self.taiwanDay(deps.flow.clock()))
+            justFinished = Screens.JustFinished(did: did, on: Self.taiwanDay(deps.flow.clock()), others: finished.map { screens.othersOnHome($0.done) } ?? [])
             cardLands = true
         }
         reset()
@@ -839,13 +845,9 @@ final class CardProofModel: ObservableObject {
     /// The screen of the step that is up, after the record was sent.
     private func afterSending(_ finished: (done: CardProofFlow.Done, single: String?)) -> Screen {
         switch after {
-        case .yours:
-            var state = faceState()
-            state.hadAccount = Screens.hadAccount(finished.done)
-            state.ends = route?.outcome != .changed
-            state.notes = screens.yoursNotes(finished.done)
-            state.record = screens.yoursRecord(finished.done, single: finished.single)
-            return screens.yours(state)
+        case .going: return screen
+        case .recorded: return screens.recorded(finished.done, single: finished.single) ?? screen
+        case .yours: return screens.firstFace(faceState())
         case .hang:
             return screens.hang(finished.done, single: finished.single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         case .withdrawn:
@@ -866,7 +868,7 @@ final class CardProofModel: ObservableObject {
             screen = screens.hangKept(kept, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         } else if hangingFromLimit, let status {
             screen = screens.hangFromLimit(status, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
-        } else if facesPage, facesFromHome || finished != nil {
+        } else if facesPage, facesFromHome {
             // Gone meanwhile, from the home screen: nothing to choose a face for.
             if facesFromHome, deps.kept?.proof == nil {
                 leaveFacesForHome()
@@ -918,7 +920,7 @@ final class CardProofModel: ObservableObject {
         typed = [:]
         consequence = nil
         finished = nil
-        after = .yours
+        after = .going
         hangingFromLimit = false
         hangingKept = false
         demoPlaying = false
@@ -959,16 +961,16 @@ final class CardProofModel: ObservableObject {
         faceToday = nil
     }
 
-    /// The page of faces is left for 你的島民證明, or the home screen it was opened from: the face only previewed is let go of.
-    private func leaveFaces() {
-        guard facesFromHome else {
-            facesPage = false
-            previewed = nil
-            return redraw()
-        }
+    /// The page of faces is left for the home screen. `changed`: the server has the face chosen there, and the card is put down with it.
+    private func leaveFaces(changed: Bool = false) {
         // The server has not said which face the card has since a choosing failed: the home screen shows what it says now.
         let unsure = choosing?.settled == false
         leaveFacesForHome()
+        if changed {
+            // As every other day: nothing was just finished but the face.
+            justFinished = nil
+            cardLands = true
+        }
         screen = before()
         if unsure { Task { await refreshKept() } }
     }
@@ -1093,7 +1095,7 @@ final class CardProofModel: ObservableObject {
     private var beforePIN: Bool { status == nil && (mode == .firstBefore || mode == .switchBefore) }
 
     private func accountsBefore(errors: [String: String] = [:]) -> Screen {
-        screens.accountsBefore(switching: mode == .switchBefore, typed: typed, errors: errors)
+        screens.accountsBefore(switching: mode == .switchBefore, now: deps.kept?.proof.map { Platform.handle($0.platform, $0.account) }, typed: typed, errors: errors)
     }
 
     /// 下一步 of the account typed before the PIN: on to the PIN, or under
@@ -1364,6 +1366,7 @@ final class CardProofModel: ObservableObject {
         // go now, not when 回到開頭 is pressed (card-proof.md, 今天已經到了一天的上限).
         if status.dailyLimit { dropPIN() }
         self.status = status
+        route?.had = status.rows.contains { $0.current != nil }
         openAccounts(status)
         guard let consequence = signed.consequence, signed.sameList, !status.dailyLimit,
               route?.intent.isWhatWasPressed(consequence, kept: deps.kept?.proof?.account) == true
@@ -1611,6 +1614,7 @@ final class CardProofModel: ObservableObject {
             // As the server recorded it, from here on.
             var route = self.route
             route?.outcome = Screens.outcome(done)
+            route?.had = Screens.hadAccount(done)
             reset()
             self.route = route
             fromReminder = nil
@@ -1618,6 +1622,7 @@ final class CardProofModel: ObservableObject {
             await deps.reminders.cardProofDone(
                 validUntil: done.accounts.isEmpty ? nil : done.notAfter.flatMap(Screens.dateOfCertificateTime).flatMap(Day.init(iso:)))
             finished = (done, single)
+            after = .going
             // Kept for the home screen, in the place of what was; then the rest of it asked for (#736, 定了的, 6 and 7).
             let asked = deps.kept.flatMap { kept in kept.keep(done) ? Task { await kept.refresh() } : nil }
             // Everything withdrawn: no card to show and no link to hang. The home screen says so; before it, what the
@@ -1639,27 +1644,22 @@ final class CardProofModel: ObservableObject {
                 permit = (value, card, until, kept)
             }
             choosing = faceChoosing(shortID: done.shortID, ordinal: done.answer.ordinal)
-            after = .yours
-            Task {
-                await pictures.prepare()
-                // The card's own image first.
-                _ = await asked?.value
-                // No row to press where the card had an account before (#1002).
-                guard let now = finished, now.done.shortID == done.shortID, after == .yours, !Screens.hadAccount(done) else { return }
-                await pictures.previewRow(shortID: done.shortID, besides: faceCard?.face?.code)
-            }
-            // The face asked for before the card was read: chosen now, with the new permit (#736, 定了的, 22).
+            // The face asked for before the card was read: chosen now, with the new permit (#736, 定了的, 22). Nothing can be
+            // pressed meanwhile.
             if case .face(let face) = route?.intent {
-                let choosing = choosing
-                // Nothing else can be pressed meanwhile, 下一步 neither.
                 goingOn = true
                 choosingNamed = true
-                choosing?.pick(face)
-                _ = await choosing?.settle()
+                // The card with that face, to be kept with it.
+                await atMost(Self.cardImageSeconds) { [pictures] in await pictures.preview(shortID: done.shortID, face) }
+                _ = await choosing?.use(face)
                 choosingNamed = false
                 goingOn = false
             }
-            redraw()
+            if screens.recorded(done, single: single) != nil {
+                after = .recorded
+                return redraw()
+            }
+            await afterRecorded(asked)
         } catch {
             guard self.flow === flow else { return }
             screen = screens.progress(reached: 1, stop: error as? CardProofFlow.Stop ?? .state, submitFailed: flow.phase == .submitFailed, recordsPerDay: status.recordsPerDay)
@@ -1724,13 +1724,12 @@ final class CardProofModel: ObservableObject {
     /// The faces on the screen, or that will be when the list is here: their thumbnails before any other.
     private func showFaces() {
         guard let list = pictures.list else { return }
-        guard facesPage else { return pictures.show(list.row) }
         pictures.show((list.categories.first { $0.code == faceCategory } ?? list.categories.first)?.faces ?? [])
     }
 
     /// Whether the screens of faces are up.
     private var facesShown: Bool {
-        facesPage || (finished != nil && after == .yours)
+        (facesPage && facesFromHome) || (finished != nil && after == .yours)
     }
 
     /// The choosing of a face for the card of `shortID` and `ordinal`, with the permit. What the server was told is kept
@@ -1778,12 +1777,13 @@ final class CardProofModel: ObservableObject {
                 if case .expired = why { self.permit = nil }
                 switch why {
                 case _ where self.choosingNamed: self.notChanged = true
-                case .expired where self.facesPage:
+                case .expired where self.facesFromHome:
                     // The page of faces offers the update now, the face pressed its preview (#902): nothing went wrong to say.
                     self.previewed = code == self.faceCard?.face?.code || code.isEmpty ? nil : code
                     self.askToday()
                 case .expired:
                     self.permitLapsed = true
+                    self.previewed = nil
                 case .failed(let code, let requestID):
                     self.faceFailure = (code, requestID)
                     self.previewed = nil
@@ -1805,18 +1805,16 @@ final class CardProofModel: ObservableObject {
         notChanged = false
         faceFailure = nil
         permitLapsed = false
-        if facesPage {
+        if facesFromHome {
             // Its time ran out with the page up: the page is drawn as it is without one.
             if permit != nil, permitNow == nil {
                 permit = nil
                 askToday()
             }
-            previewed = code == card.face?.code ? nil : code
-            redraw()
-        } else {
-            choosing?.pick(code)
         }
-        guard code == previewed || code == choosing?.picked else { return }
+        previewed = code == card.face?.code ? nil : code
+        redraw()
+        guard previewed != nil else { return }
         Task { await pictures.preview(shortID: card.shortID, code) }
         redraw()
     }
@@ -1827,22 +1825,17 @@ final class CardProofModel: ObservableObject {
     /// once (`card-page`): the page says before a card is read that it
     /// cannot be read again today (#736, 定了的, 23).
     private func openFacesPage() {
-        if finished != nil {
-            guard after == .yours, !goingOn else { return }
-            facesFromHome = false
-        } else {
-            guard flow == nil, screen.home != nil, let kept = deps.kept, let proof = kept.proof else { return }
-            facesFromHome = true
-            previewed = nil
-            pictures.forgetPreviews()
-            notChanged = false
-            faceFailure = nil
-            permitLapsed = false
-            chosen = nil
-            // The permit the phone kept, while it is good (#900): 換成這一張 chooses, with no card.
-            permit = kept.permit(at: deps.flow.clock()).map { ($0.text, nil, Date(timeIntervalSince1970: TimeInterval($0.expires)), $0) }
-            choosing = permit == nil ? nil : faceChoosing(shortID: proof.shortID, ordinal: proof.ordinal)
-        }
+        guard finished == nil, flow == nil, screen.home != nil, let kept = deps.kept, let proof = kept.proof else { return }
+        facesFromHome = true
+        previewed = nil
+        pictures.forgetPreviews()
+        notChanged = false
+        faceFailure = nil
+        permitLapsed = false
+        chosen = nil
+        // The permit the phone kept, while it is good (#900): 換成這一張 chooses, with no card.
+        permit = kept.permit(at: deps.flow.clock()).map { ($0.text, nil, Date(timeIntervalSince1970: TimeInterval($0.expires)), $0) }
+        choosing = permit == nil ? nil : faceChoosing(shortID: proof.shortID, ordinal: proof.ordinal)
         facesPage = true
         faceCategory = nil
         faceToday = nil
@@ -1889,7 +1882,11 @@ final class CardProofModel: ObservableObject {
     /// opened from; not chosen, the page stays and says why, or offers the update (#1001).
     private func chooseFace() {
         guard facesPage, !goingOn, let choosing, let face = previewed else { return }
-        settle({ await choosing.use(face) }, then: { self.leaveFaces() })
+        settle({
+            guard await choosing.use(face) else { return false }
+            await self.cardImageHere()
+            return true
+        }, then: { self.leaveFaces(changed: true) })
     }
 
     /// The page's button without a permit: the card proof that updates the
@@ -1903,22 +1900,70 @@ final class CardProofModel: ObservableObject {
         settle(choosing.settle) { self.begin(.face(face)) }
     }
 
-    /// 下一步 of 你的島民證明: once the server has the face pressed, if one
-    /// is, 放到 Threads 個人檔案 when an account is new or changed, or the home
-    /// screen. It did not become the card's: the screen stays and says so.
-    private func afterYours() async {
-        guard finished != nil, after == .yours, !facesPage else { return }
-        if let choosing, !choosing.settled {
-            goingOn = true
-            redraw()
-            let settled = await choosing.settle()
-            goingOn = false
-            redraw()
-            guard settled else { return }
+    /// On from the record, once what was recorded was read where it had to be: for a card that had no account before, 選一張卡面;
+    /// for another account, 放到 Threads 個人檔案; the home screen for the same one. `asked`: the card asked for after the record.
+    private func afterRecorded(_ asked: Task<KeptProofs.Refreshed, Never>?) async {
+        guard let done = finished?.done else { return }
+        if !Screens.hadAccount(done) {
+            after = .yours
+            faceCategory = nil
+            showFaces()
+            Task {
+                await pictures.loadList()
+                showFaces()
+            }
+            return redraw()
         }
-        guard route?.outcome == .changed else { return goHome() }
-        after = .hang
-        redraw()
+        if route?.outcome == .changed {
+            after = .hang
+            return redraw()
+        }
+        await cardImageHere(asked)
+        guard finished?.done.shortID == done.shortID else { return }
+        let unsure = choosing?.settled == false
+        if notChanged { ended = screens.faceNotChangedNote() }
+        goHome()
+        if unsure { Task { await refreshKept() } }
+    }
+
+    /// 選這張卡面: the face previewed is sent, and once the server has it, on to 放到 Threads 個人檔案; with the card's own, on at once.
+    /// Not chosen, the screen stays and says why, the card its own again: pressed again, on with that.
+    private func useFirstFace() {
+        guard finished != nil, after == .yours, !goingOn else { return }
+        let on = {
+            self.after = .hang
+            self.redraw()
+        }
+        guard let choosing, let face = previewed else { return on() }
+        faceFailure = nil
+        permitLapsed = false
+        settle({ await choosing.use(face) }, then: on)
+    }
+
+    /// The card kept has its image as it is now, or none came in time: what the home screen puts down.
+    private func cardImageHere(_ asked: Task<KeptProofs.Refreshed, Never>? = nil) async {
+        guard let kept = deps.kept, kept.proof != nil else { return }
+        await atMost(Self.cardImageSeconds) {
+            if let asked { _ = await asked.value }
+            while let proof = kept.proof, proof.cardImage == nil || proof.cardImageOf != proof.cardImageVersion {
+                // Asked for, and did not come: not asked for again and again.
+                if asked != nil { return }
+                try? await Task.sleep(nanoseconds: 20_000_000)
+                if Task.isCancelled { return }
+            }
+        }
+    }
+
+    /// Waits for `work`, but no longer than `seconds`: it goes on without being waited for.
+    private func atMost(_ seconds: Double, _ work: @escaping @MainActor () async -> Void) async {
+        var over = false
+        let task = Task { @MainActor in
+            await work()
+            over = true
+        }
+        let until = DispatchTime.now().uptimeNanoseconds + UInt64(seconds * 1_000_000_000)
+        while !over, DispatchTime.now().uptimeNanoseconds < until { try? await Task.sleep(nanoseconds: 10_000_000) }
+        if !over { task.cancel() }
     }
 }
 

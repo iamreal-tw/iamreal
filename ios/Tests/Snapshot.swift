@@ -9,6 +9,9 @@ import UIKit
 enum Snapshot {
     private static var window: UIWindow?
 
+    /// Nothing draws the model any more, until the next picture: what the screen does as it comes up has yet to happen.
+    static func clear() { window?.rootViewController = nil }
+
     static func save(_ model: CardProofModel, as name: String) async {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let window = self.window ?? UIWindow(windowScene: scene)

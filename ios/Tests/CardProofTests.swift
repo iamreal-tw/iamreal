@@ -64,6 +64,9 @@ final class CardProofTests: XCTestCase {
 
     /// The flow being tried, whose words are not in the document yet.
     private var tried = false
+    private var keptForTried: KeptProofs?
+    /// The server does not take the next faces chosen.
+    private var choosingFails = false
 
     /// The flow the project owner is to try: 取得, 更新, 改帳號, 停用, with what must hold of the PIN on the way.
     func testTheFlowBeingTried() async throws {
@@ -75,6 +78,7 @@ final class CardProofTests: XCTestCase {
             XCTAssertEqual(model.screen.step, step, "\(model.screen.texts)", line: line)
             XCTAssertEqual(model.screen.place, place.map { Route.Place(step: $0.0, of: $0.1) }, line: line)
         }
+        func lands() -> Bool { if case .kept(let home)? = model.screen.home { return home.lands } else { return false } }
         let other = FakeCard(certificates: [backend.certificates[0].dropLast() + Data([0])], privateKey: backend.privateKey, pin: backend.pin)
 
         // 取得 --------------------------------------------------------------------
@@ -132,16 +136,40 @@ final class CardProofTests: XCTestCase {
         try await press("公開島民證明", in: model)
         at(.yours, (5, 6))
         XCTAssertEqual(asked.submitted.count, 1)
-        await Snapshot.save(model, as: "get-5-yours")
-        try await press("下一步", in: model)
+        for _ in 0..<100 where model.screen.faces?.tiles.count ?? 0 < 2 || model.screen.faces?.image == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        await Snapshot.save(model, as: "get-5-face")
+        // Another face is only previewed, until the button.
+        let asksBefore = facesAsked.filter { $0.hasPrefix("card-face") }.count
+        try await press("測試卡面乙", in: model)
+        for _ in 0..<100 where model.screen.faces?.loading == true { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, asksBefore)
+        await Snapshot.save(model, as: "get-5-face-previewed")
+        // Not chosen: said, the card its own again, and on with that when pressed again; here another is tried.
+        choosingFails = true
+        try await press("選這張卡面", in: model)
+        for _ in 0..<100 where model.screen.buttons.first?.enabled == false { try await Task.sleep(nanoseconds: 50_000_000) }
+        choosingFails = false
+        at(.yours, (5, 6))
+        XCTAssertTrue(model.screen.texts.contains("沒有換成你選的卡面，可以再選一次。"), "\(model.screen.texts)")
+        XCTAssertNotEqual(model.screen.faces?.tiles.first { $0.name == "測試卡面乙" }?.picked, true)
+        await Snapshot.save(model, as: "get-5-face-not-chosen")
+        try await press("測試卡面乙", in: model)
+        for _ in 0..<100 where model.screen.faces?.loading == true { try await Task.sleep(nanoseconds: 50_000_000) }
+        try await press("選這張卡面", in: model)
+        for _ in 0..<100 where model.screen.step == .yours { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, asksBefore + 2)
         at(.hang, (6, 6))
+        await Snapshot.save(model, as: "get-6-hang")
         try await press("完成", in: model)
         at(.home, nil)
+
+        XCTAssertEqual(keptStore.proof?.face?.name, "測試卡面乙")
+        await Snapshot.save(model, as: "get-7-home")
 
         // 更新 --------------------------------------------------------------------
         let sign = "感應卡片，簽署並公開"
         try await press("更新島民證明", in: model)
-        at(.pin, (1, 2))
+        at(.pin, nil)
         await Snapshot.save(model, as: "update-1-sign")
         // Left at each place before the record is handed over: nothing is sent, and the home screen says so.
         for place in ["card-state", "submission"] {
@@ -191,7 +219,7 @@ final class CardProofTests: XCTestCase {
         let tapsBefore = card.taps
         card.nextSignsFail = [.dropped(.sent)]
         try await press(sign, in: model)
-        at(.pin, (1, 2))
+        at(.pin, nil)
         XCTAssertTrue(model.screen.takesPIN)
         XCTAssertFalse(model.holdsPIN)
         XCTAssertEqual(card.taps, tapsBefore + 1)
@@ -217,35 +245,40 @@ final class CardProofTests: XCTestCase {
         card.onceAccepted = { await Snapshot.save(model, as: "update-1-signing") }
         asked.hold = { what in
             during.append(what)
-            if what == "card-state" { await Snapshot.save(model, as: "update-1-checking") }
+            if what == "card-state" {
+                await Snapshot.save(model, as: "update-1-checking")
+                Snapshot.clear()
+            }
             await hold?(what)
         }
         let pins = card.pinsReceived
         try await press(sign, in: model)
         asked.hold = hold
-        at(.yours, (2, 2))
+        at(.home, nil)
         XCTAssertEqual(card.pinsReceived, pins + 1)
         XCTAssertEqual(asked.submitted.count, 2)
         XCTAssertFalse(model.holdsPIN)
-        await Snapshot.save(model, as: "update-2-yours")
-        try await press("完成", in: model)
+        XCTAssertNotNil(keptStore.proof?.cardImage)
+        XCTAssertEqual(keptStore.proof?.cardImageOf, keptStore.proof?.cardImageVersion, "the card put down is the new one")
+        XCTAssertTrue(lands())
+        await Snapshot.save(model, as: "update-2-home")
+        XCTAssertFalse(lands(), "once")
         XCTAssertEqual(model.screen.home.flatMap { home -> String? in if case .kept(let kept) = home { return kept.finished?.title } else { return nil } }, "島民證明更新好了")
 
         // 改帳號 ------------------------------------------------------------------
         try await start(.switchAccount, in: model)
-        at(.accounts, (1, 5))
+        at(.accounts, (1, 4))
+        await Snapshot.save(model, as: "switch-1-account")
         model.type("carol.tw", on: "threads")
         try await press("下一步", in: model)
-        at(.pin, (2, 5))
+        at(.pin, (2, 4))
         await Snapshot.save(model, as: "switch-2-sign")
         model.pinText = backend.pin
         try await press("感應卡片，開始簽署", in: model)
-        at(.confirm, (3, 5))
+        at(.confirm, (3, 4))
         await Snapshot.save(model, as: "switch-3-confirm")
         try await press("改成 @carol.tw", in: model)
-        at(.yours, (4, 5))
-        try await press("下一步", in: model)
-        at(.hang, (5, 5))
+        at(.hang, (4, 4))
         try await press("完成", in: model)
         XCTAssertEqual(asked.submitted.count, 3)
 
@@ -256,14 +289,52 @@ final class CardProofTests: XCTestCase {
         let faces = try await HTTPBackend(site: backend.origin, publicFiles: backend.origin).faces()
         let face = try XCTUnwrap(Self.secondFace(faces))
         try await start(.face(face), in: model)
-        at(.pin, (1, 2))
+        at(.pin, nil)
         await Snapshot.save(model, as: "face-1-sign")
         model.pinText = backend.pin
         try await press(sign, in: model)
-        at(.yours, (2, 2))
-        await Snapshot.save(model, as: "face-2-yours")
+        at(.home, nil)
         XCTAssertEqual(asked.submitted.count, 4)
-        try await press("完成", in: model)
+        XCTAssertEqual(keptStore.proof?.face?.code, face)
+        XCTAssertEqual(keptStore.proof?.cardImageOf, keptStore.proof?.cardImageVersion)
+        await Snapshot.save(model, as: "face-2-home")
+        // With the permit it gave, another face from the home screen: the card is put down with it, and nothing else is said.
+        try await press("換一張卡面", in: model)
+        XCTAssertEqual(model.screen.step, .faces)
+        let first = try XCTUnwrap(model.screen.faces?.tiles.first { $0.code != face }?.name)
+        try await press(first, in: model)
+        for _ in 0..<100 where model.screen.faces?.loading == true { try await Task.sleep(nanoseconds: 50_000_000) }
+        Snapshot.clear()
+        try await press("換成這一張", in: model)
+        for _ in 0..<100 where model.screen.step == .faces { try await Task.sleep(nanoseconds: 50_000_000) }
+        at(.home, nil)
+        if case .kept(let home) = model.screen.home {
+            XCTAssertNil(home.finished)
+            XCTAssertEqual(home.image, keptStore.proof?.cardImage)
+        }
+        XCTAssertTrue(lands())
+        await Snapshot.save(model, as: "face-3-home")
+        // Left without another: nothing is put down.
+        try await press("換一張卡面", in: model)
+        try await press("上一步", in: model)
+        XCTAssertFalse(lands())
+        // Forgotten on this phone, and had again: the card had an account before, so the confirmation and then the home screen.
+        keptForTried?.forget()
+        XCTAssertTrue(model.screen.texts.contains("取得我的島民證明"), "\(model.screen.texts)")
+        try await press("取得我的島民證明", in: model)
+        try await press("感應卡片", in: model)
+        try await press("下一步", in: model)
+        model.type("carol.tw", on: "threads")
+        try await press("下一步", in: model)
+        model.pinText = backend.pin
+        try await press("感應卡片，開始簽署", in: model)
+        at(.confirm, (4, 4))
+        await Snapshot.save(model, as: "get-again-4-confirm")
+        try await press(try XCTUnwrap(model.screen.buttons.last?.label), in: model)
+        at(.home, nil)
+        XCTAssertEqual(asked.submitted.count, 5)
+        XCTAssertNotNil(keptStore.proof?.cardImage)
+        await Snapshot.save(model, as: "get-again-home")
         try await start(.withdraw, in: model)
         at(.pin, (1, 2))
         await Snapshot.save(model, as: "withdraw-1-sign")
@@ -272,7 +343,7 @@ final class CardProofTests: XCTestCase {
         at(.confirm, (2, 2))
         await Snapshot.save(model, as: "withdraw-2-confirm")
         try await press(try XCTUnwrap(model.screen.buttons.last?.label), in: model)
-        XCTAssertEqual(asked.submitted.count, 5)
+        XCTAssertEqual(asked.submitted.count, 6)
         await Snapshot.save(model, as: "withdraw-3-done")
         print("the flow tried: \(during)")
     }
@@ -2817,6 +2888,13 @@ final class CardProofTests: XCTestCase {
         reminderStore = MemoryReminderStore()
         reminders = Reminders(store: reminderStore, notifier: notifier, clock: { [unowned self] in self.now })
         let flow = flowDependencies(card: card)
+        let kept = keeping ? KeptProofs(store: keptStore, backend: RecordingPages(
+                backend: HTTPBackend(site: backend.origin, publicFiles: backend.origin),
+                recorder: Recorder(asked: { [unowned self] in
+                    self.pagesAsked.append($0)
+                    self.askings.last?.asked($0)
+                }, hold: hold),
+                imageAnswered: { [unowned self] in self.askings.last?.imageAnswered($0) })) : nil
         let model = CardProofModel(CardProofModel.Dependencies(
             flow: flow,
             copy: Copy.bundled(),
@@ -2831,13 +2909,7 @@ final class CardProofTests: XCTestCase {
             canReadCards: { canReadCards },
             minApp: { [unowned self] _, _ in self.minApp ?? minApp },
             storePage: storePage,
-            kept: keeping ? KeptProofs(store: keptStore, backend: RecordingPages(
-                backend: HTTPBackend(site: backend.origin, publicFiles: backend.origin),
-                recorder: Recorder(asked: { [unowned self] in
-                    self.pagesAsked.append($0)
-                    self.askings.last?.asked($0)
-                }, hold: hold),
-                imageAnswered: { [unowned self] in self.askings.last?.imageAnswered($0) })) : nil,
+            kept: kept,
             faces: RecordingFaces(
                 backend: HTTPBackend(site: backend.origin, publicFiles: backend.origin),
                 recorder: Recorder(asked: { [unowned self] in
@@ -2846,7 +2918,8 @@ final class CardProofTests: XCTestCase {
                         self.whileChoosing = nil
                         once()
                     }
-                }, hold: hold))))
+                }, hold: hold), fails: { [unowned self] in self.choosingFails })))
+        keptForTried = kept
         if keeping {
             // Told before the change: looked at once it is there.
             model.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self, weak model] _ in
@@ -2993,7 +3066,7 @@ final class CardProofTests: XCTestCase {
 
     /// The sentence step 5 prints, with one platform, and the small lines under it.
     private func printed(on screen: Screen) -> (sentence: String, notes: [String])? {
-        for case .printed(let sentence, let notes) in screen.blocks { return (sentence, notes) }
+        for case .signed(let sentence, let notes) in screen.blocks { return (sentence, notes.map(\.value)) }
         return nil
     }
 
@@ -3336,6 +3409,7 @@ private enum Answers {
 private struct RecordingFaces: FaceBackend {
     let backend: HTTPBackend
     let recorder: Recorder
+    var fails: @MainActor () -> Bool = { false }
 
     func faces() async throws -> Data {
         try await recorder.answer("faces") {
@@ -3364,6 +3438,7 @@ private struct RecordingFaces: FaceBackend {
         try await recorder.answer("card-face \(face)") {
             // Sent with the permit alone: no scope string, no scoped ID (HTTPBackend.chooseFace).
             if card == nil { await recorder.asked("alone \(face)") }
+            if await fails() { throw BackendFailure(code: "busy", requestID: "0123456789abcdef", status: 503) }
             return try await backend.chooseFace(card, permit: permit, face: face)
         }
     }

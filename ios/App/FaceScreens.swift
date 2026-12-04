@@ -38,12 +38,6 @@ extension Screens {
         var category: String?
         /// 下一步 or 換成這一張 waits until the server has the face.
         var goingOn = false
-        /// 你的島民證明 only: the card had an account before (hadAccount), so 換一張卡面 is in place of the row; and nothing comes after it, so 完成.
-        var hadAccount = false
-        var ends = false
-        /// 你的島民證明 only: what to say of the record above the title (yoursNotes) and above 下一步 (yoursRecord).
-        var notes: [Block] = []
-        var record: [Block] = []
     }
 
     /// The face shown: the one picked, or the card's.
@@ -64,7 +58,7 @@ extension Screens {
         let image = state.picked == nil ? state.image : state.preview
         return FacePicker(
             kind: kind,
-            title: copy(kind == .yours ? "faces.title" : "faces.page_title"),
+            title: copy("faces.page_title"),
             image: image,
             interim: image == nil ? shown.code.flatMap { state.thumbnails[$0] }.map { InterimCard(thumbnail: $0, place: state.stale ? .stale : .recent) } : nil,
             account: state.account,
@@ -81,24 +75,26 @@ extension Screens {
             failed: state.failure.map { [$0.code] + ($0.requestID.map { [copy("stops.request_id", ["request_id": $0])] } ?? []) } ?? [])
     }
 
-    /// "你的島民證明", after the record was sent: the card, a row of faces
-    /// and 看全部, 下一步. With the permit's time over the row stays:
-    /// the page of faces then says what changing the face takes. For a card
-    /// that had an account before, only 換一張卡面 in place of the row, and
-    /// 完成 when nothing comes after (#1002).
-    func yours(_ state: FaceState) -> Screen {
-        var picker = picker(.yours, state, codes: state.hadAccount ? [] : state.list?.row ?? [])
-        if state.hadAccount {
-            picker.unavailable = nil
-            picker.change = Button(label: copy("faces.change"), action: .allFaces, enabled: !state.goingOn)
-        } else if state.list != nil {
-            picker.pick = copy("faces.pick")
-            picker.all = Button(label: copy("faces.all"), action: .allFaces)
-        }
+    /// 選一張卡面, after a record of a card that had no account before: the page of faces, with a title and one button. A face
+    /// pressed is only previewed; the button chooses it, and goes on with the card's own when it is the one shown. Not chosen,
+    /// or without the list, it still goes on.
+    func firstFace(_ state: FaceState) -> Screen {
+        var picker = facePage(state)
+        picker.title = copy("app_sign.face_title")
         if state.expired { picker.failed = [copy("faces.expired")] }
-        picker.notes = state.notes
-        let next = Button(label: copy(state.goingOn ? "common.working" : state.ends ? "common.done" : "common.next"), action: .afterYours, enabled: !state.goingOn)
-        return Screen(step: .yours, blocks: state.record, buttons: [next], faces: picker)
+        if state.failure != nil { picker.failed.insert(copy("app_faces.not_changed"), at: 0) }
+        let use = Button(label: copy(state.goingOn ? "common.working" : "app_sign.face_use"), action: .useFirstFace, enabled: !state.goingOn)
+        return Screen(step: .yours, blocks: [], buttons: [use], faces: picker)
+    }
+
+    /// The parts of the page of faces besides its buttons.
+    private func facePage(_ state: FaceState) -> FacePicker {
+        let categories = state.list?.categories ?? []
+        let chosen = categories.firstIndex { $0.code == state.category } ?? (categories.isEmpty ? nil : 0)
+        var picker = picker(.page, state, codes: chosen.map { categories[$0].faces } ?? [])
+        picker.categories = categories.map { Button(label: $0.name, action: .faceCategory($0.code)) }
+        picker.category = chosen
+        return picker
     }
 
     /// The page of faces: the card on top, the categories and the faces of
@@ -107,11 +103,7 @@ extension Screens {
     /// 更新島民證明後換上, and above them only that the card cannot be read
     /// again today (#900, 5).
     func facesPage(_ state: FaceState) -> Screen {
-        let categories = state.list?.categories ?? []
-        let chosen = categories.firstIndex { $0.code == state.category } ?? (categories.isEmpty ? nil : 0)
-        var picker = picker(.page, state, codes: chosen.map { categories[$0].faces } ?? [])
-        picker.categories = categories.map { Button(label: $0.name, action: .faceCategory($0.code)) }
-        picker.category = chosen
+        var picker = facePage(state)
         // Nothing other than the card's face picked: nothing to choose, nor to read the card for.
         let other = state.picked != nil && state.picked != state.face?.code && !state.goingOn
         let back = Button(label: copy("common.back"), action: .back, enabled: !state.goingOn)

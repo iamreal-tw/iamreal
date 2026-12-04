@@ -74,6 +74,8 @@ struct Route: Equatable {
     /// Nil until the card's state is known, and when the confirmation comes right after it.
     var accounts: Accounts?
     var outcome: Outcome?
+    /// Whether the card had an account before this card proof, once its state is known.
+    var had: Bool?
     /// The record was sent without a confirmation: an update, the card as the screen said.
     var direct = false
 
@@ -86,13 +88,10 @@ struct Route: Equatable {
     }
 
     /// The step says above itself what the card proof is for (`Screen.underWay`), so that a screen every card proof has does not
-    /// look like another's: one begun in the settings, until the accounts; the confirmation says it itself. One for
-    /// another face (#902), on the confirmation too, which says nothing of a face: every step up to it.
+    /// look like another's: one for another face (#902), on every step up to the confirmation, which says nothing of a face.
     func saysPurpose(on step: Screen.Step) -> Bool {
-        let before = step == .pin || step == .read || (step == .accounts && accounts != .fill)
-        if case .face = intent { return before || step == .confirm }
-        guard intent == .switchAccount || intent == .withdraw else { return false }
-        return before
+        guard case .face = intent else { return false }
+        return step == .pin || step == .read || step == .confirm || (step == .accounts && accounts != .fill)
     }
 
     /// The screens up to the signing: 感應卡片, the account and the signing of a first island proof; the account and the
@@ -113,23 +112,27 @@ struct Route: Equatable {
     /// account to withdraw. From the confirmation on, `outcome` says where
     /// it ends.
     func place(of step: Screen.Step) -> Place? {
+        // An update is one screen: no steps to count. Not once the accounts as the card has them came up, which are another.
+        if accounts == nil {
+            switch intent {
+            case .update, .face: return nil
+            case .get, .switchAccount, .withdraw: break
+            }
+        }
         let first = intent.fillsFirst
         // The accounts as the card has them are the step they were typed at, or one more after the signing.
         let accountsStep = first ? signing - 1 : signing + 1
-        let confirm = direct ? signing : (first || accounts == nil ? signing : accountsStep) + 1
-        let last: Int
+        let confirm = (first || accounts == nil ? signing : accountsStep) + 1
+        let had = self.had ?? accounts.map { $0 != .fill } ?? (intent != .get)
+        // After the confirmation: choosing a face, where the card had no account; hanging the link, where an account is new to it.
+        let after: Int
         switch outcome {
-        case .withdrawn: last = confirm
-        case .unchanged: last = confirm + 1
-        case .changed: last = confirm + 2
-        case nil:
-            switch intent {
-            case .get, .switchAccount: last = confirm + 2
-            // Published as the card signs: the signing, 你的島民證明.
-            case .update, .face: last = accounts == nil ? signing + 1 : confirm + 2
-            case .withdraw: last = accounts == .fill ? confirm + 2 : confirm
-            }
+        case .withdrawn: after = 0
+        case .unchanged where had: after = 0
+        case nil where intent == .withdraw && accounts != .fill: after = 0
+        case .unchanged, .changed, nil: after = had ? 1 : 2
         }
+        let last = confirm + after
         switch step {
         case .card: return Place(step: 1, of: last)
         case .pin, .read:
@@ -138,7 +141,7 @@ struct Route: Equatable {
         case .accounts: return Place(step: accountsStep, of: accounts == .limit && !first ? accountsStep : last)
         case .confirm: return Place(step: confirm, of: last)
         case .yours: return Place(step: confirm + 1, of: last)
-        case .hang: return Place(step: confirm + 2, of: last)
+        case .hang: return Place(step: last, of: last)
         case .unavailable, .home, .faces, .withdrawn: return nil
         }
     }
