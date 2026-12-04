@@ -981,7 +981,14 @@ class CardProof(
      * challenge. [pin]: the PIN typed again when [pinDone] dropped the one kept; null to use the one kept. A PIN the card
      * refuses ends the card proof.
      */
-    fun signAgain(pin: TypedPin?, events: Events) = counting { signAgainSteps(pin, events) }
+    fun signAgain(pin: TypedPin?, events: Events) = counting {
+        try {
+            signAgainSteps(pin, events)
+        } finally {
+            // Stopped before the flow took it: nobody else overwrites it.
+            if (pin != null && this.pin !== pin) pin.wipe()
+        }
+    }
 
     private fun signAgainSteps(typed: TypedPin?, events: Events) {
         if (chosen == null || scopeSignature == null || !needsTap || ended) throw Stop("state")
