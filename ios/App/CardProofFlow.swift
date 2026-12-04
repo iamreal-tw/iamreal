@@ -463,6 +463,10 @@ final class CardProofFlow {
     /// A panel is up, or about to be, and no card came yet.
     private(set) var waitsForCard = false
 
+    /// Breaks off the tap under way, from before its panel is up until it
+    /// is over; nil when there is none.
+    private var breakOff: (() -> Void)?
+
     /// The seconds the card's signatures may still wait for the
     /// confirmation; nil when there are none, and once it was pressed.
     var heldFor: TimeInterval? { firstSignedAt?.left(of: Self.heldSeconds, at: deps.moment) }
@@ -775,6 +779,16 @@ final class CardProofFlow {
         pin = nil
     }
 
+    /// The app was left (issue #947): the PIN goes at once, whatever is
+    /// going on. A tap under way is broken off, also with a card there: the
+    /// panel closes, and no other command goes to the card. It ends as one
+    /// cancelled, and the flow goes on with a PIN typed again. A request
+    /// under way goes on, and what the card has signed stays.
+    func forgetPIN() {
+        pinDone()
+        breakOff?()
+    }
+
     /// A tap with the PIN, 1 or 3. Once a card came, `check` looks at its
     /// certificates, or the PIN is not sent: it throws the CardFailure of
     /// another card, or why the flow ended. Then `signing` has the card
@@ -787,8 +801,18 @@ final class CardProofFlow {
     private func withPIN<T>(_ pin: PIN, tap: Int, check: @escaping ([Data]) throws -> Void, _ signing: @escaping (CardConnection, PIN) async throws -> T) async throws -> T {
         try mayBeSent(pin)
         if Self.over(heldFor, waits: true) { throw fail(Stop.heldTooLong) }
+        // A task of its own: broken off when the app is left, and what follows the tap is not.
+        let tapping = Task { try await self.tapWithPIN(pin, tap: tap, check: check, signing) }
         waitsForCard = true
-        defer { waitsForCard = false }
+        breakOff = { tapping.cancel() }
+        defer {
+            waitsForCard = false
+            breakOff = nil
+        }
+        return try await withTaskCancellationHandler { try await tapping.value } onCancel: { tapping.cancel() }
+    }
+
+    private func tapWithPIN<T>(_ pin: PIN, tap: Int, check: @escaping ([Data]) throws -> Void, _ signing: @escaping (CardConnection, PIN) async throws -> T) async throws -> T {
         var refusal: PINRefusal?
         // Why the PIN was not sent though a card came: a tap ends with a CardFailure, whatever its body threw.
         var withheld: Error?

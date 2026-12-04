@@ -20,6 +20,10 @@ protocol APDUTransport {
 /// read or a PIN is sent. A PIN goes to the card only once the secure
 /// channel is up: when it cannot be set up the tap stops with
 /// `CardFailure.channel` and the PIN was not sent.
+///
+/// The app gives a tap up by cancelling its task (the app was left, issue
+/// #947): no other command goes to the card, the PIN's least of all, and
+/// the tap ends with `CardFailure.cancelled`.
 final class GpkiCard: CardConnection {
     private let transport: APDUTransport
     private var connected = false
@@ -92,8 +96,7 @@ final class GpkiCard: CardConnection {
         // A connection sends one PIN: after one went, whatever came of it, no other goes.
         guard !pinSent else { throw CardFailure.failed(code: "pin_sent") }
         // A PIN no card takes is not sent (the screen does not let one through).
-        guard var pinBlock = CardChannel.pinBlock(pin) else { throw CardFailure.failed(code: "pin_format") }
-        defer { CardChannel.wipe(&pinBlock) }
+        guard CardChannel.cardTakes(pin) else { throw CardFailure.failed(code: "pin_format") }
         try await connect()
         let keyRef = try await signingKeyRef()
         let session = try await openChannel()
@@ -104,10 +107,7 @@ final class GpkiCard: CardConnection {
             }
         }
 
-        pinSent = true
-        // Sent once as it is, whatever the card answers: not again with another length (6Cxx), no GET RESPONSE.
-        let verify = try await secure(session, cla: 0x00, ins: 0x20, p1: 0x00, p2: 0x01, data: pinBlock, le: 0, encrypt: true, once: true)
-        switch verify.sw {
+        switch try await verify(session, pin) {
         case 0x9000: pinAccepted = true
         case 0x6983:
             pinRefusal = .lockedBefore
@@ -125,6 +125,26 @@ final class GpkiCard: CardConnection {
             signatures.append(try await signVerified(session, keyRef: keyRef, message))
         }
         return signatures
+    }
+
+    /// The PIN to the card: what it answered (SW1 SW2). `pin` is
+    /// overwritten before it goes, encrypted for the channel by then. Sent
+    /// once as it is, whatever the card answers: not again with another
+    /// length (6Cxx), no GET RESPONSE.
+    private func verify(_ session: CardChannel.Session, _ pin: PIN) async throws -> UInt16 {
+        var command: [UInt8]
+        do {
+            defer { pin.clear() }
+            guard var block = CardChannel.pinBlock(pin) else { throw CardFailure.failed(code: "pin_format") }
+            defer { CardChannel.wipe(&block) }
+            let (header, body) = try session.wrap(cla: 0x00, ins: 0x20, p1: 0x00, p2: 0x01, data: block, encrypt: true)
+            command = Self.apdu(header[0], 0x20, 0x00, 0x01, body, le: 0)
+        }
+        defer { CardChannel.wipe(&command) }
+        // Nothing is waited for between this and the command.
+        try Self.goesOn()
+        pinSent = true
+        return try await transport.send(command).sw
     }
 
     /// One signature, after the card accepted the PIN in `session`. A
@@ -295,35 +315,46 @@ final class GpkiCard: CardConnection {
         try await secure(session, cla: 0x00, ins: 0xa4, p1: 0x00, p2: 0x04, data: Self.bytes(fid), le: 0, encrypt: true)
     }
 
-    private func secure(_ session: CardChannel.Session, cla: UInt8, ins: UInt8, p1: UInt8, p2: UInt8, data: [UInt8], le: Int, encrypt: Bool, once: Bool = false) async throws -> (data: [UInt8], sw: UInt16) {
+    private func secure(_ session: CardChannel.Session, cla: UInt8, ins: UInt8, p1: UInt8, p2: UInt8, data: [UInt8], le: Int, encrypt: Bool) async throws -> (data: [UInt8], sw: UInt16) {
         var (header, body) = try session.wrap(cla: cla, ins: ins, p1: p1, p2: p2, data: data, encrypt: encrypt)
         defer { CardChannel.wipe(&body) }
-        return try await transmit(header[0], ins, p1, p2, body, le: le, once: once)
+        return try await transmit(header[0], ins, p1, p2, body, le: le)
     }
 
     // Commands --------------------------------------------------------------------
 
     /// One command in the short form: `le` 0 sends none, 256 sends 00. A
     /// 6Cxx answer is sent again with that length; 61xx is followed by
-    /// GET RESPONSE; with `once`, neither: the command goes one time.
-    private func transmit(_ cla: UInt8, _ ins: UInt8, _ p1: UInt8, _ p2: UInt8, _ data: [UInt8], le: Int, once: Bool = false) async throws -> (data: [UInt8], sw: UInt16) {
-        func apdu(_ le: Int) -> [UInt8] {
-            var apdu = [cla, ins, p1, p2]
-            if !data.isEmpty { apdu += [UInt8(data.count)] + data }
-            if le > 0 { apdu.append(le == 256 ? 0 : UInt8(le)) }
-            return apdu
-        }
-        var (out, sw) = try await transport.send(apdu(le))
-        if once { return (out, sw) }
-        if sw >> 8 == 0x6c { (out, sw) = try await transport.send(apdu(sw & 0xff == 0 ? 256 : Int(sw & 0xff))) }
+    /// GET RESPONSE.
+    private func transmit(_ cla: UInt8, _ ins: UInt8, _ p1: UInt8, _ p2: UInt8, _ data: [UInt8], le: Int) async throws -> (data: [UInt8], sw: UInt16) {
+        var (out, sw) = try await send(Self.apdu(cla, ins, p1, p2, data, le: le))
+        if sw >> 8 == 0x6c { (out, sw) = try await send(Self.apdu(cla, ins, p1, p2, data, le: sw & 0xff == 0 ? 256 : Int(sw & 0xff))) }
         var more = 0
         while sw >> 8 == 0x61 && more < 32 {
-            let next = try await transport.send([0x00, 0xc0, 0x00, 0x00, UInt8(sw & 0xff)])
+            let next = try await send([0x00, 0xc0, 0x00, 0x00, UInt8(sw & 0xff)])
             out += next.data
             sw = next.sw
             more += 1
         }
         return (out, sw)
+    }
+
+    /// Every command but the PIN's, which `verify` sends.
+    private func send(_ apdu: [UInt8]) async throws -> (data: [UInt8], sw: UInt16) {
+        try Self.goesOn()
+        return try await transport.send(apdu)
+    }
+
+    /// Throws once the app has given the tap up.
+    private static func goesOn() throws {
+        if Task.isCancelled { throw CardFailure.cancelled }
+    }
+
+    private static func apdu(_ cla: UInt8, _ ins: UInt8, _ p1: UInt8, _ p2: UInt8, _ data: [UInt8], le: Int) -> [UInt8] {
+        var apdu = [cla, ins, p1, p2]
+        if !data.isEmpty { apdu += [UInt8(data.count)] + data }
+        if le > 0 { apdu.append(le == 256 ? 0 : UInt8(le)) }
+        return apdu
     }
 
     private static func ok(_ sw: UInt16) -> Bool { sw == 0x9000 }

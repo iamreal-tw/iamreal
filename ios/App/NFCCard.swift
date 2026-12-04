@@ -23,7 +23,7 @@ import Foundation
 ///   network: CardProofFlow does those between taps.
 /// - Given up by the app (the task of the tap is cancelled: the app was
 ///   left, or the signatures' five minutes are over, issue #947), the panel closes as a failure, whether
-///   a card is there or not, and no other command goes to the card.
+///   a card is there or not, and no other command goes to the card (GpkiCard).
 /// - The card applications the app selects by name are the three of
 ///   Config/Info.plist; the system selects the first it finds before it
 ///   hands the card over.
@@ -80,7 +80,8 @@ final class NFCCard: Card {
             // Cancelled on the panel once the card was there, before the
             // PIN went out: cancelled, as before it came. After, the card
             // may have counted the PIN: that is a dropped tap (#172).
-            if cancelled && !card.pinSent { throw CardFailure.cancelled }
+            // Given up by the app, the same, whatever the command under way says of its session.
+            if (cancelled || Task.isCancelled) && !card.pinSent { throw CardFailure.cancelled }
             switch error {
             case let failure as CardFailure: throw failure
             case let error as NFCReaderError: throw failure(error, pin: card.pinFate)

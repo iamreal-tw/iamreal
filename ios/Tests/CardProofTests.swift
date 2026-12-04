@@ -1614,6 +1614,7 @@ final class CardProofTests: XCTestCase {
         try await onTheLastDay()
         let places = [
             "the PIN's screen", "before the tap", "kept for the tap again", "the challenge asked for", "the panel", "a card just read",
+            "the PIN handed over", "the PIN accepted", "the PIN handed over for another list", "the PIN accepted for another list",
             "the checks that follow the tap", "the card's state asked for", "too many people to the card's state", "the accounts", "the panel of another tap",
         ]
         for place in places {
@@ -1636,6 +1637,8 @@ final class CardProofTests: XCTestCase {
                 XCTAssertTrue(Task.isCancelled, "\(place): left, the panel closes")
             }
             var signed = true
+            // How many times a PIN went to the card by then.
+            var sent = 1
             switch place {
             case "the PIN's screen", "before the tap":
                 leave()
@@ -1662,6 +1665,23 @@ final class CardProofTests: XCTestCase {
                 card.onceRead = { await leave() }
                 try await press("感應卡片", in: model)
                 signed = false
+            case "the PIN handed over":
+                card.onceHanded = { await leave() }
+                try await press("感應卡片", in: model)
+                signed = false
+            case "the PIN accepted":
+                card.onceAccepted = { await leave() }
+                try await press("感應卡片", in: model)
+                signed = false
+            case "the PIN handed over for another list", "the PIN accepted for another list":
+                try await press("感應卡片", in: model)
+                if place == "the PIN handed over for another list" {
+                    card.onceHanded = { await leave() }
+                } else {
+                    card.onceAccepted = { await leave() }
+                    sent = 2
+                }
+                try await press("更新島民證明", in: model)
             case "the checks that follow the tap":
                 asked.hold = { what in if what == "crl", !left { leave() } }
                 try await press("感應卡片", in: model)
@@ -1691,7 +1711,9 @@ final class CardProofTests: XCTestCase {
             asked.hold = nil
             model.seen(.front)
             XCTAssertEqual(model.holdsSignatures, signed, place)
-            XCTAssertEqual(card.pinsReceived, signed ? 1 : 0, "\(place): no card got it after the app was left")
+            if !signed, place != "the PIN accepted" { sent = 0 }
+            XCTAssertEqual(card.pinsReceived, sent, "\(place): no card got it after the app was left")
+            XCTAssertEqual(card.signatures, signed ? 2 : 0, "\(place): the card signs no more")
             if model.screen.step == .accounts { try await press("更新島民證明", in: model) }
             XCTAssertEqual(model.screen.step, .pin, place)
             // Typed again, and nothing is said of the one before.
@@ -1702,7 +1724,7 @@ final class CardProofTests: XCTestCase {
             if signed { model.pinText = backend.pin } else { try await toRead(model) }
             try await press("感應卡片", in: model)
             XCTAssertEqual(model.screen.step, signed ? .confirm : .accounts, place)
-            XCTAssertEqual(card.pinsReceived, signed ? 2 : 1, place)
+            XCTAssertEqual(card.pinsReceived, sent + 1, place)
             XCTAssertEqual(asked.submitted, [], place)
         }
     }

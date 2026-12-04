@@ -26,6 +26,8 @@ final class NFCCardTests: XCTestCase {
         var cancelled = false
         /// Waits for a card until the panel is closed.
         var waits = false
+        /// The command under way when the app closes it gets no answer, as Core NFC's when its session is ended.
+        var endsWhenClosed = false
         private(set) var told: [Told] = []
 
         /// `card`: nil for a panel that closes without a card.
@@ -37,8 +39,21 @@ final class NFCCardTests: XCTestCase {
             told.append(.wait(message))
             while waits, !told.contains(where: { if case .fail = $0 { return true } else { return false } }) { try? await Task.sleep(nanoseconds: 10_000_000) }
             guard let card else { throw CardFailure.noTap }
-            return card
+            return Commands(panel: self, card: card)
         }
+
+        private struct Commands: APDUTransport {
+            let panel: Panel
+            let card: SimulatedGpkiCard
+
+            func send(_ apdu: [UInt8]) async throws -> (data: [UInt8], sw: UInt16) {
+                let answer = try await card.send(apdu)
+                if panel.endsWhenClosed, panel.closed { throw NFCReaderError(.readerTransceiveErrorSessionInvalidated) }
+                return answer
+            }
+        }
+
+        var closed: Bool { told.contains { if case .fail = $0 { return true } else { return false } } }
 
         func say(_ message: String) { told.append(.say(message)) }
         func finish(_ message: String) { told.append(.finish(message)) }
@@ -91,6 +106,35 @@ final class NFCCardTests: XCTestCase {
             XCTAssertFalse(panel.told.contains(.finish(copy("app_panel.signed"))))
             // Another tap can begin.
             _ = try await self.card(over: Panel(card: try SimulatedGpkiCard())).tap { try await $0.certificates() }
+        }
+    }
+
+    /// Given up with a card there and the PIN handed over: the tap is cancelled, also when the command under way fails because
+    /// the session was ended, and the card gets no PIN. Once it has gone, what became of it is said.
+    func testATapBrokenOffWithThePINHandedOver() async throws {
+        for (at, sessionEnds, expected, pins) in [
+            (UInt8(0x50), false, CardFailure.cancelled, 0), (0x50, true, .cancelled, 0),
+            (0x20, false, .cancelled, 1), (0x20, true, .dropped(.sent), 1),
+        ] {
+            let simulated = try SimulatedGpkiCard()
+            let panel = Panel(card: simulated)
+            panel.endsWhenClosed = sessionEnds
+            let card = card(over: panel)
+            let message = self.message
+            simulated.onCommand = { _, ins in if ins == at { withUnsafeCurrentTask { $0?.cancel() } } }
+            let why = await stopped {
+                try await Task {
+                    _ = try await card.tap { connection in
+                        _ = try await connection.certificates()
+                        return try await connection.signTwo(message, message, pin: PIN("123456"))
+                    }
+                }.value
+            }
+            XCTAssertEqual(why, expected, "\(at) \(sessionEnds)")
+            XCTAssertEqual(simulated.pinsReceived, pins, "\(at) \(sessionEnds)")
+            XCTAssertEqual(simulated.signaturesMade, 0)
+            XCTAssertTrue(panel.told.contains(.fail(failed)))
+            XCTAssertFalse(panel.told.contains(.finish(copy("app_panel.signed"))))
         }
     }
 

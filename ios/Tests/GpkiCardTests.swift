@@ -319,6 +319,54 @@ final class GpkiCardTests: XCTestCase {
         XCTAssertEqual(connection.pinFate, .notSent)
     }
 
+    /// The tap given up by the app as each of its commands goes, from the first to the last: no other goes after it. Up to
+    /// the PIN's command the card gets no PIN; after it, one, and it signs no more.
+    func testATapGivenUpSendsNoOtherCommand() async throws {
+        func tap(_ card: SimulatedGpkiCard, _ pin: PIN) async throws {
+            let (message, second) = (self.message, self.second)
+            let connection = GpkiCard(card)
+            try await Task {
+                _ = try await connection.certificates()
+                _ = try await connection.signTwo(message, second, pin: pin)
+            }.value
+        }
+        let whole = try SimulatedGpkiCard()
+        try await tap(whole, PIN("123456"))
+        let verify = try XCTUnwrap(whole.commands.firstIndex(of: 0x20))
+        XCTAssertGreaterThan(verify, 20)
+        for last in whole.commands.indices.dropLast() {
+            let card = try SimulatedGpkiCard()
+            card.onCommand = { place, _ in if place == last { withUnsafeCurrentTask { $0?.cancel() } } }
+            do {
+                try await tap(card, PIN("123456"))
+                XCTFail("signed, given up at command \(last)")
+            } catch {
+                XCTAssertEqual(error as? CardFailure, .cancelled, "\(last)")
+            }
+            XCTAssertEqual(card.commands.count, last + 1, "given up at command \(last)")
+            XCTAssertEqual(card.pinsReceived, last < verify ? 0 : 1, "given up at command \(last)")
+        }
+    }
+
+    /// The PIN handed over is overwritten before the card signs with it, whatever the card answers to it.
+    func testThePINHandedOverIsGoneOnceTheCardAnsweredIt() async throws {
+        for (typed, quirks) in [("123456", SimulatedGpkiCard.Quirks()), ("654321", .init()), ("123456", .init(leavesAt: 0x20)), ("123456", .init(pinAnswer: 0x6f00))] {
+            let card = try SimulatedGpkiCard(quirks: quirks)
+            let connection = GpkiCard(card)
+            let pin = PIN(typed)
+            var signing = false
+            card.onCommand = { _, ins in
+                guard ins == 0xea else { return }
+                signing = true
+                XCTAssertTrue(pin.isEmpty, "still there as the card signs")
+            }
+            _ = try await connection.certificates()
+            _ = try? await connection.signTwo(message, second, pin: pin)
+            XCTAssertTrue(pin.isEmpty, "\(typed) \(quirks)")
+            XCTAssertEqual(signing, typed == "123456" && quirks.leavesAt == nil && quirks.pinAnswer == nil)
+        }
+    }
+
     private static func unhex(_ s: String) -> [UInt8] {
         stride(from: 0, to: s.count, by: 2).map { i in
             UInt8(s[s.index(s.startIndex, offsetBy: i)..<s.index(s.startIndex, offsetBy: i + 2)], radix: 16)!
