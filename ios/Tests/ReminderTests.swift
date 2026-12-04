@@ -298,7 +298,7 @@ final class ReminderTests: XCTestCase {
         // A card proof begun and given up: still there.
         model.perform(.start(.get))
         await model.work?.value
-        XCTAssertEqual(model.screen.step, .accounts)
+        XCTAssertEqual(model.screen.step, .card)
         model.perform(.restart)
         XCTAssertEqual(model.screen.step, .home)
         XCTAssertNotNil(model.screen.notice?.button)

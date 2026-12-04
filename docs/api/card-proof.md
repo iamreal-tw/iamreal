@@ -902,7 +902,8 @@ is opened, it shows what it keeps.
 | When | Request | Who |
 |---|---|---|
 | A card proof is done | `card-page`; an app `card-image` as well | Web page, apps |
-| The faces are shown under "你的島民證明", or one is pressed there or on the page of faces | `face-preview` | Web page, apps |
+| The faces are shown under "你的島民證明", or one is pressed there or on the page of faces | `face-preview` | Web page |
+| A face is pressed on "選一張卡面" or on the page of faces | `face-preview` | Apps |
 | A face was chosen, and the app has not its name or its image | `card-page`, `card-image` | Apps |
 | A face may have been chosen: `card-face` failed for a reason other than the permit | `card-page`; an app `card-image` when the version changed | Web page, apps |
 | The cardholder pulls down on the home screen | `card-page`; `card-image` when the version changed | Apps |

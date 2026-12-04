@@ -405,6 +405,8 @@ final class FacesTests: XCTestCase {
         var list = FacesTests.listBody
         /// A preview asked for waits until `held` is resumed.
         var holdsPreviews = false
+        /// The card as the server draws it with a face; by default no picture at all, the face's code.
+        var preview: (String) -> Data = { Data($0.utf8) }
         var held: CheckedContinuation<Void, Never>?
         var previewsAnswered = 0
 
@@ -422,7 +424,7 @@ final class FacesTests: XCTestCase {
             asked.append("face-preview \(shortID) \(face)")
             if holdsPreviews { await withCheckedContinuation { held = $0 } }
             previewsAnswered += 1
-            return Data(face.utf8)
+            return preview(face)
         }
 
         /// How `card-face` fails, when it does.
@@ -446,6 +448,10 @@ final class FacesTests: XCTestCase {
 
         /// The server has no such card any more.
         var gone = false
+        /// What the server says the card's image is, and the image; asked for, it waits while `holdsImage`.
+        var version = "0123456789ab"
+        var image = Data([7])
+        var holdsImage = false
 
         init(proofsToday: Int) { self.proofsToday = proofsToday }
 
@@ -454,11 +460,15 @@ final class FacesTests: XCTestCase {
             if gone { throw BackendFailure(code: "proof_unknown", requestID: nil) }
             let card: [String: Any] = [
                 "account": "alice", "ordinal": 128, "last_card_proof": "2026-11-20", "face": ["code": "black-bear", "name": "台灣黑熊", "credit": "島民證明提供", "credit_url": NSNull()],
-                "card_image_version": "0123456789ab", "proofs_today": proofsToday]
+                "card_image_version": version, "proofs_today": proofsToday]
             return try JSONSerialization.data(withJSONObject: ["cards": [card], "daily_limit": 3])
         }
 
-        func cardImage(shortID: String, ordinal: Int) async throws -> Data { Data([7]) }
+        func cardImage(shortID: String, ordinal: Int) async throws -> Data {
+            asked.append("card-image")
+            while holdsImage { try await Task.sleep(nanoseconds: 10_000_000) }
+            return image
+        }
     }
 
     private final class NoBackend: Backend {
@@ -598,6 +608,8 @@ final class FacesTests: XCTestCase {
     /// No card, no PIN: the permit and the face are all that is sent, and 換成這一張 is the home screen with the face.
     func testWithTheKeptPermitTheFacePreviewedIsChosenWithNoCard() async throws {
         let faces = Faces()
+        let drawn = ScreensTests.onlyCard
+        faces.preview = { _ in drawn }
         let pages = Pages(proofsToday: 3)
         let store = keptWithPermit()
         let model = model(faces, pages, store: store, clock: Clock())
@@ -608,6 +620,7 @@ final class FacesTests: XCTestCase {
         XCTAssertFalse(pages.asked.contains { $0.hasPrefix("card-page") })
         model.perform(.pickFace("glass-white"))
         XCTAssertEqual(model.screen.faces?.tiles.first { $0.code == "glass-white" }?.picked, true)
+        try await until("the preview") { model.screen.faces?.image == drawn }
         model.perform(.chooseFace)
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "進行中……"])
         try await until("the home screen") { model.screen.home != nil }
@@ -619,12 +632,58 @@ final class FacesTests: XCTestCase {
         guard case .kept(let home) = model.screen.home else { return XCTFail("the kept card") }
         XCTAssertTrue(home.lands)
         XCTAssertNil(home.finished)
-        XCTAssertEqual(home.image, Data("glass-white".utf8))
+        XCTAssertEqual(home.image, drawn)
         model.perform(.cardLanded)
         XCTAssertFalse(lands(model))
         model.perform(.allFaces)
         model.perform(.back)
         XCTAssertFalse(lands(model))
+    }
+
+    /// The card with its new face does not come: the home screen after 5 seconds, with no card put down, and not the one
+    /// with the face before, which the phone still had. The image is shown once it is here, and nothing lands then (#1015).
+    func testTheCardsImageDoesNotComeTheHomeScreenIsThereAfterFiveSeconds() async throws {
+        let faces = Faces()
+        // No preview to keep the card with, and no image of it.
+        faces.holdsPreviews = true
+        let pages = Pages(proofsToday: 1)
+        (pages.version, pages.image, pages.holdsImage) = ("fedcba987654", ScreensTests.onlyCard, true)
+        let store = keptWithPermit()
+        // What the phone has can be put down: that it is not is for its version, not for its bytes.
+        store.proof?.cardImage = ScreensTests.onlyCard + Data([0])
+        let model = model(faces, pages, store: store, clock: Clock())
+        guard case .kept(let before) = model.screen.home else { return XCTFail("the kept card") }
+        XCTAssertNotNil(before.image)
+        model.perform(.allFaces)
+        try await until("the list") { model.screen.faces?.tiles.count == 3 }
+        model.perform(.pickFace("glass-white"))
+        let pressed = ProcessInfo.processInfo.systemUptime
+        model.perform(.chooseFace)
+        try await until("the image asked for") { pages.asked.contains("card-image") }
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "進行中……"])
+        for _ in 0..<800 where model.screen.home == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        let waited = ProcessInfo.processInfo.systemUptime - pressed
+        XCTAssertGreaterThan(waited, 4.5)
+        XCTAssertLessThan(waited, 7)
+        guard case .kept(let home) = model.screen.home else { return XCTFail("the kept card") }
+        XCTAssertFalse(home.lands)
+        XCTAssertNil(home.image, "not the card with the face before")
+        XCTAssertEqual(store.proof?.face?.code, "glass-white")
+        pages.holdsImage = false
+        try await until("the image") { if case .kept(let home) = model.screen.home { return home.image == pages.image } else { return false } }
+        XCTAssertFalse(lands(model), "it came too late to be put down")
+        faces.held?.resume()
+        faces.held = nil
+    }
+
+    /// The card's image is of before the last record (kept so by an app closed before the new one came): not shown, not put down.
+    func testAnImageOfAnEarlierVersionIsNotTheCards() {
+        let store = keptWithPermit()
+        store.proof?.cardImage = ScreensTests.onlyCard
+        store.proof?.cardImageVersion = "fedcba987654"
+        guard case .kept(let home) = model(Faces(), Pages(proofsToday: 1), store: store, clock: Clock()).screen.home else { return XCTFail("the kept card") }
+        XCTAssertNil(home.image)
+        XCTAssertFalse(home.lands)
     }
 
     /// The record was replaced from another phone, or the site signs no more: the permit is deleted and the page

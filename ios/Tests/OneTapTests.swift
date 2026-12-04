@@ -115,6 +115,9 @@ final class OneTapTests: XCTestCase {
         model.perform(.start(.withdraw))
         while let work = model.work { await work.value }
         XCTAssertEqual(model.screen.step, .pin)
+        // The start asks for the challenge on the side: what a test counts after this is the tap's.
+        for _ in 0..<500 where !backend.asked.contains("challenges") { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(backend.asked, ["config", "challenges"])
         model.pinText = Self.pin
         return model
     }
