@@ -627,6 +627,14 @@ body.proof_log .more a:hover {
   color: var(--ink);
 }
 
+/* Waiting for the next records (site/more.js): the words say so, and it cannot be pressed. */
+body.proof_log .more a[aria-disabled] {
+  border-color: var(--line);
+  background: var(--bg);
+  color: var(--mute);
+  cursor: default;
+}
+
 body.proof_log .bad {
   margin-top: 8px;
 }
@@ -692,8 +700,28 @@ body.proof_log .none {
   border-top: 1px solid var(--ink);
 }
 
+/* On a page that starts before a record, above the list: back to the latest. */
+body.proof_log .latest {
+  margin: 0 0 12px;
+}
+
 body.proof_log .more {
   margin: 20px 0 0;
+}
+
+/* What pressing 更多 came to (site/more.js): read by a screen reader only, but when it failed, then seen too. */
+body.proof_log .said:not(.failed) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+body.proof_log .said {
+  margin: 12px 0 0;
 }
 
 /* The two links, a line of their own below the list and 更多. */

@@ -535,6 +535,25 @@ describe("the script of the home page's deck of cards", () => {
   });
 });
 
+describe("the script of the proof log page's 更多", () => {
+  test("/more.js: sent by Static Assets without the Worker, with the pages' headers; it is the file of the repository; its one request is to where 更多 goes, and it writes no HTML, keeps nothing and goes to no other page", async () => {
+    await pagesWorld(worker, "2026-11-18", []);
+    await worker.seen();
+    const res = await worker.fetch("/more.js");
+    assert.deepEqual([res.status, res.headers.get("content-type")], [200, "text/javascript; charset=utf-8"]);
+    checkVisitorHeaders("/more.js", res, { cache: "no-cache" });
+    const script = await res.text();
+    assert.equal(script, readFileSync(join(WORKER_DIR, "site", "more.js"), "utf8"));
+    const code = script.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+    assert.deepEqual(code.match(/\bfetch\([^,]*,/g), ["fetch(link.href,"]);
+    for (const s of ["http", "XMLHttpRequest", "sendBeacon", "WebSocket", "import", "eval", "Function(", "innerHTML", "insertAdjacentHTML", "location", "history", "cookie", "localStorage", "sessionStorage", ".style"]) assert.ok(!code.includes(s), `more.js has ${s}`);
+    assert.doesNotMatch(script, /[^\x00-\x7f]/, "ASCII only: Static Assets sends no charset on Cloudflare");
+    for (const method of ["POST", "PUT", "DELETE"]) assert.equal((await worker.fetch("/more.js", { method })).status, 405, `${method} /more.js`);
+    assert.deepEqual(await worker.seen(), [], "the Worker's code ran for none of these requests");
+  });
+  // That /proof-log loads it and no other page does is getPage's to check (pages.ts); what it does in a browser, web/test/worker-proof-log.ts's.
+});
+
 describe("the counts' script", () => {
   test("/count.js: sent by Static Assets without the Worker, with the pages' headers; it is the file of the repository; its one request is to this origin's counts, and it reads no card proof device ID", async () => {
     await pagesWorld(worker, "2026-11-18", []);
