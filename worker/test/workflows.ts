@@ -789,8 +789,9 @@ const IOS_CORE_DEVICE: readonly YamlMap[] = [
  * Barretenberg and the CRS: it calls device-core/fetch-barretenberg.sh and
  * device-core/fetch-crs.sh, which check each SHA-256 before use, then runs
  * cargo in device-core/. Xcode links what that step left. The destination is
- * a simulator the runner's image has (.github/README.md gives the source);
- * ios-tests starts it first, because it takes minutes to.
+ * a simulator the runner's image has (.github/README.md gives the source).
+ * ios-tests does not start it before the build: tried once, the machine was
+ * so busy with it that the job took longer (#1034).
  * The last steps of ios-builds archive the production app and the test app for an iPhone
  * with the script upload-ios.yml and upload-ios-test.yml run (#176, #484),
  * so that a pull request that breaks an archive or its check is seen before
@@ -814,7 +815,6 @@ export const IOS_JOBS: Readonly<Record<string, YamlMap>> = {
     "timeout-minutes": "45",
     steps: [
       WAIT_FOR_GITHUB_STEP,
-      { name: "Start the simulator of the tests", run: 'xcrun simctl boot "iPhone 17"' },
       ...IOS_CHECK_SETUP,
       { name: "Build the app and run its tests in the simulator", "working-directory": "ios", run: `${XCODEBUILD} test` },
       { uses: uses("actions/upload-artifact"), with: screensArtifact("ios") },
