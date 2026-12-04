@@ -7,8 +7,14 @@ enum FacesView {
     /// A thumbnail's shape: the card's, 85.6 : 54 (design/DESIGN.md, 島民證明卡).
     static let cardAspect: CGFloat = 85.6 / 54
 
-    /// How wide the card is on the page of faces (#900, 5): the faces under it are what the page is for.
-    static let pageCard: CGFloat = 240
+    /// How wide the card is on the page of faces, where the list under it has its least height all the same.
+    static let pageCard: CGFloat = 300
+
+    /// The least height of the list: a line of faces and half of the next.
+    static func listHeight(width: CGFloat) -> CGFloat {
+        let tile = (width - 2 * Theme.gutter.value - 12) / 2 / cardAspect
+        return 8 + tile + 6 + Theme.scaled(Theme.sizeSmall) * 1.25 + 12 + tile / 2
+    }
 
     /// The card: the server's image; until it came, the face's thumbnail in
     /// its place, or without one a card drawn with the mark, the service's
@@ -20,7 +26,17 @@ enum FacesView {
         var body: some View {
             Group {
                 if let image = faces.image, let picture = UIImage(data: image) {
-                    Image(uiImage: picture).resizable().scaledToFit()
+                    if faces.whole {
+                        Image(uiImage: picture).resizable().scaledToFit()
+                    } else {
+                        LandingCardImage(picture: picture, frame: CardLanding.Frame())
+                    }
+                } else if let interim = faces.interim, !faces.whole, let picture = UIImage(data: interim.thumbnail) {
+                    Color.clear.aspectRatio(FacesView.cardAspect, contentMode: .fit)
+                        .overlay { GeometryReader { box in
+                            Image(uiImage: picture).resizable().frame(width: box.size.width, height: box.size.height)
+                                .clipShape(RoundedRectangle(cornerRadius: IntroPictureView.corner * box.size.width))
+                        } }
                 } else if let interim = faces.interim, let picture = UIImage(data: interim.thumbnail) {
                     Interim(picture: picture, place: interim.place)
                 } else {
@@ -53,7 +69,7 @@ enum FacesView {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .aspectRatio(1200 / 630, contentMode: .fit)
+            .aspectRatio(FacesView.cardAspect, contentMode: .fit)
             .background(Theme.soft.color)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
         }
@@ -97,7 +113,7 @@ enum FacesView {
                 }
             }
             .frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
-            .padding(.top, centred ? 4 : 8)
+            .padding(.top, centred ? 10 : 8)
         }
 
         /// The caption, its credit a link when the credit leads somewhere: opened by the system, in the browser.

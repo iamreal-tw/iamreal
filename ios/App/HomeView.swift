@@ -121,8 +121,8 @@ struct KeptCardView: View {
     let card: Button
     var name: String
     var refreshName: String
-    /// The card is put down now (CardLanding).
-    var lands = false
+    /// The card is on its way down, drawn over the whole screen (ScreenView): its place is kept.
+    var away = false
     /// More than three months since the last card proof: the image may have the card smaller, with the amber line under it,
     /// and is shown whole.
     var whole = false
@@ -130,25 +130,42 @@ struct KeptCardView: View {
     var refresh: (() async -> Void)?
 
     var body: some View {
-        // Read once, not for each frame of the card coming down.
-        let picture = image.flatMap(UIImage.init(data:))
         SwiftUI.Button { perform(card.action) } label: {
-            LandingCard(lands: lands, onLands: { perform(.cardLanded) }) { frame in
-                if let picture, whole {
-                    Image(uiImage: picture).resizable().scaledToFit()
-                } else if let picture {
-                    LandingCardImage(picture: picture, frame: frame)
-                } else {
-                    drawn.modifier(LandingCardImage.Coming(frame: frame, height: 180))
-                }
-            }
-            .frame(maxWidth: .infinity)
+            KeptCardPicture(image: image, account: card.label, name: name, whole: whole)
+                .anchorPreference(key: CardPlace.self, value: .bounds) { $0 }
+                .opacity(away ? 0 : 1)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(card.spoken ?? card.label)
         .accessibilityAction(named: refreshName) {
             guard let refresh else { return }
             Task { await refresh() }
+        }
+    }
+}
+
+/// The kept card itself, in its place or, with `landing`, on its way down.
+struct KeptCardPicture: View {
+    let image: Data?
+    let account: String
+    let name: String
+    var whole = false
+    var landing: Landing = .rest
+
+    var body: some View {
+        // Read once, not for each frame of the card coming down.
+        let picture = image.flatMap(UIImage.init(data:))
+        TimelineView(.animation(minimumInterval: nil, paused: !landing.moves)) { now in
+            let frame = CardLanding.at(landing.ms(now.date))
+            if let picture, whole {
+                Image(uiImage: picture).resizable().scaledToFit()
+            } else if let picture {
+                LandingCardImage(picture: picture, frame: frame)
+            } else {
+                drawn.modifier(LandingCardImage.Coming(frame: frame, height: 220))
+            }
         }
     }
 
@@ -160,12 +177,12 @@ struct KeptCardView: View {
             }
             Spacer(minLength: 0)
             // The account in the system's typeface: the headings' is a subset of the copy's words.
-            Text(card.label).font(Theme.body(Theme.sizeHeading, Theme.weightAccount)).foregroundColor(Theme.ink.color)
+            Text(account).font(Theme.body(Theme.sizeHeading, Theme.weightAccount)).foregroundColor(Theme.ink.color)
                 .lineLimit(1).minimumScaleFactor(0.5)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .aspectRatio(IntroPictureView.image.width / IntroPictureView.image.height, contentMode: .fit)
+        .aspectRatio(IntroPictureView.cardWidth / IntroPictureView.cardHeight, contentMode: .fit)
         .background(Theme.soft.color)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
     }

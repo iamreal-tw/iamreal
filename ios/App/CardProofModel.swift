@@ -1471,7 +1471,7 @@ final class CardProofModel: ObservableObject {
         if case .face(let code) = route.intent {
             // Which face, by the name the list gave it; a card with no account goes the way of a first card proof, and chooses no face.
             guard route.accounts != .fill, let name = pictures.list?.face(code)?.name else { return nil }
-            return UnderWay(title: deps.copy("app_faces.under_way_title", ["face": name]), text: deps.copy("app_faces.under_way"), picture: pictures.thumbnails[code])
+            return UnderWay(title: deps.copy("app_faces.under_way_title", ["face": name]), text: "", picture: pictures.thumbnails[code])
         }
         let threads = Platform.threads.id
         let row = status?.rows.first { $0.platform == threads }

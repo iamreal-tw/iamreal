@@ -2,14 +2,15 @@ import SwiftUI
 import UIKit
 
 /// The card put down on the table, once, as the home screen comes up after
-/// a card proof (design/DESIGN.md, 動態; #1003): from just above its place,
-/// larger and turned, down to it. The numbers are the same as Android's
-/// (android/app/src/main/kotlin/tw/iamreal/app/ui/CardLanding.kt).
+/// a card proof or another face (design/DESIGN.md, 動態; #1003): from above
+/// its place, larger than the screen and turned, down to it, and the whole
+/// screen shakes as it touches. The words come up after it.
 enum CardLanding {
-    /// When the card touches the table, and the phone vibrates; and when it is at rest.
-    static let touches = 400.0
-    static let rests = 640.0
-    private static let seen = 128.0
+    /// When the card touches the table, and the phone vibrates; when it is at rest; and when the last words are in their place.
+    static let touches = 500.0
+    static let rests = 860.0
+    static let ends = 1120.0
+    private static let seen = 120.0
 
     /// The card at one moment.
     struct Frame: Equatable {
@@ -23,6 +24,8 @@ enum CardLanding {
         var height = 0.0
         /// How far it has settled since it touched the table, 0 to 1.
         var settled = 1.0
+        /// How far down the whole screen is, shaken, in points.
+        var shake = 0.0
     }
 
     private static func between(_ a: Double, _ b: Double, _ p: Double) -> Double { a + (b - a) * p }
@@ -31,53 +34,79 @@ enum CardLanding {
         let height = 1 - pow(min(1, max(0, ms / touches)), 2)
         if ms >= rests { return Frame() }
         if ms >= touches {
-            let p = 1 - pow(1 - (ms - touches) / (rests - touches), 2)
-            return Frame(scale: between(0.985, 1, p), settled: p)
+            let q = (ms - touches) / (rests - touches)
+            let p = 1 - pow(1 - q, 2)
+            return Frame(scale: between(0.965, 1, p), settled: p, shake: 5 * exp(-5 * q) * cos(5 * .pi * q))
         }
+        // Where it is once it is wholly seen.
+        let (above, scale, turn) = (0.1936, 1.396, -8.8)
         if ms >= seen {
             let p = pow((ms - seen) / (touches - seen), 2)
-            return Frame(above: between(0.05, 0, p), scale: between(1.07, 0.985, p), turn: between(-4.4, 0, p), height: height, settled: 0)
+            return Frame(above: between(above, 0, p), scale: between(scale, 0.965, p), turn: between(turn, 0, p), height: height, settled: 0)
         }
         let p = 1 - pow(1 - max(0, ms) / seen, 2)
-        return Frame(above: between(0.06, 0.05, p), scale: between(1.08, 1.07, p), turn: between(-5, -4.4, p), opacity: p, height: height, settled: 0)
+        return Frame(above: between(0.22, above, p), scale: between(1.45, scale, p), turn: between(-10, turn, p), opacity: p, height: height, settled: 0)
+    }
+
+    /// The words of the home screen, which come up once the card is on the table.
+    enum Words {
+        case title, rest
+
+        /// How far they have come, 0 to 1, and how far under their place they begin, in points.
+        func come(at ms: Double) -> Double {
+            let q = min(1, max(0, (ms - touches - (self == .title ? 120 : 300)) / 320))
+            return 1 - pow(1 - q, 3)
+        }
+        var under: CGFloat { self == .title ? 14 : 10 }
     }
 }
 
-/// `card` in its place, put down there once while `lands`. `onLands` is told
-/// at once, so that it is not put down a second time. With the system's
-/// Reduce Motion on, the card is in its place, and the phone vibrates all the same.
-struct LandingCard<Card: View>: View {
-    let lands: Bool
-    var onLands: () -> Void
-    @ViewBuilder var card: (CardLanding.Frame) -> Card
-    /// When the card began to come down; nil: it is at rest, or has yet to begin.
-    @State private var began: Date?
-    /// It was put down: in its place from then on, whatever `lands` says.
-    @State private var landed = false
+/// When the card began to come down; nil: nothing moves.
+enum Landing: Equatable {
+    case rest
+    /// The screen comes up: its first frame.
+    case begins
+    case since(Date)
 
-    var body: some View {
-        Group {
-            if let began {
-                TimelineView(.animation) { now in card(CardLanding.at(now.date.timeIntervalSince(began) * 1000)) }
-            } else {
-                card(lands && !landed && !UIAccessibility.isReduceMotionEnabled ? CardLanding.at(0) : CardLanding.Frame())
-            }
-        }
-        .onAppear {
-            guard lands, !landed else { return }
-            landed = true
-            let still = UIAccessibility.isReduceMotionEnabled
-            if !still { began = Date() }
-            onLands()
-            Task { @MainActor in
-                if !still { try? await Task.sleep(nanoseconds: UInt64(CardLanding.touches * 1_000_000)) }
-                // The system's feedback for something that succeeded: nothing when the phone's haptics are off.
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                if !still { try? await Task.sleep(nanoseconds: UInt64((CardLanding.rests - CardLanding.touches) * 1_000_000)) }
-                began = nil
-            }
+    func ms(_ now: Date) -> Double {
+        switch self {
+        case .rest: return .infinity
+        case .begins: return 0
+        case .since(let began): return now.timeIntervalSince(began) * 1000
         }
     }
+
+    var moves: Bool { if case .since = self { return true } else { return false } }
+}
+
+/// Words that come up after the card; in their place from the start for the layout, and for VoiceOver.
+struct ComesUp: ViewModifier {
+    let words: CardLanding.Words
+    let landing: Landing
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(minimumInterval: nil, paused: !landing.moves)) { now in
+            let p = UIAccessibility.isVoiceOverRunning ? 1 : words.come(at: landing.ms(now.date))
+            content.opacity(p).offset(y: words.under * (1 - p))
+        }
+    }
+}
+
+/// The whole screen, as the card touches the table.
+struct Shaken: ViewModifier {
+    let landing: Landing
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(minimumInterval: nil, paused: !landing.moves)) { now in
+            content.offset(y: CardLanding.at(landing.ms(now.date)).shake)
+        }
+    }
+}
+
+/// Where the card of the home screen is: it comes down over the whole screen, the header too.
+struct CardPlace: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>?
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
 
 /// The card of the server's image, cut out at its edges: as wide as it is
@@ -107,7 +136,7 @@ struct LandingCardImage: View {
             .clipShape(shape)
             .background(
                 shape.fill(Theme.bg.color)
-                    .shadow(color: .black.opacity(0.38 * (1 - frame.settled)), radius: 3 + 15 * frame.height, y: 3 + 25 * frame.height)
+                    .shadow(color: .black.opacity(0.38 * (1 - frame.settled)), radius: 3 + 24 * frame.height, y: 3 + 40 * frame.height)
                     .shadow(color: .black.opacity(0.12 * frame.settled), radius: 1.5, y: 1)
                     .shadow(color: .black.opacity(0.18 * frame.settled), radius: 8, y: 6))
             .modifier(Coming(frame: frame, height: size.height))

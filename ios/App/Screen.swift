@@ -272,6 +272,8 @@ struct FacePicker: Equatable {
     var title: String
     /// The card as the server drew it, with its face now or the one picked; none until it came.
     var image: Data?
+    /// More than three months since the last card proof: the image is shown whole (KeptCardView.whole).
+    var whole = false
     /// Until it came, or when it did not, the face's thumbnail in its place.
     var interim: InterimCard?
     /// The card as drawn with neither: the account, and the service's name over it.
@@ -362,12 +364,12 @@ struct Notice: Equatable {
 /// What a card proof begun in the settings is for, above its steps until the confirmation says it (design/copy/app.md, 設定).
 struct UnderWay: Equatable {
     var title: String
-    /// That nothing has changed yet; or, of a card proof for another face, what else it changes.
+    /// That nothing has changed yet; none of a card proof for another face.
     var text: String
     /// The thumbnail of the face the card proof is for, when it is for one and the thumbnail is here.
     var picture: Data? = nil
 
-    var texts: [String] { [title, text] }
+    var texts: [String] { text.isEmpty ? [title] : [title, text] }
 }
 
 enum Block: Equatable {

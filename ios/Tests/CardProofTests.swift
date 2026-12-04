@@ -85,6 +85,7 @@ final class CardProofTests: XCTestCase {
         try await press("取得我的島民證明", in: model)
         at(.card, (1, 6))
         await Snapshot.save(model, as: "get-1-card")
+        await Snapshot.small(model, as: "get-1-card-se")
         // Before the card came there is nothing to wait for; a panel that was closed leaves the screen as it was.
         card.nextTapsFail = [.cancelled, .noTap]
         card.whileWaiting = {
@@ -115,6 +116,7 @@ final class CardProofTests: XCTestCase {
         try await press("下一步", in: model)
         at(.pin, (3, 6))
         await Snapshot.save(model, as: "get-3-sign")
+        await Snapshot.small(model, as: "get-3-sign-se")
         // Left with the PIN in the field: it is gone.
         model.pinText = backend.pin
         model.seen(.gone)
@@ -138,6 +140,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(model.holdsPIN)
         XCTAssertEqual(asked.submitted.count, 0)
         await Snapshot.save(model, as: "get-4-confirm")
+        await Snapshot.small(model, as: "get-4-confirm-se")
         try await press("公開島民證明", in: model)
         at(.yours, (5, 6))
         XCTAssertEqual(asked.submitted.count, 1)
@@ -164,6 +167,7 @@ final class CardProofTests: XCTestCase {
         for _ in 0..<100 where model.screen.faces?.loading == true { try await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, asksBefore)
         await Snapshot.save(model, as: "get-5-face-previewed")
+        await Snapshot.small(model, as: "get-5-face-previewed-se")
         // Not chosen: said, the card its own again, and on with that when pressed again; here another is tried.
         choosingFails = true
         try await press("選這張卡面", in: model)
@@ -191,6 +195,7 @@ final class CardProofTests: XCTestCase {
         try await press("更新島民證明", in: model)
         at(.pin, nil)
         await Snapshot.save(model, as: "update-1-sign")
+        await Snapshot.small(model, as: "update-1-sign-se")
         // Left at each place before the record is handed over: nothing is sent, and the home screen says so.
         for place in ["card-state", "submission"] {
             if model.screen.step == .home { try await press("更新島民證明", in: model) }
@@ -281,7 +286,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertNotNil(keptStore.proof?.cardImage)
         XCTAssertEqual(keptStore.proof?.cardImageOf, keptStore.proof?.cardImageVersion, "the card put down is the new one")
         XCTAssertTrue(lands())
-        await Snapshot.save(model, as: "update-2-home")
+        await Snapshot.film(model, as: "update-2-home", at: [60, 200, 400, 520, 640, 780, 900, 1300])
         XCTAssertFalse(lands(), "once")
         XCTAssertEqual(model.screen.home.flatMap { home -> String? in if case .kept(let kept) = home { return kept.finished?.title } else { return nil } }, "島民證明更新好了")
 
@@ -294,6 +299,11 @@ final class CardProofTests: XCTestCase {
         try await press("下一步", in: model)
         await Snapshot.save(model, as: "switch-2-sign-long")
         try await press("上一步", in: model)
+        // Letters that go down.
+        model.type("happy_alice", on: "threads")
+        try await press("下一步", in: model)
+        await Snapshot.save(model, as: "switch-2-sign-descends")
+        try await press("上一步", in: model)
         model.type("carol.tw", on: "threads")
         try await press("下一步", in: model)
         at(.pin, (2, 4))
@@ -302,6 +312,7 @@ final class CardProofTests: XCTestCase {
         try await press("感應卡片，開始簽署", in: model)
         at(.confirm, (3, 4))
         await Snapshot.save(model, as: "switch-3-confirm")
+        await Snapshot.small(model, as: "switch-3-confirm-se")
         try await press("改成 @carol.tw", in: model)
         at(.hang, (4, 4))
         try await press("完成", in: model)
@@ -316,6 +327,7 @@ final class CardProofTests: XCTestCase {
         try await start(.face(face), in: model)
         at(.pin, nil)
         await Snapshot.save(model, as: "face-1-sign")
+        await Snapshot.small(model, as: "face-1-sign-se")
         model.pinText = backend.pin
         try await press(sign, in: model)
         at(.home, nil)
@@ -338,7 +350,7 @@ final class CardProofTests: XCTestCase {
             XCTAssertEqual(home.image, keptStore.proof?.cardImage)
         }
         XCTAssertTrue(lands())
-        await Snapshot.save(model, as: "face-3-home-landing", after: 60)
+        await Snapshot.film(model, as: "face-3-home", at: [60, 300, 520, 900])
         await Snapshot.save(model, as: "face-3-home", after: 1200)
         // Left without another: nothing is put down.
         try await press("換一張卡面", in: model)
@@ -368,6 +380,7 @@ final class CardProofTests: XCTestCase {
         try await press("感應卡片，開始簽署", in: model)
         at(.confirm, (2, 2))
         await Snapshot.save(model, as: "withdraw-2-confirm")
+        await Snapshot.small(model, as: "withdraw-2-confirm-se")
         try await press(try XCTUnwrap(model.screen.buttons.last?.label), in: model)
         XCTAssertEqual(asked.submitted.count, 6)
         await Snapshot.save(model, as: "withdraw-3-done")

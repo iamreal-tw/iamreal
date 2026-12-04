@@ -45,9 +45,56 @@ struct ScreenView: View {
     @State private var demoStep = 0
     /// The sentence that VoiceOver is moved to: the reminder's note once its button is gone, the headline right after a card proof.
     @AccessibilityFocusState private var readOut: String?
+    /// When the card of the home screen began to come down; nil when none does.
+    @State private var landingSince: Date?
     private static let noticeID = "notice"
 
+    /// The card of the home screen put down now, and the words after it. With the system's Reduce Motion on, nothing moves.
+    private var landing: Landing {
+        guard case .kept(let kept) = screen.home else { return .rest }
+        if let landingSince { return .since(landingSince) }
+        return kept.lands && !UIAccessibility.isReduceMotionEnabled ? .begins : .rest
+    }
+
+    /// The home screen came up with its card to put down: once.
+    private func land() {
+        guard case .kept(let kept) = screen.home, kept.lands else { return }
+        let still = UIAccessibility.isReduceMotionEnabled
+        let began = Date()
+        if !still { landingSince = began }
+        perform(.cardLanded)
+        let heavy = UIImpactFeedbackGenerator(style: .heavy)
+        heavy.prepare()
+        Task { @MainActor in
+            if !still { try? await Task.sleep(nanoseconds: UInt64(CardLanding.touches * 1_000_000)) }
+            // Nothing when the phone's haptics are off.
+            heavy.impactOccurred()
+            if !still { try? await Task.sleep(nanoseconds: UInt64((CardLanding.ends - CardLanding.touches) * 1_000_000)) }
+            if landingSince == began { landingSince = nil }
+        }
+    }
+
     var body: some View {
+        // The type of all the screens in one is more than the compiler takes (Swift 6.4).
+        AnyView(page)
+            // The card comes down over the header too.
+            .overlayPreferenceValue(CardPlace.self) { place in
+                if landing != .rest, let place, case .kept(let kept) = screen.home {
+                    GeometryReader { geometry in
+                        let box = geometry[place]
+                        KeptCardPicture(image: kept.image, account: kept.card.label, name: kept.name, whole: kept.stale, landing: landing)
+                            .frame(width: box.width, height: box.height)
+                            .offset(x: box.minX, y: box.minY)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .modifier(Shaken(landing: landing))
+            .background(Theme.bg.color.ignoresSafeArea())
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             header
             // Another page is another view, from its top: nothing of the page before (a button at the same
@@ -128,32 +175,18 @@ struct ScreenView: View {
                 if case .kept(let kept) = screen.home {
                     if let finished = kept.finished {
                         display(finished.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, 8)
+                            .modifier(ComesUp(words: .title, landing: landing))
                             .accessibilityFocused($readOut, equals: finished.title)
                             // VoiceOver begins here as the card is put down: not every time the screen comes up.
                             .onAppear { if finished.cardLands { Task { readOut = finished.title } } }
                     }
-                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, lands: kept.lands, whole: kept.stale, perform: perform, refresh: refresh).padding(.top, kept.finished == nil ? 0 : 16)
-                    // As on the island proof's page: a small heading, or after three months the amber line.
-                    Text(kept.checked)
-                        .font(kept.stale ? Theme.body(Theme.sizeBody, Theme.weightHeading) : Theme.display(Theme.sizeHeading))
-                        .foregroundColor(kept.stale ? Theme.stale.color : Theme.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 18)
-                    ForEach(kept.finished?.others ?? [], id: \.self) { other in small(other).padding(.top, 8) }
+                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, away: landing != .rest, whole: kept.stale, perform: perform, refresh: refresh).padding(.top, kept.finished == nil ? 0 : 16)
+                        .onAppear { land() }
+                    afterCard(checked(kept))
                 }
-                ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
-                    self.block(block, first: index == 0)
-                }
-                if case .kept(let kept) = screen.home, let finished = kept.finished {
-                    Text(finished.share).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 20)
-                }
-                buttonRows
-                if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, ask: kept.ask, expires: kept.expires, perform: perform) }
+                afterCard(AnyView(underCard))
             }
-            restOfContent
+            afterCard(VStack(alignment: .leading, spacing: 0) { restOfContent })
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.gutter.value)
@@ -161,6 +194,42 @@ struct ScreenView: View {
         .padding(.bottom, Self.contentBottom)
         .coordinateSpace(name: "content")
         .onPreferenceChange(MainButtonFrame.self) { frame in mainButtonFrame?(frame) }
+    }
+
+    /// What is under the card of the home screen comes up after it; on any other screen it is there.
+    @ViewBuilder
+    private func afterCard<Words: View>(_ words: Words) -> some View {
+        if case .kept = screen.home { words.modifier(ComesUp(words: .rest, landing: landing)) } else { words }
+    }
+
+    /// Under the kept card: how long ago, and what others of it there are.
+    private func checked(_ kept: HomeKept) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // As on the island proof's page: a small heading, or after three months the amber line.
+            Text(kept.checked)
+                .font(kept.stale ? Theme.body(Theme.sizeBody, Theme.weightHeading) : Theme.display(Theme.sizeHeading))
+                .foregroundColor(kept.stale ? Theme.stale.color : Theme.ink.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 18)
+            ForEach(kept.finished?.others ?? [], id: \.self) { other in small(other).padding(.top, 8) }
+        }
+    }
+
+    /// The blocks of the screen and its buttons; on the home screen, what is under its card.
+    private var underCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
+                self.block(block, first: index == 0)
+            }
+            if case .kept(let kept) = screen.home, let finished = kept.finished {
+                Text(finished.share).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 20)
+            }
+            buttonRows
+            if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, ask: kept.ask, expires: kept.expires, perform: perform) }
+        }
     }
 
     /// The page of faces (#736, 定了的, 19; #900, 5): the card fixed on
@@ -174,8 +243,7 @@ struct ScreenView: View {
                 warningsAndNotice
                 // As a step of the card proof: which, and what to do.
                 if let place = screen.place {
-                    stepBars(place).padding(.top, Self.contentTop - 8)
-                    display(faces.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, 28).padding(.bottom, 12)
+                    stepBars(place, title: faces.title).padding(.top, 12).padding(.bottom, 18)
                 }
                 FacesView.Card(faces: faces).frame(maxWidth: FacesView.pageCard).frame(maxWidth: .infinity)
                     .accessibilityAddTraits(screen.place == nil ? .isHeader : [])
@@ -188,7 +256,7 @@ struct ScreenView: View {
             // The card gets smaller only on a phone that would not leave the list its least height.
             .layoutPriority(1)
             Divider().overlay(Theme.line.color)
-            FacesView.Pages(faces: faces, perform: perform).frame(minHeight: 150)
+            FacesView.Pages(faces: faces, perform: perform).frame(minHeight: FacesView.listHeight(width: UIScreen.main.bounds.width))
             Divider().overlay(Theme.line.color)
             VStack(alignment: .leading, spacing: 0) {
                 if !faces.failed.isEmpty {
@@ -238,7 +306,7 @@ struct ScreenView: View {
                 // Close under the sentence to share, when it is there.
                 .padding(.top, screen.saysFinished ? 12 : 36)
             }
-            if let agree = screen.agree { self.block(agree, first: false) }
+            if let agree = screen.agree { self.block(agree, first: false).padding(.top, -4) }
             if !screen.buttons.isEmpty {
                 // The way on, the last of them, first: on the right side by side, on top one under the other. Each
                 // button is known by its words, not its place: another step's button at the same place is another
@@ -311,7 +379,7 @@ struct ScreenView: View {
         HStack(alignment: .center, spacing: 12) {
             if let data = underWay.picture, let picture = UIImage(data: data) {
                 Image(uiImage: picture).resizable().aspectRatio(FacesView.cardAspect, contentMode: .fit)
-                    .frame(width: 72)
+                    .frame(width: 56)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line.color, lineWidth: 1))
                     .accessibilityHidden(true)
@@ -319,23 +387,34 @@ struct ScreenView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(underWay.title).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
                     .fixedSize(horizontal: false, vertical: true)
-                small(underWay.text, color: Theme.text)
+                if !underWay.text.isEmpty { small(underWay.text, color: Theme.text) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
         .background(Theme.soft.color)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
-        .padding(.bottom, 24)
+        .padding(.bottom, 16)
     }
 
-    /// Which of the card proof's steps: the line, then a bar for each, those done in ink.
-    private func stepBars(_ place: Route.Place) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(copy("common.step", ["step": String(place.step), "steps": String(place.of)]))
-                .font(Theme.body(Theme.sizeKicker))
-                .lineSpacing(Theme.spacing(Theme.leadingKicker, Theme.sizeKicker))
-                .foregroundColor(Theme.mute.color)
+    /// Which of the card proof's steps: the line, then a bar for each, those done in ink. `title`: the step's, smaller and on the
+    /// same line, where the page has much to show under it.
+    private func stepBars(_ place: Route.Place, title: String? = nil) -> some View {
+        let step = Text(copy("common.step", ["step": String(place.step), "steps": String(place.of)]))
+            .font(Theme.body(Theme.sizeKicker))
+            .lineSpacing(Theme.spacing(Theme.leadingKicker, Theme.sizeKicker))
+            .foregroundColor(Theme.mute.color)
+        return VStack(alignment: .leading, spacing: title == nil ? 12 : 8) {
+            if let title, !sizeCategory.isAccessibilityCategory {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    display(title, Theme.sizeHeading, Theme.leadingHeading)
+                    step.fixedSize()
+                }
+            } else {
+                step
+                if let title { display(title, Theme.sizeHeading, Theme.leadingHeading) }
+            }
             HStack(spacing: 6) {
                 ForEach(1...place.of, id: \.self) { step in
                     Rectangle()
@@ -411,20 +490,22 @@ struct ScreenView: View {
         case .signed(let sentence, let account, let facts):
             // All of what is signed or made public, and nothing else, in one frame: written as on the island proof, the account
             // large on a line of its own, smaller when it is long.
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(sentence.replacingOccurrences(of: "，", with: "，\n"))
                         .font(Theme.body(Theme.sizeSigned, Theme.weightSigned))
                         .lineSpacing(Theme.spacing(Theme.leadingSigned, Theme.sizeSigned) - 3)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(sentence)
-                    Text(account).font(Theme.display(Theme.sizeSignedAccount)).lineLimit(1).minimumScaleFactor(0.3)
+                    // The typeface's own line is lower than its letters need: more room over and under them.
+                    Text(account).font(Theme.display(Theme.sizeSignedAccount)).lineLimit(1).minimumScaleFactor(0.3).padding(.top, 5).padding(.bottom, 3)
                 }
                 .foregroundColor(Theme.ink.color)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 if !facts.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
+                    Rectangle().fill(Theme.line.color).frame(height: 1).padding(.top, 14).padding(.bottom, 12)
+                    VStack(alignment: .leading, spacing: 4 + Theme.spacing(Theme.leadingSmall, Theme.sizeSmall) - 3) {
                         ForEach(facts, id: \.label) { fact in
                             HStack(alignment: .firstTextBaseline, spacing: 16) {
                                 Text(fact.label).foregroundColor(Theme.mute.color).fixedSize()
@@ -436,15 +517,17 @@ struct ScreenView: View {
                     }
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 18)
+            .padding(.top, 21)
+            .padding(.bottom, 18)
             .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel.value).stroke(Theme.frame.color, lineWidth: 1))
             .padding(.top, 12)
         case .notes(let notes, let bold):
             // Between two notes more than between the lines of one.
-            VStack(alignment: .leading, spacing: Theme.spacing(Theme.leadingSmall, Theme.sizeSmall) + 6) {
+            VStack(alignment: .leading, spacing: Theme.spacing(Theme.leadingKicker, Theme.sizeSmall) - 2.5 + 6) {
                 ForEach(notes, id: \.self) { note in
                     Self.emphasised(note, bold).font(Theme.body(Theme.sizeSmall))
-                        .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeSmall))
+                        .lineSpacing(Theme.spacing(Theme.leadingKicker, Theme.sizeSmall) - 2.5)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, 16)

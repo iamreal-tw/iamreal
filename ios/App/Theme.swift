@@ -106,7 +106,7 @@ enum Theme {
     }
 
     /// `size` at the phone's text size.
-    private static func scaled(_ size: Length) -> CGFloat {
+    static func scaled(_ size: Length) -> CGFloat {
         UIFontMetrics(forTextStyle: .body).scaledValue(for: size.value)
     }
 

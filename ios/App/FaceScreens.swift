@@ -60,6 +60,7 @@ extension Screens {
             kind: kind,
             title: copy("faces.page_title"),
             image: image,
+            whole: state.stale,
             interim: image == nil ? shown.code.flatMap { state.thumbnails[$0] }.map { InterimCard(thumbnail: $0, place: state.stale ? .stale : .recent) } : nil,
             account: state.account,
             told: state.told,
