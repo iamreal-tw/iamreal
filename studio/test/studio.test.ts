@@ -11,9 +11,9 @@ import { STUDIO_ROUTES } from "../src/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /signup", "POST /signup", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /studio.css"];
+const ROUTES = ["GET /", "GET /signup", "POST /signup", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/thumbnail.png", "GET /studio.css"];
 /** The routes that change something. */
-const CHANGING = ["POST /signup", "POST /login", "POST /login/code", "POST /logout"];
+const CHANGING = ["POST /signup", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete"];
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const COOKIE = "__Host-studio-session";
@@ -120,6 +120,8 @@ describe("the routes", () => {
 
   test("a path that is not a route is 404, and so is a route by another method", async () => {
     for (const path of ["/nothing", "/login/", "/login/code", "/logout", "/admin/", "/api/v1/config", "/__nothing"]) assert.equal((await get(path)).status, 404, path);
+    // What is in a work's place in a path is an ID of one, or no route.
+    for (const path of ["/works", "/works/", "/works/1", `/works/${"A".repeat(32)}`, `/works/${"0".repeat(32)}/whole.png`, `/works/${"0".repeat(32)}/shortxpng`, `/works/${"0".repeat(32)}/`]) assert.equal((await get(path)).status, 404, path);
     assert.equal((await post("/", {})).status, 404);
     assert.equal((await post("/studio.css", {})).status, 404);
   });
@@ -127,7 +129,8 @@ describe("the routes", () => {
   test("on any host but the studio's, every route is 404", async () => {
     for (const host of ["https://test.iamreal.tw", "https://test-app.iamreal.tw", "https://test-admin.iamreal.tw", "https://studio.iamreal.tw", "https://iamreal-studio-test.example.workers.dev"]) {
       for (const route of STUDIO_ROUTES) {
-        const res = route.method === "GET" ? await get(route.path, { host }) : await post(route.path, ALICE, { host, headers: { Origin: host } });
+        const path = route.path.replace(":work", "0".repeat(32));
+        const res = route.method === "GET" ? await get(path, { host }) : await post(path, ALICE, { host, headers: { Origin: host } });
         assert.equal(res.status, 404, `${route.method} ${route.path} on ${host}`);
       }
     }
