@@ -485,9 +485,9 @@ IAMREAL_BB=<bb 6.0.0 的路徑> node --experimental-strip-types test/app-backend
   first,refresh,refresh,refresh,switch,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts
 ```
 
-需要 Node 22、go、`bb` 6.0.0（`verifier/README.md`）、一個開著的模擬器。**測試只對模擬器下指令**：每一道 `adb` 都帶模擬器的序號（`test/emulator.ts`，不是 `emulator-<數字>` 的序號不收），接著線的手機不會被碰到。同時開著幾個模擬器時，用 `ANDROID_SERIAL=emulator-5556` 指定一台（`adb` 自己也認這個變數；原本的 `IAMREAL_EMULATOR` 也可以用）；指定的裝置不是開著的模擬器時，測試一開始就停。兩份測試可以同時跑：各在自己的工作樹、各指定一台模擬器（第二台怎麼開，見下面「模擬器」）。測試會改模擬器的網路、時鐘和螢幕密度，有時也會改螢幕大小，所以同一台模擬器一次只給一份測試用。拉取請求的檢查不跑這一個（那裡沒有模擬器）。
+需要 Node 22、go、`bb` 6.0.0（`verifier/README.md`）、一個開著的模擬器。**測試只對模擬器下指令**：每一道 `adb` 都帶模擬器的序號（`test/emulator.ts`，不是 `emulator-<數字>` 的序號不收），接著線的手機不會被碰到。同時開著幾個模擬器時，用 `ANDROID_SERIAL=emulator-5556` 指定一台（`adb` 自己也認這個變數；原本的 `IAMREAL_EMULATOR` 也可以用）；指定的裝置不是開著的模擬器時，測試一開始就停。兩份測試可以同時跑：各在自己的工作樹、各指定一台模擬器（第二台怎麼開，見下面「模擬器」）。測試會改模擬器的網路、時鐘和螢幕密度，有時也會改螢幕大小，所以同一台模擬器一次只給一份測試用。GitHub 上的 `android-flow` 跑的也是這套測試（下面「這套測試什麼時候跑」）。
 
-**這套測試什麼時候跑**（#837）。它不在每個 PR 合併之前跑。合併之後，維護者的電腦每小時在最新的 `main` 上跑它和 iOS 的那一套，把結果寫成那個提交的 commit status `full-flow`，失敗時開一張標籤是 `full-flow` 的 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交。動到過卡核心的 PR（路徑列在 `CONTRIBUTING.md`「完成的定義」）照舊在合併之前用上面的指令跑。怎麼看一個提交的結果、怎麼在 `main` 上手動跑一次，見 [`.github/full-flow/README.md`](../.github/full-flow/README.md)。
+**這套測試什麼時候跑**（#837、#911）。GitHub 上的 [`android-flow`](../.github/workflows/android-flow.yml) 在兩種時候跑它：PR 動到這個 app、app 包進去的檔、`device-core/` 或這套測試時，和 `main` 每次合併之後。一次約 40 分鐘，不是必要檢查，但是動到過卡核心的 PR（路徑列在 `CONTRIBUTING.md`「完成的定義」）要等它通過才合併。log、截圖和失敗時留下的檔在那次執行的 artifact `android-flow` 裡，保存 14 天。`main` 上的結果由維護者的電腦讀，和電腦自己跑的 iOS 那一套合起來，寫成那個提交的 commit status `full-flow`，失敗時開一張標籤是 `full-flow` 的 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交。怎麼看一個提交的結果、GitHub 上的測試不能用時怎麼退回全部在電腦上跑，見 [`.github/full-flow/README.md`](../.github/full-flow/README.md)。
 
 ```
 gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.context == "full-flow")][0] | {state, target_url}'

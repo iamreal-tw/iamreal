@@ -3,10 +3,10 @@
 # status "full-flow", and its latest one says success (#837): the full card
 # proof flow of both apps (android/test/card-proof.ts, ios/'s
 # CardProofTests, each against web/test/app-backend.ts) passed on that
-# commit of main. Those two tests need a simulator and do not run in a pull
-# request's checks; .github/full-flow/full-flow.ts runs them on the
-# maintainer's computer after a merge and writes the status
-# (.github/full-flow/README.md).
+# commit of main. After a merge Android's runs on GitHub (android-flow.yml)
+# and the iPhone's on the maintainer's computer, where
+# .github/full-flow/full-flow.ts puts the two results together and writes the
+# status (.github/full-flow/README.md).
 #
 #   full-flow-commit.sh <commit>
 #
@@ -57,7 +57,7 @@ if ! state=$(printf '%s' "$answer" | jq --raw-output 'if type == "array" then . 
   exit 1
 fi
 
-how="the maintainer's computer runs the full card proof flow of both apps on main after a merge and writes the status (.github/full-flow/README.md)"
+how="the maintainer's computer writes it after a merge, once the full card proof flow of both apps has run on that commit of main (.github/full-flow/README.md)"
 case "$state" in
   success) ;;
   "")
