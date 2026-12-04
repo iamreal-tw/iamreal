@@ -8,7 +8,7 @@
 //
 // <kinds> is what the command's card proofs are to leave in the proof log, one
 // record after the other, each the kind on Threads: for example
-// `first,refresh,switch,withdraw`.
+// `first,refresh,switch,withdraw`; `none` when they are to leave no record.
 //
 // 1. Makes throwaway issuer keys (G2, G3), a card with a signing and an
 //    encryption certificate, and a CRL of each issuer (test/fixtures/).
@@ -84,10 +84,11 @@ const DAY_MS = 24 * 3600_000;
 const TAIWAN_MS = 8 * 3600_000;
 
 const split = process.argv.indexOf("--");
-const kinds = split === 3 ? process.argv[2]!.split(",") : [];
+const given = split === 3 ? process.argv[2]! : "";
+const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
-if (kinds.length === 0 || command.length === 0) {
-  console.error("usage: app-backend.ts <kinds> -- <command> [arguments]");
+if (given === "" || command.length === 0) {
+  console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
 }
 const BB = process.env.IAMREAL_BB;
