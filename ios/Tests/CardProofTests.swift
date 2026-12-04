@@ -1270,7 +1270,7 @@ final class CardProofTests: XCTestCase {
         try await press("下一步", in: model)
         model.pinText = "000000"
         try await press("感應卡片", in: model)
-        XCTAssertTrue(model.screen.texts.contains("PIN 碼不正確。連續輸入錯誤三次，卡片會被鎖住。"))
+        XCTAssertTrue(model.screen.texts.contains("PIN 碼不正確。累計輸入錯誤三次，卡片會被鎖住。"))
         // More than five minutes later the cardholder types the right one.
         now = now.addingTimeInterval(6 * 60)
         model.cameBack()
@@ -1689,7 +1689,7 @@ final class CardProofTests: XCTestCase {
         model.pinText = "000000"
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, .pin)
-        XCTAssertTrue(model.screen.texts.contains("PIN 碼不正確。連續輸入錯誤三次，卡片會被鎖住。"))
+        XCTAssertTrue(model.screen.texts.contains("PIN 碼不正確。累計輸入錯誤三次，卡片會被鎖住。"))
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
         XCTAssertFalse(model.holdsPIN)
         XCTAssertEqual(card.signatures, 0)
