@@ -131,8 +131,11 @@ internal fun afterTap(stop: Stop, thirdTap: Boolean, typed: Boolean, shut: Boole
     return AfterTap(if (thirdTap && !(cancelled && typed)) Messages.At.AGAIN else Messages.At.PIN, shut || !cancelled || !typed)
 }
 
-/** Whether 換一張卡片 is under the name: at tap 2, until the card signed ([retry]: its state was turned away as too many) or the card proof [ended] there. */
-internal fun offersOtherCard(thirdTap: Boolean, retry: Boolean, ended: Boolean): Boolean = !thirdTap && !retry && !ended
+/**
+ * Whether 換一張卡片 is under the name: at tap 2, until the card signed or the card proof [ended] there. Signed, [busy] is the line
+ * that says so while the card's state is asked for, and [retry] that it was turned away as too many.
+ */
+internal fun offersOtherCard(thirdTap: Boolean, busy: String?, retry: Boolean, ended: Boolean): Boolean = !thirdTap && busy.isNullOrEmpty() && !retry && !ended
 
 /**
  * The PIN as it is typed: characters in an array this class overwrites,
@@ -806,6 +809,7 @@ internal class Model(
         accountsMode = AccountsMode.BEFORE
         fields.clear()
         fields[Platforms.THREADS.platform] = accountKept
+        accountKept = ""
         rowMessages.clear()
         listMessage = null
         step = Step.ACCOUNTS
@@ -1019,7 +1023,7 @@ internal class Model(
     val pinFromTap2: Boolean get() = thirdTap && pinKept && pin.length == 0
 
     /** [offersOtherCard] of the screen as it is. */
-    val offersOtherCard: Boolean get() = offersOtherCard(thirdTap, pinRetry, pinEnded != null)
+    val offersOtherCard: Boolean get() = offersOtherCard(thirdTap, pinBusy, pinRetry, pinEnded != null)
 
     /** Step 3 stopped: what it says under the PIN's field, and the way on. */
     private fun pinStopped(stop: Stop) {
