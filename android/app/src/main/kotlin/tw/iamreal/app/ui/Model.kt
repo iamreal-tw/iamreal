@@ -806,6 +806,7 @@ internal class Model(
         accountsMode = AccountsMode.BEFORE
         fields.clear()
         fields[Platforms.THREADS.platform] = accountKept
+        accountKept = ""
         rowMessages.clear()
         listMessage = null
         step = Step.ACCOUNTS
