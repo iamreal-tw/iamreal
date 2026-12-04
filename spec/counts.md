@@ -242,7 +242,7 @@ reader, a browser or the server said in words is never sent.
 | `proof_check` | web, android, ios | The proof did not pass the device's own check |
 | `challenge_malformed` | web, android, ios | The challenge is not in its one spelling |
 | `challenge_not_today` | web, android, ios | The challenge is not dated today by the device's clock |
-| `idle` | web, android, ios | The PIN waited longer than 5 minutes for the second signature; in an app, the PIN was kept that long, or the confirmation was not pressed within 5 minutes of the card signing |
+| `idle` | web, android, ios | The PIN was kept for 5 minutes, or too little of them was left for the card to sign; in an app also: the confirmation was not pressed within 5 minutes of the card signing |
 | `state` | web, android, ios | A step was called out of order: a fault of the program |
 | `app_too_old` | android, ios | The app is older than the minimum version |
 | `clock` | android, ios | The phone's clock is outside the years the core takes (2000 to 2049) |
