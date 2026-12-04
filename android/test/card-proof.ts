@@ -1488,7 +1488,9 @@ async function hangStep(o: { name: string; shortId: string; account: string; but
       check(copy!.right - copy!.left === open!.right - open!.left, "step 6: the two buttons are as wide as each other");
       check(open!.bottom < picture!.top, "step 6: the two buttons are above the demonstration");
       const told = say("done.open_profile", { account: o.account, platform: THREADS });
-      check(open!.description === told, `step 6: 打開 Threads reads to a screen reader as "${told}" ("${open!.description}")`);
+      // The words of the button have it, not the button around them (ui/Widgets.kt, Button).
+      const words = now.find((n) => n.text === OPEN);
+      check(words?.description === told, `step 6: 打開 Threads reads to a screen reader as "${told}" ("${words?.description}")`);
     }
   }
   check(!s.includes(app("settings.open")), "step 6 has no 設定 in its header");
