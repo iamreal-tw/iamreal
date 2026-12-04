@@ -6,8 +6,8 @@ import Foundation
 /// The card over the iPhone's NFC (Core NFC): each tap is one reader
 /// session, with the system's panel over the app. The panel's middle
 /// sentence is design/copy/card-proof.md's ("app：感應的面板"): where to
-/// hold the card while it waits, that it works while the commands go,
-/// and that the card can be taken away when the tap is done. When a tap
+/// hold the card while it waits, that it is read, then that the card
+/// signs, and that the card can be taken away when the tap is done. When a tap
 /// stops, the panel closes as a failure, with the one sentence that sends
 /// the cardholder to the step's screen, which says why: closed without a
 /// sentence, the system shows the tick of a tap that was done (issue #367).
@@ -57,17 +57,17 @@ final class NFCCard: Card {
         let panel = open()
         let failed = copy("app_panel.failed")
         return try await withTaskCancellationHandler {
-            try await Self.tap(panel, wait: copy("app_panel.iphone_wait"), busy: copy("app_panel.signing"), done: copy("app_panel.signed"), failed: failed, body)
+            try await Self.tap(panel, wait: copy("app_panel.iphone_wait"), reading: copy("app_panel.reading"), signing: copy("app_panel.signing"), done: copy("app_panel.signed"), failed: failed, body)
         } onCancel: {
             panel.fail(failed)
         }
     }
 
-    private static func tap<T>(_ panel: CardPanel, wait: String, busy: String, done: String, failed: String, _ body: (CardConnection) async throws -> T) async throws -> T {
+    private static func tap<T>(_ panel: CardPanel, wait: String, reading: String, signing: String, done: String, failed: String, _ body: (CardConnection) async throws -> T) async throws -> T {
         // No card came: the system closed the panel itself.
         let transport = try await panel.waitForCard(wait)
-        panel.say(busy)
-        let card = GpkiCard(transport)
+        panel.say(reading)
+        let card = GpkiCard(transport, signing: { panel.say(signing) })
         do {
             let result = try await body(card)
             panel.finish(done)

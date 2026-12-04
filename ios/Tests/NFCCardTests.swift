@@ -146,6 +146,7 @@ final class NFCCardTests: XCTestCase {
         XCTAssertEqual([signatures.0.count, signatures.1.count], [256, 256])
         XCTAssertEqual(panel.told, [
             .wait(copy("app_panel.iphone_wait")),
+            .say(copy("app_panel.reading")),
             .say(copy("app_panel.signing")),
             .finish(copy("app_panel.signed")),
         ])
@@ -157,7 +158,7 @@ final class NFCCardTests: XCTestCase {
         let message = self.message
         let why = await stopped { _ = try await self.card(over: panel).tap { try await $0.sign(message, pin: PIN("654321")) } }
         XCTAssertEqual(why, .pinIncorrect)
-        XCTAssertEqual(Array(panel.told.dropFirst(2)), [.fail(failed)])
+        XCTAssertEqual(Array(panel.told.dropFirst()), [.say(copy("app_panel.reading")), .say(copy("app_panel.signing")), .fail(failed)])
     }
 
     /// Whatever stops a tap once the card is there, the panel is closed
@@ -184,7 +185,7 @@ final class NFCCardTests: XCTestCase {
             let panel = Panel(card: try SimulatedGpkiCard())
             let why = await stopped { try await self.card(over: panel).tap { _ in throw thrown } }
             XCTAssertEqual(why, expected, "\(thrown)")
-            XCTAssertEqual(Array(panel.told.dropFirst(2)), [.fail(failed)], "\(thrown)")
+            XCTAssertEqual(Array(panel.told.dropFirst()), [.say(copy("app_panel.reading")), .fail(failed)], "\(thrown)")
         }
     }
 
@@ -198,7 +199,7 @@ final class NFCCardTests: XCTestCase {
             }
         }
         XCTAssertEqual(why, .cancelled)
-        XCTAssertEqual(panel.told.count, 2, "waiting and signing, and nothing after: \(panel.told)")
+        XCTAssertEqual(panel.told.count, 2, "waiting and reading, and nothing after: \(panel.told)")
     }
 
     /// Cancelled on the panel after the PIN went to the card: a dropped
@@ -215,7 +216,7 @@ final class NFCCardTests: XCTestCase {
             }
         }
         XCTAssertEqual(why, .dropped(.sent), "the card did not answer the PIN: not known whether it received it")
-        XCTAssertEqual(panel.told.count, 2, "waiting and signing, and nothing after: \(panel.told)")
+        XCTAssertEqual(panel.told.count, 3, "waiting, reading and signing, and nothing after: \(panel.told)")
     }
 
     /// No card came: the system closed the panel, and the app closes nothing.

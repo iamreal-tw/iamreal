@@ -37,8 +37,12 @@ final class GpkiCard: CardConnection {
     /// What has become of the PIN in this connection.
     var pinFate: PINFate { pinAccepted ? .accepted : pinSent ? .sent : .notSent }
 
-    init(_ transport: APDUTransport) {
+    /// Told when the certificates are behind it and the card is to sign.
+    private let signing: () -> Void
+
+    init(_ transport: APDUTransport, signing: @escaping () -> Void = {}) {
         self.transport = transport
+        self.signing = signing
     }
 
     // The files on the card.
@@ -97,6 +101,7 @@ final class GpkiCard: CardConnection {
         guard !pinSent else { throw CardFailure.failed(code: "pin_sent") }
         // A PIN no card takes is not sent (the screen does not let one through).
         guard CardChannel.cardTakes(pin) else { throw CardFailure.failed(code: "pin_format") }
+        signing()
         try await connect()
         let keyRef = try await signingKeyRef()
         let session = try await openChannel()
@@ -107,7 +112,8 @@ final class GpkiCard: CardConnection {
             }
         }
 
-        switch try await verify(session, pin) {
+        let answer = try await verify(session, pin)
+        switch answer {
         case 0x9000: pinAccepted = true
         case 0x6983:
             pinRefusal = .lockedBefore
@@ -116,7 +122,7 @@ final class GpkiCard: CardConnection {
             pinRefusal = .lockedByThisPIN
             throw CardFailure.locked
         case 0x63c1...0x63cf:
-            pinRefusal = .incorrect(triesLeft: Int(verify.sw & 0x0f))
+            pinRefusal = .incorrect(triesLeft: Int(answer & 0x0f))
             throw CardFailure.pinIncorrect
         default: throw CardFailure.failed(code: "pin_refused")
         }
