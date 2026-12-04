@@ -561,7 +561,13 @@ internal class Model(
                 val shown = this@Model.panel
                 // "可以拿開卡片了" stays for a moment before the panel closes.
                 if (panel == null && (shown == CardProof.Tap.READ || shown == CardProof.Tap.SIGNED)) {
-                    main.postDelayed({ if (this@Model.panel == shown) this@Model.panel = null }, PANEL_DONE_MS)
+                    main.postDelayed({
+                        if (this@Model.panel == shown) {
+                            this@Model.panel = null
+                            // The confirmation came up behind the panel: it is seen only now ([declare]).
+                            if (step == Step.CONFIRM) confirmShown = SystemClock.elapsedRealtime()
+                        }
+                    }, PANEL_DONE_MS)
                 } else {
                     this@Model.panel = panel
                 }
@@ -965,6 +971,8 @@ internal class Model(
                 flow?.pinDone()
                 pin.clear()
                 pinKept = false
+                // An answer the app does not know has no sentence yet.
+                if (pinMessage == null) pinMessage = copy.say("common.halted")
             }
             // A card that was locked before takes no PIN, and no other way there is to a card without a secure channel: the card proof is over.
             stop.code == "card" && (reason == CardException.Reason.LOCKED.name || reason == CardException.Reason.CHANNEL.name) -> {
@@ -1156,7 +1164,7 @@ internal class Model(
         step = Step.ACCOUNTS
     }
 
-    /** When the confirmation came up, by a clock that only goes forward. */
+    /** When the confirmation could be seen, the panel of the tap gone, by a clock that only goes forward. */
     private var confirmShown = 0L
 
     /**

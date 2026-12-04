@@ -225,6 +225,27 @@ class TwoTapsTest : VectorCardProofFixture() {
     }
 
     @Test
+    fun `the third tap stopped before it began - the PIN typed again for it is overwritten`() {
+        for (why in listOf("state", "idle")) {
+            val server = server()
+            server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
+            var clock = now
+            val card = VectorCard()
+            val f = flow(server, card, clock = { clock })
+            f.readCard(events)
+            f.signBoth(typed(), alice, events)
+            f.pinDone()
+            f.choose(mapOf("threads" to if (why == "state") "alice" else "bob"))
+            if (why == "idle") clock += CardProof.IDLE_MS
+            val pin = typed()
+            assertEquals(why, stopOf { f.signAgain(pin, events) }.code)
+            assertTrue("$why: the PIN is overwritten", pin.bytes.all { it == 0.toByte() })
+            assertEquals("$why: no tap", 2, card.taps)
+            f.cancel()
+        }
+    }
+
+    @Test
     fun `no secure channel at the third tap - the card proof is over, the PIN and the signatures gone`() {
         val server = server()
         server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
