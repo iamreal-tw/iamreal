@@ -327,9 +327,9 @@ private fun Pin(m: Model) {
         Small(c.say("pin.name_note"))
         // The way to another card before a PIN is sent.
         if (m.offersOtherCard) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                Small(c.say("app_pin.other_card"))
-                TextButton(c.say("app_pin.change_card"), enabled = !busy) { m.changeCard() }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Small(c.say("app_pin.other_card"), Modifier.alignByBaseline())
+                TextButton(c.say("app_pin.change_card"), Modifier.alignByBaseline(), enabled = !busy) { m.changeCard() }
             }
         }
     }
