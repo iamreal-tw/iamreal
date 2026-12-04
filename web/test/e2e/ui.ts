@@ -125,7 +125,7 @@ const THREADS_NAME = "Threads";
  * The test build's wait for the second signature (the page's is 5 minutes,
  * test/flow.test.ts): long enough for every case here, short enough to wait out.
  */
-const IDLE_MS = 25_000;
+const IDLE_MS = 35_000;
 
 let failures = 0;
 const check = (ok: boolean, what: string): boolean => {
@@ -3160,9 +3160,39 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   });
 });
 
+await tryStep("Threads only: step 5's button before midnight, the challenge after it: the component's window closed unused, the new date, then the record has it (#1031)", async () => {
+  // The first signature is made 17 s before midnight; the wait for the second (IDLE_MS) ends as long after it.
+  await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -17_000) });
+  await page.clickButton(A.refresh);
+  const want: [string, string, string, string[]][] = [[THREADS, THREADS_NAME, at("yui"), [K.unchanged]]];
+  checkConfirm("the challenge over midnight, before", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
+  const signs = componentCount("MakeSignature");
+  const records = await recordCount();
+  const opened = windows.opened;
+  const tabs = await tabsOpen();
+  const last = day;
+  await nextPagesOn(day + 1);
+  const undo = await intercept("*/api/v1/challenges", async (p) => {
+    await pageAtMidnight(last, 500);
+    await page.send("Fetch.continueRequest", { requestId: p.requestId });
+  });
+  try {
+    await page.clickButton(C.confirm.button_refresh);
+    await page.waitFor(`document.querySelector('[data-step="confirm"] [data-message]')?.innerText || null`, "the challenge over midnight: the sentence", 10_000);
+  } finally {
+    await undo();
+  }
+  check((await messageText()) === C.confirm.new_day, `the challenge over midnight: "${await messageText()}"`);
+  checkConfirm("the challenge over midnight, after", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
+  // Closed a few milliseconds after it opened: looked at again by the page, as at step 5 with too many people.
+  await sleep(Math.max(...CLOSE_AGAIN_MS) + 500);
+  check(windows.opened === opened + 1 && (await tabsOpen()) === tabs, `the challenge over midnight: the window opened was closed (${windows.opened - opened} opened; ${tabs} tabs before, ${await tabsOpen()} after)`);
+  check(componentCount("MakeSignature") === signs && (await recordCount()) === records, "the challenge over midnight: no second signature, nothing recorded");
+  await finish({ label: "one platform, the challenge over midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME });
+});
+
 await tryStep("Threads only: step 5 before midnight, its button after it: the new date first, then the record has it (#1031)", async () => {
-  // The first signature is made 12 s before midnight; the wait for the second (IDLE_MS) ends well after it.
-  const st = await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -12_000) });
+  const st = await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -17_000) });
   checkDeclared("one platform, before midnight", st, [["", at("yui")]], 0);
   await page.clickButton(A.refresh);
   const want: [string, string, string, string[]][] = [[THREADS, THREADS_NAME, at("yui"), [K.unchanged]]];

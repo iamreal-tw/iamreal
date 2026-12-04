@@ -1703,7 +1703,10 @@ describe("a card proof that crosses midnight", () => {
     ["more than one platform", { threads: "alice", "test-example": "a-b" }, ["first", "refresh"]],
   ] as const) {
     test(`the button is pressed after midnight, ${what}: confirmed again with the new date, and the record has it`, async () => {
-      const s = await setup({ echoPublicInputs: true, start: LATE, backend: { ...NEXT, cardState: cardState({ last_card_proof: "2026-11-16", platforms: { threads: has("alice") } }) } });
+      // The reading's challenge is of the old day, and not signed on the new one.
+      let answers = 0;
+      const challenge = () => (++answers === 1 ? "2026-11-16.000G40R40M30E209185GR38E1W" : NEXT.challenge());
+      const s = await setup({ echoPublicInputs: true, start: LATE, backend: { challenge, cardState: cardState({ last_card_proof: "2026-11-16", platforms: { threads: has("alice") } }) } });
       const cq = await toChosen(s, entries);
       assert.equal(cq.today, "2026-11-16");
       assert.equal(s.flow.dayIsOver, false);
@@ -1717,6 +1720,7 @@ describe("a card proof that crosses midnight", () => {
       assert.equal(s.flow.dayIsOver, false);
       const done = await s.flow.proceed(now.accounts);
       assert.equal(done.date, now.today);
+      assert.equal(requestsOn(s, "/api/v1/challenges"), asked + 1, "a challenge of the new day");
       assert.equal(s.card.signed.length, 2, "the second signature");
     });
   }
@@ -2496,6 +2500,19 @@ describe("the counts the page sends (spec/counts.md; ADR-0032, ADR-0039)", () =>
     assert.ok(!stepsOf(counted).includes("pin"));
     assert.equal(counted.at(-1)!.event, "stop");
     assert.equal(new Set(counted.map((c) => c.attempt_id)).size, 1);
+  });
+
+  test("too many people to the challenge before midnight, tried again after it: confirmed again with the new date; one retry counted", async () => {
+    let answers = 0;
+    const s = await setup({ echoPublicInputs: true, start: Date.UTC(2026, 10, 16, 15, 56, 45), backend: { challenge: () => (++answers === 2 ? { status: 429, body: { error: "rate_limited" } } : "2026-11-17.000G40R40M30E209185GR38E1W") } });
+    const cq = await toChosenAsking(s);
+    assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "server", server: "rate_limited", status: 429 });
+    s.advance(20_000);
+    await assert.rejects(s.flow.proceed(cq.accounts), NewDay);
+    assert.equal((await s.flow.proceed(cq.accounts)).date, "2026-11-17");
+    const counted = await sent(s);
+    assert.deepEqual(counted.filter((c) => c.event !== "step" && c.event !== "duration").map((c) => [c.event, c.reason]), [["retry", "server_rate_limited"]]);
+    assert.equal(stepsOf(counted).filter((x) => x === "confirmed").length, 1);
   });
 
   test("the record sent again: an action, and `retry` for the submission that did not get through", async () => {
