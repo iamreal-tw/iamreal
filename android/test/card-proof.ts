@@ -873,9 +873,11 @@ async function accountToPin(account = "alice"): Promise<void> {
   emulator.tap(field("account-threads"));
   emulator.type(account);
   hideKeyboard();
-  press(say("common.next"));
-  // The app asks this process whether NFC is on (FakeCard.nfcOn), which cannot answer while it reads the screen.
-  await sleep(1_000);
+  // In the background: `input tap` ends once the app has handled the tap, and the app asks this process whether NFC is on as it does
+  // (FakeCard.nfcOn), which cannot answer while it waits for the command.
+  const next = find((n) => n.text === say("common.next"), "the button 下一步");
+  emulator.shell(`input tap ${next.x} ${next.y} > /dev/null 2>&1 &`);
+  await sleep(1_500);
   await waitText(PIN_STEP, "the PIN's step");
 }
 
