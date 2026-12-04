@@ -56,6 +56,8 @@ export class Browser {
       // Chrome gives a hidden tab's process a low priority: on a busy computer (two tests at once) it got no turn for
       // seconds. The tests have several tabs and wait on hidden ones.
       "--disable-renderer-backgrounding",
+      // Chrome loads its own page of a site not found again after 1 s: a request the page under test did not make.
+      "--disable-auto-reload",
       "--window-size=1280,900",
       ...(o.args ?? []),
       "about:blank",
