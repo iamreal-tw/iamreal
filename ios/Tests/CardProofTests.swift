@@ -1690,7 +1690,7 @@ final class CardProofTests: XCTestCase {
         await Snapshot.save(model, as: "4-daily-limit-hang")
 
         try await press("上一步", in: model)
-        XCTAssertEqual(model.screen.place, Route.Place(step: 1, of: 6))
+        XCTAssertEqual(model.screen.place, Route.Place(step: 2, of: 5))
         XCTAssertEqual(model.screen.buttons.map(\.label), ["重新放上連結", "回到開頭"])
         try await press("回到開頭", in: model)
         XCTAssertEqual(model.screen.step, .home)
@@ -1853,7 +1853,8 @@ final class CardProofTests: XCTestCase {
                 try await toConfirmation(model)
                 pass(5 * 60)
             } else if place == "the checks that follow the tap" {
-                try await toPIN(model)
+                // The first island proof's card is checked before the PIN; another account's after the tap.
+                try await toPIN(model, for: .switchAccount)
                 model.pinText = backend.pin
                 // The list of revoked cards is on its way, for longer than that.
                 asked.hold = { [unowned self] what in
