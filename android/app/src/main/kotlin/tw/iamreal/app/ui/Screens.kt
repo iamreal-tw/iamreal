@@ -329,7 +329,7 @@ private fun Pin(m: Model) {
     }
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Subhead(c.say("pin.label"))
-        PinInput(m.pin, enabled = !busy && m.pinEnded == null && !m.pinKept && !m.pinRetry, tag = "pin", modifier = Modifier.fillMaxWidth())
+        PinInput(m.pin, open = { m.step == Step.PIN && m.pinBusy == null && m.pinEnded == null && !m.pinKept && !m.pinRetry }, tag = "pin", modifier = Modifier.fillMaxWidth())
     }
     m.pinNote?.let { Problem(it) }
     m.pinStop?.let { StopNotes(m, it) }

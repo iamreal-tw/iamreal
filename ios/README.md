@@ -32,7 +32,7 @@
 |---|---|
 | 第 1 次感應卡片離開、沒有感應到 | 寫原因，「再感應一次」只重做那一次 |
 | 在面板上按「取消」（第 1、2 次感應） | 回到按下之前的畫面，不寫原因；第 2 次的 PIN 還在 |
-| 第 2 次感應：卡片在 PIN 送出之前離開、在卡片接受 PIN 之後離開、沒有感應到、換了卡 | PIN 留在記憶體，「再感應一次」只重做那一次，不用再輸入 |
+| 第 2 次感應：卡片在 PIN 送出之前離開、在卡片接受 PIN 之後離開、沒有感應到、換了卡 | PIN 留在記憶體，欄位不能改，「再感應一次」只重做那一次，不用再輸入；「上一步」回到讀取卡片 |
 | 第 2 次感應：卡片在送 PIN 的那一道指令離開，而且還沒有接受過這個 PIN | 不自動重送：丟掉 PIN，回到輸入的畫面，寫明不確定卡片有沒有收到。卡片接受過這個 PIN 之後（接受了、簽章時離開，再感應一次），在送 PIN 時離開照「再感應一次」 |
 | PIN 不正確、安全通道建立不起來 | 丟掉 PIN，回到輸入的畫面 |
 | 第 3 次感應：卡片離開（不管 PIN 送出了沒有：第 2 次已經被接受過）、沒有感應到、換了卡、按了「取消」 | PIN 留在記憶體，「再感應一次」只重做那一次；「取消」丟掉 PIN 回到開頭 |
@@ -107,7 +107,7 @@
 
 要檢查它們有沒有離開手機，看這幾個檔就夠：
 
-- **PIN**：從畫面的欄位（`CardProofView` 的 `SecureField`，值在 `CardProofModel.pinText`）進 `PIN`，按下第 3 步的「感應卡片」時欄位清空。`PIN` 交給 `CardProofFlow`，留到第三次感應送給卡片為止，最長 5 分鐘（#133）；完成、取消、停下來、卡片回 PIN 不正確、安全通道建立不起來、送 PIN 時卡片離開而卡片還沒有接受過這個 PIN、滿 5 分鐘時蓋成零。感應沒有做完而 PIN 可以再用時（卡片離開、沒有感應到、換了卡、在面板上按取消），第二次感應的 PIN 留在 `CardProofModel.pin` 等「再感應一次」，第三次的留在 `CardProofFlow`；這時輸入新的 PIN，舊的先蓋成零。5 分鐘從 PIN 的第一個字進到欄位算起（`CardProofModel` 的 `startPINClock`），照手機的時鐘；時鐘被往回調到那之前也算到期。到期時感應或請求正在做的話等它結束；第三次感應前等伺服器回題目之後再查一次，過了就不送。面板等卡片最多 60 秒，這段不算在內。收 PIN 的對外介面只有 `CardConnection` 的 `sign` 和 `signTwo`：`GpkiCard` 把它補成 VERIFY 的資料（`CardChannel.pinBlock`），只在安全通道建立之後、加密著送給卡片；安全通道建立不起來（`CardFailure.channel`）、是第一代的卡片（`CardFailure.firstGeneration`）時不送。PIN 的長度或字元沒有卡片收（6 到 10 個可列印的 ASCII 字元以外，`CardChannel.cardTakes`）時，按第 3 步的「感應卡片」不出現面板，PIN 丟掉，請持卡人再輸入一次。`Backend`、`DeviceCore` 沒有任何函式收 PIN
+- **PIN**：從畫面的欄位（`CardProofView` 的 `SecureField`，值在 `CardProofModel.pinText`）進 `PIN`，按下第 3 步的「感應卡片」時欄位清空。`PIN` 交給 `CardProofFlow`，留到第三次感應送給卡片為止，最長 5 分鐘（#133）；完成、取消、停下來、卡片回 PIN 不正確、安全通道建立不起來、送 PIN 時卡片離開而卡片還沒有接受過這個 PIN、滿 5 分鐘時蓋成零。感應沒有做完而 PIN 可以再用時（卡片離開、沒有感應到、換了卡、在面板上按取消），第二次感應的 PIN 留在 `CardProofModel.pin` 等「再感應一次」，第三次的留在 `CardProofFlow`。例外是第二次感應時欄位還可以改（按的是「感應卡片」）：在面板上按取消，PIN 回到欄位裡，可以改、可以刪掉。規則是**欄位裡是什麼就送什麼**（`CardProofModel.confirmCardOnce`）：欄位可以改時，送給卡片的是按下「感應卡片」那一刻欄位裡的字，空的就不出現面板；欄位不能改時（`Screen.takesPIN`），「再感應一次」送的是為這一次感應輸入的那一個，感應途中進到欄位的字不算 PIN。要換一個 PIN，就按「上一步」重新讀卡。5 分鐘從 PIN 的第一個字進到欄位算起（`CardProofModel` 的 `startPINClock`），照手機的時鐘；時鐘被往回調到那之前也算到期。到期時感應或請求正在做的話等它結束；第三次感應前等伺服器回題目之後再查一次，過了就不送。面板等卡片最多 60 秒，這段不算在內。收 PIN 的對外介面只有 `CardConnection` 的 `sign` 和 `signTwo`：`GpkiCard` 把它補成 VERIFY 的資料（`CardChannel.pinBlock`），只在安全通道建立之後、加密著送給卡片；安全通道建立不起來（`CardFailure.channel`）、是第一代的卡片（`CardFailure.firstGeneration`）時不送。PIN 的長度或字元沒有卡片收（6 到 10 個可列印的 ASCII 字元以外，`CardChannel.cardTakes`）時，按第 3 步的「感應卡片」不出現面板，PIN 丟掉，請持卡人再輸入一次。`Backend`、`DeviceCore` 沒有任何函式收 PIN
 - **第二、第三次感應**：`CardProofFlow.signTap` 先再讀一次憑證，第一次感應選定的那一張要在裡面，才把 PIN 交給卡片；不在就是 `CardFailure.otherCard`，PIN 沒有送
 - **憑證和簽章**：選定的憑證和第一個簽章留在 `CardProofFlow`，證明算完就蓋成零；核心自己的那一份跟著 session 蓋掉
 - **姓名**：核心檢查憑證後回傳，只交給「輸入 PIN 碼」的畫面
