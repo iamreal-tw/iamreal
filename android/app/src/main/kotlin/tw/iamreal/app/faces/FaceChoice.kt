@@ -95,10 +95,9 @@ data class FacesState(
 }
 
 /**
- * Choosing a face for the card of [shortId] and [ordinal] (#736, 定了的, 19 to 23; #879, #1001). In the row of 你的島民證明, a
- * face picked is the one chosen: shown at once ([pick], [preview]), and sent on its own (`card-face`, [send]) once the
- * cardholder stopped at it, or when they go on ([settle]). On the page of faces it is only previewed, until [use] makes it
- * the one to send, or a card proof is done for it. [pick], [opened], [use] and [letGo] do not block; every other call may, on the server: for a background thread, and [send], [settle] and
+ * Choosing a face for the card of [shortId] and [ordinal] (#736, 定了的, 19 to 23; #879, #1001). A face picked is only
+ * previewed ([pick], [preview]), until [use] makes it the one to send ([settle]), or a card proof is done for it. [pick] and
+ * [use] do not block; every other call may, on the server: for a background thread, and [send], [settle] and
  * [chooseNow] all for the same one, so that one face is sent at a time. [state] is what the screens draw.
  */
 class FaceChoice(
@@ -169,28 +168,15 @@ class FaceChoice(
     }
 
     /**
-     * [code] picked: the one shown from now on. In the row of 你的島民證明 it is the one chosen, to be sent; without a permit
-     * that is still good it is not, and the screen says what changing the face takes. [onPage]: on the page of faces it is
-     * only previewed (#1001). The card's own face again is the card as it is, with nothing to send; in the row, not while
-     * another is on its way or the server may have another.
+     * [code] picked: the one shown from now on, only previewed until [use] (#1001). [keeps]: on the page of faces it stays as a
+     * preview when the permit turns out not to be good, and the page offers the update. The card's own face again is the card
+     * as it is, with nothing to send.
      */
     @Synchronized
-    fun pick(code: String, onPage: Boolean = false) {
-        keeps = onPage
-        if (code == state.face?.code && (onPage || (!sending && unsure == null))) {
-            state = state.copy(picked = null, pickedImage = null, failed = null, previewOnly = false)
-        } else if (!onPage && good() == null) {
-            state = state.copy(picked = code, pickedImage = previews[code])
-            notChosen(Failed.Expired)
-        } else {
-            state = state.copy(picked = code, pickedImage = previews[code] ?: state.image.takeIf { code == state.face?.code }, failed = null, previewOnly = onPage)
-        }
-    }
-
-    /** The page of faces was opened: a face of the row still to be sent is sent now ([settle]), and stays as a preview there when the permit is not taken. */
-    @Synchronized
-    fun opened() {
-        keeps = true
+    fun pick(code: String, keeps: Boolean) {
+        this.keeps = keeps
+        state = if (code == state.face?.code) state.copy(picked = null, pickedImage = null, failed = null, previewOnly = false)
+        else state.copy(picked = code, pickedImage = previews[code], failed = null, previewOnly = true)
     }
 
     /** 換成這一張: the face previewed is the one chosen, to be sent ([settle]). */
@@ -202,25 +188,6 @@ class FaceChoice(
     /** The card drawn with [code], asked of the server once, while it is the face shown; until it comes, and when it does not, its thumbnail is in its place (ui/Faces.kt). */
     fun preview(code: String) {
         if (isShown(code)) draw(code)
-    }
-
-    /**
-     * The cards of the row's faces, one after the other, before any is picked: picked, the card is the server's at once
-     * (#880). Only the row's: with every face of the list, they would be most of the 30 a minute the server draws
-     * for one network (worker/wrangler.jsonc, RATE_FACE_PREVIEWS). One that does not come ends it, the server has enough to do; and so does
-     * [wanted] not being true any more. A list that could not be had is asked for again, and is on the screen then too. [changed]: [state] may have.
-     */
-    fun previewRow(wanted: () -> Boolean, changed: () -> Unit) {
-        if (state.list == null) {
-            list()
-            changed()
-        }
-        for (f in state.list?.row ?: return) {
-            if (!wanted()) return
-            if (f.code == synchronized(this) { state.face?.code }) continue
-            if (!draw(f.code)) return
-            changed()
-        }
     }
 
     /** False when the card with [code] was asked for and did not come; true when it is here, or on its way. */
@@ -244,12 +211,6 @@ class FaceChoice(
     /** [code] is the face picked, or chosen here: the card as it was needs no preview. */
     @Synchronized
     private fun isShown(code: String) = code == (state.picked ?: state.face?.code?.takeIf { state.chosen })
-
-    /** The face only previewed let go of (上一步 of the page of faces): the card as it is, asked of no one. */
-    @Synchronized
-    fun letGo() {
-        if (state.previewOnly) state = state.copy(picked = null, pickedImage = null, previewOnly = false)
-    }
 
     /** The face picked sent, if there is one to send. Not chosen, the card as the server has it, and why. */
     fun send(): Chosen {

@@ -9,31 +9,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import tw.iamreal.app.Wiring
-import tw.iamreal.app.backend.Backend
-import tw.iamreal.app.backend.ServerException
-import tw.iamreal.app.faces.CardNow
-import tw.iamreal.app.faces.FaceChoice
-import tw.iamreal.app.faces.FaceLists
-import tw.iamreal.app.faces.FacesState
-import tw.iamreal.app.faces.Permit
-import tw.iamreal.app.card.CardException
-import tw.iamreal.app.card.SecureChannel
-import tw.iamreal.app.flow.Blocked
-import tw.iamreal.app.flow.CardProof
-import tw.iamreal.app.flow.Counts
-import tw.iamreal.app.flow.TypedPin
-import tw.iamreal.app.home.Got
-import tw.iamreal.app.home.KeptPermit
-import tw.iamreal.app.home.KeptProof
-import tw.iamreal.app.home.KeptProofs
-import tw.iamreal.app.home.KeptStorage
-import tw.iamreal.app.flow.MinApp
-import tw.iamreal.app.flow.Platforms
-import tw.iamreal.app.flow.Stop
-import tw.iamreal.app.ui.demo.HangDemoPlayer
-import tw.iamreal.app.ui.demo.HangTimeline
-import tw.iamreal.app.ui.demo.SenseDemoPlayer
 import java.security.SecureRandom
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
@@ -41,27 +16,92 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
+import tw.iamreal.app.Wiring
+import tw.iamreal.app.backend.Backend
+import tw.iamreal.app.backend.ServerException
+import tw.iamreal.app.card.CardException
+import tw.iamreal.app.card.SecureChannel
+import tw.iamreal.app.faces.CardNow
+import tw.iamreal.app.faces.FaceChoice
+import tw.iamreal.app.faces.FaceLists
+import tw.iamreal.app.faces.FacesState
+import tw.iamreal.app.faces.Failed
+import tw.iamreal.app.faces.Permit
+import tw.iamreal.app.flow.Blocked
+import tw.iamreal.app.flow.CardProof
+import tw.iamreal.app.flow.Counts
+import tw.iamreal.app.flow.MinApp
+import tw.iamreal.app.flow.Platforms
+import tw.iamreal.app.flow.Stop
+import tw.iamreal.app.flow.TypedPin
+import tw.iamreal.app.home.Got
+import tw.iamreal.app.home.KeptPermit
+import tw.iamreal.app.home.KeptProof
+import tw.iamreal.app.home.KeptProofs
+import tw.iamreal.app.home.KeptStorage
+import tw.iamreal.app.ui.demo.HangDemoPlayer
+import tw.iamreal.app.ui.demo.HangTimeline
+import tw.iamreal.app.ui.demo.SenseDemoPlayer
+
 
 /** What an item of a list shows after it: nothing yet, in progress, done, stopped here. */
 internal enum class ItemState { NONE, NOW, DONE, HALT }
 
-/** The buttons of 感應卡片. RETRY: the server turned the card's state away as too many; PIN_AGAIN, HOME: the card proof is over. */
+/** The button of a tap that stopped. TAP: the tap was not asked for yet; RETRY: the server turned the card's state away as too many; PIN_AGAIN, HOME: the card proof is over. */
 internal enum class ReadButton { TAP, TAP_AGAIN, NFC, RETRY, PIN_AGAIN, HOME }
 
-/** Where the list of 感應卡片 is: not there, under the buttons, or above them. */
-internal enum class ReadList { NONE, UNDER, ABOVE }
+/**
+ * What the card is to sign on 用自然人憑證簽署: the account [typed] before it, or that of the island proof [kept]. [again]: the list
+ * chosen on the accounts as the card has them. Without a confirmation only while the app knows one platform: the sentence is of one account.
+ */
+internal fun signsOf(purpose: Purpose, kept: KeptProof?, typed: String, again: Boolean, today: String): Signs {
+    val threads = Platforms.THREADS.platform
+    return when {
+        again -> Signs.Chosen
+        fillsFirst(purpose) -> Signs.Declares(Platforms.handle(threads, typed))
+        kept == null -> Signs.Chosen
+        purpose == Purpose.Withdraw -> Signs.Withdraws(Platforms.handle(threads, kept.account))
+        Platforms.known.size != 1 -> Signs.Declares(Platforms.handle(threads, kept.account))
+        else -> Signs.Publishes(Platforms.handle(threads, kept.account), Published(kept.account, today, kept.shortId))
+    }
+}
 
 /**
- * Where the list of 感應卡片 is (design/copy/card-proof.md, "app：只感應一次"). Before the button is pressed, and after its panel was
- * closed with no card read, none: its items, none started, are not there to be pressed instead (#738). While the card is read and
- * checked, under the buttons, which do not move. Once it has something to say (where it stopped and why), above them, and it stays
- * there when the card is tapped again. A stop with none of its items [begun] (重新輸入 PIN 碼 that could not connect) is no item's:
- * no list, and its sentence stands by itself.
+ * Which list the tap's screen has: how many items, how many are done once the card has signed ([signed]), once the checks have
+ * passed ([checked]), and once the card's state is known ([known]).
  */
-internal fun readListPlace(button: ReadButton, busy: Boolean, begun: Boolean): ReadList = when {
-    button != ReadButton.TAP -> if (begun) ReadList.ABOVE else ReadList.NONE
-    busy -> ReadList.UNDER
-    else -> ReadList.NONE
+internal enum class TapList(val size: Int, val signed: Int, val checked: Int) {
+    /** The card was read before (取得): it signs, its state is asked. */
+    SIGNS(2, 1, 1),
+
+    /** The card is read, checked and signs at this tap; then the checks that need the network, and its state. */
+    ALL(4, 2, 3),
+
+    /** The same, then the proof and the submission: an update. */
+    PUBLISHES(6, 2, 3);
+
+    val known: Int get() = checked + 1
+
+    /** How many are done once [item] is; null for one the list does not have. */
+    fun after(item: CardProof.Item): Int? = when (item) {
+        CardProof.Item.CARD -> if (this == SIGNS) 0 else 1
+        CardProof.Item.CHECK -> signed
+        CardProof.Item.CRL -> checked
+        CardProof.Item.PROVED -> if (this == PUBLISHES) known + 1 else null
+    }
+}
+
+/** What the card is to sign, on 用自然人憑證簽署. The accounts as the screens write them. */
+internal sealed interface Signs {
+    /** The list chosen on the accounts as the card has them: they say it. */
+    data object Chosen : Signs
+
+    data class Declares(val account: String) : Signs
+
+    data class Withdraws(val account: String) : Signs
+
+    /** An update, made public once the card signed: all that will be. */
+    data class Publishes(val account: String, val said: Published) : Signs
 }
 
 /**
@@ -355,14 +395,15 @@ internal class Model(
     private var purpose by mutableStateOf<Purpose>(Purpose.Get)
 
     /** The accounts, as the card has them, were a screen of this card proof: 上一步 of the confirmation makes them one. */
-    private var throughAccounts by mutableStateOf(true)
+    private var throughAccounts by mutableStateOf(false)
 
     /** "第 2 步，共 4 步" of the screen that is up, by its own way; null out of the count (#736, 定了的, 14). */
     val place: Place?
         get() {
             val ending = done?.let(messages::ending) ?: consequence?.let(messages::ending)
             val status = status
-            return place(step, purpose, throughAccounts, ending, status?.slots?.any { it.current != null } == true, status?.dailyLimit == true, thirdTap)
+            val had = done?.let(messages::hadAccount) ?: status?.slots?.any { it.current != null }
+            return place(step, purpose, throughAccounts, ending, had, status?.dailyLimit == true)
         }
 
     /** The account typed before the PIN is for another account (改成別的帳號), not a first island proof. */
@@ -371,8 +412,21 @@ internal class Model(
     /** The account was typed before the PIN: 你的帳號 is the screen before it. */
     val typedFirst: Boolean get() = fillsFirst(purpose)
 
-    /** What the screen that is up says above itself that the card proof is for (design/copy/app.md, "設定"). */
-    val underWay: UnderWay? get() = underWay(step, purpose, kept?.account, status)
+    /** The card proof is a first island proof of the card: 感應卡片 is its first screen. */
+    val first: Boolean get() = isFirst(purpose)
+
+    /** It is for a new card: the profile may have the link of the old one's island proof. */
+    val newCard: Boolean get() = purpose == Purpose.NewCard
+
+    /** What it was for before 用這張卡取得島民證明 made it a new card's: 上一步 of its confirmation goes back to that. */
+    private var cameFor: Purpose? = null
+
+    /** The face the screen that is up says above itself the card proof is for. */
+    val underWay: Purpose.Face? get() = underWay(step, purpose, status)
+
+    /** A step works: the phone does not lock by itself. */
+    var working by mutableStateOf(false)
+        private set
 
     /** What stands in the place of the home screen (design/copy/card-proof.md, "1. 開始之前", app), if anything: nothing of a card proof can be reached from it. */
     val gate: Gate?
@@ -433,19 +487,61 @@ internal class Model(
     var panel by mutableStateOf<CardProof.Tap?>(null)
         private set
 
-    // 感應卡片
     private val senseJson by lazy(senseMotion)
 
-    /** The demonstration of where the card goes, for this visit of the screen: it plays by itself once, and rests when the card is asked for. */
+    /** The demonstration of where the card goes: it plays by itself once as 感應卡片 comes up, and once while a card is waited for. */
     var senseDemo by mutableStateOf<SenseDemoPlayer?>(null)
         private set
 
-    var readItems by mutableStateOf(List(4) { ItemState.NONE })
+    /** A card is at the phone, or was, at the tap under way: until then its screen shows where the card goes. */
+    var cardCame by mutableStateOf(false)
+        private set
+
+    // 感應卡片, the first screen of a first island proof
+    var cardItems by mutableStateOf(List(CARD_ITEMS) { ItemState.NONE })
+        private set
+    var cardBusy by mutableStateOf(false)
+        private set
+    var cardMessage by mutableStateOf<String?>(null)
+        private set
+
+    /** Where the reading stopped, for its request ID and stops.report; null while it did not. */
+    var cardStop by mutableStateOf<PastStop?>(null)
+        private set
+
+    /** The name on the card that was read and passed, masked; null until one did. */
+    var cardName by mutableStateOf<String?>(null)
+        private set
+
+    /** The settings have 我換了新的自然人憑證, and the card proof is not that: an expired card says to go there. */
+    val newCardInSettings: Boolean get() = kept != null && purpose != Purpose.NewCard
+
+    // 用自然人憑證簽署, and its tap
+    /** What the screen says the card is to sign. */
+    var signs by mutableStateOf<Signs>(Signs.Chosen)
+        private set
+
+    /** What it says an update makes public: only that is sent without a confirmation ([asPublished]). */
+    private var published: Published? = null
+
+    /** The record is made and sent right after the card's state came: an update, the card as the screen said. */
+    private var direct by mutableStateOf(false)
+
+    /** The tap is under way, or what follows it. */
+    val tapRuns: Boolean get() = readBusy || direct
+
+    /** It stopped at a card that has expired: the way on is another card. */
+    var readExpired by mutableStateOf(false)
+        private set
+
+    var tapList by mutableStateOf(TapList.ALL)
+        private set
+    var readItems by mutableStateOf(List(TapList.ALL.size) { ItemState.NONE })
         private set
     var readMessage by mutableStateOf<String?>(null)
         private set
 
-    /** Where 感應卡片 stopped, for its request ID and stops.report. */
+    /** Where the tap stopped, for its request ID and stops.report. */
     var readStop by mutableStateOf<PastStop?>(null)
         private set
     var readButton by mutableStateOf(ReadButton.TAP)
@@ -457,7 +553,6 @@ internal class Model(
     var readSigned by mutableStateOf(false)
         private set
 
-    // 輸入 PIN 碼
     val pin = PinField()
 
     /** The phone's NFC is turned off, said before a PIN is typed: opening the settings leaves the app, and the PIN goes ([left]). */
@@ -634,6 +729,7 @@ internal class Model(
 
     /** Runs a step of [f] off the main thread; [then] and [failed] run on the main thread, unless the card proof is no longer [f]. */
     private fun <T> step(f: CardProof, step: () -> T, then: (T) -> Unit, failed: (Stop) -> Unit) {
+        working = true
         worker.execute {
             val result = try {
                 Result.success(step())
@@ -646,6 +742,7 @@ internal class Model(
             }
             main.post {
                 if (flow !== f) return@post
+                working = false
                 result.fold(then) { failed(it as Stop) }
             }
         }
@@ -661,8 +758,9 @@ internal class Model(
             main.post {
                 if (flow !== f) return@post
                 val shown = this@Model.panel
+                if (panel != null && panel != CardProof.Tap.WAITING) cardCame = true
                 // "可以拿開卡片了" stays for a moment before the panel closes.
-                if (panel == null && shown == CardProof.Tap.SIGNED) {
+                if (panel == null && (shown == CardProof.Tap.SIGNED || shown == CardProof.Tap.READ)) {
                     main.postDelayed({
                         if (this@Model.panel == shown) {
                             this@Model.panel = null
@@ -702,9 +800,8 @@ internal class Model(
             this.purpose = purpose
             return
         }
-        // The server answered while the settings were still open over it, or a permit ran out on 你的島民證明: from the home screen,
-        // where a start turned away is said.
-        if (step != Step.HOME) cancel()
+        // From the home screen, where a start turned away is said; 換了新的自然人憑證 stays until the server answered.
+        if (step != Step.HOME && step != Step.NEW_CARD) cancel()
         dropAll()
         this.purpose = purpose
         notice = null
@@ -731,41 +828,151 @@ internal class Model(
                 faces = null
                 hangFromHome = false
                 hangDemo = null
-                if (fillsFirst(purpose)) toBefore("") else toPin()
+                begin("")
             },
             { stop ->
                 starting = false
-                if (replacesHome(stop)) return@step
-                // Why is said on the home screen; what was opened over it meanwhile would hide it.
-                if (hangFromHome) backFromHangFromHome()
-                if (facesPage) closeFaces()
-                when {
-                    stop.tooMany -> startTurnedAway = true
-                    stop.code == "server" && stop.values["code"] == "paused" -> paused = true
-                    else -> {
-                        notice = listOfNotNull(
-                            messages.stop(stop, Messages.At.READ) ?: copy.say("common.halted"),
-                            stop.requestId?.let { copy.say("stops.request_id", "request_id" to it) },
-                        ).joinToString("\n")
-                        startsStopped++
-                    }
-                }
-                // The home screen again, where another card proof can begin.
-                opened()
+                notStarted(stop)
             },
         )
     }
 
+    /** A card proof did not begin: the home screen says why, and another can begin there. */
+    private fun notStarted(stop: Stop) {
+        if (replacesHome(stop)) return
+        step = Step.HOME
+        // What was opened over the home screen meanwhile would hide it.
+        if (hangFromHome) backFromHangFromHome()
+        if (facesPage) closeFaces()
+        when {
+            stop.tooMany -> startTurnedAway = true
+            stop.code == "server" && stop.values["code"] == "paused" -> paused = true
+            else -> {
+                notice = listOfNotNull(
+                    messages.stop(stop, Messages.At.READ) ?: copy.say("common.halted"),
+                    stop.requestId?.let { copy.say("stops.request_id", "request_id" to it) },
+                ).joinToString("\n")
+                startsStopped++
+            }
+        }
+        opened()
+    }
+
+    /** The first screen of a card proof, by what it is for. [account]: as it was typed in the one before it. */
+    private fun begin(account: String) {
+        throughAccounts = false
+        when {
+            isFirst(purpose) -> {
+                // Most keep their account with a new card: filled in, and can be changed.
+                fillBefore(account.ifEmpty { if (purpose == Purpose.NewCard) kept?.account ?: "" else "" })
+                toCard()
+            }
+            purpose == Purpose.Switch -> {
+                fillBefore(account)
+                step = Step.ACCOUNTS
+            }
+            else -> toPin()
+        }
+    }
+
+    /** 我換了新的自然人憑證 of the settings: what it means, before its card proof starts. */
+    fun showNewCard() {
+        if (step != Step.HOME || gate != null || starting || kept == null) return
+        step = Step.NEW_CARD
+    }
+
+    // 感應卡片, the first screen of a first island proof -----------------------------------
+
+    /** A card is to be read, no PIN typed yet. */
+    private fun toCard() {
+        senseDemo = SenseDemoPlayer(senseJson)
+        waitForCard()
+        step = Step.CARD
+        checkNfc()
+    }
+
+    private fun waitForCard() {
+        cardItems = items(CARD_ITEMS, 0, false)
+        cardBusy = false
+        cardMessage = null
+        cardStop = null
+        cardName = null
+    }
+
+    /** 開始感應 and 再感應一次: the card is read and checked, without a PIN ([CardProof.readCard]). */
+    fun readFirst() {
+        val f = flow ?: return
+        if (cardBusy || step != Step.CARD || nfcOff) return
+        var doneCount = 0
+        senseDemo = SenseDemoPlayer(senseJson)
+        cardCame = false
+        cardMessage = null
+        cardStop = null
+        cardName = null
+        cardBusy = true
+        cardItems = items(CARD_ITEMS, 0, true)
+        step(
+            f,
+            {
+                f.readCard(events(f) {
+                    doneCount++
+                    cardItems = items(CARD_ITEMS, doneCount, true)
+                })
+            },
+            { name ->
+                cardBusy = false
+                cardItems = items(CARD_ITEMS, CARD_ITEMS, false)
+                cardName = name
+            },
+            { stop ->
+                cardBusy = false
+                when {
+                    replacesHome(stop) -> {}
+                    f.over -> stopped(stop)
+                    // The panel was closed: as before the button, the demonstration at rest.
+                    stop.values["reason"] == CardException.Reason.CANCELLED.name -> {
+                        senseDemo?.stop()
+                        waitForCard()
+                    }
+                    else -> {
+                        cardItems = items(CARD_ITEMS, doneCount, false, halted = true)
+                        cardMessage = said(stop, Messages.At.READ) ?: copy.say("common.halted")
+                        cardStop = PastStop(stop.requestId, Messages.reportable(stop))
+                    }
+                }
+            },
+        )
+    }
+
+    /** 換一張卡片: the one that was read is not the one to sign with. */
+    fun otherCard() {
+        if (step != Step.CARD || cardBusy) return
+        flow?.forgetCard()
+        toCard()
+    }
+
+    /** 下一步 once the card was read: the account. */
+    fun toAccount() {
+        if (step == Step.CARD && !cardBusy && cardName != null) step = Step.ACCOUNTS
+    }
+
+    /** 上一步 of the account typed before the PIN: the card that was read; with none to go back to, the card proof is given up. */
+    fun backFromBefore() {
+        if (first) step = Step.CARD else cancel()
+    }
+
+    /** What is said of a stop before the card signed. A card that expired may have been replaced: the settings have the way on then. */
+    private fun said(stop: Stop, at: Messages.At): String? = messages.stop(stop, at, newCardInSettings)
+
     // The account, before the PIN ------------------------------------------------------
 
-    /** The account is typed first: a first island proof, or another account. The first screen of such a card proof. */
-    private fun toBefore(account: String) {
+    /** The account of a first island proof, or another account, to be typed before the PIN. */
+    private fun fillBefore(account: String) {
         accountsMode = AccountsMode.BEFORE
         fields.clear()
         fields[Platforms.THREADS.platform] = account
         rowMessages.clear()
         listMessage = null
-        step = Step.ACCOUNTS
     }
 
     /** 下一步 of the account typed before the PIN: on to the PIN, or under the field why not. Nothing is asked of the server. */
@@ -799,13 +1006,15 @@ internal class Model(
         pinStop = null
         pinEnded = null
         pinKept = false
+        signs = signsOf(purpose, kept, typed(Platforms.THREADS.platform), thirdTap, taiwanToday().toString())
+        published = (signs as? Signs.Publishes)?.said
         step = Step.PIN
         checkNfc()
     }
 
-    /** Whether the PIN's step says NFC is off, before the tap that needs it: looked at as the step comes up, and as the app is in front again. */
+    /** Whether the screen before a tap says NFC is off, before a PIN is typed: looked at as it comes up, and as the app is in front again. */
     fun checkNfc() {
-        if (step == Step.PIN) nfcOff = !thirdTap && !wiring.card.nfcOn
+        if (step == Step.PIN || step == Step.CARD) nfcOff = !thirdTap && !wiring.card.nfcOn
     }
 
     /** The PIN for one tap, as a card takes it; null when there is none, or one no card takes: what to do about it is under the field, and no panel comes up. */
@@ -830,20 +1039,10 @@ internal class Model(
         return typed
     }
 
-    /** 下一步 of the PIN's step: 感應卡片, with the PIN in its field until the card has signed. */
-    fun pinNext() {
-        if (pinBusy || thirdTap || nfcOff) return
-        (typedPin() ?: return).wipe()
-        pinMessage = null
-        pinStop = null
-        senseDemo = SenseDemoPlayer(senseJson)
-        readItems = items(4, 0, false)
-        readMessage = null
-        readStop = null
-        readButton = ReadButton.TAP
-        readBusy = false
-        readSigned = false
-        step = Step.READ
+    /** The button of 用自然人憑證簽署: the tap, with the PIN in its field until the card has signed. */
+    fun sign() {
+        if (pinBusy || thirdTap || nfcOff || step != Step.PIN) return
+        tapCard()
     }
 
     /**
@@ -866,13 +1065,14 @@ internal class Model(
     }
 
     /**
-     * 重新輸入 PIN 碼, after a stop that ended the card proof: a new one, connected before the PIN is asked for; an account typed before the
-     * PIN is kept. What stops it is said where the button is.
+     * 重新輸入 PIN 碼, after a stop that ended the card proof, and 換一張卡片 of 這是另一張自然人憑證: a new one, connected before its first screen
+     * ([begin]); an account typed before the PIN is kept. What stops it is said where the button is.
      */
     fun pinFromStart() {
         if (pinBusy || readBusy) return
         val account = if (fillsFirst(purpose)) typed(Platforms.THREADS.platform) else ""
         val from = step
+        published = null
         // A new card proof asks the server again: the answer the last one stopped at may have been the reason.
         askConfigAgain()
         val f = newFlow(startConfig)
@@ -887,22 +1087,25 @@ internal class Model(
                 single = null
                 consequence = null
                 signedList = null
-                throughAccounts = true
                 readBusy = false
-                accountsMode = AccountsMode.BEFORE
-                fields.clear()
-                if (fillsFirst(purpose)) fields[Platforms.THREADS.platform] = account
-                if (fillsFirst(purpose) && account.isEmpty()) toBefore("") else toPin()
+                pinBusy = false
+                begin(account)
+                if (purpose == Purpose.Switch && account.isNotEmpty()) toPin()
             },
             { stop ->
                 readBusy = false
                 pinBusy = false
+                // From 這是另一張自然人憑證: it has no place to say why.
+                if (from == Step.ANOTHER_CARD) {
+                    dropAll()
+                    return@step notStarted(stop)
+                }
                 if (replacesHome(stop)) return@step
-                val said = messages.stop(stop, Messages.At.READ) ?: copy.say("common.halted")
+                val said = said(stop, Messages.At.READ) ?: copy.say("common.halted")
                 val past = PastStop(stop.requestId, Messages.reportable(stop))
                 if (from == Step.READ) {
                     readSigned = false
-                    readItems = items(4, 0, false)
+                    readItems = items(tapList.size, 0, false)
                     readMessage = said
                     readStop = past
                     readButton = readButtonAfter(stop, over = true, signed = false)
@@ -915,9 +1118,9 @@ internal class Model(
         )
     }
 
-    // 感應卡片 --------------------------------------------------------------------------
+    // The tap --------------------------------------------------------------------------
 
-    /** "上一步" of 感應卡片: the PIN's step, the PIN in its field, where it can be corrected. Where the card proof is over or the card has signed, from the PIN again. */
+    /** "上一步" of a tap that stopped: the PIN's step, the PIN in its field, where it can be corrected. Where the card proof is over or the card has signed, from the PIN again. */
     fun backFromRead() {
         if (readBusy) return
         when (readButton) {
@@ -949,7 +1152,7 @@ internal class Model(
         val threads = Platforms.THREADS.platform
         val none = Platforms.known.associate { it.platform to "" }
         return when (purpose) {
-            Purpose.Get, Purpose.Switch -> none + (threads to typed(threads))
+            Purpose.Get, Purpose.NewCard, Purpose.Switch -> none + (threads to typed(threads))
             Purpose.Withdraw -> none
             // The account the phone remembers.
             Purpose.Update, is Purpose.Face -> none + (threads to (kept?.account ?: ""))
@@ -957,13 +1160,16 @@ internal class Model(
     }
 
     /**
-     * "感應卡片", and "再感應一次": the tap. The card's certificate is read and checked, then it gets the PIN, and signs the scope string and
-     * the declaration code of the list decided before. What needs the network comes after it, the card gone.
+     * The button of 用自然人憑證簽署, and "再感應一次": the tap. The card's certificate is read and checked, or is the one read before
+     * ([CardProof.readCard]); then it gets the PIN, and signs the scope string and the declaration code of the list decided
+     * before. What needs the network comes after it, the card gone.
      */
     fun tapCard() {
         val f = flow ?: return
         // Pressed twice before the button was shut: one tap.
-        if (readBusy || step != Step.READ) return
+        if (readBusy || (step != Step.READ && step != Step.PIN)) return
+        // The day the screen said has passed: it says the new one, the PIN typed again.
+        if (published?.let { it.date != taiwanToday().toString() } == true) return toPin()
         pinLeft = false
         val typed = typedPin()
         if (typed == null) {
@@ -973,26 +1179,33 @@ internal class Model(
         pinHanded = typed
         val list = listBefore()
         var doneCount = 0
-        // The demonstration rests with the card in place, and does not move by itself again: the panel of the tap is over a still screen.
-        senseDemo?.stop()
+        pinMessage = null
+        pinStop = null
+        senseDemo = SenseDemoPlayer(senseJson)
+        cardCame = false
+        tapList = if (published != null) TapList.PUBLISHES else if (f.cardRead) TapList.SIGNS else TapList.ALL
         readBusy = true
         readSigned = false
         readMessage = null
         readStop = null
-        readItems = items(4, 0, true)
+        readButton = ReadButton.TAP
+        readItems = items(tapList.size, 0, true)
+        step = Step.READ
         // The list the card signs, if it does: read only once the card's state is known, which may be at 再試一次 ([retryCardState]).
         signedList = list.filterValues { it.isNotEmpty() }
         step(
             f,
             {
                 f.signBoth(typed, list, events(f) { item ->
-                    doneCount++
-                    readItems = items(4, doneCount, true)
+                    doneCount = tapList.after(item) ?: doneCount
+                    readItems = items(tapList.size, doneCount, true)
                     if (item == CardProof.Item.CHECK) {
                         // The card has signed: the PIN is the flow's alone, and the signatures' time runs.
                         readSigned = true
                         pin.clear()
                         checkIdle()
+                        // The app was left as the card signed.
+                        if (pinLeft && published != null) giveUpLeft()
                     }
                 })
             },
@@ -1000,7 +1213,7 @@ internal class Model(
         ) { readStopped(it, doneCount) }
     }
 
-    /** 感應卡片 stopped, [doneCount] items of its list done: what it says, and the way on. */
+    /** The tap stopped, or what follows it, [doneCount] items of its list done: what it says, and the way on. */
     private fun readStopped(stop: Stop, doneCount: Int) {
         readBusy = false
         if (pinRefused(stop)) return
@@ -1013,7 +1226,7 @@ internal class Model(
         // the card may have got it and counted a try.
         if (pinLeft && !over && !signed && !typesAgain(stop)) return toPin()
         if (over || signed) pin.clear()
-        val said = messages.stop(stop, Messages.At.READ)
+        val said = said(stop, Messages.At.READ)
         val past = PastStop(stop.requestId, Messages.reportable(stop))
         if (!over && typesAgain(stop)) {
             f.pinDone()
@@ -1023,16 +1236,22 @@ internal class Model(
             pinStop = past
             return
         }
+        // The panel was closed: as before the button, the PIN in its field.
+        if (!over && !signed && stop.values["reason"] == CardException.Reason.CANCELLED.name) {
+            step = Step.PIN
+            return checkNfc()
+        }
         readButton = readButtonAfter(stop, over, signed)
-        // As before the button was pressed: the panel was closed, or nothing was asked of the card.
+        // Nothing was asked of the card: no item of the list was begun.
         val untouched = readButton == ReadButton.TAP
-        readItems = items(4, if (untouched) 0 else doneCount, false, halted = !untouched)
-        readMessage = said ?: if (stop.values["reason"] == CardException.Reason.CANCELLED.name) null else copy.say("common.halted")
+        readItems = items(tapList.size, if (untouched) 0 else doneCount, false, halted = !untouched)
+        readMessage = said ?: copy.say("common.halted")
+        readExpired = stop.code == "certificate" && stop.values["problem"] == "expired"
         readStop = past
     }
 
     /**
-     * "感應卡片" of the PIN's step, and "再感應一次": another tap, once the card's state is known and another list was chosen than the one it
+     * The button of the PIN's step, and "再感應一次": another tap, once the card's state is known and another list was chosen than the one it
      * signed, with the PIN typed again, or the one the flow kept.
      */
     fun confirmCard() {
@@ -1085,6 +1304,8 @@ internal class Model(
      * empty, and 感應卡片 goes back to it; a sentence that says the PIN is still there goes too. The card's signatures stay, for their 5 minutes.
      */
     fun left() {
+        // An update has no confirmation: left before its record was handed over, it is not sent.
+        if (published != null && flow?.signed == true && (status == null || direct) && giveUpLeft()) return
         val busy = pinBusy || readBusy
         if (!busy && pin.length == 0 && flow?.pinKept != true) return
         pinLeft = busy
@@ -1102,6 +1323,17 @@ internal class Model(
         }
     }
 
+    /** The app was left before an update was sent: it is over, and the home screen says so. False when the record is on its way. */
+    private fun giveUpLeft(): Boolean {
+        if (flow?.giveUp() != true) return false
+        dropAll()
+        notice = copy.say("app_sign.left")
+        askConfigAgain()
+        step = Step.HOME
+        opened()
+        return true
+    }
+
     /** The PIN is to be typed, and nothing is said of the one before. */
     private fun pinAgain() {
         pinKept = false
@@ -1109,7 +1341,7 @@ internal class Model(
         pinStop = null
     }
 
-    /** 再試一次 of 感應卡片: the card's state asked again, after the server turned it away as too many. Nothing is signed again. */
+    /** 再試一次 after the tap: the card's state asked again, after the server turned it away as too many. Nothing is signed again. */
     fun retryCardState() {
         val f = flow ?: return
         if (readBusy) return
@@ -1118,13 +1350,14 @@ internal class Model(
         readMessage = null
         readStop = null
         readBusy = true
-        readItems = items(4, 3, true)
-        step(f, { f.retryCardState() }, ::cardStateKnown) { readStopped(it, 3) }
+        readItems = items(tapList.size, tapList.checked, true)
+        step(f, { f.retryCardState() }, ::cardStateKnown) { readStopped(it, tapList.checked) }
     }
 
     /**
      * The card signed, and its state is known. What the list it signed does is what was pressed: the confirmation, the PIN
-     * dropped. Otherwise the accounts as the card has them, the PIN the flow's until a list is chosen there.
+     * dropped; of an update, with all as the screen said, the proof and the submission. Otherwise the accounts as the card has
+     * them, the PIN the flow's until a list is chosen there.
      */
     private fun cardStateKnown(signed: CardProof.Signed) {
         // What was typed before the PIN, for the field of the accounts as the card has them.
@@ -1132,9 +1365,22 @@ internal class Model(
         val before = if (fillsFirst(purpose)) typed(threads) else null
         pin.clear()
         readBusy = false
+        if (byAnotherCard(purpose, kept, signed)) {
+            // No tap follows with this PIN, and nothing the screen said is to be sent any more.
+            published = null
+            flow?.pinDone()
+            status = signed.status
+            single = messages.onePlatform(signed.status)
+            step = Step.ANOTHER_CARD
+            return
+        }
         val q = signed.consequence
-        val pressed = q != null && asPressed(purpose, messages.ending(q), q.rows, kept?.account)
-        if (q == null || !pressed || !signed.sameList || signed.status.dailyLimit) return showAccounts(signed.status)
+        val ending = q?.let(messages::ending)
+        val pressed = q != null && ending != null && asPressed(purpose, ending, q.rows, kept?.account)
+        if (q == null || ending == null || !pressed || !signed.sameList || signed.status.dailyLimit) return showAccounts(signed.status)
+        val said = published
+        // Another island proof than the one the screen said, though its account is the same: what the card has, nothing sent.
+        if (said != null && !asPublished(said, signed.status, ending, q)) return showAccounts(signed.status)
         status = signed.status
         single = messages.onePlatform(signed.status)
         // The accounts as the card has them are no screen of this card proof, unless 上一步 of the confirmation makes them one.
@@ -1142,6 +1388,29 @@ internal class Model(
         if (before != null && (accountsMode == AccountsMode.SWITCH || messages.accountsView(signed.status) is Messages.FillView)) fields[threads] = before
         throughAccounts = false
         consequence = q
+        // Said before the card signed, and all of it as said: no confirmation. But after midnight, the new date first.
+        val f = flow
+        if (said == null || f == null || f.signedDate != said.date || q.today != said.date) return toConfirmed()
+        f.pinDone()
+        prepareFaces()
+        direct = true
+        progress(f, 0) { f.declare(it) }
+    }
+
+    /** 用這張卡取得島民證明 of 這是另一張自然人憑證: the confirmation of the list this card signed, and from there as its first island proof. */
+    fun getWithThisCard() {
+        val f = flow ?: return
+        if (step != Step.ANOTHER_CARD || pinBusy) return
+        try {
+            consequence = f.choose(listBefore())
+        } catch (e: Blocked) {
+            return stopped(Stop("state"))
+        } catch (e: Stop) {
+            return stopped(e)
+        }
+        cameFor = purpose
+        purpose = Purpose.NewCard
+        throughAccounts = false
         toConfirmed()
     }
 
@@ -1228,6 +1497,7 @@ internal class Model(
             flow?.cancel()
             flow = null
         }
+        published = null
         this.status = status
         single = messages.onePlatform(status)
         openAccounts(accountsModeOf(purpose, messages.accountsView(status)))
@@ -1380,6 +1650,13 @@ internal class Model(
      */
     fun backToAccounts() {
         consequence = null
+        // To 這是另一張自然人憑證, where this one came from.
+        cameFor?.let {
+            purpose = it
+            cameFor = null
+            step = Step.ANOTHER_CARD
+            return
+        }
         throughAccounts = true
         step = Step.ACCOUNTS
     }
@@ -1405,35 +1682,35 @@ internal class Model(
         progress(f, 1) { f.resubmit() }
     }
 
-    /** Step 5 in progress: [run] on the card proof, the first [from] items of the list done already. */
+    /** The proof and the submission: [run] on the card proof, the first [from] items done already. Of an update ([direct]) they are the last ones of the tap's list. */
     private fun progress(f: CardProof, from: Int, run: (CardProof.Events) -> CardProof.Done) {
         var doneCount = from
         submitTurnedAway = false
-        progressItems = items(2, from, true)
         progressMessage = null
         progressStop = null
         progressButton = ProgressButton.NONE
-        step = Step.PROGRESS
+        val show = { n: Int, running: Boolean ->
+            if (direct) readItems = items(tapList.size, tapList.known + n, running) else progressItems = items(2, n, running)
+        }
+        show(from, true)
+        step = if (direct) Step.READ else Step.PROGRESS
         step(
             f,
             {
                 run(events(f) {
                     doneCount++
-                    progressItems = items(2, doneCount, true)
+                    show(doneCount, true)
                 })
             },
             { done ->
-                progressItems = items(2, 2, false)
+                show(2, false)
                 this.done = done
                 dropAll(keepDone = true)
                 keep(done)
                 onDone(done)
                 hangDemo = HangDemoPlayer(hangTimeline)
                 when {
-                    done.accounts.isNotEmpty() -> {
-                        facesFor(done)
-                        step = Step.FACES
-                    }
+                    done.accounts.isNotEmpty() -> recorded(done)
                     // Nothing else is left to say it: the home screen does not know what step 5 said.
                     done.answer.mismatches.isNotEmpty() -> step = Step.WITHDRAWN
                     // Everything withdrawn: no card, nothing to hang; the home screen is the introduction, and says so.
@@ -1443,6 +1720,9 @@ internal class Model(
             { stop ->
                 if (stop.code == "idle") return@step stopped(stop)
                 if (replacesHome(stop)) return@step
+                // Why is said under the two items alone, as for any other card proof.
+                direct = false
+                step = Step.PROGRESS
                 if (stop.tooMany && stop.values["submitting"] == "true") {
                     // The signatures went into the proof and the PIN is gone: nothing of the card waits now, only the record.
                     submitTurnedAway = true
@@ -1455,7 +1735,45 @@ internal class Model(
         )
     }
 
-    // 你的島民證明 and the page of faces ------------------------------------------------------
+    // After the record: what was recorded, 選一張卡面, 放到 Threads, or the home screen --------------------
+
+    /**
+     * The record is in the proof log, an account is left: the face named before the card proof is chosen now, with the new permit;
+     * then what was recorded, where it is not what the confirmation said, and the way on ([afterRecorded]). Until then the list
+     * of the submission stays on the screen.
+     */
+    private fun recorded(d: CardProof.Done) = facesFor(d) {
+        if (messages.recorded(d).isEmpty()) afterRecorded() else step = Step.RECORDED
+    }
+
+    /**
+     * For a card that had no account before, 選一張卡面; for another account, 放到 Threads 個人檔案; the home screen for the same one,
+     * once the card it puts down is here.
+     */
+    fun afterRecorded() {
+        val d = done ?: return
+        when {
+            !messages.hadAccount(d) -> step = Step.FACES
+            messages.ending(d) == Ending.CHANGED -> step = Step.HANG
+            else -> whenKept { if (done === d) finish() }
+        }
+    }
+
+    /** [then] once the card kept is as the server has it, with its image; after [IMAGE_MS] without it. */
+    private fun whenKept(then: () -> Unit) {
+        var went = false
+        val go = Runnable {
+            if (!went) {
+                went = true
+                then()
+            }
+        }
+        // After everything there is to ask and write of it, which is queued by now.
+        keeper.execute { main.post(go) }
+        main.postDelayed(go, IMAGE_MS)
+    }
+
+    // The faces --------------------------------------------------------------------------------
 
     /** The list of faces and the previews, one after the other, never in the way of a card proof's requests. */
     private val facesWorker = Executors.newSingleThreadExecutor { Thread(it, "faces") }
@@ -1466,20 +1784,17 @@ internal class Model(
     /** The thumbnails of the faces, as many at a time as the row has on the screen. */
     private val thumbnailWorker = Executors.newFixedThreadPool(4) { Thread(it, "thumbnails") }
 
-    /** The cards of the row's faces before one is pressed: a face pressed does not wait for them. */
-    private val rowWorker = Executors.newSingleThreadExecutor { Thread(it, "row") }
-
     private val faceLists = FaceLists(backend, System::currentTimeMillis)
 
     /** Set on the main thread; whether one is still the one on the screen is looked at on others. */
     @Volatile
     private var faceChoice: FaceChoice? = null
 
-    /** What 你的島民證明 and the page of faces show (faces/FaceChoice.kt); null when neither is there. */
+    /** What 選一張卡面 and the page of faces show (faces/FaceChoice.kt); null when neither is there. */
     var faces by mutableStateOf<FacesState?>(null)
         private set
 
-    /** The page of faces is open: over 你的島民證明 (from 看全部), or over the home screen (from 換一張卡面). */
+    /** The page of faces is open over the home screen (換一張卡面). */
     var facesPage by mutableStateOf(false)
         private set
 
@@ -1487,7 +1802,7 @@ internal class Model(
     var facesBusy by mutableStateOf(false)
         private set
 
-    /** 下一步 or 換成這一張 was pressed, or 看全部 with a face of the row not sent yet, and waits until the server has the face picked. */
+    /** 選這張卡面 or 換成這一張 was pressed, and waits until the server has the face picked. */
     var facesGoingOn by mutableStateOf(false)
         private set
 
@@ -1496,16 +1811,11 @@ internal class Model(
     private val thumbnailsAsked = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /**
-     * What 你的島民證明 shows that is the same for every card, the list and the row's thumbnails, asked for with nothing of the
-     * card while the confirmation is read and the proof is computed, so that it is here by then (#880).
+     * What 選一張卡面 shows that is the same for every card, the list and the thumbnails of its first page, asked for with nothing
+     * of the card while the confirmation is read and the proof is computed, so that it is here by then (#880).
      */
     private fun prepareFaces() = facesWorker.execute {
-        for (f in faceLists.get()?.row.orEmpty()) thumbnail(f.thumbnail)
-    }
-
-    /** The cards of the row's faces, once 你的島民證明 is there and has its card (FaceChoice.previewRow). */
-    private fun previewRow(c: FaceChoice) = rowWorker.execute {
-        c.previewRow(wanted = { faceChoice === c }) { main.post { if (faceChoice === c) faces = c.state } }
+        for (f in faceLists.get()?.categories?.firstOrNull()?.faces.orEmpty().take(FIRST_FACES)) thumbnail(f.thumbnail)
     }
 
     /** The card the faces are of: the one of the card proof done, or the one kept on the home screen. */
@@ -1536,11 +1846,11 @@ internal class Model(
     }
 
     /**
-     * 你的島民證明 for the card proof [d] done: its card, the row of faces, and its permit, good until the moment the answer
+     * The faces for the card of the card proof [d] done, with its permit, good until the moment the answer
      * gave, which the phone keeps too ([keep]); with no moment, in memory only, for as long as the card proof's screens are
-     * there and half an hour at most. The face picked before it is chosen now.
+     * there and half an hour at most. The face named before it is chosen now; [then] once it was, or was not.
      */
-    private fun facesFor(d: CardProof.Done) {
+    private fun facesFor(d: CardProof.Done, then: () -> Unit) {
         val same = kept?.takeIf { it.shortId == d.shortId && it.ordinal == d.answer.ordinal }
         val card = d.card
         val keptPermit = keptPermitOf(d)
@@ -1549,10 +1859,9 @@ internal class Model(
         show(c)
         facesPage = false
         val want = (purpose as? Purpose.Face)?.code
-        withFaces(c, busy = want != null, on = choosingWorker, run = {
-            c.list()
-            if (want != null) c.chooseNow(want).card?.let { told(c, it) }
-        })
+        if (want != null) return withFaces(c, busy = true, on = choosingWorker, run = { c.chooseNow(want).card?.let { told(c, it) } }, then = then)
+        withFaces(c, run = { c.list() })
+        then()
     }
 
     /** [c] the choosing on the screen: a preview or a choosing of the one before, still under way, no longer holds the buttons. */
@@ -1562,7 +1871,6 @@ internal class Model(
         limitAsked = false
         facesBusy = false
         facesGoingOn = false
-        main.removeCallbacks(pressesStopped)
     }
 
     /**
@@ -1582,73 +1890,30 @@ internal class Model(
         }
     }
 
-    /** The presses stopped at a face ([QUIET_MS]): it is sent. */
-    private val pressesStopped = Runnable { sendPicked() }
-
-    /** The face picked, if it is to be chosen, sent now; one picked while it was on its way, once the presses stop. */
-    private fun sendPicked() {
-        main.removeCallbacks(pressesStopped)
-        val c = faceChoice ?: return
-        withFaces(c, on = choosingWorker, run = { c.send().card?.let { told(c, it) } }) {
-            if (c.state.picked != null && !c.state.previewOnly && !facesBusy) sendWhenStopped()
-            askLimitOnce(c)
-        }
-    }
-
-    private fun sendWhenStopped() {
-        main.removeCallbacks(pressesStopped)
-        main.postDelayed(pressesStopped, QUIET_MS)
-    }
-
-    /** The app is not in front any more: the face picked is sent now, not once the presses stop. */
-    fun facesLeft() {
-        if (faceChoice?.pending == true && !facesBusy) sendPicked()
-    }
-
-    /**
-     * A face pressed, the card shown with it: of the row, it is the one chosen (#879); on the page of faces it is only
-     * previewed, and its button is the one that chooses ([useFace], #1001).
-     */
+    /** A face pressed, the card shown with it: only previewed, the button is the one that chooses ([useFace], [useFirstFace]; #1001). */
     fun pickFace(code: String) {
         val c = faceChoice ?: return
         if (facesBusy) return
-        c.pick(code, onPage = facesPage)
+        c.pick(code, keeps = facesPage)
         faces = c.state
         askLimitOnce(c)
-        main.removeCallbacks(pressesStopped)
         // Of the face chosen already too, when its preview did not come.
         withFaces(c, run = { c.preview(code) })
-        if (c.state.picked != null && !c.state.previewOnly) sendWhenStopped()
-    }
-
-    /** 下一步 of 你的島民證明: once the server has the face picked, [afterFaces]; nothing picked, nothing sent. */
-    fun facesNext() {
-        val c = faceChoice ?: return
-        if (facesBusy || step != Step.FACES) return
-        if (c.settled) return afterFaces()
-        settleFace(c) { afterFaces() }
-    }
-
-    /** With an account new or changed, the link on the profile; otherwise the card proof is over (#736, 定了的, 12). */
-    private fun afterFaces() {
-        val d = done ?: return
-        if (messages.ending(d) == Ending.HANG) step = Step.HANG else finish()
     }
 
     /**
-     * 看全部, 換一張卡面: the page of faces over 你的島民證明. A face of the row not sent yet is sent first: the one 使用中 there is
-     * the server's (#1001). Without a permit still good, the day's limit is asked of the server once, as from the home
-     * screen (#736, 定了的, 23).
+     * 選這張卡面: the face previewed is sent, and once the server has it, on to 放到 Threads 個人檔案; with the card's own, on at once. Not
+     * chosen, the screen stays and says why, the card its own again: pressed again, on with that.
      */
-    fun openFaces() {
+    fun useFirstFace() {
         val c = faceChoice ?: return
-        if (facesBusy) return
-        facesPage = true
-        c.opened()
-        if (c.pending) settleFace(c) {}
-        // One after the other, so that the faces do not wait for the limit to be answered.
-        if (c.state.list == null) withFaces(c, run = { c.list() })
-        askLimitOnce(c)
+        if (facesBusy || step != Step.FACES) return
+        if (c.state.picked == null) {
+            step = Step.HANG
+            return
+        }
+        c.use()
+        settleFace(c) { step = Step.HANG }
     }
 
     /**
@@ -1684,27 +1949,32 @@ internal class Model(
         askLimitOnce(c)
     }
 
-    /**
-     * 上一步 of the page of faces, and the system's back: 你的島民證明 or the home screen again, the card as it was, the face
-     * previewed let go of (#1001). Not while one is being chosen: the screen left for would show the face before.
-     */
+    /** 上一步 of the page of faces, and the system's back: the home screen again, the card as it was. Not while one is being chosen: the home screen would show the face before. */
     fun closeFaces() {
-        if (facesBusy) return
+        if (facesBusy || !facesPage) return
         facesPage = false
         val c = faceChoice
-        if (step != Step.HOME) {
-            c?.letGo()
-            faces = c?.state
-            return
-        }
         show(null)
         // The server has not said which face the card has since a choosing failed: the home screen shows what it says now.
         if (c?.settled == false) refreshKept()
     }
 
+    /** The server has the face chosen on the page of faces: the home screen, and the card put down with it. */
+    private fun faceChosen(c: FaceChoice) {
+        facesBusy = true
+        facesGoingOn = true
+        whenKept {
+            if (faceChoice !== c) return@whenKept
+            facesBusy = false
+            closeFaces()
+            // As every other day: nothing was just finished but the face.
+            finished = null
+            cardLands = true
+        }
+    }
+
     /** The face picked sent, and waited for with the buttons held ([FaceChoice.settle]); [then] once the server has it. Not chosen, the screen stays and says why. */
     private fun settleFace(c: FaceChoice, then: () -> Unit) {
-        main.removeCallbacks(pressesStopped)
         facesGoingOn = true
         val before = c.failures
         var settled = false
@@ -1726,13 +1996,13 @@ internal class Model(
         if (facesBusy) return
         if (chooses) {
             c.use()
-            return settleFace(c) { closeFaces() }
+            return settleFace(c) { faceChosen(c) }
         }
         val view = facesPageView(copy, s, System.currentTimeMillis(), paused)
         if (!view.enabled) return
         val wanted = s.list?.face(picked).let { Purpose.Face(picked, it?.name ?: "", it?.thumbnail) }
         if (c.settled) return start(wanted)
-        // The server has not said which face the card has since the last one failed: asked before 你的島民證明 is left, as 下一步 does.
+        // The server has not said which face the card has since the last one failed: asked before the page is left.
         settleFace(c) { start(wanted) }
     }
 
@@ -1808,8 +2078,6 @@ internal class Model(
                     c.startsFrom(it.face)
                     faces = c.state
                 }
-                // No row to press where the card had an account before (#1002).
-                if (done?.let(messages::hadAccount) == false) previewRow(c)
             }
         }
     }
@@ -1890,10 +2158,15 @@ internal class Model(
         val d = done ?: return
         val said = if (d.accounts.isEmpty()) messages.withdrawn(single) else emptyList()
         val did = messages.finished(d)
+        val others = messages.othersOnHome(d)
+        val c = faceChoice
         cancel()
         withdrawn = said
-        finished = did?.let { JustFinished(it, taiwanToday()) }
+        finished = did?.let { JustFinished(it, taiwanToday(), others) }
         cardLands = did != null
+        // The face the card proof was for.
+        if (c?.state?.failed == Failed.NotChanged) notice = copy.say("app_faces.not_changed")
+        if (c?.settled == false) refreshKept()
     }
 
     /**
@@ -1976,8 +2249,13 @@ internal class Model(
     private fun dropAll(keepDone: Boolean = false) {
         flow?.cancel()
         flow = null
+        working = false
         panel = null
         senseDemo = null
+        cardBusy = false
+        cardName = null
+        published = null
+        cameFor = null
         pin.clear()
         pinBusy = false
         pinMessage = null
@@ -1996,12 +2274,10 @@ internal class Model(
         consequence = null
         signedList = null
         if (!keepDone) {
-            faceChoice = null
-            faces = null
+            direct = false
+            throughAccounts = false
+            show(null)
             facesPage = false
-            facesBusy = false
-            facesGoingOn = false
-            main.removeCallbacks(pressesStopped)
             done = null
             single = null
             hangDemo = null
@@ -2015,8 +2291,14 @@ internal class Model(
          */
         const val PERMIT_MS = 29 * 60_000L
 
-        /** How long the presses must have stopped before the face is sent, as on the web: of the 30 requests a minute `card-face` takes (worker/wrangler.jsonc, the limits). */
-        const val QUIET_MS = 2_000L
+        /** How long the home screen waits for the image of the card it puts down. */
+        const val IMAGE_MS = 2_000L
+
+        /** The items of 感應卡片: read, checked, not revoked. */
+        const val CARD_ITEMS = 3
+
+        /** The thumbnails of 選一張卡面 asked for before it is there: about what its first page shows. */
+        const val FIRST_FACES = 12
 
         /** How long the panel says the card can be taken away before it closes. */
         const val PANEL_DONE_MS = 1200L

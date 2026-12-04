@@ -189,6 +189,7 @@ class MainActivity : ComponentActivity() {
                                     model.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) },
                                     // The card proof from the home screen, for what was pressed.
                                     start = { purpose -> reminder.closeSettings(); model.start(purpose) },
+                                    newCard = { reminder.closeSettings(); model.showNewCard() },
                                     forget = { model.forgetKept() },
                                 ),
                             )
@@ -211,17 +212,17 @@ class MainActivity : ComponentActivity() {
                     when (model.step) {
                         // Step 6 shown from the home screen goes back to it; the home screen itself leaves the app.
                         Step.HOME -> if (model.facesPage) model.closeFaces() else if (model.hangFromHome) model.backFromHangFromHome() else finish()
-                        // 你的島民證明 cannot go back either; the page of faces over it goes back to it.
-                        Step.FACES -> if (model.facesPage) model.closeFaces() else finish()
-                        // Nor can what comes after it: step 5 has submitted.
-                        Step.HANG, Step.WITHDRAWN -> finish()
+                        // The record is sent: no way back from what comes after it.
+                        Step.RECORDED, Step.FACES, Step.HANG, Step.WITHDRAWN -> finish()
+                        // The first screen of its card proof, or not one yet.
+                        Step.CARD, Step.NEW_CARD, Step.ANOTHER_CARD -> model.cancel()
                         Step.READ -> model.backFromRead()
                         Step.PIN -> model.backFromPin()
                         Step.CONFIRM -> model.backToAccounts()
                         // The whole step 6 shown from step 4's 今天已經到了一天的上限: back to it, as its 上一步. Otherwise no way back
                         // but "取消" (or 回到開頭 on that screen).
                         // The account typed before the PIN is the first screen: back to the home screen.
-                        Step.ACCOUNTS -> if (model.hangFromLimit) model.backFromHangFromLimit() else if (model.accountsMode == AccountsMode.BEFORE) model.cancel()
+                        Step.ACCOUNTS -> if (model.hangFromLimit) model.backFromHangFromLimit() else if (model.accountsMode == AccountsMode.BEFORE) model.backFromBefore()
                         Step.PROGRESS -> {}
                     }
                 }
@@ -254,7 +255,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         wiring(applicationContext).front?.paused(this)
-        model(applicationContext).facesLeft()
         super.onPause()
     }
 

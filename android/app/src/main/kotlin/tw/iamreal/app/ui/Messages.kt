@@ -23,8 +23,11 @@ internal class Messages(private val c: Copy) {
      */
     enum class At { READ, PIN, AGAIN, DECLARE }
 
-    /** The sentence for a stop, or null where the copy has none for the app. */
-    fun stop(stop: Stop, at: At): String? = when (stop.code) {
+    /**
+     * The sentence for a stop, or null where the copy has none for the app. [newCardInSettings]: the settings have 我換了新的自然人憑證,
+     * and what is going on is not that: an expired card says to go there.
+     */
+    fun stop(stop: Stop, at: At, newCardInSettings: Boolean = false): String? = when (stop.code) {
         "card" -> when (stop.values["reason"]) {
             // Android's own sentences where a card is looked for on the phone's back: moving it is how it is found, and it is kept
             // still only once the screen says it is being read (design/copy/card-proof.md, the rule for Android, "app：感應的面板").
@@ -39,8 +42,7 @@ internal class Messages(private val c: Copy) {
             // A PIN the card refused is said on the home screen ([pinRefused]).
             CardException.Reason.PIN_INCORRECT.name -> null
             CardException.Reason.LOCKED.name -> c.say("stops.card_locked")
-            // The sentence of 感應卡片 names its button; at another tap it is made again once NFC is back on.
-            CardException.Reason.NFC_OFF.name -> if (at == At.READ) c.say("app_stops.nfc_off") else c.say("app_stops.nfc_off_tap")
+            CardException.Reason.NFC_OFF.name -> c.say("app_stops.nfc_off_tap")
             CardException.Reason.CHANNEL.name -> c.say("app_stops.channel")
             CardException.Reason.FIRST_GENERATION.name -> c.say("app_stops.first_generation")
             // Cancelling a panel says nothing, but that of another tap.
@@ -49,7 +51,7 @@ internal class Messages(private val c: Copy) {
         }
         "other_card" -> if (at == At.AGAIN) c.say("app_stops.other_card_declare") else c.say("app_stops.other_card")
         "certificate" -> when (stop.values["problem"]) {
-            "expired" -> stop.values["date"]?.let { c.say("stops.expired", "expiry_date" to it) }
+            "expired" -> stop.values["date"]?.let { c.say("stops.expired", "expiry_date" to it) + if (newCardInSettings) "\n" + c.say("app_new_card.expired") else "" }
             "not_yet_valid" -> stop.values["date"]?.let { c.say("stops.not_yet_valid", "valid_from" to it) }
             "not_citizen_primary" -> c.say("stops.not_citizen_primary")
             "unsupported_format" -> c.say("stops.unsupported_format")
@@ -209,21 +211,21 @@ internal class Messages(private val c: Copy) {
     /** The account typed before the PIN ("你的帳號（輸入 PIN 之前）"): nothing of the card's state, which is not known yet. */
     class BeforeView(
         val title: String,
-        /** accounts.fill_one_single of a first island proof; none for another account. */
+        /** accounts.fill_one_single of a first island proof; for another account, the one now (app_sign.switch_now). */
         val lead: String?,
-        /** accounts.switch above the field, for another account. */
+        /** accounts.switch above the field, for another account when the one now is not known. */
         val heading: String?,
         val row: AccountRow,
         val notes: List<String>,
     )
 
-    /** [switch]: opened for another account (改成別的帳號); otherwise for a first island proof. */
-    fun beforeView(switch: Boolean): BeforeView {
+    /** [switch]: opened for another account (改成別的帳號) than [now], as the screens write it; otherwise for a first island proof. */
+    fun beforeView(switch: Boolean, now: String?): BeforeView {
         val p = Platforms.THREADS
         return BeforeView(
             title = accountsTitle(p.name),
-            lead = if (switch) null else c.say("accounts.fill_one_single", "platform" to p.name),
-            heading = if (switch) c.say("accounts.switch") else null,
+            lead = if (switch) now?.let { c.say("app_sign.switch_now", "account" to it) } else c.say("accounts.fill_one_single", "platform" to p.name),
+            heading = if (switch && now == null) c.say("accounts.switch") else null,
             row = AccountRow(p.platform, p.name, p.prefix, "", editable = true, lines = emptyList()),
             notes = listOf(previewNote(p.name, counted = false)) + if (switch) listOf(c.say("app_accounts.switches_later")) else emptyList(),
         )
@@ -381,29 +383,67 @@ internal class Messages(private val c: Copy) {
 
     private fun allUnchanged(rows: List<Triple<String, String, String?>>): Boolean = rows.all { (kind, username, current) -> kind == "refresh" && current == username }
 
-    /** One of the points under step 5's list; `strong`: the words of it in bold ink (confirm.cannot_delete). */
-    class ConfirmPoint(val text: String, val strong: String?)
+    /** One of the notes under what is signed or made public; `strong`: the words of it in bold ink (app_sign.cannot_delete). */
+    class Note(val text: String, val strong: String? = null)
 
-    /**
-     * One platform: the sentence the card's page will show, printed as it is (confirm.sentence; confirm.withdrawn for
-     * the account withdrawn), the date and short ID under it (confirm.dated), and confirm.unchanged when nothing but the
-     * date changes.
-     */
-    class Printed(val sentence: String, val dated: String, val unchanged: String?)
+    /** What is known of a record besides its sentence. */
+    class Fact(val label: String, val value: String)
 
-    /** What step 5 says around the list ("5. 確認"). The same choices as confirmView of web/src/ui/messages.ts. */
+    /** In the frame: the [sentence], as the island proof has it, the [account] on a line of its own under it, and the [facts]. */
+    class Framed(val sentence: String, val account: String, val facts: List<Fact> = emptyList())
+
+    private fun facts(date: String, today: Boolean, shortId: String) = listOf(
+        Fact(c.say("app_sign.date"), if (today) c.say("app_sign.date_today", "date" to date) else date),
+        Fact(c.say("confirm.short_id_label"), c.say("confirm.short_id", "short_id" to shortId)),
+    )
+
+    private val platform = "platform" to Platforms.THREADS.name
+    private val sentence get() = c.say("app_sign.sentence", platform)
+    private val withdraws get() = c.say("app_sign.withdraw", platform)
+
+    /** What 用自然人憑證簽署 says around the PIN. [framed] null: the accounts as the card has them said it. */
+    class SignView(
+        val intro: String?,
+        val framed: Framed?,
+        val notes: List<Note>,
+        /** The line that leads to 隱私權說明, where the signing makes it public; `{privacy_statement}` is the link. */
+        val agree: String?,
+        val button: String,
+    )
+
+    fun signView(signs: Signs): SignView {
+        val sign = c.say("app_sign.button_sign")
+        return when (signs) {
+            Signs.Chosen -> SignView(null, null, emptyList(), null, sign)
+            is Signs.Declares -> SignView(c.say("app_sign.intro_sign"), Framed(sentence, signs.account), emptyList(), null, sign)
+            is Signs.Withdraws -> SignView(c.say("app_sign.intro_sign"), Framed(withdraws, signs.account), emptyList(), null, sign)
+            is Signs.Publishes -> {
+                val cannotDelete = c.say("app_sign.cannot_delete")
+                SignView(
+                    c.say("app_sign.intro_publish"),
+                    Framed(sentence, signs.account, facts(signs.said.date, today = true, signs.said.shortId)),
+                    listOf(Note(c.say("app_sign.private")), Note(cannotDelete, cannotDelete)),
+                    c.say("app_sign.agree_sign"),
+                    c.say("app_sign.button_publish"),
+                )
+            }
+        }
+    }
+
+    /** What the confirmation says ("5. 確認"). */
     class ConfirmView(
+        val title: String,
         val intro: String,
-        /** One platform: the sentence printed in place of the list (no rows, no 日期 or 島民編號); null with several. */
-        val printed: Printed?,
-        /** One platform, a switch: confirm.linked and what it uses up, joined as card-proof.md writes them, as plain to see as the sentence, above the points. */
-        val linked: String?,
+        /** One platform: the sentence the record makes public, or the account withdrawn, with the date and the short ID; null with several: the list. */
+        val framed: Framed?,
         /** confirm.withdraw_stays: several platforms, an account withdrawn, the list not empty. */
         val withdrawStays: String?,
         /** confirm.listed_together: several platforms, the list not empty. */
         val listedTogether: String?,
-        val points: List<ConfirmPoint>,
-        /** By what this card proof does: the same words as the button of step 4 that led here. */
+        /** First what this one does, then what is so of every record. */
+        val notes: List<Note>,
+        /** The line that leads to 隱私權說明; `{privacy_statement}` is the link. */
+        val agree: String,
         val button: String,
     )
 
@@ -411,43 +451,46 @@ internal class Messages(private val c: Copy) {
         val single = onePlatform(status)
         val empty = q.accounts.isEmpty()
         val unchanged = allUnchanged(shown(q.rows))
-        val cannotDelete = c.say("confirm.cannot_delete")
-        val points = if (empty) {
-            listOf(ConfirmPoint(c.say("confirm.stays_withdraw", "cannot_delete" to cannotDelete), cannotDelete), ConfirmPoint(c.say("confirm.private"), null))
-        } else {
-            listOf(ConfirmPoint(c.say("confirm.stays", "cannot_delete" to cannotDelete), cannotDelete), ConfirmPoint(c.say("confirm.private"), null))
-        }
+        val title = c.say(if (empty) "app_sign.confirm_title_withdraw" else "app_sign.confirm_title")
+        val agree = c.say(if (empty) "app_sign.agree_withdraw" else "app_sign.agree_publish")
+        val cannotDelete = c.say("app_sign.cannot_delete")
+        val notes = listOf(Note(c.say("app_sign.private")), Note(c.say(if (empty) "app_sign.withdraw_kept" else "app_sign.kept_forever", "cannot_delete" to cannotDelete), cannotDelete))
         val only = if (single != null && q.rows.size == 1) q.rows[0] else null
         if (only != null) {
             val account = Platforms.handle(only.platform, only.username)
-            val linked = switchSentence(only)?.let { c.say("confirm.linked", "previous" to Platforms.handle(only.platform, only.previous ?: ""), "account" to account) + it }
+            // A switch: what anyone can tell afterwards, and what it uses up. A withdrawal: the account's search finds the card no more.
+            val does = when {
+                empty -> listOf(Note(c.say("app_sign.withdraw_search", "account" to account)))
+                only.kind == "switch" -> listOf(Note(c.say("confirm.linked", "previous" to Platforms.handle(only.platform, only.previous ?: ""), "account" to account) + switchSentence(only)))
+                else -> emptyList()
+            }
             return ConfirmView(
-                intro = if (empty) c.say("confirm.intro_withdraw_all") else c.say("confirm.intro_sentence"),
-                printed = Printed(
-                    sentence = c.say(if (empty) "confirm.withdrawn" else "confirm.sentence", "platform" to single!!, "account" to account),
-                    dated = c.say("confirm.dated", "date" to q.today, "short_id" to status.shortId),
-                    unchanged = if (!empty && unchanged) c.say("confirm.unchanged") else null,
+                title = title,
+                intro = c.say(if (empty) "confirm.intro_withdraw_all" else "app_sign.confirm_intro"),
+                framed = Framed(
+                    if (empty) withdraws else c.say("app_sign.sentence", "platform" to single!!),
+                    account,
+                    facts(q.today, today = !empty && unchanged, status.shortId),
                 ),
-                linked = linked,
                 withdrawStays = null,
                 listedTogether = null,
-                // What a withdrawal does, before what it does not: the account's search finds the card no more.
-                points = if (empty) listOf(ConfirmPoint(c.say("confirm.withdraw_search", "account" to account), null)) + points else points,
+                notes = does + notes,
+                agree = agree,
                 button = when {
                     empty -> c.say("confirm.button_withdraw", "account" to account)
-                    unchanged -> c.say("confirm.button_refresh")
                     only.kind == "switch" -> c.say("confirm.button_switch", "account" to account)
-                    else -> c.say("confirm.button_get")
+                    else -> c.say("app_sign.button_publish_proof")
                 },
             )
         }
         return ConfirmView(
+            title = title,
             intro = if (empty) c.say("confirm.intro_withdraw_all") else c.say("confirm.intro"),
-            printed = null,
-            linked = null,
+            framed = null,
             withdrawStays = if (!empty && q.rows.any { it.kind == "withdraw" }) c.say("confirm.withdraw_stays") else null,
             listedTogether = if (!empty) c.say("confirm.listed_together") else null,
-            points = points,
+            notes = notes,
+            agree = agree,
             button = when {
                 empty -> c.say("confirm.button_withdraw_all")
                 unchanged -> c.say("confirm.button_refresh")
@@ -460,9 +503,9 @@ internal class Messages(private val c: Copy) {
 
     /** Where a card proof ends: the link goes on a profile only when an account is new or changed (a withdrawal too). The same rule as web/src/ui/messages.ts's. */
     private fun ending(accounts: List<Pair<String, String>>, rows: List<Triple<String, String, String?>>): Ending = when {
-        accounts.isEmpty() -> Ending.CONFIRM
-        allUnchanged(rows) -> Ending.FACES
-        else -> Ending.HANG
+        accounts.isEmpty() -> Ending.WITHDRAWN
+        allUnchanged(rows) -> Ending.UNCHANGED
+        else -> Ending.CHANGED
     }
 
     private fun shown(rows: List<CardProof.Row>) = rows.map { Triple(it.kind, it.username, it.current) }
@@ -481,17 +524,26 @@ internal class Messages(private val c: Copy) {
      * same account again; or another in its place. Null when no account is left.
      */
     fun finished(d: CardProof.Done): Finished? = when (ending(d)) {
-        Ending.CONFIRM -> null
-        Ending.FACES -> Finished.UPDATED
-        Ending.HANG -> if (hadAccount(d)) Finished.SWITCHED else Finished.GOT
+        Ending.WITHDRAWN -> null
+        Ending.UNCHANGED -> Finished.UPDATED
+        Ending.CHANGED -> if (hadAccount(d)) Finished.SWITCHED else Finished.GOT
     }
 
     /**
-     * The card declared an account before this record (更新, 改成別的帳號): 你的島民證明 has no row of faces then (#1002). By the
-     * card's state as step 5 had it: what the server recorded does not tell an update from the same account again after 停用,
+     * The card declared an account before this record (更新, 改成別的帳號): it has a face, and is not asked for one (#1002). By the
+     * card's state as the confirmation had it: what the server recorded does not tell an update from the same account again after 停用,
      * both `refresh` (spec/record-rules.md).
      */
     fun hadAccount(d: CardProof.Done): Boolean = d.expected.any { it.current != null }
+
+    /**
+     * Before the way goes on: that what the server recorded is not what the confirmation said, or cannot be read. Empty: nothing to say.
+     */
+    fun recorded(d: CardProof.Done): List<String> = done(d, null).let { listOfNotNull(it.mismatch, it.kindsUnreadable) }
+
+    /** The other cards that declare the account, on the home screen after an update: no 放到 Threads 個人檔案 says it. */
+    fun othersOnHome(d: CardProof.Done): List<String> =
+        if (hadAccount(d) && ending(d) == Ending.UNCHANGED) done(d, null).otherCards else emptyList()
 
     /** Above the home screen once everything was withdrawn: that it was, and that the link on the profile can be taken down. */
     fun withdrawn(single: String?): List<String> =
@@ -582,8 +634,10 @@ internal class Messages(private val c: Copy) {
         val profiles: List<OpensProfile>,
         /** The line under the demonstration, for each of its parts: the two buttons, the four steps, the result. */
         val demoLines: List<String>,
-        /** The rare cases, under step 6's demonstration, or on 你的島民證明 where there is no step 6: a withdrawn account's link (the list not empty), the other cards that declare an account. */
+        /** The rare cases, under step 6's demonstration: a withdrawn account's link (the list not empty), and [otherCards]. */
         val notes: List<String>,
+        /** A sentence for each account that another card declares too. */
+        val otherCards: List<String>,
         /** done.mismatch, above everything: what the server recorded differs from what step 5 said. */
         val mismatch: String?,
         /** The record as the server says it recorded it: only where that differs from what step 5 said. */
@@ -628,6 +682,7 @@ internal class Messages(private val c: Copy) {
             }
             rows.sortBy { it.platform }
         }
+        val others = (kinds ?: emptyList()).filter { it.kind != "withdraw" && (it.accountCards ?: 0) > 1 }.map { c.say("done.other_cards", "account" to account(it.platform, it.username)) }
         val withdrew = kinds?.any { it.kind == "withdraw" } ?: d.expected.any { it.kind == "withdraw" }
         return DoneView(
             hangTitle = hangTitle(single),
@@ -636,7 +691,8 @@ internal class Messages(private val c: Copy) {
             demoLines = demoLines(),
             notes = listOfNotNull(
                 if (withdrew && !withdrawAll) c.say("done.withdrawn_link") else null,
-            ) + (kinds ?: emptyList()).filter { it.kind != "withdraw" && (it.accountCards ?: 0) > 1 }.map { c.say("done.other_cards", "account" to account(it.platform, it.username)) },
+            ) + others,
+            otherCards = others,
             mismatch = if (mismatched) c.say("done.mismatch") else null,
             showRecord = mismatched,
             record = if (kinds == null) null else if (withdrawAll) c.say("done.record_withdraw_all") else if (single != null) c.say("done.record_single") else c.say("done.record_list"),
