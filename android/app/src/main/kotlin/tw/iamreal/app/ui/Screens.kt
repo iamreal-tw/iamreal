@@ -334,7 +334,13 @@ private fun FirstCard(m: Model, outside: Outside) {
     if (m.cardBusy) return
     val name = m.cardName
     if (name == null) {
-        Actions { Button(c.say("app_read.tap_again"), wide, primary = true) { m.readFirst() } }
+        // Turned off in the shade of the notifications since: no card can be read until it is on.
+        val off = c.say("app_stops.nfc_off")
+        if (m.nfcOff && m.cardMessage != off) Problem(off)
+        Actions {
+            if (m.nfcOff) Button(c.say("app_read.nfc_settings"), wide, primary = true) { outside.nfcSettings() }
+            else Button(c.say("app_read.tap_again"), wide, primary = true) { m.readFirst() }
+        }
     } else {
         Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Subhead(c.say("pin.card_read"))
@@ -918,7 +924,8 @@ private fun RecordedOtherwise(m: Model) {
     view.mismatch?.let { Problem(it, Modifier.testTag("done-mismatch")) }
     view.kindsUnreadable?.let { Body(it) }
     Recorded(c, d, view)
-    Actions { Button(c.say("common.next"), Modifier.fillMaxWidth(), primary = true) { m.afterRecorded() } }
+    // The home screen waits for the card it puts down, as after 完成.
+    Actions { Button(c.say(if (m.finishing) "common.working" else "common.next"), Modifier.fillMaxWidth(), primary = true, enabled = !m.finishing) { m.afterRecorded() } }
 }
 
 /** The panel of a tap, from the bottom of the screen (design/copy/card-proof.md, "app：感應的面板"). */

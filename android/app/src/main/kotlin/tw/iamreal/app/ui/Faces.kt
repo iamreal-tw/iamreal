@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -58,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -129,7 +132,12 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
     val first = m.step == Step.FACES
     val v = if (first) firstFaceView(m.copy, s) else facesPageView(m.copy, s, System.currentTimeMillis(), m.paused)
     val across = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().padding(top = 12.dp, bottom = 12.dp).testTag("faces-page"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // What the card and the list have together, whatever each has of it.
+    var page by remember { mutableIntStateOf(0) }
+    var card by remember { mutableIntStateOf(0) }
+    var list by remember { mutableIntStateOf(0) }
+    val cardWidth = with(LocalDensity.current) { if (list == 0 && card == 0) PAGE_CARD else pageCard((card + list).toDp(), listHeight(page.toDp(), NAME.toDp())) }
+    Column(Modifier.onSizeChanged { page = it.width }.fillMaxSize().padding(top = 12.dp, bottom = 12.dp).testTag("faces-page"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Type.gutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             top()
             // The title and the step on one line: the faces have the room.
@@ -140,7 +148,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                 }
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.width(PAGE_CARD)) { FacesCard(m, s) }
+                Box(Modifier.width(cardWidth).onSizeChanged { card = it.height }) { FacesCard(m, s) }
                 Credit(v.credit, v.creditLinked, v.creditUrl, outside)
             }
             v.unavailable?.let { Body(it) }
@@ -173,7 +181,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                     }
                 }
             }
-            HorizontalPager(pages, Modifier.weight(1f).fillMaxWidth(), key = { categories[it].code }) { page ->
+            HorizontalPager(pages, Modifier.weight(1f).fillMaxWidth().onSizeChanged { list = it.height }, key = { categories[it].code }) { page ->
                 LazyVerticalGrid(
                     GridCells.Fixed(2),
                     Modifier.fillMaxSize(),
@@ -203,8 +211,20 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
     }
 }
 
-/** How wide the card is on the page of faces (#900, 5). */
+/** How wide the card is on the page of faces (#900, 5), where the list under it has its least height all the same. */
 private val PAGE_CARD = 300.dp
+
+/** The name under a face, as high as its line. */
+private val NAME = 18.sp
+
+/** The least height of the list on a page [width] wide: a line of faces and half of the next. */
+internal fun listHeight(width: Dp, name: Dp): Dp {
+    val tile = (width - Type.gutter * 2 - 10.dp) / 2 * 227f / 360f
+    return tile + 6.dp + name + 10.dp + tile / 2
+}
+
+/** How wide the card is when it and the list have [room] together, and the list needs [least] of it. */
+internal fun pageCard(room: Dp, least: Dp): Dp = ((room - least) * (CARD_IN_IMAGE.width / CARD_IN_IMAGE.height)).coerceIn(80.dp, PAGE_CARD)
 
 /** The line of name and credit under the card; the credit, when it has a link, is the link, opened in the browser (proof-page.md, 署名). */
 @Composable

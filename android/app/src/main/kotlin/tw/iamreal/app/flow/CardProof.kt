@@ -369,6 +369,9 @@ class CardProof(
     var cardRead = false
         private set
 
+    /** The challenge in hand when that card's CRL was asked for; null when there was none. */
+    private var checkedAfter: String? = null
+
     /** The record is with the server, or on its way there: it cannot be called back. */
     @Volatile
     private var handedOver = false
@@ -781,9 +784,17 @@ class CardProof(
             takeAsked()
             live()
             checkRevocation(config)
-            keep { cardRead = true }
+            keep {
+                cardRead = true
+                checkedAfter = held?.challenge
+            }
             events.done(Item.CRL)
         } catch (e: Stop) {
+            // A phone without NFC reads no other card either: the card proof is over.
+            if (e.values["reason"] == CardException.Reason.NO_NFC.name) {
+                reading = false
+                fail(e)
+            }
             forgetCard()
             throw e
         } finally {
@@ -887,8 +898,9 @@ class CardProof(
         }
         events.done(Item.CARD)
         events.done(Item.CHECK)
-        // A card that was read passed these before the PIN was typed.
-        if (!cardRead) checkRevocation(config)
+        // A card that was read passed these before the PIN was typed. The CRL's index is asked for after the challenge the card
+        // signs (spec/revocation-tree.md): one asked for since is later than the index of that tap, which the server may take no more.
+        if (!cardRead || checkedAfter != challenge) checkRevocation(config)
         events.done(Item.CRL)
         try {
             checkChallenge(challenge, session)

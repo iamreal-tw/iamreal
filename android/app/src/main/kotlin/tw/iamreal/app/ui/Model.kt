@@ -1083,7 +1083,8 @@ internal class Model(
         askConfigAgain()
         val f = newFlow(startConfig)
         pin.clear()
-        if (from == Step.READ) readBusy = true else pinBusy = true
+        // Not readBusy: no card is asked for, and the screen stays as it is, its buttons shut.
+        pinBusy = true
         step(
             f,
             { f.connect() },
@@ -1128,7 +1129,8 @@ internal class Model(
 
     /** "上一步" of a tap that stopped: the PIN's step, the PIN in its field, where it can be corrected. Where the card proof is over or the card has signed, from the PIN again. */
     fun backFromRead() {
-        if (readBusy) return
+        // An update goes on by itself from the tap to the home screen: its record may be public already.
+        if (tapRuns || pinBusy) return
         when (readButton) {
             ReadButton.HOME -> return cancel()
             ReadButton.PIN_AGAIN, ReadButton.RETRY -> return pinFromStart()
@@ -1174,8 +1176,6 @@ internal class Model(
         val f = flow ?: return
         // Pressed twice before the button was shut: one tap.
         if (readBusy || (step != Step.READ && step != Step.PIN)) return
-        // The day the screen said has passed: it says the new one, the PIN typed again.
-        if (published?.let { it.date != taiwanToday().toString() } == true) return toPin()
         pinLeft = false
         val typed = typedPin()
         if (typed == null) {
@@ -1311,7 +1311,8 @@ internal class Model(
      */
     fun left() {
         // An update has no confirmation: left before its record was handed over, it is not sent.
-        if (published != null && flow?.signed == true && (status == null || direct) && giveUpLeft()) return
+        // [direct] by itself: the proof made, the flow has dropped the signatures, and the record is not handed over yet.
+        if (published != null && (direct || (flow?.signed == true && (status == null || step == Step.CONFIRM))) && giveUpLeft()) return
         val busy = pinBusy || readBusy
         if (!busy && pin.length == 0 && flow?.pinKept != true) return
         pinLeft = busy
@@ -1763,7 +1764,11 @@ internal class Model(
         when {
             !messages.hadAccount(d) -> step = Step.FACES
             messages.ending(d) == Ending.CHANGED -> step = Step.HANG
-            else -> whenPictureHere { if (done === d) finish() }
+            finishing -> {}
+            else -> {
+                finishing = true
+                whenPictureHere { if (done === d) finish() }
+            }
         }
     }
 
@@ -1889,8 +1894,13 @@ internal class Model(
         keptChanged()
         // Not after what the card proof asked of the card with the face before.
         imager.execute {
-            if (now.face?.name?.isEmpty() == true) keptProofs.refresh() else keptProofs.fillImage()
+            // The image first: the home screen waits for it, not for the name.
+            keptProofs.fillImage()
             keptChanged()
+            if (now.face?.name?.isEmpty() == true) {
+                keptProofs.refresh()
+                keptChanged()
+            }
         }
     }
 
@@ -2058,6 +2068,7 @@ internal class Model(
     /** Not on the main thread: the image is decoded here, so that the screen has it whole from its first frame. */
     private fun keptChanged() {
         val png = keptProofs.imageNow
+        if (png == null) decoded = null
         val picture = png?.let { decoded?.takeIf { (of, _) -> of === png }?.second ?: BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
         if (png != null && picture != null) decoded = png to picture
         main.post { keptIs(png, picture) }
@@ -2135,6 +2146,7 @@ internal class Model(
         onForgotten()
         keptImage = null
         keptPicture = null
+        decoded = null
         hangFromHome = false
         // Nor what the page of faces has, and the permit to change its face, in memory.
         show(null)
@@ -2192,7 +2204,8 @@ internal class Model(
         cancel()
         withdrawn = said
         finished = did?.let { JustFinished(it, taiwanToday(), others) }
-        cardLands = did != null && keptPicture != null
+        // The server has not said which face the card has since a choosing failed: the one kept may be the one before.
+        cardLands = did != null && keptPicture != null && c?.settled != false
         // The face the card proof was for.
         if (c?.state?.failed == Failed.NotChanged) notice = copy.say("app_faces.not_changed")
         if (c?.settled == false) refreshKept()
@@ -2206,6 +2219,8 @@ internal class Model(
     fun finishHanging() {
         val d = done ?: return
         if (finishing) return
+        // Which card it is now is asked after it ([finish]).
+        if (faceChoice?.settled == false) return finish()
         finishing = true
         whenPictureHere { if (done === d) finish() }
     }
