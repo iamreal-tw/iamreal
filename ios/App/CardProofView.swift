@@ -498,7 +498,7 @@ struct ScreenView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel(sentence)
                     // The typeface's own line is lower than its letters need: more room over and under them.
-                    Text(account).font(Theme.display(Theme.sizeSignedAccount)).lineLimit(1).minimumScaleFactor(0.3).padding(.top, 5).padding(.bottom, 3)
+                    Text(account).font(Theme.display(Theme.sizeSignedAccount)).lineLimit(1).minimumScaleFactor(0.1).padding(.top, 5).padding(.bottom, 3)
                 }
                 .foregroundColor(Theme.ink.color)
                 .frame(maxWidth: .infinity, alignment: .leading)
