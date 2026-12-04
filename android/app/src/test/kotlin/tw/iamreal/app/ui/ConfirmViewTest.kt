@@ -94,7 +94,7 @@ class ConfirmViewTest {
         // The account taken back after a withdrawal is the same as a first one.
         for (view in listOf(messages.confirmView(list(row("threads", "first", "alice")), one), messages.confirmView(list(row("threads", "refresh", "alice", current = null)), one))) {
             assertEquals("確認公開", view.title)
-            assertEquals("接下來，會公開下列資訊：", view.intro)
+            assertEquals("按下後，會公開下列資訊：", view.intro)
             assertEquals(sentence to "@alice", view.framed!!.sentence to view.framed!!.account)
             assertEquals(dated, facts(view.framed))
             assertEquals(kept, notes(view.notes))

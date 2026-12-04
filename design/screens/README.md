@@ -161,17 +161,17 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `card-proof-app-3-busy-phone.png` | 卡片簽完、查現況時人太多，「再試一次」 | 實作版（Android） |
 | `card-proof-app-3-sign-switch-phone.png` | 用自然人憑證簽署，改成別的帳號 | 實作版（iOS） |
 | `card-proof-app-3-sign-withdraw-phone.png` | 用自然人憑證簽署，停用島民證明 | 實作版（iOS） |
-| `card-proof-app-update-3-sign-phone.png` | 用自然人憑證簽署，更新島民證明：簽完直接公開，畫面先列出會公開的全部 | 實作版（iOS） |
+| `card-proof-app-update-3-sign-phone.png` | 用自然人憑證簽署，更新島民證明：簽完直接公開，畫面先列出會公開的全部內容 | 實作版（iOS） |
 | `card-proof-app-update-3-dropped-phone.png` | 同一個畫面，卡片離開時 PIN 碼可能已經送到：要重新輸入 | 實作版（iOS） |
 | `card-proof-app-update-5-progress-phone.png` | 簽署中，更新島民證明：清單到送出為止 | 實作版（iOS） |
 | `card-proof-app-face-3-sign-phone.png` | 用自然人憑證簽署，更新島民證明後換上一張卡面：最上面是那張卡面 | 實作版（iOS） |
 | `card-proof-app-4-accounts-phone.png` | 你的 Threads 帳號，第一次取得，感應過卡片之後、輸入 PIN 碼之前填 | 實作版（Android） |
-| `card-proof-app-4-accounts-switch-phone.png` | 你的 Threads 帳號，從設定的「改成別的帳號」進來 | 實作版（iOS） |
+| `card-proof-app-4-accounts-switch-phone.png` | 你的 Threads 帳號，從設定的「把島民證明改到別的 Threads 帳號」進來 | 實作版（iOS） |
 | `card-proof-app-4-accounts-existing-phone.png` | 你的 Threads 帳號，卡片現在的樣子和按下的不同時：三個選擇 | 實作版（iOS） |
 | `card-proof-app-4-withdraw-phone.png` | 同一個畫面，從設定的「停用 @bob 的島民證明」進來，在「確認停用」按「上一步」：只有停用這一個選擇 | 實作版（Android） |
 | `card-proof-app-5-confirm-phone.png` | 確認公開，第一次取得 | 實作版（Android） |
 | `card-proof-app-5-confirm-refresh-phone.png` | 確認公開，帳號沒變 | 實作版（iOS） |
-| `card-proof-app-5-confirm-switch-phone.png` | 確認，改成別的帳號 | 實作版（iOS） |
+| `card-proof-app-5-confirm-switch-phone.png` | 確認公開，改成別的帳號 | 實作版（iOS） |
 | `card-proof-app-5-confirm-withdraw-phone.png` | 確認停用 | 實作版（iOS） |
 | `card-proof-app-5-busy-phone.png` | 送出時人太多，「再試一次」「取消」 | 實作版（Android） |
 | `card-proof-app-5-progress-phone.png` | 確認之後，進行中 | 實作版（Android） |
