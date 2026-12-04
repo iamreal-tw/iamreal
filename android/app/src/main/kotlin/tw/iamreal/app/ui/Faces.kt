@@ -115,13 +115,14 @@ private fun InterimCard(thumbnail: ImageBitmap, place: CardPlace, modifier: Modi
 
 /**
  * 你的島民證明 (design/copy/card-proof.md, "你的島民證明和卡面"): the card, the line of its face's name and credit, the row
- * of faces and 看全部, 下一步. A face pressed is the one chosen (Model.pickFace); 下一步 waits until the server has it (Model.facesNext).
+ * of faces and 看全部, 下一步. A face pressed is the one chosen (Model.pickFace); 下一步 waits until the server has it
+ * (Model.facesNext). For a card that had an account before, 換一張卡面 in place of the row, and 完成 when nothing comes after (#1002).
  */
 @Composable
 internal fun YourProof(m: Model, outside: Outside) {
     val s = shown(m, m.faces ?: return)
-    val v = yourProofView(m.copy, s)
     val d = m.done ?: return
+    val v = yourProofView(m.copy, s, hadAccount = m.messages.hadAccount(d), ends = m.messages.ending(d) == Ending.FACES)
     val record = m.messages.done(d, m.single)
     // What the proof log recorded is not what step 5 said, or cannot be read: first of all, above the title. An update has no screen after this one.
     record.mismatch?.let { Problem(it, Modifier.testTag("done-mismatch")) }
@@ -136,9 +137,10 @@ internal fun YourProof(m: Model, outside: Outside) {
             Link(v.all, Modifier.testTag("faces-all"), size = 15.sp) { m.openFaces() }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (f in v.row) Tile(m, f, f.code == v.marked, Modifier.width(132.dp))
+            for (f in v.row) Tile(m, f, f.code == v.marked, modifier = Modifier.width(132.dp))
         }
     }
+    v.change?.let { Button(it, Modifier.fillMaxWidth().padding(top = 8.dp).testTag("faces-change"), enabled = !m.facesBusy) { m.openFaces() } }
     v.unavailable?.let { Body(it) }
     v.failure?.let { Problem(it) }
     v.failureRequest?.let { Small(it) }
@@ -153,8 +155,8 @@ internal fun YourProof(m: Model, outside: Outside) {
 /**
  * The page of faces (#900, 5): the card fixed at the top, which a scroll of the list does not move, [PAGE_CARD] wide so
  * that the faces have most of the page, and no title: the card says what the page is; the categories, one line that
- * scrolls sideways, the first one open; the faces of the one open, two to a line; at the bottom the one button, and above
- * it only what stops it (Model.useFace). [top] stands above it on the home screen.
+ * scrolls sideways, the first one open; the faces of the one open, two to a line; at the bottom 上一步 and the button that
+ * changes the face, in one line, and above them only what stops it (Model.useFace). [top] stands above it on the home screen.
  */
 @Composable
 internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit = {}) {
@@ -196,7 +198,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(categories[at].faces, key = { it.code }) { f -> Tile(m, f, f.code == v.marked) }
+                items(categories[at].faces, key = { it.code }) { f -> Tile(m, f, f.code == v.marked, v.inUseLabel.takeIf { f.code == v.inUse }) }
             }
         } else {
             Spacer(Modifier.weight(1f))
@@ -208,7 +210,11 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
             if (v.aboveStops) Problem(it, tag) else Small(it, tag, colour = Colours.text)
         }
         v.aboveRequest?.let { Small(it) }
-        Button(v.button, Modifier.fillMaxWidth().testTag("faces-use"), primary = true, enabled = v.enabled && !m.facesBusy && !m.starting) { m.useFace() }
+        // One line whatever their words: 上一步 as wide as its word, the other the rest.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(v.back, Modifier.testTag("faces-back"), enabled = !m.facesBusy && !m.starting) { m.closeFaces() }
+            Button(if (m.facesGoingOn) m.copy.say("common.working") else v.button, Modifier.weight(1f).testTag("faces-use"), primary = true, enabled = v.enabled && !m.facesBusy && !m.starting) { m.useFace(v.chooses) }
+        }
     }
 }
 
@@ -224,17 +230,17 @@ private fun Credit(text: String?, linked: String?, url: String?, outside: Outsid
 }
 
 /**
- * A face of the row or of the grid: its thumbnail, with room on it for a small label (none in this first lot), and its
+ * A face of the row or of the grid: its thumbnail, with a small [label] on it (使用中, on the page of faces), and its
  * name under it; the one shown on the card is framed. Pressed: Model.pickFace.
  */
 @Composable
-private fun Tile(m: Model, f: Face, marked: Boolean, modifier: Modifier = Modifier) {
+private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, modifier: Modifier = Modifier) {
     LaunchedEffect(f.thumbnail) { m.thumbnail(f.thumbnail) }
     val png = m.thumbnails[f.thumbnail]
     val bitmap = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
     Column(
         modifier.clickable(role = Role.Button) { m.pickFace(f.code) }.clearAndSetSemantics {
-            contentDescription = f.name
+            contentDescription = listOfNotNull(f.name, label).joinToString("，")
             role = Role.Button
             selected = marked
             testTag = "face-${f.code}"
@@ -248,6 +254,13 @@ private fun Tile(m: Model, f: Face, marked: Boolean, modifier: Modifier = Modifi
                 .border(frame, if (marked) Colours.ink else Colours.line, shape).padding(frame),
         ) {
             if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp - frame)), contentScale = ContentScale.Crop)
+            label?.let {
+                BasicText(
+                    it,
+                    Modifier.padding(6.dp).background(Colours.ink, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = TextStyle(color = Colours.bg, fontSize = 13.sp),
+                )
+            }
         }
         BasicText(f.name, style = TextStyle(color = Colours.text, fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

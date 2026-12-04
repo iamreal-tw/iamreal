@@ -89,6 +89,29 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(screen.buttons.last?.action, .afterYours)
     }
 
+    /// After an update (#1002): 換一張卡面 in place of the row, and 完成, or 下一步 to the link on the profile for another account.
+    func testYoursOfACardThatHadAnAccountHasNoRow() throws {
+        var state = try state()
+        state.hadAccount = true
+        state.ends = true
+        state.notChanged = true
+        for listed in [true, false] {
+            if !listed { (state.list, state.listFailed) = (nil, true) }
+            let screen = screens.yours(state)
+            let faces = try XCTUnwrap(screen.faces)
+            XCTAssertEqual(faces.change, Button(label: "換一張卡面", action: .allFaces))
+            XCTAssertNil(faces.pick)
+            XCTAssertNil(faces.all)
+            XCTAssertNil(faces.unavailable)
+            XCTAssertEqual(faces.tiles, [])
+            XCTAssertEqual(faces.notChanged, "沒有換成你選的卡面，可以再選一次。")
+            XCTAssertEqual(screen.buttons, [Button(label: "完成", action: .afterYours)])
+        }
+        state.ends = false
+        XCTAssertEqual(screens.yours(state).buttons.map(\.label), ["下一步"])
+        XCTAssertNil(screens.yours(try self.state()).faces?.change)
+    }
+
     func testAFacePickedIsShownAsTheServerDrawsItAndNamed() throws {
         var state = try state()
         state.picked = "glass-night"
@@ -177,11 +200,27 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(screens.facesPage(state).faces?.category, 1)
     }
 
-    func testWithAPermitTheOneButtonGoesBack() throws {
-        let screen = screens.facesPage(try state())
-        XCTAssertEqual(screen.buttons.map(\.label), [copy("faces.back")])
-        XCTAssertEqual(screen.buttons.last?.action, .back)
+    func testWithAPermitTheFacePreviewedCanBeChosenOrNot() throws {
+        var state = try state()
+        var screen = screens.facesPage(state)
+        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", "換成這一張"])
+        XCTAssertEqual(screen.buttons.map(\.action), [.back, .chooseFace])
         XCTAssertNil(screen.faces?.above)
+        XCTAssertEqual(screen.buttons.map(\.enabled), [true, false], "nothing but the card's own")
+        state.picked = "glass-white"
+        screen = screens.facesPage(state)
+        XCTAssertEqual(screen.buttons.map(\.enabled), [true, true])
+        // 使用中 stays on the card's face while another is previewed; 你的島民證明's row has no label.
+        XCTAssertEqual(screen.faces?.tiles.map(\.badge), [nil, nil, "使用中"])
+        XCTAssertEqual(screen.faces?.tiles.map(\.picked), [true, false, false])
+        XCTAssertEqual(screens.yours(state).faces?.tiles.compactMap(\.badge), [])
+        state.goingOn = true
+        screen = screens.facesPage(state)
+        XCTAssertEqual(screen.buttons.map(\.label), ["上一步", copy("common.working")])
+        XCTAssertEqual(screen.buttons.map(\.enabled), [false, false])
+        // The card's face not in the list: on none.
+        state.face = nil
+        XCTAssertEqual(screens.facesPage(state).faces?.tiles.compactMap(\.badge), [])
     }
 
     func testGoingOnBeforeTheServerHasTheFaceTheButtonSaysSo() throws {
@@ -229,10 +268,20 @@ final class FacesTests: XCTestCase {
             state.list = try XCTUnwrap(FaceList(Data(body.utf8)))
             state.thumbnails = Dictionary(uniqueKeysWithValues: codes.map { ($0, thumbnail) })
             state.permit = permit
+            // Another face previewed: 使用中 stays on the card's.
+            state.picked = "face-2"
+            state.preview = state.image
             let screen = screens.facesPage(state)
             let drawn = await ScreensTests.draw(ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }), height: 844 - 47 - 34)
             try ScreensTests.save(try XCTUnwrap(drawn), as: name)
         }
+        // 你的島民證明 of a card that had an account, its accounts unchanged (#1002).
+        var state = Screens.FaceState(image: try Repository.data("design/screens/proof-og-image.png"), face: KeptProof.Face(code: "face-1", name: "台灣百合・1", credit: "島民證明提供", creditURL: nil), account: "@alice")
+        state.list = try XCTUnwrap(FaceList(Data(body.utf8)))
+        state.hadAccount = true
+        state.ends = true
+        let drawn = await ScreensTests.draw(ScreenView(screen: screens.yours(state), copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }), height: 844 - 47 - 34)
+        try ScreensTests.save(try XCTUnwrap(drawn), as: "card-proof-app-6-updated-phone")
     }
 
     func testAtTheLimitOfADayThePageSaysTomorrowBeforeTheCardIsRead() throws {
@@ -396,20 +445,47 @@ final class FacesTests: XCTestCase {
             face: Self.bear, cardImageVersion: "0123456789ab", cardImage: Data([7]), cardImageOf: "0123456789ab", facePermit: Self.permit))
     }
 
-    /// No card, no PIN: the permit and the face are all that is sent, and 選好了 is the home screen with the face.
-    func testWithTheKeptPermitAFacePressedIsChosenWithNoCard() async throws {
+    /// Three faces pressed, and 上一步: nothing is sent, not by the app leaving the front either, and the card is as it was (#1001).
+    func testWithTheKeptPermitFacesArePreviewedAndLeft() async throws {
+        let faces = Faces()
+        let store = keptWithPermit()
+        let model = model(faces, Pages(proofsToday: 1), store: store, clock: Clock())
+        model.perform(.allFaces)
+        try await until("the list") { model.screen.faces?.tiles.count == 3 }
+        for code in ["glass-night", "glass-white", "glass-night"] { model.perform(.pickFace(code)) }
+        try await until("the preview") { model.screen.faces?.image == Data("glass-night".utf8) }
+        model.leftFront()
+        // Longer than the row waits for another press.
+        try await Task.sleep(nanoseconds: FaceChoosing.quiet + 500_000_000)
+        XCTAssertEqual(model.screen.buttons.map(\.enabled), [true, true])
+        // Back to the one 使用中: the card, and nothing to choose.
+        model.perform(.pickFace("black-bear"))
+        XCTAssertEqual(model.screen.faces?.image, Data([7]))
+        XCTAssertEqual(model.screen.buttons.map(\.enabled), [true, false])
+        model.perform(.chooseFace)
+        model.perform(.pickFace("glass-white"))
+        model.perform(.back)
+        XCTAssertNotNil(model.screen.home)
+        XCTAssertFalse(faces.asked.contains { $0.hasPrefix("card-face") }, "\(faces.asked)")
+        XCTAssertEqual(store.proof?.face?.code, "black-bear")
+        XCTAssertEqual(store.proof?.cardImageVersion, "0123456789ab")
+    }
+
+    /// No card, no PIN: the permit and the face are all that is sent, and 換成這一張 is the home screen with the face.
+    func testWithTheKeptPermitTheFacePreviewedIsChosenWithNoCard() async throws {
         let faces = Faces()
         let pages = Pages(proofsToday: 3)
         let store = keptWithPermit()
         let model = model(faces, pages, store: store, clock: Clock())
         model.perform(.allFaces)
         try await until("the list") { model.screen.faces?.tiles.count == 3 }
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["選好了"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "換成這一張"])
         XCTAssertNil(model.screen.faces?.above, "today's records are not asked for: no card is read")
         XCTAssertFalse(pages.asked.contains { $0.hasPrefix("card-page") })
         model.perform(.pickFace("glass-white"))
         XCTAssertEqual(model.screen.faces?.tiles.first { $0.code == "glass-white" }?.picked, true)
-        model.perform(.back)
+        model.perform(.chooseFace)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "進行中……"])
         try await until("the home screen") { model.screen.home != nil }
         XCTAssertEqual(faces.asked.filter { $0.hasPrefix("card-face") }, ["card-face permit=2.138.1795327200.1803139200.6a6a face=glass-white"])
         XCTAssertEqual(store.proof?.face?.code, "glass-white")
@@ -429,7 +505,7 @@ final class FacesTests: XCTestCase {
             model.perform(.allFaces)
             try await until("the list") { model.screen.faces?.tiles.count == 3 }
             model.perform(.pickFace("glass-white"))
-            model.perform(.back)
+            model.perform(.chooseFace)
             try await until("\(code): the update offered") { model.screen.buttons.map(\.label) == ["上一步", "更新島民證明後換上"] }
             XCTAssertNil(store.proof?.facePermit, code)
             XCTAssertEqual(store.proof?.face?.code, "black-bear")
@@ -454,16 +530,16 @@ final class FacesTests: XCTestCase {
         model.perform(.allFaces)
         try await until("the list") { model.screen.faces?.tiles.count == 3 }
         model.perform(.pickFace("glass-white"))
-        model.perform(.back)
+        model.perform(.chooseFace)
         try await until("the update offered") { model.screen.buttons.map(\.label) == ["上一步", "更新島民證明後換上"] }
         XCTAssertEqual(store.proof?.facePermit, Self.permit)
         // Its moment come by the phone's clock while the request was on its way: deleted.
         model.perform(.back)
         model.perform(.allFaces)
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["選好了"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "換成這一張"])
         model.perform(.pickFace("glass-white"))
         faces.onChoose = { clock.now = Date(timeIntervalSince1970: 1_803_139_200) }
-        model.perform(.back)
+        model.perform(.chooseFace)
         try await until("the update offered") { model.screen.buttons.map(\.label) == ["上一步", "更新島民證明後換上"] }
         XCTAssertNil(store.proof?.facePermit)
     }
@@ -486,7 +562,7 @@ final class FacesTests: XCTestCase {
         XCTAssertFalse(faces.asked.contains { $0.hasPrefix("card-face") })
     }
 
-    /// Any other failure: the permit stays, the page says the failure, and 選好了 does not leave with a face unseen.
+    /// Any other failure: the permit stays, the page stays with the card as it was, and says the failure.
     func testAnyOtherFailureWithTheKeptPermitKeepsItAndSaysSo() async throws {
         let faces = Faces()
         faces.chooseFails = BackendFailure(code: "rate_limited", requestID: "5d0b7e3a9c2f4e61")
@@ -495,12 +571,14 @@ final class FacesTests: XCTestCase {
         model.perform(.allFaces)
         try await until("the list") { model.screen.faces?.tiles.count == 3 }
         model.perform(.pickFace("glass-white"))
-        model.perform(.back)
+        model.perform(.chooseFace)
         try await until("the failure said") { model.screen.texts.contains { $0.contains("5d0b7e3a9c2f4e61") } }
-        XCTAssertEqual(model.screen.buttons.map(\.label), ["選好了"])
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "換成這一張"])
         XCTAssertEqual(store.proof?.facePermit, Self.permit)
         XCTAssertNil(model.screen.home)
-        // 選好了 again, nothing else pressed: the page is left (without a network it would never be), the card as the phone keeps it.
+        XCTAssertEqual(model.screen.faces?.image, Data([7]))
+        XCTAssertEqual(model.screen.buttons.map(\.enabled), [true, false])
+        // 上一步 leaves, the card as the phone keeps it.
         let asked = faces.asked.count
         model.perform(.back)
         XCTAssertNotNil(model.screen.home)

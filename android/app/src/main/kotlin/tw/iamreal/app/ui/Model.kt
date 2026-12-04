@@ -1354,7 +1354,7 @@ internal class Model(
     var facesBusy by mutableStateOf(false)
         private set
 
-    /** 下一步 was pressed, and waits until the server has the face picked. */
+    /** 下一步 or 換成這一張 was pressed, or 看全部 with a face of the row not sent yet, and waits until the server has the face picked. */
     var facesGoingOn by mutableStateOf(false)
         private set
 
@@ -1473,13 +1473,13 @@ internal class Model(
     }
 
     /**
-     * A face of the row or of the page pressed: it is the one chosen (#879), the card shown with it. On the page of faces
-     * without a permit it is only previewed: its button is the one that chooses, with a card proof.
+     * A face pressed, the card shown with it: of the row, it is the one chosen (#879); on the page of faces it is only
+     * previewed, and its button is the one that chooses ([useFace], #1001).
      */
     fun pickFace(code: String) {
         val c = faceChoice ?: return
         if (facesBusy) return
-        c.pick(code, chooses = !facesPage || c.state.permitted(System.currentTimeMillis()), onPage = facesPage)
+        c.pick(code, onPage = facesPage)
         faces = c.state
         askLimitOnce(c)
         main.removeCallbacks(pressesStopped)
@@ -1493,14 +1493,7 @@ internal class Model(
         val c = faceChoice ?: return
         if (facesBusy || step != Step.FACES) return
         if (c.settled) return afterFaces()
-        main.removeCallbacks(pressesStopped)
-        facesGoingOn = true
-        val before = c.failures
-        var settled = false
-        withFaces(c, busy = true, on = choosingWorker, run = { settled = c.settle(before) { told(c, it) } }) {
-            facesGoingOn = false
-            if (settled) afterFaces()
-        }
+        settleFace(c) { afterFaces() }
     }
 
     /** With an account new or changed, the link on the profile; otherwise the card proof is over (#736, 定了的, 12). */
@@ -1510,13 +1503,16 @@ internal class Model(
     }
 
     /**
-     * 看全部: the page of faces over 你的島民證明. Without a permit still good, the day's limit is asked of the server once,
-     * as from the home screen (#736, 定了的, 23).
+     * 看全部, 換一張卡面: the page of faces over 你的島民證明. A face of the row not sent yet is sent first: the one 使用中 there is
+     * the server's (#1001). Without a permit still good, the day's limit is asked of the server once, as from the home
+     * screen (#736, 定了的, 23).
      */
     fun openFaces() {
         val c = faceChoice ?: return
         if (facesBusy) return
         facesPage = true
+        c.opened()
+        if (c.pending) settleFace(c) {}
         // One after the other, so that the faces do not wait for the limit to be answered.
         if (c.state.list == null) withFaces(c, run = { c.list() })
         askLimitOnce(c)
@@ -1539,7 +1535,7 @@ internal class Model(
 
     /**
      * 換一張卡面 of the home screen: the page of faces for the island proof kept, with the permit the phone keeps for it while
-     * it is good (#900): a face pressed is chosen, with no card. Without one, the day's limit is asked of the server once,
+     * it is good (#900): 換成這一張 chooses the face previewed, with no card. Without one, the day's limit is asked of the server once,
      * before a card is read (#736, 定了的, 23).
      */
     fun openFacesFromHome() {
@@ -1556,57 +1552,49 @@ internal class Model(
     }
 
     /**
-     * Back from the page of faces: to 你的島民證明, the face picked there chosen already, one only previewed (without a permit)
-     * let go of (card-proof.md, "你的島民證明和卡面"); or to the home screen.
+     * 上一步 of the page of faces, and the system's back: 你的島民證明 or the home screen again, the card as it was, the face
+     * previewed let go of (#1001). Not while one is being chosen: the screen left for would show the face before.
      */
     fun closeFaces() {
-        if (step == Step.HOME) return closeFacesAtHome()
+        if (facesBusy) return
         facesPage = false
-        val c = faceChoice ?: return
-        c.letGo()
-        faces = c.state
+        val c = faceChoice
+        if (step != Step.HOME) {
+            c?.letGo()
+            faces = c?.state
+            return
+        }
+        show(null)
+        // The server has not said which face the card has since a choosing failed: the home screen shows what it says now.
+        if (c?.settled == false) refreshKept()
     }
 
-    /**
-     * The page of faces left for the home screen: once the server has the face chosen there with the kept permit, as 下一步
-     * of 你的島民證明 waits (#879), so that the home screen never shows or shares the face before. Not chosen, the page stays
-     * and says why, or offers the update. Pressed again with the reason on the page and no other face pressed, the page
-     * is left: without a network it would never be. The home screen then shows what the phone keeps, and is pulled down
-     * for what the server has.
-     */
-    private fun closeFacesAtHome() {
-        val c = faceChoice
-        if (c == null || c.settled || (!c.pending && c.state.failed != null)) {
-            facesPage = false
-            return show(null)
-        }
-        if (facesBusy) return
+    /** The face picked sent, and waited for with the buttons held ([FaceChoice.settle]); [then] once the server has it. Not chosen, the screen stays and says why. */
+    private fun settleFace(c: FaceChoice, then: () -> Unit) {
         main.removeCallbacks(pressesStopped)
         facesGoingOn = true
         val before = c.failures
         var settled = false
         withFaces(c, busy = true, on = choosingWorker, run = { settled = c.settle(before) { told(c, it) } }) {
             facesGoingOn = false
-            if (settled) {
-                facesPage = false
-                show(null)
-            } else {
-                askLimitOnce(c)
-            }
+            if (settled) then() else askLimitOnce(c)
         }
     }
 
     /**
-     * The button of the page of faces: with a permit, back to 你的島民證明 (選好了); without one, the card proof that gives one,
-     * the face previewed chosen right after it (更新島民證明後換上).
+     * The button of the page of faces. 換成這一張 ([chooses]): the face previewed is sent, and once the server has it, back to
+     * where the page was opened from; not chosen, the page stays and says why, or offers the update (#1001). Without a
+     * permit, the card proof that gives one, the face previewed chosen right after it (更新島民證明後換上).
      */
-    fun useFace() {
+    fun useFace(chooses: Boolean) {
         val c = faceChoice ?: return
         val s = c.state
+        val picked = s.picked ?: return
         if (facesBusy) return
-        // Without a permit the button cannot be pressed until a face is previewed: what was pressed is 選好了.
-        val picked = s.picked
-        if (!s.previewOnly || picked == null) return closeFaces()
+        if (chooses) {
+            c.use()
+            return settleFace(c) { closeFaces() }
+        }
         val view = facesPageView(copy, s, System.currentTimeMillis(), paused)
         if (!view.enabled) return
         val wanted = s.list?.face(picked).let { Purpose.Face(picked, it?.name ?: "", it?.thumbnail) }
@@ -1692,7 +1680,8 @@ internal class Model(
                     c.startsFrom(it.face)
                     faces = c.state
                 }
-                previewRow(c)
+                // No row to press where the card had an account before (#1002).
+                if (done?.let(messages::hadAccount) == false) previewRow(c)
             }
         }
     }

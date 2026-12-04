@@ -472,6 +472,13 @@ internal class Messages(private val c: Copy) {
         return ending(d.accounts, d.answer.kinds?.map { Triple(it.kind, it.username, current[it.platform]) } ?: shown(d.expected))
     }
 
+    /**
+     * The card declared an account before this record (更新, 改成別的帳號): 你的島民證明 has no row of faces then (#1002). By the
+     * card's state as step 5 had it: what the server recorded does not tell an update from the same account again after 停用,
+     * both `refresh` (spec/record-rules.md).
+     */
+    fun hadAccount(d: CardProof.Done): Boolean = d.expected.any { it.current != null }
+
     /** Above the home screen once everything was withdrawn: that it was, and that the link on the profile can be taken down. */
     fun withdrawn(single: String?): List<String> =
         listOf(c.say("done.withdraw_all"), if (single != null) c.say("finish.unlink_single", "platform" to single) else c.say("done.withdrawn_link"))

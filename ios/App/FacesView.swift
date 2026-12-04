@@ -147,7 +147,7 @@ enum FacesView {
         }
     }
 
-    /// 你的島民證明's row: "選一張卡面" and 看全部 above it, the faces across, scrolled sideways.
+    /// 你的島民證明's row: "選一張卡面" and 看全部 above it, the faces across, scrolled sideways. CardProofView draws 換一張卡面 in its place.
     struct Row: View {
         let faces: FacePicker
         var perform: (Action) -> Void

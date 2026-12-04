@@ -1,9 +1,10 @@
 import Foundation
 
-/// Choosing a face by pressing it, with the permit a card proof's answer
-/// gave (design/copy/card-proof.md, 你的島民證明和卡面; #879): a face pressed
-/// is the one chosen, shown at once, and `card-face` is sent on its own. As
-/// the web's `src/ui/face-choosing.ts`:
+/// Choosing a face, with the permit a card proof's answer gave
+/// (design/copy/card-proof.md, 你的島民證明和卡面). In the row of
+/// 你的島民證明, a face pressed is the one chosen (#879), shown at once, and
+/// `card-face` is sent on its own. On the page of faces, only `use` chooses
+/// (#1001). As the web's `src/ui/face-choosing.ts`:
 ///
 ///   - Only the face the presses stop at is sent: a press waits `quiet` for
 ///     another one. One request at a time; a face pressed while one is on
@@ -80,6 +81,13 @@ final class FaceChoosing {
         picked = code
         wait()
         card.changed()
+    }
+
+    /// 換成這一張 of the page of faces: `code` is the one chosen, sent at once and waited for as `settle` does.
+    func use(_ code: String) async -> Bool {
+        letGo()
+        picked = code
+        return await settle()
     }
 
     /// Sends what is left to send, at once, and waits until the server has

@@ -60,6 +60,33 @@ final class FaceChoosingTests: XCTestCase {
         XCTAssertTrue(condition(), what)
     }
 
+    /// 換成這一張 of the page of faces (#1001): sent at once, once, and true once the server has it.
+    func testAFaceUsedIsSentAtOnceAndWaitedFor() async throws {
+        let c = choosing(quiet: Self.never)
+        let used = Task { await c.use("b") }
+        try await until("sent") { !server.waiting.isEmpty }
+        XCTAssertEqual(c.picked, "b")
+        server.answer()
+        let has = await used.value
+        XCTAssertTrue(has)
+        XCTAssertTrue(c.settled)
+        XCTAssertEqual(server.asked, ["b"])
+        XCTAssertEqual(server.version, "v-b")
+        // Not chosen: false, and told why; with the permit over, nothing is sent.
+        let refused = Task { await c.use("c") }
+        try await until("sent") { !server.waiting.isEmpty }
+        server.fail()
+        let chosen = await refused.value
+        XCTAssertFalse(chosen)
+        XCTAssertEqual(server.told, [.failed(code: "busy", requestID: nil)])
+        XCTAssertNil(c.picked)
+        server.permitted = false
+        let lapsed = await c.use("c")
+        XCTAssertFalse(lapsed)
+        XCTAssertEqual(server.told.last, .expired)
+        XCTAssertEqual(server.asked, ["b", "c"])
+    }
+
     func testSeveralPressedOnlyTheLastIsSentOnceThePressesStop() async throws {
         let c = choosing()
         for code in ["b", "c", "d"] { c.pick(code) }
