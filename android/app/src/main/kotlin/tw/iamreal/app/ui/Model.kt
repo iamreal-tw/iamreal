@@ -125,43 +125,51 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
     var typing = 0
         private set
 
-    fun append(c: Char) {
-        // Every character, also one no card takes: without it the rest would be another PIN, and the card would count it wrong.
-        if (length < MAX) {
-            chars[length++] = c
+    /**
+     * The field's text was changed to [text], where a [MARK] stands for each character that is here; a character that came since the
+     * field was drawn stands for itself. What is not a mark is taken as it is, also what no card takes: without it the rest would
+     * be another PIN, and the card would count it wrong. Where it cannot be told which characters are left, the PIN is one no card takes.
+     */
+    fun edit(text: CharSequence) {
+        val marks = text.count { it == MARK }
+        // More marks than characters: the PIN was cleared, and the field not drawn since.
+        val stale = marks > length
+        val next = CharArray(MAX)
+        var size = 0
+        fun put(c: Char) {
+            if (size < MAX) next[size++] = c
+        }
+        val head: Int
+        val tail: Int
+        if (marks == text.length) {
+            // Nothing came: deleting takes from the end.
+            head = if (stale) length else marks
+            tail = 0
+            for (i in 0 until head) put(chars[i])
+        } else {
+            head = if (stale) 0 else text.indexOfFirst { it != MARK }
+            tail = if (stale) 0 else text.length - 1 - text.indexOfLast { it != MARK }
+            for (i in 0 until head) put(chars[i])
+            // The line break at the end of a paste, and the Enter key's, are no part of a PIN.
+            val last = text.indexOfLast { it != '\n' && it != '\r' }
+            for (i in head until text.length - tail) {
+                if (i <= last && !(stale && text[i] == MARK)) put(if (text[i] == MARK) UNKNOWN else text[i])
+            }
+            for (i in length - tail until length) put(chars[i])
+        }
+        if (size != length || (0 until size).any { next[it] != chars[it] }) {
+            val kept = length > 0 && (head + tail > 0 || next[0] == chars[0])
+            next.copyInto(chars)
+            length = size
             typing++
-            if (length == 1) {
+            if (size == 0) {
+                since = null
+            } else if (!kept) {
                 since = System.currentTimeMillis()
                 onFirst()
             }
         }
-    }
-
-    /**
-     * The text of the field was changed to [text]: a [dot] for each character that is here, or the character itself when its dot
-     * was not drawn yet. What is between the characters left at both ends takes the place of what was there: a key or a paste
-     * comes at the end, and a password manager sets the whole text.
-     */
-    fun edit(text: CharSequence, dot: Char) {
-        fun left(c: Char, at: Int) = c == dot || c == chars[at]
-        val most = minOf(text.length, length)
-        var head = 0
-        while (head < most && left(text[head], head)) head++
-        var tail = 0
-        while (tail < most - head && left(text[text.length - 1 - tail], length - 1 - tail)) tail++
-        if (head + tail == length && text.length == length) return
-        val end = chars.copyOfRange(length - tail, length)
-        while (length > head) removeLast()
-        // A dot left over is of a character that is gone, the field not drawn since. A line break is no part of a PIN.
-        for (i in head until text.length - tail) if (text[i] != dot && text[i] != '\n') append(text[i])
-        end.forEach(::append)
-        end.fill(0.toChar())
-    }
-
-    fun removeLast() {
-        if (length > 0) chars[--length] = 0.toChar()
-        typing++
-        if (length == 0) since = null
+        next.fill(0.toChar())
     }
 
     fun clear() {
@@ -174,8 +182,14 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
     /** The PIN as the card takes it, 0 for a character it does not take ([SecureChannel.pinBlock] is null then); the caller overwrites the bytes. */
     fun bytes(): ByteArray = ByteArray(length) { chars[it].code.let { c -> if (c in 0x20..0x7E) c.toByte() else 0 } }
 
-    private companion object {
-        const val MAX = 32
+    companion object {
+        private const val MAX = 32
+
+        /** Stands in the field's text for a character that is here: one no keyboard has, so that a dot that is typed is none. Drawn as a dot. */
+        const val MARK = '\uE000'
+
+        /** In the place of a character that cannot be told: no card takes it. */
+        private const val UNKNOWN = '\u0000'
     }
 }
 

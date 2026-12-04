@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -68,7 +69,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
@@ -479,20 +482,20 @@ internal fun AccountField(value: String, prefix: String, enabled: Boolean, tag: 
  */
 @Composable
 internal fun PinInput(pin: PinField, open: () -> Boolean, tag: String, modifier: Modifier = Modifier) = Field(open(), modifier.heightIn(min = Type.buttonHeight)) {
-    val dots = DOT.toString().repeat(pin.length)
     BasicTextField(
-        TextFieldValue(dots, TextRange(dots.length)),
-        { typed -> if (open()) pin.edit(typed.text, DOT) },
+        TextFieldValue(PinField.MARK.toString().repeat(pin.length), TextRange(pin.length)),
+        { typed -> if (open()) pin.edit(typed.text) },
         Modifier.weight(1f).testTag(tag),
         enabled = open(),
         singleLine = true,
         textStyle = TextStyle(color = Colours.ink, fontSize = 22.sp, fontFamily = Type.mono, letterSpacing = 0.3.em),
         cursorBrush = SolidColor(Colours.ink),
+        visualTransformation = { TransformedText(AnnotatedString(DOT.repeat(it.length)), OffsetMapping.Identity) },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
     )
 }
 
-private const val DOT = '•'
+private const val DOT = "•"
 
 /** Where in the steps: "第 2 步，共 4 步", then a bar a step, the steps up to this one in ink. */
 @Composable

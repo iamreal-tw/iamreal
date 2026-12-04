@@ -1,57 +1,72 @@
 package tw.iamreal.app.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import tw.iamreal.app.card.SecureChannel
 
-/** The PIN's field: which typing of a PIN it holds. */
+/** The PIN's field: which PIN it holds after each change of its text, and which typing of it. */
 class PinFieldTest {
-    private val field = PinField()
+    private var firsts = 0
+    private val field = PinField { firsts++ }
 
-    private fun type(text: String) = text.forEach { field.append(it) }
+    /** The field's text in a test: '_' for a character that is here, drawn as its dot. */
+    private fun edit(text: String) = field.edit(text.replace('_', PinField.MARK))
+
+    /** A key at a time, each drawn before the next. */
+    private fun type(text: String) = text.forEach { edit("_".repeat(field.length) + it) }
+
+    /** What the field holds, as the card would be sent it. */
+    private fun held() = String(field.bytes(), Charsets.US_ASCII)
+
+    /** What the field holds when its text, with [before] typed and drawn, became each of [texts] before it was drawn again. */
+    private fun after(before: String, vararg texts: String): String {
+        field.clear()
+        type(before)
+        texts.forEach(::edit)
+        return held()
+    }
+
+    /** Whether a card is asked to take what the field holds. */
+    private fun sent(): Boolean = SecureChannel.pinBlock(field.bytes()) != null
 
     @Test
     fun `each change is another typing, left as it is it is the same`() {
         type("123456")
         val typings = mutableListOf(field.typing)
         field.bytes()
-        assertEquals("only read", typings.last(), field.typing)
+        edit("______")
+        edit("_____6")
+        assertEquals("only read, or the caret moved", typings.last(), field.typing)
         // Each alone: one character more, one fewer, all gone.
-        field.append('7')
+        type("7")
         typings += field.typing
-        field.removeLast()
+        edit("______")
         typings += field.typing
         field.clear()
         typings += field.typing
-        // The same characters, typed again: the app does not compare PINs.
+        // The same characters, typed again.
         type("123456")
         typings += field.typing
         assertEquals("$typings", typings.size, typings.toSet().size)
-    }
-
-    /** What the field holds, as the card would be sent it. */
-    private fun held() = String(field.bytes(), Charsets.US_ASCII)
-
-    /** The field, with [before] typed and drawn as dots, after its text became [text]. */
-    private fun after(before: String, text: String): String {
-        field.clear()
-        type(before)
-        field.edit(text, '•')
-        return held()
+        // A character put before the last, the same as the one that was there.
+        type("6")
+        assertNotEquals(typings.last(), field.typing)
     }
 
     @Test
     fun `keys typed and deleted at the end`() {
         assertEquals("the first", "1", after("", "1"))
-        assertEquals("one more", "123", after("12", "••3"))
-        assertEquals("one more before the dot of the one before is drawn", "123", after("12", "•23"))
-        assertEquals("a paste at the end", "123456", after("12", "••3456"))
-        assertEquals("the last deleted", "12", after("123", "••"))
+        assertEquals("one more", "123", after("12", "__3"))
+        assertEquals("two more before the first is drawn", "1234", after("12", "__3", "__34"))
+        assertEquals("one more and one deleted before it is drawn", "12", after("12", "__3", "__"))
+        assertEquals("a paste at the end", "123456", after("12", "__3456"))
+        assertEquals("the last deleted", "12", after("123", "__"))
         assertEquals("all deleted", "", after("123", ""))
-        assertEquals("left as it was", "123", after("123", "•••"))
-        assertEquals("a line break pasted with it is no part of it", "123456", after("", "123456\n"))
+        assertEquals("left as it was", "123", after("123", "___"))
+        assertEquals("the line break at the end of a paste is no part of it", "123456", after("", "123456\n"))
     }
 
     /** A password manager, or a screen reader, sets the whole text at once: the PIN is that one, and nothing of what was there. */
@@ -64,7 +79,18 @@ class PinFieldTest {
         assertEquals("that begins as what was there", "123456", after("12", "123456"))
         assertEquals("that ends as what was there", "123456", after("56", "123456"))
         assertEquals("the same", "123456", after("123456", "123456"))
-        assertEquals("a part marked and typed over", "1294", after("1234", "••9•"))
+    }
+
+    /** What is between the characters left at both ends is what came, also when it is a character that was there already. */
+    @Test
+    fun `a part marked and typed over, or a character put between others`() {
+        assertEquals("another", "1294", after("1234", "__9_"))
+        assertEquals("the same as the first of the two marked", "1345678", after("12345678", "1______"))
+        assertEquals("the same as the one after it", "1223456", after("123456", "_2_____"))
+        assertEquals("at the beginning", "9123456", after("123456", "9______"))
+        // Two places at once: which characters are left cannot be told, and no card is asked.
+        after("12345678", "_9__9__")
+        assertEquals(false, sent())
     }
 
     /**
@@ -76,15 +102,57 @@ class PinFieldTest {
         type("12 3456")
         assertEquals("a space is a character of a PIN", "12 3456", held())
         assertNotNull(SecureChannel.pinBlock(field.bytes()))
-        // A full-width digit, a letter that is '1' in its lower byte, an emoji, a tab.
-        for (other in listOf("\uFF11", "\u0131", "\uD83D\uDE00", "\t")) {
-            field.clear()
-            type("123" + other + "456")
-            assertEquals("it has its dots: $other", 6 + other.length, field.length)
-            assertNull("not sent: $other", SecureChannel.pinBlock(field.bytes()))
+        // A full-width digit, a letter that is '1' in its lower byte, an emoji, a tab, what the dots look like, a line break.
+        for (other in listOf("\uFF11", "\u0131", "\uD83D\uDE00", "\t", "\u2022", "\n")) {
+            for (pasted in listOf(false, true)) {
+                field.clear()
+                if (pasted) edit("123" + other + "456") else type("123" + other + "456")
+                val what = other.map { it.code } + listOf(pasted)
+                // A line break alone, at the end of what was typed, is none of it: the Enter key.
+                if (other == "\n" && !pasted) {
+                    assertEquals("$what", "123456", held())
+                } else {
+                    assertEquals("it has its dots: $what", 6 + other.length, field.length)
+                    assertNull("not sent: $what", SecureChannel.pinBlock(field.bytes()))
+                }
+            }
         }
         field.clear()
-        type("1".repeat(40))
+        edit("1".repeat(40))
         assertNull("longer than the field holds", SecureChannel.pinBlock(field.bytes()))
+    }
+
+    /** The app cleared the PIN, and a key comes before the field is drawn empty: its dots are of characters that are gone. */
+    @Test
+    fun `dots of a PIN that was cleared bring nothing back`() {
+        type("123")
+        field.clear()
+        edit("___")
+        assertEquals("", held())
+        edit("___7")
+        edit("___78")
+        assertEquals("78", held())
+    }
+
+    /** The five minutes are those of the first character that is still here; of a PIN set in the place of another, its own. */
+    @Test
+    fun `the time of a PIN begins with its first character`() {
+        type("1")
+        assertEquals(1, firsts)
+        val since = field.since
+        Thread.sleep(5)
+        type("23456")
+        edit("9______")
+        assertEquals("characters that were here are here still", "9123456", held())
+        edit("__")
+        assertEquals(since, field.since)
+        assertEquals(1, firsts)
+        edit("777777")
+        assertEquals("another PIN", 2, firsts)
+        assertNotEquals(since, field.since)
+        edit("")
+        assertNull(field.since)
+        type("1")
+        assertEquals(3, firsts)
     }
 }
