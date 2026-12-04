@@ -154,7 +154,7 @@ jobs:
       - name: Leave Gradle's lock files and gc.properties out of the cache
         run: find "$HOME/.gradle/caches" -type f \( -name "*.lock" -o -name gc.properties \) -delete
 
-  # What the ios job of checks-ios.yml builds of device-core/, the same steps
+  # What the two macOS jobs of checks-ios.yml build of device-core/, the same steps
   # with the same Xcode (#838): the library for the simulator, the one of the
   # tests and the one for an iPhone. The app is not built: nothing of Xcode's
   # is cached.
