@@ -243,6 +243,16 @@ fn choosing_and_checking_the_certificate() {
         let object = expected.as_object_mut().unwrap();
         object.remove("serial");
         object.remove("card_modulus");
+        // The name leaves the core masked only.
+        if let Some(name) = object.remove("name") {
+            let masked = match name.as_str().unwrap() {
+                "測試用戶" => "測○○戶",
+                "長名字" => "長○字",
+                "" => "",
+                other => panic!("{what}: no masked name here for {other}"),
+            };
+            object.insert("masked_name".into(), masked.into());
+        }
         assert_eq!(result, expected, "{what}");
     }
 }
