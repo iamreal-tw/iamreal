@@ -59,7 +59,7 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
     case "new_works":
       return {
         subject: `設計師後台有 ${mail.count} 件新送審的作品`,
-        text: `設計師後台（${setting.host}）有 ${mail.count} 件還沒通知過的作品，等待審核。\n\n審核頁：${studio}/admin/works\n`,
+        text: `設計師後台（${setting.host}）有 ${mail.count} 件新送審的作品還沒通知過，等待審核。\n\n審核頁：${studio}/admin/works\n`,
       };
   }
 }

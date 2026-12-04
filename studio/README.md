@@ -248,7 +248,7 @@ pnpm typecheck   # 型別檢查
 | `POST /admin/works/:work/approve` | 通過：`subject`（至少一個）、`political`（`yes`、`no`）、`code`（可以留空）、`revision`。`303` 回待審的作品 | 是 | 維護者 |
 | `POST /admin/works/:work/return` | 退回：`reason`（最多 1000 個字）、`revision`。寄「被退回」的信，`303` 回待審的作品 | 是 | 維護者 |
 
-`/admin/works/` 底下的路徑只提供送審中的作品；草稿、被退回的作品、已通過的作品和不存在的作品，一律回 `404`。維護者看不到設計師還沒送審的作品。
+`/admin/works/` 底下的路徑只提供送審中的作品；草稿、被退回的作品、已通過的作品和不存在的作品，一律回 `404`。審核頁不顯示設計師還沒送審的作品。
 
 **service token（AI）什麼都不能用。** 管理後台讓 AI 用 service token 讀回饋（ADR-0041）；這裡每一條路徑都只給維護者，service token 的 JWT 一律 `403`。審核頁上有設計師的 email，隱私權說明寫的是只有維護者和設計師本人看得到（`design/copy/privacy/` 第 16 段）。Access 應用程式也不用發 service token。
 

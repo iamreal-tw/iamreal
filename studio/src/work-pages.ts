@@ -253,7 +253,7 @@ export function submitPage(setting: StudioSetting, work: Work, series: readonly 
 <form method="post" action="/works/${work.id}/submit">
 <fieldset>
 <legend>系列</legend>
-<p class="note">用同一種畫法畫的作品可以放在同一個系列。系列的名稱會公開。作品上架之後，不能再換系列。</p>
+<p class="note">用同一種畫法畫的作品可以放在同一個系列。作品上架時，系列的名稱會公開；上架之後，不能再換系列。</p>
 ${choice("none", "不屬於任何系列")}
 ${series.map((s) => choice(s.id, s.name))}
 ${choice("new", "新的系列")}

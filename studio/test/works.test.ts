@@ -746,7 +746,7 @@ describe("a maintainer", () => {
     assert.deepEqual(await hour(2), [], "a returned one is not waiting");
     assert.equal((await send(path, AGREED, alice)).status, 303);
     const [mail, ...more] = await hour(3);
-    assert.equal(mail, `設計師後台有 1 件新送審的作品\n設計師後台（test-studio.iamreal.tw）有 1 件還沒通知過的作品，等待審核。\n\n審核頁：${ORIGIN}/admin/works\n`);
+    assert.equal(mail, `設計師後台有 1 件新送審的作品\n設計師後台（test-studio.iamreal.tw）有 1 件新送審的作品還沒通知過，等待審核。\n\n審核頁：${ORIGIN}/admin/works\n`);
     assert.deepEqual(more, []);
   });
 });
