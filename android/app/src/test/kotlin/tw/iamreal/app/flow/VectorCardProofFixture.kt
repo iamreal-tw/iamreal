@@ -97,6 +97,18 @@ abstract class VectorCardProofFixture {
         /** The requests that came, without their bodies. */
         val lines: List<String> get() = requests.map { it.first }
 
+        /** The requests that were answered, in that order. */
+        val answered = CopyOnWriteArrayList<String>()
+
+        /** Waits until the challenge [CardProof.connect] asks for on a thread of its own has come; [answered], until it was answered too. */
+        fun challengeCame(answered: Boolean = true) {
+            val until = System.nanoTime() + 5_000_000_000
+            while ("POST /api/v1/challenges" !in if (answered) this.answered else lines) {
+                check(System.nanoTime() < until) { "no challenge asked for: $lines" }
+                Thread.sleep(2)
+            }
+        }
+
         private fun serve(c: Socket) {
             val input = BufferedInputStream(c.getInputStream())
             val head = StringBuilder()
@@ -117,6 +129,7 @@ abstract class VectorCardProofFixture {
                 write("HTTP/1.1 ${answer.status} $reason\r\nContent-Type: application/json\r\n${extra}Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes)
                 flush()
             }
+            answered += request
         }
 
         private fun answer(request: String): Answer = when (request) {
@@ -196,7 +209,15 @@ abstract class VectorCardProofFixture {
             override val attempt = recorded.counts.attempt()
         },
         started,
-    )
+    ).also { serverOf[it] = server }
+
+    private val serverOf = mutableMapOf<CardProof, Server>()
+
+    /** [CardProof.connect], and the challenge it asks for there: what the server is asked from here on is the next step's. */
+    protected fun CardProof.connected() {
+        connect()
+        serverOf.getValue(this).challengeCame()
+    }
 
     /** The counts the card proofs of a test sent (#433). */
     protected val recorded = RecordedCounts()

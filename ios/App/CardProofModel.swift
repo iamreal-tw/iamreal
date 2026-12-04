@@ -553,7 +553,7 @@ final class CardProofModel: ObservableObject {
                 notStarted()
                 return
             }
-            // Only what a card proof can start from is one to fall back on: the reading asks again in any case.
+            // Only what a card proof can start from: without it, it is asked for again.
             startConfig = (try? CardProofFlow(deps.flow, config: answer)) != nil ? answer : nil
             version = deps.minApp(answer, deps.flow.clock())
             if version.stops {
@@ -564,9 +564,9 @@ final class CardProofModel: ObservableObject {
         } else {
             startConfig = nil
         }
-        // That answer is the card proof's. Without one, it is asked for again, without the mark.
-        if let answer {
-            config = answer
+        // The card proof's, just answered. With none, asked for again without the mark.
+        if let startConfig {
+            config = startConfig
             configuring = nil
         } else {
             askConfigAgain()
@@ -803,6 +803,12 @@ final class CardProofModel: ObservableObject {
 
     /// The settings have 我換了新的自然人憑證, and this card proof did not come from there.
     private var saysNewCard: Bool { deps.kept?.proof != nil && route?.intent != .newCard }
+
+    /// An update, or one for another face, signed by a card that is not the one of the island proof kept, whatever its accounts are.
+    private func signedByAnotherCard(_ status: CardProofFlow.CardStatus) -> Bool {
+        guard let intent = route?.intent, intent.isUpdate, let kept = deps.kept?.proof else { return false }
+        return status.shortID != kept.shortID
+    }
 
     private func toCard() {
         sensePlaying = true
@@ -1547,6 +1553,7 @@ final class CardProofModel: ObservableObject {
             let now = Screens.listNow(status)
             taps = Screens.TapsAgain(refresh: !flow.signed(now), withdraw: !flow.signed([:]), next: emptySwitches.isEmpty && !flow.signed(typed))
         }
+        screens.byAnotherCard = signedByAnotherCard(status)
         return screens.accounts(status, mode: mode, typed: typed, errors: errors, message: message, taps: taps)
     }
 

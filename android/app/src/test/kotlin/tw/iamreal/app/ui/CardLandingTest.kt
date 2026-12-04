@@ -14,17 +14,35 @@ class CardLandingTest {
 
     @Test
     fun `above its place and turned, down to the table, then at rest`() {
-        assertAt(0f, 0.16f, 1.24f, -8f, 0f, 1f, 0f)
-        assertAt(128f, 0.14f, 1.21f, -7f, 1f, 0.8976f, 0f)
-        assertAt(400f, 0f, 0.985f, 0f, 1f, 0f, 0f)
-        assertAt(640f, 0f, 1f, 0f, 1f, 0f, 1f)
+        assertAt(0f, 0.22f, 1.45f, -10f, 0f, 1f, 0f)
+        assertAt(120f, 0.1936f, 1.396f, -8.8f, 1f, 0.9424f, 0f)
+        assertAt(500f, 0f, 0.965f, 0f, 1f, 0f, 0f)
+        assertAt(860f, 0f, 1f, 0f, 1f, 0f, 1f)
         assertAt(5_000f, 0f, 1f, 0f, 1f, 0f, 1f)
+    }
+
+    @Test
+    fun `the screen shakes as the card touches the table, and comes to rest`() {
+        assertEquals(0f, CardLanding.at(499f).shake)
+        assertEquals(5f, CardLanding.at(500f).shake)
+        assertEquals(0f, CardLanding.at(859.9f).shake, 0.05f)
+        assertEquals(0f, CardLanding.at(860f).shake)
+    }
+
+    @Test
+    fun `the words come up after it`() {
+        for ((words, from) in listOf(CardLanding.Words.TITLE to 620f, CardLanding.Words.REST to 800f)) {
+            assertEquals(0f, words.at(0f))
+            assertEquals(0f, words.at(from))
+            assertEquals(1f, words.at(from + 320f))
+        }
+        assertEquals(1120f, CardLanding.ENDS_MS)
     }
 
     @Test
     fun `nothing jumps on the way`() {
         var before = numbers(0f)
-        for (ms in 1..640) {
+        for (ms in 1..860) {
             val now = numbers(ms.toFloat())
             // Of the turn, in degrees, a fifth of one; of the rest, a fiftieth.
             for (i in now.indices) assertTrue("number $i at $ms ms", kotlin.math.abs(now[i] - before[i]) < if (i == 2) 0.2f else 0.02f)

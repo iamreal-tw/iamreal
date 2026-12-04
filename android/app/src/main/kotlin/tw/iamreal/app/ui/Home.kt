@@ -50,18 +50,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -94,6 +96,7 @@ import tw.iamreal.app.R
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.home.KeptProof
 
+
 /**
  * The home screen (design/copy/app.md, "主畫面"): what the app shows after the splash, before a card
  * proof, and where a card proof comes back to. Without an island proof kept, the introduction; with one, its card and
@@ -101,9 +104,9 @@ import tw.iamreal.app.home.KeptProof
  * version, the reminder's notification.
  */
 @Composable
-internal fun Home(m: Model, r: ReminderModel, outside: Outside, top: @Composable () -> Unit) {
+internal fun Home(m: Model, r: ReminderModel, outside: Outside, landing: Landing, top: @Composable () -> Unit) {
     val kept = m.kept
-    if (kept == null) Intro(m, r, outside, top) else Kept(m, r, outside, kept, top)
+    if (kept == null) Intro(m, r, outside, top) else Kept(m, r, outside, landing, kept, top)
 }
 
 /** Today in Taiwan: the days since the last card proof are counted as the island proof page counts them (proof-page.md, section 3). */
@@ -185,9 +188,6 @@ private fun SitePage(text: String, tag: String, onClick: () -> Unit) = Box(
 
 /** The width the home screen's picture is drawn at: no wider on a wide screen, made smaller as a whole on a narrow one. */
 private val PICTURE_WIDTH = 350.dp
-
-/** The card of the link preview, within its 1200 by 630 image: where its corners are (proof-page.md, section 7). */
-private val CARD_IN_IMAGE = Rect(158f, 36f, 1042f, 594f)
 
 /**
  * The home screen's picture (design/copy/app.md, "還沒有島民證明時"), as on the site's home page: a Threads profile drawn as
@@ -293,14 +293,13 @@ private fun Scaled(width: Dp, modifier: Modifier = Modifier, content: @Composabl
  * last card proof; the main button; the rows. Pulled down, it asks the server for what the card page says now.
  */
 @Composable
-private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, top: @Composable () -> Unit) {
+private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing, kept: KeptProof, top: @Composable () -> Unit) {
     val a = r.app
     val view = homeView(a, m.copy, kept, taiwanToday(), r.home, m.site, paused = m.paused, finished = m.finished)
     // Right after a card proof a screen reader begins at the headline, as the card is put down: not every time the screen comes up.
     val headline = remember { FocusRequester() }
     val comesUp = remember { m.cardLands }
     LaunchedEffect(Unit) { if (comesUp && view.finishedTitle != null) headline.requestFocus() }
-    val landing = rememberCardLanding(m.cardLands) { m.cardLanded() }
     val act = { action: HomeAction ->
         when (action) {
             HomeAction.SHARE -> {
@@ -318,31 +317,33 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
             verticalArrangement = Arrangement.spacedBy(HOME_GAP),
         ) {
             top()
-            view.finishedTitle?.let { Title(it, Modifier.focusRequester(headline).focusable().semantics { heading() }.testTag("home-finished")) }
-            KeptCard(m.copy, kept.account, m.keptImage, view.cardTold, "home-card", landing) { outside.open(view.page) }
+            view.finishedTitle?.let { Title(it, Modifier.comesUp(CardLanding.Words.TITLE, landing).focusRequester(headline).focusable().semantics { heading() }.testTag("home-finished")) }
+            KeptCard(m.copy, kept.account, m.keptImage, view.cardTold, "home-card", landing, whole = view.stale) { outside.open(view.page) }
+            val rest = Modifier.comesUp(CardLanding.Words.REST, landing)
             BasicText(
                 view.checked,
-                Modifier.testTag("home-checked"),
+                rest.testTag("home-checked"),
                 style = if (view.stale) {
                     TextStyle(color = Colours.stale, fontSize = Type.sizeBody, lineHeight = Type.leadingH3, fontWeight = Type.weightHeading)
                 } else {
                     TextStyle(color = Colours.ink, fontSize = Type.sizeH3, lineHeight = Type.leadingH3, fontWeight = Type.weightHeading, fontFamily = Type.display)
                 },
             )
+            for (other in view.others) Small(other, rest.testTag("home-others"))
             // As above the introduction's button (card-proof.md, step 1): card proofs stopped, or too many people now; 更新島民證明 stays to be pressed again.
             if (m.paused) Problem(m.copy.say("before.paused"), Modifier.padding(top = 6.dp))
             if (m.startTurnedAway) Problem(m.copy.say("before.busy"), Modifier.padding(top = 6.dp))
-            view.finishedShare?.let { Body(it, Modifier.padding(top = 6.dp).testTag("home-finished-share")) }
+            view.finishedShare?.let { Body(it, rest.padding(top = 6.dp).testTag("home-finished-share")) }
             if (view.main.action == HomeAction.SHARE) {
                 // Threads' composer, the text filled in; beside it the system's share sheet with the same text.
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(rest.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(view.main.label, Modifier.weight(1f).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }
                     ShareSymbol(m.copy.say("app_done.share_other")) { outside.share(view.shared) }
                 }
             } else {
                 Button(view.main.label, Modifier.fillMaxWidth().padding(top = 6.dp).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }
             }
-            Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Column(rest.fillMaxWidth().padding(top = 6.dp)) {
                 Rule()
                 for (row in view.rows) HomeRowLine(row) { act(row.action) }
                 if (view.ask != null) {
@@ -388,51 +389,25 @@ private fun HomeRowLine(row: HomeRow, onClick: () -> Unit) {
 }
 
 /**
- * The card of an island proof: the image the server drew for it; until there is one, its [account] (without the @)
- * under the mark. Pressed, [onOpen], when there is one: on the home screen, its page opens in the browser. A screen
- * reader is told [told]: all the card writes (Messages.cardTold). `landing`: how far into [CardLanding] it is, in milliseconds.
+ * The card of an island proof ([CardPicture]), as wide as the buttons. [whole]: more than three months since the last card proof, the
+ * image may have the card smaller, with the amber line under it, and is shown whole. Pressed, [onOpen], when there is one: on the home
+ * screen, its page opens in the browser. A screen reader is told [told]: all the card writes (Messages.cardTold). `landing`:
+ * while it comes down it is drawn over the whole screen ([LandingCard]), and its place here is kept.
  */
 @Composable
-internal fun KeptCard(c: Copy, account: String, image: ByteArray?, told: String, tag: String, landing: () -> Float = { CardLanding.RESTS_MS }, onOpen: (() -> Unit)? = null) {
-    val bitmap = remember(image) { image?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
-    val tap = Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier).clearAndSetSemantics {
+internal fun KeptCard(c: Copy, account: String, image: ByteArray?, told: String, tag: String, landing: Landing? = null, whole: Boolean = false, onOpen: (() -> Unit)? = null) {
+    val place = if (landing == null) Modifier else Modifier.onGloballyPositioned { card -> landing.within?.takeIf { it.isAttached }?.let { landing.place = it.localBoundingBoxOf(card, clipBounds = false) } }
+    val tap = Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onOpen) else Modifier).clearAndSetSemantics {
         contentDescription = told
         if (onOpen != null) role = Role.Button
         testTag = tag
     }
-    if (bitmap != null) {
-        Box(
-            tap.aspectRatio(1200f / 630).drawWithContent {
-                val ms = landing()
-                if (ms >= CardLanding.RESTS_MS) return@drawWithContent drawContent()
-                val frame = CardLanding.at(ms)
-                // The whole image, with the card's shadow at rest, comes as the card settles.
-                drawImage(bitmap, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), alpha = frame.settled, filterQuality = FilterQuality.High)
-                drawLandingCard(bitmap, CARD_IN_IMAGE, frame)
-            },
-        ) { Image(bitmap, null, Modifier.fillMaxSize()) }
-        return
-    }
-    Column(
-        tap.aspectRatio(884f / 558).graphicsLayer {
-            val frame = CardLanding.at(landing())
-            translationY = -frame.above * size.height
-            scaleX = frame.scale
-            scaleY = frame.scale
-            rotationZ = frame.turn
-            alpha = frame.alpha
-        }.background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).border(1.dp, Colours.line, RoundedCornerShape(Type.radiusPanel)).padding(20.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Logo(Modifier.size(24.dp))
-            BasicText(c.say("done.proof"), style = TextStyle(color = Colours.ink, fontSize = 15.sp, fontWeight = Type.weightHeading))
-        }
-        BasicText(
-            Platforms.handle(Platforms.THREADS.platform, account),
-            style = TextStyle(color = Colours.ink, fontSize = 32.sp, lineHeight = 1.2.em, fontFamily = Type.display),
-            maxLines = 1,
-        )
+    Box(tap.then(place).graphicsLayer {
+        alpha = if (landing?.comesDown == true) 0f else 1f
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }) {
+        val picture = if (whole) remember(image) { image?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } } else null
+        if (picture != null) Image(picture, null, Modifier.fillMaxWidth().aspectRatio(picture.width.toFloat() / picture.height)) else CardPicture(c, account, image)
     }
 }
 

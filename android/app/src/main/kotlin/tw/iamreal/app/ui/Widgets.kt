@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -58,8 +60,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -72,6 +76,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
@@ -82,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import tw.iamreal.app.ui.demo.DemoPlayer
+
 
 // What the screens are drawn with, after design/DESIGN.md and
 // design/screens/card-proof-app-*: the values are Theme.kt's, which are
@@ -151,7 +157,8 @@ internal fun Button(label: String, modifier: Modifier = Modifier, primary: Boole
             .then(if (primary) Modifier else Modifier.border(1.5.dp, Colours.ink, shape))
             .clickable(interactionSource = press, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = height)
-            .padding(horizontal = 16.dp),
+            // Words of several lines, with a long account, stay off its edges.
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         // `told`: what a screen reader reads in place of a label too short to say what the button does.
@@ -202,6 +209,81 @@ internal fun TextButton(label: String, modifier: Modifier = Modifier, action: Bo
     style = TextStyle(color = if (action) Colours.ink else Colours.mute, fontSize = if (action) Type.sizeBody else 15.sp, textDecoration = TextDecoration.Underline),
 )
 
+/** 取消, in the middle right under a step's buttons: the card proof is given up. */
+@Composable
+internal fun Cancel(label: String, enabled: Boolean = true, onClick: () -> Unit) = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    BasicText(
+        label,
+        Modifier.alpha(if (enabled) 1f else 0.4f).clickable(enabled = enabled, role = Role.Button, onClick = onClick).defaultMinSize(minHeight = Type.minTarget).padding(horizontal = 24.dp, vertical = 10.dp),
+        style = TextStyle(color = Colours.text, fontSize = Type.sizeBody, textAlign = TextAlign.Center),
+    )
+}
+
+/**
+ * All of what is signed or made public, and nothing else, in one frame: the sentence as on the island proof, the account large on a
+ * line of its own, smaller when it is long, and under a line what else is known of the record.
+ */
+@Composable
+internal fun Frame(framed: Messages.Framed, modifier: Modifier = Modifier) = Column(
+    modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, Colours.frame, RoundedCornerShape(Type.radiusPanel)).padding(horizontal = 18.dp, vertical = 18.dp).testTag("framed"),
+) {
+    Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "${framed.sentence}\n${framed.account}"; testTag = "framed-sentence" }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BasicText(framed.sentence.replace("，", "，\n"), style = style(Type.sizeSigned, Type.leadingSigned, Colours.ink, Type.weightSigned))
+        OneLine(framed.account, style(Type.sizeSignedAccount, 1.2.em, Colours.ink, Type.weightHeading, display = true))
+    }
+    if (framed.facts.isNotEmpty()) {
+        Rule(Modifier.padding(top = 14.dp, bottom = 12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (fact in framed.facts) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                BasicText(fact.label, Modifier.alignByBaseline(), style = style(Type.sizeSmall, Type.leadingSmall, Colours.mute))
+                BasicText(fact.value, Modifier.weight(1f).alignByBaseline(), style = style(Type.sizeSmall, Type.leadingSmall, Colours.ink))
+            }
+        }
+    }
+}
+
+/** [text] on one line whatever its length: smaller where it would not fit. */
+@Composable
+internal fun OneLine(text: String, style: TextStyle) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val measurer = rememberTextMeasurer()
+    val fits = constraints.maxWidth.toFloat() / measurer.measure(text, style, maxLines = 1, softWrap = false).size.width.coerceAtLeast(1)
+    BasicText(text, style = if (fits >= 1f) style else style.copy(fontSize = style.fontSize * fits * 0.98f), maxLines = 1, softWrap = false)
+}
+
+/** The notes under the frame, each after a small round dot. */
+@Composable
+internal fun Notes(notes: List<Messages.Note>) = Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    for (note in notes) Row {
+        Box(Modifier.width(16.dp).padding(start = 3.dp, top = 9.dp)) { Box(Modifier.size(5.dp).background(Colours.ink, CircleShape)) }
+        BasicText(emphasised(note.text, note.strong), Modifier.weight(1f), style = style(Type.sizeSmall, Type.leadingKicker))
+    }
+}
+
+/** [text] with the words [strong] of it in bold ink. */
+private fun emphasised(text: String, strong: String?) = buildAnnotatedString {
+    val at = if (strong.isNullOrEmpty()) -1 else text.indexOf(strong)
+    if (at < 0) {
+        append(text)
+    } else {
+        append(text.substring(0, at))
+        withStyle(SpanStyle(color = Colours.ink, fontWeight = Type.weightHeading)) { append(strong!!) }
+        append(text.substring(at + strong!!.length))
+    }
+}
+
+/** A step of what to do, after its number. */
+@Composable
+internal fun Numbered(number: Int, text: String) = Row(
+    Modifier.fillMaxWidth().padding(top = 8.dp).semantics(mergeDescendants = true) {},
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    Box(Modifier.size(26.dp).background(Colours.ink, CircleShape), contentAlignment = Alignment.Center) {
+        BasicText(number.toString(), style = TextStyle(color = Colours.bg, fontSize = Type.sizeSmall, fontWeight = Type.weightHeading))
+    }
+    BasicText(text, Modifier.weight(1f), style = style(Type.sizeBody, Type.leadingH3, Colours.ink, Type.weightHeading))
+}
+
 /** A link inside the body: the red of what you do, underlined, bold. Opens a page outside the app, or the feedback form (stops.report). */
 @Composable
 internal fun Link(text: String, modifier: Modifier = Modifier, size: TextUnit = 17.sp, onClick: () -> Unit) = BasicText(
@@ -214,22 +296,23 @@ internal fun Link(text: String, modifier: Modifier = Modifier, size: TextUnit = 
  * Two buttons side by side, each half the width, where both of their words fit on one line so; one under the other, each as
  * wide as the screen, where one's would not (a long account, the system's font made large), and where there are more than
  * two. One button alone is as wide as the screen. `firstOnRight`: side by side, the first is on the right (a step's way on,
- * [Actions]); otherwise on the left.
+ * [Actions]); otherwise on the left. `narrow`: the second is this wide, and the first has the rest.
  */
 @Composable
-internal fun SideBySide(modifier: Modifier = Modifier, firstOnRight: Boolean = false, content: @Composable () -> Unit) = Layout(content, modifier) { measurables, constraints ->
+internal fun SideBySide(modifier: Modifier = Modifier, firstOnRight: Boolean = false, narrow: Dp? = null, content: @Composable () -> Unit) = Layout(content, modifier) { measurables, constraints ->
     val gap = 12.dp.roundToPx()
     val width = constraints.maxWidth
-    val half = (width - gap) / 2
+    val second = narrow?.roundToPx() ?: ((width - gap) / 2)
+    val first = width - gap - second
     val tall = Type.buttonHeight.roundToPx()
     // Its words on one line: as wide as a button needs to be when nothing makes it wrap.
-    val beside = measurables.size == 2 && measurables.all { it.maxIntrinsicWidth(tall) <= half }
-    val placed = measurables.map { it.measure(Constraints.fixedWidth(if (beside) half else width)) }
+    val beside = measurables.size == 2 && measurables[0].maxIntrinsicWidth(tall) <= first && measurables[1].maxIntrinsicWidth(tall) <= second
+    val placed = measurables.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(if (!beside) width else if (i == 0) first else second)) }
     if (beside) {
         val (left, right) = if (firstOnRight) placed[1] to placed[0] else placed[0] to placed[1]
         layout(width, placed.maxOf { it.height }) {
             left.place(0, 0)
-            right.place(half + gap, 0)
+            right.place(left.width + gap, 0)
         }
     } else {
         layout(width, placed.sumOf { it.height } + gap * (placed.size - 1).coerceAtLeast(0)) {
@@ -322,23 +405,16 @@ private fun DemoStart(label: String, tag: String, modifier: Modifier, onClick: (
  * other (上一步, or what is not the step's way on) on the left; one under the other, it is on top ([SideBySide]).
  */
 @Composable
-internal fun Actions(content: @Composable () -> Unit) = SideBySide(Modifier.fillMaxWidth().padding(top = 20.dp), firstOnRight = true, content = content)
+internal fun Actions(content: @Composable () -> Unit) = SideBySide(Modifier.fillMaxWidth().padding(top = 20.dp), firstOnRight = true, narrow = BACK, content = content)
+
+/** How wide 上一步 is beside the way on. */
+private val BACK = 104.dp
 
 /** One of the points under a screen's main part: a dot in ink before it. `strong`: the words of it in bold ink (not red: design/DESIGN.md keeps red for what you do). */
 @Composable
 internal fun Point(text: String, strong: String? = null) = Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     Box(Modifier.width(18.dp).padding(top = 11.dp)) { Box(Modifier.size(6.dp).background(Colours.ink, RoundedCornerShape(3.dp))) }
-    val at = if (strong.isNullOrEmpty()) -1 else text.indexOf(strong)
-    val words = buildAnnotatedString {
-        if (at < 0) {
-            append(text)
-        } else {
-            append(text.substring(0, at))
-            withStyle(SpanStyle(color = Colours.ink, fontWeight = Type.weightHeading)) { append(strong!!) }
-            append(text.substring(at + strong!!.length))
-        }
-    }
-    BasicText(words, Modifier.weight(1f), style = style(Type.sizeBody, 1.75.em))
+    BasicText(emphasised(text, strong), Modifier.weight(1f), style = style(Type.sizeBody, 1.75.em))
 }
 
 /** The questions that open to their answers, between lines. */

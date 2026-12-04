@@ -18,6 +18,8 @@ struct Screens {
     var storePage = false
     /// The settings have 我換了新的自然人憑證: an expired certificate says so.
     var newCardInSettings = false
+    /// An update was signed by another card than the one of the island proof kept: the accounts are that card's, and nothing was sent.
+    var byAnotherCard = false
 
     /// The store the app is updated from, as the copy's `{store}` (design/copy/card-proof.md: App Store on an iPhone).
     static let store = "App Store"
@@ -269,6 +271,8 @@ struct Screens {
 
     /// The way on after a card proof that stopped: another, from the PIN.
     private var pinAgain: Button { Button(label: copy("app_read.pin_again"), action: .pinAgain) }
+    /// The same after a card that has expired, whose PIN is not to be typed again.
+    private var changeCard: Button { Button(label: copy("app_sign.change_card"), action: .pinAgain) }
 
     // The tap, and what is checked after it ------------------------------------------------
 
@@ -340,9 +344,9 @@ struct Screens {
             return Screen(step: .read, blocks: [title, halted(stop, at: list.checked)], buttons: [back, Button(label: copy("progress.retry"), action: .retryCardState)], cancel: cancel)
         case .over(let stop, let reached):
             let why = reached.map { [halted(stop, at: $0)] } ?? message(stop, tap: 1).map(Block.message) + report(stop)
-            return Screen(step: .read, blocks: [title] + why, buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain],
-                          // The settings, which the sentence names, are on the home screen.
-                          cancel: newCardInSettings && Self.isExpired(stop) ? cancel : nil)
+            return Screen(step: .read, blocks: [title] + why, buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : Self.isExpired(stop) ? changeCard : pinAgain],
+                          // The settings, which the sentence may name, are on the home screen.
+                          cancel: Self.isExpired(stop) ? cancel : nil)
         }
     }
 
@@ -510,6 +514,13 @@ struct Screens {
     /// each field holds; `errors`: what is wrong with a row, by platform;
     /// `message`: what is wrong with the whole list; `taps`: the ways on that take another tap.
     func accounts(_ status: Flow.CardStatus, mode: AccountsMode = .open, typed: [String: String], errors: [String: String], message: String?, taps: TapsAgain = TapsAgain()) -> Screen {
+        var screen = accountsOf(status, mode: mode, typed: typed, errors: errors, message: message, taps: taps)
+        // First of all, whatever the card declares (#1017, 3).
+        if byAnotherCard { screen.blocks.insert(.text(copy("app_new_card.another_accounts")), at: 1) }
+        return screen
+    }
+
+    private func accountsOf(_ status: Flow.CardStatus, mode: AccountsMode, typed: [String: String], errors: [String: String], message: String?, taps: TapsAgain) -> Screen {
         let declared = status.rows.contains { $0.current != nil }
         guard declared else { return fill(status, typed: typed, errors: errors, message: message, taps: taps) }
         // No field to write it under: what is wrong with a row is said as what is wrong with the list.
@@ -720,7 +731,7 @@ struct Screens {
             blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("app_sign.confirm_intro")))
             blocks.append(.signed(
                 empty ? withdraws : copy("app_sign.sentence", ["platform": single]), account: account,
-                facts(date: consequence.today, today: !empty && unchanged, shortID: status.shortID)))
+                facts(date: consequence.today, shortID: status.shortID)))
             // First what this one does. A switch: what anyone can tell afterwards, and what it uses up. A withdrawal: the account's
             // search finds the card no more.
             var does: [String] = []

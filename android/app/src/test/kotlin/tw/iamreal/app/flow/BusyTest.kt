@@ -6,6 +6,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import kotlin.concurrent.thread
 
 /**
  * Too many people (ADR-0026; docs/api/card-proof.md, `config` and "Rules for every endpoint"; #419): the card proof against a
@@ -39,30 +42,43 @@ class BusyTest : VectorCardProofFixture() {
     }
 
     @Test
-    fun `the start answered - config is asked again without the mark, before a PIN is asked for`() {
+    fun `the start answered - no other config is asked for, and the challenge is not waited for before the PIN`() {
         val server = server()
+        val answered = CountDownLatch(1)
+        server.answers = { request, _ ->
+            if (request == "POST /api/v1/challenges") answered.await()
+            null
+        }
         val card = VectorCard()
         val f = flow(server, card)
         f.begin()
+        // Back with the challenge still on its way.
         f.connect()
+        server.challengeCame(answered = false)
         assertEquals(0, card.taps)
-        assertEquals(listOf("GET /api/v1/config?start", "GET /api/v1/config", "POST /api/v1/challenges"), server.lines)
+        assertEquals(listOf("GET /api/v1/config?start", "POST /api/v1/challenges"), server.lines)
+        // The tap waits for it: no card is asked for before it is in hand.
+        val tap = FutureTask { f.signBoth(typed(), mapOf("threads" to "alice"), events) }
+        thread { tap.run() }
+        Thread.sleep(200)
+        assertEquals(0, card.taps)
+        answered.countDown()
+        tap.get()
+        assertEquals(1, card.taps)
+        assertEquals(1, server.lines.count { it == "POST /api/v1/challenges" })
         f.cancel()
     }
 
     @Test
-    fun `the config without the mark turned away after the start - the card proof goes on with the start's`() {
-        for ((status, code) in listOf(429 to "rate_limited", 503 to "busy")) {
-            val server = server()
-            server.away("GET /api/v1/config", status, code)
-            val card = VectorCard()
-            val f = flow(server, card)
-            f.begin()
-            f.connect()
-            assertEquals("$status", 0, card.taps)
-            assertEquals("$status", listOf("GET /api/v1/config?start", "GET /api/v1/config"), server.lines.take(2))
-            f.cancel()
-        }
+    fun `the start answered that card proofs are paused - it stops there, and nothing else is asked for`() {
+        val server = server()
+        server.turnAway.getOrPut("GET /api/v1/config?start") { ConcurrentLinkedQueue() }.add(Answer(200, """{"paused":true,"platforms":[]}"""))
+        val card = VectorCard()
+        val stop = stopOf { flow(server, card).begin() }
+        assertEquals("server", stop.code)
+        assertEquals("paused", stop.values["code"])
+        assertEquals(listOf("GET /api/v1/config?start"), server.lines)
+        assertEquals(0, card.taps)
     }
 
     @Test
@@ -87,7 +103,7 @@ class BusyTest : VectorCardProofFixture() {
         val f = flow(server, card)
         f.begin()
         assertNull(f.startedWith)
-        f.connect()
+        f.connected()
         assertEquals(0, card.taps)
         assertEquals(listOf("GET /api/v1/config?start", "GET /api/v1/config"), server.lines.take(2))
         f.cancel()
@@ -104,7 +120,7 @@ class BusyTest : VectorCardProofFixture() {
             server.away("GET /api/v1/config", status, code)
             val card = VectorCard()
             val f = flow(server, card, first.startedWith)
-            f.connect()
+            f.connected()
             assertEquals("$status", 0, card.taps)
             assertEquals("$status", listOf("GET /api/v1/config?start", "GET /api/v1/config"), server.lines.take(2))
             assertFalse("$status: asked with the mark again", server.lines.drop(1).contains("GET /api/v1/config?start"))
@@ -132,9 +148,7 @@ class BusyTest : VectorCardProofFixture() {
         var clock = now
         val f = flow(server, card, clock = { clock })
         f.begin()
-        // The config without the mark turned away too: the card proof goes on with the start's, and goes through.
-        server.away("GET /api/v1/config", 429, "rate_limited")
-        f.connect()
+        f.connected()
         // The tap comes 3 minutes after the start: the challenge asked for then is too old, and another is asked for first.
         clock += CardProof.HELD_CHALLENGE_MS
         // Nothing to ask again before something was turned away.

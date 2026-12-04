@@ -10,8 +10,8 @@ import tw.iamreal.app.flow.CardProof.Status
 import java.io.File
 
 /**
- * What step 5 says of the list to be signed (design/copy/card-proof.md, "5. 確認"): its first sentence, the sentence
- * printed with one platform or the list with several, the points and the button: which sentences of the copy, with which values.
+ * What 用自然人憑證簽署 and the confirmation say of the list that is signed (design/copy/card-proof.md, "5. 確認"): all of what is
+ * made public in the frame, and the notes, the line about 隱私權說明 and the button outside it. Written out here for one platform.
  */
 class ConfirmViewTest {
     private val copy = Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText())
@@ -30,20 +30,15 @@ class ConfirmViewTest {
         listOf("threads"), false, 3, "2026-11-16",
     )
 
-    private val cannotDelete = copy.say("confirm.cannot_delete")
-    private val stays = copy.say("confirm.stays", "cannot_delete" to cannotDelete)
-    private val private = copy.say("confirm.private")
-    private val kept = listOf(stays to cannotDelete, private to null)
-    private val withdrawn = listOf(
-        copy.say("confirm.stays_withdraw", "cannot_delete" to cannotDelete) to cannotDelete,
-        private to null,
-    )
+    private val sentence = "有人用一張自然人憑證，表示這個 Threads 帳號是台灣人"
+    private val private = "公開的資訊不含姓名、身分證字號和自然人憑證卡號。" to null
+    private val cannotDelete = "公開之後無法刪除。"
+    private val kept = listOf(private, "公開之後無法刪除。即使之後改帳號或停用島民證明，已公開的紀錄也會永久保留。" to cannotDelete)
+    private val withdrawn = listOf(private, "公開之後無法刪除。停用後，任何人還是看得到這張島民證明寫過哪些帳號。" to cannotDelete)
+    private val dated = listOf("簽署日期" to "2026-11-16", "島民編號" to "7K2Q9FM4XD 開頭")
 
-    private fun sentence(account: String) = copy.say("confirm.sentence", "platform" to "Threads", "account" to account)
-    private val dated = copy.say("confirm.dated", "date" to "2026-11-16", "short_id" to "7K2Q9FM4XD")
-    private val linked = copy.say("confirm.linked", "previous" to "@alice", "account" to "@carol.tw")
-
-    private fun points(view: Messages.ConfirmView) = view.points.map { it.text to it.strong }
+    private fun notes(view: List<Messages.Note>) = view.map { it.text to it.strong }
+    private fun facts(framed: Messages.Framed?) = framed!!.facts.map { it.label to it.value }
 
     /** One platform: no list, so none of a list's sentences. */
     private fun assertNoList(view: Messages.ConfirmView) {
@@ -51,94 +46,120 @@ class ConfirmViewTest {
         assertNull(view.listedTogether)
     }
 
+    // 用自然人憑證簽署 --------------------------------------------------------------------
+
     @Test
-    fun `a first account, the sentence printed as it is, the two points and 取得島民證明`() {
-        val view = messages.confirmView(list(row("threads", "first", "alice")), one)
-        assertEquals(copy.say("confirm.intro_sentence"), view.intro)
-        assertEquals(sentence("@alice"), view.printed!!.sentence)
-        assertEquals(dated, view.printed!!.dated)
-        assertNull(view.printed!!.unchanged)
-        assertNull(view.linked)
-        // The words that it cannot be deleted come first, and are the ones in bold.
-        assertEquals(kept, points(view))
-        assertEquals(copy.say("confirm.button_get"), view.button)
-        assertNoList(view)
+    fun `what is signed before a confirmation is the sentence and the account alone`() {
+        val view = messages.signView(Signs.Declares("@alice"))
+        assertEquals("你要簽署的是：", view.intro)
+        assertEquals(sentence to "@alice", view.framed!!.sentence to view.framed!!.account)
+        // The short ID is not known before the card signs.
+        assertEquals(emptyList<Pair<String, String>>(), facts(view.framed))
+        assertEquals(emptyList<Messages.Note>(), view.notes)
+        assertNull(view.agree)
+        assertEquals("感應卡片，開始簽署", view.button)
     }
 
     @Test
-    fun `the account taken back after a withdrawal, the same as a first one`() {
-        val view = messages.confirmView(list(row("threads", "refresh", "alice", current = null)), one)
-        assertEquals(sentence("@alice"), view.printed!!.sentence)
-        assertNull(view.printed!!.unchanged)
-        assertEquals(copy.say("confirm.button_get"), view.button)
+    fun `a withdrawal signed, what it does and the account`() {
+        val view = messages.signView(Signs.Withdraws("@alice"))
+        assertEquals("停用這個 Threads 帳號的島民證明" to "@alice", view.framed!!.sentence to view.framed!!.account)
+        assertNull(view.agree)
+        assertEquals("感應卡片，開始簽署", view.button)
     }
 
     @Test
-    fun `a card proof again, the line that only the date changes and 更新島民證明`() {
+    fun `an update says all that is made public, since no confirmation follows`() {
+        val view = messages.signView(Signs.Publishes("@alice", Published("alice", "2026-11-16", "7K2Q9FM4XD")))
+        assertEquals("簽署後，會公開下列資訊：", view.intro)
+        assertEquals(sentence to "@alice", view.framed!!.sentence to view.framed!!.account)
+        assertEquals(listOf("簽署日期" to "2026-11-16（今天）", "島民編號" to "7K2Q9FM4XD 開頭"), facts(view.framed))
+        assertEquals(listOf(private, cannotDelete to cannotDelete), notes(view.notes))
+        assertEquals("簽署即表示你接受{privacy_statement}。", view.agree)
+        assertEquals("感應卡片，簽署並公開", view.button)
+    }
+
+    @Test
+    fun `the list chosen on the accounts is not said again`() {
+        val view = messages.signView(Signs.Chosen)
+        assertNull(view.intro)
+        assertNull(view.framed)
+        assertEquals("感應卡片，開始簽署", view.button)
+    }
+
+    // The confirmation -------------------------------------------------------------------
+
+    @Test
+    fun `a first account, the sentence as on the island proof, the two notes and 公開島民證明`() {
+        // The account taken back after a withdrawal is the same as a first one.
+        for (view in listOf(messages.confirmView(list(row("threads", "first", "alice")), one), messages.confirmView(list(row("threads", "refresh", "alice", current = null)), one))) {
+            assertEquals("確認公開", view.title)
+            assertEquals("接下來，會公開下列資訊：", view.intro)
+            assertEquals(sentence to "@alice", view.framed!!.sentence to view.framed!!.account)
+            assertEquals(dated, facts(view.framed))
+            assertEquals(kept, notes(view.notes))
+            assertEquals("公開即表示你接受{privacy_statement}。", view.agree)
+            assertEquals("公開島民證明", view.button)
+            assertNoList(view)
+        }
+    }
+
+    @Test
+    fun `the same account again, as any other`() {
         val view = messages.confirmView(list(row("threads", "refresh", "alice", current = "alice")), one)
-        assertEquals(copy.say("confirm.intro_sentence"), view.intro)
-        assertEquals(sentence("@alice"), view.printed!!.sentence)
-        assertEquals(dated, view.printed!!.dated)
-        assertEquals(copy.say("confirm.unchanged"), view.printed!!.unchanged)
-        assertNull(view.linked)
-        assertEquals(kept, points(view))
-        assertEquals(copy.say("confirm.button_refresh"), view.button)
+        assertEquals(dated, facts(view.framed))
+        assertEquals(kept, notes(view.notes))
+        assertEquals("公開島民證明", view.button)
         assertNoList(view)
     }
 
     @Test
-    fun `a switch, the new account printed, what anyone sees after it with the switches left, and 改成 the new account`() {
-        val view = messages.confirmView(list(row("threads", "switch", "carol.tw", current = "alice", previous = "alice", switchesLeft = 1)), one)
-        assertEquals(copy.say("confirm.intro_sentence"), view.intro)
-        assertEquals(sentence("@carol.tw"), view.printed!!.sentence)
-        assertNull(view.printed!!.unchanged)
-        assertEquals(linked + copy.say("confirm.uses_switch", "switches_left" to 1), view.linked)
-        assertEquals(kept, points(view))
-        assertEquals(copy.say("confirm.button_switch", "account" to "@carol.tw"), view.button)
-        assertNoList(view)
+    fun `a switch, what anyone sees after it with the switches left first, and 改成 the new account`() {
+        val linked = "改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。"
+        for ((left, uses) in listOf(1 to "這次會用掉一次改帳號的機會，之後還可以改 1 次。", 0 to "這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。")) {
+            val view = messages.confirmView(list(row("threads", "switch", "carol.tw", current = "alice", previous = "alice", switchesLeft = left)), one)
+            assertEquals("確認公開", view.title)
+            assertEquals(sentence to "@carol.tw", view.framed!!.sentence to view.framed!!.account)
+            assertEquals(dated, facts(view.framed))
+            assertEquals(listOf(linked + uses to null) + kept, notes(view.notes))
+            assertEquals("改成 @carol.tw", view.button)
+            assertNoList(view)
+        }
     }
 
     @Test
-    fun `the last switch, the sentence that none is left after it`() {
-        val view = messages.confirmView(list(row("threads", "switch", "carol.tw", current = "alice", previous = "alice", switchesLeft = 0)), one)
-        assertEquals(linked + copy.say("confirm.uses_final_switch"), view.linked)
-    }
-
-    @Test
-    fun `the account withdrawn, the record printed, the points of a withdrawal and the button that names it`() {
+    fun `the account withdrawn, what the search finds after it, and the button that names it`() {
         val view = messages.confirmView(list(row("threads", "withdraw", "alice", current = "alice")), one)
-        assertEquals(copy.say("confirm.intro_withdraw_all"), view.intro)
-        assertEquals(copy.say("confirm.withdrawn", "platform" to "Threads", "account" to "@alice"), view.printed!!.sentence)
-        assertEquals(dated, view.printed!!.dated)
-        assertNull(view.printed!!.unchanged)
-        assertNull(view.linked)
-        assertEquals(listOf(copy.say("confirm.withdraw_search", "account" to "@alice") to null) + withdrawn, points(view))
-        assertEquals(copy.say("confirm.button_withdraw", "account" to "@alice"), view.button)
+        assertEquals("確認停用", view.title)
+        assertEquals("停用這個 Threads 帳號的島民證明" to "@alice", view.framed!!.sentence to view.framed!!.account)
+        assertEquals(dated, facts(view.framed))
+        assertEquals(listOf("停用後，在網站上搜尋 @alice，會找不到你的島民證明。之後想恢復，可以再簽署一次。" to null) + withdrawn, notes(view.notes))
+        assertEquals("停用即表示你接受{privacy_statement}。", view.agree)
+        assertEquals("停用 @alice 的島民證明", view.button)
         assertNoList(view)
     }
 
     @Test
-    fun `several platforms, the list's own sentences and no sentence printed`() {
-        val kept = row("test-example", "refresh", "alice-b", current = "alice-b", known = false)
-        val changed = messages.confirmView(list(kept, row("threads", "withdraw", "alice", current = "alice")), several)
+    fun `several platforms, the list's own sentences and no frame`() {
+        val same = row("test-example", "refresh", "alice-b", current = "alice-b", known = false)
+        val changed = messages.confirmView(list(same, row("threads", "withdraw", "alice", current = "alice")), several)
         assertEquals(copy.say("confirm.intro"), changed.intro)
-        assertNull(changed.printed)
-        assertNull(changed.linked)
+        assertNull(changed.framed)
         assertEquals(copy.say("confirm.withdraw_stays"), changed.withdrawStays)
         assertEquals(copy.say("confirm.listed_together"), changed.listedTogether)
-        assertEquals(this.kept, points(changed))
+        assertEquals(kept, notes(changed.notes))
         assertEquals(copy.say("confirm.button_declare"), changed.button)
 
-        val same = messages.confirmView(list(kept, row("threads", "refresh", "alice", current = "alice")), several)
-        assertEquals(copy.say("confirm.button_refresh"), same.button)
-        assertNull(same.withdrawStays)
+        val refreshed = messages.confirmView(list(same, row("threads", "refresh", "alice", current = "alice")), several)
+        assertEquals(copy.say("confirm.button_refresh"), refreshed.button)
+        assertNull(refreshed.withdrawStays)
 
         val none = messages.confirmView(list(row("test-example", "withdraw", "alice-b", current = "alice-b", known = false), row("threads", "withdraw", "alice", current = "alice")), several)
         assertEquals(copy.say("confirm.intro_withdraw_all"), none.intro)
-        assertNull(none.printed)
+        assertNull(none.framed)
         assertNull(none.withdrawStays)
         assertNull(none.listedTogether)
-        assertEquals(withdrawn, points(none))
+        assertEquals(withdrawn, notes(none.notes))
         assertEquals(copy.say("confirm.button_withdraw_all"), none.button)
     }
 }

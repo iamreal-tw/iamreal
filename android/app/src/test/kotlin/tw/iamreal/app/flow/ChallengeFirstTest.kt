@@ -24,7 +24,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
     fun `the challenge is asked for after the server's config, before the CRL's index`() {
         val server = server()
         val f = flow(server, VectorCard())
-        f.connect()
+        f.connected()
         assertEquals(listOf("GET /api/v1/config", challenges), server.lines)
         toChosen(f)
         assertEquals(listOf("GET /crl/index.jsonl", "GET /crl/$crlSha256.crl", "POST /api/v1/card-state"), server.lines.drop(2))
@@ -51,7 +51,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         }
         var clock = now
         val f = flow(server, VectorCard(), clock = { clock })
-        f.connect()
+        f.connected()
         // The cardholder takes 2 minutes over the PIN; the mirror hands the server a newer CRL, and they take 3 more over the confirmation.
         clock += 2 * 60_000
         toChosen(f)
@@ -68,7 +68,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
             val server = server()
             var clock = now
             val f = flow(server, VectorCard(), clock = { clock })
-            f.connect()
+            f.connected()
             clock += after
             toChosen(f)
             f.declare(events)
@@ -81,7 +81,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         val server = server()
         var clock = now
         val f = flow(server, VectorCard(), clock = { clock })
-        f.connect()
+        f.connected()
         clock += CardProof.HELD_CHALLENGE_MS - 1
         toChosen(f)
         clock += CardProof.IDLE_MS - 1
@@ -106,7 +106,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
             }
         }
         val f = flow(server, card)
-        f.connect()
+        f.connected()
         assertEquals("card", stopOf { toChosen(f) }.code)
         toChosen(f)
         f.declare(events)
@@ -121,7 +121,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
             server.away(challenges, status, code)
             val card = VectorCard()
             val f = flow(server, card)
-            f.connect()
+            f.connected()
             toChosen(f)
             val done = f.declare(events)
             assertEquals("$status $code", listOf("threads" to "alice"), done.accounts)
@@ -139,7 +139,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         var clock = now + 11 * 3_600_000 + 57 * 60_000
         val card = VectorCard()
         val f = flow(server, card, clock = { clock })
-        f.connect()
+        f.connected()
         clock += 4 * 60_000
         // The vectors' challenge is of the day before, so the new one stops too: what this looks at is that it was asked for.
         assertEquals("date_mismatch", stopOf { toChosen(f) }.code)
@@ -153,7 +153,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         // Begun at 23:57 in Taiwan on the vectors' day, the tap at 23:59, the confirmation at 00:01 the day after.
         var clock = now + 11 * 3_600_000 + 57 * 60_000
         val f = flow(server, VectorCard(), clock = { clock })
-        f.connect()
+        f.connected()
         clock += 2 * 60_000
         toChosen(f)
         clock += 2 * 60_000

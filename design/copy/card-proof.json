@@ -326,7 +326,7 @@
     "link_title": "標題（選填）"
   },
   "app_stops": {
-    "nfc_off": "手機的 NFC 關著。請打開 NFC，再按一次「感應卡片」。",
+    "nfc_off": "手機的 NFC 關著。請先打開 NFC，再按「開始感應」。",
     "nfc_off_tap": "手機的 NFC 關著。請打開 NFC，再感應一次。",
     "read_dropped": "卡片在讀取途中離開了手機。請再感應一次，感應時不要移動卡片。",
     "read_dropped_android": "卡片在讀取途中離開了手機。請再感應一次；畫面變成「讀取中」之後不要移動卡片，直到畫面說可以拿開。",
@@ -374,6 +374,7 @@
     "card_step_1": "拿出自然人憑證，按下按鈕",
     "card_start": "開始感應",
     "card_step_2": "把卡片平貼在{spot}",
+    "card_step_2_android": "把卡片平貼在手機背面，慢慢上下移動，感應到就停住",
     "sentence": "有人用一張自然人憑證，表示這個 {platform} 帳號是台灣人",
     "card_not_this": "不是這張？{change_card}",
     "change_card": "換一張卡片",
@@ -425,6 +426,7 @@
     "another_wrong": "如果拿錯卡片，請換成原本那一張再更新。",
     "another_button": "用這張卡取得島民證明",
     "another_change": "換一張卡片",
+    "another_accounts": "這是另一張自然人憑證，剛才沒有公開任何東西。",
     "expired": "如果換了新卡，請到設定按「我換了新的自然人憑證」。",
     "replace_link": "個人檔案上有舊的連結的話，請換成這一個。"
   }
