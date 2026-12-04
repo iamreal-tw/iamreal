@@ -24,8 +24,8 @@
 // first job that lets only a tested commit be built; only the upload job in the
 // environment with the App Store Connect key, the distribution certificate
 // and the profile, and the key in its last step only), the two jobs of reverify.yml, the one job of
-// checks-circuits.yml, the one of android-flow.yml, the two of checks-ios.yml, the job of
-// checks-browser.yml that comments, and the one job of rerun-ios.yml (the
+// checks-circuits.yml, the one of android-flow.yml, the two of checks-ios.yml, the three of
+// checks-browser.yml, and the one job of rerun-ios.yml (the
 // only one whose GITHUB_TOKEN can write to Actions), must be exactly the
 // ones written here.
 //
@@ -448,7 +448,7 @@ const SCREENS = {
 type Screens = keyof typeof SCREENS;
 /** What the upload of the screens is given, exactly. */
 const screensArtifact = (kind: Screens): YamlMap => ({ name: `screens-${kind}`, path: SCREENS[kind].path, "if-no-files-found": "error" });
-/** The steps at the end of the browser job, exactly: what takes the website's screens, and their upload. */
+/** The step of the browser job that takes the website's screens, with the ones the tests left. */
 const SCREENS_WEB_TAKE: YamlMap = {
   name: "The screens of design/screens/README.md, with the ones the tests above took",
   "working-directory": "web",
@@ -495,6 +495,62 @@ const screensComment = (kind: Screens): YamlMap => ({
 
 const uses = (action: string): string => `${action}@${ACTIONS[action]!.sha}`;
 const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[action]! });
+
+/**
+ * The jobs of checks-browser.yml but the one that comments, exactly (#1034).
+ * browser-tests is the three tests in three parts at the same time, each on a
+ * machine of its own: the two halves of web/'s test:ui, and the other two
+ * tests; a part is the names of scripts of web/package.json. browser is the
+ * check of the parts: it fails unless each passed, then puts their screens
+ * together and takes the others.
+ */
+export const BROWSER_TESTS_JOB = "browser-tests";
+export const BROWSER_PARTS: readonly string[] = ["test:ui:1", "test:ui:2", "test:e2e test:worker"];
+const CHROME_ENV: YamlMap = { CHROME: "/usr/bin/google-chrome" };
+const PNPM_STEPS: readonly YamlMap[] = [step("actions/setup-node"), { name: "Install pnpm", run: INSTALL_PNPM }, { run: "pnpm install --frozen-lockfile" }];
+/** Chrome, and a typeface with Chinese, installed as APT_INSTALL_LIBCXX is. */
+const CHROME_STEPS: readonly YamlMap[] = [
+  { name: "Chrome", run: '"$CHROME" --version' },
+  { name: "Install a typeface with Chinese, for the screens", run: APT_INSTALL_LIBCXX.replace("libc++-dev libc++abi-dev", "fonts-noto-cjk") },
+];
+export const BROWSER_JOBS: Readonly<Record<string, YamlMap>> = {
+  [BROWSER_TESTS_JOB]: {
+    strategy: { "fail-fast": "false", matrix: { tests: [...BROWSER_PARTS] } },
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "30",
+    env: CHROME_ENV,
+    steps: [
+      step("actions/checkout"),
+      step("actions/setup-go"),
+      ...PNPM_STEPS,
+      { name: "bb is the one of bb.js 6.0.0", run: CHECK_BB },
+      ...CHROME_STEPS,
+      { name: "web/ fetch-crs", "working-directory": "web", run: "pnpm fetch-crs" },
+      { name: "The tests of this part, one after the other", "working-directory": "web", env: { TESTS: "${{ matrix.tests }}" }, run: 'for test in $TESTS; do pnpm run "$test" || exit 1; done' },
+      {
+        uses: uses("actions/upload-artifact"),
+        with: { name: "screens-web-part-${{ strategy.job-index }}", path: "web/test-output/**/screens/*.png", "if-no-files-found": "error", "retention-days": "7", overwrite: "true" },
+      },
+    ],
+  },
+  [SCREENS.web.job]: {
+    needs: BROWSER_TESTS_JOB,
+    // Also when a part failed or was cancelled: without it this job would be skipped, which is not a failure.
+    if: "always()",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "15",
+    env: CHROME_ENV,
+    steps: [
+      { name: "Every part passed", env: { RESULT: `\${{ needs.${BROWSER_TESTS_JOB}.result }}` }, run: 'echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]' },
+      step("actions/checkout"),
+      ...PNPM_STEPS,
+      ...CHROME_STEPS,
+      { uses: uses("actions/download-artifact"), with: { pattern: "screens-web-part-*", path: "web/test-output", "merge-multiple": "true" } },
+      SCREENS_WEB_TAKE,
+      { uses: uses("actions/upload-artifact"), with: screensArtifact("web") },
+    ],
+  },
+};
 
 /**
  * The caches (#203, ADR-0029).
@@ -1826,8 +1882,8 @@ export function requiredCheckProblems(name: string, job: YamlMap): string[] {
  * decides which of them a pull request runs (#206). checks-browser.yml, checks-ios.yml and
  * checks-circuits.yml do not run in the merge queue (#180).
  *
- * `screens`: which screens the workflow keeps: its job ends with their upload
- * (the iOS job, written out, has it elsewhere), it has one more job, which
+ * `screens`: which screens the workflow keeps: its jobs are written out, the
+ * upload among them, it has one more job, which
  * comments on the pull request (`screensComment`), and it runs on main too,
  * where no run is cancelled.
  */
@@ -1837,7 +1893,6 @@ const PULL_REQUEST_RULES: Readonly<
     {
       readonly on: Yaml;
       readonly env: YamlMap;
-      readonly jobEnv?: YamlMap;
       readonly group: string;
       readonly runsOn?: string;
       readonly envRequired?: true;
@@ -1855,7 +1910,6 @@ const PULL_REQUEST_RULES: Readonly<
   "checks-browser.yml": {
     on: screensOn(BROWSER_PATHS),
     env: { IAMREAL_BB: BB_PATH },
-    jobEnv: { CHROME: "/usr/bin/google-chrome" },
     group: "checks-browser-${{ github.event.pull_request.number || github.ref }}",
     screens: "web",
   },
@@ -2235,7 +2289,8 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (required !== undefined && !same(Object.keys(doc.jobs).sort(), [...required, CHANGES_JOB].sort())) p(`the jobs are not exactly the checks main requires, ${required.join(", ")}, and ${CHANGES_JOB}: ${Object.keys(doc.jobs).join(", ")}`);
     if (required !== undefined) for (const x of pathsProblems(checkPaths)) p(x);
     const screens = rules.screens;
-    if (screens !== undefined && !same(Object.keys(doc.jobs), [SCREENS[screens].job, `comment-${screens}`])) p(`the jobs are not exactly the one that takes the screens and the one that comments: ${Object.keys(doc.jobs).join(", ")}`);
+    const screensJobs = screens === "web" ? Object.keys(BROWSER_JOBS) : screens === undefined ? [] : [SCREENS[screens].job];
+    if (screens !== undefined && !same(Object.keys(doc.jobs), [...screensJobs, `comment-${screens}`])) p(`the jobs are not exactly ${screensJobs.join(", ")} and the one that comments: ${Object.keys(doc.jobs).join(", ")}`);
     for (const [name, whole] of Object.entries(doc.jobs)) {
       const j = (s: string): number => p(`job ${name}: ${s}`);
       if (!isMap(whole)) {
@@ -2246,7 +2301,11 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
         if (!same(whole, screensComment(screens))) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
         continue;
       }
-      if (screens === "web" && !same((Array.isArray(whole.steps) ? whole.steps : []).slice(-2), [SCREENS_WEB_TAKE, { uses: uses("actions/upload-artifact"), with: screensArtifact("web") }])) j("does not end with the two steps that take the screens and keep them");
+      if (screens === "web") {
+        // Exactly the jobs written above: no part can be left out, skipped or fail, and the check pass.
+        if (!same(whole, BROWSER_JOBS[name])) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
+        continue;
+      }
       let job = whole;
       if (required !== undefined && name === CHANGES_JOB) {
         // Exactly the job written above: one action, GitHub's checkout, then the script, with the lists of this file.
@@ -2264,7 +2323,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (wrongJob.length) j(`keys not allowed: ${wrongJob.join(", ")}`);
       const runsOn = rules.runsOn ?? "ubuntu-24.04";
       if (job["runs-on"] !== runsOn) j(`runs-on is not ${runsOn}`);
-      if (job.env !== undefined && !same(job.env, rules.jobEnv)) j("an env other than the one in test/workflows.ts");
+      if (job.env !== undefined) j("an env");
       if (!Array.isArray(job.steps) || job.steps.length === 0) {
         j("no steps");
         continue;
