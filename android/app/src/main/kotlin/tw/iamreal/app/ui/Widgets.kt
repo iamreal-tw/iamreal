@@ -473,23 +473,18 @@ internal fun AccountField(value: String, prefix: String, enabled: Boolean, tag: 
 /**
  * The PIN's field. What it holds is a row of dots: each character typed
  * goes into [pin], which the app overwrites, and never into the field's
- * text. Typing adds at the end and deleting takes from the end.
+ * text. Typing adds at the end and deleting takes from the end. [open] is
+ * asked at each change too: a key can come after the field was shut, and
+ * before it is drawn so.
  */
 @Composable
-internal fun PinInput(pin: PinField, enabled: Boolean, tag: String, modifier: Modifier = Modifier) = Field(enabled, modifier.heightIn(min = Type.buttonHeight)) {
+internal fun PinInput(pin: PinField, open: () -> Boolean, tag: String, modifier: Modifier = Modifier) = Field(open(), modifier.heightIn(min = Type.buttonHeight)) {
     val dots = DOT.toString().repeat(pin.length)
     BasicTextField(
         TextFieldValue(dots, TextRange(dots.length)),
-        { typed ->
-            if (typed.text.length < pin.length) {
-                repeat(pin.length - typed.text.length) { pin.removeLast() }
-            } else {
-                // What is past the characters already taken: a second key can come before the first one's dot is drawn.
-                for (i in pin.length until typed.text.length) if (typed.text[i] != DOT) pin.append(typed.text[i])
-            }
-        },
+        { typed -> if (open()) pin.edit(typed.text, DOT) },
         Modifier.weight(1f).testTag(tag),
-        enabled = enabled,
+        enabled = open(),
         singleLine = true,
         textStyle = TextStyle(color = Colours.ink, fontSize = 22.sp, fontFamily = Type.mono, letterSpacing = 0.3.em),
         cursorBrush = SolidColor(Colours.ink),

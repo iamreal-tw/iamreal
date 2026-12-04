@@ -126,8 +126,8 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
         private set
 
     fun append(c: Char) {
-        // What a card's PIN can be made of: printable ASCII.
-        if (length < MAX && c in '!'..'~') {
+        // Every character, also one no card takes: without it the rest would be another PIN, and the card would count it wrong.
+        if (length < MAX) {
             chars[length++] = c
             typing++
             if (length == 1) {
@@ -135,6 +135,27 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
                 onFirst()
             }
         }
+    }
+
+    /**
+     * The text of the field was changed to [text]: a [dot] for each character that is here, or the character itself when its dot
+     * was not drawn yet. What is between the characters left at both ends takes the place of what was there: a key or a paste
+     * comes at the end, and a password manager sets the whole text.
+     */
+    fun edit(text: CharSequence, dot: Char) {
+        fun left(c: Char, at: Int) = c == dot || c == chars[at]
+        val most = minOf(text.length, length)
+        var head = 0
+        while (head < most && left(text[head], head)) head++
+        var tail = 0
+        while (tail < most - head && left(text[text.length - 1 - tail], length - 1 - tail)) tail++
+        if (head + tail == length && text.length == length) return
+        val end = chars.copyOfRange(length - tail, length)
+        while (length > head) removeLast()
+        // A dot left over is of a character that is gone, the field not drawn since. A line break is no part of a PIN.
+        for (i in head until text.length - tail) if (text[i] != dot && text[i] != '\n') append(text[i])
+        end.forEach(::append)
+        end.fill(0.toChar())
     }
 
     fun removeLast() {
@@ -150,8 +171,8 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
         since = null
     }
 
-    /** The PIN as the card takes it; the caller overwrites the bytes. */
-    fun bytes(): ByteArray = ByteArray(length) { chars[it].code.toByte() }
+    /** The PIN as the card takes it, 0 for a character it does not take ([SecureChannel.pinBlock] is null then); the caller overwrites the bytes. */
+    fun bytes(): ByteArray = ByteArray(length) { chars[it].code.let { c -> if (c in 0x20..0x7E) c.toByte() else 0 } }
 
     private companion object {
         const val MAX = 32
