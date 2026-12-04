@@ -55,10 +55,11 @@ internal enum class ReadList { NONE, UNDER, ABOVE }
  * Where the list of 感應卡片 is (design/copy/card-proof.md, "app：只感應一次"). Before the button is pressed, and after its panel was
  * closed with no card read, none: its items, none started, are not there to be pressed instead (#738). While the card is read and
  * checked, under the buttons, which do not move. Once it has something to say (where it stopped and why), above them, and it stays
- * there when the card is tapped again.
+ * there when the card is tapped again. A stop with none of its items [begun] (重新輸入 PIN 碼 that could not connect) is no item's:
+ * no list, and its sentence stands by itself.
  */
-internal fun readListPlace(button: ReadButton, busy: Boolean): ReadList = when {
-    button != ReadButton.TAP -> ReadList.ABOVE
+internal fun readListPlace(button: ReadButton, busy: Boolean, begun: Boolean): ReadList = when {
+    button != ReadButton.TAP -> if (begun) ReadList.ABOVE else ReadList.NONE
     busy -> ReadList.UNDER
     else -> ReadList.NONE
 }
@@ -900,6 +901,7 @@ internal class Model(
                 val said = messages.stop(stop, Messages.At.READ) ?: copy.say("common.halted")
                 val past = PastStop(stop.requestId, Messages.reportable(stop))
                 if (from == Step.READ) {
+                    readSigned = false
                     readItems = items(4, 0, false)
                     readMessage = said
                     readStop = past
@@ -1007,8 +1009,9 @@ internal class Model(
         val f = flow
         val over = f?.over != false
         val signed = f?.signed == true
-        // The app was left before the card had signed: the PIN is gone, and is typed again; nothing is said of the one before.
-        if (pinLeft && !over && !signed) return toPin()
+        // The app was left before the card had signed: the PIN is gone, and is typed again; nothing is said of the one before, unless
+        // the card may have got it and counted a try.
+        if (pinLeft && !over && !signed && !typesAgain(stop)) return toPin()
         if (over || signed) pin.clear()
         val said = messages.stop(stop, Messages.At.READ)
         val past = PastStop(stop.requestId, Messages.reportable(stop))

@@ -15,12 +15,12 @@ class ReadViewTest {
 
     @Test
     fun `before 感應卡片 is pressed, no list`() {
-        assertEquals(ReadList.NONE, readListPlace(ReadButton.TAP, busy = false))
+        assertEquals(ReadList.NONE, readListPlace(ReadButton.TAP, busy = false, begun = false))
     }
 
     @Test
     fun `感應卡片 pressed, the list under the buttons`() {
-        assertEquals(ReadList.UNDER, readListPlace(ReadButton.TAP, busy = true))
+        assertEquals(ReadList.UNDER, readListPlace(ReadButton.TAP, busy = true, begun = true))
     }
 
     @Test
@@ -28,8 +28,17 @@ class ReadViewTest {
         val again = listOf(card(CardException.Reason.NO_TAP), card(CardException.Reason.DROPPED), card(CardException.Reason.NFC_OFF), Stop("other_card")).map { it to false }
         for ((stop, over) in again + (Stop("server", mapOf("code" to "paused")) to true) + (Stop("revoked") to true)) {
             val button = readButtonAfter(stop, over, signed = false)
-            assertEquals(stop.toString(), ReadList.ABOVE, readListPlace(button, busy = false))
-            assertEquals(stop.toString(), ReadList.ABOVE, readListPlace(button, busy = true))
+            assertEquals(stop.toString(), ReadList.ABOVE, readListPlace(button, busy = false, begun = true))
+            assertEquals(stop.toString(), ReadList.ABOVE, readListPlace(button, busy = true, begun = true))
+        }
+    }
+
+    @Test
+    fun `重新輸入 PIN 碼 that could not connect - no list to hold the sentence, which stands by itself`() {
+        for (stop in listOf(Stop("network"), Stop("server", mapOf("code" to "paused")))) {
+            val button = readButtonAfter(stop, over = true, signed = false)
+            assertEquals(stop.toString(), ReadList.NONE, readListPlace(button, busy = false, begun = false))
+            assertEquals(stop.toString(), ReadList.NONE, readListPlace(button, busy = true, begun = false))
         }
     }
 
