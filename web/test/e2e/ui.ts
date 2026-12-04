@@ -3172,7 +3172,10 @@ await tryStep("Threads only: step 5's button before midnight, the challenge afte
   const tabs = await tabsOpen();
   const last = day;
   await nextPagesOn(day + 1);
+  const loaded = popupCount();
   const undo = await intercept("*/api/v1/challenges", async (p) => {
+    // Once the window has loaded: it is counted at the end.
+    for (let i = 0; i < 50 && popupCount() === loaded; i++) await sleep(100);
     await pageAtMidnight(last, 500);
     await page.send("Fetch.continueRequest", { requestId: p.requestId });
   });
@@ -3646,13 +3649,13 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
   check(workers > 0, `the requests of the workers were seen too (${workers})`);
   const csp = browser.logs.filter((l) => /Content Security Policy/i.test(l.text));
   check(csp.length === 0, `no Content-Security-Policy violation ${JSON.stringify(csp.slice(0, 3))}`);
-  // Five windows had no request: the silent component's, and the four opened for the second
-  // signature that the challenge of another day, card proofs stopped on step 5, and the
-  // challenge turned away as too many people (rate limited, then the proof log overloaded; #32)
-  // stopped (each closed unused). The blocked clicks opened none. A PIN the bridge does not send: its
+  // Six windows had no request: the silent component's, and the five opened for the second
+  // signature that the challenge of another day, midnight while the challenge was on its way
+  // (#1031), card proofs stopped on step 5, and the challenge turned away as too many people
+  // (rate limited, then the proof log overloaded; #32) stopped (each closed unused). The blocked clicks opened none. A PIN the bridge does not send: its
   // window is closed unused (and may not have loaded).
   check(
-    popups.size === component.requests.length + 5 + unusedWindows && unusedWindows <= 3,
+    popups.size === component.requests.length + 6 + unusedWindows && unusedWindows <= 3,
     `one component window per request (${popups.size} windows, ${component.requests.length} requests, ${unusedWindows} closed unused for a PIN not sent)`,
   );
   check(component.requests.every((r) => r.func !== "MakeSignature" || (r.pin ?? "") !== ""), "no signing request without a PIN");
