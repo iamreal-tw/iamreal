@@ -24,7 +24,7 @@
 // first job that lets only a tested commit be built; only the upload job in the
 // environment with the App Store Connect key, the distribution certificate
 // and the profile, and the key in its last step only), the two jobs of reverify.yml, the one job of
-// checks-circuits.yml, the two of checks-ios.yml, the job of
+// checks-circuits.yml, the one of android-flow.yml, the two of checks-ios.yml, the job of
 // checks-browser.yml that comments, and the one job of rerun-ios.yml (the
 // only one whose GITHUB_TOKEN can write to Actions), must be exactly the
 // ones written here.
@@ -47,6 +47,10 @@
 //   GitHub's own answers are seen only on GitHub;
 // - what gradle-retry.sh, which every job that runs Gradle runs it through,
 //   does: test/gradle-retry.test.ts runs it, with Gradle replaced;
+// - what android-flow.yml runs: the repository's code, with no secret, a
+//   token that can only read and caches it cannot save;
+//   test/android-flow.test.ts runs android-flow.sh with the flow replaced,
+//   and android-emulator.sh is seen to work only on GitHub;
 // - what reverify.yml runs: the repository's Go (the build of
 //   iamreal-verify) and reverify.sh, with no secret, a token that can only
 //   read and no cache; test/workflows.test.ts runs the script with
@@ -369,7 +373,7 @@ export const gradlewThroughRetry = (args: string): string => `JAVA_HOME="$JAVA_H
 export const GRADLE_BUILD = gradlewThroughRetry("build");
 /**
  * The id of the step that restores ~/.gradle/caches, in the android job of
- * checks.yml and in cache.yml's, and what the step that runs Gradle is told
+ * checks.yml, in cache.yml's and in android-flow.yml's, and what the step that runs Gradle is told
  * in its env: whether that cache was restored. "cache-hit - A string value
  * to indicate an exact match was found for the key"
  * (https://github.com/actions/cache/blob/v6.1.0/restore/README.md); with no
@@ -519,7 +523,7 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
  *
  * The actions follow the mode, so that the file says what it does:
- * checks.yml and checks-ios.yml (`read`) use only `actions/cache/restore`,
+ * android-flow.yml, checks.yml and checks-ios.yml (`read`) use only `actions/cache/restore`,
  * which "works similarly to the `cache` action except that it doesn't have a
  * post step to save the cache" (https://github.com/actions/cache/blob/v6.1.0/restore/README.md);
  * a workflow with `none` uses no cache action. A step that is not permitted
@@ -530,7 +534,7 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * a new one too, must say `none`.
  */
 export const CACHE_WORKFLOW = "cache.yml";
-export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "checks.yml": "read", "checks-ios.yml": "read", [CACHE_WORKFLOW]: "write" };
+export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-ios.yml": "read", [CACHE_WORKFLOW]: "write" };
 const cacheMode = (file: string): "read" | "write" | "none" => CACHE_MODE[file] ?? "none";
 /** The action each mode is written with. `actions/cache/save` is in no list: nothing here needs it. */
 const CACHE_ACTION = { read: "actions/cache/restore", write: "actions/cache" } as const;
@@ -611,7 +615,7 @@ const SOURCE_PATTERNS: readonly string[] = DEVICE_CORE_SOURCES.map((d) => `${d}/
  * cargo builds again whatever it knows to read one (include_str!); a file it
  * does not know of (read by a build.rs that does not say so, or by a macro)
  * would have to be in the key, and there is none. Only checks.yml,
- * checks-ios.yml and cache.yml have this step: the uploads restore nothing
+ * checks-ios.yml, android-flow.yml and cache.yml have this step: the uploads restore nothing
  * and build everything.
  */
 export const OLD_SOURCES = `find ${DEVICE_CORE_SOURCES.join(" ")} -type f -exec touch -t 202001010000 {} +`;
@@ -721,10 +725,10 @@ export const DEVICE_CORE_JOB_STEPS: YamlMap = {
 };
 
 /**
- * The steps the android job of checks.yml and the job of cache.yml that
- * fills its caches share, written once, for the reason given at
+ * The steps the android job of checks.yml, the job of cache.yml that fills
+ * its caches and the job of android-flow.yml share, written once, for the reason given at
  * DEVICE_CORE_SETUP: cargo and Gradle reuse what they find only for the same
- * commands with the same SDK and JDK. The same `gradlew build` in both: with
+ * commands with the same SDK and JDK. The same `gradlew build` in the first two: with
  * --no-daemon no Gradle is left running when cache.yml's caches are saved.
  */
 const ANDROID_SETUP: readonly YamlMap[] = [
@@ -991,7 +995,7 @@ export const TESTED_COMMIT_SCRIPT = "tested-commit.sh";
 /**
  * The script that stops an upload unless the commit to upload has the commit
  * status "full-flow", success (#837): the full card proof flow of both apps
- * passed on it, on the maintainer's computer, after it was merged
+ * passed on it after it was merged
  * (.github/full-flow/README.md). Every upload has it before its build: the
  * production app's as the second step of "tested", for the commit that step
  * handed on; the test app's as a first job of its own, "full-flow", for the
@@ -1992,8 +1996,69 @@ export const RERUN_IOS_JOBS: YamlMap = {
   },
 };
 
+/**
+ * The Android app's whole card proof flow, in an emulator (android-flow.yml,
+ * #911): on a pull request that changes one of these paths, and on every push
+ * to main. The maintainer's computer takes the result of main's run for the
+ * commit status full-flow (.github/full-flow/full-flow.ts, which looks for
+ * exactly this file, a push and main), so what can make that run pass is
+ * written out here: its one job, exactly.
+ *
+ * The paths are the android job's own (what the app is built from), and what
+ * starts the flow: web/test/app-backend.ts, what it imports of web/test/, and
+ * the scripts of the workflow. Not the back end (worker/ and what it
+ * imports): most of its changes are not the app's, and main's run, which has
+ * no paths, has them all.
+ */
+export const ANDROID_FLOW_WORKFLOW = "android-flow.yml";
+export const ANDROID_FLOW_SCRIPTS: readonly string[] = ["android-emulator.sh", "android-flow.sh"];
+export const ANDROID_FLOW_PATHS: readonly string[] = [
+  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p)),
+  "web/test/app-backend.ts",
+  "web/test/e2e/worker-site.ts",
+  "web/test/fixtures/**",
+  ...[...ANDROID_FLOW_SCRIPTS, ANDROID_FLOW_WORKFLOW].map((f) => `.github/workflows/${f}`),
+];
+export const ANDROID_FLOW_ON: Yaml = { pull_request: { paths: [...ANDROID_FLOW_PATHS] }, push: { branches: ["main"] } };
+/** A pull request's own, or main's one: there a run that goes on is not cancelled, and of those that wait GitHub keeps the latest. */
+export const ANDROID_FLOW_CONCURRENCY: Yaml = { group: "android-flow-${{ github.event.pull_request.number || github.ref }}", "cancel-in-progress": "${{ github.event_name == 'pull_request' }}" };
+export const ANDROID_FLOW_JOBS: YamlMap = {
+  "android-flow": {
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "90",
+    steps: [
+      step("actions/checkout"),
+      step("actions/setup-go"),
+      step("actions/setup-node"),
+      { name: "Install pnpm", run: INSTALL_PNPM },
+      { name: "Install the packages", run: "pnpm install --frozen-lockfile" },
+      { name: "bb is the one of bb.js 6.0.0", run: CHECK_BB },
+      ...cacheSteps("read", ANDROID_CACHES),
+      OLD_SOURCES_STEP,
+      ...ANDROID_SETUP,
+      { name: "Build the app of the test (build type fake)", "working-directory": "android", env: GRADLE_STEP_ENV, run: gradlewThroughRetry(":app:assembleFake") },
+      // This step's limit and the next one's are shorter than the job's, whose end cancels the run instead of failing it: full-flow.ts takes a cancelled run for no result.
+      { name: "Start the emulator", "timeout-minutes": "15", run: 'mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"' },
+      {
+        name: "The whole card proof flow",
+        "timeout-minutes": "60",
+        "working-directory": "web",
+        env: { ANDROID_SERIAL: "emulator-5554", IAMREAL_SKIP_BUILD: "1" },
+        run: 'ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log"',
+      },
+      {
+        name: "The screens and the logs the test left, beside the two logs",
+        if: "always()",
+        run: 'mkdir -p "$RUNNER_TEMP/flow" && for d in android/test-output android/test-failures; do if [ -d "$d" ]; then cp -R "$d" "$RUNNER_TEMP/flow/"; fi; done',
+      },
+      { uses: uses("actions/upload-artifact"), if: "always()", with: { name: "android-flow", path: "${{ runner.temp }}/flow", "retention-days": "14" } },
+    ],
+  },
+};
+
 /** The workflows, exactly, by file name: one to a line, in order. */
 export const WORKFLOW_FILES: readonly string[] = [
+  ANDROID_FLOW_WORKFLOW,
   "cache.yml",
   "checks-browser.yml",
   "checks-circuits.yml",
@@ -2116,6 +2181,13 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (doc.concurrency !== undefined) p("a concurrency");
       if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, RERUN_IOS_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
+      continue;
+    }
+    if (f === ANDROID_FLOW_WORKFLOW) {
+      if (!same(doc.on, ANDROID_FLOW_ON)) p(`not triggered by a pull request that changes the paths of test/workflows.ts and by a push to main only: ${JSON.stringify(doc.on)}`);
+      if (!same(doc.concurrency, ANDROID_FLOW_CONCURRENCY)) p("concurrency is not a group of its own, cancelling the run before on a pull request and none on main");
+      if (!same(doc.env, { IAMREAL_BB: BB_PATH, WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" })) p("the env at the top is not the one in test/workflows.ts");
+      if (!same(doc.jobs, ANDROID_FLOW_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === WATCH_WORKFLOW) {

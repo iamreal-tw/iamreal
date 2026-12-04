@@ -1519,6 +1519,8 @@ async function noSecureChannel(): Promise<void> {
   await hold(cardWithoutChannel);
   await waitText(channel, "step 3: the sentence for a card without a secure channel", 20_000);
   {
+    // The step is scrolled to its sentence, and its count can be above the screen.
+    toTop();
     const s = wholeScreen();
     shows(s, "step 3, no secure channel,", [PIN_STEP, channel, say("common.back"), say("app_read.tap_card")]);
     check(!s.includes(say("app_read.tap_again")) && !s.includes(say("app_read.restart")), "step 3, no secure channel: no 再感應一次");

@@ -527,7 +527,7 @@ final class CardProofTests: XCTestCase {
         await Snapshot.save(model, as: "yours")
 
         // 看全部: the page, the card on top, the server's categories as it gives them, the first one chosen (the
-        // server's own, by likes, come before app-backend.ts's two, #799); a face pressed in 第二類 is chosen, and
+        // server's own, 熱門, comes before app-backend.ts's two, #899); a face pressed in 第二類 is chosen, and
         // 選好了 goes back with it.
         try await press("看全部", in: model)
         XCTAssertEqual(model.screen.faces?.kind, .page)

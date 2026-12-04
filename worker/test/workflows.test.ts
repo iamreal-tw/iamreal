@@ -18,6 +18,7 @@ import { WORKER_DIR } from "./build.ts";
 import {
   ACTIONS,
   ANDROID_CACHES,
+  ANDROID_FLOW_SCRIPTS,
   ANDROID_SDK_PARTS,
   APT_INSTALL_LIBCXX,
   BB_AMD64_LINUX_SHA256,
@@ -69,7 +70,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 /** The script the changes job of checks.yml runs. */
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT];
+const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, ...ANDROID_FLOW_SCRIPTS];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -497,6 +498,36 @@ Object.assign(CHANGES, {
   ],  "ios-test-upload 11 the test app built from a commit given by whoever starts it": [
     replace(UT, "on:\n  workflow_dispatch:\n", "on:\n  workflow_dispatch:\n    inputs:\n      commit:\n        description: The commit of main to build, one that upload-ios-test.yml uploaded the test app from\n        required: true\n        type: string\n"),
   ],
+});
+
+// The Android app's whole flow (#911): the maintainer's computer takes what main's run says for half of the
+// commit status the uploads ask for, so nothing may make that run pass without the flow, and nothing may
+// give it a token that writes.
+const F = "android-flow.yml";
+const FLOW_STEP = "      - name: The whole card proof flow\n";
+const FLOW_RUN = '        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log"\n';
+const FLOW_PUSH = "  push:\n    branches:\n      - main\n";
+Object.assign(CHANGES, {
+  "android-flow 1 not on main": [replace(F, FLOW_PUSH, "")],
+  "android-flow 2 on a push to any branch": [replace(F, FLOW_PUSH, "  push:\n")],
+  "android-flow 3 on main only when some paths change, so that a commit there has no result": [replace(F, FLOW_PUSH, `${FLOW_PUSH}    paths:\n      - android/**\n`)],
+  "android-flow 4 on pull_request_target": [replace(F, "  pull_request:\n", "  pull_request_target:\n")],
+  "android-flow 5 in the merge queue": [replace(F, "on:\n", `on:\n${MERGE_GROUP}`)],
+  "android-flow 6 a path less": [replace(F, "      - device-core/**\n", "")],
+  "android-flow 7 a token that can write the status itself": [replace(F, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  statuses: write\n")],
+  "android-flow 8 the job with a token that can write the status itself": [replace(F, "    timeout-minutes: 90\n", "    timeout-minutes: 90\n    permissions:\n      statuses: write\n")],
+  "android-flow 9 a secret given to the flow": [replace(F, '          IAMREAL_SKIP_BUILD: "1"\n', `          IAMREAL_SKIP_BUILD: "1"\n          T: ${SECRET}\n`)],
+  "android-flow 10 allowed to save caches": [replace(F, "cache-mode: read\n", "cache-mode: write\n")],
+  "android-flow 11 a run on main cancelled by the next merge": [replace(F, CANCEL_ON_PR, "  cancel-in-progress: true\n")],
+  "android-flow 12 main's runs in one group with the pull requests'": [replace(F, "  group: android-flow-${{ github.event.pull_request.number || github.ref }}\n", "  group: android-flow\n")],
+  "android-flow 13 passing when the flow fails": [replace(F, FLOW_STEP, `${FLOW_STEP}        continue-on-error: true\n`)],
+  "android-flow 14 the flow's exit code ignored": [replace(F, FLOW_RUN, FLOW_RUN.replace(/\n$/, " || true\n"))],
+  "android-flow 15 the flow run only on a pull request": [replace(F, FLOW_STEP, `${FLOW_STEP}        if: github.event_name == 'pull_request'\n`)],
+  "android-flow 16 a flow that takes too long cancelled with the job, not failed": [replace(F, "        timeout-minutes: 60\n", "")],
+  "android-flow 16b an emulator that hangs cancelled with the job, not failed": [replace(F, "        timeout-minutes: 15\n", "")],
+  "android-flow 17 bb not checked": [replace(F, `      - name: bb is the one of bb.js 6.0.0\n        run: ${CHECK_BB}\n`, "")],
+  "android-flow 18 another commit checked out": [replace(F, "          persist-credentials: false\n", "          persist-credentials: false\n          ref: main\n")],
+  "android-flow 19 a second job": [(f: Record<string, string>) => void (f[F] += "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n")],
 });
 
 // The daily re-verification (#421): by its schedule and by hand only, no secret, no cache, a token
