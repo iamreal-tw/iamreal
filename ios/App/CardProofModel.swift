@@ -272,7 +272,7 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The PIN of the tap for another list is one typed again for it, the one the card accepted gone: until the card signed, it is
-    /// the field's (card-proof.md, 確認和進行中). False for the one kept since the first tap.
+    /// the field's (card-proof.md, 確認和進行中). False for the one kept since the tap.
     private var typedForThird = false
 
     /// The app was left while a tap with the PIN, or what comes before or after it, was under way: the PIN is gone, whatever it stops at.

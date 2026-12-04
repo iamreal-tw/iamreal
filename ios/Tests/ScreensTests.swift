@@ -960,7 +960,7 @@ final class ScreensTests: XCTestCase {
             XCTAssertEqual(items[reached].why, screens.message(stop, tap: 1), "\(stop)")
             XCTAssertEqual(screen.buttons, again, "\(stop)")
             // The document writes a code as `X`.
-            document.check(screen, values: ["card_signature": "X"])
+            document.check(screen, values: ["card_signature": "`X`"])
         }
     }
 
