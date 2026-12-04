@@ -3758,9 +3758,12 @@ async function ownProof(account: "alice" | "bob"): Promise<void> {
   await waitNode((n) => n.id === "hang-copy", "放到 Threads 個人檔案", 20_000);
   press(say("common.done"));
   await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000);
+  // 開啟提醒 of the home screen's question opens the screen of the interval and the time, with the same words at its end.
   press(app("reminder.turn_on"));
-  await waitUntil(() => storedDay() !== undefined);
-  check(storedDay() === weeksAfter(today, 12), `開啟提醒 of the home screen's question: the reminder is 12 weeks on: ${storedDay()}`);
+  await waitText(app("reminder.how_often"), "the screen of the interval and the time, from the home screen's question");
+  press(app("reminder.turn_on"));
+  await atHome("the home screen, the reminder on", 10_000);
+  check(storedDay() === weeksAfter(today, 12), `開啟提醒 of the home screen's question, and of the screen it opens: the reminder is 12 weeks on: ${storedDay()}`);
   keeps(shortId, `@${account}`);
 }
 

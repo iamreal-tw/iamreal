@@ -48,7 +48,7 @@ export interface Section {
 export const SECTIONS = {
   anotherCardThenCancel: { from: "new", to: "new", counts: ["retry:other_card"] },
   noSecureChannel: { from: "new", to: "new", counts: ["stop:channel"] },
-  interruptions: { from: "new", to: "new", counts: ["retry:other_card", "stop:pin_incorrect", "stop:card_locked", "retry:pin_maybe_received", "stop:idle", "action:tap_dropped:1", "action:tap_dropped:3"] },
+  interruptions: { from: "new", to: "new", counts: ["retry:other_card", "stop:pin_incorrect", "stop:card_locked", "retry:pin_maybe_received", "stop:idle", "action:tap_dropped:1"] },
   noClockOfThePin: { from: "new", to: "new" },
   leavingTheApp: { from: "new", to: "new" },
   oldVersionAndNoNfc: { from: "new", to: "new", counts: ["stop:app_too_old", "stop:no_nfc"] },
@@ -65,7 +65,7 @@ export const SECTIONS = {
   pullDown: { from: "@alice three times", to: "@alice" },
   forgetFromSettings: { from: "@alice", to: "forgotten" },
   firstWithTheCardsAccount: { from: "forgotten", to: "forgotten" },
-  anotherAccountTyped: { from: "forgotten", to: "@alice", leaves: [{ name: "other-phone", kind: "refresh", cardFirst: true, asks: "page and image" }] },
+  anotherAccountTyped: { from: "forgotten", to: "@alice", leaves: [{ name: "other-phone", kind: "refresh", cardFirst: true, asks: "page and image" }], counts: ["action:tap_dropped:3"] },
   switchAccount: { from: "@alice", to: "@bob", leaves: [{ name: "switch", kind: "switch", asks: "page and image" }] },
   updateWithoutAccount: { from: "@bob", to: "@bob" },
   noChannelAtTheThirdTap: { from: "@bob", to: "@bob", counts: ["stop:channel"] },
