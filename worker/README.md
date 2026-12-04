@@ -543,7 +543,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 | `/privacy` | 隱私權說明（`design/copy/privacy/`）；每一頁的頁尾和兩個 app 的設定頁連到這裡 | Worker 產生，不問證明紀錄 |
 | `/feedback` | 意見回饋（`design/copy/feedback.md`，[回饋](#回饋)）；每一頁的頁尾連到這裡。不送使用統計，只載入表單的程式 `/feedback.js` | Worker 產生，不問證明紀錄 |
 | `/developers` | 給開發者（`design/copy/developers.md`）；每一頁的頁尾連到這裡。承諾不寫在這一頁，連到 `docs/developers.md` | Worker 產生，不問證明紀錄 |
-| `/why` | 為什麼需要島民證明（`design/copy/why.md`）：原本在首頁的「為什麼」整段和「一起能改變什麼」的三格；首頁的「為什麼」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄；示意圖的卡面問卡面的清單 |
+| `/why` | 為什麼需要島民證明（`design/copy/why.md`）：原本在首頁的「為什麼」整段和「一起能改變什麼」的兩格（「現在」「願景」）；首頁的「為什麼」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄；示意圖的卡面問卡面的清單 |
 | `/how` | 島民證明如何運作（`design/copy/how.md`）：卡片簽署了什麼、裝置上算了什麼、寫進證明紀錄的有哪些、任何人能驗證哪兩件事、島民證明無法保證的事；首頁的「怎麼做到的」和每一頁的頁尾連到這裡 | Worker 產生，不問證明紀錄 |
 | `/llms.txt` | 給 AI 程式助理的索引（`design/copy/developers.md`「llms.txt」，格式照 <https://llmstxt.org/>）：純文字（`text/plain; charset=utf-8`），每個網站都是同一份，寫正式網站的網址；不是頁面，不送使用統計。由 Worker 送、不放 Static Assets，所以 WAF 的限流規則照樣算它，不用加排除 | Worker 產生，不問證明紀錄 |
 | `/hang` | 掛上去，沒有帶著一張島民證明時（`design/copy/hang.md`「沒有帶著島民證明時」）；`/hang/<短編號>` 對不到一張有 Threads 帳號的島民證明時轉到這裡 | Worker 產生，不問證明紀錄 |
@@ -683,7 +683,7 @@ over <none 或 three-months：上次用自然人憑證簽署超過 90 天（台�
 
 ### 測試的證明紀錄的標示
 
-`PROOF_LOG_KIND` 是 `test` 時，每一頁最上面有一行 `測試的證明紀錄　不定期清空，上次清空：<日期>`（`design/copy/test-site.md`，[#59](https://github.com/iamreal-tw/iamreal/issues/59) 定的字），`404` 的頁面也有；日期是設定值 `TEST_PROOF_LOG_CLEARED_ON`，寫在 `<time>` 裡，樣式表讓它不折行：手機寬度下整行放不下時，斷在日期之前，不斷在日期中間的連字號。每一頁的 `<head>` 有 `<meta name="robots" content="noindex">`，而且 `/api/` 以外的每個回應都帶 `X-Robots-Tag: noindex`（ADR-0028）：Worker 產生的每一頁（包括「找不到這一頁」、`405`、`500`）由 Worker 加，樣式表、`/copy.js` 和 `/proof` 底下的每個回應由 `site/_headers` 加。正式的證明紀錄都沒有。
+`PROOF_LOG_KIND` 是 `test` 時，每一頁最上面有一行 `測試的證明紀錄　不定期清空，上次清空：<日期>`（`design/copy/test-site.md`，[#59](https://github.com/iamreal-tw/iamreal/issues/59) 定的字），`404` 的頁面也有；日期是設定值 `TEST_PROOF_LOG_CLEARED_ON`，寫在 `<time>` 裡，樣式表讓它不折行：手機寬度下整行放不下時，斷在日期之前，不斷在日期中間的連字號。每一頁的 `<head>` 有 `<meta name="robots" content="noindex">`，而且 `/api/` 以外的每個回應都帶 `X-Robots-Tag: noindex`（ADR-0028）：Worker 產生的每一頁（包括「找不到這一頁」、`405`、`500`）由 Worker 加，樣式表、`/copy.js` 和 `/proof` 底下的每個回應由 `site/_headers` 加。正式的證明紀錄，訪客的頁面沒有標示，也沒有 `X-Robots-Tag`；`<meta name="robots" content="noindex">` 只有 `/p/` 的島民證明頁（包括對不到任何卡片的）、`/threads/@…` 的查詢頁（包括名稱不合格式的）和 `/hang/<短編號>` 有（`src/pages/layout.ts` 的 `Document.noindex`，`design/copy/proof-page.md`「搜尋引擎」，[#1019](https://github.com/iamreal-tw/iamreal/issues/1019)）。
 
 - **檔案的 `X-Robots-Tag` 不是 Worker 加的**，是 `site/_headers` 寫的，上傳時就定了，不跟著 `PROOF_LOG_KIND` 變。所以 `_headers` 照證明紀錄的種類各有一份（[`scripts/site-files.ts`](scripts/site-files.ts) 的 `siteHeaders`），版控裡的是測試的證明紀錄的；部署前的檢查核對每個環境的 `_headers` 是它那一種證明紀錄的那一份（[Static Assets](#static-assets)）。
 - `TEST_PROOF_LOG_CLEARED_ON` 不是日期時，測試環境的介面和 Worker 產生的頁面都回 `500`（設定在同一處讀，`src/settings.ts`）：寧可不出頁面，也不出一行沒有日期的標示。樣式表、`/copy.js` 和 `/proof` 的檔案不跑 Worker，照常送。`wrangler.jsonc` 裡的這個值在部署前就核對過是日曆上有的日期（`checkClearedOn`，`2026-11-31` 過不了），所以這種情況只會出在沒經過檢查的設定。
@@ -2151,7 +2151,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 1. 欄位：代號符合 `spec/scope.md`「Face ID」的格式（格式以那裡為準；`test/face-code.test.ts` 讀 `spec/vectors/scope.json` 比對），而且不是 `island`（那是程式畫的那一張在預覽圖版本號裡的名稱）。沒有給代號時，後端產生一個清單裡沒有的代號：`d-` 加 8 個隨機的小寫英文字母或數字，上架的結果裡有這個代號。分類的代號不是卡面的代號，不受這個格式的長度限制，長度是 1 到 40 個字元。名稱 1 到 40 個字，署名 1 到 60 個字，都不能換行；署名的連結留空，或是 `https://` 開頭的網址；字的顏色、加不加漸層、授權、是不是政治類都要有填；`designer` 是 `official`（島民證明提供的卡面），或一個設計師編號，`ds-` 加 8 個小寫英文字母或數字；系列是一個系列的代號，或沒有
 2. 代號沒有用過；有系列時，這個系列存在，而且它的 `designer` 和這張卡面的相同；至少屬於一個分類，而且每個分類都在清單的設定裡；設計師的卡面不能帶「島民證明提供」這個分類
-3. 圖檔不超過 12 MiB，是 PNG，2022 × 1276 像素（實體卡的 600 dpi），8 位元的 RGB 或 RGBA，不交錯；RGBA 的圖每個像素都要不透明。圖由 [`src/png-read.ts`](src/png-read.ts) 讀，不引用別的套件；先讀檔頭的尺寸，解壓縮時超過這個尺寸該有的位元組數就停
+3. 圖檔不超過 12 MiB，是 PNG，2022 × 1276 像素（實體卡的 600 dpi），8 位元的 RGB 或 RGBA，不交錯；RGBA 的圖每個像素都要不透明。圖由 [`src/png-read.ts`](src/png-read.ts) 讀，不引用別的套件；先讀檔頭的尺寸，解壓縮（[`src/inflate.ts`](src/inflate.ts)）只寫得進這個尺寸該有的位元組數，多一個就拒絕
 4. 對比（[`src/face-check.ts`](src/face-check.ts)）：照預覽圖的畫法畫出卡面和漸層，不畫字；用 `@alice` 和一個 30 個字元的帳號各量一次（長的帳號字比較小，會橫跨卡的下緣）。卡上要寫的每一個字和記號裡的島（照島的顏色和它後面的圖量，當作沒有記號自己的紅色卡片和島外面那一圈；紅色卡片和晶片不量），各自量「字的顏色」和「這個字蓋住的那些像素的平均」的對比（WCAG 的對比值），六塊（記號、「島民證明」、第幾張、簽署的日期、那一句話、帳號名稱）各取最低的一個字，每一塊都要到 3:1（[#922](https://github.com/iamreal-tw/iamreal/issues/922)；WCAG 2 的 AA 級對一般大小的字要求 4.5:1，3:1 低於這個要求，取捨寫在 [`design/DESIGN.md`](../design/DESIGN.md)「無障礙」）。漸層算在裡面：加了漸層的卡面，量的是加了之後的樣子；墨色字的卡面沒有漸層，量的是圖本身
 5. 存圖：原圖存到資料網域的 `faces/<SHA-256>.png`，內容和上傳的逐位元組相同；另外存一份寬 1200 像素的 `faces/<SHA-256>.1200.png`，是 Worker 從原圖縮的，頁面和預覽圖用它。兩個檔都只在那個位置還沒有東西時才寫（`If-None-Match: *`），所以同一個網址的內容不會被改寫；`Cache-Control: public, max-age=31536000, immutable`
 6. 在公開的清單檔加一行，寫得進去才把這張卡面寫進清單。圖存好之後這一步才失敗的話，那張圖留在資料網域（網址是它的 SHA-256；除非同一張圖已經用別的代號上架，沒有清單指到它），重試時不會再寫一次

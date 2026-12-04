@@ -1,6 +1,6 @@
 // The object that keeps the designers' accounts (README.md, "帳號、驗證碼、
 // 登入狀態"): one object for the environment, its state in SQLite, which
-// nothing reads but this Worker. Six tables:
+// nothing reads but this Worker. Eight tables:
 //
 // - `accounts`: an email, the name works are signed with, the link the
 //   designer gave, the state (pending, approved), when it was made,
@@ -32,7 +32,19 @@
 // - `sends`: how many mails of a code were sent in a day (Taiwan's), to one
 //   email, from one network and in all; the email and the network as hashes
 //   made with the day,
-//   and no day but today's (`#sweep`).
+//   and no day but today's (`#sweep`). How many pictures an account uploaded
+//   in the day is counted here too, by its designer number.
+// - `works`: the works that are not listed yet (#769; work.ts), each with
+//   the designer number of its account, what its designer said of it and
+//   how well the words can be read on it.
+// - `pictures`: the pictures of the works (work.ts, `Pictures`), in parts of
+//   PART_BYTES, as a row holds 2 MB at the most.
+//
+// The works are in this object and in no bucket: there is no address they
+// could be read at without the Worker, and an account that is disabled, or
+// a work that is deleted, goes with its pictures in one transaction. Every
+// method of them takes the token of a session and answers only for the works
+// of the account it logs in.
 //
 // Only hashes of codes and tokens are kept. A token is 32 random bytes: its
 // hash tells nothing. A code is six digits: whoever reads this storage can
@@ -49,6 +61,8 @@ import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import { PENDING_DAYS } from "./account-times.ts";
 import type { Account, AccountState, Listed, Listing, NewSignups, Signup } from "./account.ts";
 import type { CodeLimits } from "./setting.ts";
+import { type PictureKind, type Pictures, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields } from "./work.ts";
+import type { BlockContrast } from "../../worker/src/face-check.ts";
 
 /** How long a code lasts: 10 minutes. */
 export const CODE_MS = 10 * 60 * 1000;
@@ -69,6 +83,12 @@ export const PENDING_MS = PENDING_DAYS * 24 * 60 * 60 * 1000;
  * has an account, or had one that was disabled.
  */
 export type CodeAsked = { readonly kind: "limited" } | { readonly kind: "code"; readonly code: string } | { readonly kind: "not_registered" } | { readonly kind: "disabled" };
+
+/** The key in `sends` of how many pictures a designer uploaded. */
+const uploadsOf = (designer: string): string => `uploads:${designer}`;
+
+/** The most bytes of a picture in one row: 1 MiB. */
+const PART_BYTES = 1024 * 1024;
 
 const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha256 = async (text: string): Promise<string> => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
@@ -114,6 +134,18 @@ const nextMidnight = (time: number): number => (Math.floor((time + TAIWAN_MS) / 
 /** The day of a time in Taiwan (UTC+8, no summer time), `YYYY-MM-DD`: the day the limits of mails count by, so that 明天 on the page is the designer's tomorrow. */
 const dayOf = (time: number): string => new Date(time + TAIWAN_MS).toISOString().slice(0, 10);
 
+interface WorkRow extends Record<string, SqlStorageValue> {
+  id: string;
+  name: string;
+  ink: string;
+  shade: number;
+  subjects: string;
+  contrasts: string;
+  revision: number;
+}
+const workOfRow = (r: WorkRow): Work => ({ id: r.id, name: r.name, ink: r.ink as Work["ink"], shade: r.shade === 1, subjects: JSON.parse(r.subjects) as Work["subjects"], contrasts: JSON.parse(r.contrasts) as Work["contrasts"], revision: r.revision });
+const WORK_COLUMNS = "id, name, ink, shade, subjects, contrasts, revision";
+
 export class Accounts extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -125,6 +157,9 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("CREATE TABLE IF NOT EXISTS sends (day TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, key)) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS disabled (hash TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS kept (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
+    sql.exec("CREATE TABLE IF NOT EXISTS works (id TEXT PRIMARY KEY, designer TEXT NOT NULL, made INTEGER NOT NULL, name TEXT NOT NULL, ink TEXT NOT NULL, shade INTEGER NOT NULL, subjects TEXT NOT NULL, contrasts TEXT NOT NULL, revision INTEGER NOT NULL) WITHOUT ROWID");
+    sql.exec("CREATE INDEX IF NOT EXISTS works_designer ON works (designer)");
+    sql.exec("CREATE TABLE IF NOT EXISTS pictures (work TEXT NOT NULL, kind TEXT NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY (work, kind, part))");
     // An object made before the review pages has accounts without `told`: none of them was told of.
     if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'told'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN told INTEGER NOT NULL DEFAULT 0");
     this.numberAccounts();
@@ -254,6 +289,121 @@ export class Accounts extends DurableObject<Env> {
     this.ctx.storage.sql.exec("DELETE FROM sessions WHERE hash = ?", await tokenHash(token));
   }
 
+  /** The designer number of the approved account whose session has this hash, or null. */
+  #approved(session: string, time: number): string | null {
+    const row = this.ctx.storage.sql.exec<{ designer: string }>("SELECT a.designer AS designer FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ? AND a.state = 'approved'", session, time).toArray()[0];
+    return row === undefined ? null : row.designer;
+  }
+
+  /** The works of a session's account, the newest first; none without a session of an approved one. */
+  async works(token: string, time: number): Promise<Work[]> {
+    const designer = this.#approved(await tokenHash(token), time);
+    return this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM works WHERE designer = ? ORDER BY made DESC, id`, designer).toArray().map(workOfRow);
+  }
+
+  /** The work of this ID, if it is one of the session's account; null for any other, whether it is there or not. */
+  async work(token: string, id: string, time: number): Promise<Work | null> {
+    const designer = this.#approved(await tokenHash(token), time);
+    const row = this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM works WHERE id = ? AND designer = ?`, id, designer).toArray()[0];
+    return row === undefined ? null : workOfRow(row);
+  }
+
+  /** A work as `work` gives it, with one of its pictures. */
+  async picture(token: string, id: string, kind: PictureKind, time: number): Promise<{ work: Work; bytes: Uint8Array } | null> {
+    const work = await this.work(token, id, time);
+    if (work === null) return null;
+    const parts = this.ctx.storage.sql.exec<{ bytes: ArrayBuffer }>("SELECT bytes FROM pictures WHERE work = ? AND kind = ? ORDER BY part", id, kind).toArray();
+    const bytes = new Uint8Array(parts.reduce((n, p) => n + p.bytes.byteLength, 0));
+    let at = 0;
+    for (const part of parts) {
+      bytes.set(new Uint8Array(part.bytes), at);
+      at += part.bytes.byteLength;
+    }
+    return { work, bytes };
+  }
+
+  /** Why the account of this designer number may have no work more, or null. */
+  #noRoom(designer: string): UploadRefusal | null {
+    const count = (where: string, ...values: string[]): number => this.ctx.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM works ${where}`, ...values).one().n;
+    return count("WHERE designer = ?", designer) >= WORKS_MOST ? "works" : count("") >= WORKS_MOST_ALL ? "studio_full" : null;
+  }
+
+  /**
+   * Whether the session's account may upload a picture now, for a work more
+   * (`another`) or for one it has: null if it may, and the upload is counted
+   * in the day's then, before the file is read, so that one that is not
+   * taken counts too. Without a session of an approved account: `works`.
+   */
+  async mayUpload(token: string, another: boolean, time: number): Promise<UploadRefusal | null> {
+    const sql = this.ctx.storage.sql;
+    const designer = this.#approved(await tokenHash(token), time);
+    if (designer === null) return "works";
+    const full = another ? this.#noRoom(designer) : null;
+    if (full !== null) return full;
+    const [day, key] = [dayOf(time), uploadsOf(designer)];
+    const uploaded = sql.exec<{ n: number }>("SELECT n FROM sends WHERE day = ? AND key = ?", day, key).toArray()[0]?.n ?? 0;
+    if (uploaded >= UPLOADS_PER_DAY) return "uploads";
+    sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
+    return null;
+  }
+
+  #keepPictures(id: string, pictures: Pictures): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec("DELETE FROM pictures WHERE work = ?", id);
+    for (const [kind, bytes] of Object.entries(pictures) as [PictureKind, Uint8Array][]) {
+      for (let part = 0; part * PART_BYTES < bytes.length; part++) sql.exec("INSERT INTO pictures (work, kind, part, bytes) VALUES (?, ?, ?, ?)", id, kind, part, bytes.slice(part * PART_BYTES, (part + 1) * PART_BYTES).buffer);
+    }
+  }
+
+  /** Adds a work to the session's account and gives its ID, or why it may have none more: looked at again here, as two uploads may have come at once. */
+  async addWork(token: string, fields: WorkFields, contrasts: readonly BlockContrast[], pictures: Pictures, time: number): Promise<{ readonly id: string } | UploadRefusal> {
+    const session = await tokenHash(token);
+    const id = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
+    return this.ctx.storage.transactionSync(() => {
+      const designer = this.#approved(session, time);
+      const full = designer === null ? "works" : this.#noRoom(designer);
+      if (full !== null) return full;
+      this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, fields.shade ? 1 : 0, JSON.stringify(fields.subjects), JSON.stringify(contrasts));
+      this.#keepPictures(id, pictures);
+      return { id };
+    });
+  }
+
+  /**
+   * Writes a work of the session's account again: its fields, what was
+   * measured of them, and new pictures if there are any. Only if it is still
+   * the one it was made of (`of.revision`): what was measured is of that
+   * one's picture and words. Whether it did.
+   */
+  async changeWork(token: string, of: Work, fields: WorkFields, contrasts: readonly BlockContrast[], pictures: Pictures | null, time: number): Promise<boolean> {
+    const session = await tokenHash(token);
+    return this.ctx.storage.transactionSync(() => {
+      const { rowsWritten } = this.ctx.storage.sql.exec(
+        "UPDATE works SET name = ?, ink = ?, shade = ?, subjects = ?, contrasts = ?, revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ?",
+        fields.name,
+        fields.ink,
+        fields.shade ? 1 : 0,
+        JSON.stringify(fields.subjects),
+        JSON.stringify(contrasts),
+        of.id,
+        this.#approved(session, time),
+        of.revision,
+      );
+      if (rowsWritten > 0 && pictures !== null) this.#keepPictures(of.id, pictures);
+      return rowsWritten > 0;
+    });
+  }
+
+  /** Deletes a work of the session's account, with its pictures. Whether it did. */
+  async deleteWork(token: string, id: string, time: number): Promise<boolean> {
+    const session = await tokenHash(token);
+    return this.ctx.storage.transactionSync(() => {
+      if (this.ctx.storage.sql.exec("DELETE FROM works WHERE id = ? AND designer = ?", id, this.#approved(session, time)).rowsWritten === 0) return false;
+      this.ctx.storage.sql.exec("DELETE FROM pictures WHERE work = ?", id);
+      return true;
+    });
+  }
+
   /** What the review pages list at `time`, after what has run out is deleted: no sign-up is shown that is past its 30 days. */
   async listed(time: number): Promise<Listing> {
     const sql = this.ctx.storage.sql;
@@ -284,18 +434,25 @@ export class Accounts extends DurableObject<Env> {
 
   /**
    * Disables the account of `email`: it is deleted, its designer number with
-   * it, with its sessions and its code, and the email's hash is kept with `time`, so that it logs in
+   * it, with its sessions, its code and its works, and the email's hash is kept with `time`, so that it logs in
    * no more and signs up no more (`askCode`). Whether it did: not for an
    * email with no account.
    */
   async disable(email: string, time: number): Promise<boolean> {
     const sql = this.ctx.storage.sql;
     const hash = await disabledHash(email);
-    if (sql.exec("DELETE FROM accounts WHERE email = ? AND state = 'approved'", email).rowsWritten === 0) return false;
-    sql.exec("DELETE FROM sessions WHERE email = ?", email);
-    sql.exec("DELETE FROM codes WHERE email = ?", email);
-    sql.exec("INSERT OR IGNORE INTO disabled (hash, at) VALUES (?, ?)", hash, time);
-    return true;
+    return this.ctx.storage.transactionSync(() => {
+      const account = sql.exec<{ designer: string }>("SELECT designer FROM accounts WHERE email = ? AND state = 'approved'", email).toArray()[0];
+      if (account === undefined) return false;
+      sql.exec("DELETE FROM pictures WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
+      sql.exec("DELETE FROM works WHERE designer = ?", account.designer);
+      sql.exec("DELETE FROM sends WHERE key = ?", uploadsOf(account.designer));
+      sql.exec("DELETE FROM accounts WHERE email = ?", email);
+      sql.exec("DELETE FROM sessions WHERE email = ?", email);
+      sql.exec("DELETE FROM codes WHERE email = ?", email);
+      sql.exec("INSERT OR IGNORE INTO disabled (hash, at) VALUES (?, ?)", hash, time);
+      return true;
+    });
   }
 
   /**

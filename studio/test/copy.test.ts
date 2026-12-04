@@ -6,7 +6,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { mailOf } from "../src/mails.ts";
-import { PROBLEMS, accountPage, codePage, loginPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
+import { PROBLEMS, codePage, loginPage, pendingPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
+import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
+import type { Work } from "../src/work.ts";
+import { TEMPLATE, WORK_PROBLEMS, deskPage, workPage } from "../src/work-pages.ts";
 import { REVIEW_PROBLEMS, designersPage, reviewProblemPage, signupsPage } from "../src/review/pages.ts";
 
 const COPY = "studio.md";
@@ -43,11 +46,61 @@ test("the page that takes a code is the copy file's", () => {
 });
 
 test("the page of an account that waits is the copy file's", () => {
-  assert.equal(textOf(accountPage(SETTING, { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending" })), bar() + shown(block(COPY, "等待核准")));
+  assert.equal(textOf(pendingPage(SETTING, { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending" })), bar() + shown(block(COPY, "等待核准")));
 });
 
-test("the page of an account that is approved is the copy file's", () => {
-  assert.equal(textOf(accountPage(SETTING, { email: "alice@example.com", name: "Alice", link: "@alice", state: "approved" })), bar() + shown(block(COPY, "核准之後")));
+const ALICE = { email: "alice@example.com", name: "Alice", link: "@alice", state: "approved" } as const;
+/** A work every block of which is at `contrast` on both cards, but the ones `faint` says. */
+const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> = {}): Work => ({
+  id: "0123456789abcdef0123456789abcdef",
+  name: "海棠花玻璃・夜晚",
+  ink: "light",
+  shade: true,
+  subjects: ["plants"],
+  contrasts: CHECK_ACCOUNTS.flatMap((account) => WORD_BLOCKS.map((block) => ({ block, account, contrast: faint[block] ?? 9 }))),
+  revision: 1,
+  ...more,
+});
+/** The copy file's lines of the check that did not pass. */
+const FAINT = "右上角的日期後面的圖太亮，白色的字讀不清楚（對比 2.41，要 3 以上）。";
+
+test("the page of an account that is approved is the copy file's, with its works; with as many as it may have, no form and why", () => {
+  const unnamed = work({ name: "", id: "f".repeat(32) }, { signed: 2.415 });
+  assert.equal(textOf(deskPage(SETTING, ALICE, [work(), unnamed])), bar() + shown(block(COPY, "核准之後")));
+  const full = deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => work()));
+  assert.ok(textOf(full).includes(`設計師後台${WORK_PROBLEMS.works}上傳卡面`) && textOf(full).includes("還沒上架的作品：10 件，最多 10 件。"));
+  assert.ok(!full.includes('type="file"') && !full.includes("[ 上傳 ]"));
+  assert.ok(!deskPage(SETTING, ALICE, []).includes("<ul"));
+});
+
+test("the page of a work is the copy file's, and what is wrong with it is the copy file's line for each block", () => {
+  assert.equal(textOf(workPage(SETTING, work())), bar() + shown(block(COPY, "一件作品")));
+  assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes(`${SETTING.host}還沒有名稱的作品卡上的字和記號都清楚`));
+  const [intro, line, what] = block(COPY, "一件作品", 1);
+  assert.equal(line, FAINT);
+  assert.ok(textOf(workPage(SETTING, work({ shade: false }, { signed: 2.4199 }))).includes(intro! + line! + what!));
+  // The shade is named only where it can still be laid.
+  assert.ok(textOf(workPage(SETTING, work({}, { signed: 2.4199 }))).includes(intro! + line! + what!.replace("、加上漸層", "")));
+  // The other blocks' names, in the order they are listed; and of ink words the other way round.
+  const others = block(COPY, "一件作品", 2).map((name) => shown([name]));
+  const all = textOf(workPage(SETTING, work({ ink: "dark" }, Object.fromEntries(WORD_BLOCKS.map((b) => [b, 1.5])))));
+  assert.deepEqual([...all.matchAll(/。?([^。：]+)後面的圖太暗，墨色的(?:字讀|島看)不清楚（對比 1\.50，要 3 以上）/g)].map((m) => m[1]), others);
+  assert.ok(all.includes("左上角記號裡的台灣島後面的圖太暗，墨色的島看不清楚"));
+});
+
+test("what is wrong with an upload is the copy file's list, each line once", () => {
+  assert.deepEqual(Object.values(WORK_PROBLEMS), block(COPY, "作品的錯誤訊息").map((line) => line.replace("[隱私權說明](網址)", "隱私權說明")));
+  assert.ok(textOf(deskPage(SETTING, ALICE, [], "studio_full")).includes(WORK_PROBLEMS.studio_full));
+  assert.ok(textOf(workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
+});
+
+test("the pages of works have no script and no inline style, load the studio's own pictures only, and link to nothing of another site but the template", () => {
+  for (const page of [deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), workPage(SETTING, work({ name: '<script>"' }))]) {
+    assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
+    assert.ok([...page.matchAll(/src="([^"]*)"/g)].every((m) => m[1]!.startsWith("/works/")));
+    const others = [...page.matchAll(/(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/"));
+    assert.deepEqual(others, page.includes("上傳卡面") ? [TEMPLATE.psd, TEMPLATE.all] : []);
+  }
 });
 
 test("the page that takes a code after the sign-up form says the same, and carries the form for its button", () => {
@@ -59,7 +112,7 @@ test("the page that takes a code after the sign-up form says the same, and carri
 
 test("no page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing else", () => {
   const account = { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending" } as const;
-  for (const page of [signupPage(SETTING), loginPage(SETTING), codePage(SETTING, "alice@example.com", { name: "Alice", link: "@alice" }, "code"), accountPage(SETTING, account), tooManyRequestsPage(SETTING)]) {
+  for (const page of [signupPage(SETTING), loginPage(SETTING), codePage(SETTING, "alice@example.com", { name: "Alice", link: "@alice" }, "code"), pendingPage(SETTING, account), tooManyRequestsPage(SETTING)]) {
     assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
     assert.deepEqual([...page.matchAll(/(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), page.includes("/privacy#designers") ? ["https://iamreal.tw/privacy#designers"] : []);

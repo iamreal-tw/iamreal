@@ -7,6 +7,7 @@
 /** One route. */
 export interface StudioRoute {
   readonly method: "GET" | "POST";
+  /** Its path. `:work` in it is the ID of a work (work.ts), and of no other form. */
   readonly path: string;
   /** Whether it changes something: only the studio's own page may ask (index.ts, `fromThisSite`). */
   readonly changes: boolean;
@@ -18,16 +19,37 @@ export interface StudioRoute {
 
 /** Every route of the studio. */
 export const STUDIO_ROUTES = [
-  { method: "GET", path: "/", changes: false, code: false, what: "the designer's own page, by the session's cookie: the account and its state; without a session, to the login page (303)" },
+  { method: "GET", path: "/", changes: false, code: false, what: "the designer's own page, by the session's cookie: the account, and once it is approved its works and the form that uploads one; without a session, to the login page (303)" },
   { method: "GET", path: "/signup", changes: false, code: false, what: "the sign-up form" },
   { method: "POST", path: "/signup", changes: true, code: true, what: "signs up: `email`, `name`, `link`; mails a code and answers the page that takes it" },
   { method: "GET", path: "/login", changes: false, code: false, what: "the login form" },
   { method: "POST", path: "/login", changes: true, code: true, what: "asks for a code: `email`; mails one, or to an email with no account the mail that says so, and answers the page that takes a code, the same for both" },
   { method: "POST", path: "/login/code", changes: true, code: true, what: "tries a code: `email`, `code` (and `name`, `link` when the page came of the sign-up form, to show again); sets the session's cookie and goes to the designer's page (303), or answers the page again" },
   { method: "POST", path: "/logout", changes: true, code: false, what: "ends the session and clears its cookie; to the login page (303)" },
+  { method: "POST", path: "/works", changes: true, code: false, what: "adds a work (`multipart/form-data`): `picture`, the file; to its page (303), or the designer's page again with why the file is not taken" },
+  { method: "GET", path: "/works/:work", changes: false, code: false, what: "a work's page: how well its words can be read, the card of two accounts on it, the forms that change it" },
+  { method: "POST", path: "/works/:work", changes: true, code: false, what: "says of a work: `name`, `ink` (light, dark), `shade` (yes, or not there), `subject` (none or more); measures it again; to its page (303)" },
+  { method: "POST", path: "/works/:work/picture", changes: true, code: false, what: "gives a work another picture (`multipart/form-data`): `picture`; the rest of it stays; to its page (303), or the page again with why the file is not taken" },
+  { method: "POST", path: "/works/:work/delete", changes: true, code: false, what: "deletes a work, if `confirm` is yes; to the designer's page (303)" },
+  { method: "GET", path: "/works/:work/short.png", changes: false, code: false, what: "the card of a short account on the work" },
+  { method: "GET", path: "/works/:work/long.png", changes: false, code: false, what: "the card of an account of 30 characters on the work" },
+  { method: "GET", path: "/works/:work/thumbnail.png", changes: false, code: false, what: "the work, small" },
   { method: "GET", path: "/studio.css", changes: false, code: false, what: "the studio's style sheet" },
 ] as const satisfies readonly StudioRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */
 type KeyOf<R> = R extends { readonly method: infer M extends string; readonly path: infer P extends string } ? `${M} ${P}` : never;
 export type RouteKey = KeyOf<(typeof STUDIO_ROUTES)[number]>;
+
+/** The ID of a work in a path (accounts.ts, `addWork`). */
+const WORK = "[0-9a-f]{32}";
+
+/** The route of a request, with the ID of the work its path names, "" where it names none; null if there is none. */
+export function routeOf(method: string, pathname: string): { readonly route: StudioRoute; readonly key: RouteKey; readonly work: string } | null {
+  for (const route of STUDIO_ROUTES) {
+    if (route.method !== method) continue;
+    const m = new RegExp(`^${route.path.replaceAll(".", "\\.").replace(":work", `(${WORK})`)}$`).exec(pathname);
+    if (m !== null) return { route, key: `${route.method} ${route.path}` as RouteKey, work: m[1] ?? "" };
+  }
+  return null;
+}

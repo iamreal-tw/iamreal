@@ -135,14 +135,18 @@ const MINE_BUTTON = html`<a class="button" href="/">我也要一張島民證明<
 
 /**
  * proof-page.md section 4, block 1: what this is, right under the card, for
- * whoever came from Threads not knowing; home.md's 〈兩行介紹〉, each line its
- * own paragraph.
+ * whoever came from Threads not knowing: home.md's 〈兩行介紹〉, and between its
+ * two lines what a proof does not say of this account, each its own paragraph.
  */
-const WHAT = html`<section class="what">
+function whatThisIs(account: string): Html {
+  return html`<section class="what">
 <h2>這是什麼？</h2>
-${INTRO.map((line) => html`<p>${line}</p>`)}
+<p>${INTRO[0]}</p>
+<p>島民證明無法確認簽署證明的人為 @${account} 帳號本人，也不對 @${account} 的言論、誠信、行為或交易安全提供任何保證，請勿僅憑此證明進行交易或轉帳。</p>
+<p>${INTRO[1]}</p>
 <p>${MINE_BUTTON}</p>
 </section>`;
+}
 
 /**
  * proof-page.md section 4, block 2: at the bottom, under both columns on a
@@ -231,10 +235,12 @@ export function cardImageOf({ today, cards }: CardsOfShortId, faces: Faces = NO_
  */
 export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId, image?: Document["image"], faces: Faces = NO_FACES): Document {
   if (cards.length === 0) throw new Error("pages: no card for the short ID");
+  // The account of the one card of the short ID; null when its place is withdrawn or there are several cards.
+  const account = cards.length === 1 ? currentOf(cards[0]!) : null;
   let content: Html;
-  if (cards.length === 1 && currentOf(cards[0]!) !== null) {
+  if (account !== null) {
     // The page as an entry: what this is under the card, the small links and the button at the bottom.
-    content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${WHAT}\n`, faces)}\n${bottom(shortId, true)}`;
+    content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${whatThisIs(account)}\n`, faces)}\n${bottom(shortId, true)}`;
   } else if (cards.length === 1) {
     content = html`${cardSections(site, cards[0]!, shortId, today, false, new Html(""), faces)}\n${ABOUT}`;
   } else {
@@ -251,7 +257,14 @@ ${cardSections(site, card, shortId, today, true, new Html(""), faces)}
 )}
 ${cards.some((card) => currentOf(card) !== null) ? html`${bottom(shortId, false)}\n` : new Html("")}${ABOUT}`;
   }
-  return { title: titleOf(cards), kind: "proof", content, ...(image === undefined ? {} : { image }) };
+  return {
+    title: titleOf(cards),
+    ...(account === null ? {} : { description: `到 @${account} 的 Threads 個人檔案，看看有沒有這張證明的連結。` }),
+    kind: "proof",
+    noindex: true,
+    content,
+    ...(image === undefined ? {} : { image }),
+  };
 }
 
 /**
@@ -267,5 +280,5 @@ export function proofMissing(site: Site, typed: string): Document {
 <p><a href="/proof-log#q">查一個 Threads 帳號</a></p>
 </section>
 ${ABOUT}`;
-  return { title: "找不到這張島民證明", kind: "proof-missing", content };
+  return { title: "找不到這張島民證明", kind: "proof-missing", noindex: true, content };
 }

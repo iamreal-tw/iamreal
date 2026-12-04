@@ -83,6 +83,7 @@
 //   as a space here.
 import { hidingRemoteValues, uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
 import { uploadArgs as studioUploadArgs } from "../../studio/scripts/deploy.ts";
+import { PARTS } from "../../android/test/parts.ts";
 
 /** A value of the part of YAML read here: a plain or quoted string, nothing (`key:` with nothing under it), a list or a map. */
 export type Yaml = string | null | Yaml[] | { [key: string]: Yaml };
@@ -2043,7 +2044,9 @@ export const RERUN_IOS_JOBS: YamlMap = {
  * to main. The maintainer's computer takes the result of main's run for the
  * commit status full-flow (.github/full-flow/full-flow.ts, which looks for
  * exactly this file, a push and main), so what can make that run pass is
- * written out here: its one job, exactly.
+ * written out here: its two jobs, exactly. `part` is one of the parts of
+ * android/test/parts.ts on each runner (#1034), as many as that table has;
+ * `android-flow` passes only when all of them did and they are the whole flow.
  *
  * The paths are the android job's own (what the app is built from), and what
  * starts the flow: web/test/app-backend.ts, what it imports of web/test/, and
@@ -2067,9 +2070,10 @@ export const ANDROID_FLOW_ON: Yaml = { pull_request: { paths: [...ANDROID_FLOW_P
 /** A pull request's own, or main's one: there a run that goes on is not cancelled, and of those that wait GitHub keeps the latest. */
 export const ANDROID_FLOW_CONCURRENCY: Yaml = { group: "android-flow-${{ github.event.pull_request.number || github.ref }}", "cancel-in-progress": "${{ github.event_name == 'pull_request' }}" };
 export const ANDROID_FLOW_JOBS: YamlMap = {
-  "android-flow": {
+  part: {
+    strategy: { "fail-fast": "false", matrix: { part: PARTS.map((_, i) => String(i + 1)) } },
     "runs-on": "ubuntu-24.04",
-    "timeout-minutes": "90",
+    "timeout-minutes": "45",
     steps: [
       step("actions/checkout"),
       step("actions/setup-go"),
@@ -2081,21 +2085,36 @@ export const ANDROID_FLOW_JOBS: YamlMap = {
       OLD_SOURCES_STEP,
       ...ANDROID_SETUP,
       { name: "Build the app of the test (build type fake)", "working-directory": "android", env: GRADLE_STEP_ENV, run: gradlewThroughRetry(":app:assembleFake") },
-      // This step's limit and the next one's are shorter than the job's, whose end cancels the run instead of failing it: full-flow.ts takes a cancelled run for no result.
+      // This step's limit and the next one's are shorter than the job's: the job's end cancels what is left of it, and with it what it would have kept.
       { name: "Start the emulator", "timeout-minutes": "15", run: 'mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"' },
       {
-        name: "The whole card proof flow",
-        "timeout-minutes": "60",
+        name: "This part of the card proof flow",
+        "timeout-minutes": "25",
         "working-directory": "web",
         env: { ANDROID_SERIAL: "emulator-5554", IAMREAL_SKIP_BUILD: "1" },
-        run: 'ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log"',
+        run: 'ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}',
       },
       {
         name: "The screens and the logs the test left, beside the two logs",
         if: "always()",
         run: 'mkdir -p "$RUNNER_TEMP/flow" && for d in android/test-output android/test-failures; do if [ -d "$d" ]; then cp -R "$d" "$RUNNER_TEMP/flow/"; fi; done',
       },
-      { uses: uses("actions/upload-artifact"), if: "always()", with: { name: "android-flow", path: "${{ runner.temp }}/flow", "retention-days": "14" } },
+      // overwrite: a part run again leaves what it left in place of the time before.
+      { uses: uses("actions/upload-artifact"), if: "always()", with: { name: "android-flow-${{ matrix.part }}", path: "${{ runner.temp }}/flow", "retention-days": "14", overwrite: "true" } },
+    ],
+  },
+  "android-flow": {
+    needs: "part",
+    // Also when a part failed or was cancelled: without it this job would be skipped, which is not a failure.
+    if: "always()",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "5",
+    steps: [
+      { name: "Every part passed", env: { RESULT: "${{ needs.part.result }}" }, run: 'echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]' },
+      step("actions/checkout"),
+      step("actions/setup-node"),
+      { uses: uses("actions/download-artifact"), with: { pattern: "android-flow-*", path: "${{ runner.temp }}/parts" } },
+      { name: "The parts are the whole flow", run: 'node --experimental-strip-types android/test/flow.ts --all-of "$RUNNER_TEMP/parts"' },
     ],
   },
 };

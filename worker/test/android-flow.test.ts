@@ -1,9 +1,11 @@
 // android-flow.yml (#911): that what the maintainer's computer asks GitHub
-// for (.github/full-flow/full-flow.ts) is this workflow, that a pull request
+// for (.github/full-flow/full-flow.ts) is this workflow, that the parts it
+// runs at the same time are the whole flow (android/test/parts.ts, #1034) and
+// one that is missing fails it, that a pull request
 // that changes what starts the flow, or the copy the app carries, runs it, and android-flow.sh, run as the
 // workflow runs it with the flow replaced by a stand-in. The emulator
 // (android-emulator.sh) starts only on GitHub's Linux runner; here it is read
-// for what it downloads. The workflow's job is checked by test/workflows.test.ts.
+// for what it downloads. The workflow's jobs are checked by test/workflows.test.ts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -11,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
+import { type Done, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
 import { WORKER_DIR } from "./build.ts";
 import { ANDROID_FLOW_COPY, ANDROID_FLOW_JOBS, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, matchesPaths, type Yaml } from "./workflows.ts";
 
@@ -22,11 +25,75 @@ test("the workflow whose runs full-flow.ts asks for is android-flow.yml, and it 
   assert.ok(existsSync(join(REPO, ANDROID_WORKFLOW)));
 });
 
-test("the flow android-flow.sh runs is the one full-flow.ts runs with --local-android", () => {
-  const script = readFileSync(join(WORKFLOWS_DIR, "android-flow.sh"), "utf8").replaceAll("\\\n", "").replace(/ +/g, " ");
+test("the flow android-flow.sh runs a part of is the one full-flow.ts runs whole with --local-android", () => {
+  const script = readFileSync(join(WORKFLOWS_DIR, "android-flow.sh"), "utf8");
   const here = steps("", { withAndroid: true }).find((s) => s.name === "android")!;
   assert.equal(here.cwd, "web");
-  assert.ok(script.includes(`\n${here.command.join(" ")} > "$log" 2>&1\n`), script);
+  assert.ok(script.includes(`\n${here.command.join(" ")} "$part" > "$log" 2>&1\n`), script);
+});
+
+test("every section of the flow is in exactly one part, each part can be gone through, and together they leave what the flow of one phone left", () => {
+  assert.deepEqual(PARTS.flat().sort(), Object.keys(SECTIONS).sort());
+  for (const p of PARTS) assert.ok(p.length > 0 && plan(p).steps.length >= p.length);
+  // One phone and one card, through all of them: the seven records before the parts (#1034), and no island proof of a part's own.
+  const whole = plan(Object.keys(SECTIONS) as SectionName[]);
+  assert.deepEqual(whole.proofs.map((p) => p.kind), ["first", "refresh", "refresh", "refresh", "switch", "first", "withdraw"]);
+  const inParts = PARTS.flatMap((p) => plan(p).proofs).filter((p) => p !== OWN);
+  assert.deepEqual(inParts.map((p) => p.name).sort(), whole.proofs.map((p) => p.name).sort());
+  // The reasons the counts are to say, as the flow of one phone had them.
+  assert.deepEqual([...new Set(Object.values<Section>(SECTIONS).flatMap((s) => s.counts ?? []))].sort(), [
+    "action:tap_dropped:1", "action:tap_dropped:3", "retry:other_card", "retry:pin_maybe_received", "stop:app_too_old", "stop:card_locked", "stop:channel", "stop:idle", "stop:no_nfc", "stop:pin_incorrect", "stop:server_paused",
+  ]);
+  assert.throws(() => plan(["withdrawal", "newCard"]), /newCard begins with "@bob"/);
+  assert.throws(() => plan(["reminderComes"]), /reminderComes begins with "withdrawn"/);
+});
+
+/** What every part leaves when it passed, the app asking for the card `ms` after the submission's answer. */
+const passed = (ms = 100): Done[] =>
+  PARTS.map((sections, i) => ({ part: i + 1, sections: [...sections], asked: plan(sections).proofs.flatMap((p) => (p.asks === undefined ? [] : [{ proof: p.name, image: p.asks === "page and image", ms }])), lostWindows: 0 }));
+
+test("the parts are the whole flow only when each left its sections, once, and the app's own time is as it was", () => {
+  assert.deepEqual(wrongWithAll(passed()), []);
+  // The shortest counts, as in the flow of one phone: one slow machine is no failure, an app that is slow each time is.
+  assert.deepEqual(wrongWithAll(passed(700).map((d) => (d.part === 6 ? passed()[5]! : d))), []);
+  assert.deepEqual(wrongWithAll(passed(700)).length, 1);
+  // A part's own island proof is not one of them.
+  const ownFast = passed(700).map((d) => ({ ...d, asked: d.asked.map((a) => (a.proof === OWN.name ? { ...a, ms: 1 } : a)) }));
+  assert.match(wrongWithAll(ownFast).join(), /within 500 ms/);
+
+  const wrong = (change: (done: Done[]) => Done[]): string => wrongWithAll(change(passed())).join("\n");
+  assert.match(wrong(() => []), /part 1 left 0 results, not one\n/);
+  for (const [i, sections] of PARTS.entries()) {
+    const said = wrong((all) => all.filter((d) => d.part !== i + 1));
+    assert.ok(said.includes(`part ${i + 1} left 0 results, not one`) && sections.every((s) => said.includes(`${s} was gone through 0 times, not once`)), said);
+  }
+  assert.match(wrong((all) => [...all, all[2]!]), /part 3 left 2 results, not one/);
+  assert.match(wrong((all) => [...all, { part: 9, sections: [], asked: [], lostWindows: 0 }]), /a result of a part 9, which is none/);
+  assert.match(wrong((all) => all.map((d) => (d.part === 5 ? { ...d, sections: d.sections.slice(0, -1) } : d))), /pullDown was gone through 0 times, not once/);
+  assert.match(wrong((all) => all.map((d) => (d.part === 5 ? { ...d, asked: d.asked.slice(0, -1) } : d))), /the card proofs that ended with a card to show are/);
+  // A section in no part any more, the table and the parts' results the same: the list of the sections is what they are compared with.
+  const without = PARTS.map((p) => p.filter((s) => s !== "pullDown"));
+  assert.deepEqual(wrongWithAll(passed().map((d, i) => ({ ...d, sections: [...without[i]!] })), without), ["pullDown was gone through 0 times, not once"]);
+});
+
+test("flow.ts --all-of: passes with a done.json of each part, as the artifacts are laid out, and fails without one of them", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-android-parts-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const all = (): number | null => spawnSync(process.execPath, ["--experimental-strip-types", join(REPO, "android", "test", "flow.ts"), "--all-of", dir], { encoding: "utf8" }).status;
+  assert.equal(all(), 1);
+  for (const d of passed()) {
+    const of = join(dir, `android-flow-${d.part}`, "test-output", `part-${d.part}`);
+    mkdirSync(of, { recursive: true });
+    writeFileSync(join(of, "done.json"), JSON.stringify(d));
+  }
+  assert.equal(all(), 0);
+  // The system gave up the app's window once in two parts: said, as a run of the whole flow would, and the flow has passed.
+  for (const d of passed().slice(0, 2)) writeFileSync(join(dir, `android-flow-${d.part}`, "test-output", `part-${d.part}`, "done.json"), JSON.stringify({ ...d, lostWindows: 1 }));
+  const warned = spawnSync(process.execPath, ["--experimental-strip-types", join(REPO, "android", "test", "flow.ts"), "--all-of", dir], { encoding: "utf8" });
+  assert.equal(warned.status, 0);
+  assert.match(warned.stdout, /^warning: the system gave up the app's window 2 times in all the parts/m);
+  rmSync(join(dir, "android-flow-4"), { recursive: true });
+  assert.equal(all(), 1);
 });
 
 /** app-backend.ts and the files of web/test/ it imports, from the repository's root. */
@@ -84,7 +151,7 @@ test("android-emulator.sh: everything it downloads has a SHA-256, and the port i
   assert.equal(script.match(/\bcurl\b/g)!.length, 1);
   assert.ok(script.indexOf("curl ") < script.indexOf("sha256sum --check --strict") && script.indexOf("sha256sum --check --strict") < script.indexOf("unzip "));
   const port = /^port=(\d+)$/m.exec(script)![1]!;
-  const steps = (ANDROID_FLOW_JOBS["android-flow"] as { steps: { env?: Record<string, Yaml> }[] }).steps;
+  const steps = (ANDROID_FLOW_JOBS.part as { steps: { env?: Record<string, Yaml> }[] }).steps;
   assert.deepEqual(steps.flatMap((s) => (s.env?.ANDROID_SERIAL === undefined ? [] : [s.env.ANDROID_SERIAL])), [`emulator-${port}`]);
 });
 
@@ -97,10 +164,10 @@ test("android-flow.sh: ends with the flow's exit code, and the whole output is i
   writeFileSync(join(bin, "node"), '#!/bin/bash\necho "node $*"\nfor i in $(seq 2000); do echo "ok     check $i"; done\necho "the last line" >&2\nexit "$CODE"\n', { mode: 0o755 });
   for (const code of [0, 1, 7]) {
     const log = join(dir, `flow-${code}.log`);
-    const r = spawnSync("bash", [join(WORKFLOWS_DIR, "android-flow.sh"), log], { cwd: dir, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH ?? ""}`, CODE: String(code) } });
+    const r = spawnSync("bash", [join(WORKFLOWS_DIR, "android-flow.sh"), log, "3"], { cwd: dir, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH ?? ""}`, CODE: String(code) } });
     assert.equal(r.status, code, r.stderr);
     const lines = readFileSync(log, "utf8").trimEnd().split("\n");
-    assert.equal(lines[0], "node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- node --experimental-strip-types ../android/test/card-proof.ts");
+    assert.equal(lines[0], "node --experimental-strip-types ../android/test/flow.ts 3");
     assert.equal(lines.length, 2002);
     assert.equal(lines.at(-1), "the last line");
     assert.ok(r.stdout.startsWith(`${lines.join("\n")}\n`), "everything in the log is printed too");

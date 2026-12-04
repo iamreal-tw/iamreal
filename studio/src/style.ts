@@ -78,6 +78,9 @@ p { margin: 0 0 16px; }
 /* What is wrong with a form, above it: a line of ink on the soft grey, never red. */
 .problem { margin: 0 0 24px; padding: 12px 16px; border-left: 4px solid var(--ink); background: var(--soft); color: var(--ink); font-weight: var(--weight-heading); }
 
+section { margin: 48px 0 0; }
+h2 { margin: 0 0 12px; color: var(--ink); font-size: var(--size-body); font-weight: var(--weight-heading); }
+
 form { margin: 0 0 32px; }
 label { display: block; margin: 24px 0 6px; color: var(--ink); font-weight: var(--weight-heading); }
 input[type="email"], input[type="text"] {
@@ -119,6 +122,23 @@ button.link:hover { background: none; color: var(--you-hover); }
 dl { margin: 24px 0 0; border-top: 1px solid var(--line); }
 dt { margin-top: 12px; color: var(--mute); font-size: var(--size-small); line-height: var(--leading-small); }
 dd { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--ink); }
+
+/* A work: the list of them, each small with its name; the card of two accounts on one, as wide as the column; the choices of its form. */
+input[type="file"] { display: block; width: 100%; padding: 14px; border: 1px solid var(--mute); border-radius: var(--radius); color: var(--ink); font: inherit; }
+fieldset { margin: 24px 0 0; padding: 0; border: 0; min-width: 0; }
+legend { margin: 0 0 6px; padding: 0; color: var(--ink); font-weight: var(--weight-heading); }
+fieldset .note { margin: 0 0 6px; }
+button + .note { margin-top: 12px; }
+.problem p { margin: 0; }
+.problem ul { margin: 8px 0; padding-left: 1.2em; font-weight: normal; }
+.works { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.works > li { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.works > li > a { display: flex; align-items: center; gap: 16px; font-weight: var(--weight-heading); }
+.works img { flex: none; border-radius: var(--radius); }
+.works .note { margin: 6px 0 0; }
+figure { margin: 0 0 24px; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
+figcaption { margin-top: 6px; }
 
 /* The review pages: the links to their two lists at the bar's end, and a list of accounts, each with its buttons side by side. */
 .bar-in > a.side { margin-left: auto; }
