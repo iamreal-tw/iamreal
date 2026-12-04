@@ -32,6 +32,7 @@ export const WORK_PROBLEMS = {
   confirm: "請先勾選「確定刪除這件作品」。",
   locked: "這件作品已經送審，不能再修改。",
   missing: "這件作品還不能送審，缺少的項目列在「送審」那一段。",
+  changed: "打開送審的頁面之後，這件作品有了變動。請重新查看，再送審。",
   agree: "請先閱讀投稿的條款，再勾選「我讀過並同意投稿的條款」。",
   terms: "投稿的條款已經更新，請重新閱讀之後再勾選同意。",
   series: "你選的系列已經不存在，請重新選擇。",
@@ -264,6 +265,7 @@ ${choice("new", "新的系列")}
 <div class="terms">
 ${TERMS.map((p) => html`<p>${p}</p>`)}
 </div>
+<input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="terms" value="${TERMS_SHA256}">
 <label class="check"><input type="checkbox" name="agree" value="yes" required> 我讀過並同意投稿的條款。</label>
 <button type="submit">送審</button>

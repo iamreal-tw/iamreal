@@ -23,6 +23,7 @@ export const REVIEW_PROBLEMS = {
   not_confirmed: "請先勾選「確定停用這個帳號」。",
   not_mailed: "帳號已經核准，但通知信沒有寄出。設計師登入後，畫面不再顯示「等待核准」。",
   not_in_review: "這件作品已經不在待審的清單裡。",
+  changed: "打開這件作品的頁面之後，作品有了變動。請回到清單重新查看。",
   return_not_mailed: "作品已經退回，但通知信沒有寄出。設計師登入後，可以在作品的頁面讀到理由。",
 } as const;
 export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;

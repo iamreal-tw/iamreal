@@ -59,8 +59,8 @@ const SIGNUPS = "/admin/";
 const DESIGNERS = "/admin/designers";
 const WORKS = "/admin/works";
 
-/** The largest form that returns a work, in bytes: REASON_MOST characters, each twelve bytes of the form at the most, and room for the rest. */
-const RETURN_FORM_BYTES = 12 * REASON_MOST + 1024;
+/** The largest form that returns a work, in bytes: several times what REASON_MOST characters take, so that a reason that is too long comes back on the page to be cut. */
+const RETURN_FORM_BYTES = 64 * 1024;
 
 /** The email a form of the review pages sent, in its one spelling, or null: no form, or no email in it. */
 async function emailSent(request: Request): Promise<{ email: string; form: URLSearchParams } | null> {
@@ -78,6 +78,9 @@ const ofWork =
     const [found] = await accountsOf(asked.env).inReview(asked.work);
     return found === undefined ? problem(asked.setting, 404, "not_in_review", WORKS) : answers(asked, found);
   };
+
+/** Whether a form was filled in on the page of the work as it is now. Looked at before anything else of the form: what is approved or returned is what the maintainer saw. */
+const ofWhatIsThere = (form: URLSearchParams, { work }: InReview): boolean => form.get("revision") === String(work.revision);
 
 /** One of the pictures kept of a work in review, made into the image that is answered. */
 const pictureOf =
@@ -125,6 +128,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
   "POST /admin/works/:work/approve": ofWork(async ({ request, env, setting, work }, found) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
+    if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
     const political = form.get("political");
     const code = (form.get("code") ?? "").trim();
     const typed: ReviewTyped = { subjects: [...new Set(form.getAll("subject").filter(isSubject))], political: political === "yes" || political === "no" ? political : null, code, reason: "" };
@@ -132,16 +136,17 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (typed.subjects.length === 0) return refused("subjects");
     if (typed.political === null) return refused("political");
     if (code !== "" && !isFaceCode(code)) return refused("code");
-    if (!(await accountsOf(env).approveWork(work, Number(form.get("revision")), { subjects: typed.subjects, political: typed.political === "yes", code: code === "" ? null : code }))) return problem(setting, 409, "not_in_review", WORKS);
+    if (!(await accountsOf(env).approveWork(work, found.work.revision, { subjects: typed.subjects, political: typed.political === "yes", code: code === "" ? null : code }))) return problem(setting, 409, "changed", WORKS);
     return seeOther(WORKS);
   }),
   "POST /admin/works/:work/return": ofWork(async ({ request, env, setting, work }, found) => {
     const form = await formOf(request, RETURN_FORM_BYTES);
     if (form === null) return text(400, "bad request\n");
+    if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
     const reason = linesOf(form.get("reason"), REASON_MOST);
     if (reason === null) return page(400, reviewWorkPage(setting.host, found, "reason", { subjects: found.work.subjects, political: null, code: "", reason: form.get("reason") ?? "" }));
-    const email = await accountsOf(env).returnWork(work, Number(form.get("revision")), reason);
-    if (email === null) return problem(setting, 409, "not_in_review", WORKS);
+    const email = await accountsOf(env).returnWork(work, found.work.revision, reason);
+    if (email === null) return problem(setting, 409, "changed", WORKS);
     // The work is returned whether the mail goes or not: its page says so.
     if (!(await sendMail(env, setting, email, { kind: "returned" }))) return problem(setting, 502, "return_not_mailed", WORKS);
     return seeOther(WORKS);

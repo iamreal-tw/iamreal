@@ -12,7 +12,7 @@ export async function uploadFile(studio: TestStudio, path: string, file: Uint8Ar
   return studio.fetch(path, { method: "POST", headers: { ...headers, "Content-Type": sent.headers.get("Content-Type")! }, body: new Uint8Array(await sent.arrayBuffer()) });
 }
 
-/** What the form that submits a work sends when nothing of it is changed but the box. */
+/** What the form that submits a work sends when nothing of it is changed but the box; its `revision` apart. */
 export const AGREED = { series: "none", series_name: "", terms: TERMS_SHA256, agree: "yes" };
 
 /** Uploads `file`, gives it a name and a subject and submits it, with the headers of its designer's pages; its ID. */
@@ -20,7 +20,7 @@ export async function workInReview(studio: TestStudio, file: Uint8Array, headers
   const added = await uploadFile(studio, "/works", file, headers);
   assert.equal(added.status, 303, await added.text());
   const path = added.headers.get("Location")!;
-  for (const [to, body] of [[path, { name: "海棠花玻璃・夜晚", ink: "light", shade: "yes", subject: "plants" }], [`${path}/submit`, { ...AGREED, ...fields }]] as const) {
+  for (const [to, body] of [[path, { name: "海棠花玻璃・夜晚", ink: "light", shade: "yes", subject: "plants" }], [`${path}/submit`, { ...AGREED, revision: "2", ...fields }]] as const) {
     const res = await studio.fetch(to, { method: "POST", headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body).toString() });
     assert.equal(res.status, 303, await res.text());
   }

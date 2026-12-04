@@ -32,7 +32,7 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/works/:work/picture", changes: true, code: false, what: "gives a work that is not submitted another picture (`multipart/form-data`): `picture`; the rest of it stays; to its page (303), or the page again with why the file is not taken" },
   { method: "POST", path: "/works/:work/delete", changes: true, code: false, what: "deletes a work, if `confirm` is yes, whatever its state; to the designer's page (303)" },
   { method: "GET", path: "/works/:work/submit", changes: false, code: false, what: "the page that submits a work: the series it is in, the terms, the box that agrees to them; to the work's page (303) while it cannot be submitted" },
-  { method: "POST", path: "/works/:work/submit", changes: true, code: false, what: "submits a work: `series` (none, new, or the ID of one of the designer's), `series_name` with new, `agree` must be yes, `terms` the SHA-256 of the terms the page showed; to its page (303)" },
+  { method: "POST", path: "/works/:work/submit", changes: true, code: false, what: "submits a work: `series` (none, new, or the ID of one of the designer's), `series_name` with new, `agree` must be yes, `terms` the SHA-256 of the terms and `revision` the work's that the page showed; to its page (303)" },
   { method: "GET", path: "/works/:work/short.png", changes: false, code: false, what: "the card of a short account on the work" },
   { method: "GET", path: "/works/:work/long.png", changes: false, code: false, what: "the card of an account of 30 characters on the work" },
   { method: "GET", path: "/works/:work/thumbnail.png", changes: false, code: false, what: "the work, small" },

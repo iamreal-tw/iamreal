@@ -119,7 +119,7 @@ const ofOpenWork = (answers: (asked: Asked, designer: Designer, work: Work) => P
 /** What a change of a work is answered that was not made, for what the work is now: submitted meanwhile, or gone. */
 const notChanged = ({ setting }: Asked, now: Work | null): Response => (now === null ? text(404, "not found\n") : page(statusOf("locked"), workPage(setting, now, "locked")));
 
-const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, missing: 409, studio_full: 503, uploads: 429, busy: 503 };
+const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, missing: 409, changed: 409, studio_full: 503, uploads: 429, busy: 503 };
 const statusOf = (problem: WorkProblem): number => WORK_STATUS[problem] ?? 400;
 
 const workAddress = (id: string): string => `/works/${id}`;
@@ -279,6 +279,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const form = await formOf(request);
     const chosen = form?.get("series");
     if (form === null || typeof chosen !== "string") return text(400, "bad request\n");
+    // The page showed another picture or name than these, or not yet why the work was returned: they are looked at first.
+    if (form.get("revision") !== String(work.revision)) return page(statusOf("changed"), workPage(setting, work, "changed"));
     const name = (form.get("series_name") ?? "").trim();
     const refused = async (problem: WorkProblem): Promise<Response> => page(statusOf(problem), submitPage(setting, work, await accounts.series(token, now().getTime()), problem, { series: chosen, name }));
     if (chosen !== "new" && name !== "") return refused("series_unclear");
@@ -287,11 +289,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (form.get("terms") !== TERMS_SHA256) return refused("terms");
     if (form.get("agree") !== "yes") return refused("agree");
     const choice: SeriesChoice = chosen === "none" ? { kind: "none" } : chosen === "new" ? { kind: "new", name } : { kind: "one", id: chosen };
-    const came = await accounts.submitWork(token, work.id, choice, TERMS_SHA256, now().getTime());
+    const came = await accounts.submitWork(token, work, choice, TERMS_SHA256, now().getTime());
     if (came === "submitted") return seeOther(workAddress(work.id));
     if (came === "series") return refused("series");
     const is = await accounts.work(token, work.id, now().getTime());
-    return came === "missing" && is !== null ? page(statusOf("missing"), workPage(setting, is, "missing")) : notChanged(asked, is);
+    return is !== null && (came === "missing" || came === "changed") ? page(statusOf(came), workPage(setting, is, came)) : notChanged(asked, is);
   }),
   "GET /works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /works/:work/long.png": preview(CHECK_ACCOUNTS[1]),

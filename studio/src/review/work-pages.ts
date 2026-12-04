@@ -68,7 +68,10 @@ export function reviewWorkPage(host: string, found: InReview, problem: ReviewWor
 <section>
 ${checked(work)}
 ${previews(work, at)}
-<p><a href="${at}/picture.png">看原尺寸的圖（${FACE_WIDTH} × ${FACE_HEIGHT}）</a></p>
+<figure>
+<a href="${at}/picture.png"><img src="${at}/picture.png" alt="這件作品的圖檔" width="${FACE_WIDTH}" height="${FACE_HEIGHT}"></a>
+<figcaption class="note">設計師上傳的圖，點選可以看原尺寸</figcaption>
+</figure>
 </section>
 <section>
 <h2>通過</h2>

@@ -171,8 +171,8 @@ const workOfRow = (r: WorkRow): Work => ({
 const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.series AS series, s.name AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
-/** What submitting a work came to: `locked` for one that is submitted already, `missing` for one that lacks something (work.ts, `missingOf`), `series` for a series that is not there. */
-export type Submitted = "submitted" | "locked" | "missing" | "series";
+/** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`), `series` for a series that is not there. */
+export type Submitted = "submitted" | "locked" | "changed" | "missing" | "series";
 
 /**
  * What is kept of a work's way through review, each a column of `works`:
@@ -469,20 +469,21 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /**
-   * Submits a work of the session's account into a series, its designer
+   * Submits a work of the session's account, if it is still `of`, into a series, its designer
    * having agreed at `time` to the terms whose SHA-256 is `terms`. What it
    * lacks is looked at here, of the work as it is kept. A new series of a
    * name the account has one of is that one. Null: no such work.
    */
-  async submitWork(token: string, id: string, choice: SeriesChoice, terms: string, time: number): Promise<Submitted | null> {
+  async submitWork(token: string, of: Pick<Work, "id" | "revision">, choice: SeriesChoice, terms: string, time: number): Promise<Submitted | null> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
       const designer = this.#approved(session, time);
-      const row = sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE w.id = ? AND w.designer = ?`, id, designer).toArray()[0];
+      const row = sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE w.id = ? AND w.designer = ?`, of.id, designer).toArray()[0];
       if (designer === null || row === undefined) return null;
       const work = workOfRow(row);
       if (!mayChange(work)) return "locked";
+      if (work.revision !== of.revision) return "changed";
       if (missingOf(work).length > 0) return "missing";
       if (choice.kind === "new") sql.exec("INSERT OR IGNORE INTO series (id, designer, name) VALUES (?, ?, ?)", hex(crypto.getRandomValues(new Uint8Array(8)).buffer), designer, choice.name);
       const series =
@@ -490,7 +491,7 @@ export class Accounts extends DurableObject<Env> {
           ? null
           : sql.exec<{ id: string }>(`SELECT id FROM series WHERE designer = ? AND ${choice.kind === "new" ? "name" : "id"} = ?`, designer, choice.kind === "new" ? choice.name : choice.id).toArray()[0]?.id;
       if (series === undefined) return "series";
-      sql.exec("UPDATE works SET state = 'in_review', series = ?, submitted = ?, terms = ?, told = 0, reason = NULL, revision = revision + 1 WHERE id = ?", series, time, terms, id);
+      sql.exec("UPDATE works SET state = 'in_review', series = ?, submitted = ?, terms = ?, told = 0, reason = NULL, revision = revision + 1 WHERE id = ?", series, time, terms, of.id);
       this.#dropSeries();
       return "submitted";
     });

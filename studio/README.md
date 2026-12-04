@@ -80,7 +80,7 @@ pnpm typecheck   # 型別檢查
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
 | `POST /works/:work/delete` | 刪除，`confirm` 要是 `yes`。`303` 到 `/` | 是 |
 | `GET /works/:work/submit` | 送審的那一頁：系列、條款、同意的方塊。現在不能送審的作品 `303` 回它的頁 | |
-| `POST /works/:work/submit` | 送審：`series`（`none`、`new` 或自己某個系列的代號）、`series_name`（`new` 時）、`agree` 要是 `yes`、`terms` 是頁面上那一版條款的 SHA-256。`303` 回它的頁 | 是 |
+| `POST /works/:work/submit` | 送審：`series`（`none`、`new` 或自己某個系列的代號）、`series_name`（`new` 時）、`agree` 要是 `yes`、`terms` 是頁面上那一版條款的 SHA-256、`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
 | `GET /works/:work/thumbnail.png` | 縮圖 | |
 | `GET /studio.css` | 樣式表 | |
@@ -200,7 +200,7 @@ pnpm typecheck   # 型別檢查
 | 已通過 `approved` | 刪除 | 上架（#771） |
 
 - **能送審的作品**有名稱、至少一個分類、每一塊字都清楚（`src/work.ts` 的 `missingOf`）。伺服器在寫入的那一筆交易裡檢查已經保存的作品，不採用頁面送來的內容
-- **送審之後不能改。** 改作品的每一次寫入都只對草稿和被退回的作品有效，所以維護者看到的就是他通過的那一份。審核頁的表單另外帶著維護者看到的版本（`revision`）；作品已經不是這一版時，伺服器不會通過，也不會退回
+- **送審之後不能改。** 改作品的每一次寫入都只對草稿和被退回的作品有效，所以維護者看到的就是他通過的那一份。審核頁和送審頁的表單另外帶著頁面上那一版作品（`revision`）；作品已經不是這一版時，伺服器不會通過、退回或送審，請對方重新查看
 - **條款**是 `design/face-terms.md`「條款」的全文，直接寫在送審的那一頁（[`src/terms.ts`](src/terms.ts)，`test/copy.test.ts` 比對），勾選的方塊在它下面，每次送審都要重新勾
 - **同意的是哪一版**：和送審的時間一起存的，是那一版條款全文的 SHA-256。頁面的表單帶著這個雜湊；它和現行條款的雜湊不同時，伺服器不接受這次送審，請設計師重新閱讀。要從雜湊找回是哪一版的文字，對 `git log design/face-terms.md` 的每一版算一次：
 
