@@ -885,7 +885,8 @@ final class CardProofFlow {
     private func mayBeSent(_ pin: PIN) throws {
         try live()
         try checkHeld()
-        guard !pin.isEmpty else { throw Stop.state }
+        // Cleared since the tap was asked for: the app was left (issue #947). The tap ends as one cancelled on its panel.
+        guard !pin.isEmpty else { throw Stop.card(.cancelled) }
     }
 
     /// What is held has been held too long (`heldSeconds`): the flow is over.

@@ -275,6 +275,9 @@ final class CardProofModel: ObservableObject {
     /// at the second (card-proof.md, 確認和進行中). False for the one kept since the second.
     private var typedForThird = false
 
+    /// The app was left while a tap with the PIN, or what comes before or after it, was under way: the PIN is gone, whatever it stops at.
+    private var leftWithPIN = false
+
     /// The account typed before the PIN, while another card is read (換一張卡片).
     private var accountKept = ""
 
@@ -589,6 +592,42 @@ final class CardProofModel: ObservableObject {
         ended = screens.heldTooLongNote(pin: holdsPIN)
         goHome()
         return true
+    }
+
+    /// How much of the app the cardholder sees (IamrealApp, the scene's phase).
+    enum Seen {
+        case front
+        /// Something of the system's is over it, the NFC panel too, or it is one of the cards of the app switcher.
+        case covered
+        /// Another app or the home screen is in its place, or the phone is locked.
+        case gone
+    }
+
+    func seen(_ seen: Seen) {
+        switch seen {
+        case .front: cameBack()
+        case .covered: leftFront()
+        case .gone:
+            leftFront()
+            dropPINOnLeaving()
+        }
+    }
+
+    /// The app was left or the phone locked: the PIN goes at once (issue #947), since the system may stop the app, and its
+    /// five minutes with it, at any moment from here on. A panel that waits for a card closes. Back on the PIN's screen the
+    /// field is empty, and nothing is said of a PIN that was kept. The card's signatures stay, for their five minutes.
+    private func dropPINOnLeaving() {
+        guard holdsPIN else { return }
+        flow?.pinDone()
+        pin?.clear()
+        pin = nil
+        dropField()
+        if work != nil {
+            leftWithPIN = true
+            if flow?.waitsForCard == true { work?.cancel() }
+        } else if screen.step == .pin, flow?.signed != true || status != nil {
+            toPIN()
+        }
     }
 
     /// The app is in front again.
@@ -1057,6 +1096,7 @@ final class CardProofModel: ObservableObject {
             dropField()
             pin = typed
         }
+        leftWithPIN = false
         guard !pin.isEmpty else {
             screen = pinScreen(.waiting([deps.copy("app_pin.need_pin")]))
             return
@@ -1087,6 +1127,7 @@ final class CardProofModel: ObservableObject {
     /// it signed. `pin`: typed again, and `before` the screen its button was pressed on; nil for the one the flow kept.
     private func signAgain(_ pin: PIN?, before: Screen? = nil) async {
         guard let flow else { return }
+        leftWithPIN = false
         if screen.step == .pin { screen = pinScreen(.tapping) }
         do {
             try await flow.signAgain(pin: pin)
@@ -1173,6 +1214,12 @@ final class CardProofModel: ObservableObject {
         case _ where stop.tooMany && flow?.signed == true:
             // The card signed, the flow keeps the PIN, and 再試一次 asks for the card's state again.
             screen = pinScreen(.retry(why))
+        case _ where stop.tooMany && leftWithPIN:
+            screen = pinScreen(.waiting(why))
+        case .card(.otherCard) where leftWithPIN, .card(.firstGeneration) where leftWithPIN, .card(.noTap) where leftWithPIN,
+             .card(.cancelled) where leftWithPIN, .card(.dropped(.notSent)) where leftWithPIN, .card(.dropped(.accepted)) where leftWithPIN:
+            // The PIN these would keep is gone.
+            toPIN()
         case _ where stop.tooMany:
             // The challenge, before the tap: the PIN was not sent, and the button is pressed again.
             screen = pinBackInField(before) ? pinScreen(.waiting(why)) : pinScreen(.tapAgain(why))

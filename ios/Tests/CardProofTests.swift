@@ -1398,7 +1398,7 @@ final class CardProofTests: XCTestCase {
     private static let pinHeld = Notice(text: "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。", button: nil, stop: true)
     private static let notConfirmed = Notice(text: "超過 5 分鐘沒有按下確認，這次已經結束，沒有公開任何東西。請重新開始。", button: nil, stop: true)
 
-    /// The PIN is kept on the accounts for another tap, also while the cardholder is away in another app; five minutes after its
+    /// The PIN is kept on the accounts for another tap, also while something of the system's covers the app; five minutes after its
     /// first character it is dropped with the card proof, and the home screen says why until the next one starts.
     func testThePINIsDroppedFiveMinutesAfterItWasTyped() async throws {
         try await onTheLastDay()
@@ -1406,7 +1406,8 @@ final class CardProofTests: XCTestCase {
         asked.cardStateAnswer = cardHas("alice")
         try await tapTwice(model)
         XCTAssertEqual(model.screen.step, .accounts)
-        // To another app and back within the five minutes: the PIN and the step are still there.
+        // The notifications pulled down and put back within the five minutes: the PIN and the step are still there.
+        model.seen(.covered)
         pass(4 * 60 + 50)
         model.cameBack()
         XCTAssertEqual(model.screen.step, .accounts)
@@ -1590,6 +1591,116 @@ final class CardProofTests: XCTestCase {
             XCTAssertEqual(model.screen.step, .pin, place)
             XCTAssertEqual(model.pinText, "", place)
         }
+    }
+
+    /// Covered by the system's reading panel, or by its notifications, the PIN stays. With the app left or the phone locked it is
+    /// gone at once, wherever it is (issue #947): a tap that did not give it to a card ends, and the same card proof goes on
+    /// with the PIN typed again; what the card signed stays.
+    func testThePINIsGoneWhenTheAppIsLeft() async throws {
+        try await onTheLastDay()
+        let places = [
+            "the PIN's screen", "kept for the tap again", "the challenge asked for", "the panel of the second tap", "a card just read", "the card's state asked for",
+            "too many people to the card's state", "the accounts", "the panel of the third tap",
+        ]
+        for place in places {
+            card = FakeCard(certificates: backend.certificates, privateKey: backend.privateKey, pin: backend.pin)
+            let model = makeModel()
+            asked.cardStateAnswer = cardHas("alice")
+            try await toPIN(model)
+            model.pinText = backend.pin
+            var left = false
+            let leave: @MainActor () -> Void = {
+                model.seen(.covered)
+                XCTAssertTrue(model.holdsPIN, "\(place): covered, the PIN is still there")
+                model.seen(.gone)
+                XCTAssertFalse(model.holdsPIN, "\(place): left, it is gone at once")
+                left = true
+            }
+            var signed = true
+            switch place {
+            case "the PIN's screen":
+                leave()
+                signed = false
+            case "kept for the tap again":
+                card.nextTapsFail = [.noTap]
+                try await press("感應卡片", in: model)
+                XCTAssertFalse(model.screen.takesPIN)
+                leave()
+                signed = false
+            case "the challenge asked for":
+                pass(CardProofFlow.heldChallengeSeconds)
+                asked.hold = { what in if what == "challenges", !left { leave() } }
+                try await press("感應卡片", in: model)
+                signed = false
+            case "the panel of the second tap":
+                // Closed by the app, or the test waits for it in vain.
+                card.whileWaiting = {
+                    await leave()
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                }
+                try await press("感應卡片", in: model)
+                signed = false
+            case "a card just read":
+                card.onceRead = { await leave() }
+                try await press("感應卡片", in: model)
+                signed = false
+            case "the card's state asked for":
+                asked.hold = { what in if what == "card-state", !left { leave() } }
+                try await press("感應卡片", in: model)
+            case "too many people to the card's state":
+                asked.turnAway["card-state"] = [CountingBackend.busy]
+                model.perform(.confirmCard)
+                while let work = model.work { await work.value }
+                leave()
+                try await press("再試一次", in: model)
+            default:
+                try await press("感應卡片", in: model)
+                if place == "the accounts" {
+                    leave()
+                } else {
+                    card.whileWaiting = {
+                        await leave()
+                        try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    }
+                    try await press("更新島民證明", in: model)
+                    XCTAssertEqual(model.screen.step, .pin, place)
+                }
+            }
+            XCTAssertTrue(left, place)
+            asked.hold = nil
+            model.seen(.front)
+            XCTAssertEqual(model.holdsSignatures, signed, place)
+            XCTAssertEqual(card.pinsReceived, signed ? 1 : 0, "\(place): no card got it after the app was left")
+            if model.screen.step == .accounts { try await press("更新島民證明", in: model) }
+            if !signed || place != "the panel of the third tap" { XCTAssertEqual(model.screen.step, .pin, place) }
+            // Typed again, and nothing is said of the one before.
+            XCTAssertTrue(model.screen.takesPIN, place)
+            XCTAssertEqual(model.pinText, "", place)
+            XCTAssertFalse(model.screen.texts.contains { $0.contains("PIN 碼還在") }, place)
+            XCTAssertTrue(model.screen.buttons.map(\.label).contains("感應卡片"), "\(place): \(model.screen.buttons.map(\.label))")
+            model.pinText = backend.pin
+            try await press("感應卡片", in: model)
+            XCTAssertEqual(model.screen.step, signed ? .confirm : .accounts, place)
+            XCTAssertEqual(card.pinsReceived, signed ? 2 : 1, place)
+            XCTAssertEqual(asked.submitted, [], place)
+        }
+    }
+
+    /// At the confirmation no PIN is on the phone: the app left and back within the five minutes, it is sent as it was signed.
+    func testTheSignaturesStayWhenTheAppIsLeft() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toConfirmation(model)
+        XCTAssertFalse(model.holdsPIN)
+        model.seen(.gone)
+        pass(4 * 60)
+        model.seen(.front)
+        XCTAssertEqual(model.screen.step, .confirm)
+        XCTAssertTrue(model.holdsSignatures)
+        pass(60)
+        model.seen(.front)
+        XCTAssertEqual(model.screen.warnings, [Self.notConfirmed])
+        XCTAssertFalse(model.holdsSignatures)
     }
 
     /// In the last half minute no tap begins that would have to be broken off; a card that came before signs to the end.
