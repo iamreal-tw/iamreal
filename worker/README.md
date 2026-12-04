@@ -1712,6 +1712,9 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 - 第 1 段擋下的送出（`malformed`、`scope`、`platform`）
 - 第 2 段擋下的送出：題目不是後端發的或已經過期（`challenge_unknown`）、這個題目已經寫過一筆（`challenge_used`）、第 6 次起（`challenge_attempts`）、停止收過卡（`paused`）。這幾種誰都能無限次送。第 4 段再看題目時才擋下的 `challenge_used`、`challenge_unknown` 不同：那一次已經算了，照記，有內文
 - 被限流擋下的請求（[限流](#限流)）：在讀內文、問 Durable Object 之前就回 `429`，沒有被算，走不到這裡
+- 送出回饋（[回饋](#回饋)）、送使用統計（[使用統計](#使用統計)）、app 拿島民證明的現況和圖（`card-page`、`card-image`）、預覽卡面（`face-preview`）：這幾種後端各自存或不存什麼，寫在各自的小節，都不寫連線紀錄
+
+**不經過後端的請求**後端看不到，也就沒有紀錄：公開資料的網域上的下載（證明紀錄、廢止清冊，ADR-0027）、Static Assets 直接送的檔（過卡頁面的程式和電路檔，[Static Assets](#static-assets)）、Cloudflare 的快取直接回的頁面（ADR-0023）。它們的來源 IP、網址和時間在 Cloudflare 自己的那一份抽樣資料裡（ADR-0022）。
 
 2026-12-02 以前的版本替兩個已經拿掉的介面（卡面票選的選票和水啦）寫過另一種連線紀錄：只有請求編號、時間、結果、錯誤代碼、IP、國家代碼、網路業者編號，沒有過卡裝置編號、第幾筆和內文。測試網站上的那幾筆照 31 天的規則到期刪除；到期之前，[查連線紀錄](#查連線紀錄)的指令照樣讀得出來（`test/connection-log-query.test.ts`）。
 

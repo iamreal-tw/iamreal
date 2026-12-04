@@ -488,7 +488,7 @@ struct ScreenView: View {
             .background(Theme.soft.color)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
             .padding(.top, 24)
-        case .pinField(let label):
+        case .pinField(let label, let open):
             VStack(alignment: .leading, spacing: 10) {
                 Text(label).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
                 // No content type: the system is not to offer to fill the PIN in, or to save it.
@@ -501,6 +501,8 @@ struct ScreenView: View {
                     .frame(height: Theme.buttonHeight.value)
                     .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
                     .accessibilityLabel(label)
+                    .disabled(!open)
+                    .opacity(open ? 1 : 0.5)
             }
             .padding(.top, 28)
         case .message(let text):

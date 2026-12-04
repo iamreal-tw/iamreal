@@ -312,10 +312,14 @@ class CardProof(
     private val attempt = deps.attempt
 
     /**
-     * The card has accepted this card proof's PIN at some tap, also one that then failed. From then on a card that
-     * leaves while the PIN is on its way is a card that left: the PIN is right, and is sent again (issue #133).
+     * Which PIN ([confirmCard]'s `typing`) the card has accepted at some tap, also one that then failed. A card that leaves while
+     * that PIN is on its way is a card that left: the PIN is right, and can be sent again (issue #133). Of a PIN with one
+     * character changed nothing is known.
      */
-    @Volatile private var pinAccepted = false
+    @Volatile private var acceptedTyping: Int? = null
+
+    /** Which PIN [pin] is. */
+    private var keptTyping = 0
 
     @Volatile private var ended = false
 
@@ -608,7 +612,7 @@ class CardProof(
      * Taps 2 and 3: the card must be the one of tap 1 before it gets the PIN. Then it signs [message].
      * `other_card`, a tap that did not happen and a card that left end nothing; the screen offers the tap again.
      */
-    private fun sign(events: Events, number: Int, message: ByteArray, pin: ByteArray): ByteArray = tap(events, number) { connection ->
+    private fun sign(events: Events, number: Int, message: ByteArray, pin: ByteArray, typing: Int): ByteArray = tap(events, number) { connection ->
         events.tap(Tap.READING)
         val read = connection.readCertificates()
         val first = certificate
@@ -626,27 +630,30 @@ class CardProof(
             connection.sign(message, handed).also { events.tap(Tap.SIGNED) }
         } catch (e: CardException) {
             // Whether this PIN was ever accepted is looked at before this tap adds to it.
-            val accepted = pinAccepted
+            val accepted = acceptedTyping == typing
             throw if (e.reason == CardException.Reason.PIN_MAYBE_SENT && accepted) CardException(CardException.Reason.DROPPED) else e
         } finally {
-            if (connection.pinAccepted) pinAccepted = true
+            if (connection.pinAccepted) acceptedTyping = typing
             handed.fill(0)
         }
     }
 
     // Tap 2: the card signs the scope string -------------------------------------------
 
-    /** [pin] stays the caller's, who overwrites it. A PIN the card refuses ends nothing: the screen asks again. */
-    fun confirmCard(pin: ByteArray, events: Events): Status = counting { confirmCardSteps(pin, events) }
+    /**
+     * [pin] stays the caller's, who overwrites it. [typing]: another number for a PIN with one character changed; the same for
+     * the same PIN handed over again. A PIN the card refuses ends nothing: the screen asks again.
+     */
+    fun confirmCard(pin: ByteArray, typing: Int, events: Events): Status = counting { confirmCardSteps(pin, typing, events) }
 
-    private fun confirmCardSteps(pin: ByteArray, events: Events): Status {
+    private fun confirmCardSteps(pin: ByteArray, typing: Int, events: Events): Status {
         if (session == 0L || background == null || scopeSignature != null || ended) throw Stop("state")
         attempt.step("pin")
         config?.let(::checkMinApp)
         // Nothing is signed, and no request carries the scoped ID, before these pass.
         awaitBackground()
         val signature = try {
-            sign(events, 2, DeviceCore.scopeString(), pin)
+            sign(events, 2, DeviceCore.scopeString(), pin, typing)
         } catch (e: Stop) {
             // A locked card takes no PIN, a phone without NFC reads none: the card proof is over (Model's confirmCard).
             if (e.code == "card" && e.values["reason"] in ENDS_AT_SECOND_TAP) fail(e)
@@ -655,6 +662,7 @@ class CardProof(
         try {
             keep {
                 this.pin = pin.copyOf()
+                keptTyping = typing
                 scopeSignature = signature
                 // The wait for the last tap starts now.
                 firstSignedAt = deps.now()
@@ -869,7 +877,7 @@ class CardProof(
         checkIdle()
 
         val signature = try {
-            sign(events, 3, code, pin ?: throw Stop("cancelled"))
+            sign(events, 3, code, pin ?: throw Stop("cancelled"), keptTyping)
         } catch (e: Stop) {
             // A PIN the card refuses is dropped, like everything else: the card proof starts again (issue #133).
             // So is the PIN of a card the secure channel cannot be made with: no tap of it will take the PIN (issue #365).

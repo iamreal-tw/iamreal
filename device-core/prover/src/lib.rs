@@ -34,10 +34,9 @@ use iamreal_device_checks::date::Date;
 use iamreal_device_checks::declaration_code::{Account, declaration_code};
 use iamreal_device_checks::field::fe_of_u64;
 use iamreal_device_checks::hash::Poseidon2;
-use iamreal_device_checks::like::device_like_code;
 use iamreal_device_checks::list_consequence::{Consequence, ReadState, list_consequence};
 use iamreal_device_checks::record_rules::{self, Reason};
-use iamreal_device_checks::scope::{ProofLog, like_scope_string, scope_string};
+use iamreal_device_checks::scope::{ProofLog, scope_string};
 use iamreal_device_checks::scoped_id::{parse_scoped_id, short_id};
 use iamreal_device_checks::username_format::{is_any_username, is_platform_id};
 use serde_json::json;
@@ -48,7 +47,7 @@ use crate::server_state::{read_card_state, read_platforms};
 
 /// The version of the C functions: the number the header gives as
 /// `IDC_ABI_VERSION`. It goes up when a function changes or goes away.
-pub const IDC_ABI_VERSION: u32 = 3;
+pub const IDC_ABI_VERSION: u32 = 4;
 
 /// The function did what it is for.
 pub const IDC_OK: i32 = 0;
@@ -200,69 +199,6 @@ pub extern "C" fn idc_self_check() -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn idc_scope_string(proof_log: u32, out: *mut IdcBuf) -> i32 {
     output(out, || Ok(scope_string(proof_log_of(proof_log)?).to_vec()))
-}
-
-/// The like scope string of the card face `face` (spec/scope.md, "Like
-/// scopes"; ADR-0042), for the like logs of the site of `proof_log`: 31
-/// bytes in `*out`, the first message the card signs for a like.
-///
-/// `IDC_ERR_INPUT` when `face` is not a face ID (spec/scope.md, "Face ID"):
-/// the card is not asked to sign it. Whether the face is in the list of card
-/// faces is for the server.
-///
-/// # Safety
-/// `face` points to `face_len` bytes; `out` is null or points to an
-/// `idc_buf` the core may write.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn idc_like_scope_string(
-    proof_log: u32,
-    face: *const u8,
-    face_len: usize,
-    out: *mut IdcBuf,
-) -> i32 {
-    output(out, || {
-        let proof_log = proof_log_of(proof_log)?;
-        // SAFETY: the caller's promise.
-        let face = unsafe { input(face, face_len)? };
-        like_scope_string(proof_log, face)
-            .map(|string| string.to_vec())
-            .ok_or(IDC_ERR_INPUT)
-    })
-}
-
-/// The like code (spec/like.md) of a like scope string and a challenge: 31
-/// bytes in `*out`, the second message the card signs for a like.
-///
-/// `like_scope_string` is a like scope string of the site of `proof_log`,
-/// as [`idc_like_scope_string`] gives it; `challenge` the challenge as the
-/// server issued it. `IDC_ERR_INPUT` when they are not: the card is not
-/// asked to sign it.
-///
-/// # Safety
-/// `like_scope_string` and `challenge` point to as many bytes as their
-/// lengths say; `out` is null or points to an `idc_buf` the core may write.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn idc_like_code(
-    proof_log: u32,
-    like_scope_string: *const u8,
-    like_scope_string_len: usize,
-    challenge: *const u8,
-    challenge_len: usize,
-    out: *mut IdcBuf,
-) -> i32 {
-    output(out, || {
-        let proof_log = proof_log_of(proof_log)?;
-        // SAFETY: the caller's promise.
-        let (scope, challenge) = unsafe {
-            (
-                input(like_scope_string, like_scope_string_len)?,
-                input(challenge, challenge_len)?,
-            )
-        };
-        device_like_code(proof_log, scope, challenge, &mut hashes::Sha2)
-            .map(|(_, code)| code.to_vec())
-            .map_err(|_| IDC_ERR_INPUT)
-    })
 }
 
 /// Reads the list a C function takes: a JSON array of
@@ -1299,60 +1235,6 @@ pub unsafe extern "C" fn idc_session_records_request(
             challenge,
             scope_signature,
             declaration_code_signature,
-        )
-    })
-}
-
-/// See [`session::like_request`]. It makes the proof: seconds, on as
-/// many threads as the device has cores. Call it from a background thread.
-///
-/// # Safety
-/// Each pointer points to as many bytes as its length says; `out` is null
-/// or points to an `idc_buf` the core may write.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn idc_session_like_request(
-    session: u64,
-    circuit: *const u8,
-    circuit_len: usize,
-    verification_key: *const u8,
-    verification_key_len: usize,
-    crs_g1: *const u8,
-    crs_g1_len: usize,
-    crs_g2: *const u8,
-    crs_g2_len: usize,
-    like_scope_string: *const u8,
-    like_scope_string_len: usize,
-    challenge: *const u8,
-    challenge_len: usize,
-    scope_signature: *const u8,
-    scope_signature_len: usize,
-    like_code_signature: *const u8,
-    like_code_signature_len: usize,
-    out: *mut IdcBuf,
-) -> i32 {
-    output(out, || {
-        // SAFETY: the caller's promise.
-        let (files, scope, challenge, scope_signature, like_code_signature) = unsafe {
-            (
-                session::Files {
-                    circuit: input(circuit, circuit_len)?,
-                    verification_key: input(verification_key, verification_key_len)?,
-                    crs_g1: input(crs_g1, crs_g1_len)?,
-                    crs_g2: input(crs_g2, crs_g2_len)?,
-                },
-                input(like_scope_string, like_scope_string_len)?,
-                input(challenge, challenge_len)?,
-                input(scope_signature, scope_signature_len)?,
-                input(like_code_signature, like_code_signature_len)?,
-            )
-        };
-        session::like_request(
-            session,
-            &files,
-            scope,
-            challenge,
-            scope_signature,
-            like_code_signature,
         )
     })
 }

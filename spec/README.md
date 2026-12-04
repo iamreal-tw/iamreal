@@ -9,7 +9,7 @@ there are the names used here.
 
 | Document | Defines | Status |
 |---|---|---|
-| [`scope.md`](scope.md) | Scope strings: format, the accepted list, packing. Like scope strings: one for each card face, accepted by no proof log; the format of a face ID. Platforms: the table of each proof log, the `username` format of each platform, how one is added | Draft |
+| [`scope.md`](scope.md) | Scope strings: format, the accepted list, packing. The format of a face ID, the code of a card face. Platforms: the table of each proof log, the `username` format of each platform, how one is added | Draft |
 | [`challenge.md`](challenge.md) | The challenge: format, date, `current_time`, and the device's check when it receives one | Draft |
 | [`declaration-code.md`](declaration-code.md) | How the declaration code is computed from a card's list of accounts | Draft |
 | [`scoped-id.md`](scoped-id.md) | The scoped ID: computation, Poseidon2, text form, short ID | Draft |
@@ -18,7 +18,6 @@ there are the names used here.
 | [`declaration-summary.md`](declaration-summary.md) | The declaration summary: each card's accounts on each platform with the dates from and to, laid out from the valid records; the one spelling of a row, the file, how a re-verifier compares it | Draft |
 | [`list-consequence.md`](list-consequence.md) | What a cardholder's list does, as the device shows it before the card signs: reading the platform table of `config` and the card's state, the card's state as the screen shows it, the list the card signs, one row per platform | Draft |
 | [`records-response.md`](records-response.md) | The answer to a submission, as the device reads it after the card proof: `seq`, `record_hash`, the card's ordinal, the kinds of the record on each platform, and where they differ from the rows the confirmation screen showed | Draft |
-| [`like.md`](like.md) | Likes of card faces (ADR-0042): the like code, one like and the one spelling of its line, how a like is verified, the like log file and its order, the published like logs, the two numbers of a face, the like counts file | Draft |
 | [`revocation-tree.md`](revocation-tree.md) | The revocation tree: which CRLs, the tree, which roots a record may use, the mirror | Draft |
 | [`issuers.md`](issuers.md) | MOICA's issuer keys, their sources, and which circuit each uses | Draft |
 | [`device-checks.md`](device-checks.md) | The checks on the device before the card signs: choosing and checking the certificate, which CRL from the mirror it uses and when it refuses one, and the reason codes for answers of the server it does not take; and, once the card signed, one proof for its signatures | Draft |
@@ -50,12 +49,8 @@ ordinal"). `card-channel.json` is read by the tests of `android/` and `ios/`.
 `counts.json` is read by TypeScript (`protocol/`, the server, the card proof
 page); Rust reads it when the apps send counts. Rust does not read
 `declaration-summary.json`: the device does not write the summary.
-`like.json`, and `faces` and `like_scopes` of `scope.json`, are read by
-TypeScript (`protocol/`), by Go (`verifier/`, `prooflog/`,
-`cmd/iamreal-verify/`), and by Rust, which reads the like scope strings
-and like codes only (`codes`, `declaration_codes`): the device makes a
-like, it does not read like logs. `like-inputs.json` belongs to `like.md`;
-Rust makes a real proof from each of its cases.
+`faces` of `scope.json` is read by TypeScript (`protocol/`, the server); Go
+and Rust do not read it.
 
 `teaching-animation.json` belongs to no document here: it holds the two
 teaching animations of the card proof at given moments, and what it means is
