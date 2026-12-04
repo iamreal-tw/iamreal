@@ -1560,6 +1560,15 @@ async function awayAndBack(): Promise<void> {
   await sleep(1_000);
 }
 
+/** The system's notifications pulled down over the app, and put away. */
+async function shadeDownAndUp(): Promise<void> {
+  emulator.shell("cmd statusbar expand-notifications");
+  await sleep(1_500);
+  check(/mCurrentFocus=.*(StatusBar|NotificationShade)/.test(emulator.shell("dumpsys window | grep mCurrentFocus")), "the notifications are down, over the app");
+  emulator.shell("cmd statusbar collapse");
+  await sleep(1_000);
+}
+
 /** The emulator's clock alone, in seconds since 1970: the back end's is left as it is. */
 const emulatorNow = (): number => Number(emulator.shell("date +%s").trim());
 
@@ -1732,9 +1741,9 @@ async function interruptions(): Promise<void> {
   press(say("app_read.tap_card"));
   await hold(leaving("signing"));
   await waitText(say("app_stops.dropped_pin_kept"), "the PIN's step once more: the sentence for a card that left after the PIN", 20_000);
-  // In the background and back within the 5 minutes: as it was left.
-  await awayAndBack();
-  await waitText(again, "the PIN's step again, after the background, with 再感應一次", 20_000);
+  // The notifications pulled down and put away: the app was not left, and the PIN is kept.
+  await shadeDownAndUp();
+  await waitText(again, "the PIN's step again, after the notifications, with 再感應一次", 20_000);
   // 取消 on the panel of the tap made again: the PIN stays kept, 感應卡片 and an open field do not come back.
   press(again);
   await waitText(say("app_panel.android_wait_title"), "the panel of the tap made again");
@@ -1913,6 +1922,128 @@ async function fiveMinutes(): Promise<void> {
   await atHome("the home screen, after 取消", 20_000);
   later(0);
   check(recordsSent() === sent && pinsHanded === handed + 2, "the 5 minutes: no record was sent, and the PIN was handed to a card at the two taps that had one");
+  taps = 0;
+}
+
+/**
+ * The app left or the phone locked with a PIN on it (issue #947): the PIN is gone when the app is back, and the card proof goes on with it
+ * typed again. What counts as leaving is in android/README.md, "什麼算離開 app"; the place of the accounts is [pinTooOldForTheThirdTap]'s.
+ */
+async function leavingTheApp(): Promise<void> {
+  console.log("\nthe app left with a PIN on the phone");
+  const sent = recordsSent();
+  const handed = pinsHanded;
+  const front = `am start -n ${APP}/tw.iamreal.app.MainActivity`;
+  const typeIt = (): void => {
+    emulator.tap(field("pin"));
+    emulator.type(PIN);
+  };
+  const empty = async (where: string): Promise<void> => {
+    await waitText(PIN_STEP, `${where}: the PIN's step again`, 20_000);
+    hideKeyboard();
+    await waitText(say("app_read.tap_card"), `${where}: 感應卡片`, 10_000);
+    const s = textsOf(visible());
+    check(field("pin").text === "" && s.includes(say("app_read.tap_card")) && !s.some((t) => t.includes("PIN 碼還在")), `${where}: the PIN's field is empty, to be typed again, and nothing says it is still there`);
+    check(waitingTaps.length === 0 && !s.includes(say("app_panel.android_wait_title")), `${where}: no panel, and the app waits for no card`);
+  };
+  // Not left: another app beside it on a split screen (3 is the half above, 4 the one below), touched and left again.
+  const settings = "com.android.settings";
+  emulator.shell(`am force-stop ${APP}; am force-stop ${settings}`);
+  emulator.shell(`am start --windowingMode 3 -n ${APP}/tw.iamreal.app.MainActivity`);
+  await sleep(2_000);
+  emulator.shell("am start --windowingMode 4 -a android.settings.SETTINGS");
+  await sleep(2_000);
+  // The app has most of it: the buttons are where they can be pressed without the screen scrolled.
+  emulator.shell("am stack resize-docked-stack 0 0 1080 1750 0 0 1080 1750");
+  await sleep(1_000);
+  // What is on the screen is read of the app touched last: the status bar's height, above everything that takes a press.
+  const touchTheApp = async (): Promise<void> => {
+    emulator.shell("input tap 540 80");
+    await sleep(1_000);
+  };
+  await touchTheApp();
+  await atHome("the home screen, on half of a split screen", 20_000);
+  startFromHome();
+  await waitText(READ, "step 2, on half of a split screen");
+  await readToPin();
+  typeIt();
+  hideKeyboard();
+  const beside = (): string => emulator.shell("dumpsys window | grep mCurrentFocus");
+  emulator.shell(`am start --windowingMode 4 -a android.settings.DATE_SETTINGS`);
+  await sleep(1_500);
+  check(beside().includes(settings), "a split screen: the other app has the focus");
+  await touchTheApp();
+  check(field("pin").text.length === PIN.length, "a split screen, the other app used: the PIN is in its field");
+  emulator.shell(`am force-stop ${APP}; am force-stop ${settings}`);
+  emulator.shell(front);
+  await atHome("the home screen, on the whole screen again", 20_000);
+
+  // Nor the system's notifications over it.
+  startFromHome();
+  await waitText(READ, "step 2");
+  await readToPin();
+  typeIt();
+  await shadeDownAndUp();
+  check(field("pin").text.length === PIN.length, "the notifications pulled down and put away: the PIN is in its field");
+
+  // Left.
+  const ways: [string, () => Promise<void>][] = [
+    ["the home screen and back", awayAndBack],
+    [
+      "the system's NFC settings and back",
+      async () => {
+        emulator.shell("am start -a android.settings.NFC_SETTINGS || am start -a android.settings.WIRELESS_SETTINGS");
+        await sleep(2_000);
+        emulator.shell(front);
+        await sleep(1_000);
+      },
+    ],
+    [
+      "the phone locked and unlocked",
+      async () => {
+        emulator.shell("input keyevent KEYCODE_SLEEP");
+        await sleep(2_000);
+        emulator.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard");
+        await sleep(1_500);
+      },
+    ],
+  ];
+  for (const [way, leave] of ways) {
+    if (field("pin").text === "") typeIt();
+    check(field("pin").text.length === PIN.length, `before ${way}: the PIN is in its field`);
+    await leave();
+    await empty(way);
+  }
+
+  typeIt();
+  press(say("app_read.tap_card"));
+  await waitText(say("app_panel.android_wait_title"), "the panel of the second tap");
+  await awayAndBack();
+  await empty("the app left while the panel waits for a card");
+
+  // Kept for the tap again, with the sentence that says so.
+  typeIt();
+  press(say("app_read.tap_card"));
+  await hold(otherCard);
+  await waitText(say("app_stops.other_card"), "the PIN's step: the sentence for another card", 20_000);
+  await awayAndBack();
+  await empty("the app left with the PIN kept for 再感應一次");
+  check(pinsHanded === handed, "the app left: no PIN was handed to a card");
+
+  // The card's state asked for while the app is left: the card has signed, and the confirmation needs no PIN.
+  typeIt();
+  const states = "POST /api/v1/card-state";
+  const go = holdAnswer(states);
+  const before = asked.get(states) ?? 0;
+  press(say("app_read.tap_card"));
+  await tap();
+  check(await waitUntil(() => (asked.get(states) ?? 0) === before + 1, 40_000), "the card signed, and its state is asked for");
+  await awayAndBack();
+  go();
+  await waitText(say("confirm.title"), "the app left while the card's state is asked for: the confirmation", 60_000);
+  press(say("common.cancel"));
+  await atHome("the home screen, after 取消", 20_000);
+  check(recordsSent() === sent && pinsHanded === handed + 1, "the app left: no record was sent, and one PIN was handed to a card");
   taps = 0;
 }
 
@@ -2959,8 +3090,8 @@ async function noChannelAtTheThirdTap(account: string): Promise<void> {
  * too old. The emulator's clock is moved before the second tap and after it, and back.
  */
 async function pinTooOldForTheThirdTap(account: string): Promise<void> {
-  console.log("\nthe 5 minutes of the PIN on the accounts, and at the panel of the third tap");
-  for (const where of ["the accounts as the card has them", "the panel of the third tap"]) {
+  console.log("\nthe 5 minutes of the PIN on the accounts, and at the panel of the third tap; the app left on the accounts");
+  for (const where of ["the app left on the accounts", "the accounts as the card has them", "the panel of the third tap"]) {
     await atHome("the home screen", 10_000);
     const sent = recordsSent();
     startFromHome();
@@ -2980,6 +3111,20 @@ async function pinTooOldForTheThirdTap(account: string): Promise<void> {
     await tap();
     await waitText(UPDATE_ACCOUNTS, "the accounts, the card has no account", 120_000);
     const handed = pinsHanded;
+    if (where === "the app left on the accounts") {
+      await awayAndBack();
+      await waitText(UPDATE_ACCOUNTS, `${where}: the accounts again`, 20_000);
+      emulator.tap(field("account-threads"));
+      emulator.type("carol");
+      hideKeyboard();
+      press(say("common.next"));
+      await waitText(say("pin.title"), `${where}: the PIN's step, not the panel`, 20_000);
+      check(field("pin").text === "" && waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, `${where}: the PIN is to be typed again, and nothing was handed over or sent`);
+      later(6 * 60);
+      await waitText(say("app_before.confirm_idle"), `${where}: the signatures' 5 minutes go on`, 20_000);
+      later(0);
+      continue;
+    }
     if (where === "the panel of the third tap") {
       emulator.tap(field("account-threads"));
       emulator.type("carol");
@@ -3499,6 +3644,7 @@ try {
   await noSecureChannel();
   await interruptions();
   await fiveMinutes();
+  await leavingTheApp();
   await oldVersionAndNoNfc();
   await feedbackForms();
   // Card proofs stopped and taken again (#394, #402): the first declaration below is the card proof that goes through after.
