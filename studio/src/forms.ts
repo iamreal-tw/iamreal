@@ -1,7 +1,7 @@
 // What the studio's forms send, read: the form itself, an email in its one
 // spelling, a line a designer typed. Nothing here knows of a route.
 
-/** The largest form read, in bytes: three fields, the link the longest. */
+/** The largest form read, in bytes, unless its route says otherwise: three fields, the link the longest. */
 const MAX_FORM_BYTES = 4096;
 
 /** Room for what a form with a file says besides the file: its own lines. */
@@ -29,10 +29,10 @@ async function bodyUpTo(request: Request, most: number): Promise<Uint8Array<Arra
 
 const isOf = (request: Request, type: string): boolean => (request.headers.get("Content-Type") ?? "").toLowerCase().startsWith(type);
 
-/** The form a page sent, or null if it is too large or not a form. */
-export async function formOf(request: Request): Promise<URLSearchParams | null> {
+/** The form a page sent, or null if it is larger than `most` bytes or not a form. */
+export async function formOf(request: Request, most = MAX_FORM_BYTES): Promise<URLSearchParams | null> {
   if (!isOf(request, "application/x-www-form-urlencoded")) return null;
-  const body = await bodyUpTo(request, MAX_FORM_BYTES);
+  const body = await bodyUpTo(request, most);
   return body === null ? null : new URLSearchParams(new TextDecoder().decode(body));
 }
 
@@ -68,4 +68,10 @@ export function emailOf(typed: string | null): string | null {
 export function lineOf(typed: string | null, most: number): string | null {
   const line = (typed ?? "").trim();
   return line !== "" && [...line].length <= most && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(line) ? line : null;
+}
+
+/** What a maintainer typed in a field of several lines, trimmed, its line breaks each one `\n`; null if it is empty, longer than `most` characters, or holds another control character. */
+export function linesOf(typed: string | null, most: number): string | null {
+  const lines = (typed ?? "").replace(/\r\n?/g, "\n").replaceAll("\t", " ").trim();
+  return lines !== "" && [...lines].length <= most && !/[^\P{Cc}\n]/u.test(lines) ? lines : null;
 }

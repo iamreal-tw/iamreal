@@ -26,26 +26,28 @@
 // and no other; test/studio.test.ts goes through each of them.
 //
 // Every hour the schedule (wrangler.jsonc, "triggers") sends the maintainers
-// the mail of new sign-ups, if there are any (notice.ts).
+// the mails of new sign-ups and of new works to review, if there are any
+// (notice.ts).
 import { now } from "#target";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
-import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
+import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import type { Account, Signup } from "./account.ts";
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
 import { LINK_MOST, NAME_MOST, codePage, loginPage, pendingPage, signupPage, tooManyRequestsPage } from "./pages.ts";
-import { noticeNewSignups } from "./notice.ts";
+import { noticeNew } from "./notice.ts";
 import { isReviewPath, review } from "./review/index.ts";
 import { measure, measureKept, previewOf, takePicture } from "./picture.ts";
 import { type RouteKey, routeOf } from "./routes.ts";
 import { type CodeLimits, type StudioSetting, codeLimitsOf, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
-import { FIRST_WORDS, type PictureKind, type Work, type WorkFields, isSubject } from "./work.ts";
-import { type WorkProblem, deskPage, workPage } from "./work-pages.ts";
+import { TERMS_SHA256 } from "./terms.ts";
+import { FIRST_WORDS, type PictureKind, type SeriesChoice, type Work, type WorkFields, isSubject, mayChange, missingOf } from "./work.ts";
+import { type WorkProblem, deskPage, submitPage, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -110,7 +112,14 @@ const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promi
     return work === null ? text(404, "not found\n") : answers(asked, designer, work);
   });
 
-const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, studio_full: 503, uploads: 429, busy: 503 };
+/** A route that changes a work or submits it: for one its designer may change. The page of any other says why not. */
+const ofOpenWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
+  ofWork(async (asked, designer, work) => (mayChange(work) ? answers(asked, designer, work) : notChanged(asked, work)));
+
+/** What a change of a work is answered that was not made, for what the work is now: submitted meanwhile, or gone. */
+const notChanged = ({ setting }: Asked, now: Work | null): Response => (now === null ? text(404, "not found\n") : page(statusOf("locked"), workPage(setting, now, "locked")));
+
+const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, missing: 409, studio_full: 503, uploads: 429, busy: 503 };
 const statusOf = (problem: WorkProblem): number => WORK_STATUS[problem] ?? 400;
 
 const workAddress = (id: string): string => `/works/${id}`;
@@ -214,7 +223,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     });
   }),
   "GET /works/:work": ofWork(async ({ setting }, _designer, work) => page(200, workPage(setting, work))),
-  "POST /works/:work": ofWork(async ({ request, env, setting }, { token }, work) => {
+  "POST /works/:work": ofOpenWork(async (asked, { token }, work) => {
+    const { request, env, setting } = asked;
     const accounts = accountsOf(env);
     const form = await formOf(request);
     const ink = form?.get("ink");
@@ -223,19 +233,20 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const fields: WorkFields = { name, ink, shade: form.get("shade") === "yes", subjects: [...new Set(form.getAll("subject").filter(isSubject))] };
     if (name !== "" && !isWords(name, WORK_NAME_MOST)) return page(400, workPage(setting, work, "name", fields));
     // Written only over the work it was measured of: if that changed meanwhile, what it is now is measured. A change that leaves the words as they were measures nothing.
-    for (let of: Work | null = work; of !== null; of = await accounts.work(token, work.id, now().getTime())) {
+    let of: Work | null = work;
+    for (; of !== null && mayChange(of); of = await accounts.work(token, work.id, now().getTime())) {
       let contrasts = of.contrasts;
       if (of.ink !== fields.ink || of.shade !== fields.shade) {
         const whole = await accounts.picture(token, work.id, "whole", now().getTime());
-        if (whole === null) break;
+        if (whole === null) continue;
         if (whole.work.revision !== of.revision) continue;
         contrasts = await measureKept(whole.bytes, fields);
       }
       if (await accounts.changeWork(token, of, fields, contrasts, null, now().getTime())) return seeOther(workAddress(work.id));
     }
-    return text(404, "not found\n");
+    return notChanged(asked, of);
   }),
-  "POST /works/:work/picture": ofWork(async (asked, designer, work) => {
+  "POST /works/:work/picture": ofOpenWork(async (asked, designer, work) => {
     const { env, setting } = asked;
     const accounts = accountsOf(env);
     const refused = (problem: WorkProblem): Response => page(statusOf(problem), workPage(setting, work, problem));
@@ -243,11 +254,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       const taken = await takePicture(file, work);
       if (typeof taken === "string") return refused(taken);
       // As above: over the work whose words the picture was measured with.
-      for (let of: Work | null = work; of !== null; of = await accounts.work(designer.token, work.id, now().getTime())) {
+      let of: Work | null = work;
+      for (; of !== null && mayChange(of); of = await accounts.work(designer.token, work.id, now().getTime())) {
         const contrasts = of === work ? taken.contrasts : measure(taken.pixels, of);
         if (await accounts.changeWork(designer.token, of, of, contrasts, taken.pictures, now().getTime())) return seeOther(workAddress(work.id));
       }
-      return text(404, "not found\n");
+      return notChanged(asked, of);
     });
   }),
   "POST /works/:work/delete": ofWork(async ({ request, env, setting }, { token }, work) => {
@@ -256,6 +268,30 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (form.get("confirm") !== "yes") return page(400, workPage(setting, work, "confirm"));
     await accountsOf(env).deleteWork(token, work.id, now().getTime());
     return seeOther("/");
+  }),
+  "GET /works/:work/submit": ofWork(async ({ env, setting }, { token }, work) => {
+    if (!mayChange(work) || missingOf(work).length > 0) return seeOther(workAddress(work.id));
+    return page(200, submitPage(setting, work, await accountsOf(env).series(token, now().getTime())));
+  }),
+  "POST /works/:work/submit": ofOpenWork(async (asked, { token }, work) => {
+    const { request, env, setting } = asked;
+    const accounts = accountsOf(env);
+    const form = await formOf(request);
+    const chosen = form?.get("series");
+    if (form === null || typeof chosen !== "string") return text(400, "bad request\n");
+    const name = (form.get("series_name") ?? "").trim();
+    const refused = async (problem: WorkProblem): Promise<Response> => page(statusOf(problem), submitPage(setting, work, await accounts.series(token, now().getTime()), problem, { series: chosen, name }));
+    if (chosen !== "new" && name !== "") return refused("series_unclear");
+    if (chosen === "new" && !isWords(name, SERIES_NAME_MOST)) return refused("series_name");
+    // The page showed other terms than these: they changed since. What was agreed to is what was read.
+    if (form.get("terms") !== TERMS_SHA256) return refused("terms");
+    if (form.get("agree") !== "yes") return refused("agree");
+    const choice: SeriesChoice = chosen === "none" ? { kind: "none" } : chosen === "new" ? { kind: "new", name } : { kind: "one", id: chosen };
+    const came = await accounts.submitWork(token, work.id, choice, TERMS_SHA256, now().getTime());
+    if (came === "submitted") return seeOther(workAddress(work.id));
+    if (came === "series") return refused("series");
+    const is = await accounts.work(token, work.id, now().getTime());
+    return came === "missing" && is !== null ? page(statusOf("missing"), workPage(setting, is, "missing")) : notChanged(asked, is);
   }),
   "GET /works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
@@ -312,6 +348,6 @@ export default {
       console.error(JSON.stringify({ event: "internal_error", where: "settings" }));
       return;
     }
-    await noticeNewSignups(env, setting, now());
+    await noticeNew(env, setting, now());
   },
 } satisfies ExportedHandler<Env>;

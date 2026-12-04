@@ -40,8 +40,8 @@ export interface Listing {
   readonly disabled: number;
 }
 
-/** The sign-ups no mail has told the maintainers of: how many, and when the newest of them was made. */
-export interface NewSignups {
+/** The sign-ups, or the submitted works, no mail has told the maintainers of: how many, and when the newest of them was made or submitted. */
+export interface NewOnes {
   readonly count: number;
   readonly through: number;
 }

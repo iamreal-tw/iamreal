@@ -16,7 +16,11 @@ export type Mail =
   /** A maintainer approved the account. */
   | { readonly kind: "approved" }
   /** To the maintainers: `count` sign-ups wait that no mail told them of. It holds nothing of a designer: no email, name or link. */
-  | { readonly kind: "new_signups"; readonly count: number };
+  | { readonly kind: "new_signups"; readonly count: number }
+  /** A maintainer returned a work. Which one and why are on its page, and not in the mail. */
+  | { readonly kind: "returned" }
+  /** To the maintainers: `count` works are in review that no mail told them of. It holds nothing of a designer or a work. */
+  | { readonly kind: "new_works"; readonly count: number };
 
 /** A mail's subject and text, for the studio of `setting`. */
 export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; text: string } {
@@ -46,6 +50,16 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
       return {
         subject: `設計師後台有 ${mail.count} 筆新的註冊`,
         text: `設計師後台（${setting.host}）有 ${mail.count} 筆還沒通知過的註冊，等待核准。\n\n審核頁：${studio}/admin/\n`,
+      };
+    case "returned":
+      return {
+        subject: "你送審的一件作品被退回",
+        text: `你在島民證明設計師後台送審的一件作品被退回。\n\n退回的理由寫在那件作品的頁面上。修改之後，可以再次送審。\n\n登入設計師後台：${studio}/login\n`,
+      };
+    case "new_works":
+      return {
+        subject: `設計師後台有 ${mail.count} 件新送審的作品`,
+        text: `設計師後台（${setting.host}）有 ${mail.count} 件還沒通知過的作品，等待審核。\n\n審核頁：${studio}/admin/works\n`,
       };
   }
 }

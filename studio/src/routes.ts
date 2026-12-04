@@ -28,9 +28,11 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/logout", changes: true, code: false, what: "ends the session and clears its cookie; to the login page (303)" },
   { method: "POST", path: "/works", changes: true, code: false, what: "adds a work (`multipart/form-data`): `picture`, the file; to its page (303), or the designer's page again with why the file is not taken" },
   { method: "GET", path: "/works/:work", changes: false, code: false, what: "a work's page: how well its words can be read, the card of two accounts on it, the forms that change it" },
-  { method: "POST", path: "/works/:work", changes: true, code: false, what: "says of a work: `name`, `ink` (light, dark), `shade` (yes, or not there), `subject` (none or more); measures it again; to its page (303)" },
-  { method: "POST", path: "/works/:work/picture", changes: true, code: false, what: "gives a work another picture (`multipart/form-data`): `picture`; the rest of it stays; to its page (303), or the page again with why the file is not taken" },
-  { method: "POST", path: "/works/:work/delete", changes: true, code: false, what: "deletes a work, if `confirm` is yes; to the designer's page (303)" },
+  { method: "POST", path: "/works/:work", changes: true, code: false, what: "says of a work that is not submitted: `name`, `ink` (light, dark), `shade` (yes, or not there), `subject` (none or more); measures it again; to its page (303)" },
+  { method: "POST", path: "/works/:work/picture", changes: true, code: false, what: "gives a work that is not submitted another picture (`multipart/form-data`): `picture`; the rest of it stays; to its page (303), or the page again with why the file is not taken" },
+  { method: "POST", path: "/works/:work/delete", changes: true, code: false, what: "deletes a work, if `confirm` is yes, whatever its state; to the designer's page (303)" },
+  { method: "GET", path: "/works/:work/submit", changes: false, code: false, what: "the page that submits a work: the series it is in, the terms, the box that agrees to them; to the work's page (303) while it cannot be submitted" },
+  { method: "POST", path: "/works/:work/submit", changes: true, code: false, what: "submits a work: `series` (none, new, or the ID of one of the designer's), `series_name` with new, `agree` must be yes, `terms` the SHA-256 of the terms the page showed; to its page (303)" },
   { method: "GET", path: "/works/:work/short.png", changes: false, code: false, what: "the card of a short account on the work" },
   { method: "GET", path: "/works/:work/long.png", changes: false, code: false, what: "the card of an account of 30 characters on the work" },
   { method: "GET", path: "/works/:work/thumbnail.png", changes: false, code: false, what: "the work, small" },
@@ -44,12 +46,18 @@ export type RouteKey = KeyOf<(typeof STUDIO_ROUTES)[number]>;
 /** The ID of a work in a path (accounts.ts, `addWork`). */
 const WORK = "[0-9a-f]{32}";
 
+/** Whether `pathname` is `path`, the path of a route here or of the review pages' (review/routes.ts): the ID of the work it names, "" for a path that names none; null if it is not. */
+export function workOf(path: string, pathname: string): string | null {
+  const m = new RegExp(`^${path.replaceAll(".", "\\.").replace(":work", `(${WORK})`)}$`).exec(pathname);
+  return m === null ? null : (m[1] ?? "");
+}
+
 /** The route of a request, with the ID of the work its path names, "" where it names none; null if there is none. */
 export function routeOf(method: string, pathname: string): { readonly route: StudioRoute; readonly key: RouteKey; readonly work: string } | null {
   for (const route of STUDIO_ROUTES) {
     if (route.method !== method) continue;
-    const m = new RegExp(`^${route.path.replaceAll(".", "\\.").replace(":work", `(${WORK})`)}$`).exec(pathname);
-    if (m !== null) return { route, key: `${route.method} ${route.path}` as RouteKey, work: m[1] ?? "" };
+    const work = workOf(route.path, pathname);
+    if (work !== null) return { route, key: `${route.method} ${route.path}` as RouteKey, work };
   }
   return null;
 }
