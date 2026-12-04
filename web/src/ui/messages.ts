@@ -652,26 +652,30 @@ export interface ConfirmRowView {
   lines: Sentence[];
 }
 
+/** All of what is made public, and nothing else, in one frame: the sentence as on the island proof, the account, the date and the island ID. */
+export interface Framed {
+  sentence: string;
+  account: string;
+  facts: { label: string; value: Sentence }[];
+}
+
+/** The same words as the apps' (card-proof.md, step 5). */
 export interface ConfirmView {
+  title: string;
   intro: string;
-  /**
-   * One platform (`single`): the sentence the card's page will show, printed as it is (confirm.sentence),
-   * or for a withdrawal the record (confirm.withdrawn); and under it the date and the island ID
-   * (confirm.dated), and for a card proof again confirm.unchanged. Null with more than one platform:
-   * the rows say it.
-   */
-  printed: { sentence: Sentence; dated: Sentence; unchanged: boolean } | null;
+  /** One platform (`single`): what is made public, or the account withdrawn. Null with more than one platform: the rows say it. */
+  framed: Framed | null;
   /** More than one platform: the whole list to be signed, each row's consequence. Empty with one platform. */
   rows: ConfirmRowView[];
   date: string;
-  /** One platform, a switch: confirm.linked and what it uses up, above the points. */
-  linked: Sentence[] | null;
   /** confirm.withdraw_stays: more than one platform, an account withdrawn, the list not empty. */
   withdrawStays: boolean;
   /** confirm.listed_together: the list is not empty, and the screens speak of more than one platform (onePlatform). */
   listedTogether: boolean;
-  /** The two points; in the first, the value `cannot_delete` is shown in bold. */
+  /** First what this one does, then the two that are so of every record; in the last, the value `cannot_delete` is shown in bold. */
   points: Sentence[];
+  /** The line above the buttons; `{privacy_statement}` is the link. */
+  agree: string;
   button: string;
 }
 
@@ -687,33 +691,46 @@ function allUnchanged(rows: readonly { kind: string; username: string; current: 
  */
 export function confirmView(cq: Consequence, single: string | null, shortId: string): ConfirmView {
   const c = COPY.confirm;
+  const a = COPY.app_sign;
   const empty = cq.accounts.length === 0;
   const unchanged = allUnchanged(cq.rows);
-  const points = empty
-    ? [say(c.stays_withdraw, { cannot_delete: c.cannot_delete }), say(c.private)]
-    : [say(c.stays, { cannot_delete: c.cannot_delete }), say(c.private)];
-  const dated = say(c.dated, { date: cq.today, short_id: shortId });
+  const title = empty ? a.confirm_title_withdraw : a.confirm_title;
+  const agree = empty ? a.agree_withdraw : a.agree_publish;
+  const points = [say(a.private), say(empty ? a.withdraw_kept : a.kept_forever, { cannot_delete: a.cannot_delete })];
   const only = single !== null && cq.rows.length === 1 ? cq.rows[0]! : null;
   if (only !== null) {
     const account = handle(only.platform, only.username);
     const sw = switchSentence(only);
+    // A withdrawal: the account's search finds the card no more. A switch: what anyone can tell afterwards, and what it uses up.
+    const does = empty
+      ? [say(a.withdraw_search, { account })]
+      : sw !== null
+        ? [say(c.linked + sw.template, { previous: handle(only.platform, only.previous ?? ""), account, ...sw.values })]
+        : [];
     return {
-      intro: empty ? c.intro_withdraw_all : c.intro_sentence,
-      printed: { sentence: say(empty ? c.withdrawn : c.sentence, { platform: single!, account }), dated, unchanged: !empty && unchanged },
+      title,
+      intro: empty ? c.intro_withdraw_all : a.confirm_intro,
+      framed: {
+        sentence: fill(empty ? a.withdraw : a.sentence, { platform: single! }),
+        account,
+        facts: [
+          { label: a.date, value: say("{date}", { date: cq.today }) },
+          { label: c.short_id_label, value: say(c.short_id, { short_id: shortId }) },
+        ],
+      },
       rows: [],
       date: cq.today,
-      linked: sw === null ? null : [say(c.linked, { previous: handle(only.platform, only.previous ?? ""), account }), sw],
       withdrawStays: false,
       listedTogether: false,
-      // What a withdrawal does, before what it does not: the account's search finds the card no more.
-      points: empty ? [say(c.withdraw_search, { account }), ...points] : points,
+      points: [...does, ...points],
+      agree,
       button: empty
         ? fill(c.button_withdraw, { account })
         : unchanged
           ? c.button_refresh
           : only.kind === "switch"
             ? fill(c.button_switch, { account })
-            : c.button_get,
+            : a.button_publish_proof,
     };
   }
   const rows = cq.rows.map((r) => ({
@@ -725,14 +742,15 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
     lines: rowSentences(r),
   }));
   return {
+    title,
     intro: empty ? c.intro_withdraw_all : c.intro,
-    printed: null,
+    framed: null,
     rows,
     date: cq.today,
-    linked: null,
     withdrawStays: !empty && single === null && cq.rows.some((r) => r.kind === "withdraw"),
     listedTogether: !empty && single === null,
     points,
+    agree,
     button: empty ? c.button_withdraw_all : unchanged ? c.button_refresh : c.button_declare,
   };
 }

@@ -44,13 +44,13 @@ const EXAMPLES: Record<string, string> = {
   // stops.daily_limit: the server's most records of one card a day (`card-state`'s `daily_limit`), as on both sites now.
   daily_limit: "3",
   today: "2026-11-16",
-  // confirm.dated: the date of the record.
+  // app_sign.date_today: the date of the record.
   date: "2026-11-16",
   // hang.look: the link in the sentence.
   open_proof: "打開你的島民證明",
-  // confirm.stays, confirm.stays_withdraw: the words in bold.
-  cannot_delete: "公開之後無法刪除",
-  // confirm.read_privacy: the link in the sentence.
+  // app_sign.kept_forever, app_sign.withdraw_kept: the words in bold, which end the sentence.
+  cannot_delete: "公開之後無法刪除。",
+  // app_sign.agree_publish and the others: the link in the sentence.
   privacy_statement: "隱私權說明",
   short_id: "7K2Q9FM4XD",
   // app_faces.under_way_title: the name of the face the update changes the card to.
@@ -89,9 +89,6 @@ const OVERRIDES: Record<string, Record<string, string>> = {
   "accounts.row_used_up": { switches_used: "5" },
   "confirm.uses_switch": { switches_left: "1" },
   "accounts.switch_limit": { switches_left: "3" },
-  // The words in bold end the sentence here.
-  "app_sign.kept_forever": { cannot_delete: "公開之後無法刪除。" },
-  "app_sign.withdraw_kept": { cannot_delete: "公開之後無法刪除。" },
   // Step 5, a switch: the account switched to.
   "confirm.linked": { account: "@carol.tw" },
   "confirm.button_switch": { account: "@carol.tw" },
@@ -245,6 +242,14 @@ test("the screen's files hold no sentence of their own", () => {
   }
 });
 
+// Safari has lookbehind from 16.4 only, and an older one does not run a script that holds one at all: the page would be
+// blank, where an iPhone is to be shown the way to the app (iOS 15 and later).
+test("the page's source has no regular expression with a lookbehind", () => {
+  const files = readdirSync(join(web, "src"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
+  assert.ok(files.length > 20);
+  for (const f of files) assert.doesNotMatch(readFileSync(join(web, "src", f), "utf8"), /\(\?<[=!]/, f);
+});
+
 // The words of #736's table (point 26) are not on the screens of getting and
 // updating an island proof, on the web or in the apps: card-proof.json, and
 // app.json for the apps' own screens. They stay in what contributors read
@@ -267,7 +272,6 @@ const OTHER_MEANINGS: Record<string, string[]> = {
   "before.why_physical_card": ["簽章"],
   "before.why_physical_mobile": ["簽章", "更換"],
   "nfc.usage": ["簽章"],
-  "pin.stays": ["簽章"],
   "app_sign.stays": ["簽章"],
   "app_new_card.old_stays": ["證明紀錄"],
 };
