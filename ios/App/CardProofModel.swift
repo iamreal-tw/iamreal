@@ -2004,8 +2004,9 @@ final class CardProofModel: ObservableObject {
 
     /// 完成: the home screen, once the card it puts down is here. After 放到 Threads 個人檔案 the button says that it waits.
     private func finish() {
-        // 取消 while something waits for the server: what it comes to changes the screen no more.
-        if finished == nil { dropWork() }
+        // 取消 while something waits for the server: what it comes to changes the screen no more. Not a start, which goes on over the home
+        // screen while 放到 Threads 個人檔案 is shown from there.
+        if finished == nil, starting == nil { dropWork() }
         let unsure = choosing?.settled == false
         guard after == .hang, let done = finished?.done, !unsure, !cardIsHere else {
             goHome()
