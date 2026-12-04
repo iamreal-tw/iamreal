@@ -10,13 +10,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -164,20 +165,25 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
             val tabs = rememberLazyListState()
             // Chosen by sliding the faces, it may be out of sight.
             LaunchedEffect(pages.currentPage) { tabs.animateScrollToItem(pages.currentPage) }
-            LazyRow(Modifier.fillMaxWidth(), tabs, contentPadding = PaddingValues(horizontal = Type.gutter), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            LazyRow(Modifier.fillMaxWidth(), tabs, contentPadding = PaddingValues(horizontal = Type.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(categories, key = { _, c -> c.code }) { i, c ->
                     val chosen = i == pages.currentPage
-                    Column(
-                        Modifier.width(IntrinsicSize.Max).clickable(role = Role.Tab) { across.launch { pages.animateScrollToPage(i) } }.padding(vertical = 6.dp).clearAndSetSemantics {
+                    // As tall to press as any button, drawn lower: the line takes less of the page.
+                    Box(
+                        Modifier.heightIn(min = Type.minTarget).clickable(interactionSource = null, indication = null, role = Role.Tab) { across.launch { pages.animateScrollToPage(i) } }.clearAndSetSemantics {
                             contentDescription = c.name
                             role = Role.Tab
                             selected = chosen
                             testTag = "faces-category-${c.code}"
                         },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        BasicText(c.name, style = TextStyle(color = if (chosen) Colours.ink else Colours.mute, fontSize = 16.sp, fontWeight = if (chosen) Type.weightHeading else Type.weightBody))
-                        Spacer(Modifier.height(4.dp))
-                        Box(Modifier.height(2.dp).fillMaxWidth().background(if (chosen) Colours.ink else Colours.bg))
+                        Box(
+                            Modifier.heightIn(min = 34.dp).background(if (chosen) Colours.ink else Colours.bg, CircleShape).border(1.dp, Colours.ink, CircleShape).padding(horizontal = 14.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BasicText(c.name, style = TextStyle(color = if (chosen) Colours.bg else Colours.ink, fontSize = Type.sizeSmall, fontWeight = if (chosen) Type.weightHeading else Type.weightBody))
+                        }
                     }
                 }
             }

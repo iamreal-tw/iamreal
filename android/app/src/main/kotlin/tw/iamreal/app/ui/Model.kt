@@ -516,6 +516,9 @@ internal class Model(
     /** The settings have 我換了新的自然人憑證, and the card proof is not that: an expired card says to go there. */
     val newCardInSettings: Boolean get() = kept != null && purpose != Purpose.NewCard
 
+    /** An update, or one for another face, was signed by a card that is not the one of the island proof kept, whatever its accounts are. */
+    val signedByAnotherCard: Boolean get() = isUpdate(purpose) && kept != null && status?.let { it.shortId != kept?.shortId } == true
+
     // 用自然人憑證簽署, and its tap
     /** What the screen says the card is to sign. */
     var signs by mutableStateOf<Signs>(Signs.Chosen)

@@ -388,8 +388,8 @@ private fun Read(m: Model, outside: Outside) {
         }
         if (!over) Button(c.say("common.back"), wide) { m.backFromRead() }
     }
-    // Of an expired card too, where its sentence names the settings: they are on the home screen.
-    if (!over || (m.readExpired && m.newCardInSettings)) Cancel(c.say("common.cancel"), enabled = !m.pinBusy) { m.cancel() }
+    // Of an expired card too: the settings, which its sentence may name, are on the home screen.
+    if (!over || m.readExpired) Cancel(c.say("common.cancel"), enabled = !m.pinBusy) { m.cancel() }
 }
 
 /**
@@ -456,6 +456,13 @@ private fun Accounts(m: Model, outside: Outside) {
             is Messages.DeclaredView -> DeclaredAccounts(m, view, outside)
         }
     }
+}
+
+/** The title of the accounts as the card has them; first under it, that they are another card's than the one of the island proof kept (#1017, 3). */
+@Composable
+private fun AccountsTitle(m: Model, title: String) {
+    Title(title)
+    if (m.signedByAnotherCard) Body(m.copy.say("app_new_card.another_accounts"), Modifier.testTag("another-accounts"))
 }
 
 /** app_accounts.tap_again under a button that goes on with a list the card has not signed: the card is held to the phone once more. */
@@ -544,7 +551,7 @@ private fun HangDone(c: Copy, onClick: () -> Unit) {
 @Composable
 private fun DeclaredAccounts(m: Model, view: Messages.DeclaredView, outside: Outside) {
     val c = m.copy
-    Title(view.title)
+    AccountsTitle(m, view.title)
     DeclaredNow(view.declaredNow, view.current, view.last)
     view.dailyLimit?.let { return DailyLimit(m, it, outside) }
     // Why the list cannot be signed as it is: there is no row here to write it under.
@@ -581,7 +588,7 @@ private fun DeclaredNow(declaredNow: String, current: List<Messages.Declared>, l
 /** Opened with 停用 @alice 的島民證明 of the settings: what the card declares, and that one thing to do. */
 @Composable
 private fun WithdrawAccount(m: Model, view: Messages.WithdrawView) {
-    Title(view.title)
+    AccountsTitle(m, view.title)
     DeclaredNow(view.declaredNow, view.current, view.last)
     for (message in m.rowMessages.values + listOfNotNull(m.listMessage)) Problem(message)
     Actions { Button(view.withdraw, Modifier.fillMaxWidth().testTag("accounts-withdraw"), primary = true) { m.withdraw() } }
@@ -613,7 +620,7 @@ private fun AccountRow(m: Model, row: Messages.AccountRow, outside: Outside) = C
 @Composable
 private fun FillAccounts(m: Model, view: Messages.FillView, outside: Outside) {
     val c = m.copy
-    Title(view.title)
+    AccountsTitle(m, view.title)
     for (line in view.lead) Body(line)
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         Rule()
@@ -638,7 +645,7 @@ private fun FillAccounts(m: Model, view: Messages.FillView, outside: Outside) {
 @Composable
 private fun SwitchAccount(m: Model, view: Messages.SwitchView, outside: Outside) {
     val c = m.copy
-    Title(view.title)
+    AccountsTitle(m, view.title)
     Body(view.intro)
     if (view.row != null) {
         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {

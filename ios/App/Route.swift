@@ -25,6 +25,14 @@ enum Intent: Equatable {
         }
     }
 
+    /// An update, which is made public as the card signs when the card is as the screen said.
+    var isUpdate: Bool {
+        switch self {
+        case .update, .face: return true
+        case .get, .newCard, .switchAccount, .withdraw: return false
+        }
+    }
+
     /// Whether what the list the card signed does, as the card stands, is
     /// what the cardholder pressed: then the confirmation is next;
     /// otherwise the accounts, as the card has them (design/copy/card-proof.md,

@@ -28,11 +28,11 @@ class InterruptionsViewTest {
         // The rule (design/copy/card-proof.md, after step 2): moving the card is how its place is found; it is kept still once the
         // screen says it is being read. So "不要移動" only where the sentence is about that moment.
         val still = "不要移動"
-        for (key in listOf("app_read.how_android", "app_panel.android_wait", "app_demo.sense_android", "app_stops.no_tap_android")) {
+        for (key in listOf("app_read.how_android", "app_panel.android_wait", "app_sign.card_step_2_android", "app_demo.sense_android", "app_stops.no_tap_android")) {
             assertEquals("$key says not to move the card", false, copy.say(key).contains(still))
         }
         val reading = copy.say("app_panel.android_busy_title")
-        for (key in listOf("app_panel.reading", "app_panel.signing")) assertEquals(key, true, copy.say(key).contains(still))
+        for (key in listOf("app_panel.reading", "app_sign.panel_signing")) assertEquals(key, true, copy.say(key).contains(still))
         assertEquals("app_stops.read_dropped_android ties it to the screen saying so", true, copy.say("app_stops.read_dropped_android").contains("「$reading」之後$still"))
     }
 
@@ -47,11 +47,19 @@ class InterruptionsViewTest {
     }
 
     @Test
-    fun `NFC turned off - 感應卡片 names its button, another tap is made again`() {
+    fun `NFC turned off - the tap is made again`() {
         val off = card(CardException.Reason.NFC_OFF)
-        assertEquals(copy.say("app_stops.nfc_off"), messages.stop(off, Messages.At.READ))
-        assertEquals(copy.say("app_stops.nfc_off_tap"), messages.stop(off, Messages.At.PIN))
+        for (at in listOf(Messages.At.READ, Messages.At.PIN)) assertEquals(copy.say("app_stops.nfc_off_tap"), messages.stop(off, at))
         assertEquals(ReadButton.NFC, readButtonAfter(off, over = false, signed = false))
+    }
+
+    /** The settings have 我換了新的自然人憑證 only where the phone keeps an island proof, and it is not what is being done. */
+    @Test
+    fun `an expired card - the way to a new one is named where the settings have it`() {
+        val expired = Stop("certificate", mapOf("problem" to "expired"))
+        val plain = messages.stop(expired, Messages.At.READ)!!
+        assertEquals(plain + "如果換了新卡，請到設定按「我換了新的自然人憑證」。", messages.stop(expired, Messages.At.READ, newCardInSettings = true))
+        assertEquals(messages.stop(Stop("revoked"), Messages.At.READ), messages.stop(Stop("revoked"), Messages.At.READ, newCardInSettings = true))
     }
 
     @Test
