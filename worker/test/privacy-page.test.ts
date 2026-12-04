@@ -126,6 +126,7 @@ describe("the privacy statement", () => {
   test("the links the copy asks for under its sections", async () => {
     const { page } = await getPage(worker, "/privacy");
     for (const [n, words, href] of [
+      [3, "過卡的 API 文件（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/api/card-proof.md"],
       [5, "連線紀錄的設計文件（ADR-0022）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/adr/0022-connection-log-keeps-ip-for-31-days.md"],
       [6, "它的隱私權政策", "https://www.cloudflare.com/privacypolicy/"],
       [7, "使用統計的規格（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md"],
@@ -139,7 +140,7 @@ describe("the privacy statement", () => {
       assert.ok(page.includes(`<a href="${href}">${words}</a>`), `the page links ${words} to ${href}`);
     }
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    assert.equal(main.match(/<a\b/g)?.length, 8, "no other link in the statement");
+    assert.equal(main.match(/<a\b/g)?.length, 9, "no other link in the statement");
   });
 
   test("section 12, 回饋, has the id feedback.md links to, section 16, 設計師的帳號, the one studio.md links to, and no other heading has one", async () => {

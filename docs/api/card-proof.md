@@ -19,7 +19,7 @@ record is or how it is verified. It can change without invalidating records.
 - Every response carries `X-Content-Type-Options: nosniff`.
 - **A request that carries a scoped ID or a short ID is a `POST` with it in
   the body, never in the URL.** Of a short ID that is so for `face-preview`,
-  `card-page` and `card-image`, which an app sends after the card proof is done: the
+  `card-page` and `card-image`, which a client sends once a card proof was done (`card-page` lists when): the
   network the service is reached through keeps the address of a request,
   and lists no field of its body (ADR-0039, "不動的線").
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
@@ -889,10 +889,24 @@ the card of the ordinal it keeps; with `proof_unknown`, or no card of that
 ordinal, deletes what it keeps. A `card_image_version` other than the one
 it keeps, it asks `card-image` for the image. With `proofs_today` at
 `daily_limit` it says before a card is read that the card can be read again
-tomorrow. An app does not ask it when it is opened: it shows what it keeps,
-and asks only when the cardholder pulls down or opens the page of faces,
-once a card proof is done, and once a face was chosen, or may have been:
-`card-face` failed for a reason other than the permit (ADR-0016).
+tomorrow.
+
+When a device sends a short ID. This is the list the other documents point
+to (ADR-0016, the privacy statement); a moment added to a client is added
+here. Each follows something the cardholder did: an app does not ask when it
+is opened, it shows what it keeps.
+
+| When | Request | Who |
+|---|---|---|
+| A card proof is done | `card-page`; an app `card-image` as well | Web page, apps |
+| The faces are shown under "你的島民證明", or one is pressed there or on the page of faces | `face-preview` | Web page, apps |
+| A face was chosen, and the app has not its name or its image | `card-page`, `card-image` | Apps |
+| A face may have been chosen: `card-face` failed for a reason other than the permit | `card-page`; an app `card-image` when the version changed | Web page, apps |
+| The cardholder pulls down on the home screen | `card-page`; `card-image` when the version changed | Apps |
+| The page of faces is open without a permit still good: as it opens, or when the permit turns out not to be good | `card-page`, for the card's records of today | Apps |
+
+`card-face` carries the permit, not a short ID, and is sent only once the
+cardholder pressed a face.
 
 - **A field it does not know**: the device ignores it.
 
