@@ -221,14 +221,14 @@ internal fun Cancel(label: String, enabled: Boolean = true, onClick: () -> Unit)
 
 /**
  * All of what is signed or made public, and nothing else, in one frame: the sentence as on the island proof, the account large on a
- * line of its own, smaller when it is long, and under a line what else is known of the record.
+ * line of its own, smaller when it is long, and under a line what else is known of the record. The sentence is broken after its comma.
  */
 @Composable
 internal fun Frame(framed: Messages.Framed, modifier: Modifier = Modifier) = Column(
     modifier.fillMaxWidth().padding(top = 8.dp).border(1.dp, Colours.frame, RoundedCornerShape(Type.radiusPanel)).padding(horizontal = 18.dp, vertical = 18.dp).testTag("framed"),
 ) {
     Column(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "${framed.sentence}\n${framed.account}"; testTag = "framed-sentence" }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BasicText(framed.sentence.replace("，", "，\n"), style = style(Type.sizeSigned, Type.leadingSigned, Colours.ink, Type.weightSigned))
+        BasicText(framed.sentence.replace("\uFF0C", "\uFF0C\n"), style = style(Type.sizeSigned, Type.leadingSigned, Colours.ink, Type.weightSigned))
         OneLine(framed.account, style(Type.sizeSignedAccount, 1.2.em, Colours.ink, Type.weightHeading, display = true))
     }
     if (framed.facts.isNotEmpty()) {

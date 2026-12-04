@@ -56,9 +56,9 @@ class InterruptionsViewTest {
     /** The settings have 我換了新的自然人憑證 only where the phone keeps an island proof, and it is not what is being done. */
     @Test
     fun `an expired card - the way to a new one is named where the settings have it`() {
-        val expired = Stop("certificate", mapOf("problem" to "expired"))
+        val expired = Stop("certificate", mapOf("problem" to "expired", "date" to "2026-06-01"))
         val plain = messages.stop(expired, Messages.At.READ)!!
-        assertEquals(plain + "如果換了新卡，請到設定按「我換了新的自然人憑證」。", messages.stop(expired, Messages.At.READ, newCardInSettings = true))
+        assertEquals(plain + "\n如果換了新卡，請到設定按「我換了新的自然人憑證」。", messages.stop(expired, Messages.At.READ, newCardInSettings = true))
         assertEquals(messages.stop(Stop("revoked"), Messages.At.READ), messages.stop(Stop("revoked"), Messages.At.READ, newCardInSettings = true))
     }
 

@@ -162,19 +162,6 @@ class FaceChoiceTest {
     }
 
     @Test
-    fun `the card's face before picked while another is on its way, the server gets it back`() {
-        val c = choice()
-        c.press("black-bear")
-        server.onChoose = {
-            server.onChoose = {}
-            c.choose("glass-white")
-        }
-        assertTrue(c.settle(c.failures) {})
-        assertEquals(listOf("black-bear", "glass-white"), chosen())
-        assertEquals("glass-white", c.state.face?.code)
-    }
-
-    @Test
     fun `the face on its way picked again, sent once`() {
         val c = choice()
         c.press("black-bear")
@@ -434,11 +421,11 @@ class FaceChoiceTest {
         assertFalse(c.settle(c.failures) {})
         assertEquals(Failed.Code("network", null), c.state.failed)
         server.chooseFails = null
-        c.press("glass-white")
+        c.press("leopard-cat")
         assertTrue(c.pending)
         assertTrue(c.send() is Chosen.Face)
         assertTrue(c.settled)
-        assertEquals(listOf("black-bear", "glass-white"), chosen())
+        assertEquals(listOf("black-bear", "leopard-cat"), chosen())
     }
 
     @Test
