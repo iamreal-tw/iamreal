@@ -289,6 +289,17 @@ const failNext = new Map<string, { status: number; code: string; requestId: stri
  */
 let firstCardState: Buffer | undefined;
 let cardStateFromBefore = false;
+/** The answers the test holds back, by the request's line, until it lets them go. */
+const heldAnswers = new Map<string, Promise<void>>();
+/** Holds the answers to [line] back from now on; what it returns lets them go. */
+function holdAnswer(line: string): () => void {
+  let go: () => void = () => {};
+  heldAnswers.set(line, new Promise((done) => (go = done)));
+  return () => {
+    heldAnswers.delete(line);
+    go();
+  };
+}
 /**
  * How long the server takes to answer what 你的島民證明 is made of, on an ordinary network: about what the test site took on
  * 2026-12-03 (#880). [slow]: the server here takes that long.
@@ -521,6 +532,7 @@ const front = createServer(async (req, res) => {
     tookMs.set(line, Date.now() - askedAt.get(line)!);
     if (slow) await sleep(ANSWERS_IN.find(([what]) => what.test(path))?.[1] ?? 0);
     await heldBack(line);
+    await heldAnswers.get(line);
     sentAt.set(line, Date.now());
     if (line === SUBMISSION && answer.status < 300) submissionAnswered();
     res.writeHead(answer.status, sent).end(body);
@@ -1751,10 +1763,8 @@ async function interruptions(): Promise<void> {
 
   // More than 5 minutes since the second tap without the confirmation: the signatures are dropped, back to the home screen,
   // which says why. No PIN is on the phone by then, and the sentence does not speak of one.
-  const before = emulatorNow();
-  const started = Date.now();
-  emulator.shell(`date @${before + 6 * 60}`);
-  await awayAndBack();
+  const later = clockFromHere();
+  later(6 * 60);
   await waitText(say("app_before.confirm_idle"), "the home screen with the sentence of a confirmation not pressed in 5 minutes", 20_000);
   {
     const nodes = visible();
@@ -1763,24 +1773,17 @@ async function interruptions(): Promise<void> {
     check(!textsOf(nodes).includes(say("app_before.idle")), "the home screen, after the 5 minutes of the confirmation: not the sentence of a PIN left on the phone");
   }
   shot("step-1-idle");
-  emulator.shell(`date @${before + Math.round((Date.now() - started) / 1000)}`);
+  later(0);
   startFromHome();
   await waitText(READ, "step 2");
   await readToPin();
   check(field("pin").text === "", "after the 5 minutes: the PIN is typed again");
-  // The 5 minutes count from the PIN's first character: a PIN left in the field that long is not handed to a card.
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  {
-    const at = emulatorNow();
-    const since = Date.now();
-    handed = pinsHanded;
-    emulator.shell(`date @${at + 6 * 60}`);
-    press(say("app_read.tap_card"));
-    await waitText(say("app_before.idle"), "the home screen with the sentence of the 5 minutes, from a PIN left in the field", 20_000);
-    check(waitingTaps.length === 0 && pinsHanded === handed, "a PIN left in the field for 5 minutes: 感應卡片 waits for no card, no PIN handed over");
-    emulator.shell(`date @${at + Math.round((Date.now() - since) / 1000)}`);
-  }
+  press(say("common.back"));
+  await waitText(BEFORE, "the account before the PIN, from the PIN's step, after the 5 minutes");
+  press(say("common.back"));
+  await waitText(READ, "step 2, from the account before the PIN");
+  press(say("common.back"));
+  await atHome("the home screen, from step 2", 20_000);
   startFromHome();
   await waitText(READ, "step 2");
   await readToPin();
@@ -1799,6 +1802,117 @@ async function interruptions(): Promise<void> {
   check(!textsOf(visible()).some((t) => t === say("app_before.idle") || t === say("app_before.confirm_idle")), "the app ended and opened again: the home screen, without a sentence of the 5 minutes");
   check(waitingTaps.length === 0, "the app ended and opened again: it waits for no card");
   check(recordsSent() === sent, "none of the interruptions sent a record");
+  taps = 0;
+}
+
+/** The emulator's clock from now on: so many seconds after where it would be, 0 to put it right. The back end's is left as it is. */
+function clockFromHere(): (seconds: number) => void {
+  const [at, since] = [emulatorNow(), Date.now()];
+  return (seconds) => void emulator.shell(`date @${at + seconds + Math.round((Date.now() - since) / 1000)}`);
+}
+
+/**
+ * 5 minutes from the PIN's first character, whatever is going on by then (issue #947): the PIN is gone and the card proof over, with
+ * nothing pressed and the app left in front. Half a minute before, a panel that waits for a card closes. The places of the third tap
+ * are [pinTooOldForTheThirdTap]'s. Then two presses that are none.
+ */
+async function fiveMinutes(): Promise<void> {
+  console.log("\nthe 5 minutes from the PIN's first character, and presses that are none");
+  const sent = recordsSent();
+  const [states, challenges] = ["POST /api/v1/card-state", "POST /api/v1/challenges"];
+  const handed = pinsHanded;
+  /** The PIN's step of a card proof just begun, the PIN typed; the clock from there. */
+  const typed = async (): Promise<(seconds: number) => void> => {
+    startFromHome();
+    await waitText(READ, "step 2");
+    await readToPin();
+    const later = clockFromHere();
+    emulator.tap(field("pin"));
+    emulator.type(PIN);
+    return later;
+  };
+  const over = async (where: string): Promise<void> => {
+    await waitText(say("app_before.idle"), `${where}, the 5 minutes over: the home screen with the sentence of the PIN`, 20_000);
+    await waitUntil(() => waitingTaps.length === 0);
+    const s = textsOf(visible());
+    check(waitingTaps.length === 0 && !s.includes(say("app_panel.android_wait_title")) && !s.includes(say("app_panel.signing")), `${where}, the 5 minutes over: no panel, and the app waits for no card`);
+  };
+
+  let later = await typed();
+  later(4 * 60 + 40);
+  await sleep(3_000);
+  check(textsOf(visible()).includes(PIN_STEP), "the PIN in its field, 4 minutes and 40 seconds: still there");
+  later(5 * 60 + 5);
+  await over("the PIN in its field, nothing pressed");
+  later(0);
+
+  later = await typed();
+  press(say("app_read.tap_card"));
+  await waitText(say("app_panel.android_wait_title"), "the panel of the second tap");
+  later(4 * 60);
+  await sleep(3_000);
+  check(waitingTaps.length === 1 && textsOf(visible()).includes(say("app_panel.android_wait_title")), "the panel that waits for a card, 4 minutes: still there");
+  later(4 * 60 + 35);
+  await over("the panel that waits for a card, half a minute before");
+  later(0);
+  check(pinsHanded === handed, "the 5 minutes: no PIN was handed to a card");
+
+  // A card that came before signs to the end; then its state is asked for, the PIN still kept.
+  later = await typed();
+  press(say("app_read.tap_card"));
+  let go = holdAnswer(states);
+  const askedBefore = asked.get(states) ?? 0;
+  await hold(await card(5_000));
+  await waitText(say("app_panel.signing"), "the panel while the card signs", 20_000);
+  later(4 * 60 + 35);
+  check(await waitUntil(() => (asked.get(states) ?? 0) === askedBefore + 1, 40_000), "a card that came before the last half minute: it signed to the end, and its state is asked for");
+  later(5 * 60 + 5);
+  await over("the card's state asked for");
+  go();
+  await sleep(2_000);
+  check(textsOf(visible()).includes(say("app_before.idle")) && recordsSent() === sent, "the card's state answered after the 5 minutes: nothing comes of it");
+  later(0);
+
+  // The system's back while a tap is prepared: the challenge of the reading is too old, and another is asked for before the panel opens.
+  startFromHome();
+  await waitText(READ, "step 2");
+  await readToPin();
+  later = clockFromHere();
+  later(3 * 60 + 30);
+  emulator.tap(field("pin"));
+  emulator.type(PIN);
+  hideKeyboard();
+  go = holdAnswer(challenges);
+  const challengesBefore = asked.get(challenges) ?? 0;
+  press(say("app_read.tap_card"));
+  check(await waitUntil(() => (asked.get(challenges) ?? 0) === challengesBefore + 1, 20_000), "a challenge too old: another is asked for before the tap");
+  emulator.shell("input keyevent KEYCODE_BACK");
+  await sleep(1_500);
+  check(textsOf(visible()).includes(PIN_STEP) && field("pin").text.length === PIN.length && waitingTaps.length === 0, "the system's back while the tap is prepared: still the PIN's step, the PIN in its field, no panel yet");
+  go();
+  await waitText(say("app_panel.android_wait_title"), "the panel, the challenge answered", 20_000);
+  await tap();
+  const confirm = await waitText(say("confirm.button_get"), "the confirmation's button", 120_000);
+
+  // 下一步 pressed twice on the accounts: the second press is where the confirmation's button comes up. It sends nothing. How far
+  // apart the two presses are is the emulator's; they are made where it is quick enough for a person's.
+  press(say("common.back"));
+  const next = await waitText(say("common.next"), "the accounts as the card has them, from the confirmation", 10_000);
+  const twice = (a: { x: number; y: number }, b: { x: number; y: number }): number => {
+    const [from, to] = emulator.shell(`input tap ${a.x} ${a.y}; date +%s%N; input tap ${b.x} ${b.y}; date +%s%N`).trim().split("\n").map((n) => Number(BigInt(n.trim()) / 1_000_000n));
+    return to! - from!;
+  };
+  // On the title, which takes no press.
+  const title = find((n) => /^第 \d+ 步/.test(n.text), "the accounts' step");
+  let apart = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 20 && apart > 350; i++) apart = twice(title, title);
+  apart = twice(next, confirm);
+  await sleep(2_000);
+  check(apart < 600 && textsOf(visible()).includes(say("confirm.title")) && recordsSent() === sent, `下一步 pressed twice, ${apart} ms apart, the second on the confirmation's button: still the confirmation, and no record was sent`);
+  press(say("common.cancel"));
+  await atHome("the home screen, after 取消", 20_000);
+  later(0);
+  check(recordsSent() === sent && pinsHanded === handed + 2, "the 5 minutes: no record was sent, and the PIN was handed to a card at the two taps that had one");
   taps = 0;
 }
 
@@ -2840,40 +2954,48 @@ async function noChannelAtTheThirdTap(account: string): Promise<void> {
 }
 
 /**
- * The PIN is on the phone 5 minutes at most, also while the accounts wait for another list to be chosen: the third tap does not
- * begin with an older one. The card signed less than 5 minutes ago, so only the PIN is too old. The emulator's clock is moved
- * before the second tap and after it, and back.
+ * The PIN is on the phone 5 minutes at most, also while the accounts wait for another list to be chosen, and while the third tap
+ * waits for a card, whose panel closes half a minute before (issue #947). The card signed less than 5 minutes ago, so only the PIN is
+ * too old. The emulator's clock is moved before the second tap and after it, and back.
  */
 async function pinTooOldForTheThirdTap(account: string): Promise<void> {
-  console.log("\na PIN older than 5 minutes at the third tap");
-  await atHome("the home screen", 10_000);
-  const sent = recordsSent();
-  startFromHome();
-  await waitText(step(1, 4), "step 2");
-  press(say("app_read.tap_card"));
-  await tap();
-  await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
-  press(say("common.next"));
-  await waitText(step(2, 4), "the PIN's step");
-  const [at, since] = [emulatorNow(), Date.now()];
-  const later = (minutes: number): void => void emulator.shell(`date @${at + minutes * 60 + Math.round((Date.now() - since) / 1000)}`);
-  emulator.tap(field("pin"));
-  emulator.type(PIN);
-  later(3);
-  cardStateFromBefore = true;
-  press(say("app_read.tap_card"));
-  await tap();
-  await waitText(UPDATE_ACCOUNTS, "the accounts, the card has no account", 120_000);
-  emulator.tap(field("account-threads"));
-  emulator.type("carol");
-  hideKeyboard();
-  later(6);
-  const handed = pinsHanded;
-  press(say("common.next"));
-  await waitText(say("app_before.idle"), "the home screen with the sentence of a PIN 5 minutes on the phone", 20_000);
-  check(waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, "a PIN older than 5 minutes: no third tap, no PIN handed over, nothing sent");
-  later(0);
-  check(cardTold(account).test(find((n) => n.id === "home-card", "the card of the home screen").description), `a PIN older than 5 minutes: the phone still keeps the island proof of ${account}`);
+  console.log("\nthe 5 minutes of the PIN on the accounts, and at the panel of the third tap");
+  for (const where of ["the accounts as the card has them", "the panel of the third tap"]) {
+    await atHome("the home screen", 10_000);
+    const sent = recordsSent();
+    startFromHome();
+    await waitText(step(1, 4), "step 2");
+    press(say("app_read.tap_card"));
+    await tap();
+    await waitText(say("app_read.lift"), "step 2's list to end", 120_000);
+    press(say("common.next"));
+    await waitText(step(2, 4), "the PIN's step");
+    const later = clockFromHere();
+    emulator.tap(field("pin"));
+    emulator.type(PIN);
+    // The card signs 3 minutes after the first character: the PIN's 5 minutes are over first, not the signatures'.
+    later(3 * 60);
+    cardStateFromBefore = true;
+    press(say("app_read.tap_card"));
+    await tap();
+    await waitText(UPDATE_ACCOUNTS, "the accounts, the card has no account", 120_000);
+    const handed = pinsHanded;
+    if (where === "the panel of the third tap") {
+      emulator.tap(field("account-threads"));
+      emulator.type("carol");
+      hideKeyboard();
+      press(say("common.next"));
+      await waitText(say("app_panel.android_wait_title"), where, 20_000);
+      later(4 * 60 + 35);
+    } else {
+      later(5 * 60 + 5);
+    }
+    await waitText(say("app_before.idle"), `${where}: the home screen with the sentence of a PIN 5 minutes on the phone`, 20_000);
+    await waitUntil(() => waitingTaps.length === 0);
+    check(waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, `${where}, the PIN's 5 minutes over: no tap waits, no PIN handed over, nothing sent`);
+    later(0);
+    check(cardTold(account).test(find((n) => n.id === "home-card", "the card of the home screen").description), `${where}, the PIN's 5 minutes over: the phone still keeps the island proof of ${account}`);
+  }
 }
 
 /**
@@ -3376,6 +3498,7 @@ try {
   await anotherCardThenCancel();
   await noSecureChannel();
   await interruptions();
+  await fiveMinutes();
   await oldVersionAndNoNfc();
   await feedbackForms();
   // Card proofs stopped and taken again (#394, #402): the first declaration below is the card proof that goes through after.

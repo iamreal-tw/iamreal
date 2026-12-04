@@ -70,9 +70,15 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
 
     /**
      * Sends the PIN, once. Any answer but success ends the tap: with a wrong PIN, the tries the card says are
-     * left (63CX); 63C0 is the wrong PIN that locked the card, 6983 a card locked before.
+     * left (63CX); 63C0 is the wrong PIN that locked the card, 6983 a card locked before. [pin] is overwritten once the card answered.
      */
-    private fun verify(pin: ByteArray) {
+    private fun verify(pin: ByteArray) = try {
+        sendPin(pin)
+    } finally {
+        pin.fill(0)
+    }
+
+    private fun sendPin(pin: ByteArray) {
         if (!ready || pinSent) fail(CardException.Reason.OTHER)
         val s = session ?: fail(CardException.Reason.OTHER)
         // A PIN no card takes is not sent: it would only cost a try.

@@ -60,7 +60,9 @@ import kotlin.concurrent.thread
  * Where each secret is:
  *   PIN            from the caller, a copy kept here from tap 2 until
  *                  [pinDone] (the screen knows no tap follows), [cancel], a
- *                  stop, or [IDLE_MS] after tap 2; overwritten then. A PIN
+ *                  stop, or [IDLE_MS] after its first character was typed;
+ *                  overwritten then, and the card's copy once the card has
+ *                  answered it. A PIN
  *                  the card refuses ends the card proof. Never written anywhere
  *   certificate    the chosen one, here (to compare at taps 2 and 3) and in
  *                  the core's session; overwritten at the end
@@ -429,7 +431,9 @@ class CardProof(
     private fun moment() = Moment(deps.now(), deps.elapsed())
 
     /** The wait from tap 2 to the confirmation is over ([IDLE_MS]). */
-    fun idleExpired(): Boolean = firstSignedAt?.left(IDLE_MS, moment()) == 0L
+    fun idleExpired(): Boolean = signaturesLeft() == 0L
+
+    private fun signaturesLeft(): Long? = firstSignedAt?.left(IDLE_MS, moment())
 
     /** How long what the flow holds may still be held: its PIN from its first character, the signatures from tap 2; null when it holds neither. */
     fun heldFor(): Long? = listOfNotNull(pin?.at, firstSignedAt).minOfOrNull { it.left(IDLE_MS, moment()) }
@@ -439,11 +443,11 @@ class CardProof(
     }
 
     /**
-     * A PIN is on the phone [IDLE_MS] at most (issue #133), from its first character: an older one goes to no card, and the card
-     * proof is over. The screen's timer drops it too; this is where it would be sent.
+     * A PIN is on the phone [IDLE_MS] at most (issues #133, #947), from its first character: one that has no more than [needs] left
+     * of them goes to no card, and the card proof is over. The screen drops it too when they are over ([over]); this is where it would be sent.
      */
-    private fun checkPinAge(pin: TypedPin) {
-        if (pin.at.left(IDLE_MS, moment()) == 0L) fail(Stop("idle", mapOf("held" to "pin")))
+    private fun checkPinAge(pin: TypedPin, needs: Long) {
+        if (pin.at.left(IDLE_MS, moment()) <= needs) fail(Stop("idle", mapOf("held" to "pin")))
     }
 
     // The start -------------------------------------------------------------------------
@@ -643,7 +647,8 @@ class CardProof(
      * `other_card`, a tap that did not happen and a card that left end nothing; the screen offers the tap again.
      */
     private fun <T> withPin(events: Events, number: Int, pin: TypedPin, signing: (CardConnection, ByteArray) -> T): T {
-        checkPinAge(pin)
+        checkPinAge(pin, LAST_TAP_MS)
+        if ((signaturesLeft() ?: IDLE_MS) <= LAST_TAP_MS) fail(Stop("idle"))
         return tap(events, number) { connection -> signWith(connection, events, pin, signing) }
     }
 
@@ -656,8 +661,9 @@ class CardProof(
         live()
         // Not the card that was read: the PIN is not sent.
         if (!same) throw Stop("other_card")
-        // The panel may have waited for the card past the PIN's time.
-        checkPinAge(pin)
+        // The panel may have waited for the card, and the card taken to be read, until close to the end of the PIN's time: it does not
+        // get a PIN it might not have answered by then.
+        checkPinAge(pin, Card.COMMAND_MS.toLong())
         // The card gets a copy of this tap's own: cancel(), from another thread, overwrites the one kept here,
         // and a card must never be handed a PIN that is half zeros.
         val handed = pin.bytes.copyOf()
@@ -1058,6 +1064,8 @@ class CardProof(
         checkIdle()
         config?.let(::checkMinApp)
         pinDone()
+        // Confirmed in time: nothing waits for the cardholder from here on, and the proof has no 5 minutes ([heldFor]).
+        firstSignedAt = null
         // What the list does is not worked out again after midnight: since version 3 of the record rules (ADR-0018)
         // no event rule reads the date, and a new day only lifts the day's limit.
         val accounts = chosenAccountsJson ?: throw Stop("cancelled")
@@ -1187,6 +1195,19 @@ class CardProof(
         const val IDLE_MS = 5 * 60_000L
 
         /**
+         * In the last half minute of [IDLE_MS] no tap begins, and a panel that still waits for a card is closed (issue #947): a card
+         * that came before can sign to the end. A tap takes a few seconds, and an iPhone ends one about 20 seconds after the card is
+         * there (issue #89). The same on the iPhone (ios/App/CardProofFlow.swift, `lastTapSeconds`).
+         */
+        const val LAST_TAP_MS = 30_000L
+
+        /**
+         * Whether what may be held for [left] more milliseconds is to be dropped now, and the card proof with it: its time is over, or
+         * a panel [waits] for a card that could not be read to the end any more. False when nothing is held (null).
+         */
+        fun over(left: Long?, waits: Boolean): Boolean = left != null && left <= if (waits) LAST_TAP_MS else 0
+
+        /**
          * The challenge asked for before the CRL's index (#553) is the one the card signs if tap 2 is made less than this after
          * it was asked for, on the same date in Taiwan; otherwise [signBoth] asks for a new one before the tap. The panel waits
          * for a card up to a minute, and the confirmation comes at most [IDLE_MS] after tap 2, so the challenge is at most about
@@ -1270,7 +1291,8 @@ class CardProof(
  *                   turned the request away as too many ([tooMany]); for `daily_limit`
  *                   when submitting, `records_per_day`, the limit the card's state had
  *   date_mismatch   the challenge is not dated today by the phone's clock
- *   idle            [CardProof.IDLE_MS] passed after tap 2 without the confirmation
+ *   idle            [CardProof.IDLE_MS] passed since the PIN's first character, or after tap 2 without the confirmation; or too little
+ *                   of them is left for another tap
  *   min_app         this build is older than the server's minimum app version, since `from`
  *   clock           the phone's clock is outside the years the core takes
  *   cancelled, state

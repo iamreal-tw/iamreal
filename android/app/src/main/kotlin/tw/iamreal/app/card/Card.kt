@@ -28,6 +28,11 @@ interface Card {
      * ([CardException.Reason.NFC_OFF]). It may ask something that takes a moment: not for the main thread.
      */
     val hasNfc: Boolean get() = true
+
+    companion object {
+        /** How long one command may take the card, in milliseconds. Signing takes it about a second. */
+        const val COMMAND_MS = 10_000
+    }
 }
 
 /**
@@ -76,7 +81,8 @@ interface CardConnection {
 
     /**
      * Verifies [pin] with the card, then has the card's signing key sign [message] (RSASSA-PKCS1-v1_5 with
-     * SHA-256): 256 bytes. [pin] stays the caller's, who overwrites it; an implementation keeps no copy. Only
+     * SHA-256): 256 bytes. [pin] is a copy for this call: overwritten as soon as the card answered it, before the card
+     * signs, and no other is kept. Only
      * after [readCertificates] on this connection, whose certificates the caller compares first.
      */
     fun sign(message: ByteArray, pin: ByteArray): ByteArray

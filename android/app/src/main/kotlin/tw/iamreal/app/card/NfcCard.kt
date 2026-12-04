@@ -73,7 +73,7 @@ internal class NfcCard(private val adapter: NfcAdapter?) : Card, ReadsInFront {
             try {
                 try {
                     iso.connect()
-                    iso.timeout = COMMAND_MS
+                    iso.timeout = Card.COMMAND_MS
                 } catch (e: IOException) {
                     throw CardException(CardException.Reason.DROPPED)
                 } catch (e: SecurityException) {
@@ -139,8 +139,6 @@ internal class NfcCard(private val adapter: NfcAdapter?) : Card, ReadsInFront {
         /** How long a tap waits for a card before it ends as one where none came. */
         const val WAIT_MS = 60_000L
 
-        /** How long one command may take the card. Signing takes it about a second. */
-        const val COMMAND_MS = 10_000
 
         const val PRESENCE_CHECK_MS = 5_000
     }
