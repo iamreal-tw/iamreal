@@ -555,6 +555,28 @@ struct ScreenView: View {
                     .frame(minHeight: Theme.minTarget.value, alignment: .leading)
             }
             .padding(.top, 4)
+        case .aside(let text, let button):
+            // Beside each other where both fit on a line, and otherwise one under the other.
+            let link = SwiftUI.Button { perform(button.action) } label: {
+                Text(button.label).font(Theme.body(Theme.sizeSmall)).underline().foregroundColor(Theme.you.color)
+                    .frame(minHeight: Theme.minTarget.value, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!button.enabled)
+            let note = Text(text).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
+            let stacked = VStack(alignment: .leading, spacing: 0) { note.fixedSize(horizontal: false, vertical: true); link }
+            Group {
+                if #available(iOS 16, *) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { note.fixedSize(); link.fixedSize() }
+                        stacked
+                    }
+                } else {
+                    stacked
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 4)
         case .busy(let text):
             HStack(spacing: 10) {
                 ProgressView()

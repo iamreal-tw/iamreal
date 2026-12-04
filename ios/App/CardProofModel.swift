@@ -269,6 +269,13 @@ final class CardProofModel: ObservableObject {
         keptPIN != nil || (flow?.holdsPIN ?? false) || !pinText.isEmpty
     }
 
+    /// The PIN of the third tap is one typed again for it, the one of the second gone: until the card signed, it is the field's as
+    /// at the second (card-proof.md, 確認和進行中). False for the one kept since the second.
+    private var typedForThird = false
+
+    /// The account typed before the PIN, while another card is read (換一張卡片).
+    private var accountKept = ""
+
     /// The PIN typed before, when the tap can be made again with it.
     private var keptPIN: PIN? { pin.flatMap { $0.isEmpty ? nil : $0 } }
 
@@ -300,6 +307,7 @@ final class CardProofModel: ObservableObject {
             // The card was tapped once already: the demonstration is at rest, and plays again only by its button.
             sensePlayed = true
             screen = read(reached: 0, running: false, stop: nil)
+        case .changeCard: changeCard()
         case .back: back()
         case .readCard: run { await self.readCard() }
         case .afterRead: afterRead()
@@ -407,6 +415,7 @@ final class CardProofModel: ObservableObject {
     /// The card proof is over, done or not: everything of it is dropped, and the home screen is up.
     private func goHome() {
         reset()
+        accountKept = ""
         askConfigAgain()
         screen = before()
     }
@@ -473,6 +482,7 @@ final class CardProofModel: ObservableObject {
         guard waiting || work == nil else { return }
         starting = intent
         reset()
+        accountKept = ""
         screen = before()
         if !waiting { run { await self.start() } }
     }
@@ -806,8 +816,18 @@ final class CardProofModel: ObservableObject {
     /// Back to step 2: the card is read again, as another card proof for the same thing.
     private func toRead() {
         reset()
+        accountKept = ""
         sensePlaying = true
         screen = read(reached: 0, running: false, stop: nil)
+    }
+
+    /// 換一張卡片, under the name on the card: step 2 again, for another card. The PIN in the field goes; an account typed before
+    /// it is in its field again.
+    private func changeCard() {
+        guard work == nil, screen.step == .pin, status == nil, flow?.signed != true else { return }
+        let account = route?.intent.fillsFirst == true ? typed[Platform.threads.id] ?? "" : ""
+        toRead()
+        accountKept = account
     }
 
     private func proofAddress(_ shortID: String) -> URL {
@@ -940,7 +960,8 @@ final class CardProofModel: ObservableObject {
         guard screen.step == .read, flow != nil else { return }
         guard let intent = route?.intent, intent.fillsFirst else { return toPIN() }
         mode = intent == .switchAccount ? .switchBefore : .firstBefore
-        typed = [Platform.threads.id: ""]
+        typed = [Platform.threads.id: accountKept]
+        accountKept = ""
         screen = accountsBefore()
     }
 
@@ -983,6 +1004,7 @@ final class CardProofModel: ObservableObject {
 
     private func toPIN() {
         dropField()
+        typedForThird = status != nil
         screen = pinScreen(.waiting([]))
     }
 
@@ -994,7 +1016,7 @@ final class CardProofModel: ObservableObject {
     }
 
     private func pinScreen(_ state: Screens.PINState, stop: CardProofFlow.Stop? = nil) -> Screen {
-        screens.pin(name: name, state: state, stop: stop, again: status != nil)
+        screens.pin(name: name, state: state, stop: stop, again: status != nil, typed: typedForThird)
     }
 
     /// The list tap 2 has the card sign, decided before it
@@ -1037,7 +1059,7 @@ final class CardProofModel: ObservableObject {
             return
         }
         self.pin = pin
-        guard status == nil else { return await signAgain(pin) }
+        guard status == nil else { return await signAgain(pin, before: before) }
         screen = pinScreen(.tapping)
         do {
             let signed = try await flow.signBoth(pin: pin, entries: listBefore()) { [weak self] in
@@ -1053,8 +1075,8 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The card signs the list chosen on the accounts, which is not the one
-    /// it signed. `pin`: typed again; nil for the one the flow kept.
-    private func signAgain(_ pin: PIN?) async {
+    /// it signed. `pin`: typed again, and `before` the screen its button was pressed on; nil for the one the flow kept.
+    private func signAgain(_ pin: PIN?, before: Screen? = nil) async {
         guard let flow else { return }
         if screen.step == .pin { screen = pinScreen(.tapping) }
         do {
@@ -1063,7 +1085,7 @@ final class CardProofModel: ObservableObject {
             toConfirmation()
         } catch {
             guard self.flow === flow else { return }
-            pinStopped(error as? CardProofFlow.Stop ?? .state)
+            pinStopped(error as? CardProofFlow.Stop ?? .state, before: before)
         }
     }
 
@@ -1126,7 +1148,7 @@ final class CardProofModel: ObservableObject {
     }
 
     /// A tap with the PIN, or what comes before and after it, stopped: what step 3 says of it, and the way on.
-    /// `before`: the screen 感應卡片 or 再感應一次 of tap 2 was pressed on.
+    /// `before`: the screen 感應卡片 or 再感應一次 was pressed on.
     private func pinStopped(_ stop: CardProofFlow.Stop, before: Screen? = nil) {
         // What came into the field while the tap was prepared or under way is no PIN.
         pinText = ""
@@ -1145,7 +1167,7 @@ final class CardProofModel: ObservableObject {
         case _ where stop.tooMany:
             // The challenge, before the tap: the PIN was not sent, and the button is pressed again.
             screen = pinBackInField(before) ? pinScreen(.waiting(why)) : pinScreen(.tapAgain(why))
-        case .card(.cancelled) where status == nil:
+        case .card(.cancelled) where status == nil || typedForThird:
             // The panel was closed: the screen as before the button, without a reason said of a PIN typed before it.
             screen = pinBackInField(before) ? pinScreen(.waiting([])) : before ?? pinScreen(.waiting([]))
         case .card(.channel) where status == nil, .card(.dropped(.sent)):

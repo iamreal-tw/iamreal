@@ -104,6 +104,34 @@ class InterruptionsViewTest {
         for (stop in listOf(card(CardException.Reason.DROPPED), card(CardException.Reason.PIN_MAYBE_SENT), Stop("other_card"), Stop("idle"))) assertEquals(stop.code, null, messages.pinRefused(stop))
     }
 
+    /** design/copy/card-proof.md, "app：感應兩次", 輸入 PIN 碼 and 確認和進行中. */
+    @Test
+    fun `a tap that stopped with the PIN still good - the PIN of the field can be corrected after 取消, at the third tap too`() {
+        fun after(stop: Stop, thirdTap: Boolean, typed: Boolean, shut: Boolean = false) = afterTap(stop, thirdTap, typed, shut).let { messages.stop(stop, it.at) to it.shut }
+        val cancelled = card(CardException.Reason.CANCELLED)
+        // The PIN is the field's: back to the screen as it was, nothing said.
+        for (thirdTap in listOf(false, true)) {
+            assertEquals("third tap $thirdTap", null to false, after(cancelled, thirdTap, typed = true))
+            assertEquals("third tap $thirdTap, the field shut before", null to true, after(cancelled, thirdTap, typed = true, shut = true))
+        }
+        // The one kept since tap 2 is in no field, and the card has taken it.
+        assertEquals(copy.say("app_stops.tap_cancelled") to true, after(cancelled, thirdTap = true, typed = false))
+        // Anything else shuts the field, with the sentences of the tap it was.
+        for (typed in listOf(false, true)) {
+            assertEquals(copy.say("app_stops.other_card_declare") to true, after(Stop("other_card"), thirdTap = true, typed = typed))
+            assertEquals(copy.say("app_stops.dropped") to true, after(card(CardException.Reason.DROPPED), thirdTap = true, typed = typed))
+        }
+        assertEquals(copy.say("app_stops.other_card") to true, after(Stop("other_card"), thirdTap = false, typed = true))
+    }
+
+    @Test
+    fun `換一張卡片 is there at the second tap, until the card signed or the card proof is over`() {
+        assertEquals(true, offersOtherCard(thirdTap = false, retry = false, ended = false))
+        assertEquals(false, offersOtherCard(thirdTap = true, retry = false, ended = false))
+        assertEquals(false, offersOtherCard(thirdTap = false, retry = true, ended = false))
+        assertEquals(false, offersOtherCard(thirdTap = false, retry = false, ended = true))
+    }
+
     @Test
     fun `a config that cannot be read, a server that does not answer - the web page's sentence, and a new card proof`() {
         for (code in listOf("malformed_response", "network")) {

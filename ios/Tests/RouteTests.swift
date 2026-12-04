@@ -53,6 +53,17 @@ final class RouteTests: XCTestCase {
         }
         XCTAssertEqual(places(route(.update, .declared), [.accounts]), ["accounts 3/6"])
         XCTAssertEqual(places(route(.withdraw, .declared), [.accounts]), ["accounts 3/4"], "only the withdrawal, and its confirmation, are left")
+        // The PIN asked for after them, for the list chosen there: no step before theirs (#972).
+        for accounts in [Route.Accounts.declared, .fill] {
+            for intent in [Intent.get, .switchAccount] {
+                XCTAssertEqual(places(route(intent, accounts), [.pin]), ["pin 3/6"], "\(intent) \(accounts)")
+            }
+            for intent in [Intent.update, .face("glass-white")] {
+                XCTAssertEqual(places(route(intent, accounts), [.pin]), ["pin 3/6"], "\(intent) \(accounts)")
+            }
+        }
+        XCTAssertEqual(places(route(.withdraw, .declared), [.pin]), ["pin 3/4"])
+        XCTAssertEqual(places(route(.withdraw, .fill), [.pin]), ["pin 3/6"])
         // From there the confirmation is the fourth, whatever was pressed on the home screen.
         for intent in [Intent.get, .switchAccount, .update, .withdraw] {
             XCTAssertEqual(places(route(intent, .declared, .changed), [.confirm, .yours, .hang]), ["confirm 4/6", "yours 5/6", "hang 6/6"], "\(intent)")

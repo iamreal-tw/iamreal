@@ -207,13 +207,29 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.texts, [
             "輸入 PIN 碼",
             "已讀到卡片", "王小明", "（姓名只顯示在這裡，不會送出。）",
-            "不是你要用的卡片？按「上一步」，換一張再感應。",
+            "不是你要用的卡片？", "換一張卡片",
             "PIN 碼",
             "感應之後，你會先看到要公開的內容；按下確認之前，不會公開任何東西。",
             copy("app_pin.stays"),
             "上一步", "感應卡片",
         ])
         document.check(screen)
+    }
+
+    /// 換一張卡片 under the name: at the second tap, until the card signed or the card proof ended there (card-proof.md, app：感應兩次,
+    /// 輸入 PIN 碼). While a tap is under way it is there and shut, as 上一步 is.
+    func testAnotherCardIsOneButtonAwayUntilTheCardSigned() {
+        func offered(_ state: Screens.PINState, again: Bool = false, typed: Bool = false) -> Block? {
+            let screen = screens.pin(name: "王小明", state: state, again: again, typed: typed)
+            document.check(screen)
+            return screen.blocks.first { if case .aside = $0 { return true } else { return false } }
+        }
+        for state in [Screens.PINState.waiting([]), .tapAgain([])] {
+            XCTAssertEqual(offered(state), .aside("不是你要用的卡片？", Button(label: "換一張卡片", action: .changeCard)), "\(state)")
+            for typed in [false, true] { XCTAssertNil(offered(state, again: true, typed: typed), "the third tap: \(state)") }
+        }
+        XCTAssertEqual(offered(.tapping), .aside("不是你要用的卡片？", Button(label: "換一張卡片", action: .changeCard, enabled: false)))
+        for state in [Screens.PINState.retry([]), .stopped([])] { XCTAssertNil(offered(state), "\(state)") }
     }
 
     /// The account typed before the PIN (card-proof.md, app：感應兩次, 你的帳號（輸入 PIN 之前）): nothing of the card's state,
@@ -776,6 +792,11 @@ final class ScreensTests: XCTestCase {
         let third = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 3)), again: true)
         XCTAssertEqual(third.buttons, [Button(label: "再感應一次", action: .confirmCard)])
         XCTAssertEqual(third.cancel?.label, "取消")
+        // The PIN typed again for the third tap: as at the second, back to the accounts.
+        let typed = screens.pin(name: "王小明", state: .tapAgain(screens.message(left, tap: 3)), again: true, typed: true)
+        XCTAssertEqual(typed.buttons, second.buttons)
+        XCTAssertNil(typed.cancel)
+        document.check(typed)
         let maybe = screens.pin(name: "王小明", state: .waiting(screens.message(.card(.dropped(.sent)), tap: 2)))
         XCTAssertEqual(maybe.buttons.map(\.label), ["上一步", "感應卡片"])
         for screen in [second, third, maybe] { document.check(screen) }

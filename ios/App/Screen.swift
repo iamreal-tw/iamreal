@@ -398,6 +398,8 @@ enum Block: Equatable {
     case demo(HangDemo)
     /// A button that looks like a link, on its own line.
     case action(Button)
+    /// A note in small words, and beside it the button that looks like a link.
+    case aside(String, Button)
     /// What the app is doing, beside a spinner.
     case busy(String)
     /// The demonstration of where the card goes on the phone (step 2), and its one button.
@@ -421,6 +423,7 @@ enum Block: Equatable {
         case .row(let name, let account, let lines): return [name, account] + lines
         case .pair(let label, let value): return [label, value]
         case .button(let button, _), .action(let button): return [button.label]
+        case .aside(let text, let button): return [text, button.label]
         case .demo(let demo): return [demo.description, demo.control.label]
         case .senseDemo(let demo): return [demo.description, demo.control.label]
         }
@@ -572,6 +575,8 @@ enum Action: Equatable {
     case restart
     /// Drops everything: back to step 2, to read the card again.
     case readAgain
+    /// 換一張卡片 of step 3: as readAgain, for another card, the account typed before the PIN kept for its field.
+    case changeCard
     case copyLink
     /// The card's page, in the browser.
     case openProof

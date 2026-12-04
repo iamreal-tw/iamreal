@@ -225,6 +225,32 @@ class TwoTapsTest : VectorCardProofFixture() {
     }
 
     @Test
+    fun `the third tap stopped - a PIN typed again is the field's to correct, the one kept since tap 2 stays the flow's`() {
+        for (retyped in listOf(true, false)) for (reason in listOf(CardException.Reason.CANCELLED, CardException.Reason.NO_TAP, CardException.Reason.DROPPED)) {
+            val what = "$reason, typed again $retyped"
+            val server = server()
+            server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
+            var refusal: CardException? = null
+            val card = Answering { refusal }
+            val f = flow(server, card)
+            f.readCard(events)
+            f.signBoth(typed(), alice, events)
+            if (retyped) f.pinDone()
+            f.choose(mapOf("threads" to "bob"))
+            val pin = if (retyped) typed("654321", typing = 2) else null
+            refusal = CardException(reason)
+            assertEquals(what, reason.name, stopOf { f.signAgain(pin, events) }.values["reason"])
+            assertEquals("$what: kept by the flow", !retyped, f.pinKept)
+            if (pin != null) assertTrue("$what: the flow's copy is overwritten", pin.bytes.all { it == 0.toByte() })
+            // The signatures are still there: the tap again, with the PIN as the field has it now.
+            refusal = null
+            f.signAgain(if (retyped) typed("123456", typing = 3) else null, events)
+            assertFalse(what, f.needsTap)
+            f.cancel()
+        }
+    }
+
+    @Test
     fun `the third tap stopped before it began - the PIN typed again for it is overwritten`() {
         for (why in listOf("state", "idle")) {
             val server = server()

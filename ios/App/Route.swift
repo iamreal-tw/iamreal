@@ -116,7 +116,10 @@ struct Route: Equatable {
         }
         switch step {
         case .read: return Place(step: 1, of: all)
-        case .pin: return Place(step: first ? 3 : 2, of: all)
+        case .pin:
+            if first { return Place(step: 3, of: all) }
+            // After the accounts as the card has them, for the list chosen there: their step, not the one before it.
+            return accounts == nil ? Place(step: 2, of: all) : place(of: .accounts)
         case .accounts:
             if first { return Place(step: 2, of: Self.whole) }
             return Place(step: 3, of: accounts == .limit || (intent == .withdraw && accounts != .fill) ? Self.short : Self.whole)

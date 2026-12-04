@@ -149,18 +149,24 @@ struct Screens {
 
     /// `stop`: why the step stopped, for 回報問題 under its sentence where it is one to report. `again`: the card's state is known
     /// and the card signs another list (tap 3): stopped with the PIN in memory, the way out is 取消, as step 5's
-    /// (card-proof.md, app：感應兩次).
-    func pin(name: String, state: PINState, stop: Flow.Stop? = nil, again: Bool = false) -> Screen {
+    /// (card-proof.md, app：感應兩次). `typed`: but with the PIN typed again for it, the way back is 上一步, as at tap 2.
+    func pin(name: String, state: PINState, stop: Flow.Stop? = nil, again: Bool = false, typed: Bool = false) -> Screen {
         // Open only while a PIN is asked for. Shut, what comes into it is no PIN, and 上一步 is the way to another, or 取消 at the third tap.
         let open: Bool
         if case .waiting = state { open = true } else { open = false }
         var blocks: [Block] = [
             .title(copy("pin.title")),
             .cardName(label: copy("pin.card_read"), name: name, note: copy("pin.name_note")),
-            // The way to another card before a PIN is sent.
-            .small(copy("app_pin.other_card")),
-            .pinField(label: copy("pin.label"), open: open),
         ]
+        // The way to another card before a PIN is sent: not at the third tap, whose card is the one that signed, and not once it
+        // signed or the card proof ended here (card-proof.md, app：感應兩次, 輸入 PIN 碼).
+        let other = { (enabled: Bool) in Block.aside(copy("app_pin.other_card"), Button(label: copy("app_pin.change_card"), action: .changeCard, enabled: enabled)) }
+        switch state {
+        case .waiting, .tapAgain: if !again { blocks.append(other(true)) }
+        case .tapping, .signed: if !again { blocks.append(other(false)) }
+        case .retry, .stopped: break
+        }
+        blocks.append(.pinField(label: copy("pin.label"), open: open))
         var cancel: Button?
         var buttons = [Button(label: copy("common.back"), action: .back), Button(label: copy("app_read.tap_card"), action: .confirmCard)]
         switch state {
@@ -175,8 +181,9 @@ struct Screens {
         case .tapAgain(let why):
             blocks += why.map(Block.message)
             blocks += stop.map(report) ?? []
-            buttons = (again ? [] : [Button(label: copy("common.back"), action: .back)]) + [Button(label: copy("app_read.tap_again"), action: .confirmCard)]
-            if again { cancel = self.cancel }
+            let kept = again && !typed
+            buttons = (kept ? [] : [Button(label: copy("common.back"), action: .back)]) + [Button(label: copy("app_read.tap_again"), action: .confirmCard)]
+            if kept { cancel = self.cancel }
         case .retry(let why):
             // Asked again, the card not tapped again; 上一步 reads the card again (card-proof.md, step 3).
             blocks += why.map(Block.message)

@@ -2081,6 +2081,141 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(asked.submitted, [])
     }
 
+    /// The third tap with a PIN typed again, after 上一步 of the confirmation: until the card signed it is the field's, as at the
+    /// second. The panel closed: in its field, to be corrected, and no reason. Anything else shuts the field, with 再感應一次 and
+    /// 上一步, also when the card has accepted it; 上一步 is the accounts, and the PIN is gone (card-proof.md, 確認和進行中).
+    func testAPINTypedAgainForTheThirdTapCanBeCorrected() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toConfirmation(model)
+        let (signatures, pins) = (card.signatures, card.pinsReceived)
+        /// The accounts, with another account than the one signed, and on to the PIN.
+        func chooseAnother() async throws {
+            model.type("carol.tw", on: "threads")
+            try await press("下一步", in: model)
+            XCTAssertEqual(model.screen.step, .pin)
+            XCTAssertEqual(model.pinText, "", "typed again")
+            XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
+            XCTAssertFalse(model.screen.texts.contains("換一張卡片"), "the card is the one that signed")
+        }
+        func hasReason() -> Bool { model.screen.blocks.contains { if case .message = $0 { return true } else { return false } } }
+        try await press("上一步", in: model)
+        try await chooseAnother()
+
+        // The panel closed: the field is as it was, with the time it had, and what it holds then is what goes to the card.
+        model.pinText = "000000"
+        card.nextTapsFail = [.cancelled]
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.pinText, "000000")
+        XCTAssertTrue(model.screen.takesPIN)
+        XCTAssertFalse(hasReason(), "\(model.screen.texts)")
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
+        XCTAssertNil(model.screen.cancel)
+        model.pinText = backend.pin
+
+        // Another card, and then the panel closed: shut, and shut it stays.
+        card.nextTapsFail = [.otherCard]
+        try await press("感應卡片", in: model)
+        XCTAssertTrue(model.screen.texts.contains("這不是一開始讀到的那張卡片，PIN 碼沒有送出。請換回那張卡片，再感應一次。"), "\(model.screen.texts)")
+        for again in [false, true] {
+            if again {
+                card.nextTapsFail = [.cancelled]
+                try await press("再感應一次", in: model)
+                XCTAssertFalse(model.screen.texts.contains("已取消感應，沒有公開任何東西。"), "the panel closed is no reason to write")
+            }
+            XCTAssertFalse(model.screen.takesPIN)
+            XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
+            XCTAssertNil(model.screen.cancel)
+        }
+        XCTAssertEqual(card.pinsReceived, pins, "no card was handed it")
+
+        // 上一步: the accounts, the PIN gone.
+        try await press("上一步", in: model)
+        XCTAssertEqual(model.screen.step, .accounts)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertTrue(model.holdsSignatures)
+        try await chooseAnother()
+
+        // The card accepts it and leaves: the same two buttons, and the same PIN.
+        model.pinText = backend.pin
+        card.nextTapsFail = [.dropped(.accepted)]
+        try await press("感應卡片", in: model)
+        XCTAssertFalse(model.screen.takesPIN)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
+        XCTAssertNil(model.screen.cancel)
+        XCTAssertTrue(model.holdsPIN)
+        try await press("再感應一次", in: model)
+        XCTAssertEqual(model.screen.step, .confirm)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertEqual(card.signatures, signatures + 1)
+        XCTAssertEqual(asked.submitted, [])
+    }
+
+    /// A PIN typed again that the card may have counted: typed once more, the field open and empty.
+    func testAPINTypedAgainTheCardMayHaveCountedIsTypedOnceMore() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toConfirmation(model)
+        try await press("上一步", in: model)
+        model.type("carol.tw", on: "threads")
+        try await press("下一步", in: model)
+        model.pinText = backend.pin
+        card.nextTapsFail = [.dropped(.sent)]
+        try await press("感應卡片", in: model)
+        XCTAssertTrue(model.screen.texts.contains(Copy.bundled()("app_stops.pin_maybe_received")), "\(model.screen.texts)")
+        XCTAssertTrue(model.screen.takesPIN)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
+    }
+
+    /// 換一張卡片 under the name reads a card again: the PIN typed is gone, no card was handed it, and the account typed before
+    /// it is in its field again, also when the reading stopped once on the way (card-proof.md, app：感應兩次, 輸入 PIN 碼).
+    func testAnotherCardKeepsTheAccountTyped() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toPIN(model, typing: "carol.tw")
+        let pins = card.pinsReceived
+        model.pinText = "123"
+        try await press("換一張卡片", in: model)
+        XCTAssertEqual(model.screen.step, .read)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "感應卡片"])
+        card.nextTapsFail = [.firstGeneration]
+        try await press("感應卡片", in: model)
+        try await press("再感應一次卡片", in: model)
+        try await press("感應卡片", in: model)
+        try await press("下一步", in: model)
+        XCTAssertEqual(model.screen.step, .accounts)
+        XCTAssertTrue(model.screen.blocks.contains { if case .account(let row) = $0 { return row.text == "carol.tw" } else { return false } }, "\(model.screen.blocks)")
+        try await press("下一步", in: model)
+        XCTAssertEqual(model.screen.step, .pin)
+        XCTAssertEqual(model.pinText, "")
+        XCTAssertEqual(card.pinsReceived, pins)
+        // Not after it: 取消 and a card proof begun again have an empty field.
+        try await press("換一張卡片", in: model)
+        try await press("上一步", in: model)
+        XCTAssertEqual(model.screen.step, .home)
+        try await start(.get, in: model)
+        try await press("感應卡片", in: model)
+        try await press("下一步", in: model)
+        XCTAssertTrue(model.screen.blocks.contains { if case .account(let row) = $0 { return row.text == "" } else { return false } }, "\(model.screen.blocks)")
+    }
+
+    /// The PIN's step after the accounts as the card has them is no step before theirs, where they were one step more.
+    func testThePINAfterTheAccountsIsNotAStepBefore() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        // 停用 of a card that has no account: the accounts are the third of six, and the third tap's step is that one too.
+        try await tapTwice(model, for: .withdraw)
+        XCTAssertEqual(model.screen.step, .accounts)
+        XCTAssertEqual(model.screen.place, Route.Place(step: 3, of: 6))
+        model.type("bob", on: "threads")
+        card.nextTapsFail = [.noTap]
+        try await press("下一步", in: model)
+        XCTAssertEqual(model.screen.step, .pin)
+        XCTAssertEqual(model.screen.place, Route.Place(step: 3, of: 6))
+    }
+
     /// A PIN the card refuses ends the card proof at once (card-proof.md, PIN 碼不正確之後): the home screen says what the card
     /// said is left, the PIN is gone, and nothing was asked of the server. Wrong at the third tap too.
     func testAPINTheCardRefusesEndsTheCardProof() async throws {
@@ -2341,7 +2476,7 @@ final class CardProofTests: XCTestCase {
     private func press(_ label: String, in model: CardProofModel, file: StaticString = #filePath, line: UInt = #line) async throws {
         func within(_ block: Block) -> [Button] {
             switch block {
-            case .button(let button, _), .linked(_, let button, _, _), .action(let button): return [button]
+            case .button(let button, _), .linked(_, let button, _, _), .action(let button), .aside(_, let button): return [button]
             case .demo(let demo): return [demo.control]
             case .senseDemo(let demo): return [demo.control]
             case .account(let row): return row.preview.map { [$0] } ?? []

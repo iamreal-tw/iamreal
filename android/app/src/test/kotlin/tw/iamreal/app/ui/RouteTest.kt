@@ -18,8 +18,8 @@ import java.time.LocalDate
 class RouteTest {
     private val messages = Messages(Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText()))
 
-    private fun at(step: Step, purpose: Purpose, throughAccounts: Boolean = true, ending: Ending? = null, declares: Boolean = true, dailyLimit: Boolean = false) =
-        place(step, purpose, throughAccounts, ending, declares, dailyLimit)?.let { it.step to it.steps }
+    private fun at(step: Step, purpose: Purpose, throughAccounts: Boolean = true, ending: Ending? = null, declares: Boolean = true, dailyLimit: Boolean = false, thirdTap: Boolean = false) =
+        place(step, purpose, throughAccounts, ending, declares, dailyLimit, thirdTap)?.let { it.step to it.steps }
 
     private fun status(current: String?, dailyLimit: Boolean = false, switchesLeft: Int = 5) =
         Status("7K2Q9FM4XD", "2026-11-04", 12, listOf(Slot("threads", true, current, current, 5 - switchesLeft, switchesLeft)), listOf("threads"), dailyLimit, 3, "2026-11-16")
@@ -69,6 +69,15 @@ class RouteTest {
         // The server recorded otherwise than step 5 said: one screen more, outside the count; so is the home screen.
         assertNull(at(Step.WITHDRAWN, Purpose.Withdraw))
         assertNull(at(Step.HOME, Purpose.Get))
+    }
+
+    @Test
+    fun `the PIN after the accounts as the card has them - the steps do not go back`() {
+        // The third step, of as many as the accounts said; then the confirmation, the fourth.
+        for (purpose in listOf(Purpose.Update, Purpose.Face("taiwan-blue-magpie"))) assertEquals(3 to 6, at(Step.PIN, purpose, thirdTap = true))
+        assertEquals(3 to 4, at(Step.PIN, Purpose.Withdraw, thirdTap = true))
+        assertEquals(3 to 6, at(Step.PIN, Purpose.Withdraw, declares = false, thirdTap = true))
+        for (purpose in listOf(Purpose.Get, Purpose.Switch)) assertEquals(3 to 6, at(Step.PIN, purpose, thirdTap = true))
     }
 
     @Test
