@@ -504,8 +504,10 @@ Object.assign(CHANGES, {
 // commit status the uploads ask for, so nothing may make that run pass without the flow, and nothing may
 // give it a token that writes.
 const F = "android-flow.yml";
-const FLOW_STEP = "      - name: The whole card proof flow\n";
-const FLOW_RUN = '        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log"\n';
+const FLOW_STEP = "      - name: This part of the card proof flow\n";
+const FLOW_RUN = '        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}\n';
+const FLOW_RESULT = '        run: echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]\n';
+const FLOW_ALL = '      - name: The parts are the whole flow\n        run: node --experimental-strip-types android/test/flow.ts --all-of "$RUNNER_TEMP/parts"\n';
 const FLOW_PUSH = "  push:\n    branches:\n      - main\n";
 Object.assign(CHANGES, {
   "android-flow 1 not on main": [replace(F, FLOW_PUSH, "")],
@@ -515,7 +517,7 @@ Object.assign(CHANGES, {
   "android-flow 5 in the merge queue": [replace(F, "on:\n", `on:\n${MERGE_GROUP}`)],
   "android-flow 6 a path less": [replace(F, "      - device-core/**\n", "")],
   "android-flow 7 a token that can write the status itself": [replace(F, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  statuses: write\n")],
-  "android-flow 8 the job with a token that can write the status itself": [replace(F, "    timeout-minutes: 90\n", "    timeout-minutes: 90\n    permissions:\n      statuses: write\n")],
+  "android-flow 8 the job with a token that can write the status itself": [replace(F, "    timeout-minutes: 45\n", "    timeout-minutes: 45\n    permissions:\n      statuses: write\n")],
   "android-flow 9 a secret given to the flow": [replace(F, '          IAMREAL_SKIP_BUILD: "1"\n', `          IAMREAL_SKIP_BUILD: "1"\n          T: ${SECRET}\n`)],
   "android-flow 10 allowed to save caches": [replace(F, "cache-mode: read\n", "cache-mode: write\n")],
   "android-flow 11 a run on main cancelled by the next merge": [replace(F, CANCEL_ON_PR, "  cancel-in-progress: true\n")],
@@ -523,11 +525,18 @@ Object.assign(CHANGES, {
   "android-flow 13 passing when the flow fails": [replace(F, FLOW_STEP, `${FLOW_STEP}        continue-on-error: true\n`)],
   "android-flow 14 the flow's exit code ignored": [replace(F, FLOW_RUN, FLOW_RUN.replace(/\n$/, " || true\n"))],
   "android-flow 15 the flow run only on a pull request": [replace(F, FLOW_STEP, `${FLOW_STEP}        if: github.event_name == 'pull_request'\n`)],
-  "android-flow 16 a flow that takes too long cancelled with the job, not failed": [replace(F, "        timeout-minutes: 60\n", "")],
+  "android-flow 16 a flow that takes too long cancelled with the job, not failed": [replace(F, "        timeout-minutes: 25\n", "")],
   "android-flow 16b an emulator that hangs cancelled with the job, not failed": [replace(F, "        timeout-minutes: 15\n", "")],
   "android-flow 17 bb not checked": [replace(F, `      - name: bb is the one of bb.js 6.0.0\n        run: ${CHECK_BB}\n`, "")],
-  "android-flow 18 another commit checked out": [replace(F, "          persist-credentials: false\n", "          persist-credentials: false\n          ref: main\n")],
-  "android-flow 19 a second job": [(f: Record<string, string>) => void (f[F] += "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n")],
+  "android-flow 18 another commit checked out": [replace(F, "          persist-credentials: false\n      - uses: actions/setup-go", "          persist-credentials: false\n          ref: main\n      - uses: actions/setup-go")],
+  "android-flow 20 a part less": [replace(F, "          - 8\n", "")],
+  "android-flow 21 a part twice, in place of another": [replace(F, "          - 8\n", "          - 7\n")],
+  "android-flow 22 a part that fails stops the others": [replace(F, "      fail-fast: false\n", "")],
+  "android-flow 23 the result skipped, not failed, when a part failed": [replace(F, "    needs: part\n    if: always()\n", "    needs: part\n")],
+  "android-flow 24 the result not waiting for the parts": [replace(F, "    needs: part\n", "")],
+  "android-flow 25 a part that failed or was skipped taken for a pass": [replace(F, FLOW_RESULT, '        run: echo "the parts together ended with $RESULT"\n')],
+  "android-flow 26 the parts not compared with the whole flow": [replace(F, FLOW_ALL, "")],
+  "android-flow 19 a third job": [(f: Record<string, string>) => void (f[F] += "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n")],
 });
 
 // The daily re-verification (#421): by its schedule and by hand only, no secret, no cache, a token

@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Runs the whole card proof flow of the Android app (android/README.md,
-# on the card proof in the emulator) and ends with its exit status, for
-# android-flow.yml (#911). Run from web/.
+# Runs a part of the card proof flow of the Android app (android/README.md,
+# on the card proof in the emulator; android/test/parts.ts) and ends with its
+# exit status, for android-flow.yml (#911, #1034). Run from web/.
 #
-# Usage: android-flow.sh <log>
+# Usage: android-flow.sh <log> <part>
 # The output goes into the file <log> itself, and from there to stdout. Not
 # through a pipe: the test prints hundreds of lines as it ends, and what a
 # pipe had not taken by then was lost.
 set -uo pipefail
 
 log=$1
+part=$2
 : > "$log"
 tail -n +1 -f "$log" &
 tail=$!
-node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- \
-  node --experimental-strip-types ../android/test/card-proof.ts > "$log" 2>&1
+node --experimental-strip-types ../android/test/flow.ts "$part" > "$log" 2>&1
 status=$?
 sleep 2
 kill "$tail"
