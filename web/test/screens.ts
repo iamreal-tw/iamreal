@@ -285,10 +285,13 @@ const TAKE: Readonly<Record<Group, (out: string, lastRun: boolean) => void | Pro
   pages,
   "card-proof": (out, lastRun) => {
     if (!lastRun) node(web, ["test/e2e/ui.ts"]);
-    copy("card-proof", join(web, "test-output", "ui", "screens"), out, (file) => {
+    copy("card-proof", join(web, "test-output", "ui"), out, (file) => {
       const taken = CARD_PROOF[file];
       if (taken === undefined) throw new Error(`${file} is in design/screens/README.md and not in CARD_PROOF`);
-      return `${taken}.png`;
+      // Each half of the test leaves its own (test/e2e/ui.ts): a screen is in one of them.
+      const of = ["1", "2"].map((half) => join(half, "screens", `${taken}.png`)).filter((f) => existsSync(join(web, "test-output", "ui", f)));
+      if (of.length !== 1) throw new Error(`${taken}.png is in ${of.length} of the two halves of pnpm test:ui, not in one`);
+      return of[0]!;
     });
   },
   studio: (out, lastRun) => {

@@ -5,7 +5,16 @@
 // is built or started; the one Go program here is iamreal-verify, which
 // re-verifies what the Worker published.
 //
-//   IAMREAL_BB=/path/to/bb node --experimental-strip-types test/e2e/ui.ts
+//   IAMREAL_BB=/path/to/bb node --experimental-strip-types test/e2e/ui.ts [1|2]
+//
+// In two halves, each with a back end, a component and a browser of its own,
+// so that the workflow can run them at the same time (#1034,
+// checks-browser.yml): the first is one card's days, to the proof log
+// published and re-verified; the second is what stops a card proof, the other
+// cards, and the two other builds. Without an argument, one after the other.
+// Every step is in one of them (`half`, below). Of 6., the headers are looked
+// at in the first; the connections, the windows and the storage in both, each
+// of its own run.
 //
 // 1. Makes throwaway issuer keys (G2, G3), cards and CRLs (test/fixtures/).
 // 2. Starts the Worker's test build (worker-site.ts, worker/test/harness.ts)
@@ -79,7 +88,7 @@
 // The browser resolves no host name but localhost and 127.0.0.1
 // (--host-resolver-rules): the preview's new tab, on the platform's
 // address, gets no further than its name.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -110,7 +119,24 @@ import { darkPicture, lightPicture } from "../../../worker/test/face-pictures.ts
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..", "..");
 const repo = join(web, "..");
-const out = join(web, "test-output", "ui");
+/** The half of the test this run goes through. */
+const HALF = process.argv[2];
+if (HALF === undefined) {
+  // What an earlier run left is not what this one takes.
+  rmSync(join(web, "test-output", "ui"), { recursive: true, force: true });
+  // Both, also when the first fails: one run says what is wrong in each.
+  const passed = ["1", "2"].map((h) => {
+    console.log(`\n=== half ${h} of 2`);
+    return spawnSync(process.execPath, ["--experimental-strip-types", fileURLToPath(import.meta.url), h], { stdio: "inherit" }).status === 0;
+  });
+  console.log(`\n${passed.map((ok, i) => `half ${i + 1}: ${ok ? "passed" : "FAILED"}`).join("\n")}`);
+  process.exit(passed.every(Boolean) ? 0 : 1);
+}
+if ((HALF !== "1" && HALF !== "2") || process.argv.length > 3) throw new Error("test/e2e/ui.ts [1|2]: which half of the test, both without one");
+/** The half that what follows in this file is in. It is set between the steps; the other half's steps and days are not gone through. */
+let half: "1" | "2" | "both" = "1";
+const inThisHalf = (): boolean => half === "both" || half === HALF;
+const out = join(web, "test-output", "ui", HALF);
 const BB = process.env.IAMREAL_BB;
 if (!BB) throw new Error("set IAMREAL_BB to the bb 6.0.0 executable (verifier/README.md)");
 const PIN = "834271";
@@ -226,9 +252,10 @@ let g3Number = 300;
 
 // 2. The Worker and the page ------------------------------------------------------
 
-console.log("building iamreal-verify (tag iamrealtest: it takes the test's issuer keys)");
+// The first half alone has a proof log to re-verify.
 const verifyBin = join(out, "iamreal-verify");
-execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+if (HALF === "1") console.log("building iamreal-verify (tag iamrealtest: it takes the test's issuer keys)");
+if (HALF === "1") execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
 const crsDir = join(out, "crs");
 mkdirSync(crsDir);
 // bb verify reads only the first G1 point, (1, 2) (spec/proof-verification.md, "The CRS").
@@ -380,6 +407,7 @@ let clockScript = (await page.send("Page.addScriptToEvaluateOnNewDocument", { so
  * fake MOICA publish that day's CRL, which the Worker's mirror fetches.
  */
 async function setDay(n: number): Promise<void> {
+  if (!inThisHalf()) return;
   await nextPagesOn(n);
   await page.eval(`window.__iamrealClockDays = ${n}`).catch(() => undefined);
 }
@@ -823,6 +851,7 @@ async function rewrite(pattern: string, f: (body: any) => any, seen: unknown[] =
 }
 
 const tryStep = async (label: string, f: () => Promise<void>) => {
+  if (!inThisHalf()) return;
   console.log(`\n== ${label}`);
   try {
     await f();
@@ -1983,7 +2012,7 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
 });
 
 // The page's headers and isolation, read from the first load.
-{
+if (inThisHalf()) {
   const doc = browser.responses.find((r) => r.url === PAGE);
   check(doc?.headers["content-security-policy"] === TEST_SITE_CONTENT_SECURITY_POLICY && readFileSync(join(web, "README.md"), "utf8").includes(TEST_SITE_CONTENT_SECURITY_POLICY), `the page's Content-Security-Policy: ${doc?.headers["content-security-policy"]}`);
   check(doc?.headers["document-isolation-policy"] === ISOLATION_HEADERS["Document-Isolation-Policy"], `the page's Document-Isolation-Policy: ${doc?.headers["document-isolation-policy"]}`);
@@ -2631,6 +2660,10 @@ async function toPin(card: FakeCardSpec): Promise<void> {
   await waitStep("pin", "step 3");
 }
 
+// The second half: no record of the first one's card is in its proof log. Its day is the one the first half ends on.
+half = "2";
+await setDay(8);
+
 // After the PIN: a locked card, a challenge dated another day, a card's state the page cannot read.
 await tryStep("a wrong PIN that locks the card", async () => {
   await toPin(lockable.spec());
@@ -2749,6 +2782,8 @@ await tryStep("the challenge expired when sent (challenge_unknown): 再讀一次
   check(await pinGone(), "step 3 again: the PIN field is empty (the PIN is typed again)");
 });
 
+// In the first half: the card of it, which declares accounts.
+half = "1";
 // On step 3, the PIN typed again and 確認卡片 pressed again while the first
 // confirmation is under way (the server slow to answer card-state).
 await tryStep("確認卡片 pressed again while the card is confirmed: one signature, one card-state", async () => {
@@ -2795,6 +2830,8 @@ await tryStep("確認卡片 pressed again while the card is confirmed: one signa
   await page.clickButton(C.common.cancel);
   await backAtTheBeginning("取消 after 確認卡片 pressed again");
 });
+
+half = "2";
 
 /**
  * 回報問題 under a stop that is an error (card-proof.md, step 5, the request ID and stops.report): the last line of the stop's text, a link to
@@ -3574,6 +3611,7 @@ await tryStep("the proof log overloaded (the Worker's own 503 busy): the screen 
 
 // 6. Storage, connections, policy ---------------------------------------------
 
+half = "both";
 await tryStep("storage", async () => {
   const st = await page.eval<any>(`(async () => ({
     local: Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).map((k) => [k, localStorage.getItem(k)])),
@@ -3589,6 +3627,7 @@ await tryStep("storage", async () => {
   check(st.session === 0 && st.idb.length === 0 && st.caches.length === 0 && st.cookies === "", `nothing else stored: ${JSON.stringify(st)}`);
 });
 
+half = "2";
 // Last, because it leaves a higher CRL number behind.
 await tryStep("before the PIN: a CRL older than the one this browser used", () =>
   stopsBeforePin("a CRL older than the one this browser used", main.spec(), C.stops.crl_rollback, "crl", {
@@ -3611,7 +3650,7 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
   // Nor are the tabs 分享到 Threads opened: each asked for Threads' page to post from, and nothing else.
   const shareSessions = new Set(sharedTo.map((r) => r.sessionId));
   const shareRequests = browser.requests.filter((r) => shareSessions.has(r.sessionId) && !/^(about|data):/.test(r.url)); // data: the pictures of Chrome's own page of a site not found
-  check(shareRequests.length === sharedTo.length && sharedTo.length === 2, `the tabs opened to share asked for Threads' page to post from, once each ${JSON.stringify(shareRequests.map((r) => r.url.slice(0, 60)))}`);
+  check(shareRequests.length === sharedTo.length && sharedTo.length === (HALF === "1" ? 2 : 0), `the tabs opened to share asked for Threads' page to post from, once each ${JSON.stringify(shareRequests.map((r) => r.url.slice(0, 60)))}`);
   const ours = browser.requests.filter((r) => ["page", "worker", "iframe"].includes(r.targetType) && !previewSessions.has(r.sessionId) && !shareSessions.has(r.sessionId) && !ofCardPage(r));
   const outside = ours.filter((r) => {
     // Not a connection: about:, and the pictures in Chrome's own page of a frame that did not load (Threads' on the card's page).
@@ -3638,8 +3677,8 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
   );
   const previewRequests = browser.requests.filter((r) => previewSessions.has(r.sessionId));
   check(
-    previews.length === 1 && previewRequests.every((r) => new URL(r.url).origin === PROFILE_ORIGIN),
-    `one preview tab, which asked for nothing but the platform's page: ${JSON.stringify(previewRequests.map((r) => r.url).slice(0, 3))}`,
+    previews.length === (HALF === "1" ? 1 : 0) && previewRequests.every((r) => new URL(r.url).origin === PROFILE_ORIGIN),
+    `${previews.length === 1 ? "one preview tab" : "no preview tab"}, which asked for nothing but the platform's page: ${JSON.stringify(previewRequests.map((r) => r.url).slice(0, 3))}`,
   );
   check(
     windowCalls.every((c) => c.url === COMPONENT + "/popupForm" || c.url === "about:blank" || (c.url === threadsUrl("alice") && c.features === "noopener,noreferrer")),
@@ -3649,13 +3688,13 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
   check(workers > 0, `the requests of the workers were seen too (${workers})`);
   const csp = browser.logs.filter((l) => /Content Security Policy/i.test(l.text));
   check(csp.length === 0, `no Content-Security-Policy violation ${JSON.stringify(csp.slice(0, 3))}`);
-  // Six windows had no request: the silent component's, and the five opened for the second
+  // In the second half, six windows had no request: the silent component's, and the five opened for the second
   // signature that the challenge of another day, midnight while the challenge was on its way
   // (#1031), card proofs stopped on step 5, and the challenge turned away as too many people
   // (rate limited, then the proof log overloaded; #32) stopped (each closed unused). The blocked clicks opened none. A PIN the bridge does not send: its
   // window is closed unused (and may not have loaded).
   check(
-    popups.size === component.requests.length + 6 + unusedWindows && unusedWindows <= 3,
+    popups.size === component.requests.length + (HALF === "2" ? 6 : 0) + unusedWindows && unusedWindows <= 3,
     `one component window per request (${popups.size} windows, ${component.requests.length} requests, ${unusedWindows} closed unused for a PIN not sent)`,
   );
   check(component.requests.every((r) => r.func !== "MakeSignature" || (r.pin ?? "") !== ""), "no signing request without a PIN");
@@ -3999,5 +4038,5 @@ await browser.close();
 await component.stop();
 writeFileSync(join(out, "worker.log"), worker.logLines().join("\n"));
 await site.close();
-console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
+console.log(failures ? `\nhalf ${HALF}: ${failures} check(s) failed` : `\nhalf ${HALF}: all checks passed`);
 process.exit(failures ? 1 : 0);
