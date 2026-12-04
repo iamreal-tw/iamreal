@@ -70,6 +70,18 @@ class BusyTest : VectorCardProofFixture() {
     }
 
     @Test
+    fun `the start answered that card proofs are paused - it stops there, and nothing else is asked for`() {
+        val server = server()
+        server.turnAway.getOrPut("GET /api/v1/config?start") { ConcurrentLinkedQueue() }.add(Answer(200, """{"paused":true,"platforms":[]}"""))
+        val card = VectorCard()
+        val stop = stopOf { flow(server, card).begin() }
+        assertEquals("server", stop.code)
+        assertEquals("paused", stop.values["code"])
+        assertEquals(listOf("GET /api/v1/config?start"), server.lines)
+        assertEquals(0, card.taps)
+    }
+
+    @Test
     fun `a start answered with what cannot be read is nothing to fall back on`() {
         val server = server()
         server.turnAway.getOrPut("GET /api/v1/config?start") { ConcurrentLinkedQueue() }.add(Answer(200, """{"paused":false}"""))
