@@ -479,6 +479,8 @@ export class CardProofFlow {
   /** When the first character of the PIN came, on both clocks (pinTyped), and the timer that looks at it. */
   private pinSince: { clock: number; elapsed: number } | null = null;
   private cancelIdleTimer: (() => void) | null = null;
+  /** The one for the end of it, set once when it begins. */
+  private cancelEndTimer: (() => void) | null = null;
   /**
    * readCard() or confirmCard() is under way. Both wait without leaving
    * their phase, so the phase alone would let a second call in: the card
@@ -653,7 +655,15 @@ export class CardProofFlow {
   pinTyped(): void {
     if (this.stopped || this.pinSince !== null) return;
     this.pinSince = { clock: this.deps.clock(), elapsed: this.elapsed() };
+    // In a tab in the background a browser may hold back timers that set one another, as watchPin's do, to one a minute.
+    this.cancelEndTimer = this.setTimer(this.idleMs, () => this.watchPin());
     this.watchPin();
+  }
+
+  private setTimer(ms: number, f: () => void): () => void {
+    if (this.deps.setTimer) return this.deps.setTimer(ms, f);
+    const t = setTimeout(f, ms);
+    return () => clearTimeout(t);
   }
 
   /** The field is empty again, and the flow has no PIN: the next one has its own time. */
@@ -668,13 +678,7 @@ export class CardProofFlow {
     const left = this.pinLeft();
     if (left === null) return;
     if (left <= 0) return this.expireIdle();
-    const set =
-      this.deps.setTimer ??
-      ((ms: number, f: () => void) => {
-        const t = setTimeout(f, ms);
-        return () => clearTimeout(t);
-      });
-    this.cancelIdleTimer = set(Math.min(left, LOOK_MS), () => this.watchPin());
+    this.cancelIdleTimer = this.setTimer(Math.min(left, LOOK_MS), () => this.watchPin());
   }
 
   /**
@@ -691,6 +695,8 @@ export class CardProofFlow {
   private stopIdleTimer(): void {
     this.cancelIdleTimer?.();
     this.cancelIdleTimer = null;
+    this.cancelEndTimer?.();
+    this.cancelEndTimer = null;
     this.pinSince = null;
   }
 

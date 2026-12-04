@@ -53,8 +53,8 @@ interface Setup {
   advance: (ms: number) => void;
   /** The flow's clock set by someone, the other one not (FlowDeps, `elapsed`). */
   setClock: (ms: number) => void;
-  /** Runs the flow's timers that are due, as the page's setTimeout would. */
-  fireTimers: () => void;
+  /** Runs the flow's timers that are due, as the page's setTimeout would. `heldBack`: but none that another timer set, as in a tab in the background. */
+  fireTimers: (o?: { heldBack?: boolean }) => void;
   idleStops: Stop[];
   /** The flow's onProgress events, in order. */
   progress: Progress[];
@@ -200,7 +200,9 @@ async function setup(o: {
     random: (bytes) => crypto.getRandomValues(bytes as Uint8Array<ArrayBuffer>),
     userAgent: USER_AGENT,
   });
-  const timers: { at: number; f: () => void; done: boolean }[] = [];
+  // `chained`: set by another timer's callback.
+  const timers: { at: number; f: () => void; done: boolean; chained: boolean }[] = [];
+  let inTimer = false;
   let crlTaken = false;
   let beforeCrl: string[] | null = null;
   const idleStops: Stop[] = [];
@@ -241,7 +243,7 @@ async function setup(o: {
       counts,
       setTimer: (ms, f) => {
         // Like the page's, they run on the clock that nobody sets.
-        const t = { at: now - set + ms, f, done: false };
+        const t = { at: now - set + ms, f, done: false, chained: inTimer };
         timers.push(t);
         return () => (t.done = true);
       },
@@ -252,11 +254,13 @@ async function setup(o: {
     now += ms;
     set += ms;
   };
-  const fireTimers = () => {
+  const fireTimers = (o: { heldBack?: boolean } = {}) => {
     for (const t of timers) {
-      if (!t.done && t.at <= now - set) {
+      if (!t.done && t.at <= now - set && !(o.heldBack && t.chained)) {
         t.done = true;
+        inTimer = true;
         t.f();
+        inTimer = false;
       }
     }
   };
@@ -2040,6 +2044,22 @@ describe("the PIN is in the page for 5 minutes from its first character (#947)",
     assert.equal(s.card.signed.length, 0);
     await new Promise((sent) => setImmediate(sent));
     assert.equal(s.counted.filter((c) => c.event === "stop").at(-1)?.reason, "idle");
+  });
+
+  test("in a tab in the background, where the browser holds back the timers that set one another: over after 5 minutes all the same", async () => {
+    const s = await setup();
+    await s.flow.readCard();
+    await s.flow.checksDone();
+    s.flow.pinTyped();
+    for (let i = 0; i < 299; i++) {
+      s.advance(1_000);
+      s.fireTimers({ heldBack: true });
+    }
+    assert.equal(s.flow.stop, null);
+    s.advance(1_000);
+    s.fireTimers({ heldBack: true });
+    assert.deepEqual(s.idleStops, [{ code: "idle" }]);
+    assertNothingHeld(s.flow, "in the background");
   });
 
   test("the field emptied: no time runs, and the next PIN has its own", async () => {
