@@ -229,7 +229,7 @@ final class ScreensTests: XCTestCase {
             for typed in [false, true] { XCTAssertNil(offered(state, again: true, typed: typed), "the third tap: \(state)") }
         }
         XCTAssertEqual(offered(.tapping), .aside("不是你要用的卡片？", Button(label: "換一張卡片", action: .changeCard, enabled: false)))
-        for state in [Screens.PINState.retry([]), .stopped([])] { XCTAssertNil(offered(state), "\(state)") }
+        for state in [Screens.PINState.signed, .retry([]), .stopped([])] { XCTAssertNil(offered(state), "\(state)") }
     }
 
     /// The account typed before the PIN (card-proof.md, app：感應兩次, 你的帳號（輸入 PIN 之前）): nothing of the card's state,

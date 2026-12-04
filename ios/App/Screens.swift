@@ -163,8 +163,8 @@ struct Screens {
         let other = { (enabled: Bool) in Block.aside(copy("app_pin.other_card"), Button(label: copy("app_pin.change_card"), action: .changeCard, enabled: enabled)) }
         switch state {
         case .waiting, .tapAgain: if !again { blocks.append(other(true)) }
-        case .tapping, .signed: if !again { blocks.append(other(false)) }
-        case .retry, .stopped: break
+        case .tapping: if !again { blocks.append(other(false)) }
+        case .signed, .retry, .stopped: break
         }
         blocks.append(.pinField(label: copy("pin.label"), open: open))
         var cancel: Button?

@@ -2136,7 +2136,11 @@ final class CardProofTests: XCTestCase {
         XCTAssertTrue(model.holdsSignatures)
         try await chooseAnother()
 
-        // The card accepts it and leaves: the same two buttons, and the same PIN.
+        // Corrected after the panel closed, as the card shows: it takes no other. It accepts it and leaves: the same two buttons,
+        // and the same PIN.
+        model.pinText = "000000"
+        card.nextTapsFail = [.cancelled]
+        try await press("感應卡片", in: model)
         model.pinText = backend.pin
         card.nextTapsFail = [.dropped(.accepted)]
         try await press("感應卡片", in: model)
