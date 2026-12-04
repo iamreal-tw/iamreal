@@ -45,6 +45,20 @@ class DoneViewTest {
     }
 
     @Test
+    fun `the card had an account before, by its state when step 5 asked (#1002)`() {
+        val refresh = row("threads", "refresh", "alice", current = "alice")
+        val switch = row("threads", "switch", "carol.tw", current = "alice", previous = "alice")
+        // After 停用: the same account again, and another.
+        val again = row("threads", "refresh", "alice")
+        val another = row("threads", "switch", "carol.tw", previous = "alice")
+        val first = row("threads", "first", "alice")
+        for ((row, had) in listOf(refresh to true, switch to true, again to false, another to false, first to false)) {
+            assertEquals(row.kind, had, messages.hadAccount(done(listOf(row), listOf(Recorded("threads", row.kind, row.username, 1)))))
+            assertEquals("${row.kind}, not said", had, messages.hadAccount(done(listOf(row), null)))
+        }
+    }
+
+    @Test
     fun `a first declaration, step 6 whole`() {
         val d = done(listOf(row("threads", "first", "alice")), listOf(Recorded("threads", "first", "alice", 1)))
         val view = messages.done(d, "Threads")

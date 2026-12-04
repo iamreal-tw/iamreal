@@ -764,6 +764,8 @@ export interface DoneRecordRow {
 export interface DoneView {
   /** Hang it comes after your island proof: an account is new or changed, by what the server recorded. */
   hangs: boolean;
+  /** The card declared an account before this record: faces.change in place of the row of faces. */
+  hadAccount: boolean;
   /**
    * How many steps this card proof has, by what the server recorded (confirmSteps is what step 5 said). Everything
    * withdrawn and recorded otherwise than step 5 said: one step more, that says so.
@@ -823,6 +825,13 @@ function recordedHangs(d: Done): boolean {
   const current = new Map(d.expected.map((r) => [r.platform, r.current]));
   return somethingToHang(d.accounts, d.kinds === null ? d.expected : d.kinds.map((k) => ({ ...k, current: current.get(k.platform) ?? null })));
 }
+
+/**
+ * The card declared an account before this record (an update, another account): your island proof has no row of faces then (#1002). By the
+ * card's state as step 5 had it: what the server recorded does not tell an update from the same account again after a withdrawal,
+ * both `refresh` (spec/record-rules.md).
+ */
+const hadAccount = (d: Done): boolean => d.expected.some((r) => r.current !== null);
 
 /**
  * The text suggested for sharing the card's page, on the line above its link: with the
@@ -918,6 +927,7 @@ export function doneView(d: Done, single: string | null = null): DoneView {
   const h = COPY.hang;
   return {
     hangs,
+    hadAccount: hadAccount(d),
     steps: stepsOf(d.accounts, hangs) + (d.accounts.length === 0 && d.mismatches.length > 0 ? 1 : 0),
     withdrawAll,
     card: d.accounts.map((a) => ({ name: single !== null ? null : nameOf(a.platform), account: accountOf(a.platform, a.username), raw: rawOf(a.platform) })),

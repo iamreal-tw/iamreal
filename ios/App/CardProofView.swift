@@ -130,7 +130,11 @@ struct ScreenView: View {
                     display(faces.title, Theme.sizeTitle, Theme.leadingTitle).padding(.top, screen.place == nil ? 0 : 28)
                     FacesView.Card(faces: faces).padding(.top, 20)
                     FacesView.Caption(faces: faces)
-                    FacesView.Row(faces: faces, perform: perform)
+                    if let change = faces.change {
+                        self.button(change, main: false).padding(.top, 20)
+                    } else {
+                        FacesView.Row(faces: faces, perform: perform)
+                    }
                 }
                 if case .kept(let kept) = screen.home {
                     if let finished = kept.finished {

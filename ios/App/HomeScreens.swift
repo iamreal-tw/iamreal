@@ -51,7 +51,7 @@ extension Screens {
         switch outcome(done) {
         case .withdrawn: return nil
         case .unchanged: return .updated
-        case .changed: return done.expected.contains { $0.current != nil } ? .switched : .got
+        case .changed: return hadAccount(done) ? .switched : .got
         }
     }
 

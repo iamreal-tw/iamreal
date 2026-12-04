@@ -281,6 +281,8 @@ struct FacePicker: Equatable {
     /// "選一張卡面" and 看全部 above the row (yours); nil without a list.
     var pick: String?
     var all: Button?
+    /// 換一張卡面 in place of the row (yours), for a card that had an account before (#1002).
+    var change: Button?
     /// In place of the row or the grid: the list could not be had.
     var unavailable: String?
     /// The categories as tabs (page), and which is chosen.
@@ -300,7 +302,7 @@ struct FacePicker: Equatable {
 
     var texts: [String] {
         notes.flatMap(\.texts) + [title] + (caption.map { [$0] } ?? []) + (notChanged.map { [$0] } ?? []) + (pick.map { [$0] } ?? []) + (all.map { [$0.label] } ?? [])
-            + (unavailable.map { [$0] } ?? []) + categories.map(\.label) + tiles.map(\.name) + (above.map { [$0] } ?? [])
+            + (change.map { [$0.label] } ?? []) + (unavailable.map { [$0] } ?? []) + categories.map(\.label) + tiles.flatMap { [$0.name] + ($0.badge.map { [$0] } ?? []) } + (above.map { [$0] } ?? [])
             + failed
     }
 }
@@ -331,7 +333,7 @@ struct FaceTile: Equatable {
     var thumbnail: Data?
     var picked: Bool
     var action: Action
-    /// A small label on the thumbnail; its place is kept, none in this batch (#736, 定了的, 21).
+    /// A small label on the thumbnail: 使用中, on the page of faces (#1001).
     var badge: String? = nil
 }
 
@@ -623,12 +625,14 @@ enum Action: Equatable {
     case answerReminder(open: Bool)
     /// "一週後再提醒我", on step 1 opened from the notification.
     case snoozeReminder
-    /// A face pressed: the one chosen, with a permit; only previewed without one.
+    /// A face pressed: of the row, the one chosen; on the page of faces, only previewed.
     case pickFace(String)
-    /// 看全部, and the home screen's 換一張卡面: the page of faces.
+    /// 看全部, and 換一張卡面: the page of faces.
     case allFaces
     /// A category of the page of faces.
     case faceCategory(String)
+    /// The page of faces' button with a permit, 換成這一張.
+    case chooseFace
     /// The page of faces' button without a permit, 更新島民證明後換上.
     case useFace
     /// 下一步 of 你的島民證明: on, once the server has the face pressed.

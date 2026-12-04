@@ -68,6 +68,54 @@ describe("choosing a face by pressing it", () => {
     assert.deepEqual([c.shown, c.current?.code, c.version], ["a", "a", "v-a"]);
   });
 
+  test("on the page of faces, pressed: only shown, and nothing is sent, not even as the page is left; let go, the card as it was (#1001)", async () => {
+    const { c, asked } = setUp({ has: "a" });
+    await c.load();
+    for (const code of ["b", "c", "d"]) c.preview(code);
+    assert.deepEqual([c.shown, c.previewed, c.settled], ["d", "d", true]);
+    mock.timers.tick(QUIET_MS * 5);
+    c.leaving();
+    assert.equal(await c.settle(), true);
+    assert.equal(asked.length, 0);
+    // The card's own: nothing is previewed.
+    c.preview("a");
+    assert.deepEqual([c.shown, c.previewed], ["a", null]);
+    c.preview("b");
+    c.preview(null);
+    assert.deepEqual([c.shown, c.current?.code, c.version], ["a", "a", "v-first"]);
+  });
+
+  test("on the page of faces, the face previewed used: sent at once, once", async () => {
+    const { c, asked } = setUp({ has: "a" });
+    await c.load();
+    c.preview("b");
+    c.preview("c");
+    assert.equal(c.use(), true);
+    const settled = c.settle();
+    assert.deepEqual([asked.map((x) => x.code), c.shown], [["c"], "c"]);
+    await asked[0]!.answer();
+    assert.equal(await settled, true);
+    assert.deepEqual([c.previewed, c.current?.code, c.version], [null, "c", "v-c"]);
+    mock.timers.tick(QUIET_MS * 2);
+    assert.equal(asked.length, 1);
+  });
+
+  test("on the page of faces, not chosen: the card as it was, and why; the permit over, nothing more is sent", async () => {
+    const { c, asked, told } = setUp({ has: "a" });
+    await c.load();
+    for (const code of ["busy", "permit_expired"]) {
+      c.preview("b");
+      c.use();
+      const settled = c.settle();
+      await asked.at(-1)!.fail(new ServerError(code, 503));
+      assert.equal(await settled, false);
+      assert.deepEqual([c.shown, c.previewed], ["a", null]);
+    }
+    c.preview("b");
+    assert.equal(c.use(), false);
+    assert.deepEqual([asked.length, c.shown, told], [2, "a", [{ code: "busy", requestId: null }, "expired", "expired"]]);
+  });
+
   test("several pressed one after the other: only the last is sent", async () => {
     const { c, asked } = setUp();
     await c.load();

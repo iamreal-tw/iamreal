@@ -801,9 +801,8 @@ async function atHome(what: string, ms = 60_000): Promise<Node> {
  */
 async function homeSaysDone(title: string | undefined, what: string): Promise<void> {
   if (title !== undefined) await waitNode((n) => n.id === "home-finished", `the home screen's headline, ${what}`, 20_000);
-  // The card at rest, after its 640 ms.
+  // The card at rest, after its 640 ms. The screen has just come up, at its top: scrolling there would pull it down to refresh.
   await sleep(1_000);
-  toTop();
   const now = visible();
   const said = now.find((n) => n.id === "home-finished");
   const share = now.find((n) => n.id === "home-finished-share");
@@ -2471,24 +2470,29 @@ function soonAfterTheSubmission(): void {
 /**
  * 你的島民證明, right after the submission (design/copy/card-proof.md, "你的島民證明和卡面"): the card, the row of faces as the
  * server lists them, 看全部, 下一步. A face pressed is the one chosen (#879): the card is shown with it, and it is sent once
- * the presses stop, or by 下一步, once in all. Nothing pressed, nothing is sent.
+ * the presses stop, or by 下一步, once in all. Nothing pressed, nothing is sent. `had`: the card had an account before
+ * (#1002): 換一張卡面 in place of the row, and 完成 where the home screen is next.
  * `wanted`: the face chosen before the card proof (from the page of faces), which the app sends by itself once this screen is
  * there; `chosenBefore`: how many were sent before that card proof.
  * `at`: its number. `then`: what 下一步 leads to, step 6 where an account is new or changed, the home screen otherwise.
  */
-async function facesStep(o: { name: string; at: string; then: "hang" | "home"; pick?: keyof typeof FACES; wanted?: { face: keyof typeof FACES; chosenBefore: number }; viaPage?: keyof typeof FACES; design?: string }): Promise<void> {
+async function facesStep(o: { name: string; at: string; then: "hang" | "home"; pick?: keyof typeof FACES; wanted?: { face: keyof typeof FACES; chosenBefore: number }; viaPage?: keyof typeof FACES; had?: boolean; design?: string }): Promise<void> {
   console.log(`\n你的島民證明 (${o.name})`);
   await waitText(say("faces.title"), "你的島民證明", 20_000);
-  await waitNode((n) => n.id === `face-${FACES.light.code}`, "the row of faces", 20_000);
+  if (o.had) await waitText(say("faces.change"), "換一張卡面", 20_000);
+  else await waitNode((n) => n.id === `face-${FACES.light.code}`, "the row of faces", 20_000);
+  const next = say(o.had && o.then === "home" ? "common.done" : "common.next");
   if (slow) soonAfterTheSubmission();
   let before = faceRequests();
   {
     shot(`step-6-faces-${o.name}`);
     if (o.design !== undefined) await designShot(o.design);
     const s = wholeScreen();
-    shows(s, "你的島民證明", [o.at, say("faces.title"), say("faces.pick"), say("faces.all"), say("common.next")]);
+    const choosing = [say("faces.pick"), say("faces.all")];
+    shows(s, "你的島民證明", [o.at, say("faces.title"), ...(o.had ? [say("faces.change")] : choosing), next]);
     const row = faceTiles();
-    check(JSON.stringify(row.map((n) => n.description)) === JSON.stringify([FACES.dark.name, FACES.light.name]), `你的島民證明: the row in the server's order, each face read as its name: ${JSON.stringify(row.map((n) => n.description))}`);
+    if (o.had) check(row.length === 0 && !choosing.some((x) => s.includes(x)), "你的島民證明 of a card that had an account: no row of faces, no 看全部");
+    else check(JSON.stringify(row.map((n) => n.description)) === JSON.stringify([FACES.dark.name, FACES.light.name]), `你的島民證明: the row in the server's order, each face read as its name: ${JSON.stringify(row.map((n) => n.description))}`);
     check(![say("common.back"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "你的島民證明: no 上一步, nothing of step 6 yet");
     if (o.wanted !== undefined) {
       const { face, chosenBefore } = o.wanted;
@@ -2510,44 +2514,54 @@ async function facesStep(o: { name: string; at: string; then: "hang" | "home"; p
     check(faceRequests().previews === row, `你的島民證明: the server drew the row's faces before one was pressed, and nothing more once it was (face-preview: ${faceRequests().previews})`);
   }
   if (o.viaPage !== undefined) {
-    // 看全部, with the permit of the card proof just done: a face pressed is chosen, and 選好了 goes back to 你的島民證明.
+    // 換一張卡面, with the permit of the card proof just done: a face pressed is only previewed, 上一步 goes back without it, and 換成這一張 with it (#1001).
     const f = FACES[o.viaPage];
-    emulator.tap(find((n) => n.id === "faces-all", "看全部"));
-    await waitText(say("faces.back"), "the page of faces, with a permit", 20_000);
+    press(say("faces.change"));
+    await waitText(say("faces.use"), "the page of faces, with a permit", 20_000);
     {
       shot(`faces-page-${o.name}`);
       const s = wholeScreen();
       check(!s.includes(say("faces.page_title")), "the page of faces: no title (#900, 5)");
       check(categoryTabs().some((n) => n.description === f.categoryName), `the page of faces with a permit: the category ${f.categoryName}`);
-      check(!s.includes(say("app_faces.use_after_check")), "the page of faces with a permit: 選好了, no card proof asked for");
+      check(!s.includes(say("app_faces.use_after_check")), "the page of faces with a permit: 換成這一張, no card proof asked for");
+      shows(s, "the page of faces", [say("common.back")]);
+      check(!(await useButton()).enabled, "the page of faces: nothing previewed, 換成這一張 cannot be pressed");
     }
     emulator.tap(find((n) => n.id === `faces-category-${f.category}`, `the category ${f.category}`));
     emulator.tap(await waitNode((n) => n.id === `face-${f.code}`, `the face ${f.code}`));
+    await waitText(faceLine(f.name), "the line of the face previewed", 20_000);
+    // Longer than the row waits for another press (ui/Model.kt, QUIET_MS).
+    await sleep(5_000);
+    press(say("common.back"));
+    await waitText(say("faces.change"), "你的島民證明 again, after 上一步", 20_000);
+    check(faceRequests().chosen === before.chosen && !wholeScreen().includes(faceLine(f.name)), "a face previewed and 上一步: nothing was sent, and the card is as it was");
+    press(say("faces.change"));
+    await waitText(say("faces.use"), "the page of faces again", 20_000);
+    emulator.tap(find((n) => n.id === `faces-category-${f.category}`, `the category ${f.category}`));
+    emulator.tap(await waitNode((n) => n.id === `face-${f.code}`, `the face ${f.code}`));
     await waitText(faceLine(f.name), "the line of the face picked", 20_000);
-    press(say("faces.back"));
-    await waitText(say("faces.pick"), "你的島民證明 again, after 選好了", 20_000);
-    check(wholeScreen().includes(faceLine(f.name)), `你的島民證明 after 選好了: the card is ${f.name}`);
-    // Nothing else pressed: sent once the presses stopped (ui/Model.kt, QUIET_MS).
-    await waitUntil(() => faceRequests().chosen > before.chosen, 10_000);
-    await sleep(3_000);
+    press(say("faces.use"));
+    await waitText(say("faces.change"), "你的島民證明 again, after 換成這一張", 20_000);
+    check(wholeScreen().includes(faceLine(f.name)), `你的島民證明 after 換成這一張: the card is ${f.name}`);
     const sent = faceRequests().chosen - before.chosen;
-    check(sent === 1 + (o.pick === undefined ? 0 : 1), `the face pressed was chosen on its own, once (${sent})`);
+    check(sent === 1, `換成這一張 chose the face, once (${sent})`);
   }
   const beforeNext = faceRequests();
-  press(say("common.next"));
+  press(next);
   const left = await waitUntil(() => {
     const now = visible();
     return o.then === "home" ? now.some(atHomeButton) : textsOf(now).includes(step(6)) && !textsOf(now).includes(say("faces.title"));
   }, 20_000);
-  check(left, `下一步 left 你的島民證明 for ${o.then === "home" ? "the home screen" : "step 6"}: ${JSON.stringify(textsOf(visible()))}`);
-  if (o.viaPage !== undefined) check(faceRequests().chosen === beforeNext.chosen, "下一步 after 選好了: nothing more is chosen");
+  check(left, `${next} left 你的島民證明 for ${o.then === "home" ? "the home screen" : "step 6"}: ${JSON.stringify(textsOf(visible()))}`);
+  if (o.viaPage !== undefined) check(faceRequests().chosen === beforeNext.chosen, `${next} after 換成這一張: nothing more is chosen`);
   const after = faceRequests();
-  check(after.chosen === before.chosen + (o.pick === undefined ? 0 : 1) + (o.viaPage === undefined ? 0 : 1), o.pick === undefined ? "你的島民證明: nothing pressed, 下一步 chooses nothing" : `你的島民證明: 下一步 chose the face, once (${after.chosen - before.chosen})`);
+  if (o.had && o.viaPage === undefined) check(after.previews === before.previews, `你的島民證明 of a card that had an account: no face was drawn for a row (${after.previews - before.previews})`);
+  check(after.chosen === before.chosen + (o.pick === undefined ? 0 : 1) + (o.viaPage === undefined ? 0 : 1), o.pick === undefined ? `你的島民證明: no face of the row pressed, ${next} chooses nothing` : `你的島民證明: 下一步 chose the face, once (${after.chosen - before.chosen})`);
 }
 
 /**
  * 換一張卡面 of the home screen (#736, 定了的, 21 to 23; #900, #902). The app started again, with the permit the phone kept:
- * a face pressed, 選好了, and the server has it, of a request with the permit and the face alone; no card is held to the
+ * a face pressed, 換成這一張, and the server has it, of a request with the permit and the face alone; no card is held to the
  * phone and no PIN typed. Three months on by the phone's clock, the permit is deleted and the page is the one without a
  * permit: it asks card-page once for the day's records; a face is previewed without the card; 更新島民證明後換上 is
  * 更新島民證明 without step 4, and the face is the card's right after it, on 你的島民證明. The permit of before that record,
@@ -2561,6 +2575,9 @@ async function facesFromHome(shortId: string): Promise<void> {
   const records = (): number => asked.get("POST /api/v1/records") ?? 0;
   const designPage = async (file: string): Promise<void> => {
     if (DESIGN_SCREENS === undefined) return;
+    // The first category: the card's own face is there too, with 使用中.
+    emulator.tap(categoryTabs()[0]!);
+    await sleep(1_000);
     // As tall as a phone's screen: the page fills the screen, and its button stands at the bottom.
     // Two more than that: sips does not crop to the very edge of a picture.
     await designSize(STATUS_BAR + 844 + 2);
@@ -2579,13 +2596,12 @@ async function facesFromHome(shortId: string): Promise<void> {
     const before = pages();
     const sent = faceChoices.length;
     press(app("home.faces"));
-    await waitText(say("faces.back"), "the page of faces, with the permit the phone kept", 20_000);
+    await waitText(say("faces.use"), "the page of faces, with the permit the phone kept", 20_000);
     await waitNode((n) => n.id.startsWith("face-"), "the faces of the first category", 20_000);
     if (first) {
       shot("faces-page-kept-permit");
-      await designPage("app-faces-phone.png");
       const s = wholeScreen();
-      check(![say("faces.page_title"), say("app_faces.use_after_check"), say("app_faces.daily_limit", { count: 3 })].some((x) => s.includes(x)), "the page of faces with the kept permit: 選好了 only, no title, nothing of an update");
+      check(![say("faces.page_title"), say("app_faces.use_after_check"), say("app_faces.daily_limit", { count: 3 })].some((x) => s.includes(x)), "the page of faces with the kept permit: 換成這一張, no title, nothing of an update");
       await sleep(1_000);
       check(pages() === before, `with a permit, the day's records are not asked for (${pages() - before})`);
       first = false;
@@ -2593,9 +2609,10 @@ async function facesFromHome(shortId: string): Promise<void> {
     emulator.tap(await waitNode((n) => n.id === `faces-category-${f.category}`, `the category ${f.category}`));
     emulator.tap(await waitNode((n) => n.id === `face-${f.code}`, `the face ${f.code}`));
     await waitText(faceLine(f.name), "the line of the face picked", 20_000);
-    press(say("faces.back"));
+    if (f === FACES.light) await designPage("app-faces-phone.png");
+    press(say("faces.use"));
     await atHome("the home screen, the server having the face", 20_000);
-    check(JSON.stringify(faceChoices.slice(sent)) === JSON.stringify([["face", "face_permit"]]), `選好了 chose the face once, with the permit and the face alone: ${JSON.stringify(faceChoices.slice(sent))}`);
+    check(JSON.stringify(faceChoices.slice(sent)) === JSON.stringify([["face", "face_permit"]]), `換成這一張 chose the face once, with the permit and the face alone: ${JSON.stringify(faceChoices.slice(sent))}`);
     check((await toBackend("GET", `/p/${shortId}`)).text.includes(f.name), `the card's page, /p/${shortId}, names the face ${f.name}`);
     check(emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${f.code}<`) && keptPermit()?.text === earlier.text, "the phone keeps the face chosen, and the permit for another");
   }
@@ -2628,10 +2645,9 @@ async function facesFromHome(shortId: string): Promise<void> {
   await waitNode((n) => n.id.startsWith("face-"), "the faces of the first category", 20_000);
   {
     shot("faces-page-home");
-    await designPage("app-faces-update-phone.png");
     const s = wholeScreen();
-    shows(s, "the page of faces from the home screen", [say("app_faces.use_after_check")]);
-    check(!s.includes(say("faces.back")) && !s.includes(app("settings.open")) && !s.includes(say("faces.page_title")), "the page of faces without a permit: no 選好了, no 設定, no title");
+    shows(s, "the page of faces from the home screen", [say("common.back"), say("app_faces.use_after_check")]);
+    check(!s.includes(say("faces.use")) && !s.includes(app("settings.open")) && !s.includes(say("faces.page_title")), "the page of faces without a permit: no 換成這一張, no 設定, no title");
     // Which categories there are, and their order, is the server's to say (docs/api/card-proof.md, `faces`): as it answers.
     const listed = (JSON.parse((await toBackend("GET", "/api/v1/faces")).text) as { categories: { name: string }[] }).categories.map((c) => c.name);
     const tabs = categoryTabs().map((n) => n.description);
@@ -2642,6 +2658,7 @@ async function facesFromHome(shortId: string): Promise<void> {
   emulator.tap(find((n) => n.id === `faces-category-${FACES.light.category}`, "the second category"));
   emulator.tap(await waitNode((n) => n.id === `face-${FACES.light.code}`, `the face ${FACES.light.code}`));
   await waitText(faceLine(FACES.light.name), "the line of the face picked", 20_000);
+  await designPage("app-faces-update-phone.png");
   const chosenBefore = faceRequests().chosen;
   // The system's back: the home screen; nothing chosen.
   emulator.shell("input keyevent KEYCODE_BACK");
@@ -2666,7 +2683,7 @@ async function facesFromHome(shortId: string): Promise<void> {
     after: "faces",
     date: today,
   });
-  await facesStep({ name: "face", at: step(5, 5), then: "home", wanted: { face: "light", chosenBefore } });
+  await facesStep({ name: "face", at: step(5, 5), then: "home", had: true, wanted: { face: "light", chosenBefore } });
   check(faceRequests().chosen === chosenBefore + 1, `the face picked before the card proof was chosen right after it, once (${faceRequests().chosen - chosenBefore})`);
   // The card's page draws the face, and the home screen keeps its new link.
   const page = (await toBackend("GET", `/p/${shortId}`)).text;
@@ -2682,7 +2699,7 @@ async function facesFromHome(shortId: string): Promise<void> {
   await backHome();
 
   // A phone that did not do that update still keeps the permit of before it, which the record ended: put in the place of the
-  // one kept (with adb's root). A face pressed, 選好了: the server refuses it, the permit is deleted, and the page offers the
+  // one kept (with adb's root). A face pressed, 換成這一張: the server refuses it, the permit is deleted, and the page offers the
   // update with the face as its preview, saying nothing went wrong. Three records today: the page says so before a card is
   // read, and its button cannot be pressed.
   const newer = keptPermit();
@@ -2693,18 +2710,18 @@ async function facesFromHome(shortId: string): Promise<void> {
   await startAgain();
   const sent = faceChoices.length;
   press(app("home.faces"));
-  await waitText(say("faces.back"), "the page of faces, with the earlier permit", 20_000);
+  await waitText(say("faces.use"), "the page of faces, with the earlier permit", 20_000);
   before = pages();
   emulator.tap(await waitNode((n) => n.id === `face-${FACES.dark.code}`, `the face ${FACES.dark.code}`));
   await waitText(faceLine(FACES.dark.name), "the line of the face picked", 20_000);
-  press(say("faces.back"));
+  press(say("faces.use"));
   const limit = say("app_faces.daily_limit", { count: 3 });
   await waitText(limit, "the page of faces, the permit refused and the card at the day's limit", 20_000);
   shot("faces-page-limit");
   {
     const s = wholeScreen();
     shows(s, "the page of faces, the permit refused,", [say("app_faces.use_after_check"), faceLine(FACES.dark.name)]);
-    check(![say("faces.back"), say("faces.expired"), say("app_faces.not_changed")].some((x) => s.includes(x)), "the permit refused: the update is offered, and nothing says an error");
+    check(![say("faces.use"), say("faces.expired"), say("app_faces.not_changed")].some((x) => s.includes(x)), "the permit refused: the update is offered, and nothing says an error");
   }
   check(faceChoices.length === sent + 1 && keptPermit() === undefined, "the server refused the permit of before the last record, once, and the phone deleted it");
   check(emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${FACES.light.code}<`), "the card is as it was");
@@ -3466,7 +3483,7 @@ try {
     date: today,
   });
   check(again === shortId, "the same card has the same short ID");
-  await facesStep({ name: "again", at: step(4, 4), then: "home" });
+  await facesStep({ name: "again", at: step(4, 4), then: "home", had: true, design: "card-proof-app-6-updated-phone.png" });
   await homeSaysDone(app("home.finished_updated"), "更新島民證明");
   check(storedDay() === weeksAfter(today, 12), `the card proof set the reminder again, 12 weeks on: ${storedDay()}`);
   await facesFromHome(shortId);
@@ -3495,7 +3512,7 @@ try {
     newImage: true,
     date: tomorrow,
   });
-  await facesStep({ name: "other-phone", at: step(5, 5), then: "home" });
+  await facesStep({ name: "other-phone", at: step(5, 5), then: "home", had: true });
   await homeSaysDone(app("home.finished_updated"), "updated on a phone that kept nothing");
   check(cardTold(HANDLE.alice).test((await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000)).description), "the phone keeps the island proof of the card from now on");
   check(storedDay() === weeksAfter(tomorrow, 12), `the card proof set the reminder again, from its day: ${storedDay()}`);
@@ -3532,7 +3549,7 @@ try {
     date: tomorrow,
   });
   check(!dropNextChallenge && challengesAsked - challengesBefore === 2, `step 2: the challenge that got no answer was asked for once more, and the card proof went on (${challengesAsked - challengesBefore} requests)`);
-  await facesStep({ name: "switch", at: step(5), then: "hang", viaPage: "dark" });
+  await facesStep({ name: "switch", at: step(5), then: "hang", had: true, viaPage: "dark" });
   // Another account: step 6 as the first time.
   await hangStep({ name: "switch", shortId: switched, account: HANDLE.bob });
   press(say("common.done"));

@@ -1,7 +1,8 @@
-// Choosing a face by pressing it (design/copy/card-proof.md, the section on
-// your island proof and the faces; #879). Pressing one is choosing it: the
-// screen shows it at once, and `card-face` is sent on its own. Nothing here
-// draws or waits for an image.
+// Choosing a face (design/copy/card-proof.md, the section on your island proof
+// and the faces). In the row of your island proof, pressing one is choosing it
+// (#879): the screen shows it at once, and `card-face` is sent on its own. On
+// the page of faces, pressing one only previews it, and nothing is sent until
+// `use` (#1001). Nothing here draws or waits for an image.
 //
 //   - Only the face the presses stop at is sent: a press waits QUIET_MS for
 //     another one. One request at a time; a face pressed while one is on its
@@ -47,6 +48,8 @@ export class FaceChoosing {
   version: string | null;
   /** The face pressed that the server does not have yet; null when there is none. */
   picked: string | null = null;
+  /** The face only previewed, on the page of faces, other than the card's; null when there is none. */
+  previewed: string | null = null;
   /** What the screen shows changed. The screen that is up sets it, and `notChosen`. */
   changed: () => void = () => undefined;
   notChosen: (why: NotChosen) => void = () => undefined;
@@ -75,7 +78,7 @@ export class FaceChoosing {
 
   /** The code of the face to show: the one pressed, or the card's; null for the one the server draws itself. */
   get shown(): string | null {
-    return this.picked ?? this.current?.code ?? null;
+    return this.previewed ?? this.picked ?? this.current?.code ?? null;
   }
 
   /** A face pressed is not the card's yet. */
@@ -98,6 +101,22 @@ export class FaceChoosing {
       this.wait();
     }
     this.changed();
+  }
+
+  /** On the page of faces, the face `code` pressed: only shown. The card's own, or null (the page is left): the card as it is. */
+  preview(code: string | null): void {
+    this.previewed = code === this.current?.code ? null : code;
+    this.changed();
+  }
+
+  /** The page's button: the face previewed is the one chosen, to be sent (`settle`). False when the permit is over: `notChosen` was told. */
+  use(): boolean {
+    const code = this.previewed;
+    this.previewed = null;
+    if (this.permit === null) this.fail("expired");
+    else this.picked = code;
+    this.changed();
+    return this.permit !== null;
   }
 
   /** Sends what is left to send, at once, and waits until the server has the face shown. False when it did not become the card's: `notChosen` was told why. */
