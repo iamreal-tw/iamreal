@@ -300,6 +300,8 @@ struct FacePicker: Equatable {
     var category: Int?
     /// The faces of the row, or of the category chosen.
     var tiles: [FaceTile]
+    /// The faces of every category, in the order of the tabs: the pages slid between (page).
+    var pages: [[FaceTile]] = []
     /// Above the button at the bottom: what pressing it takes, or why it cannot be pressed today.
     var above: String?
     /// `above` says why it goes no further (drawn on --stop), not what pressing the button takes.

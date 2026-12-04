@@ -188,12 +188,7 @@ struct ScreenView: View {
             // The card gets smaller only on a phone that would not leave the list its least height.
             .layoutPriority(1)
             Divider().overlay(Theme.line.color)
-            ScrollView {
-                FacesView.Grid(faces: faces, perform: perform)
-                    .padding(.horizontal, Theme.gutter.value)
-                    .padding(.vertical, 8)
-            }
-            .frame(minHeight: 150)
+            FacesView.Pages(faces: faces, perform: perform).frame(minHeight: 150)
             Divider().overlay(Theme.line.color)
             VStack(alignment: .leading, spacing: 0) {
                 if !faces.failed.isEmpty {

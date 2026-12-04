@@ -91,7 +91,9 @@ extension Screens {
     private func facePage(_ state: FaceState) -> FacePicker {
         let categories = state.list?.categories ?? []
         let chosen = categories.firstIndex { $0.code == state.category } ?? (categories.isEmpty ? nil : 0)
+        let pages = categories.map { self.picker(.page, state, codes: $0.faces).tiles }
         var picker = picker(.page, state, codes: chosen.map { categories[$0].faces } ?? [])
+        picker.pages = pages
         picker.categories = categories.map { Button(label: $0.name, action: .faceCategory($0.code)) }
         picker.category = chosen
         return picker

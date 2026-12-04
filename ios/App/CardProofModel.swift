@@ -1725,7 +1725,9 @@ final class CardProofModel: ObservableObject {
     /// The faces on the screen, or that will be when the list is here: their thumbnails before any other.
     private func showFaces() {
         guard let list = pictures.list else { return }
-        pictures.show((list.categories.first { $0.code == faceCategory } ?? list.categories.first)?.faces ?? [])
+        let at = list.categories.firstIndex { $0.code == faceCategory } ?? 0
+        // Those beside it after it: they come into sight as the list is slid.
+        pictures.show([at, at + 1, at - 1].filter(list.categories.indices.contains).flatMap { list.categories[$0].faces })
     }
 
     /// Whether the screens of faces are up.

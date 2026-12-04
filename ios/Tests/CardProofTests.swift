@@ -143,6 +143,21 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(asked.submitted.count, 1)
         for _ in 0..<100 where model.screen.faces?.tiles.count ?? 0 < 2 || model.screen.faces?.image == nil { try await Task.sleep(nanoseconds: 50_000_000) }
         await Snapshot.save(model, as: "get-5-face")
+        // Slid to the next category: the tab follows, and the card stays; pressed, the tab brings its page.
+        let shown = model.screen.faces?.image
+        let pages = try XCTUnwrap(Snapshot.pages)
+        XCTAssertEqual(pages.contentSize.width, pages.bounds.width * CGFloat(model.screen.faces?.categories.count ?? 0), accuracy: 1)
+        pages.setContentOffset(CGPoint(x: pages.bounds.width * 0.4, y: 0), animated: false)
+        Snapshot.again("get-5-face-sliding")
+        pages.setContentOffset(CGPoint(x: pages.bounds.width, y: 0), animated: true)
+        for _ in 0..<40 where model.screen.faces?.category != 1 { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(model.screen.faces?.category, 1)
+        XCTAssertEqual(model.screen.faces?.image, shown)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        Snapshot.again("get-5-face-slid")
+        try await press(try XCTUnwrap(model.screen.faces?.categories.first?.label), in: model)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(Snapshot.pages?.contentOffset.x ?? -1, 0, accuracy: 1)
         // Another face is only previewed, until the button.
         let asksBefore = facesAsked.filter { $0.hasPrefix("card-face") }.count
         try await press("測試卡面乙", in: model)

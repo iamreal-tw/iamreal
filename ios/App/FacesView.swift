@@ -191,6 +191,7 @@ enum FacesView {
         var perform: (Action) -> Void
 
         var body: some View {
+            ScrollViewReader { scroller in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(Array(faces.categories.enumerated()), id: \.offset) { index, category in
@@ -209,9 +210,15 @@ enum FacesView {
                                 .contentShape(Rectangle())
                         }
                         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+                        .id(index)
                     }
                 }
                 .padding(.horizontal, 2)
+            }
+            // Chosen by sliding the list, it may be out of sight.
+            .onChange(of: faces.category) { category in
+                if let category { scroller.scrollTo(category, anchor: .center) }
+            }
             }
             // Room for the line around the first, which the scroll view would cut.
             .padding(.horizontal, -2)
@@ -221,9 +228,38 @@ enum FacesView {
         static let height: CGFloat = 34
     }
 
-    /// The page's faces of the category chosen, two to a line.
+    /// The categories side by side, a page each, as the system slides pages: to the next one, not round from the last to the first.
+    struct Pages: View {
+        let faces: FacePicker
+        var perform: (Action) -> Void
+
+        var body: some View {
+            if faces.pages.isEmpty {
+                page(faces.tiles)
+            } else {
+                TabView(selection: Binding(
+                    get: { faces.category ?? 0 },
+                    set: { if $0 != faces.category, faces.categories.indices.contains($0) { perform(faces.categories[$0].action) } }
+                )) {
+                    ForEach(Array(faces.pages.enumerated()), id: \.offset) { index, tiles in page(tiles).tag(index) }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+            }
+        }
+
+        private func page(_ tiles: [FaceTile]) -> some View {
+            ScrollView {
+                Grid(faces: faces, tiles: tiles, perform: perform)
+                    .padding(.horizontal, Theme.gutter.value)
+                    .padding(.vertical, 8)
+            }
+        }
+    }
+
+    /// The faces of a category, two to a line.
     struct Grid: View {
         let faces: FacePicker
+        let tiles: [FaceTile]
         var perform: (Action) -> Void
 
         var body: some View {
@@ -232,7 +268,7 @@ enum FacesView {
                     Text(unavailable).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
                 }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 12) {
-                    ForEach(faces.tiles, id: \.code) { tile in Tile(tile: tile, perform: perform) }
+                    ForEach(tiles, id: \.code) { tile in Tile(tile: tile, perform: perform) }
                 }
             }
         }
