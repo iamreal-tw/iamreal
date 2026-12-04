@@ -1171,6 +1171,8 @@ async function cardProof(p: Proof): Promise<string> {
     answerState!();
   } else await tap();
   if (p.turnedAway) await turnedAwayAtCardState(read, say("confirm.title"));
+  // Counted once the card has signed, which is when its state is asked for: a PIN handed over twice is seen too.
+  await waitUntil(() => (asked.get("POST /api/v1/card-state") ?? 0) > statesBefore, 120_000);
   check(pinsHanded === handedBefore + 1, "the PIN was handed to the card once");
 
   // The accounts as the card has them, when what the list the card signed does is not what was pressed.
