@@ -105,7 +105,9 @@ private fun FacesCard(m: Model, s: FacesState) {
         }
     }
     // Drawn for a face picked, the image has the card as large as the day of its last card proof has it.
-    KeptCard(m.copy, account(m), s.shown, told, "faces-card", whole = stale)
+    val png = s.shown
+    val picture = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+    KeptCard(m.copy, account(m), picture, told, "faces-card", whole = stale)
 }
 
 /**

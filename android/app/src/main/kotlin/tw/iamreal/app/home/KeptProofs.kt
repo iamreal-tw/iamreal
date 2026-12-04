@@ -95,6 +95,10 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             return imageBytes
         }
 
+    /** [image], when it is the card's as it is now: not the one of before the last card proof, or of the face before. */
+    val imageNow: ByteArray?
+        @Synchronized get() = kept?.cardImageVersion?.let { version -> image.takeIf { imageVersion == version } }
+
     /** The permit as the storage has it, whatever the time. */
     private var keptPermit: KeptPermit? = readPermit(storage.read())
 
@@ -210,15 +214,16 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
      * without an answer that can be used. [imageCame]: the image is here, the page may not be.
      */
     fun afterCardProof(imageCame: () -> Unit = {}): Refreshed {
-        val asked = kept?.cardImageVersion
+        val (asked, at) = synchronized(this) { kept?.cardImageVersion to generation }
         val image = thread(name = "card image") {
             fillImage()
             imageCame()
         }
         val said = readPage()
         image.join()
-        // Another version by then: that one's. One that did not come is not asked for again at once.
-        if (kept?.cardImageVersion != asked) fillImage()
+        // The server said another version: that one's. One that did not come is not asked for again at once, and the one of a
+        // face chosen meanwhile is asked for by whoever chose it ([chose]).
+        if (synchronized(this) { generation == at && kept?.cardImageVersion != asked }) fillImage()
         return said
     }
 

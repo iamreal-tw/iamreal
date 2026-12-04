@@ -1,7 +1,6 @@
 package tw.iamreal.app.ui
 
 import android.animation.ValueAnimator
-import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -41,7 +40,6 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -190,12 +188,12 @@ internal fun Modifier.comesUp(words: CardLanding.Words, landing: Landing): Modif
 
 /** The card on its way down, over [Landing.place]; nothing once it is there. */
 @Composable
-internal fun LandingCard(c: Copy, account: String, image: ByteArray?, landing: Landing) {
+internal fun LandingCard(c: Copy, account: String, picture: ImageBitmap?, landing: Landing) {
     val place = landing.place ?: return
     if (!landing.comesDown) return
     val density = LocalDensity.current
     Box(Modifier.offset { IntOffset(place.left.roundToInt(), place.top.roundToInt()) }.width(with(density) { place.width.toDp() }).clearAndSetSemantics {}) {
-        CardPicture(c, account, image) { landing.frame }
+        CardPicture(c, account, picture) { landing.frame }
     }
 }
 
@@ -206,13 +204,12 @@ internal val CARD_IN_IMAGE = Rect(158f, 36f, 1042f, 594f)
 internal const val CARD_CORNER = 0.042f
 
 /**
- * The card of the server's [image], cut out at its edges: as wide as it is given, without the white the image has around it, with
+ * The card of the server's image ([picture]), cut out at its edges: as wide as it is given, without the white the image has around it, with
  * shadows of its own, from that of a card held above the table to that of one lying on it. Until there is an image, its
  * [account] (without the @) under the mark.
  */
 @Composable
-internal fun CardPicture(c: Copy, account: String, image: ByteArray?, frame: () -> CardLanding.Frame = { CardLanding.Frame() }) {
-    val bitmap = remember(image) { image?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
+internal fun CardPicture(c: Copy, account: String, picture: ImageBitmap?, frame: () -> CardLanding.Frame = { CardLanding.Frame() }) {
     val shape = Modifier.fillMaxWidth().aspectRatio(CARD_IN_IMAGE.width / CARD_IN_IMAGE.height).graphicsLayer {
         val f = frame()
         translationY = -f.above * size.height
@@ -223,7 +220,7 @@ internal fun CardPicture(c: Copy, account: String, image: ByteArray?, frame: () 
         // The shadow is outside the card: not cut off while the card is not wholly seen.
         compositingStrategy = CompositingStrategy.ModulateAlpha
     }
-    if (bitmap != null) return Canvas(shape) { drawCard(bitmap, frame()) }
+    if (picture != null) return Canvas(shape) { drawCard(picture, frame()) }
     Column(
         shape.background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).border(1.dp, Colours.line, RoundedCornerShape(Type.radiusPanel)).padding(20.dp),
         verticalArrangement = Arrangement.SpaceBetween,
