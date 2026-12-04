@@ -4,30 +4,62 @@
 /** The largest form read, in bytes: three fields, the link the longest. */
 const MAX_FORM_BYTES = 4096;
 
-/**
- * The form a page sent, or null if it is too large or not a form. No more
- * than MAX_FORM_BYTES and one byte are read of a body, whatever length it
- * says it has or says nothing of.
- */
-export async function formOf(request: Request): Promise<URLSearchParams | null> {
-  if (!(request.headers.get("Content-Type") ?? "").toLowerCase().startsWith("application/x-www-form-urlencoded")) return null;
+/** Room for what a form with a file says besides the file: its own lines. */
+const FILE_FORM_BYTES = 4096;
+
+/** A request's body, or null if it is larger than `most`: no more than that and one piece as it came are read of it, whatever length it says it has or says nothing of. */
+async function bodyUpTo(request: Request, most: number): Promise<Uint8Array<ArrayBuffer> | null> {
   const declared = request.headers.get("Content-Length");
-  if (declared !== null && !(Number(declared) <= MAX_FORM_BYTES)) return null;
-  if (request.body === null) return new URLSearchParams();
+  if (declared !== null && !(Number(declared) <= most)) return null;
+  if (request.body === null) return new Uint8Array();
   const reader = request.body.getReader();
-  const read = new Uint8Array(MAX_FORM_BYTES + 1);
+  const pieces: Uint8Array[] = [];
   let length = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (length + value.length > MAX_FORM_BYTES) {
+    length += value.length;
+    if (length > most) {
       await reader.cancel();
       return null;
     }
-    read.set(value, length);
-    length += value.length;
+    pieces.push(value);
   }
-  return new URLSearchParams(new TextDecoder().decode(read.subarray(0, length)));
+  const body = new Uint8Array(length);
+  let at = 0;
+  for (const piece of pieces) {
+    body.set(piece, at);
+    at += piece.length;
+  }
+  return body;
+}
+
+const isOf = (request: Request, type: string): boolean => (request.headers.get("Content-Type") ?? "").toLowerCase().startsWith(type);
+
+/** The form a page sent, or null if it is too large or not a form. */
+export async function formOf(request: Request): Promise<URLSearchParams | null> {
+  if (!isOf(request, "application/x-www-form-urlencoded")) return null;
+  const body = await bodyUpTo(request, MAX_FORM_BYTES);
+  return body === null ? null : new URLSearchParams(new TextDecoder().decode(body));
+}
+
+/**
+ * The file `name` of the form a page sent, `most` bytes at the most;
+ * `no_file` when none was chosen, `too_large` for a larger one, and null for
+ * what is not such a form.
+ */
+export async function fileOf(request: Request, name: string, most: number): Promise<Uint8Array | "no_file" | "too_large" | null> {
+  if (!isOf(request, "multipart/form-data")) return null;
+  const body = await bodyUpTo(request, most + FILE_FORM_BYTES);
+  if (body === null) return "too_large";
+  let file: unknown;
+  try {
+    file = (await new Response(body, { headers: { "Content-Type": request.headers.get("Content-Type")! } }).formData()).get(name);
+  } catch {
+    return null;
+  }
+  if (file === null || typeof file === "string" || (file as Blob).size === 0) return "no_file";
+  return (file as Blob).size > most ? "too_large" : new Uint8Array(await (file as Blob).arrayBuffer());
 }
 
 /** An email as the studio takes one: a name, an @ and a domain of two labels or more, 254 characters at most, nothing a header or a line of a mail could be broken with. */

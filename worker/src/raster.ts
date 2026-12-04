@@ -552,9 +552,9 @@ async function encodePng(width: number, height: number, pixels: Uint8Array, kind
   return out;
 }
 
-/** The canvas as a PNG: 8-bit RGB (encodePng). */
-export async function png(canvas: Canvas): Promise<Uint8Array> {
-  return encodePng(canvas.width, canvas.height, canvas.rgb, "rgb");
+/** A picture, a canvas among them, as a PNG: 8-bit RGB (encodePng), with nothing in the file but its size and its pixels. */
+export async function png(picture: Pixels): Promise<Uint8Array> {
+  return encodePng(picture.width, picture.height, picture.rgb, "rgb");
 }
 
 /** A layer as a PNG with transparency: 8-bit RGBA, sRGB, printed at `dpi` (encodePng). */

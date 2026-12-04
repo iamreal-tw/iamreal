@@ -24,8 +24,8 @@ export type Problem = keyof typeof PROBLEMS;
 
 const NOTHING = new Html("");
 
-/** A whole page: the bar on top, then `body`. */
-function page(setting: StudioSetting, title: string, body: Html): string {
+/** A whole page: the bar on top, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
+export function page(setting: StudioSetting, title: string, body: Html): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -123,13 +123,8 @@ ${carried}
   );
 }
 
-/** The designer's own page (`/`): the account as it was signed up, and for a pending one that it waits (design/copy/studio.md, "等待核准", "核准之後"). */
-export function accountPage(setting: StudioSetting, account: Account): string {
-  return page(
-    setting,
-    account.state === "pending" ? "等待核准" : "設計師後台",
-    html`${account.state === "pending" ? new Html("<p>已經收到你的申請。核准之後會寄信給你。</p>") : NOTHING}
-<dl>
+/** An account as it was signed up, and the button that logs out. */
+export const accountPart = (account: Account): Html => html`<dl>
 <dt>Email</dt>
 <dd>${account.email}</dd>
 <dt>署名</dt>
@@ -139,8 +134,12 @@ export function accountPage(setting: StudioSetting, account: Account): string {
 </dl>
 <form method="post" action="/logout">
 <button type="submit" class="quiet">登出</button>
-</form>`,
-  );
+</form>`;
+
+/** The designer's own page (`/`) while the account waits (design/copy/studio.md, "等待核准"). Once it is approved, work-pages.ts has it. */
+export function pendingPage(setting: StudioSetting, account: Account): string {
+  return page(setting, "等待核准", html`<p>已經收到你的申請。核准之後會寄信給你。</p>
+${accountPart(account)}`);
 }
 
 /** The page of too many requests (design/copy/studio.md, "請求太多"). */
