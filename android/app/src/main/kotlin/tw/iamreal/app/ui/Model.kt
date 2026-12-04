@@ -130,9 +130,19 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
      * field was drawn stands for itself. What is not a mark is taken as it is, also what no card takes: without it the rest would
      * be another PIN, and the card would count it wrong. Where it cannot be told which characters are left, the PIN is one no card takes.
      */
-    fun edit(text: CharSequence) {
+    fun edit(text: String) = change(asMarks(text))
+
+    /** [text] with marks for the dots an accessibility service read off the screen, when it set them again with something after them, or fewer of them. */
+    private fun asMarks(text: String): String {
+        val dots = text.takeWhile { it == DOT }.length
+        val read = dots > 0 && MARK !in text && (dots == length || dots < length && dots == text.length)
+        return if (read) MARK.toString().repeat(dots) + text.drop(dots) else text
+    }
+
+    private fun change(text: String) {
         val marks = text.count { it == MARK }
-        // More marks than characters: the PIN was cleared, and the field not drawn since.
+        // More marks than characters: the PIN was cleared, and the field not drawn since. As many new characters as were cleared would
+        // have to come before it is drawn, not to be told here.
         val stale = marks > length
         val next = CharArray(MAX)
         var size = 0
@@ -187,6 +197,9 @@ internal class PinField(private val onFirst: () -> Unit = {}) {
 
         /** Stands in the field's text for a character that is here: one no keyboard has, so that a dot that is typed is none. Drawn as a dot. */
         const val MARK = '\uE000'
+
+        /** What a [MARK] is drawn as. */
+        const val DOT = '•'
 
         /** In the place of a character that cannot be told: no card takes it. */
         private const val UNKNOWN = '\u0000'

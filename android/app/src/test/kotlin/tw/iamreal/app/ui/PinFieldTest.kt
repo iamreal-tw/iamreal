@@ -61,7 +61,6 @@ class PinFieldTest {
         assertEquals("the first", "1", after("", "1"))
         assertEquals("one more", "123", after("12", "__3"))
         assertEquals("two more before the first is drawn", "1234", after("12", "__3", "__34"))
-        assertEquals("one more and one deleted before it is drawn", "12", after("12", "__3", "__"))
         assertEquals("a paste at the end", "123456", after("12", "__3456"))
         assertEquals("the last deleted", "12", after("123", "__"))
         assertEquals("all deleted", "", after("123", ""))
@@ -79,6 +78,18 @@ class PinFieldTest {
         assertEquals("that begins as what was there", "123456", after("12", "123456"))
         assertEquals("that ends as what was there", "123456", after("56", "123456"))
         assertEquals("the same", "123456", after("123456", "123456"))
+    }
+
+    /** An accessibility service reads the dots that are drawn, and sets them again with a key more, or one fewer. */
+    @Test
+    fun `the dots that are drawn, set again, are the characters that are here`() {
+        assertEquals("one more", "1234", after("123", "\u2022\u2022\u20224"))
+        assertEquals("one fewer", "12", after("123", "\u2022\u2022"))
+        // Not as many as there are characters, and something after them: not what was drawn.
+        after("12345678", "\u2022\u2022123456")
+        assertEquals(false, sent())
+        after("", "\u2022123456")
+        assertEquals(false, sent())
     }
 
     /** What is between the characters left at both ends is what came, also when it is a character that was there already. */

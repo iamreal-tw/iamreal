@@ -474,7 +474,7 @@ internal fun AccountField(value: String, prefix: String, enabled: Boolean, tag: 
 }
 
 /**
- * The PIN's field. What it holds is a row of dots: each character typed
+ * The PIN's field. What it holds is a row of marks, drawn as dots: each character typed
  * goes into [pin], which the app overwrites, and never into the field's
  * text. Typing adds at the end and deleting takes from the end. [open] is
  * asked at each change too: a key can come after the field was shut, and
@@ -490,12 +490,10 @@ internal fun PinInput(pin: PinField, open: () -> Boolean, tag: String, modifier:
         singleLine = true,
         textStyle = TextStyle(color = Colours.ink, fontSize = 22.sp, fontFamily = Type.mono, letterSpacing = 0.3.em),
         cursorBrush = SolidColor(Colours.ink),
-        visualTransformation = { TransformedText(AnnotatedString(DOT.repeat(it.length)), OffsetMapping.Identity) },
+        visualTransformation = { TransformedText(AnnotatedString(PinField.DOT.toString().repeat(it.length)), OffsetMapping.Identity) },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
     )
 }
-
-private const val DOT = "•"
 
 /** Where in the steps: "第 2 步，共 4 步", then a bar a step, the steps up to this one in ink. */
 @Composable
