@@ -914,8 +914,8 @@ final class CardProofTests: XCTestCase {
         model.perform(.stopDemo)
         XCTAssertEqual(demonstration(on: model.screen)?.control.label, "再看一次")
 
-        // When it opened, and by the start, whose first request had the mark of one (docs/api/card-proof.md, `config`).
-        XCTAssertEqual(asked.configRequests, 2, "the app asked for config when it opened, and the start asked again")
+        // When it opened; then the start's, which has the mark of one, and whose answer is the card proof's (docs/api/card-proof.md, `config`).
+        XCTAssertEqual(asked.configRequests, 1, "the app asked for config when it opened, and not again without the mark")
         XCTAssertEqual(asked.startRequests, 1, "取得我的島民證明 asked for config with the mark of a start, once")
         XCTAssertEqual(asked.asked["challenges"], 1, "one challenge")
         // The card was tapped once and signed twice, its state was asked for once and one record sent; nothing is held any more.
@@ -1681,6 +1681,32 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.buttons.map(\.label), ["重新輸入 PIN 碼"])
         XCTAssertEqual(card.taps, 0, "no tap")
         XCTAssertFalse(model.holdsPIN)
+    }
+
+    /// Midnight between the start and the tap: the start's challenge is of the day before, so one of the new day is asked for
+    /// before the card is, and the card signs that one.
+    func testMidnightBetweenTheStartAndTheTapAsksForAChallengeOfTheNewDay() async throws {
+        // 23:59 in Taiwan, the day before the last.
+        let (day, taiwan) = (24.0 * 3600, 8.0 * 3600)
+        let lastDay = backend.start.addingTimeInterval(2 * day).timeIntervalSince1970 + taiwan
+        now = Date(timeIntervalSince1970: (lastDay / day).rounded(.down) * day - taiwan - 60)
+        try await backend.setClock(now)
+        let model = makeModel()
+        try await toPIN(model)
+        try await toRead(model)
+        XCTAssertEqual(asked.asked["challenges"], 1, "the start's")
+        let before = CardProofFlow.dateInTaiwan(now)
+        // Well under the 3 minutes the start's challenge is held for.
+        pass(2 * 60)
+        try await backend.setClock(now)
+        XCTAssertNotEqual(CardProofFlow.dateInTaiwan(now), before)
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.screen.step, .confirm, "\(model.screen.texts)")
+        XCTAssertEqual(asked.asked["challenges"], 2, "one of the new day")
+        XCTAssertEqual(card.taps, 1)
+        XCTAssertTrue(model.screen.texts.contains { $0.hasPrefix(CardProofFlow.dateInTaiwan(now)) }, "\(model.screen.texts)")
+        try await press("取消", in: model)
+        XCTAssertEqual(asked.submitted, [])
     }
 
     // The PIN ---------------------------------------------------------------------
