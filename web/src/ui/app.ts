@@ -938,7 +938,7 @@ export function startApp(o: AppOptions): void {
           ? el(
               "div",
               { class: "framed", attrs: { "data-record": "" } },
-              el("p", { class: "said", attrs: { "data-sentence": "" } }, ...view.framed.sentence.split(/(?<=\uFF0C)/).flatMap((line, i) => (i === 0 ? [line] : [el("br"), line]))),
+              el("p", { class: "said", attrs: { "data-sentence": "" } }, ...view.framed.sentence.replace("\uFF0C", "\uFF0C\n").split("\n").flatMap((line, i) => (i === 0 ? [line] : [el("br"), line]))),
               oneLine(el("p", { class: "who acct", attrs: { "data-framed-account": "" } }, view.framed.account)),
               el("dl", { attrs: { "data-framed-facts": "" } }, ...view.framed.facts.map((f) => pair(el("dt", {}, f.label), el("dd", {}, say(f.value))))),
             )

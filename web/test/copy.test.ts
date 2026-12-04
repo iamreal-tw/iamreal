@@ -242,6 +242,14 @@ test("the screen's files hold no sentence of their own", () => {
   }
 });
 
+// Safari has lookbehind from 16.4 only, and an older one does not run a script that holds one at all: the page would be
+// blank, where an iPhone is to be shown the way to the app (iOS 15 and later).
+test("the page's source has no regular expression with a lookbehind", () => {
+  const files = readdirSync(join(web, "src"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
+  assert.ok(files.length > 20);
+  for (const f of files) assert.doesNotMatch(readFileSync(join(web, "src", f), "utf8"), /\(\?<[=!]/, f);
+});
+
 // The words of #736's table (point 26) are not on the screens of getting and
 // updating an island proof, on the web or in the apps: card-proof.json, and
 // app.json for the apps' own screens. They stay in what contributors read

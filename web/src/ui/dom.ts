@@ -50,7 +50,7 @@ export function button(label: Child, onClick: (ev: MouseEvent) => void, cls = ""
 
 /**
  * Keeps the words of `e` on one line (white-space: nowrap in its style): smaller than its style has them where they would
- * not fit. Again when its width changes, and when the fonts are there.
+ * not fit. Again when its width changes, and once the font's files for these words are there.
  */
 export function oneLine<E extends HTMLElement>(e: E): E {
   const fit = (): void => {
@@ -58,13 +58,14 @@ export function oneLine<E extends HTMLElement>(e: E): E {
     const { clientWidth, scrollWidth } = e;
     if (clientWidth > 0 && scrollWidth > clientWidth) e.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(e).fontSize) * (clientWidth / scrollWidth) * 0.98 * 10) / 10}px`;
   };
-  let width = -1;
+  let width = 0;
   new ResizeObserver(() => {
     if (e.clientWidth === width) return;
+    // Its style is known once it is in the document.
+    if (width === 0) void document.fonts.load(getComputedStyle(e).font, e.textContent ?? "").then(fit, () => undefined);
     width = e.clientWidth;
     fit();
   }).observe(e);
-  void document.fonts.ready.then(fit);
   return e;
 }
 
