@@ -583,7 +583,8 @@ takes another card proof.
   client asks for `config` (when a page opens, while a card is read) it
   does so without the mark, and only the per-network limit applies; a
   `429` or a `503` then does not stop a card proof, which goes on with
-  the `config` it already has.
+  the `config` it already has. The apps go on with the start's answer and
+  ask for no other; the web page asks again while the card is read.
 - Response `200`:
 
   ```

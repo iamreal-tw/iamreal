@@ -7,7 +7,8 @@ import XCTest
 /// for every endpoint"; #420), without a back end: the request of the start
 /// carries the mark (`?start`) and a 429 or a 503 `busy` is read as too many;
 /// the start turned away keeps step 1, which says so, and no card is tapped;
-/// a `config` without the mark turned away on the way is not a stop, the
+/// the start answered, nothing else is waited for before the first screen; a
+/// `config` without the mark turned away at 重新輸入 PIN 碼 is not a stop, the
 /// card proof goes on with the start's; the card's state, the challenge and
 /// the submission turned away say stops.too_many, and the same request can be sent again.
 /// CardProofTests goes through the same with a card and the Worker.
@@ -227,6 +228,8 @@ final class BusyTests: XCTestCase {
         let busy = BusyBackend()
         var turnAway: BackendFailure?
         private(set) var challenges = 0
+        /// Done before a challenge is answered.
+        var hold: (@MainActor () async -> Void)?
 
         func config(start: Bool) async throws -> Data { try await busy.config(start: start) }
         func crlIndex() async throws -> Data { try await busy.crlIndex() }
@@ -234,6 +237,7 @@ final class BusyTests: XCTestCase {
         func cardState(_ body: Data) async throws -> Data { try await busy.cardState(body) }
         func challenge() async throws -> String {
             challenges += 1
+            await hold?()
             if let turnAway { throw turnAway }
             return "\(Flow.dateInTaiwan(Date())).\(String(repeating: "0", count: 26))"
         }
@@ -241,12 +245,37 @@ final class BusyTests: XCTestCase {
         func count(_ body: Data) async {}
     }
 
-    func testTheConfigAskedWithoutTheMarkTurnedAwayGoesOnWithTheStarts() async throws {
+    /// The first screen comes up on the start's answer alone: no other config is asked for, and the challenge is still on its way;
+    /// the tap waits for that one, and asks for no other.
+    func testTheFirstScreenWaitsForTheStartAlone() async throws {
         let backend = ChallengedBackend()
-        backend.busy.plain = Self.rateLimited
+        var answered = false
+        backend.hold = { while !answered { try? await Task.sleep(nanoseconds: 5_000_000) } }
         let card = CountedNoCard()
         let model = model(backend, card)
         await toRead(model)
+        XCTAssertEqual(backend.busy.asked, [true])
+        model.perform(.readCard)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(backend.challenges, 1)
+        XCTAssertEqual(card.taps, 0, "no panel before the challenge is in hand")
+        answered = true
+        while let work = model.work { await work.value }
+        XCTAssertEqual(card.taps, 1)
+        XCTAssertEqual(backend.challenges, 1)
+    }
+
+    /// 重新輸入 PIN 碼: a card proof that did not begin at the home screen.
+    func testTheConfigAskedWithoutTheMarkTurnedAwayGoesOnWithTheStarts() async throws {
+        let backend = ChallengedBackend()
+        let card = CountedNoCard()
+        let model = model(backend, card)
+        await toRead(model)
+        backend.busy.plain = Self.rateLimited
+        await perform(.pinAgain, on: model)
+        XCTAssertEqual(model.screen.step, .pin)
+        model.pinText = "123456"
+        await perform(.toRead, on: model)
         await perform(.readCard, on: model)
         // On to the card, which never comes here: not a stop of the server.
         XCTAssertEqual(card.taps, 1)
@@ -273,6 +302,8 @@ final class BusyTests: XCTestCase {
     func testAServerThatCannotBeReadKeepsTheHomeScreenAndSaysWhy() async throws {
         let backend = BusyBackend()
         let model = model(backend, CountedNoCard())
+        // The start has no answer, so it is asked for again.
+        backend.start = BackendFailure(code: "network", requestID: nil)
         for (failure, lines) in [
             (BackendFailure(code: "network", requestID: nil), [copy("stops.server_unreadable", ["code": "network"])]),
             (BackendFailure(code: "internal", requestID: "0123456789abcdef", status: 500), [copy("stops.server_unreadable", ["code": "internal"]), copy("stops.request_id", ["request_id": "0123456789abcdef"])]),

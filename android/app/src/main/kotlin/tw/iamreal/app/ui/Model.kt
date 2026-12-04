@@ -718,8 +718,8 @@ internal class Model(
             f,
             {
                 f.begin()
-                // Asked again without the mark (CardProof.connect), not the answer the home screen got when it opened.
-                askConfigAgain()
+                // No answer to go on with: asked again without the mark (CardProof.connect), not the one the home screen got when it opened.
+                if (f.startedWith == null) askConfigAgain()
                 f.connect()
             },
             {

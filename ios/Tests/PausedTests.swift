@@ -24,15 +24,15 @@ final class PausedTests: XCTestCase {
     /// The back end: `config` as `paused` says, counted; `challenges` and `records` answer `paused`.
     private final class PausedBackend: Backend {
         var paused: Bool
-        /// What the start's config (`?start`) says, when not as `paused`.
-        var pausedAtStart: Bool?
+        /// The start's config (`?start`) has no answer.
+        var startFails = false
         private(set) var configs = 0
 
         init(paused: Bool) { self.paused = paused }
 
         func config(start: Bool) async throws -> Data {
             configs += 1
-            let paused = start ? pausedAtStart ?? self.paused : self.paused
+            if start, startFails { throw BackendFailure(code: "network", requestID: nil) }
             return Data(#"{"paused":\#(paused),"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}]}"#.utf8)
         }
 
@@ -113,8 +113,8 @@ final class PausedTests: XCTestCase {
 
     func testConfigSaysSoOnTheWayTheStartStops() async throws {
         let backend = PausedBackend(paused: true)
-        // The start's config said nothing of it yet: stopped since.
-        backend.pausedAtStart = false
+        // The start's config had no answer: the one asked for without the mark says so.
+        backend.startFails = true
         let model = model(backend)
         // Step 1 did not hear it yet (the config had not answered): the start stops there.
         model.perform(.start(.get))
