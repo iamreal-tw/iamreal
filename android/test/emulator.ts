@@ -125,6 +125,18 @@ export class Emulator {
     throw new Error(`the system gave up the window of ${app}, and it was not drawn again after it was laid out anew: ${line}`);
   }
 
+  /**
+   * The words of the first screen `app` drew since it was started, as the test's build writes them to the log
+   * (app/src/fake/, FirstScreen.kt): however long reading the screen takes here. Empty if there are none after `ms`.
+   */
+  firstScreen(app: string, ms = 60_000): string[] {
+    for (const until = Date.now() + ms; Date.now() < until; execFileSync("sleep", ["0.1"])) {
+      const line = this.shell(`p=$(pidof ${app}) && logcat -d -v raw --pid=$p -s iamreal.first:I | grep '^\\['; true`).trim();
+      if (line !== "") return JSON.parse(line.split("\n")[0]!) as string[];
+    }
+    return [];
+  }
+
   /** The last line of the log by which the system gave up the surface of `app` after a frame had waited too long for a buffer, "" if there is none. Not one that timed out itself (-110): the system keeps that surface. */
   #readLostLine(app: string): string {
     const log = this.shell(`p=$(pidof ${app}) && logcat -d -v threadtime --pid=$p -s OpenGLRenderer:W | grep -E 'dequeueBuffer failed|reserveNext failed'; true`).split("\n").map((l) => l.trim());
