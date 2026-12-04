@@ -6,7 +6,7 @@ import Foundation
 /// The card over the iPhone's NFC (Core NFC): each tap is one reader
 /// session, with the system's panel over the app. The panel's middle
 /// sentence is design/copy/card-proof.md's ("app：感應的面板"): where to
-/// hold the card while it waits, reading or signing while the commands go,
+/// hold the card while it waits, that it works while the commands go,
 /// and that the card can be taken away when the tap is done. When a tap
 /// stops, the panel closes as a failure, with the one sentence that sends
 /// the cardholder to the step's screen, which says why: closed without a
@@ -21,8 +21,8 @@ import Foundation
 /// - The system ends the connection about 20 seconds after the card is
 ///   there (issue #89), so nothing in a tap waits for a person or the
 ///   network: CardProofFlow does those between taps.
-/// - Given up by the app (the task of the tap is cancelled: the PIN's five
-///   minutes are over, issue #947), the panel closes as a failure, whether
+/// - Given up by the app (the task of the tap is cancelled: the app was
+///   left, or the signatures' five minutes are over, issue #947), the panel closes as a failure, whether
 ///   a card is there or not, and no other command goes to the card.
 /// - The card applications the app selects by name are the three of
 ///   Config/Info.plist; the system selects the first it finds before it
@@ -49,18 +49,15 @@ final class NFCCard: Card {
         self.open = open
     }
 
-    func tap<T>(_ purpose: TapPurpose, _ body: (CardConnection) async throws -> T) async throws -> T {
+    func tap<T>(_ body: (CardConnection) async throws -> T) async throws -> T {
         guard available() else { throw CardFailure.noTap }
         guard claim() else { throw CardFailure.failed(code: "busy") }
         defer { release() }
 
-        let (busy, done) = purpose == .readCertificates
-            ? (copy("app_panel.reading"), copy("app_panel.read"))
-            : (copy("app_panel.signing"), copy("app_panel.signed"))
         let panel = open()
         let failed = copy("app_panel.failed")
         return try await withTaskCancellationHandler {
-            try await Self.tap(panel, wait: copy("app_panel.iphone_wait"), busy: busy, done: done, failed: failed, body)
+            try await Self.tap(panel, wait: copy("app_panel.iphone_wait"), busy: copy("app_panel.signing"), done: copy("app_panel.signed"), failed: failed, body)
         } onCancel: {
             panel.fail(failed)
         }

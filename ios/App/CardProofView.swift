@@ -483,18 +483,6 @@ struct ScreenView: View {
                 Divider().overlay(Theme.line.color)
             }
             .padding(.top, 24)
-        case .cardName(let label, let name, let note):
-            VStack(alignment: .leading, spacing: 6) {
-                Text(label).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
-                // The system's typeface, not the headings': that one is a subset of the words of design/copy/, and a name has others (design/DESIGN.md, "字").
-                Text(name).font(Theme.body(Theme.sizeHeading, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                Text(note).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.soft.color)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
-            .padding(.top, 24)
         case .pinField(let label, let open):
             VStack(alignment: .leading, spacing: 10) {
                 Text(label).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
@@ -568,34 +556,6 @@ struct ScreenView: View {
                     .frame(minHeight: Theme.minTarget.value, alignment: .leading)
             }
             .padding(.top, 4)
-        case .aside(let text, let button):
-            // Beside each other where both fit on a line, and otherwise one under the other.
-            let link = SwiftUI.Button { perform(button.action) } label: {
-                Text(button.label).font(Theme.body(Theme.sizeSmall)).underline().foregroundColor(Theme.you.color)
-                    .frame(minHeight: Theme.minTarget.value, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .disabled(!button.enabled)
-            let note = Text(text).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
-            let stacked = VStack(alignment: .leading, spacing: 0) { note.fixedSize(horizontal: false, vertical: true); link }
-            Group {
-                if #available(iOS 16, *) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { note.fixedSize(); link.fixedSize() }
-                        stacked
-                    }
-                } else {
-                    stacked
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 4)
-        case .busy(let text):
-            HStack(spacing: 10) {
-                ProgressView()
-                Text(text).font(Theme.body(Theme.sizeKicker))
-            }
-            .padding(.top, 16)
         case .senseDemo(let demo):
             // Without the timeline there is no picture; the sentence above it says where the card goes.
             if let timeline = SenseTimeline.bundled {

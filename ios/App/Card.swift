@@ -5,31 +5,19 @@ import Foundation
 /// a card; reading one over NFC is one implementation of this
 /// (NFCCard.swift), a card made of test keys is another (Tests/).
 ///
-/// A card proof holds the card twice, each a tap:
+/// A card proof holds the card once, a tap: the certificates are read and
+/// checked, then the card signs the scope string and the declaration code,
+/// the PIN sent once. And once more only when another list than the one
+/// signed is chosen: the card signs the declaration code of that list.
 ///
-///   1. the certificates are read, without a PIN;
-///   2. the card signs the scope string and the declaration code, the PIN
-///      sent once;
-///
-/// and once more only when another list than the one signed is chosen:
-///
-///   3. the card signs the declaration code of that list.
-///
-/// In taps 2 and 3 the flow reads the certificates again and compares
-/// them with those of tap 1 before it hands the PIN over, so a PIN never
-/// goes to another card than the one whose name the screen showed.
+/// The flow looks at the certificates before it hands the PIN over: one the
+/// core refuses gets none, and a PIN one card accepted goes to no other card.
 protocol Card {
     /// One tap: waits for a card, runs `body` with it, and lets go of the
     /// card when `body` returns or throws. Nothing in `body` waits for a
     /// person or for the network: a phone ends the connection about 20
     /// seconds after the card is there (issue #89).
-    func tap<T>(_ purpose: TapPurpose, _ body: (CardConnection) async throws -> T) async throws -> T
-}
-
-/// What a tap is for: which sentences the panel shows while it lasts.
-enum TapPurpose: Equatable {
-    case readCertificates
-    case sign
+    func tap<T>(_ body: (CardConnection) async throws -> T) async throws -> T
 }
 
 /// A card that is there, for the length of one tap.
@@ -90,7 +78,7 @@ enum CardFailure: Error, Equatable {
     /// A first-generation card, which the app does not read. Nothing was
     /// read and the PIN was not sent.
     case firstGeneration
-    /// The card is not the one read in the first tap. The PIN was not sent.
+    /// The card is not the one that accepted this PIN, or that signed. The PIN was not sent.
     case otherCard
     /// The connection to the card was lost during the tap: the card was
     /// taken away, or the system ended the connection; and what had become
