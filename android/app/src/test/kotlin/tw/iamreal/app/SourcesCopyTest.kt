@@ -34,6 +34,17 @@ class SourcesCopyTest {
     }
 
     /**
+     * The splash stays for 1.2 seconds in every build: its length is written once, in the sources every build has. The emulator
+     * test reads the first screen without a longer one (src/fake/, FirstScreen.kt; #983).
+     */
+    @Test
+    fun `the splash stays for 1200 ms in every build`() {
+        val lengths = sources.resolve("../..").normalize().walk().filter { it.isFile && it.extension == "kt" && "test" !in it.relativeTo(sources.resolve("../..").normalize()).path.split("/") }
+            .flatMap { file -> Regex("""SPLASH_MS\s*=\s*(\S+)""").findAll(file.readText()).map { "${file.name}: ${it.groupValues[1]}" } }.toList()
+        assertEquals(listOf("MainActivity.kt: 1_200L"), lengths)
+    }
+
+    /**
      * The permit to choose a face is kept on the phone (#900, #902), and is in no line of a log, no count and no feedback:
      * the app writes no log at all, and the sources of the counts and of the feedback do not name the permit. Nothing
      * reports a crash but the system itself, and what describes the permit has no text of it (KeptProofsTest).

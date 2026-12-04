@@ -498,6 +498,7 @@ cd device-core && rustup target add aarch64-linux-android x86_64-linux-android &
 - **後端和卡片的金鑰是 `web/test/app-backend.ts` 的**（Android 和 iOS 的測試共用）：它起本機的 Worker（`worker/test/harness.ts` 的測試建置：測試的發證金鑰、假的內政部、可調的時鐘），用 `web/test/fixtures` 當場產生卡片的金鑰和憑證，寫成 `web/test-output/app/backend.json`，再把這裡的測試當成它的指令跑起來。這裡的測試只讀那個檔、講 HTTP，不引用 `web/`、`worker/` 的程式
 - **卡片是假的**：`app/src/fake/…/FakeCard.kt`，用那把測試金鑰簽章。每一次感應向測試問「現在貼上來的是哪一張卡」，所以測試決定什麼時候貼卡、貼哪一張
 - **app 是 build type `fake`**：`src/fake/` 換掉 `src/real/`（假卡片、連 `127.0.0.1:18169`、認測試金鑰的 session），原生函式庫是測試用的那一種。其他的程式和發出去的 app 是同一份
+- **打開 app 先看到開場畫面**：開場只有 1.2 秒，從外面讀一次畫面可能比它久（#983）。build type `fake` 的 `FirstScreen.kt` 把 app 畫出來的第一個畫面上的字寫進 log，測試讀那一行，核對是「島民證明」和「iamreal.tw」。它從外面看 `MainActivity`，app 自己的程式和開場的長度沒有為了測試改
 - 測試關掉模擬器的網路，只把模擬器的 18169 埠轉到本機的伺服器（`adb reverse`）：app 連得到的只有它。第 6 步打開 Threads 個人檔案的瀏覽器因此不會真的連出去
 - 主畫面的「找附近的戶政事務所」：看系統打開的網址是地圖的搜尋。模擬器上沒有地圖 app，所以測到的是改開地圖網站的那一條路；交給地圖 app 的那一條要在真手機上按一次
 - 輸入 PIN 之前填帳號的畫面：什麼都不填時按「下一步」不往下（寫法不對、不送出請求由 `OneTapTest` 測）。在「確認公開」按「上一步」回到「你的 Threads 帳號」，照卡片的現況顯示，欄位照剛才填的；改成別的帳號時，再按一次「上一步」會看到三個選擇。選的和卡片簽過的相同，就直接回到「確認公開」，不再感應。第一次過卡時，測試在「確認公開」點「隱私權說明」，看系統打開的網址，再回到 app 繼續送出

@@ -3997,15 +3997,11 @@ try {
   if (emulator.shell("getprop persist.sys.timezone").trim() !== "Asia/Taipei") throw new Error("the emulator's time zone is not Asia/Taipei (android/README.md, \"模擬器\")");
   // The splash on a screen of design/screens/'s size: 844 between the system's bars (Android 10's navigation bar is 48 dp).
   if (DESIGN_SCREENS !== undefined) await designSize(STATUS_BAR + 844 + 48);
-  // The splash first: the name and the site of app.json, for 1.2 seconds. A busy machine may read the screen only after it (#983): the
-  // app is ended and opened again, three times at most. One without a splash fails all three.
+  // The splash first: the name and the site of app.json, for 1.2 seconds, which may be over before the screen can be read from here.
+  // The test's build writes what the first screen had on it (Emulator.firstScreen, #983).
   {
-    let seen: string[] = [];
-    for (let opened = 1; opened <= 3 && !seen.includes(APP_COPY.splash.site); opened++) {
-      if (opened > 1) console.log(`note   the splash was not read: the app is opened again (${opened} of 3)`);
-      emulator.shell(`am force-stop ${APP}; am start -n ${APP}/tw.iamreal.app.MainActivity`);
-      for (const until = clock() + 5_000; clock() < until && !seen.includes(APP_COPY.splash.site); ) seen = textsOf(visible());
-    }
+    emulator.shell(`am force-stop ${APP}; am start -n ${APP}/tw.iamreal.app.MainActivity`);
+    const seen = emulator.firstScreen(APP);
     if (DESIGN_SCREENS !== undefined && seen.includes(APP_COPY.splash.site)) designCapture("app-splash-phone.png", 844);
     check(seen.includes(APP_COPY.splash.site) && seen.includes(APP_COPY.splash.name), `the app opens on the splash: ${APP_COPY.splash.name} │ ${APP_COPY.splash.site} (${JSON.stringify(seen)})`);
     if (DESIGN_SCREENS !== undefined) await testSize();
