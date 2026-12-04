@@ -19,7 +19,7 @@ export const WORK_PROBLEMS = {
   no_file: "請選擇圖檔。",
   too_large: `圖檔超過 ${MEGABYTES} MB，請縮小檔案之後再上傳。`,
   not_png: "這個檔案不是完整的 PNG，請重新輸出成 PNG。",
-  size: `圖的尺寸不是 ${FACE_WIDTH} × ${FACE_HEIGHT} 像素，請改成這個尺寸之後再輸出。`,
+  size: `圖的尺寸不是寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，請改成這個尺寸之後再輸出。`,
   format: "無法讀取這種 PNG，請輸出成 8 位元的 RGB 或 RGBA，不要選交錯（interlaced）。",
   transparent: "圖上有透明的地方。卡面要鋪滿整張卡，請填滿之後再輸出。",
   damaged: "無法讀取這個圖檔，檔案可能已經損壞，請重新輸出。",
@@ -48,7 +48,7 @@ export const TEMPLATE = {
 /** The field that takes a picture. `id` tells two of a page apart. */
 const pictureField = (id: string): Html => html`<label for="${id}">圖檔</label>
 <input id="${id}" name="picture" type="file" accept="image/png" required aria-describedby="${id}-note">
-<p class="note" id="${id}-note">PNG，sRGB，${FACE_WIDTH} × ${FACE_HEIGHT} 像素，最大 ${MEGABYTES} MB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
+<p class="note" id="${id}-note">PNG，sRGB，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MEGABYTES} MB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
 
 /** What a work is called while it has no name. */
 const nameOf = (work: Work): string => (work.name === "" ? "還沒有名稱的作品" : work.name);
