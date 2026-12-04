@@ -1,7 +1,10 @@
 # The iOS check of a pull request: builds device-core/ for the simulator,
 # builds the app of ios/ and runs its tests in the simulator, and archives
 # the production app and the test app for an iPhone the way upload-ios.yml
-# and upload-ios-test.yml do (ios/README.md).
+# and upload-ios-test.yml do (ios/README.md). Two jobs do it at the same
+# time, each on a macOS machine of its own: ios-tests and ios-builds. The
+# check is the job ios, which fails unless both passed: one that failed, was
+# cancelled or was skipped is not a pass (#1034; .github/README.md).
 # It runs on macOS, whose minutes count for more than Linux's, so only when
 # the pull request changes ios/, device-core/, a file the app carries or its
 # tests read, cache.yml, whose hash is in the keys of the caches, or this file
@@ -36,8 +39,8 @@
 # #825). The two scripts that download have curl try again
 # (.github/README.md).
 #
-# When GitHub has no macOS machine for the job, it cancels the job after about
-# 15 minutes; rerun-ios.yml then runs this workflow again, once (#869).
+# When GitHub has no macOS machine for a job, it cancels the job after about
+# 15 minutes; rerun-ios.yml then runs what did not pass again, once (#869).
 #
 # A workflow skipped by `paths` reports no check (.github/README.md).
 name: checks-ios
@@ -96,13 +99,15 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
-  ios:
+  ios-tests:
     runs-on: xcode-27
-    # About 1.7 times the 26 minutes it took once it also archived the test app (#496; .github/README.md).
     timeout-minutes: 45
     steps:
       - name: Wait until the runner reaches github.com
         run: for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1
+      # The simulator takes minutes to start; it does so while the rest is built, and the tests take the one that is there.
+      - name: Start the simulator of the tests
+        run: xcrun simctl boot "iPhone 17"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -130,6 +135,35 @@ jobs:
           name: screens-ios
           path: web/test-output/app/screens-ios
           if-no-files-found: error
+
+  ios-builds:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Wait until the runner reaches github.com
+        run: for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry
+          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: device-core/target
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
+      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
+        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
+      - name: Install the Rust of rust-toolchain.toml, with the simulator's target
+        working-directory: device-core
+        run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+      - name: Build device-core/ for the simulator
+        working-directory: ios
+        run: ./build-core.sh simulator
+      - name: Build the app for the simulator
+        working-directory: ios
+        run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build
       - name: check-app.sh turns away what it should
         working-directory: ios
         run: ./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app
@@ -150,6 +184,22 @@ jobs:
       - name: Archive the test app as upload-ios-test.yml does, and check-archive.sh turns away what it should
         working-directory: ios
         run: ./archive.sh --test-app build/IamrealApp-test.xcarchive 1000001 2026.1.1 && ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
+
+  # The check of the two together. always(): when one of them failed or was
+  # cancelled this job would otherwise be skipped, which is not a failure.
+  ios:
+    needs:
+      - ios-tests
+      - ios-builds
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The tests and the builds passed
+        env:
+          TESTS: ${{ needs.ios-tests.result }}
+          BUILDS: ${{ needs.ios-builds.result }}
+        run: echo "ios-tests ended with $TESTS, ios-builds with $BUILDS" && [ "$TESTS" = success ] && [ "$BUILDS" = success ]
 
   # Says on the pull request where its screens are: one comment, changed in
   # place on each push. The one job of this file whose token can write, and

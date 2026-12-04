@@ -689,14 +689,39 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     changes: [(f) => void (f[I] = f[I]!.replace(/^cache-mode: .*$/m, "cache-mode: write-only"))],
     problem: /^checks-ios\.yml: cache-mode is not read/,
   },
+  // The check of the two jobs of checks-ios.yml (#1034): one that failed, was cancelled or was skipped is not a pass.
+  "430 the iOS check without the builds": {
+    changes: [(f) => void (f[I] = f[I]!.replace(/\n  ios-builds:\n[\s\S]*?\n(?=  # The check of the two)/, "\n"))],
+    problem: /^checks-ios\.yml: the jobs are not exactly ios-tests, ios-builds, ios and the one that comments/,
+  },
+  "431 the iOS check not waiting for the builds": {
+    changes: [replace(I, "      - ios-builds\n", "")],
+    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
+  },
+  "432 the iOS check skipped, so not failed, when a job it waits for failed": {
+    changes: [replace(I, "    if: always()\n", "")],
+    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
+  },
+  "433 the iOS check taking builds that were skipped for builds that passed": {
+    changes: [replace(I, '[ "$BUILDS" = success ]', '[ "$BUILDS" != failure ]')],
+    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
+  },
+  "434 the iOS tests allowed to be skipped": {
+    changes: [replace(I, "  ios-tests:\n", "  ios-tests:\n    if: github.event_name == 'push'\n")],
+    problem: /^checks-ios\.yml: job ios-tests: keys not allowed: if/,
+  },
+  "435 the iOS builds allowed to fail": {
+    changes: [replace(I, "  ios-builds:\n", "  ios-builds:\n    continue-on-error: true\n")],
+    problem: /^checks-ios\.yml: job ios-builds: keys not allowed: continue-on-error/,
+  },
   // device-core/'s own sources (#838): in the key of every cache that holds target/, and given an old time.
   "182 the ios job restoring the device-core job's cache": {
     changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${TARGET.key}\n`)],
-    problem: /^checks-ios\.yml: job ios: step \d+: actions\/cache\/restore is not given exactly /,
+    problem: /^checks-ios\.yml: job ios-tests: step \d+: actions\/cache\/restore is not given exactly /,
   },
   "183 the ios job restoring a target/ whose key leaves out device-core/'s sources, which then are not built": {
     changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${IOS_CACHES.target.key.replace(SOURCES_IN_KEY, "")}\n`)],
-    problem: /^checks-ios\.yml: job ios: step \d+: actions\/cache\/restore is not given exactly /,
+    problem: /^checks-ios\.yml: job ios-tests: step \d+: actions\/cache\/restore is not given exactly /,
   },
   "184 the device-core job restoring a target/ whose key leaves out device-core/'s sources": {
     changes: [replace(C, `          key: ${TARGET.key}\n`, `          key: ${TARGET.key.replace(SOURCES_IN_KEY, "")}\n`)],
@@ -704,11 +729,11 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   },
   "185 the ios job restoring a target/ by the start of its key, so built from other sources": {
     changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${IOS_CACHES.target.key}\n          restore-keys: ios-target-\n`)],
-    problem: /^checks-ios\.yml: job ios: step \d+: actions\/cache\/restore is not given exactly /,
+    problem: /^checks-ios\.yml: job ios-tests: step \d+: actions\/cache\/restore is not given exactly /,
   },
   "186 the ios job giving an old time to a file that is in no key": {
     changes: [replace(I, OLD_SOURCES, OLD_SOURCES.replace("device-core/prover", "device-core/prover spec"))],
-    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
+    problem: /^checks-ios\.yml: job ios-tests: not exactly the job in test\/workflows\.ts/,
   },
   "187 cache.yml's ios job building with another Xcode than the check": {
     changes: [replace(K, `      DEVELOPER_DIR: ${IOS_DEVELOPER_DIR}\n`, "      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer\n")],
@@ -1031,7 +1056,7 @@ test("the reader reads the part of YAML the workflows are written in, values as 
   assert.deepEqual(Object.keys(browserDoc.jobs as object), ["browser", "comment-web"]);
   const iosDoc = readYaml(realFiles()[I]!) as Record<string, Yaml>;
   assert.deepEqual((iosDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths, [...IOS_PATHS]);
-  assert.deepEqual(Object.keys(iosDoc.jobs as object), ["ios", "comment-ios"]);
+  assert.deepEqual(Object.keys(iosDoc.jobs as object), ["ios-tests", "ios-builds", "ios", "comment-ios"]);
   const circuitsDoc = readYaml(realFiles()[CIRCUITS_WORKFLOW]!) as Record<string, Yaml>;
   assert.deepEqual((circuitsDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths, [...CIRCUITS_PATHS]);
   assert.deepEqual(Object.keys(circuitsDoc.jobs as object), ["circuits"]);

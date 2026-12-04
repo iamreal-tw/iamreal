@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
-import { RERUN_IOS_SCRIPT } from "./workflows.ts";
+import { IOS_JOBS, IOS_RUNNER, RERUN_IOS_SCRIPT } from "./workflows.ts";
 
 const SCRIPT = join(WORKER_DIR, "..", ".github", "workflows", RERUN_IOS_SCRIPT);
 const API = "https://api.github.com/repos/iamreal-tw/iamreal/actions";
@@ -17,7 +17,7 @@ const ID = "46907508236";
 const RUN_URL = `${API}/runs/${ID}`;
 const JOBS_URL = `${API}/runs/${ID}/attempts/1/jobs?per_page=100`;
 const RUNS_URL = `${API}/workflows/checks-ios.yml/runs?event=pull_request&per_page=100`;
-const RERUN = `POST ${API}/runs/${ID}/rerun`;
+const RERUN = `POST ${API}/runs/${ID}/rerun-failed-jobs`;
 
 /**
  * A stand-in for curl, put first on PATH: it writes down each call (method,
@@ -47,8 +47,13 @@ type Fields = Record<string, unknown>;
 const HTML_URL = `https://github.com/iamreal-tw/iamreal/actions/runs/${ID}`;
 /** The run whose job no runner took, with the fields the script reads, as GitHub gave them for run 46907508236, attempt 1. */
 const RUN: Fields = { id: Number(ID), path: ".github/workflows/checks-ios.yml", event: "pull_request", status: "completed", conclusion: "failure", run_attempt: 1, run_number: 405, head_branch: "chore/x", head_repository: { id: 1 }, html_url: HTML_URL };
-/** Its job: cancelled, on no runner. */
-const JOB: Fields = { name: "ios", status: "completed", conclusion: "cancelled", runner_id: 0, runner_name: "", steps: [] };
+/** Its two jobs on a macOS machine: cancelled, on no runner. */
+const JOB: Fields = { name: "ios-tests", status: "completed", conclusion: "cancelled", runner_id: 0, runner_name: "", steps: [] };
+const BUILDS: Fields = { ...JOB, name: "ios-builds" };
+/** The same job as a runner ended it. */
+const on = (job: Fields, conclusion: string | null): Fields => ({ ...job, conclusion, runner_id: 1000006258, runner_name: "GitHub Actions 1000006258" });
+/** The job that is the check of the two, on a Linux machine: failed, because they did not both pass. */
+const CHECK: Fields = { ...on(JOB, "failure"), name: "ios" };
 /** The job that needs it (comment-ios), skipped, with the fields GitHub gave for the one of run 46963625747. */
 const SKIPPED: Fields = { name: "comment-ios", status: "completed", conclusion: "skipped", runner_id: null, runner_name: null, steps: [] };
 
@@ -64,7 +69,7 @@ function rerun(t: { after: (f: () => void) => void }, given: { run?: Fields; job
   const run = { ...RUN, ...given.run };
   const answers = {
     [`GET ${RUN_URL}`]: run,
-    [`GET ${JOBS_URL}`]: { jobs: given.jobs ?? [JOB, SKIPPED] },
+    [`GET ${JOBS_URL}`]: { jobs: given.jobs ?? [JOB, BUILDS, CHECK, SKIPPED] },
     [`GET ${RUNS_URL}`]: { workflow_runs: given.runs ?? [run] },
     [RERUN]: {},
     ...given.answers,
@@ -100,6 +105,23 @@ test("rerun-ios.sh: a check no runner took is run again, once", (t) => {
   }
 });
 
+test("rerun-ios.sh: one job no runner took, the other passed: what did not pass is run again", (t) => {
+  for (const jobs of [
+    [on(JOB, "success"), BUILDS, CHECK, SKIPPED],
+    [JOB, on(BUILDS, "success"), CHECK, SKIPPED],
+    // No runner took the check of the two either.
+    [on(JOB, "success"), BUILDS, { ...JOB, name: "ios" }, SKIPPED],
+  ]) {
+    const r = rerun(t, { jobs });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.calls.at(-1)!.call, RERUN, JSON.stringify(jobs));
+  }
+});
+
+test("rerun-ios.sh: the jobs it does not look at are the ones on no macOS machine", () => {
+  assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["ios"]);
+});
+
 test("rerun-ios.sh: any other run is left as it is", (t) => {
   for (const [what, given] of Object.entries<Parameters<typeof rerun>[1]>({
     "already run again": { run: { run_attempt: 2 } },
@@ -108,12 +130,18 @@ test("rerun-ios.sh: any other run is left as it is", (t) => {
     passed: { run: { conclusion: "success" } },
     "another workflow, whatever its name": { run: { path: ".github/workflows/upload-ios.yml" } },
     "not a pull request's": { run: { event: "workflow_dispatch" } },
-    "the job failed on a runner": { jobs: [{ ...JOB, conclusion: "failure", runner_id: 1000006258 }, SKIPPED] },
-    "the job was cancelled on a runner": { jobs: [{ ...JOB, runner_id: 1000006607 }, SKIPPED] },
-    "one job no runner took and one that failed": { jobs: [JOB, { ...JOB, conclusion: "failure", runner_id: 1000006258 }] },
+    "the tests failed, the builds passed": { jobs: [on(JOB, "failure"), on(BUILDS, "success"), CHECK, SKIPPED] },
+    "both failed": { jobs: [on(JOB, "failure"), on(BUILDS, "failure"), CHECK, SKIPPED] },
+    "the tests failed, and no runner took the builds": { jobs: [on(JOB, "failure"), BUILDS, CHECK, SKIPPED] },
+    "the builds failed, and no runner took the tests": { jobs: [JOB, on(BUILDS, "failure"), CHECK, SKIPPED] },
+    "the tests ran out of time, and no runner took the builds": { jobs: [on(JOB, "timed_out"), BUILDS, CHECK, SKIPPED] },
+    "the tests were cancelled on a runner, and no runner took the builds": { jobs: [on(JOB, "cancelled"), BUILDS, CHECK, SKIPPED] },
+    "the tests have no result, and no runner took the builds": { jobs: [on(JOB, null), BUILDS, CHECK, SKIPPED] },
+    "the tests were skipped, and no runner took the builds": { jobs: [{ ...JOB, conclusion: "skipped" }, BUILDS, CHECK, SKIPPED] },
     "no job": { jobs: [] },
     "every job skipped": { jobs: [SKIPPED] },
-    "the job passed and no runner took the one that comments": { jobs: [{ ...JOB, conclusion: "success", runner_id: 1000006899 }, { ...JOB, name: "comment-ios" }] },
+    "both passed and no runner took the check of the two": { jobs: [on(JOB, "success"), on(BUILDS, "success"), { ...JOB, name: "ios" }, SKIPPED] },
+    "all passed and no runner took the one that comments": { jobs: [on(JOB, "success"), on(BUILDS, "success"), on({ ...JOB, name: "ios" }, "success"), { ...JOB, name: "comment-ios" }] },
     "a newer run of the same branch, which the re-run would cancel": { runs: [{ ...RUN, id: 8, run_number: 406 }, RUN] },
   })) {
     const r = rerun(t, given);
