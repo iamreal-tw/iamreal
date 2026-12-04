@@ -97,6 +97,15 @@ abstract class VectorCardProofFixture {
         /** The requests that came, without their bodies. */
         val lines: List<String> get() = requests.map { it.first }
 
+        /** Waits until the challenge [CardProof.connect] asks for on its own thread has come. */
+        fun challengeAsked(count: Int = 1) {
+            val until = System.nanoTime() + 5_000_000_000
+            while (lines.count { it == "POST /api/v1/challenges" } < count) {
+                check(System.nanoTime() < until) { "no challenge asked for: $lines" }
+                Thread.sleep(2)
+            }
+        }
+
         private fun serve(c: Socket) {
             val input = BufferedInputStream(c.getInputStream())
             val head = StringBuilder()

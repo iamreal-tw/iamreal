@@ -25,6 +25,7 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         val server = server()
         val f = flow(server, VectorCard())
         f.connect()
+        server.challengeAsked()
         assertEquals(listOf("GET /api/v1/config", challenges), server.lines)
         toChosen(f)
         assertEquals(listOf("GET /crl/index.jsonl", "GET /crl/$crlSha256.crl", "POST /api/v1/card-state"), server.lines.drop(2))

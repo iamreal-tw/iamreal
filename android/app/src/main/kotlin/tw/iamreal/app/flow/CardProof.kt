@@ -14,6 +14,9 @@ import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.core.DeviceCoreException
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
+import kotlin.concurrent.thread
 
 /**
  * One card proof, without a screen: the PIN is typed first, and the card
@@ -21,10 +24,10 @@ import java.time.ZoneOffset
  *
  *   begin()            the start: the server's config, asked with the
  *                      mark of a start; turned away as too many, nothing more
- *   connect()          the server's config, asked without the mark (the
- *                      start's when that one is turned away as too many);
- *                      a challenge, before the CRL's index. All that can
- *                      stop a card proof before a PIN is asked for
+ *   connect()          the server's config, read: the start's; asked without
+ *                      the mark when there is none. All that can stop a
+ *                      card proof before a PIN is asked for. A challenge
+ *                      is asked for, before the CRL's index, and not waited for
  *   inFormatBefore()   whether an account typed before the PIN is in its
  *                      platform's format; nothing signed, nothing sent
  *   signBoth(pin, entries)
@@ -334,6 +337,9 @@ class CardProof(
 
     private var held: Held? = null
 
+    /** The challenge [connect] asked for, which only [signBoth] waits for. */
+    private var asking: FutureTask<Held?>? = null
+
     @Volatile private var firstSignedAt: Moment? = null
 
     /** This card proof's counts. */
@@ -360,14 +366,28 @@ class CardProof(
      * A challenge, asked for before the CRL's index is (#553): the server accepts the root of the second newest CRL only for a
      * challenge issued before it learned of the newest, or at most 2 minutes after (spec/revocation-tree.md, "Who checks what").
      * A challenge asked for before the phone read the index is that, whenever the list changes after. Any failure leaves none:
-     * [signBoth] asks then, as it would have. The core checks it when it is used, before the tap.
+     * [signBoth] asks then, as it would have. The core checks it when it is used, before the tap. Asked on a thread of its own: the
+     * first screen comes up meanwhile.
      */
-    private fun askEarly(): Held? {
+    private fun askEarly() {
         val askedAt = deps.now()
         val day = today()
-        return try {
-            Held(deps.backend.challenge(), askedAt, day)
-        } catch (e: ServerException) {
+        asking = FutureTask {
+            try {
+                Held(deps.backend.challenge(), askedAt, day)
+            } catch (e: ServerException) {
+                null
+            }
+        }.also { thread(name = "challenge", isDaemon = true) { it.run() } }
+    }
+
+    /** The challenge of [askEarly], once its answer is there. */
+    private fun takeAsked() {
+        val asked = asking ?: return
+        asking = null
+        held = try {
+            asked.get()
+        } catch (e: ExecutionException) {
             null
         }
     }
@@ -459,7 +479,7 @@ class CardProof(
      * proof the server counts against its site-wide limit (docs/api/card-proof.md, `config`; ADR-0026). Turned away as too
      * many (`429`, `503` `busy`), the card proof ends here: no card is read, and the home screen says so. Card proofs stopped
      * (`paused`): the same. No answer, another refusal, or an answer that cannot be read: it goes on, and [connect] asks
-     * again. An answer that can be read is what [connect] falls back on, and [startedWith] for a card proof that follows this one.
+     * again. An answer that can be read is the card proof's, and [startedWith] for a card proof that follows this one.
      */
     fun begin() = counting { beginSteps() }
 
@@ -474,7 +494,7 @@ class CardProof(
         }
         live()
         if (answer != null && pausedIn(answer) == true) fail(Stop("server", mapOf("code" to "paused")))
-        // Only an answer that can be read is one to fall back on: the reading asks again in any case.
+        // Only an answer that can be read: without one, connect() asks again.
         startConfig = answer?.takeIf { pausedIn(it) != null && RawJson.member(it, "platforms") != null }
     }
 
@@ -483,16 +503,17 @@ class CardProof(
 
     /**
      * Everything the server may stop a card proof with before a PIN is asked for: its config, read, not paused and for this build;
-     * and a challenge, when one can be had ([askEarly]). Any failure ends the card proof.
+     * a challenge is asked for meanwhile ([askEarly]). Any failure ends the card proof.
      */
     fun connect() = counting { connectSteps() }
 
     private fun connectSteps() {
         if (config != null || ended) throw Stop("state")
         attempt.step("read")
-        // Asked again without the mark: when it is turned away as too many, the card proof goes on with the start's
-        // (docs/api/card-proof.md, `config`; design/copy/card-proof.md, step 1, 人太多的時候). Any other failure ends it.
-        val config = try {
+        // The start's, just answered. With none, or in a card proof that did not begin at the home screen, asked without the mark: when
+        // that is turned away as too many, the card proof goes on with the one of the start before it (docs/api/card-proof.md,
+        // `config`; design/copy/card-proof.md, step 1, 人太多的時候). Any other failure ends it.
+        val config = startConfig?.takeIf { begun } ?: try {
             deps.config()
         } catch (e: ServerException) {
             if (!e.tooMany) fail(Stop.server(e))
@@ -510,9 +531,8 @@ class CardProof(
         attempt.step("config")
         // The minimum app version (spec/min-app.md): the home screen looked too, at the answer it had.
         checkMinApp(config)
-        held = askEarly()
-        live()
         this.config = config
+        askEarly()
     }
 
     /**
@@ -736,6 +756,8 @@ class CardProof(
         val accounts = accountsJson(entries.filterValues { it.isNotEmpty() })
         val challenge: String
         val code: ByteArray
+        takeAsked()
+        live()
         try {
             // In hand before the panel opens: nothing in a tap waits for the network (issue #133).
             challenge = usableHeld() ?: try {

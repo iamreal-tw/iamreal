@@ -484,17 +484,28 @@ final class CardProofFlow {
 
     // Before the first screen ------------------------------------------------------
 
-    /// The challenge asked for as the first screen comes up, which does not wait for it.
+    /// The challenge asked for as the first screen comes up, which the first screen does not wait for.
     private var asking: Task<Held?, Never>?
 
     /// What is asked of the server as the first screen comes up: a challenge, to
-    /// be signed if the tap comes soon enough. None is no failure.
+    /// be signed if the tap comes soon enough. Asked for before the CRL's
+    /// index is (#553): the server accepts the root of the second newest CRL only for a challenge
+    /// issued before it learned of the newest, or at most 2 minutes after
+    /// (spec/revocation-tree.md, "Who checks what"). A challenge asked for
+    /// before the phone read the index is that, whenever the list changes
+    /// after. Any failure leaves none: signBoth() asks then, as it would
+    /// have. The core checks it when it is used, before the tap.
     func connect() {
         guard phase == .start, held == nil, asking == nil else { return }
-        asking = Task { await self.askEarly() }
+        let (askedAt, backend) = (deps.clock(), deps.backend)
+        let day = Self.dateInTaiwan(askedAt)
+        asking = Task {
+            guard let challenge = try? await backend.challenge() else { return nil }
+            return Held(challenge: challenge, askedAt: askedAt, day: day)
+        }
     }
 
-    /// The challenge asked for as the first screen came up, once it is there.
+    /// The challenge connect() asked for, once its answer is there.
     private func takeAsked() async {
         guard let asking else { return }
         let asked = await asking.value
@@ -529,7 +540,7 @@ final class CardProofFlow {
             do {
                 try self.take(read)
                 progress(.read)
-                // Before the CRL's index is asked for (askEarly).
+                // Before the CRL's index is asked for (connect).
                 await self.takeAsked()
                 try self.live()
                 guard let session = self.session else { throw Stop.state }
@@ -566,20 +577,6 @@ final class CardProofFlow {
     /// proof is made, of the 10 the server takes it for (spec/challenge.md):
     /// about 1 is left for the proof and the submission. As on Android.
     static let heldChallengeSeconds: TimeInterval = 3 * 60
-
-    /// A challenge, asked for before the CRL's index is (#553): the server
-    /// accepts the root of the second newest CRL only for a challenge
-    /// issued before it learned of the newest, or at most 2 minutes after
-    /// (spec/revocation-tree.md, "Who checks what"). A challenge asked for
-    /// before the phone read the index is that, whenever the list changes
-    /// after. Any failure leaves none: signBoth() asks then, as it would
-    /// have. The core checks it when it is used, before the tap.
-    private func askEarly() async -> Held? {
-        let askedAt = deps.clock()
-        let day = Self.dateInTaiwan(askedAt)
-        guard let challenge = try? await deps.backend.challenge() else { return nil }
-        return Held(challenge: challenge, askedAt: askedAt, day: day)
-    }
 
     /// The challenge asked for already, if it was asked for less than
     /// heldChallengeSeconds ago and today is the date in Taiwan it was

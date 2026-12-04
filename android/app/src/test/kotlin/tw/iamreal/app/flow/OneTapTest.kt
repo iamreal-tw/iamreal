@@ -180,7 +180,10 @@ class OneTapTest : VectorCardProofFixture() {
     fun `the server is asked before the PIN, the CRL after the card has signed, the card's state after every check`() {
         val server = server()
         val f = flow(server, VectorCard())
-        assertEquals(listOf("GET /api/v1/config", "POST /api/v1/challenges"), server.during { f.connect() })
+        assertEquals(listOf("GET /api/v1/config", "POST /api/v1/challenges"), server.during {
+            f.connect()
+            server.challengeAsked()
+        })
         val items = mutableListOf<CardProof.Item>()
         val panel = mutableListOf<CardProof.Tap?>()
         val asked = mutableListOf<Int>()
