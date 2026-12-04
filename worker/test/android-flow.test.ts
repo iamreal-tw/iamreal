@@ -1,18 +1,18 @@
 // android-flow.yml (#911): that what the maintainer's computer asks GitHub
 // for (.github/full-flow/full-flow.ts) is this workflow, that a pull request
-// that changes what starts the flow runs it, and android-flow.sh, run as the
+// that changes what starts the flow, or the copy the app carries, runs it, and android-flow.sh, run as the
 // workflow runs it with the flow replaced by a stand-in. The emulator
 // (android-emulator.sh) starts only on GitHub's Linux runner; here it is read
 // for what it downloads. The workflow's job is checked by test/workflows.test.ts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
 import { WORKER_DIR } from "./build.ts";
-import { ANDROID_FLOW_JOBS, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, matchesPaths, type Yaml } from "./workflows.ts";
+import { ANDROID_FLOW_COPY, ANDROID_FLOW_JOBS, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, matchesPaths, type Yaml } from "./workflows.ts";
 
 const REPO = join(WORKER_DIR, "..");
 const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
@@ -29,7 +29,8 @@ test("the flow android-flow.sh runs is the one full-flow.ts runs with --local-an
   assert.ok(script.includes(`\n${here.command.join(" ")} > "$log" 2>&1\n`), script);
 });
 
-test("a pull request that changes app-backend.ts, or a file of web/test/ it imports, runs the flow", () => {
+/** app-backend.ts and the files of web/test/ it imports, from the repository's root. */
+function backendFiles(): string[] {
   const seen = new Set<string>();
   const read = (file: string): void => {
     const path = relative(REPO, file);
@@ -38,8 +39,40 @@ test("a pull request that changes app-backend.ts, or a file of web/test/ it impo
     for (const m of readFileSync(file, "utf8").matchAll(/\bfrom "(\.[^"]+)"/g)) read(join(dirname(file), m[1]!));
   };
   read(join(REPO, "web", "test", "app-backend.ts"));
-  for (const p of ["web/test/fixtures/certs.ts", "web/test/e2e/worker-site.ts"]) assert.ok(seen.has(p), `the check found ${p}`);
-  assert.deepEqual([...seen].filter((p) => !matchesPaths(ANDROID_FLOW_PATHS, p)), []);
+  return [...seen];
+}
+
+test("a pull request that changes app-backend.ts, or a file of web/test/ it imports, runs the flow", () => {
+  const seen = backendFiles();
+  for (const p of ["web/test/fixtures/certs.ts", "web/test/e2e/worker-site.ts"]) assert.ok(seen.includes(p), `the check found ${p}`);
+  assert.deepEqual(seen.filter((p) => !matchesPaths(ANDROID_FLOW_PATHS, p)), []);
+});
+
+/** What the code of `source` names of design/copy/, lines of comments left out, written as `"design", "copy", "x.json"` or as `design/copy/x.json`. */
+function copyNamed(source: string): string[] {
+  const code = source.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
+  return [...code.replace(/"\s*,\s*"/g, "/").matchAll(/\bdesign\/copy\b([^"'`\s)]*)/g)].map((m) => `design/copy${m[1]!}`);
+}
+
+test("a pull request that changes a file of design/ the app carries, or the flow reads, runs the flow; one that changes only the website's copy does not", () => {
+  // The app: what it carries of design/, and no other file of design/copy/ named in its build but for the unit tests', which this run does not start.
+  const gradle = readFileSync(join(REPO, "android", "app", "build.gradle.kts"), "utf8");
+  const resources = /^val designResources = mapOf\(\n([\s\S]*?)^\)/m.exec(gradle)![1]!;
+  const carried = [...resources.matchAll(/rootProject\.file\("\.\.\/(design\/[^"]+)"\)/g)].map((m) => m[1]!);
+  assert.equal(carried.length, resources.trim().split("\n").length, "every line of designResources was read");
+  assert.deepEqual(carried.filter((p) => !matchesPaths(ANDROID_FLOW_PATHS, p)), []);
+  const unitTests = /^tasks\.withType<Test>[\s\S]*?^\}/m.exec(gradle)![0];
+  assert.deepEqual([...new Set(copyNamed(gradle.replace(unitTests, "")))].sort(), [...ANDROID_FLOW_COPY]);
+  // The test and the back end.
+  const android = readdirSync(join(REPO, "android", "test")).filter((f) => f.endsWith(".ts")).map((f) => `android/test/${f}`);
+  const named = (files: string[]): string[] => [...new Set(files.flatMap((f) => copyNamed(readFileSync(join(REPO, f), "utf8"))))].sort();
+  assert.deepEqual(named(android), [...ANDROID_FLOW_COPY]);
+  assert.deepEqual(named(backendFiles()), []);
+  // And of design/copy/, no more than these.
+  for (const p of readdirSync(join(REPO, "design", "copy"), { recursive: true, encoding: "utf8" })) {
+    const path = `design/copy/${p}`;
+    assert.equal(matchesPaths(ANDROID_FLOW_PATHS, path), ANDROID_FLOW_COPY.includes(path), path);
+  }
 });
 
 test("android-emulator.sh: everything it downloads has a SHA-256, and the port is the one the test is given", () => {
