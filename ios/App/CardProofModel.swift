@@ -457,9 +457,11 @@ final class CardProofModel: ObservableObject {
     /// Step 1 shows: the first screen of a card proof (spec/counts.md,
     /// `open`). A new attempt, unless the one there has no card asked for
     /// yet: step 1 drawn again, also after its start was turned away, is
-    /// the same screen.
+    /// the same screen. Drawn again while the server is asked to let a card
+    /// proof start, it is that card proof's, which keeps its attempt.
     private func opened() {
         guard let counts = deps.flow.counts, attempt?.tapped ?? true else { return }
+        if starting != nil, let attempt, !attempt.begun { return }
         attempt = counts.attempt()
         attempt?.step("open")
     }

@@ -99,7 +99,7 @@ final class CountsTests: XCTestCase {
         attempt.step("read")
         attempt.step("read")
         attempt.retry("no_tap")
-        attempt.tapDropped(2)
+        attempt.tapDropped(3)
         attempt.took("tree", seconds: 12.345)
         attempt.took("crl", seconds: -1)
         attempt.resubmitted()
@@ -115,7 +115,7 @@ final class CountsTests: XCTestCase {
             default: return "\(c["event"]!):\(c["reason"]!)"
             }
         }
-        XCTAssertEqual(said, ["step:read", "retry:no_tap", "action:tap_dropped:2", "duration:tree:10s_30s", "action:resubmit", "retry:server_other", "stop:server_other"])
+        XCTAssertEqual(said, ["step:read", "retry:no_tap", "action:tap_dropped:3", "duration:tree:10s_30s", "action:resubmit", "retry:server_other", "stop:server_other"])
     }
 
     /// The two actions after done: only once the card proof is done, under its attempt ID, one for each press.
