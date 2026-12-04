@@ -46,7 +46,8 @@ on:
       - verifier/vk/**
       - spec/vectors/**
       - design/fonts/**
-      - design/copy/**
+      - design/copy/app.json
+      - design/copy/card-proof.json
       - design/motion/**
       - design/screens/proof-og-image.png
       - docs/api/card-proof.md

@@ -1,18 +1,18 @@
 // android-flow.yml (#911): that what the maintainer's computer asks GitHub
 // for (.github/full-flow/full-flow.ts) is this workflow, that a pull request
-// that changes what starts the flow runs it, and android-flow.sh, run as the
+// that changes what starts the flow, or the copy the app carries, runs it, and android-flow.sh, run as the
 // workflow runs it with the flow replaced by a stand-in. The emulator
 // (android-emulator.sh) starts only on GitHub's Linux runner; here it is read
 // for what it downloads. The workflow's job is checked by test/workflows.test.ts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
 import { WORKER_DIR } from "./build.ts";
-import { ANDROID_FLOW_JOBS, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, matchesPaths, type Yaml } from "./workflows.ts";
+import { ANDROID_FLOW_COPY, ANDROID_FLOW_JOBS, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, matchesPaths, type Yaml } from "./workflows.ts";
 
 const REPO = join(WORKER_DIR, "..");
 const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
@@ -40,6 +40,26 @@ test("a pull request that changes app-backend.ts, or a file of web/test/ it impo
   read(join(REPO, "web", "test", "app-backend.ts"));
   for (const p of ["web/test/fixtures/certs.ts", "web/test/e2e/worker-site.ts"]) assert.ok(seen.has(p), `the check found ${p}`);
   assert.deepEqual([...seen].filter((p) => !matchesPaths(ANDROID_FLOW_PATHS, p)), []);
+});
+
+test("a pull request that changes a file of design/ the app carries, or the flow reads, runs the flow; one that changes only the website's copy does not", () => {
+  const gradle = readFileSync(join(REPO, "android", "app", "build.gradle.kts"), "utf8");
+  const resources = /^val designResources = mapOf\(\n([\s\S]*?)^\)/m.exec(gradle)![1]!;
+  const carried = [...resources.matchAll(/rootProject\.file\("\.\.\/(design\/[^"]+)"\)/g)].map((m) => m[1]!);
+  assert.equal(carried.length, resources.trim().split("\n").length, "every line of designResources was read");
+  const test = join(REPO, "android", "test");
+  const scripts = readdirSync(test).filter((f) => f.endsWith(".ts")).map((f) => readFileSync(join(test, f), "utf8")).join("\n");
+  const read = [...scripts.matchAll(/join\(repo, ("design"(?:, "[^"]+")+)\)/g)].map((m) => (JSON.parse(`[${m[1]!}]`) as string[]).join("/"));
+  for (const p of ANDROID_FLOW_COPY) assert.ok(carried.includes(p) && read.includes(p), `the app carries ${p}, and the flow reads it`);
+  // A directory of design/copy/, or one of its files found in another way, would not be in `read`.
+  assert.deepEqual([...scripts.matchAll(/"copy"/g)].length, ANDROID_FLOW_COPY.length);
+  const all = [...new Set([...carried, ...read])];
+  assert.deepEqual(all.filter((p) => !matchesPaths(ANDROID_FLOW_PATHS, p)), []);
+  assert.deepEqual(all.filter((p) => p.startsWith("design/copy/")).sort(), [...ANDROID_FLOW_COPY]);
+  for (const p of readdirSync(join(REPO, "design", "copy"), { recursive: true, encoding: "utf8" })) {
+    const path = `design/copy/${p}`;
+    assert.equal(matchesPaths(ANDROID_FLOW_PATHS, path), ANDROID_FLOW_COPY.includes(path), path);
+  }
 });
 
 test("android-emulator.sh: everything it downloads has a SHA-256, and the port is the one the test is given", () => {
