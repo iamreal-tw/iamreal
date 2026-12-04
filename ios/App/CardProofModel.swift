@@ -61,17 +61,7 @@ final class CardProofModel: ObservableObject {
         }
     }
     /// What the PIN field holds. Emptied as soon as the PIN is handed on.
-    @Published var pinText = "" {
-        // A PIN is in memory from its first character: its five minutes start then.
-        didSet {
-            if pinText.isEmpty {
-                fieldSince = nil
-            } else if fieldSince == nil {
-                fieldSince = deps.flow.moment
-                watchHeld()
-            }
-        }
-    }
+    @Published var pinText = ""
 
     /// The sentences, for what every screen has above its blocks.
     var copy: Copy { deps.copy }
@@ -103,8 +93,6 @@ final class CardProofModel: ObservableObject {
     /// What the server's lowest version says of this build, as the config
     /// last said. Until the config answers: as if it were not too old.
     private var version = MinApp.ok
-    /// When the first character of the PIN in the field was typed.
-    private var fieldSince: HeldSince?
     /// Looks again at what is held when its time is over (watchHeld).
     private var watch: Task<Void, Never>?
     /// Why the card proof before ended on the home screen: what it held was held too long, or the card refused the PIN. Said
@@ -552,18 +540,14 @@ final class CardProofModel: ObservableObject {
 
     // What is held for five minutes at most ------------------------------------------------
 
-    /// The seconds that what is on the phone may still be: the PIN, in the
-    /// field or taken from it, from its first character (issue #133), and
-    /// the card's signatures, from tap 2 (issue #949). Nil when there is none.
-    private var heldFor: TimeInterval? {
-        let now = deps.flow.moment
-        let pins = [pinText.isEmpty ? nil : fieldSince, keptPIN?.typedAt].compactMap { $0?.left(of: CardProofFlow.heldSeconds, at: now) }
-        return (pins + [flow?.heldFor].compactMap { $0 }).min()
-    }
+    /// The seconds the card's signatures may still wait for the
+    /// confirmation, from tap 2 (issue #949). Nil when there are none: the
+    /// PIN has no clock (issue #947).
+    private var heldFor: TimeInterval? { flow?.heldFor }
 
-    /// Looks at what is held once a second, as long as anything is: a panel
-    /// may open or close, the system may hold the app meanwhile, the
-    /// phone's clock may be set, and the signatures outlast the PIN.
+    /// Looks at the signatures once a second, as long as there are any: a
+    /// panel may open or close, the system may hold the app meanwhile, and
+    /// the phone's clock may be set.
     private func watchHeld() {
         watch?.cancel()
         watch = Task { [weak self] in
@@ -575,10 +559,10 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    /// What is held has been for five minutes, or a panel still waits for
-    /// a card half a minute before (`CardProofFlow.over`): it is dropped
-    /// with the card proof, and the home screen says why (card-proof.md,
-    /// step 1, app, and app：感應兩次). Whatever is under way is broken off:
+    /// The signatures have waited for five minutes, or a panel still waits
+    /// for a card half a minute before (`CardProofFlow.over`): they are
+    /// dropped with the card proof, and a PIN kept with them, and the home
+    /// screen says why (card-proof.md, app：感應兩次). Whatever is under way is broken off:
     /// the system's panel closes, and an answer that still comes is no
     /// one's. Nothing is held any more once the confirmation was pressed.
     /// True when it did so.
@@ -589,8 +573,7 @@ final class CardProofModel: ObservableObject {
         work?.cancel()
         work = nil
         attempt?.stop("idle")
-        // With a PIN still on the phone, the sentence is about it; with none, that the confirmation was not pressed.
-        ended = screens.heldTooLongNote(pin: holdsPIN)
+        ended = screens.heldTooLongNote()
         goHome()
         return true
     }
@@ -622,8 +605,8 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    /// The app was left or the phone locked: the PIN goes at once (issue #947), since the system may stop the app, and its
-    /// five minutes with it, at any moment from here on. A panel that waits for a card closes. Back on the PIN's screen the
+    /// The app was left or the phone locked: the PIN goes at once (issue #947), whatever the
+    /// system does with the app from here on. A panel that waits for a card closes. Back on the PIN's screen the
     /// field is empty, and nothing is said of a PIN that was kept. The card's signatures stay, for their five minutes.
     private func dropPINOnLeaving() {
         guard holdsPIN else { return }
@@ -1102,7 +1085,7 @@ final class CardProofModel: ObservableObject {
             pinText = ""
             pin = kept
         } else {
-            let typed = PIN(before.takesPIN ? pinText : "", typedAt: fieldSince ?? deps.flow.moment)
+            let typed = PIN(before.takesPIN ? pinText : "")
             dropField()
             pin = typed
         }
@@ -1216,8 +1199,8 @@ final class CardProofModel: ObservableObject {
             // Once is enough: the card proof is over, and the home screen says so (card-proof.md, PIN 碼不正確之後).
             ended = screens.pinRefusedNote(triesLeft: triesLeft)
             goHome()
-        case .heldTooLong(let pin):
-            ended = screens.heldTooLongNote(pin: pin)
+        case .heldTooLong:
+            ended = screens.heldTooLongNote()
             goHome()
         case _ where stop.tooMany && flow?.signed == true:
             // The card signed, the flow keeps the PIN, and 再試一次 asks for the card's state again.
@@ -1245,14 +1228,12 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    /// The PIN went to no card, and `before` the tap its field was open: it is there again, with the time it had, so that what
+    /// The PIN went to no card, and `before` the tap its field was open: it is there again, so that what
     /// goes to the card next is what the field holds. False when the field was shut: the PIN stays kept for the tap.
     private func pinBackInField(_ before: Screen?) -> Bool {
         guard let before, before.takesPIN else { return false }
         guard let pin = keptPIN else { return true }
-        let since = pin.typedAt
         pinText = pin.text
-        fieldSince = since
         pin.clear()
         self.pin = nil
         return true

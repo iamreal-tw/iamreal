@@ -708,15 +708,15 @@ final class ScreensTests: XCTestCase {
     /// the reminder's note, with the way to the store; from the day, in the place of step 1, with nothing that
     /// leads to a card. A build with no page in the store yet says the same without the button.
     func testTheLowestVersionBeforeTheDayAndFromIt() {
-        let soon = inStore.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil), updateFrom: "2027-03-01", ended: inStore.heldTooLongNote(pin: true)))
+        let soon = inStore.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil), updateFrom: "2027-03-01", ended: inStore.heldTooLongNote()))
         XCTAssertEqual(soon.step, .home)
         XCTAssertEqual(soon.warnings, [
             Notice(text: "這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。", button: Button(label: "到 App Store 更新", action: .openStore)),
-            Notice(text: "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。", button: nil, stop: true),
+            Notice(text: "超過 5 分鐘沒有按下確認，這次已經結束，沒有公開任何東西。請重新開始。", button: nil, stop: true),
         ])
         XCTAssertEqual(Array(soon.texts.prefix(4)), [
             "這一版的 app 從 2027-03-01 起不能取得或更新島民證明。請在那之前到 App Store 更新。", "到 App Store 更新",
-            "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。",
+            "超過 5 分鐘沒有按下確認，這次已經結束，沒有公開任何東西。請重新開始。",
             "這是更新島民證明的提醒。現在不方便的話，可以晚點再做。",
         ])
         XCTAssertEqual(soon.buttons.map(\.action), [.start(.get)], "a card proof goes on as usual")
@@ -734,7 +734,7 @@ final class ScreensTests: XCTestCase {
         // No page in the store yet: the same sentences, no button.
         XCTAssertNil(screens.home(nil, Self.homeState(updateFrom: "2027-03-01")).warnings.first?.button)
         XCTAssertFalse(screens.tooOld(from: "2027-03-01").texts.contains("到 App Store 更新"))
-        for screen in [inStore.home(nil, Self.homeState(updateFrom: "2027-03-01", ended: inStore.heldTooLongNote(pin: true))), stop, screens.tooOld(from: "2027-03-01")] { document.check(screen) }
+        for screen in [inStore.home(nil, Self.homeState(updateFrom: "2027-03-01", ended: inStore.heldTooLongNote())), stop, screens.tooOld(from: "2027-03-01")] { document.check(screen) }
     }
 
     /// A phone that cannot read a card: in the place of step 1, the other way to a card proof.
@@ -758,9 +758,8 @@ final class ScreensTests: XCTestCase {
         // A card that did not say, or says a number no sentence is for.
         for left in [nil, 5] { XCTAssertEqual(lines(left), [refused, "累計輸入錯誤三次，卡片會被鎖住。", again]) }
         XCTAssertEqual(lines(0), ["PIN 碼不正確，已經累計輸入錯誤三次，卡片被鎖住了。這次沒有完成，也沒有公開任何東西。", "請到內政部憑證管理中心的網站解鎖。"])
-        XCTAssertEqual(screens.heldTooLongNote(pin: true).text, "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。")
-        XCTAssertEqual(screens.heldTooLongNote(pin: false).text, "超過 5 分鐘沒有按下確認，這次已經結束，沒有公開任何東西。請重新開始。")
-        for note in [screens.pinRefusedNote(triesLeft: 2), screens.pinRefusedNote(triesLeft: 1), screens.pinRefusedNote(triesLeft: nil), screens.pinRefusedNote(triesLeft: 0), screens.heldTooLongNote(pin: false)] {
+        XCTAssertEqual(screens.heldTooLongNote().text, "超過 5 分鐘沒有按下確認，這次已經結束，沒有公開任何東西。請重新開始。")
+        for note in [screens.pinRefusedNote(triesLeft: 2), screens.pinRefusedNote(triesLeft: 1), screens.pinRefusedNote(triesLeft: nil), screens.pinRefusedNote(triesLeft: 0), screens.heldTooLongNote()] {
             let home = screens.home(nil, Self.homeState(ended: note))
             XCTAssertEqual(home.warnings, [note])
             XCTAssertTrue(note.stop)

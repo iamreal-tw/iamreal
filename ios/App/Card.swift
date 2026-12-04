@@ -115,22 +115,19 @@ enum PINFate: Equatable {
 
 /// The PIN, kept in memory only: from the field on the screen to the last
 /// time it goes to the card. It is never written anywhere, and is not part
-/// of what the system saves of a scene. `clear()` overwrites it; the card
-/// proof clears it when no tap follows with it, when it is done, cancelled
-/// or stopped. A PIN typed again is another `PIN`, whatever its characters.
+/// of what the system saves of a scene. It has no clock: `clear()`
+/// overwrites it, and the card proof clears it when no tap follows with it,
+/// when the app is left, and when it is done, cancelled or stopped (issue
+/// #947). A PIN typed again is another `PIN`, whatever its characters.
 final class PIN {
     private var bytes: [UInt8]
-    /// When its first character was typed: it may be on the phone
-    /// `CardProofFlow.heldSeconds` from then, at most (issue #133).
-    let typedAt: HeldSince
     /// The card has accepted this PIN once: it is the card's. From then on
     /// a tap that loses the card while the PIN goes to it is made again
     /// with it (issue #133).
     var accepted = false
 
-    init(_ text: String, typedAt: HeldSince = .now()) {
+    init(_ text: String) {
         bytes = Array(text.utf8)
-        self.typedAt = typedAt
     }
 
     /// A copy for one tap, which its taker clears: the one it was made of
@@ -140,7 +137,6 @@ final class PIN {
     private init(_ other: PIN) {
         // Bytes of its own: an array shared is copied at its first change, and clearing one would leave the other's as they are.
         bytes = other.bytes.withUnsafeBufferPointer { Array($0) }
-        typedAt = other.typedAt
         accepted = other.accepted
     }
 

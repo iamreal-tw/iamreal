@@ -230,10 +230,9 @@ struct Screens {
         return lines
     }
 
-    /// On the home screen after what was held was held too long: the PIN,
-    /// or the signatures that waited for the confirmation (card-proof.md, app：感應兩次).
-    func heldTooLongNote(pin: Bool) -> Notice {
-        Notice(text: copy(pin ? "app_before.idle" : "app_before.confirm_idle"), button: nil, stop: true)
+    /// On the home screen after the signatures waited for the confirmation too long (card-proof.md, app：感應兩次).
+    func heldTooLongNote() -> Notice {
+        Notice(text: copy("app_before.confirm_idle"), button: nil, stop: true)
     }
 
     /// On the home screen after a PIN the card refused, which ended the

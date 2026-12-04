@@ -104,10 +104,9 @@ final class CardProofFlow {
         /// this PIN locked it; nil when the card did not say. A card that
         /// was locked before is `card(.locked)`: it did not take this PIN.
         case pinRefused(triesLeft: Int?)
-        /// What was held longer than `heldSeconds`: the PIN, or, when no
-        /// PIN was held any more, the signatures that waited for the
-        /// confirmation.
-        case heldTooLong(pin: Bool)
+        /// The signatures waited for the confirmation longer than
+        /// `heldSeconds`.
+        case heldTooLong
         /// A reason code of spec/device-checks.md, "The certificate";
         /// `date` is the certificate's time the reason is about
         /// (YYMMDDHHMMSS), when it has one.
@@ -438,21 +437,21 @@ final class CardProofFlow {
     /// The card signed at tap 2: what follows asks its state, or another signature, never tap 2 again.
     var signed: Bool { scopeSignature != nil }
 
-    /// How long a PIN may stay on the phone, from its first character
-    /// (issue #133), and the card's signatures, from tap 2 to the
-    /// confirmation (issue #949): five minutes at most.
+    /// How long the card's signatures may stay on the phone, from tap 2 to
+    /// the confirmation (issue #949), and a PIN kept with them: five
+    /// minutes at most.
     static let heldSeconds: TimeInterval = 5 * 60
 
-    /// In the last half minute of `heldSeconds` no tap begins, and a panel
+    /// In the last half minute of `heldSeconds` no third tap begins, and a panel
     /// that still waits for a card is closed (issue #947): a card that came
     /// before can sign to the end, since the system ends a tap about 20
     /// seconds after the card is there (issue #89). The same on Android
     /// (flow/CardProof.kt, `LAST_TAP_MS`).
     static let lastTapSeconds: TimeInterval = 30
 
-    /// Whether what may be held for `left` more seconds is to be dropped
-    /// now, and the card proof with it: its time is over, or a panel
-    /// `waits` for a card that could not be read to the end any more.
+    /// Whether the signatures that may wait for `left` more seconds are to
+    /// be dropped now, and the card proof with them: their time is over, or a
+    /// panel `waits` for a card that could not be read to the end any more.
     static func over(_ left: TimeInterval?, waits: Bool) -> Bool {
         left.map { $0 <= (waits ? lastTapSeconds : 0) } ?? false
     }
@@ -460,12 +459,9 @@ final class CardProofFlow {
     /// A panel is up, or about to be, and no card came yet.
     private(set) var waitsForCard = false
 
-    /// The seconds that what this flow holds may still be held: its PIN,
-    /// and its signatures; nil when it holds neither.
-    var heldFor: TimeInterval? {
-        let now = deps.moment
-        return [holdsPIN ? pin?.typedAt : nil, firstSignedAt].compactMap { $0?.left(of: Self.heldSeconds, at: now) }.min()
-    }
+    /// The seconds the card's signatures may still wait for the
+    /// confirmation; nil when there are none, and once it was pressed.
+    var heldFor: TimeInterval? { firstSignedAt?.left(of: Self.heldSeconds, at: deps.moment) }
 
     // Tap 1 -------------------------------------------------------------------
 
@@ -820,7 +816,7 @@ final class CardProofFlow {
     private func withPIN<T>(_ pin: PIN, tap: Int, _ signing: @escaping (CardConnection, PIN) async throws -> T) async throws -> T {
         guard let certificate else { throw fail(Stop.state) }
         try mayBeSent(pin)
-        if Self.over(heldFor, waits: true) { throw fail(Stop.heldTooLong(pin: holdsPIN)) }
+        if Self.over(heldFor, waits: true) { throw fail(Stop.heldTooLong) }
         waitsForCard = true
         defer { waitsForCard = false }
         var refusal: PINRefusal?
@@ -891,7 +887,7 @@ final class CardProofFlow {
 
     /// What is held has been held too long (`heldSeconds`): the flow is over.
     private func checkHeld() throws {
-        if heldFor == 0 { throw fail(Stop.heldTooLong(pin: holdsPIN)) }
+        if heldFor == 0 { throw fail(Stop.heldTooLong) }
     }
 
     /// A card that left during tap `tap` is an action, not a reason (spec/counts.md, "Actions of a card proof"); but
