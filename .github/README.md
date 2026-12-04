@@ -23,7 +23,7 @@
 
 **為什麼 `browser` 分開、只在有關的檔改了才跑**（#123）：這兩套測試在 GitHub 的 runner 上要約 16 分鐘（2026-11-20 在 #119 量的：`browser` 15 分 28 秒，`go` 1 分 56 秒，`typescript` 5 分 11 秒），是一次檢查的三分之二。只動文件、app 或 `server/` 的 PR 和它們無關，不必多等這 16 分鐘（那時這兩套測試配的是 Go 的舊後端，只動 `worker/` 的 PR 也不跑；#69 之後它們對 Worker 跑，`worker/` 有改就跑）。分開的時候程式庫還沒公開，Actions 的用量算在組織免費方案每月含的額度裡，用完就不能再跑；2026-11-21 公開之後，標準的 GitHub-hosted runner 在公開的程式庫不算用量（「The following usage remains free independently and does not reduce the included compute usage: Standard GitHub-hosted runners in public repositories」，[GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)），所以現在分開是為了時間，不是額度。`checks.yml` 的四個必要檢查在 PR 階段也照路徑跳過（#206），但做法不同、在合併佇列裡四項全跑：見下面「必要檢查在 PR 階段照路徑跳過」。
 
-**`browser` 的測試分三份同時跑**（#1034）：一台依序跑完三套要約 17 分鐘，其中 `pnpm test:ui` 占 10 分鐘，所以它分成兩半（`pnpm test:ui:1`、`pnpm test:ui:2`，`web/README.md`「畫面、橋接和後端」），各用一台，`pnpm test:e2e` 和 `pnpm test:worker` 用第三台。`browser` 等這三份：有一份失敗、被取消或沒跑，它就失敗（`if: always()`；沒有它的話，前面失敗時它會被跳過，跳過不算失敗）。三份寫在 `worker/test/workflows.ts` 的 `BROWSER_PARTS`，測試核對它們合起來是 `web/package.json` 的每一個 `test:` 指令，各一次。
+**`browser` 的測試分三份同時跑**（#1034）：一台依序跑完三套要約 17 分鐘，其中 `pnpm test:ui` 占 10 分鐘，所以它分成兩半（`pnpm test:ui:1`、`pnpm test:ui:2`，`web/README.md`「畫面、橋接和後端」），各用一台，`pnpm test:e2e` 和 `pnpm test:worker` 用第三台。`browser` 等這三份：有一份失敗、被取消或沒跑，它就失敗（`if: always()`；沒有它的話，前面失敗時它會被跳過，跳過不算失敗）。三份寫在 `worker/test/workflows.ts` 的 `BROWSER_PARTS`，測試核對它們合起來是 `web/package.json` 的每一個 `test:` 指令，各一次（`test:ui` 是它的兩半）。
 
 `checks-browser.yml` 的 `paths` 列出這三套測試用到的東西：頁面（`web/`、`protocol/`）、畫面上的字（`design/`）、規格和標準答案（`spec/`）、它們對著跑的後端（`worker/`，#69）和設計師後台（`studio/`，#767）、`pnpm test:ui` 建置來獨立驗證證明紀錄的 Go 程式 `iamreal-verify` 和它引用的套件（`cmd/`、`verifier/`、`prooflog/`、`crl/`、`go.mod`、`go.sum`）、套件（`pnpm-lock.yaml`、`pnpm-workspace.yaml`，和 `circuits/package.json`：它是 workspace 的套件，`pnpm install` 拿 lockfile 和它比對）、根目錄那七個現在不存在、加了就改變每個檢查怎麼安裝、建置或取出檔案的檔（`ROOT_FILES_PATHS`，下面「每一份清單都有的」那一點；這個工作也跑 `pnpm install` 和 `go build`）和這個工作流程檔自己。照 GitHub 的文件（[workflow syntax 的 `on.<event>.paths`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)）：
 
@@ -42,7 +42,7 @@
 
 **`worker/**` 在清單裡**（#69）。這三套測試對本機 workerd 裡的 Worker 跑：wrangler 從 `worker/` 打包、讀 `worker/wrangler.jsonc` 和 `worker/site/`，這些是執行時才讀的，上面的讀法看不到，所以整個 `worker/` 手動列進去。`workflows.test.ts` 確認它們建置的 Go 程式只有 `./cmd/iamreal-verify`。
 
-改對 Worker 跑之後，這個工作在 GitHub 的 runner 上跑完過一次：PR #235 的最後一次，11 分 50 秒（2026-11-21）。同一個 PR 的前一次跑了 14 分 43 秒還沒跑完，就因為分支有新的提交被取消了，所以花的時間不只這一個數字，還要再看幾次。在一台同時跑著別的測試的 M1 Max 上，三套依序是約 3 分、6 分、40 秒（同一天）。工作的上限是 30 分鐘。
+改對 Worker 跑之後，還是一個工作的時候，它在 GitHub 的 runner 上跑完過一次：PR #235 的最後一次，11 分 50 秒（2026-11-21）。同一個 PR 的前一次跑了 14 分 43 秒還沒跑完，就因為分支有新的提交被取消了，所以花的時間不只這一個數字，還要再看幾次。在一台同時跑著別的測試的 M1 Max 上，三套依序是約 3 分、6 分、40 秒（同一天）。2026-12-04 一個工作要 17 分 26 秒；分三份之後，從第一份開始到 `browser` 結束 10 分鐘（#1034）。`browser-tests` 每一份的上限是 30 分鐘，`browser` 是 15 分鐘。
 
 一個限制：
 

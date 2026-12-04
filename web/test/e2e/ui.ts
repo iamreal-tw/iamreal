@@ -12,8 +12,9 @@
 // checks-browser.yml): the first is one card's days, to the proof log
 // published and re-verified; the second is what stops a card proof, the other
 // cards, and the two other builds. Without an argument, one after the other.
-// Every step is in one of them (`half`, below); what the whole of a run is
-// looked at for (6.) is in both.
+// Every step is in one of them (`half`, below). Of 6., the headers are looked
+// at in the first; the connections, the windows and the storage in both, each
+// of its own run.
 //
 // 1. Makes throwaway issuer keys (G2, G3), cards and CRLs (test/fixtures/).
 // 2. Starts the Worker's test build (worker-site.ts, worker/test/harness.ts)
@@ -121,6 +122,8 @@ const repo = join(web, "..");
 /** The half of the test this run goes through. */
 const HALF = process.argv[2];
 if (HALF === undefined) {
+  // What an earlier run left is not what this one takes.
+  rmSync(join(web, "test-output", "ui"), { recursive: true, force: true });
   // Both, also when the first fails: one run says what is wrong in each.
   const passed = ["1", "2"].map((h) => {
     console.log(`\n=== half ${h} of 2`);
@@ -249,9 +252,10 @@ let g3Number = 300;
 
 // 2. The Worker and the page ------------------------------------------------------
 
-console.log("building iamreal-verify (tag iamrealtest: it takes the test's issuer keys)");
+// The first half alone has a proof log to re-verify.
 const verifyBin = join(out, "iamreal-verify");
-execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+if (HALF === "1") console.log("building iamreal-verify (tag iamrealtest: it takes the test's issuer keys)");
+if (HALF === "1") execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
 const crsDir = join(out, "crs");
 mkdirSync(crsDir);
 // bb verify reads only the first G1 point, (1, 2) (spec/proof-verification.md, "The CRS").
