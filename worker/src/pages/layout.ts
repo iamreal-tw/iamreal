@@ -36,6 +36,9 @@ export const DEMO_JS_PATH = "/demo.js";
 /** Where the script of the home page's deck of cards is (site/deck.js, sent by Static Assets): loaded by the home page only. */
 export const DECK_JS_PATH = "/deck.js";
 
+/** Where the script of the proof log page's 更多 is (site/more.js, sent by Static Assets): loaded by /proof-log only (design/copy/proof-log-page.md). */
+export const MORE_JS_PATH = "/more.js";
+
 /** Where the feedback form's script is (site/feedback.js, sent by Static Assets): loaded by /feedback only (design/copy/feedback.md). */
 export const FEEDBACK_JS_PATH = "/feedback.js";
 
@@ -77,6 +80,8 @@ export interface Document {
   readonly demo?: boolean;
   /** True for the page that loads the deck's script (`DECK_JS_PATH`): the home page. */
   readonly deck?: boolean;
+  /** True for the page that loads the script of 更多 (`MORE_JS_PATH`): /proof-log. */
+  readonly more?: boolean;
   /** True for the page that loads the feedback form's script (`FEEDBACK_JS_PATH`): /feedback. */
   readonly feedback?: boolean;
   /**
@@ -243,6 +248,7 @@ ${d.count === undefined ? new Html("") : html`<script src="${COUNT_JS_PATH}" def
 `}${d.script === true ? html`<script src="${COPY_JS_PATH}" defer></script>
 ` : new Html("")}${d.demo === true ? html`<script src="${DEMO_JS_PATH}" defer></script>
 ` : new Html("")}${d.deck === true ? html`<script src="${DECK_JS_PATH}" defer></script>
+` : new Html("")}${d.more === true ? html`<script src="${MORE_JS_PATH}" defer></script>
 ` : new Html("")}${d.feedback === true ? html`<script src="${FEEDBACK_JS_PATH}" defer></script>
 ` : new Html("")}</head>
 <body class="${d.kind}">

@@ -283,6 +283,9 @@ export const DEMO_SCRIPT = '<script src="/demo.js" defer></script>';
 /** The script of the deck of cards, as the home page writes it, after the counts' (the home page has neither of the two above). */
 export const DECK_SCRIPT = '<script src="/deck.js" defer></script>';
 
+/** The script of 更多, as the proof log page writes it, after the counts' (it has none of the three above). */
+export const MORE_SCRIPT = '<script src="/more.js" defer></script>';
+
 /** The script tag of the feedback form: /feedback loads it, and no other script (design/copy/feedback.md). */
 export const FEEDBACK_SCRIPT = '<script src="/feedback.js" defer></script>';
 
@@ -296,8 +299,8 @@ export const NOT_INDEXED = /^\/(?:p\/|threads\/@|hang\/)/;
  * Requests a page and checks what every page of the visitors must be: the
  * headers; HTML with no script (but on a page that is found the counts'
  * script, `countScript`, the copy buttons' script on /faq, /verify
- * and /hang/<short ID>, `withScript`, and the deck's script on the home
- * page and no other; on /feedback its form's script and
+ * and /hang/<short ID>, `withScript`, the deck's script on the home
+ * page and no other, and the script of 更多 on /proof-log and no other; on /feedback its form's script and
  * not the counts', and nothing inline); every link to the
  * card proof page counted when it is pressed; no inline style, no
  * event attribute and no description (but the home page's, and og:description on the page of one card with an account); the link
@@ -318,6 +321,8 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   const demo = withDemo(path) && res.status === 200;
   // The home page alone has the deck of cards and its script (design/copy/home.md, 現在有幾張).
   const deck = path.split("?")[0] === "/" && res.status === 200;
+  // The proof log page alone has the script of 更多 (design/copy/proof-log-page.md, 更多).
+  const more = path.split(/[?#]/)[0] === "/proof-log" && res.status === 200;
   const script = counted || copies || demo || feedback;
   checkVisitorHeaders(path, res, { cache: expect.cache ?? "public, max-age=60", noindex: test, script });
   // No page differs by the device that asks: none says so to a cache. (The local workerd may add what it compresses by.)
@@ -327,8 +332,8 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
     // The pages of hanging a proof have the demonstration: its player, and its timeline as data (hang.md, 示範).
     const tag = (whole: string): string => whole.replace("</script>", "");
     const counts = counted ? countScript(path) : "";
-    assert.deepEqual(page.match(/<\s*script[^>]*>/gi), [...(counted ? [tag(counts)] : []), ...(copies ? [tag(COPY_SCRIPT)] : []), ...(demo ? [tag(DEMO_SCRIPT), DEMO_DATA] : []), ...(deck ? [tag(DECK_SCRIPT)] : []), ...(feedback ? [tag(FEEDBACK_SCRIPT)] : [])], `${path}: the scripts are this site's files, and nothing inline that runs`);
-    assert.ok((!counted || page.includes(counts)) && (!copies || page.includes(COPY_SCRIPT)) && (!demo || page.includes(DEMO_SCRIPT)) && (!deck || page.includes(DECK_SCRIPT)) && (!feedback || page.includes(FEEDBACK_SCRIPT)), `${path}: each script is a file and holds nothing`);
+    assert.deepEqual(page.match(/<\s*script[^>]*>/gi), [...(counted ? [tag(counts)] : []), ...(copies ? [tag(COPY_SCRIPT)] : []), ...(demo ? [tag(DEMO_SCRIPT), DEMO_DATA] : []), ...(deck ? [tag(DECK_SCRIPT)] : []), ...(more ? [tag(MORE_SCRIPT)] : []), ...(feedback ? [tag(FEEDBACK_SCRIPT)] : [])], `${path}: the scripts are this site's files, and nothing inline that runs`);
+    assert.ok((!counted || page.includes(counts)) && (!copies || page.includes(COPY_SCRIPT)) && (!demo || page.includes(DEMO_SCRIPT)) && (!deck || page.includes(DECK_SCRIPT)) && (!more || page.includes(MORE_SCRIPT)) && (!feedback || page.includes(FEEDBACK_SCRIPT)), `${path}: each script is a file and holds nothing`);
   } else assert.doesNotMatch(page, /<\s*script/i, `${path}: no script`);
   // Every link to the card proof page is the action that starts one (spec/counts.md, "Actions of a visitor").
   for (const link of page.match(/<a\s[^>]*href="\/proof"[^>]*>/g) ?? []) assert.match(link, /\sdata-count="start_card_proof"/, `${path}: ${link} is counted when it is pressed`);

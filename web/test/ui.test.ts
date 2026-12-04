@@ -839,7 +839,7 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
   test("other cards declare an account of the list: one sentence for each", () => {
     const expected = [crow({ platform: "test-example", row: EXAMPLE, kind: "first", username: "a-b" }), crow({ kind: "first", username: "alice" })];
     const v = doneView(done(expected, [k("test-example", "first", "a-b", 1), k("threads", "first", "alice", 2)]));
-    assert.deepEqual(v.otherCards.map(t), ["還有人用別的卡片填了 @alice。任何持卡人都可以填上任何帳號；帳號主人承認哪一張，看個人檔案上放的是哪一張的連結。"]);
+    assert.deepEqual(v.otherCards.map(t), ["還有人用別的卡片填了 @alice。帳號主人承認哪一張，看個人檔案上放的是哪一張的連結。"]);
     // A number the device could not read, or a withdrawal still declared by others: no sentence.
     assert.deepEqual(doneView(done(expected, [k("test-example", "first", "a-b", null), k("threads", "first", "alice", null)])).otherCards, []);
   });

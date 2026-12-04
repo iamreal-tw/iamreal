@@ -300,8 +300,14 @@ describe("the proof log page", () => {
     assert.equal(rows(page), 50);
     assert.ok(has(page, 51) && has(page, 2) && !has(page, 1));
     noAccounts(page, "@a51", "@a02");
-    const more = /<a href="(\/proof-log\?after=[^"]*)">更多<\/a>/.exec(page);
-    assert.ok(more !== null, "更多");
+    // 更多 goes to the list of the next page, not to its top, and has the words its script says (site/more.js); the latest page has no way back to itself.
+    const [waiting, failed, added, latest] = [0, 1, 2, 3].map((n) => block("proof-log-page.md", "更多", n).join("\n"));
+    const link = (after: number): string => `<p class="more"><a href="/proof-log?after=${after}#list" data-waiting="${waiting}" data-failed="${failed}" data-added="${added!.replace("50", "{n}")}">更多</a></p>\n<p class="said" role="status"></p>`;
+    const toLatest = `<section class="log" id="list">\n<p class="latest"><a href="/proof-log#list">${latest}</a></p>\n<ol class="rows">`;
+    assert.ok(page.includes('<section class="log" id="list">\n<ol class="rows">'), "the list, with nothing above it");
+    notOnPage(page, latest!, waiting!, failed!, added!);
+    const more = /<a href="(\/proof-log\?after=[^"#]*)#list"[^>]*>更多<\/a>/.exec(page);
+    assert.ok(more !== null && page.includes(link(3)), "更多");
     assert.ok(page.indexOf(">更多</a>") < page.indexOf(`>${linkLine().download}</a>`), "the two links are below 更多");
     // The place is the last row's: the seq of a02's record.
     assert.equal(unescapeHtml(more[1]!), "/proof-log?after=3");
@@ -310,6 +316,7 @@ describe("the proof log page", () => {
     await mustSubmit(worker, await sub(worker, cards[52]!, root, "threads:a52"), "threads first");
     const next = (await getPage(worker, unescapeHtml(more[1]!))).page;
     assert.equal(rows(next), 2);
+    assert.ok(next.includes(toLatest), "the way back to the latest, above the list");
     wantLines(next, [row("2026-10-01", shortId(cards[1]!), "新宣告"), row("2026-10-01", shortId(cards[0]!), "新宣告")]);
     assert.ok(!has(next, 2) && !has(next, 52));
     notOnPage(next, "更多", empty());
@@ -317,7 +324,7 @@ describe("the proof log page", () => {
     const again = (await getPage(worker, "/proof-log")).page;
     assert.equal(rows(again), 50);
     assert.ok(has(again, 52) && has(again, 51) && again.indexOf(shortId(cards[52]!)) < again.indexOf(shortId(cards[51]!)), "the new record first");
-    assert.ok(again.includes('<a href="/proof-log?after=4">更多</a>'));
+    assert.ok(again.includes(link(4)));
     // Exactly 50 after a place: all of them, and no 更多 to a page with nothing on it.
     const fifty = (await getPage(worker, "/proof-log?after=51")).page;
     assert.equal(rows(fifty), 50);
@@ -326,11 +333,13 @@ describe("the proof log page", () => {
     for (const after of ["nothing", "0", "03", "+3", "-3", "3.0", "%203", "2026-10-01.3", "9007199254740992"]) {
       const bad = (await getPage(worker, `/proof-log?after=${after}`)).page;
       assert.ok(rows(bad) === 50 && has(bad, 52), `after=${after}: from the latest`);
+      notOnPage(bad, latest!);
     }
     // After the first record: no row, and not the sentence of an empty proof log.
     const end = (await getPage(worker, "/proof-log?after=1")).page;
     assert.equal(rows(end), 0);
     notOnPage(end, empty(), "更多");
+    assert.ok(end.includes(toLatest));
   });
 
   test("the lookup box: a name, with or without @, in any case and with spaces around it, goes to its page (303); nothing is the page as it is; anything else is the page with what was typed and one more line", async () => {

@@ -2006,14 +2006,17 @@ export const RERUN_IOS_JOBS: YamlMap = {
  *
  * The paths are the android job's own (what the app is built from), and what
  * starts the flow: web/test/app-backend.ts, what it imports of web/test/, and
- * the scripts of the workflow. Not the back end (worker/ and what it
+ * the scripts of the workflow. Of design/copy/, the two files the app carries
+ * and the flow reads, not the directory: the rest is the website's pages,
+ * and what only the app's unit tests read (the android job's). Not the back end (worker/ and what it
  * imports): most of its changes are not the app's, and main's run, which has
  * no paths, has them all.
  */
 export const ANDROID_FLOW_WORKFLOW = "android-flow.yml";
 export const ANDROID_FLOW_SCRIPTS: readonly string[] = ["android-emulator.sh", "android-flow.sh"];
+export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
 export const ANDROID_FLOW_PATHS: readonly string[] = [
-  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p)),
+  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
   "web/test/app-backend.ts",
   "web/test/e2e/worker-site.ts",
   "web/test/fixtures/**",

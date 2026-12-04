@@ -36,7 +36,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 ## 頁面
 
-- 訪客看的頁面由後端產生，只載入自己網域的程式檔，沒有行內的程式：回 `200` 的每一頁載入使用統計的程式（ADR-0032），有幾頁另外載入複製按鈕或示範的程式。要再加程式時用自己網域的檔案，並在 PR 的說明裡寫換到了什麼
+- 訪客看的頁面由後端產生，只載入自己網域的程式檔，沒有行內的程式：回 `200` 的每一頁載入使用統計的程式（ADR-0032），有幾頁另外載入自己的程式（例如複製按鈕、示範、「更多」）。要再加程式時用自己網域的檔案，並在 PR 的說明裡寫換到了什麼
 - 頁面只載入自己網域的資源；例外有兩個：島民證明和查詢頁嵌入的 Threads 個人檔案，和過卡的頁面從資料網域下載的清冊存檔（ADR-0027）
 - 每一種頁面送的安全標頭定義在一個地方，README 寫明每一項的理由
 
@@ -60,7 +60,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 - 工作流程用 `pull_request_target` 觸發，或把 secrets 交給建置、測試的步驟：不接受
 - wrangler 的設定檔，特別是 `build.command`：部署時會執行它（[custom builds](https://developers.cloudflare.com/workers/wrangler/custom-builds/)）
 - app 的建置設定和建置腳本：`android/` 的 Gradle 設定（`*.gradle.kts`、`gradle.properties`、`gradle/`）、`build-native.sh`、`fetch-zig.sh`、`zig.sha256`；`ios/` 的 Xcode 專案檔（`IamrealApp.xcodeproj/`）、`Config/`、`build-core.sh`、`archive.sh`、`check-archive.sh`、`check-app.sh`、`ExportOptions.plist`；`device-core/` 的 `Cargo.toml`、`Cargo.lock`、`.cargo/config.toml`、`rust-toolchain.toml`、下載的腳本和它們的雜湊檔。建置的工作拿不到上傳的金鑰，但它做出來的檔就是簽章後傳到商店的那一個（ADR-0036，`.github/README.md`）
-- `worker/site/` 裡 wrangler 上傳的檔：`copy.js`、`count.js`、`deck.js`、`demo.js` 會在訪客的瀏覽器裡執行（`count.js` 由 `worker/scripts/site-files.ts` 從 `protocol/src/families.ts`、`protocol/src/counts.ts` 的三個值和 `worker/count/visitor.js` 寫出；`demo.js` 從 `worker/src/teaching-animation.ts` 和 `worker/demo/player.js` 寫出；改的是來源的檔，和寫出來的一起看）；`_headers`、`_redirects` 不會被執行，但決定過卡頁面、樣式表和這四支程式帶什麼標頭、哪個網址送哪個檔（`worker/README.md`「Static Assets」）
+- `worker/site/` 裡 wrangler 上傳的檔：`copy.js`、`count.js`、`deck.js`、`demo.js`、`feedback.js`、`more.js` 會在訪客的瀏覽器裡執行（`count.js` 由 `worker/scripts/site-files.ts` 從 `protocol/src/families.ts`、`protocol/src/counts.ts` 的三個值和 `worker/count/visitor.js` 寫出；`demo.js` 從 `worker/src/teaching-animation.ts` 和 `worker/demo/player.js` 寫出；改的是來源的檔，和寫出來的一起看）；`_headers`、`_redirects` 不會被執行，但決定過卡頁面、樣式表和這六支程式帶什麼標頭、哪個網址送哪個檔（`worker/README.md`「Static Assets」）
 - `package.json` 的 `scripts`，特別是 `preinstall`、`install`、`postinstall`、`prepare`：安裝套件時就會執行
 - 新增的套件、lockfile 裡的變動：解析到的網址和雜湊要對得上公開的套件庫
 - 安裝套件和 wrangler 啟動時會讀的檔：`.npmrc`、`.pnpmfile.cjs`（或 `.mjs`、`.js`）、`pnpm-workspace.yaml`、`worker/`、`studio/` 底下的 `.env*`
@@ -95,7 +95,7 @@ PR 的說明照 `/pr` 的格式，「Evidence」列出下面每一項的結果�
 - 動到 `device-core/` 或 `spec/vectors/` 時：在 `device-core/` 跑 `cargo fmt --check`、`cargo clippy --locked --release --all-targets -- -D warnings`、`cargo test --locked --release`（要設 `BB_LIB_DIR`，見 `device-core/README.md`）
 - 動到 `ios/`、`device-core/`、`design/copy/app.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `ios/` 跑 `./build-core.sh simulator`、`xcodebuild test`、`./check-app-test.sh`，和上傳用的 `./build-core.sh device`、`./archive.sh`、`./check-archive-test.sh`（要 Apple 晶片的 Mac，指令見 `ios/README.md`；和別的工作樹同時跑時，`-destination` 用 `id=` 指定自己的模擬器）
 - 動到 `android/`、`device-core/`、`spec/vectors/`、`design/copy/app.md`、`design/copy/app.json`、`design/copy/card-proof.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `android/` 跑 `./gradlew build`（要先在 `device-core/` 跑 `./fetch-crs.sh`，見 `android/README.md`）
-- 兩個 app 在模擬器上的完整過卡流程（Android 的 `android/test/card-proof.ts`、iOS 的 `CardProofTests`，都由 `web/test/app-backend.ts` 帶起來）在合併之後跑（#837）：Android 的測試由 GitHub Actions 在合併後跑（`android-flow`，#911；連續合併時，排隊的只跑最後一個），iOS 的測試由維護者的電腦定時在最新的 `main` 上跑；那台電腦把同一個提交的兩個結果合起來，寫成那個提交的 commit status `full-flow`，失敗時開一張 issue。上傳 app 的工作流程只上傳 `full-flow` 成功的提交（`.github/full-flow/README.md`）。`android-flow` 也在動到 Android app、app 包進去的檔（例如 `design/copy/`）、`device-core/` 或這套測試的 PR 上自動跑，約 40 分鐘，不是必要檢查
+- 兩個 app 在模擬器上的完整過卡流程（Android 的 `android/test/card-proof.ts`、iOS 的 `CardProofTests`，都由 `web/test/app-backend.ts` 帶起來）在合併之後跑（#837）：Android 的測試由 GitHub Actions 在合併後跑（`android-flow`，#911；連續合併時，排隊的只跑最後一個），iOS 的測試由維護者的電腦定時在最新的 `main` 上跑；那台電腦把同一個提交的兩個結果合起來，寫成那個提交的 commit status `full-flow`，失敗時開一張 issue。上傳 app 的工作流程只上傳 `full-flow` 成功的提交（`.github/full-flow/README.md`）。`android-flow` 也在動到 Android app、app 包進去的檔（例如 `design/copy/card-proof.json`）、`device-core/` 或這套測試的 PR 上自動跑，約 40 分鐘，不是必要檢查
 - 動到過卡核心的 PR 在合併之前要跑過這兩套測試，結果列在「Evidence」：Android 的測試等 PR 上的 `android-flow` 通過，附上那次執行的連結（PR 改的檔不在它的路徑裡、它沒有跑時，在自己的電腦上跑）；iOS 的測試在自己的電腦上跑（要開著的模擬器和 `IAMREAL_BB`；指令見 `ios/README.md`「用假卡片過卡」、`android/README.md`「模擬器上過一次卡」）。過卡核心是讀卡、PIN、算證明、送出的程式：
   - `device-core/`
   - `android/jni/`、`android/build-native.sh`，和 `android/app/src/main/kotlin/tw/iamreal/app/` 的 `card/`、`core/`、`flow/`、`backend/`、`Wiring.kt`、`ui/Model.kt`
