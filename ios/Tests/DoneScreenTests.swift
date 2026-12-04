@@ -51,6 +51,21 @@ final class DoneScreenTests: XCTestCase {
 
     // The steps after the record was sent ------------------------------------------------------
 
+    /// By its state when step 5 asked (#1002).
+    func testTheCardHadAnAccountBefore() {
+        for (row, had) in [
+            (row("threads", "refresh", "alice", current: "alice"), true),
+            (row("threads", "switch", "carol.tw", current: "alice", previous: "alice"), true),
+            // After 停用: the same account again, and another.
+            (row("threads", "refresh", "alice"), false),
+            (row("threads", "switch", "carol.tw", previous: "alice"), false),
+            (row("threads", "first", "alice"), false),
+        ] {
+            XCTAssertEqual(Screens.hadAccount(done([row], [recorded("threads", row.kind, row.username, 1)])), had, row.kind)
+            XCTAssertEqual(Screens.hadAccount(done([row], nil)), had, "\(row.kind), not said")
+        }
+    }
+
     private func row(_ platform: String, _ kind: String, _ username: String, current: String? = nil, previous: String? = nil, known: Bool = true) -> Flow.ConsequenceRow {
         Flow.ConsequenceRow(platform: platform, known: known, kind: kind, username: username, current: current, previous: previous, switchesLeft: nil)
     }

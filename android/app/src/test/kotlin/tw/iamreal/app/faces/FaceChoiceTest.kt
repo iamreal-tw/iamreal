@@ -12,8 +12,8 @@ import tw.iamreal.app.home.KeptFace
 import tw.iamreal.app.home.KeptPermit
 
 /**
- * Choosing a face (#736, 定了的, 19 to 23; #879; docs/api/card-proof.md): with a permit that is still good, a face picked is the
- * one chosen, shown at once and sent once; without one it is only previewed. The server is a fake that answers as the API
+ * Choosing a face (#736, 定了的, 19 to 23; #879; #1001; docs/api/card-proof.md): of the row, with a permit that is still good, a
+ * face picked is the one chosen, shown at once and sent once; on the page of faces it is only previewed until 換成這一張. The server is a fake that answers as the API
  * says and notes what it was asked; [FakeFaces.onChoose] is what happens while a face is on its way.
  */
 class FaceChoiceTest {
@@ -27,9 +27,15 @@ class FaceChoiceTest {
         FaceChoice(server, { clock }, "7K2Q9FM4XD", 128, glass, own, permit, FaceLists(server) { clock })
 
     /** Pressed, its preview asked for, as the screens do (ui/Model.kt, pickFace). */
-    private fun FaceChoice.press(code: String, chooses: Boolean = true) {
-        pick(code, chooses)
+    private fun FaceChoice.press(code: String, onPage: Boolean = false) {
+        pick(code, onPage)
         preview(code)
+    }
+
+    /** On the page of faces: pressed, then 換成這一張. */
+    private fun FaceChoice.useOnPage(code: String) {
+        pick(code, onPage = true)
+        use()
     }
 
     private fun chosen() = server.asked.filter { it.startsWith("card-face") }.map { JSONObject(it.substringAfter(' ')).getString("face") }
@@ -37,7 +43,7 @@ class FaceChoiceTest {
     @Test
     fun `a face picked is shown at once, before anything is asked, then the card drawn with it`() {
         val c = choice()
-        c.pick("black-bear", chooses = true)
+        c.pick("black-bear")
         assertEquals("black-bear", c.state.picked)
         assertNull("no other face's card under its name", c.state.shown)
         assertTrue(c.pending)
@@ -58,7 +64,7 @@ class FaceChoiceTest {
         assertEquals(listOf("black-bear", "leopard-cat"), row)
         assertEquals(2, came)
         assertArrayEquals("the card is as it was", own, c.state.shown)
-        c.pick("leopard-cat", chooses = true)
+        c.pick("leopard-cat")
         assertArrayEquals("at once", server.previewOf("leopard-cat"), c.state.shown)
         c.preview("leopard-cat")
         assertEquals(2, server.asked.count { it.startsWith("face-preview") })
@@ -110,7 +116,7 @@ class FaceChoiceTest {
         val c = choice()
         server.onPreview = {
             server.onPreview = {}
-            c.pick("black-bear", chooses = true)
+            c.pick("black-bear")
             c.preview("black-bear")
         }
         c.previewRow(wanted = { true }) {}
@@ -195,7 +201,7 @@ class FaceChoiceTest {
         c.press("black-bear")
         server.onChoose = {
             server.onChoose = {}
-            c.pick("blue-magpie", chooses = true)
+            c.pick("blue-magpie")
         }
         val told = mutableListOf<String>()
         assertTrue(c.settle(c.failures) { told += it.face!!.code })
@@ -211,7 +217,7 @@ class FaceChoiceTest {
         c.press("black-bear")
         server.onChoose = {
             server.onChoose = {}
-            c.pick("glass-white", chooses = true)
+            c.pick("glass-white")
         }
         assertTrue(c.settle(c.failures) {})
         assertEquals(listOf("black-bear", "glass-white"), chosen())
@@ -222,7 +228,7 @@ class FaceChoiceTest {
     fun `the face on its way picked again, sent once`() {
         val c = choice()
         c.press("black-bear")
-        server.onChoose = { c.pick("black-bear", chooses = true) }
+        server.onChoose = { c.pick("black-bear") }
         assertTrue(c.settle(c.failures) {})
         assertEquals(listOf("black-bear"), chosen())
         assertNull(c.state.failed)
@@ -246,10 +252,10 @@ class FaceChoiceTest {
     @Test
     fun `a preview that comes after another face was picked does not take its place`() {
         val c = choice()
-        c.pick("black-bear", chooses = true)
+        c.pick("black-bear")
         server.onPreview = {
             server.onPreview = {}
-            c.pick("blue-magpie", chooses = true)
+            c.pick("blue-magpie")
         }
         c.preview("black-bear")
         assertEquals("blue-magpie", c.state.picked)
@@ -257,7 +263,7 @@ class FaceChoiceTest {
         // Not asked for any more once another is shown; asked for once.
         c.preview("black-bear")
         c.preview("blue-magpie")
-        c.pick("black-bear", chooses = true)
+        c.pick("black-bear")
         assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
         c.preview("black-bear")
         assertEquals(2, server.asked.size)
@@ -266,7 +272,7 @@ class FaceChoiceTest {
     @Test
     fun `without a permit, or once its 30 minutes are over, nothing is sent and the card proof is asked for`() {
         val none = choice(permit = null)
-        none.pick("black-bear", chooses = true)
+        none.pick("black-bear")
         assertEquals(Failed.Expired, none.state.failed)
         assertNull(none.state.picked)
         assertFalse(none.state.permitted(clock))
@@ -286,7 +292,7 @@ class FaceChoiceTest {
     @Test
     fun `on the page of faces without a permit, a face is only previewed, and let go of`() {
         val c = choice(permit = null)
-        c.press("black-bear", chooses = false)
+        c.press("black-bear", onPage = true)
         assertArrayEquals(server.previewOf("black-bear"), c.state.shown)
         assertFalse(c.pending)
         assertEquals(Chosen.NothingPicked, c.send())
@@ -299,12 +305,71 @@ class FaceChoiceTest {
     }
 
     @Test
-    fun `leaving the page of faces does not let go of a face that is chosen`() {
+    fun `on the page of faces with a permit, three faces pressed and left, nothing is sent and the card is as it was`() {
+        val c = choice()
+        for (code in listOf("black-bear", "blue-magpie", "leopard-cat")) c.press(code, onPage = true)
+        assertArrayEquals(server.previewOf("leopard-cat"), c.state.shown)
+        assertFalse("the app leaving the front sends nothing either", c.pending)
+        assertEquals(Chosen.NothingPicked, c.send())
+        c.letGo()
+        assertNull(c.state.picked)
+        assertArrayEquals(own, c.state.shown)
+        assertEquals("glass-white", c.state.face?.code)
+        assertTrue(chosen().isEmpty())
+    }
+
+    @Test
+    fun `換成這一張 sends the face previewed, once, and the card has it`() {
+        val c = choice()
+        c.press("black-bear", onPage = true)
+        c.press("leopard-cat", onPage = true)
+        c.use()
+        assertTrue(c.settle(c.failures) {})
+        assertEquals(listOf("leopard-cat"), chosen())
+        assertEquals("leopard-cat", c.state.face?.code)
+        assertNull(c.state.picked)
+    }
+
+    @Test
+    fun `換成這一張 not carried out, the card as it was and why, and the page can be left`() {
+        server.chooseFails = ServerException("rate_limited", 429, "req-1")
+        val c = choice()
+        c.useOnPage("black-bear")
+        assertFalse(c.settle(c.failures) {})
+        assertEquals(Failed.Code("rate_limited", "req-1"), c.state.failed)
+        assertNull(c.state.picked)
+        assertArrayEquals(own, c.state.shown)
+        assertTrue("to be tried again", c.state.permitted(clock))
+    }
+
+    @Test
+    fun `a face of the row not sent yet when the page of faces opens is sent, and stays as a preview there when the permit is not taken`() {
         val c = choice()
         c.press("black-bear")
-        c.letGo()
-        assertEquals("black-bear", c.state.picked)
-        assertTrue(c.send() is Chosen.Face)
+        c.opened()
+        assertTrue(c.settle(c.failures) {})
+        assertEquals("the one 使用中", "black-bear", c.state.face?.code)
+        server.chooseFails = ServerException("permit_expired", 400, null)
+        c.press("leopard-cat")
+        c.opened()
+        assertFalse(c.settle(c.failures) {})
+        assertEquals("leopard-cat", c.state.picked)
+        assertTrue(c.state.previewOnly)
+        assertNull(c.state.failed)
+    }
+
+    @Test
+    fun `the card's own face pressed on the page of faces is the card again, though the server has not said which it has`() {
+        val c = choice()
+        c.press("black-bear")
+        server.chooseFails = ServerException("network", 0, null)
+        server.cardPage = null
+        c.send()
+        c.press("blue-magpie", onPage = true)
+        c.press("glass-white", onPage = true)
+        assertNull(c.state.picked)
+        assertArrayEquals(own, c.state.shown)
+        assertFalse("asked before going on", c.settled)
     }
 
     @Test
@@ -332,7 +397,7 @@ class FaceChoiceTest {
     @Test
     fun `the permit the phone kept chooses with nothing but itself and the face`() {
         val c = fromHome()
-        c.pick("black-bear", chooses = true, onPage = true)
+        c.useOnPage("black-bear")
         assertTrue(c.send() is Chosen.Face)
         assertEquals(listOf("""card-face {"face_permit":"2.138.1795327200.1803139200.6a6a","face":"black-bear"}"""), server.asked)
         assertNull("it is still the one kept", c.ended)
@@ -344,7 +409,7 @@ class FaceChoiceTest {
         for (code in listOf("permit_unknown", "malformed")) {
             server.chooseFails = ServerException(code, 400, "req-1")
             val c = fromHome()
-            c.pick("black-bear", chooses = true, onPage = true)
+            c.useOnPage("black-bear")
             assertFalse(c.settle(c.failures) {})
             assertEquals(code, keptPermit, c.ended)
             assertEquals("black-bear", c.state.picked)
@@ -360,24 +425,25 @@ class FaceChoiceTest {
     fun `a kept permit refused as expired before its moment (a political face, a slow clock) is not deleted, and this page goes by the update`() {
         server.chooseFails = ServerException("permit_expired", 400, null)
         val c = fromHome()
-        c.pick("black-bear", chooses = true, onPage = true)
+        c.useOnPage("black-bear")
         assertFalse(c.settle(c.failures) {})
         assertNull(c.ended)
         assertTrue(c.state.previewOnly)
         assertFalse(c.state.permitted(clock))
         // Its moment come by the phone's clock too: deleted.
         val late = fromHome()
-        late.pick("black-bear", chooses = true, onPage = true)
+        late.useOnPage("black-bear")
         server.onChoose = { clock += 120_000L }
         assertFalse(late.settle(late.failures) {})
         assertEquals(keptPermit, late.ended)
     }
 
     @Test
-    fun `a kept permit whose moment comes while the page is up, the face pressed is a preview, and nothing is sent`() {
+    fun `a kept permit whose moment comes while the page is up, the face pressed stays a preview, and nothing is sent`() {
         val c = fromHome()
         clock += 60_000L
-        c.pick("black-bear", chooses = true, onPage = true)
+        c.useOnPage("black-bear")
+        assertFalse(c.settle(c.failures) {})
         assertEquals("black-bear", c.state.picked)
         assertTrue(c.state.previewOnly)
         assertNull(c.state.failed)
@@ -500,10 +566,10 @@ class FaceChoiceTest {
         server.chooseFails = ServerException("network", 0, null)
         server.cardPage = null
         c.send()
-        c.press("blue-magpie", chooses = false)
+        c.press("blue-magpie", onPage = true)
         assertFalse(c.settle(c.failures) {})
         server.cardPage = card("glass-white", "cccccccccccc")
-        c.press("blue-magpie", chooses = false)
+        c.press("blue-magpie", onPage = true)
         assertTrue(c.settle(c.failures) {})
         assertEquals("the face for the card proof", "blue-magpie", c.state.picked)
     }
@@ -548,7 +614,7 @@ class FaceChoiceTest {
         server.chooseFails = ServerException("busy", 503, null)
         server.onChoose = {
             server.onChoose = { server.chooseFails = null }
-            c.pick("blue-magpie", chooses = true)
+            c.pick("blue-magpie")
         }
         assertTrue(c.settle(c.failures) {})
         assertEquals(listOf("black-bear", "blue-magpie"), chosen())

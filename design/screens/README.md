@@ -126,8 +126,8 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，停用 @帳號 的島民證明 | 實作版 |
 | `card-proof-web-5-progress-desktop.png` | 第 5 步：進行中 | 實作版 |
 | `card-proof-web-6-your-card-desktop.png` | 第 6 步：你的島民證明，這張卡片的第一筆紀錄，還沒選過卡面（清單裡沒有預設的卡面，放頁面自己排的小卡） | 實作版 |
-| `card-proof-web-6-your-card-picked-desktop.png` | 第 6 步，共 6 步：帳號沒變，沒有「放到 Threads」；點了一張卡面，卡換成那一張。卡面是測試自己的圖 | 實作版 |
-| `card-proof-web-6-faces-desktop.png` | 第 6 步：按「看全部」之後的卡面頁，點了一張 | 實作版 |
+| `card-proof-web-6-your-card-picked-desktop.png` | 第 6 步，共 6 步：帳號沒變，沒有那一排卡面，也沒有「放到 Threads」；按「換一張卡面」換過一張，卡是那一張。卡面是測試自己的圖 | 實作版 |
+| `card-proof-web-6-faces-desktop.png` | 第 6 步：按「看全部」之後的卡面頁，點了另一張，還沒有換 | 實作版 |
 | `card-proof-web-6-withdrawn-mismatch-desktop.png` | 停用島民證明，後端記下的和第 5 步說的不同時才有的畫面（平常直接打開島民證明頁） | 實作版 |
 | `card-proof-web-7-hang-desktop.png` | 第 7 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版 |
 

@@ -44,7 +44,9 @@
 //    the preview of a profile (a new tab, nothing else); 複製連結; after the
 //    submission, your island proof with the server's list of faces: a face
 //    pressed is the one chosen (several pressed in a row: the last), 看全部
-//    and the page of faces, 分享到 Threads and 下一步 pressed before it was
+//    and the page of faces, where one is only previewed until 換成這一張
+//    (#1001), 換一張卡面 in place of the row for a card that had an account
+//    (#1002), 分享到 Threads and 下一步 pressed before it was
 //    sent, the link shared with the version of the face on the screen, a
 //    face not chosen, nothing sent when none is pressed, and a permit that
 //    is over; then hang it
@@ -1093,6 +1095,8 @@ interface YourCardSeen {
   where: string;
   /** The faces of the row, by code, in order; null when the list could not be had (faces.unavailable). */
   row: string[] | null;
+  /** 換一張卡面 is there. */
+  change: boolean;
   /** The face the big card shows ("" for the one the Worker draws itself), once its image is drawn. */
   drawn: string;
   /** The page's own small card is shown in place of the server's image (the face the Worker draws itself). */
@@ -1118,6 +1122,8 @@ interface DoneSeen {
   yourCard: YourCardSeen | null;
   /** The requests to choose a face that 下一步 on your island proof sent. */
   nextRequests: number;
+  /** The requests to draw a face the page sent from the submission until it left your island proof. */
+  previews: number;
   /** Null when there is none: no account new or changed, or everything withdrawn. */
   hang: HangSeen | null;
   /** Your island proof, or the screen of a difference when everything was withdrawn; null when the submission led straight to the card's page. */
@@ -1176,6 +1182,9 @@ const recordNow = () =>
 /** The requests to choose a face the page sent since your island proof came up (`chooseBase`): the browser's, as the page may have left. */
 const chosenInAll = () => browser.requests.filter((x) => x.url === `${PAGE_ORIGIN}/api/v1/card-face`).length;
 let chooseBase = 0;
+/** The requests to draw a face the page ever sent, and how many of them when the last submission began (finish). */
+const previewsInAll = () => browser.requests.filter((x) => x.url === `${PAGE_ORIGIN}/api/v1/face-preview`).length;
+let previewsAtSubmission = 0;
 const chooseRequests = async () => chosenInAll() - chooseBase;
 
 const yourCardNow = () =>
@@ -1183,6 +1192,7 @@ const yourCardNow = () =>
     title: document.querySelector('[data-step="your-card"] h1').innerText,
     where: document.querySelector('[data-where]').innerText,
     row: document.querySelector('[data-faces-unavailable]') ? null : [...document.querySelectorAll('[data-face-row] [data-face]')].map((b) => b.dataset.face),
+    change: !!document.querySelector('[data-faces-change]'),
     drawn: document.querySelector('[data-face-card]').dataset.drawn,
     ownCard: !!document.querySelector('[data-step="your-card"] [data-proof]:not([hidden])') && !!document.querySelector('[data-face-card]').closest('[hidden]'),
     ownMark: !!document.querySelector('[data-step="your-card"] [data-proof] svg.logo-animated'),
@@ -1229,6 +1239,7 @@ async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
   let yourCard: YourCardSeen | null = null;
   let record: RecordSeen | null = null;
   let nextRequests = 0;
+  let previews = 0;
   let storage = "";
   lastTimings = [];
   if (await page.eval<boolean>(`!!${step("your-card")}`)) {
@@ -1237,20 +1248,22 @@ async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
     lastTimings = await page.eval<[string, number][]>(`performance.getEntriesByType("measure").map((e) => [e.name, Math.round(e.duration)])`);
     await page.eval(`performance.clearResourceTimings()`);
     chooseBase = chosenInAll();
+    const previewsBefore = previewsAtSubmission;
     await facesLoaded(page, "your island proof: the faces and the card");
     if (o.faces) await o.faces();
     yourCard = { ...(await yourCardNow()), chooseRequests: await chooseRequests() };
     record = await recordNow();
     if (o.shots) await sleep(1500); // the mark's animation on the small card, played out
     if (o.shots) await screenshot(`${o.shots}-6-your-card`);
-    // Nothing to hang: 下一步 goes to the card's page.
+    // Nothing to hang: 完成 goes to the card's page.
     const goesOn = !record.where.includes(stepLine(6, 6));
     if (!goesOn) await o.last?.();
     storage = await storageNow();
-    await page.clickButton(C.common.next);
+    await page.clickButton(goesOn ? C.common.next : C.common.done);
     if (goesOn) await waitStep("hang", "下一步: hang it");
-    else await page.waitFor(`location.pathname.startsWith("/p/") || null`, "下一步: the card's page", 30_000);
+    else await page.waitFor(`location.pathname.startsWith("/p/") || null`, "完成: the card's page", 30_000);
     nextRequests = (await chooseRequests()) - yourCard.chooseRequests;
+    previews = previewsInAll() - previewsBefore;
   } else if (await page.eval<boolean>(`!!${step("withdrawn")}`)) {
     record = await recordNow();
     if (o.shots) await screenshot(`${o.shots}-6-withdrawn`);
@@ -1268,7 +1281,7 @@ async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
   lastLanded = landed;
   // Its count would say it was opened from the card proof page (ADR-0039: not joined to a card proof).
   check((await page.eval<string>("document.referrer")) === "", "the card's page was opened without a Referer");
-  return { yourCard, nextRequests, hang, record, storage, landed, sid, ...(await cardPage(sid)) };
+  return { yourCard, nextRequests, previews, hang, record, storage, landed, sid, ...(await cardPage(sid)) };
 }
 
 /**
@@ -1300,6 +1313,8 @@ interface DoneExpected {
   record: [string, string, string[]][] | null;
   /** Step 7 is there; by default by `record` (a row that is not unchanged), and not when the kinds could not be read (the card proofs here whose kinds are not change no account). */
   hangs?: boolean;
+  /** The card declared an account before: no row of faces (#1002). By default by `record` (a row recorded as unchanged, a switch or a withdrawal), and so when the kinds could not be read. */
+  had?: boolean;
   withdrawnLink?: boolean;
   otherCards?: string[];
   /** Platforms whose recorded kind is not what step 5 said: the code kind_mismatch under them. */
@@ -1361,13 +1376,23 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
     check(!rec!.kindsUnreadable, `${o.label}: the kinds were read`);
   }
   if (withdrawAll) return;
-  // Your island proof: the card, the row of faces, sharing, when to come back; 下一步 (card-proof.md, your island proof and the faces).
+  // Your island proof: the card, the row of faces or 換一張卡面, sharing, when to come back; 下一步 or 完成 (card-proof.md, your island proof and the faces).
   const y = d!.yourCard;
   if (!check(y !== null, `${o.label}: your island proof`)) return;
   check(y!.title === C.faces.title, `${o.label}: your island proof "${y!.title}"`);
-  check(JSON.stringify(y!.row) === JSON.stringify(ROW), `${o.label}: the row of faces, as the server gives it ${JSON.stringify(y!.row)}`);
-  check(y!.main.includes(C.faces.pick) && y!.main.includes(C.faces.all), `${o.label}: ${C.faces.pick}, ${C.faces.all}`);
-  check(JSON.stringify(y!.buttons) === JSON.stringify([C.common.next]), `${o.label}: your island proof, 下一步 only ${JSON.stringify(y!.buttons)}`);
+  const had = o.had ?? (o.record === null || o.record.some(([, , kinds]) => kinds.some((k) => k !== K.first && k !== K.again)));
+  if (had) {
+    check(y!.change && JSON.stringify(y!.row) === "[]", `${o.label}: the card had an account: ${C.faces.change}, no row of faces ${JSON.stringify(y!.row)}`);
+    check(!y!.main.includes(C.faces.pick) && !y!.main.includes(C.faces.all), `${o.label}: the card had an account: no ${C.faces.pick}, no ${C.faces.all}`);
+    // The card itself, where it has a face: the web has the server draw it with `face-preview` too (#736, 25).
+    const own = d!.pageFace === "" ? 0 : 1;
+    if (!o.faces) check(d!.previews === own, `${o.label}: no row, no face drawn but the card's own (${d!.previews}, of ${own})`);
+  } else {
+    check(!y!.change && JSON.stringify(y!.row) === JSON.stringify(ROW), `${o.label}: the row of faces, as the server gives it ${JSON.stringify(y!.row)}`);
+    check(y!.main.includes(C.faces.pick) && y!.main.includes(C.faces.all), `${o.label}: ${C.faces.pick}, ${C.faces.all}`);
+  }
+  const onward = hangs ? C.common.next : C.common.done;
+  check(JSON.stringify(y!.buttons) === JSON.stringify([onward]), `${o.label}: your island proof, ${onward} only ${JSON.stringify(y!.buttons)}`);
   // No face picked: the card's face as card-page gives it (the one the card chose in an earlier card proof, or the one the Worker draws, with no name or credit).
   if (!o.faces) {
     const want = d!.pageFace === "" ? "" : `${faceNamed(d!.pageFace).name}\u3000${faceNamed(d!.pageFace).credit}`;
@@ -1570,8 +1595,9 @@ async function faceAtOnce(code: string, others: string[], label: string): Promis
  * sent on its own; several pressed in a row, the last one only; 分享到 Threads
  * right after a press, twice, with another link each time; a face that was
  * not chosen. 看全部 opens the page of faces (the card at the top, the
- * categories in the server's order); a face there, then 選好了 back to your
- * island proof.
+ * categories in the server's order; a face of the row not sent yet is sent
+ * first). A face there is only previewed: 上一步 goes back without it,
+ * 換成這一張 with it (#1001).
  */
 async function chooseFaces(): Promise<void> {
   const label = "choosing a face";
@@ -1610,9 +1636,25 @@ async function chooseFaces(): Promise<void> {
   const second = await shareFace(sid, "glass-white", `${label}: sharing again`);
   check(first !== "" && second !== "" && first !== second, `${label}: the second link is another (${first}, ${second})`);
   await faceNotChosen(sid, "glass-white", label);
-  await page.clickButton(C.faces.all);
-  await waitStep("faces", `${label}: ${C.faces.all}`);
-  await facesLoaded(page, `${label}: the page of faces`);
+  const openPage = async (what: string): Promise<void> => {
+    await page.clickButton(C.faces.all);
+    await waitStep("faces", `${label}: ${what}`);
+    await facesLoaded(page, `${label}: ${what}`);
+  };
+  const leavePage = async (button: string): Promise<void> => {
+    await page.clickButton(button);
+    await waitStep("your-card", `${label}: ${button}`);
+    await facesLoaded(page, `${label}: your island proof again`);
+  };
+  // A face of the row right before 看全部: sent first, and the page has it as the card's.
+  await pressFace("black-bear");
+  await openPage("the page of faces, right after a press");
+  await page.waitFor(`document.querySelector('[data-face="black-bear"] [data-face-tag]')?.innerText || null`, `${label}: the face of the row is the card's`, 10_000);
+  check((await cardFaceNow(sid)).face === "black-bear" && (await inUse()).join() === "black-bear", `${label}: a face of the row pressed before ${C.faces.all}: the server has it, and it is the one ${C.faces.in_use}`);
+  await leavePage(C.common.back);
+  await pickFace("glass-white", `${label}, the row again`);
+  await chosenOnServer(sid, "glass-white", `${label}, the row again`);
+  await openPage("the page of faces");
   const page1 = await page.eval<{ title: string; where: string; tabs: [string, boolean][]; grid: string[]; sticky: string; buttons: string[] }>(`({
     title: document.querySelector('[data-step="faces"] h1').innerText,
     where: document.querySelector('[data-where]').innerText,
@@ -1629,9 +1671,12 @@ async function chooseFaces(): Promise<void> {
   check(JSON.stringify(page1.tabs) === JSON.stringify(tabs), `${label}: the categories in the server's order, the first shown ${JSON.stringify(page1.tabs)}`);
   check(JSON.stringify(page1.grid) === JSON.stringify(listed.categories[0]!.faces), `${label}: the first category's faces ${JSON.stringify(page1.grid)}`);
   check(page1.sticky === "sticky", `${label}: the card stays at the top (${page1.sticky})`);
-  check(JSON.stringify(page1.buttons) === JSON.stringify([C.faces.back]), `${label}: one button, ${C.faces.back} ${JSON.stringify(page1.buttons)}`);
+  check(JSON.stringify(page1.buttons) === JSON.stringify([C.common.back, C.faces.use]), `${label}: two buttons, ${C.common.back} and ${C.faces.use} ${JSON.stringify(page1.buttons)}`);
   const onPage = await faceShown();
   check(onPage.face === "glass-white" && onPage.pressed.join() === "glass-white", `${label}: the page of faces shows the card's face, marked ${JSON.stringify(onPage)}`);
+  const named = await page.eval<string>(`document.querySelector('button[data-face="glass-white"]').getAttribute("aria-label")`);
+  check((await inUse()).join() === "glass-white" && named === `${faceNamed("glass-white").name} ${C.faces.in_use}`, `${label}: the card's face alone is ${C.faces.in_use}, told to a screen reader too "${named}"`);
+  check(!(await canUse()), `${label}: nothing previewed, ${C.faces.use} cannot be pressed`);
   // The faces of a category in the server's order.
   const facesOf = (code: string): string => listed.categories.find((c) => c.code === code)!.faces.join();
   await page.click(`button[data-category="${CATEGORIES[1][0]}"]`);
@@ -1644,15 +1689,53 @@ async function chooseFaces(): Promise<void> {
   await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(listed.categories[0]!.faces.join())} || null`, `${label}: the first category again`, 5_000);
   await faceAtOnce("glass-night", ["black-bear", "glass-white"], `${label}, the page of faces`);
   const sent = await chooseRequests();
-  await pickFace("glass-night", `${label}, the page of faces`);
+  // Three previewed, then longer than the row waits for another press (QUIET_MS), the page hidden too: nothing is sent.
+  for (const code of ["black-bear", "glass-white", "glass-night"]) await pickFace(code, `${label}, the page of faces`);
+  check((await inUse()).join() === "glass-white" && (await canUse()), `${label}: another face previewed: the card's is still the one ${C.faces.in_use}, and ${C.faces.use} can be pressed`);
   await screenshot("first-6-faces");
-  // Back with it, sent or not yet: the card has it, sent once.
-  await page.clickButton(C.faces.back);
-  await waitStep("your-card", `${label}: ${C.faces.back}`);
-  await facesLoaded(page, `${label}: your island proof again`);
-  check((await faceShown()).face === "glass-night", `${label}: ${C.faces.back}: your island proof shows the face pressed there`);
-  await chosenOnServer(sid, "glass-night", `${label}: ${C.faces.back}`);
-  check((await chooseRequests()) === sent + 1, `${label}: it was sent once (${(await chooseRequests()) - sent})`);
+  await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
+  await sleep(5_000);
+  await pickFace("glass-white", `${label}, the page of faces`);
+  check(!(await canUse()), `${label}: the one ${C.faces.in_use} pressed: ${C.faces.use} cannot be pressed`);
+  await pickFace("glass-night", `${label}, the page of faces`);
+  await leavePage(C.common.back);
+  check((await faceShown()).face === "glass-white" && (await cardFaceNow(sid)).face === "glass-white" && (await chooseRequests()) === sent, `${label}: ${C.common.back}: the card is as it was, nothing sent (${(await chooseRequests()) - sent})`);
+  await openPage("the page of faces again");
+  // Not chosen (too many people): the page stays, the card is the one the server has, and why is written.
+  const undo = await intercept("*/api/v1/card-face", (p) => tooMany(p, 503, "busy"));
+  try {
+    await pickFace("glass-night", `${label}, the page of faces`);
+    await page.clickButton(C.faces.use);
+    const said = await page.waitFor<string>(`document.querySelector('[data-step="faces"] [data-message]')?.innerText || null`, `${label}: not chosen on the page: the code`, 10_000).catch(() => "");
+    await page.waitFor(`document.querySelector('[data-face-card]')?.dataset.drawn === "glass-white" || null`, `${label}: not chosen on the page: the card as it is`, 10_000);
+    check(said === "busy" && (await cardFaceNow(sid)).face === "glass-white" && !(await canUse()), `${label}: not chosen on the page of faces: it stays, the card as it was, the code "${said}"`);
+  } finally {
+    await undo();
+  }
+  // Chosen: back once the server has it, sent once.
+  const tried = await chooseRequests();
+  await pickFace("glass-night", `${label}, the page of faces`);
+  await leavePage(C.faces.use);
+  check((await faceShown()).face === "glass-night" && (await cardFaceNow(sid)).face === "glass-night", `${label}: ${C.faces.use}: your island proof shows the face, and the server has it`);
+  await chosenOnServer(sid, "glass-night", `${label}: ${C.faces.use}`);
+  check((await chooseRequests()) === tried + 1, `${label}: it was sent once (${(await chooseRequests()) - tried})`);
+}
+
+/** The faces of the page of faces with the tag 使用中. */
+const inUse = () => page.eval<string[]>(`[...document.querySelectorAll('[data-face-grid] [data-face]')].filter((b) => b.querySelector('[data-face-tag]').innerText === ${JSON.stringify(C.faces.in_use)}).map((b) => b.dataset.face)`);
+/** 換成這一張 can be pressed. */
+const canUse = () => page.eval<boolean>(`[...document.querySelectorAll('main .actions button')].some((b) => b.textContent === ${JSON.stringify(C.faces.use)} && !b.disabled)`);
+
+/** Your island proof of a card that had an account: 換一張卡面, a face of the page, 換成這一張 (#1002). */
+async function changeFace(): Promise<void> {
+  await page.clickButton(C.faces.change);
+  await waitStep("faces", C.faces.change);
+  await facesLoaded(page, `${C.faces.change}: the page of faces`);
+  await pickFace("black-bear", C.faces.change);
+  await page.clickButton(C.faces.use);
+  await waitStep("your-card", `${C.faces.change}: ${C.faces.use}`);
+  await facesLoaded(page, `${C.faces.change}: your island proof again`);
+  check((await chooseRequests()) === 1 && (await faceShown()).face === "black-bear", `${C.faces.change}: the card is the face chosen there, sent once (${await chooseRequests()})`);
 }
 
 /** The server does not take the face (too many people), at 分享到 Threads: no tab goes to Threads, the code is on the screen, and the card is the one the server has. */
@@ -1738,6 +1821,7 @@ async function finish(o: DoneExpected & Pick<DoneOptions, "last" | "later"> & { 
     : null;
   const signs = componentCount("MakeSignature");
   const before = await recordCount();
+  previewsAtSubmission = previewsInAll();
   if (o.dropFirstSubmission) {
     let dropped = false;
     const undo = await intercept("*/api/v1/records", async (p) => {
@@ -2842,6 +2926,8 @@ await tryStep("a second card declares @zoe (account_cards 2): the sentence about
     ],
     otherCards: [at("zoe")],
     screenshots: "other-cards",
+    faces: pickForNext,
+    chosenOnNext: "black-bear",
   });
 });
 await tryStep("the card refuses the PIN at the second signature: back to step 2 with the same sentences, nothing submitted", async () => {
@@ -2914,6 +3000,7 @@ await tryStep("the answer to the submission lost, the record appended: 再試一
   await page.clickButton(A.refresh);
   await waitConfirm();
   const before = await recordCount();
+  previewsAtSubmission = previewsInAll();
   const states = cardStateCount();
   // The first submission reaches the server; its answer is dropped on the way back.
   let dropped = false;
@@ -3049,7 +3136,7 @@ await tryStep("Threads only, declared: 更新島民證明 (the list as it is), �
   await page.clickButton(A.refresh);
   checkConfirm("one platform, 更新島民證明 again", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
   check(componentCount("MakeSignature") === signs, "back and forth: nothing signed");
-  await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, screenshots: "single-refresh", faces: pickForNext, chosenOnNext: "black-bear" });
+  await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, screenshots: "single-refresh", faces: changeFace });
 });
 
 await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit said only then; 上一步; an empty field; 上一步", async () => {
