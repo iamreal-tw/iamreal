@@ -24,6 +24,8 @@ final class NFCCardTests: XCTestCase {
 
         let card: SimulatedGpkiCard?
         var cancelled = false
+        /// Waits for a card until the panel is closed.
+        var waits = false
         private(set) var told: [Told] = []
 
         /// `card`: nil for a panel that closes without a card.
@@ -33,6 +35,7 @@ final class NFCCardTests: XCTestCase {
 
         func waitForCard(_ message: String) async throws -> APDUTransport {
             told.append(.wait(message))
+            while waits, !told.contains(where: { if case .fail = $0 { return true } else { return false } }) { try? await Task.sleep(nanoseconds: 10_000_000) }
             guard let card else { throw CardFailure.noTap }
             return card
         }
@@ -74,6 +77,32 @@ final class NFCCardTests: XCTestCase {
             .say(copy("app_panel.reading")),
             .finish(copy("app_panel.read")),
         ])
+    }
+
+    /// Given up by the app, the PIN's five minutes over (issue #947): the panel closes as a failure, before a card came and
+    /// with one there, and the tap is over.
+    func testATapBrokenOffByTheAppClosesThePanel() async throws {
+        for there in [false, true] {
+            let panel = Panel(card: there ? try SimulatedGpkiCard() : nil)
+            panel.waits = !there
+            let card = card(over: panel)
+            var began = false
+            let tap = Task {
+                try await card.tap(.sign) { _ in
+                    began = true
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    throw CardFailure.dropped(.notSent)
+                }
+            }
+            for _ in 0..<500 where !(there ? began : panel.told.count == 1) { try await Task.sleep(nanoseconds: 10_000_000) }
+            tap.cancel()
+            let why = await stopped { _ = try await tap.value }
+            XCTAssertNotNil(why, "there: \(there)")
+            XCTAssertTrue(panel.told.contains(.fail(failed)), "there: \(there): \(panel.told)")
+            XCTAssertFalse(panel.told.contains(.finish(copy("app_panel.signed"))))
+            // Another tap can begin.
+            _ = try await self.card(over: Panel(card: try SimulatedGpkiCard())).tap(.readCertificates) { try await $0.certificates() }
+        }
     }
 
     func testATapThatSignedClosesThePanelAsDone() async throws {

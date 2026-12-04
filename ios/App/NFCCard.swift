@@ -21,6 +21,9 @@ import Foundation
 /// - The system ends the connection about 20 seconds after the card is
 ///   there (issue #89), so nothing in a tap waits for a person or the
 ///   network: CardProofFlow does those between taps.
+/// - Given up by the app (the task of the tap is cancelled: the PIN's five
+///   minutes are over, issue #947), the panel closes as a failure, whether
+///   a card is there or not, and no other command goes to the card.
 /// - The card applications the app selects by name are the three of
 ///   Config/Info.plist; the system selects the first it finds before it
 ///   hands the card over.
@@ -55,8 +58,17 @@ final class NFCCard: Card {
             ? (copy("app_panel.reading"), copy("app_panel.read"))
             : (copy("app_panel.signing"), copy("app_panel.signed"))
         let panel = open()
+        let failed = copy("app_panel.failed")
+        return try await withTaskCancellationHandler {
+            try await Self.tap(panel, wait: copy("app_panel.iphone_wait"), busy: busy, done: done, failed: failed, body)
+        } onCancel: {
+            panel.fail(failed)
+        }
+    }
+
+    private static func tap<T>(_ panel: CardPanel, wait: String, busy: String, done: String, failed: String, _ body: (CardConnection) async throws -> T) async throws -> T {
         // No card came: the system closed the panel itself.
-        let transport = try await panel.waitForCard(copy("app_panel.iphone_wait"))
+        let transport = try await panel.waitForCard(wait)
         panel.say(busy)
         let card = GpkiCard(transport)
         do {
@@ -67,14 +79,14 @@ final class NFCCard: Card {
             // Read before the session is ended here, which the system may also report as cancelled.
             let cancelled = panel.cancelled
             // Whatever stopped the tap, the panel closes as a failure. Cancelled on the panel, the system has closed it.
-            if !cancelled { panel.fail(copy("app_panel.failed")) }
+            if !cancelled { panel.fail(failed) }
             // Cancelled on the panel once the card was there, before the
             // PIN went out: cancelled, as before it came. After, the card
             // may have counted the PIN: that is a dropped tap (#172).
             if cancelled && !card.pinSent { throw CardFailure.cancelled }
             switch error {
             case let failure as CardFailure: throw failure
-            case let error as NFCReaderError: throw Self.failure(error, pin: card.pinFate)
+            case let error as NFCReaderError: throw failure(error, pin: card.pinFate)
             default: throw CardFailure.failed(code: "nfc")
             }
         }
@@ -145,6 +157,8 @@ private final class TagReader: NSObject, NFCTagReaderSessionDelegate, CardPanel 
     /// Waiting for a card; resumed once, with the card or why none came.
     private var waiting: CheckedContinuation<NFCISO7816Tag, Error>?
     private var cancelledOnPanel = false
+    /// Closed by the app, perhaps before it was up.
+    private var closed = false
 
     /// Whether the session ended because "取消" was pressed on the panel.
     var cancelled: Bool { queue.sync { cancelledOnPanel } }
@@ -155,7 +169,7 @@ private final class TagReader: NSObject, NFCTagReaderSessionDelegate, CardPanel 
     func waitForCard(_ message: String) async throws -> APDUTransport {
         let tag: NFCISO7816Tag = try await withCheckedThrowingContinuation { continuation in
             queue.async {
-                guard let session = NFCTagReaderSession(pollingOption: .iso14443, delegate: self, queue: self.queue) else {
+                guard !self.closed, let session = NFCTagReaderSession(pollingOption: .iso14443, delegate: self, queue: self.queue) else {
                     continuation.resume(throwing: CardFailure.noTap)
                     return
                 }
@@ -182,7 +196,10 @@ private final class TagReader: NSObject, NFCTagReaderSessionDelegate, CardPanel 
 
     /// Closed with an error message: the system shows a failure, and the message.
     func fail(_ message: String) {
-        queue.async { self.session?.invalidate(errorMessage: message) }
+        queue.async {
+            self.closed = true
+            self.session?.invalidate(errorMessage: message)
+        }
     }
 
     func tagReaderSessionDidBecomeActive(_ session: NFCTagReaderSession) {}

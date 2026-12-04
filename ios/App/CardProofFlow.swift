@@ -443,6 +443,23 @@ final class CardProofFlow {
     /// confirmation (issue #949): five minutes at most.
     static let heldSeconds: TimeInterval = 5 * 60
 
+    /// In the last half minute of `heldSeconds` no tap begins, and a panel
+    /// that still waits for a card is closed (issue #947): a card that came
+    /// before can sign to the end, since the system ends a tap about 20
+    /// seconds after the card is there (issue #89). The same on Android
+    /// (flow/CardProof.kt, `LAST_TAP_MS`).
+    static let lastTapSeconds: TimeInterval = 30
+
+    /// Whether what may be held for `left` more seconds is to be dropped
+    /// now, and the card proof with it: its time is over, or a panel
+    /// `waits` for a card that could not be read to the end any more.
+    static func over(_ left: TimeInterval?, waits: Bool) -> Bool {
+        left.map { $0 <= (waits ? lastTapSeconds : 0) } ?? false
+    }
+
+    /// A panel is up, or about to be, and no card came yet.
+    private(set) var waitsForCard = false
+
     /// The seconds that what this flow holds may still be held: its PIN,
     /// and its signatures; nil when it holds neither.
     var heldFor: TimeInterval? {
@@ -803,11 +820,15 @@ final class CardProofFlow {
     private func withPIN<T>(_ pin: PIN, tap: Int, _ signing: @escaping (CardConnection, PIN) async throws -> T) async throws -> T {
         guard let certificate else { throw fail(Stop.state) }
         try mayBeSent(pin)
+        if Self.over(heldFor, waits: true) { throw fail(Stop.heldTooLong(pin: holdsPIN)) }
+        waitsForCard = true
+        defer { waitsForCard = false }
         var refusal: PINRefusal?
         // Why the PIN was not sent though a card came: a tap ends with a CardFailure, whatever its body threw.
         var withheld: Error?
         do {
             let result = try await deps.card.tap(.sign) { connection in
+                self.waitsForCard = false
                 var now = try await connection.certificates()
                 defer { for i in now.indices { Self.wipe(&now[i]) } }
                 do {

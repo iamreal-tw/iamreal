@@ -115,6 +115,8 @@ final class CardProofModel: ObservableObject {
     private var route: Route?
     /// The step under way; tests wait for it.
     private(set) var work: Task<Void, Never>?
+    /// Which step `work` is: one that was broken off says nothing of the next.
+    private var workNumber = 0
 
     private var name = ""
     /// The PIN taken from the field, the flow's as well from tap 2 on,
@@ -555,29 +557,33 @@ final class CardProofModel: ObservableObject {
         return (pins + [flow?.heldFor].compactMap { $0 }).min()
     }
 
-    /// Looks again when the time of what is held is over, and again as
-    /// long as something is held: the system may hold the app meanwhile,
-    /// the phone's clock may be set, and the signatures outlast the PIN.
+    /// Looks at what is held once a second, as long as anything is: a panel
+    /// may open or close, the system may hold the app meanwhile, the
+    /// phone's clock may be set, and the signatures outlast the PIN.
     private func watchHeld() {
         watch?.cancel()
         watch = Task { [weak self] in
             while !Task.isCancelled {
                 guard let left = self?.heldFor else { return }
-                // None left with a tap or a request under way: again when it has had time to end.
-                try? await Task.sleep(nanoseconds: UInt64(max(left, 1) * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: UInt64(min(left, 1) * 1_000_000_000))
                 if self?.endIfHeldTooLong() == true { return }
             }
         }
     }
 
-    /// What is held has been for five minutes: it is dropped with the card
-    /// proof, and the home screen says why (card-proof.md, step 1, app, and
-    /// app：感應兩次). Not in the middle of a tap or a request: the flow
-    /// looks before a card gets the PIN, and this again when it ends
-    /// (`run`). True when it did so.
+    /// What is held has been for five minutes, or a panel still waits for
+    /// a card half a minute before (`CardProofFlow.over`): it is dropped
+    /// with the card proof, and the home screen says why (card-proof.md,
+    /// step 1, app, and app：感應兩次). Whatever is under way is broken off:
+    /// the system's panel closes, and an answer that still comes is no
+    /// one's. Nothing is held any more once the confirmation was pressed.
+    /// True when it did so.
     @discardableResult
     private func endIfHeldTooLong() -> Bool {
-        guard work == nil, heldFor == 0 else { return false }
+        guard CardProofFlow.over(heldFor, waits: flow?.waitsForCard == true) else { return false }
+        workNumber += 1
+        work?.cancel()
+        work = nil
         attempt?.stop("idle")
         // With a PIN still on the phone, the sentence is about it; with none, that the confirmation was not pressed.
         ended = screens.heldTooLongNote(pin: holdsPIN)
@@ -672,8 +678,11 @@ final class CardProofModel: ObservableObject {
 
     private func run(_ step: @escaping () async -> Void) {
         guard work == nil else { return }
+        workNumber += 1
+        let number = workNumber
         work = Task {
             await step()
+            guard number == self.workNumber else { return }
             self.work = nil
             // The five minutes may have ended meanwhile.
             if !self.endIfHeldTooLong() { self.watchHeld() }

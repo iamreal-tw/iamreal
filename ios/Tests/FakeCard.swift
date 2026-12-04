@@ -52,6 +52,8 @@ final class FakeCard: Card {
         let waiting = whileWaiting
         whileWaiting = nil
         await waiting?()
+        // Broken off while it waited: the panel closed without a card (NFCCard).
+        if Task.isCancelled { throw CardFailure.noTap }
         if !nextTapsFail.isEmpty { throw nextTapsFail.removeFirst() }
         return try await body(Connection(card: card))
     }

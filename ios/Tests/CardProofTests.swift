@@ -1502,7 +1502,7 @@ final class CardProofTests: XCTestCase {
         model.cameBack()
         XCTAssertEqual(model.screen.step, .pin, "no PIN was in memory: nothing to drop")
         model.pinText = backend.pin
-        pass(4 * 60 + 50)
+        pass(4 * 60 + 20)
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, .confirm)
     }
@@ -1534,6 +1534,103 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(model.holdsPIN)
     }
 
+    /// Wherever the PIN is when its time is over, it is gone, with nothing pressed and the app left in front (issue #947): the
+    /// tap or the request under way is broken off, and the home screen says why. A panel that waits for a card closes half a
+    /// minute before.
+    func testThePINIsGoneAfterItsTimeWhateverIsGoingOn() async throws {
+        try await onTheLastDay()
+        let places = ["the PIN's screen", "the panel of the second tap", "the card's state asked for", "the accounts", "the panel of the third tap"]
+        for place in places {
+            card = FakeCard(certificates: backend.certificates, privateKey: backend.privateKey, pin: backend.pin)
+            let model = makeModel()
+            asked.cardStateAnswer = cardHas("alice")
+            try await toPIN(model)
+            model.pinText = backend.pin
+            // Broken off, or the test waits for it in vain.
+            let forever: () async -> Void = { try? await Task.sleep(nanoseconds: 60_000_000_000) }
+            let closes: () async -> Void = { [unowned self] in
+                await MainActor.run { self.pass(4 * 60 + 30) }
+                await forever()
+            }
+            switch place {
+            case "the PIN's screen":
+                pass(5 * 60)
+            case "the panel of the second tap":
+                card.whileWaiting = closes
+                model.perform(.confirmCard)
+            case "the card's state asked for":
+                asked.hold = { [unowned self] what in
+                    guard what == "card-state" else { return }
+                    self.pass(5 * 60)
+                    await forever()
+                }
+                model.perform(.confirmCard)
+            default:
+                try await press("感應卡片", in: model)
+                XCTAssertEqual(model.screen.step, .accounts, place)
+                XCTAssertTrue(model.holdsPIN, place)
+                if place == "the accounts" {
+                    pass(5 * 60)
+                } else {
+                    card.whileWaiting = closes
+                    model.perform(.refresh)
+                }
+            }
+            try await until("\(place): the card proof is over") { model.screen.step == .home }
+            XCTAssertFalse(model.holdsPIN, place)
+            XCTAssertFalse(model.holdsSignatures, place)
+            XCTAssertNil(model.work, "\(place): nothing is under way")
+            XCTAssertEqual(model.screen.warnings, [Self.pinHeld], place)
+            XCTAssertEqual(card.pinsReceived, ["the PIN's screen", "the panel of the second tap"].contains(place) ? 0 : 1, place)
+            XCTAssertEqual(asked.submitted, [], place)
+            XCTAssertEqual(countsSent.last { $0["event"] == "stop" }?["reason"], "idle", place)
+            asked.hold = nil
+            // Another card proof can begin, and what was broken off does not touch it.
+            try await toPIN(model)
+            XCTAssertEqual(model.screen.step, .pin, place)
+            XCTAssertEqual(model.pinText, "", place)
+        }
+    }
+
+    /// In the last half minute no tap begins that would have to be broken off; a card that came before signs to the end.
+    func testNoTapBeginsInTheLastHalfMinute() async throws {
+        try await onTheLastDay()
+        // `press` takes a second itself.
+        for (after, goes) in [(4 * 60 + 28.0, true), (4 * 60 + 29.0, false)] {
+            card = FakeCard(certificates: backend.certificates, privateKey: backend.privateKey, pin: backend.pin)
+            let model = makeModel()
+            try await toPIN(model)
+            model.pinText = backend.pin
+            pass(after)
+            // The card is there when the last half minute begins, and takes most of it.
+            card.onceRead = { [unowned self] in await MainActor.run { self.pass(29) } }
+            try await press("感應卡片", in: model)
+            XCTAssertEqual(model.screen.step, goes ? .confirm : .home, "\(after)")
+            XCTAssertEqual(card.taps.count, goes ? 2 : 1, "\(after)")
+            XCTAssertEqual(card.pinsReceived, goes ? 1 : 0, "\(after)")
+            if !goes { XCTAssertEqual(model.screen.warnings, [Self.pinHeld]) }
+        }
+    }
+
+    /// The signatures' time too: a PIN just typed for the third tap does not begin one in their last half minute.
+    func testNoThirdTapBeginsInTheSignaturesLastHalfMinute() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toConfirmation(model)
+        pass(4 * 60 + 20)
+        try await press("上一步", in: model)
+        model.type("carol.tw", on: "threads")
+        try await press("下一步", in: model)
+        model.pinText = backend.pin
+        pass(10)
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.screen.step, .home)
+        XCTAssertEqual(card.taps.count, 2)
+        XCTAssertEqual(card.pinsReceived, 1)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertFalse(model.holdsSignatures)
+    }
+
     /// The button pressed in time, and the PIN's five minutes over before a card has it: while the app asks for a challenge,
     /// while the panel waits for the card, while the card is read. Wherever that is, the card does not get the PIN, and no
     /// panel opens any more; the home screen says why.
@@ -1546,10 +1643,10 @@ final class CardProofTests: XCTestCase {
             asked.turnAway["challenges"] = [CountingBackend.busy]
             try await toPIN(model)
             model.pinText = backend.pin
-            pass(4 * 60 + 50)
-            let late: () async -> Void = { [unowned self] in await MainActor.run { self.pass(11) } }
+            pass(4 * 60 + 20)
+            let late: () async -> Void = { [unowned self] in await MainActor.run { self.pass(41) } }
             switch during {
-            case "the challenge": asked.hold = { [unowned self] in if $0 == "challenges" { self.pass(11) } }
+            case "the challenge": asked.hold = { [unowned self] in if $0 == "challenges" { self.pass(41) } }
             case "the panel": card.whileWaiting = late
             default: card.onceRead = late
             }
@@ -1574,8 +1671,8 @@ final class CardProofTests: XCTestCase {
         try await press("感應卡片", in: model)
         XCTAssertEqual(model.screen.step, .accounts)
         let pins = card.pinsReceived
-        pass(50)
-        card.whileWaiting = { [unowned self] in await MainActor.run { self.pass(11) } }
+        pass(20)
+        card.whileWaiting = { [unowned self] in await MainActor.run { self.pass(41) } }
         try await press("更新島民證明", in: model)
         XCTAssertEqual(card.pinsReceived, pins, "the PIN went to the card again")
         XCTAssertEqual(model.screen.step, .home)
