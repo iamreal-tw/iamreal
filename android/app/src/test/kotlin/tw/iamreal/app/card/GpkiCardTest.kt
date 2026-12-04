@@ -24,7 +24,9 @@ import javax.crypto.spec.SecretKeySpec
 class GpkiCardTest {
     private val message = "iamreal-test:public:0".toByteArray()
     private val second = "iamreal-test:public:1".toByteArray()
-    private val pin = "123456".toByteArray()
+
+    /** The card overwrites the one it is given: a new one each time. */
+    private val pin get() = "123456".toByteArray()
     private val vectors = JSONObject(File(System.getProperty("iamreal.vectors"), "card-channel.json").readText())
 
     @Test
@@ -47,6 +49,31 @@ class GpkiCardTest {
         assertEquals(listOf(hex(SecureChannel.signBlock(message))), card.signedBlocks.map { hex(it) })
         assertEquals(1, card.pinsReceived)
         assertEquals(SimulatedCard.SIGNING_KEY, card.signedWith)
+    }
+
+    @Test
+    fun `the PIN handed over is overwritten once the card answered it - before the card signs, and when it refuses it`() {
+        val zeros = List<Byte>(6) { 0 }
+        for (answer in listOf(0x9000, 0x63C2)) {
+            val card = SimulatedCard(pinAnswer = answer)
+            val handed = "123456".toByteArray()
+            // The PIN as it is at each command after the card has had it.
+            val after = mutableListOf<List<Byte>>()
+            try {
+                GpkiCard({ command ->
+                    if (card.pinsReceived > 0) after.add(handed.toList())
+                    card.transceive(command)
+                }, TapCancel()).use {
+                    it.readCertificates()
+                    it.signTwo(message, second, handed)
+                }
+            } catch (e: CardException) {
+                assertEquals(CardException.Reason.PIN_INCORRECT, e.reason)
+            }
+            assertEquals("%x".format(answer), zeros, handed.toList())
+            assertEquals("%x: whether the card signed".format(answer), answer == 0x9000, after.isNotEmpty())
+            assertTrue("%x".format(answer), after.all { it == zeros })
+        }
     }
 
     @Test

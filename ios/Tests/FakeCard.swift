@@ -11,8 +11,8 @@ final class FakeCard: Card {
     private let key: SecKey?
     private let pin: String
 
-    /// Every tap, by what it was for.
-    private(set) var taps: [TapPurpose] = []
+    /// How many times it was held to the phone, or looked for.
+    private(set) var taps = 0
     /// How many times a PIN was sent to this card.
     private(set) var pinsReceived = 0
     /// How many wrong PINs it takes before it locks; 0: it is locked. Nil: it refuses a PIN without saying how many are left.
@@ -24,9 +24,11 @@ final class FakeCard: Card {
     /// The card the next tap finds instead of this one: the cardholder
     /// picked up another card. One tap only.
     var nextTapFinds: FakeCard?
-    /// What the next signature stops at before the PIN is sent, as a
-    /// card the phone cannot set up the secure channel with. One tap only.
-    var nextSignFails: CardFailure?
+    /// How the next taps end once the certificates were read and the PIN
+    /// was handed over, one for each, in their order: a card the phone cannot
+    /// set up the secure channel with, one that left before the PIN went, or
+    /// after it accepted it.
+    var nextSignsFail: [CardFailure] = []
     /// How the next taps end before anything is read or signed, one for
     /// each tap, in their order: a card that never came, a panel that was
     /// closed, a card that left.
@@ -34,8 +36,13 @@ final class FakeCard: Card {
 
     /// Done once at the next tap, while the panel waits for a card: the app has asked for one, and none came yet.
     var whileWaiting: (() async -> Void)?
-    /// Done once, when the next tap has read the certificates: before a PIN goes to the card.
+    /// Done once, when the next tap has read the certificates: before they are checked and a PIN goes to the card.
     var onceRead: (() async -> Void)?
+    /// Done once, when the next tap has handed the PIN over: before it goes to the card, as the real one first reads its keys and
+    /// sets up the channel.
+    var onceHanded: (() async -> Void)?
+    /// Done once, when the card has accepted the PIN of the next tap: before its first signature.
+    var onceAccepted: (() async -> Void)?
 
     init(certificates: [Data], privateKey: Data, pin: String) {
         self.certificates = certificates
@@ -44,14 +51,16 @@ final class FakeCard: Card {
         key = SecKeyCreateWithData(privateKey as CFData, attributes as CFDictionary, nil)
     }
 
-    func tap<T>(_ purpose: TapPurpose, _ body: (CardConnection) async throws -> T) async throws -> T {
+    func tap<T>(_ body: (CardConnection) async throws -> T) async throws -> T {
         let card = nextTapFinds ?? self
         nextTapFinds = nil
-        card.taps.append(purpose)
+        card.taps += 1
         card.refusal = nil
         let waiting = whileWaiting
         whileWaiting = nil
         await waiting?()
+        // Broken off while it waited: the panel closed without a card (NFCCard).
+        if Task.isCancelled { throw CardFailure.noTap }
         if !nextTapsFail.isEmpty { throw nextTapsFail.removeFirst() }
         return try await body(Connection(card: card))
     }
@@ -69,26 +78,34 @@ final class FakeCard: Card {
         }
 
         func sign(_ message: Data, pin: PIN) async throws -> Data {
-            try verify(pin)
+            try await verify(pin)
             return try signVerified(message)
         }
 
         func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data) {
-            try verify(pin)
+            try await verify(pin)
             return (try signVerified(first), try signVerified(second))
         }
 
-        private func verify(_ pin: PIN) throws {
-            if let failure = card.nextSignFails {
-                card.nextSignFails = nil
-                throw failure
-            }
+        private func verify(_ pin: PIN) async throws {
+            let handed = card.onceHanded
+            card.onceHanded = nil
+            await handed?()
+            // Given up by the app: no other command goes to the card (GpkiCard).
+            if Task.isCancelled { throw CardFailure.cancelled }
+            if !card.nextSignsFail.isEmpty { throw card.nextSignsFail.removeFirst() }
             card.pinsReceived += 1
             if card.triesLeft == 0 {
                 card.refusal = .lockedBefore
                 throw CardFailure.locked
             }
-            guard pin.withBytes({ Array($0) }) != Array(card.pin.utf8) else { return }
+            if pin.withBytes({ Array($0) }) == Array(card.pin.utf8) {
+                let accepted = card.onceAccepted
+                card.onceAccepted = nil
+                await accepted?()
+                if Task.isCancelled { throw CardFailure.cancelled }
+                return
+            }
             guard let left = card.triesLeft.map({ $0 - 1 }) else { throw CardFailure.pinIncorrect }
             card.triesLeft = left
             card.refusal = left == 0 ? .lockedByThisPIN : .incorrect(triesLeft: left)
@@ -108,7 +125,7 @@ final class FakeCard: Card {
 /// A card that never comes: every tap ends as if no card was there. For
 /// tests that tap no card.
 struct NoCardReader: Card {
-    func tap<T>(_ purpose: TapPurpose, _ body: (CardConnection) async throws -> T) async throws -> T {
+    func tap<T>(_ body: (CardConnection) async throws -> T) async throws -> T {
         throw CardFailure.noTap
     }
 }

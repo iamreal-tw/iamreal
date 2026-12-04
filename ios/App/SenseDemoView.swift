@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The picture of step 2's demonstration (design/copy/card-proof.md, the
+/// The picture of the demonstration of 感應卡片 (design/copy/card-proof.md, the
 /// demonstrations; design/motion/README.md, on where the card goes): the
 /// phone, its front to the cardholder, does not move; the card, red, comes
 /// from the right and goes behind it, to the top of its back. What the

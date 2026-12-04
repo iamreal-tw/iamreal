@@ -215,13 +215,13 @@ class MainActivity : ComponentActivity() {
                         Step.FACES -> if (model.facesPage) model.closeFaces() else finish()
                         // Nor can what comes after it: step 5 has submitted.
                         Step.HANG, Step.WITHDRAWN -> finish()
-                        Step.READ -> model.backToHome()
+                        Step.READ -> model.backFromRead()
                         Step.PIN -> model.backFromPin()
                         Step.CONFIRM -> model.backToAccounts()
                         // The whole step 6 shown from step 4's 今天已經到了一天的上限: back to it, as its 上一步. Otherwise no way back
                         // but "取消" (or 回到開頭 on that screen).
-                        // The account typed before the PIN goes back to the reading.
-                        Step.ACCOUNTS -> if (model.hangFromLimit) model.backFromHangFromLimit() else if (model.accountsMode == AccountsMode.BEFORE) model.backFromBefore()
+                        // The account typed before the PIN is the first screen: back to the home screen.
+                        Step.ACCOUNTS -> if (model.hangFromLimit) model.backFromHangFromLimit() else if (model.accountsMode == AccountsMode.BEFORE) model.cancel()
                         Step.PROGRESS -> {}
                     }
                 }
@@ -233,8 +233,10 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // A card is read only while the app is in front.
         wiring(applicationContext).front?.resumed(this)
-        // The timer of the PIN's 5 minutes may not have run while the app was away.
+        // The timer of the signatures' 5 minutes may not have run while the app was away.
         model(applicationContext).checkIdle()
+        // NFC may have been turned on, or off, meanwhile.
+        model(applicationContext).checkNfc()
         // The maintainer may have stopped card proofs, or resumed them, meanwhile.
         model(applicationContext).checkConfig()
         // "一週後再提醒我" on the notification may have changed the reminder meanwhile.
@@ -244,13 +246,25 @@ class MainActivity : ComponentActivity() {
     /** The shade of the notifications closed, where "一週後再提醒我" may have been pressed: the app was in front all along. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) reminder(applicationContext).refresh()
+        if (!hasFocus) return
+        reminder(applicationContext).refresh()
+        // NFC can be turned on and off in the shade too.
+        model(applicationContext).checkNfc()
     }
 
     override fun onPause() {
         wiring(applicationContext).front?.paused(this)
         model(applicationContext).facesLeft()
         super.onPause()
+    }
+
+    /**
+     * The app's screen is not seen any more: another app, the home screen, the system's settings, or the phone locked. Not the notifications'
+     * shade, a permission's dialog, or another app beside it (android/README.md); nor the activity made again for another configuration.
+     */
+    override fun onStop() {
+        if (!isChangingConfigurations) model(applicationContext).left()
+        super.onStop()
     }
 
     override fun onDestroy() {

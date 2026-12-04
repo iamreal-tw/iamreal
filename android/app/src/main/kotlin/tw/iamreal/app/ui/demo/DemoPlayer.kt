@@ -22,7 +22,7 @@ internal open class DemoPlayer(val length: Double) {
     var started by mutableStateOf(false)
         private set
 
-    /** By itself, the first time only: step 2's. Step 6's waits for its button. */
+    /** By itself, the first time only: 感應卡片's. Step 6's waits for its button. */
     fun playOnce() {
         if (started) return
         play()

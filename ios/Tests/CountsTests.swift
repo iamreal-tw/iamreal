@@ -99,7 +99,7 @@ final class CountsTests: XCTestCase {
         attempt.step("read")
         attempt.step("read")
         attempt.retry("no_tap")
-        attempt.tapDropped(2)
+        attempt.tapDropped(3)
         attempt.took("tree", seconds: 12.345)
         attempt.took("crl", seconds: -1)
         attempt.resubmitted()
@@ -115,7 +115,7 @@ final class CountsTests: XCTestCase {
             default: return "\(c["event"]!):\(c["reason"]!)"
             }
         }
-        XCTAssertEqual(said, ["step:read", "retry:no_tap", "action:tap_dropped:2", "duration:tree:10s_30s", "action:resubmit", "retry:server_other", "stop:server_other"])
+        XCTAssertEqual(said, ["step:read", "retry:no_tap", "action:tap_dropped:3", "duration:tree:10s_30s", "action:resubmit", "retry:server_other", "stop:server_other"])
     }
 
     /// The two actions after done: only once the card proof is done, under its attempt ID, one for each press.
@@ -170,7 +170,7 @@ final class CountsTests: XCTestCase {
         stops += ["no_certificate", "expired", "not_yet_valid", "not_citizen_primary", "unsupported_format", "unknown_issuer", "ambiguous_certificate"].map { .certificate(problem: $0, date: "270101000000") }
         stops += ["crl_unavailable", "crl_hash", "crl_unusable", "crl_rollback", "crl_stale", "revoked"].map { .revocation(problem: $0, days: 9) }
         stops += ["network", "malformed_response", "paused", "busy", "rate_limited", "internal", "crl_stale", "challenge_unknown", "challenge_used", "challenge_attempts", "proof", "root", "date_order", "empty", "switch_limit", "daily_limit", "malformed", "scope", "platform", "challenge_malformed"].map { .server(BackendFailure(code: $0, requestID: "0123456789abcdef")) }
-        stops += [.cardSignature, .artifact, .core(IDC_ERR_INTERNAL), .core(IDC_ERR_ARGUMENT), .username(platform: "threads"), .blocked(reason: "empty", platform: nil), .blocked(reason: "switch_limit", platform: "threads"), .blocked(reason: "daily_limit", platform: nil), .challengeNotToday, .state, .pinRefused(triesLeft: 2), .pinRefused(triesLeft: nil), .pinRefused(triesLeft: 0), .heldTooLong(pin: true), .heldTooLong(pin: false)]
+        stops += [.cardSignature, .artifact, .core(IDC_ERR_INTERNAL), .core(IDC_ERR_ARGUMENT), .username(platform: "threads"), .blocked(reason: "empty", platform: nil), .blocked(reason: "switch_limit", platform: "threads"), .blocked(reason: "daily_limit", platform: nil), .challengeNotToday, .state, .pinRefused(triesLeft: 2), .pinRefused(triesLeft: nil), .pinRefused(triesLeft: 0), .heldTooLong]
         for stop in stops {
             guard let reason = Counts.reason(of: stop) else {
                 // A card that left during a tap: an action.
@@ -184,7 +184,7 @@ final class CountsTests: XCTestCase {
         XCTAssertEqual(Counts.reason(of: .card(.dropped(.sent))), "pin_maybe_received")
         XCTAssertEqual(Counts.reason(of: .pinRefused(triesLeft: 1)), "pin_incorrect")
         XCTAssertEqual(Counts.reason(of: .pinRefused(triesLeft: 0)), "card_locked")
-        XCTAssertEqual(Counts.reason(of: .heldTooLong(pin: false)), "idle")
+        XCTAssertEqual(Counts.reason(of: .heldTooLong), "idle")
         XCTAssertEqual(Counts.reason(of: .core(IDC_ERR_ARGUMENT)), "clock")
         XCTAssertEqual(Counts.reason(of: .server(BackendFailure(code: "challenge_malformed", requestID: nil))), "challenge_malformed")
     }

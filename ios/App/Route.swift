@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the cardholder set out to do when a card proof started (#736,
-/// 定了的, 9 to 14; design/copy/card-proof.md, app：感應兩次). It decides
+/// 定了的, 9 to 14; design/copy/card-proof.md, app：只感應一次). It decides
 /// which screens the card proof has, and the list the card signs.
 enum Intent: Equatable {
     /// 取得我的島民證明 of the home screen.
@@ -15,7 +15,7 @@ enum Intent: Equatable {
     /// 更新島民證明後換上 of the page of faces: an update, and the face is chosen once it is done.
     case face(String)
 
-    /// The account is typed before the PIN: a first island proof, and another account (design/copy/card-proof.md, app：感應兩次).
+    /// The account is typed before the PIN: a first island proof, and another account (design/copy/card-proof.md, app：只感應一次).
     var fillsFirst: Bool {
         switch self {
         case .get, .switchAccount: return true
@@ -26,7 +26,7 @@ enum Intent: Equatable {
     /// Whether what the list the card signed does, as the card stands, is
     /// what the cardholder pressed: then the confirmation is next;
     /// otherwise the accounts, as the card has them (design/copy/card-proof.md,
-    /// app：感應兩次, 來意和步數). `kept`: the account the phone remembers,
+    /// app：只感應一次, 來意和步數). `kept`: the account the phone remembers,
     /// which 停用 @alice 的島民證明 named. Looked at by what the card has
     /// now, not by the kind alone: a card that withdrew its account and
     /// declares another is a switch by the record rules (spec/record.md),
@@ -47,7 +47,7 @@ enum Intent: Equatable {
 
 /// Where the screens of one card proof are in it: as long as the intent
 /// makes it, until the card's accounts and the list chosen say otherwise
-/// (design/copy/card-proof.md, app：感應兩次, 來意和步數).
+/// (design/copy/card-proof.md, app：只感應一次, 來意和步數).
 struct Route: Equatable {
     /// The accounts as the card has them, once they are a screen of this
     /// card proof: what it does was not what was pressed, or 上一步 of the
@@ -87,7 +87,7 @@ struct Route: Equatable {
     /// look like another's: one begun in the settings, until the accounts; the confirmation says it itself. One for
     /// another face (#902), on the confirmation too, which says nothing of a face: every step up to it.
     func saysPurpose(on step: Screen.Step) -> Bool {
-        let before = step == .read || step == .pin || (step == .accounts && accounts != .fill)
+        let before = step == .pin || step == .read || (step == .accounts && accounts != .fill)
         if case .face = intent { return before || step == .confirm }
         guard intent == .switchAccount || intent == .withdraw else { return false }
         return before
@@ -97,7 +97,7 @@ struct Route: Equatable {
     private static let (whole, short, withdrawal) = (6, 4, 3)
 
     /// Where `step` is in the card proof; nil for a screen that is none of
-    /// its steps. The accounts as the card has them are the same step 2 of
+    /// its steps. The accounts as the card has them are the same step 1 of
     /// 6 where they were typed first; of an update and a withdrawal one
     /// step more, the third, and the way goes on as a first island proof's
     /// unless the card is at the day's limit, or a withdrawal finds an
@@ -115,13 +115,13 @@ struct Route: Equatable {
         case .changed, nil: last = confirm + 2
         }
         switch step {
-        case .read: return Place(step: 1, of: all)
         case .pin:
-            if first { return Place(step: 3, of: all) }
+            if first { return Place(step: 2, of: all) }
             // After the accounts as the card has them, for the list chosen there: their step, not the one before it.
-            return accounts == nil ? Place(step: 2, of: all) : place(of: .accounts)
+            return accounts == nil ? Place(step: 1, of: all) : place(of: .accounts)
+        case .read: return Place(step: first ? 3 : 2, of: all)
         case .accounts:
-            if first { return Place(step: 2, of: Self.whole) }
+            if first { return Place(step: 1, of: Self.whole) }
             return Place(step: 3, of: accounts == .limit || (intent == .withdraw && accounts != .fill) ? Self.short : Self.whole)
         case .confirm: return Place(step: confirm, of: last)
         case .yours: return Place(step: confirm + 1, of: last)

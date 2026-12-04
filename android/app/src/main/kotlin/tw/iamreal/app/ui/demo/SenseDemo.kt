@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import tw.iamreal.app.ui.Colours
 import tw.iamreal.app.ui.Type
 
-// The demonstration of step 2 (design/copy/card-proof.md, "示範"; design/motion/README.md, "感應位置"): the phone,
+// The demonstration of 感應卡片 (design/copy/card-proof.md, "示範"; design/motion/README.md, "感應位置"): the phone,
 // its front to the cardholder, does not move; the card, red, comes from the right and goes behind it, moves slowly up
 // and down its back, and stops where the phone reads it: a red ring, once. What the phone hides of the card shows
 // through as a red dashed outline. No hand, no turning the phone, no library.
@@ -44,7 +44,7 @@ private const val ASPECT = 1.5f
 private val PHONE = Size(75f, 160f)
 private val CARD = Size(85.6f, 54f)
 
-/** The demonstration's time, for one visit of step 2. */
+/** The demonstration's time, for one visit of 感應卡片. */
 internal class SenseDemoPlayer private constructor(val timeline: SenseTimeline) : DemoPlayer(timeline.length) {
     /** [json]: design/motion/sense.json. */
     constructor(json: String) : this(SenseTimeline(json, VARIANT))
@@ -54,7 +54,7 @@ internal class SenseDemoPlayer private constructor(val timeline: SenseTimeline) 
 }
 
 /**
- * The picture of the demonstration. It starts by itself when step 2 comes up, once. To a screen reader it is one
+ * The picture of the demonstration. It starts by itself when 感應卡片 comes up, once. To a screen reader it is one
  * element that reads [told].
  */
 @Composable

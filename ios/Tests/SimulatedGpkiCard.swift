@@ -52,6 +52,8 @@ final class SimulatedGpkiCard: APDUTransport {
     /// Each command the card took in the channel, as it read it: its number in the session, CLA without the channel's bit, INS, P1, P2, and the data in hex.
     private(set) var plain: [String] = []
     private var leavesAtSeen = 0
+    /// Told each command's place, from 0, and its INS, before the card answers it.
+    var onCommand: ((Int, UInt8) -> Void)?
 
     private enum Selected { case none, application, manager, domain, directory, file(UInt16) }
     private var selected = Selected.none
@@ -103,6 +105,7 @@ final class SimulatedGpkiCard: APDUTransport {
         }
         let le = apdu.count == 5 ? (apdu[4] == 0 ? 256 : Int(apdu[4])) : (apdu.count > 5 + data.count ? Int(apdu[5 + data.count]) : 0)
         commands.append(ins)
+        onCommand?(commands.count - 1, ins)
         if ins == quirks.leavesAt {
             leavesAtSeen += 1
             if leavesAtSeen == quirks.leavesAtCount { throw Left() }

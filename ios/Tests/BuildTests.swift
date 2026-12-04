@@ -171,7 +171,7 @@ final class BuildTests: XCTestCase {
         XCTAssertEqual(bundled.duration, 20.7)
     }
 
-    /// The timeline of step 2's demonstration is design/motion/sense.json, as it is in the repository.
+    /// The timeline of the demonstration of where the card goes is design/motion/sense.json, as it is in the repository.
     func testTheBundledTimelineOfTheCardsPlaceIsTheOneOfTheRepository() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "sense", withExtension: "json"))
         XCTAssertEqual(try Data(contentsOf: url), try Repository.data("design/motion/sense.json"))

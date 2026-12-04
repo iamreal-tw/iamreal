@@ -72,9 +72,9 @@ class PausedViewTest {
     }
 
     @Test
-    fun `config says paused on the way - step 2 says stops paused, and a new card proof, not the tap again`() {
+    fun `paused on the way - 感應卡片 says stops paused, and only back to the beginning`() {
         val stop = Stop("server", mapOf("code" to "paused"))
         assertEquals(copy.say("stops.paused"), messages.stop(stop, Messages.At.READ))
-        assertEquals(ReadButton.RESTART, readButtonAfter(stop))
+        assertEquals(ReadButton.HOME, readButtonAfter(stop, over = true, signed = false))
     }
 }

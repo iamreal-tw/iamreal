@@ -6,16 +6,18 @@ import Foundation
 struct Screen: Equatable {
     /// Which screen it is. The comments here and in the rest of the app
     /// number them as the headings of design/copy/card-proof.md do: the home
-    /// screen in the place of step 1, reading the card step 2, the PIN step
-    /// 3, the accounts step 4, the confirmation step 5. Which step of how
+    /// screen in the place of step 1, the accounts step 4, the confirmation
+    /// step 5; the two between are named, 輸入 PIN 碼 and then 感應卡片. Which step of how
     /// many the screen says it is, is the route's to say (Route): `place`.
     enum Step: Hashable {
         /// In the place of the home screen: this version can no longer do a
         /// card proof, this phone cannot read a card.
         case unavailable
         case home
-        case read
+        /// 輸入 PIN 碼.
         case pin
+        /// 感應卡片, and what follows the tap.
+        case read
         case accounts
         /// The confirmation, and the record on its way.
         case confirm
@@ -48,8 +50,8 @@ struct Screen: Equatable {
     /// Beside `top`, a small square button drawn as the system's share
     /// symbol; its label is only spoken (the home screen's share sheet).
     var beside: Button?
-    /// Under the buttons: what is not to read before the way on (step 2's
-    /// list while the card is read, so that the buttons do not move when it
+    /// Under the buttons: what is not to read before the way on (the
+    /// list of 感應卡片 while the card is read, so that the buttons do not move when it
     /// comes; step 1's questions).
     var under: [Block] = []
     /// The last of `buttons` is the screen's main button (design/DESIGN.md,
@@ -81,9 +83,9 @@ struct Screen: Equatable {
     /// the same title as what the card declares. Nil for the others.
     var accountsMode: Screens.AccountsMode?
 
-    /// How many times the reminder's notification opened the home screen: each is another page, its note on top in
-    /// sight though the home screen was scrolled down. The model's to say.
-    var openedFromReminder = 0
+    /// How many times the home screen came up with a note on top it is to be read from: the reminder's notification opened it, or
+    /// a card proof could not start. Each is another page, its note in sight though the home screen was scrolled down. The model's to say.
+    var homeAnew = 0
 
     /// Which page a screen is: its step, its title, and on step 4 which
     /// of its pages. Another page is drawn anew, from its top (ScreenView);
@@ -92,7 +94,7 @@ struct Screen: Equatable {
         var step: Step
         var title: String
         var accountsMode: Screens.AccountsMode?
-        var openedFromReminder: Int
+        var homeAnew: Int
     }
 
     var page: Page {
@@ -104,7 +106,7 @@ struct Screen: Equatable {
         case nil: break
         }
         if let faces { title = faces.title }
-        return Page(step: step, title: title, accountsMode: accountsMode, openedFromReminder: openedFromReminder)
+        return Page(step: step, title: title, accountsMode: accountsMode, homeAnew: homeAnew)
     }
 
     /// Every sentence on the screen, in its order: for tests. The
@@ -392,8 +394,6 @@ enum Block: Equatable {
     case question(String, [Block])
     /// One of the two progress lists.
     case items([Item])
-    /// The name read from the card, with its label and the note under it.
-    case cardName(label: String, name: String, note: String)
     /// The field the PIN is typed in.
     /// `open`: whether a PIN can be typed: only while one is asked for.
     case pinField(label: String, open: Bool)
@@ -415,17 +415,13 @@ enum Block: Equatable {
     case demo(HangDemo)
     /// A button that looks like a link, on its own line.
     case action(Button)
-    /// A note in small words, and beside it the button that looks like a link.
-    case aside(String, Button)
-    /// What the app is doing, beside a spinner.
-    case busy(String)
-    /// The demonstration of where the card goes on the phone (step 2), and its one button.
+    /// The demonstration of where the card goes on the phone (感應卡片), and its one button.
     case senseDemo(SenseDemo)
 
     var texts: [String] {
         switch self {
         case .title(let text), .heading(let text), .subheading(let text), .text(let text), .strong(let text),
-             .lead(let text), .small(let text), .message(let text), .link(let text), .busy(let text), .declared(let text):
+             .lead(let text), .small(let text), .message(let text), .link(let text), .declared(let text):
             return [text]
         case .sentences(let lines), .demoLine(let lines): return lines
         case .printed(let sentence, let notes): return [sentence] + notes
@@ -433,21 +429,19 @@ enum Block: Equatable {
         case .points(let points, _): return points
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
         case .items(let items): return items.flatMap { [$0.label] + ($0.status.isEmpty ? [] : [$0.status]) + $0.why + ($0.report.map { [$0.label] } ?? []) }
-        case .cardName(let label, let name, let note): return [label, name, note]
         case .pinField(let label, _): return [label]
         case .account(let row): return [row.name] + (row.preview.map { [$0.label] } ?? []) + row.lines + (row.error.map { [$0] } ?? [])
         case .row(let name, let account, let lines): return [name, account] + lines
         case .pair(let label, let value): return [label, value]
         case .button(let button, _), .action(let button): return [button.label]
         case .buttons(let buttons): return buttons.map(\.label)
-        case .aside(let text, let button): return [text, button.label]
         case .demo(let demo): return [demo.description, demo.control.label]
         case .senseDemo(let demo): return [demo.description, demo.control.label]
         }
     }
 }
 
-/// The demonstration of step 2 (design/copy/card-proof.md, the section on
+/// The demonstration of 感應卡片 (design/copy/card-proof.md, the section on
 /// the demonstrations; design/motion/README.md): the phone, which does not
 /// move, and the card that goes behind the top of it. What moves and when
 /// is the timeline's (TeachingAnimation).
@@ -457,7 +451,7 @@ struct SenseDemo: Equatable {
     /// The one button beside it: it stops while the demonstration plays, and plays it again otherwise.
     var control: Button
     var playing: Bool
-    /// It has played, or is playing, since step 2 came up: not playing, it
+    /// It has played, or is playing, since the screen came up: not playing, it
     /// is then at rest with the card in place; before, the phone alone.
     var played: Bool
 }
@@ -555,11 +549,11 @@ enum Action: Equatable {
     case start(Intent)
     /// Back one screen.
     case back
-    /// Tap 1.
+    /// 下一步 of the PIN, to 感應卡片.
+    case toRead
+    /// The tap: the card is checked, and signs.
     case readCard
-    /// On from step 2, the card read: to the account where one is typed first, otherwise to the PIN.
-    case afterRead
-    /// Tap 2; or tap 3, for another list than the one the card signed, with the PIN of the field or the one in memory.
+    /// The tap for another list than the one the card signed, with the PIN of the field or the one in memory.
     case confirmCard
     /// The card's state asked again, after the server turned it away as too many: nothing signed again.
     case retryCardState
@@ -592,10 +586,8 @@ enum Action: Equatable {
     case restart
     /// The home screen's card is put down, right after a card proof: not a second time.
     case cardLanded
-    /// Drops everything: back to step 2, to read the card again.
-    case readAgain
-    /// 換一張卡片 of step 3: as readAgain, for another card, the account typed before the PIN kept for its field.
-    case changeCard
+    /// 重新輸入 PIN 碼: another card proof for the same thing, from the PIN, the account typed before it kept.
+    case pinAgain
     case copyLink
     /// The card's page, in the browser.
     case openProof

@@ -161,8 +161,8 @@ abstract class VectorCardProofFixture {
         }
     }
 
-    /** A PIN typed at [at], on both clocks of [flow]; [typing], which one of the card proof it is. */
-    protected fun typed(pin: String = "123456", at: Long = now, typing: Int = 1) = TypedPin(pin.toByteArray(), typing, Moment(at, at))
+    /** [typing]: which PIN of the card proof it is. */
+    protected fun typed(pin: String = "123456", typing: Int = 1) = TypedPin(pin.toByteArray(), typing)
 
     protected val servers = mutableListOf<Server>()
 

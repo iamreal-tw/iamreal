@@ -52,18 +52,16 @@ final class FeedbackTests: XCTestCase {
         XCTAssertNil(pages.feedback, "nothing of it is kept once it is left")
     }
 
-    /// A back end whose config with the mark of a start fails as no answer,
-    /// and whose config of the card proof answers 500 with a request ID: step
-    /// 2 stops at its first item, an error to report.
+    /// A back end that answers a card proof's config, and 500 with a request
+    /// ID to the challenge: 感應卡片 stops before the tap, an error to report.
     private final class FailingBackend: Backend {
         func config(start: Bool) async throws -> Data {
-            if start { throw BackendFailure(code: "network", requestID: nil) }
-            throw BackendFailure(code: "internal", requestID: "3f9c2a7e5b1d4c80", status: 500)
+            Data(#"{"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}]}"#.utf8)
         }
         func crlIndex() async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
         func crl(sha256: String) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
         func cardState(_ body: Data) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
-        func challenge() async throws -> String { throw BackendFailure(code: "network", requestID: nil) }
+        func challenge() async throws -> String { throw BackendFailure(code: "internal", requestID: "3f9c2a7e5b1d4c80", status: 500) }
         func submit(_ body: Data) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
         func count(_ body: Data) async {}
     }
@@ -80,8 +78,10 @@ final class FeedbackTests: XCTestCase {
             openSchedule: {}, openSettings: {}, site: URL(string: "https://test.invalid")!,
             open: { _ in }, copyText: { _ in }, share: { _ in },
             openFeedback: { [weak pages] in pages?.openFeedback(requestID: $0) }))
-        model.perform(.start(.get))
+        model.perform(.start(.update))
         await model.work?.value
+        model.pinText = "123456"
+        model.perform(.toRead)
         model.perform(.readCard)
         await model.work?.value
         XCTAssertEqual(model.screen.step, .read)
@@ -110,7 +110,7 @@ final class FeedbackTests: XCTestCase {
         // Not reported: the tap to make again, the PIN, an account's form or list, paused, too many.
         for stop: Flow.Stop in [
             .card(.noTap), .card(.cancelled), .card(.pinIncorrect), .card(.otherCard), .card(.dropped(.notSent)), .card(.dropped(.sent)),
-            .pinRefused(triesLeft: 2), .pinRefused(triesLeft: 0), .heldTooLong(pin: true), .heldTooLong(pin: false),
+            .pinRefused(triesLeft: 2), .pinRefused(triesLeft: 0), .heldTooLong,
             .username(platform: "threads"), .blocked(reason: "empty", platform: nil),
             .server(BackendFailure(code: "paused", requestID: "0123456789abcdef", status: 503)),
             .server(BackendFailure(code: "rate_limited", requestID: "0123456789abcdef", status: 429)),
@@ -128,10 +128,10 @@ final class FeedbackTests: XCTestCase {
         ] {
             XCTAssertEqual(report(stop), [.action(Button(label: "回報問題", action: .report(id)))], "\(stop)")
         }
-        // Step 3's: under the sentence; 請輸入 PIN, before any card, has none.
-        let channel = screens.pin(name: "王小明", state: .waiting([copy("app_stops.channel")]), stop: .card(.channel))
-        XCTAssertTrue(channel.texts.contains("回報問題"))
-        let noPIN = screens.pin(name: "王小明", state: .waiting([copy("app_pin.need_pin")]))
+        // The PIN's: under the sentence, where the card answered what the app does not know; 請輸入 PIN has none.
+        let unknown = screens.pin(state: .waiting(screens.message(.card(.failed(code: "x")), tap: 1)), stop: .card(.failed(code: "x")))
+        XCTAssertTrue(unknown.texts.contains("回報問題"))
+        let noPIN = screens.pin(state: .waiting([copy("app_pin.need_pin")]))
         XCTAssertFalse(noPIN.texts.contains("回報問題"))
         // Step 5's.
         let failed = screens.progress(reached: 1, stop: .server(BackendFailure(code: "root", requestID: "3f9c2a7e5b1d4c80", status: 400)))

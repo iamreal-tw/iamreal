@@ -5,31 +5,19 @@ import Foundation
 /// a card; reading one over NFC is one implementation of this
 /// (NFCCard.swift), a card made of test keys is another (Tests/).
 ///
-/// A card proof holds the card twice, each a tap:
+/// A card proof holds the card once, a tap: the certificates are read and
+/// checked, then the card signs the scope string and the declaration code,
+/// the PIN sent once. And once more only when another list than the one
+/// signed is chosen: the card signs the declaration code of that list.
 ///
-///   1. the certificates are read, without a PIN;
-///   2. the card signs the scope string and the declaration code, the PIN
-///      sent once;
-///
-/// and once more only when another list than the one signed is chosen:
-///
-///   3. the card signs the declaration code of that list.
-///
-/// In taps 2 and 3 the flow reads the certificates again and compares
-/// them with those of tap 1 before it hands the PIN over, so a PIN never
-/// goes to another card than the one whose name the screen showed.
+/// The flow looks at the certificates before it hands the PIN over: one the
+/// core refuses gets none, and a PIN one card accepted goes to no other card.
 protocol Card {
     /// One tap: waits for a card, runs `body` with it, and lets go of the
     /// card when `body` returns or throws. Nothing in `body` waits for a
     /// person or for the network: a phone ends the connection about 20
     /// seconds after the card is there (issue #89).
-    func tap<T>(_ purpose: TapPurpose, _ body: (CardConnection) async throws -> T) async throws -> T
-}
-
-/// What a tap is for: which sentences the panel shows while it lasts.
-enum TapPurpose: Equatable {
-    case readCertificates
-    case sign
+    func tap<T>(_ body: (CardConnection) async throws -> T) async throws -> T
 }
 
 /// A card that is there, for the length of one tap.
@@ -37,7 +25,9 @@ protocol CardConnection {
     /// The certificates on the card (DER), in the card's order. No PIN.
     func certificates() async throws -> [Data]
     /// Sends the PIN to the card and has it sign `message` (RSA PKCS #1
-    /// v1.5 with SHA-256): 256 bytes.
+    /// v1.5 with SHA-256): 256 bytes. `pin` is overwritten once the card
+    /// has answered it, here and in `signTwo`; its caller overwrites it in
+    /// any case.
     func sign(_ message: Data, pin: PIN) async throws -> Data
     /// Sends the PIN to the card once and has it sign `first`, then
     /// `second`, in this one connection (spec/card-channel.md, `sign_two`):
@@ -78,7 +68,8 @@ enum CardFailure: Error, Equatable {
     /// No card came, or reading is not possible on this device.
     case noTap
     /// The cardholder closed the panel of the tap before the PIN went to
-    /// the card: nothing was read or signed.
+    /// the card, or the app gave the tap up (it was left, issue #947): no
+    /// signature came of it. Given up, the card may have accepted the PIN.
     case cancelled
     /// The card answered that the PIN is not the one it has.
     case pinIncorrect
@@ -90,7 +81,7 @@ enum CardFailure: Error, Equatable {
     /// A first-generation card, which the app does not read. Nothing was
     /// read and the PIN was not sent.
     case firstGeneration
-    /// The card is not the one read in the first tap. The PIN was not sent.
+    /// The card is not the one that accepted this PIN, or that signed. The PIN was not sent.
     case otherCard
     /// The connection to the card was lost during the tap: the card was
     /// taken away, or the system ended the connection; and what had become
@@ -115,22 +106,19 @@ enum PINFate: Equatable {
 
 /// The PIN, kept in memory only: from the field on the screen to the last
 /// time it goes to the card. It is never written anywhere, and is not part
-/// of what the system saves of a scene. `clear()` overwrites it; the card
-/// proof clears it when no tap follows with it, when it is done, cancelled
-/// or stopped. A PIN typed again is another `PIN`, whatever its characters.
+/// of what the system saves of a scene. It has no clock: `clear()`
+/// overwrites it, and the card proof clears it when no tap follows with it,
+/// when the app is left, and when it is done, cancelled or stopped (issue
+/// #947). A PIN typed again is another `PIN`, whatever its characters.
 final class PIN {
     private var bytes: [UInt8]
-    /// When its first character was typed: it may be on the phone
-    /// `CardProofFlow.heldSeconds` from then, at most (issue #133).
-    let typedAt: HeldSince
     /// The card has accepted this PIN once: it is the card's. From then on
     /// a tap that loses the card while the PIN goes to it is made again
     /// with it (issue #133).
     var accepted = false
 
-    init(_ text: String, typedAt: HeldSince = .now()) {
+    init(_ text: String) {
         bytes = Array(text.utf8)
-        self.typedAt = typedAt
     }
 
     /// A copy for one tap, which its taker clears: the one it was made of
@@ -140,7 +128,6 @@ final class PIN {
     private init(_ other: PIN) {
         // Bytes of its own: an array shared is copied at its first change, and clearing one would leave the other's as they are.
         bytes = other.bytes.withUnsafeBufferPointer { Array($0) }
-        typedAt = other.typedAt
         accepted = other.accepted
     }
 

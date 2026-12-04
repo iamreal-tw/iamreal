@@ -1,14 +1,13 @@
 package tw.iamreal.app.card
 
 /**
- * The card, as the card proof sees it (issues #133, #949): a card is held to
- * the phone twice, and each time the app first reads its certificates,
- * then, the second time, has it sign both messages of the card proof with
- * the PIN sent once ([CardConnection.signTwo], issue #952). The card proof
- * compares the certificates with the first tap's before it hands over the
- * PIN, so the two are separate calls on one connection. A third tap, for a
- * list of accounts that is not the one the card signed, signs one message
- * ([CardConnection.sign]).
+ * The card, as the card proof sees it (issues #133, #1004): a card is held to
+ * the phone once. The app reads its certificates, then has it sign both
+ * messages of the card proof with the PIN sent once
+ * ([CardConnection.signTwo], issue #952). The card proof checks the
+ * certificates before it hands over the PIN, so the two are separate calls on
+ * one connection. Another tap, for a list of accounts that is not the one the
+ * card signed, signs one message ([CardConnection.sign]).
  *
  * The app that goes out reads a real card over NFC; the emulator test puts
  * a fake card here (src/fake/). Nothing else in the app talks to a card.
@@ -28,6 +27,9 @@ interface Card {
      * ([CardException.Reason.NFC_OFF]). It may ask something that takes a moment: not for the main thread.
      */
     val hasNfc: Boolean get() = true
+
+    /** Whether the phone's NFC is on now, to say so before a PIN is typed. A tap finds out by itself ([CardException.Reason.NFC_OFF]). */
+    val nfcOn: Boolean get() = true
 }
 
 /**
@@ -76,7 +78,8 @@ interface CardConnection {
 
     /**
      * Verifies [pin] with the card, then has the card's signing key sign [message] (RSASSA-PKCS1-v1_5 with
-     * SHA-256): 256 bytes. [pin] stays the caller's, who overwrites it; an implementation keeps no copy. Only
+     * SHA-256): 256 bytes. [pin] is a copy for this call: overwritten as soon as the card answered it, before the card
+     * signs, and no other is kept. Only
      * after [readCertificates] on this connection, whose certificates the caller compares first.
      */
     fun sign(message: ByteArray, pin: ByteArray): ByteArray

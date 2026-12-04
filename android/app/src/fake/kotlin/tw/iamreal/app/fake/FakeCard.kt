@@ -46,7 +46,9 @@ import java.util.Base64
  *                         off or that has none, in place of a card
  *   GET /__test/phone     {"nfc":false} for a phone without NFC; any other
  *                         answer, or none, is a phone that has it. Asked
- *                         once, when the app opens
+ *                         once, when the app opens. {"nfc_on":false}: the
+ *                         phone's NFC is turned off; asked each time the PIN
+ *                         is to be typed
  *   GET /__test/pin       tells the test that a card was handed a PIN,
  *                         whichever PIN and whichever card: how a test
  *                         sees that a card it held out got none
@@ -85,6 +87,25 @@ internal class FakeCard(private val side: TestSide) : Card {
             true
         }
     }
+
+    override val nfcOn: Boolean
+        get() {
+            var on = true
+            // Asked on the main thread, which may not ask a server itself; the test answers at once.
+            Thread {
+                on = try {
+                    side.get("/__test/phone")?.let { JSONObject(String(it, Charsets.UTF_8)).optBoolean("nfc_on", true) } ?: true
+                } catch (e: IOException) {
+                    true
+                } catch (e: org.json.JSONException) {
+                    true
+                }
+            }.run {
+                start()
+                join(2_000)
+            }
+            return on
+        }
 
     override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T {
         val held = try {

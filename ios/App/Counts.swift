@@ -105,12 +105,10 @@ final class Counts {
         }
 
         /// A card was read for this card proof, or it stopped: a card proof
-        /// after it is another one. Taps that read no card are the same
-        /// one's: step 2 makes a new flow for each tap (CardProofModel),
-        /// where the Android app keeps one, so the line is the card read.
+        /// begun after it (重新輸入 PIN 碼) is another one.
         var begun: Bool { stopped || reached.contains("certificates") }
 
-        /// The cardholder asked for a card to be read in this card proof.
+        /// The cardholder started this card proof, and the server let it start.
         var tapped: Bool { reached.contains("read") }
 
         /// The card proof reached `step`.
@@ -132,7 +130,7 @@ final class Counts {
             send(reason: reason, as: "retry")
         }
 
-        /// The card left the phone during tap `tap` (1, 2 or 3).
+        /// The card left the phone during tap `tap`: 1, or 3 for another list than the one it signed (CardProofFlow).
         func tapDropped(_ tap: Int) {
             guard !stopped else { return }
             _ = counts.send(["event": "action", "action": "tap_dropped", "tap": String(tap)], attempt: id)
