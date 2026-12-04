@@ -151,7 +151,7 @@ struct Screens {
     /// and the card signs another list (tap 3): stopped with the PIN in memory, the way out is 取消, as step 5's
     /// (card-proof.md, app：感應兩次).
     func pin(name: String, state: PINState, stop: Flow.Stop? = nil, again: Bool = false) -> Screen {
-        // Shut while the PIN typed is kept or goes to the card: another one would take the place of one the card may have accepted.
+        // Open only while a PIN is asked for. Shut, what comes into it is no PIN, and 上一步 is the way to another, or 取消 at the third tap.
         let open: Bool
         if case .waiting = state { open = true } else { open = false }
         var blocks: [Block] = [

@@ -380,7 +380,7 @@ enum Block: Equatable {
     /// The name read from the card, with its label and the note under it.
     case cardName(label: String, name: String, note: String)
     /// The field the PIN is typed in.
-    /// `open`: whether a PIN can be typed. Not while one typed before is kept for the tap to be made again, or goes to the card.
+    /// `open`: whether a PIN can be typed: only while one is asked for.
     case pinField(label: String, open: Bool)
     /// Why a step stopped, or what is wrong with what was typed.
     case message(String)

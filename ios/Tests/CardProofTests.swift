@@ -2478,7 +2478,10 @@ final class CardProofTests: XCTestCase {
         let (taps, pins, states) = (card.taps.count, card.pinsReceived, asked.asked["card-state", default: 0])
         // Typed into the field meanwhile: the field has no say in it, and what was typed is not kept.
         model.pinText = "000000"
+        // And while the state is asked again.
+        asked.hold = { [unowned model] in if $0 == "card-state" { model.pinText = "111111" } }
         try await press("再試一次", in: model)
+        asked.hold = nil
         XCTAssertEqual(model.screen.step, .accounts)
         XCTAssertEqual(model.pinText, "", "a PIN typed after the card signed is not kept")
         XCTAssertEqual(card.taps.count, taps, "再試一次: no tap")
