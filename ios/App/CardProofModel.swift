@@ -111,9 +111,9 @@ final class CardProofModel: ObservableObject {
     private var ended: Notice?
     /// The card proof done last withdrew every account: the home screen says so until the next one starts. Not kept on the phone.
     private var withdrawnNote: Notice?
-    /// The card proof done last left an account: what it did, which the home screen says until the next one starts, and
+    /// The card proof done last left an account: what it did, which the home screen says that day until the next one starts, and
     /// whether its card is still to be put down (CardLanding). Not kept on the phone.
-    private var justFinished: Screens.Finished?
+    private var justFinished: Screens.JustFinished?
     private var cardLands = false
     /// The card proof going on: what it is for, and the screens it goes through; nil on the home screen.
     private var route: Route?
@@ -422,7 +422,7 @@ final class CardProofModel: ObservableObject {
     /// The card proof is over, done or not: everything of it is dropped, and the home screen is up.
     private func goHome() {
         if let did = finished.flatMap({ Screens.finished($0.done) }) {
-            justFinished = did
+            justFinished = Screens.JustFinished(did: did, on: Self.taiwanDay(deps.flow.clock()))
             cardLands = true
         }
         reset()

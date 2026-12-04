@@ -21,7 +21,7 @@ class HomeViewTest {
 
     private val off = HomeReminder(on = false, day = null, ask = false, expires = null)
 
-    private fun on(today: String, kept: KeptProof = alice, reminder: HomeReminder = off, paused: Boolean = false, finished: Finished? = null) =
+    private fun on(today: String, kept: KeptProof = alice, reminder: HomeReminder = off, paused: Boolean = false, finished: JustFinished? = null) =
         homeView(app, card, kept, LocalDate.parse(today), reminder, "https://test.iamreal.tw", paused, finished)
 
     @Test
@@ -39,10 +39,14 @@ class HomeViewTest {
     fun `right after a card proof, that it is done and to share it, and nothing of it otherwise`() {
         val share = "分享給朋友，讓更多人知道島民證明。"
         for ((did, title) in listOf(Finished.GOT to "你的島民證明完成了", Finished.UPDATED to "島民證明更新好了", Finished.SWITCHED to "島民證明改到 @alice 了")) {
-            val v = on("2026-11-06", finished = did)
+            val v = on("2026-11-06", finished = JustFinished(did, LocalDate.parse("2026-11-06")))
             assertEquals(title to share, v.finishedTitle to v.finishedShare)
             assertEquals(HomeAction.SHARE, v.main.action)
         }
+        // The app still open the next day: no longer.
+        val later = on("2026-11-07", finished = JustFinished(Finished.GOT, LocalDate.parse("2026-11-06")))
+        assertNull(later.finishedTitle)
+        assertNull(later.finishedShare)
         val usual = on("2026-11-06")
         assertNull(usual.finishedTitle)
         assertNull(usual.finishedShare)

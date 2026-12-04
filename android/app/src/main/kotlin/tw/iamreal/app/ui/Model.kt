@@ -377,9 +377,9 @@ internal class Model(
 
     /**
      * On the home screen, after a card proof that left an account (#1003): what it did, said over the card with a sentence to
-     * share it (design/copy/app.md, "有島民證明時"). In memory only: gone with the next card proof, or with the app.
+     * share it (design/copy/app.md, "有島民證明時"), on that day. In memory only: gone with the next card proof, or with the app.
      */
-    var finished by mutableStateOf<Finished?>(null)
+    var finished by mutableStateOf<JustFinished?>(null)
         private set
 
     /** The home screen comes up after it for the first time: its card is put down ([CardLanding]), once. */
@@ -1792,7 +1792,7 @@ internal class Model(
         val did = messages.finished(d)
         cancel()
         withdrawn = said
-        finished = did
+        finished = did?.let { JustFinished(it, taiwanToday()) }
         cardLands = did != null
     }
 

@@ -1018,7 +1018,7 @@ final class ScreensTests: XCTestCase {
         var storeScreens: Screens = screens
         storeScreens.storePage = true
         var finished = Self.homeState(today: Day(2026, 11, 6), reminder: HomeReminder(ask: true))
-        finished.finished = .got
+        finished.finished = Screens.JustFinished(did: .got, on: Day(2026, 11, 6))
         let reminderScreens: [(String, Screen)] = [
             ("app-reminder-4-from-notification-phone", screens.home(nil, Self.homeState(notice: ReminderScreens(appCopy: appCopy).fromNotification(snoozed: nil)))),
             // The lowest version, as the production app shows it: with the button to its page in the

@@ -24,7 +24,7 @@ extension Screens {
         /// The card proof done last withdrew every account: what to say of it (withdrawnNote).
         var withdrawn: Notice?
         /// What the card proof just done did, when it left an account; and whether the card is still to be put down.
-        var finished: Finished?
+        var finished: JustFinished?
         var cardLands = false
         /// The server turned the start away as too many: said right above
         /// the button, which stays (card-proof.md, step 1, 人太多的時候).
@@ -38,6 +38,12 @@ extension Screens {
 
     /// What a card proof that left an account did, as the home screen says it right after it (#1003).
     enum Finished: Equatable { case got, updated, switched }
+
+    /// `did` on the day `on` of the phone, in Taiwan: said that day only, also in an app that stays open for longer.
+    struct JustFinished: Equatable {
+        var did: Finished
+        var on: Day
+    }
 
     /// The card's first account, also after a withdrawal; the same account
     /// again; or another in its place. Nil when no account is left.
@@ -170,7 +176,7 @@ extension Screens {
         }
         let home = HomeKept(
             image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"),
-            finished: state.finished.map { HomeFinished(title: finishedTitle($0, account: handle), share: appCopy("home.finished_share"), cardLands: state.cardLands) })
+            finished: state.finished.flatMap { $0.on == state.today ? $0.did : nil }.map { HomeFinished(title: finishedTitle($0, account: handle), share: appCopy("home.finished_share"), cardLands: state.cardLands) })
         if stale {
             // Stopped card proofs: no button to start one, the message in its place.
             return Screen(step: .home, blocks: blocks, buttons: state.paused ? [] : [update], warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))

@@ -299,7 +299,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
     // Right after a card proof a screen reader begins at the headline, as the card is put down: not every time the screen comes up.
     val headline = remember { FocusRequester() }
     val comesUp = remember { m.cardLands }
-    LaunchedEffect(Unit) { if (comesUp) headline.requestFocus() }
+    LaunchedEffect(Unit) { if (comesUp && view.finishedTitle != null) headline.requestFocus() }
     val landing = rememberCardLanding(m.cardLands) { m.cardLanded() }
     val act = { action: HomeAction ->
         when (action) {

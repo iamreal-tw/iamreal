@@ -465,7 +465,7 @@ final class HomeTests: XCTestCase {
     func testRightAfterACardProofItSaysItIsDone() throws {
         for (did, title) in [(Screens.Finished.got, "你的島民證明完成了"), (.updated, "島民證明更新好了"), (.switched, "島民證明改到 @alice 了")] {
             var state = state(Day(2026, 11, 6))
-            state.finished = did
+            state.finished = Screens.JustFinished(did: did, on: Day(2026, 11, 6))
             state.cardLands = true
             let screen = screens.home(Self.alice, state)
             guard case .kept(let kept) = screen.home else { return XCTFail("not the card") }
@@ -473,6 +473,11 @@ final class HomeTests: XCTestCase {
             XCTAssertEqual(Array(screen.texts.prefix(5)), [title, try XCTUnwrap(kept.card.spoken), "上次用自然人憑證簽署：今天", "分享給朋友，讓更多人知道島民證明。", "分享到 Threads"])
             try CopyDocument.load().check(screen)
         }
+        // The app still open the next day: no longer.
+        var later = state(Day(2026, 11, 7))
+        later.finished = Screens.JustFinished(did: .got, on: Day(2026, 11, 6))
+        guard case .kept(let nextDay) = screens.home(Self.alice, later).home else { return XCTFail("not the card") }
+        XCTAssertNil(nextDay.finished)
         guard case .kept(let usual) = screens.home(Self.alice, state(Day(2026, 11, 6))).home else { return XCTFail("not the card") }
         XCTAssertNil(usual.finished)
     }
