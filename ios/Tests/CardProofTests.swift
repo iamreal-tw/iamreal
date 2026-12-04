@@ -654,7 +654,7 @@ final class CardProofTests: XCTestCase {
             let alone = facesAsked.filter { $0.hasPrefix("alone") }.count
             try await press("換一張卡面", in: model)
             try await until("the list") { model.screen.faces?.tiles.isEmpty == false }
-            XCTAssertEqual(model.screen.faces?.kind, .page)
+            XCTAssertNotNil(model.screen.faces)
             XCTAssertNil(model.screen.faces?.above)
             XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "換成這一張"])
             try await press(category, in: model)
@@ -697,7 +697,6 @@ final class CardProofTests: XCTestCase {
         try await until("the list and the card's records today") { model.screen.faces?.tiles.isEmpty == false && pagesAsked.count > asked }
         XCTAssertEqual(pagesAsked[asked], "card-page")
         let faces = try XCTUnwrap(model.screen.faces)
-        XCTAssertEqual(faces.kind, .page)
         XCTAssertEqual(faces.caption, "測試卡面甲\u{3000}島民證明提供")
         XCTAssertNil(faces.above, "the date's sentence is on the update's screens")
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明後換上"])
@@ -761,7 +760,7 @@ final class CardProofTests: XCTestCase {
         let choices = facesAsked.filter { $0.hasPrefix("card-face") }.count
         try await press("測試卡面甲", in: model)
         try await until("the preview") { model.screen.faces?.loading == false }
-        XCTAssertEqual(model.screen.faces?.kind, .page)
+        XCTAssertNotNil(model.screen.faces)
         XCTAssertEqual(model.screen.buttons.last?.label, "更新島民證明後換上")
         XCTAssertEqual(card.taps, tapsBefore)
         XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, choices, "no permit: nothing chosen")
@@ -3017,9 +3016,9 @@ final class CardProofTests: XCTestCase {
         let inline = (model.screen.blocks + model.screen.under + (model.screen.agree.map { [$0] } ?? [])).flatMap(within)
         var home: [Button] = []
         if case .kept(let kept) = model.screen.home { home = [kept.card] + kept.rows.map(\.button) + (kept.ask.map { [$0.yes, $0.no] } ?? []) }
-        // 你的島民證明 and the page of faces: 看全部 or 換一張卡面, the categories, each face by its name.
+        // 選一張卡面 and the page of faces: the categories, each face by its name.
         if let faces = model.screen.faces {
-            home += (faces.all.map { [$0] } ?? []) + (faces.change.map { [$0] } ?? []) + faces.categories + faces.tiles.map { Button(label: $0.name, action: $0.action) }
+            home += faces.categories + faces.tiles.map { Button(label: $0.name, action: $0.action) }
         }
         let buttons = (model.screen.top.map { [$0] } ?? []) + (model.screen.beside.map { [$0] } ?? []) + model.screen.buttons + (model.screen.cancel.map { [$0] } ?? []) + inline + home
         let button = try XCTUnwrap(buttons.first { $0.label == label }, "no button \(label) among \(buttons.map(\.label))", file: file, line: line)

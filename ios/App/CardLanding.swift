@@ -1,6 +1,23 @@
 import SwiftUI
 import UIKit
 
+/// The kept card's picture, decoded before the home screen is drawn with it: what is put down there is whole from its first
+/// frame. The last one only.
+@MainActor
+enum CardPicture {
+    private static var last: (of: Data, picture: UIImage)?
+
+    static func decode(_ image: Data) async {
+        guard last?.of != image, let picture = await UIImage(data: image)?.byPreparingForDisplay() else { return }
+        last = (image, picture)
+    }
+
+    static func isDecoded(_ image: Data) -> Bool { last?.of == image }
+
+    /// Decoded as it is drawn, when it was not before.
+    static func of(_ image: Data) -> UIImage? { last.flatMap { $0.of == image ? $0.picture : nil } ?? UIImage(data: image) }
+}
+
 /// The card put down on the table, once, as the home screen comes up after
 /// a card proof or another face (design/DESIGN.md, 動態; #1003): from above
 /// its place, larger than the screen and turned, down to it, and the whole

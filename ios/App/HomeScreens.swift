@@ -177,7 +177,7 @@ extension Screens {
             rows.append(remindRow(state.reminder))
         }
         let home = HomeKept(
-            image: kept.cardImage, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"),
+            image: kept.imageNow, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"),
             finished: state.finished.flatMap { $0.on == state.today ? $0 : nil }.map { HomeFinished(title: finishedTitle($0.did, account: handle), share: appCopy("home.finished_share"), cardLands: state.cardLands, others: $0.others) },
             lands: state.cardLands)
         if stale {

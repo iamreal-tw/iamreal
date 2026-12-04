@@ -1,8 +1,8 @@
 import Foundation
 
-/// "你的島民證明" and the page of faces (#736, 定了的, 19 to 23;
+/// 選一張卡面 of a card proof and the page of faces (#736, 定了的, 19 to 23;
 /// design/copy/card-proof.md, 你的島民證明和卡面): one set of parts, the
-/// card, the faces to pick, the button at the bottom, in two arrangements.
+/// card, the faces to pick, the buttons at the bottom.
 /// Pure functions, as the rest of Screens.
 extension Screens {
     /// What the two screens are drawn from.
@@ -24,8 +24,6 @@ extension Screens {
         var previewLost = false
         /// The last card proof is more than 90 days ago: the card on the server's image is smaller, with a line under it.
         var stale = false
-        /// The face named before the card proof was not chosen: the card is as it was.
-        var notChanged = false
         /// The server did not take the permit, or its time was over: the card is as it was.
         var expired = false
         /// A face pressed was not chosen for any other reason: the server's code, and the request's ID when it gave one.
@@ -47,17 +45,16 @@ extension Screens {
     }
 
     /// The parts both screens have: the card and its line, the faces with the one shown marked.
-    private func picker(_ kind: FacePicker.Kind, _ state: FaceState, codes: [String]) -> FacePicker {
+    private func picker(_ state: FaceState, codes: [String]) -> FacePicker {
         let shown = shownFace(state)
         let caption = shown.name.map { name in [name, shown.credit ?? ""].filter { !$0.isEmpty }.joined(separator: "\u{3000}") }
         let tiles: [FaceTile] = codes.compactMap { code in
             guard let face = state.list?.face(code) else { return nil }
-            let inUse = kind == .page && code == state.face?.code
+            let inUse = code == state.face?.code
             return FaceTile(code: code, name: face.name, thumbnail: state.thumbnails[code], picked: code == shown.code, action: .pickFace(code), badge: inUse ? copy("faces.in_use") : nil)
         }
         let image = state.picked == nil ? state.image : state.preview
         return FacePicker(
-            kind: kind,
             title: copy("faces.page_title"),
             image: image,
             whole: state.stale,
@@ -69,7 +66,6 @@ extension Screens {
             caption: caption,
             credit: shown.credit.flatMap { $0.isEmpty ? nil : $0 },
             creditURL: shown.creditURL,
-            notChanged: state.notChanged ? copy("app_faces.not_changed") : nil,
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
             categories: [],
             tiles: tiles,
@@ -92,8 +88,8 @@ extension Screens {
     private func facePage(_ state: FaceState) -> FacePicker {
         let categories = state.list?.categories ?? []
         let chosen = categories.firstIndex { $0.code == state.category } ?? (categories.isEmpty ? nil : 0)
-        let pages = categories.map { self.picker(.page, state, codes: $0.faces).tiles }
-        var picker = picker(.page, state, codes: chosen.map { categories[$0].faces } ?? [])
+        let pages = categories.map { self.picker(state, codes: $0.faces).tiles }
+        var picker = picker(state, codes: chosen.map { categories[$0].faces } ?? [])
         picker.pages = pages
         picker.categories = categories.map { Button(label: $0.name, action: .faceCategory($0.code)) }
         picker.category = chosen

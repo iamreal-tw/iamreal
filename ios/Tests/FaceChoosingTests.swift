@@ -1,9 +1,8 @@
 import XCTest
 @testable import IamrealApp
 
-/// Choosing a face by pressing it (App/FaceChoosing.swift; #879): what is
-/// sent, when, and what the card is when it was not chosen. As the web's
-/// `test/face-choosing.test.ts`.
+/// Choosing a face (App/FaceChoosing.swift; #1001): what is sent, and what
+/// the card is when it was not chosen.
 @MainActor
 final class FaceChoosingTests: XCTestCase {
     /// The server: the card's face, and each `card-face` answered when the test says so.
@@ -31,7 +30,7 @@ final class FaceChoosingTests: XCTestCase {
 
     private let server = Server()
 
-    private func choosing(quiet: UInt64 = 50_000_000) -> FaceChoosing {
+    private func choosing() -> FaceChoosing {
         let server = server
         return FaceChoosing(FaceChoosing.Options(
             permitted: { server.permitted },
@@ -49,11 +48,8 @@ final class FaceChoosingTests: XCTestCase {
             },
             face: { server.known },
             changed: {},
-            notChosen: { why, _ in server.told.append(why) }), quiet: quiet)
+            notChosen: { why, _ in server.told.append(why) }))
     }
-
-    /// Long enough for the presses never to stop in a test.
-    private static let never: UInt64 = 60_000_000_000
 
     private func until(_ what: String, _ condition: () -> Bool) async throws {
         for _ in 0..<300 where !condition() { try await Task.sleep(nanoseconds: 10_000_000) }
@@ -62,7 +58,7 @@ final class FaceChoosingTests: XCTestCase {
 
     /// 換成這一張 of the page of faces (#1001): sent at once, once, and true once the server has it.
     func testAFaceUsedIsSentAtOnceAndWaitedFor() async throws {
-        let c = choosing(quiet: Self.never)
+        let c = choosing()
         let used = Task { await c.use("b") }
         try await until("sent") { !server.waiting.isEmpty }
         XCTAssertEqual(c.picked, "b")
@@ -87,90 +83,9 @@ final class FaceChoosingTests: XCTestCase {
         XCTAssertEqual(server.asked, ["b", "c"])
     }
 
-    func testSeveralPressedOnlyTheLastIsSentOnceThePressesStop() async throws {
-        let c = choosing()
-        for code in ["b", "c", "d"] { c.pick(code) }
-        XCTAssertEqual(c.picked, "d")
-        XCTAssertEqual(server.asked, [])
-        try await until("sent") { !server.waiting.isEmpty }
-        server.answer()
-        try await until("chosen") { !c.pending }
-        try await Task.sleep(nanoseconds: 150_000_000)
-        XCTAssertEqual(server.asked, ["d"])
-        XCTAssertEqual(server.known, "d")
-        XCTAssertEqual(server.version, "v-d")
-    }
-
-    func testTheCardsOwnFacePressedNothingIsSent() async throws {
-        let c = choosing()
-        c.pick("b")
-        c.pick("a")
-        XCTAssertFalse(c.pending)
-        try await Task.sleep(nanoseconds: 150_000_000)
-        XCTAssertEqual(server.asked, [])
-    }
-
-    func testGoingOnSendsAtOnceAndWaits() async throws {
-        let c = choosing(quiet: Self.never)
-        c.pick("b")
-        let settled = Task { await c.settle() }
-        try await until("sent") { !server.waiting.isEmpty }
-        XCTAssertEqual(server.version, "v-first")
-        server.answer()
-        let ok = await settled.value
-        XCTAssertTrue(ok)
-        XCTAssertEqual(server.version, "v-b")
-        let again = await c.settle()
-        XCTAssertTrue(again, "nothing left to send")
-        XCTAssertEqual(server.asked, ["b"])
-    }
-
-    func testAnotherPressedWhileOneIsOnItsWayIsSentAfterIt() async throws {
-        for second in ["c", "a"] {
-            server.asked = []
-            server.known = "a"
-            let c = choosing(quiet: Self.never)
-            c.pick("b")
-            let settled = Task { await c.settle() }
-            try await until("sent") { !server.waiting.isEmpty }
-            c.pick(second)
-            XCTAssertEqual(c.picked, second)
-            XCTAssertEqual(server.asked, ["b"])
-            server.answer()
-            try await until("the second sent") { server.asked.count == 2 && !server.waiting.isEmpty }
-            server.answer()
-            let ok = await settled.value
-            XCTAssertTrue(ok)
-            XCTAssertEqual(server.asked, ["b", second])
-            XCTAssertEqual(server.known, second)
-        }
-    }
-
-    func testTheFaceOnItsWayPressedAgainIsSentOnce() async throws {
-        let c = choosing()
-        c.pick("b")
-        try await until("sent") { !server.waiting.isEmpty }
-        c.pick("b")
-        server.answer()
-        try await until("chosen") { !c.pending }
-        try await Task.sleep(nanoseconds: 150_000_000)
-        XCTAssertEqual(server.asked, ["b"])
-        XCTAssertEqual(server.told, [])
-    }
-
-    func testThePermitOverNothingIsSent() async throws {
-        server.permitted = false
-        let c = choosing()
-        c.pick("b")
-        XCTAssertEqual(server.told, [.expired])
-        XCTAssertFalse(c.pending)
-        XCTAssertEqual(server.asked, [])
-    }
-
     func testThePermitNotTakenTheCardIsAsItWasAndNotAskedFor() async throws {
-        let c = choosing(quiet: Self.never)
-        c.pick("b")
-        let settled = Task { await c.settle() }
+        let c = choosing()
+        let settled = Task { await c.use("b") }
         try await until("sent") { !server.waiting.isEmpty }
         server.fail(BackendFailure(code: "permit_unknown", requestID: nil))
         let ok = await settled.value
@@ -181,9 +96,8 @@ final class FaceChoosingTests: XCTestCase {
     }
 
     func testNotChosenTheCardIsTheOneTheServerHas() async throws {
-        let c = choosing(quiet: Self.never)
-        c.pick("b")
-        let settled = Task { await c.settle() }
+        let c = choosing()
+        let settled = Task { await c.use("b") }
         try await until("sent") { !server.waiting.isEmpty }
         server.fail()
         let ok = await settled.value
@@ -196,9 +110,8 @@ final class FaceChoosingTests: XCTestCase {
     }
 
     func testNotAnsweredButCarriedOutNothingIsTold() async throws {
-        let c = choosing(quiet: Self.never)
-        c.pick("b")
-        let settled = Task { await c.settle() }
+        let c = choosing()
+        let settled = Task { await c.use("b") }
         try await until("sent") { !server.waiting.isEmpty }
         server.has = "b"
         server.fail()
@@ -210,9 +123,8 @@ final class FaceChoosingTests: XCTestCase {
 
     func testTheServerDoesNotSayTheLastKnownFaceCanBeSent() async throws {
         server.says = false
-        let c = choosing(quiet: Self.never)
-        c.pick("b")
-        let settled = Task { await c.settle() }
+        let c = choosing()
+        let settled = Task { await c.use("b") }
         try await until("sent") { !server.waiting.isEmpty }
         server.fail()
         let ok = await settled.value
@@ -221,9 +133,7 @@ final class FaceChoosingTests: XCTestCase {
         let going = await c.settle()
         XCTAssertFalse(going, "asked again, and not said: nothing goes on")
         XCTAssertEqual(server.pages, 2)
-        c.pick("a")
-        XCTAssertTrue(c.pending)
-        let sent = Task { await c.settle() }
+        let sent = Task { await c.use("a") }
         try await until("sent again") { !server.waiting.isEmpty }
         server.answer()
         let now = await sent.value
@@ -234,9 +144,8 @@ final class FaceChoosingTests: XCTestCase {
 
     func testAskedAgainTheServerSaysAnotherFaceItIsSeenBeforeGoingOn() async throws {
         server.says = false
-        let c = choosing(quiet: Self.never)
-        c.pick("b")
-        let settled = Task { await c.settle() }
+        let c = choosing()
+        let settled = Task { await c.use("b") }
         try await until("sent") { !server.waiting.isEmpty }
         server.has = "b"
         server.fail()
@@ -248,32 +157,6 @@ final class FaceChoosingTests: XCTestCase {
         XCTAssertEqual(server.version, "v-b")
         let on = await c.settle()
         XCTAssertTrue(on)
-        XCTAssertEqual(server.asked, ["b"])
-    }
-
-    func testTheAppLeavingTheFrontWithOneOnItsWayTheNextGoesRightAfterIt() async throws {
-        let c = choosing(quiet: Self.never)
-        c.pick("b")
-        c.leaving()
-        try await until("sent") { !server.waiting.isEmpty }
-        c.pick("c")
-        c.leaving()
-        server.answer()
-        try await until("the next sent") { server.asked == ["b", "c"] && !server.waiting.isEmpty }
-        server.answer()
-        try await until("chosen") { !c.pending }
-        XCTAssertEqual(server.known, "c")
-    }
-
-    func testTheAppLeavingTheFrontSendsAtOnce() async throws {
-        let c = choosing(quiet: Self.never)
-        c.leaving()
-        c.pick("b")
-        c.leaving()
-        c.leaving()
-        try await until("sent") { !server.waiting.isEmpty }
-        server.answer()
-        try await until("chosen") { !c.pending }
         XCTAssertEqual(server.asked, ["b"])
     }
 }

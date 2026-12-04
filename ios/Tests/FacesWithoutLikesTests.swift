@@ -31,7 +31,6 @@ final class FacesWithoutLikesTests: XCTestCase {
         XCTAssertEqual(without.faces.map(\.code), ["black-bear", "glass-white"])
         XCTAssertEqual(without.faces.first, FaceList.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditURL: nil, thumbnail: Self.thumb("a")))
         XCTAssertEqual(without.categories.map(\.name), ["熱門", "台灣的動物"])
-        XCTAssertEqual(without.row, ["glass-white", "black-bear"])
 
         XCTAssertEqual(try XCTUnwrap(FaceList(Self.answer(likes: true))), without)
     }

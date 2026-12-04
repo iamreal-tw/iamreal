@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// The parts of "你的島民證明" and the page of faces (FacePicker): the card
+/// The parts of 選一張卡面 and the page of faces (FacePicker): the card
 /// as the server drew it, the faces to pick. What a part does is `perform`'s.
 enum FacesView {
     /// A thumbnail's shape: the card's, 85.6 : 54 (design/DESIGN.md, 島民證明卡).
@@ -94,26 +94,21 @@ enum FacesView {
         }
     }
 
-    /// The face's name and credit under the card, and that the face was not changed.
+    /// The face's name and credit under the middle of the card, close to it.
     struct Caption: View {
         let faces: FacePicker
-        /// Under the middle of the card, close to it: the page of faces.
-        var centred = false
 
         var body: some View {
-            VStack(alignment: centred ? .center : .leading, spacing: 8) {
+            Group {
                 if let caption = faces.caption {
                     Text(Self.linked(caption, faces.credit, faces.creditURL)).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
                         .tint(Theme.ink.color)
-                        .multilineTextAlignment(centred ? .center : .leading)
+                        .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let notChanged = faces.notChanged {
-                    StopBox(lines: [notChanged])
-                }
             }
-            .frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
-            .padding(.top, centred ? 10 : 8)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 10)
         }
 
         /// The caption, its credit a link when the credit leads somewhere: opened by the system, in the browser.
@@ -163,41 +158,6 @@ enum FacesView {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([tile.name, tile.badge].compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(tile.picked ? [.isButton, .isSelected] : .isButton)
-        }
-    }
-
-    /// 你的島民證明's row: "選一張卡面" and 看全部 above it, the faces across, scrolled sideways. CardProofView draws 換一張卡面 in its place.
-    struct Row: View {
-        let faces: FacePicker
-        var perform: (Action) -> Void
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: 12) {
-                if let pick = faces.pick {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(pick).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                        Spacer()
-                        if let all = faces.all {
-                            SwiftUI.Button { perform(all.action) } label: {
-                                Text(all.label).font(Theme.body(Theme.sizeBody)).underline().foregroundColor(Theme.ink.color)
-                                    .frame(minHeight: Theme.minTarget.value)
-                            }
-                        }
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(faces.tiles, id: \.code) { tile in Tile(tile: tile, perform: perform).frame(width: 120) }
-                        }
-                        .padding(2)
-                    }
-                    // Room for the frame of the first, which the scroll view would cut.
-                    .padding(.horizontal, -2)
-                }
-                if let unavailable = faces.unavailable {
-                    Text(unavailable).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.top, 28)
         }
     }
 

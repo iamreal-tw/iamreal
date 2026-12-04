@@ -921,7 +921,7 @@ struct Screens {
     /// on the profile (ADR-0003): 完成 goes back to the home screen. `demoPlaying`: the demonstration is playing;
     /// `demoPlayed`: it has played since the screen came up.
     /// `newCard`: the profile may have the link of the old card's island proof.
-    func hang(_ done: Flow.Done, single: String?, newCard: Bool = false, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
+    func hang(_ done: Flow.Done, single: String?, newCard: Bool = false, copied: Bool, demoPlaying: Bool = false, demoPlayed: Bool = false, goingOn: Bool = false) -> Screen {
         var blocks = hangWhole(done.accounts, shortID: done.shortID, single: single, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         // Right above the link.
         if newCard, let link = blocks.firstIndex(where: { if case .link = $0 { return true } else { return false } }) {
@@ -930,12 +930,12 @@ struct Screens {
         // The rare cases: a withdrawn account's link, the other cards that declare an account.
         let withdrew = done.answer.kinds.map { $0.contains { $0.kind == "withdraw" } } ?? done.expected.contains { $0.kind == "withdraw" }
         if withdrew { blocks.append(.small(copy("done.withdrawn_link"))) }
-        return hangScreen(blocks + otherCards(done))
+        return hangScreen(blocks + otherCards(done), goingOn: goingOn)
     }
 
-    /// 放到 Threads 個人檔案 with its way on, to the home screen.
-    func hangScreen(_ blocks: [Block]) -> Screen {
-        Screen(step: .hang, blocks: blocks, buttons: [Button(label: copy("common.done"), action: .restart)], mainButton: false)
+    /// 放到 Threads 個人檔案 with its way on, to the home screen. `goingOn`: pressed, and waits for the card put down there.
+    func hangScreen(_ blocks: [Block], goingOn: Bool = false) -> Screen {
+        Screen(step: .hang, blocks: blocks, buttons: [Button(label: copy(goingOn ? "common.working" : "common.done"), action: .restart, enabled: !goingOn)], mainButton: false)
     }
 
     /// Every account withdrawn, and the server recorded otherwise than step

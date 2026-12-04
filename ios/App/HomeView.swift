@@ -156,7 +156,7 @@ struct KeptCardPicture: View {
 
     var body: some View {
         // Read once, not for each frame of the card coming down.
-        let picture = image.flatMap(UIImage.init(data:))
+        let picture = image.flatMap(CardPicture.of)
         TimelineView(.animation(minimumInterval: nil, paused: !landing.moves)) { now in
             let frame = CardLanding.at(landing.ms(now.date))
             if let picture, whole {
