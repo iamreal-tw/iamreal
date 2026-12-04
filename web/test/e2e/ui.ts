@@ -670,14 +670,15 @@ interface ConfirmSeen {
   /** The words in bold ink in the points. */
   heed: string[];
   withdrawStays: boolean;
-  /** One platform: the sentence printed as it is, the date and island ID under it, 帳號不變…; "" or false when not there. */
+  /** One platform, in the frame: the sentence, the account, and each fact's name and value; "" or none when not there. */
   said: string;
-  dated: string;
-  unchanged: boolean;
-  /** A switch with one platform: what anyone can tell afterwards, and what it uses up; "" when not there. */
-  linked: string;
+  account: string;
+  facts: string[][];
+  title: string;
   /** The line above the buttons, to the privacy statement. */
-  readPrivacy: string;
+  agree: string;
+  /** The parts of the screen in the document's order, by the attribute each has. */
+  order: string[];
   /** Each link of the screen: its words, address, target and rel. */
   links: string[];
   where: string;
@@ -704,10 +705,11 @@ async function waitConfirm(): Promise<ConfirmSeen> {
     heed: await page.eval<string[]>(`[...document.querySelectorAll('[data-points] strong.heed')].map((e) => e.innerText)`),
     withdrawStays: await page.eval<boolean>(`!!document.querySelector('[data-withdraw-stays]')`),
     said: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-sentence]')?.innerText ?? ""`),
-    dated: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-dated]')?.innerText ?? ""`),
-    unchanged: await page.eval<boolean>(`!!document.querySelector('[data-step="confirm"] [data-unchanged]')`),
-    linked: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-linked]')?.innerText ?? ""`),
-    readPrivacy: await page.text("[data-read-privacy]"),
+    account: await page.eval<string>(`document.querySelector('[data-step="confirm"] [data-framed-account]')?.innerText ?? ""`),
+    facts: await page.eval<string[][]>(`[...document.querySelectorAll('[data-step="confirm"] [data-framed-facts] > div')].map((e) => [...e.children].map((x) => x.innerText))`),
+    title: await page.text('[data-step="confirm"] h1'),
+    agree: await page.text("[data-agree]"),
+    order: await page.eval<string[]>(`[...document.querySelectorAll('[data-step="confirm"] :is(h1, [data-intro], [data-record], [data-points], [data-agree], .actions)')].map((e) => ["data-intro", "data-record", "data-points", "data-agree"].find((a) => e.hasAttribute(a)) ?? (e.tagName === "H1" ? "h1" : "buttons"))`),
     links: await page.eval<string[]>(`[...document.querySelectorAll('#app .col a')].map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel].join(" "))`),
     where: await whereText(),
   };
@@ -771,7 +773,7 @@ async function screenshotConfirm(name: string): Promise<void> {
   await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height, deviceScaleFactor: 1, mobile: true });
   try {
     const at = await page.eval<{ line: number; top: number; bottom: number }>(`(() => {
-      const line = document.querySelector("[data-read-privacy]").getBoundingClientRect();
+      const line = document.querySelector("[data-agree]").getBoundingClientRect();
       const main = [...document.querySelectorAll('[data-step="confirm"] .actions button')].pop().getBoundingClientRect();
       return { line: line.bottom + scrollY, top: main.top + scrollY, bottom: main.bottom + scrollY };
     })()`);
@@ -892,7 +894,7 @@ async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; s
   const s3 = await page.text();
   check((await page.text("[data-card-read]")) === [C.pin.card_read, "測試用戶", C.pin.name_note].join("\n"), `step 3: the name, and that it stays here: ${JSON.stringify(await page.text("[data-card-read]"))}`);
   // The test build knows two platforms (test-example too): step 3 does not name one (pinView, ui.test.ts has the one platform).
-  for (const s of [C.pin.purpose, C.pin.stays]) check(s3.includes(s), `step 3, next to the PIN field: "${s}"`);
+  for (const s of [C.pin.purpose, C.app_sign.stays]) check(s3.includes(s), `step 3, next to the PIN field: "${s}"`);
   await noLinkOut("step 3");
   if (o.screenshots) await screenshot(`${o.screenshots}-3-pin`);
   if (o.wrongPinFirst) {
@@ -1015,38 +1017,42 @@ function checkDeclared(label: string, st: AccountsSeen, current: [string, string
  */
 function checkConfirm(label: string, c: ConfirmSeen, want: [platform: string, name: string, account: string, kinds: string[]][], button: string, single: string | null = null): void {
   const f = C.confirm;
+  const a = C.app_sign;
   const rows = c.rows.map((r) => [r.platform, r.name, r.account, r.kinds]);
   const empty = want.every((r) => r[3].includes(C.kinds.withdraw));
   // Its one link (card-proof.md, step 5): the privacy statement, in a new tab.
-  check(c.readPrivacy === fill(f.read_privacy, { privacy_statement: f.privacy_statement }), `${label}: step 5, the line above the buttons "${c.readPrivacy}"`);
+  check(c.agree === fill(empty ? a.agree_withdraw : a.agree_publish, { privacy_statement: f.privacy_statement }), `${label}: step 5, the line above the buttons "${c.agree}"`);
+  check(c.title === (empty ? a.confirm_title_withdraw : a.confirm_title), `${label}: step 5's heading "${c.title}"`);
+  // The order a screen reader has them in.
+  check(JSON.stringify(c.order) === JSON.stringify(["h1", "data-intro", "data-record", "data-points", "data-agree", "buttons"]), `${label}: step 5, the heading, what is made public, the points, the privacy statement, the buttons ${JSON.stringify(c.order)}`);
   check(JSON.stringify(c.links) === JSON.stringify([`${f.privacy_statement} /privacy _blank noopener noreferrer`]), `${label}: step 5 links to the privacy statement only, in a new tab ${JSON.stringify(c.links)}`);
   // Hang it is there only when an account is new or changed; with everything withdrawn step 5 is the last.
   const steps = empty ? 5 : want.every((r) => r[3].includes(C.kinds.unchanged)) ? 6 : 7;
   check(c.where.includes(stepLine(5, steps)), `${label}: 第 5 步，共 ${steps} 步 "${c.where}"`);
+  let does: string[] = [];
   if (single !== null) {
     const [, , account, kinds] = want[0]!;
     check(want.length === 1 && rows.length === 0, `${label}: step 5, one platform: no list of rows ${JSON.stringify(rows)}`);
-    check(c.intro === (empty ? f.intro_withdraw_all : f.intro_sentence), `${label}: step 5's first sentence "${c.intro}"`);
-    const said = fill(empty ? f.withdrawn : f.sentence, { platform: single, account });
-    check(c.said === said, `${label}: step 5 prints "${c.said}"`);
-    check(c.dated.startsWith(`${today()}・島民編號 `) && c.dated.endsWith(" 開頭"), `${label}: step 5, the date and the island ID "${c.dated}"`);
-    check(c.unchanged === (kinds[0] === C.kinds.unchanged), `${label}: step 5 ${c.unchanged ? "says" : "does not say"} ${f.unchanged}`);
+    check(c.intro === (empty ? f.intro_withdraw_all : a.confirm_intro), `${label}: step 5's first sentence "${c.intro}"`);
+    const said = fill(empty ? a.withdraw : a.sentence, { platform: single }).replace("，", "，\n");
+    check(c.said === said && c.account === account, `${label}: step 5, in the frame "${c.said}" "${c.account}"`);
+    check(
+      c.facts.length === 2 && c.facts[0]!.join() === [a.date, today()].join() && c.facts[1]![0] === f.short_id_label && /^[0-9A-Z]{10} 開頭$/.test(c.facts[1]![1]!),
+      `${label}: step 5, in the frame the date and the island ID ${JSON.stringify(c.facts)}`,
+    );
     const switchHead = C.kinds.switch.split("{previous}")[0]!;
     const previous = kinds[0]!.startsWith(switchHead) ? kinds[0]!.slice(switchHead.length, -1) : null;
-    const linked = previous === null ? "" : `${fill(f.linked, { previous, account })}${kinds[1]}`;
-    check(c.linked === linked, `${label}: step 5, a switch: "${c.linked}"`);
+    does = empty ? [fill(a.withdraw_search, { account })] : previous === null ? [] : [`${fill(f.linked, { previous, account })}${kinds[1]}`];
   } else {
     check(JSON.stringify(rows) === JSON.stringify(want), `${label}: step 5's list ${JSON.stringify(rows)}`);
     check(c.rows.every((r) => r.id === r.platform), `${label}: step 5 shows each platform's ID beside its name`);
     check(c.intro === (empty ? f.intro_withdraw_all : f.intro), `${label}: step 5's first sentence "${c.intro}"`);
     check(c.main.includes(today()) && c.main.includes(f.short_id_label), `${label}: step 5, the date, the short ID`);
-    check(c.said === "" && c.linked === "", `${label}: step 5, more than one platform: no sentence printed`);
+    check(c.said === "" && c.account === "", `${label}: step 5, more than one platform: no frame`);
   }
-  const points = empty
-    ? [...(single === null ? [] : [fill(f.withdraw_search, { account: want[0]![2] })]), fill(f.stays_withdraw, { cannot_delete: f.cannot_delete }), f.private]
-    : [fill(f.stays, { cannot_delete: f.cannot_delete }), f.private];
+  const points = [...does, a.private, fill(empty ? a.withdraw_kept : a.kept_forever, { cannot_delete: a.cannot_delete })];
   check(JSON.stringify(c.points) === JSON.stringify(points), `${label}: step 5's points ${JSON.stringify(c.points)}`);
-  check(JSON.stringify(c.heed) === JSON.stringify([f.cannot_delete]), `${label}: step 5, "${f.cannot_delete}" in bold ${JSON.stringify(c.heed)}`);
+  check(JSON.stringify(c.heed) === JSON.stringify([a.cannot_delete]), `${label}: step 5, "${a.cannot_delete}" in bold ${JSON.stringify(c.heed)}`);
   check(c.listedTogether === (!empty && single === null), `${label}: step 5 ${!empty && single === null ? "says" : "does not say"} the accounts are listed together`);
   check(c.withdrawStays === (!empty && single === null && want.some((r) => r[3].includes(C.kinds.withdraw))), `${label}: step 5, that a withdrawn account's records stay`);
   check(JSON.stringify(c.buttons) === JSON.stringify([C.common.back, button, C.common.cancel]), `${label}: step 5 buttons ${JSON.stringify(c.buttons)}`);
@@ -3090,16 +3096,40 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   check((await page.eval<string>("document.title")) === "你的 Threads 帳號", "step 4, one platform: the page's title");
   check(JSON.stringify(st.buttons) === JSON.stringify([A.preview, C.common.next, C.common.cancel]), `step 4, one platform: the buttons ${JSON.stringify(st.buttons)}`);
   await screenshot("single-4-accounts");
+  // The longest account, of the widest letters: on one line, inside the frame, at each width.
+  const longest = "w".repeat(30);
+  await typeRows({ [THREADS]: longest });
+  checkConfirm("one platform, 30 letters", await waitConfirm(), [[THREADS, THREADS_NAME, at(longest), [K.first]]], C.app_sign.button_publish_proof, THREADS_NAME);
+  try {
+    for (const width of [1280, 390, 320]) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 1000 });
+      await sleep(300);
+      const fits = await page.eval<{ words: number; frame: number; lines: number; page: number }>(`(() => {
+        const e = document.querySelector("[data-framed-account]");
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        const words = range.getBoundingClientRect();
+        const frame = document.querySelector("[data-record]").getBoundingClientRect();
+        return { words: words.right, frame: frame.right, lines: range.getClientRects().length, page: document.documentElement.scrollWidth - innerWidth };
+      })()`);
+      check(fits.words <= fits.frame - 18 && fits.lines === 1 && fits.page <= 0, `step 5, an account of 30 letters, ${width} wide: on one line inside the frame ${JSON.stringify(fits)}`);
+      await screenshot(`single-5-confirm-longest-${width}`);
+    }
+  } finally {
+    await page.send("Emulation.clearDeviceMetricsOverride");
+  }
+  await page.clickButton(C.common.back);
+  await waitAccounts();
   await typeRows({ [THREADS]: "yui" });
   const c = await waitConfirm();
-  checkConfirm("one platform", c, [[THREADS, THREADS_NAME, at("yui"), [K.first]]], C.confirm.button_get, THREADS_NAME);
-  check(c.intro === "按下後，會公開這一句：", `step 5, one platform: "${c.intro}"`);
-  check(c.said === "有人用一張自然人憑證，表示 Threads 的 @yui 是台灣人", `step 5, one platform: "${c.said}"`);
-  check(c.buttons.includes("取得島民證明"), `step 5, one platform: the button ${JSON.stringify(c.buttons)}`);
+  checkConfirm("one platform", c, [[THREADS, THREADS_NAME, at("yui"), [K.first]]], C.app_sign.button_publish_proof, THREADS_NAME);
+  check(c.intro === "按下後，會公開下列資訊：", `step 5, one platform: "${c.intro}"`);
+  check(c.said === "有人用一張自然人憑證，\n表示這個 Threads 帳號是台灣人", `step 5, one platform: "${c.said}"`);
+  check(c.buttons.includes("公開島民證明"), `step 5, one platform: the button ${JSON.stringify(c.buttons)}`);
   await screenshotConfirm("single-5-confirm");
   await finish({
     label: "one platform",
-    button: C.confirm.button_get,
+    button: C.app_sign.button_publish_proof,
     card: [[THREADS_NAME, at("yui")]],
     record: [[THREADS_NAME, at("yui"), [K.first]]],
     single: THREADS_NAME,

@@ -21,6 +21,7 @@
   --text: #1A1A1A;
   --mute: #6B6B6B;
   --line: #E2E2E2;
+  --frame: #B9BFC4;
   --soft: #F6F7F7;
   --you: #BF2150;
   --you-hover: #A51A44;
@@ -37,14 +38,18 @@
   --size-body-phone: 16px;
   --size-kicker: 15px;
   --size-small: 14px;
+  --size-signed: 15px;
+  --size-signed-account: 30px;
   --weight-heading: 700;
   --weight-account: 800;
   --weight-body: 400;
+  --weight-signed: 500;
   --leading-h2: 1.34;
   --leading-h3: 1.5;
   --leading-body: 1.85;
   --leading-kicker: 1.6;
   --leading-small: 1.7;
+  --leading-signed: 1.55;
   --gutter: 40px;
   --gutter-phone: 20px;
   --max-width: 1280px;
@@ -841,26 +846,56 @@ strong.heed {
   letter-spacing: 0.06em;
 }
 
-/* One platform: the sentence the card's page will show, printed as it is; the date and the island ID under it (card-proof.md, step 5). */
-.printed {
+/* One platform: all of what is made public, and nothing else, in one frame, as in the apps (card-proof.md, step 5; design/DESIGN.md, the frame). */
+.framed {
   margin: 24px 0 0;
-  padding: 14px 0;
-  border-top: 1.5px solid var(--ink);
-  border-bottom: 1px solid var(--line);
+  padding: 18px;
+  border: 1px solid var(--frame);
+  border-radius: var(--radius-panel);
 }
 
-.printed .said {
+.framed .said {
   margin: 0;
-  font-family: var(--font-display);
-  font-weight: var(--weight-heading);
-  font-size: var(--size-lead);
-  line-height: var(--leading-h3);
+  font-size: var(--size-signed);
+  font-weight: var(--weight-signed);
+  line-height: var(--leading-signed);
   color: var(--ink);
 }
 
-.printed .small {
-  margin: 6px 0 0;
+/* On one line whatever its length (oneLine in dom.ts). */
+.framed .who {
+  margin: 8px 0 0;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: var(--size-signed-account);
+  font-weight: var(--weight-heading);
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+.framed dl {
+  display: grid;
+  gap: 4px;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+
+.framed dl > div {
+  display: flex;
+  gap: 16px;
+}
+
+.framed dt {
+  flex: none;
   color: var(--mute);
+}
+
+.framed dd {
+  margin: 0;
+  color: var(--ink);
 }
 
 /* That the accounts will be public: as plain to see as the list (card-proof.md, step 5); an emphasised sentence (design/DESIGN.md, the type). */

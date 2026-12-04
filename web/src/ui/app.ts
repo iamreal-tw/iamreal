@@ -39,7 +39,7 @@
 // step 1, why); the link written after a stop that the cardholder
 // cannot get past on this page (links.prepare, after
 // stops.component_unreachable, to the site's page /prepare); step 5's line
-// above its buttons (confirm.read_privacy), to the site's privacy statement
+// above its buttons (app_sign.agree_publish), to the site's privacy statement
 // (card-proof.md, step 5, why); and, under a stop that is an error,
 // stops.report to the site's feedback page, with the stop's request ID after the # if it has one (reportHref), which the page
 // puts in the text and no request carries. The new tab gets the account
@@ -57,7 +57,7 @@ import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import { COPY, fill, parts } from "./copy.ts";
 import { FaceChoosing } from "./face-choosing.ts";
-import { button, el, replace, sentence } from "./dom.ts";
+import { button, el, oneLine, replace, sentence } from "./dom.ts";
 import { frame } from "./frame.ts";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { logo } from "./logo.ts";
@@ -129,7 +129,7 @@ const HELP_HREF: Record<HelpTopic, string> = { prepare: "/prepare" };
  * map finds what is near; this page asks for no location.
  */
 const FIND_OFFICE_HREF = "https://www.google.com/maps/search/?api=1&query=%E6%88%B6%E6%94%BF%E4%BA%8B%E5%8B%99%E6%89%80";
-/** confirm.read_privacy: the site's privacy statement, a page of the site made by the Worker (card-proof.md, step 5). */
+/** app_sign.agree_publish, app_sign.agree_withdraw: the site's privacy statement, a page of the site made by the Worker (card-proof.md, step 5). */
 const PRIVACY_HREF = "/privacy";
 /** before.how_to_get_moica: MOICA's page on applying (who can apply, where, what to bring: card-proof.md, step 1). */
 const MOICA_HREF = "https://moica.nat.gov.tw/rac.html";
@@ -604,7 +604,7 @@ export function startApp(o: AppOptions): void {
         el("div", { class: "pinfield" }, el("label", { attrs: { for: "pin" } }, c.label), field),
         message.node,
         // The two things to say before the PIN. That whoever holds the card and the PIN can look the accounts up is in the FAQ (ADR-0004).
-        el("ul", { class: "facts" }, el("li", {}, say(pinText.purpose)), el("li", {}, c.stays)),
+        el("ul", { class: "facts" }, el("li", {}, say(pinText.purpose)), el("li", {}, COPY.app_sign.stays)),
         // What the card is doing, beside the button it follows from, at the end of the row.
         actions(back, el("div", { class: "go" }, working, confirm)),
       ),
@@ -931,16 +931,16 @@ export function startApp(o: AppOptions): void {
       el(
         "section",
         { class: "step", attrs: { "data-step": "confirm" } },
-        el("h1", {}, c.title),
+        el("h1", {}, view.title),
         el("p", { class: "lead", attrs: { "data-intro": "" } }, view.intro),
-        // One platform: the sentence the card's page will show, as it is, with the date and the island ID under it.
-        view.printed
+        // One platform: what is made public, and nothing else, in one frame, as in the apps. The sentence is broken after its comma.
+        view.framed
           ? el(
               "div",
-              { class: "printed", attrs: { "data-record": "" } },
-              el("p", { class: "said", attrs: { "data-sentence": "" } }, say(view.printed.sentence)),
-              el("p", { class: "small", attrs: { "data-dated": "" } }, say(view.printed.dated)),
-              view.printed.unchanged ? el("p", { class: "small", attrs: { "data-unchanged": "" } }, c.unchanged) : null,
+              { class: "framed", attrs: { "data-record": "" } },
+              el("p", { class: "said", attrs: { "data-sentence": "" } }, ...view.framed.sentence.split(/(?<=\uFF0C)/).flatMap((line, i) => (i === 0 ? [line] : [el("br"), line]))),
+              oneLine(el("p", { class: "who acct", attrs: { "data-framed-account": "" } }, view.framed.account)),
+              el("dl", { attrs: { "data-framed-facts": "" } }, ...view.framed.facts.map((f) => pair(el("dt", {}, f.label), el("dd", {}, say(f.value))))),
             )
           : el(
               "dl",
@@ -949,20 +949,18 @@ export function startApp(o: AppOptions): void {
               pair(el("dt", {}, c.date), el("dd", {}, el("time", {}, view.date))),
               pair(el("dt", {}, c.short_id_label), el("dd", {}, sentence(c.short_id, { short_id: status?.shortId ?? "" }))),
             ),
-        // A switch: what anyone can tell afterwards, and what it uses up; as plain to see as the sentence, apart from the points.
-        view.linked ? el("p", { class: "public", attrs: { "data-linked": "" } }, ...view.linked.map(say)) : null,
         view.withdrawStays ? el("p", { class: "small", attrs: { "data-withdraw-stays": "" } }, c.withdraw_stays) : null,
         // More than one platform: as plain to see as the list, above the buttons, apart from the points below.
-        // With one, the sentence printed above says what is made public.
+        // With one, the frame above says what is made public.
         view.listedTogether ? el("p", { class: "public", attrs: { "data-listed-together": "" } }, c.listed_together) : null,
-        // The points; the words that no record can be deleted in bold ink (confirm.cannot_delete).
+        // The points; the words that no record can be deleted in bold ink (app_sign.cannot_delete).
         // Each point in one element: the list item is a grid of the dot and the words.
         el("ul", { class: "facts", attrs: { "data-points": "" } }, ...view.points.map((pt) => el("li", {}, el("span", {}, say(pt))))),
         // The one link out of this screen (card-proof.md, step 5): in a new tab, the card proof stays here.
         el(
           "p",
-          { class: "small", attrs: { "data-read-privacy": "" } },
-          ...parts(c.read_privacy, { privacy_statement: c.privacy_statement }).map((p) => (p.placeholder === null ? p.text : newTab(PRIVACY_HREF, { "data-privacy": "" }, p.text))),
+          { class: "small", attrs: { "data-agree": "" } },
+          ...parts(view.agree, { privacy_statement: c.privacy_statement }).map((p) => (p.placeholder === null ? p.text : newTab(PRIVACY_HREF, { "data-privacy": "" }, p.text))),
         ),
         message.node,
         actions(secondary(COPY.common.back, back), go),

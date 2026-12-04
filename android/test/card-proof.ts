@@ -1124,7 +1124,7 @@ async function confirmScreen(p: Proof, at: string): Promise<string> {
   shows(s, "the confirmation", [at, say(empty ? "confirm.intro_withdraw_all" : "app_sign.confirm_intro"), say("app_sign.date"), p.date, say("confirm.short_id_label"), ...points, say(empty ? "app_sign.agree_withdraw" : "app_sign.agree_publish", { privacy_statement: say("confirm.privacy_statement") }), button, say("common.back"), say("common.cancel")]);
   check(points.every((t, i) => i === 0 || s.indexOf(t) > s.indexOf(points[i - 1]!)), "the confirmation: first what this one does, then what is so of every record");
   check(framed() === (empty ? `${say("app_sign.withdraw", { platform: THREADS })}\n${account}` : framedAs(account)), "the confirmation: the frame is what was signed");
-  for (const a of [say("app_sign.date_today", { date: p.date }), say("confirm.unchanged"), say("confirm.intro"), say("confirm.listed_together"), say("confirm.withdraw_stays"), say("confirm.date"), THREADS]) check(!s.includes(a), `the confirmation does not say "${a.slice(0, 40)}"`);
+  for (const a of [say("app_sign.date_today", { date: p.date }), say("confirm.intro"), say("confirm.listed_together"), say("confirm.withdraw_stays"), say("confirm.date"), THREADS]) check(!s.includes(a), `the confirmation does not say "${a.slice(0, 40)}"`);
   const opening = new RegExp(`^${say("confirm.short_id", { short_id: "([0-9A-Z]{10})" })}$`);
   const shortId = s.map((t) => opening.exec(t)?.[1]).find((x) => x !== undefined) ?? "";
   check(shortId !== "", `the confirmation shows how the card's short ID begins: ${shortId}`);
