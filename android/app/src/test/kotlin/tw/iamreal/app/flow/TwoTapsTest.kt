@@ -553,7 +553,8 @@ class TwoTapsTest : VectorCardProofFixture() {
         looking = false
         f.declare(events)
         looking = true
-        assertEquals("as the button is pressed, then nothing", listOf(1L, null), held.distinct())
+        // Every look counts: the one as the proof starts would still find the signatures' last millisecond.
+        assertEquals("as the button is pressed, then nothing", listOf(1L, null, null), held)
         assertEquals(1, server.lines.count { it == records })
     }
 

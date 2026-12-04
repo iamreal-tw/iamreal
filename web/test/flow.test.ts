@@ -2148,6 +2148,37 @@ describe("the PIN is in the page for 5 minutes from its first character (#947)",
     }
   });
 
+  test("too many people, to the card's state or to the challenge: the PIN is kept for the next try, and no longer than its 5 minutes", async () => {
+    const busy = { status: 503, body: { error: "busy" } };
+    for (const to of ["card-state", "challenge"] as const) {
+      const s = await setup({ backend: to === "card-state" ? { cardStateReply: () => busy } : { challenge: () => busy } });
+      await s.flow.readCard();
+      const pending = to === "card-state" ? s.flow.confirmCard(PIN) : s.flow.confirmCard(PIN).then(() => s.flow.proceed(pick(s, { threads: "alice" }).accounts));
+      assert.deepEqual(await stopOf(pending), { code: "server", server: "busy", status: 503 }, to);
+      assert.equal(heldPin(s.flow), PIN, to);
+      pass(s, IDLE_MS - 1);
+      assert.equal(s.flow.stop, null, to);
+      pass(s, 1);
+      assert.deepEqual(s.idleStops, [{ code: "idle" }], to);
+      assertNothingHeld(s.flow, to);
+    }
+  });
+
+  test("over while the proof is made: the PIN is gone already, and the card proof is not stopped", async () => {
+    const s = await setup({ echoPublicInputs: true });
+    const cq = await toChosen(s);
+    const prove = s.prover.prove;
+    let held: unknown;
+    s.prover.prove = async (circuit, inputs) => {
+      held = heldPin(s.flow);
+      pass(s, IDLE_MS);
+      return prove(circuit, inputs);
+    };
+    assert.equal((await s.flow.proceed(cq.accounts)).seq, 1);
+    assert.equal(held, null);
+    assert.deepEqual(s.idleStops, []);
+  });
+
   test("over while the checks go on: the PIN is dropped at once, and the card is not asked", async () => {
     let crl: () => void = () => undefined;
     const s = await setup({ crlHeld: new Promise<void>((go) => (crl = go)) });
