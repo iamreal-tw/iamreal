@@ -380,6 +380,11 @@ let clockScript = (await page.send("Page.addScriptToEvaluateOnNewDocument", { so
  * fake MOICA publish that day's CRL, which the Worker's mirror fetches.
  */
 async function setDay(n: number): Promise<void> {
+  await nextPagesOn(n);
+  await page.eval(`window.__iamrealClockDays = ${n}`).catch(() => undefined);
+}
+/** setDay() but for the page on the screen, whose clock goes on as it is. */
+async function nextPagesOn(n: number): Promise<void> {
   day = n;
   await site.setClockAhead(AHEAD + n * 86_400_000);
   crls.G3 = await g3CrlOf(n);
@@ -387,7 +392,6 @@ async function setDay(n: number): Promise<void> {
   await mirror();
   await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: clockScript });
   clockScript = (await page.send("Page.addScriptToEvaluateOnNewDocument", { source: clockSource(n) })).identifier as string;
-  await page.eval(`window.__iamrealClockDays = ${n}`).catch(() => undefined);
   console.log(`\n== day ${n}: ${today()}`);
 }
 // "複製連結" writes to the clipboard; the test reads it back.
@@ -869,8 +873,13 @@ async function toRead(o: { screenshots?: string } = {}): Promise<void> {
   if (o.screenshots) await screenshot(`${o.screenshots}-2-read`);
 }
 
-/** Steps 1 to 3, up to step 4. */
-async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; screenshots?: string; samePage?: boolean } = {}): Promise<AccountsSeen> {
+/** The page's clock, until it is set again, as if it were `ms` after the midnight in Taiwan that ends the test's day `n` (before it: negative). */
+async function pageAtMidnight(n: number, ms: number): Promise<void> {
+  await page.eval(`window.__iamrealClockDays = ${(Date.parse(`${dayOf(n + 1)}T00:00:00+08:00`) + ms - testNow()) / 86_400_000}`);
+}
+
+/** Steps 1 to 3, up to step 4. `beforePin`: on step 3, before the PIN is typed. */
+async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; screenshots?: string; samePage?: boolean; beforePin?: () => Promise<void> } = {}): Promise<AccountsSeen> {
   // samePage: step 1 is on the screen already (after 取消, 回到開頭 or the wait); no new page load.
   if (!o.samePage) await open();
   await toRead(o);
@@ -931,6 +940,7 @@ async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; s
   }
   const signs = componentCount("MakeSignature");
   await watchWorking();
+  await o.beforePin?.();
   await confirmPin(PIN);
   const st = await waitAccounts();
   check((await whereText()).includes(stepLine(4)), "step 4: 第 4 步，共 7 步");
@@ -3073,10 +3083,10 @@ await tryStep("everything withdrawn, recorded otherwise than step 5 said: one sc
 // 更新島民證明, 改成別的帳號, 停用 @… 的島民證明.
 const single = await makeCard({ serial: "0a90567890abcdef1234567890abcdef" });
 /** Steps 1 to 4 with the server's table cut to Threads on its way to the page. */
-async function toAccountsThreadsOnly(o: { screenshots?: string; seen?: unknown[] } = {}): Promise<AccountsSeen> {
+async function toAccountsThreadsOnly(o: { screenshots?: string; seen?: unknown[]; beforePin?: () => Promise<void> } = {}): Promise<AccountsSeen> {
   const undo = await rewrite("*/api/v1/config", (b) => void (b.platforms = b.platforms.filter((p: { platform: string }) => p.platform === THREADS)), o.seen);
   try {
-    return await toAccounts({ screenshots: o.screenshots });
+    return await toAccounts({ screenshots: o.screenshots, beforePin: o.beforePin });
   } finally {
     await undo();
   }
@@ -3148,6 +3158,34 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
       check((await page.eval<string>("document.title")) === "放到 Threads 個人檔案", "step 7: the page's title");
     },
   });
+});
+
+await tryStep("Threads only: step 5 before midnight, its button after it: the new date first, then the record has it (#1031)", async () => {
+  // The first signature is made 12 s before midnight; the wait for the second (IDLE_MS) ends well after it.
+  const st = await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -12_000) });
+  checkDeclared("one platform, before midnight", st, [["", at("yui")]], 0);
+  await page.clickButton(A.refresh);
+  const want: [string, string, string, string[]][] = [[THREADS, THREADS_NAME, at("yui"), [K.unchanged]]];
+  const before = await waitConfirm();
+  checkConfirm("before midnight", before, want, C.confirm.button_refresh, THREADS_NAME);
+  const signs = componentCount("MakeSignature");
+  const challenges = challengeCount();
+  const records = await recordCount();
+  const windowsBefore = windows.opened;
+  const last = day;
+  await nextPagesOn(day + 1);
+  await pageAtMidnight(last, 500);
+  await page.clickButton(C.confirm.button_refresh);
+  await page.waitFor(`document.querySelector('[data-step="confirm"] [data-message]')?.innerText || null`, "after midnight: the sentence", 10_000);
+  check((await messageText()) === "已經過了午夜，簽署日期換成今天。請再確認一次。", `after midnight: "${await messageText()}"`);
+  // The same screen, dated the new day (checkConfirm reads the test's day).
+  const after = await waitConfirm();
+  checkConfirm("after midnight", after, want, C.confirm.button_refresh, THREADS_NAME);
+  check(before.facts[0]?.[1] === dayOf(last) && after.facts[0]?.[1] === dayOf(last + 1), `the date in the frame: ${before.facts[0]?.[1]}, then ${after.facts[0]?.[1]}`);
+  check(componentCount("MakeSignature") === signs && challengeCount() === challenges && (await recordCount()) === records, "after midnight: no second signature, no challenge, nothing recorded");
+  check(windows.opened === windowsBefore, "after midnight: no window of the component was opened");
+  await screenshot("single-5-confirm-midnight");
+  await finish({ label: "one platform, after midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME });
 });
 
 await tryStep("Threads only, declared: 更新島民證明 (the list as it is), 上一步 and again", async () => {

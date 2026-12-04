@@ -11,7 +11,7 @@ import { CardError } from "../src/card/card.ts";
 import { FakeCard } from "../src/card/fake.ts";
 import { buildWith } from "../src/crl/build.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
-import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, type Progress, type Stop } from "../src/flow.ts";
+import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
 import type { IssuerName } from "../src/issuers.ts";
 import { ArtifactError, loadCircuit } from "../src/prover/artifacts.ts";
 import type { Prover } from "../src/prover/prover.ts";
@@ -1679,46 +1679,92 @@ describe("a card proof that crosses midnight", () => {
     assert.equal(s.card.signed.length, 1, "no second signature");
   });
 
-  // Since version 3 of the record rules (ADR-0018) no event rule reads a date: a list does the same on any date,
-  // and what it does is not worked out again after midnight (#510).
+  // Since version 3 of the record rules (ADR-0018) no event rule reads a date: a list does the same on any date (#510).
+  // But the screen says the date that is made public: the record has the date on the screen when the button was pressed (#1031).
 
-  test("the button is pressed after midnight: the list confirmed before it is signed, dated the new day", async () => {
-    const s = await setup({
-      echoPublicInputs: true,
-      start: LATE,
-      backend: {
-        challenge: () => "2026-11-17.000G40R40M30E209185GR38E1W",
-        cardState: cardState({ last_card_proof: "2026-11-16", platforms: { threads: has("alice") } }),
-      },
+  const NEXT = { challenge: () => "2026-11-17.000G40R40M30E209185GR38E1W" };
+  /** proceed() did not go on: the consequence to show instead, dated the new day. Nothing was signed or submitted, the PIN is kept. */
+  const newDayOf = async (s: Setup, p: Promise<unknown>): Promise<Consequence> => {
+    const e = await p.then(
+      () => assert.fail("went on"),
+      (x: unknown) => x,
+    );
+    assert.ok(e instanceof NewDay, String(e));
+    assert.equal(s.flow.phase, "chosen");
+    assert.equal(s.card.signed.length, 1, "no second signature");
+    assert.equal(requestsOn(s, "/api/v1/records"), 0, "nothing submitted");
+    return e.consequence;
+  };
+
+  for (const [what, entries, kinds] of [
+    ["a switch", { threads: "bob" }, ["switch"]],
+    ["the account as it is", { threads: "alice" }, ["refresh"]],
+    ["withdrawn", { threads: "" }, ["withdraw"]],
+    ["more than one platform", { threads: "alice", "test-example": "a-b" }, ["first", "refresh"]],
+  ] as const) {
+    test(`the button is pressed after midnight, ${what}: confirmed again with the new date, and the record has it`, async () => {
+      const s = await setup({ echoPublicInputs: true, start: LATE, backend: { ...NEXT, cardState: cardState({ last_card_proof: "2026-11-16", platforms: { threads: has("alice") } }) } });
+      const cq = await toChosen(s, entries);
+      assert.equal(cq.today, "2026-11-16");
+      assert.equal(s.flow.dayIsOver, false);
+      s.advance(3 * 60_000); // 2026-11-17 00:01
+      assert.equal(s.flow.dayIsOver, true);
+      const asked = requestsOn(s, "/api/v1/challenges");
+      const now = await newDayOf(s, s.flow.proceed(cq.accounts));
+      assert.deepEqual(now, { ...cq, today: "2026-11-17" });
+      assert.deepEqual(now.rows.map((r) => r.kind), kinds);
+      assert.equal(requestsOn(s, "/api/v1/challenges"), asked, "no challenge asked for");
+      assert.equal(s.flow.dayIsOver, false);
+      const done = await s.flow.proceed(now.accounts);
+      assert.equal(done.date, now.today);
+      assert.equal(s.card.signed.length, 2, "the second signature");
     });
-    const cq = await toChosen(s, { threads: "bob" });
-    assert.deepEqual(cq.rows.map((r) => r.kind), ["switch"]);
-    s.advance(3 * 60_000); // 2026-11-17 00:01
-    const done = await s.flow.proceed(cq.accounts);
-    assert.equal(done.date, "2026-11-17");
-    assert.equal(s.card.signed.length, 2, "the second signature");
-    // The reading's challenge was asked for on 2026-11-16: proceed() asks for one of the new day.
-    assert.equal(requestsOn(s, "/api/v1/challenges"), 2);
+  }
+
+  for (const [what, challenge] of [
+    ["the new day's", "2026-11-17.000G40R40M30E209185GR38E1W"],
+    ["still the old day's", "2026-11-16.000G40R40M30E209185GR38E1W"],
+  ] as const) {
+    test(`midnight passes while the challenge is on its way, ${what}: confirmed again with the new date`, async () => {
+      let answer: string = challenge;
+      const s = await setup({
+        echoPublicInputs: true,
+        // proceed() at 23:59:45 in Taiwan.
+        start: Date.UTC(2026, 10, 16, 15, 56, 45),
+        backend: { challenge: () => answer, cardState: cardState({ last_card_proof: "2026-11-16", platforms: { threads: has("alice") } }) },
+      });
+      const cq = await toChosenAsking(s, { threads: "alice" });
+      const release = s.hold("/api/v1/challenges");
+      const p = s.flow.proceed(cq.accounts);
+      p.catch(() => undefined);
+      await untilRequested(s, "/api/v1/challenges", 2);
+      s.advance(20_000);
+      release();
+      const now = await newDayOf(s, p);
+      assert.deepEqual(now, { ...cq, today: "2026-11-17" });
+      answer = NEXT.challenge();
+      assert.equal((await s.flow.proceed(now.accounts)).date, "2026-11-17");
+    });
+  }
+
+  test("confirming again does not start the wait for the second signature again", async () => {
+    const s = await setup({ start: LATE, backend: NEXT });
+    const cq = await toChosen(s, { threads: "alice" });
+    s.advance(4 * 60_000);
+    const now = await newDayOf(s, s.flow.proceed(cq.accounts));
+    s.advance(60_001);
+    assert.deepEqual(await stopOf(s.flow.proceed(now.accounts)), { code: "idle" });
+    assert.equal(s.card.signed.length, 1);
   });
 
-  test("midnight passes while the challenge is on its way, and the list does the same on the new date: signed", async () => {
-    const s = await setup({
-      echoPublicInputs: true,
-      // proceed() at 23:59:45 in Taiwan.
-      start: Date.UTC(2026, 10, 16, 15, 56, 45),
-      backend: {
-        challenge: () => "2026-11-17.000G40R40M30E209185GR38E1W",
-        cardState: cardState({ last_card_proof: "2026-11-16", platforms: { threads: has("alice") } }),
-      },
-    });
-    const cq = await toChosenAsking(s, { threads: "alice" });
-    const release = s.hold("/api/v1/challenges");
-    const p = s.flow.proceed(cq.accounts);
-    await untilRequested(s, "/api/v1/challenges", 2);
-    s.advance(20_000);
-    release();
-    const done = await p;
-    assert.equal(done.date, "2026-11-17");
+  test("the new day's records are used up already: the reason, and nothing is signed", async () => {
+    // The server's last date may be ahead of the device's (up to 3 days).
+    const s = await setup({ start: LATE, backend: { ...NEXT, cardState: cardState({ last_card_proof: "2026-11-17", proofs_on_last_date: 3, platforms: { threads: has("alice") } }) } });
+    const cq = await toChosen(s, { threads: "alice" });
+    s.advance(3 * 60_000);
+    assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "blocked", reason: "daily_limit", recordsPerDay: 3 });
+    assert.equal(s.flow.phase, "chosen");
+    assert.equal(s.card.signed.length, 1);
   });
 
   test("3 records before midnight: after it, the same list is shown again as it was and can be signed", async () => {
