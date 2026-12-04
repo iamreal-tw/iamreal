@@ -43,8 +43,9 @@ export const VISITOR_HEADERS: Readonly<Record<string, string>> = {
  * requests. Each loads the counts' script (/count.js, ADR-0032), which
  * sends its counts to this origin's `POST /api/v1/counts`; some the copy
  * buttons' too (/faq, /verify, /hang/<short ID>), or the player of the
- * demonstration (/hang, /hang/<short ID>). Only scripts of this origin,
- * which are those three files: no inline script, no other site's. A
+ * demonstration (/hang, /hang/<short ID>), or the script of 更多 (/proof-log),
+ * which asks this origin for the next records. Only scripts of this origin,
+ * which are files of site/: no inline script, no other site's. A
  * request only to this origin: a script, of this site or any other, can
  * send nothing anywhere else. The Go backend's `scriptPageHeaders`, with
  * `connect-src` added.

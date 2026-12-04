@@ -1,7 +1,8 @@
 // The page 所有島民證明 (/proof-log): design/copy/proof-log-page.md. Every
 // valid record on Threads, by its place in the proof log, the latest first,
 // 50 at a time, each row without its accounts; the link 更多 carries the `seq`
-// of the last one listed. Below the list and 更多 (proof-log-page.md, 下載),
+// of the last one listed, and with the page's script (site/more.js) it lists
+// the next ones below them instead of going to another page. Below the list and 更多 (proof-log-page.md, 下載),
 // 下載全部的證明紀錄 goes to the part of iamreal-verify's README about
 // downloading: the proof log is on the data domain (ADR-0027), not under
 // /proof-log/. This file only turns data into HTML; the Worker
@@ -15,6 +16,9 @@ import { listWords } from "./record-words.ts";
 
 /** How many records the proof log page lists at a time (proof-log-page.md, 清單). */
 export const PAGE_SIZE = 50;
+
+/** The id of the list: 更多 and 回到最新的 open a page there, not at its top (proof-log-page.md, 清單). */
+const LIST = "list";
 
 /** Where 下載全部的證明紀錄 goes: the section 下載 of iamreal-verify's README. */
 const DOWNLOAD = "https://github.com/iamreal-tw/iamreal/blob/main/cmd/iamreal-verify/README.md#下載";
@@ -59,7 +63,8 @@ ${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${for
 </ol>${
         v.more && last !== undefined
           ? html`
-<p class="more"><a href="/proof-log?after=${last.seq}">更多</a></p>`
+<p class="more"><a href="/proof-log?after=${last.seq}#${LIST}" data-waiting="讀取中……" data-failed="現在無法載入更多，請稍後再試。" data-added="多了 {n} 筆。">更多</a></p>
+<p class="said" role="status"></p>`
           : new Html("")
       }`;
   const content = html`<div class="head">
@@ -84,8 +89,13 @@ ${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${for
   }
 </section>
 </div>
-<section class="log">${list}
+<section class="log" id="${LIST}">${
+    v.after
+      ? html`
+<p class="latest"><a href="/proof-log#${LIST}">回到最新的</a></p>`
+      : new Html("")
+  }${list}
 <p class="download"><a href="${DOWNLOAD}">下載全部的證明紀錄</a> <a href="/verify">如何驗證證明紀錄</a></p>
 </section>`;
-  return { title: "所有島民證明", kind: "proof_log", content };
+  return { title: "所有島民證明", kind: "proof_log", more: true, content };
 }
