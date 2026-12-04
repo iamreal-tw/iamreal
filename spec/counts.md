@@ -31,7 +31,7 @@ A count is a JSON object whose values are all strings. Its members:
 | `step` | A code of "Steps", or for `duration` of "Timed steps" | `step`, `duration` |
 | `reason` | A code of "Reasons" | `stop`, `retry` |
 | `action` | A code of "Actions of a card proof" or "Actions of a visitor" | `action` |
-| `tap` | `1`, `2` or `3`: which tap of an app's card proof (reading the certificate, signing the scope string and the declaration code, signing the declaration code of another list) | `action`, when `action` is `tap_dropped`; no other count |
+| `tap` | `1`, `2` or `3`: which tap of an app's card proof. `1`: the tap (issue #1004), which reads the certificate and signs the scope string and the declaration code. `3`: another tap, which signs the declaration code of another list. `2`: only from older apps, whose card signed at a second tap | `action`, when `action` is `tap_dropped`; no other count |
 | `took` | A code of "Durations" | `duration` |
 | `visit_id` | A visit ID | A visitor's count |
 | `device_id` | A card proof device ID | A card proof's count |
@@ -171,11 +171,15 @@ In the order a card proof reaches them; `config` to `tree` run together and
 come in any order. A client sends each step once in a card proof, when it
 is reached.
 
-In the two apps the card signs both messages at one tap (issue #949): they
-reach `challenge` after `pin`, and `code_signed` after `scope_signed`, both
-before `state`; `confirmed` then comes right before `proved`. The codes are
-the same, and so are their meanings, except that `code_signed` is sent before
-the signature is verified: the core verifies it when it makes the proof.
+In the two apps the PIN is typed first, and the card is read and signs both
+messages at one tap (issue #1004): they reach `read` when the cardholder
+pressed the button on the home screen and `config` right after it, then `pin`
+and `challenge` before the tap, then `certificates` and `certificate`, then
+`crl`, `tree`, `circuit`, `engine` and `checked`, and `scope_signed` and
+`code_signed` before `state`; `confirmed` comes right before `proved`. The
+codes are the same, and so are their meanings, except that `code_signed` is
+sent before the signature is verified: the core verifies it when it makes the
+proof.
 
 | Code | Clients | Meaning |
 |---|---|---|
@@ -216,7 +220,7 @@ reader, a browser or the server said in words is never sent.
 | `no_nfc` | android, ios | The phone has no NFC |
 | `no_tap` | android, ios | No card was sensed in the time the phone waits |
 | `tap_cancelled` | android, ios | The cardholder closed the tap |
-| `other_card` | android, ios | The card of the second or third tap is not the card of the first |
+| `other_card` | android, ios | The card held to the phone is not the one that took the PIN before, or that signed |
 | `pin_maybe_received` | android, ios | The tap broke off while the PIN was being sent: the card may have counted it |
 | `channel` | android, ios | The secure channel to the card could not be made |
 | `first_generation` | android, ios | A card the app cannot read |
@@ -242,7 +246,7 @@ reader, a browser or the server said in words is never sent.
 | `proof_check` | web, android, ios | The proof did not pass the device's own check |
 | `challenge_malformed` | web, android, ios | The challenge is not in its one spelling |
 | `challenge_not_today` | web, android, ios | The challenge is not dated today by the device's clock |
-| `idle` | web, android, ios | The PIN was kept for 5 minutes, or too little of them was left for the card to sign; in an app also: the confirmation was not pressed within 5 minutes of the card signing |
+| `idle` | web, android, ios | Web: the PIN was kept for 5 minutes. In an app: the confirmation was not pressed within 5 minutes of the card signing, or too little of them was left for another tap (older apps also as the web) |
 | `state` | web, android, ios | A step was called out of order: a fault of the program |
 | `app_too_old` | android, ios | The app is older than the minimum version |
 | `clock` | android, ios | The phone's clock is outside the years the core takes (2000 to 2049) |

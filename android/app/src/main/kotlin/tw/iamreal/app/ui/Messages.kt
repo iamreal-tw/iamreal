@@ -27,7 +27,7 @@ internal class Messages(private val c: Copy) {
     fun stop(stop: Stop, at: At): String? = when (stop.code) {
         "card" -> when (stop.values["reason"]) {
             // Android's own sentences where a card is looked for on the phone's back: moving it is how it is found, and it is kept
-            // still only once the screen says it is being read (design/copy/card-proof.md, the rule for Android after step 2).
+            // still only once the screen says it is being read (design/copy/card-proof.md, the rule for Android, "app：感應的面板").
             CardException.Reason.NO_TAP.name -> c.say("app_stops.no_tap_android")
             // The confirmation has no tap (#949).
             CardException.Reason.DROPPED.name -> when (at) {
