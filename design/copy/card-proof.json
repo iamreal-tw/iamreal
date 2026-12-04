@@ -386,7 +386,7 @@
     "item_sign": "卡片簽署",
     "confirm_title": "確認公開",
     "confirm_title_withdraw": "確認停用",
-    "confirm_intro": "接下來，會公開下列資訊：",
+    "confirm_intro": "按下後，會公開下列資訊：",
     "button_publish_proof": "公開島民證明",
     "panel_read": "讀到了，可以拿開卡片",
     "panel_signing": "簽署中，不要移動卡片……",
@@ -417,6 +417,6 @@
     "another_change": "換一張卡片",
     "another_accounts": "這是另一張自然人憑證，剛才沒有公開任何東西。",
     "expired": "如果換了新卡，請到設定按「我換了新的自然人憑證」。",
-    "replace_link": "個人檔案上有舊的連結的話，請換成這一個。"
+    "replace_link": "如果個人檔案上有舊的連結，請換成這一個。"
   }
 }

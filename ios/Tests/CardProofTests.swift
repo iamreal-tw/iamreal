@@ -380,7 +380,7 @@ final class CardProofTests: XCTestCase {
         let shortID = try shortID(on: model.screen)
         XCTAssertEqual(model.screen.texts, [
             "確認公開",
-            "接下來，會公開下列資訊：",
+            "按下後，會公開下列資訊：",
             "有人用一張自然人憑證，表示這個 Threads 帳號是台灣人",
             "@alice",
             "簽署日期", CardProofFlow.dateInTaiwan(now),
@@ -1164,7 +1164,7 @@ final class CardProofTests: XCTestCase {
         try await until("the link") { model.screen.step == .hang }
         at(.hang, (6, 6))
         XCTAssertEqual(facesAsked.filter { $0.hasPrefix("card-face") }.count, chosen)
-        XCTAssertTrue(model.screen.texts.contains("個人檔案上有舊的連結的話，請換成這一個。"), "\(model.screen.texts)")
+        XCTAssertTrue(model.screen.texts.contains("如果個人檔案上有舊的連結，請換成這一個。"), "\(model.screen.texts)")
         await Snapshot.save(model, as: "new-card-hang")
         try await finish(model)
         XCTAssertEqual(keptStore.proof?.account, "carol.tw")
