@@ -257,7 +257,7 @@ try {
   await page.goto(`${ORIGIN}/`);
   await choose("#picture", files.small);
   await loads(page, () => page.clickButton("上傳"));
-  check((await page.text(".problem")) === "圖的尺寸不是 2022 × 1276 像素，請改成這個尺寸之後再輸出。", "a picture of another size is not taken, and the page says why", await page.text("main"));
+  check((await page.text(".problem")) === "圖的尺寸不是寬 2022、高 1276 像素，請改成這個尺寸之後再輸出。", "a picture of another size is not taken, and the page says why", await page.text("main"));
   await choose("#picture", files.face);
   await loads(page, () => page.clickButton("上傳"));
   must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a face is uploaded by the browser's own form, and its page opens", `${await here()}: ${await page.text("body")}`);
