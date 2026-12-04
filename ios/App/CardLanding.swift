@@ -36,10 +36,10 @@ enum CardLanding {
         }
         if ms >= seen {
             let p = pow((ms - seen) / (touches - seen), 2)
-            return Frame(above: between(0.14, 0, p), scale: between(1.21, 0.985, p), turn: between(-7, 0, p), height: height, settled: 0)
+            return Frame(above: between(0.05, 0, p), scale: between(1.07, 0.985, p), turn: between(-4.4, 0, p), height: height, settled: 0)
         }
         let p = 1 - pow(1 - max(0, ms) / seen, 2)
-        return Frame(above: between(0.16, 0.14, p), scale: between(1.24, 1.21, p), turn: between(-8, -7, p), opacity: p, height: height, settled: 0)
+        return Frame(above: between(0.06, 0.05, p), scale: between(1.08, 1.07, p), turn: between(-5, -4.4, p), opacity: p, height: height, settled: 0)
     }
 }
 
@@ -80,37 +80,37 @@ struct LandingCard<Card: View>: View {
     }
 }
 
-/// The card of the server's image on its way down, over the place of the
-/// whole image: cut out at its edges, so that the white around it does not
-/// cover what is above, with a shadow of its own that gives way to the image's.
+/// The card of the server's image, cut out at its edges: as wide as it is
+/// given, without the white the image has around it. With shadows of its
+/// own, for the image's are cut off: from that of a card held above the
+/// table to that of one lying on it.
 struct LandingCardImage: View {
     let picture: UIImage
     let frame: CardLanding.Frame
 
     var body: some View {
-        Image(uiImage: picture).resizable().scaledToFit()
-            .opacity(frame.settled)
+        Color.clear
+            .aspectRatio(IntroPictureView.cardWidth / IntroPictureView.cardHeight, contentMode: .fit)
             .overlay {
-                if frame != CardLanding.Frame() {
-                    GeometryReader { geometry in cut(scale: geometry.size.width / IntroPictureView.image.width) }
-                }
+                GeometryReader { geometry in cut(width: geometry.size.width) }
             }
     }
 
-    private func cut(scale: CGFloat) -> some View {
-        let size = CGSize(width: IntroPictureView.cardWidth * scale, height: IntroPictureView.cardHeight * scale)
-        let origin = CGPoint(x: IntroPictureView.cardOrigin.x * scale, y: IntroPictureView.cardOrigin.y * scale)
-        let shape = RoundedRectangle(cornerRadius: IntroPictureView.corner * size.width)
-        return Image(uiImage: picture).resizable()
+    private func cut(width: CGFloat) -> some View {
+        let scale = width / IntroPictureView.cardWidth
+        let size = CGSize(width: width, height: IntroPictureView.cardHeight * scale)
+        let shape = RoundedRectangle(cornerRadius: IntroPictureView.corner * width)
+        return Image(uiImage: picture).resizable().interpolation(.high)
             .frame(width: IntroPictureView.image.width * scale, height: IntroPictureView.image.height * scale)
-            .offset(x: -origin.x, y: -origin.y)
+            .offset(x: -IntroPictureView.cardOrigin.x * scale, y: -IntroPictureView.cardOrigin.y * scale)
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .clipShape(shape)
             .background(
                 shape.fill(Theme.bg.color)
-                    .shadow(color: .black.opacity(0.38 * (1 - frame.settled)), radius: 3 + 15 * frame.height, y: 3 + 25 * frame.height))
+                    .shadow(color: .black.opacity(0.38 * (1 - frame.settled)), radius: 3 + 15 * frame.height, y: 3 + 25 * frame.height)
+                    .shadow(color: .black.opacity(0.12 * frame.settled), radius: 1.5, y: 1)
+                    .shadow(color: .black.opacity(0.18 * frame.settled), radius: 8, y: 6))
             .modifier(Coming(frame: frame, height: size.height))
-            .offset(x: origin.x, y: origin.y)
     }
 
     /// Where `frame` has what it is on: above its place, larger, turned.

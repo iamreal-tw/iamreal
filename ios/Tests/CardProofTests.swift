@@ -87,9 +87,14 @@ final class CardProofTests: XCTestCase {
         await Snapshot.save(model, as: "get-1-card")
         // Before the card came there is nothing to wait for; a panel that was closed leaves the screen as it was.
         card.nextTapsFail = [.cancelled, .noTap]
-        try await press("感應卡片", in: model)
+        card.whileWaiting = {
+            at(.card, (1, 6))
+            XCTAssertTrue(model.screen.texts.contains("把卡片貼到手機背面"), "\(model.screen.texts)")
+            await Snapshot.save(model, as: "get-1-card-waiting", after: 2500)
+        }
+        try await press("開始感應", in: model)
         at(.card, (1, 6))
-        try await press("感應卡片", in: model)
+        try await press("開始感應", in: model)
         await Snapshot.save(model, as: "get-1-card-no-tap")
         try await press("再感應一次", in: model)
         at(.card, (1, 6))
@@ -98,7 +103,7 @@ final class CardProofTests: XCTestCase {
         await Snapshot.save(model, as: "get-1-card-read")
         try await press("換一張卡片", in: model)
         XCTAssertFalse(model.screen.texts.contains("已讀到卡片"))
-        try await press("感應卡片", in: model)
+        try await press("開始感應", in: model)
         XCTAssertTrue(model.screen.texts.contains("已讀到卡片"), "\(model.screen.texts)")
         try await press("下一步", in: model)
         at(.accounts, (2, 6))
@@ -269,6 +274,11 @@ final class CardProofTests: XCTestCase {
         try await start(.switchAccount, in: model)
         at(.accounts, (1, 4))
         await Snapshot.save(model, as: "switch-1-account")
+        // As long as Threads has them, in one line.
+        model.type("wonderful.morning_in_taiwan.wm", on: "threads")
+        try await press("下一步", in: model)
+        await Snapshot.save(model, as: "switch-2-sign-long")
+        try await press("上一步", in: model)
         model.type("carol.tw", on: "threads")
         try await press("下一步", in: model)
         at(.pin, (2, 4))
@@ -313,7 +323,8 @@ final class CardProofTests: XCTestCase {
             XCTAssertEqual(home.image, keptStore.proof?.cardImage)
         }
         XCTAssertTrue(lands())
-        await Snapshot.save(model, as: "face-3-home")
+        await Snapshot.save(model, as: "face-3-home-landing", after: 60)
+        await Snapshot.save(model, as: "face-3-home", after: 1200)
         // Left without another: nothing is put down.
         try await press("換一張卡面", in: model)
         try await press("上一步", in: model)
@@ -322,7 +333,7 @@ final class CardProofTests: XCTestCase {
         keptForTried?.forget()
         XCTAssertTrue(model.screen.texts.contains("取得我的島民證明"), "\(model.screen.texts)")
         try await press("取得我的島民證明", in: model)
-        try await press("感應卡片", in: model)
+        try await press("開始感應", in: model)
         try await press("下一步", in: model)
         model.type("carol.tw", on: "threads")
         try await press("下一步", in: model)
@@ -330,7 +341,7 @@ final class CardProofTests: XCTestCase {
         try await press("感應卡片，開始簽署", in: model)
         at(.confirm, (4, 4))
         await Snapshot.save(model, as: "get-again-4-confirm")
-        try await press(try XCTUnwrap(model.screen.buttons.last?.label), in: model)
+        try await press("公開島民證明", in: model)
         at(.home, nil)
         XCTAssertEqual(asked.submitted.count, 5)
         XCTAssertNotNil(keptStore.proof?.cardImage)
@@ -3066,7 +3077,7 @@ final class CardProofTests: XCTestCase {
 
     /// The sentence step 5 prints, with one platform, and the small lines under it.
     private func printed(on screen: Screen) -> (sentence: String, notes: [String])? {
-        for case .signed(let sentence, let notes) in screen.blocks { return (sentence, notes.map(\.value)) }
+        for case .signed(let sentence, _, let notes) in screen.blocks { return (sentence, notes.map(\.value)) }
         return nil
     }
 

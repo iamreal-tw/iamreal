@@ -593,6 +593,7 @@ final class CardProofModel: ObservableObject {
             guard let self, let flow, self.flow === flow else { return }
             self.cardCame = true
             if self.screen.step == .read { self.screen = self.read(.running(reached: self.reached)) }
+            if self.screen.step == .card { self.screen = self.card(.running(reached: self.reached)) }
         }
         // The work that brought it goes on.
         deps.keepAwake(false)
@@ -786,7 +787,7 @@ final class CardProofModel: ObservableObject {
     private func card(_ state: Screens.CardState) -> Screen {
         cardState = state
         if sensePlaying { sensePlayed = true }
-        return screens.card(state, demoPlaying: sensePlaying, demoPlayed: sensePlayed)
+        return screens.card(state, came: cardCame, demoPlaying: sensePlaying, demoPlayed: sensePlayed)
     }
 
     private func toCard() {

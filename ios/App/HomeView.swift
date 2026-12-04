@@ -123,6 +123,9 @@ struct KeptCardView: View {
     var refreshName: String
     /// The card is put down now (CardLanding).
     var lands = false
+    /// More than three months since the last card proof: the image may have the card smaller, with the amber line under it,
+    /// and is shown whole.
+    var whole = false
     var perform: (Action) -> Void
     var refresh: (() async -> Void)?
 
@@ -131,7 +134,9 @@ struct KeptCardView: View {
         let picture = image.flatMap(UIImage.init(data:))
         SwiftUI.Button { perform(card.action) } label: {
             LandingCard(lands: lands, onLands: { perform(.cardLanded) }) { frame in
-                if let picture {
+                if let picture, whole {
+                    Image(uiImage: picture).resizable().scaledToFit()
+                } else if let picture {
                     LandingCardImage(picture: picture, frame: frame)
                 } else {
                     drawn.modifier(LandingCardImage.Coming(frame: frame, height: 180))

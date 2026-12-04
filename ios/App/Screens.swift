@@ -115,14 +115,14 @@ struct Screens {
         switch signs {
         case .list: break
         case .declares(let account):
-            blocks += [.text(copy("app_sign.intro_sign")), .signed(sentence(account), [])]
+            blocks += [.text(copy("app_sign.intro_sign")), .signed(sentence, account: account, [])]
         case .withdraws(let account):
-            blocks += [.text(copy("app_sign.intro_sign")), .signed(copy("app_sign.withdraw", ["account": account]), [])]
+            blocks += [.text(copy("app_sign.intro_sign")), .signed(withdraws, account: account, [])]
         case .publishes(let account, let date, let shortID):
             publishes = true
             blocks += [
                 .text(copy("app_sign.intro_publish")),
-                .signed(sentence(account), facts(date: date, today: true, shortID: shortID)),
+                .signed(sentence, account: account, facts(date: date, today: true, shortID: shortID)),
                 .notes([copy("app_sign.private"), copy("app_sign.cannot_delete")], bold: copy("app_sign.cannot_delete")),
             ]
             agrees = agree("app_sign.agree_sign")
@@ -179,10 +179,9 @@ struct Screens {
         ]
     }
 
-    /// The sentence a record makes public, of `account` on Threads.
-    private func sentence(_ account: String) -> String {
-        copy("confirm.sentence", ["platform": Platform.threads.name, "account": account])
-    }
+    /// The sentence a record makes public, as the island proof has it: the account is on a line of its own under it.
+    private var sentence: String { copy("app_sign.sentence", ["platform": Platform.threads.name]) }
+    private var withdraws: String { copy("app_sign.withdraw", ["platform": Platform.threads.name]) }
 
     /// The line that leads to 隱私權說明.
     private func agree(_ key: String) -> Block {
@@ -202,24 +201,30 @@ struct Screens {
         case read(String)
     }
 
-    func card(_ state: CardState, demoPlaying: Bool, demoPlayed: Bool) -> Screen {
+    /// Until the card came, at either tap: where it goes, above the system's panel. No button of its own: the panel is under it.
+    private var waitsForCard: [Block] {
+        let demo = SenseDemo(description: copy("app_demo.sense_iphone"), control: Button(label: "", action: .stopDemo, enabled: false), playing: true, played: true)
+        return [.title(copy("app_sign.wait_title")), .senseDemo(demo)]
+    }
+
+    func card(_ state: CardState, came: Bool = true, demoPlaying: Bool, demoPlayed: Bool) -> Screen {
         let labels = [copy("read.certificate"), copy("read.check"), copy("read.crl")]
-        let tap = Button(label: copy("app_read.tap_card"), action: .readFirst)
         let title = Block.title(copy("app_read.title"))
-        let how = Block.text(copy("app_sign.card_how", ["spot": copy("app_read.spot_iphone")]))
-        func demo(shut: Bool) -> Block {
-            let playing = demoPlaying && !shut
-            var control = playing ? Button(label: copy("app_demo.stop"), action: .stopDemo) : Button(label: copy("app_demo.replay"), action: .playDemo)
-            control.enabled = !shut
-            return .senseDemo(SenseDemo(description: copy("app_demo.sense_iphone"), control: control, playing: playing, played: playing || demoPlayed || shut))
-        }
         switch state {
         case .waiting:
-            return Screen(step: .card, blocks: [title, how, demo(shut: false)], buttons: [tap], cancel: cancel)
+            // First the button, then the card: from the top down, as they are numbered.
+            let control = demoPlaying ? Button(label: copy("app_demo.stop"), action: .stopDemo) : Button(label: copy("app_demo.replay"), action: .playDemo)
+            return Screen(step: .card, blocks: [
+                title,
+                .numbered(1, copy("app_sign.card_step_1")),
+                .button(Button(label: copy("app_sign.card_start"), action: .readFirst), main: true),
+                .numbered(2, copy("app_sign.card_step_2", ["spot": copy("app_read.spot_iphone")])),
+                .senseDemo(SenseDemo(description: copy("app_demo.sense_iphone"), control: control, playing: demoPlaying, played: demoPlaying || demoPlayed)),
+            ], cancel: cancel)
         case .running(let reached):
+            if reached == 0, !came { return Screen(step: .card, blocks: waitsForCard) }
             let list = Block.items(items(labels, reached: reached, running: true, why: nil))
-            if reached > 0 { return Screen(step: .card, blocks: [title, .text(copy("app_read.lift")), list]) }
-            return Screen(step: .card, blocks: [title, how, demo(shut: true)], buttons: [Button(label: tap.label, action: tap.action, enabled: false)], under: [list])
+            return Screen(step: .card, blocks: [title] + (reached > 0 ? [.text(copy("app_read.lift"))] : []) + [list])
         case .halted(let stop, let reached):
             let list = Block.items(items(labels, reached: reached, running: false, why: message(stop, tap: 1), report: reportButton(stop)))
             return Screen(step: .card, blocks: [title, list], buttons: [Button(label: copy("app_read.tap_again"), action: .readFirst)], cancel: cancel)
@@ -293,11 +298,7 @@ struct Screens {
         case .turnedAway(let stop):
             return Screen(step: .read, blocks: [title] + message(stop, tap: 1).map(Block.message), buttons: [back, Button(label: copy("progress.retry"), action: .readCard)], cancel: cancel)
         case .running(let reached):
-            if reached == 0, !came {
-                // No button of its own: the system's panel is under it.
-                let demo = SenseDemo(description: copy("app_demo.sense_iphone"), control: Button(label: "", action: .stopDemo, enabled: false), playing: true, played: true)
-                return Screen(step: .read, blocks: [.title(copy("app_sign.wait_title")), .senseDemo(demo)])
-            }
+            if reached == 0, !came { return Screen(step: .read, blocks: waitsForCard) }
             let progress = Block.items(items(labels, reached: reached, running: true, why: nil))
             if reached < list.signed { return Screen(step: .read, blocks: [.title(copy("app_sign.busy_title")), progress]) }
             // An update is given up when the app is left before it was sent.
@@ -682,19 +683,19 @@ struct Screens {
             let account = Platform.handle(only.platform, only.username)
             blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("app_sign.confirm_intro")))
             blocks.append(.signed(
-                empty ? copy("app_sign.withdraw", ["account": account]) : copy("confirm.sentence", ["platform": single, "account": account]),
+                empty ? withdraws : copy("app_sign.sentence", ["platform": single]), account: account,
                 facts(date: consequence.today, today: !empty && unchanged, shortID: status.shortID)))
-            // A switch: what anyone can tell afterwards, and what it uses up; as plain to see as the sentence, apart from the points.
+            // First what this one does. A switch: what anyone can tell afterwards, and what it uses up. A withdrawal: the account's
+            // search finds the card no more.
+            var does: [String] = []
+            if empty { does = [copy("app_sign.withdraw_search", ["account": account])] }
             if only.kind == "switch" {
                 let linked = copy("confirm.linked", ["previous": Platform.handle(only.platform, only.previous ?? ""), "account": account])
-                blocks.append(.lead(linked + switchUse(only)))
+                does = [linked + switchUse(only)]
             }
-            // What a withdrawal does, before what it does not: the account's search finds the card no more.
-            let does = empty ? [copy("app_sign.withdraw_search", ["account": account])] : []
             blocks.append(.notes(does + points, bold: cannotDelete))
             button = empty
                 ? copy("confirm.button_withdraw", ["account": account])
-                : unchanged ? copy("confirm.button_refresh")
                 : only.kind == "switch" ? copy("confirm.button_switch", ["account": account])
                 : copy("app_sign.button_publish_proof")
         } else {

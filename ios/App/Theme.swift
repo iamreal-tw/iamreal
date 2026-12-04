@@ -37,6 +37,12 @@ enum Theme {
     static let sizeKicker = Length("--size-kicker-phone", 14)
     static let sizeSmall = Length("--size-small", 14)
 
+    /// What is signed or made public, in its frame, as on the island proof. Not in design/tokens.json yet.
+    static let sizeSigned = Length("--size-signed", 15)
+    static let sizeSignedAccount = Length("--size-signed-account", 30)
+    static let weightSigned = Number("--weight-signed", 500)
+    static let leadingSigned = Number("--leading-signed", 1.55)
+
     static let weightHeading = Number("--weight-heading", 700)
     static let weightAccount = Number("--weight-account", 800)
     static let weightBody = Number("--weight-body", 400)

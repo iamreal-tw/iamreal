@@ -12,7 +12,7 @@ enum Snapshot {
     /// Nothing draws the model any more, until the next picture: what the screen does as it comes up has yet to happen.
     static func clear() { window?.rootViewController = nil }
 
-    static func save(_ model: CardProofModel, as name: String) async {
+    static func save(_ model: CardProofModel, as name: String, after: UInt64? = nil) async {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let window = self.window ?? UIWindow(windowScene: scene)
         self.window = window
@@ -20,7 +20,7 @@ enum Snapshot {
         window.makeKeyAndVisible()
         // One turn of the run loop, for SwiftUI to lay the screen out.
         // Right after a card proof, for the card to be put down as well (CardLanding).
-        try? await Task.sleep(nanoseconds: model.screen.saysFinished ? 1_200_000_000 : 300_000_000)
+        try? await Task.sleep(nanoseconds: after.map { $0 * 1_000_000 } ?? (model.screen.saysFinished ? 1_200_000_000 : 300_000_000))
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }

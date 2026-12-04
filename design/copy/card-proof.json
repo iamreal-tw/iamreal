@@ -371,13 +371,16 @@
     "share_other": "用其他 app 分享"
   },
   "app_sign": {
-    "card_how": "把自然人憑證平貼在{spot}。",
+    "card_step_1": "拿出自然人憑證，按下按鈕",
+    "card_start": "開始感應",
+    "card_step_2": "把卡片平貼在{spot}",
+    "sentence": "有人用一張自然人憑證，表示這個 {platform} 帳號是台灣人",
     "card_not_this": "不是這張？{change_card}",
     "change_card": "換一張卡片",
     "title": "用自然人憑證簽署",
     "intro_sign": "你要簽署的是：",
     "intro_publish": "簽署後，會公開下列資訊：",
-    "withdraw": "停用 {account} 的島民證明",
+    "withdraw": "停用這個 {platform} 帳號的島民證明",
     "pin_label": "輸入自然人憑證 PIN 碼",
     "stays": "PIN 碼、姓名、憑證和簽章，都不會傳送到伺服器。",
     "button_sign": "感應卡片，開始簽署",

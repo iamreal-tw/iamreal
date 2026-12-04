@@ -132,14 +132,14 @@ struct ScreenView: View {
                             // VoiceOver begins here as the card is put down: not every time the screen comes up.
                             .onAppear { if finished.cardLands { Task { readOut = finished.title } } }
                     }
-                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, lands: kept.lands, perform: perform, refresh: refresh).padding(.top, 8)
+                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, lands: kept.lands, whole: kept.stale, perform: perform, refresh: refresh).padding(.top, kept.finished == nil ? 0 : 16)
                     // As on the island proof's page: a small heading, or after three months the amber line.
                     Text(kept.checked)
                         .font(kept.stale ? Theme.body(Theme.sizeBody, Theme.weightHeading) : Theme.display(Theme.sizeHeading))
                         .foregroundColor(kept.stale ? Theme.stale.color : Theme.ink.color)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 12)
+                        .padding(.top, 18)
                     ForEach(kept.finished?.others ?? [], id: \.self) { other in small(other).padding(.top, 8) }
                 }
                 ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
@@ -413,16 +413,21 @@ struct ScreenView: View {
             display(text, Theme.sizeLead, Theme.leadingHeading).padding(.top, 28)
         case .small(let text):
             small(text).padding(.top, 12)
-        case .signed(let sentence, let facts):
-            // All of what is signed or made public, and nothing else, in one frame. A line for who, and one for whom.
+        case .signed(let sentence, let account, let facts):
+            // All of what is signed or made public, and nothing else, in one frame: written as on the island proof, the account
+            // large on a line of its own, smaller when it is long.
             VStack(alignment: .leading, spacing: 10) {
-                Text(sentence.replacingOccurrences(of: "，", with: "，\n"))
-                    .font(Theme.display(Theme.sizeLead))
-                    .lineSpacing(Theme.spacing(Theme.leadingHeading, Theme.sizeLead))
-                    .foregroundColor(Theme.ink.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel(sentence)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(sentence.replacingOccurrences(of: "，", with: "，\n"))
+                        .font(Theme.body(Theme.sizeSigned, Theme.weightSigned))
+                        .lineSpacing(Theme.spacing(Theme.leadingSigned, Theme.sizeSigned) - 3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(sentence)
+                    Text(account).font(Theme.display(Theme.sizeSignedAccount)).lineLimit(1).minimumScaleFactor(0.3)
+                }
+                .foregroundColor(Theme.ink.color)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
                 if !facts.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(facts, id: \.label) { fact in
@@ -447,6 +452,14 @@ struct ScreenView: View {
                         .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeSmall))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 16)
+                        // In the middle of the first line.
+                        .overlay(alignment: .topLeading) {
+                            Text(" ").font(Theme.body(Theme.sizeSmall))
+                                .overlay { Circle().fill(Theme.ink.color).frame(width: 5, height: 5) }
+                                .padding(.leading, 3)
+                                .accessibilityHidden(true)
+                        }
                 }
             }
             .padding(.top, 12)
@@ -580,8 +593,19 @@ struct ScreenView: View {
             // Without the timeline there is no picture; the sentence above it says where the card goes.
             if let timeline = SenseTimeline.bundled {
                 demoFrame(demo.control) { SenseDemoView(demo: demo, timeline: timeline, perform: perform) }
-                    .padding(.top, 22)
+                    .padding(.top, demo.control.enabled ? 12 : 20)
             }
+        case .numbered(let number, let text):
+            HStack(spacing: 10) {
+                Text(String(number)).font(Theme.body(Theme.sizeSmall, Theme.weightHeading)).foregroundColor(Theme.bg.color)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Theme.ink.color))
+                Text(text).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .padding(.top, 22)
         }
     }
 

@@ -387,7 +387,7 @@ enum Block: Equatable {
     case small(String)
     /// What the card is to sign, or a record makes public, in a frame: the
     /// sentence, and what is only known once the card signed, each with its label.
-    case signed(String, [Fact])
+    case signed(String, account: String, [Fact])
     /// Small words under it, a paragraph each; `bold`: the words among them in bold.
     case notes([String], bold: String)
     /// The line under the demonstration of 放到 Threads 個人檔案, one for each of its parts (the
@@ -426,6 +426,8 @@ enum Block: Equatable {
     case action(Button)
     /// The demonstration of where the card goes on the phone (感應卡片), and its one button.
     case senseDemo(SenseDemo)
+    /// What to do, in its place among the others: a number, then the words.
+    case numbered(Int, String)
 
     var texts: [String] {
         switch self {
@@ -433,7 +435,7 @@ enum Block: Equatable {
              .lead(let text), .small(let text), .message(let text), .link(let text), .declared(let text):
             return [text]
         case .sentences(let lines), .demoLine(let lines): return lines
-        case .signed(let sentence, let facts): return [sentence] + facts.flatMap { [$0.label, $0.value] }
+        case .signed(let sentence, let account, let facts): return [sentence, account] + facts.flatMap { [$0.label, $0.value] }
         case .notes(let notes, _): return notes
         case .linked(let before, let link, let after, _): return [before + link.label + after]
         case .points(let points, _): return points
@@ -447,6 +449,7 @@ enum Block: Equatable {
         case .buttons(let buttons): return buttons.map(\.label)
         case .demo(let demo): return [demo.description, demo.control.label]
         case .senseDemo(let demo): return [demo.description, demo.control.label]
+        case .numbered(_, let text): return [text]
         }
     }
 }

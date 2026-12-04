@@ -14,8 +14,8 @@ final class CardLandingTests: XCTestCase {
     }
 
     func testAboveItsPlaceAndTurnedDownToTheTableThenAtRest() {
-        assertAt(0, [0.16, 1.24, -8, 0, 1, 0])
-        assertAt(128, [0.14, 1.21, -7, 1, 0.8976, 0])
+        assertAt(0, [0.06, 1.08, -5, 0, 1, 0])
+        assertAt(128, [0.05, 1.07, -4.4, 1, 0.8976, 0])
         assertAt(400, [0, 0.985, 0, 1, 0, 0])
         assertAt(640, [0, 1, 0, 1, 0, 1])
         XCTAssertEqual(CardLanding.at(5000), CardLanding.Frame())
