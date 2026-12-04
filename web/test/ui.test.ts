@@ -682,6 +682,21 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
   }
   const k = (platform: string, kind: ConsequenceRow["kind"], username: string, accountCards: number | null = 1) => ({ platform, kind, username, accountCards });
 
+  test("the card had an account before, by its state when step 5 asked (#1002): a row of faces or not", () => {
+    const rows: [ConsequenceRow, boolean][] = [
+      [crow({ kind: "refresh", username: "alice", current: "alice" }), true],
+      [crow({ kind: "switch", username: "carol.tw", current: "alice", previous: "alice" }), true],
+      // After a withdrawal: the same account again, and another.
+      [crow({ kind: "refresh", username: "alice", current: null }), false],
+      [crow({ kind: "switch", username: "carol.tw", current: null, previous: "alice" }), false],
+      [crow({ kind: "first", username: "alice", current: null }), false],
+    ];
+    for (const [row, had] of rows) {
+      assert.equal(doneView(done([row], [k("threads", row.kind, row.username)]), "Threads").hadAccount, had, row.kind);
+      assert.equal(doneView(done([row], null), "Threads").hadAccount, had, `${row.kind}, not said`);
+    }
+  });
+
   test("the steps there are: seven when an account is new or changed, six (nothing to hang) when none is, five when everything is withdrawn", () => {
     const first = [crow({ kind: "first", username: "alice" })];
     const same = [crow({ kind: "refresh", username: "alice", current: "alice" })];

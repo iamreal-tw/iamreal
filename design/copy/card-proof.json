@@ -205,7 +205,9 @@
     "pick": "選一張卡面",
     "all": "看全部",
     "page_title": "卡面",
-    "back": "選好了",
+    "use": "換成這一張",
+    "in_use": "使用中",
+    "change": "換一張卡面",
     "unavailable": "現在無法載入卡面的清單。",
     "expired": "要換卡面，請再用自然人憑證簽署一次。"
   },
@@ -249,14 +251,12 @@
     "why_single": "把連結貼到個人檔案，大家就看得到。",
     "copy": "複製連結",
     "part_paste": "到 {platform} 貼上",
-    "paste_steps": "在個人檔案按「編輯個人檔案」、「連結」、「新增連結」，在「網址」貼上剛才複製的連結，再按「完成」。",
+    "paste_steps": "在個人檔案按「編輯個人檔案」、「連結」、「新增連結」，在「網址」貼上剛才複製的連結，再按 Threads 上的「完成」。",
     "demo_buttons": "按「複製連結」，再按「打開 {platform}」",
     "demo_result": "個人檔案上多了一行連結，就放好了",
     "look": "{open_proof}看看。",
     "rehang": "重新放上連結",
-    "open_threads": "打開 {platform}",
-    "hung": "我放好了",
-    "later": "之後再放"
+    "open_threads": "打開 {platform}"
   },
   "finish": {
     "unlink_single": "你可以拿掉 {platform} 個人檔案上的證明連結。"
@@ -281,7 +281,6 @@
     "iphone_wait": "把自然人憑證貼在 iPhone 背面的上方",
     "reading": "讀取中，不要移動卡片……",
     "signing": "卡片確認中，不要移動卡片……",
-    "read": "讀到了，可以拿開卡片",
     "signed": "卡片確認好了，可以拿開卡片",
     "failed": "沒有完成，請看 app 畫面上的說明。",
     "android_wait_title": "把卡片貼在手機背面",

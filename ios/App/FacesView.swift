@@ -119,13 +119,15 @@ enum FacesView {
         var body: some View {
             SwiftUI.Button { perform(tile.action) } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    ZStack {
-                        Theme.soft.color
+                    // As wide as its column and of the card's shape, whatever the picture's: an overlay does not stretch what it
+                    // is over, and what is outside is cut off.
+                    Theme.soft.color
+                    .aspectRatio(FacesView.cardAspect, contentMode: .fit)
+                    .overlay {
                         if let data = tile.thumbnail, let picture = UIImage(data: data) {
                             Image(uiImage: picture).resizable().scaledToFill()
                         }
                     }
-                    .aspectRatio(FacesView.cardAspect, contentMode: .fit)
                     .overlay(alignment: .topLeading) {
                         if let badge = tile.badge {
                             Text(badge).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.bg.color)
@@ -135,6 +137,7 @@ enum FacesView {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(tile.picked ? Theme.ink.color : Theme.line.color, lineWidth: tile.picked ? 3 : 1))
                     Text(tile.name).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.text.color)
                         .lineLimit(2).fixedSize(horizontal: false, vertical: true)
@@ -147,7 +150,7 @@ enum FacesView {
         }
     }
 
-    /// 你的島民證明's row: "選一張卡面" and 看全部 above it, the faces across, scrolled sideways.
+    /// 你的島民證明's row: "選一張卡面" and 看全部 above it, the faces across, scrolled sideways. CardProofView draws 換一張卡面 in its place.
     struct Row: View {
         let faces: FacePicker
         var perform: (Action) -> Void

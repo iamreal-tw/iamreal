@@ -2,7 +2,7 @@ package tw.iamreal.app.flow
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
 import tw.iamreal.app.backend.Backend
@@ -12,7 +12,7 @@ import tw.iamreal.app.card.TapCancel
 
 /**
  * The minimum app version (spec/min-app.md; ADR-0035; #171): what `config` says of this build is read by the core, and a
- * build that can no longer do a card proof, or a field that cannot be read, stops step 2 before the card is read.
+ * build that can no longer do a card proof, or a field that cannot be read, stops before a PIN is asked for.
  */
 class MinAppTest {
     /** 2027-03-01T00:00:00+08:00, in milliseconds. */
@@ -23,18 +23,16 @@ class MinAppTest {
 
     private val bound = """{"android":{"build":12,"from":"2027-03-01"},"ios":{"build":9,"from":"2027-03-01"}}"""
 
-    private class Tapped : RuntimeException()
-
     private class FakeCard : Card {
         var tapped = false
 
         override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T {
             tapped = true
-            throw Tapped()
+            throw AssertionError("no tap at the start")
         }
     }
 
-    private fun readCard(config: ByteArray, build: Int, nowMs: Long, card: FakeCard): Throwable? {
+    private fun connect(config: ByteArray, build: Int, nowMs: Long, card: FakeCard): Throwable? {
         val flow = CardProof(object : CardProof.Deps {
             override val backend = Backend("http://127.0.0.1:1", "http://127.0.0.1:1")
             override val card = card
@@ -51,7 +49,7 @@ class MinAppTest {
             override val attempt = counts.attempt()
         })
         return try {
-            flow.readCard(object : CardProof.Events {})
+            flow.connect()
             null
         } catch (e: Throwable) {
             e
@@ -84,18 +82,18 @@ class MinAppTest {
     }
 
     @Test
-    fun `a build that can still do a card proof reads the card, before the start date too`() {
+    fun `a build that can still do a card proof goes on to the PIN, before the start date too`() {
         for ((build, now) in listOf(12 to on, 99 to on, 11 to on - 1000)) {
             val card = FakeCard()
-            assertTrue("$build", readCard(config(bound), build, now, card) is Tapped)
-            assertTrue(card.tapped)
+            assertNull("$build", connect(config(bound), build, now, card))
+            assertFalse(card.tapped)
         }
     }
 
     @Test
-    fun `a build older than the minimum from its start date on - step 2 stops before the card is read`() {
+    fun `a build older than the minimum from its start date on - it stops before a PIN is asked for`() {
         val card = FakeCard()
-        val stop = readCard(config(bound), 11, on, card) as? Stop ?: fail("not a stop").let { return }
+        val stop = connect(config(bound), 11, on, card) as? Stop ?: fail("not a stop").let { return }
         assertEquals("min_app", stop.code)
         assertEquals("2027-03-01", stop.values["from"])
         assertFalse("the card was read", card.tapped)
@@ -105,7 +103,7 @@ class MinAppTest {
     fun `a minimum version that cannot be read - malformed_response, before the card is read`() {
         for (unreadable in listOf(null, """{"android":{"build":"12","from":"2027-03-01"}}""")) {
             val card = FakeCard()
-            val stop = readCard(config(unreadable), 99, on, card) as? Stop ?: fail("not a stop").let { return }
+            val stop = connect(config(unreadable), 99, on, card) as? Stop ?: fail("not a stop").let { return }
             assertEquals("server", stop.code)
             assertEquals("malformed_response", stop.values["code"])
             assertFalse(card.tapped)

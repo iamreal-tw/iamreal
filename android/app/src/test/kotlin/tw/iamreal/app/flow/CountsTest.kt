@@ -235,50 +235,27 @@ class CountsTest {
         override val attempt = r.counts.attempt()
     })
 
-    private fun readCard(f: CardProof): Stop = assertThrows(Stop::class.java) { f.readCard(object : CardProof.Events {}) }
+    /** The start, which stops. */
+    private fun stopped(f: CardProof): Stop = assertThrows(Stop::class.java) { f.connect() }
 
     @Test
-    fun `step 2's tap - what is tried again on the same card proof, what ends it, and a card that left`() {
-        val cases = mapOf(
-            CardException.Reason.NO_TAP to listOf("retry:no_tap"),
-            CardException.Reason.NFC_OFF to listOf("retry:nfc_off"),
-            CardException.Reason.CANCELLED to listOf("retry:tap_cancelled"),
-            CardException.Reason.DROPPED to listOf("action:tap_dropped:1"),
-            CardException.Reason.NO_NFC to listOf("stop:no_nfc"),
-            CardException.Reason.FIRST_GENERATION to listOf("stop:first_generation"),
-            CardException.Reason.OTHER to listOf("stop:card_error"),
-        )
-        for ((reason, then) in cases) {
-            val r = RecordedCounts()
-            val f = flow(r, FailingCard(reason))
-            readCard(f)
-            assertEquals(reason.name, listOf("step:read", "step:config") + then, r.events())
-            // Tried again on the same card proof: the steps already sent are not sent again.
-            if (then.single().startsWith("retry") || then.single().startsWith("action")) {
-                readCard(f)
-                assertEquals(reason.name, listOf("step:read", "step:config") + then + then, r.events())
-            }
-        }
-    }
-
-    @Test
-    fun `step 2 before the tap - the server stopped taking card proofs, or did not answer`() {
+    fun `before the PIN - the server stopped taking card proofs, or did not answer`() {
         val paused = RecordedCounts()
-        readCard(flow(paused, FailingCard(CardException.Reason.NO_TAP)) { """{"paused":true,$platforms}""".toByteArray() })
+        stopped(flow(paused, FailingCard(CardException.Reason.NO_TAP)) { """{"paused":true,$platforms}""".toByteArray() })
         assertEquals(listOf("step:read", "stop:server_paused"), paused.events())
 
         val silent = RecordedCounts()
-        readCard(flow(silent, FailingCard(CardException.Reason.NO_TAP)) { throw tw.iamreal.app.backend.ServerException(Backend.NETWORK, 0, null) })
+        stopped(flow(silent, FailingCard(CardException.Reason.NO_TAP)) { throw tw.iamreal.app.backend.ServerException(Backend.NETWORK, 0, null) })
         assertEquals(listOf("step:read", "stop:server_network"), silent.events())
 
         val old = RecordedCounts()
-        readCard(flow(old, FailingCard(CardException.Reason.NO_TAP)) { """{$platforms,"min_app":{"android":{"build":2,"from":"2026-11-20"}}}""".toByteArray() })
+        stopped(flow(old, FailingCard(CardException.Reason.NO_TAP)) { """{$platforms,"min_app":{"android":{"build":2,"from":"2026-11-20"}}}""".toByteArray() })
         // The server answered its config; this build is too old by it.
         assertEquals(listOf("step:read", "step:config", "stop:app_too_old"), old.events())
     }
 
     @Test
-    fun `the screen ends a card proof - the PIN waited too long`() {
+    fun `the screen ends a card proof - the confirmation was not pressed in time`() {
         val r = RecordedCounts()
         val f = flow(r, FailingCard(CardException.Reason.NO_TAP))
         f.end(Stop("idle"))
@@ -289,15 +266,17 @@ class CountsTest {
 
     @Test
     fun `counts that cannot be sent change nothing of the card proof`() {
-        for (reason in listOf(CardException.Reason.NO_TAP, CardException.Reason.NO_NFC)) {
-            val quiet = RecordedCounts()
-            val failing = RecordedCounts(sendFails = true)
-            val a = readCard(flow(quiet, FailingCard(reason)))
-            val b = readCard(flow(failing, FailingCard(reason)))
-            assertEquals(a.code, b.code)
-            assertEquals(a.values, b.values)
-            assertEquals(quiet.events(), failing.events())
+        val quiet = RecordedCounts()
+        val failing = RecordedCounts(sendFails = true)
+        val stops = listOf(quiet, failing).map { r ->
+            val f = flow(r, FailingCard(CardException.Reason.NO_TAP))
+            f.connect()
+            // No back end gives a challenge here: the card proof stops before the tap.
+            assertThrows(Stop::class.java) { f.signBoth(TypedPin("123456".toByteArray(), 1), mapOf("threads" to "alice"), object : CardProof.Events {}) }
         }
+        assertEquals(stops[0].code, stops[1].code)
+        assertEquals(stops[0].values, stops[1].values)
+        assertEquals(quiet.events(), failing.events())
     }
 
     @Test

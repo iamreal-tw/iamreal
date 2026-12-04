@@ -18,7 +18,7 @@
 //    other request to the Worker as it is.
 // 5. Clicks through the seven steps like a cardholder (real mouse events,
 //    cdp.ts), declaring @alice on Threads; presses 分享到 Threads on step 6
-//    (你的島民證明; its new tab not opened), 複製連結 and 我放好了 on step 7,
+//    (你的島民證明; its new tab not opened), 複製連結 and 完成 on step 7,
 //    which opens the card's page in the same tab.
 // 6. Opens the home page and /p/<short ID>: the page of the card lists the
 //    account just declared, by the sentences of design/copy/proof-page.md.
@@ -247,9 +247,9 @@ try {
   const short = /iamreal\.tw\/p\/([0-9A-Z]{10})/.exec(hang)?.[1] ?? "";
   check(short !== "", `step 7 gives the card's link: iamreal.tw/p/${short}`);
   await page.clickButton(C.hang.copy);
-  await page.clickButton(C.hang.hung);
+  await page.clickButton(C.common.done);
   const landed = await page.waitFor<string>(`(location.pathname.startsWith("/p/") && document.readyState === "complete" && location.pathname) || null`, "the card's page", 30_000);
-  check(landed === `/p/${short}` && (await page.text()).includes("@alice"), `我放好了 opens the card's page in this tab: ${landed}`);
+  check(landed === `/p/${short}` && (await page.text()).includes("@alice"), `完成 opens the card's page in this tab: ${landed}`);
   const records = component.requests.filter((r) => r.func === "MakeSignature").length;
   check(records === 2, `the card signed twice (${records})`);
 

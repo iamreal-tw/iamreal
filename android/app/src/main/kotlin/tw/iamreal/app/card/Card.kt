@@ -28,6 +28,9 @@ interface Card {
      * ([CardException.Reason.NFC_OFF]). It may ask something that takes a moment: not for the main thread.
      */
     val hasNfc: Boolean get() = true
+
+    /** Whether the phone's NFC is on now, to say so before a PIN is typed. A tap finds out by itself ([CardException.Reason.NFC_OFF]). */
+    val nfcOn: Boolean get() = true
 }
 
 /**

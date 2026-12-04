@@ -28,6 +28,8 @@ internal class NfcCard(private val adapter: NfcAdapter?) : Card, ReadsInFront {
 
     override val hasNfc: Boolean get() = adapter != null
 
+    override val nfcOn: Boolean get() = adapter?.isEnabled == true
+
     /** The screen in front, on the main thread only. */
     private var front: Activity? = null
 

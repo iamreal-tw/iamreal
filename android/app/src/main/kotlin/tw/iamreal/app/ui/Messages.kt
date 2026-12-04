@@ -17,8 +17,9 @@ import tw.iamreal.app.flow.Stop
  */
 internal class Messages(private val c: Copy) {
     /**
-     * Where a stop is shown: the sentences differ by the step. [AGAIN] is the third tap, for another list than the one the card
-     * signed: its sentences are step 5's (design/copy/card-proof.md, "app：感應兩次").
+     * Where a stop is shown: the sentences differ by the step. [READ] is before the card has signed
+     * (感應卡片, and the start); [PIN] another tap with a PIN typed again that was cancelled; [AGAIN] another tap, for another list than the
+     * one the card signed: its sentences are step 5's (design/copy/card-proof.md, "app：只感應一次").
      */
     enum class At { READ, PIN, AGAIN, DECLARE }
 
@@ -30,7 +31,7 @@ internal class Messages(private val c: Copy) {
             CardException.Reason.NO_TAP.name -> c.say("app_stops.no_tap_android")
             // The confirmation has no tap (#949).
             CardException.Reason.DROPPED.name -> when (at) {
-                At.READ -> c.say("app_stops.read_dropped_android")
+                At.READ -> if (stop.values["pin_accepted"] == "true") c.say("app_stops.dropped_pin_kept") else c.say("app_stops.read_dropped_android")
                 At.AGAIN -> c.say("app_stops.dropped")
                 else -> c.say("app_stops.dropped_pin_kept")
             }
@@ -38,11 +39,11 @@ internal class Messages(private val c: Copy) {
             // A PIN the card refused is said on the home screen ([pinRefused]).
             CardException.Reason.PIN_INCORRECT.name -> null
             CardException.Reason.LOCKED.name -> c.say("stops.card_locked")
-            // At step 2 the sentence names its button; later the tap is made again once NFC is back on.
+            // The sentence of 感應卡片 names its button; at another tap it is made again once NFC is back on.
             CardException.Reason.NFC_OFF.name -> if (at == At.READ) c.say("app_stops.nfc_off") else c.say("app_stops.nfc_off_tap")
             CardException.Reason.CHANNEL.name -> c.say("app_stops.channel")
             CardException.Reason.FIRST_GENERATION.name -> c.say("app_stops.first_generation")
-            // Cancelling a panel says nothing, but that of the third tap.
+            // Cancelling a panel says nothing, but that of another tap.
             CardException.Reason.CANCELLED.name -> if (at == At.AGAIN) c.say("app_stops.tap_cancelled") else null
             else -> null
         }
@@ -83,15 +84,18 @@ internal class Messages(private val c: Copy) {
 
     /**
      * Above the home screen after a PIN the card refused, which ended the card proof (design/copy/card-proof.md, "PIN 碼不正確之後"):
-     * that nothing was made public, the tries the card says are left, and what to do. A card this PIN locked says so; null for
-     * any other stop, a card that was locked before among them.
+     * that nothing was made public, whose card it is, the tries the card says are left, and what to do. [name]: the card's, masked
+     * ([CardProof.maskedName]); no line of it when it is empty. A card this PIN locked says so; null for any other stop, a card
+     * that was locked before among them.
      */
-    fun pinRefused(stop: Stop): List<String>? {
+    fun pinRefused(stop: Stop, name: String): List<String>? {
         if (stop.code != "card") return null
+        val whose = if (name.isEmpty()) null else c.say("app_before.whose_card", "name" to name)
         val left = stop.values["tries_left"]
         return when (stop.values["reason"]) {
-            CardException.Reason.PIN_INCORRECT.name -> listOf(
+            CardException.Reason.PIN_INCORRECT.name -> listOfNotNull(
                 c.say("read.pin_incorrect"),
+                whose,
                 c.say(
                     when (left) {
                         "2" -> "read.pin_tries_2"
@@ -101,7 +105,7 @@ internal class Messages(private val c: Copy) {
                 ),
                 c.say("app_before.pin_restart"),
             )
-            CardException.Reason.LOCKED.name -> if (left == "0") listOf(c.say("app_before.pin_locked"), c.say("app_before.pin_unlock")) else null
+            CardException.Reason.LOCKED.name -> if (left == "0") listOfNotNull(c.say("app_before.pin_locked"), whose, c.say("app_before.pin_unlock")) else null
             else -> null
         }
     }
@@ -472,6 +476,23 @@ internal class Messages(private val c: Copy) {
         return ending(d.accounts, d.answer.kinds?.map { Triple(it.kind, it.username, current[it.platform]) } ?: shown(d.expected))
     }
 
+    /**
+     * What the record did, for the home screen right after it (#1003): the card's first account, also after a withdrawal; the
+     * same account again; or another in its place. Null when no account is left.
+     */
+    fun finished(d: CardProof.Done): Finished? = when (ending(d)) {
+        Ending.CONFIRM -> null
+        Ending.FACES -> Finished.UPDATED
+        Ending.HANG -> if (hadAccount(d)) Finished.SWITCHED else Finished.GOT
+    }
+
+    /**
+     * The card declared an account before this record (更新, 改成別的帳號): 你的島民證明 has no row of faces then (#1002). By the
+     * card's state as step 5 had it: what the server recorded does not tell an update from the same account again after 停用,
+     * both `refresh` (spec/record-rules.md).
+     */
+    fun hadAccount(d: CardProof.Done): Boolean = d.expected.any { it.current != null }
+
     /** Above the home screen once everything was withdrawn: that it was, and that the link on the profile can be taken down. */
     fun withdrawn(single: String?): List<String> =
         listOf(c.say("done.withdraw_all"), if (single != null) c.say("finish.unlink_single", "platform" to single) else c.say("done.withdrawn_link"))
@@ -506,9 +527,6 @@ internal class Messages(private val c: Copy) {
 
     private fun hangWhy(single: String?): String = if (single != null) c.say("hang.why_single") else c.say("done.anyone")
 
-    /** The heading of step 6's second thing: pasting the link on the platform (hang.part_paste). */
-    private fun pasteTitle(single: String?): String = c.say("hang.part_paste", "platform" to (single ?: Platforms.THREADS.name))
-
     /**
      * The line under the demonstration, for each of its parts (design/motion/README.md, the `step` events): the two buttons,
      * the four steps, the result (card-proof.md, "6. 掛上去", app). The demonstration is of Threads.
@@ -526,7 +544,7 @@ internal class Messages(private val c: Copy) {
      * The whole of step 6 for the accounts the card declares now, from step 4 where the card has had its 3 card proofs today
      * (design/copy/card-proof.md, "今天已經到了一天的上限"): no record this time, so no date and no notes of one.
      */
-    class HangFromLimitView(val title: String, val why: String, val pasteTitle: String, val profiles: List<OpensProfile>, val demoLines: List<String>, val account: String?)
+    class HangFromLimitView(val title: String, val why: String, val profiles: List<OpensProfile>, val demoLines: List<String>, val account: String?)
 
     /**
      * Whether step 4's 今天已經到了一天的上限 offers 重新放上連結: the card declares an account on a platform the app knows. Not when
@@ -545,7 +563,6 @@ internal class Messages(private val c: Copy) {
         return HangFromLimitView(
             title = hangTitle(single),
             why = hangWhy(single),
-            pasteTitle = pasteTitle(single),
             profiles = declared.mapNotNull { (platform, username, known) -> opensProfile(platform, username, known) },
             demoLines = demoLines(),
             account = declared.firstOrNull { (platform, _, known) -> known && Platforms.of(platform) != null }?.let { (platform, username) -> Platforms.handle(platform, username) },
@@ -561,13 +578,11 @@ internal class Messages(private val c: Copy) {
         val hangTitle: String,
         /** Why to hang it: done.anyone, or with one platform hang.why_single. */
         val why: String,
-        /** The heading of step 6's second thing (hang.part_paste). */
-        val pasteTitle: String,
         /** The buttons that open a profile: one per account on a platform the app knows. */
         val profiles: List<OpensProfile>,
         /** The line under the demonstration, for each of its parts: the two buttons, the four steps, the result. */
         val demoLines: List<String>,
-        /** The rare cases, under step 6's two things, or on 你的島民證明 where there is no step 6: a withdrawn account's link (the list not empty), the other cards that declare an account. */
+        /** The rare cases, under step 6's demonstration, or on 你的島民證明 where there is no step 6: a withdrawn account's link (the list not empty), the other cards that declare an account. */
         val notes: List<String>,
         /** done.mismatch, above everything: what the server recorded differs from what step 5 said. */
         val mismatch: String?,
@@ -617,7 +632,6 @@ internal class Messages(private val c: Copy) {
         return DoneView(
             hangTitle = hangTitle(single),
             why = hangWhy(single),
-            pasteTitle = pasteTitle(single),
             profiles = d.accounts.mapNotNull { (platform, username) -> opensProfile(platform, username, knownOf(platform)) },
             demoLines = demoLines(),
             notes = listOfNotNull(

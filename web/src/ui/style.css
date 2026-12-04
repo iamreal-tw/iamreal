@@ -1201,10 +1201,13 @@ time {
   min-height: var(--min-target);
 }
 
+/* Of the card's shape whatever the picture's: what is outside is cut off. */
 .face-thumb img {
   display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 360 / 227;
+  object-fit: cover;
 }
 
 .face-thumb[aria-pressed="true"] {
@@ -1217,7 +1220,18 @@ time {
   outline-offset: 2px;
 }
 
-/* The place of a small tag on a thumbnail: empty in this batch. */
+/* The small tag on the thumbnail of the card's own face (faces.in_use). */
+.face-tag {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: var(--size-small);
+}
+
 .face-tag:empty {
   display: none;
 }

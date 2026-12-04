@@ -34,12 +34,12 @@ class RouteTest {
         for (purpose in listOf(Purpose.Get, Purpose.Switch)) {
             assertEquals(
                 listOf(1 to 6, 2 to 6, 3 to 6, 4 to 6, 4 to 6, 5 to 6, 6 to 6),
-                listOf(at(Step.READ, purpose), at(Step.ACCOUNTS, purpose), at(Step.PIN, purpose)) +
+                listOf(at(Step.ACCOUNTS, purpose), at(Step.PIN, purpose), at(Step.READ, purpose)) +
                     // The accounts as the card has them were no screen of it.
                     listOf(Step.CONFIRM, Step.PROGRESS, Step.FACES, Step.HANG).map { at(it, purpose, throughAccounts = false, ending = Ending.HANG) },
             )
-            // Back at the accounts, as the card has them: the same step 2, and the PIN after it the same step 3.
-            assertEquals(listOf(2 to 6, 3 to 6), listOf(at(Step.ACCOUNTS, purpose), at(Step.PIN, purpose)))
+            // Back at the accounts, as the card has them: the same step 1, and the PIN after it the same step 2.
+            assertEquals(listOf(1 to 6, 2 to 6), listOf(at(Step.ACCOUNTS, purpose), at(Step.PIN, purpose)))
         }
     }
 
@@ -48,7 +48,7 @@ class RouteTest {
         for (purpose in listOf(Purpose.Update, Purpose.Face("taiwan-blue-magpie"))) {
             assertEquals(
                 listOf(1 to 4, 2 to 4, 3 to 4, 3 to 4, 4 to 4),
-                listOf(at(Step.READ, purpose), at(Step.PIN, purpose)) +
+                listOf(at(Step.PIN, purpose), at(Step.READ, purpose)) +
                     listOf(Step.CONFIRM, Step.PROGRESS, Step.FACES).map { at(it, purpose, throughAccounts = false, ending = Ending.FACES) },
             )
         }
@@ -58,7 +58,7 @@ class RouteTest {
     fun `a withdrawal, three screens, the last one step 5's - four when the accounts are shown`() {
         assertEquals(
             listOf(1 to 3, 2 to 3, 3 to 3, 3 to 3),
-            listOf(at(Step.READ, Purpose.Withdraw), at(Step.PIN, Purpose.Withdraw)) +
+            listOf(at(Step.PIN, Purpose.Withdraw), at(Step.READ, Purpose.Withdraw)) +
                 listOf(Step.CONFIRM, Step.PROGRESS).map { at(it, Purpose.Withdraw, throughAccounts = false, ending = Ending.CONFIRM) },
         )
         // The card has another account than the phone remembers: the accounts, one step more.
@@ -72,12 +72,12 @@ class RouteTest {
     }
 
     @Test
-    fun `the PIN after the accounts as the card has them - the steps do not go back`() {
+    fun `the PIN after the accounts as the card has them`() {
         // The third step, of as many as the accounts said; then the confirmation, the fourth.
         for (purpose in listOf(Purpose.Update, Purpose.Face("taiwan-blue-magpie"))) assertEquals(3 to 6, at(Step.PIN, purpose, thirdTap = true))
         assertEquals(3 to 4, at(Step.PIN, Purpose.Withdraw, thirdTap = true))
         assertEquals(3 to 6, at(Step.PIN, Purpose.Withdraw, declares = false, thirdTap = true))
-        for (purpose in listOf(Purpose.Get, Purpose.Switch)) assertEquals(3 to 6, at(Step.PIN, purpose, thirdTap = true))
+        for (purpose in listOf(Purpose.Get, Purpose.Switch)) assertEquals(2 to 6, at(Step.PIN, purpose, thirdTap = true))
     }
 
     @Test
@@ -136,7 +136,7 @@ class RouteTest {
     @Test
     fun `the day's limit, the length of the way that met it`() {
         assertEquals(
-            listOf(2 to 6, 2 to 6, 3 to 4, 3 to 4, 3 to 4),
+            listOf(1 to 6, 1 to 6, 3 to 4, 3 to 4, 3 to 4),
             listOf(Purpose.Get, Purpose.Switch, Purpose.Update, Purpose.Withdraw, Purpose.Face("x")).map { at(Step.ACCOUNTS, it, dailyLimit = true) },
         )
     }
@@ -196,5 +196,20 @@ class RouteTest {
         assertEquals(Ending.FACES, messages.ending(done(unchanged, null, alice)))
         assertEquals(Ending.HANG, messages.ending(done(row("first", "alice", null), null, alice)))
         assertEquals(Ending.CONFIRM, messages.ending(done(row("withdraw", "alice", "alice"), null, emptyList())))
+    }
+
+    @Test
+    fun `what the home screen says right after a card proof`() {
+        val alice = listOf("threads" to "alice")
+        val bob = listOf("threads" to "bob")
+        assertEquals(Finished.GOT, messages.finished(done(row("first", "alice", null), listOf(Recorded("threads", "first", "alice", 1)), alice)))
+        // Got again after a withdrawal, with the account it had and with another: the card has no account when it begins.
+        assertEquals(Finished.GOT, messages.finished(done(row("refresh", "alice", null), listOf(Recorded("threads", "refresh", "alice", 1)), alice)))
+        assertEquals(Finished.GOT, messages.finished(done(row("switch", "bob", null), listOf(Recorded("threads", "switch", "bob", 1)), bob)))
+        assertEquals(Finished.UPDATED, messages.finished(done(row("refresh", "alice", "alice"), listOf(Recorded("threads", "refresh", "alice", 1)), alice)))
+        assertEquals(Finished.SWITCHED, messages.finished(done(row("switch", "bob", "alice"), listOf(Recorded("threads", "switch", "bob", 1)), bob)))
+        // The answer's kinds cannot be read: as step 5 said.
+        assertEquals(Finished.UPDATED, messages.finished(done(row("refresh", "alice", "alice"), null, alice)))
+        assertEquals(null, messages.finished(done(row("withdraw", "alice", "alice"), null, emptyList())))
     }
 }

@@ -35,7 +35,7 @@ class DailyLimitTest : VectorCardProofFixture() {
     fun `at the limit when the card's state is asked - step 4 says the server's number`() {
         for (limit in listOf(1, 3, 20)) {
             val f = flow(serverWith(limit, limit), VectorCard())
-            f.readCard(events)
+            f.connect()
             val signed = f.signBoth(typed(), mapOf("threads" to "alice"), events)
             val status = signed.status
             assertEquals("$limit", listOf(true, limit), listOf(status.dailyLimit, status.recordsPerDay))
@@ -55,7 +55,7 @@ class DailyLimitTest : VectorCardProofFixture() {
             val server = serverWith(limit, limit - 1)
             server.away("POST /api/v1/records", 400, "daily_limit")
             val f = flow(server, VectorCard())
-            f.readCard(events)
+            f.connect()
             val status = f.signBoth(typed(), mapOf("threads" to "alice"), events).status
             assertEquals("$limit", listOf(false, limit), listOf(status.dailyLimit, status.recordsPerDay))
             val stop = assertThrows(Stop::class.java) { f.declare(events) }
