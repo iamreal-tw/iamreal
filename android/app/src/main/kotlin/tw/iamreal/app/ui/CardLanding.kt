@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -204,7 +205,7 @@ internal val CARD_IN_IMAGE = Rect(158f, 36f, 1042f, 594f)
 internal const val CARD_CORNER = 0.042f
 
 /**
- * The card of the server's image ([picture]), cut out at its edges: as wide as it is given, without the white the image has around it, with
+ * The card of the server's image ([picture]), cut out at its edges ([CardPlace.of]): as wide as it is given, without the white the image has around it, with
  * shadows of its own, from that of a card held above the table to that of one lying on it. Until there is an image, its
  * [account] (without the @) under the mark.
  */
@@ -220,7 +221,10 @@ internal fun CardPicture(c: Copy, account: String, picture: ImageBitmap?, frame:
         // The shadow is outside the card: not cut off while the card is not wholly seen.
         compositingStrategy = CompositingStrategy.ModulateAlpha
     }
-    if (picture != null) return Canvas(shape) { drawCard(picture, frame()) }
+    if (picture != null) {
+        val place = remember(picture) { picture.asAndroidBitmap().let { CardPlace.of(it.width, it.height, it::getPixel) } }
+        return Canvas(shape) { drawCard(picture, place, frame()) }
+    }
     Column(
         shape.background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).border(1.dp, Colours.line, RoundedCornerShape(Type.radiusPanel)).padding(20.dp),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -233,7 +237,7 @@ internal fun CardPicture(c: Copy, account: String, picture: ImageBitmap?, frame:
     }
 }
 
-private fun DrawScope.drawCard(image: ImageBitmap, frame: CardLanding.Frame) {
+private fun DrawScope.drawCard(image: ImageBitmap, place: CardPlace, frame: CardLanding.Frame) {
     val corner = size.width * CARD_CORNER
     fun shadow(opacity: Float, blur: Float, down: Float) {
         if (opacity <= 0.01f) return
@@ -249,8 +253,8 @@ private fun DrawScope.drawCard(image: ImageBitmap, frame: CardLanding.Frame) {
     clipPath(Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(corner))) }) {
         drawImage(
             image,
-            srcOffset = IntOffset(CARD_IN_IMAGE.left.roundToInt(), CARD_IN_IMAGE.top.roundToInt()),
-            srcSize = IntSize(CARD_IN_IMAGE.width.roundToInt(), CARD_IN_IMAGE.height.roundToInt()),
+            srcOffset = IntOffset(place.x, place.y),
+            srcSize = IntSize(place.width, place.height),
             dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
             filterQuality = FilterQuality.High,
         )

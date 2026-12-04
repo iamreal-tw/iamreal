@@ -91,47 +91,31 @@ private fun FacesCard(m: Model, s: FacesState) {
     val told = date?.let { Messages.cardTold(m.copy, Platforms.THREADS.name, handle, ordinal, it) } ?: handle
     // Told the same while the card's image has not come: the thumbnail and the empty place have no words.
     val spoken = Modifier.testTag("faces-card").semantics { contentDescription = told }
-    // The card of a card proof done just now is not of more than 90 days ago.
-    val stale = m.done == null && m.kept?.let { isStale(it.lastCardProof, taiwanToday()) } == true
     if (s.shown == null) {
         val thumbnail = (s.picked ?: s.face?.code)?.let { s.list?.face(it) }?.thumbnail
         LaunchedEffect(thumbnail) { thumbnail?.let { m.thumbnail(it) } }
         val png = m.thumbnails[thumbnail]
         val bitmap = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
-        if (bitmap != null) return InterimCard(bitmap, stale, spoken)
+        if (bitmap != null) return InterimCard(bitmap, spoken)
         if (s.picked != null || s.chosen) {
-            Box(Modifier.fillMaxWidth().aspectRatio(if (stale) CardPlace.IMAGE_WIDTH / CardPlace.IMAGE_HEIGHT else CARD_IN_IMAGE.width / CARD_IN_IMAGE.height).background(Colours.soft, RoundedCornerShape(8.dp)).then(spoken))
+            Box(Modifier.fillMaxWidth().aspectRatio(CARD_IN_IMAGE.width / CARD_IN_IMAGE.height).background(Colours.soft, RoundedCornerShape(8.dp)).then(spoken))
             return
         }
     }
-    // Drawn for a face picked, the image has the card as large as the day of its last card proof has it.
     val png = s.shown
     val picture = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
-    KeptCard(m.copy, account(m), picture, told, "faces-card", whole = stale)
+    KeptCard(m.copy, account(m), picture, told, "faces-card")
 }
 
 /**
- * The card while the server has not drawn it (#880): the face's [thumbnail], which has no words on it, at the [place] the
- * card has on the server's image, on white as there, so that nothing moves when that image comes. The words are the server's only.
+ * The card while the server has not drawn it (#880): the face's [thumbnail], which has no words on it, where the card is, so that
+ * nothing moves when the server's image comes. The words are the server's only.
  */
 @Composable
-private fun InterimCard(thumbnail: ImageBitmap, stale: Boolean, modifier: Modifier) {
-    if (!stale) {
-        BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(CARD_IN_IMAGE.width / CARD_IN_IMAGE.height)) {
-            Image(thumbnail, null, Modifier.fillMaxSize().clip(RoundedCornerShape(maxWidth * CARD_CORNER)), contentScale = ContentScale.FillBounds)
-        }
-        return
+private fun InterimCard(thumbnail: ImageBitmap, modifier: Modifier) =
+    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(CARD_IN_IMAGE.width / CARD_IN_IMAGE.height)) {
+        Image(thumbnail, null, Modifier.fillMaxSize().clip(RoundedCornerShape(maxWidth * CARD_CORNER)), contentScale = ContentScale.FillBounds)
     }
-    val place = CardPlace.STALE
-    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(CardPlace.IMAGE_WIDTH / CardPlace.IMAGE_HEIGHT).background(Color.White)) {
-        val pixel = maxWidth / CardPlace.IMAGE_WIDTH
-        Image(
-            thumbnail, null,
-            Modifier.offset(pixel * place.x, pixel * place.y).size(pixel * place.width, pixel * place.height).clip(RoundedCornerShape(pixel * place.radius)),
-            contentScale = ContentScale.FillBounds,
-        )
-    }
-}
 
 /**
  * The page of faces (#900, 5), and 選一張卡面 of a first island proof: the card fixed at the top, which a scroll of the list does not

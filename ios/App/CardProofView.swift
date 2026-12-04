@@ -82,7 +82,7 @@ struct ScreenView: View {
                 if landing != .rest, let place, case .kept(let kept) = screen.home {
                     GeometryReader { geometry in
                         let box = geometry[place]
-                        KeptCardPicture(image: kept.image, account: kept.card.label, name: kept.name, whole: kept.stale, landing: landing)
+                        KeptCardPicture(image: kept.image, account: kept.card.label, name: kept.name, landing: landing)
                             .frame(width: box.width, height: box.height)
                             .offset(x: box.minX, y: box.minY)
                     }
@@ -180,7 +180,7 @@ struct ScreenView: View {
                             // VoiceOver begins here as the card is put down: not every time the screen comes up.
                             .onAppear { if finished.cardLands { Task { readOut = finished.title } } }
                     }
-                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, away: landing != .rest, whole: kept.stale, perform: perform, refresh: refresh).padding(.top, kept.finished == nil ? 0 : 16)
+                    KeptCardView(image: kept.image, card: kept.card, name: kept.name, refreshName: kept.refresh, away: landing != .rest, perform: perform, refresh: refresh).padding(.top, kept.finished == nil ? 0 : 16)
                         .onAppear { land() }
                     afterCard(checked(kept))
                 }

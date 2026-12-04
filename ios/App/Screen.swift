@@ -268,8 +268,6 @@ struct FacePicker: Equatable {
     var title: String
     /// The card as the server drew it, with its face now or the one picked; none until it came.
     var image: Data?
-    /// More than three months since the last card proof: the image is shown whole (KeptCardView.whole).
-    var whole = false
     /// Until it came, or when it did not, the face's thumbnail in its place.
     var interim: InterimCard?
     /// The card as drawn with neither: the account, and the service's name over it.
@@ -307,8 +305,7 @@ struct FacePicker: Equatable {
     }
 }
 
-/// The card while the server has not drawn it: the face's thumbnail, which has no words on it, at the place the card has
-/// on the server's image, so that nothing moves when that image comes (#880). The words are the server's only.
+/// The card while the server has not drawn it: the face's thumbnail, which has no words on it, where the card is, so that nothing moves when that image comes (#880). The words are the server's only.
 struct InterimCard: Equatable {
     /// Where the card is on the server's image, in its pixels, and the radius of its corners (docs/api/card-proof.md, `face-preview`).
     struct Place: Equatable {
@@ -323,7 +320,6 @@ struct InterimCard: Equatable {
     }
 
     var thumbnail: Data
-    var place: Place
 }
 
 /// One face to pick: its thumbnail, marked when it is the one shown.

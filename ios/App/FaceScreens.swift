@@ -22,8 +22,6 @@ extension Screens {
         var picked: String?
         var preview: Data?
         var previewLost = false
-        /// The last card proof is more than 90 days ago: the card on the server's image is smaller, with a line under it.
-        var stale = false
         /// The server did not take the permit, or its time was over: the card is as it was.
         var expired = false
         /// A face pressed was not chosen for any other reason: the server's code, and the request's ID when it gave one.
@@ -57,8 +55,7 @@ extension Screens {
         return FacePicker(
             title: copy("faces.page_title"),
             image: image,
-            whole: state.stale,
-            interim: image == nil ? shown.code.flatMap { state.thumbnails[$0] }.map { InterimCard(thumbnail: $0, place: state.stale ? .stale : .recent) } : nil,
+            interim: image == nil ? shown.code.flatMap { state.thumbnails[$0] }.map { InterimCard(thumbnail: $0) } : nil,
             account: state.account,
             told: state.told,
             name: copy("common.service_name"),

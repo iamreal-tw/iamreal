@@ -44,6 +44,23 @@ internal enum class CardPlace(val x: Int, val y: Int, val width: Int, val height
     companion object {
         const val IMAGE_WIDTH = 1200f
         const val IMAGE_HEIGHT = 630f
+
+        /** The colour of the line under [STALE] (design/tokens.json, `--stale`). */
+        private const val LINE = 0x8A5A00
+
+        /**
+         * Where the card is on an image of [width] by [height] pixels, by the image itself: the one the phone keeps may be from before
+         * those 90 days were over, or the card may have had another card proof since. [STALE] has the line's colour under the card, and
+         * on both sides of it only white and its shadow, where [RECENT] has the card. `pixel`: the colour at x, y.
+         */
+        fun of(width: Int, height: Int, pixel: (Int, Int) -> Int): CardPlace {
+            if (width != IMAGE_WIDTH.toInt() || height != IMAGE_HEIGHT.toInt()) return RECENT
+            val below = STALE.y + STALE.height
+            if ((below until RECENT.y + RECENT.height).none { y -> (STALE.x until STALE.x + STALE.width).any { x -> pixel(x, y) and 0xFFFFFF == LINE } }) return RECENT
+            val sides = (RECENT.x + 8 until STALE.x step 8) + (STALE.x + STALE.width + 8 until RECENT.x + RECENT.width step 8)
+            val bare = sides.all { x -> (RECENT.y + 40 until below step 20).all { y -> pixel(x, y).let { it and 0xFF == it shr 8 and 0xFF && it and 0xFF == it shr 16 and 0xFF } } }
+            return if (bare) STALE else RECENT
+        }
     }
 }
 

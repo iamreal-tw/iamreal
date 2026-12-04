@@ -176,6 +176,18 @@ class FacesViewTest {
     }
 
     @Test
+    fun `where the card is on an image is told by the image`() {
+        val screens = File(File(System.getProperty("iamreal.copy")), "../screens")
+        val place = { name: String -> javax.imageio.ImageIO.read(File(screens, name)).let { CardPlace.of(it.width, it.height, it::getRGB) } }
+        assertEquals(CardPlace.RECENT, place("proof-og-image.png"))
+        assertEquals(CardPlace.STALE, place("proof-og-image-over.png"))
+        // A card as large as ever with that very colour at its bottom, and a white one.
+        val painted = { colour: Int -> CardPlace.of(1200, 630) { x, y -> if (x in 158 until 1042 && y in 36 until 594) colour else 0xFFFFFF } }
+        assertEquals(CardPlace.RECENT, painted(0x8A5A00))
+        assertEquals(CardPlace.RECENT, painted(0xFFFFFF))
+    }
+
+    @Test
     fun `the card has a line under it from the day after the ninetieth, as on the home screen`() {
         val day = java.time.LocalDate.parse("2026-11-06")
         assertFalse(isStale(day, day.plusDays(90)))
