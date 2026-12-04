@@ -78,7 +78,7 @@ class FaceChoiceTest {
     fun `the list asked for before is the one shown, for as long as the server lets it be kept`() {
         var now = 1_000_000L
         val lists = FaceLists(server) { now }
-        assertEquals(1, lists.get()?.row?.size)
+        assertEquals(1, lists.get()?.faces?.size)
         FaceChoice(server, { now }, "7K2Q9FM4XD", 128, null, null, null, lists).list()
         assertEquals(listOf("faces"), server.asked)
         now += FaceLists.FRESH_MS
@@ -88,7 +88,7 @@ class FaceChoiceTest {
         now += FaceLists.FRESH_MS
         assertNull(lists.get())
         server.listFails = false
-        assertEquals("not had: asked for again", 1, lists.get()?.row?.size)
+        assertEquals("not had: asked for again", 1, lists.get()?.faces?.size)
     }
 
     @Test
@@ -584,7 +584,7 @@ class FaceChoiceTest {
     fun `the list of faces, or that it could not be had`() {
         val c = choice()
         c.list()
-        assertEquals(listOf("black-bear"), c.state.list?.row?.map { it.code })
+        assertEquals(listOf("black-bear"), c.state.list?.faces?.map { it.code })
         server.listFails = true
         val d = choice()
         d.list()
