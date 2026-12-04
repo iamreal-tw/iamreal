@@ -102,13 +102,13 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
     val landing = rememberCardLanding(m)
     // The tags below are the names a test finds the fields by.
     Box(Modifier.fillMaxSize().background(Colours.bg).safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }.onPlaced { landing.within = it }) {
+        val home = m.step == Step.HOME && m.gate == null && !m.hangFromHome && !m.facesPage
         Column(Modifier.fillMaxSize().graphicsLayer { translationY = landing.frame.shake.dp.toPx() }) {
             // The settings from the home screen only (design/copy/app.md, "設定"): not while a card proof is under way.
             val settings = m.step == Step.HOME && !m.hangFromHome && !m.facesPage
             Header(r.app.say("test_site.mark"), m.copy.say("common.service_name"), if (settings) r.app.say("settings.open") else null) { r.openSettings() }
             // The page of faces, over the home screen, and 選一張卡面: its card stays at its top, so it scrolls by itself.
             val facesPage = m.step == Step.FACES || (m.facesPage && m.step == Step.HOME && m.gate == null)
-            val home = m.step == Step.HOME && m.gate == null && !m.hangFromHome && !facesPage
             // What stands above the home screen.
             val top = @Composable {
                 // Why the card proof came back to the home screen: at the very top (design/copy/card-proof.md, "1. 開始之前", app).
