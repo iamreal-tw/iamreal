@@ -1,0 +1,161 @@
+# The Android app's whole card proof flow (android/test/card-proof.ts) in an
+# emulator on GitHub's Linux runner (#911): a card that declares, comes
+# again, switches and withdraws, against a local back end, and what that back
+# end published re-verified. About 40 minutes.
+#
+# On a pull request that changes the app, the core it links, the test or
+# what starts it (ANDROID_FLOW_PATHS of worker/test/workflows.ts). It is no
+# required check, and does not run in the merge queue.
+# On main after every merge, whatever it changed: the maintainer's computer
+# reads that run's result and, with the iPhone's flow, which it runs itself,
+# writes the commit status "full-flow" that the four uploads ask for
+# (.github/full-flow/README.md). Only a run that a push to main started
+# counts there; nothing here writes a status, and this job could not.
+#
+# On main a run is never cancelled by a later one, and of those that wait
+# GitHub keeps the latest (the concurrency group): merges that follow each
+# other closely leave commits whose run is cancelled, and those have no
+# full-flow.
+#
+# The same rules as checks.yml: triggered by pull_request, never
+# pull_request_target; its token can only read; no secret; caches can only be
+# restored; ASCII only. worker/test/workflows.test.ts checks this file
+# against worker/test/workflows.ts, which has its job written out.
+#
+# The card, its certificate and the issuers' keys are made as the test starts
+# (web/test/app-backend.ts), the back end is the Worker in the local workerd
+# on the same runner, and the test turns the emulator's network off but for
+# that server's port: neither the test site nor the production site is asked
+# anything. What is kept of a run, passed or not, for 14 days (its log, the
+# emulator's, the screens and the system's log of the app) holds that card's
+# made-up name and nobody's data.
+#
+# The emulator, its system image and the platform tools are the ones
+# android-emulator.sh names, each checked against its SHA-256. The two
+# steps that may hang, the emulator's start and the flow, have limits of
+# their own, shorter than the job's: a step that takes too long fails the
+# job, while a job that does is cancelled, and a cancelled run is no result.
+name: android-flow
+
+on:
+  pull_request:
+    paths:
+      - android/**
+      - device-core/**
+      - web/circuits/**
+      - verifier/vk/**
+      - spec/vectors/**
+      - design/fonts/**
+      - design/copy/**
+      - design/motion/**
+      - design/screens/proof-og-image.png
+      - docs/api/card-proof.md
+      - .github/workflows/cache.yml
+      - .github/workflows/gradle-retry.sh
+      - web/test/app-backend.ts
+      - web/test/e2e/worker-site.ts
+      - web/test/fixtures/**
+      - .github/workflows/android-emulator.sh
+      - .github/workflows/android-flow.sh
+      - .github/workflows/android-flow.yml
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+cache-mode: read
+
+concurrency:
+  group: android-flow-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IAMREAL_BB: ${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
+  WRANGLER_SEND_METRICS: "false"
+  WRANGLER_HIDE_BANNER: "true"
+
+jobs:
+  android-flow:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - name: Install pnpm
+        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
+      - name: Install the packages
+        run: pnpm install --frozen-lockfile
+      - name: bb is the one of bb.js 6.0.0
+        run: echo "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130  $IAMREAL_BB" | sha256sum --check --strict
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry
+          key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: device-core/target/release
+          key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties', 'device-core/checks/**', 'device-core/prover/**') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: device-core/target/aarch64-linux-android
+          key: android-target-aarch64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties', 'device-core/checks/**', 'device-core/prover/**') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: device-core/target/x86_64-linux-android
+          key: android-target-x86_64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties', 'device-core/checks/**', 'device-core/prover/**') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-caches
+        with:
+          path: ~/.gradle/caches
+          key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/wrapper
+          key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
+        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
+      - name: Install libc++ (Barretenberg's static library is built with it)
+        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
+      - name: Install the Rust of rust-toolchain.toml, with the targets of Android
+        working-directory: device-core
+        run: rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Install the parts of the Android SDK that android/app/build.gradle.kts names
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Get the parameter files
+        working-directory: device-core
+        run: ./fetch-crs.sh
+      - name: Build the app of the test (build type fake)
+        working-directory: android
+        env:
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:assembleFake
+      - name: Start the emulator
+        timeout-minutes: 15
+        run: mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"
+      - name: The whole card proof flow
+        timeout-minutes: 60
+        working-directory: web
+        env:
+          ANDROID_SERIAL: emulator-5554
+          IAMREAL_SKIP_BUILD: "1"
+        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log"
+      - name: The screens and the logs the test left, beside the two logs
+        if: always()
+        run: mkdir -p "$RUNNER_TEMP/flow" && for d in android/test-output android/test-failures; do if [ -d "$d" ]; then cp -R "$d" "$RUNNER_TEMP/flow/"; fi; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-flow
+          path: ${{ runner.temp }}/flow
+          retention-days: 14

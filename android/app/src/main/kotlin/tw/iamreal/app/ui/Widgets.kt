@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -68,7 +69,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
@@ -471,33 +474,26 @@ internal fun AccountField(value: String, prefix: String, enabled: Boolean, tag: 
 }
 
 /**
- * The PIN's field. What it holds is a row of dots: each character typed
+ * The PIN's field. What it holds is a row of marks, drawn as dots: each character typed
  * goes into [pin], which the app overwrites, and never into the field's
- * text. Typing adds at the end and deleting takes from the end.
+ * text. Typing adds at the end and deleting takes from the end. [open] is
+ * asked at each change too: a key can come after the field was shut, and
+ * before it is drawn so.
  */
 @Composable
-internal fun PinInput(pin: PinField, enabled: Boolean, tag: String, modifier: Modifier = Modifier) = Field(enabled, modifier.heightIn(min = Type.buttonHeight)) {
-    val dots = DOT.toString().repeat(pin.length)
+internal fun PinInput(pin: PinField, open: () -> Boolean, tag: String, modifier: Modifier = Modifier) = Field(open(), modifier.heightIn(min = Type.buttonHeight)) {
     BasicTextField(
-        TextFieldValue(dots, TextRange(dots.length)),
-        { typed ->
-            if (typed.text.length < pin.length) {
-                repeat(pin.length - typed.text.length) { pin.removeLast() }
-            } else {
-                // What is past the characters already taken: a second key can come before the first one's dot is drawn.
-                for (i in pin.length until typed.text.length) if (typed.text[i] != DOT) pin.append(typed.text[i])
-            }
-        },
+        TextFieldValue(PinField.MARK.toString().repeat(pin.length), TextRange(pin.length)),
+        { typed -> if (open()) pin.edit(typed.text) },
         Modifier.weight(1f).testTag(tag),
-        enabled = enabled,
+        enabled = open(),
         singleLine = true,
         textStyle = TextStyle(color = Colours.ink, fontSize = 22.sp, fontFamily = Type.mono, letterSpacing = 0.3.em),
         cursorBrush = SolidColor(Colours.ink),
+        visualTransformation = { TransformedText(AnnotatedString(PinField.DOT.toString().repeat(it.length)), OffsetMapping.Identity) },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
     )
 }
-
-private const val DOT = '•'
 
 /** Where in the steps: "第 2 步，共 4 步", then a bar a step, the steps up to this one in ink. */
 @Composable

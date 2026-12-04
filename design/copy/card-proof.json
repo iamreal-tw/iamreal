@@ -111,7 +111,7 @@
     "confirm_card": "確認卡片",
     "signing": "卡片確認中，接著查這張卡片現在對應的帳號……",
     "signing_single": "卡片確認中，接著查這張卡片現在對應的 {platform} 帳號……",
-    "pin_incorrect": "PIN 碼不正確。連續輸入錯誤三次，卡片會被鎖住。",
+    "pin_incorrect": "PIN 碼不正確。累計輸入錯誤三次，卡片會被鎖住。",
     "pin_characters": "這一頁不支援含有 +、% 或非英數符號的 PIN 碼。請先到內政部憑證管理中心的網站變更 PIN 碼。"
   },
   "accounts": {
@@ -264,6 +264,10 @@
   },
   "app_before": {
     "idle": "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在手機上太久，已經回到開頭。請再感應一次卡片。",
+    "confirm_idle": "超過 5 分鐘沒有按下確認，這次已經結束，沒有公開任何東西。請重新開始。",
+    "pin_restart": "請先確認 PIN 碼，再重新開始。",
+    "pin_locked": "PIN 碼不正確，已經累計輸入錯誤三次，卡片被鎖住了。這次沒有完成，也沒有公開任何東西。",
+    "pin_unlock": "請到內政部憑證管理中心的網站解鎖。",
     "update_soon": "這一版的 app 從 {min_app_from} 起不能取得或更新島民證明。請在那之前到 {store} 更新。",
     "update": "到 {store} 更新",
     "too_old_title": "這一版需要更新",
@@ -341,13 +345,18 @@
   },
   "app_pin": {
     "stays": "PIN 碼、卡片上的姓名和憑證、卡片的簽章，都不會離開這支手機。",
+    "other_card": "不是你要用的卡片？",
+    "change_card": "換一張卡片",
+    "purpose": "感應之後，你會先看到要公開的內容；按下確認之前，不會公開任何東西。",
     "need_pin": "請輸入 PIN 碼。",
     "signed": "卡片確認好了，正在查這張卡片現在對應的帳號……",
     "signed_single": "卡片確認好了，正在查這張卡片現在對應的 {platform} 帳號……",
     "pin_format": "卡片的 PIN 碼是 6 到 10 個半形的英數字或符號。這個 PIN 碼沒有送給卡片，請再輸入一次。"
   },
   "app_accounts": {
-    "preview": "預覽"
+    "preview": "預覽",
+    "switches_later": "這張卡片還可以改幾次，會寫在確認的畫面上。",
+    "tap_again": "按下之後，要再感應一次卡片。"
   },
   "app_progress": {
     "keep_open": "請不要關閉 app，也不要切到別的 app。",

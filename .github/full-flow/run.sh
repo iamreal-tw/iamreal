@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What the schedule starts (README.md, next to this file): brings this
 # checkout to origin/main, then runs full-flow.ts on it, with the arguments
-# given (--force, --dry-run).
+# given (--force, --dry-run, --local-android).
 #
 # It does nothing while a run is going on (the process named in
 # running.pid of the log directory is alive): moving the checkout then
