@@ -536,7 +536,7 @@ describe("the script of the home page's deck of cards", () => {
 });
 
 describe("the script of the proof log page's 更多", () => {
-  test("/more.js: sent by Static Assets without the Worker, with the pages' headers; it is the file of the repository; its one request is to where 更多 goes, and it writes no HTML, keeps nothing and goes to no other page", async () => {
+  test("/more.js: sent by Static Assets without the Worker, with the pages' headers; it is the file of the repository; its one request is to where 更多 goes, the one page it opens is that one, and it writes no HTML and keeps nothing", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     await worker.seen();
     const res = await worker.fetch("/more.js");
@@ -546,7 +546,8 @@ describe("the script of the proof log page's 更多", () => {
     assert.equal(script, readFileSync(join(WORKER_DIR, "site", "more.js"), "utf8"));
     const code = script.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
     assert.deepEqual(code.match(/\bfetch\([^,]*,/g), ["fetch(link.href,"]);
-    for (const s of ["http", "XMLHttpRequest", "sendBeacon", "WebSocket", "import", "eval", "Function(", "innerHTML", "insertAdjacentHTML", "location", "history", "cookie", "localStorage", "sessionStorage", ".style"]) assert.ok(!code.includes(s), `more.js has ${s}`);
+    assert.deepEqual(code.match(/\blocation\b[^;]*/g), ["location.assign(link.href)"]);
+    for (const s of ["http", "XMLHttpRequest", "sendBeacon", "WebSocket", "import", "eval", "Function(", "innerHTML", "insertAdjacentHTML", "history", "cookie", "localStorage", "sessionStorage", ".style"]) assert.ok(!code.includes(s), `more.js has ${s}`);
     assert.doesNotMatch(script, /[^\x00-\x7f]/, "ASCII only: Static Assets sends no charset on Cloudflare");
     for (const method of ["POST", "PUT", "DELETE"]) assert.equal((await worker.fetch("/more.js", { method })).status, 405, `${method} /more.js`);
     assert.deepEqual(await worker.seen(), [], "the Worker's code ran for none of these requests");

@@ -12,6 +12,8 @@
 "use strict";
 (() => {
   const WAIT_MS = 20000;
+  /** How long a new row opens nothing: it is where the button was, and the second of two presses in a row is on it. */
+  const STILL_MS = 500;
   const link = document.querySelector(".log .more a");
   const list = document.querySelector(".log .rows");
   const said = document.querySelector(".log .said");
@@ -28,15 +30,23 @@
     const timer = setTimeout(() => stop.abort(), WAIT_MS);
     try {
       const res = await fetch(link.href, { redirect: "error", signal: stop.signal });
+      // Cloudflare's challenge in place of the page: only a page opened can pass it, so the link is followed.
+      if (res.headers.get("cf-mitigated") === "challenge") location.assign(link.href);
       if (!res.ok) throw new Error(`status ${res.status}`);
       const page = new DOMParser().parseFromString(await res.text(), "text/html");
       const rows = page.querySelector(".log .rows");
-      if (rows === null) throw new Error("no list");
+      // No row at all: the proof log was cleared since this page was opened.
+      if (rows === null || rows.children.length === 0) throw new Error("no rows");
       return { rows: Array.from(rows.children), more: page.querySelector(".log .more a") };
     } finally {
       clearTimeout(timer);
     }
   };
+
+  let added = -Infinity;
+  list.addEventListener("click", (e) => {
+    if (performance.now() - added < STILL_MS) e.preventDefault();
+  });
 
   let waiting = false;
   link.addEventListener("click", async (e) => {
@@ -61,10 +71,11 @@
       return;
     }
     list.append(...got.rows);
+    added = performance.now();
     // On to the first new row, unless the visitor went somewhere else meanwhile. Safari does not focus a link that is pressed.
     const at = document.activeElement;
-    const first = got.rows.length === 0 ? null : got.rows[0].querySelector("a");
-    if (first !== null && (at === link || at === document.body)) first.focus({ preventScroll: true });
+    const first = got.rows[0].querySelector("a");
+    if (at === link || at === document.body) first.focus({ preventScroll: true });
     say(link.dataset.added.replace("{n}", String(got.rows.length)), false);
     if (got.more === null) link.parentElement.remove();
     else link.setAttribute("href", got.more.getAttribute("href"));

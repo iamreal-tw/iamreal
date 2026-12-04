@@ -701,6 +701,11 @@ body.proof_log .none {
 }
 
 /* On a page that starts before a record, above the list: back to the latest. */
+/* The rows more.js adds go in above the button: a browser that keeps the button where it is on the screen would move the page by all of them. */
+body.proof_log {
+  overflow-anchor: none;
+}
+
 body.proof_log .latest {
   margin: 0 0 12px;
 }

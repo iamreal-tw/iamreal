@@ -15,6 +15,9 @@
 //    (the browser kept the page: its back-forward cache).
 // 4. Without the script (blocked): 更多 goes to the list of the next page, not
 //    to its top, and 回到最新的 there goes back to the latest.
+// 5. In a window too short for the button and a row, the page does not move
+//    either; and the second of two presses in a row, which comes when a new
+//    row is where the button was, opens nothing.
 //
 //   node --experimental-strip-types test/worker-proof-log.ts   (part of pnpm test:worker)
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -121,7 +124,7 @@ try {
   check(now.more === null && now.said === ADDED.replace("50", "20"), "after the last one the button is gone, and 20 were added", now.said);
   check(now.focused === all[100] && Math.abs(now.y - y) <= 1, "the focus on the first of them, and the page where it was");
   check(asked().length === 2, "each time one request, for what 更多 links to", asked().join());
-  await sleep(300);
+  await sleep(700); // Long enough for a row to open when it is pressed (below), too.
   check(counted === 1 && opened() === counted, "the page was counted as opened once", `${opened()} counts`);
 
   // 3. A row opened, and back ----------------------------------------------------------------------------------------
@@ -135,6 +138,28 @@ try {
   await sleep(300);
   now = await seen(page);
   check((await page.eval<boolean>(`window.kept === true`)) && now.hrefs.length === RECORDS && Math.abs(now.y - y) <= 1, "a row opened, and back: the rows listed and the place are still there", `${now.hrefs.length} rows, ${y} to ${now.y}, kept: ${await page.eval(`String(window.kept)`)}`);
+
+  // 5. A short window, and two presses in a row ----------------------------------------------------------------------
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 1, mobile: false });
+  await page.goto(at("/proof-log"));
+  // The button at the top of the window, no row to be seen: what a browser keeps in its place by itself is then below the new rows.
+  const spot = await page.eval<{ x: number; y: number; scroll: number }>(`(() => {
+    const more = document.querySelector(${JSON.stringify(MORE)});
+    more.scrollIntoView({ block: "start" });
+    const r = more.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, scroll: scrollY };
+  })()`);
+  const press = async (): Promise<void> => {
+    for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x: spot.x, y: spot.y, button: "left", clickCount: 1 });
+  };
+  await press();
+  await listed(100);
+  const under = await page.eval<boolean>(`document.elementFromPoint(${spot.x}, ${spot.y})?.closest(".log .rows a") !== null`);
+  await press();
+  await sleep(700);
+  check(under && (await page.eval<string>(`location.pathname`)) === "/proof-log", "pressed twice in a row: the second press, now on a new row, opens nothing", `on a row: ${under}`);
+  now = await seen(page);
+  check(Math.abs(now.y - spot.scroll) <= 1 && now.focused === now.hrefs[50], "a short window with no row to be seen: the page does not move either", `${spot.scroll} to ${now.y}`);
 
   // 2. Waiting, and failing ------------------------------------------------------------------------------------------
   await width(1280);
@@ -178,11 +203,23 @@ try {
   await page.send("Fetch.fulfillRequest", { requestId: id, responseCode: 429, responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }], body: Buffer.from("<ol></ol>").toString("base64") });
   await page.waitFor(`document.querySelector(".log .said.failed") !== null`, "the failure", 10_000);
   check((await seen(page)).hrefs.length === 50, "an answer that is not 200: the page says so too");
+  // The proof log was cleared meanwhile (the test site's is, now and then): the page asked for has no row.
+  await page.click(MORE);
+  await page.send("Fetch.fulfillRequest", { requestId: await hold(), responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }], body: Buffer.from('<section class="log"><ol class="rows"></ol></section>').toString("base64") });
+  await page.waitFor(`document.querySelector(".log .said.failed") !== null`, "the failure", 10_000);
+  check((await seen(page)).more === "更多", "an answer with no row: the page says so, and the button stays");
   await page.click(MORE);
   await page.send("Fetch.continueRequest", { requestId: await hold() });
   await listed(100);
   now = await seen(page);
-  check(now.said === ADDED && !now.saidSeen && asked().length === before + 3, "pressed again: the next 50 are listed, and nothing says it failed");
+  check(now.said === ADDED && !now.saidSeen && asked().length === before + 4, "pressed again: the next 50 are listed, and nothing says it failed");
+  // Cloudflare's challenge in its place (worker/README.md): only a page opened can pass it, so the link is followed.
+  await page.goto(at("/proof-log"));
+  await page.click(MORE);
+  await page.send("Fetch.fulfillRequest", { requestId: await hold(), responseCode: 403, responseHeaders: [{ name: "Content-Type", value: "text/html; charset=utf-8" }, { name: "cf-mitigated", value: "challenge" }], body: "" });
+  const followed = await Promise.race([hold().then(async (requestId) => (await page.send("Fetch.continueRequest", { requestId }), true)), sleep(5_000).then(() => false)]).catch(() => false);
+  if (followed) await page.waitFor(`location.search !== "" && location.hash === "#list" && document.readyState === "complete"`, "the next page");
+  check(followed, "a challenge of Cloudflare's: the next page is opened instead, where the visitor can pass it");
   off();
   await page.send("Fetch.disable");
 

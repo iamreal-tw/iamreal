@@ -585,6 +585,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
   - `site/count.js` 由 `scripts/site-files.ts` 寫出，提交進版控：`protocol/src/families.ts`（去掉型別），`protocol/src/counts.ts` 的三個值（造訪編號的鍵名 `VISIT_ID_KEY`、編號的格式 `COUNT_ID`、來源的格式 `SOURCE`），再接 `count/visitor.js`。`test/count-script.test.ts` 檢查版控裡的那一份就是這樣寫出來的，並在假的頁面裡跑它，看送出的每一筆都是表上收的；在真的瀏覽器裡對本機的 Worker 跑一次是 `web/test/worker-card-proof.ts`
 - **「更多」接著往下列**（`design/copy/proof-log-page.md`「更多」，[#1027](https://github.com/iamreal-tw/iamreal/issues/1027)）：「所有島民證明」頁的 `/more.js` 抓「更多」連到的那一頁（`/proof-log?after=<seq>`），把清單裡的列接到下面。沒有另外的介面：有沒有程式，列的都是同一頁
   - 抓回來的頁面只拿來讀（`DOMParser`），裡面的程式不跑，所以使用統計不多算一次打開頁面。這個請求算進照 IP 的「頁面」那一類，和換頁一樣
+  - 新的列接上去之後半秒內，按清單裡的列沒有作用：第一筆新的就在按鈕原本的位置，連按兩次的第二下會打開它
   - 沒有程式時，「更多」和那一頁的「回到最新的」都是連結，停在清單（`#list`）
   - 點進一張再按上一頁：瀏覽器把整頁留著（back-forward cache）時，列出來的和位置都還在。瀏覽器沒有留著時（例如記憶體不夠、離開太久），重新打開的是最新的 50 筆；列過幾次不存在網址或裝置上
 - **頁面的請求不進連線紀錄**（[連線紀錄](#連線紀錄)只記送出一筆的請求），回答了就不寫任何東西；例外是首頁和 `/why` 讀不到卡面的清單時寫的一行（[首頁和 `/why` 的示意圖](#首頁和-why-的示意圖)），和限流的綁定出錯時寫的一行（[限流](#限流)）。後端自己出錯時回 `500`（純文字），寫一行：`{event: "internal_error", page, where, error}`，`page` 是哪一種頁面（`home`、`card`、`card_image`、`face_picture`、`face_thumbnail`、`face_small`、`account`、`proof_log`、`hang`、`faq`、`verify`、`check`、`prepare`、`privacy`、`developers`、`why`、`how`、`feedback`、`llms_txt`、`none`），不含短編號、帳號和網址的任何部分。檔案的請求不跑 Worker，後端的程式對它們什麼都不寫。
@@ -1682,7 +1683,7 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
   (http.host in {"test.iamreal.tw"} and (http.request.uri.path in {"/" "/proof-log"} or starts_with(http.request.uri.path, "/p/") or starts_with(http.request.uri.path, "/threads/")))
   ```
 - 自訂規則可以比對主機名稱，所以只套測試網站。**正式上線時把 `iamreal.tw` 加進 `http.host` 的集合**
-- **不套**在 `/api/`、`/proof` 和它底下的檔、資料網域（`data.iamreal.tw`、`test-data.iamreal.tw`）：挑戰頁回的是一整頁 HTML，頁面裡的 `fetch()` 會直接失敗，過卡和獨立驗證的工具都會壞（ADR-0026「緊急時的挑戰頁」）
+- **不套**在 `/api/`、`/proof` 和它底下的檔、資料網域（`data.iamreal.tw`、`test-data.iamreal.tw`）：挑戰頁回的是一整頁 HTML，頁面裡的 `fetch()` 會直接失敗，過卡和獨立驗證的工具都會壞（ADR-0026「緊急時的挑戰頁」）。`/proof-log` 照套：「更多」的 `fetch()` 拿到挑戰頁時（回應帶 `cf-mitigated: challenge`），`/more.js` 改成打開連結，訪客在那一頁通過挑戰
 - 不用整站的 I'm Under Attack 模式
 - 什麼時候打開：限流和總量上限都開著，頁面還是撐不住
 - 打開、關掉：規則的編輯頁的 Status，存檔後約十幾秒生效（和上一條一樣，列表上的開關可能看不到；原本寫的是「規則列表上把那一條打開。關掉：同一個開關」）。事後公告開了多久
