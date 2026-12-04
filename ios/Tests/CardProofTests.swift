@@ -404,8 +404,8 @@ final class CardProofTests: XCTestCase {
         model.perform(.stopDemo)
         XCTAssertEqual(demonstration(on: model.screen)?.control.label, "再看一次")
 
-        // When it opened, and by the start, whose first request had the mark of one (docs/api/card-proof.md, `config`).
-        XCTAssertEqual(asked.configRequests, 2, "the app asked for config when it opened, and the start asked again")
+        // When it opened; then the start's, which has the mark of one, and whose answer is the card proof's (docs/api/card-proof.md, `config`).
+        XCTAssertEqual(asked.configRequests, 1, "the app asked for config when it opened, and not again without the mark")
         XCTAssertEqual(asked.startRequests, 1, "取得我的島民證明 asked for config with the mark of a start, once")
         XCTAssertEqual(asked.asked["challenges"], 1, "one challenge")
         // The card was tapped once and signed twice, its state was asked for once and one record sent; nothing is held any more.
@@ -1173,6 +1173,32 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(model.holdsPIN)
     }
 
+    /// Midnight between the start and the tap: the start's challenge is of the day before, so one of the new day is asked for
+    /// before the card is, and the card signs that one.
+    func testMidnightBetweenTheStartAndTheTapAsksForAChallengeOfTheNewDay() async throws {
+        // 23:59 in Taiwan, the day before the last.
+        let (day, taiwan) = (24.0 * 3600, 8.0 * 3600)
+        let lastDay = backend.start.addingTimeInterval(2 * day).timeIntervalSince1970 + taiwan
+        now = Date(timeIntervalSince1970: (lastDay / day).rounded(.down) * day - taiwan - 60)
+        try await backend.setClock(now)
+        let model = makeModel()
+        try await toPIN(model)
+        try await toRead(model)
+        XCTAssertEqual(asked.asked["challenges"], 1, "the start's")
+        let before = CardProofFlow.dateInTaiwan(now)
+        // Well under the 3 minutes the start's challenge is held for.
+        pass(2 * 60)
+        try await backend.setClock(now)
+        XCTAssertNotEqual(CardProofFlow.dateInTaiwan(now), before)
+        try await press("感應卡片", in: model)
+        XCTAssertEqual(model.screen.step, .confirm, "\(model.screen.texts)")
+        XCTAssertEqual(asked.asked["challenges"], 2, "one of the new day")
+        XCTAssertEqual(card.taps, 1)
+        XCTAssertTrue(model.screen.texts.contains { $0.hasPrefix(CardProofFlow.dateInTaiwan(now)) }, "\(model.screen.texts)")
+        try await press("取消", in: model)
+        XCTAssertEqual(asked.submitted, [])
+    }
+
     // The PIN ---------------------------------------------------------------------
 
     /// 取消 of the confirmation: the signatures are dropped, and no record is sent.
@@ -1227,7 +1253,7 @@ final class CardProofTests: XCTestCase {
             state["platforms"] = platforms
             return try JSONSerialization.data(withJSONObject: state)
         }
-        await flow.connect()
+        flow.connect()
         let signed = try await flow.signBoth(pin: PIN(backend.pin), entries: ["threads": "alice"]) { _ in }
         XCTAssertEqual(signed.consequence?.accounts.map { "\($0.platform):\($0.username)" }.sorted(), ["elsewhere:alice.e", "threads:alice"])
         XCTAssertFalse(signed.sameList)
@@ -2808,8 +2834,8 @@ final class CardProofTests: XCTestCase {
     /// (docs/api/card-proof.md, "Rules for every endpoint"; ADR-0026): the
     /// config step 1 asks as the app comes back changes nothing; the start
     /// (`config?start`) turned away keeps step 1, which says so above
-    /// the button, and no PIN is asked for; the config the start asks again
-    /// turned away, the card proof goes on with the start's; the
+    /// the button, and no PIN is asked for; the start
+    /// answered, no other config is asked for; the
     /// challenge turned away, no tap is made; the card's state turned away,
     /// 再試一次 asks again without a tap.
     private func tooManyToTheList(_ model: CardProofModel) async throws {
@@ -2839,19 +2865,16 @@ final class CardProofTests: XCTestCase {
             if failure == CountingBackend.busy { await Snapshot.save(model, as: "1-busy") }
         }
 
-        // The start goes through; the config it asks again (asked as it begins, and once more if that one
-        // has failed by then) is turned away, and it goes on all the same, with the start's. The challenge it
-        // asks for is turned away too: that is no stop, and the tap asks for its own (#553).
-        asked.turnAway["config"] = [CountingBackend.rateLimited, CountingBackend.rateLimited]
+        // The start goes through, with no other config. The challenge it
+        // asks for is turned away: that is no stop, and the tap asks for its own (#553).
         asked.turnAway["challenges"] = [CountingBackend.busy]
         let plain = asked.asked["config", default: 0]
         try await press("取得我的島民證明", in: model)
         XCTAssertEqual(model.screen.step, .accounts, "with the start's config")
         XCTAssertFalse(model.screen.texts.contains(say("before.busy")))
-        let turned = 2 - (asked.turnAway["config"]?.count ?? 0)
-        XCTAssertEqual(asked.asked["config", default: 0] - plain, turned, "every config the start asked was turned away (\(turned))")
-        XCTAssertGreaterThan(turned, 0)
-        asked.turnAway["config"] = []
+        XCTAssertEqual(asked.asked["config", default: 0], plain, "the start's config is the card proof's")
+        // Asked for while the first screen comes up.
+        for _ in 0..<500 where asked.turnAway["challenges"] != [] { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertEqual(asked.turnAway["challenges"], [], "the start asked for a challenge, and it was turned away")
         model.type("bob", on: "threads")
         try await press("下一步", in: model)

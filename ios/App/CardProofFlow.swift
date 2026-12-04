@@ -473,11 +473,32 @@ final class CardProofFlow {
 
     // Before the first screen ------------------------------------------------------
 
-    /// What is asked of the server before the first screen: a challenge, to
-    /// be signed if the tap comes soon enough. None is no failure.
-    func connect() async {
-        guard phase == .start, held == nil else { return }
-        let asked = await askEarly()
+    /// The challenge asked for as the first screen comes up, which only signBoth() waits for.
+    private var asking: Task<Held?, Never>?
+
+    /// What is asked of the server as the first screen comes up: a challenge, to
+    /// be signed if the tap comes soon enough. Asked for before the CRL's
+    /// index is (#553): the server accepts the root of the second newest CRL only for a challenge
+    /// issued before it learned of the newest, or at most 2 minutes after
+    /// (spec/revocation-tree.md, "Who checks what"). A challenge asked for
+    /// before the phone read the index is that, whenever the list changes
+    /// after. Any failure leaves none: signBoth() asks then, as it would
+    /// have. The core checks it when it is used, before the tap.
+    func connect() {
+        guard phase == .start, held == nil, asking == nil else { return }
+        let (askedAt, backend) = (deps.clock(), deps.backend)
+        let day = Self.dateInTaiwan(askedAt)
+        asking = Task {
+            guard let challenge = try? await backend.challenge() else { return nil }
+            return Held(challenge: challenge, askedAt: askedAt, day: day)
+        }
+    }
+
+    /// The challenge connect() asked for, once its answer is there.
+    private func takeAsked() async {
+        guard let asking else { return }
+        let asked = await asking.value
+        self.asking = nil
         if phase == .start { held = asked }
     }
 
@@ -490,20 +511,6 @@ final class CardProofFlow {
     /// proof is made, of the 10 the server takes it for (spec/challenge.md):
     /// about 1 is left for the proof and the submission. As on Android.
     static let heldChallengeSeconds: TimeInterval = 3 * 60
-
-    /// A challenge, asked for before the CRL's index is (#553): the server
-    /// accepts the root of the second newest CRL only for a challenge
-    /// issued before it learned of the newest, or at most 2 minutes after
-    /// (spec/revocation-tree.md, "Who checks what"). A challenge asked for
-    /// before the phone read the index is that, whenever the list changes
-    /// after. Any failure leaves none: signBoth() asks then, as it would
-    /// have. The core checks it when it is used, before the tap.
-    private func askEarly() async -> Held? {
-        let askedAt = deps.clock()
-        let day = Self.dateInTaiwan(askedAt)
-        guard let challenge = try? await deps.backend.challenge() else { return nil }
-        return Held(challenge: challenge, askedAt: askedAt, day: day)
-    }
 
     /// The challenge asked for already, if it was asked for less than
     /// heldChallengeSeconds ago and today is the date in Taiwan it was
@@ -595,6 +602,8 @@ final class CardProofFlow {
         // From now on whatever ends the flow clears it, also while this waits for the network.
         hold(pin)
         let list = Self.list(of: entries)
+        await takeAsked()
+        try live()
         let (scope, code, challenge): (Data, Data, String)
         do {
             if let kept = usableHeld() {

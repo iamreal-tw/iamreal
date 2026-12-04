@@ -583,7 +583,10 @@ takes another card proof.
   client asks for `config` (when a page opens, while a card is read) it
   does so without the mark, and only the per-network limit applies; a
   `429` or a `503` then does not stop a card proof, which goes on with
-  the `config` it already has.
+  the `config` it already has. The apps go on with the start's answer;
+  they ask again, without the mark, only when the start had no answer they
+  can use, or for a card proof that does not begin at the home screen
+  (重新輸入 PIN 碼). The web page asks again while the card is read.
 - Response `200`:
 
   ```

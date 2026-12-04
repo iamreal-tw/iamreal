@@ -90,9 +90,9 @@
 //    (429 rate_limited or 503 busy, Retry-After). The config of the home screen that
 //    has no mark turned away: the home screen goes on as it was. The start
 //    (config?start) turned away, busy then rate limited: the home screen stays and
-//    says so above its button, and the app does not wait for a card. The config
-//    the start asks again, without the mark, turned away: the card proof goes
-//    on all the same. Then the challenge (before the tap), the card's
+//    says so above its button, and the app does not wait for a card. The start
+//    answered: the card proof goes on with that config, and asks for no
+//    other. Then the challenge (before the tap), the card's
 //    state (after it) and the submission (after the confirmation) turned away:
 //    the same request is sent again, and the card is
 //    held to the phone no more than in any card proof.
@@ -261,6 +261,8 @@ async function setClocks(time: Date): Promise<void> {
 /** The taps the app is waiting for, and the cards the test holds out. */
 const waitingTaps: ServerResponse[] = [];
 let taps = 0;
+/** How many configs without the mark were asked for before the start that goes through (turnedAwayAtStart). */
+let configsBeforeStart = 0;
 /** How many times a card was handed a PIN (src/fake/…/FakeCard.kt tells). */
 let pinsHanded = 0;
 /** The requests for a challenge that came (`POST /api/v1/challenges`), and whether the next one gets no answer: its connection is closed with the request read (issue #404). */
@@ -3990,14 +3992,14 @@ async function turnedAwayAtStart(): Promise<void> {
       await designShot("card-proof-app-1-busy-phone.png");
     }
   }
-  // The start goes through below; the config it asks again, without the mark, is turned away: the card proof goes on.
-  away("GET /api/v1/config", 429, "rate_limited");
+  // The start goes through below, with no other config.
+  configsBeforeStart = asked.get("GET /api/v1/config") ?? 0;
 }
 
 /** 感應卡片: the card signed, its state turned away; 再試一次 asks again, the card not held to the phone again, and on to `next`. `at`: the step written above. */
 async function turnedAwayAtCardState(at: string, next: string): Promise<void> {
   console.log("too many people: the card's state");
-  check((turnAway.get("GET /api/v1/config") ?? []).length === 0, "the start's second config was turned away, and the card proof went on all the same");
+  check((asked.get("GET /api/v1/config") ?? 0) === configsBeforeStart, "the start's config is the card proof's: no other was asked for");
   await waitText(say("stops.too_many"), "感應卡片: the card's state turned away", 60_000);
   const s = wholeScreen();
   shows(s, "感應卡片, the card's state turned away,", [at, say("stops.too_many"), say("progress.retry"), say("common.back")]);

@@ -524,7 +524,7 @@ final class CardProofModel: ObservableObject {
                 notStarted()
                 return
             }
-            // Only what a card proof can start from is one to fall back on: the reading asks again in any case.
+            // Only what a card proof can start from: without it, it is asked for again.
             startConfig = (try? CardProofFlow(deps.flow, config: answer)) != nil ? answer : nil
             version = deps.minApp(answer, deps.flow.clock())
             if version.stops {
@@ -535,8 +535,13 @@ final class CardProofModel: ObservableObject {
         } else {
             startConfig = nil
         }
-        // Asked again without the mark, for the card proof itself.
-        askConfigAgain()
+        // The card proof's, just answered. With none, asked for again without the mark.
+        if let startConfig {
+            config = startConfig
+            configuring = nil
+        } else {
+            askConfigAgain()
+        }
         let flow: CardProofFlow
         do {
             flow = try await connect()
@@ -601,7 +606,8 @@ final class CardProofModel: ObservableObject {
             // Step 1 says so from now on.
             paused = CardProofFlow.paused(config) == true
             let flow = try CardProofFlow(deps.flow, config: config, attempt: attempt)
-            await flow.connect()
+            // A challenge, which the first screen does not wait for.
+            flow.connect()
             return flow
         } catch let stop as CardProofFlow.Stop {
             if let reason = Counts.reason(of: stop) { attempt?.stop(reason) }
