@@ -3000,6 +3000,7 @@ await tryStep("the answer to the submission lost, the record appended: 再試一
   await page.clickButton(A.refresh);
   await waitConfirm();
   const before = await recordCount();
+  previewsAtSubmission = previewsInAll();
   const states = cardStateCount();
   // The first submission reaches the server; its answer is dropped on the way back.
   let dropped = false;
