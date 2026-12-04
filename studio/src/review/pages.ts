@@ -96,7 +96,7 @@ ${account(a)}
     host,
     "設計師",
     html`<p>${accounts.approved.length === 0 ? "現在沒有已核准的設計師。" : `已核准的設計師：${accounts.approved.length} 位。`}已停用的帳號：${accounts.disabled} 個。</p>
-<p class="note">停用之後，帳號的 Email、署名、連結和設計師編號會刪除，只保留 Email 的雜湊和停用的時間：同一個 Email 無法登入，也無法再註冊。停用之後無法恢復。已經上架的卡面在公開的卡面清單中仍帶著這個設計師編號。</p>
+<p class="note">停用之後，帳號的 Email、署名、連結、設計師編號和還沒上架的作品會刪除，只保留 Email 的雜湊和停用的時間：同一個 Email 無法登入，也無法再註冊。停用之後無法恢復。已經上架的卡面在公開的卡面清單中仍帶著這個設計師編號。</p>
 ${items.length === 0 ? html`` : html`<ul class="accounts">
 ${items}
 </ul>`}`,

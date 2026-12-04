@@ -36,6 +36,9 @@ export interface Stored {
   readonly sends: Record<string, unknown>[];
   readonly disabled: Record<string, unknown>[];
   readonly kept: Record<string, unknown>[];
+  readonly works: Record<string, unknown>[];
+  /** Each part's `bytes` as base64. */
+  readonly pictures: Record<string, unknown>[];
 }
 
 /** The bindings of the per-IP limits (wrangler.jsonc, "ratelimits"). */
@@ -69,6 +72,8 @@ export interface TestStudio {
   stored(): Promise<Stored>;
   /** Makes the accounts what an object made before designer numbers kept, then numbers them as that object does when it starts (src/accounts.ts, `numberAccounts`). */
   beforeDesigners(): Promise<void>;
+  /** Adds works of nobody's until the accounts' object keeps `n` in all. */
+  fillWorks(n: number): Promise<void>;
   /** Deletes everything the accounts' object keeps. */
   empty(): Promise<void>;
   logLines(): string[];
@@ -135,6 +140,9 @@ export async function startStudio(options: StartOptions = {}): Promise<TestStudi
     stored: async () => (await (await door("stored", {}, 200)).json()) as Stored,
     async beforeDesigners() {
       await door("before-designers", { method: "POST" }, 204);
+    },
+    async fillWorks(n) {
+      await door("fill-works", { method: "POST", body: String(n) }, 204);
     },
     async empty() {
       await door("empty", { method: "POST" }, 204);

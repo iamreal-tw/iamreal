@@ -18,7 +18,9 @@
 // - Doors to the accounts' object, for what no request can do:
 //   `POST /__test/sweep` runs its sweep at the clock's time, as its daily
 //   alarm does; `GET /__test/stored` answers every row it keeps, for the
-//   tests of what is stored; `POST /__test/empty` deletes them all;
+//   tests of what is stored (the bytes of a picture as base64);
+//   `POST /__test/fill-works` with a number adds works of nobody's until
+//   there are that many; `POST /__test/empty` deletes everything;
 //   `POST /__test/before-designers` makes the accounts what they were in an
 //   object made before designer numbers (#919), then does what the object
 //   does to those when it starts.
@@ -38,12 +40,24 @@ const mail = {
   },
 };
 
-const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept"] as const;
+const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept", "works", "pictures"] as const;
+
+const base64 = (bytes: ArrayBuffer): string => {
+  let text = "";
+  for (const b of new Uint8Array(bytes)) text += String.fromCharCode(b);
+  return btoa(text);
+};
 
 /** The deployed object with the tests' doors. */
 export class Accounts extends DeployedAccounts {
   stored(): Record<string, unknown[]> {
-    return Object.fromEntries(TABLES.map((t) => [t, this.ctx.storage.sql.exec(`SELECT * FROM ${t}`).toArray()]));
+    return Object.fromEntries(TABLES.map((t) => [t, this.ctx.storage.sql.exec(`SELECT * FROM ${t}`).toArray().map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof ArrayBuffer ? base64(v) : v])))]));
+  }
+
+  /** Works of other designers, without pictures, until the object keeps `n` in all. */
+  fillWorks(n: number): void {
+    const sql = this.ctx.storage.sql;
+    for (let i = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM works").one().n; i < n; i++) sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, revision) VALUES (?, 'ds-00000000', 0, '', 'light', 1, '[]', '[]', 1)", `fill-${i}`);
   }
 
   beforeDesigners(): void {
@@ -98,6 +112,10 @@ export default {
       if (route === "GET /__test/stored") return Response.json(await accounts.stored());
       if (route === "POST /__test/before-designers") {
         await accounts.beforeDesigners();
+        return done();
+      }
+      if (route === "POST /__test/fill-works") {
+        await accounts.fillWorks(Number(await request.text()));
         return done();
       }
       if (route === "POST /__test/empty") {

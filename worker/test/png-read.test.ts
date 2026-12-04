@@ -3,6 +3,7 @@
 // everything a face is not taken as is refused by name.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { deflateSync } from "node:zlib";
 import { PngRefused, pngSize, readPng } from "../src/png-read.ts";
 import { Canvas, circle, png } from "../src/raster.ts";
 import { encodePng, textChunk } from "./face-pictures.ts";
@@ -39,6 +40,16 @@ test("rows of each of the five filters, RGB and RGB with alpha, come out as they
     const want = Buffer.concat(written.map((row) => Buffer.from(channels === 3 ? row : row.filter((_, i) => i % 4 !== 3))));
     assert.ok(Buffer.from(read.rgb).equals(want), `${channels} samples a pixel`);
   }
+});
+
+test("the data may be in any number of chunks, empty ones too", async () => {
+  const one = await readPng(encodePng({ width: 4, height: 3, colourType: 2, rows: rows(4, 3, 3) }), 4, 3);
+  const bytes = encodePng({ width: 4, height: 3, colourType: 2, rows: rows(4, 3, 3), idat: (data) => [new Uint8Array(), ...[...data].flatMap((b) => [Uint8Array.of(b), new Uint8Array()])] });
+  assert.deepEqual((await readPng(bytes, 4, 3)).rgb, one.rgb);
+});
+
+test("data that inflates to far more than the picture is damaged (inflate.test.ts has what it takes)", async () => {
+  assert.equal(await refusal(encodePng({ width: 4, height: 3, colourType: 2, rows: rows(4, 3, 3), idat: () => [deflateSync(Buffer.alloc(64 * 1024 * 1024))] }), 4, 3), "damaged");
 });
 
 test("what a face is not taken as is refused, each by its name", async () => {
