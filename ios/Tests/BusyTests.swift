@@ -111,6 +111,7 @@ final class BusyTests: XCTestCase {
     // The start, and the tap --------------------------------------------------------------
 
     /// `config` with the mark answered or turned away as the test says, and without it as `plain` says; the CRL never comes.
+    @MainActor
     private final class BusyBackend: Backend {
         var start: BackendFailure?
         var plain: BackendFailure?
@@ -221,6 +222,7 @@ final class BusyTests: XCTestCase {
     }
 
     /// As BusyBackend, with challenges dated today: the tap comes.
+    @MainActor
     private final class ChallengedBackend: Backend {
         let busy = BusyBackend()
         var turnAway: BackendFailure?

@@ -22,6 +22,7 @@ final class PausedTests: XCTestCase {
     }
 
     /// The back end: `config` as `paused` says, counted; `challenges` and `records` answer `paused`.
+    @MainActor
     private final class PausedBackend: Backend {
         var paused: Bool
         /// The start's config (`?start`) has no answer.
