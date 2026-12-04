@@ -12,6 +12,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -39,8 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -50,6 +55,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -64,6 +70,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -288,7 +295,12 @@ private fun Scaled(width: Dp, modifier: Modifier = Modifier, content: @Composabl
 @Composable
 private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, top: @Composable () -> Unit) {
     val a = r.app
-    val view = homeView(a, m.copy, kept, taiwanToday(), r.home, m.site, paused = m.paused)
+    val view = homeView(a, m.copy, kept, taiwanToday(), r.home, m.site, paused = m.paused, finished = m.finished)
+    // Right after a card proof a screen reader begins at the headline, as the card is put down: not every time the screen comes up.
+    val headline = remember { FocusRequester() }
+    val comesUp = remember { m.cardLands }
+    LaunchedEffect(Unit) { if (comesUp && view.finishedTitle != null) headline.requestFocus() }
+    val landing = rememberCardLanding(m.cardLands) { m.cardLanded() }
     val act = { action: HomeAction ->
         when (action) {
             HomeAction.SHARE -> {
@@ -306,7 +318,8 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
             verticalArrangement = Arrangement.spacedBy(HOME_GAP),
         ) {
             top()
-            KeptCard(m.copy, kept.account, m.keptImage, view.cardTold, "home-card") { outside.open(view.page) }
+            view.finishedTitle?.let { Title(it, Modifier.focusRequester(headline).focusable().semantics { heading() }.testTag("home-finished")) }
+            KeptCard(m.copy, kept.account, m.keptImage, view.cardTold, "home-card", landing) { outside.open(view.page) }
             BasicText(
                 view.checked,
                 Modifier.testTag("home-checked"),
@@ -319,6 +332,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, kept: KeptProof, 
             // As above the introduction's button (card-proof.md, step 1): card proofs stopped, or too many people now; 更新島民證明 stays to be pressed again.
             if (m.paused) Problem(m.copy.say("before.paused"), Modifier.padding(top = 6.dp))
             if (m.startTurnedAway) Problem(m.copy.say("before.busy"), Modifier.padding(top = 6.dp))
+            view.finishedShare?.let { Body(it, Modifier.padding(top = 6.dp).testTag("home-finished-share")) }
             if (view.main.action == HomeAction.SHARE) {
                 // Threads' composer, the text filled in; beside it the system's share sheet with the same text.
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -376,10 +390,10 @@ private fun HomeRowLine(row: HomeRow, onClick: () -> Unit) {
 /**
  * The card of an island proof: the image the server drew for it; until there is one, its [account] (without the @)
  * under the mark. Pressed, [onOpen], when there is one: on the home screen, its page opens in the browser. A screen
- * reader is told [told]: all the card writes (Messages.cardTold).
+ * reader is told [told]: all the card writes (Messages.cardTold). `landing`: how far into [CardLanding] it is, in milliseconds.
  */
 @Composable
-internal fun KeptCard(c: Copy, account: String, image: ByteArray?, told: String, tag: String, onOpen: (() -> Unit)? = null) {
+internal fun KeptCard(c: Copy, account: String, image: ByteArray?, told: String, tag: String, landing: () -> Float = { CardLanding.RESTS_MS }, onOpen: (() -> Unit)? = null) {
     val bitmap = remember(image) { image?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
     val tap = Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier).clearAndSetSemantics {
         contentDescription = told
@@ -387,11 +401,27 @@ internal fun KeptCard(c: Copy, account: String, image: ByteArray?, told: String,
         testTag = tag
     }
     if (bitmap != null) {
-        Image(bitmap, null, tap.aspectRatio(1200f / 630))
+        Box(
+            tap.aspectRatio(1200f / 630).drawWithContent {
+                val ms = landing()
+                if (ms >= CardLanding.RESTS_MS) return@drawWithContent drawContent()
+                val frame = CardLanding.at(ms)
+                // The whole image, with the card's shadow at rest, comes as the card settles.
+                drawImage(bitmap, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()), alpha = frame.settled, filterQuality = FilterQuality.High)
+                drawLandingCard(bitmap, CARD_IN_IMAGE, frame)
+            },
+        ) { Image(bitmap, null, Modifier.fillMaxSize()) }
         return
     }
     Column(
-        tap.aspectRatio(884f / 558).background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).border(1.dp, Colours.line, RoundedCornerShape(Type.radiusPanel)).padding(20.dp),
+        tap.aspectRatio(884f / 558).graphicsLayer {
+            val frame = CardLanding.at(landing())
+            translationY = -frame.above * size.height
+            scaleX = frame.scale
+            scaleY = frame.scale
+            rotationZ = frame.turn
+            alpha = frame.alpha
+        }.background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).border(1.dp, Colours.line, RoundedCornerShape(Type.radiusPanel)).padding(20.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

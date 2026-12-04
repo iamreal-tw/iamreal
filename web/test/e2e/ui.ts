@@ -1222,8 +1222,6 @@ interface DoneOptions {
   faces?: () => Promise<void>;
   /** What to do on the last screen there is (hang it, or your island proof) before its button. */
   last?: () => Promise<void>;
-  /** 之後再放 pressed on step 7, not 我放好了: both go to the card's page. */
-  later?: boolean;
 }
 
 /** The card's page the last card proof ended on. */
@@ -1274,7 +1272,7 @@ async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
     if (o.shots) await screenshot(`${o.shots}-7-hang`);
     await o.last?.();
     storage = await storageNow();
-    await page.clickButton(o.later ? C.hang.later : C.hang.hung);
+    await page.clickButton(C.common.done);
   }
   const landed = await page.waitFor<string>(`(location.pathname.startsWith("/p/") && document.readyState !== "loading" && location.pathname + location.search) || null`, "the card's page", 30_000);
   const sid = /^\/p\/([0-9A-Z]{10})$/.exec(landed)?.[1] ?? "";
@@ -1440,7 +1438,7 @@ function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): void {
     .map(([, account]) => [fill(C.hang.open_threads, { platform: THREADS_NAME }), fill(C.done.open_profile, { account, platform: THREADS_NAME }), `https://www.threads.com/${account}`]);
   check(JSON.stringify(h.profiles) === JSON.stringify(profiles), `${o.label}: the links to the profiles ${JSON.stringify(h.profiles)}`);
   check(h.withdrawnLink === !!o.withdrawnLink, `${o.label}: ${o.withdrawnLink ? "says" : "does not say"} the withdrawn account's link can go`);
-  check(JSON.stringify(h.buttons) === JSON.stringify([C.hang.copy, C.hang.hung, C.hang.later]), `${o.label}: step 7's buttons ${JSON.stringify(h.buttons)}`);
+  check(JSON.stringify(h.buttons) === JSON.stringify([C.hang.copy, C.common.done]), `${o.label}: step 7's buttons ${JSON.stringify(h.buttons)}`);
 }
 
 /** The card page as the Worker says it now (docs/api/card-proof.md, card-page): its face's code and its link preview's version. */
@@ -1808,7 +1806,7 @@ async function permitExpired(): Promise<void> {
 }
 
 /** From step 5: the last click, in progress, the steps after the submission, to the card's page. */
-async function finish(o: DoneExpected & Pick<DoneOptions, "last" | "later"> & { button: string; dropFirstSubmission?: boolean; blockClick?: boolean; screenshots?: string; submissions?: Record<string, unknown>[] }): Promise<DoneSeen | null> {
+async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { button: string; dropFirstSubmission?: boolean; blockClick?: boolean; screenshots?: string; submissions?: Record<string, unknown>[] }): Promise<DoneSeen | null> {
   let seen: DoneSeen | null = null;
   const stored = await storageNow();
   if (o.blockClick) await blockedClick(o.button, "blocked window, the second signature");
@@ -1838,7 +1836,7 @@ async function finish(o: DoneExpected & Pick<DoneOptions, "last" | "later"> & { 
       if (o.screenshots) await screenshot(`${o.screenshots}-5-submit-failed`);
       await page.clickButton(C.progress.retry);
       const d = await waitDoneOrMessage();
-      seen = d.done ? await doneSeen({ shots: o.screenshots, faces: o.faces, last: o.last, later: o.later }) : null;
+      seen = d.done ? await doneSeen({ shots: o.screenshots, faces: o.faces, last: o.last }) : null;
       checkDone(o, seen, d.message);
     } finally {
       await undo();
@@ -1857,7 +1855,7 @@ async function finish(o: DoneExpected & Pick<DoneOptions, "last" | "later"> & { 
     check(threadsUsed > 1, `in progress: a multithreaded proof (${threadsUsed} threads)`);
     if (o.screenshots) await screenshot(`${o.screenshots}-5-progress`);
     const d = await waitDoneOrMessage();
-    seen = d.done ? await doneSeen({ shots: o.screenshots, faces: o.faces, last: o.last, later: o.later }) : null;
+    seen = d.done ? await doneSeen({ shots: o.screenshots, faces: o.faces, last: o.last }) : null;
     checkDone(o, seen, d.message);
   }
   await undoCapture?.();
@@ -3111,7 +3109,7 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
       const hangTitle = await page.text("[data-step=\"hang\"] h1");
       check(hangTitle === "放到 Threads 個人檔案", `step 7, one platform: the heading "${hangTitle}"`);
       check((await page.text("[data-why-hang]")) === "把連結貼到個人檔案，大家就看得到。", `step 7, one platform: "${await page.text("[data-why-hang]")}"`);
-      check((await page.text("[data-paste-steps]")) === "在個人檔案按「編輯個人檔案」、「連結」、「新增連結」，在「網址」貼上剛才複製的連結，再按「完成」。", "step 7: the second thing in one sentence");
+      check((await page.text("[data-paste-steps]")) === "在個人檔案按「編輯個人檔案」、「連結」、「新增連結」，在「網址」貼上剛才複製的連結，再按 Threads 上的「完成」。", "step 7: the second thing in one sentence");
       check(!(await page.text()).includes("如果你換了新的自然人憑證"), "step 7: no sentence of a new card (#739)");
       check((await page.eval<string>("document.title")) === "放到 Threads 個人檔案", "step 7: the page's title");
     },
@@ -3178,7 +3176,6 @@ await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit sai
     record: [[THREADS_NAME, at("yui.tw"), [fill(K.switch, { previous: at("yui") })]]],
     single: THREADS_NAME,
     screenshots: "single-switch",
-    later: true,
   });
 });
 

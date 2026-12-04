@@ -164,7 +164,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `card-proof-app-5-busy-phone.png` | 第 5 步：送出時人太多，「再試一次」「取消」 | 實作版（Android） |
 | `card-proof-app-5-progress-phone.png` | 第 5 步：進行中 | 實作版（Android） |
 | `card-proof-app-6-faces-phone.png` | 你的島民證明，送出之後的卡和一排卡面（測試自己的兩張），還沒有選卡面 | 實作版（Android） |
-| `card-proof-app-6-hang-phone.png` | 第 6 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版（Android） |
+| `card-proof-app-6-hang-phone.png` | 第 6 步：放到 Threads 個人檔案，這張卡片的第一筆紀錄 | 實作版（iOS） |
 
 ### app 的其他畫面
 
@@ -178,6 +178,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `app-home-intro-phone.png` | 主畫面，還沒有島民證明 | 實作版（iOS） |
 | `app-home-phone.png` | 主畫面，有島民證明，12 天前 | 實作版（iOS） |
 | `app-home-ask-phone.png` | 主畫面，第一次取得島民證明之後：問一次要不要提醒 | 實作版（iOS） |
+| `app-home-finished-phone.png` | 主畫面，剛取得島民證明、按「完成」回來：卡的上面寫「你的島民證明完成了」 | 實作版（iOS） |
 | `app-home-stale-phone.png` | 主畫面，有島民證明，超過三個月 | 實作版（iOS） |
 | `app-home-withdrawn-phone.png` | 主畫面，剛停用島民證明：最上面的框寫著島民證明已經停用，以及連結也可以拿掉 | 實作版（Android） |
 | `app-faces-phone.png` | 卡面頁，從主畫面的「換一張卡面」打開，手機存著換卡面的許可，還沒有選；分類是測試的後端列的，卡面是測試自己的兩張 | 實作版（Android） |

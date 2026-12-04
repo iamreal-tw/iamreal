@@ -111,6 +111,10 @@ final class CardProofModel: ObservableObject {
     private var ended: Notice?
     /// The card proof done last withdrew every account: the home screen says so until the next one starts. Not kept on the phone.
     private var withdrawnNote: Notice?
+    /// The card proof done last left an account: what it did, which the home screen says that day until the next one starts, and
+    /// whether its card is still to be put down (CardLanding). Not kept on the phone.
+    private var justFinished: Screens.JustFinished?
+    private var cardLands = false
     /// The card proof going on: what it is for, and the screens it goes through; nil on the home screen.
     private var route: Route?
     /// The step under way; tests wait for it.
@@ -331,6 +335,9 @@ final class CardProofModel: ObservableObject {
         case .declare: declare()
         case .submitAgain: run { await self.submit() }
         case .restart: goHome()
+        case .cardLanded:
+            cardLands = false
+            redraw()
         case .hangKept:
             guard flow == nil, finished == nil, deps.kept?.proof != nil else { return }
             hangingKept = true
@@ -415,6 +422,10 @@ final class CardProofModel: ObservableObject {
 
     /// The card proof is over, done or not: everything of it is dropped, and the home screen is up.
     private func goHome() {
+        if let did = finished.flatMap({ Screens.finished($0.done) }) {
+            justFinished = Screens.JustFinished(did: did, on: Self.taiwanDay(deps.flow.clock()))
+            cardLands = true
+        }
         reset()
         accountKept = ""
         askConfigAgain()
@@ -437,7 +448,7 @@ final class CardProofModel: ObservableObject {
         }
         // The home screen, in the place of step 1 (#736, 定了的, 2): what step 1 said, around the introduction or the kept card.
         let state = Screens.HomeState(
-            notice: notice, paused: paused, updateFrom: updateFrom, ended: ended, withdrawn: withdrawnNote, busy: startTurnedAway, starting: starting != nil,
+            notice: notice, paused: paused, updateFrom: updateFrom, ended: ended, withdrawn: withdrawnNote, finished: justFinished, cardLands: cardLands, busy: startTurnedAway, starting: starting != nil,
             reminder: reminderScreens.home(deps.reminders), today: Self.taiwanDay(deps.flow.clock()))
         return screens.home(deps.kept?.proof, state)
     }
@@ -497,6 +508,8 @@ final class CardProofModel: ObservableObject {
     private func start() async {
         ended = nil
         withdrawnNote = nil
+        justFinished = nil
+        cardLands = false
         startTurnedAway = false
         screen = before()
         let answer: Data?

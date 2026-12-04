@@ -366,16 +366,12 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.texts, [
             "放到 Threads 個人檔案",
             "把連結貼到個人檔案，大家就看得到。",
-            "複製連結",
             link,
-            "複製連結",
-            "到 Threads 貼上",
+            "複製連結", "打開 Threads",
             "示範：按「複製連結」，到 Threads 的個人檔案按「編輯個人檔案」、「連結」、「新增連結」，貼上網址後按「完成」，個人檔案上多了一行連結。",
             "播放教學",
             "按「複製連結」，再按「打開 Threads」", "按「編輯個人檔案」", "按「連結」", "按「新增連結」", "在「網址」貼上剛才複製的連結，按右上角的「完成」", "個人檔案上多了一行連結，就放好了",
-            "打開 Threads",
-            "我放好了",
-            "之後再放",
+            "完成",
         ])
         await Snapshot.save(model, as: "6-hang")
         // The demonstration, with this card's account and the address of its page. It does not start
@@ -434,7 +430,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(demonstration(on: model.screen)?.played, true)
 
         // Done: the home screen, with the card. Only the home screen asks about the reminder, and the card is tapped no more.
-        try await press("我放好了", in: model)
+        try await press("完成", in: model)
         XCTAssertEqual(model.screen.step, .home)
         XCTAssertNil(model.screen.place)
         XCTAssertEqual(scheduleOpened, 0)
@@ -462,6 +458,14 @@ final class CardProofTests: XCTestCase {
         XCTAssertFalse(countsSent.contains { $0.values.contains { $0.contains(shortID) } })
         guard case .kept(let home) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
         XCTAssertEqual(home.checked, "上次用自然人憑證簽署：今天")
+        XCTAssertEqual(home.finished?.title, "你的島民證明完成了")
+        XCTAssertEqual(home.finished?.share, "分享給朋友，讓更多人知道島民證明。")
+        // Its card is put down once: not when the home screen is drawn again, nor after the screens opened from it.
+        XCTAssertEqual(home.finished?.cardLands, true)
+        model.perform(.cardLanded)
+        guard case .kept(let landed) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
+        XCTAssertEqual(landed.finished?.title, "你的島民證明完成了")
+        XCTAssertEqual(landed.finished?.cardLands, false)
         // The first time back: the reminder is asked about, once. 不用, and its row says 沒開.
         XCTAssertEqual(home.ask?.question, "三個月後提醒你更新島民證明？")
         try await press("不用", in: model)
@@ -486,19 +490,18 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(shared, [text])
         try await press("@alice", in: model)
         XCTAssertEqual(opened.last?.lastPathComponent, shortID)
-        // 放到 Threads 個人檔案上: the card proof's last screen again, none of its steps, with the same two ways back.
+        // 放到 Threads 個人檔案上: the card proof's last screen again, none of its steps, with the same way back.
         let countsBefore = countsSent.count
-        for done in ["我放好了", "之後再放"] {
-            try await press("放到 Threads 個人檔案上", in: model)
-            XCTAssertEqual(model.screen.step, .hang)
-            XCTAssertNil(model.screen.place)
-            XCTAssertEqual(shortIDInTheLink(on: model.screen), shortID)
-            XCTAssertEqual(model.screen.buttons.map(\.label) + model.screen.links.map(\.label), ["我放好了", "之後再放"])
-            try await press("複製連結", in: model)
-            XCTAssertEqual(copied.last, address.absoluteString)
-            try await press(done, in: model)
-            guard case .kept = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
-        }
+        try await press("放到 Threads 個人檔案上", in: model)
+        XCTAssertEqual(model.screen.step, .hang)
+        XCTAssertNil(model.screen.place)
+        XCTAssertEqual(shortIDInTheLink(on: model.screen), shortID)
+        XCTAssertEqual(model.screen.buttons.map(\.label), ["完成"])
+        try await press("複製連結", in: model)
+        XCTAssertEqual(copied.last, address.absoluteString)
+        try await press("完成", in: model)
+        guard case .kept(let back) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
+        XCTAssertEqual(back.finished?.cardLands, false, "this 完成 is not a card proof's")
         XCTAssertFalse(countsSent.dropFirst(countsBefore).contains { $0["action"] != nil }, "not of a card proof: not counted")
 
         let again = makeModel(keeping: true)
@@ -727,7 +730,8 @@ final class CardProofTests: XCTestCase {
         now = today
         deviceIDStored = device
         try await press("完成", in: model)
-        guard case .kept = model.screen.home else { return XCTFail("not the home screen: \(model.screen.texts)") }
+        guard case .kept(let home) = model.screen.home else { return XCTFail("not the home screen: \(model.screen.texts)") }
+        XCTAssertEqual(home.finished?.title, "島民證明更新好了")
         // The card's page has the face; the link shared has its image's version.
         // Not the copy fetched after the first declaration: no cache.
         let (page, _) = try await URLSession(configuration: .ephemeral).data(from: backend.origin.appendingPathComponent("p").appendingPathComponent(shortID))
@@ -833,7 +837,8 @@ final class CardProofTests: XCTestCase {
         XCTAssertNotNil(model.screen.faces?.change)
         try await press("完成", in: model)
         XCTAssertEqual(asksOfFaces(), before, "no face picked, none chosen nor drawn")
-        guard case .kept = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
+        guard case .kept(let home) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
+        XCTAssertEqual(home.finished?.title, "島民證明更新好了")
         XCTAssertEqual(keptStore.proof?.account, "alice", "the phone keeps it now")
         // Its face, chosen on the other phone, comes with the card's page and its image.
         try await until("the kept proof's face and image") { keptStore.proof?.face != nil && keptStore.proof?.cardImage != nil }
@@ -892,6 +897,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(asked.submitted.count, firstSubmitted + 1)
         guard case .kept(let home) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
         XCTAssertEqual(home.checked, "上次用自然人憑證簽署：今天")
+        XCTAssertEqual(home.finished?.title, "島民證明更新好了")
         XCTAssertFalse(model.holdsPIN)
     }
 
@@ -1054,12 +1060,14 @@ final class CardProofTests: XCTestCase {
         XCTAssertEqual(model.screen.step, .hang)
         XCTAssertEqual(model.screen.place, Route.Place(step: 6, of: 6))
         XCTAssertTrue(model.screen.texts.contains("放到 Threads 個人檔案"))
-        XCTAssertTrue(model.screen.blocks.contains(.button(Button(label: "複製連結", action: .copyLink), main: false)))
-        XCTAssertTrue(model.screen.blocks.contains(.button(Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @carol.tw 的 Threads 個人檔案"), main: false)))
-        XCTAssertEqual(model.screen.links.map(\.label), ["之後再放"])
-        try await press("之後再放", in: model)
+        XCTAssertTrue(model.screen.blocks.contains(.buttons([
+            Button(label: "複製連結", action: .copyLink),
+            Button(label: "打開 Threads", action: .openProfile("threads"), spoken: "打開 @carol.tw 的 Threads 個人檔案"),
+        ])))
+        try await press("完成", in: model)
         guard case .kept(let home) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
         XCTAssertEqual(home.card.label, "@carol.tw")
+        XCTAssertEqual(home.finished?.title, "島民證明改到 @carol.tw 了")
     }
 
     /// 停用 @carol.tw 的島民證明 of the settings: three screens, the confirmation the last, then the home screen as without an
@@ -1366,7 +1374,7 @@ final class CardProofTests: XCTestCase {
         XCTAssertNil(model.screen.place)
         XCTAssertEqual(model.screen.texts.first, "放到 Threads 個人檔案")
         XCTAssertFalse(model.screen.texts.contains { $0.hasSuffix("的紀錄已經公開。") })
-        XCTAssertFalse(model.screen.texts.contains("我放好了"), "上一步 and 回到開頭 instead")
+        XCTAssertFalse(model.screen.texts.contains("完成"), "上一步 and 回到開頭 instead")
         let counted = countsSent.count
         try await press("複製連結", in: model)
         XCTAssertEqual(copied.last, opened.last?.absoluteString)
@@ -2500,6 +2508,7 @@ final class CardProofTests: XCTestCase {
         func within(_ block: Block) -> [Button] {
             switch block {
             case .button(let button, _), .linked(_, let button, _, _), .action(let button), .aside(_, let button): return [button]
+            case .buttons(let buttons): return buttons
             case .demo(let demo): return [demo.control]
             case .senseDemo(let demo): return [demo.control]
             case .account(let row): return row.preview.map { [$0] } ?? []
@@ -2515,7 +2524,7 @@ final class CardProofTests: XCTestCase {
         if let faces = model.screen.faces {
             home += (faces.all.map { [$0] } ?? []) + (faces.change.map { [$0] } ?? []) + faces.categories + faces.tiles.map { Button(label: $0.name, action: $0.action) }
         }
-        let buttons = (model.screen.top.map { [$0] } ?? []) + (model.screen.beside.map { [$0] } ?? []) + model.screen.buttons + model.screen.links + (model.screen.cancel.map { [$0] } ?? []) + inline + home
+        let buttons = (model.screen.top.map { [$0] } ?? []) + (model.screen.beside.map { [$0] } ?? []) + model.screen.buttons + (model.screen.cancel.map { [$0] } ?? []) + inline + home
         let button = try XCTUnwrap(buttons.first { $0.label == label }, "no button \(label) among \(buttons.map(\.label))", file: file, line: line)
         XCTAssertTrue(button.enabled, "\(label) cannot be pressed", file: file, line: line)
         // A person takes a moment to press (the confirmation's button does nothing in its first one).

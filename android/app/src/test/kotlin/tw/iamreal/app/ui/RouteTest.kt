@@ -197,4 +197,19 @@ class RouteTest {
         assertEquals(Ending.HANG, messages.ending(done(row("first", "alice", null), null, alice)))
         assertEquals(Ending.CONFIRM, messages.ending(done(row("withdraw", "alice", "alice"), null, emptyList())))
     }
+
+    @Test
+    fun `what the home screen says right after a card proof`() {
+        val alice = listOf("threads" to "alice")
+        val bob = listOf("threads" to "bob")
+        assertEquals(Finished.GOT, messages.finished(done(row("first", "alice", null), listOf(Recorded("threads", "first", "alice", 1)), alice)))
+        // Got again after a withdrawal, with the account it had and with another: the card has no account when it begins.
+        assertEquals(Finished.GOT, messages.finished(done(row("refresh", "alice", null), listOf(Recorded("threads", "refresh", "alice", 1)), alice)))
+        assertEquals(Finished.GOT, messages.finished(done(row("switch", "bob", null), listOf(Recorded("threads", "switch", "bob", 1)), bob)))
+        assertEquals(Finished.UPDATED, messages.finished(done(row("refresh", "alice", "alice"), listOf(Recorded("threads", "refresh", "alice", 1)), alice)))
+        assertEquals(Finished.SWITCHED, messages.finished(done(row("switch", "bob", "alice"), listOf(Recorded("threads", "switch", "bob", 1)), bob)))
+        // The answer's kinds cannot be read: as step 5 said.
+        assertEquals(Finished.UPDATED, messages.finished(done(row("refresh", "alice", "alice"), null, alice)))
+        assertEquals(null, messages.finished(done(row("withdraw", "alice", "alice"), null, emptyList())))
+    }
 }

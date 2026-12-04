@@ -55,8 +55,6 @@ struct Screen: Equatable {
     /// The last of `buttons` is the screen's main button (design/DESIGN.md,
     /// the components: one main button on a screen).
     var mainButton = true
-    /// Under the buttons, as links, in their order: 之後再放 under 我放好了.
-    var links: [Button] = []
     /// The way out at the very bottom: drops the PIN and goes back to the home screen.
     var cancel: Button?
     /// Above everything, in their order: that this version stops being
@@ -112,7 +110,13 @@ struct Screen: Equatable {
     /// Every sentence on the screen, in its order: for tests. The
     /// header's are not among them: they are not card-proof.md's.
     var texts: [String] {
-        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + links.map(\.label) + (cancel.map { [$0.label] } ?? [])
+        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + (cancel.map { [$0.label] } ?? [])
+    }
+
+    /// The home screen right after a card proof.
+    var saysFinished: Bool {
+        guard case .kept(let kept) = home else { return false }
+        return kept.finished != nil
     }
 
     /// Whether a PIN can be typed on this screen.
@@ -131,7 +135,7 @@ enum Home: Equatable {
     var texts: [String] {
         switch self {
         case .intro(let intro): return intro.title + [intro.lead]
-        case .kept(let kept): return [kept.card.spoken ?? kept.card.label, kept.checked]
+        case .kept(let kept): return (kept.finished.map { [$0.title] } ?? []) + [kept.card.spoken ?? kept.card.label, kept.checked] + (kept.finished.map { [$0.share] } ?? [])
         }
     }
 
@@ -201,6 +205,17 @@ struct HomeKept: Equatable {
     var name: String
     /// The name of the action that does what pulling down does, for VoiceOver: one cannot pull down with it.
     var refresh: String
+    /// Right after a card proof.
+    var finished: HomeFinished?
+}
+
+/// What the home screen says right after a card proof that left an account
+/// (#1003; design/copy/app.md, 有島民證明時): over the card that it is done, over the main button to share it.
+struct HomeFinished: Equatable {
+    var title: String
+    var share: String
+    /// The screen comes up for the first time: its card is put down (CardLanding).
+    var cardLands: Bool
 }
 
 /// One row under the home screen's buttons: what it does, and on the
@@ -364,9 +379,7 @@ enum Block: Equatable {
     /// show it, a little larger and in ink; `notes`: the small lines under
     /// it (step 5 with one platform).
     case printed(String, notes: [String])
-    /// One of the two things of 放到 Threads 個人檔案: its number, and its words.
-    case part(Int, String)
-    /// The line under its demonstration, one for each of its parts (the
+    /// The line under the demonstration of 放到 Threads 個人檔案, one for each of its parts (the
     /// two buttons, the four steps, the result): the screen shows the one the
     /// demonstration is at. Not read out: the demonstration reads its whole sentence.
     case demoLine([String])
@@ -396,6 +409,8 @@ enum Block: Equatable {
     case link(String)
     /// A button among the text; `main`: the screen's main button.
     case button(Button, main: Bool)
+    /// Buttons among the text, none of them the main one: two side by side where their words fit, the first on the left.
+    case buttons([Button])
     /// The demonstration of hanging the link, which plays when its button is pressed, and that button.
     case demo(HangDemo)
     /// A button that looks like a link, on its own line.
@@ -413,7 +428,6 @@ enum Block: Equatable {
              .lead(let text), .small(let text), .message(let text), .link(let text), .busy(let text), .declared(let text):
             return [text]
         case .sentences(let lines), .demoLine(let lines): return lines
-        case .part(_, let text): return [text]
         case .printed(let sentence, let notes): return [sentence] + notes
         case .linked(let before, let link, let after, _): return [before + link.label + after]
         case .points(let points, _): return points
@@ -425,6 +439,7 @@ enum Block: Equatable {
         case .row(let name, let account, let lines): return [name, account] + lines
         case .pair(let label, let value): return [label, value]
         case .button(let button, _), .action(let button): return [button.label]
+        case .buttons(let buttons): return buttons.map(\.label)
         case .aside(let text, let button): return [text, button.label]
         case .demo(let demo): return [demo.description, demo.control.label]
         case .senseDemo(let demo): return [demo.description, demo.control.label]
@@ -573,8 +588,10 @@ enum Action: Equatable {
     case declare
     /// The same record to the server again.
     case submitAgain
-    /// Drops everything: back to the home screen. 取消 and 回到開頭; 我放好了 and 之後再放, once it is done.
+    /// Drops everything: back to the home screen. 取消 and 回到開頭; 完成, once it is done.
     case restart
+    /// The home screen's card is put down, right after a card proof: not a second time.
+    case cardLanded
     /// Drops everything: back to step 2, to read the card again.
     case readAgain
     /// 換一張卡片 of step 3: as readAgain, for another card, the account typed before the PIN kept for its field.
