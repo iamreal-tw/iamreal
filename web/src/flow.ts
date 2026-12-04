@@ -10,6 +10,8 @@
 //                     tree, circuit, CRS
 //   checksDone()      resolves when every one of those passed; until then
 //                     the screen shows no PIN field (`phase` is "checking")
+//   pinTyped()        the PIN's first character came into its field: its 5
+//                     minutes start (IDLE_MS). pinEmptied(): none is there
 //   confirmCard(pin)  card signs the scope string; scoped ID; card state;
 //                     the card's list and each slot's counts (CardStatus)
 //   choose(entries)   the account typed on each platform, or none; the list
@@ -38,13 +40,14 @@
 // its state and then went silent, and could match that with the CRL its
 // mirror served (ADR-0015, ADR-0016).
 //
-// Between the two signatures the PIN stays in this object while the
-// cardholder reads and picks. If the second signature is not made within
-// IDLE_MS of the first, the PIN, the certificate and the signature are
-// dropped and the flow stops (`idle`); the caller starts again. This holds
-// in every step between the two signatures, while the server is asked for
-// the card's state or the challenge too, and the clock is read again just
-// before the card is asked for the second signature.
+// The PIN is in the page for IDLE_MS at most, from its first character
+// (issue #947): in its field, then in this object while the card signs and
+// the cardholder reads and picks. When they are over, the PIN, the
+// certificate and the signature are dropped and the flow stops (`idle`),
+// whatever is going on; the caller starts again. The card is asked for no
+// signature in the last LAST_SIGN_MS, so that one that was asked for has
+// ended by then. Two clocks count, and the first to say so: one set back
+// gives no more time.
 //
 // Once the flow stopped (cancel(), the wait ran out, a failed check), a step
 // that was waiting writes nothing when its wait ends and sends nothing: each
@@ -52,7 +55,7 @@
 //
 // A step called again while it is under way is out of order (`state`), like
 // any step called in the wrong phase; the call under way goes on untouched.
-// There is one timer for the wait for the second signature at most.
+// There is one timer for the PIN at most.
 //
 // A window the browser blocked (`popup_blocked`) sent nothing to the card:
 // the step can be tried again, and the flow keeps what it held before it.
@@ -74,7 +77,7 @@
 //                    or when the flow stops
 //   PIN              from the caller; kept in memory until the second
 //                    signature is made, the flow stops, or IDLE_MS pass
-//                    after the first; never stored
+//                    after its first character was typed; never stored
 //   failures         returned to the caller; of each, the counts (counts.ts,
 //                    ADR-0032) send one code of a fixed table, and nothing
 //                    else of it: no request carries its text, a path, a
@@ -132,7 +135,7 @@ export type Stop =
    * With `daily_limit`, `recordsPerDay` is that limit, as the card's state had it (`card-state`'s `daily_limit`).
    */
   | { code: "blocked"; reason: "switch_limit" | "empty" | "daily_limit"; platform?: string; recordsPerDay?: number }
-  /** The second signature was not made within IDLE_MS of the first: the PIN, the certificate and the signature were dropped. */
+  /** IDLE_MS passed since the PIN's first character, or too little of them was left for a signature: the PIN, the certificate and the signature were dropped. */
   | { code: "idle" }
   /** A circuit or CRS file did not match its SHA-256, or could not be fetched. */
   | { code: "artifact"; path: string }
@@ -178,6 +181,8 @@ export interface FlowDeps {
   dataFetch: Fetch;
   /** Milliseconds since the epoch (Date.now in the page). */
   clock: () => number;
+  /** Milliseconds of a clock that nobody sets, for the PIN's IDLE_MS; the page's own (performance.now()) unless a test has another. */
+  elapsed?: () => number;
   store: CrlNumberStore;
   card: Card;
   prover: Prover;
@@ -186,11 +191,11 @@ export interface FlowDeps {
   onBackgroundStop?: (stop: Stop) => void;
   /** Step timings in milliseconds, for progress display and measurements. Stays on the device. */
   onTiming?: (step: string, ms: number) => void;
-  /** Called once if the flow stops because IDLE_MS passed after the first signature (`idle`). */
+  /** Called once if the flow stops because the PIN's time is over (`idle`). */
   onIdle?: (stop: Stop) => void;
   /** Each thing the flow has done, for the screen's lists (Progress). Not called once the flow stopped. Stays on the device. */
   onProgress?: (step: Progress) => void;
-  /** How long the PIN may wait between the two signatures; IDLE_MS unless a test shortens it. */
+  /** How long the PIN may be in the page; IDLE_MS unless a test shortens it, and LAST_SIGN_MS with it. */
   idleMs?: number;
   /**
    * What `config` answered when the card proof started (`GET /api/v1/config?start`,
@@ -225,14 +230,25 @@ const STEP_OF: Readonly<Record<Progress, Step>> = {
   proved: "proved",
 };
 
-/** The longest the PIN, the certificate and the first signature wait for the second signature: 5 minutes. */
+/** The longest the PIN is in the page, from its first character (issue #947), and with it the certificate and the first signature: 5 minutes. */
 export const IDLE_MS = 5 * 60_000;
+
+/**
+ * In this last part of IDLE_MS the card is asked for no signature: one that
+ * was asked for before has ended when they are over. MOICA's component has
+ * 8 seconds to come up and 30 to answer (src/card/hipki.ts, READY_MS and
+ * REPLY_MS).
+ */
+export const LAST_SIGN_MS = 40_000;
+
+/** How often the PIN's time is looked at: a timer stands still while the computer sleeps. */
+const LOOK_MS = 1_000;
 
 /**
  * The challenge asked for before the CRL's index (#553) is the one the card
  * signs if the first signature was made less than this after it was asked
  * for, and proceed() comes on the same date in Taiwan; otherwise proceed()
- * asks for a new one. The second signature comes at most IDLE_MS after the
+ * asks for a new one. The second signature comes less than IDLE_MS after the
  * first, so the challenge is at most 8 minutes old when the card signs it,
  * of the 10 the server takes it for (spec/challenge.md): at least 2 are left
  * for the proof and the submission.
@@ -458,11 +474,11 @@ export class CardProofFlow {
   private chosen: Consequence | null = null;
   private scopedIdValue: bigint | null = null;
   private submission: Submission | null = null;
-  /** When the first signature was made (deps.clock), and the timer that ends the wait for the second. */
+  /** When the first signature was made (deps.clock). */
   private firstSignedAt: number | null = null;
+  /** When the first character of the PIN came, on both clocks (pinTyped), and the timer that looks at it. */
+  private pinSince: { clock: number; elapsed: number } | null = null;
   private cancelIdleTimer: (() => void) | null = null;
-  /** The card was asked for the second signature (the PIN went to it); the wait no longer applies. */
-  private secondSignAsked = false;
   /**
    * readCard() or confirmCard() is under way. Both wait without leaving
    * their phase, so the phase alone would let a second call in: the card
@@ -600,23 +616,65 @@ export class CardProofFlow {
     }
   }
 
-  /** True if IDLE_MS passed since the first signature while the second was not made. */
-  private idleExpired(): boolean {
-    return this.firstSignedAt !== null && this.deps.clock() - this.firstSignedAt >= this.idleMs;
+  private elapsed(): number {
+    return (this.deps.elapsed ?? (() => performance.now()))();
   }
 
-  /** The wait for the second signature is over: everything is dropped, and the caller is told. */
+  /** How much longer the PIN may be in the page; null when there is none. */
+  private pinLeft(): number | null {
+    if (this.pinSince === null) return null;
+    return Math.min(this.idleMs - (this.deps.clock() - this.pinSince.clock), this.idleMs - (this.elapsed() - this.pinSince.elapsed));
+  }
+
+  /** The PIN's time is over: everything is dropped, and the caller is told. */
   private expireIdle(): void {
     if (this.stopped) return;
     this.end({ code: "idle" });
     this.deps.onIdle?.(this.stopped!);
   }
 
-  /** Throws `idle` (and ends the flow) if the wait for the second signature is over. */
-  private checkIdle(): void {
-    if (!this.idleExpired()) return;
+  /** Throws `idle` (and ends the flow) if the PIN's time is over, or no more than `needs` of it is left. */
+  private checkIdle(needs = 0): void {
+    const left = this.pinLeft();
+    if (left === null || left > needs) return;
     this.expireIdle();
     throw new FlowStop(this.stopped!);
+  }
+
+  /** Right before the card is asked for a signature. */
+  private checkLastSign(): void {
+    this.checkIdle((LAST_SIGN_MS * this.idleMs) / IDLE_MS);
+  }
+
+  /**
+   * The first character of a PIN came into the field: its IDLE_MS start. Called
+   * again while a PIN is there, it changes nothing.
+   */
+  pinTyped(): void {
+    if (this.stopped || this.pinSince !== null) return;
+    this.pinSince = { clock: this.deps.clock(), elapsed: this.elapsed() };
+    this.watchPin();
+  }
+
+  /** The field is empty again, and the flow has no PIN: the next one has its own time. */
+  pinEmptied(): void {
+    if (this.pin === null) this.stopIdleTimer();
+  }
+
+  /** Looks at the PIN's time when it is over, and once a second until then. */
+  private watchPin(): void {
+    this.cancelIdleTimer?.();
+    this.cancelIdleTimer = null;
+    const left = this.pinLeft();
+    if (left === null) return;
+    if (left <= 0) return this.expireIdle();
+    const set =
+      this.deps.setTimer ??
+      ((ms: number, f: () => void) => {
+        const t = setTimeout(f, ms);
+        return () => clearTimeout(t);
+      });
+    this.cancelIdleTimer = set(Math.min(left, LOOK_MS), () => this.watchPin());
   }
 
   /**
@@ -630,39 +688,15 @@ export class CardProofFlow {
     throw new FlowStop(this.stopped);
   }
 
-  private startIdleTimer(): void {
-    // One wait, one timer: a timer left from an earlier start would end the
-    // flow later, whatever step it is in by then.
-    this.cancelIdleTimer?.();
-    this.cancelIdleTimer = null;
-    this.firstSignedAt = this.deps.clock();
-    const set =
-      this.deps.setTimer ??
-      ((ms: number, f: () => void) => {
-        const t = setTimeout(f, ms);
-        return () => clearTimeout(t);
-      });
-    this.cancelIdleTimer = set(this.idleMs, () => {
-      this.cancelIdleTimer = null;
-      // Any step between the two signatures, while the server is asked for
-      // the card's state or the challenge too. Once the card was asked for
-      // the second signature, the PIN is with it already: the bridge's own
-      // limits end that step (src/card/hipki.ts), and the PIN is dropped
-      // when it ends. A blocked window brings proceed() back to "chosen",
-      // where it reads the clock itself.
-      if (!this.secondSignAsked) this.expireIdle();
-    });
-  }
-
   private stopIdleTimer(): void {
     this.cancelIdleTimer?.();
     this.cancelIdleTimer = null;
-    this.firstSignedAt = null;
-    this.secondSignAsked = false;
+    this.pinSince = null;
   }
 
   private dropSecrets(): void {
     this.stopIdleTimer();
+    this.firstSignedAt = null;
     this.pin = null;
     wipe(this.scopeSignature);
     wipe(this.codeSignature);
@@ -897,12 +931,33 @@ export class CardProofFlow {
 
   // Step 2: the card signs the scope string -----------------------------------
 
-  async confirmCard(pin: string): Promise<CardStatus> {
-    this.expect("checking", "ready_for_pin");
-    return this.once(() => {
-      this.reached("pin");
-      return this.confirmCardStep(pin);
-    });
+  /** The PIN is this object's from here on, and no step's: dropped, it is nowhere, whatever a step still waits for. */
+  confirmCard(pin: string): Promise<CardStatus> {
+    try {
+      this.expect("checking", "ready_for_pin");
+      if (this.inStep) throw new FlowStop({ code: "state" });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+    this.pin = pin;
+    this.pinTyped();
+    return this.confirmedCard();
+  }
+
+  private async confirmedCard(): Promise<CardStatus> {
+    try {
+      return await this.once(() => {
+        this.reached("pin");
+        return this.confirmCardStep();
+      });
+    } catch (e) {
+      // Nothing was signed: the PIN is typed again, with its own time.
+      if (this.scopeSignature === null) {
+        this.pin = null;
+        this.stopIdleTimer();
+      }
+      throw e;
+    }
   }
 
   /** The card's state asked again, after the server said too many people to it (cardStateNow). Nothing is signed again. */
@@ -912,12 +967,13 @@ export class CardProofFlow {
     return this.once(() => this.cardStateNow());
   }
 
-  private async confirmCardStep(pin: string): Promise<CardStatus> {
+  private async confirmCardStep(): Promise<CardStatus> {
     // Nothing is signed, and no request carries the scoped ID, before these pass.
     await this.checksDone();
+    this.checkLastSign();
     let signed: CardSignature;
     try {
-      signed = await this.deps.card.sign(this.scopeBytes, pin);
+      signed = await this.deps.card.sign(this.scopeBytes, this.pin!);
     } catch (e) {
       this.live();
       // A blocked window does not end the flow: nothing reached the card, and the
@@ -936,11 +992,9 @@ export class CardProofFlow {
       wipe(sig);
       this.fail({ code: "card_signature" });
     }
-    this.pin = pin;
     this.scopeSignature = sig;
     this.reached("scope_signed");
-    // The wait for the second signature starts now (IDLE_MS).
-    this.startIdleTimer();
+    this.firstSignedAt = this.deps.clock();
     const id = await scopedId(sig, (a, b) => this.deps.prover.hash2(a, b));
     this.live();
     this.scopedIdValue = id;
@@ -951,8 +1005,7 @@ export class CardProofFlow {
    * The card's state, asked of the server with the scoped ID. Too many people
    * (429, 503 `busy`) does not end the flow: the card signed already and the
    * PIN is kept, so retryCardState() asks again with nothing signed again
-   * (phase "card_state_failed"); the wait for the second signature still
-   * counts from the first.
+   * (phase "card_state_failed"); the PIN's time goes on.
    */
   private async cardStateNow(): Promise<CardStatus> {
     const idText = scopedIdText(this.scopedIdValue!);
@@ -1056,7 +1109,7 @@ export class CardProofFlow {
       this.live();
       if (tooMany(e)) {
         // Too many people: nothing was signed, the PIN is kept. The flow is back where it was, and
-        // proceed() asks for a challenge again; the wait for the second signature still counts from the first.
+        // proceed() asks for a challenge again, and the PIN's time goes on.
         this.phaseValue = "chosen";
         this.checkIdle();
         this.again(toStop(e));
@@ -1081,18 +1134,15 @@ export class CardProofFlow {
     this.live();
     // The clock again, right before the card is asked: the server may have
     // held the challenge, and the timer may not have run (a background tab).
-    this.checkIdle();
+    this.checkLastSign();
 
     let signed: CardSignature;
-    this.secondSignAsked = true;
     try {
       signed = await this.deps.card.sign(code, this.pin!);
     } catch (e) {
-      this.secondSignAsked = false;
       this.live();
       if (e instanceof CardError && e.code === "popup_blocked") {
-        // Nothing reached the card. The flow is back where it was; the wait
-        // for the second signature still counts from the first.
+        // Nothing reached the card. The flow is back where it was, and the PIN's time goes on.
         this.phaseValue = "chosen";
         this.checkIdle();
         this.again(cardStop(e));

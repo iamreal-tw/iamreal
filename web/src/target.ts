@@ -41,7 +41,7 @@ export const COMPONENT_ORIGIN = "http://localhost:61161";
  */
 export const DATA_ORIGIN = "https://data.iamreal.tw";
 
-/** How long the PIN, the certificate and the first signature wait for the second signature (5 minutes). */
+/** How long the PIN may be in the page, from its first character (5 minutes). */
 export const IDLE_LIMIT_MS: number = IDLE_MS;
 
 /**
