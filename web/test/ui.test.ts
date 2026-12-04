@@ -26,6 +26,7 @@ import {
   beforeView,
   chooseView,
   confirmSteps,
+  type ConfirmView,
   confirmView,
   daysBetween,
   doneView,
@@ -540,65 +541,63 @@ describe("confirm (step 5)", () => {
   const rowsOf = (cq: Consequence) => cv(cq).rows.map((r) => [r.name, r.id, r.account, r.lines.map(t)]);
   const pointsOf = (v: { points: Sentence[] }) => v.points.map(t);
   const POINTS = [
-    "公開之後無法刪除。之後改了帳號或停用島民證明，這次的紀錄也會留著，任何人都看得到。",
-    "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
+    "公開的資訊不含姓名、身分證字號和自然人憑證卡號。",
+    "公開之後無法刪除。即使之後改帳號或停用島民證明，已公開的紀錄也會永久保留。",
   ];
   const POINTS_WITHDRAW = [
-    "公開之後無法刪除。過去的紀錄也會留著，任何人都看得出這張卡片寫過哪些帳號。",
-    "不會公開你的姓名、身分證字號，也看不出是哪一張自然人憑證。",
+    "公開的資訊不含姓名、身分證字號和自然人憑證卡號。",
+    "公開之後無法刪除。停用後，任何人還是看得到這張島民證明寫過哪些帳號。",
   ];
+  const framedOf = (v: ConfirmView) => ({ sentence: v.framed!.sentence, account: v.framed!.account, facts: v.framed!.facts.map((f) => [f.label, t(f.value)]) });
+  const FACTS = [["簽署日期", TODAY], ["島民編號", "7K2Q9FM4XD 開頭"]];
+  const SENTENCE = "有人用一張自然人憑證，表示這個 Threads 帳號是台灣人";
 
-  test("one platform, a first account: the sentence the card's page will show, as it is; the two points; 取得島民證明", () => {
+  test("one platform, a first account: the frame with what is made public, and nothing else; the two points; 公開島民證明", () => {
     const v = cv(consequence([crow({ kind: "first", username: "alice" })], { firstRecord: true }), "Threads");
-    assert.equal(v.intro, "按下後，會公開這一句：");
-    assert.equal(t(v.printed!.sentence), "有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人");
-    assert.equal(t(v.printed!.dated), `${TODAY}・島民編號 7K2Q9FM4XD 開頭`);
-    assert.equal(v.printed!.unchanged, false);
+    assert.deepEqual([v.title, v.intro, v.agree], ["確認公開", "按下後，會公開下列資訊：", "公開即表示你接受{privacy_statement}。"]);
+    assert.deepEqual(framedOf(v), { sentence: SENTENCE, account: "@alice", facts: FACTS });
     assert.deepEqual(v.rows, []);
-    assert.equal(v.linked, null);
     assert.deepEqual([v.listedTogether, v.withdrawStays], [false, false]);
     assert.deepEqual(pointsOf(v), POINTS);
-    assert.equal(v.button, "取得島民證明");
+    assert.equal(v.button, "公開島民證明");
     // Declared again after a withdrawal: the same.
-    assert.equal(cv(consequence([crow({ kind: "refresh", username: "bob", current: null })]), "Threads").button, "取得島民證明");
+    assert.equal(cv(consequence([crow({ kind: "refresh", username: "bob", current: null })]), "Threads").button, "公開島民證明");
   });
 
   test("the words that no record can be deleted are their own part of their point (shown in bold)", () => {
     const v = cv(consequence([crow({ kind: "first", username: "alice" })]), "Threads");
-    assert.equal(v.points[0]!.values.cannot_delete, "公開之後無法刪除");
+    assert.equal(v.points[1]!.values.cannot_delete, "公開之後無法刪除。");
     const w = cv(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" })]), "Threads");
-    assert.equal(w.points[1]!.values.cannot_delete, "公開之後無法刪除");
+    assert.equal(w.points[2]!.values.cannot_delete, "公開之後無法刪除。");
   });
 
-  test("one platform, the account unchanged: 帳號不變，簽署日期更新成今天 under the sentence; 更新島民證明", () => {
+  test("one platform, the account unchanged: the same as a first account, the button 更新島民證明", () => {
     const v = cv(consequence([crow({ kind: "refresh", username: "alice", current: "alice" })]), "Threads");
-    assert.equal(t(v.printed!.sentence), "有人用一張自然人憑證，表示 Threads 的 @alice 是台灣人");
-    assert.equal(v.printed!.unchanged, true);
+    assert.deepEqual([v.title, v.intro], ["確認公開", "按下後，會公開下列資訊："]);
+    assert.deepEqual(framedOf(v), { sentence: SENTENCE, account: "@alice", facts: FACTS });
     assert.deepEqual(pointsOf(v), POINTS);
     assert.equal(v.button, "更新島民證明");
   });
 
-  test("one platform, a switch: the new account in the sentence, that anyone can tell the two apart from one card, what it uses up; 改成 @carol.tw", () => {
+  test("one platform, a switch: the new account in the frame; the first point that anyone can tell the two are of one card, and what it uses up; 改成 @carol.tw", () => {
     const v = cv(consequence([crow({ kind: "switch", username: "carol.tw", current: "alice", previous: "alice", switchesLeftAfter: 3 })]), "Threads");
-    assert.equal(t(v.printed!.sentence), "有人用一張自然人憑證，表示 Threads 的 @carol.tw 是台灣人");
-    assert.deepEqual(v.linked!.map(t), ["改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。", "這次會用掉一次改帳號的機會，之後還可以改 3 次。"]);
-    assert.deepEqual(pointsOf(v), POINTS);
+    assert.deepEqual(framedOf(v), { sentence: SENTENCE, account: "@carol.tw", facts: FACTS });
+    assert.deepEqual(pointsOf(v), ["改了之後，任何人都看得出 @alice 和 @carol.tw 用的是同一張自然人憑證。這次會用掉一次改帳號的機會，之後還可以改 3 次。", ...POINTS]);
     assert.equal(v.button, "改成 @carol.tw");
     // The fifth.
     const last = cv(consequence([crow({ kind: "switch", username: "carol.tw", current: "alice", previous: "alice", switchesLeftAfter: 0 })]), "Threads");
-    assert.equal(t(last.linked![1]!), "這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。");
+    assert.ok(pointsOf(last)[0]!.endsWith("這次會用掉最後一次改帳號的機會。之後這個平台不能再改成別的帳號。"));
     // Withdrawn before, another account: a switch from the account withdrawn.
     const after = cv(consequence([crow({ kind: "switch", username: "carol.tw", current: null, previous: "bob", switchesLeftAfter: 4 })]), "Threads");
-    assert.equal(t(after.linked![0]!), "改了之後，任何人都看得出 @bob 和 @carol.tw 用的是同一張自然人憑證。");
+    assert.ok(pointsOf(after)[0]!.startsWith("改了之後，任何人都看得出 @bob 和 @carol.tw 用的是同一張自然人憑證。"));
   });
 
-  test("one platform, everything withdrawn: the other first sentence, the record printed, the withdrawal's points; 停用 @alice 的島民證明", () => {
+  test("one platform, everything withdrawn: 確認停用, the other first sentence, the record in the frame, the withdrawal's three points; 停用 @alice 的島民證明", () => {
     const v = cv(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" })]), "Threads");
-    assert.equal(v.intro, "按下後，這張島民證明不再寫著任何帳號：");
-    assert.equal(t(v.printed!.sentence), "停用 @alice 的島民證明（Threads）");
-    assert.equal(v.printed!.unchanged, false);
+    assert.deepEqual([v.title, v.intro, v.agree], ["確認停用", "按下後，這張島民證明不再寫著任何帳號：", "停用即表示你接受{privacy_statement}。"]);
+    assert.deepEqual(framedOf(v), { sentence: "停用這個 Threads 帳號的島民證明", account: "@alice", facts: FACTS });
     assert.deepEqual([v.listedTogether, v.withdrawStays], [false, false]);
-    assert.deepEqual(pointsOf(v), ["在網站上搜尋 @alice，會找不到你的島民證明。之後想恢復，可以再簽署一次。", ...POINTS_WITHDRAW]);
+    assert.deepEqual(pointsOf(v), ["停用後，在網站上搜尋 @alice，會找不到你的島民證明。之後想恢復，可以再簽署一次。", ...POINTS_WITHDRAW]);
     assert.equal(v.button, "停用 @alice 的島民證明");
   });
 
@@ -612,9 +611,8 @@ describe("confirm (step 5)", () => {
       ["Threads", "threads", "@carol.tw", ["改成別的帳號，原本是 @alice。", "這次會用掉一次改帳號的機會，之後還可以改 1 次。"]],
     ]);
     const v = cv(cq);
-    assert.equal(v.intro, "按下後，會公開這張卡片的帳號清單：");
-    assert.equal(v.printed, null);
-    assert.equal(v.linked, null);
+    assert.deepEqual([v.title, v.intro, v.agree], ["確認公開", "按下後，會公開這張卡片的帳號清單：", "公開即表示你接受{privacy_statement}。"]);
+    assert.equal(v.framed, null);
     assert.equal(v.listedTogether, true);
     assert.equal(v.withdrawStays, false);
     assert.deepEqual(pointsOf(v), POINTS);
@@ -653,7 +651,7 @@ describe("confirm (step 5)", () => {
 
   test("more than one platform, everything withdrawn: the withdrawal's points, 停用這張島民證明", () => {
     const more = cv(consequence([crow({ kind: "withdraw", username: "alice", current: "alice" }), crow({ platform: "test-example", row: EXAMPLE, kind: "withdraw", username: "a-b", current: "a-b" })]));
-    assert.equal(more.intro, "按下後，這張島民證明不再寫著任何帳號：");
+    assert.deepEqual([more.title, more.intro, more.agree], ["確認停用", "按下後，這張島民證明不再寫著任何帳號：", "停用即表示你接受{privacy_statement}。"]);
     assert.deepEqual([more.listedTogether, more.withdrawStays, more.button], [false, false, "停用這張島民證明"]);
     assert.deepEqual(pointsOf(more), POINTS_WITHDRAW);
   });
