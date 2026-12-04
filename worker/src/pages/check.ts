@@ -59,7 +59,7 @@ ${thing(
     `@alice 的 Threads 個人檔案。個人簡介下面有一條連結 ${link}，用粗框框起來。`,
     profile({ name: null, account: "@alice", link: { address: link, framed: true, marked: true } }),
   ),
-  "任何持卡人都可以替任何帳號取得島民證明。連結放在帳號的個人檔案上，才代表帳號主人承認這張證明。",
+  "本網站無法阻止有人填上別人的帳號。連結放在帳號的個人檔案上，才代表帳號主人承認這張證明。",
 )}
 ${thing(
   2,
