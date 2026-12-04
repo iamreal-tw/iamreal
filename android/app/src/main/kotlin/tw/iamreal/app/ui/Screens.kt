@@ -387,12 +387,12 @@ private fun Read(m: Model, outside: Outside) {
         when (m.readButton) {
             ReadButton.TAP -> Button(c.say("progress.retry"), wide, primary = true) { m.tapCard() }
             ReadButton.TAP_AGAIN, ReadButton.NFC -> Button(c.say("app_read.tap_again"), wide, primary = true) { m.tapCard() }
-            ReadButton.RETRY -> Button(c.say("progress.retry"), wide, primary = true) { m.retryCardState() }
+            ReadButton.RETRY -> Button(c.say("progress.retry"), wide, primary = true, enabled = !m.pinBusy) { m.retryCardState() }
             // An expired card is not the one to type the PIN of again.
             ReadButton.PIN_AGAIN -> Button(c.say(if (m.readExpired) "app_sign.change_card" else "app_read.pin_again"), wide, primary = true, enabled = !m.pinBusy) { m.pinFromStart() }
             ReadButton.HOME -> Button(c.say("accounts.restart"), wide, primary = true) { m.cancel() }
         }
-        if (!over) Button(c.say("common.back"), wide) { m.backFromRead() }
+        if (!over) Button(c.say("common.back"), wide, enabled = !m.pinBusy) { m.backFromRead() }
     }
     // Of an expired card too: the settings, which its sentence may name, are on the home screen.
     if (!over || m.readExpired) Cancel(c.say("common.cancel"), enabled = !m.pinBusy) { m.cancel() }

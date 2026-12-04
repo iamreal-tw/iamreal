@@ -193,7 +193,8 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                 }
             }
         } else {
-            Spacer(Modifier.weight(1f))
+            // Its place, so that the card is as wide as it will be with the list.
+            Spacer(Modifier.weight(1f).onSizeChanged { list = it.height })
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = Type.gutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Too many people now: the card proof did not start, and the button stays to be pressed again (card-proof.md, step 1).

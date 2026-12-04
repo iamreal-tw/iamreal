@@ -1351,7 +1351,7 @@ internal class Model(
     /** 再試一次 after the tap: the card's state asked again, after the server turned it away as too many. Nothing is signed again. */
     fun retryCardState() {
         val f = flow ?: return
-        if (readBusy) return
+        if (readBusy || pinBusy) return
         if (CardProof.over(heldFor(), waits = false)) return stopped(Stop("idle"))
         pinLeft = false
         readMessage = null
