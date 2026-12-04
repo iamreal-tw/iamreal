@@ -5,7 +5,7 @@
 mod common;
 
 use common::{TestSha256, hex, list, text, unhex, vectors};
-use iamreal_device_checks::certificate::{Selection, select_certificate};
+use iamreal_device_checks::certificate::{Selection, masked, select_certificate};
 use iamreal_device_checks::date::Date;
 use iamreal_device_checks::issuers::{IssuerKey, IssuerName};
 use serde_json::Value;
@@ -73,6 +73,11 @@ fn choosing_and_checking_the_certificate() {
                     text(expected, "not_after")
                 );
                 assert_eq!(certificate.name(), text(expected, "name"), "{what}");
+                assert_eq!(
+                    certificate.masked_name(),
+                    masked(text(expected, "name")),
+                    "{what}"
+                );
                 assert_eq!(certificate.der(), ders[index], "{what}");
             }
             Selection::Refused {
@@ -253,4 +258,22 @@ fn crl_numbers_are_compared_as_integers_of_any_size() {
         CrlNumber::from_magnitude(&[1, 0, 0, 0, 0, 0, 0, 0, 0]).as_str(),
         "18446744073709551616"
     );
+}
+
+/// What the apps show of a name after the card refused a PIN: its two ends.
+#[test]
+fn a_name_is_masked_between_its_ends() {
+    for (name, shown) in [
+        ("王小明", "王○明"),
+        ("王明", "王○"),
+        ("歐陽小明", "歐○○明"),
+        ("王", "○"),
+        ("", ""),
+        ("瓦歷斯‧諾幹", "瓦○○○○幹"),
+        ("Kolas Yotaka", "K○○○○○○○○○○a"),
+        // Outside the plane of the first 65,536 characters.
+        ("𠮷小𠮷", "𠮷○𠮷"),
+    ] {
+        assert_eq!(masked(name), shown);
+    }
 }

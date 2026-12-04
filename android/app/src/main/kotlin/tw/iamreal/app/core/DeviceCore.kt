@@ -89,6 +89,12 @@ object DeviceCore {
     fun countTook(ms: Long): String = String(nativeCountTook(ms), Charsets.US_ASCII)
 
     /**
+     * The challenge the server issued, before the card signs the declaration code it is part of: in its one spelling and dated today in
+     * Taiwan by [now]. JSON. A proof still needs [sessionCheckChallenge] to take the same challenge.
+     */
+    fun checkChallenge(now: Long, challenge: ByteArray): ByteArray = nativeCheckChallenge(now, challenge)
+
+    /**
      * The answer to a submission as step 6 tells it (spec/records-response.md): JSON, as
      * `idc_records_response` of the header describes it.
      *
@@ -109,7 +115,7 @@ object DeviceCore {
     /** Adds one certificate the card returned (DER), in the card's order. */
     fun sessionAddCertificate(session: Long, certificate: ByteArray) = nativeSessionAddCertificate(session, certificate)
 
-    /** Step 1: chooses and checks the certificate. JSON; with `"ok": true` it holds the name to show before the PIN. */
+    /** Step 1: chooses and checks the certificate. JSON; with `"ok": true` it holds `masked_name`, the name as it is shown when the card refuses the PIN. */
     fun sessionCheckCertificates(session: Long, now: Long): ByteArray = nativeSessionCheckCertificates(session, now)
 
     /** Step 2, first half: which file of the CRL archive's index to download. JSON. */
@@ -204,6 +210,8 @@ object DeviceCore {
     private external fun nativeSessionCheckArtifacts(session: Long, circuit: ByteArray, verificationKey: ByteArray, crsG1: ByteArray, crsG2: ByteArray)
 
     private external fun nativeSessionCheckDate(session: Long, now: Long): ByteArray
+
+    private external fun nativeCheckChallenge(now: Long, challenge: ByteArray): ByteArray
 
     private external fun nativeSessionCheckChallenge(session: Long, now: Long, challenge: ByteArray): ByteArray
 

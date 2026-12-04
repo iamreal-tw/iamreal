@@ -135,6 +135,15 @@ enum DeviceCore {
         }
     }
 
+    /// The challenge the server issued, before the card signs the
+    /// declaration code it is part of: in its one spelling and dated today
+    /// in Taiwan. JSON. A proof still needs the session to take it.
+    static func checkChallenge(now: Date, challenge: Data) throws -> Data {
+        try challenge.withUnsafeBytes { c in
+            try output { idc_check_challenge(seconds(now), c.bytes, c.count, $0) }
+        }
+    }
+
     /// The answer to a submission as the steps after it tell it
     /// (idc_records_response): JSON. `response` is the body of the
     /// server's 201 as it sent it, `rows` the rows of listConsequence for

@@ -31,7 +31,7 @@ extern "C" {
 #endif
 
 /* The version of these functions. It goes up when one changes or goes away. */
-#define IDC_ABI_VERSION 4
+#define IDC_ABI_VERSION 5
 
 /* The function did what it is for. */
 #define IDC_OK 0
@@ -168,6 +168,18 @@ int32_t idc_card_status(const uint8_t *platforms_json, size_t platforms_json_len
  * body of idc_session_card_state_request has it. IDC_ERR_INPUT for
  * anything else. */
 int32_t idc_short_id(const uint8_t *scoped_id, size_t scoped_id_len, idc_buf *out);
+
+/* The challenge the server issued, before the card signs the declaration
+ * code it is part of: in its one spelling, and dated today in Taiwan by
+ * `now`. JSON in *out:
+ *   {"ok":true}
+ *   {"ok":false,"problem":"challenge_malformed"}
+ *   {"ok":false,"problem":"challenge_not_today","challenge_date":"YYYY-MM-DD","today":"YYYY-MM-DD"}
+ * With "ok": false the card is not asked to sign. No session, and nothing
+ * is kept: a proof still needs idc_session_check_challenge to take the same
+ * challenge, after every check. IDC_ERR_ARGUMENT for a clock outside the
+ * years 2000 to 2049. */
+int32_t idc_check_challenge(int64_t now, const uint8_t *challenge, size_t challenge_len, idc_buf *out);
 
 /* The count an app sends (spec/counts.md), as the body of
  * POST /api/v1/counts: JSON in *out, its members in the order of the table.
@@ -338,11 +350,12 @@ int32_t idc_session_add_certificate(idc_session session,
 
 /* Step 1 (spec/device-checks.md, "The certificate"): chooses and checks
  * the certificate among those added. JSON in *out:
- *   {"ok":true,"chosen":0,"issuer":"G3","name":"...","not_before":"YYMMDDHHMMSS","not_after":"..."}
+ *   {"ok":true,"chosen":0,"issuer":"G3","masked_name":"...","not_before":"YYMMDDHHMMSS","not_after":"..."}
  *   {"ok":false,"problem":"expired","not_after":"..."}
- * `chosen` is the certificate's place among those added; `name` is the
- * name to show before the PIN, and goes nowhere else. *out holds that
- * name: give it back as soon as the name is on the screen. */
+ * `chosen` is the certificate's place among those added; `masked_name` is
+ * the name with all but its first and last character a ○ (empty when the
+ * certificate has none), to show when the card refused the PIN. The whole
+ * name does not leave the core. */
 int32_t idc_session_check_certificates(idc_session session, int64_t now, idc_buf *out);
 
 /* Step 2, first half ("Choosing a file from the index"). index: the body

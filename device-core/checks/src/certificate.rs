@@ -338,11 +338,32 @@ impl CardCertificate {
         self.not_after
     }
 
-    /// The subject's commonName: the name the screen shows before the PIN.
-    /// Never sent anywhere.
+    /// The subject's commonName. Never sent anywhere; the apps get
+    /// [`CardCertificate::masked_name`] only.
     pub fn name(&self) -> &str {
         &self.name
     }
+
+    /// The name as the apps show it after the card refused a PIN: see
+    /// [`masked`]. Empty when there is none.
+    pub fn masked_name(&self) -> String {
+        masked(&self.name)
+    }
+}
+
+/// `name` with everything but its first and last character a ○: 王○明. Of
+/// two characters the first stays (王○), of one none does. The same for a
+/// name in any script, spaces and the dot of a name in parts included.
+pub fn masked(name: &str) -> String {
+    let count = name.chars().count();
+    name.chars()
+        .enumerate()
+        .map(|(i, c)| {
+            let first = i == 0 && count > 1;
+            let last = i + 1 == count && count > 2;
+            if first || last { c } else { '○' }
+        })
+        .collect()
 }
 
 impl Drop for CardCertificate {

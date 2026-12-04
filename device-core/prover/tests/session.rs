@@ -16,11 +16,11 @@ use iamreal_device_core::artifacts::{self, Artifacts};
 use iamreal_device_core::session::{self, Trust};
 use iamreal_device_core::{
     IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_REFUSED, IDC_OK, IDC_PROOF_LOG_PRODUCTION,
-    IDC_PROOF_LOG_TEST, IdcBuf, idc_buf_free, idc_session_add_certificate, idc_session_build_tree,
-    idc_session_card_state_request, idc_session_check_artifacts, idc_session_check_certificates,
-    idc_session_check_challenge, idc_session_check_crl, idc_session_check_date,
-    idc_session_choose_crl, idc_session_close, idc_session_open, idc_session_records_request,
-    idc_testing_session_open,
+    IDC_PROOF_LOG_TEST, IdcBuf, idc_buf_free, idc_check_challenge, idc_session_add_certificate,
+    idc_session_build_tree, idc_session_card_state_request, idc_session_check_artifacts,
+    idc_session_check_certificates, idc_session_check_challenge, idc_session_check_crl,
+    idc_session_check_date, idc_session_choose_crl, idc_session_close, idc_session_open,
+    idc_session_records_request, idc_testing_session_open,
 };
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -1173,6 +1173,41 @@ fn a_challenge_is_taken_when_it_is_dated_today_in_taiwan() {
             "{malformed:?}"
         );
     }
+}
+
+/// The app asks before the card signs: the same answers as a session's,
+/// with no session, and no session takes the challenge by it.
+#[test]
+fn a_challenge_is_looked_at_before_the_card_signs_it() {
+    let alone = |now: i64, challenge: &str| {
+        let mut out = empty();
+        let code =
+            unsafe { idc_check_challenge(now, challenge.as_ptr(), challenge.len(), &mut out) };
+        json_of(finish(code, out))
+    };
+    let card = &cards()[0];
+    let session = card.passed();
+    for challenge in [
+        challenge_of("2026-11-16"),
+        challenge_of("2026-11-17"),
+        challenge_of("2026-11-15"),
+        challenge_of("2026-11-16").to_lowercase(),
+        String::new(),
+    ] {
+        assert_eq!(
+            alone(card.now, &challenge),
+            session.check_challenge(card.now, &challenge),
+            "{challenge:?}"
+        );
+    }
+    assert_eq!(alone(0, &challenge_of("2026-11-16")), Err(IDC_ERR_ARGUMENT));
+    let session = card.passed();
+    let challenge = challenge_of("2026-11-16");
+    assert_eq!(alone(card.now, &challenge), Ok(json!({ "ok": true })));
+    assert_eq!(
+        session.records_request(card, &challenge),
+        Err(IDC_ERR_REFUSED)
+    );
 }
 
 #[test]

@@ -293,7 +293,7 @@ pub fn add_certificate(handle: u64, certificate: &[u8]) -> Result<(), i32> {
 /// (spec/device-checks.md, "The certificate"), for the date in Taiwan of
 /// `now` (seconds since 1970-01-01T00:00:00Z). The result is JSON:
 ///
-/// - `{"ok":true,"chosen":0,"issuer":"G3","name":"…","not_before":"…","not_after":"…"}`
+/// - `{"ok":true,"chosen":0,"issuer":"G3","masked_name":"王○明","not_before":"…","not_after":"…"}`
 /// - `{"ok":false,"problem":"expired","not_after":"…"}`
 ///
 /// The session keeps the chosen certificate and wipes the others. A second
@@ -324,7 +324,7 @@ pub fn check_certificates(handle: u64, now: i64) -> Result<Vec<u8>, i32> {
                     "ok": true,
                     "chosen": index,
                     "issuer": certificate.issuer().as_str(),
-                    "name": certificate.name(),
+                    "masked_name": certificate.masked_name(),
                     "not_before": certificate_time(certificate.not_before()),
                     "not_after": certificate_time(certificate.not_after()),
                 });
@@ -694,14 +694,7 @@ pub fn check_challenge(handle: u64, now: i64, challenge: &[u8]) -> Result<Vec<u8
         }
         let date = match challenge_rules::check_challenge(challenge, today) {
             Ok(date) => date,
-            Err(problem) => {
-                let mut result = json!({ "ok": false, "problem": problem.code() });
-                if let ChallengeProblem::NotToday { date } = problem {
-                    result["challenge_date"] = date.to_string().into();
-                    result["today"] = today.to_string().into();
-                }
-                return bytes_of(result);
-            }
+            Err(problem) => return bytes_of(refused_challenge(&problem, today)),
         };
         if session.today != Some(date)
             && let Some(stop) = session.move_to(date)?
@@ -710,6 +703,28 @@ pub fn check_challenge(handle: u64, now: i64, challenge: &[u8]) -> Result<Vec<u8
         }
         session.challenge = Some(challenge.try_into().map_err(|_| IDC_ERR_INTERNAL)?);
         bytes_of(json!({ "ok": true }))
+    })
+}
+
+fn refused_challenge(problem: &ChallengeProblem, today: Date) -> Value {
+    let mut result = json!({ "ok": false, "problem": problem.code() });
+    if let ChallengeProblem::NotToday { date } = problem {
+        result["challenge_date"] = date.to_string().into();
+        result["today"] = today.to_string().into();
+    }
+    result
+}
+
+/// The challenge alone, before the card signs the declaration code it is
+/// part of, when no session has passed its checks yet: `{"ok":true}`, or
+/// what [`check_challenge`] answers for one in another spelling or of
+/// another date. Nothing is kept: the proof is made only for a challenge
+/// [`check_challenge`] took.
+pub fn check_challenge_alone(now: i64, challenge: &[u8]) -> Result<Vec<u8>, i32> {
+    let today = today(now)?;
+    bytes_of(match challenge_rules::check_challenge(challenge, today) {
+        Ok(_) => json!({ "ok": true }),
+        Err(problem) => refused_challenge(&problem, today),
     })
 }
 
