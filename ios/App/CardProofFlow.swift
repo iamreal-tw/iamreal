@@ -144,6 +144,8 @@ final class CardProofFlow {
 
     /// What signBoth() has done, for the screen's list.
     enum Progress: Equatable {
+        /// 取得's first tap: the card's certificate passed, and it can be taken away.
+        case read
         /// The card's certificate passed and the card signed: it can be taken away.
         case signed
         /// Every check that needs no signature has passed; the card's state is asked next.
@@ -462,6 +464,15 @@ final class CardProofFlow {
 
     /// A panel is up, or about to be, and no card came yet.
     private(set) var waitsForCard = false
+    /// Called once a card is at the phone, at each tap.
+    var cardCame: (() -> Void)?
+
+    /// 取得: the card was read at a tap without a PIN, and passed every check that needs no signature. A PIN goes to it alone.
+    private(set) var cardRead = false
+    /// The record is with the server, or on its way there: it cannot be called back.
+    private(set) var handedOver = false
+    /// The date of the challenge the card signed, which is the record's: YYYY-MM-DD.
+    var signedDate: String? { challenge.map { String($0.prefix(10)) } }
 
     /// Breaks off the tap under way, from before its panel is up until it
     /// is over; nil when there is none.
@@ -473,12 +484,77 @@ final class CardProofFlow {
 
     // Before the first screen ------------------------------------------------------
 
-    /// What is asked of the server before the first screen: a challenge, to
+    /// The challenge asked for as the first screen comes up, which does not wait for it.
+    private var asking: Task<Held?, Never>?
+
+    /// What is asked of the server as the first screen comes up: a challenge, to
     /// be signed if the tap comes soon enough. None is no failure.
-    func connect() async {
-        guard phase == .start, held == nil else { return }
-        let asked = await askEarly()
+    func connect() {
+        guard phase == .start, held == nil, asking == nil else { return }
+        asking = Task { await self.askEarly() }
+    }
+
+    /// The challenge asked for as the first screen came up, once it is there.
+    private func takeAsked() async {
+        guard let asking else { return }
+        let asked = await asking.value
+        self.asking = nil
         if phase == .start { held = asked }
+    }
+
+    // 取得's first tap: the card is read, without a PIN --------------------------------
+
+    /// Reads the card and checks all that needs no signature. Returns the
+    /// name on it, masked. Nothing that stops it ends the flow: no PIN was
+    /// typed, and the same or another card is read again.
+    func readCard(_ progress: (Progress) -> Void) async throws -> String {
+        try await counted {
+            guard self.phase == .start, self.scopeSignature == nil else { throw Stop.state }
+            self.forgetCard()
+            self.waitsForCard = true
+            defer { self.waitsForCard = false }
+            var read: [Data]
+            do {
+                read = try await self.deps.card.tap { connection in
+                    self.waitsForCard = false
+                    self.cardCame?()
+                    return try await connection.certificates()
+                }
+            } catch {
+                self.dropped(error, tap: 1)
+                throw Self.stop(error)
+            }
+            defer { for i in read.indices { Self.wipe(&read[i]) } }
+            try self.live()
+            do {
+                try self.take(read)
+                progress(.read)
+                // Before the CRL's index is asked for (askEarly).
+                await self.takeAsked()
+                try self.live()
+                guard let session = self.session else { throw Stop.state }
+                try await self.checkRevocation(session, issuer: self.issuer)
+                try await self.buildTree(session, issuer: self.issuer)
+            } catch {
+                let stop = Self.stop(error)
+                if self.phase != .stopped { self.forgetCard() }
+                throw stop
+            }
+            self.attempt?.step("checked")
+            self.cardRead = true
+            return self.maskedName
+        }
+    }
+
+    /// The card that was read is not the one to sign with.
+    func forgetCard() {
+        guard phase == .start, scopeSignature == nil else { return }
+        cardRead = false
+        certificate?.wipe()
+        certificate = nil
+        session = nil
+        files = nil
+        maskedName = ""
     }
 
     /// The challenge asked for before the CRL's index (#553) is the one the
@@ -595,6 +671,8 @@ final class CardProofFlow {
         // From now on whatever ends the flow clears it, also while this waits for the network.
         hold(pin)
         let list = Self.list(of: entries)
+        await takeAsked()
+        try live()
         let (scope, code, challenge): (Data, Data, String)
         do {
             if let kept = usableHeld() {
@@ -637,9 +715,12 @@ final class CardProofFlow {
         // No request carries the scoped ID before these pass.
         do {
             guard let session else { throw Stop.state }
-            try await checkRevocation(session, issuer: issuer)
-            try await buildTree(session, issuer: issuer)
-            attempt?.step("checked")
+            // 取得: these passed before the PIN was typed.
+            if !cardRead {
+                try await checkRevocation(session, issuer: issuer)
+                try await buildTree(session, issuer: issuer)
+                attempt?.step("checked")
+            }
             // The challenge the card signed: the proof is made for the one the session took, and only if it is still dated today.
             try checkChallenge(challenge)
         } catch {
@@ -655,31 +736,38 @@ final class CardProofFlow {
     /// there; not when a card has accepted this PIN, which is then that card's.
     private func checkCard(_ certificates: [Data], for pin: PIN) throws {
         attempt?.step("certificates")
-        if pin.accepted {
+        if pin.accepted || cardRead {
             guard let certificate, certificates.contains(where: { $0 == certificate.bytes }) else { throw CardFailure.otherCard }
         }
         do {
-            let session = try deps.openSession()
-            for certificate in certificates { try session.add(certificate: certificate) }
-            var answer = try session.checkCertificates(now: deps.clock())
-            defer { Self.wipe(&answer) }
-            let result = try Self.object(answer)
-            guard result["ok"] as? Bool == true else {
-                throw Stop.certificate(
-                    problem: result["problem"] as? String ?? "",
-                    date: (result["not_after"] ?? result["not_before"]) as? String)
-            }
-            guard let chosen = result["chosen"] as? Int, certificates.indices.contains(chosen), let issuer = result["issuer"] as? String
-            else { throw Stop.core(IDC_ERR_INTERNAL) }
-            self.session = session
-            self.issuer = issuer
-            notAfter = result["not_after"] as? String
-            maskedName = result["masked_name"] as? String ?? ""
-            certificate?.wipe()
-            certificate = Secret(certificates[chosen])
+            // 取得: the card that was read, checked then; still valid today.
+            if cardRead { try stillValid(at: deps.clock()) } else { try take(certificates) }
         } catch {
             throw fail(error)
         }
+    }
+
+    /// The core chooses and checks one of `certificates`, in a session of its own.
+    private func take(_ certificates: [Data]) throws {
+        attempt?.step("certificates")
+        let session = try deps.openSession()
+        for certificate in certificates { try session.add(certificate: certificate) }
+        var answer = try session.checkCertificates(now: deps.clock())
+        defer { Self.wipe(&answer) }
+        let result = try Self.object(answer)
+        guard result["ok"] as? Bool == true else {
+            throw Stop.certificate(
+                problem: result["problem"] as? String ?? "",
+                date: (result["not_after"] ?? result["not_before"]) as? String)
+        }
+        guard let chosen = result["chosen"] as? Int, certificates.indices.contains(chosen), let issuer = result["issuer"] as? String
+        else { throw Stop.core(IDC_ERR_INTERNAL) }
+        self.session = session
+        self.issuer = issuer
+        notAfter = result["not_after"] as? String
+        maskedName = result["masked_name"] as? String ?? ""
+        certificate?.wipe()
+        certificate = Secret(certificates[chosen])
         attempt?.step("certificate")
     }
 
@@ -819,6 +907,7 @@ final class CardProofFlow {
         do {
             let result = try await deps.card.tap { connection in
                 self.waitsForCard = false
+                self.cardCame?()
                 var now = try await connection.certificates()
                 defer { for i in now.indices { Self.wipe(&now[i]) } }
                 // Nothing is waited for from here to the copy: the PIN that may be sent is the one copied.
@@ -1164,6 +1253,7 @@ final class CardProofFlow {
         if phase == .submitFailed { attempt?.resubmitted() }
         phase = .submitting
         let response: Data
+        handedOver = true
         do {
             response = try await deps.backend.submit(deps.counts?.deviceID().map { Self.withDeviceID(submission, $0) } ?? submission)
         } catch let failure as BackendFailure where failure.code == "network" || failure.tooMany {

@@ -105,27 +105,47 @@ struct Screens {
     /// stopped with the PIN in memory, the way out is 取消, as step 5's (card-proof.md, app：只感應一次). `typed`: but with the PIN
     /// typed again for it, the way back is 上一步. `stop`: why the step stopped, for 回報問題 under its sentence where it is one to
     /// report.
-    func pin(state: PINState, stop: Flow.Stop? = nil, again: Bool = false, typed: Bool = false, first: Bool = false) -> Screen {
+    func pin(state: PINState, signs: Signs = .list, stop: Flow.Stop? = nil, again: Bool = false, typed: Bool = false, first: Bool = false) -> Screen {
         // Open only while a PIN is asked for. Shut, what comes into it is no PIN, and 上一步 is the way to another, or 取消 at the tap for another list.
         let open: Bool
         if case .waiting = state { open = true } else { open = false }
-        var blocks: [Block] = [.title(copy("pin.title")), .pinField(label: copy("pin.label"), open: open)]
-        var cancel: Button?
-        let on = again ? Button(label: copy("app_read.tap_card"), action: .confirmCard) : Button(label: copy("common.next"), action: .toRead)
-        var buttons = (first ? [] : [Button(label: copy("common.back"), action: .back)]) + [on]
-        if first { cancel = self.cancel }
+        var blocks: [Block] = [.title(copy("app_sign.title"))]
+        var publishes = false
+        var follows = copy("app_sign.confirm_follows")
+        switch signs {
+        case .list: break
+        case .declares(let account):
+            blocks += [.text(copy("app_sign.intro_sign")), .printed(sentence(account), notes: [])]
+        case .withdraws(let account):
+            blocks += [.text(copy("app_sign.intro_sign")), .printed(copy("app_sign.withdraw", ["account": account]), notes: [])]
+            follows = copy("app_sign.confirm_follows_withdraw")
+        case .publishes(let account, let date, let shortID):
+            publishes = true
+            blocks += [
+                .text(copy("app_sign.intro_publish")),
+                .printed(sentence(account), notes: [copy("confirm.dated", ["date": date, "short_id": shortID]), copy("confirm.unchanged")]),
+                .points([copy("app_sign.private"), copy("app_sign.cannot_delete")], bold: copy("app_sign.cannot_delete")),
+            ]
+        }
+        blocks.append(.pinField(label: copy("app_sign.pin_label"), open: open))
+        let back = Button(label: copy("common.back"), action: .back)
+        var way: Button? = first ? self.cancel : back
+        let on = again
+            ? Button(label: copy("app_sign.button_sign"), action: .confirmCard)
+            : Button(label: copy(publishes ? "app_sign.button_publish" : "app_sign.button_sign"), action: .toRead)
+        var buttons = [on]
         switch state {
         case .waiting(let why):
             blocks += why.map(Block.message)
             blocks += stop.map(report) ?? []
         case .tapping:
-            buttons = buttons.map { Button(label: $0.label, action: $0.action, enabled: false) }
+            buttons = [Button(label: on.label, action: on.action, enabled: false)]
+            way = nil
         case .tapAgain(let why):
             blocks += why.map(Block.message)
             blocks += stop.map(report) ?? []
-            let kept = again && !typed
-            buttons = (kept ? [] : [Button(label: copy("common.back"), action: .back)]) + [Button(label: copy("app_read.tap_again"), action: .confirmCard)]
-            if kept { cancel = self.cancel }
+            buttons = [Button(label: copy("app_read.tap_again"), action: .confirmCard)]
+            way = again && !typed ? self.cancel : back
         case .stopped(let why):
             blocks += why.map(Block.message)
             blocks += stop.map(report) ?? []
@@ -133,9 +153,74 @@ struct Screens {
             // back to the start (card-proof.md, step 5, and its app).
             let start = (again && stop == .card(.channel)) || stop.map(Self.isPaused) == true
             buttons = [start ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain]
+            way = nil
         }
-        blocks.append(.points([copy("app_pin.purpose"), copy("app_pin.stays")]))
-        return Screen(step: .pin, blocks: blocks, buttons: buttons, cancel: cancel)
+        blocks.append(.small(copy("app_sign.stays")))
+        if publishes { blocks.append(agree("app_sign.agree_sign")) }
+        return Screen(step: .pin, blocks: blocks, buttons: buttons, under: publishes ? [] : [.small(follows)], cancel: way)
+    }
+
+    /// What the card is to sign, on 用自然人憑證簽署. The accounts as the screens write them.
+    enum Signs: Equatable {
+        /// The list chosen on the accounts as the card has them: they say it.
+        case list
+        case declares(String)
+        case withdraws(String)
+        /// An update, made public once the card signed: all that will be.
+        case publishes(String, date: String, shortID: String)
+    }
+
+    /// The sentence a record makes public, of `account` on Threads.
+    private func sentence(_ account: String) -> String {
+        copy("confirm.sentence", ["platform": Platform.threads.name, "account": account])
+    }
+
+    /// The line that leads to 隱私權說明.
+    private func agree(_ key: String) -> Block {
+        let (before, after) = Copy.around(copy(key), "privacy_statement")
+        return .linked(before, Button(label: copy("confirm.privacy_statement"), action: .openPrivacy), after, small: true)
+    }
+
+    // 感應卡片, the first screen of a first island proof --------------------------------------
+
+    enum CardState: Equatable {
+        case waiting
+        /// The panel is up, or what follows it goes on; `reached` of the three items are done.
+        case running(reached: Int)
+        /// It stopped at the item `reached`: the tap again, with this card or another.
+        case halted(Flow.Stop, reached: Int)
+        /// The card passed. The name on it, masked.
+        case read(String)
+    }
+
+    func card(_ state: CardState, demoPlaying: Bool, demoPlayed: Bool) -> Screen {
+        let labels = [copy("read.certificate"), copy("read.check"), copy("read.crl")]
+        let tap = Button(label: copy("app_read.tap_card"), action: .readFirst)
+        let title = Block.title(copy("app_read.title"))
+        let how = Block.text(copy("app_sign.card_how", ["spot": copy("app_read.spot_iphone")]))
+        func demo(shut: Bool) -> Block {
+            let playing = demoPlaying && !shut
+            var control = playing ? Button(label: copy("app_demo.stop"), action: .stopDemo) : Button(label: copy("app_demo.replay"), action: .playDemo)
+            control.enabled = !shut
+            return .senseDemo(SenseDemo(description: copy("app_demo.sense_iphone"), control: control, playing: playing, played: playing || demoPlayed || shut))
+        }
+        switch state {
+        case .waiting:
+            return Screen(step: .card, blocks: [title, how, demo(shut: false)], buttons: [tap], cancel: cancel)
+        case .running(let reached):
+            let list = Block.items(items(labels, reached: reached, running: true, why: nil))
+            if reached > 0 { return Screen(step: .card, blocks: [title, .text(copy("app_read.lift")), list]) }
+            return Screen(step: .card, blocks: [title, how, demo(shut: true)], buttons: [Button(label: tap.label, action: tap.action, enabled: false)], under: [list])
+        case .halted(let stop, let reached):
+            let list = Block.items(items(labels, reached: reached, running: false, why: message(stop, tap: 1), report: reportButton(stop)))
+            return Screen(step: .card, blocks: [title, list], buttons: [Button(label: copy("app_read.tap_again"), action: .readFirst)], cancel: cancel)
+        case .read(let name):
+            let (before, after) = Copy.around(copy("app_sign.card_not_this"), "change_card")
+            var blocks: [Block] = [title, .items(items(labels, reached: labels.count, running: false, why: nil)), .subheading(copy("pin.card_read"))]
+            if !name.isEmpty { blocks.append(.declared(name)) }
+            blocks.append(.linked(before, Button(label: copy("app_sign.change_card"), action: .otherCard), after))
+            return Screen(step: .card, blocks: blocks, buttons: [Button(label: copy("common.next"), action: .toAccount)], cancel: cancel)
+        }
     }
 
     /// The way on after a card proof that stopped: another, from the PIN.
@@ -163,58 +248,59 @@ struct Screens {
     /// How many items of the list are done once the card has signed, and once every check before the card's state has passed.
     static let (signedItems, checkedItems) = (2, 3)
 
-    /// 感應卡片 (card-proof.md, app：只感應一次). `demoPlaying`: the demonstration of
-    /// where the card goes is playing; `demoPlayed`: it has played since
-    /// the step came up. It goes on by itself: no 下一步.
-    func read(_ state: ReadState, demoPlaying: Bool = false, demoPlayed: Bool = false) -> Screen {
-        let labels = [copy("read.certificate"), copy("read.check"), copy("read.crl"), says("app_read.state", single: "app_read.state_single")]
-        let (signed, running): (Bool, Bool)
-        switch state {
-        case .running(let reached): (signed, running) = (reached >= Self.signedItems, true)
-        case .over(_, let reached): (signed, running) = (reached ?? 0 >= Self.signedItems, false)
-        case .retry: (signed, running) = (true, false)
-        case .waiting, .turnedAway, .tapAgain: (signed, running) = (false, false)
+    /// Which list the screen of the tap has.
+    enum TapList: Equatable {
+        /// The card was read before (取得): it signs, its state is asked.
+        case signs
+        /// The card is read, checked and signs at this tap; then the checks that need the network, and its state.
+        case all
+        /// The same, then the proof and the submission: an update.
+        case publishes
+
+        /// The items done once the card has signed, and once the checks passed.
+        var signed: Int { self == .signs ? 1 : Screens.signedItems }
+        var checked: Int { self == .signs ? 1 : Screens.checkedItems }
+        var known: Int { checked + 1 }
+    }
+
+    /// The tap of 用自然人憑證簽署, and what follows it. Until the card came (`came`), where it goes, above the system's panel; then
+    /// the list. It goes on by itself.
+    func read(_ state: ReadState, list: TapList = .all, came: Bool = true) -> Screen {
+        let state4 = says("app_read.state", single: "app_read.state_single")
+        let labels: [String]
+        switch list {
+        case .signs: labels = [copy("app_sign.item_sign"), state4]
+        case .all: labels = [copy("read.certificate"), copy("read.check"), copy("read.crl"), state4]
+        case .publishes: labels = [copy("read.certificate"), copy("read.check"), copy("read.crl"), state4, copy("app_progress.compute", ["seconds": "5"]), copy("progress.submit")]
         }
-        var blocks: [Block] = [
-            .title(copy("app_read.title")),
-            .text(signed ? copy("app_read.lift") : copy("app_read.how", ["spot": copy("app_read.spot_iphone")])),
-        ]
-        // Where the card goes, until it has signed; the system's panel covers it while it is read, and it does
-        // not play then: its button waits for the tap to end.
-        if !signed {
-            let playing = demoPlaying && !running
-            var control = playing
-                ? Button(label: copy("app_demo.stop"), action: .stopDemo)
-                : Button(label: copy("app_demo.replay"), action: .playDemo)
-            control.enabled = !running
-            blocks.append(.senseDemo(SenseDemo(
-                description: copy("app_demo.sense_iphone"), control: control, playing: playing, played: playing || demoPlayed || running)))
-        }
+        let title = Block.title(copy("app_sign.title"))
         let back = Button(label: copy("common.back"), action: .back)
-        let tap = Button(label: copy("app_read.tap_card"), action: .readCard)
         func halted(_ stop: Flow.Stop, at reached: Int) -> Block {
             .items(items(labels, reached: reached, running: false, why: message(stop, tap: 1), report: reportButton(stop)))
         }
-        // Once the list has something to say (where it stopped and why), it is read before the buttons. Before the button is
-        // pressed, no list: its items, none started, are not there to be pressed instead; while the card is read, the list under
-        // the buttons, which do not move (card-proof.md, "2. 讀取卡片", app). Once the card has signed there is nothing to press.
         switch state {
         case .waiting:
-            return Screen(step: .read, blocks: blocks, buttons: [back, tap])
+            return Screen(step: .read, blocks: [title], buttons: [back, Button(label: copy("app_read.tap_again"), action: .readCard)])
         case .turnedAway(let stop):
-            return Screen(step: .read, blocks: blocks + message(stop, tap: 1).map(Block.message), buttons: [back, tap])
+            return Screen(step: .read, blocks: [title] + message(stop, tap: 1).map(Block.message), buttons: [back, Button(label: copy("progress.retry"), action: .readCard)])
         case .running(let reached):
-            let list = Block.items(items(labels, reached: reached, running: true, why: nil))
-            if signed { return Screen(step: .read, blocks: blocks + [list]) }
-            let shut = [back, tap].map { Button(label: $0.label, action: $0.action, enabled: false) }
-            return Screen(step: .read, blocks: blocks, buttons: shut, under: [list])
+            if reached == 0, !came {
+                // No button of its own: the system's panel is under it.
+                let demo = SenseDemo(description: copy("app_demo.sense_iphone"), control: Button(label: "", action: .stopDemo, enabled: false), playing: true, played: true)
+                return Screen(step: .read, blocks: [.title(copy("app_sign.wait_title")), .senseDemo(demo)])
+            }
+            let progress = Block.items(items(labels, reached: reached, running: true, why: nil))
+            if reached < list.signed { return Screen(step: .read, blocks: [.title(copy("app_sign.busy_title")), progress]) }
+            // An update is given up when the app is left before it was sent.
+            let keep = list == .publishes ? [Block.text(copy("app_progress.keep_open"))] : []
+            return Screen(step: .read, blocks: [title, .text(copy("app_read.lift"))] + keep + [progress])
         case .tapAgain(let stop):
-            return Screen(step: .read, blocks: blocks + [halted(stop, at: 0)], buttons: [back, Button(label: copy("app_read.tap_again"), action: .readCard)])
+            return Screen(step: .read, blocks: [title, halted(stop, at: 0)], buttons: [back, Button(label: copy("app_read.tap_again"), action: .readCard)])
         case .retry(let stop):
-            return Screen(step: .read, blocks: blocks + [halted(stop, at: Self.checkedItems)], buttons: [back, Button(label: copy("progress.retry"), action: .retryCardState)])
+            return Screen(step: .read, blocks: [title, halted(stop, at: list.checked)], buttons: [back, Button(label: copy("progress.retry"), action: .retryCardState)])
         case .over(let stop, let reached):
             let why = reached.map { [halted(stop, at: $0)] } ?? message(stop, tap: 1).map(Block.message) + report(stop)
-            return Screen(step: .read, blocks: blocks + why, buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain])
+            return Screen(step: .read, blocks: [title] + why, buttons: [Self.isPaused(stop) ? Button(label: copy("accounts.restart"), action: .restart) : pinAgain])
         }
     }
 
@@ -251,6 +337,9 @@ struct Screens {
     func heldTooLongNote() -> Notice {
         Notice(text: copy("app_before.confirm_idle"), button: nil, stop: true)
     }
+
+    /// On the home screen after an update the app was left in the middle of: it was not sent.
+    func leftNote() -> Notice { Notice(text: copy("app_sign.left"), button: nil, stop: true) }
 
     /// On the home screen after a card proof that could not start: why, and the server's request ID, if there was one.
     func notStartedNote(_ stop: Flow.Stop) -> Notice {
@@ -350,7 +439,7 @@ struct Screens {
         ] + previewNote(threads.name, counted: false) + (switching ? [.text(copy("app_accounts.switches_later"))] : [])
         return Screen(
             step: .accounts, blocks: blocks,
-            buttons: [Button(label: copy("common.next"), action: .toConfirm)],
+            buttons: (switching ? [] : [Button(label: copy("common.back"), action: .back)]) + [Button(label: copy("common.next"), action: .toConfirm)],
             cancel: cancel, accountsMode: switching ? .switchBefore : .firstBefore)
     }
 
@@ -574,13 +663,15 @@ struct Screens {
         let empty = consequence.accounts.isEmpty
         let unchanged = Self.allUnchanged(consequence.rows)
         // The first point says no record can be deleted, in ink and bold: red is for the way on, not for a warning.
-        let cannotDelete = copy("confirm.cannot_delete")
-        let points = [copy(empty ? "confirm.stays_withdraw" : "confirm.stays", ["cannot_delete": cannotDelete]), copy("confirm.private")]
-        var blocks: [Block] = [.title(copy("confirm.title"))]
+        let cannotDelete = copy(empty ? "confirm.cannot_delete" : "app_sign.cannot_delete")
+        let points = empty
+            ? [copy("confirm.stays_withdraw", ["cannot_delete": cannotDelete]), copy("confirm.private")]
+            : [copy("app_sign.private"), copy("app_sign.kept_forever", ["cannot_delete": cannotDelete])]
+        var blocks: [Block] = [.title(copy(empty ? "app_sign.confirm_title_withdraw" : "app_sign.confirm_title"))]
         let button: String
         if let single, consequence.rows.count == 1, let only = consequence.rows.first {
             let account = Platform.handle(only.platform, only.username)
-            blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("confirm.intro_sentence")))
+            blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("app_sign.confirm_intro")))
             var notes = [copy("confirm.dated", ["date": consequence.today, "short_id": status.shortID])]
             if !empty, unchanged { notes.append(copy("confirm.unchanged")) }
             let said = ["platform": single, "account": account]
@@ -597,7 +688,7 @@ struct Screens {
                 ? copy("confirm.button_withdraw", ["account": account])
                 : unchanged ? copy("confirm.button_refresh")
                 : only.kind == "switch" ? copy("confirm.button_switch", ["account": account])
-                : copy("confirm.button_get")
+                : copy("app_sign.button_publish_proof")
         } else {
             blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("confirm.intro")))
             blocks += consequence.rows.map { row($0, lines: rowSentences($0)) }
@@ -613,8 +704,7 @@ struct Screens {
             button = empty ? copy("confirm.button_withdraw_all") : unchanged ? copy("confirm.button_refresh") : copy("confirm.button_declare")
         }
         // Above the buttons: the one link out of this screen, and the card proof is still here on the way back.
-        let (before, after) = Copy.around(copy("confirm.read_privacy"), "privacy_statement")
-        blocks.append(.linked(before, Button(label: copy("confirm.privacy_statement"), action: .openPrivacy), after, small: true))
+        blocks.append(agree(empty ? "app_sign.agree_withdraw" : "app_sign.agree_publish"))
         return Screen(
             step: .confirm, blocks: blocks,
             buttons: [Button(label: copy("common.back"), action: .back), Button(label: button, action: .declare)],

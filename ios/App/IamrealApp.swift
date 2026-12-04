@@ -126,7 +126,8 @@ extension CardProofModel {
             storePage: AppEnvironment.storePage,
             openFeedback: { [weak pages] requestID in pages?.openFeedback(requestID: requestID) },
             kept: kept,
-            faces: backend))
+            faces: backend,
+            keepAwake: { UIApplication.shared.isIdleTimerDisabled = $0 }))
     }
 
     /// The system's share sheet with `text`, over what the app shows.

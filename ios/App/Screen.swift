@@ -14,9 +14,11 @@ struct Screen: Equatable {
         /// card proof, this phone cannot read a card.
         case unavailable
         case home
-        /// 輸入 PIN 碼.
+        /// 感應卡片, the first of a first island proof: the card is read, without a PIN.
+        case card
+        /// 用自然人憑證簽署: what is signed, and the PIN.
         case pin
-        /// 感應卡片, and what follows the tap.
+        /// The same once its button was pressed: the tap, and what follows it.
         case read
         case accounts
         /// The confirmation, and the record on its way.
@@ -549,9 +551,15 @@ enum Action: Equatable {
     case start(Intent)
     /// Back one screen.
     case back
-    /// 下一步 of the PIN, to 感應卡片.
+    /// 感應卡片 of the first screen of a first island proof: the card is read, without a PIN.
+    case readFirst
+    /// 換一張卡片: the one that was read is not the one to sign with.
+    case otherCard
+    /// 下一步 once the card was read: the account.
+    case toAccount
+    /// The button of 用自然人憑證簽署: the tap with the PIN of the field.
     case toRead
-    /// The tap: the card is checked, and signs.
+    /// The same tap again: the card is checked, and signs.
     case readCard
     /// The tap for another list than the one the card signed, with the PIN of the field or the one in memory.
     case confirmCard

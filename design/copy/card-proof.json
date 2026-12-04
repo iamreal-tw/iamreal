@@ -369,5 +369,37 @@
   },
   "app_done": {
     "share_other": "用其他 app 分享"
+  },
+  "app_sign": {
+    "card_how": "把自然人憑證平貼在{spot}。",
+    "card_not_this": "不是這張？{change_card}",
+    "change_card": "換一張卡片",
+    "title": "用自然人憑證簽署",
+    "intro_sign": "你要簽署的是：",
+    "intro_publish": "簽署後，會公開下列資訊：",
+    "withdraw": "停用 {account} 的島民證明",
+    "pin_label": "輸入自然人憑證 PIN 碼",
+    "stays": "PIN 碼、姓名、憑證和簽章，都不會傳送到伺服器。",
+    "button_sign": "感應卡片，開始簽署",
+    "button_publish": "感應卡片，簽署並公開",
+    "confirm_follows": "簽完會先請你確認，才會公開。",
+    "confirm_follows_withdraw": "簽完會先請你確認，才會停用。",
+    "private": "公開的資訊不含姓名、身分證字號和自然人憑證卡號。",
+    "cannot_delete": "公開之後無法刪除。",
+    "kept_forever": "{cannot_delete}即使之後改帳號或停用島民證明，已公開的紀錄也會永久保留。",
+    "agree_sign": "簽署即表示你接受{privacy_statement}。",
+    "agree_publish": "公開即表示你接受{privacy_statement}。",
+    "agree_withdraw": "停用即表示你接受{privacy_statement}。",
+    "wait_title": "把卡片貼到手機背面",
+    "busy_title": "簽署中，不要移動卡片",
+    "item_sign": "卡片簽署",
+    "confirm_title": "確認公開",
+    "confirm_title_withdraw": "確認停用",
+    "confirm_intro": "接下來，會公開下列資訊：",
+    "button_publish_proof": "公開島民證明",
+    "panel_read": "讀到了，可以拿開卡片",
+    "panel_signing": "簽署中，不要移動卡片……",
+    "panel_signed": "簽好了，可以拿開卡片",
+    "left": "你離開了 app，這次沒有完成，也沒有公開任何東西。"
   }
 }

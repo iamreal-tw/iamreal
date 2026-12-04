@@ -74,6 +74,8 @@ struct Route: Equatable {
     /// Nil until the card's state is known, and when the confirmation comes right after it.
     var accounts: Accounts?
     var outcome: Outcome?
+    /// The record was sent without a confirmation: an update, the card as the screen said.
+    var direct = false
 
     init(_ intent: Intent) { self.intent = intent }
 
@@ -93,8 +95,15 @@ struct Route: Equatable {
         return before
     }
 
-    /// The screens of a first island proof, and of another account; of an update; of a withdrawal.
-    private static let (whole, short, withdrawal) = (6, 4, 3)
+    /// The screens up to the signing: 感應卡片, the account and the signing of a first island proof; the account and the
+    /// signing of another account; the signing alone of the others.
+    private var signing: Int {
+        switch intent {
+        case .get: return 3
+        case .switchAccount: return 2
+        case .update, .withdraw, .face: return 1
+        }
+    }
 
     /// Where `step` is in the card proof; nil for a screen that is none of
     /// its steps. The accounts as the card has them are the same step 1 of
@@ -105,24 +114,28 @@ struct Route: Equatable {
     /// it ends.
     func place(of step: Screen.Step) -> Place? {
         let first = intent.fillsFirst
-        let all = first ? Self.whole : intent == .withdraw ? Self.withdrawal : Self.short
-        // An update the server recorded as a change counts as one, though the accounts were no screen of it (card-proof.md, 照後端記成什麼算).
-        let confirm = first || accounts != nil || outcome == .changed ? 4 : 3
+        // The accounts as the card has them are the step they were typed at, or one more after the signing.
+        let accountsStep = first ? signing - 1 : signing + 1
+        let confirm = direct ? signing : (first || accounts == nil ? signing : accountsStep) + 1
         let last: Int
         switch outcome {
         case .withdrawn: last = confirm
         case .unchanged: last = confirm + 1
-        case .changed, nil: last = confirm + 2
+        case .changed: last = confirm + 2
+        case nil:
+            switch intent {
+            case .get, .switchAccount: last = confirm + 2
+            // Published as the card signs: the signing, 你的島民證明.
+            case .update, .face: last = accounts == nil ? signing + 1 : confirm + 2
+            case .withdraw: last = accounts == .fill ? confirm + 2 : confirm
+            }
         }
         switch step {
-        case .pin:
-            if first { return Place(step: 2, of: all) }
+        case .card: return Place(step: 1, of: last)
+        case .pin, .read:
             // After the accounts as the card has them, for the list chosen there: their step, not the one before it.
-            return accounts == nil ? Place(step: 1, of: all) : place(of: .accounts)
-        case .read: return Place(step: first ? 3 : 2, of: all)
-        case .accounts:
-            if first { return Place(step: 1, of: Self.whole) }
-            return Place(step: 3, of: accounts == .limit || (intent == .withdraw && accounts != .fill) ? Self.short : Self.whole)
+            return accounts == nil || first ? Place(step: signing, of: last) : Place(step: accountsStep, of: last)
+        case .accounts: return Place(step: accountsStep, of: accounts == .limit && !first ? accountsStep : last)
         case .confirm: return Place(step: confirm, of: last)
         case .yours: return Place(step: confirm + 1, of: last)
         case .hang: return Place(step: confirm + 2, of: last)

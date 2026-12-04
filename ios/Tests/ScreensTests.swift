@@ -96,7 +96,7 @@ final class ScreensTests: XCTestCase {
         return [
             ("app-home-intro-phone", screens.home(nil, Self.homeState())),
             // The demonstration at rest: the card in place behind the top of the phone.
-            ("card-proof-app-2-read-iphone-phone", screens.read(.waiting, demoPlayed: true)),
+            ("card-proof-app-2-read-iphone-phone", screens.read(.waiting)),
             ("card-proof-app-4-accounts-phone", screens.accountsBefore(switching: false, typed: ["threads": "alice"], errors: [:])),
             ("card-proof-app-3-pin-phone", screens.pin(state: .waiting([]))),
             ("card-proof-app-5-confirm-phone", screens.confirm(newCard, consequence)),
@@ -862,18 +862,18 @@ final class ScreensTests: XCTestCase {
             for case .senseDemo(let demo) in screen.blocks { return demo }
             throw XCTSkip("no demonstration")
         }
-        let playing = try demo(screens.read(.waiting, demoPlaying: true))
+        let playing = try demo(screens.read(.waiting))
         XCTAssertEqual(playing.control, Button(label: "停止播放", action: .stopDemo))
         XCTAssertTrue(playing.playing && playing.played)
         let before = try demo(screens.read(.waiting))
         XCTAssertEqual(before.control, Button(label: "再看一次", action: .playDemo))
         XCTAssertFalse(before.playing || before.played)
-        let rested = try demo(screens.read(.waiting, demoPlayed: true))
+        let rested = try demo(screens.read(.waiting))
         XCTAssertTrue(!rested.playing && rested.played)
-        let tapping = try demo(screens.read(.running(reached: 0), demoPlaying: true))
+        let tapping = try demo(screens.read(.running(reached: 0)))
         XCTAssertEqual(tapping.control, Button(label: "再看一次", action: .playDemo, enabled: false))
         XCTAssertTrue(!tapping.playing && tapping.played, "at rest under the system's panel")
-        document.check(screens.read(.waiting, demoPlaying: true))
+        document.check(screens.read(.waiting))
     }
 
     /// Before "感應卡片" is pressed, only the words, the demonstration and the buttons: no list (#738). While the card
