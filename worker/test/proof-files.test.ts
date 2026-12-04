@@ -203,6 +203,7 @@ test("the settings do not reach the files: with settings the Worker answers 500 
   checkVisitorHeaders("/pages.css", await worker.fetch("/pages.css"), { cache: "no-cache" });
   checkVisitorHeaders("/copy.js", await worker.fetch("/copy.js"), { cache: "no-cache" });
   checkVisitorHeaders("/deck.js", await worker.fetch("/deck.js"), { cache: "no-cache" });
+  checkVisitorHeaders("/more.js", await worker.fetch("/more.js"), { cache: "no-cache" });
   checkVisitorHeaders("/demo.js", await worker.fetch("/demo.js"), { cache: "no-cache" });
   await freshProofLog(worker);
 });
@@ -217,6 +218,7 @@ test("a production log's site: the same files, the same headers without noindex"
   checkVisitorHeaders("/pages.css", await production.fetch("/pages.css"), { cache: "no-cache", noindex: false });
   checkVisitorHeaders("/copy.js", await production.fetch("/copy.js"), { cache: "no-cache", noindex: false });
   checkVisitorHeaders("/deck.js", await production.fetch("/deck.js"), { cache: "no-cache", noindex: false });
+  checkVisitorHeaders("/more.js", await production.fetch("/more.js"), { cache: "no-cache", noindex: false });
   checkVisitorHeaders("/demo.js", await production.fetch("/demo.js"), { cache: "no-cache", noindex: false });
 });
 
@@ -230,6 +232,7 @@ test("a Worker without a build of web/ among its files: /proof and everything un
   assert.equal((await bare.fetch("/pages.css")).status, 200);
   assert.equal((await bare.fetch("/copy.js")).status, 200);
   assert.equal((await bare.fetch("/deck.js")).status, 200);
+  assert.equal((await bare.fetch("/more.js")).status, 200);
   assert.equal((await bare.fetch("/demo.js")).status, 200);
   assert.deepEqual(await bare.seen(), []);
 });
