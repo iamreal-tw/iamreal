@@ -21,7 +21,7 @@ const pausedCard = await makeCard({ serial: "0b90567890abcdef1234567890abcdef" }
 /** Card proofs stopped or taken: the Worker's setting, laid over wrangler.jsonc's (`setSettings`). */
 const setPaused = (paused: boolean | "proof_untrusted") => worker.setSettings(paused ? { CARD_PROOFS_PAUSED: paused === true ? "true" : paused } : {});
 
-const pauseCopy = readFileSync(new URL("../../../../design/copy/card-proof.md", import.meta.url), "utf8")
+const pauseCopy = readFileSync(new URL("../../../../design/copy/card-proof/1-before.md", import.meta.url), "utf8")
   .split("### 停止收過卡時")[1]!
   .split("### 人太多的時候")[0]!;
 const [, ordinaryPause, , proofIncident] = pauseCopy.split("```").map((block) => block.trim());
