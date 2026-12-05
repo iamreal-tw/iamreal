@@ -1,5 +1,5 @@
-// The review pages (issue #768; ADR-0043, "審核頁"): approving sign-ups and
-// disabling accounts, through the Worker's HTTP in the local workerd
+// The review pages (issue #768; ADR-0043, "審核頁"): approving sign-ups,
+// disabling accounts and reviewing works (#770), through the Worker's HTTP in the local workerd
 // (test/harness.ts), under /admin/ on the studio's domain. The JWTs are
 // signed with a key the test makes, which the test build is told to trust in
 // place of the team domain's (worker/test/access.ts): the same tool the back
@@ -13,13 +13,15 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "../../worker/test/access.ts";
+import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
+import { workInReview } from "./work-forms.ts";
 
 /** Every route of the review pages, as `<method> <path>`: the table of src/review/routes.ts, written out again. */
-const ROUTES = ["GET /admin/", "GET /admin/designers", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/designers/disable"];
+const ROUTES = ["GET /admin/", "GET /admin/designers", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/designers/disable", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/return"];
 /** What each answers a maintainer, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/": 200, "GET /admin/designers": 200, "POST /admin/signups/approve": 303, "POST /admin/signups/reject": 303, "POST /admin/designers/disable": 303 };
+const ANSWERED: Readonly<Record<string, number>> = Object.fromEntries(ROUTES.map((route) => [route, route.startsWith("POST") ? 303 : 200]));
 
 /** The review pages' setting the tests lay over the environment's: an Access application of their own, of the admin's team and not of its AUD. */
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
@@ -35,8 +37,13 @@ let key: SigningKey;
 let tests = 0;
 let time = START;
 let IP = "203.0.113.0";
+let picture: Uint8Array;
+/** The ID of the work in review the routes of one are asked for; of none until a test makes it. */
+const NO_WORK = "0".repeat(32);
+let work = NO_WORK;
 
 before(async () => {
+  picture = await darkPicture();
   studio = await startStudio({ rateLimits: { RATE_STUDIO: 100000, RATE_STUDIO_CODES: 100000 } });
   key = await signingKey("test-key-1");
 });
@@ -44,6 +51,7 @@ after(() => studio.close());
 
 beforeEach(async () => {
   tests++;
+  work = NO_WORK;
   IP = `203.0.113.${tests}`;
   // 40 days of each test's own: the keys kept from the one before are more than an hour old, and no test's sign-ups run out in another's.
   time = new Date(START.getTime() + tests * 40 * DAY);
@@ -106,19 +114,27 @@ const reject = (email: string): Promise<Response> => ask("/admin/signups/reject"
 const disable = (email: string): Promise<Response> => ask("/admin/designers/disable", { method: "POST", body: form({ email, confirm: "yes" }) });
 
 const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
-const pathOf = (route: string): string => route.slice(route.indexOf(" ") + 1);
+const pathOf = (route: string): string => route.slice(route.indexOf(" ") + 1).replace(":work", work);
 /** The body a route that changes something is sent, to do what it does to ALICE. */
 const BODIES: Readonly<Record<string, string>> = {
   "POST /admin/signups/approve": form({ email: ALICE.email }),
   "POST /admin/signups/reject": form({ email: ALICE.email }),
   "POST /admin/designers/disable": form({ email: ALICE.email, confirm: "yes" }),
+  // A work that was uploaded, saved and submitted is at its third revision.
+  "POST /admin/works/:work/approve": form({ revision: "3", subject: "plants", political: "no", code: "" }),
+  "POST /admin/works/:work/return": form({ revision: "3", reason: "花太密。" }),
 };
-/** Makes ALICE's account one that `route` does what it does to: waiting, or approved for the route that disables. */
+/** Puts a work of the designer whose session this is in review. */
+async function submit(token: string): Promise<void> {
+  work = await workInReview(studio, picture, { "CF-Connecting-IP": IP, "Sec-Fetch-Site": "same-origin", Origin: ORIGIN, Cookie: `${COOKIE}=${token}` });
+}
+/** Makes ALICE's account one that `route` does what it does to: waiting; approved for the route that disables; with a work in review for the ones of works. */
 async function readyFor(route: string): Promise<void> {
   await studio.empty();
   await studio.mails();
-  await signUp();
-  if (route === "POST /admin/designers/disable") assert.equal((await approve(ALICE.email)).status, 303);
+  const token = await signUp();
+  if (route === "POST /admin/designers/disable" || route.includes("/works")) assert.equal((await approve(ALICE.email)).status, 303);
+  if (route.includes("/works")) await submit(token);
   await studio.mails();
 }
 
@@ -169,8 +185,9 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
   for (const [what, jwt] of BAD) {
     test(`${what}: 403 for each, and nothing changes`, async () => {
       await signUp();
-      await signUp(BOB);
+      const bob = await signUp(BOB);
       assert.equal((await approve(BOB.email)).status, 303);
+      await submit(bob);
       await studio.mails();
       const before = await studio.stored();
       for (const route of paths) {
@@ -187,8 +204,9 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
 
   test("a service token's valid JWT, of the review pages' own application: 403 on every route, as the AI may ask none, and nothing changes", async () => {
     await signUp();
-    await signUp(BOB);
+    const bob = await signUp(BOB);
     assert.equal((await approve(BOB.email)).status, 303);
+    await submit(bob);
     await studio.mails();
     const before = await studio.stored();
     for (const route of ROUTES) {
@@ -209,6 +227,7 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
   test("a designer's session is no way in: 403 with the cookie of an approved account", async () => {
     const token = await signUp();
     assert.equal((await approve(ALICE.email)).status, 303);
+    await submit(token);
     for (const route of ROUTES) {
       const res = await ask(pathOf(route), { method: methodOf(route), jwt: null, headers: { Cookie: `${COOKIE}=${token}` }, ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
       assert.equal(res.status, 403, route);
@@ -216,7 +235,7 @@ describe("a request without a maintainer's valid JWT is refused, on every route 
   });
 
   test("with a maintainer's JWT, a path under /admin/ that is no route is 404, and so is a route by another method", async () => {
-    for (const [method, path] of [["GET", "/admin"], ["GET", "/admin/nothing"], ["GET", "/admin/signups/approve"], ["POST", "/admin/"], ["GET", "/admin/designers/"]] as const) {
+    for (const [method, path] of [["GET", "/admin"], ["GET", "/admin/nothing"], ["GET", "/admin/signups/approve"], ["POST", "/admin/"], ["GET", "/admin/designers/"], ["GET", "/admin/works/"], ["GET", "/admin/works/1"], ["GET", `/admin/works/${NO_WORK}/approve`], ["GET", `/admin/works/${NO_WORK}/whole.png`]] as const) {
       assert.equal((await ask(path, { method, ...(method === "POST" && { body: "" }) })).status, 404, `${method} ${path}`);
     }
   });

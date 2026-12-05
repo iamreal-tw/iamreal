@@ -1,8 +1,8 @@
-// A designer's work as the studio sees it (#769): a face that is not listed
-// yet. accounts.ts keeps them, work-pages.ts shows them. This file holds no
+// A designer's work as the studio sees it (#769, #770): a face that is not
+// listed yet. accounts.ts keeps them, work-pages.ts shows them. This file holds no
 // code of the Worker's runtime, so that the pages and the tests read it on
 // their own.
-import type { BlockContrast } from "../../worker/src/face-check.ts";
+import { type BlockContrast, tooFaint } from "../../worker/src/face-check.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
 
 /** The most works that are not listed yet one account has at a time (#764, 定了的, 3). */
@@ -42,7 +42,24 @@ export interface WorkFields extends WordsOn {
   readonly subjects: readonly Subject[];
 }
 
-/** A work, its pictures apart. */
+/**
+ * Where a work is on its way to the list of faces (#764): a draft, until its
+ * designer submits it; in review, until a maintainer approves or returns
+ * it. A returned one is changed and submitted again.
+ */
+export type WorkState = "draft" | "in_review" | "returned" | "approved";
+
+/** A series of a designer's (worker/README.md, 設計師和系列), as the studio has it: made when a work is submitted into it. */
+export interface Series {
+  /** 16 hexadecimal digits, made at random. Not the code the back end gives a series. */
+  readonly id: string;
+  readonly name: string;
+}
+
+/** The series a work is submitted into: one there is (`id`), a new one, or none. */
+export type SeriesChoice = { readonly kind: "none" } | { readonly kind: "one"; readonly id: string } | { readonly kind: "new"; readonly name: string };
+
+/** A work, its pictures apart, as its designer sees it. What a maintainer said when it was approved, its code above all, is not in it. */
 export interface Work extends WorkFields {
   /** 32 hexadecimal digits, made at random: the only thing its addresses are made of. */
   readonly id: string;
@@ -50,6 +67,43 @@ export interface Work extends WorkFields {
   readonly contrasts: readonly BlockContrast[];
   /** Raised with every change: a change that was made of an earlier one is not taken (accounts.ts). */
   readonly revision: number;
+  readonly state: WorkState;
+  /** The series it was last submitted into; null for none, or before it was submitted. */
+  readonly series: Series | null;
+  /** When it was last submitted, in milliseconds; null before. */
+  readonly submitted: number | null;
+  /** Why it was returned; null in any other state. */
+  readonly reason: string | null;
+}
+
+/** Whether its designer may change a work: not once it is submitted, until it is returned. */
+export const mayChange = (work: Pick<Work, "state">): boolean => work.state === "draft" || work.state === "returned";
+
+/** What a work has to have before it is submitted. */
+export type Missing = "name" | "subjects" | "contrast";
+export const missingOf = (work: Pick<Work, "name" | "subjects" | "contrasts">): Missing[] => [
+  ...(work.name === "" ? (["name"] as const) : []),
+  ...(work.subjects.length === 0 ? (["subjects"] as const) : []),
+  ...(tooFaint(work.contrasts).length > 0 ? (["contrast"] as const) : []),
+];
+
+/** The most characters of why a work is returned. */
+export const REASON_MOST = 1000;
+
+/** A work in review, as the review pages show it: with whose it is. */
+export interface InReview {
+  readonly work: Work;
+  readonly email: string;
+  readonly credit: string;
+  readonly link: string;
+}
+
+/** What a maintainer says of a work that is approved. */
+export interface Approval {
+  readonly subjects: readonly Subject[];
+  readonly political: boolean;
+  /** The face's code, if the maintainer gave one; null for one the back end makes when the face is listed (#786). */
+  readonly code: string | null;
 }
 
 /**

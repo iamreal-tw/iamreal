@@ -11,7 +11,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const TAIWAN_MS = 8 * 60 * 60 * 1000;
 
 /** A time as the pages write it: Taiwan's (UTC+8, no summer time), to the minute. */
-const minuteOf = (time: number): string => new Date(time + TAIWAN_MS).toISOString().slice(0, 16).replace("T", " ");
+export const minuteOf = (time: number): string => new Date(time + TAIWAN_MS).toISOString().slice(0, 16).replace("T", " ");
 
 /** In how many days a sign-up made at `created` is deleted, at `now`: whole days, rounded up, never less than 1 while it is listed. */
 export const daysLeft = (created: number, now: number): number => Math.max(1, Math.ceil((created + PENDING_DAYS * DAY_MS - now) / DAY_MS));
@@ -22,11 +22,17 @@ export const REVIEW_PROBLEMS = {
   not_listed: "這個帳號已經不在設計師的清單裡。",
   not_confirmed: "請先勾選「確定停用這個帳號」。",
   not_mailed: "帳號已經核准，但通知信沒有寄出。設計師登入後，畫面不再顯示「等待核准」。",
+  not_in_review: "這件作品已經不在待審的清單裡。",
+  changed: "打開這件作品的頁面之後，作品有了變動。請回到清單重新查看。",
+  return_not_mailed: "作品已經退回，但通知信沒有寄出。設計師登入後，可以在作品的頁面讀到理由。",
 } as const;
 export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;
 
-/** A page of the review pages: the bar on top, with the links to the two lists, then `body`. */
-function page(host: string, title: string, body: Html): string {
+/** The review pages' lists, each the first page of its kind. */
+export type ReviewList = "/admin/" | "/admin/works" | "/admin/designers";
+
+/** A page of the review pages: the bar on top, with the links to the lists, then `body`. */
+export function page(host: string, title: string, body: Html): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -37,7 +43,7 @@ function page(host: string, title: string, body: Html): string {
 <link rel="stylesheet" href="/studio.css">
 </head>
 <body>
-<header class="bar"><div class="bar-in"><a href="/admin/">島民證明　設計師後台的審核頁</a> <span class="host">${host}</span> <a class="side" href="/admin/">待核准的註冊</a> <a href="/admin/designers">設計師</a></div></header>
+<header class="bar"><div class="bar-in"><a href="/admin/">島民證明　設計師後台的審核頁</a> <span class="host">${host}</span> <nav class="lists"><a href="/admin/">待核准的註冊</a> <a href="/admin/works">待審的作品</a> <a href="/admin/designers">設計師</a></nav></div></header>
 <main>
 <h1>${title}</h1>
 ${body}
@@ -104,7 +110,7 @@ ${items}
 }
 
 /** The page that says what was not changed, or what went wrong after it was, with the way back to `back`. */
-export function reviewProblemPage(host: string, problem: ReviewProblem, back: "/admin/" | "/admin/designers"): string {
-  return page(host, problem === "not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
+export function reviewProblemPage(host: string, problem: ReviewProblem, back: ReviewList): string {
+  return page(host, problem === "not_mailed" || problem === "return_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
 <p><a href="${back}">回到清單</a></p>`);
 }

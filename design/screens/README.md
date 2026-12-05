@@ -145,6 +145,11 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `studio-work-faint-desktop.png`、`studio-work-faint-phone.png` | 一件作品，剛上傳，有字讀不清楚。圖是官方卡面的百合 | 實作版 |
 | `studio-work-desktop.png`、`studio-work-phone.png` | 同一件作品，換成墨色的字，檢查過了 | 實作版 |
 | `studio-works-desktop.png`、`studio-works-phone.png` | 登入之後，有一件作品 | 實作版 |
+| `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：系列和投稿的條款 | 實作版 |
+| `studio-work-in-review-desktop.png`、`studio-work-in-review-phone.png` | 一件作品，送審中 | 實作版 |
+| `studio-work-returned-desktop.png`、`studio-work-returned-phone.png` | 同一件作品，被退回 | 實作版 |
+| `studio-review-works-desktop.png`、`studio-review-works-phone.png` | 維護者的審核頁：待審的作品 | 實作版 |
+| `studio-review-work-desktop.png`、`studio-review-work-phone.png` | 維護者的審核頁：審一件作品 | 實作版 |
 | `studio-review-signups-desktop.png`、`studio-review-signups-phone.png` | 維護者的審核頁：待核准的註冊 | 實作版 |
 | `studio-review-designers-desktop.png`、`studio-review-designers-phone.png` | 維護者的審核頁：設計師 | 實作版 |
 

@@ -23,9 +23,10 @@
 //   there are that many; `POST /__test/empty` deletes everything;
 //   `POST /__test/before-designers` makes the accounts what they were in an
 //   object made before designer numbers (#919), then does what the object
-//   does to those when it starts.
+//   does to those when it starts; `POST /__test/before-submissions` the same
+//   of the works, before they were submitted (#770).
 import worker from "../src/index.ts";
-import { Accounts as DeployedAccounts, accountsOf } from "../src/accounts.ts";
+import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf } from "../src/accounts.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
@@ -40,7 +41,7 @@ const mail = {
   },
 };
 
-const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept", "works", "pictures"] as const;
+const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept", "works", "series", "pictures"] as const;
 
 const base64 = (bytes: ArrayBuffer): string => {
   let text = "";
@@ -64,6 +65,11 @@ export class Accounts extends DeployedAccounts {
     this.ctx.storage.sql.exec("DROP INDEX accounts_designer");
     this.ctx.storage.sql.exec("ALTER TABLE accounts DROP COLUMN designer");
     this.numberAccounts();
+  }
+
+  beforeSubmissions(): void {
+    for (const name of Object.keys(SUBMISSION_COLUMNS)) this.ctx.storage.sql.exec(`ALTER TABLE works DROP COLUMN ${name}`);
+    this.submittable();
   }
 
   empty(): void {
@@ -112,6 +118,10 @@ export default {
       if (route === "GET /__test/stored") return Response.json(await accounts.stored());
       if (route === "POST /__test/before-designers") {
         await accounts.beforeDesigners();
+        return done();
+      }
+      if (route === "POST /__test/before-submissions") {
+        await accounts.beforeSubmissions();
         return done();
       }
       if (route === "POST /__test/fill-works") {

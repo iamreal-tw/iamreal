@@ -57,7 +57,8 @@ a:hover { color: var(--you-hover); }
 
 a:focus-visible,
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+textarea:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;
 }
@@ -83,6 +84,8 @@ h2 { margin: 0 0 12px; color: var(--ink); font-size: var(--size-body); font-weig
 
 form { margin: 0 0 32px; }
 label { display: block; margin: 24px 0 6px; color: var(--ink); font-weight: var(--weight-heading); }
+textarea { display: block; width: 100%; padding: 12px 14px; border: 1px solid var(--mute); border-radius: var(--radius); background: var(--bg); color: var(--ink); font: inherit; resize: vertical; }
+textarea + .note { margin: 6px 0 0; }
 input[type="email"], input[type="text"] {
   display: block;
   width: 100%;
@@ -131,6 +134,10 @@ fieldset .note { margin: 0 0 6px; }
 button + .note { margin-top: 12px; }
 .problem p { margin: 0; }
 .problem ul { margin: 8px 0; padding-left: 1.2em; font-weight: normal; }
+/* Why a work was returned, with the line breaks it was typed with; and the terms, set apart from the form around them. */
+.problem .reason { margin: 8px 0; font-weight: normal; white-space: pre-line; }
+form h2 { margin-top: 32px; }
+.terms { margin: 0 0 24px; padding: 16px 16px 0; border: 1px solid var(--line); border-radius: var(--radius); }
 .works { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .works > li { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .works > li > a { display: flex; align-items: center; gap: 16px; font-weight: var(--weight-heading); }
@@ -140,9 +147,9 @@ figure { margin: 0 0 24px; }
 figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
 figcaption { margin-top: 6px; }
 
-/* The review pages: the links to their two lists at the bar's end, and a list of accounts, each with its buttons side by side. */
-.bar-in > a.side { margin-left: auto; }
-.bar-in > a.side, .bar-in > a.side ~ a { color: var(--text); font-weight: normal; }
+/* The review pages: the links to their lists on a line of their own in the bar, and a list of accounts, each with its buttons side by side. */
+.lists { display: flex; flex-wrap: wrap; gap: 4px 16px; width: 100%; }
+.lists a { color: var(--text); }
 .accounts { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .accounts > li { padding: 16px 0 24px; border-bottom: 1px solid var(--line); }
 .accounts h2 { margin: 0 0 4px; color: var(--ink); font-size: var(--size-body); font-weight: var(--weight-heading); }

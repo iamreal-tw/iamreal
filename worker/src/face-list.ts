@@ -91,6 +91,9 @@ export const isCode = (code: unknown): code is string => typeof code === "string
 
 /** The code no face of the list has: the name of the face the Worker draws (pages/proof-card.ts, ISLAND_FACE), which the version of a link preview tells faces apart by. */
 const KEPT_CODES: readonly string[] = ["island"];
+/** The most characters of a face ID, for the pages that say so (studio/ has no other way to the protocol). */
+export { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
+
 /**
  * A code a face may be listed with: a face ID, whose format is written in
  * spec/scope.md, "Face ID", and nowhere else, and not one that is kept.

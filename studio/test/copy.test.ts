@@ -3,14 +3,18 @@
 // file, line for line and nothing more; every mail is its two blocks. The
 // sentences are read from the copy file, never written again here.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { mailOf } from "../src/mails.ts";
 import { PROBLEMS, codePage, loginPage, pendingPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
-import { TEMPLATE, WORK_PROBLEMS, deskPage, workPage } from "../src/work-pages.ts";
+import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
+import { TEMPLATE, WORK_PROBLEMS, deskPage, submitPage, workPage } from "../src/work-pages.ts";
 import { REVIEW_PROBLEMS, designersPage, reviewProblemPage, signupsPage } from "../src/review/pages.ts";
+import { REVIEW_WORK_PROBLEMS, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
 const COPY = "studio.md";
 /** The production studio, as the copy file's examples write it. */
@@ -59,6 +63,10 @@ const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> =
   subjects: ["plants"],
   contrasts: CHECK_ACCOUNTS.flatMap((account) => WORD_BLOCKS.map((block) => ({ block, account, contrast: faint[block] ?? 9 }))),
   revision: 1,
+  state: "draft",
+  series: null,
+  submitted: null,
+  reason: null,
   ...more,
 });
 /** The copy file's lines of the check that did not pass. */
@@ -88,6 +96,40 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   assert.ok(all.includes("左上角記號裡的台灣島後面的圖太暗，墨色的島看不清楚"));
 });
 
+test("what the list and the page of a work say of its state is the copy file's", () => {
+  const states = block(COPY, "核准之後", 1);
+  const submitted = { series: { id: "0123456789abcdef", name: "海棠花玻璃" }, subjects: ["taiwan", "plants"], submitted: 0 } as const;
+  const inReview = work({ ...submitted, state: "in_review" });
+  const returned = work({ ...submitted, state: "returned", reason: "右上角的「第 N 張」後面的花太密。" });
+  const approved = work({ ...submitted, state: "approved" });
+  assert.deepEqual([inReview, returned, approved].map((w) => /<p class="note">([^<]*)<\/p><\/li>/.exec(deskPage(SETTING, ALICE, [w]))![1]), states);
+
+  // The page of a draft, cut where the states differ: what is said under the heading, then the check, then the forms or what was submitted.
+  const whole = bar() + shown(block(COPY, "一件作品"));
+  const [heading, checkedOn] = ["海棠花玻璃・夜晚", "卡上的字和記號都清楚，"];
+  const top = bar() + heading;
+  const check = whole.slice(top.length, whole.indexOf("名稱作品上架時"));
+  assert.ok(check.startsWith(checkedOn));
+  const forms = whole.slice(whole.indexOf("名稱作品上架時"), whole.indexOf("刪除刪除之後"));
+  const end = whole.slice(whole.indexOf("刪除刪除之後"));
+  const said = (n: number): string => shown(block(COPY, "一件作品", n));
+  assert.equal(textOf(workPage(SETTING, inReview)), top + said(4) + check + said(7) + end);
+  assert.equal(textOf(workPage(SETTING, approved)), top + said(5) + check + said(7) + end);
+  assert.equal(textOf(workPage(SETTING, returned)), top + said(6) + check + forms + end);
+  assert.ok(textOf(workPage(SETTING, work({ ...submitted, series: null, state: "approved" }))).includes("系列不屬於任何系列"));
+  // What a draft lacks before it is submitted.
+  assert.ok(textOf(workPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }))).includes(`送審${said(3)}刪除`));
+});
+
+test("the page that submits a work is the copy file's, with the terms of design/face-terms.md word for word", () => {
+  const series = [{ id: "0123456789abcdef", name: "海棠花玻璃" }];
+  assert.equal(textOf(submitPage(SETTING, work(), series)), bar() + shown(block(COPY, "送審")));
+  const terms = /^## 條款\n\n([^\n]+)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!;
+  assert.equal(TERMS.join(""), terms);
+  assert.equal(TERMS_SHA256, createHash("sha256").update(terms).digest("hex"));
+  assert.ok(textOf(submitPage(SETTING, work(), series, "agree")).includes(`送審：海棠花玻璃・夜晚${WORK_PROBLEMS.agree}系列`));
+});
+
 test("what is wrong with an upload is the copy file's list, each line once", () => {
   assert.deepEqual(Object.values(WORK_PROBLEMS), block(COPY, "作品的錯誤訊息").map((line) => line.replace("[隱私權說明](網址)", "隱私權說明")));
   assert.ok(textOf(deskPage(SETTING, ALICE, [], "studio_full")).includes(WORK_PROBLEMS.studio_full));
@@ -95,7 +137,7 @@ test("what is wrong with an upload is the copy file's list, each line once", () 
 });
 
 test("the pages of works have no script and no inline style, load the studio's own pictures only, and link to nothing of another site but the template", () => {
-  for (const page of [deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), workPage(SETTING, work({ name: '<script>"' }))]) {
+  for (const page of [deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), submitPage(SETTING, work({ name: "<script>" }), [{ id: "0", name: '<script>"' }])]) {
     assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.ok([...page.matchAll(/src="([^"]*)"/g)].every((m) => m[1]!.startsWith("/works/")));
     const others = [...page.matchAll(/(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/"));
@@ -137,8 +179,8 @@ test("what a form says is wrong is the copy file's list, each line once", () => 
 
 test("the mails are the copy file's, subject and text", () => {
   const blocks = codeBlocks(copySection(COPY, "信"));
-  assert.equal(blocks.length, 10);
-  const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" }), mailOf(SETTING, { kind: "disabled" }), mailOf(SETTING, { kind: "approved" }), mailOf(SETTING, { kind: "new_signups", count: 3 })];
+  assert.equal(blocks.length, 14);
+  const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" }), mailOf(SETTING, { kind: "disabled" }), mailOf(SETTING, { kind: "approved" }), mailOf(SETTING, { kind: "new_signups", count: 3 }), mailOf(SETTING, { kind: "returned" }), mailOf(SETTING, { kind: "new_works", count: 3 })];
   for (const [i, mail] of mails.entries()) {
     assert.deepEqual([mail.subject], blocks[2 * i]);
     assert.equal(mail.text, `${blocks[2 * i + 1]!.join("\n")}\n`);
@@ -173,18 +215,29 @@ test("the review page of the designers is the copy file's, with one and with non
   assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
+/** The work of the copy file's example, in review since the sign-up's time. */
+const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "Alice", link: "@alice" };
+
+test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", () => {
+  assert.equal(textOf(reviewWorksPage(SETTING.host, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 5)));
+  assert.equal(textOf(reviewWorksPage(SETTING.host, [])), reviewBar() + block(COPY, REVIEW, 5)[0]! + block(COPY, REVIEW, 6)[0]!);
+  assert.equal(textOf(reviewWorkPage(SETTING.host, IN_REVIEW)), reviewBar() + shown(block(COPY, REVIEW, 7)));
+  assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 8));
+  assert.ok(textOf(reviewWorkPage(SETTING.host, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}設計師`));
+});
+
 test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
-  assert.deepEqual(Object.values(REVIEW_PROBLEMS), block(COPY, REVIEW, 7));
+  assert.deepEqual(Object.values(REVIEW_PROBLEMS), block(COPY, REVIEW, 11));
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
-    const [title, back] = block(COPY, REVIEW, problem === "not_mailed" ? 6 : 5).filter((l) => l !== "");
+    const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") ? 10 : 9).filter((l) => l !== "");
     assert.equal(textOf(reviewProblemPage(SETTING.host, problem, "/admin/")), reviewBar() + title + REVIEW_PROBLEMS[problem] + back);
   }
 });
 
 test("no review page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing of another site", () => {
   const accounts = { pending: [LISTED], approved: [LISTED], disabled: 2 };
-  for (const page of [signupsPage(SETTING.host, accounts, SIGNED_UP), designersPage(SETTING.host, accounts), reviewProblemPage(SETTING.host, "not_pending", "/admin/")]) {
-    assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
+  for (const page of [signupsPage(SETTING.host, accounts, SIGNED_UP), designersPage(SETTING.host, accounts), reviewProblemPage(SETTING.host, "not_pending", "/admin/"), reviewWorksPage(SETTING.host, [IN_REVIEW]), reviewWorkPage(SETTING.host, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
+    assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
     assert.deepEqual([...page.matchAll(/(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
   }

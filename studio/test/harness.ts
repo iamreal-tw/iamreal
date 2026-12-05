@@ -37,6 +37,7 @@ export interface Stored {
   readonly disabled: Record<string, unknown>[];
   readonly kept: Record<string, unknown>[];
   readonly works: Record<string, unknown>[];
+  readonly series: Record<string, unknown>[];
   /** Each part's `bytes` as base64. */
   readonly pictures: Record<string, unknown>[];
 }
@@ -72,6 +73,8 @@ export interface TestStudio {
   stored(): Promise<Stored>;
   /** Makes the accounts what an object made before designer numbers kept, then numbers them as that object does when it starts (src/accounts.ts, `numberAccounts`). */
   beforeDesigners(): Promise<void>;
+  /** Makes the works what an object made before they were submitted kept, then what that object makes of them when it starts (src/accounts.ts, `submittable`). */
+  beforeSubmissions(): Promise<void>;
   /** Adds works of nobody's until the accounts' object keeps `n` in all. */
   fillWorks(n: number): Promise<void>;
   /** Deletes everything the accounts' object keeps. */
@@ -140,6 +143,9 @@ export async function startStudio(options: StartOptions = {}): Promise<TestStudi
     stored: async () => (await (await door("stored", {}, 200)).json()) as Stored,
     async beforeDesigners() {
       await door("before-designers", { method: "POST" }, 204);
+    },
+    async beforeSubmissions() {
+      await door("before-submissions", { method: "POST" }, 204);
     },
     async fillWorks(n) {
       await door("fill-works", { method: "POST", body: String(n) }, 204);

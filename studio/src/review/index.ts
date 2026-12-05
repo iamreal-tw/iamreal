@@ -1,5 +1,5 @@
 // The review pages (ADR-0043, "審核頁"; README.md, "審核頁"): where the
-// maintainers approve sign-ups and disable accounts, under /admin/ on the
+// maintainers approve sign-ups, disable accounts and review works, under /admin/ on the
 // studio's own domain, with Cloudflare Access in front. The way is the back
 // end's admin's (ADR-0041). The Worker hands a request to this module when
 // its path is under /admin/ (../index.ts), after its host was checked.
@@ -25,13 +25,19 @@
 // maintainers'.
 import { now } from "#target";
 import { accountsOf } from "../accounts.ts";
-import { emailOf, formOf } from "../forms.ts";
+import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
+import { isFaceCode } from "../../../worker/src/face-list.ts";
+import { emailOf, formOf, linesOf } from "../forms.ts";
 import { STUDIO_HEADERS } from "../headers.ts";
 import { sendMail } from "../mail.ts";
+import { previewOf } from "../picture.ts";
+import { workOf } from "../routes.ts";
 import { type StudioSetting, isReviewSetting } from "../setting.ts";
+import { type InReview, type PictureKind, REASON_MOST, type Work, isSubject } from "../work.ts";
 import { identityOf } from "./access.ts";
-import { type ReviewProblem, designersPage, reviewProblemPage, signupsPage } from "./pages.ts";
+import { type ReviewList, type ReviewProblem, designersPage, reviewProblemPage, signupsPage } from "./pages.ts";
 import { REVIEW_ROUTES, type ReviewRoute, type ReviewRouteKey } from "./routes.ts";
+import { type ReviewTyped, type ReviewWorkProblem, reviewWorkPage, reviewWorksPage } from "./work-pages.ts";
 
 /** Whether `pathname` is one of the review pages' own. */
 export const isReviewPath = (pathname: string): boolean => pathname === "/admin" || pathname.startsWith("/admin/");
@@ -40,6 +46,8 @@ interface Asked {
   readonly request: Request;
   readonly env: Env;
   readonly setting: StudioSetting;
+  /** The ID of the work the path names; "" for a path that names none. */
+  readonly work: string;
 }
 
 const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...headers, ...STUDIO_HEADERS } });
@@ -49,6 +57,10 @@ const seeOther = (location: string): Response => answer(303, { Location: locatio
 
 const SIGNUPS = "/admin/";
 const DESIGNERS = "/admin/designers";
+const WORKS = "/admin/works";
+
+/** The largest form that returns a work, in bytes: several times what REASON_MOST characters take, so that a reason that is too long comes back on the page to be cut. */
+const RETURN_FORM_BYTES = 64 * 1024;
 
 /** The email a form of the review pages sent, in its one spelling, or null: no form, or no email in it. */
 async function emailSent(request: Request): Promise<{ email: string; form: URLSearchParams } | null> {
@@ -57,7 +69,27 @@ async function emailSent(request: Request): Promise<{ email: string; form: URLSe
   return form === null || email === null ? null : { email, form };
 }
 
-const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: typeof SIGNUPS | typeof DESIGNERS): Response => page(status, reviewProblemPage(setting.host, what, back));
+const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: ReviewList): Response => page(status, reviewProblemPage(setting.host, what, back));
+
+/** A route of one work: of one in review only. Any other, whoever's it is and whether it is there or not, is answered with the page that says it is not. */
+const ofWork =
+  (answers: (asked: Asked, found: InReview) => Promise<Response>) =>
+  async (asked: Asked): Promise<Response> => {
+    const [found] = await accountsOf(asked.env).inReview(asked.work);
+    return found === undefined ? problem(asked.setting, 404, "not_in_review", WORKS) : answers(asked, found);
+  };
+
+/** Whether a form was filled in on the page of the work as it is now. Looked at before anything else of the form: what is approved or returned is what the maintainer saw. */
+const ofWhatIsThere = (form: URLSearchParams, { work }: InReview): boolean => form.get("revision") === String(work.revision);
+
+/** One of the pictures kept of a work in review, made into the image that is answered. */
+const pictureOf =
+  (kind: PictureKind, made: (bytes: Uint8Array, work: Work) => Promise<Uint8Array> = async (bytes) => bytes) =>
+  async ({ env, work: id }: Asked): Promise<Response> => {
+    const kept = await accountsOf(env).pictureInReview(id, kind);
+    return kept === null ? text(404, "not found\n") : answer(200, { "Content-Type": "image/png" }, (await made(kept.bytes, kept.work)) as Uint8Array<ArrayBuffer>);
+  };
+const preview = (account: string): ((asked: Asked) => Promise<Response>) => pictureOf("copy", (copy, work) => previewOf(copy, work, work.contrasts, account));
 
 /** What each route of REVIEW_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Response> } = {
@@ -87,9 +119,48 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (!(await accountsOf(env).disable(sent.email, now().getTime()))) return problem(setting, 409, "not_listed", DESIGNERS);
     return seeOther(DESIGNERS);
   },
+  "GET /admin/works": async ({ env, setting }) => page(200, reviewWorksPage(setting.host, await accountsOf(env).inReview())),
+  "GET /admin/works/:work": ofWork(async ({ setting }, found) => page(200, reviewWorkPage(setting.host, found))),
+  "GET /admin/works/:work/picture.png": pictureOf("whole"),
+  "GET /admin/works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
+  "GET /admin/works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
+  "GET /admin/works/:work/thumbnail.png": pictureOf("thumbnail"),
+  "POST /admin/works/:work/approve": ofWork(async ({ request, env, setting, work }, found) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
+    const political = form.get("political");
+    const code = (form.get("code") ?? "").trim();
+    const typed: ReviewTyped = { subjects: [...new Set(form.getAll("subject").filter(isSubject))], political: political === "yes" || political === "no" ? political : null, code, reason: "" };
+    const refused = (why: ReviewWorkProblem): Response => page(400, reviewWorkPage(setting.host, found, why, typed));
+    if (typed.subjects.length === 0) return refused("subjects");
+    if (typed.political === null) return refused("political");
+    if (code !== "" && !isFaceCode(code)) return refused("code");
+    if (!(await accountsOf(env).approveWork(work, found.work.revision, { subjects: typed.subjects, political: typed.political === "yes", code: code === "" ? null : code }))) return problem(setting, 409, "changed", WORKS);
+    return seeOther(WORKS);
+  }),
+  "POST /admin/works/:work/return": ofWork(async ({ request, env, setting, work }, found) => {
+    const form = await formOf(request, RETURN_FORM_BYTES);
+    if (form === null) return text(400, "bad request\n");
+    if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
+    const reason = linesOf(form.get("reason"), REASON_MOST);
+    if (reason === null) return page(400, reviewWorkPage(setting.host, found, "reason", { subjects: found.work.subjects, political: null, code: "", reason: form.get("reason") ?? "" }));
+    const email = await accountsOf(env).returnWork(work, found.work.revision, reason);
+    if (email === null) return problem(setting, 409, "changed", WORKS);
+    // The work is returned whether the mail goes or not: its page says so.
+    if (!(await sendMail(env, setting, email, { kind: "returned" }))) return problem(setting, 502, "return_not_mailed", WORKS);
+    return seeOther(WORKS);
+  }),
 };
 
-const routeOf = (method: string, pathname: string): ReviewRoute | null => REVIEW_ROUTES.find((r) => r.method === method && r.path === pathname) ?? null;
+/** The route of a request, with the ID of the work its path names, "" where it names none; null if there is none. */
+function routeOf(method: string, pathname: string): { readonly route: ReviewRoute; readonly work: string } | null {
+  for (const route of REVIEW_ROUTES) {
+    const work = route.method === method ? workOf(route.path, pathname) : null;
+    if (work !== null) return { route, work };
+  }
+  return null;
+}
 
 /** Answers a request to a path of the review pages (`isReviewPath`), in the order above. `fromThisSite` is the studio's own check of where a request that changes something came from. */
 export async function review(request: Request, env: Env, setting: StudioSetting, fromThisSite: (request: Request) => boolean): Promise<Response> {
@@ -107,12 +178,13 @@ export async function review(request: Request, env: Env, setting: StudioSetting,
     return text(500, "internal error\n");
   }
   if (who === null) return text(403, "forbidden\n");
-  const route = routeOf(request.method, new URL(request.url).pathname);
-  if (route === null) return text(404, "not found\n");
+  const found = routeOf(request.method, new URL(request.url).pathname);
+  if (found === null) return text(404, "not found\n");
+  const { route, work } = found;
   if (!(route.who as readonly string[]).includes(who.kind)) return text(403, "forbidden\n");
   if (route.changes && !fromThisSite(request)) return text(403, "forbidden\n");
   try {
-    return await ANSWERS[`${route.method} ${route.path}` as ReviewRouteKey]({ request, env, setting });
+    return await ANSWERS[`${route.method} ${route.path}` as ReviewRouteKey]({ request, env, setting, work });
   } catch (e) {
     console.error(JSON.stringify({ event: "internal_error", where: "review_route", error: e instanceof Error ? e.name : "unknown" }));
     return text(500, "internal error\n");
