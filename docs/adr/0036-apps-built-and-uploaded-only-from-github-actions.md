@@ -38,7 +38,7 @@ Android 和 iOS 各有正式 app、測試 app，以及不上傳商店的開發�
 
 - **兩個 app 的 Android 簽章金鑰都由 Google 產生。** 維護者和 GitHub 都沒有這兩把金鑰。CI 用的是向 Google Play 證明 build 由我們上傳的上傳金鑰，和用來上傳的服務帳號。服務帳號在兩個 app 都只有發布至測試群組的發布權限。
 - **iOS 用發布憑證簽章，用 Developer 角色的 App Store Connect API 金鑰上傳。** 這把 API 金鑰能上傳、不能送審，碰得到帳號裡所有的 app。Developer 角色能用 Apple 代管的發布憑證才用它，否則把發布憑證的私鑰放在上傳工作用的 environment。CI 不用 Admin 角色的金鑰。
-- **測試 app 和正式 app 共用 GitHub 的 environment `app-test`。** 上傳用的金鑰只給受保護的 `main` 上的上傳工作。Google Play 和 App Store Connect 的兩組權限都止於上傳到測試軌道。
+- **測試 app 和正式 app 共用 GitHub 的 environment `app-test`。** 各上傳工作流程先檢查觸發的分支是 `main`，只有 `upload` 工作使用 `app-test`。Google Play 和 App Store Connect 的兩組權限都止於上傳到測試軌道。
 
 商店的權限見 [Google Play 的服務帳號權限](https://support.google.com/googleplay/android-developer/answer/9844686)和 [App Store Connect 的 API 金鑰權限](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)。簽章材料和工作分配見 [Google Play 上傳的工作](../../.github/docs/upload-android.md)和 [TestFlight 上傳的工作](../../ios/docs/upload-to-testflight.md#工作)。
 
