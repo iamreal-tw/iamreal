@@ -156,7 +156,7 @@ class FacesViewTest {
 
     @Test
     fun `card proofs stopped, without a permit, the sentence that says so and the button cannot be pressed`() {
-        val markdown = File(System.getProperty("iamreal.copy"), "card-proof.md").readText()
+        val markdown = File(System.getProperty("iamreal.copy"), "card-proof/1-before.md").readText()
         val pauseCopy = markdown.substringAfter("### 停止收過卡時").substringBefore("### 人太多的時候")
         val sentences = Regex("```\\n([^\\n]+)\\n```").findAll(pauseCopy).map { it.groupValues[1] }.toList()
         val reasons = listOf("maintenance", "proof_untrusted", "future")
@@ -178,7 +178,7 @@ class FacesViewTest {
 
     @Test
     fun `a thumbnail is laid where the card is on the server's image, as docs_api_card-proof_md says`() {
-        val doc = File(File(System.getProperty("iamreal.copy")), "../../docs/api/card-proof.md").readText().replace(Regex("\\s+"), " ")
+        val doc = File(File(System.getProperty("iamreal.copy")), "../../docs/api/card-proof/face-preview.md").readText().replace(Regex("\\s+"), " ")
         val place = { p: CardPlace -> "is at ${p.x}, ${p.y}, ${p.width} by ${p.height}" }
         assertTrue(doc.contains("The card ${place(CardPlace.RECENT)} pixels, its corners rounded by ${CardPlace.RECENT.radius}, on white."))
         assertTrue(doc.contains("it ${place(CardPlace.STALE)}, its corners rounded by ${CardPlace.STALE.radius}, with a line of words under it."))

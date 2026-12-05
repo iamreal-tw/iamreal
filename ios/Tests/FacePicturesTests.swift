@@ -122,9 +122,9 @@ final class FacePicturesTests: XCTestCase {
         XCTAssertEqual(try place("proof-og-image-over"), .stale)
     }
 
-    /// Where the thumbnail is laid is where docs/api/card-proof.md says the card is on the server's image.
+    /// Where the thumbnail is laid is where docs/api/card-proof/face-preview.md says the card is on the server's image.
     func testTheInterimCardIsWhereTheServersIs() throws {
-        let doc = String(decoding: try Repository.data("docs/api/card-proof.md"), as: UTF8.self).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let doc = String(decoding: try Repository.data("docs/api/card-proof/face-preview.md"), as: UTF8.self).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let place = { (p: InterimCard.Place) in "is at \(Int(p.card.minX)), \(Int(p.card.minY)), \(Int(p.card.width)) by \(Int(p.card.height))" }
         XCTAssertTrue(doc.contains("The card \(place(.recent)) pixels, its corners rounded by \(Int(InterimCard.Place.recent.radius)), on white."))
         XCTAssertTrue(doc.contains("it \(place(.stale)), its corners rounded by \(Int(InterimCard.Place.stale.radius)), with a line of words under it."))

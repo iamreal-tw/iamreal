@@ -100,7 +100,7 @@ final class PausedTests: XCTestCase {
     }
 
     func testStepOneShowsTheReasonFromConfig() async throws {
-        let markdown = String(decoding: try Repository.data("design/copy/card-proof.md"), as: UTF8.self)
+        let markdown = String(decoding: try Repository.data("design/copy/card-proof/1-before.md"), as: UTF8.self)
         let section = markdown.components(separatedBy: "### 停止收過卡時")[1].components(separatedBy: "### 人太多的時候")[0]
         let blocks = section.components(separatedBy: "```")
         let expected = [1, 3, 5].map { blocks[$0].trimmingCharacters(in: .whitespacesAndNewlines) }
