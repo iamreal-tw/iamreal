@@ -386,9 +386,9 @@ App Store 要 app 帶一份 privacy manifest，申報用到的 required reason A
   |---|---|
   | `NSPrivacyCollectedDataTypeUserID` | 第 1 列：宣告的帳號和島民編號 |
   | `NSPrivacyCollectedDataTypeCoarseLocation`、`NSPrivacyCollectedDataTypeOtherDiagnosticData` | 第 3 列：IP 位址（Cloudflare 的那一份現在就有） |
-  | `NSPrivacyCollectedDataTypeOtherDataTypes` | 第 10 列：紀錄的其他欄位 |
+  | `NSPrivacyCollectedDataTypeOtherDataTypes` | 第 10 列：紀錄的其他欄位；第 15 列：選的卡面 |
   | `NSPrivacyCollectedDataTypeDeviceID`（App Functionality、Analytics） | 第 5 列：過卡裝置編號 |
-  | `NSPrivacyCollectedDataTypeProductInteraction`（Analytics） | 第 6 列：使用統計的步驟和動作 |
+  | `NSPrivacyCollectedDataTypeProductInteraction`（Analytics） | 第 6 列：使用統計的步驟和動作；第 15 列：每張卡面有幾張島民證明在用 |
   | `NSPrivacyCollectedDataTypeOtherDiagnosticData` 多一個 Analytics | 第 7、9 列：停下來的原因代碼；手機型號、系統版本、app 版本 |
   | `NSPrivacyCollectedDataTypePerformanceData`（Analytics） | 第 8 列：花了多久的分級 |
   | `NSPrivacyCollectedDataTypeEmailAddress`（App Functionality） | 第 11 列：回饋裡填的 email |

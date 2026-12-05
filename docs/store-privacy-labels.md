@@ -4,13 +4,13 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 
 - 在兩家的後端照這一份填，是維護者的動作（[#161](https://github.com/iamreal-tw/iamreal/issues/161)、[#162](https://github.com/iamreal-tw/iamreal/issues/162)）
 - **對外的承諾是 [`design/copy/privacy/`](../design/copy/privacy/README.md)**，這一份跟著它。app 送出的資料多一類、保存的期限改了，同一個 PR 改 ADR、隱私權說明和這一份（[#94](https://github.com/iamreal-tw/iamreal/issues/94) 第 8 點）；隱私權說明什麼時候要改，照它的 README「什麼時候要改」。這一份同樣：一列裡多一項（例如使用統計多一個按鈕）不加列
-- **原則：兩家的文件答不出來的，往多報的方向填**（#94 第 7 點；那裡的理由是少報可能被下架，別人拿公開的程式來對也對得出來）。往多報填的每一格都標「多報」。有四項沒有照這個方向填，都寫明了為什麼、要多報時怎麼填：「[文件沒有回答的](#文件沒有回答的)」第 2、4、5、9 項
+- **原則：兩家的文件答不出來的，往多報的方向填**（#94 第 7 點；那裡的理由是少報可能被下架，別人拿公開的程式來對也對得出來）。往多報填的每一格都標「多報」。有五項沒有照這個方向填（第 11 項只有用途沒有），都寫明了為什麼、要多報時怎麼填：「[文件沒有回答的](#文件沒有回答的)」第 2、4、5、9、11 項
 - 只管兩個 app。網頁版不經過商店，沒有標示；它收什麼寫在隱私權說明
 - iOS 的 privacy manifest（`ios/App/PrivacyInfo.xcprivacy`）裡「收集的資料」照這一份填，填的是 app 現在實際送的那幾列（`ios/README.md`「privacy manifest」）。哪一列從「還沒做」變成有了，那個檔一起改
 
 **這張表照的是 ADR，不是現在的程式**（#274 的留言）。表裡標「還沒做」的，app 現在還沒有送；送審時 app 實際送什麼，就填到哪裡，見「[現在的程式做到哪裡](#現在的程式做到哪裡)」。
 
-兩家文件的出處，讀的日期都是 2026-11-26：
+兩家文件的出處如下。讀的日期是 2026-11-26；2026-12-05 為了第 15 列再讀一次，這一份引用的原文都還在。
 
 - Apple：[App privacy details on the App Store](https://developer.apple.com/app-store/app-privacy-details/)，下面寫「Apple」加小節的名稱
 - Google：[Provide information for Google Play's Data safety section](https://support.google.com/googleplay/android-developer/answer/10787469)，下面寫「Google」加小節的名稱
@@ -26,7 +26,7 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 | 兩家 | Apple（Additional guidance）：「Data that is processed only on device is not "collected" and does not need to be disclosed in your answers.」Google（Not in scope for data collection）：只在手機上處理、沒有送出的資料「does not need to be disclosed」 | 沒有離開手機的不報 |
 | Google（Data collection） | 「User data collected pseudonymously must be disclosed.」 | 隨機的編號也要報 |
 
-**「連結」只有 Apple 問。** Apple（Data linked to the user）：每一類資料要答它是不是「linked to the user's identity (via their account, device, or other details)」；要算不連結，收集之前要先拿掉識別的東西，之後也不能「tie the data to other datasets that enable it to be linked to a particular user's identity」。Google 那一頁沒有這一題，表單問的是每一類資料是收集、分享還是兩者，和是必要還是使用者可以選（Data usage questions）。下面的表在 Google 那一欄寫「必要」或「可選」。
+**「連結」只有 Apple 問。** Apple（Data linked to the user）：每一類資料要答它是不是「linked to the user's identity (via their account, device, or other details)」；要算不連結，收集之前要先拿掉識別的東西，之後也不能「tie the data to other datasets that enable it to be linked to a particular user's identity」。Google 那一頁沒有這一題，表單問的是每一類資料是收集、分享還是兩者，和是必要還是使用者可以選（Data usage and handling）。下面的表在 Google 那一欄寫「必要」或「可選」。
 
 ## 要報的
 
@@ -44,10 +44,11 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 | 8 | 使用統計：過卡的幾個步驟花了多久，分成寫死的幾級。明細 31 天，加總永久 | ADR-0032「數什麼」；隱私權說明第 7 段 | 有（#433、#434） | Diagnostics › Performance Data | Analytics | 是 | App info and performance › Diagnostics | Analytics | 必要 |
 | 9 | 使用統計：手機型號、系統版本、app 版本。明細 31 天；加總按月 | ADR-0039「使用統計多帶的」；隱私權說明第 7 段 | 有（#433、#434） | Diagnostics › Other Diagnostic Data（多報） | Analytics | 是 | App info and performance › Diagnostics（多報） | Analytics | 必要 |
 | 10 | 隨每一筆送出、寫進公開的證明紀錄的其他欄位：題目、發證金鑰是第幾代、廢止清冊的樹根、證明。永久 | `spec/record.md`；隱私權說明第 4 段 | 有 | Other Data › Other Data Types（多報） | App Functionality | 是 | 沒有合適的類別，不報（下面第 4 項） | — | — |
-| 11 | 回饋：選填的 email。和那一份回饋存在一起，90 天；維護者回信時，往來的信留在維護者的信箱，不受 90 天的限制 | ADR-0041「回饋收什麼」；隱私權說明第 12 段 | Android 有（[#618](https://github.com/iamreal-tw/iamreal/issues/618)）；iOS [#619](https://github.com/iamreal-tw/iamreal/issues/619) | Contact Info › Email Address | App Functionality | 是 | Personal info › Email address | App functionality | 可選 |
+| 11 | 回饋：選填的 email。和那一份回饋存在一起，90 天；維護者回信時，往來的信留在維護者的信箱，不受 90 天的限制 | ADR-0041「回饋收什麼」；隱私權說明第 12 段 | Android 有（[#618](https://github.com/iamreal-tw/iamreal/issues/618)）、iOS 有（[#619](https://github.com/iamreal-tw/iamreal/issues/619)） | Contact Info › Email Address | App Functionality | 是 | Personal info › Email address | App functionality | 可選 |
 | 12 | 回饋：使用者寫的內文（從過卡出錯的畫面打開時，第一行先填好請求編號，使用者可以刪掉）。90 天 | ADR-0041「回饋收什麼」「不和過卡連起來」；隱私權說明第 12 段 | 同第 11 列 | User Content › Customer Support | App Functionality；Analytics | 是 | App activity › Other user-generated content | App functionality；Analytics | 可選 |
 | 13 | 回饋：最多三張截圖，在手機上重新編碼、移除 EXIF 之後送出。90 天 | ADR-0041「回饋收什麼」；隱私權說明第 12 段 | 同第 11 列 | User Content › Photos or Videos | App Functionality；Analytics | 是 | Photos and videos › Photos | App functionality；Analytics | 可選 |
 | 14 | 回饋：送出時自動帶上的手機型號、系統版本、app 版本，和使用統計同樣的值；加上 app 的 build 號碼（使用統計不帶，#637）。90 天 | ADR-0041「回饋收什麼」；`spec/counts.md`；隱私權說明第 12 段 | 同第 11 列 | Diagnostics › Other Diagnostic Data（同第 9 列，多一個用途） | App Functionality | 是 | App info and performance › Diagnostics（同第 9 列，多一個用途） | App functionality | 可選 |
+| 15 | 選的卡面：持卡人替自己的島民證明選了哪一張。後端照島民編號保存它的代號，到下次換卡面；停用島民證明也不刪除。後端用保存的代號算出每張卡面有幾張島民證明在用 | `docs/api/card-proof.md`「`POST /api/v1/card-face`」；`worker/README.md`「選卡面」；隱私權說明第 4、14 段 | 有（[#731](https://github.com/iamreal-tw/iamreal/issues/731)、[#732](https://github.com/iamreal-tw/iamreal/issues/732)） | Other Data › Other Data Types（多報，同第 10 列）；Usage Data › Product Interaction（多報，同第 6 列） | Other Data Types：App Functionality；Product Interaction：Analytics | 是 | App activity › Other actions（多報） | App functionality；Analytics（多報） | 可選 |
 
 各列的類別為什麼這樣選：
 
@@ -66,8 +67,12 @@ App Store 的「App 隱私權」和 Google Play 的「資料安全性」，兩�
 12. **回饋的內文。** Apple 的 Customer Support 是「Data generated by the user during a customer support request」；Google 沒有客服這一類，最接近的是 App activity 的 Other user-generated content：「Any other user-generated content not listed here, or in any other section. For example, user bios, notes, or open-ended responses.」。用途除了回覆（App Functionality），隱私權說明第 12 段寫了用來「改進本網站」：Apple 的 Analytics 是「Using data to evaluate user behavior, including to understand the effectiveness of existing product features, plan new features, or measure audience size or characteristics」，Google 的 Analytics 舉的例子有「to make future performance improvements」，兩家都勾。請求編號只在內文裡、由使用者決定要不要留，不另外報成一類編號（ADR-0041）。
 13. **回饋的截圖。** Apple 的 Photos or Videos 是「The user's photos or videos」，Google 的 Photos 是「A user's photos.」。用途同第 12 列。截圖在手機上重新編碼，EXIF 裡的定位和拍攝的裝置不送出（ADR-0041），所以不另外報 Location。
 14. **回饋帶的裝置欄位。** 和第 9 列同一類、同樣的值（`spec/counts.md`），用途不同：這裡是看回饋說的問題出在哪一種手機上，屬於回覆和查問題（Apple 的 App Functionality、Google 的 App functionality）。兩家的表單是照類別勾用途，所以第 9 列那一類多勾一個用途，不是多一類。
+15. **選的卡面。** 兩家都沒有一類直接講「從清單裡選一個樣子」（下面「文件沒有回答的」第 11 項）。Google 的 Other actions 是「Any other user activity or actions in-app not listed here such as gameplay, likes, and dialog options.」，選一張卡面和它舉的 likes、dialog options 最接近；不填 Other user-generated content，因為卡面不是持卡人自己製作的內容。Apple 用已經報的兩類：選擇本身報成 Other Data Types（「Any other data types not mentioned」）；用它算出每張卡面有幾張島民證明在用，這一部分報成 Product Interaction（「other information about how the user interacts with the app」）。
+   用途：島民證明的頁面和預覽圖照選的卡面顯示，是 app 的功能。張數用來排卡面頁的「熱門」，維護者下架一張卡面之前也看得到；這接近 Google 的 Analytics 舉的「to see how many users are using a particular feature」，兩家都多報一個分析。不勾 Google 的 Personalization 和 Apple 的 Product Personalization，理由在「文件沒有回答的」第 11 項。
+   連結填「是」：它照島民編號保存，島民編號和帳號在同一筆紀錄裡。
+   政治類的卡面：2026-12-05 測試網站的清單上沒有。要上架第一張之前，這一列要重看：Google 有 Political or religious beliefs，Apple 的 Sensitive Info 包括「political opinion」。
 
-第 11 到 14 列在 Google 填「可選」：回饋是使用者自己決定要不要送的，email、截圖也都選填。Google（Data usage questions）：「you can declare a data type as "optional" where a user has control over its collection and can use the app without providing it; or where a user chooses whether to manually provide that data type.」
+第 11 到 14 列在 Google 填「可選」：回饋是使用者自己決定要不要送的，email、截圖也都選填。Google（Data handling）：「you can declare a data type as "optional" where a user has control over its collection and can use the app without providing it; or where a user chooses whether to manually provide that data type.」第 15 列也填「可選」：不選卡面一樣能取得島民證明，那時顯示預設的卡面；持卡人按下換卡面的按鈕，選的那一張才保存。
 
 Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己提供、每次都自己決定要不要給的資料，**而且**「the user's name or account name is prominently displayed in the submission form alongside the other data elements being submitted」，可以不報；它舉的例子就是「data collected in optional feedback forms or customer service requests」。這張表單上沒有顯示使用者的姓名或帳號名稱，最後一個條件不成立，所以照報。Apple：「Data types must meet all criteria in order to be considered optional for disclosure.」
 
@@ -80,7 +85,7 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 | Google：傳輸時有沒有加密 | 有 | app 只連 `https://` 的網址（`ios/App/AppEnvironment.swift`、Android 的 `usesCleartextTraffic="false"`）。Google：「Common encryption protocols include TLS (Transport Layer Security) and HTTPS.」 |
 | Google：有沒有讓使用者要求刪除資料的方式 | 有，範圍只限回饋：寫信到隱私權說明的信箱，要求提早刪除自己送出的回饋 | 回饋可以來信要求提早刪除，維護者在管理後台刪（ADR-0041；隱私權說明第 12 段），見「文件沒有回答的」第 10 項。其他的資料沒有：證明紀錄只增不改，宣告不能刪除、只能收回（ADR-0005；隱私權說明第 10 段）；連線紀錄和使用統計的明細 31 天自動刪除，個別的要求寫信、個別處理（隱私權說明第 15 段），不是一個刪除的機制。Google 只要求照實答有沒有：「you are required to indicate if you provide such a mechanism.」 |
 | Google：帳號 | app 沒有帳號 | 過卡不建立帳號、不登入；宣告的是 Threads 的帳號名稱，不是 app 的帳號 |
-| Google：每一類是必要還是可選 | 第 1 到 9 列必要（第 10 列在 Google 不報），第 11 到 14 列（回饋）可選 | 使用統計和編號不提供退出（ADR-0032、ADR-0039）。Google：「You should not describe collection as optional if it is required for any of your app's users.」回饋是使用者自己決定要不要送的（上面第 11 到 14 項的說明） |
+| Google：每一類是必要還是可選 | 第 1 到 9 列必要（第 10 列在 Google 不報），第 11 到 14 列（回饋）和第 15 列（選的卡面）可選 | 使用統計和編號不提供退出（ADR-0032、ADR-0039）。Google：「You should not describe collection as optional if it is required for any of your app's users.」回饋要不要送、卡面要不要選，都是使用者自己決定的（「要報的」裡講第 11 到 14 列填「可選」的那一段） |
 
 ## 不報的
 
@@ -88,7 +93,7 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 |---|---|---|
 | PIN、姓名、自然人憑證的內容（序號、公鑰）、卡片的簽章 | 不離開手機 | `CLAUDE.md` 的硬限制；隱私權說明第 3 段。兩家：只在手機上處理的不算收集（上面的定義） |
 | app 存在手機上的：用過的廢止清冊的版本號、過卡提醒的設定和「問過要不要提醒」的記號 | 不送出 | 廢止清冊的版本號：ADR-0015；提醒的設定：ADR-0016「app 在手機上留下什麼」；隱私權說明第 3 段 |
-| app 存在手機上的這張島民證明公開的內容（ADR-0016「app 在手機上留下什麼」列了哪幾項；[#731](https://github.com/iamreal-tw/iamreal/issues/731)、[#732](https://github.com/iamreal-tw/iamreal/issues/732) 做） | 存的不送出，也不隨使用統計送出。持卡人有動作時，請求帶短編號（哪幾個動作，見 `docs/api/card-proof.md`「`POST /api/v1/card-page`」），後端不記，Cloudflare 那一份記什麼見 ADR-0016 那一節。換卡面的請求（`card-face`）不同：它帶許可和選的卡面，剛送出的那一次還帶島民編號（app 把許可存在手機上，存的那一份不送給別人，也不隨使用統計和意見回饋送出，[#902](https://github.com/iamreal-tw/iamreal/issues/902)），不寫連線紀錄，但後端保存這張卡片選的卡面；照上面的定義，選的卡面算收集；在兩家各算哪一類還沒定，送審前要定，定了加進「要報的」。短編號不另外加一列：它是島民編號的前 10 個字元，這一類反正因為第 1 列報了；請求的 IP 在第 3 列 | ADR-0016（2026-12-01 改）；#736「定了的」第 6、25 點；隱私權說明第 3 段由 #731、#732 改 |
+| app 存在手機上的這張島民證明公開的內容（ADR-0016「app 在手機上留下什麼」列了哪幾項；[#731](https://github.com/iamreal-tw/iamreal/issues/731)、[#732](https://github.com/iamreal-tw/iamreal/issues/732) 做） | 存的不送出，也不隨使用統計送出。持卡人有動作時，請求帶短編號（哪幾個動作，見 `docs/api/card-proof.md`「`POST /api/v1/card-page`」），後端不記，Cloudflare 那一份記什麼見 ADR-0016 那一節。換卡面的請求（`card-face`）不同：它帶許可和選的卡面，剛送出的那一次還帶島民編號（app 把許可存在手機上，存的那一份不送給別人，也不隨使用統計和意見回饋送出，[#902](https://github.com/iamreal-tw/iamreal/issues/902)），不寫連線紀錄，但後端保存這張卡片選的卡面，這一項在第 15 列。許可不另外報：它是後端發的，後端設了簽許可的密鑰時不保存它，只用來核對那一次請求。預覽卡面的請求（`face-preview`）帶短編號和要預覽的卡面的代號，後端都不保存。短編號不另外加一列：它是島民編號的前 10 個字元，這一類反正因為第 1 列報了；請求的 IP 在第 3 列 | ADR-0016（2026-12-01 改）；#736「定了的」第 6、25 點；隱私權說明第 3 段由 #731、#732 改 |
 | 查卡片現況、拿題目、問設定的請求 | 查卡片現況的請求帶著島民編號，後端不記（ADR-0022：「看頁面、問設定、拿題目、查卡片現況……後端不寫紀錄」）。這一類資料反正因為第 1 列報了；請求的 IP 在 Cloudflare 的那一份，第 3 列 | ADR-0022；隱私權說明第 5 段 |
 | 送出回饋的請求的 IP 位址 | 後端只用來限流，不存，也不和回饋一起保存（ADR-0041「不和過卡連起來」）。Apple 的那一句同下一列。IP 這一類反正因為第 3 列報了 | ADR-0041；隱私權說明第 12 段 |
 | 回饋裡選的截圖原本的檔案、檔名、EXIF | 不送出：送出的是在手機上重新編碼的圖片，檔名也不送出（ADR-0041「回饋收什麼」） | `android/…/feedback/Screenshots.kt`；隱私權說明第 12 段 |
@@ -112,23 +117,43 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 8. **Google 的表單在「只在記憶體裡處理」的資料要不要填。** 那一頁有兩句不一樣的話：Data collection 一節說這種資料「needs to be included in your form response」但不會顯示在商店頁，常見問題說「If this use is ephemeral, you do not need to include it in your form response.」。和這一份有關的只有使用統計請求的 IP（限流的使用統計會記著一段時間，不完全符合只在記憶體裡的定義）。Approximate location 反正因為第 3 列報了，所以這一項不改變填出來的結果。
 9. **回饋交給 AI 工具算不算 Google 的「分享」。** 維護者處理回饋時，可能把回饋的文字（內文、email、版本和裝置；不含截圖）傳送給 Anthropic 的 Claude（ADR-0041「交給 AI、回信、開票」；隱私權說明第 12 段）。Google 不算分享的情形有「Transferring user data to a "service provider" that processes it on behalf of the developer.」，但文件沒有講 AI 工具算不算 service provider。**現在的填法**：照 Cloudflare 那一格，填「沒有分享」，用的是 service provider 那一條。往多報的填法是在 Google 把第 11、12、14 列標成「收集並分享」，用途 App functionality。**已定**：維持「沒有分享」，Anthropic 當成 service provider（專案擁有者 2026-11-29 定，#618）
 10. **寫信要求提早刪除回饋，算不算 Google 問的「要求刪除資料的方式」。** 回饋可以來信要求提早刪除，維護者在管理後台刪（ADR-0041；隱私權說明第 12 段）。Google 只說要照實答有沒有這種方式，沒有講一個寫信的管道算不算。**填法**：「有」，範圍只限回饋，方式是寄信到隱私權說明的信箱要求提早刪除；其他資料照連線紀錄和使用統計那一格，沒有。另一個填法是整格填「沒有」（個別的要求寫信、個別處理，不當成一個刪除的機制）。**已定**：填「有」，範圍只限回饋（專案擁有者 2026-11-29 定，#618）
+11. **選的卡面算哪一類。** 兩頁都沒有講使用者從清單裡選的外觀或設定。**填法**：Google 往多報填成 App activity › Other actions（第 15 列），比已經報的多一類；Apple 填成已經報的 Other Data Types 和 Product Interaction，類別和用途都不增加。**用途沒有往多報填個人化**：Google 的 Personalization 是「Used to customize your app, such as showing recommended content or suggestions.」，Apple 的 Product Personalization 是「Customizing what the user sees, such as a list of recommended products, posts, or suggestions」，兩頁都沒有講使用者自己選的外觀算不算。這裡是持卡人指定自己的島民證明長什麼樣子，後端照著顯示，是功能本身；app 沒有用這個選擇替他挑選或推薦內容，「熱門」每個人看到的都一樣。往多報的填法是 Google 的 Other actions 加勾 Personalization，Apple 的 Other Data Types 加勾 Product Personalization，privacy manifest 也一起改。
 
 ## 現在的程式做到哪裡
 
-2026-11-29 的狀況：表上第 1 到 10 列，現在的程式都送了；第 11 到 14 列（回饋）Android 送了（#618），iOS 的實作在 #619。兩個 app 送出手機的是過卡的四個介面要的東西：問設定、查卡片現況、拿題目、送出一筆（`docs/api/card-proof.md`）；使用統計（`POST /api/v1/counts`，`spec/counts.md`）；和下載公開的清冊。Android 另外送意見回饋（`POST /api/v1/feedback`，`docs/api/feedback.md`）。
+2026-12-05 的狀況：表上第 1 到 15 列，兩個 app 現在的程式都送了。兩個 app 送出手機的是過卡的四個介面要的東西：問設定、查卡片現況、拿題目、送出一筆（`docs/api/card-proof.md`）；使用統計（`POST /api/v1/counts`，`spec/counts.md`）；回饋（`POST /api/v1/feedback`，`docs/api/feedback.md`）；島民證明和卡面的幾個介面要的東西（`docs/api/card-proof.md`，其中後端保存的只有 `card-face` 選的卡面）；和下載公開的清冊的請求。
 
 | 列 | 現在 | 哪裡做的 |
 |---|---|---|
 | 1、10 | 有 | |
 | 2 到 4 | 有：後端替送出一筆的請求寫連線紀錄，留 31 天（`worker/src/connection-log.ts`）。第 3 列的 IP 另外在 Cloudflare 自己的那一份裡，維護者看得到（隱私權說明第 5、6 段） | [#20](https://github.com/iamreal-tw/iamreal/issues/20)（[#441](https://github.com/iamreal-tw/iamreal/pull/441)） |
 | 5 到 9 | 有：兩個 app 送使用統計，帶過卡裝置編號、嘗試編號、手機型號、系統和 app 的版本（`android/…/flow/Counts.kt`、`ios/App/Counts.swift`） | Android [#433](https://github.com/iamreal-tw/iamreal/issues/433)（[#470](https://github.com/iamreal-tw/iamreal/pull/470)）、iOS [#434](https://github.com/iamreal-tw/iamreal/issues/434)（[#471](https://github.com/iamreal-tw/iamreal/pull/471)） |
-| 11 到 14 | Android 有：設定頁的「提供回饋」和過卡出錯畫面的「回報問題」打開 app 裡的表單，送 `POST /api/v1/feedback`（`docs/api/feedback.md`；`android/…/feedback/`）。iOS 還沒有 | Android [#618](https://github.com/iamreal-tw/iamreal/issues/618)、iOS [#619](https://github.com/iamreal-tw/iamreal/issues/619) |
+| 11 到 14 | 有：設定頁的「提供回饋」和過卡出錯畫面的「回報問題」打開 app 裡的表單，送 `POST /api/v1/feedback`（`docs/api/feedback.md`；`android/…/feedback/`、`ios/App/Feedback.swift`） | Android [#618](https://github.com/iamreal-tw/iamreal/issues/618)、iOS [#619](https://github.com/iamreal-tw/iamreal/issues/619) |
+| 15 | 有：持卡人換卡面時送 `POST /api/v1/card-face`（`android/…/faces/FaceChoice.kt`、`ios/App/Faces.swift`），後端存在 `card_faces`（`worker/src/proof-log.ts`） | Android [#731](https://github.com/iamreal-tw/iamreal/issues/731)、iOS [#732](https://github.com/iamreal-tw/iamreal/issues/732) |
 
-- **送審時照那一版 app 實際送的填。** 連線紀錄和使用統計合併（#441、#470、#471）之後的 build，送的就是第 1 到 10 列。有 #618 的 Android build 送審時，Google 加第 11 到 14 列；有 #619 的 iOS build 送審時，Apple 加，privacy manifest 也一起改。[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填 Google 的資料安全性時，已經照第 1 到 9 列填了（第 10 列照上表不報）
+- **送審時照那一版 app 實際送的填。** 連線紀錄和使用統計合併（#441、#470、#471）之後的 build，送的就是第 1 到 10 列。有 #618 的 Android build 送審時，Google 加第 11 到 14 列；有 #619 的 iOS build 送審時，Apple 加，privacy manifest 也一起改。有選卡面功能的 build 送審時，Google 加第 15 列；Apple 不用為它改。[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填 Google 的資料安全性時，已經照第 1 到 9 列填了（第 10 列照上表不報）；之後要補的見「[後台要補的](#後台要補的2026-12-05)」
 - **請求的標頭不帶手機的東西**（[#444](https://github.com/iamreal-tw/iamreal/issues/444)）。兩個 app 的每個請求，`User-Agent` 都是固定的 `iamreal`（`ios/App/Backend.swift`、`android/…/backend/Backend.kt`）；iOS 的 `Accept-Language` 是固定的 `zh-TW`，Android 不送這個標頭。系統另外加的只有 `Host`、`Accept`、`Accept-Encoding`、`Connection`、`Content-Type`、`Content-Length`，量到的值沒有手機的型號、版本或語言（iOS 的測試 `ios/Tests/UserAgentTests.swift` 逐個請求核對）。所以第 9 列的型號和版本只隨使用統計送出（#433、#434），不在標頭裡
 - **`Accept-Encoding` 是系統填的，沒有固定。** 量到的是 iOS `gzip, deflate`、Android `gzip`（2026-11-26，模擬器，本機的 `http://`）。值裡沒有裝置的東西，但不同版本的系統、或正式用的 `https://` 上，列出的壓縮方式可能不一樣，那會間接看得出系統大概是哪一段版本；這一點沒有量過。沒有去固定它，因為自己設這個標頭可能讓系統不再自動解壓縮（#444）
 - **#444 之前的 iOS build 送的不一樣**：2026-11-26 在模擬器上量到 `User-Agent: IamrealApp/1 CFNetwork/3860.100.1 Darwin/27.2.0`（app 的名稱和 build、CFNetwork 和系統核心的版本）和 `Accept-Language: zh-TW,zh-Hant;q=0.9`（手機的語言清單），跟著每個請求送出，在 Cloudflare 後台可查閱的那份抽樣資料裡，最近 31 天看得到。送審的 build 要是 #444 之後的
 - **多報不是這裡的選項**：還沒有送的東西先填上去，商店頁就寫了 app 沒有做的事（`docs/design/principles.md`：不說得比實際多）
+
+### 後台要補的（2026-12-05）
+
+有選卡面功能的 build 送審之前，維護者在後台改。補好之後，在這裡寫上日期。
+
+**Google Play**：[#492](https://github.com/iamreal-tw/iamreal/issues/492) 的紀錄（2026-11-29）只有五類：大概位置、使用者 ID、應用程式互動、診斷資料、裝置 ID 或其他 ID。要補的：
+
+| 後台的類別 | 這一份的哪一列 | 用途 | 必要或可選 |
+|---|---|---|---|
+| 個人資訊 › 電子郵件地址（新勾） | 11 | 應用程式功能 | 可選 |
+| 應用程式活動 › 其他的使用者自製內容（新勾） | 12 | 應用程式功能、數據分析 | 可選 |
+| 相片和影片 › 相片（新勾） | 13 | 應用程式功能、數據分析 | 可選 |
+| 應用程式活動 › 其他動作（新勾） | 15 | 應用程式功能、數據分析 | 可選 |
+| 應用程式資訊與效能 › 診斷資料（已勾，多一個用途） | 14 | 加上應用程式功能 | 維持必要：第 4、7、8、9 列是必要 |
+
+新勾的四類都是收集、不分享、不是暫時處理。填的地方：Play 管理中心的「應用程式內容」→「資料安全性」，在「資料類型」勾選，在「資料的使用及處理方式」逐類回答，看過預覽之後提交（Google 的 Complete and submit your form）。
+
+**App Store Connect**：「App 隱私權」已經照第 1 到 10 列填了的話，第 15 列不用改。現在填了哪幾類，公開的票裡沒有紀錄，送審時照「[要報的](#要報的)」那張表核對一次，特別是回饋的三類（第 11 到 13 列：Email Address、Customer Support、Photos or Videos），少的補上。
 
 ## 和隱私權說明逐項對過
 
@@ -163,3 +188,5 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 2026-12-04 第 5、12 段改成寫到類別（#894）之後再對一次：第 5 段不再逐項列八個欄位（上表「第 5 段」那一列寫的八項是連線紀錄實際的欄位，現在列在 ADR-0022 和 `worker/README.md`「連線紀錄」），第 12 段不再寫截圖最多幾張和 build 號碼（`docs/api/feedback.md`）。上表每一列對到的類別都還在這兩段，標示怎麼填不變。
 
 2026-12-04 第 3 段改成寫到類別（#893）之後再對一次：頁面不再逐項列 app 存的是哪幾項、哪個時機送短編號（ADR-0016「app 在手機上留下什麼」、`docs/api/card-proof.md`），也不提「問過要不要提醒」的記號。「不報的」前三列對到的類別都還在第 3 段，標示怎麼填不變。
+
+2026-12-05 加了選的卡面（第 15 列，#840），對第 4 段「你換卡面時，伺服器會依島民編號保存你的島民證明所選的卡面」和第 14 段的保存期限：兩段都已經寫了，隱私權說明不用改。
