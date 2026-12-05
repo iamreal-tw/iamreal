@@ -24,7 +24,7 @@
 // first job that lets only a tested commit be built; only the upload job in the
 // environment with the App Store Connect key, the distribution certificate
 // and the profile, and the key in its last step only), the two jobs of reverify.yml, the one job of
-// checks-circuits.yml, the one of android-flow.yml, the four of checks-ios.yml, the three of
+// checks-circuits.yml, the one of android-flow.yml, the five of checks-ios.yml, the three of
 // checks-browser.yml, and the one job of rerun-ios.yml (the
 // only one whose GITHUB_TOKEN can write to Actions), must be exactly the
 // ones written here.
@@ -328,6 +328,12 @@ export const CIRCUITS_JOB = "circuits";
  */
 export const IOS_RUNNER = "xcode-27";
 export const IOS_DEVELOPER_DIR = "/Applications/Xcode_27.2.app/Contents/Developer";
+/**
+ * The job that decides what a pull request's changed files call for, by that
+ * name in two workflows: in checks.yml, which required checks run (#206); in
+ * checks-ios.yml, whether ios-builds runs the tests of its checks (#1084).
+ */
+export const CHANGES_JOB = "changes";
 /** The jobs of checks-ios.yml on that runner, at the same time (#1034). Like the device-core job, they run no bb. */
 export const IOS_TESTS_JOB = "ios-tests";
 export const IOS_BUILDS_JOB = "ios-builds";
@@ -854,7 +860,58 @@ const IOS_CORE_DEVICE: readonly YamlMap[] = [
  * so that a pull request that breaks an archive or its check is seen before
  * an upload is started by hand; the version and builds are fixed ones, each
  * in its app's range, and the check's test is given the same.
+ *
+ * Three steps of ios-builds test the checks themselves, the "reverse tests"
+ * of #1084 (each breaks what was built in one way and sees the check turn it
+ * away): ios/check-app-test.sh, and ios/check-archive-test.sh on each archive. They
+ * take about half the job's time and say whether a check still turns away
+ * what it should, which most pull requests do not change. So on a pull
+ * request they run only when it changes a file of IOS_REVERSE_TESTS_PATHS:
+ * ios-builds waits for the changes job of checks-ios.yml (IOS_CHANGES_JOB,
+ * below changesJob), and each of the three has IOS_REVERSE_TESTS_IF. They are
+ * skipped only when that job wrote `false`; it writes `true` on every other
+ * event, so on main they always run. What is skipped is those steps, not the
+ * job: the builds, the archives, and check-app.sh and check-archive.sh on
+ * what was built run every time. When the changes job does not succeed
+ * ios-builds is skipped, and the check ios, which passes only when it
+ * succeeded, fails.
+ *
+ * The list: the two checks, their tests and the script that archives; what
+ * the checks read besides the app and the sources of App/ (Config/, the
+ * project file, the privacy manifest, the two bridging headers); the two
+ * files of device-core/ that hold the name idc_testing_session_open, which
+ * two cases of check-app-test.sh look for in the app; the
+ * workflow; and the script that reads this list, these rules and their
+ * tests. The last three are in no `paths` of checks-ios.yml, so they count
+ * only in a pull request that runs the workflow for another file. The rest
+ * of what check-app.sh reads (the other sources of ios/App/, device-core/,
+ * the files the app carries) is left out on purpose: with it nearly every
+ * pull request that runs the workflow would run the three steps. The cost: a
+ * change to one of those can leave the check passing and a case of its test
+ * not holding, and that is seen on main after the merge
+ * (.github/README.md).
  */
+export const IOS_REVERSE_TESTS = "reverse-tests";
+export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
+  "ios/check-app.sh",
+  "ios/check-app-test.sh",
+  "ios/check-archive.sh",
+  "ios/check-archive-test.sh",
+  "ios/archive.sh",
+  "ios/Config/**",
+  "ios/IamrealApp.xcodeproj/**",
+  "ios/App/PrivacyInfo.xcprivacy",
+  "ios/App/Bridge.h",
+  "ios/Tests/Bridge.h",
+  "device-core/prover/src/lib.rs",
+  "device-core/include/iamreal_device_core_testing.h",
+  ".github/workflows/checks-ios.yml",
+  ".github/workflows/changed-paths.sh",
+  "worker/test/workflows.ts",
+  "worker/test/workflows.test.ts",
+];
+/** Not `== 'true'`: anything but the script's `false` runs the step. */
+export const IOS_REVERSE_TESTS_IF = `needs.${CHANGES_JOB}.outputs.${IOS_REVERSE_TESTS} != 'false'`;
 const XCODEBUILD = 'xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build';
 const IOS_CHECK_SETUP: readonly YamlMap[] = [step("actions/checkout"), ...cacheSteps("read", IOS_CACHES), OLD_SOURCES_STEP, ...IOS_CORE_SIMULATOR];
 /** The last steps of ios-tests, when one before failed: what Xcode and macOS wrote about it, kept for a week. A test that crashed says where only there. */
@@ -865,6 +922,12 @@ const IOS_FAILURE_STEPS: readonly YamlMap[] = [
     run: 'mkdir -p "$RUNNER_TEMP/ios-failure" && { cp -R ios/build/Logs/Test/*.xcresult "$RUNNER_TEMP/ios-failure/" || true; cp "$HOME"/Library/Logs/DiagnosticReports/IamrealApp*.ips "$RUNNER_TEMP/ios-failure/" || true; }',
   },
   { uses: uses("actions/upload-artifact"), if: "failure()", with: { name: "ios-failure", path: "${{ runner.temp }}/ios-failure", "if-no-files-found": "ignore", "retention-days": "7", overwrite: "true" } },
+];
+/** The three steps of ios-builds that test its checks, in the job's order: the only steps of the job with an `if`. */
+export const IOS_REVERSE_TEST_STEPS: readonly YamlMap[] = [
+  { name: "check-app.sh turns away what it should", if: IOS_REVERSE_TESTS_IF, "working-directory": "ios", run: "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app" },
+  { name: "check-archive.sh turns away what it should, on the production app's archive", if: IOS_REVERSE_TESTS_IF, "working-directory": "ios", run: "./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1" },
+  { name: "check-archive.sh turns away what it should, on the test app's archive", if: IOS_REVERSE_TESTS_IF, "working-directory": "ios", run: "./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001" },
 ];
 export const IOS_JOBS: Readonly<Record<string, YamlMap>> = {
   [IOS_TESTS_JOB]: {
@@ -879,25 +942,20 @@ export const IOS_JOBS: Readonly<Record<string, YamlMap>> = {
     ],
   },
   [IOS_BUILDS_JOB]: {
+    needs: CHANGES_JOB,
     "runs-on": IOS_RUNNER,
     "timeout-minutes": "45",
     steps: [
       WAIT_FOR_GITHUB_STEP,
       ...IOS_CHECK_SETUP,
       { name: "Build the app for the simulator", "working-directory": "ios", run: `${XCODEBUILD} build` },
-      { name: "check-app.sh turns away what it should", "working-directory": "ios", run: "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app" },
+      IOS_REVERSE_TEST_STEPS[0]!,
       { name: "Build the release configuration, with its checks", "working-directory": "ios", run: `${XCODEBUILD} -configuration Release build` },
       ...IOS_CORE_DEVICE,
-      {
-        name: "Archive the production app as upload-ios.yml does, and check-archive.sh turns away what it should",
-        "working-directory": "ios",
-        run: "./archive.sh build/IamrealApp.xcarchive 1 2026.1.1 && ./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1",
-      },
-      {
-        name: "Archive the test app as upload-ios-test.yml does, and check-archive.sh turns away what it should",
-        "working-directory": "ios",
-        run: "./archive.sh --test-app build/IamrealApp-test.xcarchive 1000001 2026.1.1 && ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001",
-      },
+      { name: "Archive the production app as upload-ios.yml does", "working-directory": "ios", run: "./archive.sh build/IamrealApp.xcarchive 1 2026.1.1" },
+      IOS_REVERSE_TEST_STEPS[1]!,
+      { name: "Archive the test app as upload-ios-test.yml does", "working-directory": "ios", run: "./archive.sh --test-app build/IamrealApp-test.xcarchive 1000001 2026.1.1" },
+      IOS_REVERSE_TEST_STEPS[2]!,
     ],
   },
   [IOS_JOB]: {
@@ -1748,8 +1806,7 @@ export function pathsProblems(lists: CheckLists, isDirectory: (path: string) => 
   return problems;
 }
 
-/** The job of checks.yml that decides which required checks run, and the script it runs. */
-export const CHANGES_JOB = "changes";
+/** The script the changes job (CHANGES_JOB) runs. */
 export const CHANGED_PATHS_SCRIPT = ".github/workflows/changed-paths.sh";
 /** The name of the env variable that hands a check's list to the script: GO_PATHS, DEVICE_CORE_PATHS. */
 export const pathsEnvName = (check: string): string => `${check.toUpperCase().replaceAll("-", "_")}_PATHS`;
@@ -1760,23 +1817,27 @@ export const pathsEnvName = (check: string): string => `${check.toUpperCase().re
  * (`git diff base...head`, the "three-dot diff" GitHub's own `paths` filter
  * uses for pull requests), and both commits and what lies between must be
  * there. The event's name and the two commits reach the script through env,
- * not through the text of a command.
+ * not through the text of a command. `checks`: what the script decides, each
+ * with its list: the required checks, or, in checks-ios.yml, IOS_REVERSE_TESTS.
  */
-export const changesJob = (lists: CheckLists): YamlMap => ({
+export const changesJob = (lists: CheckLists, checks: readonly string[] = REQUIRED_CHECKS): YamlMap => ({
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "5",
-  outputs: Object.fromEntries(REQUIRED_CHECKS.map((c) => [c, `\${{ steps.paths.outputs.${c} }}`])),
+  outputs: Object.fromEntries(checks.map((c) => [c, `\${{ steps.paths.outputs.${c} }}`])),
   env: {
     EVENT_NAME: "${{ github.event_name }}",
     BASE_SHA: "${{ github.event.pull_request.base.sha }}",
     HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
-    ...Object.fromEntries(REQUIRED_CHECKS.map((c) => [pathsEnvName(c), (lists[c] ?? []).join(" ")])),
+    CHECKS: checks.join(" "),
+    ...Object.fromEntries(checks.map((c) => [pathsEnvName(c), (lists[c] ?? []).join(" ")])),
   },
   steps: [
     { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0" } },
     { name: "Which checks the changed paths call for", id: "paths", run: `bash ${CHANGED_PATHS_SCRIPT}` },
   ],
 });
+/** The changes job of checks-ios.yml (#1084; the comment above IOS_REVERSE_TESTS says what waits for it). */
+export const IOS_CHANGES_JOB: YamlMap = changesJob({ [IOS_REVERSE_TESTS]: IOS_REVERSE_TESTS_PATHS }, [IOS_REVERSE_TESTS]);
 /**
  * The first step of every required check: it fails unless the changes job
  * succeeded. With the job's `if` (below) this is what makes a required
@@ -2425,7 +2486,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       p(`the jobs are not exactly the checks main requires, ${required.join(", ")}, with ${CHANGES_JOB} and ${TYPESCRIPT_PARTS_JOB}: ${Object.keys(doc.jobs).join(", ")}`);
     if (required !== undefined) for (const x of pathsProblems(checkPaths)) p(x);
     const screens = rules.screens;
-    const screensJobs = screens === "web" ? Object.keys(BROWSER_JOBS) : screens === "ios" ? Object.keys(IOS_JOBS) : [];
+    const screensJobs = screens === "web" ? Object.keys(BROWSER_JOBS) : screens === "ios" ? [CHANGES_JOB, ...Object.keys(IOS_JOBS)] : [];
     if (screens !== undefined && !same(Object.keys(doc.jobs), [...screensJobs, `comment-${screens}`])) p(`the jobs are not exactly ${screensJobs.join(", ")} and the one that comments: ${Object.keys(doc.jobs).join(", ")}`);
     for (const [name, whole] of Object.entries(doc.jobs)) {
       const j = (s: string): number => p(`job ${name}: ${s}`);
@@ -2447,7 +2508,18 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
         if (!same(whole, IOS_JOBS[IOS_JOB])) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
         continue;
       }
+      if (screens === "ios" && name === CHANGES_JOB) {
+        // Exactly the job written above: as the one of checks.yml, with the one list of the steps that test the checks.
+        if (!same(whole, IOS_CHANGES_JOB)) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
+        continue;
+      }
       let job = whole;
+      if (screens === "ios" && name === IOS_BUILDS_JOB) {
+        // It waits for the changes job and nothing else; the rest of the job is looked at below as a job that waits for none.
+        const { needs, ...rest } = job;
+        if (needs !== CHANGES_JOB) j(`does not wait for the ${CHANGES_JOB} job, and only for it`);
+        job = rest;
+      }
       if (required !== undefined && name === CHANGES_JOB) {
         // Exactly the job written above: one action, GitHub's checkout, then the script, with the lists of this file.
         if (!same(job, changesJob(checkPaths))) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(job)}`);
@@ -2482,8 +2554,9 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
           sp("not a map");
           continue;
         }
-        // Two steps run only after a failure, exactly the ones written above; every other step has no if, so none is skipped.
+        // Two steps run only after a failure, and three only when the changes job does not say `false` (#1084), exactly the ones written above; every other step has no if, so none is skipped.
         if (name === IOS_TESTS_JOB && IOS_FAILURE_STEPS.some((x) => same(s, x))) continue;
+        if (name === IOS_BUILDS_JOB && IOS_REVERSE_TEST_STEPS.some((x) => same(s, x))) continue;
         const wrongStep = extra(s, ["name", "uses", "with", "run", "working-directory", "id", "env"]);
         if (wrongStep.length) sp(`keys not allowed: ${wrongStep.join(", ")}`);
         // One step has an id and one an env (#825): the one that restores Gradle's caches, and the one that runs Gradle and is told whether they were restored.
@@ -2524,7 +2597,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       } else if (f === "checks-ios.yml" && name in IOS_JOBS) {
         // Exactly the steps written above, for the same reason: the one step that gets Barretenberg
         // and the CRS is ios/build-core.sh, which has each checked before cargo or Xcode uses it.
-        if (!same(job, IOS_JOBS[name])) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(job)}`);
+        if (!same(whole, IOS_JOBS[name])) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
       } else if (f === "checks-circuits.yml" && name === CIRCUITS_JOB) {
         // Exactly the steps written above: nargo, bb and circom each come from the script of circuits/
         // that checks its SHA-256, and the last step turns away a comparison without circom.

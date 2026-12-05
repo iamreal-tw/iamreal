@@ -50,9 +50,15 @@ import {
   INSTALL_PNPM,
   IOS_CACHES,
   IOS_DEVELOPER_DIR,
+  IOS_BUILDS_JOB,
+  IOS_CHANGES_JOB,
   IOS_JOB,
   IOS_JOBS,
   IOS_PATHS,
+  IOS_REVERSE_TESTS,
+  IOS_REVERSE_TESTS_IF,
+  IOS_REVERSE_TESTS_PATHS,
+  IOS_REVERSE_TEST_STEPS,
   OLD_SOURCES,
   PR_DESCRIPTION_RUN,
   REQUIRED_CHECKS,
@@ -744,7 +750,7 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   // The check of the two jobs of checks-ios.yml (#1034): one that failed, was cancelled or was skipped is not a pass.
   "430 the iOS check without the builds": {
     changes: [(f) => void (f[I] = f[I]!.replace(/\n  ios-builds:\n[\s\S]*?\n(?=  # The check of the two)/, "\n"))],
-    problem: /^checks-ios\.yml: the jobs are not exactly ios-tests, ios-builds, ios and the one that comments/,
+    problem: /^checks-ios\.yml: the jobs are not exactly changes, ios-tests, ios-builds, ios and the one that comments/,
   },
   "436 the iOS tests skipped unless something failed before": {
     changes: [replace(I, "      - name: Build the app and run its tests in the simulator\n", "      - name: Build the app and run its tests in the simulator\n        if: failure()\n")],
@@ -753,6 +759,43 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   "437 the failure of the iOS tests kept under another name": {
     changes: [replace(I, "          name: ios-failure\n", "          name: screens-ios\n")],
     problem: /^checks-ios\.yml: job ios-tests: step \d+: keys not allowed: if/,
+  },
+  // The steps of ios-builds that test its checks are skipped by path, and nothing else of the job is (#1084).
+  "1084 the builds not waiting for the changes job": {
+    changes: [replace(I, "  ios-builds:\n    needs: changes\n", "  ios-builds:\n")],
+    problem: /^checks-ios\.yml: job ios-builds: does not wait for the changes job, and only for it/,
+  },
+  "1084 the builds starting when the changes job failed": {
+    changes: [replace(I, "  ios-builds:\n    needs: changes\n", "  ios-builds:\n    needs: changes\n    if: always()\n")],
+    problem: /^checks-ios\.yml: job ios-builds: keys not allowed: if/,
+  },
+  "1084 an archive skipped with the test of its check": {
+    changes: [replace(I, "      - name: Archive the production app as upload-ios.yml does\n", "      - name: Archive the production app as upload-ios.yml does\n        if: needs.changes.outputs.reverse-tests != 'false'\n")],
+    problem: /^checks-ios\.yml: job ios-builds: step \d+: keys not allowed: if/,
+  },
+  "1084 the release build skipped": {
+    changes: [replace(I, "      - name: Build the release configuration, with its checks\n", "      - name: Build the release configuration, with its checks\n        if: needs.changes.outputs.reverse-tests != 'false'\n")],
+    problem: /^checks-ios\.yml: job ios-builds: step \d+: keys not allowed: if/,
+  },
+  "1084 a test of a check skipped unless the changes job says true: skipped too when it says nothing": {
+    changes: [(f) => void (f[I] = f[I]!.replaceAll("        if: needs.changes.outputs.reverse-tests != 'false'\n", "        if: needs.changes.outputs.reverse-tests == 'true'\n"))],
+    problem: /^checks-ios\.yml: job ios-builds: step \d+: keys not allowed: if/,
+  },
+  "1084 a test of a check skipped on main": {
+    changes: [(f) => void (f[I] = f[I]!.replaceAll("        if: needs.changes.outputs.reverse-tests != 'false'\n", "        if: github.event_name == 'workflow_dispatch'\n"))],
+    problem: /^checks-ios\.yml: job ios-builds: step \d+: keys not allowed: if/,
+  },
+  "1084 a test of a check left out": {
+    changes: [(f) => void (f[I] = f[I]!.replace(/      - name: check-archive\.sh turns away what it should, on the test app's archive\n(?: {8}.*\n)+/, ""))],
+    problem: /^checks-ios\.yml: job ios-builds: not exactly the job in test\/workflows\.ts/,
+  },
+  "1084 the changes job of checks-ios.yml with a file taken off its list": {
+    changes: [replace(I, " ios/archive.sh ", " ")],
+    problem: /^checks-ios\.yml: job changes: not exactly the job in test\/workflows\.ts/,
+  },
+  "1084 the changes job of checks-ios.yml always saying false": {
+    changes: [replace(I, "      EVENT_NAME: ${{ github.event_name }}\n      BASE_SHA: ${{ github.event.pull_request.base.sha }}\n      HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n      CHECKS: \"reverse-tests\"\n", "      EVENT_NAME: pull_request\n      BASE_SHA: ${{ github.sha }}\n      HEAD_SHA: ${{ github.sha }}\n      CHECKS: \"reverse-tests\"\n")],
+    problem: /^checks-ios\.yml: job changes: not exactly the job in test\/workflows\.ts/,
   },
   "431 the iOS check not waiting for the builds": {
     changes: [replace(I, "      - ios-builds\n", "")],
@@ -1111,6 +1154,57 @@ test("the iOS check passes only when the tests and the builds both did: its comm
   assert.deepEqual(passed, [{ tests: "success", builds: "success" }]);
 });
 
+test("the steps of ios-builds that test its checks, and only they, are skipped by path; the list is the one of #1084 and names what is there (#1084)", () => {
+  const builds = IOS_JOBS[IOS_BUILDS_JOB]!;
+  assert.equal(builds.needs, CHANGES_JOB);
+  assert.equal(builds.if, undefined);
+  const steps = builds.steps as Record<string, string>[];
+  const skipped = steps.filter((s) => s.if !== undefined);
+  assert.deepEqual(skipped, IOS_REVERSE_TEST_STEPS);
+  assert.deepEqual(skipped.map((s) => [s.if, /^\.\/check-(app|archive)-test\.sh /.test(s.run!)]), [1, 2, 3].map(() => [IOS_REVERSE_TESTS_IF, true]));
+  // What is not skipped: both builds, both archives (archive.sh runs check-archive.sh on what it made), and no step of them runs a test of a check.
+  const always = steps.filter((s) => s.if === undefined).map((s) => s.run ?? "");
+  assert.deepEqual(always.filter((r) => /-test\.sh/.test(r)), []);
+  assert.equal(always.filter((r) => /^xcodebuild .* build$/.test(r)).length, 2);
+  assert.deepEqual(always.filter((r) => r.startsWith("./archive.sh ")).map((r) => r.includes("--test-app")), [false, true]);
+  assert.match(readFileSync(join(REPO, "ios/archive.sh"), "utf8"), /^"\$here\/check-archive\.sh" /m);
+  // The `if`, in the three states of the output: skipped only on the script's `false`.
+  assert.equal(IOS_REVERSE_TESTS_IF, "needs.changes.outputs.reverse-tests != 'false'");
+  assert.deepEqual(IOS_CHANGES_JOB.outputs, { [IOS_REVERSE_TESTS]: "${{ steps.paths.outputs.reverse-tests }}" });
+  // The check ios fails when ios-builds was skipped, as it is when the changes job fails: the test of its command, above.
+
+  // Written out, not read from the list: what the ticket names.
+  assert.deepEqual(
+    [...IOS_REVERSE_TESTS_PATHS],
+    [
+      "ios/check-app.sh",
+      "ios/check-app-test.sh",
+      "ios/check-archive.sh",
+      "ios/check-archive-test.sh",
+      "ios/archive.sh",
+      "ios/Config/**",
+      "ios/IamrealApp.xcodeproj/**",
+      "ios/App/PrivacyInfo.xcprivacy",
+      "ios/App/Bridge.h",
+      "ios/Tests/Bridge.h",
+      "device-core/prover/src/lib.rs",
+      "device-core/include/iamreal_device_core_testing.h",
+      ".github/workflows/checks-ios.yml",
+      ".github/workflows/changed-paths.sh",
+      "worker/test/workflows.ts",
+      "worker/test/workflows.test.ts",
+    ],
+  );
+  for (const p of IOS_REVERSE_TESTS_PATHS) {
+    assert.match(p, /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*(\/\*\*)?$/, p);
+    const path = join(REPO, p.replace(/\/\*\*$/, ""));
+    assert.ok(existsSync(path), `${p} is not in the repository`);
+    assert.equal(statSync(path).isDirectory(), p.endsWith("/**"), `${p}: a directory is written with /**, a file without`);
+  }
+  // Every file of ios/ and of device-core/ in the list is one whose change runs the workflow.
+  for (const p of IOS_REVERSE_TESTS_PATHS.filter((x) => x.startsWith("ios/") || x.startsWith("device-core/") || x.endsWith("checks-ios.yml"))) assert.ok(matchesPaths(IOS_PATHS, p.replace(/\*\*$/, "x")), p);
+});
+
 test("the reader reads the part of YAML the workflows are written in, values as written", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
   assert.deepEqual(doc.on, CHECKS_ON);
@@ -1123,7 +1217,7 @@ test("the reader reads the part of YAML the workflows are written in, values as 
   assert.deepEqual(Object.keys(browserDoc.jobs as object), ["browser-tests", "browser", "comment-web"]);
   const iosDoc = readYaml(realFiles()[I]!) as Record<string, Yaml>;
   assert.deepEqual((iosDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths, [...IOS_PATHS]);
-  assert.deepEqual(Object.keys(iosDoc.jobs as object), ["ios-tests", "ios-builds", "ios", "comment-ios"]);
+  assert.deepEqual(Object.keys(iosDoc.jobs as object), ["changes", "ios-tests", "ios-builds", "ios", "comment-ios"]);
   const circuitsDoc = readYaml(realFiles()[CIRCUITS_WORKFLOW]!) as Record<string, Yaml>;
   assert.deepEqual((circuitsDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths, [...CIRCUITS_PATHS]);
   assert.deepEqual(Object.keys(circuitsDoc.jobs as object), ["circuits"]);
@@ -1689,11 +1783,12 @@ test("reverify.sh: prints how many records and how long, each record that is not
 /** Files at the root that are not there now, and that would change every check if a pull request added them. */
 const ROOT_FILES = [".npmrc", ".pnpmfile.cjs", "package.json", "go.work", "go.work.sum", ".cargo/config.toml", ".gitattributes"];
 
-/** The lists as the changes job of checks.yml is given them: the `*_PATHS` of its env. */
-function listsOfTheChangesJob(): Record<string, string> {
-  const doc = readYaml(realFiles()[C]!) as { jobs: Record<string, { env: Record<string, string> }> };
-  const lists = Object.fromEntries(Object.entries(doc.jobs[CHANGES_JOB]!.env).filter(([k]) => k.endsWith("_PATHS")));
-  assert.deepEqual(Object.keys(lists), REQUIRED_CHECKS.map(pathsEnvName));
+/** What the changes job of checks.yml, or of checks-ios.yml, is given to decide: `CHECKS` and the `*_PATHS` of its env. */
+function listsOfTheChangesJob(file: string = C, checks: readonly string[] = REQUIRED_CHECKS): Record<string, string> {
+  const doc = readYaml(realFiles()[file]!) as { jobs: Record<string, { env: Record<string, string> }> };
+  const lists = Object.fromEntries(Object.entries(doc.jobs[CHANGES_JOB]!.env).filter(([k]) => k === "CHECKS" || k.endsWith("_PATHS")));
+  assert.deepEqual(lists.CHECKS, checks.join(" "));
+  assert.deepEqual(Object.keys(lists), ["CHECKS", ...checks.map(pathsEnvName)]);
   return lists;
 }
 
@@ -1826,6 +1921,48 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }).outputs, every("false"));
   assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: base, HEAD_SHA: head }).outputs, every("true"));
 
+  // The changes job of checks-ios.yml (#1084): the same script, with its one list. The steps of ios-builds that test
+  // its checks run when the pull request changes a file of that list, and on every other event.
+  const iosLists = listsOfTheChangesJob(I, [IOS_REVERSE_TESTS]);
+  const iosCases: [string, string[], boolean][] = [
+    ["a source of the app", ["ios/App/Screens.swift"], false],
+    ["a test of the app", ["ios/Tests/CardProofTests.swift"], false],
+    ["the script that builds the core, and the core", ["ios/build-core.sh", "device-core/checks/src/x.rs"], false],
+    ["a document of ios/", ["ios/docs/build-checks.md"], false],
+    ["a file whose name starts like one of the list", ["ios/check-app.sh.md", "ios/Configs/x", "ios/App/Bridge.hpp"], false],
+    ["the check of the app", ["ios/check-app.sh"], true],
+    ["the test of the check of the app", ["ios/check-app-test.sh"], true],
+    ["the check of the archive", ["ios/check-archive.sh"], true],
+    ["the test of the check of the archive", ["ios/check-archive-test.sh"], true],
+    ["the script that archives", ["ios/archive.sh"], true],
+    ["a setting of the build", ["ios/Config/Shared.xcconfig"], true],
+    ["the project file", ["ios/IamrealApp.xcodeproj/project.pbxproj"], true],
+    ["the privacy manifest", ["ios/App/PrivacyInfo.xcprivacy"], true],
+    ["the app's bridging header", ["ios/App/Bridge.h"], true],
+    ["the tests' bridging header", ["ios/Tests/Bridge.h"], true],
+    ["the file of the core that has the name the tests of the check look for", ["device-core/prover/src/lib.rs"], true],
+    ["the header of the core's functions for tests", ["device-core/include/iamreal_device_core_testing.h"], true],
+    ["another source and another header of the core", ["device-core/prover/src/proof.rs", "device-core/include/iamreal_device_core.h"], false],
+    ["the workflow", [".github/workflows/checks-ios.yml"], true],
+    ["the script", [".github/workflows/changed-paths.sh"], true],
+    ["the rules, with a source of the app", ["worker/test/workflows.ts", "ios/App/Screens.swift"], true],
+    ["the rules' tests, with a source of the app", ["worker/test/workflows.test.ts", "ios/App/Screens.swift"], true],
+  ];
+  for (const [what, files, runs] of iosCases) {
+    git("checkout", "--quiet", "--force", "-B", "pr", fork);
+    git("clean", "--quiet", "-fd");
+    for (const f of files) write(f, "changed\n");
+    const r = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: commit(what) }, iosLists);
+    assert.equal(r.status, 0, `${what}: ${r.log}`);
+    assert.deepEqual(r.outputs, { [IOS_REVERSE_TESTS]: String(runs) }, `${what}: ${r.log}`);
+    assert.equal(files.some((f) => matchesPaths(IOS_REVERSE_TESTS_PATHS, f)), runs, what);
+  }
+  git("checkout", "--quiet", "--force", "-B", "pr", fork);
+  git("clean", "--quiet", "-fd");
+  // On main after a merge and when started by hand they always run; `head` here changes nothing of the list.
+  assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "false" });
+  for (const event of ["push", "workflow_dispatch"]) assert.deepEqual(run({ EVENT_NAME: event, BASE_SHA: "", HEAD_SHA: "" }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "true" }, event);
+
   // What goes wrong stops the script, so that the changes job fails and the required checks with it.
   const pr = { EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head };
   const { ANDROID_PATHS: _android, ...withoutAndroid } = lists;
@@ -1843,6 +1980,10 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
     ["a pattern with an empty part", { ...pr, GO_PATHS: "cmd//x.go" }],
     ["a pattern that ends with a slash", { ...pr, GO_PATHS: "cmd/" }],
     ["an empty list", { ...pr, DEVICE_CORE_PATHS: "" }],
+    ["no names of what to decide", { ...pr, CHECKS: "" }],
+    ["a name with a list that is not given", { ...pr, CHECKS: "go ios" }],
+    ["a name that is not of lowercase letters and -", { ...pr, CHECKS: "go GO" }],
+    ["a name that is a pattern", { ...pr, CHECKS: "*" }],
     ["a list that is not given", pr, withoutAndroid],
   ];
   for (const [what, env, given] of failures) {

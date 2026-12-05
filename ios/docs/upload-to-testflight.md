@@ -59,7 +59,7 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
 這個工作流程只在 `main` 上、手動觸發才跑，拉取請求的檢查跑不到上傳的那一半：
 
 - `build` 交下去的 tar 檔、`upload` 解開它和把團隊代號寫進 `ExportOptions.plist`：第一次執行（run 45933174888）都跑過了，失敗在之後的簽章
-- `build` 的指令：`checks-ios.yml` 每次用同樣的 `archive.sh` 做一次 archive、跑 `check-archive-test.sh`，所以拉取請求時就看得到；它沒有包成 tar 檔交下去
+- `build` 的指令：`checks-ios.yml` 每次用同樣的 `archive.sh` 做一次 archive（`check-archive-test.sh` 在拉取請求上只有改到相關的檔才跑，#1084），所以拉取請求時就看得到；它沒有包成 tar 檔交下去
 - `upload` 的手動簽章：鑰匙圈、描述檔、Xcode 簽章在 run 46001796708 都跑過了；還沒跑到的是開發者角色的金鑰能不能上傳（[Roles](https://developer.apple.com/help/account/access/roles/) 的「Upload builds」開發者那一欄寫要有 Certificates, Identifiers & Profiles 的權限，API 金鑰算不算有，文件沒有寫）、App Store Connect 收不收這個 build
 - app 網域的 entitlement（#532）：Xcode 用重發的描述檔重簽時帶不帶上 `applinks:test-app.iamreal.tw`，要等 entitlement 進了 `main` 之後兩個工作流程各跑一次才看得到；`upload` 先簽一次的那一步會看
 - 讀卡的 entitlement（`Config/IamrealApp.entitlements`，[#174](https://github.com/iamreal-tw/iamreal/issues/174)）：沒有 ad hoc 簽章時，Xcode 簽出來的 app 沒有 NFC（run 46001796708）。有了 ad hoc 簽章之後，Xcode 重簽時會不會照它帶上 NFC，`upload` 先簽一次的那一步會看；不會的話那一步失敗，不會上傳
