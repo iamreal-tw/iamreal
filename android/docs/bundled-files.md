@@ -16,8 +16,8 @@
 |---|---|
 | `raw/card_proof_copy.json` | `design/copy/card-proof.json`：過卡畫面上的每一句話 |
 | `raw/app_copy.json` | `design/copy/app.json`：只在 app 上、不屬於過卡的字 |
-| `raw/hang_motion.json` | `design/motion/hang.json`：第 6 步示範的時間表（「第 6 步的示範」） |
-| `raw/sense_motion.json` | `design/motion/sense.json`：「感應卡片」示範的時間表（「「感應卡片」的示範」） |
+| `raw/hang_motion.json` | `design/motion/hang.json`：第 6 步示範的時間表（[第 6 步的示範](step-6-demo.md)） |
+| `raw/sense_motion.json` | `design/motion/sense.json`：「感應卡片」示範的時間表（[「感應卡片」的示範](tap-demo.md)） |
 | `raw/home_card.png` | `design/screens/proof-og-image.png`：主畫面介紹的圖裡那張島民證明卡（`@alice` 的例子） |
 | `font/genryumin2tw_b.otf` | `design/fonts/GenRyuMin2TW-B.otf`：標題用的源流明體 TW 的子集 |
 

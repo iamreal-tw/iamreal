@@ -24,7 +24,7 @@
 
 ## app 網域
 
-說明在 iPhone 上打開 app 網域的網址時，app 如何接手；這一節也列出每一次感應裡 app 對卡片做的事。見 [`docs/app-domain.md`](docs/app-domain.md)。
+說明在 iPhone 上打開 app 網域的網址時，app 如何接手。見 [`docs/app-domain.md`](docs/app-domain.md)。
 
 ## 包進 app 的檔案
 
@@ -61,3 +61,7 @@
 ## 工具和版本
 
 列出這個目錄使用的工具和版本。見 [`docs/tools-and-versions.md`](docs/tools-and-versions.md)。
+
+## 一次感應裡做的事
+
+列出每一次感應裡 app 對卡片做的事。見 [`docs/card-reading.md`](docs/card-reading.md)。

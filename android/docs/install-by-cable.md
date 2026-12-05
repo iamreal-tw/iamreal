@@ -12,7 +12,7 @@
    $ANDROID_HOME/platform-tools/adb shell am start -n tw.iamreal.app.dev/tw.iamreal.app.MainActivity
    ```
 
-打開 app 是主畫面。真卡片怎麼測，見「真卡片的測試清單」。
+打開 app 是主畫面。真卡片怎麼測，見[真卡片的測試清單](card-reading.md#真卡片的測試清單)。
 
 同時接著手機、開著模擬器時，`adb` 要用 `-s <序號>` 指定裝到哪一個。
 

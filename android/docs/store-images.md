@@ -22,4 +22,4 @@ IAMREAL_STORE_SCREENS=$PWD/../android/test-output/store IAMREAL_BB=<bb 6.0.0 的
 - 畫面上的都是假資料：假卡片（姓名「測試用戶」）、帳號 `@alice`、本機後端給的島民編號。沒有真的姓名
 - 測試的 build（`fake`）和發出去的 app 畫面是同一份程式；它連的是本機的後端，畫面上不出現網址
 
-**圖示和主題圖片**（512×512、1024×500）：`test/AppIcon.java` 照 app 的圖示畫（「圖示」）。
+**圖示和主題圖片**（512×512、1024×500）：`test/AppIcon.java` 照 app 的圖示畫（[圖示](icon.md)）。
