@@ -110,8 +110,9 @@ in [`list-consequence.md`](list-consequence.md), "Input".
    what is in it: it holds it as it came, and sends it back with the face
    the cardholder chooses. The web page holds it in memory and never
    writes it to storage. An app keeps the one permit of the island proof it
-   keeps, with that island proof and under its rules (ADR-0016, "app
-   在手機上留下什麼"): out of backups, replaced or removed by the next
+   keeps, with that island proof and under its rules
+   ([`docs/api/card-proof/on-the-phone.md`](../docs/api/card-proof/on-the-phone.md);
+   ADR-0016, "app 在手機上留下什麼"): out of backups, replaced or removed by the next
    answer it reads, removed when the cardholder has the phone forget the
    island proof. No client writes it to a log, a count or a feedback.
    Without it the device cannot choose a face for the card until the card
