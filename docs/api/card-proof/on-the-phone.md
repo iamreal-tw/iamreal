@@ -81,7 +81,8 @@ on this phone without the card. It chooses a face and nothing else: it
 writes no record and changes no account and no date. It expires after three
 months; once expired, it is deleted from the phone the next time the
 cardholder opens the page of faces. Another card proof ends the old permit.
-The server does not keep it. It stays out of the system's backups, and the
+The production server does not keep it; a site without the signing key
+keeps its SHA-256 until it expires (`card-face`). It stays out of the system's backups, and the
 app does not sync it to another device; it is deleted when the phone forgets
 the island proof. A political face still takes the card each time.
 
