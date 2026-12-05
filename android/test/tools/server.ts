@@ -11,7 +11,7 @@ import { PLAN, check, noted, waitUntil } from "./run.ts";
 export const waitingTaps: ServerResponse[] = [];
 /**
  * What the sections set of this server, and what it counts that they set back: the members of one object, since a file
- * cannot assign to what it imports from another.
+ * cannot assign to what it imports from another. The `let`s of this file are assigned here only: the other files read them.
  */
 export const server = {
   /** The port it listens on. */
