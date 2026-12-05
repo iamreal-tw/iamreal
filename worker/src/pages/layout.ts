@@ -85,11 +85,10 @@ export interface Document {
   /** True for the page that loads the feedback form's script (`FEEDBACK_JS_PATH`): /feedback. */
   readonly feedback?: boolean;
   /**
-   * The link preview's image, for the page of a card that has its own
-   * (card-image.ts): its path and alt text. Without it, the image of every
-   * page (`OG_IMAGE_PATH`, `OG_IMAGE_ALT`).
+   * A page's own link preview image: its path, alt text and size when it
+   * differs from the site's 1200 by 630 preview. Without it, use the site's image.
    */
-  readonly image?: { readonly path: string; readonly alt: string };
+  readonly image?: { readonly path: string; readonly alt: string; readonly size?: { readonly width: number; readonly height: number } };
   /** og:description, for a page that has one: the home page, and the page of one card with an account. */
   readonly description?: string;
   /**
@@ -228,6 +227,7 @@ export function testProofLogMark(clearedOn: string): Html {
 export function layout(site: Site, d: Document): string {
   const test = site.testProofLogClearedOn;
   const image = d.image ?? { path: OG_IMAGE_PATH, alt: OG_IMAGE_ALT };
+  const { width, height } = d.image?.size ?? { width: 1200, height: 630 };
   return html`<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -238,8 +238,8 @@ ${d.preview === false ? new Html("") : html`<meta property="og:title" content="$
 <meta property="og:site_name" content="島民證明 iamreal.tw">
 <meta property="og:image" content="https://${site.host}${image.path}">
 <meta property="og:image:type" content="image/png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
+<meta property="og:image:width" content="${width}">
+<meta property="og:image:height" content="${height}">
 <meta property="og:image:alt" content="${image.alt}">
 `}${d.description === undefined ? new Html("") : html`<meta property="og:description" content="${d.description}">
 `}<link rel="stylesheet" href="${CSS_PATH}">

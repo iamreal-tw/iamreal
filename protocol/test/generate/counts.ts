@@ -61,6 +61,8 @@ const cases: Case[] = [
   taken("a page", { ...visitor, event: "page", page: "home" }),
   taken("a proof page, with its short ID", { ...visitor, event: "page", page: "card", short_id: "7K2Q9FM4XD" }),
   taken("an account's page, without the account", { ...visitor, event: "page", page: "account" }),
+  taken("a face's page, without the face code", { ...visitor, event: "page", page: "face" }),
+  dropped("a face's page cannot carry a short ID", { ...visitor, event: "page", page: "face", short_id: "7K2Q9FM4XD" }),
   taken("a visitor's action", { ...visitor, event: "action", action: "start_card_proof" }),
   taken("a visitor's action on a proof page, with its short ID", { ...visitor, event: "action", action: "start_card_proof", short_id: "7K2Q9FM4XD" }),
   taken("a visitor's action without a short ID", { ...visitor, event: "action", action: "download_app_ios" }),

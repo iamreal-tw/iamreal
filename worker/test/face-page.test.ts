@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { block } from "./copy.ts";
+import { darkPicture } from "./face-pictures.ts";
+import { type TestWorker, startWorker } from "./harness.ts";
+
+const FACE = "black-bear";
+const [name, credit] = block("face-page.md", "卡面");
+const [use, googlePlay, appStore, hint] = block("face-page.md", "使用卡面");
+const [unlisted] = block("face-page.md", "已下架");
+const [otherFaces] = block("face-page.md", "同系列");
+const [missing] = block("not-found.md", "頁面");
+const GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=tw.iamreal.app";
+const APP_STORE = "https://apps.apple.com/app/id6837606453";
+const webEntry = `href="/proof" data-count="start_card_proof">${use}</a>`;
+
+let worker: TestWorker;
+before(async () => {
+  worker = await startWorker();
+  const picture = await darkPicture();
+  assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
+  const series = await worker.faces.makeSeries("official", "動物");
+  assert.ok(series.made);
+  for (const [code, title, inSeries] of [[FACE, name, true], ["sika-deer", "台灣梅花鹿", true], ["hare", "山兔", true], ["leopard", "石虎", false]] as const) {
+    const listing = await worker.faces.list({
+      code, name: title, credit: credit!.replace("繪：", ""), creditUrl: "https://example.com/bear",
+      designer: "official", series: inSeries ? series.series.code : null,
+      ink: "light", shade: "standard", licence: "repository",
+    }, ["animals"], picture);
+    assert.ok(listing.listed, JSON.stringify(listing));
+  }
+  assert.equal(await worker.faces.unlist("hare"), "done");
+});
+after(() => worker?.close());
+
+test("a listed face has its own preview and links to the other listed faces of its series", async () => {
+  const response = await worker.fetch(`/faces/${FACE}`);
+  assert.equal(response.status, 200);
+  const page = await response.text();
+  assert.ok(page.includes(`<h1>${name}</h1>`));
+  assert.ok(page.includes(`>${credit}</p>`));
+  assert.ok(!page.includes("https://example.com/bear"), "the credit is plain text");
+  assert.ok(!page.includes("card-account") && !page.includes("card-signed"));
+  assert.ok(page.includes(`<h2>${otherFaces}</h2>`));
+  assert.ok(page.includes('href="/faces/sika-deer"'));
+  for (const code of [FACE, "hare", "leopard"]) assert.ok(!page.includes(`href="/faces/${code}"`));
+  assert.ok(page.includes('src="/count.js" defer data-page="face"'));
+  assert.ok(!page.includes("data-short-id"));
+
+  const og = /property="og:image" content="([^"]+)"/.exec(page);
+  assert.ok(og);
+  const imagePath = new URL(og[1]!).pathname;
+  assert.match(imagePath, /^\/face-img\/[a-f0-9]{64}\.png$/);
+  assert.ok(page.includes(`src="${imagePath}"`), "the page and the link preview show the same picture");
+  assert.ok(page.includes(`property="og:title" content="${name}"`));
+  const image = await worker.fetch(imagePath);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  const png = Buffer.from(await image.arrayBuffer());
+  assert.ok(page.includes(`property="og:image:width" content="${png.readUInt32BE(16)}"`));
+  assert.ok(page.includes(`property="og:image:height" content="${png.readUInt32BE(20)}"`));
+});
+
+test("Android and iPhone visitors get both store links and the name to look for; other visitors get the web entry", async () => {
+  for (const ua of ["Mozilla/5.0 (Linux; Android 14)", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"]) {
+    const response = await worker.fetch(`/faces/${FACE}`, { headers: { "User-Agent": ua } });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("vary"), "User-Agent");
+    assert.match(response.headers.get("cache-control") ?? "", /\bprivate\b/);
+    const page = await response.text();
+    assert.ok(page.includes(`href="${GOOGLE_PLAY}" data-count="download_app_android">${googlePlay}</a>`));
+    assert.ok(page.includes(`href="${APP_STORE}" data-count="download_app_ios">${appStore}</a>`));
+    assert.ok(page.includes(hint!.replace("<名稱>", name!)));
+    assert.ok(!page.includes(webEntry));
+  }
+  for (const ua of ["Mozilla/5.0 (Macintosh; Intel Mac OS X)", "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)"]) {
+    const page = await (await worker.fetch(`/faces/${FACE}`, { headers: { "User-Agent": ua } })).text();
+    assert.ok(page.includes(webEntry));
+    assert.ok(!page.includes(GOOGLE_PLAY) && !page.includes(APP_STORE));
+  }
+});
+
+test("an unlisted face still has its page and preview, while a missing code gets the existing 404", async () => {
+  const response = await worker.fetch("/faces/hare", { headers: { "User-Agent": "iPhone" } });
+  assert.equal(response.status, 200);
+  const page = await response.text();
+  assert.ok(page.includes("<h1>山兔</h1>"));
+  assert.ok(page.includes(unlisted!));
+  assert.ok(page.includes('href="/faces/sika-deer"'));
+  assert.ok(page.includes('data-page="face"'));
+  assert.ok(page.includes('property="og:title" content="山兔"'));
+  assert.equal((await (await worker.fetch("/faces/hare", { headers: { "User-Agent": "Macintosh" } })).text()), page);
+  assert.ok(!page.includes(GOOGLE_PLAY) && !page.includes(APP_STORE) && !page.includes("class=\"face-use"));
+  for (const path of ["/faces/unknown", "/faces/%ZZ", "/faces/black-bear/extra"]) {
+    const absent = await worker.fetch(path);
+    assert.equal(absent.status, 404, path);
+    const body = await absent.text();
+    assert.ok(body.includes(missing!));
+    assert.ok(!body.includes('data-page="face"'));
+  }
+});

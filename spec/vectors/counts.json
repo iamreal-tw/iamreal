@@ -30,7 +30,8 @@
       "developers",
       "why",
       "how",
-      "hang"
+      "hang",
+      "face"
     ],
     "steps": {
       "open": [
@@ -969,6 +970,31 @@
         "page": "account"
       },
       "taken": true
+    },
+    {
+      "name": "a face's page, without the face code",
+      "count": {
+        "client": "web",
+        "visit_id": "00112233445566778899aabbccddeeff",
+        "browser": "safari",
+        "os": "ios",
+        "event": "page",
+        "page": "face"
+      },
+      "taken": true
+    },
+    {
+      "name": "a face's page cannot carry a short ID",
+      "count": {
+        "client": "web",
+        "visit_id": "00112233445566778899aabbccddeeff",
+        "browser": "safari",
+        "os": "ios",
+        "event": "page",
+        "page": "face",
+        "short_id": "7K2Q9FM4XD"
+      },
+      "taken": false
     },
     {
       "name": "a visitor's action",
