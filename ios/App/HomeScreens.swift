@@ -10,6 +10,7 @@ extension Screens {
         case proofUntrusted = "proof_untrusted"
         case unknown
 
+        @MainActor
         static func fromConfig(_ config: Data) -> Self? {
             guard CardProofFlow.paused(config) == true else { return nil }
             let body = try? JSONSerialization.jsonObject(with: config) as? [String: Any]
