@@ -310,7 +310,10 @@ try {
   await page.type('input[name="name"]', "範例的卡面三");
   await page.type('input[name="code"]', "third");
   await page.type('input[name="credit"]', "島民證明提供");
-  for (const [field, value] of [["ink", "light"], ["shade", "yes"], ["licence", "repository"], ["political", "no"]]) await page.click(`input[name="${field}"][value="${value}"]`);
+  for (const [field, value] of [["ink", "light"], ["licence", "repository"], ["political", "no"]]) await page.click(`input[name="${field}"][value="${value}"]`);
+  const shade = 'select[name="shade"]';
+  check((await page.eval<string>(`document.querySelector('${shade}').value`)) === "standard", "the form starts with the standard shade");
+  await page.eval(`document.querySelector('${shade}').value = "deep"`);
   check((await another()) !== "none", "with another licence the form says once more that it never changes");
   const pick = async (file: string, bytes: Uint8Array): Promise<void> => {
     writeFileSync(join(out, file), bytes);
@@ -326,7 +329,7 @@ try {
   await loads(page, () => page.clickButton("上架"));
   must((await page.text(".wrong")).includes("圖檔超過 12 MB。"), "a picture that is too large is refused, on the form", await page.text("body"));
   const typed = await page.eval<unknown>(`(() => { const f = new FormData(document.querySelector("form.sections")); return [...f].filter(([k]) => k !== "picture"); })()`);
-  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明提供"], ["credit_url", ""], ["ink", "light"], ["shade", "yes"], ["licence", "repository"], ["political", "no"]];
+  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明提供"], ["credit_url", ""], ["ink", "light"], ["shade", "deep"], ["licence", "repository"], ["political", "no"]];
   check(JSON.stringify(typed) === JSON.stringify(want), "what was typed and chosen is there still", JSON.stringify(typed));
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);
@@ -335,6 +338,8 @@ try {
   await pick("dark.png", await darkPicture());
   await loads(page, () => page.clickButton("上架"));
   must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await page.text("main")).includes("範例的卡面三"), "with a picture that is right it is listed", await page.text("body"));
+
+  check((await worker.faces.now()).faces.find((f) => f.code === "third")?.shade === "deep", "the face is listed with the selected shade");
 
   // 下架 asks first: the link changes nothing, the button on the page it leads to does. 重新上架 is one step.
   const unlisted = async (): Promise<boolean> => (await worker.faces.now()).faces.find((f) => f.code === "third")!.unlistedAt !== null;
