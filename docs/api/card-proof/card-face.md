@@ -64,7 +64,7 @@ holds a permit chooses with it: a device keeps it to itself.
 What the device does with it: the web page keeps the permit in memory,
 never in storage, and it is gone once the page is left. The apps keep it
 on the phone with the island proof ([#902](https://github.com/iamreal-tw/iamreal/issues/902);
-ADR-0016, "app 在手機上留下什麼"): out of backups, replaced by the next
+"What an app keeps on the phone"; ADR-0016, "app 在手機上留下什麼"): out of backups, replaced by the next
 card proof's, deleted when the phone forgets the card, when its moment has
 come and the page of faces is opened, and when the server refuses it. From
 their home screen they send it alone, with the face. With `permit_unknown`
