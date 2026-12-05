@@ -12,7 +12,7 @@ import { type Frame, layout } from "./frame.ts";
 
 /** Why a setting was not taken, as the page says it. */
 export const SETTING_PROBLEMS: Readonly<Record<Exclude<Setting, "done">, string>> = {
-  code: "分類的代號只能是小寫英文、數字和連字號，1 到 40 個字元；popular 留給「熱門」。",
+  code: "分類的代號只能是小寫英文、數字和連字號，1 到 40 個字元；popular 留給「熱門」，new-listings 留給「新上架」。",
   code_taken: "這個代號已經有分類用了。",
   name: `分類的名稱要填，最多 ${CATEGORY_NAME_MOST} 個字。`,
   unknown_face: "有一張卡面不在清單上。",
