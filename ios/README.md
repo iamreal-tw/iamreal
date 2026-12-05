@@ -265,7 +265,7 @@ xcodebuild test -project IamrealApp.xcodeproj -scheme IamrealApp \
 
 ### 用假卡片過卡
 
-上面的 `xcodebuild test` 沒有後端，`Tests/CardProofTests.swift` 會跳過。要跑它，由 `web/test/app-backend.ts` 起本機的 Worker 再跑同一道指令（另外需要 Node、pnpm、Go 和 `bb` 6.0.0；在程式庫根目錄先 `pnpm install --frozen-lockfile`）：
+上面的 `xcodebuild test` 沒有後端，`CardProofTests` 的測試會跳過。要跑它們，由 `web/test/app-backend.ts` 起本機的 Worker 再跑同一道指令（另外需要 Node、pnpm、Go 和 `bb` 6.0.0；在程式庫根目錄先 `pnpm install --frozen-lockfile`）：
 
 ```
 cd web

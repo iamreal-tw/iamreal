@@ -4,6 +4,7 @@ import XCTest
 // The steps of a card proof, for CardProofTests: starting, the tap, the PIN, pressing a button by its words.
 extension CardProofTests {
     /// Waits for what the model does without a button: a request it made by itself.
+    /// Not Objective-C's: a method of a test case that is not private is given to it, and an async one cannot take a closure that does not escape.
     @nonobjc func until(_ what: String, _ condition: () -> Bool) async throws {
         for _ in 0..<500 where !condition() { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertTrue(condition(), what)
