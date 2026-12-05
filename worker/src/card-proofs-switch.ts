@@ -7,8 +7,9 @@
 // says so (api.ts, `cardProofPauseReason`).
 //
 // - Every change of the switch adds a line to a public file of the data
-//   bucket, PAUSES_KEY: when (UTC), stopped or resumed, and the reason the
-//   maintainer wrote. The line is written first, and the switch changes only
+//   bucket, PAUSES_KEY: when (UTC), the action, and the reason the maintainer
+//   wrote. A reason change also records who changed it and the two reasons.
+//   The line is written first, and the switch changes only
 //   once it is: no change happens without its line, and the file is only
 //   added to (append-line.ts says how, and what becomes of a write whose
 //   answer does not come).
@@ -35,12 +36,12 @@ export const PAUSES_TYPE = "application/x-ndjson";
 /** The most characters (Unicode code points) of a reason. */
 export const REASON_MOST = 200;
 
-/** What a change is: to stop taking card proofs, or to take them again. */
-export type Turn = "pause" | "resume";
+/** Stop, resume, or change the reason while stopped. */
+export type Turn = "pause" | "resume" | "change_reason";
 
 /**
  * What a change came to: `turned`, the line written and the switch changed;
- * `unchanged`, the switch was that way already and nothing was written;
+ * `unchanged`, the action did not apply to the current state and nothing was written;
  * `not_written`, the line could not be written and the switch is as it was.
  */
 export type Turned = "turned" | "unchanged" | "not_written";
@@ -101,20 +102,31 @@ export class CardProofsSwitch extends DurableObject<Env> {
 
   async #turn(action: Turn, reason: string, pauseReason: PauseReason): Promise<Turned> {
     if (!isReason(reason)) throw new Error("not a reason");
-    const paused = action === "pause";
-    if (paused === (this.#pauseReason !== null)) return "unchanged";
-    const line = `${JSON.stringify({ time: now().toISOString().slice(0, 19) + "Z", action, reason })}\n`;
+    const previous = this.#pauseReason;
+    const next = action === "resume" ? null : pauseReason;
+    if (action === "change_reason") {
+      if (previous === null || previous === next) return "unchanged";
+    } else if ((previous === null) === (next === null)) {
+      return "unchanged";
+    }
+
+    const time = now().toISOString().slice(0, 19) + "Z";
+    const entry = action === "change_reason"
+      ? { time, action, reason, by: "maintainer", from: previous, to: next }
+      : { time, action, reason };
+    const line = `${JSON.stringify(entry)}\n`;
     const failed = await appendLine(this.bucket, PAUSES_KEY, line, { cacheControl: PAUSES_CACHE, contentType: PAUSES_TYPE });
     if (failed !== null) {
       console.error(JSON.stringify({ event: "card_proof_pause_not_written", action, error: failed.name }));
       return "not_written";
     }
     // One write ties the two reasons to the same stop.
-    const next = paused ? pauseReason : null;
+    const paused = next !== null;
     await this.ctx.storage.put({ [STORED]: paused, [STORED_REASON]: paused ? reason : null, [STORED_PAUSE_REASON]: next });
     this.#pauseReason = next;
     this.#reason = paused ? reason : null;
-    console.log(JSON.stringify({ event: paused ? "card_proofs_paused" : "card_proofs_resumed", by: "admin" }));
+    const event = { pause: "card_proofs_paused", resume: "card_proofs_resumed", change_reason: "card_proofs_pause_reason_changed" }[action];
+    console.log(JSON.stringify({ event, by: "admin" }));
     return "turned";
   }
 }
