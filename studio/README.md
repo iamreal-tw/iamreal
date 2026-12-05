@@ -93,7 +93,7 @@ pnpm typecheck   # 型別檢查
 
 ### 從別的網站送來的請求
 
-設計師這邊會改動資料的九條路徑，和審核頁會改動資料的六條，照管理後台的做法（ADR-0041；`worker/README.md`「每個請求怎麼檢查」）看 `Sec-Fetch-Site` 和 `Origin`：`Sec-Fetch-Site` 有的話要是 `same-origin`，`Origin` 有的話要是這個請求自己的來源，兩個至少要有一個。瀏覽器送表單時兩個都會帶。
+設計師這邊會改動資料的九條路徑，和審核頁會改動資料的六條，照管理後台的做法（ADR-0041；[每個請求怎麼檢查](../worker/docs/admin.md#每個請求怎麼檢查)）看 `Sec-Fetch-Site` 和 `Origin`：`Sec-Fetch-Site` 有的話要是 `same-origin`，`Origin` 有的話要是這個請求自己的來源，兩個至少要有一個。瀏覽器送表單時兩個都會帶。
 
 登入之前的三條（註冊、要驗證碼、試驗證碼）也一樣擋：不然別的網站可以讓設計師的瀏覽器登入到它自己的帳號，或拿這個後台對別人的信箱寄信。
 
@@ -129,7 +129,7 @@ pnpm typecheck   # 型別檢查
 
 ### 設計師編號
 
-每個帳號有一個設計師編號（[#919](https://github.com/iamreal-tw/iamreal/issues/919)）：`ds-` 加 8 個小寫英文字母或數字，例如 `ds-7k2q9fm4`。這個帳號的卡面上架時，公開的卡面清單用它記錄「這張卡面是誰做的」（`worker/README.md`「設計師和系列」），不寫 email，也不靠署名：兩位設計師可能同名，署名之後也會開放修改（[#774](https://github.com/iamreal-tw/iamreal/issues/774)，還沒有做）。
+每個帳號有一個設計師編號（[#919](https://github.com/iamreal-tw/iamreal/issues/919)）：`ds-` 加 8 個小寫英文字母或數字，例如 `ds-7k2q9fm4`。這個帳號的卡面上架時，公開的卡面清單用它記錄「這張卡面是誰做的」（[設計師和系列](../worker/docs/face-list.md#設計師和系列)），不寫 email，也不靠署名：兩位設計師可能同名，署名之後也會開放修改（[#774](https://github.com/iamreal-tw/iamreal/issues/774)，還沒有做）。
 
 - **帳號建立時隨機產生**（`src/accounts.ts` 的 `tryCode`），用後端產生卡面代號的同一份程式（`worker/src/generated-id.ts`）。不是從 email 算出來的，也不是流水號：從編號推不回 email，也看不出誰先註冊、一共有幾個帳號。兩個帳號不會取得同一個編號
 - **加這一欄之前就有的帳號**，物件啟動時各補上一個編號
@@ -238,7 +238,7 @@ pnpm typecheck   # 型別檢查
 
 ## 審核頁
 
-維護者核准註冊、停用帳號、審作品的地方，在設計師後台自己的網域上、`/admin/` 底下（ADR-0043「審核頁」，[#768](https://github.com/iamreal-tw/iamreal/issues/768)）。程式在 [`src/review/`](src/review)，測試在 [`test/review.test.ts`](test/review.test.ts)。做法照管理後台（ADR-0041；`worker/README.md`「管理後台」）：Cloudflare Access 擋在前面，Worker 自己再驗一次 JWT，會改動資料的請求檢查來源，一張路徑表標明每一條誰可以用。
+維護者核准註冊、停用帳號、審作品的地方，在設計師後台自己的網域上、`/admin/` 底下（ADR-0043「審核頁」，[#768](https://github.com/iamreal-tw/iamreal/issues/768)）。程式在 [`src/review/`](src/review)，測試在 [`test/review.test.ts`](test/review.test.ts)。做法照管理後台（ADR-0041；[管理後台](../worker/docs/admin.md)）：Cloudflare Access 擋在前面，Worker 自己再驗一次 JWT，會改動資料的請求檢查來源，一張路徑表標明每一條誰可以用。
 
 它不在管理後台裡，因為管理後台在後端：放在那裡，後端就要讀得到設計師的 email（ADR-0043 Considered Options）。管理後台每一頁的側欄有一個連結連過來。
 
@@ -247,7 +247,7 @@ pnpm typecheck   # 型別檢查
 路徑在 `/admin/` 底下的請求，主機對了之後照這個順序（[`src/review/index.ts`](src/review/index.ts)），不看路徑：
 
 1. 環境沒有設定 `REVIEW`：`404`，這個環境沒有審核頁。有但形式不對：`500`
-2. `Cf-Access-Jwt-Assertion` 的 JWT 驗不過：`403`。驗的是 [`worker/src/access-jwt.ts`](../worker/src/access-jwt.ts)，和管理後台同一個檔：簽章、`iss`、`aud`、`exp`、`nbf`，金鑰照 `kid` 從團隊網域的 `certs` 讀（讀幾次、留多久見 `worker/README.md`「網域和登入」）。這是這個 Worker 唯一向外送的請求，部署前的檢查只准這一個 `fetch(`；團隊網域只能是 `https://<名稱>.cloudflareaccess.com`
+2. `Cf-Access-Jwt-Assertion` 的 JWT 驗不過：`403`。驗的是 [`worker/src/access-jwt.ts`](../worker/src/access-jwt.ts)，和管理後台同一個檔：簽章、`iss`、`aud`、`exp`、`nbf`，金鑰照 `kid` 從團隊網域的 `certs` 讀（讀幾次、留多久見 [`worker/src/access-jwt.ts`](../worker/src/access-jwt.ts)）。這是這個 Worker 唯一向外送的請求，部署前的檢查只准這一個 `fetch(`；團隊網域只能是 `https://<名稱>.cloudflareaccess.com`
 3. 方法和路徑不在路徑表裡：`404`
 4. 這條路徑不是這種身分能用的：`403`
 5. 會改動資料的路徑，瀏覽器說是別的網站送來的，或 `Sec-Fetch-Site` 和 `Origin` 兩個都沒有：`403`
@@ -366,7 +366,7 @@ Email Service 的文件怎麼寫的（2026-12-02 讀的；儀表板上的數字�
 | `RATE_STUDIO` | 每一個請求 | 每個網路 60 秒 120 次 |
 | `RATE_STUDIO_CODES` | `POST /signup`、`POST /login`、`POST /login/code` | 每個網路 60 秒 10 次 |
 
-IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/src/network.ts`）。兩個綁定的週期都要是 60 秒：`Retry-After` 和頁面上的「過一分鐘」說的是它，部署前的檢查會看。超過回請求太多的那一頁。綁定的計數是 Cloudflare 每台機器各算各的，擋的是同一條連線灌進來的請求（`worker/README.md`「限流」量過）。
+IPv4 照單一位址、IPv6 照 /64，讀法就是後端的那一份（`worker/src/network.ts`）。兩個綁定的週期都要是 60 秒：`Retry-After` 和頁面上的「過一分鐘」說的是它，部署前的檢查會看。超過回請求太多的那一頁。綁定的計數是 Cloudflare 每台機器各算各的，擋的是同一條連線灌進來的請求（[限流](../worker/docs/rate-limits.md)量過）。
 
 **寄驗證碼，一天**（台灣時間，所以畫面上的「請明天再試」就是設計師的明天；數字存在帳號的 Durable Object 裡，整個後台只有一份）：
 
@@ -386,7 +386,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 |---|---|
 | 驗證碼、還沒有註冊、帳號已經停用 | `CODES_PER_DAY` 的兩倍，100 封。上限照台灣時間換日，Cloudflare 的一天可能橫跨兩個台灣日 |
 | 有新的註冊、有新的送審（每小時各一封） | 48 封 |
-| 後端的回饋通知信（每小時一封，`worker/README.md`「回饋」） | 24 封 |
+| 後端的回饋通知信（每小時一封，[回饋](../worker/docs/feedback.md)） | 24 封 |
 | 合計 | 172 封 |
 | 留給已核准、被退回、已上架 | 28 封。由維護者按出來，程式沒有限制 |
 
@@ -452,18 +452,18 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 只從 GitHub Actions（ADR-0029）：合併到 `main` 時，[`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml) 部署測試環境。沒有從電腦部署的指令。
 
-它是另一個工作流程，權杖也是另一把（ADR-0029「權杖照 Worker 分開」）：後端的部署拿不到這一把，這裡的拿不到後端的。兩個工作和後端的一樣（`worker/README.md`「從 GitHub Actions 部署」）：
+它是另一個工作流程，權杖也是另一把（ADR-0029「權杖照 Worker 分開」）：後端的部署拿不到這一把，這裡的拿不到後端的。兩個工作和後端的一樣（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）：
 
 1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是那九個（有 `REVIEW` 時十個）、沒有測試專用的程式、程式裡寫的網址只有自己、網站的首頁和隱私權說明、上架的圖檔和這個程式庫在 GitHub 上的樣板、呼叫 `fetch` 的只有向 Access 的團隊網域讀金鑰那一處）。交出 `studio-build`
 2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、拿回那一包，最後一步用 `--no-bundle` 原樣上傳。只有最後一步有權杖（Actions secrets `CLOUDFLARE_API_TOKEN_STUDIO_TEST`、`CLOUDFLARE_ACCOUNT_ID`）。程式庫還沒有那一把權杖時，最後一步不上傳，在那次執行的頁面上留一行提示（「No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed」），算成功：Worker 還沒建之前，合併到 `main` 不會每次都多一筆失敗。有權杖之後，上傳失敗照樣是失敗
 
-兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。那一行把 wrangler 的輸出接到一段 `awk`，把儀表板上的設定和設定檔不同的那一段裡的值遮掉，和後端的部署用同一段（`worker/README.md`「從 GitHub Actions 部署」的「執行紀錄裡不印儀表板上的值」）。
+兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。那一行把 wrangler 的輸出接到一段 `awk`，把儀表板上的設定和設定檔不同的那一段裡的值遮掉，和後端的部署用同一段（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）。
 
 **先部署後端，再部署這裡。** `BACK_END` 綁到後端的具名入口，所以後端上面要先有 `ForStudio`。同一次合併改了兩邊時，兩個工作流程各跑各的：2026-12-05 第一次加這個綁定時，這裡比後端早 5 秒上傳，後端那時還沒有 `ForStudio`，Cloudflare 照樣收了；在後端部署完之前，上架會沒有回應，之後按「上架」再試就好。之後改 `ForStudio` 也是這個順序：先讓後端新舊兩種都收，再改這裡。
 
 **權杖**：只有這一個 Worker 的 `Editor` 權限的權杖，部署得了連到後端的 service binding（2026-12-05，提交 `c79ea557`），不用後端那個 Worker 的權限。部署好的兩個 Worker 之間還沒有真的上架過一件作品：測試網站的分類還沒建。
 
-第一次部署跑了 Durable Object 的 migration `v1`（建 `Accounts`），2026-12-05 成功。後端第一次部署時量過：只有那一個 Worker 的 `Editor` 權限的權杖跑得了 migration（`worker/README.md`「第一次部署量到的」）。
+第一次部署跑了 Durable Object 的 migration `v1`（建 `Accounts`），2026-12-05 成功。後端第一次部署時量過：只有那一個 Worker 的 `Editor` 權限的權杖跑得了 migration（[第一次部署量到的](../worker/docs/first-deploy-measurements.md)）。
 
 ## 維護者在 Cloudflare 和 GitHub 上設的
 

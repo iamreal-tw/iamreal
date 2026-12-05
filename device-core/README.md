@@ -60,7 +60,7 @@
 
 讀後端回應的規則（`spec/list-consequence.md` 的「Reading the platform table」「Reading the card's state」）在 `prover/src/server_state.rs`，不在 `checks/`：它要讀 JSON，而 `checks/` 沒有執行期的套件。所以 `list-consequence.json` 的測試在 `prover/tests/`，要連結 Barretenberg 才跑得到。
 
-Android 的建置在 `android/`，iOS 的建置在 `ios/`（`ios/README.md`）。
+Android 的建置在 `android/`，iOS 的建置在 `ios/`（[怎麼單獨建置和測試](../ios/docs/build-and-test.md)）。
 
 ## 「檢查都通過了」
 
@@ -96,7 +96,7 @@ Android 的建置在 `android/`，iOS 的建置在 `ios/`（`ios/README.md`）�
 
 app 在模擬器上用假卡片過卡的測試也要測試的發證金鑰，但不該拿到 `testing` 開出來的那些模組。所以另有一個只做一件事的 feature `test-issuers`：開了它，靜態函式庫多一個 C 函式 `idc_testing_session_open`（`include/iamreal_device_core_testing.h`），開一個改認呼叫的人給的發證金鑰的 session，其餘和 `idc_session_open` 相同；Poseidon2、建樹、session 的 Rust 函式照舊不是 `pub`，之後每一步都走一般的 C 函式，核心擋的順序不變。開了它的函式庫裡有一段固定的記號（`iamreal-device-core:testing-issuer-keys`）。它只開測試的證明紀錄的 session，正式的證明紀錄的不開。`test-issuers` 只給模擬器上跑測試的那一份函式庫；發出去的 app 連結的那一份不開，沒有這個函式（`prover/tests/c_link.rs` 檢查不開 feature 編出來的函式庫裡沒有它），而且由 app 自己的建置檢查擋下帶著這個函式名稱或那段記號的安裝檔。開它的建置和擋它的檢查寫在各 app 的目錄，跟著各 app 的過卡一起加入。審 `android/`、`ios/` 的建置時要看：發出去的那一份沒有開 `test-issuers`，而且 app 自己的程式看不到 `iamreal_device_core_testing.h`。
 
-Android 開它的是只給模擬器測試的建置（build type `fake`）和 JVM 上單元測試用的函式庫（`android/build-native.sh` 的第四個字 `test-issuers`）；debug 和 release 的安裝檔不開，`.so` 裡出現那段記號建置就失敗（`android/README.md`「建置時的檢查」）。JNI 那一層只在編測試用的函式庫時才引用 `iamreal_device_core_testing.h`。
+Android 開它的是只給模擬器測試的建置（build type `fake`）和 JVM 上單元測試用的函式庫（`android/build-native.sh` 的第四個字 `test-issuers`）；debug 和 release 的安裝檔不開，`.so` 裡出現那段記號建置就失敗（[建置時的檢查](../android/docs/build-checks.md)）。JNI 那一層只在編測試用的函式庫時才引用 `iamreal_device_core_testing.h`。
 
 ### 算證明
 
@@ -320,6 +320,6 @@ for f in DIR/*.crl; do /usr/bin/time -l target/release/examples/crl_size "$f"; d
 
 - **`strip = "symbols"` 會把靜態函式庫對外的函式也拿掉。** `Cargo.toml` 的 release 設定用 `strip = "debuginfo"`；符號由 app 自己的連結去掉。`panic = "unwind"` 也不能改：C 函式靠它接住 panic
 - **Barretenberg 的執行緒數由核心設定**，不留給它自己決定：量測時（[#88](https://github.com/iamreal-tw/iamreal/issues/88)）它自己決定的數字在 Mac 上偏低，證明慢 2 到 3 倍；寫這一段時在另一台 Mac 上沒有重現（沒設定時就是核心數），核心照樣自己設，不靠它的預設。核心在每次算證明之前，在算證明的那個執行緒上把它設成 `std::thread::available_parallelism()`（`prover/src/proof.rs`）。Barretenberg 的這個數字是每個執行緒各自的：它第一次用到時讀環境變數 `HARDWARE_CONCURRENCY`，沒有就用 `min(32, 核心數)`（`common/thread.cpp`）。核心不改環境變數（行程裡別的執行緒可能正在讀），直接呼叫 `bb::set_parallel_for_concurrency`；`bbapi` 的介面沒有這一項，所以是用 C++ 的符號名稱連結的，換 Barretenberg 的版本時這個名稱不在了，連結會失敗，不會悄悄失效
-- **Android 的 libc++。** Aztec 給 Android 的靜態函式庫用的是 LLVM 的 libc++（`std::__1`），NDK 的是 `std::__ndk1`，兩者連結不起來；量測時用 Aztec 編 Barretenberg 的同一版 Zig 連結，把 libc++ 靜態連進 `.so`。Android 的建置照這個做（`android/build-native.sh`、`android/README.md`「原生的函式庫」）
+- **Android 的 libc++。** Aztec 給 Android 的靜態函式庫用的是 LLVM 的 libc++（`std::__1`），NDK 的是 `std::__ndk1`，兩者連結不起來；量測時用 Aztec 編 Barretenberg 的同一版 Zig 連結，把 libc++ 靜態連進 `.so`。Android 的建置照這個做（`android/build-native.sh`、[原生的函式庫](../android/docs/native-libraries.md)）
 
 Linux 的靜態函式庫同樣要 LLVM 的 libc++（不是 GCC 的 libstdc++），所以上面要裝 `libc++-dev`。檢查裡裝的是 Ubuntu 24.04 套件庫當時的版本，沒有釘：它只在 Linux 上跑測試時用到，不進 app。
