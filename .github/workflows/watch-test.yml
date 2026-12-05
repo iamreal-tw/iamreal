@@ -9,9 +9,9 @@
 #
 # No secret, a token that can only read, no cache. The packages are installed
 # as deploy-test.yml's upload installs wrangler: no install script, no
-# .pnpmfile.cjs, the worker package only. worker/test/workflows.ts holds this
-# file's job, exactly, and worker/test/workflows.test.ts checks this file
-# against it.
+# .pnpmfile.cjs, the worker package only. worker/test/workflows.test.ts checks
+# this file against the rules of worker/test/workflows.ts for a workflow that
+# only runs checks.
 name: watch-test
 
 on:

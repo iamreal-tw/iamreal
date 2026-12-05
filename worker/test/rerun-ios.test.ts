@@ -9,7 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
-import { IOS_JOBS, IOS_RUNNER, RERUN_IOS_SCRIPT } from "./workflows.ts";
+import { IOS_RUNNER, RERUN_IOS_SCRIPT, jobsIn } from "./workflows.ts";
+
+/** The jobs of the iOS check, as checks-ios.yml has them. */
+const IOS_JOBS = jobsIn(readFileSync(join(WORKER_DIR, "..", ".github", "workflows", "checks-ios.yml"), "utf8"));
 
 const SCRIPT = join(WORKER_DIR, "..", ".github", "workflows", RERUN_IOS_SCRIPT);
 const API = "https://api.github.com/repos/iamreal-tw/iamreal/actions";
@@ -120,8 +123,8 @@ test("rerun-ios.sh: one job no runner took, the other passed: what did not pass 
   }
 });
 
-test("rerun-ios.sh: the jobs it does not look at are the check of the two and the one that comments, by name: of the others, only ios is on no macOS machine", () => {
-  assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["ios"]);
+test("rerun-ios.sh: the jobs it does not look at are the check of the two and the one that comments, by name: with changes, they are the jobs on no macOS machine", () => {
+  assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["changes", "ios", "comment-ios"]);
   assert.match(readFileSync(SCRIPT, "utf8"), /map\(select\(\.name != "ios" and \.name != "comment-ios"\) \|/);
 });
 

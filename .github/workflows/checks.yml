@@ -3,7 +3,8 @@
 # request and on every merge group of the merge queue (#180). web/'s browser
 # tests (`pnpm test:e2e`, `pnpm test:ui`) are in checks-browser.yml, which
 # runs only on pull requests that change a file they use, not in the queue.
-# The workflows are ASCII only, comments included (worker/test/workflows.ts).
+# The workflows that deploy or upload are ASCII only, comments included
+# (worker/test/workflows.ts).
 #
 # Skipping by path (#206). On a pull request the changes job lists the files
 # the pull request changes and each of the four required checks runs only
@@ -145,7 +146,7 @@ jobs:
   # the other checks written beside it: together, the typecheck and the tests
   # of protocol/, worker/, studio/ and web/, each once. It has the `if` and
   # the first step of a required check, so it runs exactly when typescript
-  # does. The parts and the command: worker/test/workflows.ts.
+  # does. worker/test/workflows.test.ts reads the parts and the command here.
   typescript-parts:
     needs: changes
     if: always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.typescript == 'true')
