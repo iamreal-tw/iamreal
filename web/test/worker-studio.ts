@@ -325,10 +325,23 @@ try {
   await loads(page, () => page.clickButton("送審"));
   await reviewer.goto(`${ORIGIN}/admin${work}`);
   await reviewer.click('input[name="political"][value="no"]');
+  // The back end (its stand-in: studio/test/listing.test.ts asks the real one) gives no answer the first time; the maintainer asks again from the list (#771).
+  await studio.mails();
+  await studio.setBackEnd("throws");
   await loads(reviewer, () => reviewer.clickButton("通過"));
-  check((await reviewer.eval<string>("location.pathname")) === "/admin/works", "通過: the browser's own form is taken", await reviewer.text("body"));
+  check((await reviewer.text("h1")) === "還沒有上架", "通過: the browser's own form is taken, and the page says the back end did not answer", await reviewer.text("body"));
+  await studio.setBackEnd(null);
+  await reviewBoth("/admin/works", "review-approved");
+  await loads(reviewer, () => reviewer.clickButton("上架"));
+  check((await reviewer.eval<string>("location.pathname")) === "/admin/works" && !(await reviewer.text("main")).includes("還沒上架"), "上架: the browser's own form is taken, and no approved work is left to list", await reviewer.text("body"));
+  const listed = await studio.mails();
+  check(listed.length === 1 && listed[0]!.to === "alice@example.com" && listed[0]!.subject === "你送審的一件作品已經上架", "the designer is mailed that it is listed", JSON.stringify(listed));
   await page.goto(`${ORIGIN}/`);
-  check((await page.text("main")).includes("已通過審核"), "the designer's page says it is approved", await page.text("main"));
+  check((await page.text("main")).includes("已上架的作品") && (await page.text("main")).includes("還沒上架的作品：0 件，最多 10 件。"), "the designer's page has it among the listed ones", await page.text("main"));
+  await both("works-listed");
+  await page.goto(`${ORIGIN}${work}`);
+  check((await page.text("main")).includes("可以分享的連結：") && (await page.eval<number>("document.querySelectorAll('.links a').length")) === 2 && !(await page.text("main")).includes("確定刪除"), "and its page has the two links, and no form", await page.text("main"));
+  await both("work-listed");
   check((await page.eval<number>("document.scripts.length")) === 0, "the pages of works have no script");
 
   // Not approving Bob deletes the sign-up.
@@ -363,7 +376,7 @@ try {
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();

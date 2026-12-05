@@ -124,6 +124,7 @@ button.link:hover { background: none; color: var(--you-hover); }
 /* The account as it was signed up: a name of a field, then its value, set apart by lines. */
 dl { margin: 24px 0 0; border-top: 1px solid var(--line); }
 dt { margin-top: 12px; color: var(--mute); font-size: var(--size-small); line-height: var(--leading-small); }
+dl + p { margin-top: 24px; }
 dd { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--ink); }
 
 /* A work: the list of them, each small with its name; the card of two accounts on one, as wide as the column; the choices of its form. */
