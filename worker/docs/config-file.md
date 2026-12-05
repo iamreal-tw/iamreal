@@ -21,7 +21,7 @@
 | `vars.TEST_DAILY_LIMIT` | `20` | 一張卡片一天最多寫入幾筆（[一天的上限](daily-limit.md#一天的上限)）。1 到 100，只寫數字、不補零；不是的話 API 回 `500`，Worker 產生的頁面也是。維護者在儀表板改；下一次部署寫回這裡的值。正式網站的上限是 3，寫在 `src/settings.ts`，不是設定值 |
 | `send_email` | `FEEDBACK_MAIL` → 收件 `th33ts@gmail.com`，寄件 `feedback@notify.iamreal.tw` | 新回饋的通知信（[回饋](feedback.md#回饋)「通知信」）。綁定只寄到這一個收件地址、只用這一個寄件地址 |
 | `vars.FEEDBACK_NOTICE` | `from`、`to`，和上一列的兩個地址相同 | 通知信的寄件人和收件人，給程式用。格式不對時，Worker 不寄通知信，即時的輸出寫一行 `feedback_notice_not_sent`，`error` 是 `settings`。地址和綁定不同，或寄件地址不在 `iamreal.tw` 的子網域上時，部署前的檢查不會通過 |
-| `vars.CARD_PROOFS_PAUSED` | `false` | `"true"` 停止收過卡，`"false"` 收，除非管理後台的開關是停止（[停止和恢復收過卡](pause-and-resume.md#停止和恢復收過卡)）。管理後台壞掉時、要從證明紀錄重建時，維護者在儀表板改；下一次部署寫回這裡的值。不是這兩個值時，API 回 `500` |
+| `vars.CARD_PROOFS_PAUSED` | `false` | `"true"` 是平常的停止，`"proof_untrusted"` 是證明本身不再可信，`"false"` 由管理後台的開關決定（[停止和恢復收過卡](pause-and-resume.md#停止和恢復收過卡)）。維護者在儀表板改，下一次部署寫回設定檔的值。其他值會讓 API 回 `500` |
 | `vars.REBUILD_PROOF_LOG` | 空字串 | 維護者要的一次重建的名稱，空字串是沒有（[從證明紀錄重建](rebuild.md#從證明紀錄重建)）。1 到 40 個 `A-Za-z0-9._-`；不是的話 API 回 `500`。維護者在儀表板改；下一次部署寫回這裡的值 |
 | `vars.ADMIN` | `test-admin.iamreal.tw`、團隊網域、AUD | 管理後台的網域，和 Worker 驗 Access 的 JWT 用的團隊網域和 AUD（[管理後台](admin.md#管理後台)）。格式不對時管理後台回 `500`，網站照常 |
 | `vars.APP_DOMAIN` | `test-app.iamreal.tw`、團隊代號、兩個 app | app 網域和它認的 app，兩個給系統讀的檔從它產生（[app 網域](app-domain.md#app-網域)）。格式不對時 app 網域回 `500`，網站照常；部署前的檢查擋下格式不對、網域不對、多一個或少一個 app |

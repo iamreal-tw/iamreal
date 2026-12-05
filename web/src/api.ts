@@ -121,11 +121,13 @@ export class ServerError extends Error {
   readonly status: number;
   /** The response's X-Request-Id, for the cardholder to report; null without a response or a readable one. */
   readonly requestId: string | null;
-  constructor(code: string, status: number, requestId: string | null = null) {
+  readonly proofUntrusted: boolean;
+  constructor(code: string, status: number, requestId: string | null = null, proofUntrusted = false) {
     super(`server: ${code} (${status})`);
     this.code = code;
     this.status = status;
     this.requestId = requestId;
+    this.proofUntrusted = proofUntrusted;
   }
 }
 
@@ -170,7 +172,8 @@ async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "PO
   });
   if (res.status !== okStatus) {
     const code = isObject(body) && typeof body.error === "string" && /^[a-z_]{1,40}$/.test(body.error) ? body.error : "http_" + res.status;
-    throw new ServerError(code, res.status, requestIdOf(res));
+    const proofUntrusted = code === "paused" && isObject(body) && body.pause_reason === "proof_untrusted";
+    throw new ServerError(code, res.status, requestIdOf(res), proofUntrusted);
   }
   if (!isObject(body)) throw new ServerError("malformed_response", res.status, requestIdOf(res));
   ids.set(body, requestIdOf(res));
@@ -191,9 +194,13 @@ export async function requestChallenge(fetchFn: Fetch): Promise<unknown> {
  */
 export type { PlatformRow };
 
+export type PauseReason = "maintenance" | "proof_untrusted" | "unknown";
+
 export interface Config {
   /** `paused`: the maintainer stopped taking card proofs (ADR-0033). Absent from an older server's answer: false. */
   paused: boolean;
+  /** Only present as a reason for a stop; unknown includes an older server that sends no reason. */
+  pauseReason: PauseReason | null;
   /** `crl_max_age_days`; the caller takes the smaller of it and the built-in 7 (crl/revocation.ts). */
   crlMaxAgeDays: number;
   /** The rows the device can read, in ascending order of platform. A platform of no row here is one the device does not know. */
@@ -234,6 +241,8 @@ export async function requestConfig(fetchFn: Fetch, o: { start?: boolean } = {})
   const b = await request(fetchFn, o.start === true ? "/api/v1/config?start" : "/api/v1/config", { method: "GET" }, 200);
   const paused = b.paused ?? false;
   if (typeof paused !== "boolean") throw unreadable(b, 200);
+  const reason = b.pause_reason;
+  const pauseReason = !paused ? null : reason === "maintenance" || reason === "proof_untrusted" ? reason : "unknown";
   const n = b.crl_max_age_days;
   if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) throw unreadable(b, 200);
   if (!Array.isArray(b.platforms)) throw unreadable(b, 200);
@@ -248,7 +257,7 @@ export async function requestConfig(fetchFn: Fetch, o: { start?: boolean } = {})
   }
   for (let i = 1; i < named.length; i++) if (!(named[i - 1]! < named[i]!)) throw unreadable(b, 200);
   if (rows.length === 0) throw unreadable(b, 200);
-  return { paused, crlMaxAgeDays: n, platforms: Object.freeze(rows) };
+  return { paused, pauseReason, crlMaxAgeDays: n, platforms: Object.freeze(rows) };
 }
 
 export interface CardStateResponse extends CardState {

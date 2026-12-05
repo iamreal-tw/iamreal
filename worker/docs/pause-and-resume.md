@@ -5,18 +5,20 @@
 | 開關 | 在哪裡改 | 部署之後 | 留下的紀錄 |
 |---|---|---|---|
 | **管理後台的開關** | [管理後台](admin.md#管理後台)的 `/admin/card-proofs`，只有維護者能改，service token 不能 | 照舊：狀態存在 Durable Object `CardProofsSwitch`（[`src/card-proofs-switch.ts`](../src/card-proofs-switch.ts)），部署不會改到它 | 每改一次，資料網域的 `card-proof-pauses.jsonl` 多一行 |
-| **設定值 `CARD_PROOFS_PAUSED`** | Cloudflare 的儀表板，`"true"` 停止，`"false"` 收 | 被 `wrangler.jsonc` 的值蓋掉（下面「部署會把值寫回設定檔的」） | 不寫公開檔；獨立驗證沒有通過時，照舊另外開公開的 issue（ADR-0025） |
+| **設定值 `CARD_PROOFS_PAUSED`** | Cloudflare 的儀表板，`"true"` 是平常的停止，`"proof_untrusted"` 是證明本身不再可信，`"false"` 收 | 被 `wrangler.jsonc` 的值蓋掉（下面「部署會把值寫回設定檔的」） | 不寫公開檔；獨立驗證沒有通過時，照舊另外開公開的 issue（ADR-0025） |
+
+兩個開關都停止時，證明本身不再可信優先。管理後台已用平常的原因停止時，可用設定值 `"proof_untrusted"` 變更裝置看到的原因，過卡會持續停止。
 
 平常用管理後台的開關。設定值留著，給管理後台壞掉時用，也給[從證明紀錄重建](rebuild.md#從證明紀錄重建)用：重建只認設定值。
 
 停止的時候，不論是哪一個開關停的：
 
-- `GET /api/v1/config` 回 `"paused": true`。過卡的頁面第 1 步一打開就問，在讀卡之前講「目前暫停受理過卡。……」，沒有「下一步」（`design/copy/card-proof.md` 第 1 步「停止收過卡時」）。第 1 步之後才停的，停在「連上島民證明的伺服器」或「送出」下面：「目前暫停受理過卡，證明紀錄沒有變動。請晚點再來。」。第 2 步停下時按鈕照舊是「再讀一次卡片」（和第 2 步其他停下的一樣）；第 5 步停下時只有「回到開頭」，不給「再試一次」
-- `POST /api/v1/challenges` 和 `POST /api/v1/records` 回 `503` `paused`（`docs/api/card-proof.md`）。Worker 在問證明紀錄的物件之前就回：題目不發，送出不計次（同一個題目恢復後照樣能送），證明紀錄不多任何一筆。格式讀不懂的送出照樣是 `400`
+- `GET /api/v1/config` 回 `"paused": true`。知道原因時也會回 `pause_reason`。過卡的第 1 步在讀卡前依原因顯示文字（`design/copy/card-proof.md`「停止收過卡時」）。第 1 步之後停下時，畫面會說「目前暫停取得和更新島民證明，這次沒有公開任何東西。請晚點再來。」網頁第 2 步的按鈕是「再讀一次卡片」，第 5 步只有「回到開頭」。原因是 `proof_untrusted` 時，第 1 步之後的訊息省略「請晚點再來」
+- `POST /api/v1/challenges` 和 `POST /api/v1/records` 回 `503` `paused`（`docs/api/card-proof.md`）。Worker 在問證明紀錄的物件之前就回：題目不發，送出不計次（同一個題目恢復後照樣能送），證明紀錄不多任何一筆。原因是 `proof_untrusted` 時，這兩個介面也會回 `pause_reason`。格式讀不懂的送出照樣是 `400`
 - 卡片現況、指紋、每一種訪客頁面、儲存桶裡的檔案（證明紀錄、清冊存檔）照常。每天換日的那一次照常寫（最後一檔、卡片狀態檔、指紋檔的那一行）：證明紀錄的物件不知道停止了，它的 alarm 照常響。清冊鏡像照常
-- 設定值不是 `"true"` 也不是 `"false"` 時，API 回 `500`，Worker 產生的頁面也是（和 `PROOF_LOG_KIND` 一樣，不猜）
+- 設定值無效時，API 回 `500`，Worker 產生的頁面也是（和 `PROOF_LOG_KIND` 一樣，不猜）
 
-`config`、`challenges`、`records` 先看設定值；設定值是 `"false"` 時，再問管理後台開關的物件。這個物件只有一個，把狀態留在記憶體裡回答，不問證明紀錄的物件。它撐不住時，這三個介面回 `503` `busy`，即時的輸出寫 `{"event":"card_proofs_switch_overloaded",…}`；其他原因問不到時回 `500` `internal`，`where` 是 `card_proofs_switch`。設定值是 `"true"` 時不問它。
+這三個介面先看設定值，再問管理後台，除非設定值已經是 `"proof_untrusted"`。設定值是 `"true"` 而問不到管理後台時，`config` 仍然回 `"paused": true`，題目與送出介面仍回 `503` `paused`，都省略 `pause_reason`。設定值沒有停止而問不到管理後台時，物件過載回 `503` `busy`，其他失敗回 `500` `internal`，`where` 是 `card_proofs_switch`。
 
 [從證明紀錄重建](rebuild.md#從證明紀錄重建)只認設定值：只有管理後台的開關停止、設定值是 `"false"` 時，`REBUILD_PROOF_LOG` 不會開始重建。
 
@@ -24,7 +26,7 @@
 
 ### 管理後台的開關和公開檔
 
-`/admin/card-proofs` 列出兩個開關現在的狀態，和改管理後台開關的表單：停止的時候是「恢復收過卡」，收的時候是「停止收過卡」。兩個按鈕都要先寫一句理由，1 到 200 個字元，不能只有空白。理由會公開。
+`/admin/card-proofs` 列出兩個開關現在的狀態，和改管理後台開關的表單：停止的時候是「恢復收過卡」，收的時候是「停止收過卡」。兩個按鈕都要先寫一句理由，1 到 200 個字元，不能只有空白。理由會公開。停止時另選停止原因，管理後台和 `config` 會顯示這個選擇。
 
 每次改管理後台的開關，Worker 在資料網域的 `card-proof-pauses.jsonl` 加一行（`https://test-data.iamreal.tw/card-proof-pauses.jsonl`，正式網站是 `https://data.iamreal.tw/card-proof-pauses.jsonl`），格式寫在 [`docs/api/card-proof.md`](../../docs/api/card-proof.md)「Public files」：
 
@@ -55,8 +57,8 @@
 
 **管理後台壞掉時，從設定值：**
 
-1. Cloudflare 的儀表板：Workers & Pages → `iamreal-test` → Settings → Variables and Secrets，把 `CARD_PROOFS_PAUSED` 改成 `true`（純文字），按 Deploy。存下去就是 Worker 的一個新版本
+1. Cloudflare 的儀表板：Workers & Pages → `iamreal-test` → Settings → Variables and Secrets，把 `CARD_PROOFS_PAUSED` 改成 `true`（平常的停止）或 `proof_untrusted`（證明本身不再可信），用純文字，按 Deploy。存下去就是 Worker 的一個新版本
 2. 確認停了：同上面第 2 步的前兩個指令。打開 `https://test.iamreal.tw/proof`，第 1 步是停止的那一句
 3. 恢復：同一個地方改回 `false`，按 Deploy，再看一次 `config` 的 `paused` 是 `false`。管理後台的開關是停止時，仍然停止
 
-**部署會把值寫回設定檔的。** `wrangler deploy` 照 `wrangler.jsonc` 的 `vars` 寫整份設定，儀表板上改的值會被設定檔裡的 `false` 蓋掉（沒有用 `keep_vars`：設定值的來源只有這個檔）。測試網站每一次合併到 `main` 就部署一次（[從 GitHub Actions 部署](deploy-test.md#從-github-actions-部署)），所以用設定值停止的期間有 PR 合併，就會恢復收過卡。用設定值停得久、或停止期間要部署：開一個 PR 把 `wrangler.jsonc` 的 `CARD_PROOFS_PAUSED` 改成 `"true"`，和要部署的東西一起合併；恢復時同樣開 PR 改回 `"false"`。正式網站從推版本標籤部署時（還沒有），同樣是設定檔的值算數。
+**部署會把值寫回設定檔的。** `wrangler deploy` 照 `wrangler.jsonc` 的 `vars` 寫整份設定，儀表板上改的值會被設定檔裡的 `false` 蓋掉（沒有用 `keep_vars`：設定值的來源只有這個檔）。測試網站每一次合併到 `main` 就部署一次（[從 GitHub Actions 部署](deploy-test.md#從-github-actions-部署)），所以用設定值停止的期間有 PR 合併，就會恢復收過卡。用設定值停得久、或停止期間要部署：開一個 PR 把 `wrangler.jsonc` 的 `CARD_PROOFS_PAUSED` 改成對應的停止原因，和要部署的東西一起合併；恢復時同樣開 PR 改回 `"false"`。正式網站從推版本標籤部署時（還沒有），同樣是設定檔的值算數。

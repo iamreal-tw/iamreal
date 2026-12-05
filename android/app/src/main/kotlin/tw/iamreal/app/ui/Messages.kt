@@ -74,7 +74,7 @@ internal class Messages(private val c: Copy) {
             // The server's limit as the card's state had it; without it, no sentence.
             "daily_limit" -> stop.values["records_per_day"]?.let { c.say("stops.daily_limit", "daily_limit" to it) }
             // The server takes no card proof for now (docs/api/card-proof.md, `paused`): not a failure to send again.
-            "paused" -> c.say("stops.paused")
+            "paused" -> c.say(if (stop.values["pause_reason"] == "proof_untrusted") "stops.paused_proof_untrusted" else "stops.paused")
             // The app's sentences for these three are not written yet.
             "challenge_unknown", "switch_limit", "empty" -> null
             in REJECTED -> c.say("stops.rejected", "code" to code)

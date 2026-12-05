@@ -26,10 +26,9 @@
 //    site and the data domain. It also
 //    takes `PUT /__app-test/clock` (an ISO time): from then on the Worker's
 //    clock shows that time. The tests move it to the next day between card
-//    proofs, as the back end writes at most 3 records of a card a day. And `PUT /__app-test/paused` (`true`
-//    or `false`): from then on the maintainer has stopped taking card proofs,
-//    or taken them again (`CARD_PROOFS_PAUSED`, worker/README.md, "停止和恢復
-//    收過卡"), for the tests of #394's screens. And `PUT /__app-test/crl`
+//    proofs, as the back end writes at most 3 records of a card a day. And `PUT /__app-test/paused` controls
+//    `CARD_PROOFS_PAUSED` with `true`, `proof_untrusted` or `false`
+//    (worker/docs/pause-and-resume.md), for the tests of the pause screens. And `PUT /__app-test/crl`
 //    (`G2` or `G3`): the fake MOICA publishes that issuer's next CRL (the
 //    next CRL number, dated the latest time the Worker's clock was set to,
 //    the same cards), and the schedule mirrors it before the answer, for the
@@ -172,8 +171,8 @@ const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
     return 204;
   },
   "/__app-test/paused": async (body) => {
-    if (body !== "true" && body !== "false") return 400;
-    await worker.setSettings(body === "true" ? { ...SETTINGS, CARD_PROOFS_PAUSED: "true" } : SETTINGS);
+    if (body !== "true" && body !== "false" && body !== "proof_untrusted") return 400;
+    await worker.setSettings(body === "false" ? SETTINGS : { ...SETTINGS, CARD_PROOFS_PAUSED: body });
     return 204;
   },
   "/__app-test/crl": async (body) => {

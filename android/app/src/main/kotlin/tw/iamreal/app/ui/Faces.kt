@@ -130,7 +130,7 @@ private fun InterimCard(thumbnail: ImageBitmap, modifier: Modifier) =
 internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit = {}) {
     val s = shown(m, m.faces ?: return)
     val first = m.step == Step.FACES
-    val v = if (first) firstFaceView(m.copy, s) else facesPageView(m.copy, s, System.currentTimeMillis(), m.paused)
+    val v = if (first) firstFaceView(m.copy, s) else facesPageView(m.copy, s, System.currentTimeMillis(), m.pauseReason)
     val across = rememberCoroutineScope()
     // What the card and the list have together, whatever each has of it.
     var page by remember { mutableIntStateOf(0) }

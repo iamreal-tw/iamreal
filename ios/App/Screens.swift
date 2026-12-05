@@ -1147,7 +1147,7 @@ struct Screens {
             // The server's limit as the card's state had it; without it, the code alone.
             case "daily_limit": sentence = recordsPerDay.map(dailyLimitSentence) ?? failure.code
             // The server takes no card proof for now (docs/api/card-proof.md, `paused`): not a failure to send again.
-            case "paused": sentence = copy("stops.paused")
+            case "paused": sentence = copy(failure.proofUntrusted ? "stops.paused_proof_untrusted" : "stops.paused")
             case "switch_limit": sentence = copy("stops.switch_limit")
             case "empty": sentence = copy("stops.empty")
             case "scope", "platform", "malformed", "challenge_used", "challenge_attempts", "proof", "root", "date_order":

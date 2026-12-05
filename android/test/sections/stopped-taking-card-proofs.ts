@@ -12,17 +12,18 @@ import { CONFIRM, HOME_GET, HOME_TITLE, SIGN, getToSign, pinAndTap, pressSign, s
 // (A section of parts.ts, before any record.)
 
 /** The maintainer stops taking card proofs, or takes them again: the back end's setting (app-backend.ts, PUT /__app-test/paused). */
-async function setPaused(paused: boolean): Promise<void> {
+async function setPaused(paused: boolean | "proof_untrusted"): Promise<void> {
   const res = await toBackend("PUT", "/__app-test/paused", String(paused));
   if (res.status !== 204) throw new Error(`stopping or taking card proofs: HTTP ${res.status}`);
 }
 
 /** The home screen as it is while card proofs are stopped: its sentence in place of its button (design/copy/card-proof.md, step 1). */
-async function stepOneStopped(where: string): Promise<void> {
-  await waitText(say("before.paused"), `${where}: the home screen's sentence for card proofs stopped`, 20_000);
+async function stepOneStopped(where: string, sentence = say("before.paused")): Promise<void> {
+  await waitText(sentence, `${where}: the home screen's sentence for card proofs stopped`, 20_000);
   const s = wholeScreen();
-  shows(s, `${where}, the home screen,`, [HOME_TITLE, say("before.paused"), say("before.why_physical")]);
+  shows(s, `${where}, the home screen,`, [HOME_TITLE, sentence, say("before.why_physical")]);
   check(!s.includes(HOME_GET), `${where}: the home screen has no 取得我的島民證明`);
+  if (sentence === say("before.paused_proof_untrusted")) check(!s.includes(say("before.paused")), `${where}: no claim about existing proofs`);
   // The button comes back near the top, which the whole screen was read past.
   toTop();
 }
@@ -51,6 +52,11 @@ export async function stoppedTakingCardProofs(): Promise<void> {
   await stepOneStopped("opened while card proofs are stopped");
   shot("paused-1-before");
   await designShot("card-proof-app-1-paused-phone.png");
+
+  await setPaused("proof_untrusted");
+  bringBack();
+  await stepOneStopped("the reason is now a proof incident", say("before.paused_proof_untrusted"));
+  shot("paused-1-before-proof-untrusted");
 
   // Taken again while the app was away: the home screen asks again as it comes back.
   await setPaused(false);

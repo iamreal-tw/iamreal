@@ -20,6 +20,17 @@ import { facePermitKeyOf } from "./face-permits.ts";
 import { MIN_APP, type MinAppJson } from "./min-app.ts";
 
 export type { ProofLogKind };
+export type PauseReason = "maintenance" | "proof_untrusted";
+
+export const isPauseReason = (value: unknown): value is PauseReason => value === "maintenance" || value === "proof_untrusted";
+
+/** The dashboard switch: null means open; undefined means the setting is invalid. */
+export function pauseReasonFromSetting(value: unknown): PauseReason | null | undefined {
+  if (value === "true") return "maintenance";
+  if (value === "proof_untrusted") return value;
+  if (value === "false" || value === undefined) return null;
+  return undefined;
+}
 
 /** What the name of a test log's object starts with, and the name of the production log's does not. */
 export const TEST_OBJECT_PREFIX = "test-";
@@ -48,23 +59,24 @@ export interface ProofLogSettings {
    */
   readonly dailyLimit: number;
   /**
-   * The maintainer stopped taking card proofs by the setting
-   * (`CARD_PROOFS_PAUSED`, ADR-0033; README.md, "停止和恢復收過卡"), which
-   * stops them as the admin's switch does (api.ts, `cardProofsPaused`;
+   * The pause reason from the `CARD_PROOFS_PAUSED` setting (ADR-0033;
+   * docs/pause-and-resume.md): "true" means maintenance, "proof_untrusted"
+   * means a proof incident, and "false" or an absent setting means null.
+   * A reason from the setting stops card proofs as the admin's switch
+   * does (api.ts, `cardProofPauseReason`;
    * card-proofs-switch.ts): `challenges` and `records` answer
    * `paused` and the proof log takes no record; `config` says so, so that a
    * device says it before it reads a card. Everything else goes on: the
    * visitors' pages, `card-state`, the files, the daily publication. The
    * proof log's object is not told: the Worker refuses before it asks it.
-   * wrangler.jsonc sets it to "false"; absent, as in a test, it is false.
    */
-  readonly cardProofsPaused: boolean;
+  readonly cardProofsPauseReason: PauseReason | null;
   /**
    * The name of the rebuild from the proof log the maintainer asks for
    * (`REBUILD_PROOF_LOG`, ADR-0033; README.md, "從證明紀錄重建"), or null when
    * none is asked for: absent or the empty string, as wrangler.jsonc has it.
    * The proof log's object makes one rebuild for each name, when it starts
-   * with a name it has made none for, and only while `cardProofsPaused`
+   * with a name it has made none for, and only while `cardProofsPauseReason` is set
    * (src/proof-log.ts). A name is 1 to 40 of `A-Za-z0-9._-`: it is written
    * in the object's log lines and in what `GET /api/v1/rebuild` answers, so
    * it is nothing that must stay unknown.
@@ -130,7 +142,8 @@ export function proofLogSettingsOf(env: Env): ProofLogSettings {
   if (problem !== null || (kind !== "test" && kind !== "production")) throw new Error(problem ?? "PROOF_LOG_KIND");
   // Declared in wrangler.jsonc; a value that is neither is a mistake made on the dashboard: nothing answers rather than guess.
   const paused: unknown = (env as { CARD_PROOFS_PAUSED?: unknown }).CARD_PROOFS_PAUSED;
-  if (paused !== undefined && paused !== "true" && paused !== "false") throw new Error("CARD_PROOFS_PAUSED is neither true nor false");
+  const pauseReason = pauseReasonFromSetting(paused);
+  if (pauseReason === undefined) throw new Error("invalid CARD_PROOFS_PAUSED");
   // A test log's pages are not served without the date beside their mark.
   const cleared: unknown = (env as { TEST_PROOF_LOG_CLEARED_ON?: unknown }).TEST_PROOF_LOG_CLEARED_ON;
   if (kind === "test" && (typeof cleared !== "string" || parseDay(cleared) === null)) throw new Error("TEST_PROOF_LOG_CLEARED_ON is not a date");
@@ -144,5 +157,5 @@ export function proofLogSettingsOf(env: Env): ProofLogSettings {
   // A secret, in no file: set but not a key is a mistake made setting it, and nothing answers rather than give permits of the
   // other kind unnoticed (face-permits.ts). The key itself is not kept here: the proof log's object reads it, and nothing else does.
   facePermitKeyOf(env);
-  return { rebuildName: rebuild === undefined || rebuild === "" ? null : rebuild, kind, platforms: platformsOf(kind), minApp: MIN_APP[kind], dailyLimit: kind === "test" ? Number(perDay) : PRODUCTION_DAILY_LIMIT, cardProofsPaused: paused === "true", testProofLogClearedOn: kind === "test" ? (cleared as string) : null, siteHost: SITE_HOSTS[kind] };
+  return { rebuildName: rebuild === undefined || rebuild === "" ? null : rebuild, kind, platforms: platformsOf(kind), minApp: MIN_APP[kind], dailyLimit: kind === "test" ? Number(perDay) : PRODUCTION_DAILY_LIMIT, cardProofsPauseReason: pauseReason, testProofLogClearedOn: kind === "test" ? (cleared as string) : null, siteHost: SITE_HOSTS[kind] };
 }

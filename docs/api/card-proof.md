@@ -474,9 +474,13 @@ Submits one card proof: the card's whole list of accounts.
   `card-state`, `config`, `fingerprint` and the visitors' pages answer as
   ever. What the device does: when `config` says `paused` it says so before
   a card is read, and stops reading one if `config` says it on the way;
-  when `challenges` or `records` answer `paused`, it stops with its own
-  sentence for the cardholder (`design/copy/card-proof.md`: the card proof
-  is not recorded, come back later) and the request ID. Sending the same
+  when `challenges` or `records` answer `503` with `error: "paused"`,
+  the response includes `pause_reason: "proof_untrusted"` if either switch
+  identifies a proof incident. When stopped after step 1, the device says
+  nothing was published and shows the request ID when available. With
+  `proof_untrusted` from either `config` or the refusal, omit the invitation
+  to come back later; absent or unrecognized reasons keep the usual wording
+  (`design/copy/card-proof.md`). Sending the same
   record again is not offered: it would be `paused` again until the
   maintainer resumes, so the device offers only going back to the beginning.
 
@@ -600,6 +604,17 @@ takes another card proof.
     `paused` (the record rules' version, under `records`), which only those
     two find. A server that does not send it (the Go backend) has not
     stopped; a device reads its absence as `false`.
+  - `pause_reason` accompanies `paused: true` when the reason is known.
+    If `CARD_PROOFS_PAUSED` is `"true"` and the admin switch cannot be read,
+    the response is still `200` with `paused: true` and no `pause_reason`.
+    `maintenance` is the ordinary stop and keeps the usual message about
+    existing proofs. `proof_untrusted` means that a problem with the proof
+    technology has put the validity of existing proofs in question (ADR-0031).
+    It takes precedence when both switches stop card proofs. If the field is
+    absent or has an unrecognized value, say only that obtaining and updating
+    island proofs is paused. Ignore the field when `paused` is false.
+    `challenges` and `records` also include `pause_reason` in their
+    `paused` errors for a proof incident, as described under `records`.
   - `platforms` is the platform table of this proof log
     ([`spec/scope.md`](../../spec/scope.md)), one element per row, in
     ascending order of `platform`: the platform ID, the display name, and

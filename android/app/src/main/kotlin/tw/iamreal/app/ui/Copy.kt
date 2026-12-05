@@ -1,6 +1,7 @@
 package tw.iamreal.app.ui
 
 import org.json.JSONObject
+import tw.iamreal.app.flow.CardProof.PauseReason
 
 /**
  * The sentences of the card proof: design/copy/card-proof.json as it is,
@@ -25,3 +26,9 @@ class Copy(text: String) {
         return groups.optJSONObject(group)?.has(name) == true
     }
 }
+
+internal fun Copy.pauseNotice(reason: PauseReason): String = say(when (reason) {
+    PauseReason.MAINTENANCE -> "before.paused"
+    PauseReason.PROOF_UNTRUSTED -> "before.paused_proof_untrusted"
+    PauseReason.UNKNOWN -> "before.paused_unknown"
+})

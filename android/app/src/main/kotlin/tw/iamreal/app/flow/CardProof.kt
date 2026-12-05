@@ -152,6 +152,16 @@ class CardProof(
         fun tap(panel: Tap?) {}
     }
 
+    enum class PauseReason(val code: String) {
+        MAINTENANCE("maintenance"),
+        PROOF_UNTRUSTED("proof_untrusted"),
+        UNKNOWN("unknown");
+
+        companion object {
+            fun of(code: String?): PauseReason = entries.firstOrNull { it.code == code } ?: UNKNOWN
+        }
+    }
+
     /** [CARD] and [CHECK] once the card has signed, or was read without a PIN; [CARD] alone when its certificate did not pass. [CRL]: every check has passed. */
     enum class Item { CARD, CHECK, CRL, PROVED }
 
@@ -518,7 +528,7 @@ class CardProof(
             null
         }
         live()
-        if (answer != null && pausedIn(answer) == true) fail(Stop("server", mapOf("code" to "paused")))
+        if (answer != null && pausedIn(answer) == true) fail(pausedStop(answer))
         // Only an answer that can be read: without one, connect() asks again.
         startConfig = answer?.takeIf { pausedIn(it) != null && RawJson.member(it, "platforms") != null }
     }
@@ -549,7 +559,7 @@ class CardProof(
         platformsJson = RawJson.member(config, "platforms") ?: fail(Stop("server", mapOf("code" to "malformed_response")))
         // The maintainer stopped taking card proofs since the home screen asked (docs/api/card-proof.md, `paused`).
         when (pausedIn(config)) {
-            true -> fail(Stop("server", mapOf("code" to "paused")))
+            true -> fail(pausedStop(config))
             null -> fail(Stop("server", mapOf("code" to "malformed_response")))
             false -> {}
         }
@@ -1403,6 +1413,18 @@ class CardProof(
             else -> null
         }
 
+        /** The reason only matters while stopped. An absent or unfamiliar reason makes no promise about prior proofs. */
+        fun pauseReasonIn(config: ByteArray): PauseReason? {
+            if (pausedIn(config) != true) return null
+            val reason = RawJson.member(config, "pause_reason")?.toString(Charsets.UTF_8)
+                ?.takeIf { it.startsWith('"') && it.endsWith('"') }
+                ?.removeSurrounding("\"")
+            return PauseReason.of(reason)
+        }
+
+        private fun pausedStop(config: ByteArray): Stop =
+            Stop("server", mapOf("code" to "paused", "pause_reason" to checkNotNull(pauseReasonIn(config)).code))
+
         /**
          * What the minimum app version of `config` says of the build [appBuild] at the phone's clock [nowMs]
          * (spec/min-app.md), as the core reads it. Throws [Stop] `clock` for a clock the core does not take.
@@ -1459,8 +1481,15 @@ class Stop(val code: String, val values: Map<String, String> = emptyMap(), val r
     val tooMany: Boolean get() = code == "server" && values["too_many"] == "true"
 
     companion object {
-        fun server(e: ServerException, vararg more: Pair<String, String>) =
-            Stop("server", mapOf("code" to e.code) + (if (e.tooMany) mapOf("too_many" to "true") else emptyMap()) + more, e.requestId)
+        fun server(e: ServerException, vararg more: Pair<String, String>): Stop {
+            val values = buildMap {
+                put("code", e.code)
+                if (e.tooMany) put("too_many", "true")
+                if (e.proofUntrusted) put("pause_reason", CardProof.PauseReason.PROOF_UNTRUSTED.code)
+                putAll(more)
+            }
+            return Stop("server", values, e.requestId)
+        }
 
         fun core(e: DeviceCoreException) = Stop(if (e.code == DeviceCoreException.ARGUMENT) "clock" else "engine")
 

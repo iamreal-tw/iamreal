@@ -10,7 +10,7 @@ extension CardProofTests {
     /// while they are stopped says so at step 1, in place of 取得我的島民證明, and
     /// asks again as it comes back; stopped after step 1, `challenges` answers
     /// `paused` before the tap, then `records` after the confirmation:
-    /// stops.paused, and only 回到開頭, after which step 1 says they are
+    /// the pause sentence for each reason, and only 回到開頭, after which step 1 says they are
     /// stopped. No record is made.
     func cardProofsStopped() async throws {
         let say = Copy.bundled()
@@ -18,8 +18,8 @@ extension CardProofTests {
             for _ in 0..<500 where !condition() { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertTrue(condition(), what)
         }
-        func stepOneStopped(_ model: CardProofModel, _ context: String) async throws {
-            try await until("\(context): step 1 says card proofs are stopped") { model.screen.texts.contains(say("before.paused")) }
+        func stepOneStopped(_ model: CardProofModel, _ context: String, copyKey: String = "before.paused") async throws {
+            try await until("\(context): step 1 says card proofs are stopped") { model.screen.texts.contains(say(copyKey)) }
             XCTAssertEqual(model.screen.step, .home, context)
             XCTAssertFalse(model.screen.buttons.map(\.label).contains("取得我的島民證明"), "\(context): no 取得我的島民證明")
             checkAgainstTheCopy(model.screen, file: #filePath, line: #line)
@@ -37,10 +37,10 @@ extension CardProofTests {
             for id in ids { values[id] = nil }
         }
         let requestID = say("stops.request_id", ["request_id": ""])
-        func stopped(_ model: CardProofModel, on step: Screen.Step, _ context: String) {
+        func stopped(_ model: CardProofModel, on step: Screen.Step, _ context: String, copyKey: String = "stops.paused") {
             let texts = model.screen.texts
             XCTAssertEqual(model.screen.step, step, context)
-            XCTAssertTrue(texts.contains(say("stops.paused")), "\(context): \(texts)")
+            XCTAssertTrue(texts.contains(say(copyKey)), "\(context): \(texts)")
             XCTAssertTrue(texts.contains { $0.hasPrefix(requestID) && $0 != requestID }, "\(context): the request ID")
             XCTAssertEqual(model.screen.buttons.map(\.label), ["回到開頭"], "\(context): only 回到開頭, not 再試一次")
             XCTAssertNil(model.screen.cancel, context)
@@ -74,14 +74,14 @@ extension CardProofTests {
         model.cameBack()
         try await until("card proofs taken again: 取得我的島民證明") { model.screen.buttons.map(\.label) == ["取得我的島民證明"] }
         try await toConfirmation(model)
-        asked.beforeSubmit = { [backend] in try await backend!.setPaused(true) }
+        asked.beforeSubmit = { [backend] in try await backend!.setPaused(true, proofUntrusted: true) }
         try await goesOnAndStops(model)
         asked.beforeSubmit = nil
-        stopped(model, on: .confirm, "records paused")
+        stopped(model, on: .confirm, "records paused", copyKey: "stops.paused_proof_untrusted")
         let halted = model.screen.texts.firstIndex(of: say("common.halted"))
         XCTAssertEqual(halted.map { model.screen.texts[$0 - 1] }, "送出")
         try await press("回到開頭", in: model)
-        try await stepOneStopped(model, "records paused, 回到開頭")
+        try await stepOneStopped(model, "records paused, 回到開頭", copyKey: "before.paused_proof_untrusted")
 
         // Taken again: the first declaration goes through, with a card that has not been tapped yet.
         try await backend.setPaused(false)

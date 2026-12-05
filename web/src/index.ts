@@ -5,7 +5,7 @@
 // domain), the clock, the one storage key.
 // The screen (src/ui/) calls startEngine() once when the page opens, then
 // createCardProof() with that engine for each card proof (ADR-0013).
-import { type CardPage, type Config, type FaceList, ServerError, chooseFace, dataOriginFetch, requestCardPage, requestConfig, requestFacePreview, requestFaces, sameOriginFetch } from "./api.ts";
+import { type CardPage, type Config, type FaceList, type PauseReason, ServerError, chooseFace, dataOriginFetch, requestCardPage, requestConfig, requestFacePreview, requestFaces, sameOriginFetch } from "./api.ts";
 import { BASE } from "./base.ts";
 import type { Card } from "./card/card.ts";
 import { startTreeBuilder, treeWorkerCount } from "./crl/parallel.ts";
@@ -98,15 +98,13 @@ export function createCardProof(opts: {
  * screen says so before a card is read, and the counts are told, as a
  * `retry` (step 1 stays, to be pressed again), with the reason the flow
  * would give the same answer (counts.ts, reasonOf).
- * `paused` when card proofs are stopped. The config
- * otherwise, for the card proof to fall back on (createCardProof's
+ * The config, with its pause reason if stopped, for the card proof to fall back on (createCardProof's
  * startConfig); null when there was no answer or none that could be read:
  * the card proof goes on, and the reading asks again.
  */
-export async function askToStart(): Promise<{ turnedAway: Reason } | "paused" | Config | null> {
+export async function askToStart(): Promise<{ turnedAway: Reason } | Config | null> {
   try {
-    const config = await requestConfig(sameOriginFetch, { start: true });
-    return config.paused ? "paused" : config;
+    return await requestConfig(sameOriginFetch, { start: true });
   } catch (e) {
     if (!tooManyOf(e)) return null;
     const { code, status } = e as ServerError;
@@ -115,14 +113,14 @@ export async function askToStart(): Promise<{ turnedAway: Reason } | "paused" | 
 }
 
 /**
- * Whether the maintainer stopped taking card proofs (`config`'s `paused`), for
- * step 1 to say so before a card is read. Null when the server did not
+ * Why the maintainer stopped taking card proofs, for
+ * step 1 to say so before a card is read. Null when open or when the server did not
  * answer or its answer was not read: step 1 then goes on, and step 2 asks
  * again (CardProofFlow.readCard).
  */
-export async function cardProofsPaused(): Promise<boolean | null> {
+export async function cardProofPauseReason(): Promise<PauseReason | null> {
   try {
-    return (await requestConfig(sameOriginFetch)).paused;
+    return (await requestConfig(sameOriginFetch)).pauseReason;
   } catch {
     return null;
   }
@@ -162,7 +160,7 @@ export {
   type Progress,
   tooMany,
 } from "./flow.ts";
-export type { AcceptedKind, CardFace, CardPage, Config, FaceItem, FaceList, PlatformRow } from "./api.ts";
+export type { AcceptedKind, CardFace, CardPage, Config, FaceItem, FaceList, PauseReason, PlatformRow } from "./api.ts";
 export type { Account } from "iamreal-protocol/declaration-code.ts";
 export { CardError, type Card, type CardErrorCode } from "./card/card.ts";
 export { KNOWN_PLATFORMS, SITE_DOMAIN, cardPath, handle, presentationOf } from "./platforms.ts";

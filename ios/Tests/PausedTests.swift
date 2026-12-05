@@ -25,6 +25,7 @@ final class PausedTests: XCTestCase {
     @MainActor
     private final class PausedBackend: Backend {
         var paused: Bool
+        var reason: String? = "maintenance"
         /// The start's config (`?start`) has no answer.
         var startFails = false
         private(set) var configs = 0
@@ -34,7 +35,8 @@ final class PausedTests: XCTestCase {
         func config(start: Bool) async throws -> Data {
             configs += 1
             if start, startFails { throw BackendFailure(code: "network", requestID: nil) }
-            return Data(#"{"paused":\#(paused),"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}]}"#.utf8)
+            let reasonField = reason.map { #""pause_reason":"\#($0)","# } ?? ""
+            return Data(#"{"paused":\#(paused),\#(reasonField)"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}]}"#.utf8)
         }
 
         func crlIndex() async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
@@ -97,6 +99,22 @@ final class PausedTests: XCTestCase {
         XCTAssertEqual(backend.configs, 2)
     }
 
+    func testStepOneShowsTheReasonFromConfig() async throws {
+        let markdown = String(decoding: try Repository.data("design/copy/card-proof.md"), as: UTF8.self)
+        let section = markdown.components(separatedBy: "### 停止收過卡時")[1].components(separatedBy: "### 人太多的時候")[0]
+        let blocks = section.components(separatedBy: "```")
+        let expected = [1, 3, 5].map { blocks[$0].trimmingCharacters(in: .whitespacesAndNewlines) }
+        for (reason, sentence) in zip(["maintenance", "proof_untrusted", "future", nil], expected + [expected[2]]) {
+            let backend = PausedBackend(paused: true)
+            backend.reason = reason
+            let model = model(backend)
+            model.open()
+            try await until("step 1 shows the config's pause reason") { says(model.screen, sentence) }
+            XCTAssertEqual(model.screen.buttons, [])
+            if reason != "maintenance" { XCTAssertFalse(says(model.screen, expected[0])) }
+        }
+    }
+
     func testStoppedAfterTheAppOpenedStepOneSaysSoWhenItOpensAgain() async throws {
         let backend = PausedBackend(paused: false)
         let model = model(backend)
@@ -105,9 +123,10 @@ final class PausedTests: XCTestCase {
         XCTAssertEqual(model.screen.buttons.map(\.action), [.start(.get)])
         // The maintainer stops card proofs; the cardholder presses 取得我的島民證明, whose config (with the mark of a start) says so.
         backend.paused = true
+        backend.reason = "proof_untrusted"
         model.perform(.start(.get))
         await model.work?.value
-        try await until("step 1 says card proofs are stopped") { says(model.screen, copy("before.paused")) }
+        try await until("step 1 shows the proof incident") { says(model.screen, copy("before.paused_proof_untrusted")) }
         XCTAssertEqual(model.screen.buttons, [])
         XCTAssertEqual(backend.configs, 2)
     }

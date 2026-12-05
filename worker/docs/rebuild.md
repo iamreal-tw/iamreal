@@ -4,7 +4,7 @@
 
 **怎麼開始。** 維護者先用設定值 `CARD_PROOFS_PAUSED` 停止收過卡（[停止和恢復收過卡](pause-and-resume.md#停止和恢復收過卡)；只有管理後台的開關停止時，不會開始重建），再把設定值 `REBUILD_PROOF_LOG` 改成一個自己取的名稱（例如 `2026-11-27-1`），做法和改 `CARD_PROOFS_PAUSED` 相同：在儀表板改，存下去就是 Worker 的一個新版本，物件下一次啟動時帶著新的值。
 
-- 物件啟動時看：有名稱、設定值 `CARD_PROOFS_PAUSED` 是 `"true"`、這個名稱它還沒做過，就開始。設定值不是 `"true"` 時不開始，寫一行 `{event: "rebuild_not_begun", reason: "card proofs are not stopped"}`。
+- 物件啟動時，如果有一個還沒做過的名稱，且 `CARD_PROOFS_PAUSED` 是 `"true"` 或 `"proof_untrusted"`，就開始重建。有一個還沒做過的名稱，但設定值允許收過卡時，會寫一行 `{event: "rebuild_not_begun", reason: "card proofs are not stopped"}`。
 - **一個名稱只做一次**，不論結果是換了還是沒換；要再做一次就換一個名稱。物件沒事做幾秒就休眠、被叫醒時重新啟動，所以不能是「設定值在就做」。
 - 名稱會出現在即時輸出和 `GET /api/v1/rebuild` 的回應裡，不要拿不能公開的字當名稱。
 - 和 `CARD_PROOFS_PAUSED` 一樣，下一次部署會把設定檔裡的值（空字串）寫回去；已經做完的那一次不受影響。

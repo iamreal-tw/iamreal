@@ -693,9 +693,9 @@ export class ProofLog extends DurableObject<Env> {
       // `rebuildName`), and only while the maintainer has stopped taking card proofs: begun once the constructor has
       // returned (`bucket` is a subclass's to override). It is the object's start that looks: on Cloudflare a changed
       // setting is a new version of the Worker, and the object starts again with it.
-      const { rebuildName, cardProofsPaused } = this.settings;
+      const { rebuildName, cardProofsPauseReason } = this.settings;
       if (rebuildName !== null && !this.#replaced) {
-        if (cardProofsPaused) ctx.waitUntil(Promise.resolve().then(() => this.beginRebuild(rebuildName)).catch((e: unknown) => logFailure("rebuild_not_begun", e)));
+        if (cardProofsPauseReason !== null) ctx.waitUntil(Promise.resolve().then(() => this.beginRebuild(rebuildName)).catch((e: unknown) => logFailure("rebuild_not_begun", e)));
         else if (rebuildProgress(sql)?.token !== rebuildName) console.log(JSON.stringify({ event: "rebuild_not_begun", reason: "card proofs are not stopped" }));
       }
     }

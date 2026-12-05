@@ -46,10 +46,14 @@ struct BackendFailure: Error, Equatable {
     /// itself could not read one.
     let status: Int
 
-    init(code: String, requestID: String?, status: Int = 0) {
+    /// The pause was explicitly attributed to a proof incident.
+    let proofUntrusted: Bool
+
+    init(code: String, requestID: String?, status: Int = 0, proofUntrusted: Bool = false) {
         self.code = code
         self.requestID = requestID
         self.status = status
+        self.proofUntrusted = proofUntrusted
     }
 
     /// The server turned the request away as too many: rate limited
@@ -191,7 +195,7 @@ struct HTTPBackend: Backend, FeedbackBackend {
             throw BackendFailure(code: "network", requestID: nil)
         }
         guard response.statusCode == 200 else {
-            throw BackendFailure(code: Self.errorCode(data) ?? "http_\(response.statusCode)", requestID: Self.requestID(response), status: response.statusCode)
+            throw Self.failure(data, response: response)
         }
         return data
     }
@@ -225,7 +229,7 @@ struct HTTPBackend: Backend, FeedbackBackend {
             data = Data()
         }
         guard response.statusCode == 201 else {
-            throw BackendFailure(code: Self.errorCode(data) ?? "http_\(response.statusCode)", requestID: Self.requestID(response), status: response.statusCode)
+            throw Self.failure(data, response: response)
         }
         return data
     }
@@ -250,7 +254,7 @@ struct HTTPBackend: Backend, FeedbackBackend {
         request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         let (data, response) = try await send(request)
         guard response.statusCode == 204 else {
-            throw BackendFailure(code: Self.errorCode(data) ?? "http_\(response.statusCode)", requestID: nil, status: response.statusCode)
+            throw BackendFailure(code: Self.errorCode(try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? "http_\(response.statusCode)", requestID: nil, status: response.statusCode)
         }
     }
 
@@ -281,7 +285,7 @@ struct HTTPBackend: Backend, FeedbackBackend {
         }
         let (data, response) = try await send(request)
         guard response.statusCode == status else {
-            throw BackendFailure(code: Self.errorCode(data) ?? "http_\(response.statusCode)", requestID: Self.requestID(response), status: response.statusCode)
+            throw Self.failure(data, response: response)
         }
         return data
     }
@@ -290,7 +294,7 @@ struct HTTPBackend: Backend, FeedbackBackend {
     func get(_ url: URL) async throws -> Data {
         let (data, response) = try await send(URLRequest(url: url))
         guard response.statusCode == 200 else {
-            throw BackendFailure(code: Self.errorCode(data) ?? "http_\(response.statusCode)", requestID: Self.requestID(response), status: response.statusCode)
+            throw Self.failure(data, response: response)
         }
         return data
     }
@@ -330,13 +334,19 @@ struct HTTPBackend: Backend, FeedbackBackend {
 
     /// The `error` of an answer that is not the expected one: a short code
     /// of lowercase letters and `_`, or nothing.
-    private static func errorCode(_ body: Data) -> String? {
-        guard let answer = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
-              let code = answer["error"] as? String,
+    private static func errorCode(_ answer: [String: Any]?) -> String? {
+        guard let code = answer?["error"] as? String,
               (1...40).contains(code.utf8.count),
               code.utf8.allSatisfy({ (97...122).contains($0) || $0 == 95 })
         else { return nil }
         return code
+    }
+
+    private static func failure(_ data: Data, response: HTTPURLResponse) -> BackendFailure {
+        let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let code = errorCode(answer) ?? "http_\(response.statusCode)"
+        let proofUntrusted = code == "paused" && (answer?["pause_reason"] as? String) == "proof_untrusted"
+        return BackendFailure(code: code, requestID: requestID(response), status: response.statusCode, proofUntrusted: proofUntrusted)
     }
 
     /// The server's request ID: hex digits, or nothing is shown.

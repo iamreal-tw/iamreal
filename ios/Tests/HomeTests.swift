@@ -348,7 +348,7 @@ final class HomeTests: XCTestCase {
     // MARK: The screen
 
     private func state(_ today: Day = Day(2026, 11, 18), reminder: HomeReminder = HomeReminder(), paused: Bool = false) -> Screens.HomeState {
-        Screens.HomeState(paused: paused, reminder: reminder, today: today)
+        Screens.HomeState(pauseReason: paused ? .maintenance : nil, reminder: reminder, today: today)
     }
 
     func testWithoutAProofTheHomeScreenIsTheIntroduction() throws {

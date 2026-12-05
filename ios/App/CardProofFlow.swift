@@ -412,7 +412,10 @@ final class CardProofFlow {
               let platforms = try? JSONSerialization.data(withJSONObject: table, options: [.fragmentsAllowed]),
               let paused = Self.paused(config)
         else { throw Stop.server(BackendFailure(code: "malformed_response", requestID: nil)) }
-        if paused { throw Stop.server(BackendFailure(code: "paused", requestID: nil)) }
+        if paused {
+            let proofUntrusted = (body["pause_reason"] as? String) == "proof_untrusted"
+            throw Stop.server(BackendFailure(code: "paused", requestID: nil, proofUntrusted: proofUntrusted))
+        }
         self.platforms = platforms
         knownPlatforms = (try? JSONSerialization.data(withJSONObject: Platform.known.map(\.id))) ?? Data("[]".utf8)
     }

@@ -3347,7 +3347,12 @@ await tryStep("Threads only: 停用 @yui.tw 的島民證明; the next day, the f
 
 const pausedCard = await makeCard({ serial: "0b90567890abcdef1234567890abcdef" });
 /** Card proofs stopped or taken: the Worker's setting, laid over wrangler.jsonc's (`setSettings`). */
-const setPaused = (paused: boolean) => worker.setSettings(paused ? { CARD_PROOFS_PAUSED: "true" } : {});
+const setPaused = (paused: boolean | "proof_untrusted") => worker.setSettings(paused ? { CARD_PROOFS_PAUSED: paused === true ? "true" : paused } : {});
+
+const pauseCopy = readFileSync(new URL("../../../design/copy/card-proof.md", import.meta.url), "utf8")
+  .split("### 停止收過卡時")[1]!
+  .split("### 人太多的時候")[0]!;
+const [, ordinaryPause, , proofIncident] = pauseCopy.split("```").map((block) => block.trim());
 
 await tryStep("card proofs stopped: step 1 says so before a card is read; stopped on the way, under the server's item; resumed, a card proof is made", async () => {
   component.card = pausedCard.spec();
@@ -3357,19 +3362,27 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     const reads = componentCount();
     await open();
     await page.waitFor(`document.querySelector('[data-paused]') || null`, "step 1 says card proofs are stopped", 15_000);
-    check((await page.text("[data-paused]")) === C.before.paused, `step 1, stopped: "${await page.text("[data-paused]")}"`);
+    check((await page.text("[data-paused]")) === ordinaryPause, `step 1, stopped: "${await page.text("[data-paused]")}"`);
     check(!(await buttonTexts()).includes(C.common.next), `step 1, stopped: no 下一步 ${JSON.stringify(await buttonTexts())}`);
     check(componentCount() === reads, "step 1, stopped: nothing asked of the component");
     await screenshot("paused-1-before");
+
+    await setPaused("proof_untrusted");
+    await open();
+    await page.waitFor(`document.querySelector('[data-paused]') || null`, "step 1 says existing proofs may be affected", 15_000);
+    check((await page.text("[data-paused]")) === proofIncident, "step 1 shows the proof incident sentence");
+    check(!(await buttonTexts()).includes(C.common.next) && componentCount() === reads, "proof incident: no 下一步 and no component request");
+    await screenshot("paused-1-before-proof-untrusted");
 
     // Stopped after step 1 said nothing, before 下一步: 下一步 asks config again (the start, #32) and step 1 says so, before a card is read.
     await setPaused(false);
     await open();
     await page.waitFor(`[...document.querySelectorAll('main button')].some((b) => b.textContent === ${JSON.stringify(C.common.next)}) || null`, "step 1 not stopped: 下一步");
     check(!(await page.eval<boolean>(`!!document.querySelector('[data-paused]')`)), "step 1, taken: no sentence of a stop");
-    await setPaused(true);
+    await setPaused("proof_untrusted");
     await page.clickButton(C.common.next);
     await page.waitFor(`document.querySelector('[data-paused]') || null`, "step 1 says card proofs are stopped, after 下一步", 15_000);
+    check((await page.text("[data-paused]")) === proofIncident, "the marked config also shows the proof incident sentence");
     check((await page.eval<string>(`document.querySelector('[data-step]')?.dataset.step`)) === "before" && componentCount() === reads, "下一步 pressed, stopped by then: still step 1, nothing asked of the component");
 
     // Stopped after the start: step 2 asks config again and stops under 連線, before the PIN.
@@ -3378,9 +3391,9 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     await page.waitFor(`[...document.querySelectorAll('main button')].some((b) => b.textContent === ${JSON.stringify(C.common.next)}) || null`, "step 1 not stopped: 下一步");
     await page.clickButton(C.common.next);
     await waitStep("read", "step 2");
-    await setPaused(true);
+    await setPaused("proof_untrusted");
     const r = await readCard();
-    check(!r.done && r.item === "server" && r.why.startsWith(C.stops.paused), `step 2, stopped on the way: under 連線 "${r.why}" (${r.item})`);
+    check(!r.done && r.item === "server" && r.why === C.stops.paused_proof_untrusted, `step 2, stopped on the way: under 連線 "${r.why}" (${r.item})`);
     await checkNoReport("paused");
     check((await buttonTexts()).includes(C.read.read_again), `step 2, stopped: 再讀一次卡片, as every stop of step 2 ${JSON.stringify(await buttonTexts())}`);
     check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), "step 2, stopped: no PIN field");
@@ -3398,12 +3411,13 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     check(early.answered() === 1, "the reading asked for a challenge, and was turned away");
     await typeRows({ [THREADS]: "pia" });
     await waitConfirm();
-    await setPaused(true);
+    await setPaused("proof_untrusted");
     const signs = componentCount("MakeSignature");
     const records = await recordCount();
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
-    check(!d.done && d.item === "server" && d.message.startsWith(C.stops.paused), `step 5, stopped: under 連線 "${d.message}" (${d.item})`);
+    check(!d.done && d.item === "server" && d.message.startsWith(C.stops.paused_proof_untrusted), `step 5, stopped: under 連線 "${d.message}" (${d.item})`);
+    check(!d.message.includes(C.stops.paused), "step 5 omits the invitation to come back later");
     await checkNoReport("paused");
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([A.restart]), `step 5, stopped: 回到開頭 only ${JSON.stringify(await buttonTexts())}`);
     check(refused("paused") && componentCount("MakeSignature") === signs && (await recordCount()) === records, "step 5, stopped: the server answered paused; no second signature, nothing recorded");

@@ -33,6 +33,7 @@
 // the AI's.
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
+import { isPauseReason } from "../settings.ts";
 import { thumbnailOf } from "../face-copies.ts";
 import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, facePageCopyKey, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
@@ -188,7 +189,9 @@ async function turnSwitch(asked: Asked, turn: Turn): Promise<Response> {
   if (form === null) return notForm(asked, back);
   const reason = form.get("reason") ?? "";
   if (!isReason(reason)) return problem(asked, 400, reason.trim() === "" ? "要寫理由。" : `理由最多 ${REASON_MOST} 字。`, back);
-  const turned = await cardProofsSwitchOf(env).turn(turn, reason);
+  const pauseReason = turn === "pause" ? (form.get("pause_reason") ?? "maintenance") : "maintenance";
+  if (!isPauseReason(pauseReason)) return problem(asked, 400, "選一種停止原因。", back);
+  const turned = await cardProofsSwitchOf(env).turn(turn, reason, pauseReason);
   if (turned === "not_written") return problem(asked, 503, "公開檔寫不進去，開關沒有改。請再試一次。", back);
   if (turned === "unchanged") return problem(asked, 409, turn === "pause" ? "管理後台的開關已經是停止。" : "管理後台的開關已經是照常收過卡。", back);
   return seeOther(back);

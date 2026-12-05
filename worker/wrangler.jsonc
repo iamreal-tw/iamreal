@@ -147,7 +147,7 @@
         "CARD_PROOFS_PAUSED": "false",
         // The name of a rebuild from the proof log the maintainer asks for, or "" for none (ADR-0033;
         // README.md, "從證明紀錄重建"). A name of the maintainer's own (1 to 40 of A-Za-z0-9._-); the proof
-        // log's object makes one rebuild for each name, and only while CARD_PROOFS_PAUSED is "true".
+        // log's object makes one rebuild for each name, and only while CARD_PROOFS_PAUSED is "true" or "proof_untrusted".
         // Changed on Cloudflare's dashboard, like the one above, and written over by the next deploy.
         "REBUILD_PROOF_LOG": "",
         // The date the test log was last cleared on, YYYY-MM-DD: every page says it beside the mark

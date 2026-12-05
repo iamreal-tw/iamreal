@@ -50,7 +50,7 @@
 // formats from the server's table (the engine's CardStatus); each
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
-import { type CardFace, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, FlowStop, NewDay, type Progress, type Prover, type Stop, askToStart, cardFaces, cardProofsPaused, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { type CardFace, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type Stop, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
@@ -355,7 +355,7 @@ export function startApp(o: AppOptions): void {
     const message = messageArea();
     const faq = (q: string, ...answers: (string | Node)[]): HTMLElement =>
       el("details", {}, el("summary", {}, q), ...answers.map((a) => el("p", {}, a)));
-    const pausedLine = (): HTMLElement => el("p", { class: "stop", attrs: { role: "status", "data-paused": "" } }, c.paused);
+    const pauseLines: Record<PauseReason, string> = { maintenance: c.paused, proof_untrusted: c.paused_proof_untrusted, unknown: c.paused_unknown };
     // Too many people now (card-proof.md, step 1, the section on too many people): above common.next, which stays to be pressed again.
     const busyLine = el("p", { class: "stop", attrs: { role: "status", "data-busy": "" } }, c.busy);
     // The start of a card proof: `config` asked with its mark, the one request counted against the site-wide
@@ -371,7 +371,7 @@ export function startApp(o: AppOptions): void {
           pageCounts().retry(answer.turnedAway);
           return void next.before(busyLine);
         }
-        if (answer === "paused") return void paused();
+        if (answer?.pauseReason) return void paused(answer.pauseReason);
         startConfig = answer;
         read();
       });
@@ -382,9 +382,12 @@ export function startApp(o: AppOptions): void {
     // The maintainer stopped taking card proofs: said here, before a card is read, in place of common.next
     // (card-proof.md, step 1). No answer: common.next stays, and step 2 asks again.
     // common.back stays, under the sentence.
-    const paused = (): void => next.replaceWith(pausedLine(), ...(back ? [actions(back)] : []));
-    cardProofsPaused().then((isPaused) => {
-      if (isPaused === true && next.isConnected) paused();
+    const paused = (reason: PauseReason): void => {
+      const line = el("p", { class: "stop", attrs: { role: "status", "data-paused": "" } }, pauseLines[reason]);
+      next.replaceWith(line, ...(back ? [actions(back)] : []));
+    };
+    cardProofPauseReason().then((reason) => {
+      if (reason !== null && next.isConnected && !start.disabled) paused(reason);
     });
     show(
       1,

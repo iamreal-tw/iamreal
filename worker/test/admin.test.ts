@@ -343,7 +343,7 @@ describe("the overview", () => {
     assert.equal(boxes(body)[3], "收過卡 停止 從設定值 CARD_PROOFS_PAUSED 停止的，沒有記理由。");
     assert.ok(stopped(body));
     await worker.setSettings({ CARD_PROOFS_PAUSED: "yes" });
-    assert.equal(boxes(await overview())[3], "收過卡 停止 設定值 CARD_PROOFS_PAUSED 不是 true 也不是 false，介面都回 500。");
+    assert.equal(boxes(await overview())[3], "收過卡 停止 設定值 CARD_PROOFS_PAUSED 無效，介面都回 500。");
   });
 
   test("the table has the feedback that is new, then the pending, the newest of each first, and none of the rest", async () => {
