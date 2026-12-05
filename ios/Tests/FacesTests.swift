@@ -732,8 +732,7 @@ final class FacesTests: XCTestCase {
         }
     }
 
-    /// Refused as expired before its moment by the phone's clock (a political face is chosen within 30 minutes; a slow
-    /// clock): this page goes by the update, the permit stays for another face another time.
+    /// Refused as expired before its moment by the phone's clock: this page goes by the update, and the permit stays.
     func testAKeptPermitRefusedAsExpiredBeforeItsMomentIsNotDeleted() async throws {
         let faces = Faces()
         faces.chooseFails = BackendFailure(code: "permit_expired", requestID: nil)

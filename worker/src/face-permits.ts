@@ -52,14 +52,6 @@ import { RECENT_DAYS } from "./views.ts";
 /** How long an unsigned permit can be used: 30 minutes. */
 export const FACE_PERMIT_LIFETIME_MS = 30 * 60 * 1000;
 
-/**
- * How long after it was issued a signed permit chooses a political face
- * (#900, 定了的, 3): as long as an unsigned permit lasts, so that such a
- * face is chosen with the card there, as every face was before permits
- * were signed.
- */
-export const POLITICAL_FACE_PERMIT_AGE_MS = FACE_PERMIT_LIFETIME_MS;
-
 /** The name of the secret that holds the key. */
 export const FACE_PERMIT_KEY_SETTING = "FACE_PERMIT_KEY";
 

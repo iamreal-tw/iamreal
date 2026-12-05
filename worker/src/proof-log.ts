@@ -50,7 +50,7 @@ import { scopeOf } from "iamreal-protocol/scope.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
-import { type FacePermit, POLITICAL_FACE_PERMIT_AGE_MS, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
+import { type FacePermit, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
 import { dropRetiredTables } from "./retired-tables.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
@@ -1150,11 +1150,9 @@ export class ProofLog extends DurableObject<Env> {
    * Chooses the face `face` with a permit a card's last card proof gave
    * (docs/api/card-proof.md, `card-face`): from then on the card is drawn
    * with it (`pageFace`). `card` is the card the request names, or null when
-   * it names none, which only a signed permit allows. `inList` is the face
-   * as the list has it now (faces.ts, `inList`), which the Worker asked:
-   * whether it is a political one, or null when it is not listed. The permit stays: the
-   * card can choose again while the permit is taken. Nothing of the proof
-   * log changes.
+   * it names none, which only a signed permit allows. `inList` says whether
+   * the face is listed. The card can choose again while the permit is
+   * accepted. Nothing of the proof log changes.
    *
    * With the key (face-permits.ts) only a signed permit is taken, and the
    * card is the one of the record the permit names. In order:
@@ -1166,8 +1164,7 @@ export class ProofLog extends DurableObject<Env> {
    * `permit_unknown` and nothing else. Then `permit_expired` when its moment
    * has come; `permit_unknown` when the card's last record is no longer
    * that one, having changed while the HMAC was computed;
-   * `permit_expired` for a political face when the permit was issued
-   * POLITICAL_FACE_PERMIT_AGE_MS ago or more; `face_unknown` for a face not
+   * `face_unknown` for a face not
    * listed.
    *
    * Without the key only an unsigned permit is taken, of a request that
@@ -1176,12 +1173,10 @@ export class ProofLog extends DurableObject<Env> {
    * `permit_expired`, whether or not its row was deleted (and whether or not
    * this object gave it); one this object does not have, `permit_unknown`;
    * one of another card, `permit_card`; a face not listed,
-   * `face_unknown`. Such a permit is never older than a political face
-   * allows.
+   * `face_unknown`.
    */
-  async chooseFace(card: CardNamed | null, permit: string, face: string, inList: { readonly political: boolean } | null): Promise<FaceChoice> {
+  async chooseFace(card: CardNamed | null, permit: string, face: string, inList: boolean): Promise<FaceChoice> {
     this.#checkTables();
-    const politicalFace = inList?.political === true;
     const sql = this.ctx.storage.sql;
     const key = this.#facePermitKey;
     let chooses: CardNamed;
@@ -1203,7 +1198,6 @@ export class ProofLog extends DurableObject<Env> {
       const still = lastRecord();
       if (still === undefined || still.scope_string !== record.scope_string || still.scoped_id !== record.scoped_id || still.record_hash !== record.record_hash) return { chosen: false, why: "permit_unknown" };
       if (readCard(sql, this.settings.platforms, record.scope_string, record.scoped_id)?.lastSeq !== signed.seq) return { chosen: false, why: "permit_unknown" };
-      if (politicalFace && nowMs >= signed.issued * 1000 + POLITICAL_FACE_PERMIT_AGE_MS) return { chosen: false, why: "permit_expired" };
       chooses = { scopeString: record.scope_string, scopedId: record.scoped_id };
     } else {
       const expiresMs = facePermitExpiresMs(permit);
@@ -1217,7 +1211,7 @@ export class ProofLog extends DurableObject<Env> {
       if (row.scope_string !== card.scopeString || row.scoped_id !== card.scopedId) return { chosen: false, why: "permit_card" };
       chooses = card;
     }
-    if (inList === null) return { chosen: false, why: "face_unknown" };
+    if (!inList) return { chosen: false, why: "face_unknown" };
     this.#checkViews();
     sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", chooses.scopeString, chooses.scopedId, face);
     return { chosen: true, page: this.#cardsOfShortId(shortId(chooses.scopedId)) };

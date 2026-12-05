@@ -13,7 +13,6 @@ import { minuteOf, page } from "./pages.ts";
 /** Why a work was not approved or returned, as its page says it. */
 export const REVIEW_WORK_PROBLEMS = {
   subjects: "請勾選至少一個分類。",
-  political: "請選擇是不是政治類。",
   code: `代號的格式不對：只能用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元，開頭和結尾不能是連字號，代號也不能是 island。`,
   reason: `請填寫退回的理由，最多 ${REASON_MOST} 個字。`,
 } as const;
@@ -28,7 +27,6 @@ const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "unli
   ink: "字的顏色",
   shade: "漸層",
   licence: "授權",
-  political: "是不是政治類",
   designer: "設計師編號",
   series: "系列",
   official_only: "分類",
@@ -52,7 +50,6 @@ export function refusedSays(why: StudioRefusal): string {
 /** What the forms of a work hold, to show again when something is wrong. */
 export interface ReviewTyped {
   readonly subjects: readonly Subject[];
-  readonly political: "yes" | "no" | null;
   readonly code: string;
   readonly reason: string;
 }
@@ -88,10 +85,9 @@ ${approved.map((w) => html`<li>
 }
 
 /** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
-export function reviewWorkPage(host: string, found: InReview, problem: ReviewWorkProblem | { readonly refused: StudioRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, political: null, code: "", reason: "" }): string {
+export function reviewWorkPage(host: string, found: InReview, problem: ReviewWorkProblem | { readonly refused: StudioRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }): string {
   const { work } = found;
   const at = `/admin/works/${work.id}`;
-  const political = (value: "yes" | "no", says: string): Html => html`<label class="check"><input type="radio" name="political" value="${value}" required${new Html(typed.political === value ? " checked" : "")}> ${says}</label>`;
   const seen = html`<input type="hidden" name="revision" value="${work.revision}">`;
   return page(
     host,
@@ -125,11 +121,6 @@ ${seen}
 <legend>分類</legend>
 <p class="note">設計師選的分類已經勾選，可以修改。</p>
 ${subjectBoxes(typed.subjects)}
-</fieldset>
-<fieldset>
-<legend>是不是政治類</legend>
-${political("no", "不是")}
-${political("yes", "是")}
 </fieldset>
 <label for="code">代號</label>
 <input id="code" name="code" type="text" autocomplete="off" value="${typed.code}" aria-describedby="code-note">
