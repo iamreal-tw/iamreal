@@ -55,9 +55,9 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 合併到 `main` 會部署測試網站，推版本標籤會部署正式網站；部署的工作拿著部署的權杖（ADR-0029）。維護者手動觸發的工作流程把 app 建置、簽章，傳到商店的測試軌道（ADR-0036）。所以 PR 動到下面任何一項，要逐行看，PR 的說明寫出改了什麼、為什麼。
 
-第一級，維護者自己看過才合併：
+第一級，拿著部署、上傳金鑰的工作會執行到的東西，維護者自己看過才合併：
 
-- `.github/workflows/` 裡第二級沒有列的任何檔案：部署、上傳、每天獨立驗證、重跑 iOS 檢查的工作流程（`deploy-*.yml`、`upload-*.yml`、`reverify.yml`、`rerun-ios.yml`）
+- `.github/workflows/` 裡第二級沒有列的任何檔案：部署、上傳、每天獨立驗證、重跑 iOS 檢查的工作流程（`deploy-*.yml`、`upload-*.yml`、`reverify.yml`、`rerun-ios.yml`；後兩個拿不到金鑰，也在這一級）
 - 這些工作流程呼叫的任何腳本，不論在哪個目錄；檢查也用的 `gradle-retry.sh` 在內
 - 檢查部署建置的程式：`worker/scripts/`、`studio/scripts/` 的 `deploy-build-checks.ts`
 - wrangler 的設定檔裡註解以外的部分，特別是 `build.command`：部署時會執行它（[custom builds](https://developers.cloudflare.com/workers/wrangler/custom-builds/)）
@@ -67,9 +67,9 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 - 新增的套件、lockfile 裡的變動：解析到的網址和雜湊要對得上公開的套件庫
 - 安裝套件和 wrangler 啟動時會讀的檔：`.npmrc`、`.pnpmfile.cjs`（或 `.mjs`、`.js`）、`pnpm-workspace.yaml`、`worker/`、`studio/` 底下的 `.env*`
 
-第二級，維護者指定的審查者逐行看過、`/code-review` 找到的問題修完、檢查全過就可以合併：
+第二級，拿不到部署、上傳金鑰的工作流程和它們呼叫的腳本，維護者指定的審查者逐行看過、`/code-review` 找到的問題修完、檢查全過就可以合併：
 
-- 只在 PR 和 `main` 上跑檢查的工作流程和腳本：`checks*.yml`、`android-flow.*`、`android-emulator.sh`、`cache.yml`、`changed-paths.sh`、`pr-description.yml`、`watch-test.yml`
+- `checks*.yml`、`android-flow.*`、`android-emulator.sh`、`cache.yml`、`changed-paths.sh`、`pr-description.yml`、`watch-test.yml`。它們的權杖只能讀；`checks-browser.yml`、`checks-ios.yml` 另外能在 PR 留言
 - wrangler 的設定檔裡的註解
 
 兩級的工作流程都照這兩條：
@@ -98,7 +98,7 @@ PR 的說明要寫出它關的票（`Closes #N`、`Fixes #N`、`Resolves #N`）�
 PR 的說明照 `/pr` 的格式。完成是這三件：
 
 1. PR 上出現的每一項檢查都通過。哪個路徑跑哪個檢查寫在工作流程裡；本機的指令在各目錄 `README.md` 講怎麼單獨執行、建置的那一節
-2. CI 不跑、要自己做的只有兩件：動到過卡核心時，跑 iOS 的完整過卡流程（`ios/docs/build-and-test.md`「用假卡片過卡」）；動到 Android app 的畫面時，拍改到的那幾張截圖，放在 PR 的說明裡（GitHub Actions 不拍它們，`design/screens/README.md`「重拍」）
+2. CI 不跑、要自己做的只有兩件：動到過卡核心時，跑 iOS 的完整過卡流程（`ios/docs/build-and-test.md`「用假卡片過卡」）；動到 Android app 的畫面時，拍改到的那幾張截圖，放在 PR 的說明裡（GitHub Actions 不拍它們，`design/screens/README.md`「重拍」）。上線起改紀錄規則要附的逐筆比較另外算，見「規則和算法只有一份」
 3. 「Evidence」寫檢查的連結和前一項的結果
 
 過卡核心是讀卡、PIN、算證明、送出的程式：
