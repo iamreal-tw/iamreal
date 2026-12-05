@@ -26,7 +26,7 @@
 # its yarn.lock says, running no install script, with the yarn 1.22.22 its
 # package.json names (corepack checks that yarn's hash).
 #
-# A workflow skipped by `paths` reports no check (.github/README.md).
+# A workflow skipped by `paths` reports no check (.github/docs/README.md).
 name: checks-circuits
 
 on:
@@ -57,7 +57,7 @@ permissions:
   contents: read
 
 # No cache is restored or saved, by any step (GitHub's "Workflow syntax",
-# cache-mode; .github/README.md).
+# cache-mode; .github/docs/README.md).
 cache-mode: none
 
 # Its own group: see checks-browser.yml.

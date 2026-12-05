@@ -2,7 +2,7 @@
 # (ADR-0025; the test proof log too, ADR-0028): every day after the proof
 # log is published at the change of day in Taiwan, and by hand. Each run
 # starts from record 1: there is no progress file, and no cache.
-# .github/README.md has what the maintainer does when it does not pass;
+# .github/docs/README.md has what the maintainer does when it does not pass;
 # worker/test/workflows.ts holds this file's jobs, exactly, and
 # worker/test/workflows.test.ts checks this file against them.
 #
@@ -39,7 +39,7 @@ permissions:
   contents: read
 
 # No cache is restored or saved, by any step (GitHub's "Workflow syntax",
-# cache-mode; .github/README.md).
+# cache-mode; .github/docs/README.md).
 cache-mode: none
 
 # One run at a time; a running one is not stopped halfway.

@@ -1,6 +1,6 @@
 # Runs the iOS check of a pull request again, once, when GitHub had no macOS
 # machine for it: such a job is cancelled after about 15 minutes, before any
-# step (#869; .github/README.md). rerun-ios.sh says what is run again and what
+# step (#869; .github/docs/README.md). rerun-ios.sh says what is run again and what
 # is not.
 #
 # This is the one workflow whose GITHUB_TOKEN can write to Actions: the API of
@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 # No cache is restored or saved, by any step (GitHub's "Workflow syntax",
-# cache-mode; .github/README.md).
+# cache-mode; .github/docs/README.md).
 cache-mode: none
 
 jobs:
