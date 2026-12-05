@@ -631,6 +631,17 @@ interface WorkerAnswer {
 const IDLE_MS = 1000;
 
 /**
+ * A whole turn of the event loop (the second wait ends after a poll). A test may hold the loop for longer than workerd
+ * keeps an idle connection, as one that runs another program and waits for it does; the timers that close idle
+ * connections and the closes workerd sent are then all still waiting, and a request made right away goes out on a
+ * connection workerd has closed: "fetch failed" (issues #809, #1088). After the turn they have run.
+ */
+async function loopTurn(): Promise<void> {
+  await setImmediate();
+  await setImmediate();
+}
+
+/**
  * The connections to the Worker at `entry`. One is used again only when it was idle for less than `IDLE_MS` by the clock
  * when the next request is made: a timer, as in miniflare's pool, runs late when a test holds the event loop, and the
  * request then goes out on a connection workerd has closed (issue #809). Not a new one for every request: each leaves a
@@ -663,10 +674,8 @@ class Connections extends Agent {
 
   /** One request and its answer. */
   async roundTrip(method: string, path: string, headers: Record<string, string>, body: Buffer | undefined, signal: AbortSignal | undefined): Promise<WorkerAnswer> {
-    // A whole turn of the event loop (the second one comes after a poll), so that a close that arrived while a test held
-    // the loop is seen before a connection is chosen.
-    await setImmediate();
-    await setImmediate();
+    // So that a close that arrived while a test held the loop is seen before a connection is chosen.
+    await loopTurn();
     this.#closeIdle();
     return new Promise((resolve, reject) => {
       const req = httpRequest(this.#entry, { method, path, headers, agent: this, ...(signal !== undefined && { signal }) }, (res) => {
@@ -793,6 +802,20 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     throw e;
   }
   const worker = server.getWorker<{ DATA: Bucket; CONNECTION_LOG: Bucket }>();
+  /**
+   * The Worker's bindings, its `scheduled` and its objects are reached through miniflare's proxy, on kept-alive connections
+   * from miniflare's pool, which closes one that was idle for a second, by a timer. Every call from a test on `worker`
+   * starts here, after `loopTurn`: the timer has then run, however long the test held the event loop (issue #1088). The
+   * other requests on that pool, `alongside` and `untilWriteWaits`, and `restart`, wait for the turn themselves.
+   */
+  const viaProxy = async (): Promise<typeof worker> => {
+    await loopTurn();
+    return worker;
+  };
+  const bindings = async () => (await viaProxy()).getEnv();
+  const evict = async (name: string): Promise<void> => {
+    await (await viaProxy()).evictDurableObject("PROOF_LOG" as never, { name });
+  };
   const connections = new Connections(url);
   /** A request to the Worker (`toWorker`): the harness's own to `/__test/…`, and those of `fetch` below, which also keeps the challenges it is given. */
   const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(connections, url, input, init);
@@ -841,7 +864,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       await setSettings(next);
       for (const name of [...replaced]) {
         try {
-          await worker.evictDurableObject("PROOF_LOG" as never, { name });
+          await evict(name);
         } catch (e) {
           if (!(e instanceof Error && e.message.includes("not currently running"))) throw e;
         }
@@ -856,9 +879,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     url,
     moica,
     fetch,
-    runSchedule: () => worker.scheduled({ cron: HOURLY, scheduledTime: new Date() }),
+    runSchedule: async () => (await viaProxy()).scheduled({ cron: HOURLY, scheduledTime: new Date() }),
     async files(prefix = "") {
-      const { DATA } = await worker.getEnv();
+      const { DATA } = await bindings();
       const keys: string[] = [];
       for (let cursor: string | undefined; ; ) {
         const page = await DATA.list({ prefix, ...(cursor !== undefined && { cursor }) });
@@ -905,13 +928,13 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       return ((await res.json()) as { verified: boolean }).verified;
     },
     async putFile(key, bytes, cacheControl, contentType) {
-      await (await worker.getEnv()).DATA.put(key, bytes, { httpMetadata: { ...(cacheControl !== undefined && { cacheControl }), ...(contentType !== undefined && { contentType }) } });
+      await (await bindings()).DATA.put(key, bytes, { httpMetadata: { ...(cacheControl !== undefined && { cacheControl }), ...(contentType !== undefined && { contentType }) } });
     },
     async deleteFile(key) {
-      await (await worker.getEnv()).DATA.delete(key);
+      await (await bindings()).DATA.delete(key);
     },
     async connectionLog() {
-      const { CONNECTION_LOG } = await worker.getEnv();
+      const { CONNECTION_LOG } = await bindings();
       const keys: string[] = [];
       for (let cursor: string | undefined; ; ) {
         const page = await CONNECTION_LOG.list({ ...(cursor !== undefined && { cursor }) });
@@ -981,7 +1004,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         },
       };
     })(),
-    alongside: (name) => async (input, init) => (await server.getWorker(name).fetch(input, { redirect: "manual", ...init } as never)) as unknown as Response,
+    alongside: (name) => async (input, init) => {
+      await loopTurn();
+      return (await server.getWorker(name).fetch(input, { redirect: "manual", ...init } as never)) as unknown as Response;
+    },
     async setAccessCerts(certs) {
       const res = await send("/__test/access-certs", { method: "PUT", body: JSON.stringify(certs) });
       if (res.status !== 204) throw new Error(`setting the Access certs: HTTP ${res.status}`);
@@ -992,13 +1018,13 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       return (await res.json()) as string[];
     },
     async putInConnectionLogBucket(key, text) {
-      await (await worker.getEnv()).CONNECTION_LOG.put(key, text);
+      await (await bindings()).CONNECTION_LOG.put(key, text);
     },
     async deleteInConnectionLogBucket(key) {
-      await (await worker.getEnv()).CONNECTION_LOG.delete(key);
+      await (await bindings()).CONNECTION_LOG.delete(key);
     },
     async emptyConnectionLog() {
-      const { CONNECTION_LOG } = await worker.getEnv();
+      const { CONNECTION_LOG } = await bindings();
       for (;;) {
         const page = await CONNECTION_LOG.list();
         if (page.objects.length === 0) return;
@@ -1036,10 +1062,11 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       return (await res.json()) as NewestCrls;
     },
     async restart() {
+      await loopTurn();
       await server.update((current) => ({ ...current }));
     },
     clearedProofLog: (name) => ({
-      restart: () => worker.evictDurableObject("PROOF_LOG" as never, { name }),
+      restart: () => evict(name),
       runAlarm: () => runAlarmOf(name),
       async hasAlarm() {
         const res = await send(`/__test/proof-log/alarm?object=${encodeURIComponent(name)}`);
@@ -1048,7 +1075,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       },
     }),
     proofLog: {
-      restart: () => worker.evictDurableObject("PROOF_LOG" as never, proofLogObject()),
+      restart: () => evict(proofLogObject().name),
       async dropNewestCrls() {
         const res = await send("/__test/proof-log/drop-newest-crls", { method: "POST" });
         if (res.status !== 204) throw new Error(`dropping the table of the newest CRLs: HTTP ${res.status}`);
@@ -1209,6 +1236,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         if (res.status !== 204) throw new Error(`setting the bucket's fault: HTTP ${res.status}`);
       },
       async untilWriteWaits() {
+        await loopTurn();
         for (const until = Date.now() + 20_000; Date.now() < until; await new Promise((resolve) => setTimeout(resolve, 20))) {
           const res = await server.fetch("/__test/proof-log/bucket-fault");
           if (((await res.json()) as { waits: boolean }).waits) return;
