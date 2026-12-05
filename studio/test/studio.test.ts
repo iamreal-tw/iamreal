@@ -11,9 +11,9 @@ import { STUDIO_ROUTES } from "../src/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /signup", "POST /signup", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/thumbnail.png", "GET /studio.css"];
+const ROUTES = ["GET /", "GET /signup", "POST /signup", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/thumbnail.png", "GET /studio.css"];
 /** The routes that change something. */
-const CHANGING = ["POST /signup", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit"];
+const CHANGING = ["POST /signup", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/withdraw"];
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const COOKIE = "__Host-studio-session";

@@ -223,8 +223,11 @@ try {
   const face = (code: string, name: string, ink: string) => ({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: true, licence: "repository", political: false, designer: "official", series: null });
   check((await worker.faces.setCategory("first", "第一類", 1, [])) === "done", "the category first");
   check((await worker.faces.setCategory("second", "第二類", 2, [])) === "done", "the category second");
+  // Use older faces so that swiping once from the first tab reaches the first maintainer category.
+  await worker.setClock(new Date(start.getTime() - 31 * 24 * 60 * 60 * 1_000));
   check((await worker.faces.list(face("test-dark", "測試卡面甲", "light"), ["first"], await darkPicture())).listed, "the face test-dark listed");
   check((await worker.faces.list(face("test-light", "測試卡面乙", "dark"), ["second"], await lightPicture())).listed, "the face test-light listed");
+  await worker.setClock(start);
   check((await worker.faces.setRow(["test-dark", "test-light"])) === "done", "the row under 你的島民證明");
 
   // 4. What the tests read ---------------------------------------------------------

@@ -18,7 +18,7 @@
 // `screensComment`). It is a whitelist: the files are read by
 // a reader of a small part of YAML (below) and anything outside that part
 // is a problem, and the deploy workflow's two jobs, the device-core and
-// android jobs of checks.yml, the jobs of cache.yml, the jobs of
+// android jobs of checks.yml and the two of its typescript check, the jobs of cache.yml, the jobs of
 // upload-android.yml and of upload-android-test.yml, the jobs of
 // upload-ios.yml and of upload-ios-test.yml (the production app's with a
 // first job that lets only a tested commit be built; only the upload job in the
@@ -1597,8 +1597,9 @@ export const SECRET_LINES: readonly string[] = [
 
 /**
  * The checks the ruleset of main requires before a pull request is merged,
- * and that the merge queue waits for (#180): checks.yml's jobs, exactly,
- * none with a `name`. Required checks are matched by job name ("make sure
+ * and that the merge queue waits for (#180): checks.yml's jobs, exactly
+ * (with the changes job and the parts of the typescript check, which main
+ * does not require: TYPESCRIPT_JOBS), none with a `name`. Required checks are matched by job name ("make sure
  * that job names are unique across all workflows. Using the same job name in
  * multiple workflows can cause ambiguous status check results",
  * https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches),
@@ -1884,10 +1885,14 @@ export function jobRuns(expression: string, state: IfState): boolean {
  *   the page quoted above, which says to "Use always() with needs for
  *   required checks that depend on other jobs");
  * - it runs when the changes job's output for it is `true`.
+ *
+ * `name` is the check whose output the `if` reads, and `needs` what the job
+ * waits for: the changes job alone, but for the typescript check, which
+ * also waits for its parts (TYPESCRIPT_JOBS).
  */
-export function requiredCheckProblems(name: string, job: YamlMap): string[] {
+export function requiredCheckProblems(name: string, job: YamlMap, needs: Yaml = CHANGES_JOB): string[] {
   const problems: string[] = [];
-  if (job.needs !== CHANGES_JOB) problems.push(`does not need the ${CHANGES_JOB} job, and only it`);
+  if (!same(job.needs, needs)) problems.push(`does not need ${[needs].flat().join(" and ")}, and nothing else`);
   if (!Array.isArray(job.steps) || !same(job.steps[0], CHANGES_SUCCEEDED_STEP)) problems.push(`the first step is not the one that fails unless the ${CHANGES_JOB} job succeeded`);
   if (typeof job.if !== "string") return [...problems, "no if"];
   const others = REQUIRED_CHECKS.filter((c) => c !== name);
@@ -1909,6 +1914,73 @@ export function requiredCheckProblems(name: string, job: YamlMap): string[] {
   }
   return [...problems, ...skipped];
 }
+
+/** The `if` of a required check of checks.yml, and of the parts of the typescript check: what `requiredCheckProblems` asks for. */
+export const requiredCheckIf = (check: string): string => `always() && (needs.${CHANGES_JOB}.result != 'success' || github.event_name != 'pull_request' || needs.${CHANGES_JOB}.outputs.${check} == 'true')`;
+
+/**
+ * The typescript check in parts (#1070). worker/'s tests took twelve of the
+ * job's fifteen minutes, so they are split among the parts, each on a
+ * machine of its own at the same time: part i of n runs
+ * `node --test --test-shard=i/n` on the same list of test files, which gives
+ * it the files whose place in the sorted list is i - 1 modulo n, so that
+ * every file is run by exactly one part ("--test-shard: Test suite shard to
+ * execute in a format of <index>/<total>",
+ * https://nodejs.org/docs/latest-v22.x/api/cli.html#--test-shard;
+ * test/workflows.test.ts runs the command on files it makes, for every
+ * part). The command is WORKER_TEST, the `test` script of
+ * worker/package.json, with that one flag more.
+ *
+ * TYPESCRIPT_PARTS: for each part, the other checks it runs before its share
+ * of worker/'s tests, as `<package>:<script>`; its length is the number of
+ * parts. Together they are the typecheck and the tests of the four
+ * packages, each once, without worker/'s tests. Three parts, and no part
+ * for the other checks alone: GitHub runs twenty jobs of the organization
+ * at a time (.github/README.md), and three is the fewest whose slowest
+ * part ends before the android check does; the longest of the other checks
+ * (studio/'s tests) goes with the lightest share of worker/'s.
+ *
+ * typescript-parts has the `if` and the first step of a required check, so
+ * that it runs, and is skipped, exactly when the typescript check is.
+ * typescript is the check main requires: it waits for the parts and fails
+ * unless they passed. A part that failed, was cancelled or was skipped
+ * leaves the parts' result other than success.
+ */
+export const TYPESCRIPT_JOB = "typescript";
+export const TYPESCRIPT_PARTS_JOB = "typescript-parts";
+export const WORKER_TEST = "node --experimental-strip-types --test test/*.test.ts";
+export const WORKER_TEST_SHARD = WORKER_TEST.replace(" --test ", ' --test --test-shard="$SHARD" ');
+export const TYPESCRIPT_PARTS: readonly (readonly string[])[] = [
+  ["studio:typecheck", "studio:test"],
+  ["web:typecheck", "web:test"],
+  ["protocol:typecheck", "protocol:test", "worker:typecheck"],
+];
+export const TYPESCRIPT_JOBS: Readonly<Record<string, YamlMap>> = {
+  [TYPESCRIPT_PARTS_JOB]: {
+    needs: CHANGES_JOB,
+    if: requiredCheckIf(TYPESCRIPT_JOB),
+    strategy: { "fail-fast": "false", matrix: { include: TYPESCRIPT_PARTS.map((checks, i) => ({ shard: `${i + 1}/${TYPESCRIPT_PARTS.length}`, checks: checks.join(" ") })) } },
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "30",
+    steps: [
+      CHANGES_SUCCEEDED_STEP,
+      step("actions/checkout"),
+      // test/compare.test.ts runs the Go verifier's tests and the native bb; without Go and IAMREAL_BB it is skipped.
+      step("actions/setup-go"),
+      ...PNPM_STEPS,
+      { name: "bb is the one of bb.js 6.0.0", run: CHECK_BB },
+      { name: "The other checks of this part, one after the other", env: { CHECKS: "${{ matrix.checks }}" }, run: 'for check in $CHECKS; do pnpm --dir "${check%%:*}" run "${check#*:}" || exit 1; done' },
+      { name: "worker/ test, this part's share of the test files", "working-directory": "worker", env: { SHARD: "${{ matrix.shard }}" }, run: WORKER_TEST_SHARD },
+    ],
+  },
+  [TYPESCRIPT_JOB]: {
+    needs: [CHANGES_JOB, TYPESCRIPT_PARTS_JOB],
+    if: requiredCheckIf(TYPESCRIPT_JOB),
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "5",
+    steps: [CHANGES_SUCCEEDED_STEP, { name: "Every part passed", env: { RESULT: `\${{ needs.${TYPESCRIPT_PARTS_JOB}.result }}` }, run: 'echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]' }],
+  },
+};
 
 /**
  * The four workflows of a pull request's checks: each one's trigger, its
@@ -2346,7 +2418,8 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       continue;
     }
     const required = rules.requiredChecks;
-    if (required !== undefined && !same(Object.keys(doc.jobs).sort(), [...required, CHANGES_JOB].sort())) p(`the jobs are not exactly the checks main requires, ${required.join(", ")}, and ${CHANGES_JOB}: ${Object.keys(doc.jobs).join(", ")}`);
+    if (required !== undefined && !same(Object.keys(doc.jobs).sort(), [...required, CHANGES_JOB, TYPESCRIPT_PARTS_JOB].sort()))
+      p(`the jobs are not exactly the checks main requires, ${required.join(", ")}, with ${CHANGES_JOB} and ${TYPESCRIPT_PARTS_JOB}: ${Object.keys(doc.jobs).join(", ")}`);
     if (required !== undefined) for (const x of pathsProblems(checkPaths)) p(x);
     const screens = rules.screens;
     const screensJobs = screens === "web" ? Object.keys(BROWSER_JOBS) : screens === "ios" ? Object.keys(IOS_JOBS) : [];
@@ -2375,6 +2448,12 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (required !== undefined && name === CHANGES_JOB) {
         // Exactly the job written above: one action, GitHub's checkout, then the script, with the lists of this file.
         if (!same(job, changesJob(checkPaths))) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(job)}`);
+        continue;
+      }
+      if (required !== undefined && name in TYPESCRIPT_JOBS) {
+        // Exactly the two jobs written above: no part can be left out, fail, be cancelled or be skipped and the check pass. Both are held to what is asked of a required check.
+        for (const x of requiredCheckProblems(TYPESCRIPT_JOB, whole, TYPESCRIPT_JOBS[name]!.needs)) j(x);
+        if (!same(whole, TYPESCRIPT_JOBS[name])) j(`not exactly the job in test/workflows.ts: ${JSON.stringify(whole)}`);
         continue;
       }
       if (required !== undefined) {

@@ -1409,6 +1409,7 @@ describe("the pages of faces", () => {
     await refused("category/remove", `code=${CATEGORY}`, "有一張上架中的卡面只屬於這個分類。");
     await refused("faces/drop", `category=${CATEGORY}&face=${FACE}`, "有一張上架中的卡面只屬於這個分類。");
     await refused("category/new", "code=Birds&name=x", "分類的代號");
+    await refused("category/new", "code=new-listings&name=x", "分類的代號");
     await refused("category/new", `code=${CATEGORY}&name=x`, "這個代號已經有分類用了。");
     await refused("category/name", "code=nowhere&name=x", "這個分類已經不在了。");
     await refused("category/name", `code=${CATEGORY}&name=`, "分類的名稱要填");

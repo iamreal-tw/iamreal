@@ -466,7 +466,7 @@ export class Faces extends DurableObject<Env> {
   /** Makes a category with no face, after the others. One that is there with the same name is made already. */
   makeCategory(code: string, name: string): Promise<Setting> {
     return this.set(() => {
-      // "熱門" is the server's (face-list.ts): no category of the maintainer's has its code.
+      // The server's categories reserve their codes.
       if (!isCode(code) || isServerCategory(code)) throw new NotSet("code");
       if (!isWords(name, CATEGORY_NAME_MOST)) throw new NotSet("name");
       const there = this.now().categories.find((c) => c.code === code);

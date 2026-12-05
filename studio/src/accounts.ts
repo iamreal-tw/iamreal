@@ -507,6 +507,17 @@ export class Accounts extends DurableObject<Env> {
     });
   }
 
+  /** Returns the designer's submission at this revision to draft, keeping its settings and last submission. */
+  async withdrawWork(token: string, of: Pick<Work, "id" | "revision">, time: number): Promise<boolean> {
+    const designer = this.#approved(await tokenHash(token), time);
+    return this.ctx.storage.sql.exec("UPDATE works SET state = 'draft', revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state = 'in_review'", of.id, designer, of.revision).rowsWritten > 0;
+  }
+
+  /** A draft with a last submission is a withdrawn work, for an old review form. */
+  async wasWithdrawn(id: string): Promise<boolean> {
+    return this.ctx.storage.sql.exec("SELECT 1 FROM works WHERE id = ? AND state = 'draft' AND submitted IS NOT NULL", id).toArray().length > 0;
+  }
+
   /** The works in review, for the review pages, or the one of this ID: the ones submitted first come first. Or the ones that are approved and not listed yet. */
   async inReview(id: string | null = null, state: "in_review" | "approved" = "in_review"): Promise<InReview[]> {
     return this.ctx.storage.sql

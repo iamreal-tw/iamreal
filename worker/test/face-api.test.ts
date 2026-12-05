@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { DRAWING } from "../src/pages/card-image.ts";
+import { codeBlocks, copySection } from "./copy.ts";
 import { DARK, darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting, cardVersion, pagesWorld, r } from "./pages.ts";
@@ -33,6 +34,7 @@ const SCOPED_B = cardStarting(CARD_B);
 const CARD_C = "5QWERTYZ23";
 const SCOPED_C = cardStarting(CARD_C);
 const TODAY = "2026-11-20";
+const NEW_LISTINGS_NAME = () => codeBlocks(copySection("faces.md", "分類「新上架」"))[0]![0]!;
 
 before(async () => {
   worker = await startWorker();
@@ -79,6 +81,7 @@ describe("the list of faces", () => {
       series: [{ code: glassSeries, name: "海棠花玻璃", designer: "official" }],
       categories: [
         { code: "popular", name: "熱門", faces: ["black-bear", "glass-night", "glass-white"] },
+        { code: "new-listings", name: NEW_LISTINGS_NAME(), faces: ["black-bear", "glass-night", "glass-white"] },
         { code: "glass", name: "海棠花玻璃", faces: ["glass-night", "glass-white", "black-bear"] },
         { code: "animals", name: "台灣的動物", faces: ["black-bear"] },
       ],
@@ -253,7 +256,7 @@ describe("what neither request leaves behind", () => {
   });
 });
 
-// Last: it makes a proof log of its own.
+// These tests change the shared fixtures after the other requests have used them.
 describe("a short ID of two cards", () => {
   test("card-page lists each card with an account; card-image draws the one of the ordinal asked for", async () => {
     const m1 = cardStarting(`${CARD_A}3A`);
@@ -276,5 +279,34 @@ describe("a short ID of two cards", () => {
     assert.deepEqual([alice.status, bob.status], [200, 200]);
     assert.ok(!Buffer.from(await alice.arrayBuffer()).equals(Buffer.from(await bob.arrayBuffer())));
     assert.equal((await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 2 })).status, 404, "the withdrawn card");
+  });
+});
+
+describe("new listings", () => {
+  const categories = async (): Promise<{ code: string; name: string; faces: string[] }[]> => {
+    const res = await worker.fetch("/api/v1/faces");
+    assert.equal(res.status, 200);
+    return (await res.json() as { categories: { code: string; name: string; faces: string[] }[] }).categories;
+  };
+
+  test("includes the face listed exactly 30 days ago and disappears when the window passes it", async () => {
+    await worker.setClock(new Date("2026-12-01T00:00:00Z"));
+    assert.deepEqual((await categories())[1], {
+      code: "new-listings", name: NEW_LISTINGS_NAME(), faces: ["black-bear", "glass-night", "glass-white"],
+    });
+    await worker.setClock(new Date("2026-12-01T00:00:00.001Z"));
+    assert.deepEqual((await categories()).map((c) => c.code), ["popular", "glass", "animals"]);
+  });
+
+  test("lists at most the 30 newest faces, including a relisted face, regardless of category order", async () => {
+    const codes = Array.from({ length: 31 }, (_, i) => `face-${String(i).padStart(2, "0")}`);
+    for (const [i, code] of codes.entries()) {
+      await worker.setClock(new Date(Date.UTC(2026, 11, 1, 0, i)));
+      assert.equal((await worker.faces.list(fields(code, code), ["animals"], dark)).listed, true, code);
+    }
+    await worker.setClock(new Date("2026-12-01T01:00:00Z"));
+    assert.equal(await worker.faces.relist("gone"), "done");
+    assert.equal(await worker.faces.unlist("face-30"), "done");
+    assert.deepEqual((await categories())[1]!.faces, ["gone", ...codes.slice(1, 30).reverse()]);
   });
 });

@@ -1,6 +1,6 @@
 # 卡面的清單
 
-取卡面清單的介面（`GET /api/v1/faces`，`docs/api/card-proof.md`）回給兩個 app 的字裡，由伺服器決定的那一句，以及管理後台的漸層選項。其他分類的名稱是維護者在管理後台填的資料，不寫在這裡。原則在 `docs/design/principles.md`。
+取卡面清單的介面（`GET /api/v1/faces`，`docs/api/card-proof.md`）回給兩個 app 的字裡，由伺服器決定的分類名稱，以及管理後台的漸層選項。維護者在管理後台填的分類名稱不寫在這裡。原則在 `docs/design/principles.md`。
 
 ## 分類「熱門」
 
@@ -8,6 +8,14 @@
 
 ```
 熱門
+```
+
+## 分類「新上架」
+
+最近 30 天上架的卡面，包含剛好 30 天前上架的卡面和島民證明提供的卡面。最新的在前，最多 30 張，排在「熱門」後面，沒有符合的卡面時省略（#1051）。後端 `worker/src/face-list.ts` 的 `NEW_LISTINGS` 逐字照這裡，`worker/test/face-api.test.ts` 比對。
+
+```
+新上架
 ```
 
 ## 字後面的漸層
