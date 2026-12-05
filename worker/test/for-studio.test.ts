@@ -73,7 +73,7 @@ test("a work is listed: the terms' licence and no link, whatever else was sent; 
   assert.equal(now.faces.length, 1);
   assert.equal(came.at, now.faces[0]!.listedAt);
   const { listedAt: _, ...face } = now.faces[0]!;
-  assert.deepEqual(face, { code: came.code, name: "黑熊", credit: "Alice", creditUrl: "", ink: "light", shade: true, licence: "face-terms", political: false, designer: ALICE, series: came.series, sha256: sha(dark), unlistedAt: null });
+  assert.deepEqual(face, { code: came.code, name: "黑熊", credit: "Alice", creditUrl: "", ink: "light", shade: "standard", licence: "face-terms", political: false, designer: ALICE, series: came.series, sha256: sha(dark), unlistedAt: null });
   assert.deepEqual(now.categories.find((c) => c.code === "animals")!.faces, [came.code]);
   assert.deepEqual(now.series, [{ code: came.series, designer: ALICE, name: "山裡的動物" }]);
   assert.deepEqual(facesOfLines(await listFile()), now.faces);
@@ -152,4 +152,23 @@ test("a line of this same work that is in the file although its face is not in t
   const came = await worker.faces.listForStudio(work({ name: "黑面琵鷺" }));
   assert.ok(came.came === "listed" && came.code === "d-0rphan00", JSON.stringify(came));
   assert.deepEqual(facesOfLines(await listFile()).filter((f) => f.name === "黑面琵鷺").map((f) => f.code), ["d-0rphan00"]);
+});
+
+test("the back end measures and records the shade the studio sent", async () => {
+  const contrasts = [];
+  for (const shade of ["none", "light", "standard", "deep"] as const) {
+    const faint = await worker.faces.listForStudio(work({ picture: light, shade }));
+    assert.ok(faint.came === "refused" && faint.why === "contrast");
+    contrasts.push(faint.contrasts!.find((c) => c.block === "name")!.contrast);
+    const listed = await worker.faces.listForStudio(work({ shade }));
+    assert.ok(listed.came === "listed");
+    const line = (await listFile()).trimEnd().split("\n").at(-1)!;
+    assert.deepEqual([JSON.parse(line).code, JSON.parse(line).shade], [listed.code, shade]);
+    assert.equal((await worker.faces.now()).faces.find((f) => f.code === listed.code)!.shade, shade);
+  }
+  assert.deepEqual(contrasts, [...new Set(contrasts)].sort((a, b) => a - b));
+  const old = await worker.faces.listForStudio(work({ shade: false }));
+  assert.ok(old.came === "listed");
+  assert.equal((await worker.faces.now()).faces.find((f) => f.code === old.code)!.shade, "none");
+  assert.deepEqual(await worker.faces.listForStudio(work({ shade: "yes" })), { came: "refused", why: "shade" });
 });

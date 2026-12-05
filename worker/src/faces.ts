@@ -43,6 +43,7 @@ import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
 import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, faceKey, facePageCopyKey, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, unusedCode, wrongField } from "./face-list.ts";
+import { type Shade, readShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
@@ -73,7 +74,10 @@ interface FaceRow extends Record<string, SqlStorageValue> {
 
 type SeriesRow = Series & Record<string, SqlStorageValue>;
 const seriesOfRow = (r: SeriesRow): Series => ({ code: r.code, designer: r.designer, name: r.name });
-const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: r.shade === 1, licence: r.licence as Licence, political: r.political === 1, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
+// Keep the original SQLite values for faces listed before #1062.
+const STORED_SHADES = ["none", "standard", "light", "deep"] as const;
+
+const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: STORED_SHADES[r.shade]!, licence: r.licence as Licence, political: r.political === 1, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
 
 /** A setting that is not taken: thrown inside the transaction that would have made it, which is then undone. */
 class NotSet extends Error {
@@ -242,7 +246,7 @@ export class Faces extends DurableObject<Env> {
     if (there !== undefined && !sameFace(there, face)) return { listed: false, why: "code_taken" };
     if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
     this.ctx.storage.transactionSync(() => {
-      this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, shade ? 1 : 0, sha256, licence, political ? 1 : 0, designer, series, work, time);
+      this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, STORED_SHADES.indexOf(shade), sha256, licence, political ? 1 : 0, designer, series, work, time);
       for (const category of categories) this.#append(category, code);
     });
     console.log(JSON.stringify({ event: "face_listed", code }));
@@ -564,9 +568,10 @@ export async function listFace(env: Env, fields: TypedFields, categories: readon
   const faces = facesOf(env);
   // No code, or an empty one: the server makes one, which the answer gives with the face.
   const typed = fields.code === undefined || fields.code === "" ? { ...fields, code: await faces.freshCode() } : fields;
-  const wrong = wrongField(typed);
+  const fieldsWithShade = { ...typed, shade: readShade(typed.shade) };
+  const wrong = wrongField(fieldsWithShade);
   if (wrong !== null) return { listed: false, why: wrong };
-  const face = typed as FaceFields;
+  const face = fieldsWithShade as FaceFields;
   const early = await faces.mayAdd(face.code, face.designer, face.series, categories);
   if (early !== null) return { listed: false, why: early };
   const seen = await lookAt(face, file);
@@ -604,7 +609,7 @@ async function keepPicture(bucket: R2Bucket, { sha256, picture }: Seen, file: Ui
 }
 
 /** A work of the studio's as it is listed, its categories and its picture apart. */
-export type WorkFields = Omit<StudioWork, "categories" | "picture">;
+export type WorkFields = Omit<StudioWork, "categories" | "picture" | "shade"> & { readonly shade: Shade };
 
 /** The fields of the face a work is listed as: the licence is the terms its designer agreed to, and there is no link of the credit. */
 const fieldsOf = ({ name, credit, ink, shade, political, designer }: WorkFields, code: string, series: string | null): FaceFields => ({ code, name, credit, creditUrl: "", ink, shade, licence: "face-terms", political, designer, series });
@@ -622,10 +627,12 @@ const fieldsOf = ({ name, credit, ink, shade, political, designer }: WorkFields,
  */
 export async function listStudioWork(env: Env, asked: StudioWork): Promise<StudioListing> {
   const refused = (why: StudioRefusal, contrasts?: readonly BlockContrast[]): StudioListing => ({ came: "refused", why, ...(contrasts !== undefined && { contrasts }) });
-  const { id, name, credit, ink, shade, political, designer, categories, picture: file } = asked;
-  const work: WorkFields = { id, code: asked.code ?? null, name, credit, ink, shade, political, designer, series: asked.series ?? null };
+  const { id, name, credit, ink, political, designer, categories, picture: file } = asked;
   if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw new TypeError("a work's ID is 32 hexadecimal digits");
   if (designer === OFFICIAL) return refused("designer");
+  const shade = readShade(asked.shade);
+  if (shade === undefined) return refused("shade");
+  const work: WorkFields = { id, code: asked.code ?? null, name, credit, ink, shade, political, designer, series: asked.series ?? null };
   if (work.series !== null && "name" in work.series && !isWords(work.series.name, SERIES_NAME_MOST)) return refused("series");
   const faces = facesOf(env);
   // The fields as a face's: with a code the list would take, when there is none yet.

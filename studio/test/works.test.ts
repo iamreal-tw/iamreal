@@ -23,7 +23,7 @@ const COOKIE = "__Host-studio-session";
 /** 2026-12-01 03:04:05 UTC. */
 const START = new Date(Date.UTC(2026, 11, 1, 3, 4, 5));
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
-const FACE: PictureFace = { name: "work", ink: "light", shade: true, sha256: "", listed: { name: "", credit: "", creditUrl: "" } };
+const FACE: PictureFace = { name: "work", ink: "light", shade: "standard", sha256: "", listed: { name: "", credit: "", creditUrl: "" } };
 
 let studio: TestStudio;
 let key: Awaited<ReturnType<typeof signingKey>>;
@@ -213,7 +213,7 @@ describe("a work", () => {
     assert.equal(kept!.revision, 6);
     const whole = Buffer.concat(pictures.filter((p) => p.kind === "whole").sort((a, b) => Number(a.part) - Number(b.part)).map((p) => Buffer.from(p.bytes as string, "base64")));
     const pixels = await readPng(new Uint8Array(whole), FACE_WIDTH, FACE_HEIGHT);
-    assert.deepEqual(rounded(JSON.parse(kept!.contrasts as string) as BlockContrast[]), rounded(contrastsOf({ ...FACE, ink: kept!.ink as "dark" | "light", shade: kept!.shade === 1 }, pixels)));
+    assert.deepEqual(rounded(JSON.parse(kept!.contrasts as string) as BlockContrast[]), rounded(contrastsOf({ ...FACE, ink: kept!.ink as "dark" | "light", shade: kept!.shade === 1 ? "standard" : "none" }, pixels)));
   });
 
   test("deleted, once the box is ticked: nothing of it is kept", async () => {
@@ -653,7 +653,7 @@ describe("submitting a work", () => {
     const kept = works[0]!;
     assert.equal(kept.state, sent.status === 303 ? "in_review" : "draft");
     const whole = Buffer.concat(pictures.filter((p) => p.kind === "whole").sort((a, b) => Number(a.part) - Number(b.part)).map((p) => Buffer.from(p.bytes as string, "base64")));
-    const measured = contrastsOf({ ...FACE, ink: kept.ink as "dark" | "light", shade: kept.shade === 1 }, await readPng(new Uint8Array(whole), FACE_WIDTH, FACE_HEIGHT));
+    const measured = contrastsOf({ ...FACE, ink: kept.ink as "dark" | "light", shade: kept.shade === 1 ? "standard" : "none" }, await readPng(new Uint8Array(whole), FACE_WIDTH, FACE_HEIGHT));
     assert.deepEqual(rounded(JSON.parse(kept.contrasts as string) as BlockContrast[]), rounded(measured));
     if (kept.state === "in_review") assert.ok(measured.every((c) => c.contrast >= 3));
   });

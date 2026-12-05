@@ -22,7 +22,7 @@ after(() => worker.close());
 
 const ALICE = "ds-7k2q9fm4";
 const BOB = "ds-0000zzzz";
-const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, designer: OFFICIAL, series: null, ...more });
+const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: "standard", licence: "repository", political: false, designer: OFFICIAL, series: null, ...more });
 const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
 const made = async (designer: string, name: string): Promise<string> => {
   const series = await worker.faces.makeSeries(designer, name);
@@ -174,13 +174,15 @@ test("an object made before designers were written down: its faces have neither,
   assert.equal((await worker.faces.now()).faces.find((f) => f.code === "after-old")!.designer, OFFICIAL);
 });
 
-test("the lines written before designers were: a listing with neither key is a face with no designer and no series, and it is listed again as it was", () => {
+test("the lines written before designers were: a listing with neither key is a face with no designer and no series, and relisting writes the equivalent shade level", () => {
   const old = '{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"","ink":"light","shade":true,"sha256":"' + "0".repeat(64) + '","licence":"repository","political":false}';
+  assert.equal(facesOfLines(old.replace('"shade":true', '"shade":false'))[0]!.shade, "none");
   const [face] = facesOfLines(`${old}\n`);
+  assert.equal(face!.shade, "standard");
   assert.deepEqual([face!.designer, face!.series], [null, null]);
   // Listed again, its line has neither key, as the first; and the two lines are one face.
   const again = JSON.stringify(listLine("2026-12-05T00:00:00Z", face!));
-  assert.equal(again, old.replace("2026-12-02T03:04:05Z", "2026-12-05T00:00:00Z"));
+  assert.equal(again, old.replace("2026-12-02T03:04:05Z", "2026-12-05T00:00:00Z").replace('"shade":true', '"shade":"standard"'));
   assert.deepEqual(facesOfLines(`${old}\n{"time":"2026-12-04T00:00:00Z","action":"unlist","code":"black-bear"}\n${again}\n`), [{ ...face!, listedAt: "2026-12-05T00:00:00Z" }]);
   // The same code with a designer is another face: a face is never changed.
   const withDesigner = again.replace("}", ',"designer":"official","series":null}');

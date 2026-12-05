@@ -4,6 +4,7 @@
 // of the Worker's runtime: the object that keeps the list and the action
 // that lists a face are faces.ts, and the tests read this file without it.
 import type { BlockContrast } from "./face-check.ts";
+import { type Shade, isShade, readShade } from "./face-shade.ts";
 import { OFFICIAL, type Random, fromTheSystem, generated, isDesigner } from "./generated-id.ts";
 import { isFaceId } from "iamreal-protocol/face-id.ts";
 import type { PngRefusal } from "./png-read.ts";
@@ -169,8 +170,8 @@ export interface FaceFields {
   readonly creditUrl: string;
   /** The colour of the words on it: ink on a light face, white on a dark one. */
   readonly ink: Ink;
-  /** The setting of the shade between it and the words; it is laid under white words only (pages/proof-card.ts, SHADE, `shaded`). */
-  readonly shade: boolean;
+  /** The setting of the shade between it and the words; it is laid under white words only (pages/proof-card.ts, `shadeUnderWords`). */
+  readonly shade: Shade;
   readonly licence: Licence;
   /** Whether it is a political one: such a face is chosen only with a permit issued in the last 30 minutes (#900; proof-log.ts, `chooseFace`). */
   readonly political: boolean;
@@ -266,7 +267,7 @@ export function wrongField(fields: TypedFields): ListRefusal | null {
   if (!isWords(fields.credit, CREDIT_MOST)) return "credit";
   if (fields.creditUrl !== "" && !isCreditUrl(fields.creditUrl)) return "credit_url";
   if (fields.ink !== "dark" && fields.ink !== "light") return "ink";
-  if (typeof fields.shade !== "boolean") return "shade";
+  if (!isShade(fields.shade)) return "shade";
   if (!LICENCES.includes(fields.licence as Licence)) return "licence";
   if (typeof fields.political !== "boolean") return "political";
   if (!isDesigner(fields.designer)) return "designer";
@@ -291,7 +292,7 @@ export function isCreditUrl(v: unknown): v is string {
  * (#919) has neither `designer` nor `series`.
  */
 export type FaceLine =
-  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: boolean; sha256: string; licence: Licence; political: boolean; designer?: string; series?: string | null }
+  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; political: boolean; designer?: string; series?: string | null }
   | { time: string; action: "unlist"; code: string }
   | { time: string; action: "series"; code: string; designer: string; name: string };
 
@@ -317,7 +318,9 @@ export function sameFace(a: Face, b: Face): boolean {
   return JSON.stringify(fields(a)) === JSON.stringify(fields(b));
 }
 
-type AnyLine = FaceLine | { action?: unknown };
+type ListingLine = Extract<FaceLine, { action: "list" }>;
+type ReadListingLine = Omit<ListingLine, "shade"> & { shade: Shade | boolean };
+type AnyLine = Exclude<FaceLine, ListingLine> | ReadListingLine | { action?: unknown };
 
 const linesOf = (text: string): [number, AnyLine][] =>
   text
@@ -347,9 +350,11 @@ export function facesOfLines(text: string): Face[] {
       // Of two unlistings in a row, the later is when it was (append-line.ts: the earlier is a line whose change did not happen).
       faces.set(l.code, { ...before, unlistedAt: l.time });
     } else if (line.action === "list") {
-      const l = line as Extract<FaceLine, { action: "list" }>;
+      const l = line as ReadListingLine;
       const before = faces.get(l.code);
-      const face: Face = { code: l.code, name: l.name, credit: l.credit, creditUrl: l.credit_url, ink: l.ink, shade: l.shade, licence: l.licence, political: l.political, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
+      const shade = readShade(l.shade);
+      if (shade === undefined) throw new Error(`faces: line ${n} has an invalid shade`);
+      const face: Face = { code: l.code, name: l.name, credit: l.credit, creditUrl: l.credit_url, ink: l.ink, shade, licence: l.licence, political: l.political, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
       if (before !== undefined && !sameFace(before, face)) throw new Error(`faces: line ${n} lists a face with other fields than before`);
       faces.set(l.code, face);
     }

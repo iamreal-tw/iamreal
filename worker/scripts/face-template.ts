@@ -18,7 +18,8 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import { CARD, type CardWordsLayout, type MarkColours, REVERSED_MARK, TOKENS, glyph, layCardWords, lineOutlines, markShapes } from "../src/pages/card-image.ts";
 import { ISLAND_PATH, LOGO_DRAWING } from "../src/pages/layout.ts";
 import { SMALL_PART } from "../src/face-list.ts";
-import { CARD_VIEW, type CardWords, SHADE } from "../src/pages/proof-card.ts";
+import { SHADE, SHADE_SHAPE } from "../src/face-shade.ts";
+import { CARD_VIEW, type CardWords } from "../src/pages/proof-card.ts";
 import { type Colour, Layer, type Outline, colour, layerPng, roundedRect } from "../src/raster.ts";
 import { type PsdGroup, type PsdLayer, psd } from "./psd.ts";
 
@@ -55,7 +56,7 @@ const INKS: Record<Ink, { words: Colour; mark: MarkColours }> = {
 };
 
 /**
- * The gradient behind white words (proof-card.ts, SHADE; ink words have
+ * The gradient behind white words (face-shade.ts, SHADE.standard; ink words have
  * none), as CSS draws it on a card W by H:
  * radial-gradient(130% 105% at 0% 100%, a, b 40%, transparent 74%) over
  * linear-gradient(180deg, c, transparent 30%), all one colour.
@@ -63,7 +64,7 @@ const INKS: Record<Ink, { words: Colour; mark: MarkColours }> = {
 export const GRADIENT = { radius: [1.3, 1.05], radialStops: [0, 0.4, 0.74], topStop: 0.3 } as const;
 
 function gradientOpacity(): (x: number, y: number) => number {
-  const { low: radial, top } = SHADE;
+  const { low: radial, top } = SHADE.standard;
   const [rx, ry] = [GRADIENT.radius[0] * WIDTH, GRADIENT.radius[1] * HEIGHT];
   const [, mid, end] = GRADIENT.radialStops;
   return (x, y) => {
@@ -102,7 +103,7 @@ const drawWords =
     for (const shape of markShapes(mark.x, mark.y, mark.size, INKS[ink].mark)) layer.fill(shape.outlines, shape.colour);
     for (const line of lines) layer.fill(lineOutlines(line), INKS[ink].words);
   };
-const drawGradient: Draw = (layer) => layer.paint(colour(SHADE.colour), gradientOpacity());
+const drawGradient: Draw = (layer) => layer.paint(colour(SHADE_SHAPE.colour), gradientOpacity());
 const drawCorners: Draw = (layer) => layer.fill(cornerOutlines(), CORNER);
 const drawSmall: Draw = (layer) => {
   const { x, y, width, height } = SMALL_BOX;
@@ -187,8 +188,8 @@ function svgWords(ink: Ink, account: string): string {
 }
 
 function svgGradient(): string {
-  const { low: radial, top } = SHADE;
-  const c = colour(SHADE.colour);
+  const { low: radial, top } = SHADE.standard;
+  const c = colour(SHADE_SHAPE.colour);
   const [s0, s1, s2] = GRADIENT.radialStops;
   return `<defs><radialGradient id="radial-white" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 ${HEIGHT}) scale(${n(GRADIENT.radius[0] * WIDTH)} ${n(GRADIENT.radius[1] * HEIGHT)})"><stop offset="${s0}" stop-color="${hex(c)}" stop-opacity="${radial[0]}"/><stop offset="${s1}" stop-color="${hex(c)}" stop-opacity="${radial[1]}"/><stop offset="${s2}" stop-color="${hex(c)}" stop-opacity="0"/></radialGradient><linearGradient id="top-white" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${HEIGHT}"><stop offset="0" stop-color="${hex(c)}" stop-opacity="${top}"/><stop offset="${GRADIENT.topStop}" stop-color="${hex(c)}" stop-opacity="0"/></linearGradient></defs><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#top-white)"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#radial-white)"/>`;
 }

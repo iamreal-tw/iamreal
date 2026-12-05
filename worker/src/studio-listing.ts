@@ -4,6 +4,7 @@
 // (studio/) reads its types from this file.
 import type { BlockContrast } from "./face-check.ts";
 import type { Ink, ListRefusal } from "./face-list.ts";
+import type { Shade } from "./face-shade.ts";
 
 /** A work a maintainer approved on the studio's review pages, as the studio asks for it to be listed. */
 export interface StudioWork {
@@ -15,7 +16,7 @@ export interface StudioWork {
   /** The name the designer signs with. */
   readonly credit: string;
   readonly ink: Ink;
-  readonly shade: boolean;
+  readonly shade: Shade | boolean;
   readonly political: boolean;
   /** The designer number of the account: never `official`. */
   readonly designer: string;

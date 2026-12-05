@@ -12,6 +12,7 @@
 // units of its own width, so it is the same card at any size.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { type FacePart, FACE_IMAGE_DIR, type FaceFields, SMALL_PART, faceSmallPath, faceThumbnailPath } from "../face-list.ts";
+import type { Shade } from "../face-shade.ts";
 import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
 import { ISLAND_PATH, LOGO } from "./layout.ts";
@@ -46,8 +47,8 @@ export interface PictureFace extends FaceOfAnyKind {
   readonly listed: Pick<FaceFields, "name" | "credit" | "creditUrl">;
   /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
   readonly sha256: string;
-  /** The face's own setting of the shade (SHADE); whether it is laid, `shaded` says. */
-  readonly shade: boolean;
+  /** The face's own shade level, regardless of the colour of the words. */
+  readonly shade: Shade;
 }
 
 /** A face of the list as a card is drawn with it. */
@@ -62,24 +63,8 @@ export const isPicture = (face: CardFace): face is PictureFace => "sha256" in fa
 /** The path, on this site, of the copy of a face's picture the page of a card shows (src/visitor.ts): the picture's SHA-256 is its name, so what is at a path never changes. */
 export const facePicturePath = (sha256: string): string => `${FACE_IMAGE_DIR}${sha256}.png`;
 
-/**
- * The shade between a face's picture and the words, for a face of white
- * words that has it (#687, 定了的, 13; #881): dark, most of it under the
- * sentence and the account at the bottom left and under the two lines at the
- * top, none at the right of the middle. Two CSS gradients, of one colour
- * each (design/tokens.json, --card-shade, has the same numbers; the link
- * preview draws them, card-image.ts):
- *
- *   radial-gradient(130% 105% at 0% 100%, <colour, low[0]>, <colour, low[1]> 40%, <colour, 0> 74%)
- *   linear-gradient(180deg, <colour, top>, <colour, 0> 30%)
- */
-export const SHADE = { colour: "#0C0A1C", low: [0.86, 0.62], top: 0.55 } as const;
-
-/** Whether a face's shade is laid: under white words only. A face of ink words has none, whatever its setting says: the white one made the picture look washed (#881). */
-export const shaded = (face: Pick<PictureFace, "ink" | "shade">): boolean => face.shade && face.ink === "light";
-
-/** Where the low shade's ellipse ends and its two stops are, and where the top one ends: the numbers of the gradients above. */
-export const SHADE_SHAPE = { radiusX: 1.3, radiusY: 1.05, stops: [0.4, 0.74], topEnds: 0.3 } as const;
+/** The shade laid under the words. Ink words always have none (#881). */
+export const shadeUnderWords = (face: Pick<PictureFace, "ink" | "shade">): Shade => face.ink === "light" ? face.shade : "none";
 
 /** The island's outline, in its own coordinates: the corners of ISLAND_PATH (moves and lines only). */
 export function islandOutline(): { x: number; y: number }[] {
@@ -210,8 +195,15 @@ const faceDrawing = (face: DrawnFace, { x, y, width, height }: FacePart): Html =
   html`<svg class="face" viewBox="${x} ${y} ${width} ${height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${face.art}</svg>`;
 
 /** The face, as the lowest layer of a card with words: a drawing, or a picture and over it its shade. */
-const faceLayer = (face: CardFace, lazy: boolean): Html =>
-  isPicture(face) ? html`${facePicture(facePicturePath(face.sha256), lazy)}${shaded(face) ? html`\n<div class="shade"></div>` : new Html("")}` : faceDrawing(face, { x: 0, y: 0, ...CARD_VIEW });
+const faceLayer = (face: CardFace, lazy: boolean): Html => {
+  if (!isPicture(face)) return faceDrawing(face, { x: 0, y: 0, ...CARD_VIEW });
+  const shade = shadeUnderWords(face);
+  const picture = facePicture(facePicturePath(face.sha256), lazy);
+  if (shade === "none") return picture;
+  const css = shade === "standard" ? "shade" : `shade shade-${shade}`;
+  return html`${picture}
+<div class="${css}"></div>`;
+};
 
 /** The classes of a card of this face: a picture is `face-picture`, whichever it is, so that no code of the list is a class. */
 const faceClasses = (face: CardFace): string => `face-${isPicture(face) ? "picture" : face.name} ink-${face.ink}`;

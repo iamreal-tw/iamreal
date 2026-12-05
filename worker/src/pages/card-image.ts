@@ -19,7 +19,8 @@
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { GLYPHS, type Typeface } from "./card-glyphs.ts";
 import { LOGO_DRAWING } from "./layout.ts";
-import { ACCOUNT_LINE, ACCOUNT_SIZES, ACCOUNT_TRACKING, CARD_NAME, CARD_SAY, CARD_SIGNED, CARD_VIEW, type CardFace, type CardWords, ISLAND_FACE, SHADE, SHADE_SHAPE, accountSize, claimSentence, isPicture, islandDots, islandOutline, ordinalWords, shaded, signedWords } from "./proof-card.ts";
+import { SHADE, SHADE_SHAPE } from "../face-shade.ts";
+import { ACCOUNT_LINE, ACCOUNT_SIZES, ACCOUNT_TRACKING, CARD_NAME, CARD_SAY, CARD_SIGNED, CARD_VIEW, type CardFace, type CardWords, ISLAND_FACE, accountSize, claimSentence, isPicture, islandDots, islandOutline, ordinalWords, shadeUnderWords, signedWords } from "./proof-card.ts";
 import { Canvas, type Colour, type Outline, type Pixels, type Point, circle, colour, outward, pathOutlines, png, roundLine, roundedRect } from "../raster.ts";
 
 /** The size of every link preview's image (og:image:width, og:image:height). */
@@ -328,9 +329,10 @@ export function drawCardImage({ words, face, over, picture }: CardImage, { words
     if (picture === undefined) throw new Error(`card image: the picture of the face ${face.name} was not read`);
     const layer = new Canvas(IMAGE_WIDTH, IMAGE_HEIGHT, c("--bg"));
     layer.picture(picture, x0, y0, W, H);
-    if (shaded(face)) {
-      const { colour: hex, low, top } = SHADE;
-      const { radiusX, radiusY, stops, topEnds } = SHADE_SHAPE;
+    const shade = shadeUnderWords(face);
+    if (shade !== "none") {
+      const { low, top } = SHADE[shade];
+      const { colour: hex, radiusX, radiusY, stops, topEnds } = SHADE_SHAPE;
       // The ellipse about the card's bottom left corner: the first stop at its centre, the second part of the way out, none from the third on.
       layer.shade(x0, y0, W, H, colour(hex), (across, down) => {
         const t = Math.hypot(across / radiusX, (1 - down) / radiusY);
