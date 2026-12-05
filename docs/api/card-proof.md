@@ -759,6 +759,7 @@ new app.
   {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","series":"s-x3p8d0qa"}],
    "series":[{"code":"s-x3p8d0qa","name":"海棠花玻璃","designer":"official"}],
    "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
+                 {"code":"new-listings","name":"新上架","faces":["black-bear"]},
                  {"code":"animals","name":"台灣的動物","faces":["black-bear"]}],
    "row":["black-bear"]}
   ```
@@ -796,7 +797,13 @@ new app.
     a card that chose none is counted for no face, whichever the default
     is. The numbers are as they are when the list is asked, and are in no
     answer; while the server is filling its tables again from the proof
-    log, every number is taken as 0. No category of the maintainer's has this code.
+    log, every number is taken as 0.
+    The server also makes `new-listings`, "新上架", shown after `popular`
+    when any face has been listed in the last 30 days, including exactly
+    30 days ago. It includes faces this project provides and uses the most
+    recent listing time for a relisted face. It shows at most 30 faces,
+    newest first, then by `code` when times are equal. Both codes are
+    reserved by the server.
   - `row`: the codes of the faces of the row under "你的島民證明", in order.
   - A face that was unlisted is in none of them; the cards that chose it
     are drawn with the default face.

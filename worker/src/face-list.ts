@@ -379,10 +379,12 @@ export function seriesOfLines(text: string): Series[] {
  * The category the server makes and not the maintainer (#899;
  * design/copy/faces.md): "熱門", by how many cards are drawn with a face by
  * their own choice now (proof-log.ts, `faceUses`). It is the first, and no
- * category of the maintainer's has its code (faces.ts, `setCategory`).
+ * category of the maintainer's has its code (faces.ts, `makeCategory`).
  */
 export const POPULAR = { code: "popular", name: "熱門" } as const;
-export const isServerCategory = (code: string): boolean => code === POPULAR.code;
+/** Recent listings, shown after POPULAR (#1051; design/copy/faces.md). */
+export const NEW_LISTINGS = { code: "new-listings", name: "新上架" } as const;
+export const isServerCategory = (code: string): boolean => code === POPULAR.code || code === NEW_LISTINGS.code;
 
 /**
  * The code of the category of the faces this project provides ("島民證明提供";

@@ -68,7 +68,7 @@ async function popular(): Promise<string[]> {
 }
 
 describe("熱門", () => {
-  test("the first category, and the only one of the server's: by the cards drawn with each face by their own choice, the most first; of faces with as many, the one listed last first; no number of it in the answer", async () => {
+  test("the first category: by the cards drawn with each face by their own choice, the most first; of faces with as many, the one listed last first; no number of it in the answer", async () => {
     // No card chose any face: the one listed last is first.
     assert.deepEqual(await popular(), ["black-bear", "leopard-cat", "blue-magpie"]);
     const [a, b, c] = [await cardWithAccount(), await cardWithAccount(), await cardWithAccount()];
@@ -77,8 +77,9 @@ describe("熱門", () => {
     await choose(c, "leopard-cat");
     assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"]);
     const list = await faceList();
-    assert.deepEqual(list.categories.map((c) => c.code), ["popular", "animals"], "the server makes no other category");
-    assert.deepEqual(list.categories[1]!.faces, [...FACES], "the maintainer's category keeps its own order");
+    assert.deepEqual(list.categories.map((c) => c.code), ["popular", "new-listings", "animals"]);
+    assert.deepEqual(list.categories[1]!.faces, ["black-bear", "leopard-cat", "blue-magpie"], "new listings do not use the counts");
+    assert.deepEqual(list.categories[2]!.faces, [...FACES], "the maintainer's category keeps its own order");
     for (const face of list.faces) assert.deepEqual(Object.keys(face), ["code", "name", "credit", "credit_url", "thumbnail", "designer", "series"]);
 
     // A card that chooses another face: one fewer of the face it had, one more of the one it has.
