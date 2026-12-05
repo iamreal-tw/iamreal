@@ -4,11 +4,11 @@
 
 這個目錄不引用 `protocol/`、`worker/`，沒有第三方的套件。
 
-這份說明只保留開頭和索引；其餘各節的內容在 [`docs/`](docs) 底下，每一節各有一份檔案。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡附上連到那份檔案的連結；`worker/test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
+這份說明保留開頭（索引之前的內容）和索引；原本各個 `## ` 節的內容在 [`docs/`](docs) 底下，每一節各有一份檔案。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡只放一個連結，連到那份檔案（`docs/<檔名>.md`，不帶錨點）；`worker/test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
 
 ## 現在有什麼
 
-說明 app 現在做到哪裡：過卡的畫面和流程、來意和步數、換卡面的許可，PIN、憑證和簽章在哪裡，以及還沒有的部分。見 [`docs/status.md`](docs/status.md)。
+說明 app 現在做到哪裡：過卡的畫面和流程、過卡被打斷時的處理、`ios/` 的檔案、來意和步數、換卡面的許可，PIN、憑證和簽章在哪裡，以及還沒有的部分。見 [`docs/status.md`](docs/status.md)。
 
 ## 環境在建置時寫死
 
@@ -24,11 +24,11 @@
 
 ## app 網域
 
-說明在 iPhone 上打開 app 網域的網址時，app 如何接手。見 [`docs/app-domain.md`](docs/app-domain.md)。
+說明在 iPhone 上打開 app 網域的網址時，app 如何接手；這一節也列出每一次感應裡 app 對卡片做的事。見 [`docs/app-domain.md`](docs/app-domain.md)。
 
 ## 包進 app 的檔案
 
-列出包進 app、算證明要用的檔案。見 [`docs/bundled-files.md`](docs/bundled-files.md)。
+列出包進 app 的檔案。見 [`docs/bundled-files.md`](docs/bundled-files.md)。
 
 ## 怎麼單獨建置和測試
 
