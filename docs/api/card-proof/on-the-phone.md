@@ -1,0 +1,103 @@
+## What an app keeps on the phone
+
+What the Android and iOS apps keep on the phone once a card proof is done:
+each thing, when it is stored, when it is replaced and when it is deleted.
+What the list has to hold to is ADR-0016, "app 在手機上留下什麼"; this is the
+list itself.
+
+**Changing this list.** Adding, removing or changing an item here needs no
+change to ADR-0016 as long as every point of that section still holds
+afterwards: nothing of what is never kept; of the island proof only what its
+page shows to anyone; nothing asked of the server when the app is opened; one
+island proof; forgetting deletes all of it; out of backups; nothing of it in
+a count; nothing kept by the web page; reminders scheduled by the phone; a
+permit that chooses a face and nothing else. A change after which one of
+them no longer holds changes ADR-0016 first. When a device sends a short ID
+or a permit is listed under `card-page` ("When a device sends a short ID");
+a moment added there follows something the cardholder did, or it changes
+ADR-0016 first.
+
+The phone keeps three groups of things. Two more are not defined here: the
+highest CRL number the device has used (ADR-0015) and the card proof device
+ID (ADR-0039).
+
+**Never kept**: the PIN, the certificate and any field of it, the public
+key, the signatures, the whole scoped ID.
+
+### The reminder
+
+Four values: whether the reminder is on or off, the interval the cardholder
+chose, the time of day of the reminder, and the day of the next reminder.
+They are stored only once the cardholder opened, from the home screen, the
+page that chooses the interval and the time, and pressed 「開啟提醒」; turning
+the reminder off deletes them.
+
+Besides them, one mark that the question was asked. The home screen asks
+once whether to remind (#736, 定了的, 5). The mark is left only when the
+cardholder answered, or turned a reminder off; after that the question is
+not asked again. Closing the app without an answer leaves no mark, and the
+question is asked the next time. The mark holds no date, no account and
+nothing of the card.
+
+The phone schedules the reminder itself; it does not go through the server.
+A server that sent the notifications would have to remember which phone goes
+with which card.
+
+One phone can still read the cards of several people, and has one reminder.
+
+### The public content of the island proof last obtained
+
+The short ID, the account name, the ordinal, the date of the last card
+proof, the code of the face, the name and the credit of the face, the image
+of the card, and the link for sharing (with the version of the preview
+image). The home screen shows it: without the card, the cardholder sees
+their own island proof on their own phone, can share it and can look through
+the faces (#736, 定了的, 6 and 7).
+
+- The app does not ask the server for it when it is opened: it shows what
+  it keeps. What it keeps changes only after the cardholder did something
+  and the server answered (`card-page`). The line that says more than three
+  months have passed is computed by the phone, from the date it keeps.
+- One island proof only: when a card proof is done the app keeps the newest
+  one, without asking. When it becomes another one, everything of the old
+  one is deleted. A card proof done for someone else on the same phone
+  replaces the one kept; no screen is designed for that use (#736, 定了的, 7).
+- The settings can have the phone forget it: everything kept is deleted,
+  and the app holds nothing of this island proof any more. When the
+  cardholder pulls down and the server says there is no such island proof
+  (every account withdrawn, or the proof log cleared), everything kept is
+  deleted too.
+- Out of the system's backups: otherwise a backup made before forgetting
+  would bring it back to the phone when restored. On Android the preferences
+  and the files are both left out. On iOS the preferences (`UserDefaults`)
+  go into backups and cannot be left out, so this group is stored as a file
+  that is marked as excluded from backups.
+- Not sent with counts. A count carries the card proof device ID; with a
+  short ID that never changes beside it, the counts of one phone from more
+  than a month ago could be joined to those of now (ADR-0039, "不動的線").
+- The web page keeps none of it: the card proof page does not write these
+  to the browser's storage (#736, 定了的, 33).
+
+### The permit to choose a face
+
+A text the server signed. It says which record was the card's newest when
+the permit was issued (its `seq`), when it was issued and when it expires
+(`face_permit`, under `records`; `card-face`). With it a face can be chosen
+on this phone without the card. It chooses a face and nothing else: it
+writes no record and changes no account and no date. It expires after three
+months; once expired, it is deleted from the phone the next time the
+cardholder opens the page of faces. Another card proof ends the old permit.
+The server does not keep it. It stays out of the system's backups, and the
+app does not sync it to another device; it is deleted when the phone forgets
+the island proof. A political face still takes the card each time.
+
+### What reaches the server
+
+When the cardholder does something, the app sends the short ID; choosing a
+face sends the permit instead (`card-page`, "When a device sends a short
+ID"). The server receives the IP address and the short ID of such a request,
+as it does when the cardholder opens the card page themselves. It keeps a
+connection log of submissions only (ADR-0022, "Rules for every endpoint"):
+these requests are not in it. The short ID and the permit go in the body of
+the request, never in its address ("Rules for every endpoint" says what the
+network in front keeps of a request).

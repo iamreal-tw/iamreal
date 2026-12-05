@@ -55,7 +55,17 @@ is opened, it shows what it keeps.
 | The cardholder pulls down on the home screen | `card-page`; `card-image` when the version changed | Apps |
 | The page of faces is open without a permit still good: as it opens, or when the permit turns out not to be good | `card-page`, for the card's records of today | Apps |
 
-`card-face` carries the permit, not a short ID, and is sent only once the
-cardholder pressed a face.
+`card-face` carries the permit, not a short ID. An app sends it only when
+the cardholder presses 「選這張卡面」 or 「換成這一張」, or pressed
+「更新島民證明後換上」 and the update's submission succeeded. Opening the app,
+entering the page of faces and pressing a face for its preview send no
+permit. The record the permit names (its `seq`) tells which island proof it
+is of; like the short ID, the permit goes in the body of the request.
+
+A change to this list changes no ADR as long as each moment follows
+something the cardholder did and the short ID or the permit is in the body.
+A request that carries either without that (when the app is opened, on a
+schedule, in the background), or carries it in the address, changes ADR-0016
+first.
 
 - **A field it does not know**: the device ignores it.
