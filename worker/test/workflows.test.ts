@@ -59,8 +59,14 @@ import {
   RERUN_IOS_SCRIPT,
   REVERIFY_SCRIPT,
   TESTED_COMMIT_SCRIPT,
+  TYPESCRIPT_JOB,
+  TYPESCRIPT_JOBS,
+  TYPESCRIPT_PARTS,
+  TYPESCRIPT_PARTS_JOB,
   UPLOAD_ANDROID_SCRIPTS,
   WAIT_FOR_GITHUB,
+  WORKER_TEST,
+  WORKER_TEST_SHARD,
   WORKFLOW_FILES,
   type Yaml,
   matchesPaths,
@@ -112,6 +118,11 @@ const jobIf = (check: string): string => `    if: always() && (needs.changes.res
 const GO_IF = jobIf("go");
 /** The first step of every required check, as written there. */
 const CHANGES_SUCCEEDED = '      - name: The changes job succeeded\n        env:\n          CHANGES_RESULT: ${{ needs.changes.result }}\n        run: test "$CHANGES_RESULT" = success\n';
+/** The typescript check in parts (#1070), as written there: the head of each of its two jobs, and the last part of the three. */
+const TS_IF = jobIf("typescript");
+const TS_PARTS_HEAD = `  typescript-parts:\n    needs: changes\n${TS_IF}`;
+const TS_HEAD = `  typescript:\n    needs:\n      - changes\n      - typescript-parts\n${TS_IF}`;
+const TS_LAST_PART = "          - shard: 3/3\n            checks: protocol:typecheck protocol:test worker:typecheck\n";
 const GO_HEAD = `${GO_JOB}${GO_IF}    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n${CHANGES_SUCCEEDED}`;
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";
 const CHANGES_RUN = "        run: bash .github/workflows/changed-paths.sh\n";
@@ -320,6 +331,22 @@ const CHANGES: Record<string, Change[]> = {
   "135 a job of checks.yml renamed, so the check the ruleset of main requires never reports": [replace(C, GO_JOB, "  golang:\n    needs: changes\n")],
   "136 a job of checks.yml given a name, which is the name its check reports": [replace(C, GO_JOB, `${GO_JOB}    name: Go\n`)],
   "137 one job more in checks.yml than the checks main requires": [replace(C, "\n  device-core:\n", `\n  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: ${CHECK_BB}\n\n  device-core:\n`)],
+  // The typescript check in parts (#1070): every part runs, each its own share, and the check passes only when all did.
+  "450 a part of the typescript check left out, so its share of worker/'s test files is never run": [replace(C, TS_LAST_PART, "")],
+  "451 two parts of the typescript check with the same share of worker/'s test files": [replace(C, TS_LAST_PART, TS_LAST_PART.replace("3/3", "2/3"))],
+  "452 a part of the typescript check without one of its other checks": [replace(C, TS_LAST_PART, TS_LAST_PART.replace(" worker:typecheck", ""))],
+  "453 the parts of the typescript check cancelled when one of them fails": [replace(C, "      fail-fast: false\n      matrix:\n        include:\n", "      fail-fast: true\n      matrix:\n        include:\n")],
+  "454 a part of the typescript check that goes on when one of its other checks fails": [replace(C, ' run "${check#*:}" || exit 1; done\n', ' run "${check#*:}" || true; done\n')],
+  "455 a part of the typescript check that reports success when it fails": [replace(C, TS_PARTS_HEAD, `${TS_PARTS_HEAD}    continue-on-error: true\n`)],
+  "456 the parts of the typescript check with another if than the check's: skipped when it runs": [replace(C, TS_PARTS_HEAD, TS_PARTS_HEAD.replace(TS_IF, GO_IF))],
+  "457 the parts of the typescript check without the step that fails unless the changes job succeeded": [
+    replace(C, `            checks: protocol:typecheck protocol:test worker:typecheck\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n${CHANGES_SUCCEEDED}`, "            checks: protocol:typecheck protocol:test worker:typecheck\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n"),
+  ],
+  "458 the typescript check not waiting for its parts": [replace(C, TS_HEAD, `  typescript:\n    needs: changes\n${TS_IF}`)],
+  "459 the typescript check with no always(): skipped, which is not a failure, when a part fails": [replace(C, TS_HEAD, TS_HEAD.replace(TS_IF, "    if: needs.changes.outputs.typescript == 'true'\n"))],
+  "460 the typescript check passing when its parts were skipped or cancelled": [replace(C, '&& [ "$RESULT" = success ]\n', '&& [ "$RESULT" != failure ]\n')],
+  "461 the typescript check reading another job's result for its parts'": [replace(C, "          RESULT: ${{ needs.typescript-parts.result }}\n", "          RESULT: ${{ needs.changes.result }}\n")],
+  "462 the typescript check running the tests itself, with no parts": [replace(C, "    strategy:\n      fail-fast: false\n", "")],
   "138 a secret in the env at the top of checks.yml, which a merge group's run would be given": [replace(C, '  WRANGLER_HIDE_BANNER: "true"\n', `  WRANGLER_HIDE_BANNER: "true"\n  T: ${SECRET}\n`)],
   "139 checks.yml asking for an OIDC token": [replace(C, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  id-token: write\n")],
   "140 checks-ios.yml also on merge_group": [replace(I, "on:\n", `on:\n${MERGE_GROUP}`)],
@@ -1087,7 +1114,7 @@ test("the iOS check passes only when the tests and the builds both did: its comm
 test("the reader reads the part of YAML the workflows are written in, values as written", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
   assert.deepEqual(doc.on, CHECKS_ON);
-  assert.deepEqual(Object.keys(doc.jobs as object), [CHANGES_JOB, ...REQUIRED_CHECKS]);
+  assert.deepEqual(Object.keys(doc.jobs as object), [CHANGES_JOB, ...REQUIRED_CHECKS.flatMap((check) => (check === TYPESCRIPT_JOB ? [TYPESCRIPT_PARTS_JOB, check] : [check]))]);
   const browserDoc = readYaml(realFiles()[B]!) as Record<string, Yaml>;
   // `paths`: a list of strings under pull_request, each as written (`**` is no special character in YAML here).
   const paths = (browserDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths as string[];
@@ -1128,6 +1155,64 @@ test("a part of the browser tests fails when one of its tests does, and the chec
     for (const name of tests) assert.notEqual(sh(command(BROWSER_TESTS_JOB, "The tests of this part, one after the other"), { TESTS: part, FAILS: name }).status, 0, name);
   }
   const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) => sh(command("browser", "Every part passed"), { RESULT }).status === 0);
+  assert.deepEqual(passing, ["success"]);
+});
+
+test("the parts of the typescript check are the typecheck and the tests of the four packages, each once, worker/'s tests in as many shares as there are parts (#1070)", () => {
+  const scripts = (dir: string): Record<string, string> => (JSON.parse(readFileSync(join(REPO, dir, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
+  const packages = ["protocol", "worker", "studio", "web"];
+  for (const dir of packages) for (const script of ["typecheck", "test"]) assert.ok(scripts(dir)[script], `${dir} has no ${script}`);
+  const others = packages.flatMap((dir) => [`${dir}:typecheck`, `${dir}:test`]).filter((check) => check !== "worker:test");
+  assert.deepEqual(TYPESCRIPT_PARTS.flat().sort(), others.sort());
+  // The share of worker/'s tests: the package's own `test`, on the same files, with the shard and nothing else.
+  assert.equal(scripts("worker").test, WORKER_TEST);
+  assert.equal(WORKER_TEST_SHARD, 'node --experimental-strip-types --test --test-shard="$SHARD" test/*.test.ts');
+  // The workflow as written: one part for each share, 1/n to n/n, and the check waits for them.
+  const jobs = (readYaml(realFiles()[C]!) as Record<string, Record<string, Record<string, Yaml>>>).jobs!;
+  const n = TYPESCRIPT_PARTS.length;
+  assert.deepEqual(
+    ((jobs[TYPESCRIPT_PARTS_JOB]!.strategy as Record<string, Record<string, Record<string, string>[]>>).matrix!.include!).map((part) => part.shard),
+    Array.from({ length: n }, (_, i) => `${i + 1}/${n}`),
+  );
+  assert.deepEqual(jobs[TYPESCRIPT_JOB]!.needs, [CHANGES_JOB, TYPESCRIPT_PARTS_JOB]);
+});
+
+test("the parts of the typescript check run every test file of worker/ exactly once between them: the command, run for each part on files made here (#1070)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-typescript-shards-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "test"));
+  // More files than parts, and not a multiple of them. Each writes its name where $RAN says when it is run.
+  const files = ["admin", "api", "compare", "mirror", "publication", "rebuild", "views"].map((name) => `${name}.test.ts`);
+  for (const f of files) writeFileSync(join(dir, "test", f), `import { appendFileSync } from "node:fs";\nimport { test } from "node:test";\ntest("runs", () => appendFileSync(process.env.RAN!, "${f}\\n"));\n`);
+  const n = TYPESCRIPT_PARTS.length;
+  const ran: string[][] = [];
+  for (let i = 1; i <= n; i++) {
+    const out = join(dir, `ran-${i}`);
+    writeFileSync(out, "");
+    // The node that runs this test, and none of its test runner's own variables: with NODE_TEST_CONTEXT the command would run as a file of this run.
+    const r = spawnSync("bash", ["-e", "-c", WORKER_TEST_SHARD], { cwd: dir, encoding: "utf8", env: { PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, SHARD: `${i}/${n}`, RAN: out } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    ran.push(readFileSync(out, "utf8").split("\n").filter(Boolean).sort());
+  }
+  for (const [i, share] of ran.entries()) assert.notEqual(share.length, 0, `part ${i + 1} runs no file`);
+  assert.deepEqual(ran.flat().sort(), files);
+});
+
+test("a part of the typescript check fails when one of its other checks does, and the check passes only when every part did: their commands, run (#1070)", (t) => {
+  const command = (job: string, name: string): string => (TYPESCRIPT_JOBS[job]!.steps as Record<string, string>[]).find((s) => s.name === name)!.run!;
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-typescript-parts-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // A pnpm that says what it was asked for, and fails for $FAILS.
+  writeFileSync(join(dir, "pnpm"), '#!/bin/sh\necho "$*"\n[ "$2:$4" != "$FAILS" ]\n', { mode: 0o755 });
+  const sh = (run: string, env: Record<string, string>) => spawnSync("bash", ["-e", "-c", run], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH ?? ""}`, ...env } });
+  const others = command(TYPESCRIPT_PARTS_JOB, "The other checks of this part, one after the other");
+  for (const part of TYPESCRIPT_PARTS) {
+    const all = sh(others, { CHECKS: part.join(" "), FAILS: "" });
+    assert.equal(all.status, 0, all.stderr);
+    assert.deepEqual(all.stdout.trim().split("\n"), part.map((check) => `--dir ${check.split(":")[0]} run ${check.split(":")[1]}`));
+    for (const check of part) assert.notEqual(sh(others, { CHECKS: part.join(" "), FAILS: check }).status, 0, check);
+  }
+  const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) => sh(command(TYPESCRIPT_JOB, "Every part passed"), { RESULT }).status === 0);
   assert.deepEqual(passing, ["success"]);
 });
 
