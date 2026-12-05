@@ -1,6 +1,13 @@
 ## 在本機檢查
 
-工作流程本身在本機跑不起來。檢查它們的規則在 [`worker/test/workflows.ts`](../../worker/test/workflows.ts)，測試在 `worker/test/workflows.test.ts`：
+工作流程本身在本機跑不起來。檢查它們的規則在 [`worker/test/workflows.ts`](../../worker/test/workflows.ts)，測試在 `worker/test/workflows.test.ts`。規則照 `CONTRIBUTING.md`「部署會執行到的東西」分兩級，每個工作流程檔屬於哪一級列在規則裡（`LEVEL_ONE`、`LEVEL_TWO`）：
+
+- **第一級**（`deploy-*.yml`、`upload-*.yml`、`reverify.yml`、`rerun-ios.yml`）：觸發的條件和每一個工作都要逐字是規則裡寫的，檔案只能有可印的 ASCII。改這些檔的任何一行，要同時改規則。
+- **第二級**（其餘的，只跑檢查）：規則不寫它們的工作，只檢查這幾條：沒有任何一行有 `secrets`，註解也算；工作流程的權限恰好是 `contents: read`，工作自己的權限只能是讀；每個 `uses:` 是清單上的 action，釘在 commit；不用 `pull_request_target` 觸發；`cache-mode` 照「快取」一節的表，只有 `cache.yml` 能存；四個必要檢查都在、不設 `name`；它們（和 `typescript-parts`）都等 `changes`，`if` 以 `always()` 開頭、照 `changes` 的輸出決定，第一步在 `changes` 沒成功時失敗（被 `if` 跳過的必要檢查在 GitHub 上算通過，這一條寫錯就會沒跑測試也能合併）；`paths` 和交給 `changed-paths.sh` 的清單是規則裡寫的那幾份，清單涵蓋檢查用到的檔。在 PR 留截圖連結的兩個工作（`comment-web`、`comment-ios`）權杖能寫 PR，所以照舊逐字寫在規則裡。
+- 新的工作流程檔沒有列進任何一級，測試會失敗。有 secret 或權杖能寫的檔過不了第二級的檢查，只能列在第一級。
+- **第二級的規則不看的**：步驟跑什麼、失敗時工作會不會還是通過、有沒有少跑一項。這些由改它的人和審查的人逐行看（`CONTRIBUTING.md`）。跑指令的測試（分幾份、每一份跑什麼、`changed-paths.sh`）直接讀工作流程檔裡的指令和清單來跑，不另外抄一份。
+
+跑這套測試：
 
 ```sh
 pnpm install --frozen-lockfile   # 在根目錄
@@ -18,6 +25,6 @@ node --experimental-strip-types --test test/workflows.test.ts
 
 `gradle-retry.sh` 的測試在 `worker/test/gradle-retry.test.ts`：Gradle 換成一個照指定的訊息失敗的替身，`sleep` 換成只記下等幾秒的替身，核對哪些失敗重跑（只看 `* What went wrong:` 之後）、跑幾次、等多久、印的警告、結束碼、參數原樣傳下去（個數和每一個）、沒給指令時不跑；快取已還原時先加 `--offline` 跑一次、離線拿不到時改成連網路、離線的其他失敗馬上結束。
 
-裝 libc++ 的那一行指令和 `checks-ios.yml` 第一個步驟的那一行指令，測試在 `worker/test/download-retries.test.ts`：照步驟執行的方式（`bash -e`）跑 `worker/test/workflows.ts` 裡寫死的同一行指令，`apt-get`、`curl`、`sudo`、`timeout`、`sleep` 換成替身，核對失敗一次之後重跑會通過、跑幾次、等多久、都失敗時步驟失敗。
+裝 libc++ 的那一行指令和 `checks-ios.yml` 第一個步驟的那一行指令，測試在 `worker/test/download-retries.test.ts`：照步驟執行的方式（`bash -e`）跑同一行指令（裝 libc++ 的那一行寫在 `worker/test/workflows.ts`，上傳的工作逐字照它；另一行從 `checks-ios.yml` 讀），`apt-get`、`curl`、`sudo`、`timeout`、`sleep` 換成替身，核對失敗一次之後重跑會通過、跑幾次、等多久、都失敗時步驟失敗。
 
 `worker/` 的 `pnpm test` 也包括它們。`changed-paths.sh` 的測試要有 `bash` 和 `git`。`paths` 清單的測試要有 `go` 才完整：沒有 `go` 時，檢查 Go 套件的那一項跳過，其他照查；設了 `CI`（GitHub Actions 會設）或 `IAMREAL_BB` 時沒有 `go`，那一項是失敗，不是跳過。這些規則防手誤和明顯的改動，不能代替逐行看（`CONTRIBUTING.md`「部署會執行到的東西」）。

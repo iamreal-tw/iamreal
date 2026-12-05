@@ -5,7 +5,10 @@
 // This guards against slips and plain changes; it does not replace reading
 // each line of a change to the workflows (CONTRIBUTING.md, "部署會執行到的東西").
 // test/workflows.ts lists what it does not see. Each altered copy below is
-// a change the rules must turn away; all of them are.
+// a change the rules must turn away; all of them are. For the workflows of
+// level two (the ones that only run checks) the rules do not say what the
+// jobs run: the tests here that run a command of theirs read it from the
+// workflow file (jobsOf, commandOf).
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -17,64 +20,38 @@ import { unstable_readConfig } from "wrangler";
 import { WORKER_DIR } from "./build.ts";
 import {
   ACTIONS,
-  ANDROID_CACHES,
   ANDROID_FLOW_SCRIPTS,
   ANDROID_SDK_PARTS,
-  APT_INSTALL_LIBCXX,
   BB_AMD64_LINUX_SHA256,
-  CACHE_KEY_FILES,
   CACHE_MODE,
-  BROWSER_JOBS,
-  BROWSER_PARTS,
   BROWSER_PATHS,
-  BROWSER_TESTS_JOB,
   CHANGED_PATHS_SCRIPT,
   CHANGES_JOB,
   CHECK_BB,
   CHECK_PATHS,
-  CHECKS_GROUP,
-  CHECKS_ON,
   CIRCUITS_PATHS,
   type CheckLists,
-  DEVICE_CORE_CACHES,
-  DEVICE_CORE_SOURCES,
   EVERY_CHECK_PATHS,
   FULL_FLOW_COMMIT_SCRIPT,
-  GRADLE_BUILD,
-  GRADLE_STEP_ENV,
-  GRADLE_CACHES_STEP,
   GRADLE_DISTRIBUTION_SHA256,
   GRADLE_RETRY_SCRIPT,
   GRADLE_VERSION,
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
-  IOS_CACHES,
-  IOS_DEVELOPER_DIR,
-  IOS_BUILDS_JOB,
-  IOS_CHANGES_JOB,
-  IOS_JOB,
-  IOS_JOBS,
   IOS_PATHS,
   IOS_REVERSE_TESTS,
-  IOS_REVERSE_TESTS_IF,
   IOS_REVERSE_TESTS_PATHS,
-  IOS_REVERSE_TEST_STEPS,
-  OLD_SOURCES,
-  PR_DESCRIPTION_RUN,
+  GATED_JOBS,
   REQUIRED_CHECKS,
   RERUN_IOS_SCRIPT,
   REVERIFY_SCRIPT,
   TESTED_COMMIT_SCRIPT,
-  TYPESCRIPT_JOB,
-  TYPESCRIPT_JOBS,
-  TYPESCRIPT_PARTS,
-  TYPESCRIPT_PARTS_JOB,
   UPLOAD_ANDROID_SCRIPTS,
-  WAIT_FOR_GITHUB,
-  WORKER_TEST,
-  WORKER_TEST_SHARD,
+  LEVEL_ONE,
+  LEVEL_TWO,
   WORKFLOW_FILES,
   type Yaml,
+  jobsIn,
   matchesPaths,
   pathsEnvName,
   pathsProblems,
@@ -96,6 +73,30 @@ function realFiles(): Record<string, string> {
       .map((f) => [f, readFileSync(join(WORKFLOWS_DIR, f), "utf8")]),
   );
 }
+
+type Job = Record<string, Yaml>;
+type Step = Record<string, string>;
+type Cache = { readonly path: string; readonly key: string };
+/** The jobs of a workflow of level two, as its file has them: the tests below run what the workflow runs, not a copy of it. */
+const jobsOf = (file: string): Record<string, Job> => jobsIn(realFiles()[file]!);
+const stepsOf = (file: string, job: string): Step[] => jobsOf(file)[job]!.steps as Step[];
+/** The command of the step of that name. */
+function commandOf(file: string, job: string, name: string): string {
+  const run = stepsOf(file, job).find((s) => s.name === name)?.run;
+  assert.ok(run, `${file}: the job ${job} has no step "${name}" with a command`);
+  return run;
+}
+/** What the cache actions of a workflow's steps are given: the caches it restores or saves. */
+const cachesOf = (file: string): Cache[] =>
+  Object.keys(jobsOf(file))
+    .flatMap((job) => stepsOf(file, job))
+    .filter((s) => typeof s.uses === "string" && s.uses.startsWith("actions/cache"))
+    .map((s) => s.with as unknown as Cache);
+const cacheAt = (file: string, path: string): Cache => {
+  const cache = cachesOf(file).find((c) => c.path === path);
+  assert.ok(cache, `${file} has no cache of ${path}`);
+  return cache;
+};
 
 test("the workflows keep to the rules", () => {
   assert.deepEqual(workflowProblems(realFiles()), []);
@@ -119,19 +120,7 @@ const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
 const GO_JOB = "  go:\n    needs: changes\n";
-/** The `if` of a required check of checks.yml, as written there (#206). */
-const jobIf = (check: string): string => `    if: always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.${check} == 'true')\n`;
-const GO_IF = jobIf("go");
-/** The first step of every required check, as written there. */
-const CHANGES_SUCCEEDED = '      - name: The changes job succeeded\n        env:\n          CHANGES_RESULT: ${{ needs.changes.result }}\n        run: test "$CHANGES_RESULT" = success\n';
-/** The typescript check in parts (#1070), as written there: the head of each of its two jobs, and the last part of the three. */
-const TS_IF = jobIf("typescript");
-const TS_PARTS_HEAD = `  typescript-parts:\n    needs: changes\n${TS_IF}`;
-const TS_HEAD = `  typescript:\n    needs:\n      - changes\n      - typescript-parts\n${TS_IF}`;
-const TS_LAST_PART = "          - shard: 3/3\n            checks: protocol:typecheck protocol:test worker:typecheck\n";
-const GO_HEAD = `${GO_JOB}${GO_IF}    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n${CHANGES_SUCCEEDED}`;
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";
-const CHANGES_RUN = "        run: bash .github/workflows/changed-paths.sh\n";
 /** How checks.yml is triggered by the merge queue (#180), as written there. */
 const MERGE_GROUP = "  merge_group:\n    types:\n      - checks_requested\n";
 
@@ -143,25 +132,14 @@ const replace =
     assert.ok(files[file]!.includes(from), `${file} has no ${JSON.stringify(from)}`);
     files[file] = files[file]!.replace(from, to);
   };
-/** The file without everything from `from` on. */
-const cutFrom =
-  (file: string, from: string): Change =>
-  (files) => {
-    assert.ok(files[file]!.includes(from), `${file} has no ${JSON.stringify(from)}`);
-    files[file] = files[file]!.slice(0, files[file]!.indexOf(from));
-  };
 const addFile =
   (file: string, text: string): Change =>
   (files) => {
     files[file] = text;
   };
 
-/** How a workflow that keeps screens cancels (#859): the run before on a pull request, none on main. */
-const CANCEL_ON_PR = "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n";
 /** The permissions of the job that comments on the pull request, as written there. */
 const COMMENT_PERMISSIONS = "    permissions:\n      pull-requests: write\n";
-const UPLOAD_SCREENS_WEB =
-  "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: screens-web\n          path: ${{ runner.temp }}/screens-web\n          if-no-files-found: error\n";
 const COMMENT_STEP = "      - name: Comment on the pull request\n";
 
 /** Changes the rules must turn away. 01 to 35 are the review's (#39); the rest are added here. */
@@ -223,9 +201,6 @@ const CHANGES: Record<string, Change[]> = {
   "42 the upload loads .env files": [replace(D, " --env-file=/dev/null 2>&1", " 2>&1")],
   "43 the upload bundles again": [replace(D, " --no-bundle", "")],
   "44 the upload through a script of the repository": [replace(D, UPLOAD_RUN, "        run: node --experimental-strip-types scripts/deploy-test.ts #")],
-  "45 another Node version in one job": [replace(C, "          node-version: 22.23.4", "          node-version: 22.23.5")],
-  "46 another pnpm version in one job": [replace(C, "pnpm@10.16.1", "pnpm@10.16.2")],
-  "47 pnpm from the registry .npmrc names": [replace(C, " --registry=https://registry.npmjs.org/ pnpm@", " pnpm@")],
   "48 a secret mentioned in a comment": [replace(C, "jobs:\n", `# \${{ secrets.X }}\njobs:\n`)],
   "49 a tab": [replace(C, "    timeout-minutes: 30\n", "    timeout-minutes:\t30\n")],
   "50 a document marker": [(f) => void (f[C] = `---\n${f[C]}`)],
@@ -234,19 +209,12 @@ const CHANGES: Record<string, Change[]> = {
   "53 a double-quoted value with an escape": [replace(C, "      - run: go build ./...", '      - run: "go build ./...\\x3b node x.js"')],
   "54 a local action": [replace(C, "      - run: go build ./...", "      - uses: ./.github/actions/x")],
   "55 a container action": [replace(C, "      - run: go build ./...", "      - uses: docker://alpine:3")],
-  "56 an env in a step of checks.yml": [replace(C, "      - run: go build ./...", "      - run: go build ./...\n        env:\n          X: y")],
-  "57 container: in a job of checks.yml": [replace(C, GO_JOB, `${GO_JOB}    container: some/image\n`)],
-  "58 checks.yml also on push": [replace(C, "on:\n  pull_request:\n", "on:\n  pull_request:\n  push:\n")],
   "59 the deploy also on workflow_dispatch": [replace(D, "on:\n  push:\n", "on:\n  workflow_dispatch:\n  push:\n")],
   "60 checks.yml with write permissions": [replace(C, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
-  "61 a job of checks.yml without the check of bb": [replace(C, '      - name: bb is the one of bb.js 6.0.0\n        run: echo "5bbb', '      - name: bb is the one of bb.js 6.0.0\n        run: echo "0bbb')],
-  "62 checkout with a ref in checks.yml": [replace(C, "          persist-credentials: false\n", "          persist-credentials: false\n          ref: main\n")],
   "63 a key written twice": [replace(D, BUILD_JOB, `${BUILD_JOB}    runs-on: ubuntu-24.04\n`)],
   "64 a character outside ASCII": [replace(C, "      - run: go build ./...", "      - run: go build ./...\u2028      - run: node x.js")],
   "65 a key with a space before its colon": [replace(C, "    timeout-minutes: 30\n", "    timeout-minutes : 30\n")],
   "66 a step in the build job that a later step depends on, with a secret by another name": [replace(D, "      - run: pnpm install --frozen-lockfile\n", `      - run: pnpm install --frozen-lockfile\n        env:\n          T: \${{ secrets.OTHER }}\n`)],
-  "67 another directory in a step of checks-browser.yml": [replace(B, "        working-directory: web\n        run: pnpm fetch-crs", "        working-directory: ..\n        run: pnpm fetch-crs")],
-  "80 paths in checks.yml": [replace(C, "on:\n  pull_request:\n", "on:\n  pull_request:\n    paths:\n      - web/**\n")],
   "81 paths in deploy-test.yml": [replace(D, "    branches:\n      - main\n", "    branches:\n      - main\n    paths:\n      - worker/**\n")],
   "82 paths-ignore in checks-browser.yml": [replace(B, "    paths:\n", "    paths-ignore:\n")],
   "83 a path less in checks-browser.yml": [replace(B, "      - spec/**\n", "")],
@@ -254,51 +222,20 @@ const CHANGES: Record<string, Change[]> = {
   "85 a negated path in checks-browser.yml": [replace(B, "      - web/**\n", "      - web/**\n      - '!web/README.md'\n")],
   "86 checks-browser.yml on pull_request_target": [replace(B, "  pull_request:\n", "  pull_request_target:\n")],
   "87 checks-browser.yml also on push": [replace(B, "on:\n", "on:\n  push:\n")],
-  "88 checks-browser.yml in the concurrency group of checks.yml": [replace(B, "  group: checks-browser-", "  group: checks-")],
-  "89 checks-browser.yml without cancelling the run before": [replace(B, CANCEL_ON_PR, "  cancel-in-progress: false\n")],
-  "89b checks-browser.yml cancelling a run on main": [replace(B, CANCEL_ON_PR, "  cancel-in-progress: true\n")],
   "90 permissions in the job of checks-browser.yml": [replace(B, BROWSER_JOB, `${BROWSER_JOB}    permissions: write-all\n`)],
   "91 checks-browser.yml with write permissions": [replace(B, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "92 a secret in the job's env of checks-browser.yml": [replace(B, "      CHROME: /usr/bin/google-chrome\n", "      CHROME: /usr/bin/google-chrome\n      T: ${{ secrets.X }}\n")],
-  "93 checkout with a ref in checks-browser.yml": [replace(B, "          persist-credentials: false\n", "          persist-credentials: false\n          ref: main\n")],
   "94 an action not in the list in checks-browser.yml": [replace(B, "      - name: Chrome\n", `      - uses: actions/github-script@${SHA} # v9.0.0\n      - name: Chrome\n`)],
-  "95 CHROME back in a job of checks.yml": [replace(C, GO_JOB, `${GO_JOB}    env:\n      CHROME: /usr/bin/google-chrome\n`)],
-  "96 the WRANGLER values in checks-browser.yml": [replace(B, "env:\n  # bb", 'env:\n  WRANGLER_SEND_METRICS: "false"\n  # bb')],
   "97 a fourth workflow": [addFile("checks-other.yml", "name: other\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n")],
-  "98 a job of checks-browser.yml without the check of bb": [replace(B, '        run: echo "5bbb', '        run: echo "0bbb')],
   "99 a job of checks.yml other than device-core without the check of bb": [replace(C, "\n  device-core:\n", "\n  device-core-2:\n")],
-  "100 a step of the device-core job in another directory": [replace(C, "        working-directory: device-core\n        run: cargo fmt --check", "        working-directory: device-core/vendor\n        run: cargo fmt --check")],
-  "101 the device-core job taking Barretenberg without the script": [replace(C, 'run: BB_LIB_DIR="$(./fetch-barretenberg.sh)" && export BB_LIB_DIR && IAMREAL_BB= cargo test', "run: BARRETENBERG_VERSION=6.0.0 cargo test")],
-  "102 cargo of the device-core job run from the root, where .cargo/config.toml is not read": [replace(C, "        working-directory: device-core\n        run: BB_LIB_DIR=\"$(./fetch-barretenberg.sh)\" && export BB_LIB_DIR && IAMREAL_BB= cargo test --locked --release", "        run: cargo test --locked --release --manifest-path device-core/Cargo.toml")],
-  "103 a second BB_LIB_DIR after the script": [replace(C, "export BB_LIB_DIR && IAMREAL_BB= cargo test", "export BB_LIB_DIR && BB_LIB_DIR=/x IAMREAL_BB= cargo test")],
-  "104 one more step in the device-core job": [replace(C, "      - name: cargo fmt --check\n", "      - run: rm .cargo/config.toml\n        working-directory: device-core\n      - name: cargo fmt --check\n")],
   "105 the iOS check on every pull request": [replace(I, "    paths:\n      - ios/**\n      - device-core/**\n      - spec/vectors/**\n      - design/copy/**\n      - design/fonts/**\n      - design/motion/**\n      - design/tokens.json\n      - design/screens/proof-og-image.png\n      - docs/api/card-proof/**\n      - web/circuits/**\n      - verifier/vk/**\n      - web/scripts/fetch-crs.mjs\n      - .github/workflows/cache.yml\n      - .github/workflows/checks-ios.yml\n", "")],
   "106 a path less in checks-ios.yml": [replace(I, "      - device-core/**\n", "")],
   "107 checks-ios.yml on pull_request_target": [replace(I, "  pull_request:\n", "  pull_request_target:\n")],
-  "108 checks-ios.yml on another runner": [replace(I, "    runs-on: xcode-27\n", "    runs-on: macos-latest\n")],
-  "109 a job of checks.yml on the macOS runner": [replace(C, `${GO_IF}    runs-on: ubuntu-24.04\n`, `${GO_IF}    runs-on: xcode-27\n`)],
-  "110 another Xcode in checks-ios.yml": [replace(I, "Xcode_27.2.app", "Xcode.app")],
   "111 a secret in the env of checks-ios.yml": [replace(I, "env:\n", "env:\n  T: ${{ secrets.X }}\n")],
   "112 checks-ios.yml with write permissions": [replace(I, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
-  "113 checks-ios.yml in the concurrency group of checks.yml": [replace(I, "  group: checks-ios-", "  group: checks-")],
-  "114 the iOS job without the script that gets Barretenberg checked": [replace(I, "        run: ./build-core.sh simulator\n", "        run: cargo build --manifest-path ../device-core/Cargo.toml\n")],
-  "115 the iOS job taking Barretenberg from somewhere else": [replace(I, "        run: ./build-core.sh simulator\n", "        run: ./build-core.sh simulator && BB_LIB_DIR=/tmp/x cargo build\n")],
-  "116 a step of the iOS job in another directory": [replace(I, "        working-directory: ios\n        run: ./build-core.sh", "        working-directory: ios/build\n        run: ./build-core.sh")],
   "117 an action not in the list in checks-ios.yml": [replace(I, "      - name: Build device-core/ for the simulator\n", `      - uses: maxim-lobanov/setup-xcode@${SHA} # v1.6.0\n      - name: Build device-core/ for the simulator\n`)],
-  "118 the Xcode of checks-ios.yml in a job of checks.yml": [replace(C, GO_JOB, `${GO_JOB}    env:\n      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer\n`)],
-  "119 checks-ios.yml without its Xcode": [replace(I, "  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer\n", "  OTHER: x\n")],
-  "120 one more step in the iOS job": [replace(I, "      - name: Build device-core/ for the simulator\n", "      - run: curl -o ../device-core/vendor/x https://example.invalid/x\n        working-directory: ios\n      - name: Build device-core/ for the simulator\n")],
   "121 a job of checks.yml other than device-core and android without the check of bb": [replace(C, "\n  android:\n", "\n  android-2:\n")],
-  "122 the android job running a Gradle that is not the wrapper": [replace(C, `run: ${GRADLE_BUILD}`, 'run: JAVA_HOME="$JAVA_HOME_17_X64" gradle build')],
-  "123 the android job running the wrapper with something more": [replace(C, `run: ${GRADLE_BUILD}`, `run: ${GRADLE_BUILD} --init-script x.gradle`)],
-  "124 the android job running the wrapper of another directory": [replace(C, "        working-directory: android\n        env:\n          GRADLE_CACHE_RESTORED:", "        working-directory: web\n        env:\n          GRADLE_CACHE_RESTORED:")],
-  "125 one more step in the android job": [replace(C, "      - name: gradlew build\n", "      - run: sudo snap install zig\n      - name: gradlew build\n")],
-  "126 the android job without the parameter files' script": [replace(C, "        working-directory: device-core\n        run: ./fetch-crs.sh", "        working-directory: device-core\n        run: curl -o vendor/crs/bn254_g2.dat https://example.com/g2.dat")],
-  "127 the android job running the wrapper without the retry of gradle-retry.sh": [replace(C, `run: ${GRADLE_BUILD}`, 'run: JAVA_HOME="$JAVA_HOME_17_X64" ./gradlew --no-daemon build')],
-  "128 the android job running the wrapper through another script": [replace(C, `run: ${GRADLE_BUILD}`, `run: ${GRADLE_BUILD.replace("gradle-retry.sh", "android-version.sh")}`)],
   // The screens (#859): kept as an artifact, and a job that comments on the pull request, the one with a token that can write.
-  "400 checks-browser.yml on a push to any branch": [replace(B, "  push:\n    branches:\n      - main\n", "  push:\n")],
-  "401 checks-ios.yml on a push to another branch": [replace(I, "      - main\n", "      - main\n      - other\n")],
   "402 a path less on main than on a pull request": [replace(B, "      - main\n    paths:\n      - web/**\n", "      - main\n    paths:\n")],
   "403 the job that comments checks the pull request out": [replace(B, COMMENT_STEP, `      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n${COMMENT_STEP}`)],
   "404 the job that comments may write the repository": [replace(B, COMMENT_PERMISSIONS, `${COMMENT_PERMISSIONS}      contents: write\n`)],
@@ -308,113 +245,33 @@ const CHANGES: Record<string, Change[]> = {
   "408 the job that comments writes what the job before it hands on": [replace(I, "[screens-ios](", "${{ needs.ios.outputs.x }} [screens-ios](")],
   "409 the pull request's title in the command of the job that comments": [replace(B, "        run: id=$(gh api", "        run: echo ${{ github.event.pull_request.title }}; id=$(gh api")],
   "410 one more step in the job that comments": [replace(I, COMMENT_STEP, `      - run: echo hi\n${COMMENT_STEP}`)],
-  "411 the upload of the screens given another directory": [replace(B, "          path: ${{ runner.temp }}/screens-web\n", "          path: ${{ github.workspace }}\n")],
   "412 the job that comments under another name": [replace(B, "  comment-web:\n", "  comment:\n")],
   "413 the job that comments in checks.yml": [replace(C, GO_JOB, `  comment-web:\n    runs-on: ubuntu-24.04\n${COMMENT_PERMISSIONS}    steps:\n      - run: echo hi\n${GO_JOB}`)],
-  "414 an upload of an artifact in checks.yml": [replace(C, "      - run: go build ./...", "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          name: worker-build\n          path: ${{ runner.temp }}/worker-build\n          if-no-files-found: error\n      - run: go build ./...")],
-  "415 checks-browser.yml without the job that comments": [cutFrom(B, "\n  # Says on the pull request where its screens are")],
-  "416 checks-ios.yml without the job that comments": [cutFrom(I, "\n  # Says on the pull request where its screens are")],
-  "417 the browser job without the upload of the screens": [replace(B, UPLOAD_SCREENS_WEB, "")],
-  "418 the browser job taking other screens": [replace(B, "pnpm screens web --last-run", "pnpm screens pages")],
   // The parts of the browser tests (#1034): each runs, and the check passes only when each passed.
-  "440 a part of the browser tests less": [replace(B, "          - test:ui:2\n", "")],
-  "441 a part of the browser tests without one of its tests": [replace(B, "          - test:e2e test:worker\n", "          - test:e2e\n")],
-  "442 a part of the browser tests excluded": [replace(B, "          - test:e2e test:worker\n", "          - test:e2e test:worker\n        exclude:\n          - tests: test:ui:2\n")],
-  "443 the parts of the browser tests allowed to fail": [replace(B, "    strategy:\n", "    continue-on-error: true\n    strategy:\n")],
-  "444 a test of a part allowed to fail": [replace(B, 'pnpm run "$test" || exit 1', 'pnpm run "$test"')],
-  "445 the browser check skipped when a part failed": [replace(B, "    needs: browser-tests\n    if: always()\n", "    needs: browser-tests\n")],
-  "446 the browser check passing when a part was cancelled": [replace(B, '[ "$RESULT" = success ]', '[ "$RESULT" != failure ]')],
-  "447 the browser check waiting for no part": [replace(B, "    needs: browser-tests\n    if: always()\n", "    if: always()\n")],
-  "448 the parts of the browser tests skipped": [replace(B, "  browser-tests:\n", "  browser-tests:\n    if: github.event_name == 'push'\n")],
   "449 the job that comments waiting for a part alone": [replace(B, "  comment-web:\n    needs: browser\n", "  comment-web:\n    needs: browser-tests\n")],
-  "419 an upload given nothing in checks.yml": [replace(C, "      - run: go build ./...", "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n      - run: go build ./...")],
   // The merge queue (#180): checks.yml also runs on merge_group, and nothing else does.
   "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  push:\n", `on:\n${MERGE_GROUP}  push:\n`)],
-  "131 checks-browser.yml also on merge_group": [replace(B, "on:\n", `on:\n${MERGE_GROUP}`)],
-  "132 checks.yml on merge_group only, so a pull request gets no checks": [replace(C, "  pull_request:\n", "")],
-  "133 merge_group in checks.yml with another activity type": [replace(C, MERGE_GROUP, `${MERGE_GROUP}      - destroyed\n`)],
-  "134 checks.yml's group by pull request number, so the merge groups' runs share one and cancel each other": [replace(C, `  group: ${CHECKS_GROUP}\n`, "  group: checks-${{ github.event.pull_request.number }}\n")],
   "135 a job of checks.yml renamed, so the check the ruleset of main requires never reports": [replace(C, GO_JOB, "  golang:\n    needs: changes\n")],
   "136 a job of checks.yml given a name, which is the name its check reports": [replace(C, GO_JOB, `${GO_JOB}    name: Go\n`)],
-  "137 one job more in checks.yml than the checks main requires": [replace(C, "\n  device-core:\n", `\n  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: ${CHECK_BB}\n\n  device-core:\n`)],
   // The typescript check in parts (#1070): every part runs, each its own share, and the check passes only when all did.
-  "450 a part of the typescript check left out, so its share of worker/'s test files is never run": [replace(C, TS_LAST_PART, "")],
-  "451 two parts of the typescript check with the same share of worker/'s test files": [replace(C, TS_LAST_PART, TS_LAST_PART.replace("3/3", "2/3"))],
-  "452 a part of the typescript check without one of its other checks": [replace(C, TS_LAST_PART, TS_LAST_PART.replace(" worker:typecheck", ""))],
-  "453 the parts of the typescript check cancelled when one of them fails": [replace(C, "      fail-fast: false\n      matrix:\n        include:\n", "      fail-fast: true\n      matrix:\n        include:\n")],
-  "454 a part of the typescript check that goes on when one of its other checks fails": [replace(C, ' run "${check#*:}" || exit 1; done\n', ' run "${check#*:}" || true; done\n')],
-  "455 a part of the typescript check that reports success when it fails": [replace(C, TS_PARTS_HEAD, `${TS_PARTS_HEAD}    continue-on-error: true\n`)],
-  "456 the parts of the typescript check with another if than the check's: skipped when it runs": [replace(C, TS_PARTS_HEAD, TS_PARTS_HEAD.replace(TS_IF, GO_IF))],
-  "457 the parts of the typescript check without the step that fails unless the changes job succeeded": [
-    replace(C, `            checks: protocol:typecheck protocol:test worker:typecheck\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n${CHANGES_SUCCEEDED}`, "            checks: protocol:typecheck protocol:test worker:typecheck\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n"),
-  ],
-  "458 the typescript check not waiting for its parts": [replace(C, TS_HEAD, `  typescript:\n    needs: changes\n${TS_IF}`)],
-  "459 the typescript check with no always(): skipped, which is not a failure, when a part fails": [replace(C, TS_HEAD, TS_HEAD.replace(TS_IF, "    if: needs.changes.outputs.typescript == 'true'\n"))],
-  "460 the typescript check passing when its parts were skipped or cancelled": [replace(C, '&& [ "$RESULT" = success ]\n', '&& [ "$RESULT" != failure ]\n')],
-  "461 the typescript check reading another job's result for its parts'": [replace(C, "          RESULT: ${{ needs.typescript-parts.result }}\n", "          RESULT: ${{ needs.changes.result }}\n")],
   "462 the typescript check running the tests itself, with no parts": [replace(C, "    strategy:\n      fail-fast: false\n", "")],
   "138 a secret in the env at the top of checks.yml, which a merge group's run would be given": [replace(C, '  WRANGLER_HIDE_BANNER: "true"\n', `  WRANGLER_HIDE_BANNER: "true"\n  T: ${SECRET}\n`)],
   "139 checks.yml asking for an OIDC token": [replace(C, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  id-token: write\n")],
-  "140 checks-ios.yml also on merge_group": [replace(I, "on:\n", `on:\n${MERGE_GROUP}`)],
   // Downloads that fail (#825): apt-get and the runner's network are tried again, and Gradle is told whether its cache was restored.
-  "141 a job of checks.yml installing libc++ with one try of apt-get": [replace(C, `run: ${APT_INSTALL_LIBCXX}\n      - name: Install the Rust of rust-toolchain.toml\n`, "run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev\n      - name: Install the Rust of rust-toolchain.toml\n")],
-  "142 the android job not telling gradle-retry.sh whether Gradle's cache was restored": [replace(C, `        env:\n          GRADLE_CACHE_RESTORED: ${GRADLE_STEP_ENV.GRADLE_CACHE_RESTORED}\n`, "")],
-  "143 the android job telling gradle-retry.sh the cache was restored, whatever was": [replace(C, `GRADLE_CACHE_RESTORED: ${GRADLE_STEP_ENV.GRADLE_CACHE_RESTORED}\n`, 'GRADLE_CACHE_RESTORED: "true"\n')],
-  "144 the android job telling gradle-retry.sh about another cache": [replace(C, `        id: ${GRADLE_CACHES_STEP}\n        with:\n          path: ~/.gradle/caches\n`, "        with:\n          path: ~/.gradle/caches\n"), replace(C, "        with:\n          path: ~/.gradle/wrapper\n", `        id: ${GRADLE_CACHES_STEP}\n        with:\n          path: ~/.gradle/wrapper\n`)],
   "145 an env on another step of checks.yml": [replace(C, "      - name: cargo fmt --check\n", "      - name: cargo fmt --check\n        env:\n          RUSTFLAGS: -A warnings\n")],
-  "146 an id on another step of checks.yml": [replace(C, "      - name: cargo fmt --check\n", "      - name: cargo fmt --check\n        id: fmt\n")],
-  "147 checks-ios.yml checking out before the runner reaches github.com": [replace(I, `      - name: Wait until the runner reaches github.com\n        run: ${WAIT_FOR_GITHUB}\n`, "")],
   // Skipping by path (#206): a required check runs through the changes job, always in the merge queue, and fails when that job fails.
-  "200 a required check that does not go through the changes job": [replace(C, GO_HEAD, "  go:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n")],
-  "201 a required check that does not need the changes job, whose result and output are then empty": [replace(C, GO_JOB, "  go:\n")],
-  "202 a required check that needs another job": [replace(C, GO_JOB, "  go:\n    needs: typescript\n")],
-  "203 a required check with no if: skipped when the changes job fails": [replace(C, GO_IF, "")],
-  "204 a required check whose if has no status function: skipped when the changes job fails": [replace(C, GO_IF, "    if: needs.changes.outputs.go == 'true'\n")],
-  "205 a required check whose if does not look at the changes job's result: skipped when that job fails": [replace(C, GO_IF, "    if: always() && (github.event_name != 'pull_request' || needs.changes.outputs.go == 'true')\n")],
-  "206 a required check with success() for always(): skipped when the changes job fails": [replace(C, GO_IF, GO_IF.replace("always()", "success()"))],
-  "207 a required check with !cancelled() for always(): skipped when the run is cancelled before the changes job ends": [replace(C, GO_IF, `    if: "${GO_IF.slice("    if: ".length, -1).replace("always()", "!cancelled()")}"\n`)],
-  "208 a required check that can be skipped on merge_group": [replace(C, GO_IF, "    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.go == 'true')\n")],
-  "209 a required check that runs on merge_group only when the changes job says so": [replace(C, GO_IF, "    if: always() && (needs.changes.result != 'success' || (github.event_name != 'pull_request' && needs.changes.outputs.go == 'true') || needs.changes.outputs.go == 'true')\n")],
-  "210 a required check that reads another check's output": [replace(C, jobIf("android"), jobIf("go"))],
-  "211 a required check skipped when its output is true": [replace(C, GO_IF, GO_IF.replace("== 'true'", "!= 'true'"))],
-  "212 a required check without the step that fails unless the changes job succeeded": [replace(C, `${GO_IF}    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n${CHANGES_SUCCEEDED}`, `${GO_IF}    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n`)],
-  "213 a required check whose first step succeeds whatever the changes job did": [replace(C, 'run: test "$CHANGES_RESULT" = success\n', 'run: test "$CHANGES_RESULT" != skipped\n')],
-  "232 the changes job's result put into the first step's command, not its env": [replace(C, CHANGES_SUCCEEDED, '      - name: The changes job succeeded\n        run: test "${{ needs.changes.result }}" = success\n')],
-  "233 the first step reading another job's result": [replace(C, "          CHANGES_RESULT: ${{ needs.changes.result }}\n", "          CHANGES_RESULT: ${{ needs.typescript.result }}\n")],
-  "214 the step about the changes job after the others": [replace(C, `${CHANGES_SUCCEEDED}      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n`, `      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n${CHANGES_SUCCEEDED}`)],
-  "215 a required check whose if reads something else": [replace(C, GO_IF, GO_IF.replace("always() &&", "always() && github.actor != 'x' &&"))],
-  "216 a required check that reports success when it fails": [replace(C, GO_JOB, `${GO_JOB}    continue-on-error: true\n`)],
   "217 the changes job with an action that is not GitHub's, in place of the checkout": [replace(C, CHANGES_CHECKOUT, `      - uses: dorny/paths-filter@${SHA} # v3.0.2\n`)],
   "218 the changes job with an action that is not GitHub's, after the checkout": [replace(C, CHANGES_CHECKOUT, `${CHANGES_CHECKOUT}      - uses: tj-actions/changed-files@${SHA} # v46.0.5\n`)],
-  "219 the changes job with an action of the list that it does not need": [replace(C, CHANGES_CHECKOUT, `${CHANGES_CHECKOUT}      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0\n        with:\n          node-version: 22.23.4\n          package-manager-cache: false\n`)],
-  "220 the changes job running a command other than the script": [replace(C, CHANGES_RUN, '        run: echo "go=false" >> "$GITHUB_OUTPUT"\n')],
-  "221 the changes job running the script and something more": [replace(C, CHANGES_RUN, "        run: bash .github/workflows/changed-paths.sh || true\n")],
-  "222 an output of the changes job written in, not the script's": [replace(C, "      go: ${{ steps.paths.outputs.go }}\n", "      go: false\n")],
-  "223 an output of the changes job that is another check's": [replace(C, "      go: ${{ steps.paths.outputs.go }}\n", "      go: ${{ steps.paths.outputs.android }}\n")],
   "224 a path less in a list the changes job is given": [replace(C, " cmd/** crl/** prooflog/**", " crl/** prooflog/**")],
   "225 a path more in a list the changes job is given": [replace(C, ' .github/workflows/cache.yml .github/workflows/gradle-retry.sh"\n', ' .github/workflows/cache.yml .github/workflows/gradle-retry.sh docs/**"\n')],
-  "226 the changes job without the whole history": [replace(C, "          fetch-depth: 0\n", "")],
-  "227 the changes job keeping the token": [replace(C, "          persist-credentials: false\n          fetch-depth: 0\n", "          fetch-depth: 0\n")],
-  "228 the changes job with an if": [replace(C, "  changes:\n", "  changes:\n    if: github.event_name == 'pull_request'\n")],
-  "229 the changes job that cannot fail": [replace(C, "  changes:\n", "  changes:\n    continue-on-error: true\n")],
   "230 no changes job": [replace(C, "  changes:\n", "  other:\n")],
-  "231 the commits put into the script's command, not its env": [replace(C, CHANGES_RUN, "        run: BASE_SHA=${{ github.event.pull_request.base.sha }} bash .github/workflows/changed-paths.sh\n")],
   // checks-circuits.yml (#247): like checks-browser.yml, and its one job exactly as written in test/workflows.ts.
-  "300 checks-circuits.yml also on merge_group": [replace(CIRCUITS_WORKFLOW, "on:\n", `on:\n${MERGE_GROUP}`)],
   "301 checks-circuits.yml on every pull request": [replace(CIRCUITS_WORKFLOW, "    paths:\n", "    paths-ignore:\n")],
   "302 a path less in checks-circuits.yml": [replace(CIRCUITS_WORKFLOW, "      - verifier/vk/**\n", "")],
   "303 checks-circuits.yml on pull_request_target": [replace(CIRCUITS_WORKFLOW, "  pull_request:\n", "  pull_request_target:\n")],
-  "304 checks-circuits.yml in the concurrency group of checks-browser.yml": [replace(CIRCUITS_WORKFLOW, "  group: checks-circuits-", "  group: checks-browser-")],
   "305 checks-circuits.yml with write permissions": [replace(CIRCUITS_WORKFLOW, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "306 a secret in the env of checks-circuits.yml": [replace(CIRCUITS_WORKFLOW, "jobs:\n", "env:\n  T: ${{ secrets.X }}\n\njobs:\n")],
   "307 an action not in the list in checks-circuits.yml": [replace(CIRCUITS_WORKFLOW, "      - name: Install pnpm\n", `      - uses: actions/github-script@${SHA} # v9.0.0\n      - name: Install pnpm\n`)],
-  "308 the circuits job running a nargo that is not the one fetch-nargo.sh checked": [replace(CIRCUITS_WORKFLOW, `run: '"$(./fetch-nargo.sh)" test --workspace'`, "run: nargo test --workspace")],
-  "309 the circuits job taking circom from somewhere else": [replace(CIRCUITS_WORKFLOW, 'run: circom="$(./fetch-circom.sh)"', 'run: cargo install circom && circom="$(which circom)"')],
-  "310 the circuits job without the rebuild": [replace(CIRCUITS_WORKFLOW, "        run: ./rebuild.sh\n", "        run: true\n")],
-  "311 the circuits job taking the circom column's \"not run\"": [replace(CIRCUITS_WORKFLOW, "run: diff -u results/equivalence.md out/equivalence.md && ", "run: ")],
-  "312 one more step in the circuits job": [replace(CIRCUITS_WORKFLOW, "      - name: pnpm test", "      - run: curl -o .zkID/x https://example.invalid/x\n        working-directory: circuits\n      - name: pnpm test")],
-  "313 a step of the circuits job in another directory": [replace(CIRCUITS_WORKFLOW, "        working-directory: circuits\n        run: ./rebuild.sh", "        working-directory: circuits/fuzz\n        run: ./rebuild.sh")],
-  "314 the circuits job with an env": [replace(CIRCUITS_WORKFLOW, "    timeout-minutes: ", "    env:\n      ZKID_CIRCOM_BUILD: /tmp/x\n    timeout-minutes: ")],
   // The studio's deploy workflow (#767): the same two jobs, a token of its own.
   "320 the studio's deploy holding the back end's token": [replace(S, STUDIO_SECRET, SECRET)],
   "321 the back end's deploy holding the studio's token": [replace(D, SECRET, STUDIO_SECRET)],
@@ -458,7 +315,7 @@ for (const [label, cp] of [
   ];
   CHANGES[`69 ${label} before # in an indented line`] = [replace(D, "      - name: Upload to iamreal-test\n", `          ${ch}#; node x.js\n      - name: Upload to iamreal-test\n`)];
   CHANGES[`70 ${label} between a key and its colon`] = [replace(C, "    timeout-minutes: 30\n", `    timeout-minutes${ch}: 30\n`)];
-  CHANGES[`71 ${label} in a comment`] = [replace(C, "jobs:\n", `# a comment${ch}with it\njobs:\n`)];
+  CHANGES[`71 ${label} in a comment of a workflow of level one`] = [replace(D, "jobs:\n", `# a comment${ch}with it\njobs:\n`)];
 }
 
 // The upload of the iPhone app (#176): the key in the upload job's last step only, the job that
@@ -553,39 +410,15 @@ Object.assign(CHANGES, {
 // commit status the uploads ask for, so nothing may make that run pass without the flow, and nothing may
 // give it a token that writes.
 const F = "android-flow.yml";
-const FLOW_STEP = "      - name: This part of the card proof flow\n";
-const FLOW_RUN = '        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}\n';
-const FLOW_RESULT = '        run: echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]\n';
-const FLOW_ALL = '      - name: The parts are the whole flow\n        run: node --experimental-strip-types android/test/flow.ts --all-of "$RUNNER_TEMP/parts"\n';
 const FLOW_PUSH = "  push:\n    branches:\n      - main\n";
 Object.assign(CHANGES, {
-  "android-flow 1 not on main": [replace(F, FLOW_PUSH, "")],
-  "android-flow 2 on a push to any branch": [replace(F, FLOW_PUSH, "  push:\n")],
   "android-flow 3 on main only when some paths change, so that a commit there has no result": [replace(F, FLOW_PUSH, `${FLOW_PUSH}    paths:\n      - android/**\n`)],
   "android-flow 4 on pull_request_target": [replace(F, "  pull_request:\n", "  pull_request_target:\n")],
-  "android-flow 5 in the merge queue": [replace(F, "on:\n", `on:\n${MERGE_GROUP}`)],
   "android-flow 6 a path less": [replace(F, "      - device-core/**\n", "")],
   "android-flow 7 a token that can write the status itself": [replace(F, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  statuses: write\n")],
   "android-flow 8 the job with a token that can write the status itself": [replace(F, "    timeout-minutes: 45\n", "    timeout-minutes: 45\n    permissions:\n      statuses: write\n")],
   "android-flow 9 a secret given to the flow": [replace(F, '          IAMREAL_SKIP_BUILD: "1"\n', `          IAMREAL_SKIP_BUILD: "1"\n          T: ${SECRET}\n`)],
   "android-flow 10 allowed to save caches": [replace(F, "cache-mode: read\n", "cache-mode: write\n")],
-  "android-flow 11 a run on main cancelled by the next merge": [replace(F, CANCEL_ON_PR, "  cancel-in-progress: true\n")],
-  "android-flow 12 main's runs in one group with the pull requests'": [replace(F, "  group: android-flow-${{ github.event.pull_request.number || github.ref }}\n", "  group: android-flow\n")],
-  "android-flow 13 passing when the flow fails": [replace(F, FLOW_STEP, `${FLOW_STEP}        continue-on-error: true\n`)],
-  "android-flow 14 the flow's exit code ignored": [replace(F, FLOW_RUN, FLOW_RUN.replace(/\n$/, " || true\n"))],
-  "android-flow 15 the flow run only on a pull request": [replace(F, FLOW_STEP, `${FLOW_STEP}        if: github.event_name == 'pull_request'\n`)],
-  "android-flow 16 a flow that takes too long cancelled with the job, not failed": [replace(F, "        timeout-minutes: 25\n", "")],
-  "android-flow 16b an emulator that hangs cancelled with the job, not failed": [replace(F, "        timeout-minutes: 15\n", "")],
-  "android-flow 17 bb not checked": [replace(F, `      - name: bb is the one of bb.js 6.0.0\n        run: ${CHECK_BB}\n`, "")],
-  "android-flow 18 another commit checked out": [replace(F, "          persist-credentials: false\n      - uses: actions/setup-go", "          persist-credentials: false\n          ref: main\n      - uses: actions/setup-go")],
-  "android-flow 20 a part less": [replace(F, "          - 8\n", "")],
-  "android-flow 21 a part twice, in place of another": [replace(F, "          - 8\n", "          - 7\n")],
-  "android-flow 22 a part that fails stops the others": [replace(F, "      fail-fast: false\n", "")],
-  "android-flow 23 the result skipped, not failed, when a part failed": [replace(F, "    needs: part\n    if: always()\n", "    needs: part\n")],
-  "android-flow 24 the result not waiting for the parts": [replace(F, "    needs: part\n", "")],
-  "android-flow 25 a part that failed or was skipped taken for a pass": [replace(F, FLOW_RESULT, '        run: echo "the parts together ended with $RESULT"\n')],
-  "android-flow 26 the parts not compared with the whole flow": [replace(F, FLOW_ALL, "")],
-  "android-flow 19 a third job": [(f: Record<string, string>) => void (f[F] += "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n")],
 });
 
 // The daily re-verification (#421): by its schedule and by hand only, no secret, no cache, a token
@@ -619,23 +452,154 @@ for (const [name, changes] of Object.entries(CHANGES)) {
   });
 }
 
+// Level two (CONTRIBUTING.md, "部署會執行到的東西"): the workflows that only run checks. What their jobs run is not
+// written in test/workflows.ts; what holds for each of them is tried here on every one, so a new file of
+// level two is tried too.
+const FIRST_STEPS = "\n    steps:\n";
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const LEVEL_TWO_CHANGES: Record<string, { change: (text: string) => string; problem: (file: string) => RegExp; unless?: (file: string) => boolean }> = {
+  "a secret in a step": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - run: echo "\${{ secrets.T }}"\n`), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: the word "secrets" in a workflow of level two`) },
+  "the word secrets in a comment": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      # secrets.T\n`), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: the word "secrets" in a workflow of level two`) },
+  "the workflow's token allowed to write": { change: (t) => t.replace("permissions:\n  contents: read\n", "permissions:\n  contents: write\n"), problem: (f) => new RegExp(`^${escaped(f)}: permissions is not exactly contents: read`) },
+  "the workflow's token allowed to read and write more": { change: (t) => t.replace("permissions:\n  contents: read\n", "permissions:\n  contents: read\n  pull-requests: write\n"), problem: (f) => new RegExp(`^${escaped(f)}: permissions is not exactly contents: read`) },
+  "the workflow without permissions, so the repository's default": { change: (t) => t.replace("permissions:\n  contents: read\n", ""), problem: (f) => new RegExp(`^${escaped(f)}: permissions is not exactly contents: read`) },
+  "a job's token allowed to write": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions:\n      contents: write${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
+  "a job's token allowed to comment, in a job that is not the one that comments": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions:\n      pull-requests: write${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
+  "a job's token allowed everything": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions: write-all${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
+  "an action at a tag": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - uses: actions/checkout@v7\n`), problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
+  "an action at a commit that is not the list's": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - uses: actions/checkout@${SHA} # ${ACTIONS["actions/checkout"]!.version}\n`), problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
+  "an action that is not on the list": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - uses: someone/else@${SHA} # v1.0.0\n`), problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
+  "a job that is another workflow": { change: (t) => `${t}  other:\n    uses: someone/else/.github/workflows/x.yml@${SHA}\n`, problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
+  "on pull_request_target alone, after two spaces": { change: (t) => t.replace(/\non:\n(?: .*\n)+/, "\non:  pull_request_target\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: more than one space before a value`) },
+  "on a list of events with pull_request_target, after two spaces": { change: (t) => t.replace(/\non:\n(?: .*\n)+/, "\non:\n  -  pull_request_target\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: more than one space before a value`) },
+  "on pull_request_target alone": { change: (t) => t.replace(/\non:\n(?: .*\n)+/, "\non: pull_request_target\n"), problem: (f) => new RegExp(`^${escaped(f)}: triggered by pull_request_target`) },
+  "on a list of events with pull_request_target": { change: (t) => t.replace(/\non:\n(?: .*\n)+/, "\non:\n  - pull_request\n  - pull_request_target\n"), problem: (f) => new RegExp(`^${escaped(f)}: triggered by pull_request_target`) },
+  "also on pull_request_target": { change: (t) => t.replace("\non:\n", "\non:\n  pull_request_target:\n"), problem: (f) => new RegExp(`^${escaped(f)}: triggered by pull_request_target`) },
+  "allowed to save caches": { change: (t) => t.replace(/^cache-mode: \w+$/m, "cache-mode: write"), problem: (f) => new RegExp(`^${escaped(f)}: cache-mode is not `), unless: (f) => CACHE_MODE[f] === "write" },
+  "without cache-mode, so the trigger's default": { change: (t) => t.replace(/^cache-mode: \w+\n/m, ""), problem: (f) => new RegExp(`^${escaped(f)}: cache-mode is not `) },
+  "cache-mode in a job": { change: (t) => t.replace(FIRST_STEPS, `\n    cache-mode: write${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: cache-mode below the top level`) },
+  "a step that saves a cache": {
+    change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - uses: actions/cache@${ACTIONS["actions/cache"]!.sha} # ${ACTIONS["actions/cache"]!.version}\n        with:\n          path: x\n          key: x\n`),
+    problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: uses actions/cache(: this workflow may use no cache|, which saves a cache)`),
+    unless: (f) => CACHE_MODE[f] === "write",
+  },
+  "a character some parsers take for the end of a line, in a comment": { change: (t) => t.replace("\njobs:\n", "\n# a comment\u2028  x: y\njobs:\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: a character that is not printable`) },
+  "a tab": { change: (t) => t.replace("\njobs:\n", "\njobs:\t\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: a character that is not printable`) },
+  "a value in flow style, which is not read here": { change: (t) => t.replace("permissions:\n  contents: read\n", "permissions: { contents: read }\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: a value written in a way not read here`) },
+};
+for (const f of LEVEL_TWO) {
+  for (const [name, { change, problem, unless }] of Object.entries(LEVEL_TWO_CHANGES)) {
+    if (unless?.(f)) continue;
+    test(`turned away in ${f}, of level two: ${name}`, () => {
+      const files = realFiles();
+      files[f] = change(files[f]!);
+      assert.notEqual(files[f], realFiles()[f], "the change was not made");
+      const problems = workflowProblems(files);
+      assert.ok(problems.some((p) => problem(f).test(p)), `no problem like ${problem(f)}: ${JSON.stringify(problems)}`);
+    });
+  }
+}
+
+test("the two levels: every workflow is in one, a new one is in neither, and one with a secret or a token that writes cannot be of level two", () => {
+  assert.deepEqual([...LEVEL_ONE].filter((f) => LEVEL_TWO.includes(f)), []);
+  assert.deepEqual([...WORKFLOW_FILES], Object.keys(realFiles()).sort());
+  // The files of level one are the ones CONTRIBUTING.md names: what deploys, uploads, re-verifies and re-runs.
+  assert.deepEqual(Object.keys(realFiles()).filter((f) => /^(deploy-|upload-|reverify\.yml$|rerun-ios\.yml$)/.test(f)).sort(), [...LEVEL_ONE].sort());
+  // Each workflow of level one as it is, under another name: with that name in neither level, and then with it in level two's place.
+  for (const f of LEVEL_ONE) {
+    const files = realFiles();
+    files["new.yml"] = files[f]!;
+    assert.ok(workflowProblems(files).some((p) => p.startsWith("the workflows are ")), `${f} as new.yml`);
+  }
+  // What level two is held to turns away every file of level one that has a secret or a token that writes, read as one of level two.
+  for (const f of LEVEL_ONE) {
+    const text = realFiles()[f]!;
+    if (!/secrets\.|: write$/m.test(text)) continue;
+    const files = realFiles();
+    files["pr-description.yml"] = text;
+    const problems = workflowProblems(files).filter((p) => /^pr-description\.yml: (line \d+: the word "secrets" in a workflow of level two|job [\w-]+: permissions other than read)/.test(p));
+    assert.notDeepEqual(problems, [], `${f}, read as a workflow of level two`);
+  }
+});
+
+test("android-flow.yml on main only when some paths change, the paths of its pull requests, so that a commit there has no result", () => {
+  const files = realFiles();
+  const paths = /\n  pull_request:\n(    paths:\n(?:      - .*\n)+)/.exec(files[F]!)![1]!;
+  files[F] = files[F]!.replace(FLOW_PUSH, `${FLOW_PUSH}${paths}`);
+  assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
+});
+
+test("a workflow of level two may have characters outside ASCII where YAML takes them as written; one of level one may not", () => {
+  const files = realFiles();
+  files[C] = files[C]!.replace("\njobs:\n", "\n# 檢查\njobs:\n");
+  assert.deepEqual(workflowProblems(files), []);
+  files[D] = files[D]!.replace("\njobs:\n", "\n# 檢查\njobs:\n");
+  assert.deepEqual(workflowProblems(files), [`${D}: line ${files[D]!.split("\n").indexOf("# 檢查") + 1}: a character outside printable ASCII (U+6AA2)`]);
+});
+
+// A change to the text of one job of checks.yml, from its id to the next job's.
+const inJob = (text: string, job: string, change: (job: string) => string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), change);
+const CHANGES_STEP = '      - name: The changes job succeeded\n        env:\n          CHANGES_RESULT: ${{ needs.changes.result }}\n        run: test "$CHANGES_RESULT" = success\n';
+for (const [job, output] of Object.entries(GATED_JOBS)) {
+  const IF = `always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.${output} == 'true')`;
+  const ifProblem = `${C}: job ${job}: its if is not ${IF}`;
+  const stepProblem = `${C}: job ${job}: its first step is not the one that fails unless the changes job succeeded`;
+  const cases: Record<string, [(job: string) => string, string]> = {
+    "without always(), so that it is skipped, and passes, when the changes job fails": [(t) => t.replace("    if: always() && ", "    if: "), ifProblem],
+    "without an if": [(t) => t.replace(/    if: .*\n/, ""), ifProblem],
+    "by another job's output": [(t) => t.replace(`outputs.${output} ==`, "outputs.other =="), ifProblem],
+    "not when the changes job did not succeed": [(t) => t.replace("needs.changes.result != 'success' || ", ""), ifProblem],
+    "without the step that fails unless the changes job succeeded": [(t) => t.replace(CHANGES_STEP, ""), stepProblem],
+    "with that step after another": [(t) => t.replace(CHANGES_STEP, `      - run: "true"\n${CHANGES_STEP}`), stepProblem],
+    "with that step and continue-on-error": [(t) => t.replace(CHANGES_STEP, `${CHANGES_STEP}        continue-on-error: true\n`), stepProblem],
+    "with that step testing another result": [(t) => t.replace('test "$CHANGES_RESULT" = success', 'test "$CHANGES_RESULT" != x'), stepProblem],
+    "not needing the changes job": [(t) => (t.includes("    needs: changes\n") ? t.replace("    needs: changes\n", "") : t.replace("      - changes\n", "")), `${C}: job ${job}: does not need changes`],
+  };
+  for (const [name, [change, problem]] of Object.entries(cases)) {
+    test(`turned away: the job ${job} of checks.yml ${name}`, () => {
+      const files = realFiles();
+      files[C] = inJob(files[C]!, job, change);
+      assert.notEqual(files[C], realFiles()[C], "the change was not made");
+      assert.ok(workflowProblems(files).includes(problem), JSON.stringify(workflowProblems(files)));
+    });
+  }
+}
+
+const withoutJob = (text: string, job: string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), "\n");
+for (const check of REQUIRED_CHECKS) {
+  const cases: Record<string, [(text: string) => string, string]> = {
+    "left out": [(t) => withoutJob(t, check), `${C}: no job ${check}, a check main requires`],
+    "under another id": [(t) => t.replace(`\n  ${check}:\n`, `\n  ${check}-2:\n`), `${C}: no job ${check}, a check main requires`],
+    "given a name, which it would report under": [(t) => t.replace(`\n  ${check}:\n`, `\n  ${check}:\n    name: x\n`), `${C}: job ${check}: a name, so the check reports under it and not as ${check}`],
+  };
+  for (const [name, [change, problem]] of Object.entries(cases)) {
+    test(`turned away: the required check ${check} ${name}`, () => {
+      const files = realFiles();
+      files[C] = change(files[C]!);
+      assert.notEqual(files[C], realFiles()[C], "the change was not made");
+      assert.ok(workflowProblems(files).includes(problem), JSON.stringify(workflowProblems(files)));
+    });
+  }
+}
+
 // The caches (#203): only cache.yml, on pushes to main, may save one; checks.yml and checks-ios.yml only restore;
 // the other workflows use none. Each change here must be turned away for the reason given, not
 // only because a job is no longer the one written in test/workflows.ts.
 const K = "cache.yml";
-const { registry: REGISTRY, target: TARGET } = DEVICE_CORE_CACHES;
-const { gradleCaches: GRADLE } = ANDROID_CACHES;
+const REGISTRY = cacheAt(C, "~/.cargo/registry");
+const TARGET = cacheAt(C, "device-core/target");
+const GRADLE = cacheAt(C, "~/.gradle/caches");
+const IOS_TARGET = cacheAt(I, "device-core/target");
+const OLD_SOURCES_STEP = "Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files";
+const OLD_SOURCES = commandOf(C, "device-core", OLD_SOURCES_STEP);
+/** The directories whose files are given an old time, as the command names them. */
+const DEVICE_CORE_SOURCES = /^find (.+) -type f /.exec(OLD_SOURCES)![1]!.split(" ");
 const cacheStep = (action: string, cache: { readonly path: string; readonly key: string }): string => {
   const { sha, version } = ACTIONS["actions/cache"]!;
   return `      - uses: ${action}@${sha} # ${version}\n        with:\n          path: ${cache.path}\n          key: ${cache.key}\n`;
 };
-/** How the keys of the caches that hold target/ name device-core/'s own sources. */
-const SOURCES_IN_KEY = DEVICE_CORE_SOURCES.map((d) => `, '${d}/**'`).join("");
 const GO_BUILD = "      - run: go build ./...\n";
 const AFTER_CHECKOUT = "          persist-credentials: false\n";
-const CHECKOUT = `      - uses: actions/checkout@${ACTIONS["actions/checkout"]!.sha} # ${ACTIONS["actions/checkout"]!.version}\n        with:\n${AFTER_CHECKOUT}`;
-const ANDROID_STEPS_START = `  android:\n    needs: changes\n${jobIf("android")}    runs-on: ubuntu-24.04\n    timeout-minutes: 30\n    steps:\n${CHANGES_SUCCEEDED}${CHECKOUT}`;
-const GRADLE_CLEANUP = `      - name: Leave Gradle's lock files and gc.properties out of the cache\n        run: find "$HOME/.gradle/caches" -type f \\( -name "*.lock" -o -name gc.properties \\) -delete\n`;
 const NOT_ONLY_MAIN = /^cache\.yml: saves a cache and is not triggered by a push to main only/;
 const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   "150 a job of checks.yml with the action that also saves": {
@@ -655,7 +619,7 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     problem: /^checks-browser\.yml: line \d+: uses actions\/cache\/restore: this workflow may use no cache/,
   },
   "154 checks-ios.yml with the action that also saves": {
-    changes: [replace(I, AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache", IOS_CACHES.target)}`)],
+    changes: [replace(I, AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache", IOS_TARGET)}`)],
     problem: /^checks-ios\.yml: line \d+: uses actions\/cache, which saves a cache: this workflow may only restore one/,
   },
   "155 cache.yml also on pull_request, where a pull request's code would run before the save": {
@@ -674,10 +638,6 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     changes: [replace(K, "on:\n", "on:\n  workflow_dispatch:\n")],
     problem: NOT_ONLY_MAIN,
   },
-  "159 cache.yml in the concurrency group of the deploy, which would then wait for it": {
-    changes: [replace(K, "  group: cache\n", "  group: deploy-test\n")],
-    problem: /^cache\.yml: concurrency is not group cache, one run at a time and none cancelled/,
-  },
   "160 a secret in cache.yml, which the step that saves would hold": {
     changes: [replace(K, "    timeout-minutes: 30\n", `    timeout-minutes: 30\n    env:\n      T: ${SECRET}\n`)],
     problem: /^the lines with "secrets" in them are /,
@@ -692,27 +652,7 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   },
   "163 a job of cache.yml with its own permissions": {
     changes: [replace(K, "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    permissions:\n      contents: write\n")],
-    problem: /^cache\.yml: the jobs are not exactly the ones in test\/workflows\.ts/,
-  },
-  "164 one more step in cache.yml before the save": {
-    changes: [replace(K, "      - name: cargo clippy\n", "      - run: curl -o target/x https://example.invalid/x\n        working-directory: device-core\n      - name: cargo clippy\n")],
-    problem: /^cache\.yml: the jobs are not exactly the ones in test\/workflows\.ts/,
-  },
-  "165 a cache of checks.yml restored by the start of its key, so for another Cargo.lock or another Rust": {
-    changes: [replace(C, "          path: device-core/target\n", "          path: device-core/target\n          restore-keys: device-core-target-\n")],
-    problem: /^checks\.yml: job device-core: step 3: actions\/cache\/restore is not given exactly /,
-  },
-  "166 a cache of checks.yml with a key that leaves out the files": {
-    changes: [replace(C, `          key: ${TARGET.key}\n`, "          key: device-core-target\n")],
-    problem: /^checks\.yml: job device-core: step 3: actions\/cache\/restore is not given exactly /,
-  },
-  "167 a restored cache that fails the check when there is none": {
-    changes: [replace(C, "          path: device-core/target\n", "          path: device-core/target\n          fail-on-cache-miss: true\n")],
-    problem: /^checks\.yml: job device-core: step 3: actions\/cache\/restore is not given exactly /,
-  },
-  "169 a job of checks.yml other than device-core restoring device-core's cache": {
-    changes: [replace(C, GO_BUILD, `${cacheStep("actions/cache/restore", TARGET)}${GO_BUILD}`)],
-    problem: /^checks\.yml: job go: step \d+: restores a cache that is not this job's/,
+    problem: /^cache\.yml: job cache-device-core: permissions other than read/,
   },
   // cache-mode: what the cache service lets a job do, whatever its steps are.
   "170 checks.yml with no cache-mode, so with whatever the trigger's default is": {
@@ -748,100 +688,12 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     problem: /^checks-ios\.yml: cache-mode is not read/,
   },
   // The check of the two jobs of checks-ios.yml (#1034): one that failed, was cancelled or was skipped is not a pass.
-  "430 the iOS check without the builds": {
-    changes: [(f) => void (f[I] = f[I]!.replace(/\n  ios-builds:\n[\s\S]*?\n(?=  # The check of the two)/, "\n"))],
-    problem: /^checks-ios\.yml: the jobs are not exactly changes, ios-tests, ios-builds, ios and the one that comments/,
-  },
-  "436 the iOS tests skipped unless something failed before": {
-    changes: [replace(I, "      - name: Build the app and run its tests in the simulator\n", "      - name: Build the app and run its tests in the simulator\n        if: failure()\n")],
-    problem: /^checks-ios\.yml: job ios-tests: step \d+: keys not allowed: if/,
-  },
-  "437 the failure of the iOS tests kept under another name": {
-    changes: [replace(I, "          name: ios-failure\n", "          name: screens-ios\n")],
-    problem: /^checks-ios\.yml: job ios-tests: step \d+: keys not allowed: if/,
-  },
   // The steps of ios-builds that test its checks are skipped by path, and nothing else of the job is (#1084).
-  "1084 the builds not waiting for the changes job": {
-    changes: [replace(I, "  ios-builds:\n    needs: changes\n", "  ios-builds:\n")],
-    problem: /^checks-ios\.yml: job ios-builds: does not wait for the changes job, and only for it/,
-  },
-  "1084 the builds starting when the changes job failed": {
-    changes: [replace(I, "  ios-builds:\n    needs: changes\n", "  ios-builds:\n    needs: changes\n    if: always()\n")],
-    problem: /^checks-ios\.yml: job ios-builds: keys not allowed: if/,
-  },
-  "1084 an archive skipped with the test of its check": {
-    changes: [replace(I, "      - name: Archive the production app as upload-ios.yml does\n", "      - name: Archive the production app as upload-ios.yml does\n        if: needs.changes.outputs.reverse-tests != 'false'\n")],
-    problem: /^checks-ios\.yml: job ios-builds: step \d+: keys not allowed: if/,
-  },
-  "1084 the release build skipped": {
-    changes: [replace(I, "      - name: Build the release configuration, with its checks\n", "      - name: Build the release configuration, with its checks\n        if: needs.changes.outputs.reverse-tests != 'false'\n")],
-    problem: /^checks-ios\.yml: job ios-builds: step \d+: keys not allowed: if/,
-  },
-  "1084 a test of a check skipped unless the changes job says true: skipped too when it says nothing": {
-    changes: [(f) => void (f[I] = f[I]!.replaceAll("        if: needs.changes.outputs.reverse-tests != 'false'\n", "        if: needs.changes.outputs.reverse-tests == 'true'\n"))],
-    problem: /^checks-ios\.yml: job ios-builds: step \d+: keys not allowed: if/,
-  },
-  "1084 a test of a check skipped on main": {
-    changes: [(f) => void (f[I] = f[I]!.replaceAll("        if: needs.changes.outputs.reverse-tests != 'false'\n", "        if: github.event_name == 'workflow_dispatch'\n"))],
-    problem: /^checks-ios\.yml: job ios-builds: step \d+: keys not allowed: if/,
-  },
-  "1084 a test of a check left out": {
-    changes: [(f) => void (f[I] = f[I]!.replace(/      - name: check-archive\.sh turns away what it should, on the test app's archive\n(?: {8}.*\n)+/, ""))],
-    problem: /^checks-ios\.yml: job ios-builds: not exactly the job in test\/workflows\.ts/,
-  },
   "1084 the changes job of checks-ios.yml with a file taken off its list": {
     changes: [replace(I, " ios/archive.sh ", " ")],
-    problem: /^checks-ios\.yml: job changes: not exactly the job in test\/workflows\.ts/,
-  },
-  "1084 the changes job of checks-ios.yml always saying false": {
-    changes: [replace(I, "      EVENT_NAME: ${{ github.event_name }}\n      BASE_SHA: ${{ github.event.pull_request.base.sha }}\n      HEAD_SHA: ${{ github.event.pull_request.head.sha }}\n      CHECKS: \"reverse-tests\"\n", "      EVENT_NAME: pull_request\n      BASE_SHA: ${{ github.sha }}\n      HEAD_SHA: ${{ github.sha }}\n      CHECKS: \"reverse-tests\"\n")],
-    problem: /^checks-ios\.yml: job changes: not exactly the job in test\/workflows\.ts/,
-  },
-  "431 the iOS check not waiting for the builds": {
-    changes: [replace(I, "      - ios-builds\n", "")],
-    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
-  },
-  "432 the iOS check skipped, so not failed, when a job it waits for failed": {
-    changes: [replace(I, "    if: always()\n", "")],
-    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
-  },
-  "433 the iOS check taking builds that were skipped for builds that passed": {
-    changes: [replace(I, '[ "$BUILDS" = success ]', '[ "$BUILDS" != failure ]')],
-    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
-  },
-  "434 the iOS tests allowed to be skipped": {
-    changes: [replace(I, "  ios-tests:\n", "  ios-tests:\n    if: github.event_name == 'push'\n")],
-    problem: /^checks-ios\.yml: job ios-tests: keys not allowed: if/,
-  },
-  "435 the iOS builds allowed to fail": {
-    changes: [replace(I, "  ios-builds:\n", "  ios-builds:\n    continue-on-error: true\n")],
-    problem: /^checks-ios\.yml: job ios-builds: keys not allowed: continue-on-error/,
+    problem: /^checks-ios\.yml: job changes: REVERSE_TESTS_PATHS is not the list in test\/workflows\.ts/,
   },
   // device-core/'s own sources (#838): in the key of every cache that holds target/, and given an old time.
-  "182 the ios job restoring the device-core job's cache": {
-    changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${TARGET.key}\n`)],
-    problem: /^checks-ios\.yml: job ios-tests: step \d+: actions\/cache\/restore is not given exactly /,
-  },
-  "183 the ios job restoring a target/ whose key leaves out device-core/'s sources, which then are not built": {
-    changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${IOS_CACHES.target.key.replace(SOURCES_IN_KEY, "")}\n`)],
-    problem: /^checks-ios\.yml: job ios-tests: step \d+: actions\/cache\/restore is not given exactly /,
-  },
-  "184 the device-core job restoring a target/ whose key leaves out device-core/'s sources": {
-    changes: [replace(C, `          key: ${TARGET.key}\n`, `          key: ${TARGET.key.replace(SOURCES_IN_KEY, "")}\n`)],
-    problem: /^checks\.yml: job device-core: step \d+: actions\/cache\/restore is not given exactly /,
-  },
-  "185 the ios job restoring a target/ by the start of its key, so built from other sources": {
-    changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${IOS_CACHES.target.key}\n          restore-keys: ios-target-\n`)],
-    problem: /^checks-ios\.yml: job ios-tests: step \d+: actions\/cache\/restore is not given exactly /,
-  },
-  "186 the ios job giving an old time to a file that is in no key": {
-    changes: [replace(I, OLD_SOURCES, OLD_SOURCES.replace("device-core/prover", "device-core/prover spec"))],
-    problem: /^checks-ios\.yml: job ios-tests: not exactly the job in test\/workflows\.ts/,
-  },
-  "187 cache.yml's ios job building with another Xcode than the check": {
-    changes: [replace(K, `      DEVELOPER_DIR: ${IOS_DEVELOPER_DIR}\n`, "      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer\n")],
-    problem: /^cache\.yml: the jobs are not exactly the ones in test\/workflows\.ts/,
-  },
   "176 cache.yml with no cache-mode": {
     changes: [(f) => void (f[K] = f[K]!.replace(/^cache-mode: .*\n\n/m, ""))],
     problem: /^cache\.yml: cache-mode is not write/,
@@ -863,41 +715,9 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     problem: /^cache-2\.yml: line \d+: uses actions\/cache: this workflow may use no cache/,
   },
   // android's caches (#207): its own, with keys that hash every file deciding what is in them.
-  "190 the android job restoring device-core's target/, built by other commands": {
-    changes: [replace(C, ANDROID_STEPS_START, `${ANDROID_STEPS_START}${cacheStep("actions/cache/restore", TARGET)}`)],
-    problem: /^checks\.yml: job android: step 2: actions\/cache\/restore is not given exactly /,
-  },
   "191 the device-core job restoring android's Gradle cache": {
     changes: [replace(C, `          path: ${TARGET.path}\n          key: ${TARGET.key}\n`, `          path: ${GRADLE.path}\n          key: ${GRADLE.key}\n`)],
-    problem: /^checks\.yml: job device-core: step 3: actions\/cache\/restore is not given exactly /,
-  },
-  "192 an android cache whose key leaves out verification-metadata.xml, so that other libraries get the old cache": {
-    changes: [replace(C, ", 'android/gradle/verification-metadata.xml'", "")],
-    problem: /^checks\.yml: job android: step 2: actions\/cache\/restore is not given exactly /,
-  },
-  "193 an android cache restored by the start of its key, so for other libraries or another Gradle": {
-    changes: [replace(C, `          key: ${GRADLE.key}\n`, `          key: ${GRADLE.key}\n          restore-keys: android-gradle-caches-\n`)],
-    problem: /^checks\.yml: job android: step \d+: actions\/cache\/restore is not given exactly /,
-  },
-  "194 the whole Gradle home restored, with its init scripts and properties": {
-    changes: [replace(C, `          path: ${GRADLE.path}\n`, "          path: ~/.gradle\n")],
-    problem: /^checks\.yml: job android: step \d+: actions\/cache\/restore is not given exactly /,
-  },
-  "195 cache.yml's android job leaving a Gradle daemon running while the caches are saved": {
-    changes: [replace(K, "./gradlew --no-daemon build", "./gradlew build")],
-    problem: /^cache\.yml: the jobs are not exactly the ones in test\/workflows\.ts/,
-  },
-  "196 cache.yml's android job building with another JDK than the check, which then reuses nothing": {
-    changes: [replace(K, "$JAVA_HOME_17_X64", "$JAVA_HOME_21_X64")],
-    problem: /^cache\.yml: the jobs are not exactly the ones in test\/workflows\.ts/,
-  },
-  "197 cache.yml's android job saving Gradle's lock files and gc.properties": {
-    changes: [replace(K, GRADLE_CLEANUP, "")],
-    problem: /^cache\.yml: the jobs are not exactly the ones in test\/workflows\.ts/,
-  },
-  "198 cache.yml's android job deleting more than Gradle's lock files before the save": {
-    changes: [replace(K, 'find "$HOME/.gradle/caches"', 'find "$HOME/.gradle"')],
-    problem: /^cache\.yml: the jobs are not exactly the ones in test\/workflows\.ts/,
+    problem: /^checks\.yml: device-core: android\/build-native\.sh is in the key of a cache the job restores, and not in the list/,
   },
 };
 
@@ -1095,7 +915,7 @@ test("no workflow that uploads an app can restore a cache or tell cargo that the
     assert.equal(CACHE_MODE[f], undefined, `${f} is in CACHE_MODE`);
     assert.match(realFiles()[f]!, /^cache-mode: none$/m, f);
     assert.ok(!/\btouch\b/.test(realFiles()[f]!), `${f} changes the time of a file`);
-    for (const cache of [TARGET, IOS_CACHES.target, ANDROID_CACHES.aarch64]) {
+    for (const cache of [TARGET, IOS_TARGET, cacheAt(C, "device-core/target/aarch64-linux-android")]) {
       const files = realFiles();
       files[f] = files[f]!.replace(AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache/restore", cache)}`);
       assert.notEqual(files[f], realFiles()[f], `${f}: the step was put in`);
@@ -1108,8 +928,12 @@ test("no workflow that uploads an app can restore a cache or tell cargo that the
 });
 
 test("the files given an old time are exactly those in the key of every cache that holds target/, and nothing else", () => {
-  const targets = [...Object.values(DEVICE_CORE_CACHES), ...Object.values(ANDROID_CACHES), ...Object.values(IOS_CACHES)].filter((c) => c.path.startsWith("device-core/target"));
-  assert.equal(targets.length, 5);
+  const targets = LEVEL_TWO.flatMap(cachesOf).filter((c) => c.path.startsWith("device-core/target"));
+  assert.ok(targets.length > 0);
+  // One command, wherever a workflow has the step.
+  const commands = LEVEL_TWO.flatMap((f) => Object.keys(jobsOf(f)).flatMap((job) => stepsOf(f, job))).filter((s) => s.name === OLD_SOURCES_STEP);
+  assert.ok(commands.length > 1);
+  for (const s of commands) assert.equal(s.run, OLD_SOURCES);
   for (const c of targets) for (const d of DEVICE_CORE_SOURCES) assert.ok(c.key.includes(`'${d}/**'`), `${d} is not in the key ${c.key}`);
   // The line, run as a step runs it, in a directory with device-core/ and more in it.
   const dir = mkdtempSync(join(tmpdir(), "old-sources-"));
@@ -1129,48 +953,41 @@ test("the files given an old time are exactly those in the key of every cache th
   }
 });
 
-test("the paths of checks-ios.yml hold every file a key of the ios job's caches hashes: a change to one changes what it restores", () => {
-  const hashed = Object.values(IOS_CACHES).flatMap((c) => [...c.key.matchAll(/'([^']+)'/g)].map((m) => m[1]!));
-  assert.ok(hashed.includes(".github/workflows/cache.yml") && hashed.includes("ios/Config/Shared.xcconfig"));
-  assert.deepEqual(hashed.filter((f) => !matchesPaths(IOS_PATHS, f)), []);
-});
-
 test("every file the caches' keys hash is there: hashFiles would leave a misspelt one out of the key without a word", () => {
-  for (const f of CACHE_KEY_FILES) {
-    if (f.endsWith("/**")) assert.ok(readdirSync(join(REPO, f.slice(0, -3))).length > 0, `${f} matches nothing`);
-    else assert.ok(existsSync(join(REPO, f)), `${f} is not in the repository`);
-  }
-  for (const cache of [...Object.values(DEVICE_CORE_CACHES), ...Object.values(ANDROID_CACHES), ...Object.values(IOS_CACHES)]) {
+  const caches = LEVEL_TWO.flatMap(cachesOf);
+  assert.ok(caches.length > 0);
+  for (const cache of caches) {
     const hashed = [...cache.key.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
     assert.ok(hashed.length > 1, cache.key);
-    for (const f of hashed) assert.ok(CACHE_KEY_FILES.includes(f), `${f}, in the key of ${cache.path}, is not in CACHE_KEY_FILES`);
+    for (const f of hashed) {
+      if (f.endsWith("/**")) assert.ok(readdirSync(join(REPO, f.slice(0, -3))).length > 0, `${f} matches nothing`);
+      else assert.ok(existsSync(join(REPO, f)), `${f} is not in the repository`);
+    }
   }
 });
 
 test("the iOS check passes only when the tests and the builds both did: its command, run for every result a job can have (#1034)", () => {
-  const { run } = (IOS_JOBS[IOS_JOB]!.steps as Record<string, string>[])[0]!;
+  const { run } = stepsOf(I, "ios")[0]!;
   const results = ["success", "failure", "cancelled", "skipped", ""];
   const passed = results.flatMap((tests) => results.map((builds) => ({ tests, builds }))).filter(({ tests, builds }) => spawnSync("bash", ["-e", "-c", run!], { env: { PATH: process.env.PATH ?? "", TESTS: tests, BUILDS: builds } }).status === 0);
   assert.deepEqual(passed, [{ tests: "success", builds: "success" }]);
 });
 
 test("the steps of ios-builds that test its checks, and only they, are skipped by path; the list is the one of #1084 and names what is there (#1084)", () => {
-  const builds = IOS_JOBS[IOS_BUILDS_JOB]!;
+  const builds = jobsOf(I)["ios-builds"]!;
   assert.equal(builds.needs, CHANGES_JOB);
   assert.equal(builds.if, undefined);
-  const steps = builds.steps as Record<string, string>[];
+  const steps = builds.steps as Step[];
   const skipped = steps.filter((s) => s.if !== undefined);
-  assert.deepEqual(skipped, IOS_REVERSE_TEST_STEPS);
-  assert.deepEqual(skipped.map((s) => [s.if, /^\.\/check-(app|archive)-test\.sh /.test(s.run!)]), [1, 2, 3].map(() => [IOS_REVERSE_TESTS_IF, true]));
+  // The `if`, in the three states of the output: skipped only on the script's `false`.
+  assert.deepEqual(skipped.map((s) => [s.if, /^\.\/check-(app|archive)-test\.sh /.test(s.run!)]), [1, 2, 3].map(() => ["needs.changes.outputs.reverse-tests != 'false'", true]));
   // What is not skipped: both builds, both archives (archive.sh runs check-archive.sh on what it made), and no step of them runs a test of a check.
   const always = steps.filter((s) => s.if === undefined).map((s) => s.run ?? "");
   assert.deepEqual(always.filter((r) => /-test\.sh/.test(r)), []);
   assert.equal(always.filter((r) => /^xcodebuild .* build$/.test(r)).length, 2);
   assert.deepEqual(always.filter((r) => r.startsWith("./archive.sh ")).map((r) => r.includes("--test-app")), [false, true]);
   assert.match(readFileSync(join(REPO, "ios/archive.sh"), "utf8"), /^"\$here\/check-archive\.sh" /m);
-  // The `if`, in the three states of the output: skipped only on the script's `false`.
-  assert.equal(IOS_REVERSE_TESTS_IF, "needs.changes.outputs.reverse-tests != 'false'");
-  assert.deepEqual(IOS_CHANGES_JOB.outputs, { [IOS_REVERSE_TESTS]: "${{ steps.paths.outputs.reverse-tests }}" });
+  assert.deepEqual(jobsOf(I)[CHANGES_JOB]!.outputs, { [IOS_REVERSE_TESTS]: "${{ steps.paths.outputs.reverse-tests }}" });
   // The check ios fails when ios-builds was skipped, as it is when the changes job fails: the test of its command, above.
 
   // Written out, not read from the list: what the ticket names.
@@ -1207,68 +1024,70 @@ test("the steps of ios-builds that test its checks, and only they, are skipped b
 
 test("the reader reads the part of YAML the workflows are written in, values as written", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
-  assert.deepEqual(doc.on, CHECKS_ON);
-  assert.deepEqual(Object.keys(doc.jobs as object), [CHANGES_JOB, ...REQUIRED_CHECKS.flatMap((check) => (check === TYPESCRIPT_JOB ? [TYPESCRIPT_PARTS_JOB, check] : [check]))]);
+  assert.deepEqual(doc.on, { pull_request: null, merge_group: { types: ["checks_requested"] } });
+  assert.equal(Object.keys(doc.jobs as object)[0], CHANGES_JOB);
   const browserDoc = readYaml(realFiles()[B]!) as Record<string, Yaml>;
   // `paths`: a list of strings under pull_request, each as written (`**` is no special character in YAML here).
   const paths = (browserDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths as string[];
   assert.equal(paths[0], "web/**");
   assert.equal(paths.at(-1), ".github/workflows/checks-browser.yml");
-  assert.deepEqual(Object.keys(browserDoc.jobs as object), ["browser-tests", "browser", "comment-web"]);
   const iosDoc = readYaml(realFiles()[I]!) as Record<string, Yaml>;
   assert.deepEqual((iosDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths, [...IOS_PATHS]);
-  assert.deepEqual(Object.keys(iosDoc.jobs as object), ["changes", "ios-tests", "ios-builds", "ios", "comment-ios"]);
   const circuitsDoc = readYaml(realFiles()[CIRCUITS_WORKFLOW]!) as Record<string, Yaml>;
   assert.deepEqual((circuitsDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths, [...CIRCUITS_PATHS]);
-  assert.deepEqual(Object.keys(circuitsDoc.jobs as object), ["circuits"]);
   const browser = (browserDoc.jobs as Record<string, Record<string, Yaml>>).browser!;
   assert.deepEqual(browser.env, { CHROME: "/usr/bin/google-chrome" });
   assert.ok((browser.steps as Record<string, Yaml>[]).some((s) => s.run === '"$CHROME" --version'));
   assert.deepEqual(readYaml("a: 'it''s # not a comment' # a comment\nb:\n  - x\n  - y: z\n    w: v\n"), { a: "it's # not a comment", b: ["x", { y: "z", w: "v" }] });
 });
 
+/** The parts of the browser tests, as the matrix of checks-browser.yml has them: the scripts of web/ each part runs. */
+const browserParts = (): string[] => (jobsOf(B)["browser-tests"]!.strategy as Record<string, Record<string, string[]>>).matrix!.tests!;
+
 test("the parts of the browser tests are the scripts of web/ that test in a browser, each once, test:ui in its two halves (#1034)", () => {
   const { scripts } = JSON.parse(readFileSync(join(REPO, "web", "package.json"), "utf8")) as { scripts: Record<string, string> };
   const browserTests = Object.keys(scripts).filter((name) => name.startsWith("test:"));
-  assert.deepEqual(BROWSER_PARTS.flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui").sort());
+  assert.deepEqual(browserParts().flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui").sort());
   for (const half of ["1", "2"]) assert.equal(scripts[`test:ui:${half}`], `${scripts["test:ui"]} ${half}`);
 });
 
 test("a part of the browser tests fails when one of its tests does, and the check passes only when every part did: their commands, run (#1034)", (t) => {
-  const command = (job: string, name: string): string => (BROWSER_JOBS[job]!.steps as Record<string, string>[]).find((s) => s.name === name)!.run!;
+  const command = (job: string, name: string): string => commandOf(B, job, name);
   const dir = mkdtempSync(join(tmpdir(), "iamreal-browser-parts-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // A pnpm that says what it was asked for, and fails for $FAILS.
   writeFileSync(join(dir, "pnpm"), '#!/bin/sh\necho "$*"\n[ "$2" != "$FAILS" ]\n', { mode: 0o755 });
   const sh = (run: string, env: Record<string, string>) => spawnSync("bash", ["-e", "-c", run], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH ?? ""}`, ...env } });
-  for (const part of BROWSER_PARTS) {
+  for (const part of browserParts()) {
     const tests = part.split(" ");
-    const all = sh(command(BROWSER_TESTS_JOB, "The tests of this part, one after the other"), { TESTS: part, FAILS: "" });
+    const all = sh(command("browser-tests", "The tests of this part, one after the other"), { TESTS: part, FAILS: "" });
     assert.equal(all.status, 0, all.stderr);
     assert.deepEqual(all.stdout.trim().split("\n"), tests.map((name) => `run ${name}`));
-    for (const name of tests) assert.notEqual(sh(command(BROWSER_TESTS_JOB, "The tests of this part, one after the other"), { TESTS: part, FAILS: name }).status, 0, name);
+    for (const name of tests) assert.notEqual(sh(command("browser-tests", "The tests of this part, one after the other"), { TESTS: part, FAILS: name }).status, 0, name);
   }
   const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) => sh(command("browser", "Every part passed"), { RESULT }).status === 0);
   assert.deepEqual(passing, ["success"]);
 });
+
+/** The parts of the typescript check, as the matrix of checks.yml has them: each one's share of worker/'s tests and its other checks. */
+const typescriptParts = (): { shard: string; checks: string[] }[] =>
+  (jobsOf(C)["typescript-parts"]!.strategy as Record<string, Record<string, Record<string, string>[]>>).matrix!.include!.map((part) => ({ shard: part.shard!, checks: part.checks!.split(" ") }));
+/** The command that runs a part's share of worker/'s tests. */
+const workerTestShard = (): string => stepsOf(C, "typescript-parts").find((s) => s.run?.includes("--test-shard"))!.run!;
 
 test("the parts of the typescript check are the typecheck and the tests of the four packages, each once, worker/'s tests in as many shares as there are parts (#1070)", () => {
   const scripts = (dir: string): Record<string, string> => (JSON.parse(readFileSync(join(REPO, dir, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
   const packages = ["protocol", "worker", "studio", "web"];
   for (const dir of packages) for (const script of ["typecheck", "test"]) assert.ok(scripts(dir)[script], `${dir} has no ${script}`);
   const others = packages.flatMap((dir) => [`${dir}:typecheck`, `${dir}:test`]).filter((check) => check !== "worker:test");
-  assert.deepEqual(TYPESCRIPT_PARTS.flat().sort(), others.sort());
+  assert.deepEqual(typescriptParts().flatMap((part) => part.checks).sort(), others.sort());
   // The share of worker/'s tests: the package's own `test`, on the same files, with the shard and nothing else.
-  assert.equal(scripts("worker").test, WORKER_TEST);
-  assert.equal(WORKER_TEST_SHARD, 'node --experimental-strip-types --test --test-shard="$SHARD" test/*.test.ts');
+  assert.equal(workerTestShard(), scripts("worker").test!.replace(" --test ", ' --test --test-shard="$SHARD" '));
+  assert.equal(workerTestShard(), 'node --experimental-strip-types --test --test-shard="$SHARD" test/*.test.ts');
   // The workflow as written: one part for each share, 1/n to n/n, and the check waits for them.
-  const jobs = (readYaml(realFiles()[C]!) as Record<string, Record<string, Record<string, Yaml>>>).jobs!;
-  const n = TYPESCRIPT_PARTS.length;
-  assert.deepEqual(
-    ((jobs[TYPESCRIPT_PARTS_JOB]!.strategy as Record<string, Record<string, Record<string, string>[]>>).matrix!.include!).map((part) => part.shard),
-    Array.from({ length: n }, (_, i) => `${i + 1}/${n}`),
-  );
-  assert.deepEqual(jobs[TYPESCRIPT_JOB]!.needs, [CHANGES_JOB, TYPESCRIPT_PARTS_JOB]);
+  const n = typescriptParts().length;
+  assert.deepEqual(typescriptParts().map((part) => part.shard), Array.from({ length: n }, (_, i) => `${i + 1}/${n}`));
+  assert.deepEqual(jobsOf(C).typescript!.needs, [CHANGES_JOB, "typescript-parts"]);
 });
 
 test("the parts of the typescript check run every test file of worker/ exactly once between them: the command, run for each part on files made here (#1070)", (t) => {
@@ -1278,13 +1097,13 @@ test("the parts of the typescript check run every test file of worker/ exactly o
   // More files than parts, and not a multiple of them. Each writes its name where $RAN says when it is run.
   const files = ["admin", "api", "compare", "mirror", "publication", "rebuild", "views"].map((name) => `${name}.test.ts`);
   for (const f of files) writeFileSync(join(dir, "test", f), `import { appendFileSync } from "node:fs";\nimport { test } from "node:test";\ntest("runs", () => appendFileSync(process.env.RAN!, "${f}\\n"));\n`);
-  const n = TYPESCRIPT_PARTS.length;
+  const n = typescriptParts().length;
   const ran: string[][] = [];
   for (let i = 1; i <= n; i++) {
     const out = join(dir, `ran-${i}`);
     writeFileSync(out, "");
     // The node that runs this test, and none of its test runner's own variables: with NODE_TEST_CONTEXT the command would run as a file of this run.
-    const r = spawnSync("bash", ["-e", "-c", WORKER_TEST_SHARD], { cwd: dir, encoding: "utf8", env: { PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, SHARD: `${i}/${n}`, RAN: out } });
+    const r = spawnSync("bash", ["-e", "-c", workerTestShard()], { cwd: dir, encoding: "utf8", env: { PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, SHARD: `${i}/${n}`, RAN: out } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     ran.push(readFileSync(out, "utf8").split("\n").filter(Boolean).sort());
   }
@@ -1294,20 +1113,20 @@ test("the parts of the typescript check run every test file of worker/ exactly o
 });
 
 test("a part of the typescript check fails when one of its other checks does, and the check passes only when every part did: their commands, run (#1070)", (t) => {
-  const command = (job: string, name: string): string => (TYPESCRIPT_JOBS[job]!.steps as Record<string, string>[]).find((s) => s.name === name)!.run!;
+  const command = (job: string, name: string): string => commandOf(C, job, name);
   const dir = mkdtempSync(join(tmpdir(), "iamreal-typescript-parts-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // A pnpm that says what it was asked for, and fails for $FAILS.
   writeFileSync(join(dir, "pnpm"), '#!/bin/sh\necho "$*"\n[ "$2:$4" != "$FAILS" ]\n', { mode: 0o755 });
   const sh = (run: string, env: Record<string, string>) => spawnSync("bash", ["-e", "-c", run], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH ?? ""}`, ...env } });
-  const others = command(TYPESCRIPT_PARTS_JOB, "The other checks of this part, one after the other");
-  for (const part of TYPESCRIPT_PARTS) {
+  const others = command("typescript-parts", "The other checks of this part, one after the other");
+  for (const { checks: part } of typescriptParts()) {
     const all = sh(others, { CHECKS: part.join(" "), FAILS: "" });
     assert.equal(all.status, 0, all.stderr);
     assert.deepEqual(all.stdout.trim().split("\n"), part.map((check) => `--dir ${check.split(":")[0]} run ${check.split(":")[1]}`));
     for (const check of part) assert.notEqual(sh(others, { CHECKS: part.join(" "), FAILS: check }).status, 0, check);
   }
-  const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) => sh(command(TYPESCRIPT_JOB, "Every part passed"), { RESULT }).status === 0);
+  const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) => sh(command("typescript", "Every part passed"), { RESULT }).status === 0);
   assert.deepEqual(passing, ["success"]);
 });
 
@@ -2266,15 +2085,10 @@ test("the android check runs when anything it uses changes: every file and direc
 // The check from outside Cloudflare (watch-test.yml, #53): what would let it hold a secret, write, use a cache,
 // run on something other than its schedule, or run code of a package it did not mean to, is turned away.
 const W = "watch-test.yml";
-const WATCH_JOBS_PROBLEM = /^watch-test\.yml: the jobs are not exactly the ones in test\/workflows\.ts/;
 const WATCH_CHANGES: Readonly<Record<string, { changes: readonly Change[]; problem: RegExp }>> = {
   "watch-test 1 a secret given to the check": {
     changes: [replace(W, "        working-directory: worker\n", `        working-directory: worker\n        env:\n          CLOUDFLARE_API_TOKEN: ${SECRET}\n`)],
     problem: /^the lines with "secrets" in them are/,
-  },
-  "watch-test 2 also on a push, where a change of a pull request's author runs before anyone looks": {
-    changes: [replace(W, "on:\n", "on:\n  push:\n    branches:\n      - main\n")],
-    problem: /^watch-test\.yml: not triggered on its schedule and by hand only/,
   },
   "watch-test 3 a token that can write": {
     changes: [replace(W, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
@@ -2287,18 +2101,6 @@ const WATCH_CHANGES: Readonly<Record<string, { changes: readonly Change[]; probl
   "watch-test 5 an action at a tag, not at its commit": {
     changes: [replace(W, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n", "      - uses: actions/checkout@v7\n")],
     problem: /^watch-test\.yml: not an action of the list at its commit/,
-  },
-  "watch-test 6 the packages' install scripts run": {
-    changes: [replace(W, " --ignore-scripts --ignore-pnpmfile", "")],
-    problem: WATCH_JOBS_PROBLEM,
-  },
-  "watch-test 7 a failing check that does not fail the job": {
-    changes: [replace(W, "      - name: Check the test site from outside Cloudflare\n", "      - name: Check the test site from outside Cloudflare\n        continue-on-error: true\n")],
-    problem: WATCH_JOBS_PROBLEM,
-  },
-  "watch-test 8 a run cancelled by the next": {
-    changes: [replace(W, "  group: watch-test\n  cancel-in-progress: false\n", "  group: watch-test\n  cancel-in-progress: true\n")],
-    problem: /^watch-test\.yml: concurrency is not group watch-test/,
   },
 };
 
@@ -2317,19 +2119,10 @@ for (const [name, { changes, problem }] of Object.entries(WATCH_CHANGES)) {
 // The check that a description names a ticket (pr-description.yml, #826): what would let the description run as a
 // command, run on something else, or hold a secret or a write token is turned away; and the command itself.
 const PD = "pr-description.yml";
-const PD_JOBS_PROBLEM = /^pr-description\.yml: the jobs are not exactly the ones in test\/workflows\.ts/;
 const PD_CHANGES: Readonly<Record<string, { changes: readonly Change[]; problem: RegExp }>> = {
-  "pr-description 1 the description written into the command": {
-    changes: [replace(PD, "run: printf '%s' \"$PR_BODY\"", "run: printf '%s' \"${{ github.event.pull_request.body }}\"")],
-    problem: PD_JOBS_PROBLEM,
-  },
   "pr-description 2 pull_request_target, which has secrets and a token that writes": {
     changes: [replace(PD, "on:\n  pull_request:\n", "on:\n  pull_request_target:\n")],
-    problem: /^pr-description\.yml: not triggered by pull_request types/,
-  },
-  "pr-description 3 also on a push": {
-    changes: [replace(PD, "on:\n", "on:\n  push:\n    branches:\n      - main\n")],
-    problem: /^pr-description\.yml: not triggered by pull_request types/,
+    problem: /^pr-description\.yml: triggered by pull_request_target/,
   },
   "pr-description 4 a token that can write": {
     changes: [replace(PD, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
@@ -2338,14 +2131,6 @@ const PD_CHANGES: Readonly<Record<string, { changes: readonly Change[]; problem:
   "pr-description 5 a secret given to the check": {
     changes: [replace(PD, "          MESSAGE:", `          TOKEN: ${SECRET}\n          MESSAGE:`)],
     problem: /^the lines with "secrets" in them are/,
-  },
-  "pr-description 6 a failing check that does not fail the job": {
-    changes: [replace(PD, "      - name: The description names a ticket\n", "      - name: The description names a ticket\n        continue-on-error: true\n")],
-    problem: PD_JOBS_PROBLEM,
-  },
-  "pr-description 7 the pattern loosened to any word": {
-    changes: [replace(PD, "(closes|fixes|resolves|refs)", "(closes|fixes|resolves|refs|see)")],
-    problem: PD_JOBS_PROBLEM,
   },
 };
 
@@ -2430,7 +2215,7 @@ test("rerun-ios.yml waits for the workflow by the name checks-ios.yml has", () =
 });
 
 test("pr-description.yml's command passes a description that names a ticket and fails one that does not", () => {
-  const run = (body: string): number | null => spawnSync("bash", ["-c", PR_DESCRIPTION_RUN], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", PR_BODY: body, MESSAGE: "m" } }).status;
+  const run = (body: string): number | null => spawnSync("bash", ["-c", commandOf(PD, "ticket", "The description names a ticket")], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", PR_BODY: body, MESSAGE: "m" } }).status;
   for (const body of ["Closes #826", "x\n\nrefs #12\n", "FIXES: #3", "Resolves #9", "Fixes  #4"]) assert.equal(run(body), 0, body);
   for (const body of ["", "no ticket", "Closes 826", "Disrefs #1", "see #826", "Closes #"]) assert.equal(run(body), 1, body);
 });

@@ -15,7 +15,7 @@ import { test } from "node:test";
 import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
 import { type Done, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
 import { WORKER_DIR } from "./build.ts";
-import { ANDROID_FLOW_COPY, ANDROID_FLOW_JOBS, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, matchesPaths, type Yaml } from "./workflows.ts";
+import { ANDROID_FLOW_COPY, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, jobsIn, matchesPaths, type Yaml } from "./workflows.ts";
 
 const REPO = join(WORKER_DIR, "..");
 const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
@@ -151,7 +151,7 @@ test("android-emulator.sh: everything it downloads has a SHA-256, and the port i
   assert.equal(script.match(/\bcurl\b/g)!.length, 1);
   assert.ok(script.indexOf("curl ") < script.indexOf("sha256sum --check --strict") && script.indexOf("sha256sum --check --strict") < script.indexOf("unzip "));
   const port = /^port=(\d+)$/m.exec(script)![1]!;
-  const steps = (ANDROID_FLOW_JOBS.part as { steps: { env?: Record<string, Yaml> }[] }).steps;
+  const steps = jobsIn(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8")).part!.steps as { env?: Record<string, Yaml> }[];
   assert.deepEqual(steps.flatMap((s) => (s.env?.ANDROID_SERIAL === undefined ? [] : [s.env.ANDROID_SERIAL])), [`emulator-${port}`]);
 });
 
