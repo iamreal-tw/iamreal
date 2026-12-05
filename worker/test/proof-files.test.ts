@@ -47,7 +47,7 @@ after(async () => {
  * the code blocks of its section (the first the production log's site's, the second the test log's, which
  * differ in the data domain alone), the other two in their headings.
  */
-function headersInWebReadme(kind: "test" | "production"): Record<string, string> {
+function headersInPageHeadersDoc(kind: "test" | "production"): Record<string, string> {
   const section = readFileSync(join(WORKER_DIR, "..", "web", "docs", "page-headers.md"), "utf8");
   assert.ok(section.startsWith("## 頁面需要的標頭\n"), "web/docs/page-headers.md is the section 頁面需要的標頭");
   const policies = [...(/### `Content-Security-Policy`\n([\s\S]*?)\n### /.exec(section)?.[1] ?? "").matchAll(/\n```\n([^\n]+)\n```\n/g)].map((m) => m[1]!);
@@ -59,7 +59,7 @@ function headersInWebReadme(kind: "test" | "production"): Record<string, string>
 
 /** What a response of the card proof page has for headers: the three of web/docs/page-headers.md, nosniff, and on a test log noindex; what describes the file aside. */
 function checkProofHeaders(what: string, res: Response, expect: { test?: boolean; more?: readonly string[] } = {}): void {
-  const want = { ...headersInWebReadme(expect.test === false ? "production" : "test"), "x-content-type-options": "nosniff", ...(expect.test !== false && { "x-robots-tag": "noindex" }) };
+  const want = { ...headersInPageHeadersDoc(expect.test === false ? "production" : "test"), "x-content-type-options": "nosniff", ...(expect.test !== false && { "x-robots-tag": "noindex" }) };
   const got: Record<string, string> = {};
   const aside = new Set(["content-type", "content-length", "transfer-encoding", "mf-content-encoding", "content-encoding", "connection", "date", "vary", "etag", "cache-control", "cf-cache-status", ...(expect.more ?? [])]);
   res.headers.forEach((value, name) => {
@@ -71,7 +71,7 @@ function checkProofHeaders(what: string, res: Response, expect: { test?: boolean
 
 test("web/docs/page-headers.md quotes the three headers the page needs for each kind of proof log, and they are the ones of src/headers.ts", () => {
   for (const kind of ["production", "test"] as const) {
-    const quoted = headersInWebReadme(kind);
+    const quoted = headersInPageHeadersDoc(kind);
     assert.deepEqual(Object.keys(quoted).sort(), ["content-security-policy", "cross-origin-opener-policy", "document-isolation-policy"]);
     assert.deepEqual(quoted, Object.fromEntries(Object.entries(proofPageHeaders(kind)).map(([name, value]) => [name.toLowerCase(), value])), kind);
   }
