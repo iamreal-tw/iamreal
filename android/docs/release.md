@@ -1,6 +1,6 @@
 ## 發正式版
 
-正式 app 上傳的 build，一定是從上傳過測試 app 的那一個提交建置的（ADR-0040「誰上傳、誰發布」，[`.github/README.md`「正式 app 只建上傳過測試 app 的提交」](../../.github/docs/tested-commit.md#正式-app-只建上傳過測試-app-的提交641)）。每次發正式版照這個順序做；上線前，每次上傳正式 app（現在的封閉測試）也一樣，先用同一個提交上傳一次測試 app。
+正式 app 上傳的 build，一定是從上傳過測試 app 的那一個提交建置的（ADR-0040「誰上傳、誰發布」，[`.github/docs/README.md`「正式 app 只建上傳過測試 app 的提交」](../../.github/docs/tested-commit.md#正式-app-只建上傳過測試-app-的提交641)）。每次發正式版照這個順序做；上線前，每次上傳正式 app（現在的封閉測試）也一樣，先用同一個提交上傳一次測試 app。
 
 1. 要發的改動合併到 `main`
 2. 上傳測試 app，在測試網站上測：
