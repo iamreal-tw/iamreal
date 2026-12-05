@@ -12,7 +12,7 @@
 
 ## 三種用真元件的建置
 
-說明用內政部的發證金鑰和真元件的三種建置各差在哪裡。見 [`docs/real-component-builds.md`](docs/real-component-builds.md)。
+說明使用內政部的發證金鑰和真元件的三種建置有什麼差別。見 [`docs/real-component-builds.md`](docs/real-component-builds.md)。
 
 ## 畫面和引擎怎麼分層
 
@@ -20,7 +20,7 @@
 
 ## 網址
 
-說明過卡的頁面和它的檔案在哪些網址，以及資料網域。見 [`docs/urls.md`](docs/urls.md)。
+說明過卡的頁面和它的檔案在哪些網址，以及資料網域是哪一個。見 [`docs/urls.md`](docs/urls.md)。
 
 ## 每個平台不同的東西
 
@@ -28,7 +28,7 @@
 
 ## 兩張清單和引擎的對應
 
-說明讀取卡片和進行中兩張清單的項目如何對應到引擎回報的事件。見 [`docs/progress-lists.md`](docs/progress-lists.md)。
+說明「讀取卡片」和「進行中」兩張清單的項目如何對應到引擎回報的事件。見 [`docs/progress-lists.md`](docs/progress-lists.md)。
 
 ## 預覽個人檔案
 
@@ -40,7 +40,7 @@
 
 ## PIN 經過哪些程式
 
-列出 PIN 從輸入到送給卡片所經過的程式。見 [`docs/pin-path.md`](docs/pin-path.md)。
+列出 PIN 從輸入到傳送給卡片所經過的程式。見 [`docs/pin-path.md`](docs/pin-path.md)。
 
 ## 元件的橋接信任什麼
 
@@ -52,7 +52,7 @@
 
 ## 從伺服器拿到的值，裝置怎麼檢查（ADR-0016 落到程式上）
 
-列出從伺服器拿到的每個值，以及裝置如何檢查。見 [`docs/server-values.md`](docs/server-values.md)。
+列出從伺服器取得的每個值，以及裝置如何檢查這些值。見 [`docs/server-values.md`](docs/server-values.md)。
 
 ## 停止的原因
 
@@ -72,7 +72,7 @@
 
 ## 怎麼單獨執行和測試
 
-說明如何單獨執行每一套測試，以及假卡片。見 [`docs/run-and-test.md`](docs/run-and-test.md)。
+說明如何單獨執行每一套測試，以及測試用的假卡片。見 [`docs/run-and-test.md`](docs/run-and-test.md)。
 
 ## 時間
 

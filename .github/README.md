@@ -119,7 +119,7 @@
 
 ## 快取（#203、#838）
 
-說明哪些工作還原快取、存什麼，以及鍵是什麼。見 [`docs/caches.md`](docs/caches.md)。
+說明哪些工作還原快取、快取存什麼，以及快取的鍵是什麼。見 [`docs/caches.md`](docs/caches.md)。
 
 ## Gradle 拿不到外掛或程式庫時重跑（#573、#825）
 
@@ -127,7 +127,7 @@
 
 ## 其他下載失敗時重試（#825）
 
-列出其他會下載的步驟在失敗時如何重試。見 [`docs/download-retries.md`](docs/download-retries.md)。
+說明其他會下載的步驟在失敗時如何重試。見 [`docs/download-retries.md`](docs/download-retries.md)。
 
 ## iOS 的檢查沒分到機器時自動重跑一次（#869）
 
@@ -139,7 +139,7 @@
 
 ## 正式 app 只建上傳過測試 app 的提交（#641）
 
-說明上傳正式 app 之前，如何檢查那個提交上傳過測試 app。見 [`docs/tested-commit.md`](docs/tested-commit.md)。
+說明上傳正式 app 之前，工作流程如何檢查要建置的提交已經上傳過測試 app。見 [`docs/tested-commit.md`](docs/tested-commit.md)。
 
 ## Android 的完整過卡流程（#911）
 
@@ -147,7 +147,7 @@
 
 ## 上傳的提交要有 `full-flow`（#837）
 
-說明上傳的工作流程如何檢查提交有 `full-flow` 的結果。見 [`docs/full-flow.md`](docs/full-flow.md)。
+說明上傳的工作流程如何檢查要上傳的提交的 `full-flow` 是成功的。見 [`docs/full-flow.md`](docs/full-flow.md)。
 
 ## 每天的獨立驗證（#421）
 
@@ -159,4 +159,4 @@
 
 ## 在本機檢查
 
-說明如何在本機檢查工作流程的規則。見 [`docs/local-checks.md`](docs/local-checks.md)。
+說明如何在本機執行檢查工作流程的規則。見 [`docs/local-checks.md`](docs/local-checks.md)。

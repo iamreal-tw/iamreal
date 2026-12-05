@@ -8,7 +8,7 @@
 
 ## 現在有什麼
 
-說明 app 現在做到哪裡：過卡的畫面和流程、來意和步數、換卡面的許可、PIN、憑證和簽章在哪裡，以及還沒有的。見 [`docs/status.md`](docs/status.md)。
+說明 app 現在做到哪裡：過卡的畫面和流程、來意和步數、換卡面的許可，PIN、憑證和簽章在哪裡，以及還沒有的部分。見 [`docs/status.md`](docs/status.md)。
 
 ## 環境在建置時寫死
 
@@ -32,7 +32,7 @@
 
 ## 怎麼單獨建置和測試
 
-說明單獨建置和測試需要什麼、怎麼用假卡片過卡、測試讀哪些檔案，以及怎麼截圖。見 [`docs/build-and-test.md`](docs/build-and-test.md)。
+說明單獨建置和測試需要什麼、如何用假卡片過卡、測試讀哪些檔案，以及如何截圖。見 [`docs/build-and-test.md`](docs/build-and-test.md)。
 
 ## privacy manifest（`App/PrivacyInfo.xcprivacy`）
 
@@ -44,7 +44,7 @@
 
 ## 怎麼用線裝到手機
 
-說明如何把開發用 build 用線裝到 iPhone。見 [`docs/install-by-cable.md`](docs/install-by-cable.md)。
+說明如何用傳輸線把開發用 build 安裝到 iPhone。見 [`docs/install-by-cable.md`](docs/install-by-cable.md)。
 
 ## 用真卡片測試
 
