@@ -59,15 +59,16 @@ export interface ProofLogSettings {
    */
   readonly dailyLimit: number;
   /**
-   * The maintainer stopped taking card proofs by the setting
-   * (`CARD_PROOFS_PAUSED`, ADR-0033; README.md, "停止和恢復收過卡"), which
-   * stops them as the admin's switch does (api.ts, `cardProofsPaused`;
+   * The pause reason from the `CARD_PROOFS_PAUSED` setting (ADR-0033;
+   * docs/pause-and-resume.md): "true" means maintenance, "proof_untrusted"
+   * means a proof incident, and "false" or an absent setting means null.
+   * A reason from the setting stops card proofs as the admin's switch
+   * does (api.ts, `cardProofsPaused`;
    * card-proofs-switch.ts): `challenges` and `records` answer
    * `paused` and the proof log takes no record; `config` says so, so that a
    * device says it before it reads a card. Everything else goes on: the
    * visitors' pages, `card-state`, the files, the daily publication. The
    * proof log's object is not told: the Worker refuses before it asks it.
-   * wrangler.jsonc sets it to "false"; absent, as in a test, it is false.
    */
   readonly cardProofsPauseReason: PauseReason | null;
   /**

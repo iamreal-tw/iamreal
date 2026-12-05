@@ -1416,11 +1416,10 @@ class CardProof(
         /** The reason only matters while stopped. An absent or unfamiliar reason makes no promise about prior proofs. */
         fun pauseReasonIn(config: ByteArray): PauseReason? {
             if (pausedIn(config) != true) return null
-            return when (RawJson.member(config, "pause_reason")?.toString(Charsets.UTF_8)) {
-                "\"maintenance\"" -> PauseReason.MAINTENANCE
-                "\"proof_untrusted\"" -> PauseReason.PROOF_UNTRUSTED
-                else -> PauseReason.UNKNOWN
-            }
+            val reason = RawJson.member(config, "pause_reason")?.toString(Charsets.UTF_8)
+                ?.takeIf { it.startsWith('"') && it.endsWith('"') }
+                ?.removeSurrounding("\"")
+            return PauseReason.of(reason)
         }
 
         private fun pausedStop(config: ByteArray): Stop =

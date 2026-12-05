@@ -43,7 +43,7 @@ import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServer
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
-import { proofLogSettingsOf } from "./settings.ts";
+import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import type { ProofVerifier } from "./verify.ts";
@@ -163,7 +163,8 @@ async function cardProofsPaused(env: Env): Promise<boolean> {
   return (await adminPauseReason(env)) !== null;
 }
 
-async function adminPauseReason(env: Env) {
+/** Reads the admin switch's pause reason, or null when the switch is open. */
+async function adminPauseReason(env: Env): Promise<PauseReason | null> {
   try {
     return await cardProofsSwitchOf(env).pauseReason();
   } catch (e) {
@@ -369,8 +370,7 @@ async function postCardState(request: Request, env: Env): Promise<Reply> {
 }
 
 /**
- * `GET /api/v1/config`: whether the maintainer stopped taking card proofs
- * (`cardProofsPaused`),
+ * `GET /api/v1/config`: whether card proofs are paused and why, when known,
  * the CRL age bound, the platform table of this proof log, in ascending
  * order of platform ID, and the minimum app version (src/min-app.ts). The Worker answers without asking the
  * proof log's object.

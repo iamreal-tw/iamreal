@@ -601,6 +601,8 @@ takes another card proof.
     two find. A server that does not send it (the Go backend) has not
     stopped; a device reads its absence as `false`.
   - `pause_reason` accompanies `paused: true` when the reason is known.
+    If `CARD_PROOFS_PAUSED` is `"true"` and the admin switch cannot be read,
+    the response is still `200` with `paused: true` and no `pause_reason`.
     `maintenance` is the ordinary stop and keeps the usual message about
     existing proofs. `proof_untrusted` means that a problem with the proof
     technology has put the validity of existing proofs in question (ADR-0031).
