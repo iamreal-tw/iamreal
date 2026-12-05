@@ -72,15 +72,15 @@ test("the studio imports the listed files of worker/, and no other", () => {
 
 test("one more file of worker/ is turned away", () => {
   const src = join(STUDIO_DIR, "src", "index.ts");
-  const more = (line: string) => notAllowed(src, workerImports(src, line));
-  assert.deepEqual(more('import { ProofLog } from "../../worker/src/proof-log.ts";'), ["worker/src/proof-log.ts"]);
-  assert.deepEqual(more('import type { Env } from "../../worker/src/env.ts";'), ["worker/src/env.ts"]);
-  assert.deepEqual(more('export * from "../../worker/src/mirror.ts";'), ["worker/src/mirror.ts"]);
-  assert.deepEqual(more('const m = await import("../../worker/src/index.ts");'), ["worker/src/index.ts"]);
-  assert.deepEqual(more('import "../../worker/src/index.ts";'), ["worker/src/index.ts"]);
+  const turnedAway = (line: string) => notAllowed(src, workerImports(src, line));
+  assert.deepEqual(turnedAway('import { ProofLog } from "../../worker/src/proof-log.ts";'), ["worker/src/proof-log.ts"]);
+  assert.deepEqual(turnedAway('import type { Env } from "../../worker/src/env.ts";'), ["worker/src/env.ts"]);
+  assert.deepEqual(turnedAway('export * from "../../worker/src/mirror.ts";'), ["worker/src/mirror.ts"]);
+  assert.deepEqual(turnedAway('const m = await import("../../worker/src/index.ts");'), ["worker/src/index.ts"]);
+  assert.deepEqual(turnedAway('import "../../worker/src/index.ts";'), ["worker/src/index.ts"]);
   // The test tools are the tests' alone.
-  assert.deepEqual(more('import { startWorker } from "../../worker/test/harness.ts";'), ["worker/test/harness.ts"]);
+  assert.deepEqual(turnedAway('import { startWorker } from "../../worker/test/harness.ts";'), ["worker/test/harness.ts"]);
   const t = join(STUDIO_DIR, "test", "x.test.ts");
   assert.deepEqual(notAllowed(t, workerImports(t, 'import { startWorker } from "../../worker/test/harness.ts";')), []);
-  assert.deepEqual(more('import { html } from "../../worker/src/pages/html.ts";'), []);
+  assert.deepEqual(turnedAway('import { html } from "../../worker/src/pages/html.ts";'), []);
 });
