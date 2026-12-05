@@ -78,6 +78,8 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `proof-desktop.png`、`proof-phone.png` | `/p/7K2Q9FM4XD`（島民證明頁） | 實作版 |
 | `proof-over-desktop.png`、`proof-over-phone.png` | 同一頁，上次用自然人憑證簽署超過三個月（120 天前）：卡下面那一行琥珀色的字 | 實作版 |
 | `proof-face-desktop.png`、`proof-face-phone.png` | 同一頁，卡面是清單裡的一張：卡下面一行卡面的名稱和署名（`proof-page.md` 第 1 段「署名」）。卡面是測試自己的圖（`worker/test/face-pictures.ts`），名稱「台灣黑熊」、署名「島民證明提供」，署名有連結 | 實作版 |
+| `face-listed-desktop.png`、`face-listed-phone.png` | `/faces/black-bear`，上架中的單張卡面頁，列出同系列的「台灣梅花鹿」。桌機連到網頁過卡，手機以 iPhone 的 User-Agent 拍商店連結 | 實作版 |
+| `face-unlisted-phone.png` | 同一頁下架後，手機拍下架訊息和同系列卡面 | 實作版 |
 | `proof-withdrawn-desktop.png`、`proof-withdrawn-phone.png` | 同一頁，停用之後（`proof-page.md` 第 5 段） | 實作版 |
 | `proof-many-desktop.png`、`proof-many-phone.png` | 同一頁，短編號對到兩張（`proof-page.md` 第 6 段） | 實作版 |
 | `proof-missing-desktop.png`、`proof-missing-phone.png` | `/p/7K2Q9FM4XE`，找不到（`proof-page.md` 第 8 段） | 實作版 |
