@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 指令 | `pnpm build` | `pnpm build:test-site` | `pnpm local` |
 | Vite 的 mode、換上的 `src/target.ts` | `production`，`src/target.ts` 本身 | `testsite`，`src/target-test-site.ts` | `localcard`，`src/target-local.ts` |
-| 用在哪裡 | 正式網站 `iamreal.tw` | 測試網站 `test.iamreal.tw`（ADR-0028）：部署時由 `worker/` 建置、放進 Static Assets（`worker/README.md`「Static Assets」） | 這台電腦，`http://localhost:8080/proof` |
+| 用在哪裡 | 正式網站 `iamreal.tw` | 測試網站 `test.iamreal.tw`（ADR-0028）：部署時由 `worker/` 建置、放進 Static Assets（[Static Assets](../../worker/docs/pages-and-files.md#static-assets)） | 這台電腦，`http://localhost:8080/proof` |
 | 卡片簽的場合字串 | 公開的證明紀錄的 `iamreal:public:0_______________` | 測試的證明紀錄的 `iamreal-test:public:0__________` | 測試的證明紀錄的 `iamreal-test:public:0__________` |
 | 裝置認得的平台 | `threads` | `threads`（#309） | `threads`（#309） |
 | 資料網域（`DATA_ORIGIN`） | `https://data.iamreal.tw` | `https://test-data.iamreal.tw` | 空字串：頁面自己的網域，本機的 Worker 在 `/crl/…` 提供清冊（`worker/local-build/`） |

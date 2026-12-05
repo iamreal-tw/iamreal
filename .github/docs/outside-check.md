@@ -17,7 +17,7 @@
 門檻和時間：
 
 - **每小時一次，第 17 分。** 不在整點，是因為 GitHub 寫了整點是高負載的時候，排程可能被延後，負載夠高時「some queued jobs may be dropped」（[Events that trigger workflows, `schedule`](https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#schedule)，2026-11-26 讀）。
-- **公布有一小時的寬限。** 每天的公布在台灣時間午夜，第一個小時每分鐘重試（`worker/README.md`「每天公布」）。所以台灣時間 01:00 以前，昨天那一行、昨天的卡片狀態檔也算過。
+- **公布有一小時的寬限。** 每天的公布在台灣時間午夜，第一個小時每分鐘重試（[每天換日公布證明紀錄](../../worker/docs/submit-record.md#每天換日公布證明紀錄)）。所以台灣時間 01:00 以前，昨天那一行、昨天的卡片狀態檔也算過。
 - **測試的證明紀錄剛清空時不算失敗。** 清空的那一天起兩天內，還沒有指紋檔和卡片狀態檔也算過，日期讀 `worker/wrangler.jsonc` 的 `TEST_PROOF_LOG_CLEARED_ON`，和 `worker/test/site-check.ts` 相同。
 - **清冊的門檻是一天。** 內政部大約每六小時發一份（2026-11-26 看測試網站的索引：每天 05、10、17、23 時左右各一份）。裝置在清冊超過 3 天時停下（`config` 的 `crl_max_age_days`），所以這一項比過卡停下早一天以上失敗。
 

@@ -49,7 +49,7 @@
 | 多感應的一次，PIN 是重新輸入的（到過「確認」又按「上一步」） | 在面板上按「取消」，不寫原因，PIN 回到欄位裡，可以改；其他情況欄位不能改，卡片接受了 PIN 之後才離開也是，按鈕是「上一步」「再感應一次」，「上一步」回到「你的 Threads 帳號」，PIN 清除。停下來寫的句子照上一列 |
 | 離開 app 或鎖上手機，PIN 還在記憶體裡（#947） | 馬上清除 PIN。卡片還沒簽時，回來看到的是輸入 PIN 的畫面，欄位是空的，重新輸入就能接著做；卡片已經簽好時，過卡留在原地；正在感應時，不管卡片貼上來了沒有，這一次感應都中斷、面板收起來，app 不再送任何指令給卡片：PIN 還沒送出的不會送出；PIN 已經送出、卡片還沒簽完的，這一次的簽章不用，也要重新輸入。正在向伺服器拿的東西（題目、清冊、現況）不中斷。已經簽好的簽章留著，照下一列計時；更新和換卡面例外：送出之前離開，app 清除簽章，回到主畫面，最上面寫這次沒有完成。PIN 自己沒有計時：在簽署的畫面停多久都不會結束。算離開的是 app 進到背景（`scenePhase` 是 `.background`）：回主畫面、切到別的 app、鎖上手機。被系統的東西蓋住（`.inactive`）不算：感應卡片的面板、通知中心、控制中心、系統的對話框、開著 app 切換器還沒選別的 app |
 | 卡片簽完滿 5 分鐘還沒按確認 | 5 分鐘從卡片簽好兩段的那一次感應算起，檢查廢止清冊、查現況的時間算在內，多感應的一次不會重新計算。app 清除簽章，還留著等再感應的 PIN 也一起清除，回到主畫面，上面寫原因。請求或感應做到一半時也一樣：面板以失敗收起來，之後才到的回答不再有作用。最後半分鐘不開始多感應的那一次，還在等卡片的面板收起來，一樣回到主畫面（`CardProofFlow.lastTapSeconds`，和 Android 相同）；這之前貼上來的卡片會簽完。app 每秒檢查一次時間，打開面板之前、卡片貼上來要送出 PIN 的那一刻、app 回到前景的那一刻再各檢查一次。按下「確認」的按鈕之後就不再計時，算證明和送出會做完 |
-| app 被系統結束 | 從主畫面重新開始（上面「不寫磁碟」） |
+| app 被系統結束 | 從主畫面重新開始（[PIN、憑證、簽章在哪裡的「不寫磁碟」](#pin憑證簽章在哪裡)） |
 | 這一版比 `config` 的最低版本舊（`min_app`，由核心的 `idc_min_app` 讀，`spec/min-app.md`） | 起算日之前：主畫面最上面提醒（在過卡提醒的那一段上面），照常過卡。起算日當天起：整個畫面換掉主畫面，沒有任何通到感應或 PIN 的按鈕；打開 app、回到 app、回到主畫面、開始一次過卡、按下感應的按鈕的時候各看一次；`config` 之後說可以了，畫面換回主畫面 |
 | `min_app` 讀不懂（包括 app 自己的 build number 不是整數） | 和 `config` 讀不懂相同：留在主畫面，最上面寫原因，不問 PIN、不讀卡 |
 | 手機不能讀卡（沒有 NFC） | 整個畫面換掉主畫面 |
@@ -58,7 +58,7 @@
 
 - **數字是 `6837606453`**，寫在 `App/AppEnvironment.swift` 的 `storeAppID`（一行；只有數字，不帶 `id`）。它是 App Store Connect 正式 app 的「App 資訊」裡的 Apple ID，不是密鑰。要換就改那一行。
 - **正式 app（Release）** 在那兩個畫面有「到 App Store 更新」的按鈕。`storeAppID` 是 `nil` 時沒有按鈕，句子照舊。
-- **測試 app（TestApp，`tw.iamreal.app.test`）和開發用 build（Debug，`tw.iamreal.app.dev`）沒有按鈕**（#484）：測試 app 永遠不上 App Store，開發用 build 不在任何商店；那個號碼的頁面是正式 app 的，在那裡更新不會讓這兩個變新。測試 app 從 TestFlight 更新；開發用 build 太舊時，從新的原始碼再用線裝一次（「怎麼用線裝到手機」）。畫面上的句子不分 app，照樣寫到 App Store 更新，不加新的字。
+- **測試 app（TestApp，`tw.iamreal.app.test`）和開發用 build（Debug，`tw.iamreal.app.dev`）沒有按鈕**（#484）：測試 app 永遠不上 App Store，開發用 build 不在任何商店；那個號碼的頁面是正式 app 的，在那裡更新不會讓這兩個變新。測試 app 從 TestFlight 更新；開發用 build 太舊時，從新的原始碼再用線裝一次（[怎麼用線裝到手機](install-by-cable.md)）。畫面上的句子不分 app，照樣寫到 App Store 更新，不加新的字。
 
 感應位置的示範（[#376](https://github.com/iamreal-tw/iamreal/issues/376)）在第一次取得的第 1 步「感應卡片」：進到這個畫面就開始，三輪（10.55 秒）後停在卡片貼好的那一格；示範框右下角一行小字（「停止播放」「再看一次」），點示範本身也一樣。按鈕在示範上面，由上往下照號碼做。按了感應的按鈕、等卡片的時候，示範在畫面上半，下面是系統的面板；感應到卡片就換成清單。簽署的畫面按了按鈕之後也一樣。停下來時清單在上、按鈕在下；面板被取消時，回到按下之前的畫面（`design/copy/card-proof.md`「app：每個畫面」）。減少動態時照樣播，對 VoiceOver 是一句說明（`app_demo.sense_iphone`）。
 
@@ -92,19 +92,19 @@
 | `App/Counts.swift` | 使用統計：過卡裝置編號（換的規則在核心）、一次過卡的嘗試、`CardProofFlow.Stop` 對到表上的原因（見「PIN、憑證、簽章在哪裡」的使用統計那一點） |
 | `App/Reminder.swift` | 過卡提醒：下次提醒的日子怎麼算（間隔是整數週，落在同一個星期幾；選日期；一週後再提醒；每次過卡完成重排），和手機上存的四樣（開關、間隔、時刻、下次提醒的日子，存在偏好設定，關掉就一起刪掉，只留「問過了」的記號；ADR-0016「app 在手機上留下什麼」，哪幾項列在 `docs/api/card-proof/on-the-phone.md`） |
 | `App/ReminderScreens.swift`、`App/ReminderPages.swift`、`App/ReminderViews.swift` | 提醒的畫面：日子和時刻的寫法、選間隔和時刻、設定、從通知點進來的主畫面上面那一段（句子從 `design/copy/app.json` 讀）；兩個畫面的按鈕要做的事；系統的通知（`UNUserNotificationCenter`，通知上有「一週後再提醒我」）。通知的權限在持卡人於選間隔和時刻那一頁按「開啟提醒」時才要（主畫面的「提醒我更新」和詢問的區塊都先到那一頁，關掉提醒也在那一頁）；系統不允許時什麼都不存，留在那一頁說明。點通知打開主畫面；正在過卡（可能有 PIN 在記憶體裡）時不丟掉，主畫面上面那一段等回到主畫面才出現，過完卡就不再出現。app 開著的時候通知照樣跳出來 |
-| `App/Feedback.swift`、`App/FeedbackView.swift` | 意見回饋（[#619](https://github.com/iamreal-tw/iamreal/issues/619)，`design/copy/app.md`「意見回饋」，ADR-0041）：表單、截圖在手機上重新編碼、送到 `POST /api/v1/feedback`（`docs/api/feedback.md`）。見下面「意見回饋」 |
+| `App/Feedback.swift`、`App/FeedbackView.swift` | 意見回饋（[#619](https://github.com/iamreal-tw/iamreal/issues/619)，`design/copy/app.md`「意見回饋」，ADR-0041）：表單、截圖在手機上重新編碼、送到 `POST /api/v1/feedback`（`docs/api/feedback.md`）。見[PIN、憑證、簽章在哪裡的「意見回饋」](#pin憑證簽章在哪裡) |
 | `App/Keyboard.swift` | 有輸入框的畫面收起鍵盤的方式（現在是意見回饋）：往下拖畫面把鍵盤拉下來（`scrollDismissesKeyboard`，iOS 16 起），點輸入框以外的地方收起（視窗上的點按，不吃掉按鈕的點按；輸入框四周 16 點內、系統畫在畫面上的選單和面板不算） |
 | `App/AppEnvironment.swift` | 這個 build 連哪個網站、簽哪一份證明紀錄的場合字串，是三種 app 的哪一種，正式 app 在 App Store 的頁面。建置時寫死 |
 | `App/BundledFile.swift` | 包進 app 的檔案 |
 | `App/IamrealApp.swift` | app 的進入點：用上面那些組出這個 build 的過卡 |
 | `App/Bridge.h` | Swift 看得到的 C：只有 `device-core/include/iamreal_device_core.h` |
-| `App/Assets.xcassets` | app 的圖示：記號放在白底上（[#490](https://github.com/iamreal-tw/iamreal/issues/490)），和 Android 的相同。1024×1024、沒有透明度（App Store Connect 不收有透明度的圖示，也不收沒有圖示的 build），由 `android/test/AppIcon.java` 照 Android 的圖示畫出來（`android/README.md`「圖示」），不要手改 |
+| `App/Assets.xcassets` | app 的圖示：記號放在白底上（[#490](https://github.com/iamreal-tw/iamreal/issues/490)），和 Android 的相同。1024×1024、沒有透明度（App Store Connect 不收有透明度的圖示，也不收沒有圖示的 build），由 `android/test/AppIcon.java` 照 Android 的圖示畫出來（[圖示](../../android/docs/icon.md)），不要手改 |
 | `Config/Shared.xcconfig`、`Config/Test.xcconfig` | 最低的 iOS 版本、只做 iPhone、連結哪一份核心；三種 app 的識別碼和測試網站的環境 |
-| `Config/Info.plist`、`Config/IamrealApp.entitlements`、`Config/IamrealAppDev.entitlements` | 讀卡要的宣告（「讀卡的宣告」）和 app 網域（「app 網域」）。`Info.plist` 的其他項目照專案檔的設定產生，和這個檔合在一起；entitlement 檔正式 app 和測試 app 用第一個，開發用 build 用第二個 |
+| `Config/Info.plist`、`Config/IamrealApp.entitlements`、`Config/IamrealAppDev.entitlements` | 讀卡要的宣告（[讀卡的宣告](nfc-declarations.md)）和 app 網域（[app 網域](app-domain.md)）。`Info.plist` 的其他項目照專案檔的設定產生，和這個檔合在一起；entitlement 檔正式 app 和測試 app 用第一個，開發用 build 用第二個 |
 | `IamrealApp.xcodeproj` | 手寫的 Xcode 專案，兩個 target：`IamrealApp`、`IamrealAppTests`。`App/`、`Tests/` 是跟著資料夾走的群組，加檔案不用改專案檔 |
 | `build-core.sh` | 編 `device-core/` 給 iOS 用，並下載、核對 Barretenberg 的靜態函式庫和參數檔 |
 | `check-app.sh`、`check-app-test.sh` | 建置時的檢查，和它自己的測試 |
-| `archive.sh`、`check-archive.sh`、`check-archive-test.sh`、`ExportOptions.plist` | 上傳到 TestFlight 的 archive、對它的檢查和檢查的測試、簽章和上傳的設定（「上傳到 TestFlight」） |
+| `archive.sh`、`check-archive.sh`、`check-archive-test.sh`、`ExportOptions.plist` | 上傳到 TestFlight 的 archive、對它的檢查和檢查的測試、簽章和上傳的設定（[上傳到 TestFlight](upload-to-testflight.md)） |
 | `Tests/` | 在模擬器上跑的測試，包含假卡片（`Tests/FakeCard.swift`） |
 
 ### 換卡面的許可
