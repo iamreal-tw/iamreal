@@ -1194,7 +1194,8 @@ test("the parts of the typescript check run every test file of worker/ exactly o
     assert.equal(r.status, 0, r.stdout + r.stderr);
     ran.push(readFileSync(out, "utf8").split("\n").filter(Boolean).sort());
   }
-  for (const [i, share] of ran.entries()) assert.notEqual(share.length, 0, `part ${i + 1} runs no file`);
+  // Part i runs the files whose place in the sorted list is i - 1 modulo n: none is left out, none run twice, no part is empty.
+  for (const [i, share] of ran.entries()) assert.deepEqual(share, files.filter((_, place) => place % n === i), `part ${i + 1}`);
   assert.deepEqual(ran.flat().sort(), files);
 });
 
