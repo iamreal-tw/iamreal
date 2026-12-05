@@ -39,7 +39,7 @@ import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinS
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import type { CardsOfShortId } from "./page-data.ts";
-import { type Face, POPULAR, byNumber, faceThumbnailPath, isServerCategory } from "./face-list.ts";
+import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory } from "./face-list.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
@@ -509,6 +509,8 @@ async function askFaces<T>(run: () => Promise<T>): Promise<T> {
 
 /** How long a cache may keep the list of faces, in seconds: a face listed or unlisted shows within five minutes. */
 const FACES_LIST_CACHE = "public, max-age=300";
+const NEW_LISTINGS_WINDOW_MS = 30 * 24 * 60 * 60 * 1_000;
+const NEW_LISTINGS_LIMIT = 30;
 
 /**
  * `GET /api/v1/faces`: the faces a card can have now, by code, each with its
@@ -516,35 +518,41 @@ const FACES_LIST_CACHE = "public, max-age=300";
  * public list of faces writes it or null (face-list.ts, `designer`, `series`;
  * #919); the series that have a listed face, each with its code, its name
  * now and its designer; the categories, in the order they are shown, each with
- * its faces in order, the one the server makes first (face-list.ts,
- * `POPULAR`); and the faces of the row under "你的島民證明", in order (#736,
+ * its faces in order, with the server's categories first; and the faces
+ * of the row under "你的島民證明", in order (#736,
  * 定了的, 20). An unlisted face is
  * in none of them, and a category with no listed face is left out. The same
  * for everyone, so a cache may keep it.
  *
  * "熱門" is by the cards drawn with each face by their own choice as they
  * are at this moment (card-faces.ts, `uses`; #899); the numbers are in no
- * answer.
+ * answer. "新上架" has up to 30 faces listed in the last 30 days, latest first.
  */
 async function getFaces(_request: Request, env: Env): Promise<Reply> {
   settings(env);
   const cardFaces = cardFacesOf(env);
-  const [now, uses] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses())]);
-  const listed = now.faces.filter((f) => f.unlistedAt === null);
+  const [catalog, uses] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses())]);
+  const listed = catalog.faces.filter((f) => f.unlistedAt === null);
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   const inUse = new Set(listed.map((f) => f.series));
   const popular = { ...POPULAR, faces: byNumber(listed, (code) => (uses !== null && Object.hasOwn(uses, code) ? uses[code]! : 0)) };
-  // A category of the maintainer's with the server's code, made before the code was kept (faces.ts, setCategory), is left out.
-  const maintainers = now.categories.filter((c) => !isServerCategory(c.code)).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }));
+  const at = now().getTime();
+  const recent = listed.filter((f) => {
+    const age = at - Date.parse(f.listedAt);
+    return age >= 0 && age <= NEW_LISTINGS_WINDOW_MS;
+  });
+  const newListings = { ...NEW_LISTINGS, faces: byNumber(recent, () => 0).slice(0, NEW_LISTINGS_LIMIT) };
+  // A category made before its code was reserved (faces.ts, makeCategory) is left out.
+  const maintainers = catalog.categories.filter((c) => !isServerCategory(c.code)).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }));
   return {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
       faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), designer: f.designer, series: f.series })),
-      series: now.series.filter((s) => inUse.has(s.code)).map((s) => ({ code: s.code, name: s.name, designer: s.designer })),
-      categories: [popular, ...maintainers].filter((c) => c.faces.length > 0),
-      row: only(now.row),
+      series: catalog.series.filter((s) => inUse.has(s.code)).map((s) => ({ code: s.code, name: s.name, designer: s.designer })),
+      categories: [popular, newListings, ...maintainers].filter((c) => c.faces.length > 0),
+      row: only(catalog.row),
     },
   };
 }
