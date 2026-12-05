@@ -478,9 +478,9 @@ test("full-flow: the real steps are each app's flow as its documents have it, ea
   const ios = real.find((s) => s.name === "ios")!;
   assert.deepEqual([ios.cwd, ios.command], ["web", [...backend("first,refresh,refresh,refresh,switch,first,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", "id=A-SIMULATOR", "-derivedDataPath", "../ios/build"]]);
   // The two apps' documents give the same commands.
-  const readme = (app: string): string => readFileSync(join(import.meta.dirname, "..", "..", app, app === "ios" ? "docs/build-and-test.md" : "README.md"), "utf8");
-  assert.ok(readme("android").includes(" node --experimental-strip-types ../android/test/flow.ts\n"));
-  assert.ok(readme("ios").includes("test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- \\\n  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp"));
+  const document = (app: string, file: string): string => readFileSync(join(import.meta.dirname, "..", "..", app, "docs", file), "utf8");
+  assert.ok(document("android", "build.md").includes(" node --experimental-strip-types ../android/test/flow.ts\n"));
+  assert.ok(document("ios", "build-and-test.md").includes("test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- \\\n  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp"));
 });
 
 test("run.sh: it brings the checkout to origin/main and starts full-flow.ts with its arguments, and leaves the checkout alone while a run is going on", (t) => {

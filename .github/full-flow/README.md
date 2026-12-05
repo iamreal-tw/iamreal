@@ -4,7 +4,7 @@
 
 兩個 app 的完整過卡流程是這兩套測試，都由 `web/test/app-backend.ts` 啟動本機的後端：
 
-- Android：`android/test/card-proof.ts`（[`android/README.md`「模擬器上過一次卡」](../../android/README.md#模擬器上過一次卡)）
+- Android：`android/test/card-proof.ts`（[`android/README.md`「模擬器上過一次卡」](../../android/docs/build.md#模擬器上過一次卡)）
 - iOS：`CardProofTests`（[`ios/README.md`「用假卡片過卡」](../../ios/docs/build-and-test.md#用假卡片過卡)）
 
 它們需要模擬器、本機的後端和原生的 `bb`。合併之後，兩套都在 `main` 上跑：
@@ -96,7 +96,7 @@ PR 或別的分支上的執行，名稱相同也不算。符合的不只一筆�
    gh label create full-flow --repo iamreal-tw/iamreal --description "合併後的完整流程測試失敗"
    ```
 
-3. 為排程準備專用的模擬器，其他工作目錄的測試才不會和它用到同一台（[`android/README.md`「模擬器」](../../android/README.md#模擬器)）。iOS 的模擬器由 `xcodebuild` 啟動；Android 的 AVD 只有 `--local-android` 用到，由腳本在 `android` 那一步之前啟動、之後關閉
+3. 為排程準備專用的模擬器，其他工作目錄的測試才不會和它用到同一台（[`android/README.md`「模擬器」](../../android/docs/install-by-cable.md#模擬器)）。iOS 的模擬器由 `xcodebuild` 啟動；Android 的 AVD 只有 `--local-android` 用到，由腳本在 `android` 那一步之前啟動、之後關閉
 
 4. 把下面的內容存成 `~/Library/LaunchAgents/tw.iamreal.full-flow.plist`，路徑和環境變數換成這台電腦的。launchd 不讀 shell 的設定檔，`PATH` 要寫全：`git`、`gh`、`node`、`pnpm`、`go`、`rustup`、`cargo`、`xcodebuild` 都要找得到
 
@@ -142,7 +142,7 @@ launchd 每 3600 秒啟動一次 `run.sh`（`StartInterval`）。上一次執行
 |---|---|
 | `IAMREAL_BB` | `bb` 6.0.0 的路徑（`verifier/README.md`）。必填，腳本開始之前就檢查這個檔在不在：指到這份 clone 的 `node_modules` 裡的那一份時，先在 clone 裡執行一次 `pnpm install --frozen-lockfile` |
 | `ANDROID_HOME`、`JAVA_HOME` | 只有加了 `--local-android` 才會用到，下面的 `ANDROID_SERIAL`、`IAMREAL_FULL_FLOW_AVD` 也一樣。值和建置 `android/` 時相同 |
-| `ANDROID_SERIAL` | Android 的測試用的模擬器，`emulator-<埠>`，測試只對這一台下指令（[`android/README.md`「模擬器」](../../android/README.md#模擬器)的第二台做法） |
+| `ANDROID_SERIAL` | Android 的測試用的模擬器，`emulator-<埠>`，測試只對這一台下指令（[`android/README.md`「模擬器」](../../android/docs/install-by-cable.md#模擬器)的第二台做法） |
 | `IAMREAL_FULL_FLOW_AVD` | 沒有設定時，`android` 那一步用已經開著的模擬器。設定之後，`ANDROID_SERIAL` 的模擬器如果沒有開著，腳本就在那個埠啟動這個 AVD（`-skin 1080x2280 -timezone Asia/Taipei -no-window -no-audio`；測試不用聲音，不帶 `-no-audio` 時模擬器開機要等 Mac 的音訊，音訊沒有回應就開不起來，[#873](https://github.com/iamreal-tw/iamreal/issues/873)），測試結束後關閉；已經開著就直接用，結束後不關 |
 | `IAMREAL_FULL_FLOW_IOS_DESTINATION` | `xcodebuild` 的 `-destination`，預設 `platform=iOS Simulator,name=iPhone 17` |
 | `IAMREAL_FULL_FLOW_LOCK` | 一道指令和它的參數，用空白分開，加在每一步的指令前面。這台電腦上的重型測試用同一把鎖輪流跑時，把取得鎖的指令寫在這裡 |

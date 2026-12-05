@@ -10,7 +10,7 @@ import { test } from "node:test";
 const REPO = join(import.meta.dirname, "..", "..");
 
 /** The directories whose README.md is an index of its docs/, each with the last `## ` section the README keeps whole; without one, every `## ` section is an entry of the index. */
-const DIRECTORIES: readonly { dir: string; lastKept?: string }[] = [{ dir: "worker", lastKept: "單獨執行" }, { dir: "ios" }, { dir: "web" }, { dir: ".github" }];
+const DIRECTORIES: readonly { dir: string; lastKept?: string }[] = [{ dir: "worker", lastKept: "單獨執行" }, { dir: "ios" }, { dir: "web" }, { dir: ".github" }, { dir: "android" }];
 
 /** The index: each `## ` section of the directory's README.md after the ones it keeps, as its heading and the file of docs/ its one line links to. */
 function index({ dir, lastKept }: { dir: string; lastKept?: string }): { heading: string; file: string }[] {
