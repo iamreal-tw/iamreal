@@ -131,17 +131,17 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 | 11 到 14 | 有：設定頁的「提供回饋」和過卡出錯畫面的「回報問題」打開 app 裡的表單，送 `POST /api/v1/feedback`（`docs/api/feedback.md`；`android/…/feedback/`、`ios/App/Feedback.swift`） | Android [#618](https://github.com/iamreal-tw/iamreal/issues/618)、iOS [#619](https://github.com/iamreal-tw/iamreal/issues/619) |
 | 15 | 有：持卡人換卡面時送 `POST /api/v1/card-face`（`android/…/faces/FaceChoice.kt`、`ios/App/Faces.swift`），後端存在 `card_faces`（`worker/src/proof-log.ts`） | Android [#731](https://github.com/iamreal-tw/iamreal/issues/731)、iOS [#732](https://github.com/iamreal-tw/iamreal/issues/732) |
 
-- **送審時照那一版 app 實際送的填。** 連線紀錄和使用統計合併（#441、#470、#471）之後的 build，送的就是第 1 到 10 列。有 #618 的 Android build 送審時，Google 加第 11 到 14 列；有 #619 的 iOS build 送審時，Apple 加，privacy manifest 也一起改。有選卡面功能的 build 送審時，Google 加第 15 列；Apple 不用為它改。[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填 Google 的資料安全性時，已經照第 1 到 9 列填了（第 10 列照上表不報）；之後要補的見「[後台要補的](#後台要補的2026-12-05)」
+- **送審時照那一版 app 實際送的填。** 連線紀錄和使用統計合併（#441、#470、#471）之後的 build，送的就是第 1 到 10 列。有 #618 的 Android build 送審時，Google 加第 11 到 14 列；有 #619 的 iOS build 送審時，Apple 加，privacy manifest 也一起改。有選卡面功能的 build 送審時，Google 加第 15 列；Apple 不用為它改。[#492](https://github.com/iamreal-tw/iamreal/issues/492) 填 Google 的資料安全性時，已經照第 1 到 9 列填了（第 10 列照上表不報）；之後補的見「[後台填到哪裡](#後台填到哪裡2026-12-05)」
 - **請求的標頭不帶手機的東西**（[#444](https://github.com/iamreal-tw/iamreal/issues/444)）。兩個 app 的每個請求，`User-Agent` 都是固定的 `iamreal`（`ios/App/Backend.swift`、`android/…/backend/Backend.kt`）；iOS 的 `Accept-Language` 是固定的 `zh-TW`，Android 不送這個標頭。系統另外加的只有 `Host`、`Accept`、`Accept-Encoding`、`Connection`、`Content-Type`、`Content-Length`，量到的值沒有手機的型號、版本或語言（iOS 的測試 `ios/Tests/UserAgentTests.swift` 逐個請求核對）。所以第 9 列的型號和版本只隨使用統計送出（#433、#434），不在標頭裡
 - **`Accept-Encoding` 是系統填的，沒有固定。** 量到的是 iOS `gzip, deflate`、Android `gzip`（2026-11-26，模擬器，本機的 `http://`）。值裡沒有裝置的東西，但不同版本的系統、或正式用的 `https://` 上，列出的壓縮方式可能不一樣，那會間接看得出系統大概是哪一段版本；這一點沒有量過。沒有去固定它，因為自己設這個標頭可能讓系統不再自動解壓縮（#444）
 - **#444 之前的 iOS build 送的不一樣**：2026-11-26 在模擬器上量到 `User-Agent: IamrealApp/1 CFNetwork/3860.100.1 Darwin/27.2.0`（app 的名稱和 build、CFNetwork 和系統核心的版本）和 `Accept-Language: zh-TW,zh-Hant;q=0.9`（手機的語言清單），跟著每個請求送出，在 Cloudflare 後台可查閱的那份抽樣資料裡，最近 31 天看得到。送審的 build 要是 #444 之後的
 - **多報不是這裡的選項**：還沒有送的東西先填上去，商店頁就寫了 app 沒有做的事（`docs/design/principles.md`：不說得比實際多）
 
-### 後台要補的（2026-12-05）
+### 後台填到哪裡（2026-12-05）
 
-有選卡面功能的 build 送審之前，維護者在後台改。補好之後，在這裡寫上日期。
+有選卡面功能的 build 送審之前，兩家的後台都補過一次。之後在後台改了什麼，改這一節和日期。
 
-**Google Play**：[#492](https://github.com/iamreal-tw/iamreal/issues/492) 的紀錄（2026-11-29）只有五類：大概位置、使用者 ID、應用程式互動、診斷資料、裝置 ID 或其他 ID。要補的：
+**Google Play**：[#492](https://github.com/iamreal-tw/iamreal/issues/492) 的紀錄（2026-11-29）只有五類：大概位置、使用者 ID、應用程式互動、診斷資料、裝置 ID 或其他 ID。2026-12-05 補了下面這些，已經儲存，隨下一次送審生效：
 
 | 後台的類別 | 這一份的哪一列 | 用途 | 必要或可選 |
 |---|---|---|---|
@@ -153,7 +153,9 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 
 新勾的四類都是收集、不分享、不是暫時處理。填的地方：Play 管理中心的「應用程式內容」→「資料安全性」，在「資料類型」勾選，在「資料的使用及處理方式」逐類回答，看過預覽之後提交（Google 的 Complete and submit your form）。
 
-**App Store Connect**：「App 隱私權」已經照第 1 到 10 列填了的話，第 15 列不用改。現在填了哪幾類，公開的票裡沒有紀錄，送審時照「[要報的](#要報的)」那張表核對一次，特別是回饋的三類（第 11 到 13 列：Email Address、Customer Support、Photos or Videos），少的補上。
+「是否開放使用者要求刪除資料」是選填，後台留空，沒有照「[兩家各自另外問的](#兩家各自另外問的)」那一格填「有」。
+
+**App Store Connect**：「App 隱私權」原本整份空著，2026-12-05 照 `ios/App/PrivacyInfo.xcprivacy` 填了十類，用途和那個檔相同，每一類都是連結、不追蹤：User ID、Coarse Location、Other Diagnostic Data、Other Data Types、Device ID、Product Interaction、Performance Data、Email Address、Customer Support、Photos or Videos。第 1 到 15 列都在這十類裡。還沒有按「發佈」，隱私權政策的網址也還空著；這兩件在上線那天的清單（[#686](https://github.com/iamreal-tw/iamreal/issues/686)）。
 
 ## 和隱私權說明逐項對過
 
