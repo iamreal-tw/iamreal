@@ -82,7 +82,7 @@ final class NFCCardTests: XCTestCase {
     /// The sentence the ticket fixed, in the document's table of the system's panel.
     func testTheSentenceIsTheDocuments() throws {
         XCTAssertEqual(failed, "沒有完成，請看 app 畫面上的說明。")
-        let document = try Repository.text("design/copy/card-proof.md")
+        let document = try Repository.text("design/copy/card-proof/app-nfc-panel.md")
         XCTAssertTrue(document.contains("| 感應沒有完成 | \(failed) |"))
     }
 

@@ -9,5 +9,5 @@
 - **`main` 上每次合併都觸發，不看改了什麼。** `full-flow` 需要每一個提交自己的結果；如果用 `paths` 篩選，被略過的提交就不會有結果
 - **`main` 連續合併時，中間的提交沒有結果。** 正在跑的不取消；排隊的只留最後排進來的一個（GitHub 的 `concurrency`），被取代的執行結論是 `cancelled`，那些提交不會有成功的 `full-flow`。重跑 `main` 上比較舊的執行，也可能把正在排隊的最新提交擠掉：先確認沒有執行在排隊再重跑
 - **開模擬器和跑測試這兩步各有自己的上限（15 分鐘、25 分鐘）。** 步驟超過上限時，看得出是哪一步，log 和截圖也會留下來。一份的整個工作超過上限（45 分鐘）是取消，這時 `android-flow` 失敗，整次執行也是失敗
-- **PR 上的清單**（`worker/test/workflows.ts` 的 `ANDROID_FLOW_PATHS`）是 `checks.yml` 的 `android` 自己的路徑（不含[每一份清單都有的](README.md)路徑），加上啟動這套測試的檔。`design/copy/` 只列 `app.json`、`card-proof.json`：app 包進去的、這套測試讀的都只有這兩個檔，所以只改網站的字不會跑。app 的單元測試另外讀 `app.md`、`card-proof.md`，由必要檢查 `android` 跑，那一份清單照舊是整個 `design/copy/`。後端（`worker/`）不在裡面：後端的改動大多和 app 無關；和 app 有關的，合併之後在 `main` 上的那一次執行會測到
+- **PR 上的清單**（`worker/test/workflows.ts` 的 `ANDROID_FLOW_PATHS`）是 `checks.yml` 的 `android` 自己的路徑（不含[每一份清單都有的](README.md)路徑），加上啟動這套測試的檔。`design/copy/` 只列 `app.json`、`card-proof.json`：app 包進去的、這套測試讀的都只有這兩個檔，所以只改網站的字不會跑。app 的單元測試另外讀 `app.md`、`card-proof/1-before.md`，由必要檢查 `android` 跑，那一份清單照舊是整個 `design/copy/`。後端（`worker/`）不在裡面：後端的改動大多和 app 無關；和 app 有關的，合併之後在 `main` 上的那一次執行會測到
 - **`worker/test/workflows.ts` 擋下的改動**：`main` 上不跑、只在改到某些檔時跑；測試失敗了工作還是通過；權杖能寫；引用 secret；能存快取；少一份、同一份跑兩次；`android-flow` 不等那八份，或有一份沒通過它還是通過；多一個工作。兩個工作的每一個步驟都逐字寫在規則裡，改其中一步，就要同時改規則

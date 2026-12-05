@@ -132,8 +132,8 @@ test("the two examples in design/screens/ are the drawing's: run scripts/card-im
   }
 });
 
-test("the card's place on the image is where docs/api/card-proof.md tells the devices it is", () => {
-  const doc = readFileSync(join(WORKER_DIR, "..", "docs", "api", "card-proof.md"), "utf8").replace(/\s+/g, " ");
+test("the card's place on the image is where docs/api/card-proof/face-preview.md tells the devices it is", () => {
+  const doc = readFileSync(join(WORKER_DIR, "..", "docs", "api", "card-proof", "face-preview.md"), "utf8").replace(/\s+/g, " ");
   const places = [...doc.matchAll(/(?:The card|it) is at (\d+), (\d+), (\d+) by (\d+)(?: pixels)?, its corners rounded by (\d+)/g)].map((m) => m.slice(1).map(Number));
   const placeOf = (over: CardImage["over"]): number[] => {
     const { x0, y0, W } = cardBox(over);
