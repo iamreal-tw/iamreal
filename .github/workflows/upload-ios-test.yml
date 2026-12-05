@@ -49,7 +49,7 @@ permissions:
   contents: read
 
 # No cache is restored or saved, by any step (GitHub's "Workflow syntax",
-# cache-mode; .github/README.md).
+# cache-mode; .github/docs/README.md).
 cache-mode: none
 
 # One upload at a time, none stopped halfway.

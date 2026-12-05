@@ -324,7 +324,7 @@ export const CIRCUITS_JOB = "circuits";
 
 /**
  * The runner of the iOS check, and the one Xcode it builds with, by its path
- * on that runner's image (.github/README.md gives the sources).
+ * on that runner's image (.github/docs/README.md gives the sources).
  */
 export const IOS_RUNNER = "xcode-27";
 export const IOS_DEVELOPER_DIR = "/Applications/Xcode_27.2.app/Contents/Developer";
@@ -732,7 +732,7 @@ export const DEVICE_CORE_CACHES = {
  * computed are kept in android/.gradle/, which is not cached); the wrapper
  * checks the distribution only when it downloads it; what Gradle made from
  * the libraries (transforms, compiled build scripts) and cargo's target/ are
- * not checked again (.github/README.md, "快取"). Lock files and gc.properties
+ * not checked again (.github/docs/README.md, "快取"). Lock files and gc.properties
  * are taken out before the save (GRADLE_CACHE_CLEANUP).
  */
 export const ANDROID_CACHES = {
@@ -852,7 +852,7 @@ const IOS_CORE_DEVICE: readonly YamlMap[] = [
  * Barretenberg and the CRS: it calls device-core/fetch-barretenberg.sh and
  * device-core/fetch-crs.sh, which check each SHA-256 before use, then runs
  * cargo in device-core/. Xcode links what that step left. The destination is
- * a simulator the runner's image has (.github/README.md gives the source).
+ * a simulator the runner's image has (.github/docs/README.md gives the source).
  * ios-tests does not start it before the build: tried once, the machine was
  * so busy with it that the job took longer (#1034).
  * The last steps of ios-builds archive the production app and the test app for an iPhone
@@ -889,7 +889,7 @@ const IOS_CORE_DEVICE: readonly YamlMap[] = [
  * pull request that runs the workflow would run the three steps. The cost: a
  * change to one of those can leave the check passing and a case of its test
  * not holding, and that is seen on main after the merge
- * (.github/README.md).
+ * (.github/docs/README.md).
  */
 export const IOS_REVERSE_TESTS = "reverse-tests";
 export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
@@ -1517,7 +1517,7 @@ export const CACHE_JOBS: YamlMap = {
  *   on main (#162), the same for the two apps (ADR-0040). It runs no build:
  *   it signs the bundle the build job checked with the upload key
  *   (android-sign.sh), keeps the signed bundle as an artifact (for when the
- *   API does not take it: .github/README.md), then uploads it to the app's
+ *   API does not take it: .github/docs/README.md), then uploads it to the app's
  *   package (play-upload.sh). Each secret is in the env of the one step that
  *   uses it.
  *
@@ -1704,7 +1704,7 @@ export const CHECKS_GROUP = "checks-${{ github.event.pull_request.number || gith
  * given to the changes job as its env, each joined with spaces, and
  * .github/workflows/changed-paths.sh reads them from there: there is no
  * second copy. test/workflows.test.ts checks that each list holds what its
- * check uses, as far as reading the sources finds it (.github/README.md
+ * check uses, as far as reading the sources finds it (.github/docs/README.md
  * says what that does not find).
  */
 /** In every list: the workflow and the script that decides, these rules and their tests, what is installed and how, the Go module, and ROOT_FILES_PATHS. */
@@ -1742,7 +1742,7 @@ export const GO_PATHS: readonly string[] = [
  * The typescript job: the four packages, what their tests read, the Go
  * programs worker/'s tests build and run, and android/, ios/, device-core/,
  * circuits/ and the workflows, which test/workflows.test.ts reads, and
- * .github/'s README.md and docs/, which test/docs-index.test.ts reads. That is every
+ * .github/docs/ (the workflows' README and the files it lists), which test/docs-index.test.ts reads. That is every
  * directory of the repository but docs/, of which the tests read one file.
  */
 export const TYPESCRIPT_PATHS: readonly string[] = [
@@ -1763,7 +1763,6 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   "device-core/**",
   ".github/workflows/**",
   ".github/full-flow/**",
-  ".github/README.md",
   ".github/docs/**",
   "circuits/**",
 ];
@@ -2000,7 +1999,7 @@ export const requiredCheckIf = (check: string): string => `always() && (needs.${
  * parts. Together they are the typecheck and the tests of the four
  * packages, each once, without worker/'s tests. Three parts, and no part
  * for the other checks alone: GitHub runs twenty jobs of the organization
- * at a time (.github/README.md), and three is the fewest whose slowest
+ * at a time (.github/docs/README.md), and three is the fewest whose slowest
  * part ends before the android check does; the longest of the other checks
  * (studio/'s tests) goes with the lightest share of worker/'s.
  *
@@ -2140,7 +2139,7 @@ function cacheProblems(file: string, text: string): string[] {
  * The check from outside Cloudflare (#53, #413 "通知"): every hour, and by
  * hand, it runs test/outside-check.ts against the test site; a line that
  * fails fails the job, and GitHub's email for a failed scheduled run is the
- * maintainer's notification (.github/README.md). No secret, a token that can
+ * maintainer's notification (.github/docs/README.md). No secret, a token that can
  * only read, no cache (the rules for every file above), and the packages
  * installed the way deploy-test.yml's upload installs wrangler: no install
  * script, no .pnpmfile.cjs, the worker package only. The minute is 17, not

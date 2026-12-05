@@ -75,7 +75,7 @@ node --experimental-strip-types test/generate/records-response.ts
 
 ### 畫面、橋接和後端（`pnpm test:ui`）
 
-`test/e2e/ui.ts`，分兩半，各有自己的後端、假元件和瀏覽器；`pnpm test:ui` 先後跑兩半，GitHub Actions 同時跑（`.github/README.md`）。前半（`pnpm test:ui:1`）是同一張卡片從第 0 天到第 8 天，加上證明紀錄的公布和獨立驗證，和確認卡片途中再按一次「確認卡片」（它要一張宣告過帳號的卡片）；後半（`pnpm test:ui:2`）從第 8 天開始，是停在各種原因、其他的卡片、另外兩種建置。第 6 點的標頭在前半檢查，連線、視窗和儲存空間兩半各檢查自己的那一次。單獨跑一半時，另一半的截圖還是上一次的，不要接著跑 `pnpm screens card-proof --last-run`：
+`test/e2e/ui.ts`，分兩半，各有自己的後端、假元件和瀏覽器；`pnpm test:ui` 先後跑兩半，GitHub Actions 同時跑（`.github/docs/README.md`）。前半（`pnpm test:ui:1`）是同一張卡片從第 0 天到第 8 天，加上證明紀錄的公布和獨立驗證，和確認卡片途中再按一次「確認卡片」（它要一張宣告過帳號的卡片）；後半（`pnpm test:ui:2`）從第 8 天開始，是停在各種原因、其他的卡片、另外兩種建置。第 6 點的標頭在前半檢查，連線、視窗和儲存空間兩半各檢查自己的那一次。單獨跑一半時，另一半的截圖還是上一次的，不要接著跑 `pnpm screens card-proof --last-run`：
 
 1. 產生拋棄式的發證金鑰（G2、G3）、卡片和清冊（`test/fixtures/`）。
 2. 在本機的 workerd 啟動 Worker 測試專用的建置（`test/e2e/worker-site.ts`，用 `worker/test/harness.ts`）：這兩把金鑰、一個假的內政部（給鏡像抓清冊）、測試的證明紀錄（平台表是 `test-example` 和 `threads`）、可以調的時鐘；頁面用 `vite build --mode test` 建置（`test/e2e/target.ts` 換掉 `src/target.ts`：測試的證明紀錄、測試的發證金鑰、假元件在 `http://localhost:<埠>`（測試先啟動假元件，埠由系統分配，不會是真元件的 61161）、PIN 等第二次簽章的上限 25 秒），放進 Worker 的 Static Assets，在 `/proof`，帶測試網站的標頭。Worker 前面的小服務扮演資料網域（`/crl/…` 從 R2 的模擬讀，只讀）。不建置也不啟動 Go 的舊後端；唯一建置的 Go 程式是 `iamreal-verify`（第 5 項）。

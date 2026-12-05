@@ -29,7 +29,7 @@
 #      the proof log (ADR-0025), and the next run starts over
 #   any other: iamreal-verify did not run to its end (not found, killed)
 # The last line says which, and how long the run took: past an hour, the
-# maintainer opens a ticket for the progress file (.github/README.md).
+# maintainer opens a ticket for the progress file (.github/docs/README.md).
 set -uf -o pipefail
 export LC_ALL=C
 
@@ -65,6 +65,6 @@ case $code in
 esac
 echo "reverify: the $proof_log proof log at $data $verdict: exit code $code, $seconds seconds"
 if [ "$seconds" -gt 3600 ]; then
-  echo "reverify: more than an hour: open a ticket for the progress file (.github/README.md)"
+  echo "reverify: more than an hour: open a ticket for the progress file (.github/docs/README.md)"
 fi
 exit "$code"

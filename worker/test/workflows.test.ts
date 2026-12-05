@@ -1847,7 +1847,7 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
   // expected checks are written out here, not worked out from the lists.
   const cases: [string, Op[], string[]][] = [
     ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md", ".github/pull_request_template.md"], []],
-    ["the workflows' README and its docs/, whose index worker/'s tests read", [".github/README.md", ".github/docs/caches.md"], ["typescript"]],
+    ["the workflows' README and its docs/, whose index worker/'s tests read", [".github/docs/README.md", ".github/docs/caches.md"], ["typescript"]],
     ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], []],
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
     ["go.mod", ["go.mod"], ALL],
@@ -2038,7 +2038,7 @@ const holds = (list: readonly string[], path: string): boolean => matchesPaths(l
  * A path that names no tracked file or directory of the repository (an
  * output directory, .env.local, the root itself) is left out. Not seen:
  * what the check of the browser tests' paths does not see either
- * (.github/README.md).
+ * (.github/docs/README.md).
  */
 function namedByTypeScript(files: readonly string[]): { paths: Set<string>; goPackages: Set<string> } {
   const packages = workspacePackages();

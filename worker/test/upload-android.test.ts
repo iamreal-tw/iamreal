@@ -29,7 +29,7 @@ test("android-version.sh: the name is the date in Taiwan, year.month.day with no
   assert.equal(version("8", "2026-11-20T15:59:59Z").stdout, "name=2026.11.20\ncode=8\n");
   assert.equal(version("9", "2026-11-20T16:00:00Z").stdout, "name=2026.11.21\ncode=9\n");
   assert.equal(version("10", "2026-12-31T16:00:00Z").stdout, "name=2027.1.1\ncode=10\n");
-  // A second run on the same day: the same name, the next build (.github/README.md).
+  // A second run on the same day: the same name, the next build (.github/docs/README.md).
   assert.equal(version("11", "2026-11-21T15:59:59Z").stdout, "name=2026.11.21\ncode=11\n");
 });
 
