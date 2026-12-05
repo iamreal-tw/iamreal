@@ -187,7 +187,7 @@ describe("with a stand-in for the back end", () => {
     assert.equal(no.status, 409);
     assert.ok((await no.text()).includes("這件作品已通過審核，不能刪除。"));
     const works = await review("/admin/works");
-    assert.ok(works.includes("現在沒有等待審核的作品。") && works.includes("<h2>已通過、還沒上架</h2>") && works.includes(`action="/admin/works/${id}/list"`));
+    assert.ok(works.includes("現在沒有等待審核的作品。") && works.includes("<h2>已通過、還沒上架的作品</h2>") && works.includes(`action="/admin/works/${id}/list"`));
 
     await studio.setBackEnd(null);
     assert.equal((await list(id)).status, 303);

@@ -43,10 +43,10 @@ const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "unli
 
 /** Why the back end did not list a work, as its page says it. */
 export function refusedSays(why: StudioRefusal): string {
-  if (why === "code_taken") return "沒有上架：這個代號已經有別的卡面使用，下架的也算。請換一個代號，或把代號留空。";
+  if (why === "code_taken") return "沒有上架：這個代號已經有別的卡面使用，已下架的卡面也算。請換一個代號，或把代號留空。";
   if (why === "unlisted") return "沒有上架：同一張卡面以前上架過，現在是下架的狀態。要重新上架，請到管理後台的「卡面」。";
-  if (why === "categories") return "沒有上架：勾選的分類裡，有後端還沒有的分類。請先在管理後台建立，或改勾別的分類。";
-  return `沒有上架：後端的檢查沒有通過的項目是「${REFUSED_PARTS[why]}」。`;
+  if (why === "categories") return "沒有上架：勾選的分類中，有些還沒有建立。請先在管理後台建立，或改選其他分類。";
+  return `沒有上架：「${REFUSED_PARTS[why]}」沒有通過島民證明的伺服器的檢查。`;
 }
 
 /** What the forms of a work hold, to show again when something is wrong. */
@@ -72,8 +72,8 @@ ${works.map((w) => html`<li><a href="/admin/works/${w.work.id}"><img src="/admin
 <p class="note">${submittedAt(w)} 送審</p></li>`)}
 </ul>`}
 ${approved.length === 0 ? html`` : html`<section>
-<h2>已通過、還沒上架</h2>
-<p>後端沒有回應或沒有寫入成功的作品會列在這裡。按「上架」會用通過時填的資料再試一次；同一件作品不會上架兩次。</p>
+<h2>已通過、還沒上架的作品</h2>
+<p>作品通過之後，如果島民證明的伺服器沒有回應或寫入失敗，會列在這裡。按「上架」會用通過時填的資料再試一次；同一件作品不會上架兩次。</p>
 <ul class="accounts">
 ${approved.map((w) => html`<li>
 <h3>${w.work.name}</h3>

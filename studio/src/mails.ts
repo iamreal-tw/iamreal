@@ -62,7 +62,7 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
       const addresses = addressesOf(setting, mail.picture);
       return {
         subject: "你送審的一件作品已經上架",
-        text: `你在島民證明設計師後台送審的一件作品已通過審核，並且上架。持卡人可以選用這張卡面。\n\n可以分享的連結：\n島民證明的網站：${addresses.site}\n這張卡面的圖檔：${addresses.picture}\n\n登入設計師後台：${studio}/login\n`,
+        text: `你在島民證明設計師後台送審的一件作品已通過審核並上架。持卡人可以選用這張卡面。\n\n可以分享的連結：\n島民證明的網站：${addresses.site}\n這張卡面的圖檔：${addresses.picture}\n\n登入設計師後台：${studio}/login\n`,
       };
     }
     case "new_works":
