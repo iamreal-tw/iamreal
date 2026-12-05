@@ -20,6 +20,8 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 
 [`src/admin/routes.ts`](../src/admin/routes.ts) 的 `ADMIN_ROUTES` 是唯一的一張表，Worker 只照它回答；每一條標了誰可以用（`who`），回答在 [`src/admin/index.ts`](../src/admin/index.ts) 的 `ANSWERS`，一條一個。每個回應的標頭和各自的理由在 [`src/headers.ts`](../src/headers.ts) 的 `ADMIN_HEADERS`。
 
+維護者要在停止中更改原因，從[停止和恢復收過卡](pause-and-resume.md#怎麼停止更改停止原因和恢復)的步驟確認公開紀錄和裝置收到的原因。公開紀錄的 `by: "maintainer"` 指通過 Access 身分驗證的維護者。
+
 ### AI 用 service token 進來
 
 維護者電腦上的 AI（ADR-0041「交給 AI、回信、開票」）用 Access 的 service token `iamreal-test-admin-ai` 進入管理後台（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）。AI 用的路徑和維護者的相同；清單、一份回饋和改處理狀態的回答，Worker 給 AI 的是 JSON（[`src/admin/index.ts`](../src/admin/index.ts)）。AI 能做的事比維護者少：讀回饋的清單、讀一份回饋的文字、改處理狀態，不能看截圖，也不能提早刪除回饋（ADR-0041 的權限表；每一條路徑誰可以用，見[路徑](#路徑)）。

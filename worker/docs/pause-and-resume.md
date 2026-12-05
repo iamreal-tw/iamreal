@@ -7,7 +7,7 @@
 | **管理後台的開關** | [管理後台](admin.md#管理後台)的 `/admin/card-proofs`，只有維護者能改，service token 不能 | 照舊：狀態存在 Durable Object `CardProofsSwitch`（[`src/card-proofs-switch.ts`](../src/card-proofs-switch.ts)），部署不會改到它 | 每改一次，資料網域的 `card-proof-pauses.jsonl` 多一行 |
 | **設定值 `CARD_PROOFS_PAUSED`** | Cloudflare 的儀表板，`"true"` 是平常的停止，`"proof_untrusted"` 是證明本身不再可信，`"false"` 收 | 被 `wrangler.jsonc` 的值蓋掉（下面「部署會把值寫回設定檔的」） | 不寫公開檔；獨立驗證沒有通過時，照舊另外開公開的 issue（ADR-0025） |
 
-兩個開關都停止時，證明本身不再可信優先。管理後台已用平常的原因停止時，可用設定值 `"proof_untrusted"` 變更裝置看到的原因，過卡會持續停止。
+兩個開關都停止時，證明本身不再可信優先。若改了管理後台的停止原因，裝置仍顯示證明本身不再可信，先確認設定值是否為 `"proof_untrusted"`。
 
 平常用管理後台的開關。設定值留著，給管理後台壞掉時用，也給[從證明紀錄重建](rebuild.md#從證明紀錄重建)用：重建只認設定值。
 
@@ -17,19 +17,20 @@
 
 ### 管理後台的開關和公開檔
 
-停止和恢復都要先寫一句理由，理由會公開：每次改管理後台的開關，Worker 在資料網域的 `card-proof-pauses.jsonl` 加一行（`https://test-data.iamreal.tw/card-proof-pauses.jsonl`，正式網站是 `https://data.iamreal.tw/card-proof-pauses.jsonl`），格式寫在 [`docs/api/card-proof.md`](../../docs/api/card-proof.md)「Public files」。程式在 [`src/card-proofs-switch.ts`](../src/card-proofs-switch.ts)、[`src/append-line.ts`](../src/append-line.ts)。
+停止、恢復或更改停止原因時，先寫一句可以公開的理由。可在測試網站的 `https://test-data.iamreal.tw/card-proof-pauses.jsonl` 確認紀錄，正式網站用 `https://data.iamreal.tw/card-proof-pauses.jsonl`。格式見 [Public files](../../docs/api/card-proof/public-files.md)，程式見 [`src/card-proofs-switch.ts`](../src/card-proofs-switch.ts) 和 [`src/append-line.ts`](../src/append-line.ts)。
 
-- 寫入失敗或逾時，那一行仍可能已經寫進去：Worker 再讀一次檔，最後一行就是剛才要寫的那一行時，照樣改開關。那一行寫進去了、Worker 卻確認不到時（再讀之後才寫進去、再讀也失敗，或寫進去之後開關存不下來），檔裡會有一行開關沒有改的紀錄；維護者再按一次，檔裡就有兩行相同動作的紀錄，後面那一行才是開關改動的時間
+- 寫入失敗或逾時，那一行仍可能已經寫進去：Worker 再讀一次檔，最後一行就是剛才要寫的那一行時，照樣改開關。那一行寫進去了、Worker 卻確認不到時（再讀之後才寫進去、再讀也失敗，或寫進去之後開關存不下來），檔裡會有一行開關沒有改的紀錄；維護者重試可能留下兩行相同操作的紀錄。更改停止原因時，用 `from` 和 `to` 辨認兩行是否記的是同一次更改的方向
 
 **WAF 的限流規則不用加排除。** 這是資料網域最上層的一個檔，不是一個目錄；獨立驗證的工具不會一次下載它很多次，讀它的請求和頁面一樣算進[維護者的說明](rate-limits.md#維護者的說明)「一」的那一條規則就好。
 
-### 怎麼停、怎麼恢復
+### 怎麼停止、更改停止原因和恢復
 
 **從管理後台（平常用這個）：**
 
-1. 登入 `https://test-admin.iamreal.tw/admin/card-proofs`，在「停止收過卡」寫理由，按「停止收過卡」。頁面標題變成「現在停止收過卡」
-2. 確認停了：`curl -s https://test.iamreal.tw/api/v1/config` 的 `paused` 是 `true`；`curl -s -X POST https://test.iamreal.tw/api/v1/challenges` 回 `{"error":"paused"}`；`curl -s https://test-data.iamreal.tw/card-proof-pauses.jsonl` 的最後一行是剛剛那一次（最多晚一分鐘出現）
-3. 恢復：同一頁寫理由，按「恢復收過卡」，再看一次 `config` 的 `paused` 是 `false`、公開檔多了一行
+1. 登入 `https://test-admin.iamreal.tw/admin/card-proofs`，在「停止收過卡」選停止原因、寫理由，再按「停止收過卡」。頁面標題變成「現在停止收過卡」
+2. 確認停了。執行 `curl -s https://test.iamreal.tw/api/v1/config`，確認 `paused` 是 `true`。執行 `curl -s -X POST https://test.iamreal.tw/api/v1/challenges`，確認回應的 `error` 是 `paused`。用 `curl -s https://test-data.iamreal.tw/card-proof-pauses.jsonl` 查最後一行（最多晚一分鐘出現）
+3. 要更改停止原因，在同一頁的「更改停止原因」選另一種，寫理由再送出。照第 2 步確認仍然停止、`config` 的 `pause_reason` 符合兩個開關合起來的結果，公開檔多了一行 `change_reason`。只有設定值停止時，管理後台沒有可以更改的停止原因
+4. 要恢復，在「恢復收過卡」寫理由再送出。設定值也已恢復時，`config` 的 `paused` 會是 `false`。確認公開檔多了一行
 
 停止期間照常合併、部署：部署不會改到這個開關。
 

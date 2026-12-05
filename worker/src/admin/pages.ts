@@ -309,6 +309,14 @@ function whyStopped(s: Switches): Html[] {
 }
 
 const PAUSE_LABELS: Record<PauseReason, string> = { maintenance: "平常的停止", proof_untrusted: "證明本身不再可信" };
+
+function pauseReasonField(current: PauseReason | null): Html {
+  const options = Object.entries(PAUSE_LABELS).map(([reason, label]) => html`<option value="${reason}"${reason === current ? html` selected` : html``}>${label}</option>`);
+  return html`<label class="field"><span>停止原因</span><select name="pause_reason">${options}</select></label>`;
+}
+
+const publicReasonField = html`<label class="field"><span>理由（最多 ${REASON_MOST} 字）。會公開：照原樣寫進公開檔，任何人都看得到，管理後台不能刪改。</span><input type="text" name="reason" required maxlength="${REASON_MOST}" autocomplete="off"></label>`;
+
 /** Whether a switch stops, and its reason if it does. */
 const stateOf = (reason: PauseReason | null): Html => (reason === null ? html`<span class="state">照常</span>` : html`<span class="state state-new">停止</span> ${PAUSE_LABELS[reason]}`);
 
@@ -341,19 +349,28 @@ export function cardProofsPage(frame: Frame, s: Switches & { readonly admin: Car
 </section>
 <section class="panel">
 <h2>公開檔</h2>
-<p>每一次從管理後台停止、恢復，資料網域的 <code>${PAUSES_KEY}</code> 多一行：時間（UTC）、停止或恢復、理由。從設定值停止不寫這個檔。</p>
+<p>每一次從管理後台停止、恢復或更改停止原因，資料網域的 <code>${PAUSES_KEY}</code> 都會多一行，記下時間（UTC）、動作和理由。更改停止原因時，也會記下是維護者操作，以及改前、改後的原因。從設定值停止不寫這個檔。</p>
 </section>
 </div>
 <aside>
 <section class="panel">
 <h2>${turn.name}</h2>
 <form method="post" action="/admin/card-proofs/${turn.path}">
-${adminPaused ? html`` : html`<label class="field"><span>停止原因</span><select name="pause_reason"><option value="maintenance">${PAUSE_LABELS.maintenance}</option><option value="proof_untrusted">${PAUSE_LABELS.proof_untrusted}</option></select></label>`}
-<label class="field"><span>理由（最多 ${REASON_MOST} 字）。會公開：照原樣寫進公開檔，任何人都看得到，管理後台不能刪改。</span><input type="text" name="reason" required maxlength="${REASON_MOST}" autocomplete="off"></label>
+${adminPaused ? html`` : pauseReasonField(null)}
+${publicReasonField}
 ${adminPaused && settingStops(s) ? html`<p class="due">設定值也是停止：從管理後台恢復之後，仍然停止。設定值要在儀表板改回 false；寫在 <code>wrangler.jsonc</code> 的，要開 PR 改回。</p>` : html``}
 <p><button type="submit">${turn.name}</button></p>
 </form>
 </section>
+${adminPaused ? html`<section class="panel">
+<h2>更改停止原因</h2>
+<p>更改原因期間會維持停止收過卡。</p>
+<form method="post" action="/admin/card-proofs/change-reason">
+${pauseReasonField(s.admin.pauseReason)}
+${publicReasonField}
+<p><button type="submit">更改停止原因</button></p>
+</form>
+</section>` : html``}
 </aside>
 </div>`,
   );
