@@ -1,5 +1,4 @@
 // One page load: 取消, 上一步 and the PIN's wait, then a card proof.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
 import { sleep } from "../cdp.ts";

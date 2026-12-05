@@ -1,5 +1,4 @@
 // The Worker restarted.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { check } from "../tools/run.ts";
 import { worker, PAGE_ORIGIN } from "../tools/server.ts";

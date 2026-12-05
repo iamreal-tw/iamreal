@@ -1,5 +1,4 @@
 // The connections, the windows and the Content-Security-Policy of the whole run.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { check, HALF } from "../tools/run.ts";
 import { COMPONENT, PAGE_ORIGIN, worker, component } from "../tools/server.ts";

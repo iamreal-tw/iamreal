@@ -1,5 +1,4 @@
 // The server's table with Threads only.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { CLOSE_AGAIN_MS } from "../../../src/card/hipki.ts";
 import { fill } from "../../../src/ui/copy.ts";

@@ -1,5 +1,4 @@
 // Every case that stops before the PIN is asked.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { fill } from "../../../src/ui/copy.ts";
 import { type FakeCardSpec } from "../fake-component.ts";

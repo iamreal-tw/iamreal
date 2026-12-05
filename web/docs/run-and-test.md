@@ -75,7 +75,7 @@ node --experimental-strip-types test/generate/records-response.ts
 
 ### 畫面、橋接和後端（`pnpm test:ui`）
 
-這套測試的程式從 `test/e2e/ui.ts` 開始：它依序載入 `test/e2e/tools/` 和 `test/e2e/sections/` 的每一個檔，前一個檔執行完才載入下一個，載入的順序就是測試的順序。各段共用的程式存放在 `tools/`，依用途分檔（這一次執行的設定、卡片和清冊、後端、瀏覽器、讀取畫面和點按、過卡的每一步、截圖）；測試的每一段各有一個檔，存放在 `sections/`。完整的順序寫在 `test/e2e/ui.ts`。
+這套測試的程式從 `test/e2e/ui.ts` 開始：它依序載入 `test/e2e/tools/` 和 `test/e2e/sections/` 的每一個檔，前一個檔執行完才載入下一個，載入的順序就是測試的順序。測試的每一段各有一個檔，存放在 `sections/`；各段共用的程式存放在 `tools/`，依用途分檔（例如每一次執行的設定、卡片和清冊、後端、瀏覽器、讀取畫面和點按、過卡的每一步、截圖）。完整的順序寫在 `test/e2e/ui.ts`。
 
 `test/e2e/ui.ts`，分兩半，各有自己的後端、假元件和瀏覽器；`pnpm test:ui` 先後跑兩半，GitHub Actions 同時跑（`.github/README.md`）。前半（`pnpm test:ui:1`）是同一張卡片從第 0 天到第 8 天，加上證明紀錄的公布和獨立驗證，和確認卡片途中再按一次「確認卡片」（它要一張宣告過帳號的卡片）；後半（`pnpm test:ui:2`）從第 8 天開始，是停在各種原因、其他的卡片、另外兩種建置。第 6 點的標頭在前半檢查，連線、視窗和儲存空間兩半各檢查自己的那一次。單獨跑一半時，另一半的截圖還是上一次的，不要接著跑 `pnpm screens card-proof --last-run`：
 

@@ -1,4 +1,4 @@
-// A card proof from step 1: to the reading, to the accounts, the checks of steps 4 and 5, to the end.
+// A card proof from step 1: to the reading, to the PIN, to the accounts, the checks of steps 4 and 5, to the end; back at the beginning; a case that stops before the PIN.
 
 import { VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
 import { fill } from "../../../src/ui/copy.ts";

@@ -1,5 +1,4 @@
 // The maintainer stops taking card proofs, and resumes.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { readFileSync } from "node:fs";
 import { check, THREADS } from "../tools/run.ts";

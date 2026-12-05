@@ -1,5 +1,4 @@
 // Day 5: the third switch, and a platform the page does not know.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { sleep } from "../cdp.ts";
 import { EXAMPLE, EXAMPLE_NAME, THREADS, THREADS_NAME, check } from "../tools/run.ts";

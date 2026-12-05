@@ -1,4 +1,4 @@
-// One step of the test: skipped in the other half, a failure in it kept from the steps that follow.
+// One step of the test: skipped in the other half, a failure in it kept from the steps that follow; and the cards' pages the steps showed.
 
 import { inThisHalf, check } from "./run.ts";
 import { site } from "./server.ts";

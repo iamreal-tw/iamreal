@@ -1,5 +1,4 @@
 // Day 0: a first declaration, the page's headers, a card proof with nothing changed, a switch, 3 records today.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

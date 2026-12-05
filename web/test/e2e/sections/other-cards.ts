@@ -1,5 +1,4 @@
 // Other cards: one account declared by two cards; answers the page cannot read, or never got.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { check, THREADS, THREADS_NAME, EXAMPLE, EXAMPLE_NAME } from "../tools/run.ts";
 import { C, at, K, A } from "../tools/copy.ts";

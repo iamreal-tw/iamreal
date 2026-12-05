@@ -1,5 +1,4 @@
 // Day 1: a second platform, a switch, one account withdrawn, the server's daily limit.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { fill } from "../../../src/ui/copy.ts";
 import { THREADS_NAME, EXAMPLE, EXAMPLE_NAME, THREADS, check } from "../tools/run.ts";

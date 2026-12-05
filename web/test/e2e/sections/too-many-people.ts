@@ -1,5 +1,4 @@
 // Too many people: at the start, on the way, at the submission.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { CLOSE_AGAIN_MS } from "../../../src/card/hipki.ts";
 import { check, PIN, THREADS } from "../tools/run.ts";

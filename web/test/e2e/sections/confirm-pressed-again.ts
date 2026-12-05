@@ -1,5 +1,4 @@
 // 確認卡片 pressed again while the card is confirmed (in the first half).
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { sleep } from "../cdp.ts";
 import { run, PIN, check } from "../tools/run.ts";

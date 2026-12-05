@@ -1,5 +1,4 @@
 // The clocks checked, the report written, everything closed.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";

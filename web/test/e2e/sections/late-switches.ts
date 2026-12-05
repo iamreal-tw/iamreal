@@ -1,5 +1,4 @@
 // Days 6 to 8: the fourth and fifth switches, and none left.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { fill } from "../../../src/ui/copy.ts";
 import { EXAMPLE, EXAMPLE_NAME, THREADS, THREADS_NAME, check } from "../tools/run.ts";

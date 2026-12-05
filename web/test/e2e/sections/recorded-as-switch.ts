@@ -1,5 +1,4 @@
 // Day 3: a list the screen called unchanged, recorded as a switch.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { fill } from "../../../src/ui/copy.ts";
 import { EXAMPLE_NAME, THREADS_NAME, EXAMPLE, THREADS, check } from "../tools/run.ts";

@@ -1,5 +1,4 @@
 // A CRL older than the one this browser used.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
 
 import { STORAGE_KEY_PREFIX } from "../../../src/storage.ts";
 import { run } from "../tools/run.ts";

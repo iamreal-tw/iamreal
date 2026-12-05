@@ -94,8 +94,9 @@
 //   tools/     what the steps share: the run, the cards, the Worker, the
 //              browser, the day, what is on the screen, a card proof from
 //              step 1 (tools/proof.ts), the checks of what comes after
-//   sections/  the steps, a file a section; a file begins with the half and
-//              the day it is in when they change
+//   sections/  the steps, a file a section: each starts from what the ones
+//              before it left (the card's records, the day), and begins
+//              with the half and the day it is in when they change
 
 await import("./tools/run.ts");
 await import("./tools/copy.ts");

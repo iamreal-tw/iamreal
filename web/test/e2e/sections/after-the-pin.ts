@@ -1,5 +1,4 @@
-// The second half begins. After the PIN: a locked card, a PIN not sent, a card's state or a challenge the page stops at.
-// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
+// From here the steps are in the second half, but for confirm-pressed-again.ts. After the PIN: a locked card, a PIN not sent, a card's state or a challenge the page stops at.
 
 import { fill } from "../../../src/ui/copy.ts";
 import { sleep } from "../cdp.ts";
