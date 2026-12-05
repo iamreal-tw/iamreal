@@ -1,0 +1,74 @@
+// The production build's step 1.
+// Loaded by ../ui.ts, in its order: what the steps before left (the card's records, the day) is what these start from.
+
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { extname, join } from "node:path";
+import { build } from "vite";
+import { sleep } from "../cdp.ts";
+import { CONTENT_SECURITY_POLICY, ISOLATION_HEADERS, OPENER_HEADERS } from "../headers.ts";
+import { out, web, check } from "../tools/run.ts";
+import { C } from "../tools/copy.ts";
+import { browser } from "../tools/browser.ts";
+import { step, step1Links } from "../tools/screen.ts";
+import { screenshot } from "../tools/screenshots.ts";
+import { tryStep } from "../tools/try-step.ts";
+
+// The production build's step 1: it knows Threads only, and there is no platform table yet, so
+// step 1 goes by that: the one platform named, and nothing about accounts listed together. The
+// page is served from a plain local server with the page's headers and opened to step 1 only:
+// nothing is clicked, and any request to MOICA's component (the real one's address) is failed
+// and counted (there should be none).
+await tryStep("the production build's step 1: one platform, named", async () => {
+  const prodDist = join(out, "dist-production");
+  await build({ root: web, configFile: join(web, "vite.config.ts"), mode: "production", logLevel: "warn", build: { outDir: prodDist, emptyOutDir: true } });
+  const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+  const site = createServer((req, res) => {
+    // The page at /proof, its files under /proof/, as the server serves them.
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    const file = join(prodDist, path === "/proof" ? "index.html" : path.startsWith("/proof/") ? path.slice("/proof".length) : "/nothing");
+    let body: Buffer;
+    try {
+      if (!file.startsWith(prodDist + "/")) throw new Error("outside");
+      body = readFileSync(file);
+    } catch {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CONTENT_SECURITY_POLICY, ...ISOLATION_HEADERS, ...OPENER_HEADERS }).end(body);
+  });
+  await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+  const prodUrl = `http://localhost:${(site.address() as AddressInfo).port}/proof`;
+  const prod = await browser.newPage();
+  const componentRequests: string[] = [];
+  const off = browser.on((m, p, s) => {
+    if (m !== "Fetch.requestPaused" || s !== prod.sessionId) return;
+    componentRequests.push(p.request.url);
+    void prod.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }).catch(() => undefined);
+  });
+  try {
+    await prod.send("Page.enable");
+    await prod.send("Fetch.enable", { patterns: [{ urlPattern: "http://localhost:61161/*" }, { urlPattern: "http://127.0.0.1:61161/*" }] });
+    await prod.goto(prodUrl);
+    await prod.waitFor(step("before"), "the production build's step 1");
+    // One platform: what the proof says and that it is public is step 5's first sentence, not step 1's.
+    const s1 = await prod.text();
+    check(!(await prod.eval<boolean>(`!!document.querySelector('[data-one-proof]')`)) && !s1.includes(C.before.one_proof), "the production build's step 1: no sentence of what the proof lists");
+    check(
+      [C.before.title, C.before.duration, C.before.prepare_card, C.before.citizens_only, C.before.why_physical, C.before.how_to_get].every((x) => s1.includes(x)) && !s1.includes("島民證明只接受本國國民的自然人憑證"),
+      "the production build's step 1: the words of card-proof.md",
+    );
+    await step1Links("the production build's step 1", prod);
+    check(!(await prod.eval<boolean>(`!!document.querySelector('[data-listed-together]')`)) && !(await prod.text()).includes(C.before.listed_together), "the production build's step 1 does not say the accounts are listed together");
+    await screenshot("single-1-before", prod);
+    await prod.eval(`document.querySelectorAll('details').forEach((d) => (d.open = true))`);
+    await screenshot("single-1-before-open", prod);
+    await sleep(1000);
+    check(componentRequests.length === 0, `the production build's step 1 asked nothing of the component ${JSON.stringify(componentRequests)}`);
+  } finally {
+    off();
+    await browser.send("Target.closeTarget", { targetId: prod.targetId }).catch(() => undefined);
+    await new Promise((r) => site.close(r));
+  }
+});
