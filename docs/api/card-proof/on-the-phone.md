@@ -84,7 +84,7 @@ cardholder opens the page of faces. Another card proof ends the old permit.
 The production server does not keep it; a site without the signing key
 keeps its SHA-256 until it expires (`card-face`). It stays out of the system's backups, and the
 app does not sync it to another device; it is deleted when the phone forgets
-the island proof. A political face still takes the card each time.
+the island proof.
 
 ### What reaches the server
 
