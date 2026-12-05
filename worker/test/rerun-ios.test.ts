@@ -120,7 +120,7 @@ test("rerun-ios.sh: one job no runner took, the other passed: what did not pass 
   }
 });
 
-test("rerun-ios.sh: the jobs it does not look at are the check of the two and the one that comments; the changes job is looked at like the two on a macOS machine", () => {
+test("rerun-ios.sh: the jobs it does not look at are the check of the two and the one that comments, by name: of the others, only ios is on no macOS machine", () => {
   assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["ios"]);
   assert.match(readFileSync(SCRIPT, "utf8"), /map\(select\(\.name != "ios" and \.name != "comment-ios"\) \|/);
 });

@@ -861,8 +861,9 @@ const IOS_CORE_DEVICE: readonly YamlMap[] = [
  * an upload is started by hand; the version and builds are fixed ones, each
  * in its app's range, and the check's test is given the same.
  *
- * Three steps of ios-builds test the checks themselves (#1084):
- * ios/check-app-test.sh, and ios/check-archive-test.sh on each archive. They
+ * Three steps of ios-builds test the checks themselves, the "reverse tests"
+ * of #1084 (each breaks what was built in one way and sees the check turn it
+ * away): ios/check-app-test.sh, and ios/check-archive-test.sh on each archive. They
  * take about half the job's time and say whether a check still turns away
  * what it should, which most pull requests do not change. So on a pull
  * request they run only when it changes a file of IOS_REVERSE_TESTS_PATHS:
@@ -880,11 +881,13 @@ const IOS_CORE_DEVICE: readonly YamlMap[] = [
  * project file, the privacy manifest, the two bridging headers); the
  * workflow; and the script that reads this list, these rules and their
  * tests. The last three are in no `paths` of checks-ios.yml, so they count
- * only in a pull request that runs the workflow for another file. The other
- * sources of ios/App/ are left out on purpose: with them nearly every pull
- * request to the app would run the three steps. The cost: the tests expect
- * messages that hold what the app has now, so a change to the sources can
- * break a test and not the check, and that is seen on main after the merge
+ * only in a pull request that runs the workflow for another file. The rest
+ * of what check-app.sh reads (the other sources of ios/App/, device-core/,
+ * the files the app carries) is left out on purpose: with it nearly every
+ * pull request that runs the workflow would run the three steps. The cost: a
+ * change to one of those can leave the check passing and a case of its test
+ * not holding (two cases rest on the name idc_testing_session_open, which is
+ * device-core/'s), and that is seen on main after the merge
  * (.github/README.md).
  */
 export const IOS_REVERSE_TESTS = "reverse-tests";

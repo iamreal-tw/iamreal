@@ -6,15 +6,18 @@
 # check is the job ios, which fails unless both passed: one that failed, was
 # cancelled or was skipped is not a pass (#1034; .github/README.md).
 #
-# Three steps of ios-builds are the tests of the checks themselves:
-# check-app-test.sh, and check-archive-test.sh on each of the two archives.
+# Three steps of ios-builds are the tests of the checks themselves, the
+# "reverse tests" (each breaks what was built in one way and sees the check
+# turn it away): check-app-test.sh, and check-archive-test.sh on each of the
+# two archives.
 # On a pull request they run only when it changes a file of the list the
 # changes job is given (worker/test/workflows.ts; the script:
 # changed-paths.sh, as in checks.yml); on main and when started by hand they
 # always run. The builds, the archives and the checks on them run every time.
 # When the changes job fails ios-builds is skipped, and ios fails for that
 # (#1084; .github/README.md).
-# It runs on macOS, whose minutes count for more than Linux's, so only when
+#
+# The workflow runs on macOS, whose minutes count for more than Linux's, so only when
 # the pull request changes ios/, device-core/, a file the app carries or its
 # tests read, cache.yml, whose hash is in the keys of the caches, or this file
 # (issue #155; .github/README.md).

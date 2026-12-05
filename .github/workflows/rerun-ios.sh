@@ -12,8 +12,8 @@
 #    and ended as a failure. One that a newer push replaced, or that somebody
 #    cancelled, ends as cancelled;
 # 2. ios-tests and ios-builds, the two on a macOS machine, are among its
-#    jobs, and of its jobs but ios and comment-ios (those two, and changes,
-#    which ios-builds waits for, #1084), at
+#    jobs, and of its jobs but ios and comment-ios, which are those two
+#    and changes, the job ios-builds waits for (#1084), at
 #    least one was cancelled without having been on a runner (runner_id 0),
 #    and each of the others passed or was cancelled like it. One that failed,
 #    or was cancelled on a runner, is a result, and nothing is run again: a

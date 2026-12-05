@@ -10,8 +10,9 @@
 #                       pull request's head
 #   CHECKS              the names of what is decided, separated by spaces,
 #                       each of lowercase letters and `-`: the required
-#                       checks in checks.yml, `reverse-tests` in
-#                       checks-ios.yml
+#                       checks in checks.yml; in checks-ios.yml
+#                       `reverse-tests`, the steps that test the checks of
+#                       ios/ (below, each name is called a check)
 #   <NAME>_PATHS        for each name (GO_PATHS, DEVICE_CORE_PATHS: the name
 #                       in capitals, `-` as `_`): its list, patterns
 #                       separated by spaces: the lists of
@@ -20,12 +21,11 @@
 #
 # On any event other than pull_request (the merge queue's merge_group, a push
 # to main, a run started by hand) every check is `true`. On pull_request a
-# check is `true` when a file the pull
-# request changes matches a pattern of its list. The changed files are those
-# of `git diff BASE...HEAD`: the pull request's head against its merge base
-# with the base branch, as GitHub's own `paths` filter does ("three-dot
-# diffs for pull requests", workflow syntax, on.<event>.paths). A renamed
-# file counts under both names.
+# check is `true` when a file the pull request changes matches a pattern of
+# its list. The changed files are those of `git diff BASE...HEAD`: the pull
+# request's head against its merge base with the base branch, as GitHub's
+# own `paths` filter does ("three-dot diffs for pull requests", workflow
+# syntax, on.<event>.paths). A renamed file counts under both names.
 #
 # A pattern is matched against the whole path from the repository's root,
 # and is one of two forms: a path (that file only), or `<directory>/**`
