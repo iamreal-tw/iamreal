@@ -1187,6 +1187,8 @@ test("the steps of ios-builds that test its checks, and only they, are skipped b
       "ios/App/PrivacyInfo.xcprivacy",
       "ios/App/Bridge.h",
       "ios/Tests/Bridge.h",
+      "device-core/prover/src/lib.rs",
+      "device-core/include/iamreal_device_core_testing.h",
       ".github/workflows/checks-ios.yml",
       ".github/workflows/changed-paths.sh",
       "worker/test/workflows.ts",
@@ -1199,8 +1201,8 @@ test("the steps of ios-builds that test its checks, and only they, are skipped b
     assert.ok(existsSync(path), `${p} is not in the repository`);
     assert.equal(statSync(path).isDirectory(), p.endsWith("/**"), `${p}: a directory is written with /**, a file without`);
   }
-  // Every file of ios/ in the list is one whose change runs the workflow.
-  for (const p of IOS_REVERSE_TESTS_PATHS.filter((x) => x.startsWith("ios/") || x.endsWith("checks-ios.yml"))) assert.ok(matchesPaths(IOS_PATHS, p.replace(/\*\*$/, "x")), p);
+  // Every file of ios/ and of device-core/ in the list is one whose change runs the workflow.
+  for (const p of IOS_REVERSE_TESTS_PATHS.filter((x) => x.startsWith("ios/") || x.startsWith("device-core/") || x.endsWith("checks-ios.yml"))) assert.ok(matchesPaths(IOS_PATHS, p.replace(/\*\*$/, "x")), p);
 });
 
 test("the reader reads the part of YAML the workflows are written in, values as written", () => {
@@ -1938,6 +1940,9 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
     ["the privacy manifest", ["ios/App/PrivacyInfo.xcprivacy"], true],
     ["the app's bridging header", ["ios/App/Bridge.h"], true],
     ["the tests' bridging header", ["ios/Tests/Bridge.h"], true],
+    ["the file of the core that has the name the tests of the check look for", ["device-core/prover/src/lib.rs"], true],
+    ["the header of the core's functions for tests", ["device-core/include/iamreal_device_core_testing.h"], true],
+    ["another source and another header of the core", ["device-core/prover/src/proof.rs", "device-core/include/iamreal_device_core.h"], false],
     ["the workflow", [".github/workflows/checks-ios.yml"], true],
     ["the script", [".github/workflows/changed-paths.sh"], true],
     ["the rules, with a source of the app", ["worker/test/workflows.ts", "ios/App/Screens.swift"], true],

@@ -123,7 +123,7 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       CHECKS: "reverse-tests"
-      REVERSE_TESTS_PATHS: "ios/check-app.sh ios/check-app-test.sh ios/check-archive.sh ios/check-archive-test.sh ios/archive.sh ios/Config/** ios/IamrealApp.xcodeproj/** ios/App/PrivacyInfo.xcprivacy ios/App/Bridge.h ios/Tests/Bridge.h .github/workflows/checks-ios.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts"
+      REVERSE_TESTS_PATHS: "ios/check-app.sh ios/check-app-test.sh ios/check-archive.sh ios/check-archive-test.sh ios/archive.sh ios/Config/** ios/IamrealApp.xcodeproj/** ios/App/PrivacyInfo.xcprivacy ios/App/Bridge.h ios/Tests/Bridge.h device-core/prover/src/lib.rs device-core/include/iamreal_device_core_testing.h .github/workflows/checks-ios.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

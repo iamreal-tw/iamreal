@@ -878,7 +878,9 @@ const IOS_CORE_DEVICE: readonly YamlMap[] = [
  *
  * The list: the two checks, their tests and the script that archives; what
  * the checks read besides the app and the sources of App/ (Config/, the
- * project file, the privacy manifest, the two bridging headers); the
+ * project file, the privacy manifest, the two bridging headers); the two
+ * files of device-core/ that hold the name idc_testing_session_open, which
+ * two cases of check-app-test.sh look for in the app; the
  * workflow; and the script that reads this list, these rules and their
  * tests. The last three are in no `paths` of checks-ios.yml, so they count
  * only in a pull request that runs the workflow for another file. The rest
@@ -886,8 +888,7 @@ const IOS_CORE_DEVICE: readonly YamlMap[] = [
  * the files the app carries) is left out on purpose: with it nearly every
  * pull request that runs the workflow would run the three steps. The cost: a
  * change to one of those can leave the check passing and a case of its test
- * not holding (two cases rest on the name idc_testing_session_open, which is
- * device-core/'s), and that is seen on main after the merge
+ * not holding, and that is seen on main after the merge
  * (.github/README.md).
  */
 export const IOS_REVERSE_TESTS = "reverse-tests";
@@ -902,6 +903,8 @@ export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
   "ios/App/PrivacyInfo.xcprivacy",
   "ios/App/Bridge.h",
   "ios/Tests/Bridge.h",
+  "device-core/prover/src/lib.rs",
+  "device-core/include/iamreal_device_core_testing.h",
   ".github/workflows/checks-ios.yml",
   ".github/workflows/changed-paths.sh",
   "worker/test/workflows.ts",
