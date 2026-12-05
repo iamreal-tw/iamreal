@@ -1,5 +1,4 @@
 // The section stoppedTakingCardProofs of the card proof flow (../parts.ts; ../card-proof.ts runs it).
-import { readFileSync } from "node:fs";
 import { toBackend } from "../tools/backend.ts";
 import { say } from "../tools/copy.ts";
 import { bringBack } from "../tools/phone.ts";
@@ -19,17 +18,12 @@ async function setPaused(paused: boolean | "proof_untrusted"): Promise<void> {
 }
 
 /** The home screen as it is while card proofs are stopped: its sentence in place of its button (design/copy/card-proof.md, step 1). */
-const pauseCopy = readFileSync(new URL("../../../design/copy/card-proof.md", import.meta.url), "utf8")
-  .split("### 停止收過卡時")[1]!
-  .split("### 人太多的時候")[0]!;
-const [ordinaryPause, proofIncident] = [...pauseCopy.matchAll(/```\n([^\n]+)\n```/g)].map((match) => match[1]!);
-
-async function stepOneStopped(where: string, sentence = ordinaryPause!): Promise<void> {
+async function stepOneStopped(where: string, sentence = say("before.paused")): Promise<void> {
   await waitText(sentence, `${where}: the home screen's sentence for card proofs stopped`, 20_000);
   const s = wholeScreen();
   shows(s, `${where}, the home screen,`, [HOME_TITLE, sentence, say("before.why_physical")]);
   check(!s.includes(HOME_GET), `${where}: the home screen has no 取得我的島民證明`);
-  if (sentence === proofIncident) check(!s.includes(ordinaryPause!), `${where}: no claim about existing proofs`);
+  if (sentence === say("before.paused_proof_untrusted")) check(!s.includes(say("before.paused")), `${where}: no claim about existing proofs`);
   // The button comes back near the top, which the whole screen was read past.
   toTop();
 }
@@ -61,7 +55,7 @@ export async function stoppedTakingCardProofs(): Promise<void> {
 
   await setPaused("proof_untrusted");
   bringBack();
-  await stepOneStopped("the reason is now a proof incident", proofIncident!);
+  await stepOneStopped("the reason is now a proof incident", say("before.paused_proof_untrusted"));
   shot("paused-1-before-proof-untrusted");
 
   // Taken again while the app was away: the home screen asks again as it comes back.
