@@ -18,7 +18,8 @@ import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type 
 import { OFFICIAL } from "../generated-id.ts";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
 import { type Html, html } from "../pages/html.ts";
-import { shaded } from "../pages/proof-card.ts";
+import { type Shade, isShade } from "../face-shade.ts";
+import { shadeUnderWords } from "../pages/proof-card.ts";
 import type { WordBlock } from "../pages/card-image.ts";
 import { type Frame, layout } from "./frame.ts";
 import { taiwanTimeWithZone } from "./time.ts";
@@ -96,7 +97,7 @@ function faceItem(face: Face, now: FacesNow): Html {
 <p><strong>${face.name}</strong> <code>${face.code}</code> ${listed ? html`<span class="state">上架中</span>` : html`<span class="state state-new">已下架</span>`}${face.code === now.defaultFace ? html` <span class="state state-done">預設</span>` : html``}</p>
 <p>${categories.length === 0 ? "不屬於任何分類" : `分類：${categories.join("、")}`}</p>
 <p class="due">${designer}${inSeries === undefined ? html`` : html` · 系列「${inSeries.name}」`}</p>
-<p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shaded(face) ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]} · ${face.political ? "政治類" : "不是政治類"}</p>
+<p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shadeUnderWords(face) !== "none" ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]} · ${face.political ? "政治類" : "不是政治類"}</p>
 <p class="due">${taiwanTimeWithZone(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${taiwanTimeWithZone(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
 ${listed ? html`<p><a class="press" href="/admin/faces/${face.code}/unlist">下架</a></p>` : categories.length === 0 ? html`<p><a class="press" href="/admin/faces/${face.code}/relist">重新上架</a></p>` : html`<form class="delete" method="post" action="/admin/faces/${face.code}/relist"><p><button type="submit">重新上架</button></p></form>`}
 </div>
@@ -134,8 +135,11 @@ export interface FaceForm {
   readonly categories: readonly string[];
 }
 
-/** The form as it opens: nothing typed, and the licence of a face this project provides (#943). */
-const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: "", licence: "iamreal-only" satisfies Licence, political: "", series: "", categories: [] };
+/** The form as it opens: the standard shade and the licence of a face this project provides (#943). */
+const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: "standard", licence: "iamreal-only" satisfies Licence, political: "", series: "", categories: [] };
+
+// The official face form (design/copy/faces.md, 字後面的漸層).
+const SHADE_NAMES = { none: "不加", light: "淡", standard: "標準", deep: "深" } satisfies Record<Shade, string>;
 
 /**
  * The form that lists a face (`GET /admin/faces/list`), filled in with
@@ -146,7 +150,8 @@ const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink:
  * (index.ts, `fieldsBeforePicture`).
  */
 export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_FACE, problem: string | null = null): string {
-  const radio = (name: "ink" | "shade" | "licence" | "political", value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required${form[name] === value ? html` checked` : html``}> ${label}</label>`;
+  const shade = isShade(form.shade) ? form.shade : "standard";
+  const radio = (name: "ink" | "licence" | "political", value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required${form[name] === value ? html` checked` : html``}> ${label}</label>`;
   return layout(
     "上架一張卡面",
     frame,
@@ -171,7 +176,7 @@ ${categoryBoxes(now, OFFICIAL, form.categories)}
 <label class="field"><span>署名（最多 ${CREDIT_MOST} 個字）</span><input type="text" name="credit" value="${form.credit}" required maxlength="${CREDIT_MOST}" autocomplete="off"></label>
 <label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" value="${form.creditUrl}" inputmode="url" autocomplete="off"></label>
 <fieldset><legend>字的顏色</legend><div class="choices">${radio("ink", "light", "白色")}${radio("ink", "dark", "墨色")}</div></fieldset>
-<fieldset><legend>字後面的漸層（只有白色字的卡面會加）</legend><div class="choices">${radio("shade", "yes", "加")}${radio("shade", "no", "不加")}</div></fieldset>
+<label class="field"><span>字後面的漸層（只有白色字的卡面會加）</span><select name="shade" required>${Object.entries(SHADE_NAMES).map(([level, name]) => html`<option value="${level}"${shade === level ? html` selected` : html``}>${name}</option>`)}</select></label>
 <fieldset class="licence"><legend>授權</legend>
 <p>島民證明提供的新卡面選「${LICENCE_NAMES["iamreal-only"]}」；同一張圖已經以 Apache License 2.0 公開過的，選「${LICENCE_NAMES.repository}」。上架後不能改。</p>
 <div class="choices">${radio("licence", "iamreal-only", LICENCE_NAMES["iamreal-only"])}${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div>

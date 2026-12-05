@@ -25,7 +25,7 @@ const LILY: PictureFace = {
   name: "lily",
   ink: "dark",
   sha256: "e363f69c222c65d8c0b20a799ff4cf97695f36a3a86ac274050a034b8245d5ba",
-  shade: false,
+  shade: "none",
   listed: { name: "台灣百合", credit: "島民證明提供", creditUrl: "" },
 };
 const LILY_PICTURE = await readPng(new Uint8Array(readFileSync(join(SCREENS, "..", "faces", "lily.png"))), 1200, 757);

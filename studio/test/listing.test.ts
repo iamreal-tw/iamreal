@@ -84,7 +84,7 @@ describe("with the back end", () => {
     assert.equal(now.faces.length, 1);
     const face = now.faces[0]!;
     const { designer: number } = (await studio.stored()).accounts[0]!;
-    assert.deepEqual([face.name, face.credit, face.creditUrl, face.licence, face.political, face.designer, face.unlistedAt], ["海棠花玻璃・夜晚", "Alice", "", "face-terms", false, number, null]);
+    assert.deepEqual([face.name, face.credit, face.creditUrl, face.shade, face.licence, face.political, face.designer, face.unlistedAt], ["海棠花玻璃・夜晚", "Alice", "", "standard", "face-terms", false, number, null]);
     assert.match(face.code, /^d-[a-z0-9]{8}$/);
     assert.deepEqual(now.categories.find((c) => c.code === "plants")!.faces, [face.code]);
     assert.deepEqual(now.series, [{ code: face.series, designer: number, name: "玻璃" }]);

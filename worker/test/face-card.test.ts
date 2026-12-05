@@ -13,14 +13,15 @@ import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, contrastShown, contrastsOf
 import { type CardImage, DRAWING, REVERSED_MARK, TOKENS, type WordBlock, drawCardImage, layCardWords } from "../src/pages/card-image.ts";
 import { smallOf } from "../src/face-copies.ts";
 import { SMALL_PART, faceSmallPath } from "../src/face-list.ts";
-import { CARD_VIEW, ISLAND_FACE, type PictureFace, SHADE, SHADE_SHAPE, cardFace, facePicturePath, islandDots, proofCard } from "../src/pages/proof-card.ts";
+import { CARD_VIEW, ISLAND_FACE, type PictureFace, cardFace, facePicturePath, islandDots, proofCard } from "../src/pages/proof-card.ts";
+import { SHADE, SHADE_SHAPE, type Shade } from "../src/face-shade.ts";
 import { faceCredit } from "../src/pages/face-credit.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
 import { WORKER_DIR } from "./build.ts";
 import { readPng } from "./png.ts";
 
 const SHA = "ab".repeat(32);
-const face = (ink: "dark" | "light", shade: boolean): PictureFace => ({ name: "test-face", ink, sha256: SHA, shade, listed: { name: "測試的卡面", credit: "島民證明提供", creditUrl: "" } });
+const face = (ink: "dark" | "light", shade: Shade): PictureFace => ({ name: "test-face", ink, sha256: SHA, shade, listed: { name: "測試的卡面", credit: "島民證明提供", creditUrl: "" } });
 const hexOf = (c: Colour): string => `#${Buffer.from(c).toString("hex").toUpperCase()}`;
 
 /** A picture in the card's proportions: a field, and whatever `draw` lays on it (in a box 856 by 540, the card's own units). */
@@ -46,22 +47,23 @@ function count(c: Canvas, hex: string): number {
 }
 
 test("the card of a picture has the picture from this site as its face, the shade if it is of white words and has it, and the same words in the same places as the default card", () => {
-  const strip = (html: string): string => html.replace(/<svg class="face".*?<\/svg>\n|<img class="face"[^>]*>\n(<div class="shade"><\/div>\n)?/s, "").replace(/class="proof-card [^"]*"/, "");
+  const strip = (html: string): string => html.replace(/<svg class="face".*?<\/svg>\n|<img class="face"[^>]*>\n(<div class="shade[^"]*"><\/div>\n)?/s, "").replace(/class="proof-card [^"]*"/, "");
   const usual = proofCard(WORDS, { heading: "h1" }).text;
   // A face of ink words has no shade, whatever its setting says (#881).
-  for (const [ink, shade] of [["light", true], ["light", false], ["dark", true], ["dark", false]] as const) {
+  for (const shade of ["none", "light", "standard", "deep"] as const) for (const ink of ["light", "dark"] as const) {
     const card = proofCard(WORDS, { face: face(ink, shade), heading: "h1" }).text;
-    assert.match(card, new RegExp(`^<div class="proof-card face-picture ink-${ink}">\n<img class="face" src="/face-img/${SHA}\\.png" alt="">\n${shade && ink === "light" ? '<div class="shade"></div>\n' : ""}<h1`));
+    const css = shade === "standard" ? "shade" : `shade shade-${shade}`;
+    assert.match(card, new RegExp(`^<div class="proof-card face-picture ink-${ink}">\n<img class="face" src="/face-img/${SHA}\\.png" alt="">\n${shade !== "none" && ink === "light" ? `<div class="${css}"></div>\n` : ""}<h1`));
     assert.equal(strip(card), strip(usual), "everything but the face is the default card's");
     assert.ok(!card.includes("test-face"), "the face's code is no class of the page");
   }
   assert.equal(facePicturePath(SHA), `/face-img/${SHA}.png`);
   // A card far down a page: its picture is asked for when it is about to be seen, and nothing else is different.
-  assert.equal(proofCard(WORDS, { face: face("light", true), lazy: true }).text, proofCard(WORDS, { face: face("light", true) }).text.replace('<img class="face" ', '<img class="face" loading="lazy" '));
+  assert.equal(proofCard(WORDS, { face: face("light", "standard"), lazy: true }).text, proofCard(WORDS, { face: face("light", "standard") }).text.replace('<img class="face" ', '<img class="face" loading="lazy" '));
 });
 
 test("a small card with no words shows the part of the face where its subject is, from this site, with no shade", async () => {
-  assert.equal(cardFace(face("light", true)).text, `<div class="proof-card face-picture ink-light face-only" aria-hidden="true">\n<img class="face" loading="lazy" src="/face-img/${SHA}.small.png" alt="">\n</div>`);
+  assert.equal(cardFace(face("light", "standard")).text, `<div class="proof-card face-picture ink-light face-only" aria-hidden="true">\n<img class="face" loading="lazy" src="/face-img/${SHA}.small.png" alt="">\n</div>`);
   assert.equal(faceSmallPath(SHA), `/face-img/${SHA}.small.png`);
   // The part is in the card's proportions, inside the card, right of its middle, between the words at the top right and the line of a long account.
   const { x, y, width, height } = SMALL_PART;
@@ -86,7 +88,7 @@ test("a small card with no words shows the part of the face where its subject is
 });
 
 test("the line that credits a face: its name and credit escaped, the credit a link only to the list's address, opened in a new tab with no referrer; none for the face the Worker draws", () => {
-  const credited = (name: string, credit: string, creditUrl: string): string => faceCredit({ ...face("light", true), listed: { name, credit, creditUrl } }).text;
+  const credited = (name: string, credit: string, creditUrl: string): string => faceCredit({ ...face("light", "standard"), listed: { name, credit, creditUrl } }).text;
   assert.equal(faceCredit(ISLAND_FACE).text, "", "no line, and no room left for it");
   assert.equal(credited("<b>台灣黑熊</b>", "某某 & 某某", ""), '\n<p class="face-credit">卡面：&lt;b&gt;台灣黑熊&lt;/b&gt;　繪：某某 &amp; 某某</p>');
   assert.equal(credited("台灣黑熊", "某某", "https://example.com/?a=1&b=2"), '\n<p class="face-credit">卡面：台灣黑熊　繪：<a href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">某某</a></p>');
@@ -102,45 +104,58 @@ test("the link preview draws the same words and the same mark in the same places
   };
   const usual = shapes({ words: WORDS, face: ISLAND_FACE, over: "none" });
   assert.deepEqual([...new Set(usual.map(([block]) => block))].sort(), [...WORD_BLOCKS].sort(), "every block of the card's words is told");
-  assert.deepEqual(shapes(image(face("light", true), picture(DARK_FIELD))), usual);
-  assert.deepEqual(shapes(image(face("dark", false), picture(LIGHT_FIELD))), usual);
+  assert.deepEqual(shapes(image(face("light", "standard"), picture(DARK_FIELD))), usual);
+  assert.deepEqual(shapes(image(face("dark", "none"), picture(LIGHT_FIELD))), usual);
 });
 
 test("the link preview of a picture: the picture in the card's rounded corners, the shade where the words are and none at the right, the words and the mark in the face's colours", () => {
   const dark = picture(DARK_FIELD);
   // The card is 884.6 wide and 558 high in the middle of the image: from (157.7, 36).
   const [left, top, right, bottom] = [158, 36, 1042, 594];
-  const plain = drawCardImage(image(face("light", false), dark), { words: false });
+  const plain = drawCardImage(image(face("light", "none"), dark), { words: false });
   assert.equal(pixel(plain, 600, 300), hexOf(DARK_FIELD), "the picture, as it is");
   assert.equal(pixel(plain, left + 30, bottom - 30), hexOf(DARK_FIELD), "no shade on a face that has none");
   assert.equal(pixel(plain, 5, 5), TOKENS["--bg"]);
   assert.notEqual(pixel(plain, left + 2, top + 2), hexOf(DARK_FIELD), "the corner is cut round");
   // The shade under white words: darker at the bottom left and along the top, nothing at the right of the middle.
-  const shaded = drawCardImage(image(face("light", true), dark), { words: false });
+  const shaded = drawCardImage(image(face("light", "standard"), dark), { words: false });
   const luma = (c: Canvas, x: number, y: number): number => c.rgb[(y * c.width + x) * 3]! + c.rgb[(y * c.width + x) * 3 + 1]! + c.rgb[(y * c.width + x) * 3 + 2]!;
   assert.ok(luma(shaded, left + 30, bottom - 30) < luma(plain, left + 30, bottom - 30), "darker at the bottom left");
   assert.ok(luma(shaded, 600, top + 20) < luma(plain, 600, top + 20), "darker along the top");
   assert.equal(pixel(shaded, right - 40, 380), hexOf(DARK_FIELD), "none at the right, under the top");
   // Nothing under ink words, whatever the face's setting says (#881): the picture as it is.
   const light = picture(LIGHT_FIELD);
-  assert.deepEqual(drawCardImage(image(face("dark", true), light), { words: false }).rgb, drawCardImage(image(face("dark", false), light), { words: false }).rgb, "no shade under ink words");
+  const inkWithoutShade = drawCardImage(image(face("dark", "none"), light), { words: false }).rgb;
+  for (const shade of ["light", "standard", "deep"] as const) {
+    assert.deepEqual(drawCardImage(image(face("dark", shade), light), { words: false }).rgb, inkWithoutShade, shade);
+  }
   // The words: white on a face of white words, with the mark of REVERSED_MARK; ink on one of ink words, with the page's mark.
-  const written = drawCardImage(image(face("light", true), dark));
+  const written = drawCardImage(image(face("light", "standard"), dark));
   assert.ok(count(written, TOKENS["--bg"]) - count(shaded, TOKENS["--bg"]) > 1000, "white words");
   assert.ok(count(written, REVERSED_MARK.card) > 100 && count(written, REVERSED_MARK.island) > 20, "the mark of a face of white words");
   assert.equal(count(written, TOKENS["--you"]), 0);
-  const inked = drawCardImage(image(face("dark", true), light));
+  const inked = drawCardImage(image(face("dark", "standard"), light));
   assert.ok(count(inked, TOKENS["--ink"]) > 1000 && count(inked, TOKENS["--you"]) > 100, "ink words and the page's mark");
   // More than three months: the amber line under a smaller card, as on the default face.
-  assert.ok(count(drawCardImage(image(face("light", true), dark, "three-months")), TOKENS["--stale"]) > 100);
-  assert.throws(() => drawCardImage({ words: WORDS, face: face("light", true), over: "none" }), /was not read/, "a picture face with no picture is not drawn as another");
+  assert.ok(count(drawCardImage(image(face("light", "standard"), dark, "three-months")), TOKENS["--stale"]) > 100);
+  assert.throws(() => drawCardImage({ words: WORDS, face: face("light", "standard"), over: "none" }), /was not read/, "a picture face with no picture is not drawn as another");
+});
+
+test("the four shade levels darken the same areas of the preview by increasing amounts", () => {
+  const drawn = (shade: PictureFace["shade"]) => drawCardImage(image(face("light", shade), picture(LIGHT_FIELD)), { words: false });
+  const previews = (["none", "light", "standard", "deep"] as const).map(drawn);
+  for (const [x, y] of [[188, 564], [600, 56]] as const) {
+    const colours = previews.map((preview) => pixel(preview, x, y));
+    assert.deepEqual(colours, [...new Set(colours)].sort().reverse());
+  }
+  for (const preview of previews) assert.equal(pixel(preview, 1002, 380), hexOf(LIGHT_FIELD));
 });
 
 test("the pixels of two cards of a picture are the ones they were: a change of the drawing raises DRAWING", () => {
   const spotted = picture(DARK_FIELD, (c) => c.fill([roundedRect(520, 120, 260, 300, 40)], [200, 120, 60]));
   const pixels = (i: CardImage): string => createHash("sha256").update(drawCardImage(i).rgb).digest("hex");
   assert.deepEqual(
-    { light: pixels(image(face("light", true), spotted)), dark: pixels(image(face("dark", false), picture(LIGHT_FIELD), "three-months")) },
+    { light: pixels(image(face("light", "standard"), spotted)), dark: pixels(image(face("dark", "none"), picture(LIGHT_FIELD), "three-months")) },
     { light: "05b391330546888b0eaf6cfb167b976bf0e2e322921374ed08735cb82f877139", dark: "e38af7b23cf9e1cd817e2bc4ef388f3aade1d5eb68714f3c074fd8b1bdd60bcc" },
     `the drawing changed: raise DRAWING (now ${DRAWING}) in src/pages/card-image.ts, then write these here`,
   );
@@ -150,32 +165,32 @@ test("the contrast of the words on a face: every block is measured with a short 
   assert.equal(CONTRAST_LEAST, 3);
   assert.deepEqual(CHECK_ACCOUNTS.map((a) => a.length), [5, 30]);
   const blocks = (f: PictureFace, p: Pixels): string[] => tooFaint(faceContrast(f, p)).map((c) => c.block);
-  const all = faceContrast(face("light", true), picture(DARK_FIELD));
+  const all = faceContrast(face("light", "standard"), picture(DARK_FIELD));
   assert.deepEqual(all.map((c) => c.block), WORD_BLOCKS);
   assert.ok(all.every((c) => c.contrast >= 10), "white on a dark field under the shade");
-  assert.deepEqual(blocks(face("light", false), picture(DARK_FIELD)), []);
-  assert.deepEqual(blocks(face("dark", false), picture(LIGHT_FIELD)), []);
-  assert.deepEqual(blocks(face("light", false), picture(LIGHT_FIELD)), WORD_BLOCKS, "white words on a light picture: every block");
-  assert.deepEqual(blocks(face("dark", false), picture(DARK_FIELD)), WORD_BLOCKS, "ink words on a dark picture: every block");
+  assert.deepEqual(blocks(face("light", "none"), picture(DARK_FIELD)), []);
+  assert.deepEqual(blocks(face("dark", "none"), picture(LIGHT_FIELD)), []);
+  assert.deepEqual(blocks(face("light", "none"), picture(LIGHT_FIELD)), WORD_BLOCKS, "white words on a light picture: every block");
+  assert.deepEqual(blocks(face("dark", "none"), picture(DARK_FIELD)), WORD_BLOCKS, "ink words on a dark picture: every block");
   // A light patch under one block only: that block, and no other.
   const patch = (x: number, y: number, w: number, h: number): Pixels => picture(DARK_FIELD, (c) => c.fill([roundedRect(x, y, w, h, 0)], [255, 255, 255]));
-  assert.deepEqual(blocks(face("light", false), patch(0, 440, 856, 100)), ["account"], "along the bottom, where the account is");
-  assert.deepEqual(blocks(face("light", false), patch(600, 0, 256, 70)), ["ordinal"], "at the top right, where the ordinal is");
-  assert.deepEqual(blocks(face("light", false), patch(0, 0, 90, 110)), ["mark"], "at the top left, where the mark is");
+  assert.deepEqual(blocks(face("light", "none"), patch(0, 440, 856, 100)), ["account"], "along the bottom, where the account is");
+  assert.deepEqual(blocks(face("light", "none"), patch(600, 0, 256, 70)), ["ordinal"], "at the top right, where the ordinal is");
+  assert.deepEqual(blocks(face("light", "none"), patch(0, 0, 90, 110)), ["mark"], "at the top left, where the mark is");
   // What a short account does not reach, the one of 30 characters does: a patch at the bottom right.
-  const far = tooFaint(faceContrast(face("light", false), patch(560, 440, 296, 100)));
+  const far = tooFaint(faceContrast(face("light", "none"), patch(560, 440, 296, 100)));
   assert.deepEqual(far.map((c) => [c.block, c.account]), [["account", CHECK_ACCOUNTS[1]]]);
   // Each account's own card, as the designers' studio shows them: on the short one every block can be read.
-  const each = contrastsOf(face("light", false), patch(560, 440, 296, 100));
+  const each = contrastsOf(face("light", "none"), patch(560, 440, 296, 100));
   assert.deepEqual(each.map((c) => [c.account, c.block]), CHECK_ACCOUNTS.flatMap((account) => WORD_BLOCKS.map((block) => [account, block])));
   assert.deepEqual(tooFaint(each), far);
-  assert.deepEqual(leastOf(each), faceContrast(face("light", false), patch(560, 440, 296, 100)));
+  assert.deepEqual(leastOf(each), faceContrast(face("light", "none"), patch(560, 440, 296, 100)));
   // The shade is part of what is measured: a mid-grey picture fails with white words, and passes under their shade at the bottom left.
   const grey = picture([150, 150, 150]);
-  assert.ok(blocks(face("light", false), grey).includes("say"));
-  assert.ok(!blocks(face("light", true), grey).includes("say"));
+  assert.ok(blocks(face("light", "none"), grey).includes("say"));
+  assert.ok(!blocks(face("light", "standard"), grey).includes("say"));
   // Ink words have no shade, so the setting changes nothing of what is measured (#881).
-  assert.deepEqual(faceContrast(face("dark", true), grey), faceContrast(face("dark", false), grey));
+  assert.deepEqual(faceContrast(face("dark", "standard"), grey), faceContrast(face("dark", "none"), grey));
 });
 
 test("the least contrast is 3: a block at 2.99 is too faint and one at 3 is not, and a picture one step lighter than the lightest that passes is found by the block and what was measured (#922)", () => {
@@ -186,7 +201,7 @@ test("the least contrast is 3: a block at 2.99 is too faint and one at 3 is not,
   // White words with no shade on a field of one grey: every character has the same contrast, so the five blocks of
   // words do. The mark's island is not quite white (REVERSED_MARK), so it is under 3 on both greys and is left out here.
   const words = WORD_BLOCKS.filter((b) => b !== "mark");
-  const onGrey = (v: number) => faceContrast(face("light", false), picture([v, v, v])).filter((c) => c.block !== "mark");
+  const onGrey = (v: number) => faceContrast(face("light", "none"), picture([v, v, v])).filter((c) => c.block !== "mark");
   const [passes, fails] = [onGrey(GREY_AT_LEAST), onGrey(GREY_AT_LEAST + 1)];
   assert.ok(passes.every((c) => c.contrast >= 3 && c.contrast < 3.05), `the lightest grey that passes: ${passes.map((c) => c.contrast.toFixed(3)).join(" ")}`);
   assert.deepEqual(tooFaint(passes), []);
@@ -197,14 +212,18 @@ test("the least contrast is 3: a block at 2.99 is too faint and one at 3 is not,
 test("the shade and the mark of a face of white words are design/tokens.json's, and the style sheet uses those tokens", () => {
   const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
   const rgb = (hex: string, alpha: number): string => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ")} / ${alpha})`;
-  const { radiusX, radiusY, stops, topEnds } = SHADE_SHAPE;
-  const { colour, low, top } = SHADE;
-  assert.equal(tokens["--card-shade"], `radial-gradient(${radiusX * 100}% ${radiusY * 100}% at 0% 100%, ${rgb(colour, low[0])}, ${rgb(colour, low[1])} ${stops[0] * 100}%, ${rgb(colour, 0)} ${stops[1] * 100}%), linear-gradient(180deg, ${rgb(colour, top)}, ${rgb(colour, 0)} ${topEnds * 100}%)`);
+  const { colour, radiusX, radiusY, stops, topEnds } = SHADE_SHAPE;
+  for (const [level, { low, top }] of Object.entries(SHADE)) {
+    const token = level === "standard" ? "--card-shade" : `--card-shade-${level}`;
+    assert.equal(tokens[token], `radial-gradient(${radiusX * 100}% ${radiusY * 100}% at 0% 100%, ${rgb(colour, low[0])}, ${rgb(colour, low[1])} ${stops[0] * 100}%, ${rgb(colour, 0)} ${stops[1] * 100}%), linear-gradient(180deg, ${rgb(colour, top)}, ${rgb(colour, 0)} ${topEnds * 100}%)`);
+  }
   assert.deepEqual([tokens["--mark-light-card"], tokens["--mark-light-chip"], tokens["--mark-light-island"]], [REVERSED_MARK.card, REVERSED_MARK.chip, REVERSED_MARK.island]);
   assert.equal(REVERSED_MARK.around, REVERSED_MARK.chip, "the line around the island is the chip's colour");
   const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8").replace(/\s+/g, " ");
   for (const rule of [
     ".proof-card .shade { position: absolute; inset: 0; background: var(--card-shade); }",
+    ".proof-card .shade-light { background: var(--card-shade-light); }",
+    ".proof-card .shade-deep { background: var(--card-shade-deep); }",
     ".proof-card.ink-light .logo-card-body { fill: var(--mark-light-card); }",
     ".proof-card.ink-light .logo-chip { fill: var(--mark-light-chip); }",
     ".proof-card.ink-light .logo-island-body { fill: var(--mark-light-island); stroke: var(--mark-light-chip); }",

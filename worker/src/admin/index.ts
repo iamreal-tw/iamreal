@@ -304,7 +304,7 @@ async function listFromForm(asked: Asked): Promise<Response> {
   if (picture === null || typeof picture === "string") return refused(400, "沒有選圖檔。", filled);
   const yesNo = (v: string): boolean | undefined => ({ yes: true, no: false })[v];
   const { categories, ...fields } = filled;
-  const listing = await listFace(env, { ...fields, shade: yesNo(filled.shade), political: yesNo(filled.political), designer: OFFICIAL, series: filled.series || null }, categories, new Uint8Array(await (picture as Blob).arrayBuffer()));
+  const listing = await listFace(env, { ...fields, political: yesNo(filled.political), designer: OFFICIAL, series: filled.series || null }, categories, new Uint8Array(await (picture as Blob).arrayBuffer()));
   if (listing.listed) return seeOther(FACES);
   const status = listing.why === "not_written" ? 503 : listing.why === "code_taken" ? 409 : listing.why === "too_large" ? 413 : 400;
   return refused(status, listProblem(listing.why, listing.contrasts), filled);

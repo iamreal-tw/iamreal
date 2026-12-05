@@ -28,7 +28,7 @@ export const isSubject = (v: string): v is Subject => Object.hasOwn(SUBJECTS, v)
 export interface WordsOn {
   /** The colour of the words: `light` is white, `dark` is ink. */
   readonly ink: Ink;
-  /** Whether the shade is laid under them; under white words only (worker/src/pages/proof-card.ts, `shaded`). */
+  /** Whether the shade is laid under them; under white words only (worker/src/pages/proof-card.ts, `shadeUnderWords`). */
   readonly shade: boolean;
 }
 

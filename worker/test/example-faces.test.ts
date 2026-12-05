@@ -15,7 +15,7 @@ import { DARK, darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { getPage, pagesWorld, r, cardStarting, CARD_A } from "./pages.ts";
 
-const face = (code: string, unlistedAt: string | null = null): Face => ({ code, name: code, credit: "島民證明提供", creditUrl: "", ink: "dark", shade: false, licence: "repository", political: false, designer: "official", series: null, sha256: createHash("sha256").update(code).digest("hex"), listedAt: "2026-12-02T00:00:00Z", unlistedAt });
+const face = (code: string, unlistedAt: string | null = null): Face => ({ code, name: code, credit: "島民證明提供", creditUrl: "", ink: "dark", shade: "none", licence: "repository", political: false, designer: "official", series: null, sha256: createHash("sha256").update(code).digest("hex"), listedAt: "2026-12-02T00:00:00Z", unlistedAt });
 /** A list of these categories, its faces those named in them; `gone` are unlisted. */
 function listOf(categories: Readonly<Record<string, readonly string[]>>, { usual = null, gone = [] }: { usual?: string | null; gone?: readonly string[] } = {}): FacesNow {
   const codes = [...new Set(Object.values(categories).flat())].sort();
