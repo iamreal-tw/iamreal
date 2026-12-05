@@ -123,6 +123,15 @@ describe("the platform table of config (src/api.ts)", () => {
     }
   });
 
+  test("a stopped config only makes the maintenance promise for an explicit maintenance reason", async () => {
+    for (const [reason, expected] of [["maintenance", "maintenance"], ["proof_untrusted", "proof_untrusted"], ["future", "unknown"], [null, "unknown"], [undefined, "unknown"]] as const) {
+      const c = await requestConfig(answer({ paused: true, pause_reason: reason, crl_max_age_days: 3, platforms: [row("threads", "[a]{1,1}")] }));
+      assert.equal(c.pauseReason, expected);
+    }
+    const open = await requestConfig(answer({ paused: false, pause_reason: "proof_untrusted", crl_max_age_days: 3, platforms: [row("threads", "[a]{1,1}")] }));
+    assert.equal(open.pauseReason, null);
+  });
+
   test("the rows read, in order; a row it cannot read is a platform it does not know; fields it does not know ignored", async () => {
     const c = await requestConfig(
       answer({

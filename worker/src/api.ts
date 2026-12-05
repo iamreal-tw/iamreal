@@ -159,9 +159,13 @@ function settings(env: Env): ReturnType<typeof proofLogSettingsOf> {
  * the object is overloaded, `busy`, as the proof log's is.
  */
 async function cardProofsPaused(env: Env): Promise<boolean> {
-  if (settings(env).cardProofsPaused) return true;
+  if (settings(env).cardProofsPauseReason !== null) return true;
+  return (await adminPauseReason(env)) !== null;
+}
+
+async function adminPauseReason(env: Env) {
   try {
-    return await cardProofsSwitchOf(env).paused();
+    return await cardProofsSwitchOf(env).pauseReason();
   } catch (e) {
     throw new Internal("card_proofs_switch", e);
   }
@@ -372,9 +376,23 @@ async function postCardState(request: Request, env: Env): Promise<Reply> {
  * proof log's object.
  */
 async function getConfig(_request: Request, env: Env): Promise<Reply> {
-  const { platforms, minApp } = settings(env);
+  const { platforms, minApp, cardProofsPauseReason: setting } = settings(env);
+  // A known proof incident wins over either switch's ordinary stop. If the admin's
+  // switch cannot be read but the setting already stops card proofs, the stop still
+  // stands and its reason can be unknown.
+  let reason = setting;
+  if (setting !== "proof_untrusted") {
+    try {
+      const admin = await adminPauseReason(env);
+      reason = admin ?? setting;
+    } catch (e) {
+      if (setting === null) throw e;
+      reason = null;
+    }
+  }
   return ok({
-    paused: await cardProofsPaused(env),
+    paused: setting !== null || reason !== null,
+    ...(reason === null ? {} : { pause_reason: reason }),
     crl_max_age_days: CRL_MAX_AGE_DAYS,
     platforms: platforms.map((p) => ({ platform: p.platform, display_name: p.displayName, username_format: p.format.text })),
     min_app: { android: { build: minApp.android.build, from: minApp.android.from }, ios: { build: minApp.ios.build, from: minApp.ios.from } },

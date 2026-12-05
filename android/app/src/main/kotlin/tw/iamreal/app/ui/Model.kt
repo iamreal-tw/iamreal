@@ -369,11 +369,12 @@ internal class Model(
 
     /**
      * The maintainer stopped taking card proofs, as the server's config last said (docs/api/card-proof.md, `paused`): the home screen
-     * says so in place of its button. Until the config answers, and when it does not: false, and the start asks again. Written on
+     * says so in place of its button. Until the config answers, and when it does not: null, and the start asks again. Written on
      * the main thread only; the Model is made there, so the first answer finds [config] set.
      */
-    var paused by mutableStateOf(false)
+    var pauseReason by mutableStateOf<CardProof.PauseReason?>(null)
         private set
+    val paused: Boolean get() = pauseReason != null
 
     /**
      * What the minimum app version of the server's config last said of this build (spec/min-app.md; ADR-0035): the home screen
@@ -680,14 +681,14 @@ internal class Model(
     private fun askConfig(): FutureTask<ByteArray> = FutureTask { backend.config() }.also {
         thread(name = "config") {
             it.run()
-            val said = try { CardProof.pausedIn(it.get()) == true } catch (e: ExecutionException) { false }
+            val said = try { CardProof.pauseReasonIn(it.get()) } catch (e: ExecutionException) { null }
             // An answer that did not come, or a clock the core does not take, says nothing of the version: what the last answer
             // said stands, and the start stops there. A field that cannot be read leaves the home screen as usual: the start says so.
             val version = try { CardProof.minApp(it.get(), wiring.appBuild, System.currentTimeMillis()) } catch (e: ExecutionException) { null } catch (e: Stop) { null }
             // Not when it was asked again meanwhile: the later answer says.
             main.post {
                 if (synchronized(this@Model) { config === it }) {
-                    paused = said
+                    pauseReason = said
                     if (version != null) minApp = if (version == MinApp.Unreadable) MinApp.Ok else version
                 }
             }
@@ -852,7 +853,7 @@ internal class Model(
         if (facesPage) closeFaces()
         when {
             stop.tooMany -> startTurnedAway = true
-            stop.code == "server" && stop.values["code"] == "paused" -> paused = true
+            stop.code == "server" && stop.values["code"] == "paused" -> pauseReason = CardProof.PauseReason.of(stop.values["pause_reason"])
             else -> {
                 notice = listOfNotNull(
                     messages.stop(stop, Messages.At.READ) ?: copy.say("common.halted"),
@@ -2012,7 +2013,7 @@ internal class Model(
             c.use()
             return settleFace(c) { faceChosen(c) }
         }
-        val view = facesPageView(copy, s, System.currentTimeMillis(), paused)
+        val view = facesPageView(copy, s, System.currentTimeMillis(), pauseReason)
         if (!view.enabled) return
         val wanted = s.list?.face(picked).let { Purpose.Face(picked, it?.name ?: "", it?.thumbnail) }
         if (c.settled) return start(wanted)

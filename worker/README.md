@@ -1091,7 +1091,7 @@ IAMREAL_BB=/path/to/bb node --experimental-strip-types --test test/compare.test.
 | `vars.TEST_DAILY_LIMIT` | `20` | 一張卡片一天最多寫入幾筆（[一天的上限](#一天的上限)）。1 到 100，只寫數字、不補零；不是的話 API 回 `500`，Worker 產生的頁面也是。維護者在儀表板改；下一次部署寫回這裡的值。正式網站的上限是 3，寫在 `src/settings.ts`，不是設定值 |
 | `send_email` | `FEEDBACK_MAIL` → 收件 `th33ts@gmail.com`，寄件 `feedback@notify.iamreal.tw` | 新回饋的通知信（[回饋](#回饋)「通知信」）。綁定只寄到這一個收件地址、只用這一個寄件地址 |
 | `vars.FEEDBACK_NOTICE` | `from`、`to`，和上一列的兩個地址相同 | 通知信的寄件人和收件人，給程式用。格式不對時，Worker 不寄通知信，即時的輸出寫一行 `feedback_notice_not_sent`，`error` 是 `settings`。地址和綁定不同，或寄件地址不在 `iamreal.tw` 的子網域上時，部署前的檢查不會通過 |
-| `vars.CARD_PROOFS_PAUSED` | `false` | `"true"` 停止收過卡，`"false"` 收，除非管理後台的開關是停止（[停止和恢復收過卡](#停止和恢復收過卡)）。管理後台壞掉時、要從證明紀錄重建時，維護者在儀表板改；下一次部署寫回這裡的值。不是這兩個值時，API 回 `500` |
+| `vars.CARD_PROOFS_PAUSED` | `false` | `"true"` 是平常的停止，`"proof_untrusted"` 是證明本身不再可信，`"false"` 由管理後台的開關決定（[停止和恢復收過卡](#停止和恢復收過卡)）。維護者在儀表板改，下一次部署寫回設定檔的值。其他值會讓 API 回 `500` |
 | `vars.REBUILD_PROOF_LOG` | 空字串 | 維護者要的一次重建的名稱，空字串是沒有（[從證明紀錄重建](#從證明紀錄重建)）。1 到 40 個 `A-Za-z0-9._-`；不是的話 API 回 `500`。維護者在儀表板改；下一次部署寫回這裡的值 |
 | `vars.ADMIN` | `test-admin.iamreal.tw`、團隊網域、AUD | 管理後台的網域，和 Worker 驗 Access 的 JWT 用的團隊網域和 AUD（[管理後台](#管理後台)）。格式不對時管理後台回 `500`，網站照常 |
 | `vars.APP_DOMAIN` | `test-app.iamreal.tw`、團隊代號、兩個 app | app 網域和它認的 app，兩個給系統讀的檔從它產生（[app 網域](#app-網域)）。格式不對時 app 網域回 `500`，網站照常；部署前的檢查擋下格式不對、網域不對、多一個或少一個 app |
@@ -2070,18 +2070,20 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 | 開關 | 在哪裡改 | 部署之後 | 留下的紀錄 |
 |---|---|---|---|
 | **管理後台的開關** | [管理後台](#管理後台)的 `/admin/card-proofs`，只有維護者能改，service token 不能 | 照舊：狀態存在 Durable Object `CardProofsSwitch`（[`src/card-proofs-switch.ts`](src/card-proofs-switch.ts)），部署不會改到它 | 每改一次，資料網域的 `card-proof-pauses.jsonl` 多一行 |
-| **設定值 `CARD_PROOFS_PAUSED`** | Cloudflare 的儀表板，`"true"` 停止，`"false"` 收 | 被 `wrangler.jsonc` 的值蓋掉（下面「部署會把值寫回設定檔的」） | 不寫公開檔；獨立驗證沒有通過時，照舊另外開公開的 issue（ADR-0025） |
+| **設定值 `CARD_PROOFS_PAUSED`** | Cloudflare 的儀表板，`"true"` 是平常的停止，`"proof_untrusted"` 是證明本身不再可信，`"false"` 收 | 被 `wrangler.jsonc` 的值蓋掉（下面「部署會把值寫回設定檔的」） | 不寫公開檔；獨立驗證沒有通過時，照舊另外開公開的 issue（ADR-0025） |
+
+兩個開關都停止時，證明本身不再可信優先。管理後台已用平常的原因停止時，可用設定值 `"proof_untrusted"` 變更裝置看到的原因，過卡會持續停止。
 
 平常用管理後台的開關。設定值留著，給管理後台壞掉時用，也給[從證明紀錄重建](#從證明紀錄重建)用：重建只認設定值。
 
 停止的時候，不論是哪一個開關停的：
 
-- `GET /api/v1/config` 回 `"paused": true`。過卡的頁面第 1 步一打開就問，在讀卡之前講「目前暫停受理過卡。……」，沒有「下一步」（`design/copy/card-proof.md` 第 1 步「停止收過卡時」）。第 1 步之後才停的，停在「連上島民證明的伺服器」或「送出」下面：「目前暫停受理過卡，證明紀錄沒有變動。請晚點再來。」。第 2 步停下時按鈕照舊是「再讀一次卡片」（和第 2 步其他停下的一樣）；第 5 步停下時只有「回到開頭」，不給「再試一次」
+- `GET /api/v1/config` 回 `"paused": true`。知道原因時也會回 `pause_reason`。過卡的第 1 步在讀卡前依原因顯示文字（`design/copy/card-proof.md`「停止收過卡時」）。第 1 步之後停下時，照原本的方式顯示這次沒有公開任何東西
 - `POST /api/v1/challenges` 和 `POST /api/v1/records` 回 `503` `paused`（`docs/api/card-proof.md`）。Worker 在問證明紀錄的物件之前就回：題目不發，送出不計次（同一個題目恢復後照樣能送），證明紀錄不多任何一筆。格式讀不懂的送出照樣是 `400`
 - 卡片現況、指紋、每一種訪客頁面、儲存桶裡的檔案（證明紀錄、清冊存檔）照常。每天換日的那一次照常寫（最後一檔、卡片狀態檔、指紋檔的那一行）：證明紀錄的物件不知道停止了，它的 alarm 照常響。清冊鏡像照常
-- 設定值不是 `"true"` 也不是 `"false"` 時，API 回 `500`，Worker 產生的頁面也是（和 `PROOF_LOG_KIND` 一樣，不猜）
+- 設定值無效時，API 回 `500`，Worker 產生的頁面也是（和 `PROOF_LOG_KIND` 一樣，不猜）
 
-`config`、`challenges`、`records` 先看設定值；設定值是 `"false"` 時，再問管理後台開關的物件。這個物件只有一個，把狀態留在記憶體裡回答，不問證明紀錄的物件。它撐不住時，這三個介面回 `503` `busy`，即時的輸出寫 `{"event":"card_proofs_switch_overloaded",…}`；其他原因問不到時回 `500` `internal`，`where` 是 `card_proofs_switch`。設定值是 `"true"` 時不問它。
+`challenges` 和 `records` 先看設定值，設定值沒有停止才問管理後台開關的物件。`config` 會問管理後台，除非設定值已經是 `"proof_untrusted"`。設定值是 `"true"` 而問不到管理後台時，`config` 仍然回 `"paused": true`，省略 `pause_reason`。設定值沒有停止而問不到管理後台時，物件過載回 `503` `busy`，其他失敗回 `500` `internal`，`where` 是 `card_proofs_switch`。
 
 [從證明紀錄重建](#從證明紀錄重建)只認設定值：只有管理後台的開關停止、設定值是 `"false"` 時，`REBUILD_PROOF_LOG` 不會開始重建。
 
@@ -2089,7 +2091,7 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 ### 管理後台的開關和公開檔
 
-`/admin/card-proofs` 列出兩個開關現在的狀態，和改管理後台開關的表單：停止的時候是「恢復收過卡」，收的時候是「停止收過卡」。兩個按鈕都要先寫一句理由，1 到 200 個字元，不能只有空白。理由會公開。
+`/admin/card-proofs` 列出兩個開關現在的狀態，和改管理後台開關的表單：停止的時候是「恢復收過卡」，收的時候是「停止收過卡」。兩個按鈕都要先寫一句理由，1 到 200 個字元，不能只有空白。理由會公開。停止時另選停止原因，管理後台和 `config` 會顯示這個選擇。
 
 每次改管理後台的開關，Worker 在資料網域的 `card-proof-pauses.jsonl` 加一行（`https://test-data.iamreal.tw/card-proof-pauses.jsonl`，正式網站是 `https://data.iamreal.tw/card-proof-pauses.jsonl`），格式寫在 [`docs/api/card-proof.md`](../docs/api/card-proof.md)「Public files」：
 
@@ -2747,7 +2749,7 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 | `POST /admin/feedback/<名稱>/delete` | 維護者 | 提早刪除：`confirm` 要是 `yes`（頁面上要先勾選）。刪掉回饋、它的處理狀態和截圖之後 `303` 回到清單 |
 | `POST /admin/feedback/state` | 維護者、AI | 改一份或多份的處理狀態，別的都不動：`name`（一個或多個，最多 50 個）、`state`（`new`、`pending`、`wontfix`、`done`）；`show`、`after` 是從哪個篩選的哪一頁送出的，或總覽（`overview`）。不在的名稱跳過，其餘照做，`303` 回到那裡，網址帶標了幾份、幾份找不到。沒有名稱、超過 50 個、其他欄位格式不對回 `400`，什麼都不寫 |
 | `GET /admin/card-proofs` | 維護者 | 過卡：管理後台的開關和設定值 `CARD_PROOFS_PAUSED` 現在的狀態、公開檔的檔名，和改管理後台開關的表單（[管理後台的開關和公開檔](#管理後台的開關和公開檔)）。AI 不能停止、恢復收過卡（ADR-0041 的權限表），這一頁也只給維護者 |
-| `POST /admin/card-proofs/pause` | 維護者 | 停止收過卡：`reason`（1 到 200 個字元，不能只有空白）。先在公開檔加一行，再改開關，`303` 回到開關的頁面；理由不對回 `400`、已經停止回 `409`，這兩種都不寫公開檔、不改開關；公開檔寫不進去回 `503`，開關不改（寫入逾時的情形見[管理後台的開關和公開檔](#管理後台的開關和公開檔)） |
+| `POST /admin/card-proofs/pause` | 維護者 | 停止收過卡：`reason`（1 到 200 個字元，不能只有空白）、`pause_reason`（`maintenance` 或 `proof_untrusted`，省略時是 `maintenance`）。先在公開檔加一行，再改開關，`303` 回到開關的頁面；理由不對回 `400`、已經停止回 `409`，這兩種都不寫公開檔、不改開關；公開檔寫不進去回 `503`，開關不改（寫入逾時的情形見[管理後台的開關和公開檔](#管理後台的開關和公開檔)） |
 | `POST /admin/card-proofs/resume` | 維護者 | 恢復收過卡：和上一條相同，方向相反；已經是照常收過卡的時候回 `409` |
 | `GET /admin/faces` | 維護者 | 卡面的清單（[卡面的清單](#卡面的清單)）：上架過的每一張，寫名稱、代號、上架中或已下架、屬於哪些分類、設計師和系列，和上架時填的其他欄位；上架中的有到確認頁的「下架」，已下架的有「重新上架」。卡面的每一條路徑都只給維護者，AI 不能上架、下架或改設定 |
 | `GET /admin/faces/list` | 維護者 | 上架一張卡面的表單。分成「上架後還能改」（只有分類）和「上架後不能改」（其他每一項和圖檔）兩段。授權預設選「只供島民證明使用」，選了別的，頁面再提醒一次上架後不能改 |

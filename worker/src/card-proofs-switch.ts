@@ -20,6 +20,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { appendLine } from "./append-line.ts";
+import type { PauseReason } from "./settings.ts";
 
 /** The name of the one object (`idFromName`). */
 export const CARD_PROOFS_SWITCH_OBJECT = "card-proofs";
@@ -51,8 +52,16 @@ const STORED = "paused";
 /** The reason it was stopped for, kept beside it while it is stopped. */
 const STORED_REASON = "reason";
 
+const STORED_PAUSE_REASON = "pause_reason";
+
+export interface CardProofsSwitchState {
+  readonly paused: boolean;
+  readonly reason: string | null;
+  readonly pauseReason: PauseReason | null;
+}
+
 export class CardProofsSwitch extends DurableObject<Env> {
-  #paused = false;
+  #pauseReason: PauseReason | null = null;
   /** The reason it was stopped for; null while it is not, or if it was stopped before the reason was kept here. */
   #reason: string | null = null;
   /** The change that runs now, which the next waits for. */
@@ -61,8 +70,10 @@ export class CardProofsSwitch extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     void ctx.blockConcurrencyWhile(async () => {
-      this.#paused = (await ctx.storage.get<boolean>(STORED)) === true;
-      this.#reason = this.#paused ? ((await ctx.storage.get<string>(STORED_REASON)) ?? null) : null;
+      if ((await ctx.storage.get<boolean>(STORED)) === true) {
+        this.#pauseReason = (await ctx.storage.get<PauseReason>(STORED_PAUSE_REASON)) ?? "maintenance";
+        this.#reason = (await ctx.storage.get<string>(STORED_REASON)) ?? null;
+      }
     });
   }
 
@@ -71,36 +82,37 @@ export class CardProofsSwitch extends DurableObject<Env> {
     return this.env.DATA;
   }
 
-  /** Whether the admin's switch stops taking card proofs. */
-  paused(): boolean {
-    return this.#paused;
+  /** Why the admin's switch stops taking card proofs, or null while open. */
+  pauseReason(): PauseReason | null {
+    return this.#pauseReason;
   }
 
   /** Whether it stops, and the reason the maintainer wrote: what the admin's overview shows. */
-  state(): { paused: boolean; reason: string | null } {
-    return { paused: this.#paused, reason: this.#reason };
+  state(): CardProofsSwitchState {
+    return { paused: this.#pauseReason !== null, pauseReason: this.#pauseReason, reason: this.#reason };
   }
 
   /** Changes the switch, with its line in the public file first (see above); `reason` is one `isReason` takes. */
-  turn(action: Turn, reason: string): Promise<Turned> {
-    const done = this.#turning.then(() => this.#turn(action, reason));
+  turn(action: Turn, reason: string, pauseReason: PauseReason): Promise<Turned> {
+    const done = this.#turning.then(() => this.#turn(action, reason, pauseReason));
     this.#turning = done.catch(() => {});
     return done;
   }
 
-  async #turn(action: Turn, reason: string): Promise<Turned> {
+  async #turn(action: Turn, reason: string, pauseReason: PauseReason): Promise<Turned> {
     if (!isReason(reason)) throw new Error("not a reason");
     const paused = action === "pause";
-    if (paused === this.#paused) return "unchanged";
+    if (paused === (this.#pauseReason !== null)) return "unchanged";
     const line = `${JSON.stringify({ time: now().toISOString().slice(0, 19) + "Z", action, reason })}\n`;
     const failed = await appendLine(this.bucket, PAUSES_KEY, line, { cacheControl: PAUSES_CACHE, contentType: PAUSES_TYPE });
     if (failed !== null) {
       console.error(JSON.stringify({ event: "card_proof_pause_not_written", action, error: failed.name }));
       return "not_written";
     }
-    // Both in one write: a reason is never another stop's.
-    await this.ctx.storage.put({ [STORED]: paused, [STORED_REASON]: paused ? reason : null });
-    this.#paused = paused;
+    // One write ties the two reasons to the same stop.
+    const next = paused ? pauseReason : null;
+    await this.ctx.storage.put({ [STORED]: paused, [STORED_REASON]: paused ? reason : null, [STORED_PAUSE_REASON]: next });
+    this.#pauseReason = next;
     this.#reason = paused ? reason : null;
     console.log(JSON.stringify({ event: paused ? "card_proofs_paused" : "card_proofs_resumed", by: "admin" }));
     return "turned";

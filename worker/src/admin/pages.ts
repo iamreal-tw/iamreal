@@ -21,7 +21,8 @@
 // text, not as links of their own. The times are in Taiwan (time.ts).
 import type { Client } from "iamreal-protocol/counts.ts";
 import { type Html, html } from "../pages/html.ts";
-import { PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
+import { type CardProofsSwitchState, PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
+import { type PauseReason, pauseReasonFromSetting } from "../settings.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
 import { type CardProofs, type Frame, layout, reviewAddress } from "./frame.ts";
 import { type Glance, type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
@@ -287,8 +288,8 @@ export function noPage(frame: Frame, status: keyof typeof NO_PAGE): string {
 /** The two switches that stop taking card proofs: the admin's, and the setting CARD_PROOFS_PAUSED as it is. */
 export interface Switches {
   /** The admin's switch, with the reason it was stopped for (null if it is not stopped, or was before the reason was kept); null if it could not be read. */
-  readonly admin: { readonly paused: boolean; readonly reason: string | null } | null;
-  /** The setting's value: `"true"` stops, `"false"` or none does not. */
+  readonly admin: CardProofsSwitchState | null;
+  /** The dashboard switch as set, including any invalid value. */
   readonly setting: string | undefined;
 }
 
@@ -303,12 +304,13 @@ function whyStopped(s: Switches): Html[] {
   const lines: Html[] = [];
   const admin = s.admin?.paused === true;
   if (admin) lines.push(s.admin.reason === null ? html`理由在公開檔 <code>${PAUSES_KEY}</code> 的最後一行。` : html`理由：${s.admin.reason}`);
-  if (settingStops(s)) lines.push(s.setting !== "true" ? html`設定值 <code>CARD_PROOFS_PAUSED</code> 不是 true 也不是 false，介面都回 500。` : admin ? html`設定值 <code>CARD_PROOFS_PAUSED</code> 也是停止。` : html`從設定值 <code>CARD_PROOFS_PAUSED</code> 停止的，沒有記理由。`);
+  if (settingStops(s)) lines.push(pauseReasonFromSetting(s.setting) === undefined ? html`設定值 <code>CARD_PROOFS_PAUSED</code> 無效，介面都回 500。` : admin ? html`設定值 <code>CARD_PROOFS_PAUSED</code> 也是停止。` : html`從設定值 <code>CARD_PROOFS_PAUSED</code> 停止的，沒有記理由。`);
   return lines;
 }
 
 /** Whether a switch stops: 停止, or 照常. */
-const stateOf = (paused: boolean): Html => (paused ? html`<span class="state state-new">停止</span>` : html`<span class="state">照常</span>`);
+const PAUSE_LABELS: Record<PauseReason, string> = { maintenance: "平常的停止", proof_untrusted: "證明本身不再可信" };
+const stateOf = (reason: PauseReason | null): Html => (reason === null ? html`<span class="state">照常</span>` : html`<span class="state state-new">停止</span> ${PAUSE_LABELS[reason]}`);
 
 /**
  * The switch (`GET /admin/card-proofs`, ADR-0041, "停止和恢復收過卡"): the
@@ -318,7 +320,8 @@ const stateOf = (paused: boolean): Html => (paused ? html`<span class="state sta
 export function cardProofsPage(frame: Frame, s: Switches & { readonly admin: object }): string {
   const adminPaused = s.admin.paused;
   const turn = adminPaused ? { path: "resume", name: "恢復收過卡" } : { path: "pause", name: "停止收過卡" };
-  const setting = s.setting === undefined || s.setting === "true" || s.setting === "false" ? stateOf(s.setting === "true") : html`<span class="state state-new">不是 true 也不是 false：介面都回 500</span>`;
+  const settingReason = pauseReasonFromSetting(s.setting);
+  const setting = settingReason === undefined ? html`<span class="state state-new">設定值無效，介面都回 500</span>` : stateOf(settingReason);
   return layout(
     "過卡",
     frame,
@@ -331,7 +334,7 @@ export function cardProofsPage(frame: Frame, s: Switches & { readonly admin: obj
 <section class="panel">
 <h2>兩個開關</h2>
 <table class="device">
-<tr><th>管理後台的開關</th><td>${stateOf(adminPaused)}</td></tr>
+<tr><th>管理後台的開關</th><td>${stateOf(s.admin.pauseReason)}</td></tr>
 <tr><th>設定值</th><td>${setting} <code>CARD_PROOFS_PAUSED</code></td></tr>
 </table>
 <p class="due">設定值在 Cloudflare 的儀表板改，管理後台改不到；部署時照 <code>wrangler.jsonc</code> 的值寫回去（worker/README.md「停止和恢復收過卡」）。</p>
@@ -345,6 +348,7 @@ export function cardProofsPage(frame: Frame, s: Switches & { readonly admin: obj
 <section class="panel">
 <h2>${turn.name}</h2>
 <form method="post" action="/admin/card-proofs/${turn.path}">
+${adminPaused ? html`` : html`<label class="field"><span>停止原因</span><select name="pause_reason"><option value="maintenance">${PAUSE_LABELS.maintenance}</option><option value="proof_untrusted">${PAUSE_LABELS.proof_untrusted}</option></select></label>`}
 <label class="field"><span>理由（最多 ${REASON_MOST} 字）。會公開：照原樣寫進公開檔，任何人都看得到，管理後台不能刪改。</span><input type="text" name="reason" required maxlength="${REASON_MOST}" autocomplete="off"></label>
 ${adminPaused && settingStops(s) ? html`<p class="due">設定值也是停止：從管理後台恢復之後，仍然停止。設定值要在儀表板改回 false；寫在 <code>wrangler.jsonc</code> 的，要開 PR 改回。</p>` : html``}
 <p><button type="submit">${turn.name}</button></p>

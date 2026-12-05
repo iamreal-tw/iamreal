@@ -5,6 +5,26 @@ import Foundation
 /// keeps no island proof, the card when it keeps one (KeptProof). Pure
 /// functions, as the rest of Screens; the sentences come from the copy.
 extension Screens {
+    enum PauseReason: String {
+        case maintenance
+        case proofUntrusted = "proof_untrusted"
+        case unknown
+
+        static func fromConfig(_ config: Data) -> Self? {
+            guard CardProofFlow.paused(config) == true else { return nil }
+            let body = try? JSONSerialization.jsonObject(with: config) as? [String: Any]
+            return (body?["pause_reason"] as? String).flatMap(Self.init(rawValue:)) ?? .unknown
+        }
+
+        var copyKey: String {
+            switch self {
+            case .maintenance: return "before.paused"
+            case .proofUntrusted: return "before.paused_proof_untrusted"
+            case .unknown: return "before.paused_unknown"
+            }
+        }
+    }
+
     /// What the home screen is drawn from besides the kept proof: what
     /// card-proof.md's step 1 says above and in place of its button, and
     /// the reminder's row.
@@ -13,7 +33,8 @@ extension Screens {
         var notice: Notice?
         /// The maintainer stopped taking card proofs, as the server's config
         /// said: said in place of the button that starts one.
-        var paused = false
+        var pauseReason: PauseReason?
+        var paused: Bool { pauseReason != nil }
         /// The day from which this version can no longer do a card proof,
         /// for a build older than the server's lowest: said above
         /// everything, and a card proof goes on as usual.
@@ -100,7 +121,7 @@ extension Screens {
             blocks += [.text(copy("before.one_proof")), .strong(copy("before.listed_together"))]
         }
         // Card proofs stopped: said in place of the button that starts one; too many: right above it (card-proof.md, step 1).
-        if state.paused { blocks.append(.message(copy("before.paused"))) } else if state.busy { blocks.append(.message(copy("before.busy"))) }
+        if let reason = state.pauseReason { blocks.append(.message(copy(reason.copyKey))) } else if state.busy { blocks.append(.message(copy("before.busy"))) }
         guard let kept, let platform = Platform.of(kept.platform) else {
             return intro(state, warnings: warnings, blocks: blocks)
         }

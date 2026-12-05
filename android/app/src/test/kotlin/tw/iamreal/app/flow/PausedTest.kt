@@ -17,8 +17,8 @@ import tw.iamreal.app.card.TapCancel
 class PausedTest {
     private val platforms = """"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}]"""
 
-    private fun config(paused: String?) =
-        ("{" + (if (paused == null) "" else """"paused":$paused,""") + """"crl_max_age_days":3,$platforms,"min_app":{"android":{"build":1,"from":"2026-11-20"}}}""").toByteArray()
+    private fun config(paused: String?, reason: String? = null) =
+        ("{" + (if (paused == null) "" else """"paused":$paused,""") + (if (reason == null) "" else """"pause_reason":"$reason",""") + """"crl_max_age_days":3,$platforms,"min_app":{"android":{"build":1,"from":"2026-11-20"}}}""").toByteArray()
 
     private class FakeCard : Card {
         var tapped = false
@@ -66,9 +66,10 @@ class PausedTest {
     @Test
     fun `config says paused - it stops with paused before a PIN is asked for`() {
         val card = FakeCard()
-        val stop = stopped(config("true"), card) as? Stop ?: fail("not a stop").let { return }
+        val stop = stopped(config("true", "proof_untrusted"), card) as? Stop ?: fail("not a stop").let { return }
         assertEquals("server", stop.code)
         assertEquals("paused", stop.values["code"])
+        assertEquals("proof_untrusted", stop.values["pause_reason"])
         assertFalse("the card was read", card.tapped)
     }
 

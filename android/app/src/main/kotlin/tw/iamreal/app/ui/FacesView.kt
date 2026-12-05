@@ -3,6 +3,7 @@ package tw.iamreal.app.ui
 import tw.iamreal.app.faces.Category
 import tw.iamreal.app.faces.Face
 import tw.iamreal.app.faces.FacesState
+import tw.iamreal.app.flow.CardProof.PauseReason
 import tw.iamreal.app.faces.Failed
 
 /**
@@ -108,15 +109,15 @@ internal fun firstFaceView(c: Copy, s: FacesState): FacesPageView {
 /**
  * The page of faces at [now] (the phone's clock, as the permit's time is counted). A face pressed is only previewed. With a
  * permit, the button that changes it is 換成這一張 (#1001); without one, 更新島民證明後換上 (#902), and, the card at the day's limit
- * or card proofs [paused], the sentence that says so above it, and the button cannot be pressed. Neither can be before a
+ * or card proofs stopped for [pauseReason], the sentence that says so above it, and the button cannot be pressed. Neither can be before a
  * face other than the card's is picked. The last choosing not done, why, in that line's place.
  */
-internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): FacesPageView {
+internal fun facesPageView(c: Copy, s: FacesState, now: Long, pauseReason: PauseReason?): FacesPageView {
     val permitted = s.permitted(now)
     val limit = s.limit
     val stopped = failure(c, s) ?: when {
         permitted -> null
-        paused -> c.say("before.paused")
+        pauseReason != null -> c.pauseNotice(pauseReason)
         limit != null -> c.say("app_faces.daily_limit", "count" to limit)
         else -> null
     }
@@ -126,7 +127,7 @@ internal fun facesPageView(c: Copy, s: FacesState, now: Long, paused: Boolean): 
         stops = stopped,
         button = if (permitted) c.say("faces.use") else c.say("app_faces.use_after_check"),
         chooses = permitted,
-        enabled = s.picked != null && s.picked != s.face?.code && (permitted || (!paused && limit == null)),
+        enabled = s.picked != null && s.picked != s.face?.code && (permitted || (pauseReason == null && limit == null)),
     )
 }
 

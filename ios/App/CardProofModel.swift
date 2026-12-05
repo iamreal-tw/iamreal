@@ -85,7 +85,7 @@ final class CardProofModel: ObservableObject {
     /// (docs/api/card-proof.md, `paused`): step 1 says so in place of its
     /// button. Until the config answers, and when it does not: false, and
     /// the start asks again.
-    private var paused = false
+    private var pauseReason: Screens.PauseReason?
     /// What `config` answered when a card proof was last started
     /// (GET /api/v1/config?start), when it could be read: the card proofs
     /// that follow, and the rest of that start, fall back on it when the server turns the `config` they
@@ -266,7 +266,7 @@ final class CardProofModel: ObservableObject {
             guard self.configuring == asked else { return }
             // Kept for the card proof that follows; one that did not come is asked for again.
             if let answer { self.config = answer } else { self.configuring = nil }
-            self.paused = answer.flatMap(CardProofFlow.paused) == true
+            self.pauseReason = answer.flatMap(Screens.PauseReason.fromConfig)
             if let answer { self.version = self.deps.minApp(answer, self.deps.flow.clock()) }
             self.redraw()
         }
@@ -473,7 +473,7 @@ final class CardProofModel: ObservableObject {
         }
         // The home screen, in the place of step 1 (#736, 定了的, 2): what step 1 said, around the introduction or the kept card.
         let state = Screens.HomeState(
-            notice: notice, paused: paused, updateFrom: updateFrom, ended: ended, withdrawn: withdrawnNote, finished: justFinished, cardLands: cardLands, busy: startTurnedAway, starting: starting != nil,
+            notice: notice, pauseReason: pauseReason, updateFrom: updateFrom, ended: ended, withdrawn: withdrawnNote, finished: justFinished, cardLands: cardLands, busy: startTurnedAway, starting: starting != nil,
             reminder: reminderScreens.home(deps.reminders), today: Self.taiwanDay(deps.flow.clock()))
         return screens.home(deps.kept?.proof, state)
     }
@@ -551,8 +551,8 @@ final class CardProofModel: ObservableObject {
             answer = nil
         }
         if let answer {
-            if CardProofFlow.paused(answer) == true {
-                paused = true
+            if let reason = Screens.PauseReason.fromConfig(answer) {
+                pauseReason = reason
                 stopped(.server(BackendFailure(code: "paused", requestID: nil)))
                 notStarted()
                 return
@@ -664,7 +664,7 @@ final class CardProofModel: ObservableObject {
             case .ok, .okUntil: break
             }
             // Step 1 says so from now on.
-            paused = CardProofFlow.paused(config) == true
+            pauseReason = Screens.PauseReason.fromConfig(config)
             let flow = try CardProofFlow(deps.flow, config: config, attempt: attempt)
             // A challenge, which the first screen does not wait for.
             flow.connect()

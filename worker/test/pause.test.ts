@@ -20,7 +20,7 @@ before(async () => {
 after(() => worker.close());
 
 /** The settings of the proof log the test made, with taking card proofs stopped or not. */
-const pause = (paused: "true" | "false" | string): Promise<void> => worker.setSettings({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: name, CARD_PROOFS_PAUSED: paused });
+const pause = (paused: string): Promise<void> => worker.setSettings({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: name, CARD_PROOFS_PAUSED: paused });
 
 async function config(): Promise<Record<string, unknown>> {
   const res = await worker.fetch("/api/v1/config");
@@ -54,6 +54,7 @@ describe("CARD_PROOFS_PAUSED", () => {
     await pause("true");
     const c = await config();
     assert.equal(c.paused, true);
+    assert.equal(c.pause_reason, "maintenance");
     // The rest of config as ever.
     assert.ok(typeof c.crl_max_age_days === "number" && Array.isArray(c.platforms) && typeof c.min_app === "object");
     assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });
@@ -87,6 +88,20 @@ describe("CARD_PROOFS_PAUSED", () => {
     await pause("false");
   });
 
+  test("proof_untrusted: config names the reason and challenges are still refused", async () => {
+    name = await freshProofLog(worker);
+    await pause("proof_untrusted");
+    try {
+      const c = await config();
+      assert.equal(c.paused, true);
+      assert.equal(c.pause_reason, "proof_untrusted");
+      assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });
+    } finally {
+      await pause("false");
+    }
+    assert.equal((await config()).pause_reason, undefined);
+  });
+
   test("a value that is neither true nor false: nothing of the API answers but 500", async () => {
     name = await freshProofLog(worker);
     await pause("yes");
@@ -117,12 +132,12 @@ describe("the admin's switch (ADR-0041, #615)", () => {
   const jwtOf = (who: "maintainer" | "ai"): Promise<string> => accessJwt(key, who === "maintainer" ? maintainerClaims(START) : serviceTokenClaims(START));
 
   /** Turns the admin's switch as its page's form does, by `who`; returns the answer's status. */
-  async function turn(action: "pause" | "resume", reason: string, who: "maintainer" | "ai" = "maintainer"): Promise<number> {
+  async function turn(action: "pause" | "resume", reason: string, who: "maintainer" | "ai" = "maintainer", pauseReason?: string): Promise<number> {
     const res = await worker.fetch(`${ADMIN_ORIGIN}/admin/card-proofs/${action}`, {
       method: "POST",
       redirect: "manual",
       headers: { "Cf-Access-Jwt-Assertion": await jwtOf(who), "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN },
-      body: new URLSearchParams({ reason }).toString(),
+      body: new URLSearchParams({ reason, ...(pauseReason === undefined ? {} : { pause_reason: pauseReason }) }).toString(),
     });
     await res.arrayBuffer();
     return res.status;
@@ -261,7 +276,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     await pause("yes");
     page = await read();
     assert.match(page, /現在停止收過卡/);
-    assert.match(page, /不是 true 也不是 false/);
+    assert.match(page, /設定值無效/);
     await pause("false");
     assert.equal(await turn("pause", "停。"), 303);
     page = await read();
@@ -271,6 +286,26 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.match(await read(), /設定值也是停止/);
     await pause("false");
     assert.equal(await turn("resume", "恢復。"), 303);
+  });
+
+  test("a proof incident survives a deploy and takes precedence over ordinary stops from either switch", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    assert.equal(await turn("pause", "停。", "maintainer", "future"), 400);
+    assert.deepEqual(await lines(), []);
+    assert.equal(await turn("pause", "停。", "maintainer", "proof_untrusted"), 303);
+
+    await worker.restart();
+    await worker.setClock(START);
+    await worker.setAccessCerts(certsOf(key));
+    await pause("true");
+    assert.equal((await config()).pause_reason, "proof_untrusted");
+
+    assert.equal(await turn("resume", "恢復。"), 303);
+    assert.equal((await config()).pause_reason, "maintenance");
+    assert.equal(await turn("pause", "停。"), 303);
+    await pause("proof_untrusted");
+    assert.equal((await config()).pause_reason, "proof_untrusted");
   });
 
   test("a deploy does not resume what the admin stopped", async () => {
@@ -288,7 +323,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.equal((await config()).paused, false);
   });
 
-  test("the switch's object overloaded: the API answers 503 busy, unless the setting stops card proofs, when it is not asked", async () => {
+  test("the switch's object overloaded: the API answers 503 busy, unless the setting stops card proofs", async () => {
     name = await freshProofLog(worker);
     await worker.overloadCardProofsSwitch(true);
     try {
@@ -299,6 +334,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
       assert.ok(worker.logLines().some((l) => l.includes('"event":"card_proofs_switch_overloaded"')));
       await pause("true");
       assert.equal((await config()).paused, true);
+      assert.equal((await config()).pause_reason, undefined, "the other switch might be a proof incident");
       assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });
     } finally {
       await worker.overloadCardProofsSwitch(false);

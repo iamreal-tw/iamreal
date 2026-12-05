@@ -600,6 +600,14 @@ takes another card proof.
     `paused` (the record rules' version, under `records`), which only those
     two find. A server that does not send it (the Go backend) has not
     stopped; a device reads its absence as `false`.
+  - `pause_reason` accompanies `paused: true` when the reason is known.
+    `maintenance` is the ordinary stop and keeps the usual message about
+    existing proofs. `proof_untrusted` means that a problem with the proof
+    technology has put the validity of existing proofs in question (ADR-0031).
+    It takes precedence when both switches stop card proofs. If the field is
+    absent or has an unrecognized value, say only that obtaining and updating
+    island proofs is paused. Ignore the field when `paused` is false.
+    `challenges` and `records` still return the same `paused` error.
   - `platforms` is the platform table of this proof log
     ([`spec/scope.md`](../../spec/scope.md)), one element per row, in
     ascending order of `platform`: the platform ID, the display name, and

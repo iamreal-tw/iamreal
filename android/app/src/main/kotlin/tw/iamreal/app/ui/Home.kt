@@ -139,8 +139,9 @@ private fun Intro(m: Model, r: ReminderModel, outside: Outside, top: @Composable
             Title(a.say("home.title_1") + "\n" + a.say("home.title_2"), Modifier.testTag("home-title"))
             Body(a.say("home.lede"))
             // The maintainer stopped taking card proofs: said here, before a card is read, in place of the button (card-proof.md, step 1).
-            if (m.paused) {
-                Problem(c.say("before.paused"), Modifier.padding(top = 8.dp))
+            val pauseReason = m.pauseReason
+            if (pauseReason != null) {
+                Problem(c.pauseNotice(pauseReason), Modifier.padding(top = 8.dp))
             } else {
                 // Too many people now: above the button, which stays to be pressed again (card-proof.md, step 1, 人太多的時候).
                 if (m.startTurnedAway) Problem(c.say("before.busy"), Modifier.padding(top = 8.dp))
@@ -331,7 +332,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing,
             )
             for (other in view.others) Small(other, rest.testTag("home-others"))
             // As above the introduction's button (card-proof.md, step 1): card proofs stopped, or too many people now; 更新島民證明 stays to be pressed again.
-            if (m.paused) Problem(m.copy.say("before.paused"), Modifier.padding(top = 6.dp))
+            m.pauseReason?.let { Problem(m.copy.pauseNotice(it), Modifier.padding(top = 6.dp)) }
             if (m.startTurnedAway) Problem(m.copy.say("before.busy"), Modifier.padding(top = 6.dp))
             view.finishedShare?.let { Body(it, rest.padding(top = 6.dp).testTag("home-finished-share")) }
             if (view.main.action == HomeAction.SHARE) {
