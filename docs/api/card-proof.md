@@ -64,6 +64,10 @@ What a card page says now, and the card's records of today; with the list of whe
 
 The image of one card of a short ID as it is drawn now. See [`card-proof/card-image.md`](card-proof/card-image.md).
 
+## What an app keeps on the phone
+
+Each thing the Android and iOS apps keep once a card proof is done, when it is stored and deleted, and which changes to that list change ADR-0016 first. See [`card-proof/on-the-phone.md`](card-proof/on-the-phone.md).
+
 ## Public files
 
 The CRL archive, the published proof log and the other files on the data domain. See [`card-proof/public-files.md`](card-proof/public-files.md).

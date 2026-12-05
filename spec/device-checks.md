@@ -263,6 +263,34 @@ An answer that is an error of the server carries the server's own code
 ([`docs/api/card-proof.md`](../docs/api/card-proof.md)), which the device
 shows as it is.
 
+## Before a request carries the scoped ID
+
+Asking for the card's state (`POST /api/v1/card-state`) hands the scoped ID
+to the server. A card that is on the CRL the mirror served and whose scoped
+ID was asked about and never heard of again tells the server that this card
+was revoked or suspended then, and MOICA knows whose it is (ADR-0016). So:
+
+- **Every check that needs no signature passes first.** The device computes
+  the scoped ID, and sends a request that carries it, only once all of
+  these passed: the certificate ("The certificate"), the signature of the
+  CRL, the tree built from it, and the serial number not being in the tree
+  ("The CRL"). A card that does not pass yields no scoped ID, and the server
+  does not learn which card it is.
+- **The web page** asks the card for its first signature only after these
+  checks.
+- **The apps** have the card sign first, at the one tap after the PIN
+  ([`card-channel.md`](card-channel.md), `sign_two`). The signatures stay in
+  the phone's memory; when a check does not pass they are discarded, and no
+  scoped ID is computed. For a first island proof the card is read at a tap
+  of its own before the PIN is asked for, and these checks are done then.
+- **A stop is counted.** The step where the card proof stopped and the
+  reason code are sent as a count; a count carries no scoped ID
+  ([`counts.md`](counts.md), ADR-0032).
+
+A change to where a client signs or checks changes no ADR as long as the
+first point holds; a request that carries the scoped ID of a card that did
+not pass changes ADR-0016 first.
+
 ## One proof for the card's signatures
 
 The card's signatures over the scope string and over a declaration code do
@@ -271,7 +299,10 @@ to compute proofs. Each proof it computes with other inputs (another
 `smt_root` and path, another `current_time`) answers one question about the
 certificate, to whoever chose the inputs and sees whether a proof came out.
 The device chooses those inputs itself (ADR-0015, ADR-0016); this rule is
-there for the case that something else got to choose them after all.
+there for the case that something else got to choose them after all. A
+device that changed the inputs by itself after a failure and computed again
+would let one card proof ask every question: with half of the candidate
+serial numbers in each, about 20 proofs tell one card among a million.
 
 - **One proof.** For the card's signature over one declaration code, the
   device computes one proof. A declaration code names its challenge
@@ -295,6 +326,10 @@ there for the case that something else got to choose them after all.
 
 The rule has no reason code of its own: the card proof stops with the
 reason of the failure.
+
+A change to how a client stops or what it shows changes no ADR; a second
+proof from the same signatures, or a retry that a server's answer starts,
+changes ADR-0016 first.
 
 ## Test vectors
 
