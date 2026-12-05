@@ -72,7 +72,7 @@ await tryStep("a page on another site opens this page (Cross-Origin-Opener-Polic
     // name. The component's window is not taken; the reply still comes back.
     component.card = main.spec();
     component.silent = false;
-    // The last case above left a higher CRL number behind; this card proof should read the card through.
+    // The case before this one (older-crl.ts) left a higher CRL number behind; this card proof should read the card through.
     await ours.eval(`localStorage.removeItem(${JSON.stringify(STORAGE_KEY_PREFIX + "G3")})`);
     await ours.send("Page.bringToFront");
     await ours.clickButton(C.common.next);

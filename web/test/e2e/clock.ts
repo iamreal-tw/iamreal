@@ -8,7 +8,7 @@
 // already (#219). So the offset starts every run at noon in Taiwan of the
 // machine's date: a run, which takes minutes, would have to last twelve
 // hours to see the date change by itself. The days the test moves its
-// clocks ahead (ui.ts, `setDay`) come on top of it.
+// clocks ahead (tools/days.ts, `setDay`) come on top of it.
 
 const DAY = 86_400_000;
 const TAIWAN = 8 * 3_600_000;

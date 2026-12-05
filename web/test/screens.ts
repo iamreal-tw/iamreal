@@ -66,7 +66,7 @@ export function listed(readme = readFileSync(join(SCREENS_DIR, "README.md"), "ut
   });
 }
 
-/** The file of design/screens/ a screen of pnpm test:ui (test/e2e/ui.ts, `screenshot`) is. */
+/** The file of design/screens/ a screen of pnpm test:ui (test/e2e/tools/screenshots.ts, `screenshot`) is. */
 export const CARD_PROOF: Readonly<Record<string, string>> = {
   "card-proof-web-1-before-desktop.png": "single-1-before",
   "card-proof-web-1-busy-desktop.png": "busy-1-before",
