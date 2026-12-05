@@ -18,7 +18,7 @@
 # Why: on GitHub's runners Gradle, resolving from nothing, three times
 # found the Kotlin plugin in none of its repositories, and passed when run
 # again (2026-11-27 and 11-28; the plugin was on Maven Central, and judged a
-# passing problem of the runner reaching it; .github/README.md). On
+# passing problem of the runner reaching it; .github/docs/README.md). On
 # 2026-12-01 and 12-02 it failed the same way fourteen times with the cache
 # restored, all three runs each time, within two minutes: with the network,
 # Gradle still asked the repositories about a plugin it had in its cache.

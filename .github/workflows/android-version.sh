@@ -10,7 +10,7 @@
 # (upload-android-test.yml), so that the test app's are above every build of
 # the production app before launch (ADR-0040, android/README.md). Uploads on
 # the same day have the same name and different build numbers, as the iOS
-# app's do (the reason: .github/README.md, the section on uploading the
+# app's do (the reason: .github/docs/README.md, the section on uploading the
 # Android app).
 #
 #   android-version.sh <run number> <now> <offset>

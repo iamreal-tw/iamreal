@@ -7,15 +7,15 @@ gh workflow run upload-ios.yml --repo iamreal-tw/iamreal --ref main -f commit=<�
 gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main                # 測試 app
 ```
 
-測試 app 建最新的 `main`；正式 app 建給的提交，那個提交要先上傳過測試 app，否則第一個工作 `tested` 在建置之前就停（「發正式版」，[`.github/README.md`「正式 app 只建上傳過測試 app 的提交」](../../.github/docs/tested-commit.md#正式-app-只建上傳過測試-app-的提交641)）。
+測試 app 建最新的 `main`；正式 app 建給的提交，那個提交要先上傳過測試 app，否則第一個工作 `tested` 在建置之前就停（「發正式版」，[`.github/docs/README.md`「正式 app 只建上傳過測試 app 的提交」](../../.github/docs/tested-commit.md#正式-app-只建上傳過測試-app-的提交641)）。
 
-兩個工作流程都只上傳 commit status `full-flow` 是成功的提交（兩個 app 的完整過卡流程在那個提交上通過，#837）：測試 app 的第一個工作 `full-flow` 檢查觸發時 `main` 最新的提交，正式 app 的 `tested` 檢查給的提交；不是成功的就在建置之前停下，訊息寫出原因（[`.github/README.md`「上傳的提交要有 `full-flow`」](../../.github/docs/full-flow.md#上傳的提交要有-full-flow837)）。`main` 剛合併了 PR 時，最新的提交要等合併後的測試跑完才能上傳。
+兩個工作流程都只上傳 commit status `full-flow` 是成功的提交（兩個 app 的完整過卡流程在那個提交上通過，#837）：測試 app 的第一個工作 `full-flow` 檢查觸發時 `main` 最新的提交，正式 app 的 `tested` 檢查給的提交；不是成功的就在建置之前停下，訊息寫出原因（[`.github/docs/README.md`「上傳的提交要有 `full-flow`」](../../.github/docs/full-flow.md#上傳的提交要有-full-flow837)）。`main` 剛合併了 PR 時，最新的提交要等合併後的測試跑完才能上傳。
 
 合併到 `main` 不會上傳。上傳成功之後，App Store Connect 處理完那個 build，TestFlight 的內部群組「維護者」自動收到（[#161](https://github.com/iamreal-tw/iamreal/issues/161)；測試 app 的 App Store Connect 那一筆和它的群組是 #485）。兩個工作流程用同一個 environment `app-test`、同一把金鑰。`build` 除了取出的提交（正式 app 是 `tested` 交下來的，測試 app 是最新的 `main`），只差在 archive 的那一步（`archive.sh` 帶不帶 `--test-app`、build 號碼）；`upload` 只差在描述檔和核對的識別碼；正式 app 在它們前面多一個 `tested`（下面「發正式版」）。識別碼來自組態（`Config/Test.xcconfig`），工作流程和 `archive.sh` 都不給；檢查的腳本（`check-app.sh`、`check-archive.sh`）照組態核對它是不是那一個。
 
 ### 工作
 
-正式 app 的 `upload-ios.yml` 在這兩個工作前面多一個 `tested`，在 Ubuntu 的 runner 上確認給的提交上傳過測試 app（[`.github/README.md`「正式 app 只建上傳過測試 app 的提交」](../../.github/docs/tested-commit.md#正式-app-只建上傳過測試-app-的提交641)）；測試 app 沒有。
+正式 app 的 `upload-ios.yml` 在這兩個工作前面多一個 `tested`，在 Ubuntu 的 runner 上確認給的提交上傳過測試 app（[`.github/docs/README.md`「正式 app 只建上傳過測試 app 的提交」](../../.github/docs/tested-commit.md#正式-app-只建上傳過測試-app-的提交641)）；測試 app 沒有。
 
 | | `build` | `upload` |
 |---|---|---|

@@ -5,7 +5,7 @@
 # nothing. The test app always talks to the test site and signs for the test
 # log (android/README.md, the section on the three apps); the checks of the
 # bundle in android/app/build.gradle.kts stop it otherwise.
-# .github/README.md has the details; worker/test/workflows.ts holds this
+# .github/docs/README.md has the details; worker/test/workflows.ts holds this
 # file's three jobs, exactly, and worker/test/workflows.test.ts checks this
 # file against them.
 #
@@ -34,7 +34,7 @@
 # Gradle: it signs the bundle the build job checked with the upload key
 # (android-sign.sh), keeps the signed bundle as an artifact (for when the
 # API does not take it: the maintainer uploads it by hand, from Play Console;
-# .github/README.md), then uploads it with the Google Play Developer API
+# .github/docs/README.md), then uploads it with the Google Play Developer API
 # (play-upload.sh), to the test app. Each secret is in the env of the one
 # step that uses it. What it trusts besides: the pinned actions; the
 # runner's JDK 17 (jarsigner) and its tools (bash, base64, unzip, awk, curl,
@@ -49,7 +49,7 @@ permissions:
   contents: read
 
 # No cache is restored or saved, by any step (GitHub's "Workflow syntax",
-# cache-mode; .github/README.md).
+# cache-mode; .github/docs/README.md).
 cache-mode: none
 
 # One upload at a time, none cancelled halfway: a build number goes to
