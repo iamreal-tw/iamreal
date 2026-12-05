@@ -143,6 +143,7 @@ form h2 { margin-top: 32px; }
 .works > li > a { display: flex; align-items: center; gap: 16px; font-weight: var(--weight-heading); }
 .works img { flex: none; border-radius: var(--radius); }
 .works .note { margin: 6px 0 0; }
+.links a { overflow-wrap: anywhere; }
 figure { margin: 0 0 24px; }
 figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); }
 figcaption { margin-top: 6px; }
@@ -152,7 +153,7 @@ figcaption { margin-top: 6px; }
 .lists a { color: var(--text); }
 .accounts { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .accounts > li { padding: 16px 0 24px; border-bottom: 1px solid var(--line); }
-.accounts h2 { margin: 0 0 4px; color: var(--ink); font-size: var(--size-body); font-weight: var(--weight-heading); }
+.accounts h2, .accounts h3 { margin: 0 0 4px; color: var(--ink); font-size: var(--size-body); font-weight: var(--weight-heading); }
 .accounts p { margin: 0; }
 .accounts form { display: inline-block; margin: 16px 12px 0 0; vertical-align: bottom; }
 .accounts button { width: auto; margin-top: 0; }
@@ -162,6 +163,6 @@ label.check { margin: 0 0 12px; font-weight: normal; }
   body { font-size: var(--size-body-phone); }
   .bar-in, main { padding-left: var(--gutter-phone); padding-right: var(--gutter-phone); }
   h1 { font-size: var(--size-h3-phone); }
-  .accounts h2 { font-size: var(--size-body-phone); }
+  .accounts h2, .accounts h3 { font-size: var(--size-body-phone); }
 }
 `;

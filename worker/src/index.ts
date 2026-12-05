@@ -2,8 +2,9 @@
 // hourly CRL mirror (mirror.ts), and the proof log's Durable Object
 // (proof-log.ts), which writes the records and keeps what the mirror tells it,
 // the visitors' pages and the card proof page (visitor.ts), the app
-// domain's two files and page (app-domain.ts), the admin (admin/), and the
-// object of the list of faces (faces.ts).
+// domain's two files and page (app-domain.ts), the admin (admin/), the
+// object of the list of faces (faces.ts), and the one thing the designers'
+// studio may ask (for-studio.ts), which no domain leads to.
 import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, ISSUERS, now } from "#target";
 import { admin, isAdminHost, isAdminPath, notOnThisDomain } from "./admin/index.ts";
 import { clearLeftOver } from "./admin/feedback-store.ts";
@@ -26,6 +27,7 @@ import { type VisitorParts, visitor } from "./visitor.ts";
 export { CardProofsSwitch } from "./card-proofs-switch.ts";
 export { Counts } from "./counts.ts";
 export { Faces } from "./faces.ts";
+export { ForStudio } from "./for-studio.ts";
 export { ProofLog } from "./proof-log.ts";
 export { Starts } from "./starts.ts";
 

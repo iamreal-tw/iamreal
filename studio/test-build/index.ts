@@ -11,6 +11,13 @@
 //   is given (`GET /__test/mail` answers and forgets them) or, as the test
 //   chose (`PUT /__test/mail` with `true`), throws as Email Service does on
 //   a mail it cannot send. The binding of the local workerd is never used.
+// - The stand-in for the binding to the back end, BACK_END
+//   (worker/src/for-studio.ts): it lists what it is asked to, under the code
+//   it is given or another, or, as the test chose (`PUT /__test/back-end`
+//   with JSON), gives that answer, throws (`"throws"`), or is not there and
+//   the back end itself is asked (`"real"`), when that runs alongside.
+//   `GET /__test/back-end` answers what the stand-in was asked since, a
+//   picture as its SHA-256.
 // - `PUT /__test/access-certs` with JSON: from now on it is what the Access
 //   team domain's certs answer (test-build/target.ts), the keys the review
 //   pages trust. `GET` answers the addresses asked for them since.
@@ -27,6 +34,7 @@
 //   of the works, before they were submitted (#770).
 import worker from "../src/index.ts";
 import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf } from "../src/accounts.ts";
+import type { AskedByStudio, StudioListing } from "../../worker/src/studio-listing.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
@@ -38,6 +46,21 @@ const mail = {
     if (mailFails) throw Object.assign(new Error("the test makes this mail fail"), { code: "E_DELIVERY_FAILED" });
     mailsTaken.push(message);
     return { messageId: `test-${mailsTaken.length}` };
+  },
+};
+
+const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
+let backEndDoes: StudioListing | "throws" | "real" | null = null;
+const asked: unknown[] = [];
+const backEnd: AskedByStudio = {
+  async list(work) {
+    const sha256 = await hexOf(work.picture);
+    asked.push({ ...work, picture: sha256 });
+    if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
+    if (backEndDoes !== null && backEndDoes !== "real") return backEndDoes;
+    return { came: "listed", code: work.code ?? "d-standin0", series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png` };
   },
 };
 
@@ -68,6 +91,7 @@ export class Accounts extends DeployedAccounts {
   }
 
   beforeSubmissions(): void {
+    this.ctx.storage.sql.exec("ALTER TABLE series DROP COLUMN code");
     for (const name of Object.keys(SUBMISSION_COLUMNS)) this.ctx.storage.sql.exec(`ALTER TABLE works DROP COLUMN ${name}`);
     this.submittable();
   }
@@ -86,7 +110,7 @@ export default {
     const request = incoming.body === null ? incoming : new Request(incoming, { body: await incoming.arrayBuffer() });
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
-    const laid = { ...env, ...testSettings, MAIL: mail } as unknown as Env;
+    const laid = { ...env, ...testSettings, MAIL: mail, ...(backEndDoes !== "real" && { BACK_END: backEnd }) } as unknown as Env;
     if (url.pathname.startsWith("/__test/")) {
       const accounts = accountsOf(env) as unknown as DurableObjectStub<Accounts>;
       if (route === "PUT /__test/clock") {
@@ -102,6 +126,11 @@ export default {
         return done();
       }
       if (route === "GET /__test/mail") return Response.json(mailsTaken.splice(0));
+      if (route === "PUT /__test/back-end") {
+        backEndDoes = (await request.json()) as typeof backEndDoes;
+        return done();
+      }
+      if (route === "GET /__test/back-end") return Response.json(asked.splice(0));
       if (route === "PUT /__test/access-certs") {
         setTestAccessCerts(await request.json());
         return done();

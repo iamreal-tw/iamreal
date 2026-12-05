@@ -492,8 +492,8 @@ describe("submitting a work", () => {
     const approved = await review(`${at}/approve`, [["revision", String(again.revision)], ["subject", "plants"], ["subject", "taiwan"], ["political", "no"], ["code", ""]]);
     assert.deepEqual([approved.status, approved.headers.get("Location")], [303, "/admin/works"]);
     const last = await stored();
-    assert.deepEqual([last.state, last.subjects, last.political, last.code], ["approved", '["plants","taiwan"]', 0, null]);
-    assert.ok((await (await get("/", alice)).text()).includes("已通過審核"));
+    assert.deepEqual([last.state, last.subjects, last.political, last.code], ["listed", '["plants","taiwan"]', 0, "d-standin0"]);
+    assert.ok((await (await get("/", alice)).text()).includes("已上架的作品"));
     assert.ok((await (await get(path, alice)).text()).includes("<dd>植物、台灣</dd>"), "the subjects the maintainer chose");
   });
 
@@ -676,7 +676,7 @@ describe("a maintainer", () => {
     assert.equal((await stored()).state, "in_review");
     assert.equal((await review(`${at}/approve`, { ...PASS, political: "yes", code: "qx-night" })).status, 303);
     const kept = await stored();
-    assert.deepEqual([kept.state, kept.political, kept.code], ["approved", 1, "qx-night"]);
+    assert.deepEqual([kept.state, kept.political, kept.code], ["listed", 1, "qx-night"]);
     for (const page of [await get("/", alice), await get(path, alice)]) {
       const text = await page.text();
       assert.ok(!text.includes("qx-night") && !text.includes("代號") && !text.includes("政治"));

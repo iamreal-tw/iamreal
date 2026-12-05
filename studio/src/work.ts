@@ -45,9 +45,12 @@ export interface WorkFields extends WordsOn {
 /**
  * Where a work is on its way to the list of faces (#764): a draft, until its
  * designer submits it; in review, until a maintainer approves or returns
- * it. A returned one is changed and submitted again.
+ * it. A returned one is changed and submitted again. An approved one is
+ * being listed by the back end (listing.ts): it is listed then, or back
+ * in review if the back end refuses it; it stays approved while the
+ * back end does not answer, until a maintainer asks again (#771).
  */
-export type WorkState = "draft" | "in_review" | "returned" | "approved";
+export type WorkState = "draft" | "in_review" | "returned" | "approved" | "listed";
 
 /** A series of a designer's (worker/README.md, 設計師和系列), as the studio has it: made when a work is submitted into it. */
 export interface Series {
@@ -74,10 +77,15 @@ export interface Work extends WorkFields {
   readonly submitted: number | null;
   /** Why it was returned; null in any other state. */
   readonly reason: string | null;
+  /** When the back end listed it, in milliseconds, and where its picture is in the public data; null before. */
+  readonly listed: { readonly at: number; readonly picture: string } | null;
 }
 
 /** Whether its designer may change a work: not once it is submitted, until it is returned. */
 export const mayChange = (work: Pick<Work, "state">): boolean => work.state === "draft" || work.state === "returned";
+
+/** Whether its designer may delete a work: not once it is approved. From then on it is the back end's to list, and a listed face stays in the list. */
+export const mayDelete = (work: Pick<Work, "state">): boolean => work.state !== "approved" && work.state !== "listed";
 
 /** What a work has to have before it is submitted. */
 export type Missing = "name" | "subjects" | "contrast";
@@ -90,7 +98,7 @@ export const missingOf = (work: Pick<Work, "name" | "subjects" | "contrasts">): 
 /** The most characters of why a work is returned. */
 export const REASON_MOST = 1000;
 
-/** A work in review, as the review pages show it: with whose it is. */
+/** A work in review, or one that is approved and not listed yet, as the review pages show it: with whose it is. */
 export interface InReview {
   readonly work: Work;
   readonly email: string;
@@ -98,7 +106,7 @@ export interface InReview {
   readonly link: string;
 }
 
-/** What a maintainer says of a work that is approved. */
+/** What a maintainer says of a work that is approved. The back end is asked to list it with this, and with the same again if it did not answer. */
 export interface Approval {
   readonly subjects: readonly Subject[];
   readonly political: boolean;

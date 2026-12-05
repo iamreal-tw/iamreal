@@ -1,0 +1,120 @@
+// What the designers' studio may ask the back end (src/for-studio.ts; #771):
+// listing a work a maintainer approved, and nothing else. By itself here; with the studio
+// in front of it, each in its own Worker, studio/test/listing.test.ts.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { after, before, test } from "node:test";
+import { FACES_CACHE, FACES_KEY, FACES_TYPE, facesOfLines, generatedCode, isFaceCode, isSeriesCode, seriesOfLines } from "../src/face-list.ts";
+import type { StudioWork } from "../src/studio-listing.ts";
+import { darkPicture, lightPicture, smallPicture } from "./face-pictures.ts";
+import { type TestWorker, startWorker } from "./harness.ts";
+
+let worker: TestWorker;
+let dark: Uint8Array;
+let light: Uint8Array;
+before(async () => {
+  worker = await startWorker();
+  [dark, light] = [await darkPicture(), await lightPicture()];
+  for (const [i, code] of ["animals", "plants", "official"].entries()) assert.equal(await worker.faces.setCategory(code, code, i + 1, []), "done");
+});
+after(() => worker.close());
+
+const ALICE = "ds-7k2q9fm4";
+const work = (more: Partial<Record<keyof StudioWork, unknown>> = {}): Parameters<TestWorker["faces"]["listForStudio"]>[0] => ({ code: null, name: "黑熊", credit: "Alice", ink: "light", shade: true, political: false, designer: ALICE, series: null, categories: ["animals"], picture: dark, ...more }) as never;
+const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
+const state = async (): Promise<unknown> => [(await worker.files("faces/")).map((f) => f.key).sort(), await listFile(), await worker.faces.now()];
+const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+test("the entrypoint has one method of its own, `list`, and no `fetch`: no domain leads to it, and nothing of it unlists or changes a face", async () => {
+  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "list"]);
+  // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
+  const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+  assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "Faces", "ForStudio", "ProofLog", "Starts"]);
+});
+
+test("what is refused leaves nothing behind: no picture, no series, no line, no face", async () => {
+  const was = await state();
+  const why = async (more: Partial<Record<keyof StudioWork, unknown>>): Promise<string> => {
+    const came = await worker.faces.listForStudio(work(more));
+    return came.came === "refused" ? came.why : came.came;
+  };
+  const NEW = { name: "新的系列" };
+  for (const designer of ["official", "alice@example.com", "", null]) assert.equal(await why({ designer, series: NEW }), "designer", String(designer));
+  assert.equal(await why({ code: "Bear", series: NEW }), "code");
+  assert.equal(await why({ name: "", series: NEW }), "name");
+  assert.equal(await why({ credit: "", series: NEW }), "credit");
+  assert.equal(await why({ political: "no", series: NEW }), "political");
+  assert.equal(await why({ series: { name: "" } }), "series");
+  assert.equal(await why({ series: { name: "字".repeat(41) } }), "series");
+  assert.equal(await why({ series: { code: "s-nonesuch" } }), "series");
+  assert.equal(await why({ categories: [], series: NEW }), "categories");
+  assert.equal(await why({ categories: ["animals", "nowhere"], series: NEW }), "categories");
+  assert.equal(await why({ categories: ["official"], series: NEW }), "official_only");
+  assert.equal(await why({ picture: new Uint8Array([1, 2, 3]), series: NEW }), "not_png");
+  assert.equal(await why({ picture: await smallPicture(), series: NEW }), "size");
+  const faint = await worker.faces.listForStudio(work({ picture: light, shade: false, series: NEW }));
+  assert.ok(faint.came === "refused" && faint.why === "contrast" && faint.contrasts!.length === 6);
+  assert.deepEqual(await state(), was);
+});
+
+test("a work is listed: the terms' licence and no link, whatever else was sent; a code the server makes; its new series; where its picture is", async () => {
+  const came = await worker.faces.listForStudio({ ...work({ series: { name: "山裡的動物" } }), licence: "repository", creditUrl: "https://example.com/" } as never);
+  assert.ok(came.came === "listed", JSON.stringify(came));
+  assert.ok(isFaceCode(came.code) && came.code.length === generatedCode().length && came.code.startsWith("d-"));
+  assert.ok(isSeriesCode(came.series));
+  assert.equal(came.picture, `faces/${sha(dark)}.png`);
+  const now = await worker.faces.now();
+  assert.equal(now.faces.length, 1);
+  const { listedAt: _, ...face } = now.faces[0]!;
+  assert.deepEqual(face, { code: came.code, name: "黑熊", credit: "Alice", creditUrl: "", ink: "light", shade: true, licence: "face-terms", political: false, designer: ALICE, series: came.series, sha256: sha(dark), unlistedAt: null });
+  assert.deepEqual(now.categories.find((c) => c.code === "animals")!.faces, [came.code]);
+  assert.deepEqual(now.series, [{ code: came.series, designer: ALICE, name: "山裡的動物" }]);
+  assert.deepEqual(facesOfLines(await listFile()), now.faces);
+
+  // Asked again, with its series by name or by code, even under another name since: the same face, and nothing more.
+  const was = await state();
+  assert.deepEqual(await worker.faces.listForStudio(work({ series: { name: "山裡的動物" } })), came);
+  assert.deepEqual(await worker.faces.listForStudio(work({ series: { code: came.series } })), came);
+  assert.deepEqual(await worker.faces.listForStudio(work({ code: came.code })), came);
+  assert.deepEqual(await state(), was);
+
+  // Unlisted since: only the admin lists it again.
+  assert.equal(await worker.faces.unlist(came.code), "done");
+  const unlisted = await state();
+  assert.deepEqual(await worker.faces.listForStudio(work()), { came: "refused", why: "unlisted" });
+  assert.deepEqual(await state(), unlisted);
+  assert.equal(await worker.faces.relist(came.code), "done");
+});
+
+test("asked for twice at once it is one face; a code another face has is refused", async () => {
+  const asked = work({ name: "梅花鹿", picture: light, ink: "dark", code: "sika" });
+  const [a, b] = await Promise.all([worker.faces.listForStudio(asked), worker.faces.listForStudio(asked)]);
+  assert.ok(a.came === "listed" && a.code === "sika");
+  assert.deepEqual(b, a);
+  const none = work({ name: "石虎", picture: light, ink: "dark", series: { name: "淺山" } });
+  const three = await Promise.all([1, 2, 3].map(() => worker.faces.listForStudio(none)));
+  assert.equal(new Set(three.map((l) => (l.came === "listed" ? l.code : l.came))).size, 1);
+  assert.equal((await worker.faces.now()).faces.length, 3);
+  assert.equal(seriesOfLines(await listFile()).filter((s) => s.name === "淺山").length, 1);
+  assert.deepEqual(await worker.faces.listForStudio(work({ name: "別的", code: "sika" })), { came: "refused", why: "code_taken" });
+});
+
+test("a write that fails is no refusal: asked again it is listed", async () => {
+  await worker.faces.failWrites("before");
+  try {
+    assert.deepEqual(await worker.faces.listForStudio(work({ name: "白鷺" })), { came: "not_written" });
+  } finally {
+    await worker.faces.failWrites(false);
+  }
+  assert.equal((await worker.faces.listForStudio(work({ name: "白鷺" }))).came, "listed");
+  assert.equal((await worker.faces.now()).faces.filter((f) => f.name === "白鷺").length, 1);
+});
+
+test("a line of this same work that is in the file although its face is not in the list is the one it is listed by: the file has no second code for it", async () => {
+  const line = { time: "2026-12-02T00:00:00Z", action: "list", code: "d-0rphan00", name: "黑面琵鷺", credit: "Alice", credit_url: "", ink: "light", shade: true, sha256: sha(dark), licence: "face-terms", political: false, designer: ALICE, series: null };
+  await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(line)}\n`, FACES_CACHE, FACES_TYPE);
+  const came = await worker.faces.listForStudio(work({ name: "黑面琵鷺" }));
+  assert.ok(came.came === "listed" && came.code === "d-0rphan00", JSON.stringify(came));
+  assert.deepEqual(facesOfLines(await listFile()).filter((f) => f.name === "黑面琵鷺").map((f) => f.code), ["d-0rphan00"]);
+});

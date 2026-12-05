@@ -42,6 +42,7 @@
 //   them (in the local workerd the hash alone does not let another in);
 //   and make a write or a read of the data bucket go wrong, to see what
 //   becomes of a full log file that could not be moved there.
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { byBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { formatDay, parseDay } from "iamreal-protocol/date.ts";
@@ -56,11 +57,13 @@ import type { FaceFields, Setting } from "../src/face-list.ts";
 import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import { EngineError } from "../src/engine.ts";
+import { ForStudio } from "../src/for-studio.ts";
 import worker from "../src/index.ts";
 import { proofVerifier } from "../src/in-worker.ts";
 import type { FileBucket } from "../src/proof-log-files.ts";
 import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogOf } from "../src/proof-log.ts";
 import { slotOfJson } from "../src/slot-json.ts";
+import type { StudioWork } from "../src/studio-listing.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "./card-door.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
@@ -185,6 +188,7 @@ const FAILING_WRITES = {
 type FailingWrite = keyof typeof FAILING_WRITES;
 
 /** The site-wide limit's object: the deployed one, as it is. */
+export { ForStudio };
 export { Starts } from "../src/starts.ts";
 
 /**
@@ -869,7 +873,10 @@ export default {
    * - `POST /__test/faces/list` with a picture as its body and, in the header
    *   `X-Face`, `{fields, categories}` as JSON (URI-encoded): lists a face by
    *   the one action that does (src/faces.ts, `listFace`) and answers what it
-   *   came to. `GET /__test/faces` answers everything the object of the list
+   *   came to. `POST /__test/faces/list-for-studio`, with the rest of the
+   *   work in `X-Face`, lists a work of the designers' studio
+   *   (src/for-studio.ts); `GET /__test/faces/for-studio` answers the names
+   *   of what that entrypoint has. `GET /__test/faces` answers everything the object of the list
    *   keeps; `POST /__test/faces/setting` with `{category}`,
    *   `{remove_category}`, `{row}` or `{default}` changes a setting, and
    *   `POST /__test/faces/unlist` and `/relist` with a code unlist a face and
@@ -956,6 +963,12 @@ export default {
       // The one action that lists a face (src/faces.ts, `listFace`), as whoever asks for it calls it: the body is the picture.
       const { fields, categories } = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as { fields: Partial<FaceFields>; categories: string[] };
       return json(await listFace(deployedEnv, fields, categories, new Uint8Array(await request.arrayBuffer())));
+    }
+    // What another Worker can call of an entrypoint is what its class has, up to WorkerEntrypoint, which has nothing of its own.
+    if (route === "GET /__test/faces/for-studio") return json([Object.getPrototypeOf(ForStudio) === WorkerEntrypoint, ...Object.getOwnPropertyNames(ForStudio.prototype)]);
+    if (route === "POST /__test/faces/list-for-studio") {
+      const work = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as Omit<StudioWork, "picture">;
+      return json(await new ForStudio(ctx, deployedEnv).list({ ...work, picture: new Uint8Array(await request.arrayBuffer()) }));
     }
     if (route === "GET /__test/faces") return json(await facesOf(deployedEnv).now());
     if (route === "POST /__test/faces/setting") {

@@ -25,6 +25,9 @@ export const REVIEW_PROBLEMS = {
   not_in_review: "這件作品已經不在待審的清單裡。",
   changed: "打開這件作品的頁面之後，作品有了變動。請回到清單重新查看。",
   return_not_mailed: "作品已經退回，但通知信沒有寄出。設計師登入後，可以在作品的頁面讀到理由。",
+  not_approved: "這件作品已經不在「已通過、還沒上架」的清單裡。",
+  not_answered: "作品已通過，但後端沒有回應或沒有寫入成功，所以還沒有上架。請回到清單，在「已通過、還沒上架」按「上架」再試一次。",
+  list_not_mailed: "作品已經上架，但通知信沒有寄出。設計師登入後，可以在作品的頁面看到可以分享的連結。",
 } as const;
 export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;
 
@@ -111,6 +114,6 @@ ${items}
 
 /** The page that says what was not changed, or what went wrong after it was, with the way back to `back`. */
 export function reviewProblemPage(host: string, problem: ReviewProblem, back: ReviewList): string {
-  return page(host, problem === "not_mailed" || problem === "return_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
+  return page(host, problem === "not_answered" ? "還沒有上架" : problem === "not_mailed" || problem === "list_not_mailed" || problem === "return_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
 <p><a href="${back}">回到清單</a></p>`);
 }

@@ -32,13 +32,14 @@ export const REVIEW_ROUTES = [
   { method: "POST", path: "/admin/signups/approve", changes: true, who: ["maintainer"], what: "approves a sign-up that waits: `email`; mails the designer; 303 to the sign-ups" },
   { method: "POST", path: "/admin/signups/reject", changes: true, who: ["maintainer"], what: "does not approve a sign-up that waits: `email`; the account is deleted and no mail is sent; 303 to the sign-ups" },
   { method: "POST", path: "/admin/designers/disable", changes: true, who: ["maintainer"], what: "disables an account: `email`, and `confirm` must be yes; the account is deleted and its email's hash kept; 303 to the designers" },
-  { method: "GET", path: "/admin/works", changes: false, who: ["maintainer"], what: "the works in review, the ones submitted first first: each one's name, its designer's name and when it was submitted" },
+  { method: "GET", path: "/admin/works", changes: false, who: ["maintainer"], what: "the works in review, the ones submitted first first: each one's name, its designer's name and when it was submitted; and the ones that are approved and not listed yet, with the button that asks again" },
   { method: "GET", path: "/admin/works/:work", changes: false, who: ["maintainer"], what: "a work in review: whose it is, its series, how well its words can be read, the card of two accounts on it, its picture, and the forms that approve it and return it" },
   { method: "GET", path: "/admin/works/:work/picture.png", changes: false, who: ["maintainer"], what: "the picture of a work in review, whole" },
   { method: "GET", path: "/admin/works/:work/short.png", changes: false, who: ["maintainer"], what: "the card of a short account on it" },
   { method: "GET", path: "/admin/works/:work/long.png", changes: false, who: ["maintainer"], what: "the card of an account of 30 characters on it" },
   { method: "GET", path: "/admin/works/:work/thumbnail.png", changes: false, who: ["maintainer"], what: "it, small" },
-  { method: "POST", path: "/admin/works/:work/approve", changes: true, who: ["maintainer"], what: "approves a work in review: `subject` (one or more), `political` (yes, no), `code` (may be empty), `revision` the one the page showed; 303 to the works" },
+  { method: "POST", path: "/admin/works/:work/approve", changes: true, who: ["maintainer"], what: "approves a work in review: `subject` (one or more), `political` (yes, no), `code` (may be empty), `revision` the one the page showed; the back end lists it and the designer is mailed; 303 to the works, or the page again with what the back end refused" },
+  { method: "POST", path: "/admin/works/:work/list", changes: true, who: ["maintainer"], what: "asks the back end again to list an approved work, with what was said when it was approved; mails the designer; 303 to the works" },
   { method: "POST", path: "/admin/works/:work/return", changes: true, who: ["maintainer"], what: "returns a work in review: `reason`, `revision`; mails the designer; 303 to the works" },
 ] as const satisfies readonly ReviewRoute[];
 

@@ -1,5 +1,5 @@
 // The settings of the studio (wrangler.jsonc, "vars"): `STUDIO`, its domain,
-// the site's and the address its mails are sent from, the three daily limits of
+// the site's, the public data's and the address its mails are sent from, the three daily limits of
 // codes, and `REVIEW`, the review pages' (src/review/), which an environment
 // has once its Access application is made. None is a secret. What the Worker answers reads them (index.ts),
 // and so does the check of a deploy build (scripts/deploy-build-checks.ts);
@@ -11,6 +11,8 @@ export interface StudioSetting {
   readonly host: string;
   /** The domain of the site this studio belongs to, e.g. `test.iamreal.tw`: where the pages link to the privacy statement. */
   readonly site: string;
+  /** The domain of the site's public data, e.g. `test-data.iamreal.tw`: where the picture of a listed face is. The studio links to it and asks it for nothing. */
+  readonly data: string;
   /** The address the mails are sent from: the one the binding MAIL allows. */
   readonly mail_from: string;
 }
@@ -20,16 +22,20 @@ const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/
 /** An address as the setting writes one: lowercase, a name, an @ and a domain of two labels or more. */
 const ADDRESS = /^[a-z0-9]([a-z0-9._+-]*[a-z0-9])?@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
-/** What is wrong with the setting's form, or null: `host`, `site` and `mail_from` and no other, each in its form. Which domain and address they are the check of a deploy build's to say. */
+/** What is wrong with the setting's form, or null: `host`, `site`, `data` and `mail_from` and no other, each in its form. Which domain and address they are the check of a deploy build's to say. */
 export function studioSettingProblem(value: unknown): string | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "STUDIO is not an object";
   const v = value as Record<string, unknown>;
-  if (Object.keys(v).sort().join() !== "host,mail_from,site") return "STUDIO is not an object of host, site and mail_from";
+  if (Object.keys(v).sort().join() !== "data,host,mail_from,site") return "STUDIO is not an object of host, site, data and mail_from";
   if (typeof v.host !== "string" || !HOST.test(v.host)) return "STUDIO.host is not a domain name";
   if (typeof v.site !== "string" || !HOST.test(v.site)) return "STUDIO.site is not a domain name";
+  if (typeof v.data !== "string" || !HOST.test(v.data)) return "STUDIO.data is not a domain name";
   if (typeof v.mail_from !== "string" || !ADDRESS.test(v.mail_from)) return "STUDIO.mail_from is not an address";
   return null;
 }
+
+/** The public addresses that go with a listed work, in its mail and on its page: the site, and its picture, which is at `picture` of the public data. */
+export const addressesOf = (setting: StudioSetting, picture: string): { readonly site: string; readonly picture: string } => ({ site: `https://${setting.site}/`, picture: `https://${setting.data}/${picture}` });
 
 /** Whether the setting is in its form (`studioSettingProblem`). */
 export const isStudioSetting = (value: unknown): value is StudioSetting => studioSettingProblem(value) === null;

@@ -6,8 +6,8 @@
 // name) changes it.
 //
 // - Listing a face (`listFace`) is one action, whoever asks for it: the
-//   admin's page of faces now (admin/), the designers' back end later
-//   (#764). It checks the fields and the picture (face-check.ts), stores
+//   admin's page of faces (admin/), or the designers' studio when a
+//   maintainer approved a work there (for-studio.ts; `listStudioWork`, #771). It checks the fields and the picture (face-check.ts), stores
 //   the picture in the data bucket under its SHA-256, and only then adds the
 //   face to the list. What does not pass is not listed, and the answer says
 //   which check it was.
@@ -40,13 +40,14 @@
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
-import { faceContrast, tooFaint } from "./face-check.ts";
+import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
 import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, faceKey, facePageCopyKey, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, unusedCode, wrongField } from "./face-list.ts";
-import { isDesigner } from "./generated-id.ts";
+import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
+import type { StudioListing, StudioRefusal, StudioWork } from "./studio-listing.ts";
 
 /** The name of the one object (`idFromName`). */
 export const FACES_OBJECT = "faces";
@@ -219,25 +220,66 @@ export class Faces extends DurableObject<Env> {
    * calls it.
    */
   add(fields: FaceFields, sha256: string, categories: readonly string[]): Promise<Listing> {
+    return this.#one(() => this.#add(fields, sha256, categories));
+  }
+
+  async #add(fields: FaceFields, sha256: string, categories: readonly string[]): Promise<Listing> {
+    const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, fields.designer, fields.series, categories);
+    if (wrong !== null) return { listed: false, why: wrong };
+    const time = thisSecond();
+    const { code, name, credit, creditUrl, ink, shade, licence, political, designer, series } = fields;
+    const face: Face = { code, name, credit, creditUrl, ink, shade, licence, political, designer, series, sha256, listedAt: time, unlistedAt: null };
+    // A line of this code that is in the file although its face is not in the list (written while the object could not
+    // tell, append-line.ts) holds the code to that line's face: the same fields list it, any other is refused, so that
+    // the file never lists one code with two faces.
+    const inFile = await this.#inFile();
+    if (inFile === "not_read") return { listed: false, why: "not_written" };
+    const there = inFile.find((f) => f.code === code);
+    if (there !== undefined && !sameFace(there, face)) return { listed: false, why: "code_taken" };
+    if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
+    this.ctx.storage.transactionSync(() => {
+      this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, shade ? 1 : 0, sha256, licence, political ? 1 : 0, designer, series, time);
+      for (const category of categories) this.#append(category, code);
+    });
+    console.log(JSON.stringify({ event: "face_listed", code }));
+    return { listed: true, face };
+  }
+
+  /**
+   * The face of the list that a work of the studio's is (`listStudioWork`),
+   * if it was listed before: of the same designer, with the same picture and
+   * the same fields, and with the work's code if it has one. What its series
+   * is called may have changed since, and is not looked at. One that is listed
+   * now before one that is not.
+   */
+  #listedAs(work: WorkFields, sha256: string): Face | null {
+    const { code, name, credit, ink, shade, political, designer } = work;
+    const same = this.now().faces.filter((f) => (code === null || f.code === code) && f.designer === designer && f.sha256 === sha256 && f.name === name && f.credit === credit && f.ink === ink && f.shade === shade && f.political === political);
+    return same.find((f) => f.unlistedAt === null) ?? same[0] ?? null;
+  }
+
+  /** Whether a work of the studio's was listed before, or else what keeps it from being listed, or null (`mayAdd`): one look at the list, so that a face listed by the same work asked for twice at once is never taken for another's. */
+  before(work: WorkFields, sha256: string, categories: readonly string[]): Face | ListRefusal | null {
+    return this.#listedAs(work, sha256) ?? this.mayAdd(work.code ?? this.freshCode(), work.designer, work.series, categories);
+  }
+
+  /**
+   * `add` for a work of the studio's, which may be asked for more than once:
+   * twice at the same time, or again because the answer was lost. It is one
+   * face then: the one that is there is given back. Without a code the server makes one;
+   * or takes that of the line of this same face that is in the file although
+   * the face is not in the list, so that the file has no second one.
+   */
+  addOnce(work: WorkFields, sha256: string, categories: readonly string[]): Promise<Listing> {
     return this.#one(async () => {
-      const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, fields.designer, fields.series, categories);
-      if (wrong !== null) return { listed: false, why: wrong };
-      const time = thisSecond();
-      const { code, name, credit, creditUrl, ink, shade, licence, political, designer, series } = fields;
-      const face: Face = { code, name, credit, creditUrl, ink, shade, licence, political, designer, series, sha256, listedAt: time, unlistedAt: null };
-      // A line of this code that is in the file although its face is not in the list (written while the object could not
-      // tell, append-line.ts) holds the code to that line's face: the same fields list it, any other is refused, so that
-      // the file never lists one code with two faces.
-      const inFile = await this.#inFile(code);
+      const there = this.#listedAs(work, sha256);
+      if (there !== null) return { listed: true, face: there };
+      const fields = (code: string): FaceFields => ({ ...work, code, creditUrl: "", licence: "face-terms" });
+      if (work.code !== null) return this.#add(fields(work.code), sha256, categories);
+      const inFile = await this.#inFile();
       if (inFile === "not_read") return { listed: false, why: "not_written" };
-      if (inFile !== null && !sameFace(inFile, face)) return { listed: false, why: "code_taken" };
-      if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
-      this.ctx.storage.transactionSync(() => {
-        this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, shade ? 1 : 0, sha256, licence, political ? 1 : 0, designer, series, time);
-        for (const category of categories) this.#append(category, code);
-      });
-      console.log(JSON.stringify({ event: "face_listed", code }));
-      return { listed: true, face };
+      const written = inFile.find((f) => this.#face(f.code) === null && sameFace(f, { ...f, ...fields(f.code), sha256 }));
+      return this.#add(fields(written?.code ?? unusedCode((c) => this.#face(c) !== null || inFile.some((f) => f.code === c))), sha256, categories);
     });
   }
 
@@ -327,11 +369,11 @@ export class Faces extends DurableObject<Env> {
     }
   }
 
-  /** The face the public file's lines come to for `code`, null for none, or `not_read` when the file cannot be read. */
-  async #inFile(code: string): Promise<Face | null | "not_read"> {
+  /** The faces the public file's lines come to, or `not_read` when the file cannot be read. */
+  async #inFile(): Promise<readonly Face[] | "not_read"> {
     try {
       const file = await inTime(this.bucket.get(FACES_KEY));
-      return file === null ? null : (facesOfLines(await inTime(file.text())).find((f) => f.code === code) ?? null);
+      return file === null ? [] : facesOfLines(await inTime(file.text()));
     } catch (e) {
       console.error(JSON.stringify({ event: "face_file_not_read", error: e instanceof Error ? e.name : "unknown" }));
       return "not_read";
@@ -490,7 +532,6 @@ async function putOnce(bucket: R2Bucket, key: string, body: Uint8Array): Promise
  */
 export async function listFace(env: Env, fields: TypedFields, categories: readonly string[], file: Uint8Array): Promise<Listing> {
   const faces = facesOf(env);
-  const bucket = env.DATA;
   // No code, or an empty one: the server makes one, which the answer gives with the face.
   const typed = fields.code === undefined || fields.code === "" ? { ...fields, code: await faces.freshCode() } : fields;
   const wrong = wrongField(typed);
@@ -498,20 +539,77 @@ export async function listFace(env: Env, fields: TypedFields, categories: readon
   const face = typed as FaceFields;
   const early = await faces.mayAdd(face.code, face.designer, face.series, categories);
   if (early !== null) return { listed: false, why: early };
-  if (file.length > FACE_MOST_BYTES) return { listed: false, why: "too_large" };
+  const seen = await lookAt(face, file);
+  if ("why" in seen) return { listed: false, ...seen };
+  if (!(await keepPicture(env.DATA, seen, file))) return { listed: false, why: "not_written" };
+  return faces.add(face, seen.sha256, categories);
+}
+
+/** A picture that passed, with the SHA-256 of its file. */
+interface Seen {
+  readonly sha256: string;
+  readonly picture: Pixels;
+}
+
+/** Looks at a face's picture as it was uploaded: its size, what it is, and the contrast of the words on it. */
+async function lookAt(face: FaceFields, file: Uint8Array): Promise<Seen | { readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] }> {
+  if (file.length > FACE_MOST_BYTES) return { why: "too_large" };
   let picture: Pixels;
   try {
     picture = await readPng(file, FACE_WIDTH, FACE_HEIGHT);
   } catch (e) {
-    if (e instanceof PngRefused) return { listed: false, why: e.why };
+    if (e instanceof PngRefused) return { why: e.why };
     throw e;
   }
   const sha256 = hex(await crypto.subtle.digest("SHA-256", file));
   const contrasts = faceContrast(pictureFaceOf({ ...face, sha256 }), picture);
-  if (tooFaint(contrasts).length > 0) return { listed: false, why: "contrast", contrasts };
-  if (!(await putOnce(bucket, faceKey(sha256), file)) || !(await putOnce(bucket, facePageCopyKey(sha256), await pageCopyOf(picture)))) {
-    console.error(JSON.stringify({ event: "face_picture_not_written", code: face.code }));
-    return { listed: false, why: "not_written" };
-  }
-  return faces.add(face, sha256, categories);
+  return tooFaint(contrasts).length > 0 ? { why: "contrast", contrasts } : { sha256, picture };
+}
+
+/** Stores a picture that passed, byte for byte, and the copy the pages show. Whether both are there. */
+async function keepPicture(bucket: R2Bucket, { sha256, picture }: Seen, file: Uint8Array): Promise<boolean> {
+  if ((await putOnce(bucket, faceKey(sha256), file)) && (await putOnce(bucket, facePageCopyKey(sha256), await pageCopyOf(picture)))) return true;
+  console.error(JSON.stringify({ event: "face_picture_not_written", sha256 }));
+  return false;
+}
+
+/** The fields of a work of the studio's that its face will have. `series` is the code of one there is, or null. */
+export type WorkFields = Omit<FaceFields, "code" | "creditUrl" | "licence"> & { readonly code: string | null };
+
+/**
+ * Lists a work a maintainer approved on the studio's review pages
+ * (for-studio.ts, the only one that calls this): `listFace` with what is the
+ * studio's. The designer is a designer number, never `official`, the licence
+ * `face-terms`, and there is no link of the credit. The studio asks again
+ * when it got no answer, so a work that is listed is given back as it is
+ * (`Faces.addOnce`), and one that was unlisted since is refused: only the
+ * admin lists a face again. A new series is made by its name. Everything
+ * is looked at before anything is stored, so that a work that is refused
+ * leaves nothing: no picture, no series, no line.
+ */
+export async function listStudioWork(env: Env, asked: StudioWork): Promise<StudioListing> {
+  const refused = (why: StudioRefusal, contrasts?: readonly BlockContrast[]): StudioListing => ({ came: "refused", why, ...(contrasts !== undefined && { contrasts }) });
+  const { code, name, credit, ink, shade, political, designer, series, categories, picture: file } = asked;
+  if (designer === OFFICIAL) return refused("designer");
+  const named = series !== null && "name" in series ? series.name : null;
+  if (named !== null && !isWords(named, SERIES_NAME_MOST)) return refused("series");
+  const work: WorkFields = { code, name, credit, ink, shade, political, designer, series: series !== null && "code" in series ? series.code : null };
+  const faces = facesOf(env);
+  // The fields as a face's: with a code the list would take, when there is none yet.
+  const face: FaceFields = { ...work, code: code ?? (await faces.freshCode()), creditUrl: "", licence: "face-terms" };
+  const wrong = wrongField(face);
+  if (wrong !== null) return refused(wrong as StudioRefusal);
+
+  const answer = (there: Face): StudioListing => (there.unlistedAt !== null ? refused("unlisted") : { came: "listed", code: there.code, series: there.series, picture: faceKey(there.sha256) });
+  const before = await faces.before(work, hex(await crypto.subtle.digest("SHA-256", file)), categories);
+  if (typeof before === "string") return refused(before as StudioRefusal);
+  if (before !== null) return answer(before);
+  const seen = await lookAt(face, file);
+  if ("why" in seen) return refused(seen.why as StudioRefusal, seen.contrasts);
+  if (!(await keepPicture(env.DATA, seen, file))) return { came: "not_written" };
+  const made = named === null ? null : await faces.makeSeries(designer, named);
+  if (made !== null && !made.made) return made.why === "not_written" ? { came: "not_written" } : refused("series");
+  const listing = await faces.addOnce({ ...work, series: made === null ? work.series : made.series.code }, seen.sha256, categories);
+  if (listing.listed) return answer(listing.face);
+  return listing.why === "not_written" ? { came: "not_written" } : refused(listing.why, listing.contrasts);
 }

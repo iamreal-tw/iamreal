@@ -1,16 +1,18 @@
 // The tool every test of the studio uses: the whole Worker in the local
 // workerd, built with the test build (test/build.ts). A test sends it HTTP
 // requests, reads the mails it sent from the test build's stand-in for the
-// mail binding, reads what its object keeps, and sets its clock. Nothing
+// mail binding, says what the stand-in for the back end answers, reads what its object keeps, and sets its clock. Nothing
 // here needs a Cloudflare account, and no mail is sent.
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTestHarness, unstable_readConfig } from "wrangler";
+import type { StudioListing } from "../../worker/src/studio-listing.ts";
+import { type TestWorker, startWorker } from "../../worker/test/harness.ts";
 import { STUDIO_DIR, buildStudio } from "./build.ts";
 
 /** The settings of the test environment (wrangler.jsonc), as wrangler reads them. */
 export const VARS = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jsonc"), env: "test" }, { hideWarnings: true }).vars as {
-  STUDIO: { host: string; site: string; mail_from: string };
+  STUDIO: { host: string; site: string; data: string; mail_from: string };
   CODES_PER_EMAIL_PER_DAY: string;
   CODES_PER_NETWORK_PER_DAY: string;
   CODES_PER_DAY: string;
@@ -51,7 +53,7 @@ export interface StartOptions {
 }
 
 export interface TestStudio {
-  /** Where the local workerd listens: for a browser. */
+  /** Where the local workerd listens: for a browser. Throws for one of `startWithBackEnd`. */
   readonly url: URL;
   /** Sends a request: `input` is a path on the studio's own origin, or a whole address for another host. Redirects are not followed. */
   fetch(input: string, init?: RequestInit): Promise<Response>;
@@ -62,6 +64,10 @@ export interface TestStudio {
   mails(): Promise<Mail[]>;
   /** From now on every mail fails (true), or is taken (false). */
   failMail(fails: boolean): Promise<void>;
+  /** From now on the back end's stand-in gives this answer to whatever it is asked, or throws; with null, lists what it is asked to; with `real`, the back end itself is asked (`startWithBackEnd`). */
+  setBackEnd(does: StudioListing | "throws" | "real" | null): Promise<void>;
+  /** The works the stand-in was asked to list since this was last asked, each with its picture's SHA-256 in the picture's place. */
+  askedOfBackEnd(): Promise<Record<string, unknown>[]>;
   /** From now on the Access team domain's certs are `certs`: the keys the review pages trust (src/review/access.ts). */
   setAccessCerts(certs: unknown): Promise<void>;
   /** The addresses the review pages asked for the team domain's certs at since this was last asked. */
@@ -94,32 +100,83 @@ function withRateLimits(config: string, limits: Readonly<Partial<Record<RateBind
   return out;
 }
 
-/** Builds the test build and starts it in the local workerd. */
-export async function startStudio(options: StartOptions = {}): Promise<TestStudio> {
+/** The text of wrangler.jsonc without its one service binding: the local workerd does not start a Worker bound to one that is not there. Throws if it is not there once. */
+function withoutBackEnd(config: string): string {
+  const line = /^ *"services": \[.*\],\n/gm;
+  if ([...config.matchAll(line)].length !== 1) throw new Error("wrangler.jsonc has no one line of services");
+  return config.replace(line, "");
+}
+
+/** The test build in a directory of its own, and beside it the configuration it runs from: the text of wrangler.jsonc, but for other per-IP limits if the test asked for them, and without the back end if that does not run alongside. */
+function built(options: StartOptions, alone: boolean): { readonly worker: { readonly configPath: string; readonly env: string; readonly prebuiltWorkerDir: string }; readonly remove: () => void } {
   mkdirSync(join(STUDIO_DIR, "test-output"), { recursive: true });
   const dir = mkdtempSync(join(STUDIO_DIR, "test-output", "worker-"));
-  // The Worker runs from a copy of wrangler.jsonc (byte for byte, unless the test asked for other per-IP limits) in a directory of this test's own.
   const run = mkdtempSync(join(STUDIO_DIR, "test-output", "run-"));
-  if (options.rateLimits === undefined) copyFileSync(join(STUDIO_DIR, "wrangler.jsonc"), join(run, "wrangler.jsonc"));
-  else writeFileSync(join(run, "wrangler.jsonc"), withRateLimits(readFileSync(join(STUDIO_DIR, "wrangler.jsonc"), "utf8"), options.rateLimits));
-  const server = createTestHarness({ root: run, workers: [{ configPath: "wrangler.jsonc", env: "test", prebuiltWorkerDir: dir }] });
-  let url: URL;
-  try {
-    buildStudio("test", dir);
-    ({ url } = await server.listen());
-  } catch (e) {
+  const configPath = join(run, "wrangler.jsonc");
+  const remove = (): void => {
     rmSync(dir, { recursive: true, force: true });
     rmSync(run, { recursive: true, force: true });
+  };
+  try {
+    const config = withRateLimits(readFileSync(join(STUDIO_DIR, "wrangler.jsonc"), "utf8"), options.rateLimits ?? {});
+    writeFileSync(configPath, alone ? withoutBackEnd(config) : config);
+    buildStudio("test", dir);
+  } catch (e) {
+    remove();
     throw e;
   }
+  return { worker: { configPath, env: "test", prebuiltWorkerDir: dir }, remove };
+}
+
+/** Builds the test build and starts it in the local workerd, by itself: in the back end's place is the stand-in. */
+export async function startStudio(options: StartOptions = {}): Promise<TestStudio> {
+  const { worker, remove } = built(options, true);
+  const server = createTestHarness({ workers: [worker] });
+  try {
+    const { url } = await server.listen();
+    return toolOf(url, async (input, init) => (await server.fetch(input, init as never)) as unknown as Response, () => server.getLogs().map((l) => l.message), async () => {
+      await server.close();
+      remove();
+    });
+  } catch (e) {
+    remove();
+    throw e;
+  }
+}
+
+/** Starts the studio and the back end in one local workerd, each the Worker it is, the studio's binding to the back end connected as wrangler.jsonc says: what the studio asks, the back end answers. A browser gets to the back end only. */
+export async function startWithBackEnd(options: StartOptions = {}): Promise<{ readonly studio: TestStudio; readonly backEnd: TestWorker }> {
+  const { worker, remove } = built(options, false);
+  try {
+    const backEnd = await startWorker({ alongside: [worker] });
+    const studio = toolOf(null, backEnd.alongside(STUDIO_WORKER), () => backEnd.logLines(), async () => {
+      await backEnd.close();
+      remove();
+    });
+    await studio.setBackEnd("real");
+    return { studio, backEnd };
+  } catch (e) {
+    remove();
+    throw e;
+  }
+}
+
+/** The name of the Worker in wrangler.jsonc. */
+const STUDIO_WORKER = "iamreal-studio-test";
+
+/** The tool for a studio that `send` sends requests to. */
+function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Promise<Response>, logLines: () => string[], close: () => Promise<void>): TestStudio {
   const door = async (path: string, init: RequestInit, want: number): Promise<Response> => {
-    const res = (await server.fetch(`/__test/${path}`, init as never)) as unknown as Response;
+    const res = await send(`/__test/${path}`, init);
     if (res.status !== want) throw new Error(`${init.method ?? "GET"} /__test/${path}: HTTP ${res.status}`);
     return res;
   };
   return {
-    url,
-    fetch: async (input, init) => (await server.fetch(input.startsWith("/") ? `${ORIGIN}${input}` : input, { redirect: "manual", ...init } as never)) as unknown as Response,
+    get url() {
+      if (url === null) throw new Error("no browser gets to this studio (startWithBackEnd)");
+      return url;
+    },
+    fetch: (input, init) => send(input.startsWith("/") ? `${ORIGIN}${input}` : input, { redirect: "manual", ...init }),
     async setClock(time) {
       await door("clock", { method: "PUT", body: String(time.getTime()) }, 204);
     },
@@ -130,6 +187,10 @@ export async function startStudio(options: StartOptions = {}): Promise<TestStudi
     async failMail(fails) {
       await door("mail", { method: "PUT", body: String(fails) }, 204);
     },
+    async setBackEnd(does) {
+      await door("back-end", { method: "PUT", body: JSON.stringify(does) }, 204);
+    },
+    askedOfBackEnd: async () => (await (await door("back-end", {}, 200)).json()) as Record<string, unknown>[],
     async setAccessCerts(certs) {
       await door("access-certs", { method: "PUT", body: JSON.stringify(certs) }, 204);
     },
@@ -153,11 +214,7 @@ export async function startStudio(options: StartOptions = {}): Promise<TestStudi
     async empty() {
       await door("empty", { method: "POST" }, 204);
     },
-    logLines: () => server.getLogs().map((l) => l.message),
-    async close() {
-      await server.close();
-      rmSync(dir, { recursive: true, force: true });
-      rmSync(run, { recursive: true, force: true });
-    },
+    logLines,
+    close,
   };
 }

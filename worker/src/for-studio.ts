@@ -1,0 +1,25 @@
+// What the designers' studio (studio/, another Worker) may ask the back end
+// (#771; ADR-0043): a named entrypoint of this Worker, with one method,
+// `list`. The studio has a service binding to it and to nothing else of the
+// back end (studio/wrangler.jsonc).
+//
+// - It has no `fetch`, and no domain leads to it: a request from outside
+//   always goes to the default export (index.ts).
+// - It can only add a face. Nothing here unlists one, changes one, or sets a
+//   category or the default face: whoever holds the studio can add faces,
+//   and cannot change one a card is drawn with.
+// - It takes a designer's face only: the designer is a designer number,
+//   never `official`, the licence is the terms the designer agreed to
+//   (`face-terms`), and there is no link of the credit.
+// - It believes nothing the studio checked: `listStudioWork` (faces.ts) looks at
+//   every field and at the picture itself.
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { listStudioWork } from "./faces.ts";
+import type { AskedByStudio, StudioListing, StudioWork } from "./studio-listing.ts";
+
+export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
+  /** Lists a work a maintainer approved. Asked again with the same, it gives the face that is there. */
+  list(work: StudioWork): Promise<StudioListing> {
+    return listStudioWork(this.env, work);
+  }
+}

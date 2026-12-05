@@ -16,6 +16,7 @@ import type { NewestCrls } from "../src/crl-index.ts";
 import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting, Step } from "../src/face-list.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
+import type { StudioListing, StudioWork } from "../src/studio-listing.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "../test-build/card-door.ts";
 import { TEST_CRL_PATHS } from "../test-build/crl-paths.ts";
 import { WORKER_DIR, buildWorker } from "./build.ts";
@@ -201,6 +202,10 @@ export interface TestWorker {
   readonly faces: {
     /** Lists a face by the one action that does (`listFace`): the fields as they would be typed, the categories, the picture. */
     list(fields: { readonly [K in keyof FaceFields]?: unknown }, categories: readonly string[], picture: Uint8Array): Promise<Listing>;
+    /** Lists a work of the designers' studio, as its one entrypoint does (src/for-studio.ts). */
+    listForStudio(work: { readonly [K in keyof StudioWork]?: unknown } & { readonly picture: Uint8Array }): Promise<StudioListing>;
+    /** Whether that entrypoint's class extends WorkerEntrypoint itself, and the names of everything it has: all that another Worker can call. */
+    forStudioHas(): Promise<unknown[]>;
     /** Everything the object of the list keeps. */
     now(): Promise<FacesNow>;
     /** Makes a category what this says, whole: the test build's own, as `setRow` is (the admin changes one a step at a time). Its code and name are not looked at, as `makeCategory` does; which faces it may have is. */
@@ -231,6 +236,8 @@ export interface TestWorker {
     /** Makes the table of faces what an object made before designers were written down has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
     beforeDesigners(): Promise<void>;
   };
+  /** Sends a request to the Worker of this name that runs alongside (`StartOptions.alongside`). */
+  alongside(name: string): (input: string, init?: RequestInit) => Promise<Response>;
   /**
    * From now on the Access team domain's certs are `certs` (test build, `PUT
    * /__test/access-certs`): the keys the admin trusts (src/admin/access.ts).
@@ -557,6 +564,12 @@ export interface StartOptions {
    * the Worker starts, and `setSettings` does not change them.
    */
   readonly settings?: TestSettings;
+  /**
+   * Other Workers that run in the same workerd, with their service bindings
+   * to this one connected as Cloudflare connects them: the designers' studio
+   * (studio/test/harness.ts). Each is sent requests with `alongside`.
+   */
+  readonly alongside?: readonly { readonly configPath: string; readonly env: string; readonly prebuiltWorkerDir: string }[];
   /** For how long a round goes on starting files an earlier round left without a line, in milliseconds. By default the deployed build's (src/round-budget.ts). */
   readonly crlCatchUpMs?: number;
   /** The issuer keys of the build, one G2 and one G3. By default the test's own, which sign the CRLs of test/crls.ts. */
@@ -768,7 +781,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   if (options.proofFiles !== undefined) cpSync(options.proofFiles, join(run, "site", "proof"), { recursive: true });
   // site/_headers in the repository is a test log's site's; a production log's has its own.
   if (options.settings?.PROOF_LOG_KIND === "production") writeFileSync(join(run, "site", "_headers"), siteHeaders("production"));
-  const server = createTestHarness({ root: run, workers: [{ configPath: "wrangler.jsonc", env: "test", prebuiltWorkerDir: dir }] });
+  const server = createTestHarness({ root: run, workers: [{ configPath: "wrangler.jsonc", env: "test", prebuiltWorkerDir: dir }, ...(options.alongside ?? [])] });
   let url: URL;
   try {
     buildWorker("test", dir, { moica: moica.origin, issuers: options.issuers ?? testIssuers(), crlTimeoutMs: options.crlTimeoutMs ?? 2000, crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS });
@@ -933,6 +946,8 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       const step = (method: string, args: readonly unknown[]): Promise<Setting> => setting({ step: { method, args } });
       return {
         list: (fields, categories, picture) => door<Listing>("/list", { method: "POST", headers: { "X-Face": encodeURIComponent(JSON.stringify({ fields, categories })) }, body: picture as BodyInit }),
+        listForStudio: ({ picture, ...work }) => door<StudioListing>("/list-for-studio", { method: "POST", headers: { "X-Face": encodeURIComponent(JSON.stringify(work)) }, body: picture as BodyInit }),
+        forStudioHas: () => door<unknown[]>("/for-studio", {}),
         now: () => door<FacesNow>("", {}),
         setCategory: (code, name, position, faces) => setting({ category: { code, name, position, faces } }),
         makeCategory: (...args) => step("makeCategory", args),
@@ -966,6 +981,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         },
       };
     })(),
+    alongside: (name) => async (input, init) => (await server.getWorker(name).fetch(input, { redirect: "manual", ...init } as never)) as unknown as Response,
     async setAccessCerts(certs) {
       const res = await send("/__test/access-certs", { method: "PUT", body: JSON.stringify(certs) });
       if (res.status !== 204) throw new Error(`setting the Access certs: HTTP ${res.status}`);
