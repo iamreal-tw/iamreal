@@ -42,6 +42,7 @@ const post = (path: string, fields: Record<string, string>, from: string | null)
 const askCode = (email: string, from: string | null): Promise<Response> => post("/login", { email }, from);
 
 describe("the per-IP limits", () => {
+  // These bindings count by workerd's real clock. Wait after the shared setup, which sets the studio's test clock.
   beforeEach(minuteWithRoom);
 
   test("the studio's requests: over the limit, the page of too many requests, 429 with Retry-After", async () => {
