@@ -11,6 +11,7 @@
 - 決定改了，就直接改原本那一份：舊的做法列為沒採用的做法之一，改了什麼寫在 PR 的說明，正文不留日期和舊句子。只有新的主題才開新的一份
 - 被取代的 ADR 併進取代它的那一份後刪掉：編號不重用，這一頁留一行寫併到哪一份，原文在 git
 - 新增 ADR 時在這一頁加一行；結論變了，改它在這一頁的那一行
+- 程式或其他文件和 ADR 對不上時，以 ADR 為準：施工時照 ADR 做；改不動，或不確定是哪一邊錯，開票回報
 
 ## 電路和證明
 
@@ -101,5 +102,5 @@
 - 排程沒有跑時怎麼發現（ADR-0025、ADR-0027）：[#1107](https://github.com/iamreal-tw/iamreal/issues/1107)
 - 頁面的資料撐不住時搬到 KV 還是 D1（ADR-0026）：[#1108](https://github.com/iamreal-tw/iamreal/issues/1108)
 - 正式的證明紀錄開張當天，測試的證明紀錄怎麼處理（ADR-0028）：[#1109](https://github.com/iamreal-tw/iamreal/issues/1109)
-- 其他服務的場合怎麼設計（ADR-0007、ADR-0013）：[#1110](https://github.com/iamreal-tw/iamreal/issues/1110)
+- 其他服務的場合怎麼設計、要不要和公開的證明紀錄連起來（ADR-0007、ADR-0013）：[#1110](https://github.com/iamreal-tw/iamreal/issues/1110)
 - 可重現的建置和檔案雜湊，上線前做還是上線後做（ADR-0029）：[#1111](https://github.com/iamreal-tw/iamreal/issues/1111)
