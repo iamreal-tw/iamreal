@@ -1,0 +1,25 @@
+// The section updateTurnedAway of the card proof flow (../parts.ts; ../card-proof.ts runs it).
+import { today } from "../tools/backend.ts";
+import { app, weeksAfter } from "../tools/copy.ts";
+import { island } from "../tools/island.ts";
+import { storedDay } from "../tools/kept.ts";
+import { cardProof } from "../tools/proof.ts";
+import { check } from "../tools/run.ts";
+import { homeSaysDone } from "../tools/steps.ts";
+
+/** A card proof again, the same day: 更新島民證明 of the home screen, one screen, and the home screen again. */
+export async function updateTurnedAway(): Promise<void> {
+  await cardProof({
+    what: "a card proof again: 更新島民證明; too many people on the way",
+    name: "again",
+    thorough: false,
+    does: "update",
+    turnedAway: true,
+    shortId: island.shortId,
+    account: "alice",
+    current: "alice",
+    date: today,
+  });
+  await homeSaysDone(app("home.finished_updated"), "更新島民證明");
+  check(storedDay() === weeksAfter(today, 12), `the card proof set the reminder again, 12 weeks on: ${storedDay()}`);
+}

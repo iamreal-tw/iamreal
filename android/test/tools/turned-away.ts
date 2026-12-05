@@ -1,0 +1,83 @@
+// Too many people, in a card proof (../card-proof.ts, 8): the server turns its requests away, one after the other.
+import { sleep } from "../emulator.ts";
+import { app, say } from "./copy.ts";
+import { bringBack } from "./phone.ts";
+import { check, waitUntil } from "./run.ts";
+import { press, shot, shows, textsOf, visible, waitText, wholeScreen } from "./screen.ts";
+import { designShot } from "./screenshots.ts";
+import { asked, away, pinsHanded, server, turnAway, waitingTaps } from "./server.ts";
+import { HOME_UPDATE, STATE_ITEM, anyStep, atHome, signButton, startFromHome } from "./steps.ts";
+
+// 8. Too many people ---------------------------------------------------------------
+// (Called from cardProof, for the card proof again.)
+
+/** The home screen: the config without the mark turned away goes unnoticed; the start turned away keeps the home screen, and says so above its button. */
+export async function turnedAwayAtStart(): Promise<void> {
+  console.log("too many people: the home screen");
+  // The config the home screen asks as the app comes back, turned away: the home screen is as it was (docs/api/card-proof.md, `config`).
+  const plain = asked.get("GET /api/v1/config") ?? 0;
+  away("GET /api/v1/config", 429, "rate_limited");
+  bringBack();
+  for (let i = 0; i < 100 && (asked.get("GET /api/v1/config") ?? 0) === plain; i++) await sleep(100);
+  await atHome("the home screen, its config turned away", 20_000);
+  check((turnAway.get("GET /api/v1/config") ?? []).length === 0, "the home screen asked its config as the app came back, and it was turned away");
+  for (const a of [say("before.busy"), say("before.paused")]) check(!textsOf(visible()).includes(a), `the home screen's config turned away: the home screen does not say "${a}"`);
+
+  for (const [status, code] of [[503, "busy"], [429, "rate_limited"]] as const) {
+    const starts = asked.get("GET /api/v1/config?start") ?? 0;
+    const tapsBefore = server.taps;
+    away("GET /api/v1/config?start", status, code);
+    startFromHome();
+    await waitText(say("before.busy"), `the home screen: too many people (${status})`, 20_000);
+    const s = wholeScreen();
+    // The island proof kept: the sentence right above the main button, 分享到 Threads; 更新島民證明 stays to be pressed again.
+    shows(s, `the home screen, the start turned away (${status}),`, [say("before.busy"), app("home.share"), HOME_UPDATE]);
+    check(s.indexOf(say("before.busy")) === s.indexOf(app("home.share")) - 1, `the home screen, ${status}: the sentence is right above the main button`);
+    check((asked.get("GET /api/v1/config?start") ?? 0) === starts + 1, `the home screen, ${status}: 更新島民證明 asked config with the mark of a start, once`);
+    await sleep(1_000);
+    check(waitingTaps.length === 0 && server.taps === tapsBefore && !anyStep(textsOf(visible())), `the home screen, ${status}: still the home screen, and the app does not wait for a card`);
+    if (status === 503) {
+      shot("busy-1-before");
+      await designShot("card-proof-app-1-busy-phone.png");
+    }
+  }
+  // The start goes through below, with no other config.
+  server.configsBeforeStart = asked.get("GET /api/v1/config") ?? 0;
+}
+
+/** The card signed, its state turned away; 再試一次 asks again, the card not held to the phone again, and an update goes on to its submission. */
+export async function turnedAwayAtCardState(): Promise<void> {
+  console.log("too many people: the card's state");
+  check((asked.get("GET /api/v1/config") ?? 0) === server.configsBeforeStart, "the start's config is the card proof's: no other was asked for");
+  await waitText(say("stops.too_many"), "用自然人憑證簽署: the card's state turned away", 60_000);
+  const s = wholeScreen();
+  shows(s, "用自然人憑證簽署, the card's state turned away,", [say("app_sign.title"), STATE_ITEM, say("common.halted"), say("stops.too_many"), say("progress.retry"), say("common.back")]);
+  check(!s.includes(say("stops.report")), "the card's state turned away: no 回報問題 (too many people is no error)");
+  check(!visible().some(signButton) && !s.includes(say("app_read.tap_again")), "the card's state turned away: 再試一次, and no tap offered");
+  shot("busy-3-pin");
+  await designShot("card-proof-app-3-busy-phone.png");
+  const [tapsBefore, handed, states] = [server.taps, pinsHanded, asked.get("POST /api/v1/card-state") ?? 0];
+  press(say("progress.retry"));
+  check(await waitUntil(() => (asked.get("POST /api/v1/card-state") ?? 0) === states + 1, 20_000), "再試一次: the card's state asked once more");
+  check(server.taps === tapsBefore && pinsHanded === handed && waitingTaps.length === 0, "再試一次: the card was not held to the phone again, nor handed the PIN");
+}
+
+/** An update stopped at the submission, turned away: stops.too_many, 再試一次 and 取消; 再試一次 sends the same record again, and the card proof goes on. */
+export async function turnedAwayAtSubmission(): Promise<void> {
+  console.log("too many people: the submission");
+  const item = say("progress.submit");
+  await waitText(say("progress.title"), "the submission, stopped", 300_000);
+  await waitText(say("stops.too_many"), "the submission turned away", 10_000);
+  const s = wholeScreen();
+  shows(s, "the submission turned away,", [say("progress.title"), item, say("common.halted"), say("stops.too_many"), say("progress.retry"), say("common.cancel")]);
+  check(!s.includes(say("stops.report")), "the submission turned away: no 回報問題");
+  const halted = s.indexOf(say("common.halted"));
+  check(halted > 0 && s[halted - 1] === item && s[halted + 1] === say("stops.too_many"), `the submission turned away: stopped at "${item}" (${JSON.stringify(s.slice(Math.max(0, halted - 1), halted + 2))})`);
+  for (const a of [say("app_read.tap_again"), say("accounts.restart"), say("stops.submit_failed")]) check(!s.includes(a), `the submission turned away: does not offer or say "${a}"`);
+  shot("busy-5-the-submission");
+  await designShot("card-proof-app-5-busy-phone.png");
+  const [tapsBefore, handed] = [server.taps, pinsHanded];
+  press(say("progress.retry"));
+  await sleep(1_000);
+  check(server.taps === tapsBefore && pinsHanded === handed && waitingTaps.length === 0, "再試一次 after the submission: the card was not held to the phone again");
+}

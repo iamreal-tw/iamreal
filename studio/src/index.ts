@@ -297,6 +297,14 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const is = await accounts.work(token, work.id, now().getTime());
     return is !== null && (came === "missing" || came === "changed") ? page(statusOf(came), workPage(setting, is, came)) : notChanged(asked, is);
   }),
+  "POST /works/:work/withdraw": ofWork(async ({ request, env, setting }, { token }, work) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    const accounts = accountsOf(env);
+    if (work.state === "in_review" && form.get("revision") === String(work.revision) && await accounts.withdrawWork(token, work, now().getTime())) return seeOther(workAddress(work.id));
+    const current = await accounts.work(token, work.id, now().getTime());
+    return current === null ? text(404, "not found\n") : page(409, workPage(setting, current));
+  }),
   "GET /works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
   "GET /works/:work/thumbnail.png": pictureOf("thumbnail"),

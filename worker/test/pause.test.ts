@@ -102,7 +102,7 @@ describe("CARD_PROOFS_PAUSED", () => {
     assert.equal((await config()).pause_reason, undefined);
   });
 
-  test("a value that is neither true nor false: nothing of the API answers but 500", async () => {
+  test("an invalid setting: nothing of the API answers but 500", async () => {
     name = await freshProofLog(worker);
     await pause("yes");
     for (const [method, path] of [["POST", "/api/v1/challenges"], ["GET", "/api/v1/config"], ["POST", "/api/v1/records"]] as const) assert.equal((await worker.fetch(path, { method })).status, 500, path);
@@ -271,8 +271,10 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.match(page, /現在照常收過卡/);
     assert.match(page, /管理後台的開關<\/th><td><span class="state">照常<\/span>/);
     assert.match(page, /action="\/admin\/card-proofs\/pause"/);
+    assert.match(page, /name="pause_reason"/);
+    assert.match(page, /value="proof_untrusted"/);
     assert.match(page, /資料網域的 <code>card-proof-pauses\.jsonl<\/code>/);
-    // A value of the setting that is neither: the API answers 500, and the page does not say card proofs are taken.
+    // An invalid setting: the API answers 500, and the page does not say card proofs are taken.
     await pause("yes");
     page = await read();
     assert.match(page, /現在停止收過卡/);

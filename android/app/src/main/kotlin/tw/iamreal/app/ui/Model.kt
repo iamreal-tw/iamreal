@@ -676,9 +676,12 @@ internal class Model(
 
     // The server's config: asked for when the app opens --------------------------------
 
+    // A config requested before a failed start must not replace the pause notice from that start.
+    @Volatile private var pauseRevision = 0
     private var config: FutureTask<ByteArray> = askConfig()
 
     private fun askConfig(): FutureTask<ByteArray> = FutureTask { backend.config() }.also {
+        val revision = pauseRevision
         thread(name = "config") {
             it.run()
             val said = try { CardProof.pauseReasonIn(it.get()) } catch (e: ExecutionException) { null }
@@ -688,7 +691,7 @@ internal class Model(
             // Not when it was asked again meanwhile: the later answer says.
             main.post {
                 if (synchronized(this@Model) { config === it }) {
-                    pauseReason = said
+                    if (revision == pauseRevision) pauseReason = said
                     if (version != null) minApp = if (version == MinApp.Unreadable) MinApp.Ok else version
                 }
             }
@@ -853,7 +856,10 @@ internal class Model(
         if (facesPage) closeFaces()
         when {
             stop.tooMany -> startTurnedAway = true
-            stop.code == "server" && stop.values["code"] == "paused" -> pauseReason = CardProof.PauseReason.of(stop.values["pause_reason"])
+            stop.code == "server" && stop.values["code"] == "paused" -> {
+                pauseRevision++
+                pauseReason = CardProof.PauseReason.of(stop.values["pause_reason"])
+            }
             else -> {
                 notice = listOfNotNull(
                     messages.stop(stop, Messages.At.READ) ?: copy.say("common.halted"),

@@ -293,7 +293,7 @@ export interface Switches {
   readonly setting: string | undefined;
 }
 
-/** Whether the setting stops card proofs: a value that is neither does too, since the API answers nothing but 500 (settings.ts). */
+/** Whether the setting stops card proofs: an invalid value does too, since the API answers nothing but 500 (settings.ts). */
 const settingStops = (s: Switches): boolean => s.setting !== undefined && s.setting !== "false";
 
 /** What the two switches come to. */
@@ -308,8 +308,8 @@ function whyStopped(s: Switches): Html[] {
   return lines;
 }
 
-/** Whether a switch stops: 停止, or 照常. */
 const PAUSE_LABELS: Record<PauseReason, string> = { maintenance: "平常的停止", proof_untrusted: "證明本身不再可信" };
+/** Whether a switch stops, and its reason if it does. */
 const stateOf = (reason: PauseReason | null): Html => (reason === null ? html`<span class="state">照常</span>` : html`<span class="state state-new">停止</span> ${PAUSE_LABELS[reason]}`);
 
 /**
@@ -317,7 +317,7 @@ const stateOf = (reason: PauseReason | null): Html => (reason === null ? html`<s
  * two switches and what they come to, and the form that turns the admin's,
  * with the reason that goes in the public file.
  */
-export function cardProofsPage(frame: Frame, s: Switches & { readonly admin: object }): string {
+export function cardProofsPage(frame: Frame, s: Switches & { readonly admin: CardProofsSwitchState }): string {
   const adminPaused = s.admin.paused;
   const turn = adminPaused ? { path: "resume", name: "恢復收過卡" } : { path: "pause", name: "停止收過卡" };
   const settingReason = pauseReasonFromSetting(s.setting);

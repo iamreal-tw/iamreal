@@ -83,7 +83,7 @@ final class CardProofModel: ObservableObject {
     private var configuring: Task<Data, Error>?
     /// The maintainer stopped taking card proofs, as the config last said
     /// (docs/api/card-proof.md, `paused`): step 1 says so in place of its
-    /// button. Until the config answers, and when it does not: false, and
+    /// button. Until the config answers, and when it does not: nil, and
     /// the start asks again.
     private var pauseReason: Screens.PauseReason?
     /// What `config` answered when a card proof was last started
@@ -552,6 +552,9 @@ final class CardProofModel: ObservableObject {
         }
         if let answer {
             if let reason = Screens.PauseReason.fromConfig(answer) {
+                // A config asked for before this start may still be coming.
+                config = answer
+                configuring = nil
                 pauseReason = reason
                 stopped(.server(BackendFailure(code: "paused", requestID: nil)))
                 notStarted()

@@ -444,6 +444,85 @@ async function submitted(token: string, fields: Partial<typeof AGREED> = {}): Pr
 }
 const PASS = { revision: "3", subject: "plants", political: "no", code: "" };
 
+test("withdraws a submission without deleting anything the designer needs to edit and submit again", async () => {
+  const alice = await designer();
+  const { path, at } = await submitted(alice, { series: "new", series_name: "海棠花玻璃" });
+  const before = await bytesOf(await get(`${path}/short.png`, alice));
+  await studio.mails();
+
+  const withdrew = await post(`${path}/withdraw`, { revision: "3" }, alice);
+  assert.deepEqual([withdrew.status, withdrew.headers.get("Location")], [303, path]);
+  assert.match(await (await get("/", alice)).text(), /草稿，字和記號都清楚/);
+  const draft = await (await get(path, alice)).text();
+  assert.match(draft, /<h1>海棠花玻璃・夜晚<\/h1>/);
+  assert.match(draft, /name="ink" value="light" checked/);
+  assert.match(draft, /name="shade" value="yes" checked/);
+  assert.match(draft, /name="subject" value="plants" checked/);
+  assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), before);
+  assert.ok(!(await (await review("/admin/works")).text()).includes(at));
+  await studio.scheduled();
+  assert.deepEqual(await studio.mails(), []);
+
+  assert.equal((await post(path, { name: "百合", ink: "light", shade: "yes", subject: "plants" }, alice)).status, 303);
+  const form = await (await get(`${path}/submit`, alice)).text();
+  const series = /name="series" value="([0-9a-f]+)" required checked> 海棠花玻璃/.exec(form)?.[1];
+  assert.ok(series);
+  assert.equal((await send(path, { ...AGREED, series }, alice)).status, 303);
+  assert.match(await (await review(at)).text(), /<h1>百合<\/h1>/);
+});
+
+test("a withdrawn submission cannot be approved or returned, including after it is submitted again", async () => {
+  const alice = await designer();
+  const { path, at } = await submitted(alice);
+  const approve = () => review(`${at}/approve`, PASS);
+  const sendBack = () => review(`${at}/return`, { revision: PASS.revision, reason: "花太密。" });
+  assert.equal((await review(at)).status, 200);
+  await studio.mails();
+  assert.equal((await post(`${path}/withdraw`, { revision: PASS.revision }, alice)).status, 303);
+  for (const action of [approve, sendBack]) {
+    const response = await action();
+    assert.equal(response.status, 409);
+    assert.match(await response.text(), /設計師已經撤回這件作品/);
+  }
+  assert.equal((await review(at)).status, 404);
+  assert.equal((await send(path, AGREED, alice)).status, 303);
+  assert.equal((await post(`${path}/withdraw`, { revision: PASS.revision }, alice)).status, 409);
+  for (const action of [approve, sendBack]) {
+    const response = await action();
+    assert.equal(response.status, 409);
+    assert.match(await response.text(), /打開這件作品的頁面之後，作品有了變動。/);
+  }
+  assert.equal((await review(at)).status, 200);
+  assert.deepEqual(await studio.mails(), []);
+});
+
+test("only the designer can withdraw the current submission, and only while it is in review", async () => {
+  const alice = await designer();
+  const bob = await designer("bob@example.com");
+  const draft = await add(alice, dark);
+  assert.equal((await post(`${draft}/withdraw`, { revision: "1" }, alice)).status, 409);
+
+  const { path, at } = await submitted(alice);
+  const withdraw = (revision: string, token = alice, headers = SAME) => post(`${path}/withdraw`, { revision }, token, headers);
+  assert.equal((await withdraw("3", bob)).status, 404);
+  assert.equal((await withdraw("3", alice, { "Sec-Fetch-Site": "cross-site", Origin: "https://example.com" })).status, 403);
+  assert.equal((await withdraw("2")).status, 409);
+  assert.equal((await review(`${at}/return`, { revision: "3", reason: "花太密。" })).status, 303);
+  assert.equal((await withdraw("4")).status, 409);
+
+  assert.equal((await send(path, AGREED, alice)).status, 303);
+  await studio.setBackEnd("throws");
+  try {
+    assert.equal((await review(`${at}/approve`, { ...PASS, revision: "5" })).status, 502);
+    assert.equal((await withdraw("6")).status, 409);
+  } finally {
+    await studio.setBackEnd(null);
+  }
+  assert.equal((await review(`${at}/list`, {})).status, 303);
+  assert.equal((await withdraw("7")).status, 409);
+  assert.match(await (await get(path, alice)).text(), /這件作品已經在 .* 上架。/);
+});
+
 describe("submitting a work", () => {
   test("submitted, returned with why and a mail, changed, submitted again and approved: what the designer and the maintainer see at each step", async () => {
     const alice = await designer();

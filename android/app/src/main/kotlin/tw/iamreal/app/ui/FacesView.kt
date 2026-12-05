@@ -3,8 +3,8 @@ package tw.iamreal.app.ui
 import tw.iamreal.app.faces.Category
 import tw.iamreal.app.faces.Face
 import tw.iamreal.app.faces.FacesState
-import tw.iamreal.app.flow.CardProof.PauseReason
 import tw.iamreal.app.faces.Failed
+import tw.iamreal.app.flow.CardProof.PauseReason
 
 /**
  * The page of faces: the card fixed at the top and its line of name and credit, the categories, the face of the card now
