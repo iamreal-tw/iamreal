@@ -1,0 +1,119 @@
+// The section homeWithProof of the card proof flow (../parts.ts; ../card-proof.ts runs it).
+import { sleep } from "../emulator.ts";
+import { PIN, backend, toBackend, today } from "../tools/backend.ts";
+import { app, cardTold, say, weeksAfter } from "../tools/copy.ts";
+import { OPEN, backHome, wholeHang } from "../tools/hang.ts";
+import { island } from "../tools/island.ts";
+import { KEPT_IMAGE, KEPT_NAMES, KEPT_PREFS, REMINDER_FILE, cardRequests, keptFiles } from "../tools/kept.ts";
+import { onTop } from "../tools/phone.ts";
+import { APP, DEVICE_PORT, NAME, SITE, check, emulator } from "../tools/run.ts";
+import { find, press, shot, shows, textsOf, visible, waitText, wholeScreen } from "../tools/screen.ts";
+import { designShot } from "../tools/screenshots.ts";
+import { answered, server } from "../tools/server.ts";
+import { HOME_GET, HOME_TITLE, HOME_UPDATE, THREADS, anyStep, atHome, homeSaysDone } from "../tools/steps.ts";
+
+/**
+ * The home screen once a card proof was done on this phone (design/copy/app.md, "有島民證明時"): the card it keeps, its page
+ * from it, 分享到 Threads, step 6 from it; opened again without a network, the same, asking nothing. What it
+ * keeps is the island proof's public content, and nothing else.
+ */
+async function homeWithProof(o: { shortId: string; account: string; shared: string; port: number }): Promise<void> {
+  console.log("\nthe home screen with the island proof kept");
+  await atHome("the home screen, after 完成", 10_000);
+  const told = cardTold(o.account);
+  {
+    shot("home-kept");
+    await designShot("app-home-kept-phone.png");
+    const card = find((n) => n.id === "home-card", "the card of the home screen");
+    check(told.test(card.description), `the home screen's card reads as the card's sentence, its ordinal and its day: ${card.description}`);
+    const s = wholeScreen();
+    shows(s, "the home screen with an island proof,", [app("home.checked_today"), app("home.share"), HOME_UPDATE, app("home.hang"), app("home.remind"), weeksAfter(today, 12)]);
+    check(!anyStep(s) && ![HOME_TITLE, HOME_GET].some((x) => s.includes(x)), "the home screen with an island proof: no introduction, no step");
+  }
+
+  // What the phone keeps: the public content, outside the backups (BackupTest), and the image only as the server drew it.
+  {
+    const files = keptFiles();
+    const image = answered.get("POST /api/v1/card-image") === 200;
+    check(JSON.stringify(files) === JSON.stringify(image ? [KEPT_IMAGE, KEPT_PREFS] : [KEPT_PREFS]), `the phone keeps the island proof in its file${image ? " and the card's image" : ""} only: ${JSON.stringify(files)}`);
+    // Everything else the app keeps is what it kept before (the end of this test): the island proof is all that was added.
+    const all = emulator.shell(`find /data/data/${APP} -type f`).split("\n").map((l) => l.trim()).filter(Boolean).filter((f) => f !== REMINDER_FILE).sort();
+    const allowed = [`/data/data/${APP}/shared_prefs/card_proof_device_id.xml`, `/data/data/${APP}/shared_prefs/highest_crl_number.xml`, ...files].sort();
+    check(JSON.stringify(all) === JSON.stringify(allowed), `the app's storage holds what it held before and the island proof, and nothing else: ${JSON.stringify(all)}`);
+    const prefs = emulator.shell(`cat ${KEPT_PREFS}`);
+    const names = [...prefs.matchAll(/name="([^"]+)"/g)].map((m) => m[1]!);
+    check(names.every((n) => KEPT_NAMES.has(n)) && prefs.includes(`>${o.shortId}<`) && prefs.includes(`>${o.account.slice(1)}<`), `it holds the short ID, the account, the island proof's other public values and the permit to choose a face only: ${names.join(",")}`);
+    check(![PIN, NAME, ...backend.certificates.map((c) => c.slice(0, 16))].some((x) => prefs.includes(x)), "it holds no PIN, no name and nothing of the certificate");
+  }
+
+  // The card: its page, in the browser.
+  emulator.tap(find((n) => n.id === "home-card", "the card of the home screen"));
+  await sleep(2_000);
+  check(onTop().includes(`dat=http://${SITE}/p/${o.shortId}`), "the home screen: the card opens its page in the browser");
+  await backHome();
+
+  // 分享到 Threads: Threads's composer (its web intent, outside the app: the emulator has no Threads) with the sentence and, on the line
+  // under it, the card's address with its preview's version; no count (spec/counts.md).
+  press(app("home.share"));
+  await sleep(2_000);
+  check(onTop().includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(o.shared)}`), "the home screen: 分享到 Threads opens Threads's composer with the text filled in");
+  await backHome();
+
+  // The share symbol beside it: the system's share sheet, with the same text (Android 10 shows the text it is given at its top).
+  emulator.tap(find((n) => n.description === say("app_done.share_other"), "the share symbol"));
+  const sheet = await waitText(o.shared, "the share sheet with the sentence and the card's address", 20_000);
+  check(/act=android\.intent\.action\.CHOOSER/.test(emulator.shell("dumpsys activity activities")), "the home screen: the share symbol opens the system's share sheet");
+  check(sheet.text === o.shared && textsOf(visible()).filter((t) => t.includes(SITE)).length === 1, "the home screen: what is shared is the sentence with the card's ordinal and its Threads account, and the card's address with its preview's version");
+  emulator.shell("input keyevent KEYCODE_BACK");
+  await backHome();
+
+  // 放到 Threads 個人檔案上: step 6 for the account kept, out of the count; 完成 leads back here.
+  {
+    press(app("home.hang"));
+    await waitText(OPEN, "step 6 from the home screen", 10_000);
+    const s = wholeScreen();
+    shows(s, "step 6 from the home screen,", wholeHang(o.account));
+    check(!anyStep(s) && ![say("common.next"), say("common.back"), app("settings.open")].some((x) => s.includes(x)), "step 6 from the home screen: no step, no 下一步, 上一步 or 設定");
+    press(say("common.done"));
+    await atHome("the home screen, after 完成", 10_000);
+  }
+  emulator.shell("input keyevent KEYCODE_BACK");
+  await sleep(1_500);
+  check(!new RegExp(`mResumedActivity.*${APP.replaceAll(".", "\\.")}/`).test(onTop()), "the home screen: the system's back leaves the app");
+
+  // Opened again, with no network at all: the card, and nothing asked that carries the short ID.
+  const before = cardRequests();
+  emulator.adb("reverse", "--remove", `tcp:${DEVICE_PORT}`);
+  try {
+    emulator.shell(`am force-stop ${APP}`);
+    emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+    await atHome("the app opened again without a network", 20_000);
+    check(told.test(find((n) => n.id === "home-card", "the card, offline").description), "the app opened again without a network shows the island proof kept");
+    await homeSaysDone(undefined, "the app opened again");
+    await sleep(2_000);
+  } finally {
+    emulator.adb("reverse", `tcp:${DEVICE_PORT}`, `tcp:${o.port}`);
+  }
+  emulator.shell(`am force-stop ${APP}`);
+  emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await atHome("the app opened again", 20_000);
+  await sleep(2_000);
+  check(cardRequests() === before, `opening the app asks nothing of the card: ${cardRequests() - before} requests`);
+}
+
+/** The card's page at the Worker, and the home screen with the island proof, which shares its address. */
+export async function homeAndPage(): Promise<void> {
+  const { shortId, account } = island;
+  const page = await toBackend("GET", `/p/${shortId}`);
+  const html = page.text;
+  check(page.status === 200 && html.includes(account), `the Worker's page of the card, /p/${shortId}, lists ${account}`);
+  // The card's ordinal as its page writes it, on the card (第 N 張): design/copy/proof-page.md section 1.
+  const ordinal = /<p class="card-ordinal">第 ([0-9,]+) 張<\/p>/.exec(html)?.[1] ?? "";
+  check(ordinal !== "", `the card's page writes its ordinal, 第 ${ordinal} 張`);
+  // The address shared carries the version of the card page's preview, as the answer gave it: the page's own.
+  const version = new RegExp(`<meta property="og:image" content="[^"]*/${shortId}/card\\.png\\?v=([0-9a-f]+)">`).exec(html)?.[1];
+  check(version !== undefined, "the card's page has an image of its own, whose version the link shared carries");
+  // The sentence names the account the card declares on Threads, as the card writes it.
+  const text = `${say("done.share_text", { ordinal, platform: THREADS, account })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
+  await homeWithProof({ shortId, account, shared: text, port: server.port });
+}

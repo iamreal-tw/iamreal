@@ -14,7 +14,7 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
 
 /**
- * The test's side of the emulator test (android/test/card-proof.ts): what
+ * The test's side of the emulator test (android/test/tools/server.ts): what
  * the fake build asks it besides what the app asks a server.
  *
  *   GET /__test/issuers   the issuer keys the test made, as

@@ -1,4 +1,4 @@
-// A photo for the feedback form's test (card-proof.ts, "the feedback
+// A photo for the feedback form's test (sections/feedback-forms.ts, "the feedback
 // form"): a large JPEG with a place and a camera in its EXIF, which the
 // app is to make anew without them (ADR-0041, "回饋收什麼"), and what a JPEG
 // says of itself; and a PNG of noise, which takes the app a while to make
