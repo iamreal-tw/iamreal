@@ -467,7 +467,7 @@ test("full-flow: the Android test reads the emulator ANDROID_SERIAL names, the o
   assert.match(readFileSync(join(import.meta.dirname, "..", "..", "android", "test", "emulator.ts"), "utf8"), /ANDROID_SERIAL: serial/);
 });
 
-test("full-flow: the real steps are each app's flow as its README has it, each after what it needs", () => {
+test("full-flow: the real steps are each app's flow as its documents have it, each after what it needs", () => {
   // Android's are run here only with --local-android; without, its result is GitHub's.
   assert.deepEqual(steps("id=A-SIMULATOR", { withAndroid: false }).map((s) => [s.name, s.after]), [["install", undefined], ["ios-setup", "install"], ["ios", "ios-setup"]]);
   const real = steps("id=A-SIMULATOR", { withAndroid: true });
@@ -477,8 +477,8 @@ test("full-flow: the real steps are each app's flow as its README has it, each a
   assert.deepEqual([android.cwd, android.emulator, android.command], ["web", true, ["node", "--experimental-strip-types", "../android/test/flow.ts"]]);
   const ios = real.find((s) => s.name === "ios")!;
   assert.deepEqual([ios.cwd, ios.command], ["web", [...backend("first,refresh,refresh,refresh,switch,first,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", "id=A-SIMULATOR", "-derivedDataPath", "../ios/build"]]);
-  // The two READMEs give the same commands.
-  const readme = (app: string): string => readFileSync(join(import.meta.dirname, "..", "..", app, "README.md"), "utf8");
+  // The two apps' documents give the same commands.
+  const readme = (app: string): string => readFileSync(join(import.meta.dirname, "..", "..", app, app === "ios" ? "docs/build-and-test.md" : "README.md"), "utf8");
   assert.ok(readme("android").includes(" node --experimental-strip-types ../android/test/flow.ts\n"));
   assert.ok(readme("ios").includes("test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- \\\n  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp"));
 });
