@@ -1683,7 +1683,8 @@ export const GO_PATHS: readonly string[] = [
 /**
  * The typescript job: the four packages, what their tests read, the Go
  * programs worker/'s tests build and run, and android/, ios/, device-core/,
- * circuits/ and the workflows, which test/workflows.test.ts reads. That is every
+ * circuits/ and the workflows, which test/workflows.test.ts reads, and
+ * .github/'s README.md and docs/, which test/docs-index.test.ts reads. That is every
  * directory of the repository but docs/, of which the tests read one file.
  */
 export const TYPESCRIPT_PATHS: readonly string[] = [
@@ -1704,6 +1705,8 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   "device-core/**",
   ".github/workflows/**",
   ".github/full-flow/**",
+  ".github/README.md",
+  ".github/docs/**",
   "circuits/**",
 ];
 /**
