@@ -42,7 +42,9 @@
 | `device-core/` | Android、iOS 共用的核心（Rust，ADR-0034）：`spec/` 的實作、憑證和清冊的檢查、算證明 | 兩個 app 在手機上做的檢查和算法是同一份，而且不碰 PIN、網路、NFC、檔案 | Barretenberg（`barretenberg-rs`）、Noir 的 ACVM |
 | `web/`、`android/`、`ios/` | 持卡人裝置上執行的程式 | 憑證、公鑰、簽章、PIN 沒有離開裝置 | `web/`：`protocol/`；`android/`、`ios/`：`device-core/`；都不引用 `worker/`（`web/test/` 的端到端測試可以引用 `worker/test/`、`studio/test/` 的測試工具） |
 
-- 目錄在第一次需要時才建立，建立時附 `README.md`：這個目錄讓人檢查什麼、怎麼單獨執行
+- 目錄在第一次需要時才建立，建立時附 `README.md`
+- 各目錄的 `README.md` 和 `docs/` 只寫三樣：這個目錄讓人檢查什麼、怎麼單獨執行、程式裡讀不出來的事（維護者照著做的步驟、量到的數字、為什麼這樣做）。現在做了什麼，指到程式和測試
+- 教外人自己驗證的說明寫完整，它們是承諾的一部分：`cmd/iamreal-verify/README.md`、`docs/developers.md`、`crl/README.md`
 - Go 的程式是同一個模組，`go.mod` 在根目錄；`verifier/` 和 `prooflog/` 要能不帶後端單獨編譯
 - Rust 的程式是 `device-core/` 一個 cargo workspace，兩個套件：`checks/` 不依賴原生函式庫，要能不帶 Barretenberg 單獨編譯和測試；`prover/` 連結 Barretenberg，對 Kotlin、Swift 開放的 C 函式都在這裡，慣例寫在 `device-core/README.md`
 - Go 的 `verifier/`、`prooflog/`、`crl/`、`cmd/` 是後端以外的第二份實作，每天的獨立驗證用它（ADR-0025、ADR-0030）。Go、TypeScript、Rust（`device-core/`，ADR-0034）的實作互不引用，只共用 `spec/`

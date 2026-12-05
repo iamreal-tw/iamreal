@@ -1,6 +1,6 @@
 ---
 name: iamreal-writing
-description: 寫或改 iamreal 對外的文字時載入：design/copy/、README、商店頁的說明，網站和 app 上給人看的句子。
+description: 寫或改 iamreal 對外的文字時載入：design/copy/、根目錄的 README、商店頁的說明、教外人自己驗證的說明，網站和 app 上給人看的句子。
 ---
 
 # 寫 iamreal 對外的文字
