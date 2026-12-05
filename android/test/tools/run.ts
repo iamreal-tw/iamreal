@@ -6,7 +6,7 @@ import { Emulator, sleep } from "../emulator.ts";
 import { PARTS, type SectionName, plan } from "../parts.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const android = join(here, "..");
+export const android = join(here, "..", ".."); // this file is in android/test/tools/
 export const repo = join(android, "..");
 /** The part of the flow this run is (parts.ts), and what it does. */
 export const PART = Number(process.argv[2]);
