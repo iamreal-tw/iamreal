@@ -49,7 +49,7 @@
 
 證明紀錄每天公布一次（ADR-0027「每天換日時」；`spec/record.md`「What is published when」）：台灣的日期換了之後，物件的 alarm 第一次響的時候。現在做的事在 [`src/proof-log.ts`](../src/proof-log.ts)、[`src/card-table.ts`](../src/card-table.ts)、[`src/views.ts`](../src/views.ts)、[`src/proof-log-files.ts`](../src/proof-log-files.ts)，測試在 [`test/publication.test.ts`](../test/publication.test.ts)、[`test/publication-verify.test.ts`](../test/publication-verify.test.ts)、[`test/declaration-summary.test.ts`](../test/declaration-summary.test.ts)。
 
-- **宣告總覽和公布分開，寫不成不擋那一行**（專案擁有者在 [#665](https://github.com/iamreal-tw/iamreal/issues/665) 定的）：最後一檔、卡片狀態檔、指紋檔那一行照常公布，宣告總覽在那一行之後另外寫。
+- **宣告總覽和公布分開，寫不成不擋那一行**（維護者在 [#665](https://github.com/iamreal-tw/iamreal/issues/665) 定的）：最後一檔、卡片狀態檔、指紋檔那一行照常公布，宣告總覽在那一行之後另外寫。
 - **有日期的宣告總覽留 7 個日期**，是程式刪的，不是儲存桶的生命週期規則（卡片狀態檔用的那種）：生命週期規則照物件建立的時間刪，公布停了 7 天以上時會連 `latest.jsonl` 一起刪掉。
 - **同一刻。** 日期、筆數、指紋和卡片狀態表的複本，是在同一段不等任何東西的程式裡取的（`#publicationMoment`，中間沒有 `await`）。複本是用 SQLite 把卡片狀態表整張複製成另一張表 `cards_copy`，資料不經過 JavaScript。之後的讀和寫都可以等：最後一檔用 `seq` 不超過那一刻筆數的紀錄組成（紀錄只往後加，那些不會變，所以不需要複本），卡片狀態檔只從複本讀。所以卡片狀態檔就是那一行 `count` 筆之後的狀態，這是它的格式要的。
 - **那一行最後寫，前面有一步沒成就不寫。** 指紋檔的一行涵蓋的每一筆紀錄，在那一行出現時都下載得到。
@@ -102,6 +102,7 @@
   - 卡片狀態檔 `card-state/2026-11-21.jsonl` 在（當時證明紀錄的檔在改名之前的目錄，[#277](https://github.com/iamreal-tw/iamreal/issues/277) 改成 `proof-log/`），0 位元組（`Last-Modified` 16:00:02 UTC）。兩個物件都是 `Cache-Control: public, max-age=60`、`Content-Type: application/x-ndjson`。
   - `main`（`ea18b94`）建出來的 `iamreal-verify` 讀測試的證明紀錄（`-data https://test-data.iamreal.tw/`，旗標和輸出的字是改名之前的，#277 之後旗標是 `-proof-log test`）：紀錄檔合格、`records: 0`、`fingerprints.jsonl` 1 行而且每一行的指紋都對、`card-state/2026-11-21.jsonl` 0 張相同、0 張跳過，結束碼 0。
   - **那時測試的證明紀錄是 0 筆，所以看到的只有空的證明紀錄的公布。** 還沒在 Cloudflare 上看過的：最後一檔和它的雜湊清單（0 筆時沒有這兩個物件，第一檔 `0000000000000000.jsonl` 是 `404`）、有內容的卡片狀態檔、指紋檔第二行之後的條件式寫入（第一次是「讀的時候沒有、現在也還沒有」那一種）。測試的證明紀錄有紀錄之後的下一個台灣午夜要再看一次。
+  - 清空之後，2026-11-22 公布了維護者用真卡片過卡的那一筆，獨立驗證通過（[#71](https://github.com/iamreal-tw/iamreal/issues/71)）。
 
 **整條路的比對**（[#70](https://github.com/iamreal-tw/iamreal/issues/70) 的驗收條件），兩個測試，都要有 `go`：
 

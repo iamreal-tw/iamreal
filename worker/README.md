@@ -26,7 +26,7 @@ pnpm typecheck   # 型別檢查
 
 ## 題目、卡片現況、設定
 
-記錄證明紀錄和 Durable Object 的名稱為什麼要對得上、兩個版本號，以及定時的工作失敗後多久再試和理由。見 [`docs/challenge-card-state-settings.md`](docs/challenge-card-state-settings.md)。
+記錄證明紀錄和 Durable Object 的名稱為什麼要對得上、兩個版本號、拿掉了哪幾張表，以及定時的工作失敗後多久再試和理由。見 [`docs/challenge-card-state-settings.md`](docs/challenge-card-state-settings.md)。
 
 ## 送出一筆
 
