@@ -804,14 +804,15 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const worker = server.getWorker<{ DATA: Bucket; CONNECTION_LOG: Bucket }>();
   /**
    * The Worker's bindings, its `scheduled` and its objects are reached through miniflare's proxy, on kept-alive connections
-   * from miniflare's pool, which closes one that was idle for a second, by a timer. Every call from a test to them starts
-   * here, after `loopTurn`: the timer has then run, however long the test held the event loop (issue #1088).
+   * from miniflare's pool, which closes one that was idle for a second, by a timer. Every call from a test on `worker`
+   * starts here, after `loopTurn`: the timer has then run, however long the test held the event loop (issue #1088). The
+   * other requests on that pool, `alongside` and `untilWriteWaits`, and `restart`, wait for the turn themselves.
    */
   const viaProxy = async (): Promise<typeof worker> => {
     await loopTurn();
     return worker;
   };
-  const bindings = async (): Promise<{ DATA: Bucket; CONNECTION_LOG: Bucket }> => (await viaProxy()).getEnv();
+  const bindings = async () => (await viaProxy()).getEnv();
   const evict = async (name: string): Promise<void> => {
     await (await viaProxy()).evictDurableObject("PROOF_LOG" as never, { name });
   };
@@ -1061,6 +1062,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       return (await res.json()) as NewestCrls;
     },
     async restart() {
+      await loopTurn();
       await server.update((current) => ({ ...current }));
     },
     clearedProofLog: (name) => ({
