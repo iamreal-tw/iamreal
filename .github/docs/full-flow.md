@@ -1,6 +1,6 @@
 ## 上傳的提交要有 `full-flow`（#837）
 
-兩個 app 的完整過卡流程合併之後都在 `main` 上跑：Android 的測試在 GitHub 上跑（上一節），iOS 的測試（`CardProofTests`）在維護者的電腦上跑。電腦把同一個提交的兩個結果合起來，寫成那個提交的 commit status `full-flow`（[`full-flow/README.md`](../full-flow/README.md)：腳本、怎麼安裝和停用、怎麼看結果）。四個上傳的工作流程在建置之前跑 [`workflows/full-flow-commit.sh`](../workflows/full-flow-commit.sh)，檢查要上傳的提交：
+兩個 app 的完整過卡流程合併之後都在 `main` 上跑：Android 的測試在 GitHub 上跑（[Android 的完整過卡流程](android-flow.md)），iOS 的測試（`CardProofTests`）在維護者的電腦上跑。電腦把同一個提交的兩個結果合起來，寫成那個提交的 commit status `full-flow`（[`full-flow/README.md`](../full-flow/README.md)：腳本、怎麼安裝和停用、怎麼看結果）。四個上傳的工作流程在建置之前跑 [`workflows/full-flow-commit.sh`](../workflows/full-flow-commit.sh)，檢查要上傳的提交：
 
 - **測試 app**（`upload-android-test.yml`、`upload-ios-test.yml`）：第一個工作 `full-flow` 檢查這次執行的提交（`GITHUB_SHA`，觸發時 `main` 最新的提交，也就是 `build` 取出的那一個）；`build` 等它通過才跑
 - **正式 app**（`upload-android.yml`、`upload-ios.yml`）：`tested` 的 `tested-commit.sh` 通過之後，下一步檢查它交出來的那個提交

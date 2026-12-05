@@ -1,6 +1,6 @@
 ## 使用統計
 
-過卡的頁面把「走到哪一步、為什麼停下來」回報給後端（ADR-0032、ADR-0039；[#54](https://github.com/iamreal-tw/iamreal/issues/54)）。程式在 `src/counts.ts`，表在 [`spec/counts.md`](../../spec/counts.md)（`protocol/src/counts.ts`），後端怎麼收在 `worker/README.md`「使用統計」。
+過卡的頁面把「走到哪一步、為什麼停下來」回報給後端（ADR-0032、ADR-0039；[#54](https://github.com/iamreal-tw/iamreal/issues/54)）。程式在 `src/counts.ts`，表在 [`spec/counts.md`](../../spec/counts.md)（`protocol/src/counts.ts`），後端怎麼收在 [使用統計](../../worker/docs/counts.md#使用統計)。
 
 - **送什麼**：一件事一個請求（`POST /api/v1/counts`）。頁面打開（`open`）、按了讀取卡片（`read`）、兩張清單的每一項完成、輸入了 PIN、卡片簽了場合字串、查到現況、選好清單、確認、完成，各一筆 `step`，同一次過卡每一步只送一次。流程停下來是 `stop`；可以在同一步再試的（視窗被擋、清單不能送、帳號格式不對、送出暫時失敗）是 `retry`，其中視窗被擋、帳號格式不對、要更換的那一列空著是畫面自己擋下的（`src/ui/app.ts`），也照送；按「再試一次」重送紀錄是 `action` 的 `resubmit`。完成之後，第 7 步按「複製連結」是 `done_copy_link`，第 6 步按「分享到 Threads」是 `done_share_threads`，按一次送一筆：量的是按了，不是真的貼上或發文（後端不讀 Threads，ADR-0003）；這兩筆是完成之後這一頁唯一會送的使用統計，不帶短編號。接著打開的島民證明頁是訪客的頁面，和其他訪客的頁面一樣傳送自己的使用統計（`worker/site/count.js`），不帶嘗試編號和過卡裝置編號。持卡人自己離開（上一步、回到開頭、關掉分頁）不送
 - **每一筆帶的**：`client`（`web`）、過卡裝置編號、嘗試編號、瀏覽器和作業系統的類別，和下面的版本、讀卡機名稱。沒有時刻、帳號、匿名編號、卡片上的任何內容。停下來的原因只有照種類選的代碼（`reasonOf`）：讀卡元件回的錯誤碼、瀏覽器的例外訊息、檔案路徑、日期、請求編號都不看、不送
