@@ -1,12 +1,12 @@
-// The card proof flow in its parts (#1034): which section of card-proof.ts
-// is in which part, and what came of all the parts together. Nothing runs
-// here. flow.ts, next to this file, runs a part or all of them; on GitHub
+// The card proof flow in its parts (#1034): which section (sections/, a file
+// each, which card-proof.ts runs) is in which part, and what came of all the
+// parts together. Nothing runs here. flow.ts, next to this file, runs a part or all of them; on GitHub
 // each part has a runner of its own, at the same time as the others
 // (.github/workflows/android-flow.yml).
 //
 // Every section is in exactly one part, and a part starts with a card and a
 // phone that have nothing. Where its sections begin with an island proof,
-// the part first gets one of its own (card-proof.ts, ownProof).
+// the part first gets one of its own (tools/island.ts, ownProof).
 // worker/test/android-flow.test.ts checks this table, and that the workflow
 // has as many parts as it.
 //
@@ -132,7 +132,7 @@ export interface Done {
  * The app's own time, from the submission's answer to its last request for the card; what the server and the drawing take is in none of
  * it. What else the machine does can only add to it, so the shortest of the card proofs tells the app's: an app that waits longer each
  * time does in the shortest too. Of those that ask for the image: the others have `card-page` only, and would be the shortest of an app
- * that is late with the image. The first, where a wait of the first time only would be, has a limit of its own (card-proof.ts, FIRST_MS).
+ * that is late with the image. The first, where a wait of the first time only would be, has a limit of its own (tools/server.ts, FIRST_MS).
  */
 const APP_MS = 500;
 

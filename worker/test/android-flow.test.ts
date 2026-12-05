@@ -131,7 +131,7 @@ test("a pull request that changes a file of design/ the app carries, or the flow
   const unitTests = /^tasks\.withType<Test>[\s\S]*?^\}/m.exec(gradle)![0];
   assert.deepEqual([...new Set(copyNamed(gradle.replace(unitTests, "")))].sort(), [...ANDROID_FLOW_COPY]);
   // The test and the back end.
-  const android = readdirSync(join(REPO, "android", "test")).filter((f) => f.endsWith(".ts")).map((f) => `android/test/${f}`);
+  const android = readdirSync(join(REPO, "android", "test"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts")).map((f) => `android/test/${f}`);
   const named = (files: string[]): string[] => [...new Set(files.flatMap((f) => copyNamed(readFileSync(join(REPO, f), "utf8"))))].sort();
   assert.deepEqual(named(android), [...ANDROID_FLOW_COPY]);
   assert.deepEqual(named(backendFiles()), []);

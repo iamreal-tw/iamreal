@@ -1,0 +1,102 @@
+// The section stoppedTakingCardProofs of the card proof flow (../parts.ts; ../card-proof.ts runs it).
+import { toBackend } from "../tools/backend.ts";
+import { say } from "../tools/copy.ts";
+import { bringBack } from "../tools/phone.ts";
+import { APP, check, emulator } from "../tools/run.ts";
+import { field, press, shot, shows, textsOf, toTop, visible, waitText, wholeScreen } from "../tools/screen.ts";
+import { designShot } from "../tools/screenshots.ts";
+import { away, pinsHanded, server, turnAway, waitingTaps } from "../tools/server.ts";
+import { CONFIRM, HOME_GET, HOME_TITLE, SIGN, getToSign, pinAndTap, pressSign, signButton, typePin } from "../tools/steps.ts";
+
+// 7. Card proofs stopped ---------------------------------------------------------------
+// (A section of parts.ts, before any record.)
+
+/** The maintainer stops taking card proofs, or takes them again: the back end's setting (app-backend.ts, PUT /__app-test/paused). */
+async function setPaused(paused: boolean): Promise<void> {
+  const res = await toBackend("PUT", "/__app-test/paused", String(paused));
+  if (res.status !== 204) throw new Error(`stopping or taking card proofs: HTTP ${res.status}`);
+}
+
+/** The home screen as it is while card proofs are stopped: its sentence in place of its button (design/copy/card-proof.md, step 1). */
+async function stepOneStopped(where: string): Promise<void> {
+  await waitText(say("before.paused"), `${where}: the home screen's sentence for card proofs stopped`, 20_000);
+  const s = wholeScreen();
+  shows(s, `${where}, the home screen,`, [HOME_TITLE, say("before.paused"), say("before.why_physical")]);
+  check(!s.includes(HOME_GET), `${where}: the home screen has no 取得我的島民證明`);
+  // The button comes back near the top, which the whole screen was read past.
+  toTop();
+}
+
+/** The confirmation stopped at `item` with the server's paused: its sentence and request ID, and only 回到開頭; then back to the home screen, which says so. */
+async function stepFiveStopped(item: string, where: string): Promise<void> {
+  await waitText(say("stops.paused"), `${where}: stops.paused`, 120_000);
+  const s = wholeScreen();
+  shows(s, `${where}, step 5,`, [CONFIRM, item, say("common.halted"), say("stops.paused"), say("accounts.restart")]);
+  // Stopped at that item: 停在這裡 after its label, the sentence after it.
+  const halted = s.indexOf(say("common.halted"));
+  check(halted > 0 && s[halted - 1] === item && s[halted + 1] === say("stops.paused"), `${where}: stopped at "${item}" with stops.paused (${JSON.stringify(s.slice(Math.max(0, halted - 1), halted + 2))})`);
+  check(s.some((t) => new RegExp(`^${say("stops.request_id", { request_id: "[0-9A-Za-z-]+" })}$`).test(t)), `${where}: the request ID under the sentence`);
+  for (const a of [say("progress.retry"), say("app_read.tap_again"), say("app_read.pin_again"), say("common.cancel"), say("stops.submit_failed"), say("stops.report")]) check(!s.includes(a), `${where}: step 5 does not offer or say "${a}"`);
+  shot(`paused-5-${where.replaceAll(" ", "-")}`);
+  press(say("accounts.restart"));
+  await stepOneStopped(`${where}, 回到開頭`);
+}
+
+export async function stoppedTakingCardProofs(): Promise<void> {
+  console.log("\ncard proofs stopped by the maintainer, and taken again");
+  // The app opened while card proofs are stopped.
+  await setPaused(true);
+  emulator.shell(`am force-stop ${APP}`);
+  emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await stepOneStopped("opened while card proofs are stopped");
+  shot("paused-1-before");
+  await designShot("card-proof-app-1-paused-phone.png");
+
+  // Taken again while the app was away: the home screen asks again as it comes back.
+  await setPaused(false);
+  bringBack();
+  await waitText(HOME_GET, "the home screen's 取得我的島民證明, card proofs taken again", 20_000);
+  check(!textsOf(visible()).includes(say("before.paused")), "card proofs taken again: the home screen no longer says they are stopped");
+
+  // Stopped after the PIN was typed: challenges answers paused. The challenge the start asks for (#553) is turned away, so
+  // that the tap asks for its own first; it is in hand before the panel opens, so no card is asked for and no PIN is
+  // handed over. The card proof is over on 感應卡片.
+  away("POST /api/v1/challenges", 503, "busy");
+  await waitText(HOME_GET, "the home screen's 取得我的島民證明", 20_000);
+  await getToSign();
+  check((turnAway.get("POST /api/v1/challenges") ?? []).length === 0, "a challenge was asked for by the signing (the start's), and was turned away");
+  await setPaused(true);
+  {
+    const handed = pinsHanded;
+    typePin();
+    pressSign();
+    await waitText(say("stops.paused"), "challenges paused: stops.paused", 60_000);
+    const s = wholeScreen();
+    shows(s, "challenges paused, 用自然人憑證簽署,", [SIGN, say("stops.paused"), say("accounts.restart")]);
+    check(s.some((t) => new RegExp(`^${say("stops.request_id", { request_id: "[0-9A-Za-z-]+" })}$`).test(t)), "challenges paused: the request ID under the sentence");
+    for (const a of [say("progress.retry"), say("app_read.pin_again"), say("app_read.tap_again"), say("common.back"), say("stops.report")]) check(!s.includes(a), `challenges paused: the signing does not offer or say "${a}"`);
+    check(pinsHanded === handed && waitingTaps.length === 0 && !visible().some(signButton), "challenges paused: no card was asked for, no PIN handed over, and no button for a tap");
+    shot("paused-3-challenges");
+    // The app opened again: the home screen says so.
+    emulator.shell(`am force-stop ${APP}`);
+    emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+    await stepOneStopped("challenges paused, the app opened again");
+  }
+
+  // Stopped once the card signed: records answers paused, after the confirmation and the proof.
+  await setPaused(false);
+  bringBack();
+  await waitText(HOME_GET, "the home screen's 取得我的島民證明", 20_000);
+  await getToSign();
+  await pinAndTap();
+  await waitText(say("app_sign.confirm_title"), "the confirmation", 120_000);
+  await setPaused(true);
+  emulator.tap(field("declare"));
+  await stepFiveStopped(say("progress.submit"), "records paused");
+
+  // Taken again: the card proof after it goes through.
+  await setPaused(false);
+  bringBack();
+  await waitText(HOME_GET, "the home screen's 取得我的島民證明, card proofs taken again", 20_000);
+  server.taps = 0;
+}
