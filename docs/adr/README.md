@@ -98,7 +98,7 @@
 
 施工時碰到這些，停下來問，不要自己定。
 
-- 每天的排程沒有跑時怎麼發現（ADR-0025、ADR-0027）：[#1107](https://github.com/iamreal-tw/iamreal/issues/1107)
+- 排程沒有跑時怎麼發現（ADR-0025、ADR-0027）：[#1107](https://github.com/iamreal-tw/iamreal/issues/1107)
 - 頁面的資料撐不住時搬到 KV 還是 D1（ADR-0026）：[#1108](https://github.com/iamreal-tw/iamreal/issues/1108)
 - 正式的證明紀錄開張當天，測試的證明紀錄怎麼處理（ADR-0028）：[#1109](https://github.com/iamreal-tw/iamreal/issues/1109)
 - 其他服務的場合怎麼設計（ADR-0007、ADR-0013）：[#1110](https://github.com/iamreal-tw/iamreal/issues/1110)
