@@ -73,7 +73,11 @@ test("Android and iPhone visitors get both store links and the name to look for;
     assert.ok(page.includes(hint!.replace("<名稱>", name!)));
     assert.ok(!page.includes(webEntry));
   }
-  for (const ua of ["Mozilla/5.0 (Macintosh; Intel Mac OS X)", "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)"]) {
+  for (const ua of [
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X)",
+    "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)",
+    "Mozilla/5.0 (iPod touch; CPU iPhone OS 15_7 like Mac OS X)",
+  ]) {
     const page = await (await worker.fetch(`/faces/${FACE}`, { headers: { "User-Agent": ua } })).text();
     assert.ok(page.includes(webEntry));
     assert.ok(!page.includes(GOOGLE_PLAY) && !page.includes(APP_STORE));

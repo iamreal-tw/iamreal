@@ -306,7 +306,8 @@ async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAg
   const now = await parts.faces.now().catch((e: unknown) => { throw new Internal("faces", e); });
   const face = now.faces.find((item) => item.code === code);
   if (face === undefined) return page(site, 404, notFoundPage());
-  const showStores = /\b(?:Android|iPhone)\b/.test(userAgent);
+  // An iPod can mention "iPhone OS" without being an iPhone.
+  const showStores = /\b(?:Android\b|iPhone\b(?! OS\b))/.test(userAgent);
   const answer = page(site, 200, facePage(face, now.faces, showStores), { page: "face" });
   if (face.unlistedAt !== null) return answer;
   // A shared cache must not serve one device another device's links.
