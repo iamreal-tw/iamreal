@@ -68,7 +68,7 @@ on:
       - design/motion/**
       - design/tokens.json
       - design/screens/proof-og-image.png
-      - docs/api/card-proof.md
+      - docs/api/card-proof/**
       - web/circuits/**
       - verifier/vk/**
       - web/scripts/fetch-crs.mjs
@@ -86,7 +86,7 @@ on:
       - design/motion/**
       - design/tokens.json
       - design/screens/proof-og-image.png
-      - docs/api/card-proof.md
+      - docs/api/card-proof/**
       - web/circuits/**
       - verifier/vk/**
       - web/scripts/fetch-crs.mjs
