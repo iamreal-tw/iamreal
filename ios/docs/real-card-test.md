@@ -1,6 +1,6 @@
 ## 用真卡片測試
 
-agent 不碰卡片；這一節由維護者用自己的卡片和 iPhone 照著做，結果記在 PR（[#174](https://github.com/iamreal-tw/iamreal/issues/174)）。用「怎麼用線裝到手機」裝開發用 build：它連測試網站、簽測試的證明紀錄的場合字串，可以重複過卡。
+agent 不碰卡片；這一節由維護者用自己的卡片和 iPhone 照著做，結果記在 PR（[#174](https://github.com/iamreal-tw/iamreal/issues/174)）。用[怎麼用線裝到手機](install-by-cable.md)裝開發用 build：它連測試網站、簽測試的證明紀錄的場合字串，可以重複過卡。
 
 記下來的：iPhone 的機型和 iOS 版本、卡片是第幾代、每一項照預期或不照預期（不照預期時，畫面上的代碼和停在哪一項）。PIN 不寫下來；截圖裡有姓名的不附。
 

@@ -11,7 +11,7 @@ Android 有三種 app（ADR-0040），識別碼不同，三個可以同時裝在
 | 打開它的 app 網域（[app 網域](app-domain.md)） | 上線前：`test-app.iamreal.tw` | `test-app.iamreal.tw`，上線後也是 | 沒有 |
 | 簽的場合字串 | 上線前：`iamreal-test:public:0` | `iamreal-test:public:0`，上線後也是 | `iamreal-test:public:0`，上線後也是 |
 | 「到 Google Play 更新」開的頁 | `tw.iamreal.app` 的商店頁 | `tw.iamreal.app.test` 的商店頁：從內部測試裝的人在那一頁更新 | 沒有這個按鈕（不在 Google Play 上，和 iOS 的開發用 build 相同），句子照舊 |
-| 怎麼裝 | Google Play 的內部測試（維護者手動觸發 [`upload-android.yml`](../../.github/workflows/upload-android.yml)；「上傳到 Google Play」） | Google Play 的內部測試（維護者手動觸發 [`upload-android-test.yml`](../../.github/workflows/upload-android-test.yml)） | 用線裝（[怎麼用線裝到手機](install-by-cable.md)） |
+| 怎麼裝 | Google Play 的內部測試（維護者手動觸發 [`upload-android.yml`](../../.github/workflows/upload-android.yml)；[上傳到 Google Play](upload-to-google-play.md)） | Google Play 的內部測試（維護者手動觸發 [`upload-android-test.yml`](../../.github/workflows/upload-android-test.yml)） | 用線裝（[怎麼用線裝到手機](install-by-cable.md)） |
 | 顯示的版本 | 上傳時給：台灣的日期（`2026.11.5`，同一天相同） | 同左 | `dev` |
 | build 號碼（`versionCode`） | 上傳工作流程的執行編號，不到 1,000,000 | 它自己的上傳工作流程的執行編號加 1,000,000，1,000,000 以上、不到 2,000,000 | 固定 2,000,000 |
 
