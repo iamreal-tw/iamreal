@@ -189,11 +189,18 @@ async function turnSwitch(asked: Asked, turn: Turn): Promise<Response> {
   if (form === null) return notForm(asked, back);
   const reason = form.get("reason") ?? "";
   if (!isReason(reason)) return problem(asked, 400, reason.trim() === "" ? "要寫理由。" : `理由最多 ${REASON_MOST} 字。`, back);
-  const pauseReason = turn === "pause" ? (form.get("pause_reason") ?? "maintenance") : "maintenance";
+  const pauseReason = turn === "resume" ? "maintenance" : (form.get("pause_reason") ?? (turn === "pause" ? "maintenance" : null));
   if (!isPauseReason(pauseReason)) return problem(asked, 400, "選一種停止原因。", back);
   const turned = await cardProofsSwitchOf(env).turn(turn, reason, pauseReason);
   if (turned === "not_written") return problem(asked, 503, "公開檔寫不進去，開關沒有改。請再試一次。", back);
-  if (turned === "unchanged") return problem(asked, 409, turn === "pause" ? "管理後台的開關已經是停止。" : "管理後台的開關已經是照常收過卡。", back);
+  if (turned === "unchanged") {
+    const message = {
+      pause: "管理後台的開關已經是停止。",
+      resume: "管理後台的開關已經是照常收過卡。",
+      change_reason: "停止原因未變更。請確認管理後台的開關狀態。",
+    }[turn];
+    return problem(asked, 409, message, back);
+  }
   return seeOther(back);
 }
 
@@ -461,6 +468,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   },
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
+  "POST /admin/card-proofs/change-reason": (asked) => turnSwitch(asked, "change_reason"),
   "GET /admin/faces": async (asked) => page(200, facesPage(await frameOf(asked), await facesOf(asked.env).now())),
   "GET /admin/faces/{code}/picture": async (asked) => {
     const copy = await pageCopyOfFace(asked);

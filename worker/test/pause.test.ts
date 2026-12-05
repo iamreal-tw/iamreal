@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
+import { block, wantLines } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { START, cardState, day, freshProofLog, mustSubmit, newCard, publishG3, sub, submit } from "./records.ts";
 
@@ -136,14 +137,18 @@ describe("the admin's switch (ADR-0041, #615)", () => {
   /** A JWT of a maintainer, or of the AI's service token, made at START: valid for a month, while the tests' clock is in it. */
   const jwtOf = (who: "maintainer" | "ai"): Promise<string> => accessJwt(key, who === "maintainer" ? maintainerClaims(START) : serviceTokenClaims(START));
 
-  /** Turns the admin's switch as its page's form does, by `who`; returns the answer's status. */
-  async function turn(action: "pause" | "resume", reason: string, who: "maintainer" | "ai" = "maintainer", pauseReason?: string): Promise<number> {
-    const res = await worker.fetch(`${ADMIN_ORIGIN}/admin/card-proofs/${action}`, {
+  /** Turns the admin's switch as its page's form does, by `who`. */
+  async function turnResponse(action: "pause" | "resume" | "change-reason", reason: string, who: "maintainer" | "ai" = "maintainer", pauseReason?: string): Promise<Response> {
+    return worker.fetch(`${ADMIN_ORIGIN}/admin/card-proofs/${action}`, {
       method: "POST",
       redirect: "manual",
       headers: { "Cf-Access-Jwt-Assertion": await jwtOf(who), "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN },
       body: new URLSearchParams({ reason, ...(pauseReason === undefined ? {} : { pause_reason: pauseReason }) }).toString(),
     });
+  }
+
+  async function turn(...args: Parameters<typeof turnResponse>): Promise<number> {
+    const res = await turnResponse(...args);
     await res.arrayBuffer();
     return res.status;
   }
@@ -276,6 +281,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.match(page, /現在照常收過卡/);
     assert.match(page, /管理後台的開關<\/th><td><span class="state">照常<\/span>/);
     assert.match(page, /action="\/admin\/card-proofs\/pause"/);
+    assert.doesNotMatch(page, /action="\/admin\/card-proofs\/change-reason"/);
     assert.match(page, /name="pause_reason"/);
     assert.match(page, /value="proof_untrusted"/);
     assert.match(page, /資料網域的 <code>card-proof-pauses\.jsonl<\/code>/);
@@ -284,11 +290,17 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     page = await read();
     assert.match(page, /現在停止收過卡/);
     assert.match(page, /設定值無效/);
+    assert.doesNotMatch(page, /action="\/admin\/card-proofs\/change-reason"/);
     await pause("false");
     assert.equal(await turn("pause", "停。"), 303);
     page = await read();
     assert.match(page, /現在停止收過卡/);
     assert.match(page, /action="\/admin\/card-proofs\/resume"/);
+    assert.match(page, /管理後台的開關<\/th><td><span class="state state-new">停止<\/span> 平常的停止/);
+    assert.match(page, /action="\/admin\/card-proofs\/change-reason"/);
+    assert.match(page, /<option value="maintenance" selected>/);
+    wantLines(page, block("admin.md", "更改停止原因"));
+    wantLines(page, block("admin.md", "公開檔"));
     await pause("true");
     assert.match(await read(), /設定值也是停止/);
     await pause("false");
@@ -314,6 +326,71 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.equal(await turn("pause", "停。"), 303);
     await pause("proof_untrusted");
     assert.equal((await config()).pause_reason, "proof_untrusted");
+  });
+
+  test("changing the admin's pause reason keeps challenges and records paused and logs the transition", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    const root = await publishG3(worker);
+    const waiting = await sub(worker, newCard(), root, "threads:alice");
+    await pause("false");
+    assert.equal(await turn("pause", "先停下來查。"), 303);
+
+    assert.equal((await config()).pause_reason, "maintenance");
+    const maintenance = { status: 503, body: { error: "paused" } };
+    assert.deepEqual(await challenge(), maintenance);
+    assert.deepEqual(await submit(worker, waiting), maintenance);
+
+    await worker.setClock(new Date(START.getTime() + 5 * 60_000));
+    assert.equal(await turn("change-reason", "查出證明使用的技術有問題。", "maintainer", "proof_untrusted"), 303);
+    const changed = await config();
+    assert.equal(changed.paused, true);
+    assert.equal(changed.pause_reason, "proof_untrusted");
+    const incident = { status: 503, body: { error: "paused", pause_reason: "proof_untrusted" } };
+    assert.deepEqual(await challenge(), incident);
+    assert.deepEqual(await submit(worker, waiting), incident);
+    assert.deepEqual(await lines(), [
+      { time: "2026-11-20T04:00:00Z", action: "pause", reason: "先停下來查。" },
+      { time: "2026-11-20T04:05:00Z", action: "change_reason", reason: "查出證明使用的技術有問題。", by: "maintainer", from: "maintenance", to: "proof_untrusted" },
+    ]);
+
+    await worker.restart();
+    await worker.setClock(new Date(START.getTime() + 5 * 60_000));
+    await worker.setAccessCerts(certsOf(key));
+    assert.equal((await config()).pause_reason, "proof_untrusted");
+    await pause("proof_untrusted");
+    assert.equal(await turn("change-reason", "後台改回平常的停止。", "maintainer", "maintenance"), 303);
+    assert.equal((await config()).pause_reason, "proof_untrusted", "the setting still takes precedence");
+    await pause("false");
+    assert.equal((await config()).pause_reason, "maintenance");
+    assert.deepEqual(await challenge(), maintenance);
+    assert.deepEqual(await submit(worker, waiting), maintenance);
+  });
+
+  test("a reason change must apply to the admin's stopped switch and have a public line", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    await pause("true");
+    assert.equal(await turn("change-reason", "只有設定值停止。", "maintainer", "proof_untrusted"), 409);
+    assert.deepEqual(await lines(), []);
+
+    await pause("false");
+    assert.equal(await turn("pause", "先停。"), 303);
+    const unchanged = await turnResponse("change-reason", "沒換原因。", "maintainer", "maintenance");
+    assert.equal(unchanged.status, 409);
+    wantLines(await unchanged.text(), block("admin.md", "停止原因未變更"));
+    assert.equal(await turn("change-reason", "沒填停止原因。"), 400);
+    assert.equal(await turn("change-reason", "原因不認得。", "maintainer", "future"), 400);
+    assert.equal(await turn("change-reason", "", "maintainer", "proof_untrusted"), 400);
+    try {
+      await worker.failCardProofsSwitchWrites("before");
+      assert.equal(await turn("change-reason", "寫不進去。", "maintainer", "proof_untrusted"), 503);
+      assert.equal((await config()).pause_reason, "maintenance");
+      assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });
+      assert.deepEqual((await lines()).map((line) => line.action), ["pause"]);
+    } finally {
+      await worker.failCardProofsSwitchWrites(false);
+    }
   });
 
   test("a deploy does not resume what the admin stopped", async () => {
