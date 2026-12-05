@@ -292,6 +292,21 @@ try {
   must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("花的系列"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
   await both("work-in-review");
 
+  // The designer can withdraw on a phone and then submit the same work again.
+  await width(PHONE);
+  await page.goto(`${ORIGIN}${work}`);
+  const withdraw = `form[action="${work}/withdraw"] button`;
+  must(await page.eval<boolean>(`document.querySelector('${withdraw}').getClientRects().length > 0`), "the withdrawal button is visible on a phone");
+  await studio.mails();
+  await loads(page, () => page.click(withdraw));
+  must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("前往送審"), "撤回: the same work becomes editable", await page.text("body"));
+  check((await studio.mails()).length === 0, "withdrawing sends no mail");
+  await width(DESKTOP);
+  await loads(page, () => page.clickButton("前往送審"));
+  check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the series is still chosen");
+  await page.click('input[name="agree"]');
+  await loads(page, () => page.clickButton("送審"));
+
   // The maintainer sees it, and returns it.
   /** A review page at both widths. */
   const reviewBoth = async (path: string, name: string): Promise<void> => {
@@ -376,7 +391,7 @@ try {
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();

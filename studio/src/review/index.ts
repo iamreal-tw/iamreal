@@ -72,13 +72,21 @@ async function emailSent(request: Request): Promise<{ email: string; form: URLSe
 
 const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: ReviewList): Response => page(status, reviewProblemPage(setting.host, what, back));
 
-/** A route of one work: of one in review only. Any other, whoever's it is and whether it is there or not, is answered with the page that says it is not. */
+/** A route of one work: of one in review only. Review forms can explain why a work left the queue. */
 const ofWork =
-  (answers: (asked: Asked, found: InReview) => Promise<Response>) =>
+  (answers: (asked: Asked, found: InReview) => Promise<Response>, missing: (asked: Asked) => Response | Promise<Response> = ({ setting }) => problem(setting, 404, "not_in_review", WORKS)) =>
   async (asked: Asked): Promise<Response> => {
     const [found] = await accountsOf(asked.env).inReview(asked.work);
-    return found === undefined ? problem(asked.setting, 404, "not_in_review", WORKS) : answers(asked, found);
+    return found === undefined ? missing(asked) : answers(asked, found);
   };
+
+/** Whether the work was withdrawn, or something else made the review form stale. */
+async function reviewConflict({ env, setting, work }: Asked, fallback: "not_in_review" | "changed" = "changed"): Promise<Response> {
+  if (await accountsOf(env).wasWithdrawn(work)) return problem(setting, 409, "withdrawn", WORKS);
+  return problem(setting, fallback === "changed" ? 409 : 404, fallback, WORKS);
+}
+
+const noSubmission = (asked: Asked): Promise<Response> => reviewConflict(asked, "not_in_review");
 
 /** Whether a form was filled in on the page of the work as it is now. Looked at before anything else of the form: what is approved or returned is what the maintainer saw. */
 const ofWhatIsThere = (form: URLSearchParams, { work }: InReview): boolean => form.get("revision") === String(work.revision);
@@ -149,7 +157,8 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
   "GET /admin/works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /admin/works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
   "GET /admin/works/:work/thumbnail.png": pictureOf("thumbnail"),
-  "POST /admin/works/:work/approve": ofWork(async ({ request, env, setting, work }, found) => {
+  "POST /admin/works/:work/approve": ofWork(async (asked, found) => {
+    const { request, env, setting, work } = asked;
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
@@ -160,22 +169,23 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (typed.subjects.length === 0) return refused("subjects");
     if (typed.political === null) return refused("political");
     if (code !== "" && !isFaceCode(code)) return refused("code");
-    if (!(await accountsOf(env).approveWork(work, found.work.revision, { subjects: typed.subjects, political: typed.political === "yes", code: code === "" ? null : code }))) return problem(setting, 409, "changed", WORKS);
+    if (!(await accountsOf(env).approveWork(work, found.work.revision, { subjects: typed.subjects, political: typed.political === "yes", code: code === "" ? null : code }))) return reviewConflict(asked);
     return listed({ env, setting, work }, await listWork(env, setting, work), typed);
-  }),
+  }, noSubmission),
   "POST /admin/works/:work/list": async ({ env, setting, work }) => listed({ env, setting, work }, await listWork(env, setting, work)),
-  "POST /admin/works/:work/return": ofWork(async ({ request, env, setting, work }, found) => {
+  "POST /admin/works/:work/return": ofWork(async (asked, found) => {
+    const { request, env, setting, work } = asked;
     const form = await formOf(request, RETURN_FORM_BYTES);
     if (form === null) return text(400, "bad request\n");
     if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
     const reason = linesOf(form.get("reason"), REASON_MOST);
     if (reason === null) return page(400, reviewWorkPage(setting.host, found, "reason", { subjects: found.work.subjects, political: null, code: "", reason: form.get("reason") ?? "" }));
     const email = await accountsOf(env).returnWork(work, found.work.revision, reason);
-    if (email === null) return problem(setting, 409, "changed", WORKS);
+    if (email === null) return reviewConflict(asked);
     // The work is returned whether the mail goes or not: its page says so.
     if (!(await sendMail(env, setting, email, { kind: "returned" }))) return problem(setting, 502, "return_not_mailed", WORKS);
     return seeOther(WORKS);
-  }),
+  }, noSubmission),
 };
 
 /** The route of a request, with the ID of the work its path names, "" where it names none; null if there is none. */
