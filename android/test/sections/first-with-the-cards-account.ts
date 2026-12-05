@@ -1,0 +1,39 @@
+// The section firstWithTheCardsAccount of the card proof flow (../parts.ts; ../card-proof.ts runs it).
+import { setClocks, tomorrow } from "../tools/backend.ts";
+import { say } from "../tools/copy.ts";
+import { island } from "../tools/island.ts";
+import { check } from "../tools/run.ts";
+import { press, shows, toTop, waitText, wholeScreen } from "../tools/screen.ts";
+import { server, waitingTaps } from "../tools/server.ts";
+import { atHome, framed, framedAs, getToSign, pinAndTap, recordsSent, step } from "../tools/steps.ts";
+
+/**
+ * 取得我的島民證明 on a phone that keeps none, and the account typed before the PIN is the one the card has: the account as
+ * it is, so the confirmation is next, of an update (design/copy/card-proof.md, "app 的來意和步數"). 取消 there: nothing sent.
+ */
+async function firstWithTheCardsAccount(username: string): Promise<void> {
+  console.log("\n取得我的島民證明, the account typed is the one the card has");
+  const [sent, tapsBefore] = [recordsSent(), server.taps];
+  await atHome("the home screen", 10_000);
+  await getToSign(username);
+  await pinAndTap();
+  await waitText(say("app_sign.confirm_title"), "the confirmation", 120_000);
+  // Four steps: no face to choose, and no link to put on a profile again.
+  shows(wholeScreen(), "the confirmation, the account typed is the card's own,", [step(4, 4), say("app_sign.button_publish_proof")]);
+  toTop();
+  check(framed() === framedAs(`@${username}`), "the confirmation, the account typed is the card's own: the frame has it");
+  check(server.taps - tapsBefore === 2 && recordsSent() === sent, "the account typed is the card's own: the card held to the phone twice, nothing sent");
+  press(say("common.cancel"));
+  await atHome("the home screen, after 取消", 20_000);
+  check(recordsSent() === sent && waitingTaps.length === 0, "取消 of the confirmation: no record was sent");
+}
+
+/**
+ * The next day, by the back end's clock and the emulator's. The phone keeps none (忘記, as a phone that is new to the card), and the card
+ * has an account. 取得我的島民證明 with that very account typed: the account as it is, straight to the confirmation.
+ */
+export async function nextDayWithTheCardsAccount(): Promise<void> {
+  await setClocks(new Date(`${tomorrow}T12:00:00+08:00`));
+  island.day = tomorrow;
+  await firstWithTheCardsAccount("alice");
+}

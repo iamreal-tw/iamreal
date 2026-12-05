@@ -471,7 +471,7 @@ cd device-core && rustup target add aarch64-linux-android x86_64-linux-android &
 
 ### 模擬器上過一次卡
 
-`test/card-proof.ts`：在模擬器上照持卡人的方式（點按、打字）過卡，每一次都核對畫面上寫的第幾步、共幾步（「來意和步數」）。形狀照 `web/test/worker-card-proof.ts`，把瀏覽器換成模擬器。
+`test/card-proof.ts`：在模擬器上照持卡人的方式（點按、打字）過卡，每一次都核對畫面上寫的第幾步、共幾步（「來意和步數」）。形狀照 `web/test/worker-card-proof.ts`，把瀏覽器換成模擬器。這個檔是入口：安裝 app，照 `test/parts.ts` 的順序跑這一份的每一段，最後核對這一份留下的東西。每一段一個檔，放在 `test/sections/`，檔名是段的名稱；各段共用的程式放在 `test/tools/`，照用途分檔（測試中間那台伺服器、讀畫面和點按、過卡的每一步、截圖、使用統計的核對），清單在 `test/card-proof.ts` 開頭。
 
 **整套測試分成八份**（[#1034](https://github.com/iamreal-tw/iamreal/issues/1034)），在 GitHub 上八台機器同時跑，在電腦上一份接一份。哪一段在哪一份，寫在 `test/parts.ts` 的表：每一段剛好在一份裡。每一份開始時，後端、卡片、手機都是全新的；第一段需要手機上已經有島民證明的那幾份，先用最短的走法自己取得一張，開啟提醒。`test/flow.ts` 跑其中一份或全部。全部跑完之後，它核對八份做過的段落合起來正好是整張表，少一份、少一段都不算通過。要改成別的份數，改 `test/parts.ts` 的 `PARTS`，和 `.github/workflows/android-flow.yml` 裡的份數；兩邊不同時，`worker/test/` 的測試不會通過。
 

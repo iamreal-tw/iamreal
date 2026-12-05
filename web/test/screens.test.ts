@@ -3,7 +3,7 @@
 // checked by the command itself, which fails on a file it did not write.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { CARD_PROOF, PAGES, SCREENS_DIR, listed, readArgs } from "./screens.ts";
@@ -22,8 +22,11 @@ test("the pages and the steps of the web card proof the README lists are the one
 });
 
 test("the screens of the apps the README lists are named in the tests that take them", () => {
-  for (const [group, source] of [["ios", "ios/Tests/ScreensTests.swift"], ["android", "android/test/card-proof.ts"]] as const) {
-    const text = readFileSync(join(SCREENS_DIR, "..", "..", source), "utf8");
+  // The Android test is card-proof.ts and the files it runs, under android/test/.
+  for (const [group, source] of [["ios", "ios/Tests/ScreensTests.swift"], ["android", "android/test"]] as const) {
+    const path = join(SCREENS_DIR, "..", "..", source);
+    const files = source.endsWith(".swift") ? [path] : readdirSync(path, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts")).map((f) => join(path, f));
+    const text = files.map((f) => readFileSync(f, "utf8")).join("\n");
     const named = (file: string): boolean => [file, file.slice(0, -".png".length), file.slice(0, -"-phone.png".length)].some((n) => text.includes(JSON.stringify(n)));
     assert.deepEqual(filesOf(group).filter((f) => !named(f)), [], source);
   }
