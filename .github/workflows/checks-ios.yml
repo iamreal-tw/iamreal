@@ -4,7 +4,7 @@
 # and upload-ios-test.yml do (ios/README.md). Two jobs do it at the same
 # time, each on a macOS machine of its own: ios-tests and ios-builds. The
 # check is the job ios, which fails unless both passed: one that failed, was
-# cancelled or was skipped is not a pass (#1034; .github/README.md).
+# cancelled or was skipped is not a pass (#1034; .github/docs/README.md).
 #
 # Three steps of ios-builds are the tests of the checks themselves, the
 # "reverse tests" (each breaks what was built in one way and sees the check
@@ -15,12 +15,12 @@
 # changed-paths.sh, as in checks.yml); on main and when started by hand they
 # always run. The builds, the archives and the checks on them run every time.
 # When the changes job fails ios-builds is skipped, and ios fails for that
-# (#1084; .github/README.md).
+# (#1084; .github/docs/README.md).
 #
 # The workflow runs on macOS, whose minutes count for more than Linux's, so only when
 # the pull request changes ios/, device-core/, a file the app carries or its
 # tests read, cache.yml, whose hash is in the keys of the caches, or this file
-# (issue #155; .github/README.md).
+# (issue #155; .github/docs/README.md).
 #
 # The same rules as checks.yml, but not on merge_group: this does not run in
 # the merge queue (#180). Triggered by pull_request, never
@@ -49,12 +49,12 @@
 # with 10 seconds between: a runner has started before its DNS answered, and
 # the checkout failed its three tries within 32 seconds (run 46790218906,
 # #825). The two scripts that download have curl try again
-# (.github/README.md).
+# (.github/docs/README.md).
 #
 # When GitHub has no macOS machine for a job, it cancels the job after about
 # 15 minutes; rerun-ios.yml then runs what did not pass again, once (#869).
 #
-# A workflow skipped by `paths` reports no check (.github/README.md).
+# A workflow skipped by `paths` reports no check (.github/docs/README.md).
 name: checks-ios
 
 on:

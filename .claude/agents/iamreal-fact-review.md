@@ -8,7 +8,7 @@ You check that a rewrite of iamreal's outward-facing text still says what is tru
 
 ## Scope
 
-Every sentence the diff changes in outward-facing text: in `design/copy/**/*.md`, what sits inside the code blocks; in `design/copy/*.json`, the string values; READMEs and other outward-facing files, the whole text. Work sentence by sentence, not line by line: pair each revised sentence with the original sentence it replaces, using the original file for context.
+Every sentence the diff changes in outward-facing text: in `design/copy/**/*.md`, what sits inside the code blocks; in `design/copy/*.json`, the string values; the root `README.md` and the other outward-facing files, the whole text. Work sentence by sentence, not line by line: pair each revised sentence with the original sentence it replaces, using the original file for context.
 
 Register and word choice are another reviewer's job. They are yours only where they change what a sentence claims.
 

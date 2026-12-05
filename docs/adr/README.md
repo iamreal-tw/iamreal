@@ -4,10 +4,14 @@
 
 現在有效的結論，照主題排。施工前先看這一頁找到相關的 ADR，再讀 ADR 本身：理由、沒採用的做法和後果都在裡面。
 
-- 決定改了，就直接改原本那一份：正文寫現在的決定，舊的做法和改的理由放進它的 Considered Options，其餘的歷史在 git 裡。只有新的主題才開新的一份
-- 以前已經用「取代」「部分取代」的幾份維持原樣：開頭的 `status` 寫被哪一份取代；部分取代的，標題下面的引言寫明是哪一段
-- 新增或修改 ADR 時，同一個 PR 改這一頁
-- 「程式還沒跟上」一節列的 ADR，現在的程式和各目錄的 README 講的還是舊做法；兩邊對不上時以 ADR 為準
+## ADR 的寫法
+
+- 正文只寫這幾項：現在的決定和它的界線、判斷修改有沒有越線的方法、理由、沒採用的做法（每項一句）、後果
+- 規格（欄位、清單、步驟、表）和量測寫在 `spec/`、`docs/api/`、各目錄的 `docs/`，ADR 連到那些檔。修改沒有越線時，改那些檔就好，不改 ADR
+- 決定改了，就直接改原本那一份：舊的做法列為沒採用的做法之一，改了什麼寫在 PR 的說明，正文不留日期和舊句子。只有新的主題才開新的一份
+- 被取代的 ADR 併進取代它的那一份後刪掉：編號不重用，這一頁留一行寫併到哪一份，原文在 git
+- 新增 ADR 時在這一頁加一行；結論變了，改它在這一頁的那一行
+- 程式或其他文件和 ADR 對不上時，以 ADR 為準：施工時照 ADR 做；改不動，或不確定是哪一邊錯，開票回報
 
 ## 電路和證明
 
@@ -91,33 +95,12 @@
 - 網站和過卡的頁面平常不放 cookie；唯一的例外是緊急時的挑戰頁。[ADR-0026](0026-rate-limiting-in-three-layers.md)
 - 設計師後台在自己的網域上放登入用的 cookie。[ADR-0043](0043-designer-studio.md)
 
-## 程式還沒跟上
-
-2026-11-20 的狀況。做完一項就從這裡拿掉。
-
-| ADR | 程式現在還是 | 票 |
-|---|---|---|
-| 0025 | 每天的獨立驗證有了（`.github/workflows/reverify.yml`），只跑測試的證明紀錄：正式的那一份寫好了、等正式網站才打開；每次從第 1 筆整份獨立驗證，沒有進度檔，`iamreal-verify` 也還不能接著上次做、指定一段序號；沒通過時沒有東西通知維護者 | [#413](https://github.com/iamreal-tw/iamreal/issues/413)，通知在 [#53](https://github.com/iamreal-tw/iamreal/issues/53) |
-| 0026 | 後端、網頁版和兩個 app 做完了（照 IP 的上限 [#418](https://github.com/iamreal-tw/iamreal/issues/418)；全站的總量上限、Durable Object 撐不住時的 `busy`、網頁版的處理 [#32](https://github.com/iamreal-tw/iamreal/issues/32)；Android [#419](https://github.com/iamreal-tw/iamreal/issues/419)、iOS [#420](https://github.com/iamreal-tw/iamreal/issues/420)）。WAF 的限流規則和挑戰頁在測試網站設好、演練過（2026-11-27，[#423](https://github.com/iamreal-tw/iamreal/issues/423)）；照 IP 的上限擋不住每次開新連線的來源，那種只有 WAF 的規則擋得住（2026-11-27，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）。訪客的頁面在 Cloudflare 上沒有快取，要不要打開見 [#472](https://github.com/iamreal-tw/iamreal/issues/472) | [#413](https://github.com/iamreal-tw/iamreal/issues/413) |
-| 0027 | 指紋檔沒有另一份；`iamreal-verify` 不用清冊差異檔（鏡像寫了，`crl/patches/`）；`iamreal-verify` 不比對宣告總覽 | [#35](https://github.com/iamreal-tw/iamreal/issues/35)；差異檔 [#546](https://github.com/iamreal-tw/iamreal/issues/546)；宣告總覽 [#666](https://github.com/iamreal-tw/iamreal/issues/666) |
-| 0028 | 測試的證明紀錄每天獨立驗證了；沒通過時還沒有東西通知維護者，要自己看執行紀錄 | [#53](https://github.com/iamreal-tw/iamreal/issues/53) |
-| 0029 | 只有測試網站的部署（合併到 main）；沒有推版本標籤部署正式網站的工作流程、production environment、正式的權杖 | [#39](https://github.com/iamreal-tw/iamreal/issues/39) |
-| 0033 | 沒有副本、沒有抄副本的工作流程、清冊檔沒有鎖、後端沒有「從證明紀錄重建」、沒有 `docs/playbooks/` | [#102](https://github.com/iamreal-tw/iamreal/issues/102)、[#103](https://github.com/iamreal-tw/iamreal/issues/103)、[#105](https://github.com/iamreal-tw/iamreal/issues/105)、[#106](https://github.com/iamreal-tw/iamreal/issues/106)、[#107](https://github.com/iamreal-tw/iamreal/issues/107)、[#108](https://github.com/iamreal-tw/iamreal/issues/108)、[#109](https://github.com/iamreal-tw/iamreal/issues/109)、[#110](https://github.com/iamreal-tw/iamreal/issues/110)、[#111](https://github.com/iamreal-tw/iamreal/issues/111)；常見問題的那一句在 [#104](https://github.com/iamreal-tw/iamreal/issues/104) |
-| 0034 | 沒有 `device-core/`、`android/`、`ios/`；裝置上的檢查（憑證、清冊、電路輸入、建樹的路徑）還沒有寫進 `spec/` | 地圖 [#83](https://github.com/iamreal-tw/iamreal/issues/83) |
-| 0035 | `config` 沒有 `min_app`；`docs/api/`、`spec/` 沒有它的讀法；沒有放最低版本的檔案 | 地圖 [#83](https://github.com/iamreal-tw/iamreal/issues/83) |
-| 0039 | 網頁版、Android、iOS 過卡的使用統計帶過卡裝置編號和嘗試編號、送出一筆帶過卡裝置編號了，兩個 app 的使用統計帶型號和版本（[#54](https://github.com/iamreal-tw/iamreal/issues/54)、[#433](https://github.com/iamreal-tw/iamreal/issues/433)、[#434](https://github.com/iamreal-tw/iamreal/issues/434)）；訪客頁面的使用統計帶造訪編號，過卡的頁面打開時換掉它，島民證明上按的動作帶短編號了（[#275](https://github.com/iamreal-tw/iamreal/issues/275)）；完成之後按「複製連結」（網頁版和兩個 app）、「分享到 Threads」（網頁版）帶完成的那一次的嘗試編號了（[#683](https://github.com/iamreal-tw/iamreal/issues/683)、[#684](https://github.com/iamreal-tw/iamreal/issues/684)）。還沒有的：島民證明帶來幾次「下載 app」還沒做（[#457](https://github.com/iamreal-tw/iamreal/issues/457)） | [#457](https://github.com/iamreal-tw/iamreal/issues/457) |
-| 0040 | `android/`、`ios/`、上傳的工作流程只有正式 app 和開發用 build，還沒有測試 app；開發用 build 的 build 號碼還是 1；`.github/README.md`、`design/copy/app.md`、`design/screens/README.md`、兩個 app 的 README 和 `worker/test/workflows.ts` 的註解還寫一個 app 的說法（ADR-0037）；`.github/README.md` 還寫 Android 的簽章金鑰由維護者保管 | 施工的票待開 |
-| 0041 | 網頁的回饋表單有了：內文和最多三張截圖，存進不公開的 R2，頁尾的「意見回饋」連到它（[#610](https://github.com/iamreal-tw/iamreal/issues/610)、[#613](https://github.com/iamreal-tw/iamreal/issues/613)）；網頁版過卡出錯的畫面帶請求編號到表單（[#617](https://github.com/iamreal-tw/iamreal/issues/617)）；管理後台（[#612](https://github.com/iamreal-tw/iamreal/issues/612)），AI 用 service token 讀回饋、改處理狀態（[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；從管理後台停止和恢復收過卡，每次在資料網域公開一行（[#615](https://github.com/iamreal-tw/iamreal/issues/615)）。還沒有：兩個 app 的表單、新回饋的通知信；儲存桶 `feedback/` 的 90 天生命週期規則等維護者設 | [#608](https://github.com/iamreal-tw/iamreal/issues/608) |
-| 0043 | 沒有 `studio/`；後端沒有回「這張卡面有哪些島民證明在用」的介面、沒有上架的介面，卡面清單不在資料庫；選卡面的畫面沒有「設計師看得到」那一句；隱私權說明沒有「設計師的帳號」那一段 | 規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) |
-
-`worker/` 還沒做完：清冊鏡像、過卡的四個介面、每一種訪客頁面、每天公布證明紀錄有了，限流還沒有（[`worker/README.md`「現在有什麼」](../../worker/README.md#現在有什麼)）。2026-11-19 第一次部署到測試網站：從 Cloudflare 抓得到內政部的兩個清冊網址，只有 `Editor` 權限的權杖也跑得了 Durable Object 的 migration（[`worker/README.md`「第一次部署量到的」](../../worker/README.md#第一次部署量到的)）。測試網站跑的是 `worker/`；Go 的舊後端 `server/` 在 2026-11-22 刪掉了（[#74](https://github.com/iamreal-tw/iamreal/issues/74)）。
-
 ## 還沒定
 
 施工時碰到這些，停下來問，不要自己定。
 
-- 獨立驗證沒有通過、排程沒跑時怎麼通知維護者（ADR-0025、ADR-0027；[#53](https://github.com/iamreal-tw/iamreal/issues/53)）
-- 頁面的資料撐不住時搬到 KV 還是 D1（ADR-0026）
-- 正式的證明紀錄開張當天，測試的證明紀錄怎麼處理（ADR-0028）
-- 其他服務的場合：格式保留了 `S` 開頭（ADR-0007），算式和整個做法還沒有設計；公開的證明紀錄和其他服務的場合之間要不要讓人自願連起來也沒有設計（ADR-0013）
-- 可重現的建置和檔案雜湊，上線前做還是上線後做（ADR-0029）
+- 排程沒有跑時怎麼發現（ADR-0025、ADR-0027）：[#1107](https://github.com/iamreal-tw/iamreal/issues/1107)
+- 頁面的資料撐不住時搬到 KV 還是 D1（ADR-0026）：[#1108](https://github.com/iamreal-tw/iamreal/issues/1108)
+- 正式的證明紀錄開張當天，測試的證明紀錄怎麼處理（ADR-0028）：[#1109](https://github.com/iamreal-tw/iamreal/issues/1109)
+- 其他服務的場合怎麼設計、要不要和公開的證明紀錄連起來（ADR-0007、ADR-0013）：[#1110](https://github.com/iamreal-tw/iamreal/issues/1110)
+- 可重現的建置和檔案雜湊，上線前做還是上線後做（ADR-0029）：[#1111](https://github.com/iamreal-tw/iamreal/issues/1111)

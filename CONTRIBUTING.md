@@ -23,14 +23,14 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 - 測試直接讀 `design/copy/` 來比對畫面
 - 標題字型收的字是固定的字表 `design/fonts/charset.txt`，改字不必重做字型。用到字表裡沒有的字時，`worker/` 的字型測試會列出缺的字：把字加進字表，跑 `design/fonts/subset.sh`，字表和產生的字型檔一起提交（`design/fonts/README.md`）
 - 寫任何給人看的句子之前，讀 `docs/design/principles.md`
-- 改了對外的文字（`design/copy/`、README、商店頁的文字）之後，用 `/iamreal-writing-review` 審查：Editorial 看語體和搭配，照它改完之後，Fact Review 比對程式、ADR 和原稿，確認技術事實和隱私承諾沒有變
+- 改了對外的文字（`design/copy/`、根目錄的 `README.md`、商店頁的文字、教外人自己驗證的說明）之後，用 `/iamreal-writing-review` 審查：Editorial 看語體和搭配，照它改完之後，Fact Review 比對程式、ADR 和原稿，確認技術事實和隱私承諾沒有變。其餘各目錄的 `README.md` 和 `docs/` 是寫給貢獻者的，照 `CLAUDE.md`「目錄」寫
 
 ## 規則和算法只有一份
 
 - 紀錄規則有三份實作：Go 的 `prooflog/`（獨立驗證的指令用）、TypeScript 的 `protocol/`（後端和網頁版共用）、Rust 的 `device-core/`（Android 和 iOS 共用，ADR-0034）。後端、裝置和指令呼叫它，自己不判斷一筆紀錄有效或無效
 - 改紀錄規則時，`spec/record-rules.md`、`spec/vectors/`、Go、TypeScript、Rust 在同一個 PR 改好，紀錄規則的版本號加一號（ADR-0030）
 - 改到紀錄規則的函式（`protocol/` 的 `applyRecord`、`applyList`，Go 的 `prooflog/rules.go`，Rust 的 `device-core/checks/src/record_rules.rs`）而版本號沒有加：PR 的說明寫明存著的卡片狀態為什麼不受影響。什麼樣的修改要加一號，寫在 `spec/record-rules.md`「The version number」
-- 改紀錄規則的 PR 附上新舊兩版在最新的正式的證明紀錄裡逐筆比較的結果：全部相同才往回套用，否則寫明生效日（ADR-0031）
+- 上線起，改紀錄規則的 PR 附上新舊兩版在最新的正式的證明紀錄裡逐筆比較的結果：全部相同才往回套用，否則寫明生效日（ADR-0031）
 - 兩種以上語言都實作的算法，測試讀 `spec/vectors/` 裡同一份標準答案
 - Go、TypeScript、Rust（`device-core/`，ADR-0034）的實作互不引用，只共用 `spec/`：不複製另一種語言的程式，也不從它產生。改 `spec/` 裡三種語言都有的算法時，規格、標準答案和三份實作在同一個 PR 改好
 
@@ -53,20 +53,31 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 ## 部署會執行到的東西
 
-合併到 `main` 會部署測試網站，推版本標籤會部署正式網站；部署的工作拿著部署的權杖（ADR-0029）。維護者手動觸發的工作流程把 app 建置、簽章，傳到商店的測試軌道（ADR-0036）。所以 PR 動到下面任何一項，要逐行看，PR 的說明寫出改了什麼、為什麼：
+合併到 `main` 會部署測試網站，推版本標籤會部署正式網站；部署的工作拿著部署的權杖（ADR-0029）。維護者手動觸發的工作流程把 app 建置、簽章，傳到商店的測試軌道（ADR-0036）。所以 PR 動到下面任何一項，要逐行看，PR 的說明寫出改了什麼、為什麼。
 
-- `.github/workflows/` 裡的任何檔案
-- 工作流程用的 action：一律釘在完整的 commit SHA，不用標籤或分支
-- 工作流程用 `pull_request_target` 觸發，或把 secrets 交給建置、測試的步驟：不接受
-- wrangler 的設定檔，特別是 `build.command`：部署時會執行它（[custom builds](https://developers.cloudflare.com/workers/wrangler/custom-builds/)）
-- app 的建置設定和建置腳本：`android/` 的 Gradle 設定（`*.gradle.kts`、`gradle.properties`、`gradle/`）、`build-native.sh`、`fetch-zig.sh`、`zig.sha256`；`ios/` 的 Xcode 專案檔（`IamrealApp.xcodeproj/`）、`Config/`、`build-core.sh`、`archive.sh`、`check-archive.sh`、`check-app.sh`、`ExportOptions.plist`；`device-core/` 的 `Cargo.toml`、`Cargo.lock`、`.cargo/config.toml`、`rust-toolchain.toml`、下載的腳本和它們的雜湊檔。建置的工作拿不到上傳的金鑰，但它做出來的檔就是簽章後傳到商店的那一個（ADR-0036，`.github/README.md`）
+第一級，拿著部署、上傳金鑰的工作會執行到的東西，維護者自己看過才合併：
+
+- `.github/workflows/` 裡第二級沒有列的任何檔案：部署、上傳、每天獨立驗證、重跑 iOS 檢查的工作流程（`deploy-*.yml`、`upload-*.yml`、`reverify.yml`、`rerun-ios.yml`；後兩個拿不到金鑰，也在這一級）
+- 這些工作流程呼叫的任何腳本，不論在哪個目錄；檢查也用的 `gradle-retry.sh` 在內
+- 檢查部署建置的程式：`worker/scripts/`、`studio/scripts/` 的 `deploy-build-checks.ts`
+- wrangler 的設定檔裡註解以外的部分，特別是 `build.command`：部署時會執行它（[custom builds](https://developers.cloudflare.com/workers/wrangler/custom-builds/)）
+- app 的建置設定和建置腳本：`android/` 的 Gradle 設定（`*.gradle.kts`、`gradle.properties`、`gradle/`）、`build-native.sh`、`fetch-zig.sh`、`zig.sha256`；`ios/` 的 Xcode 專案檔（`IamrealApp.xcodeproj/`）、`Config/`、`build-core.sh`、`archive.sh`、`check-archive.sh`、`check-app.sh`、`ExportOptions.plist`；`device-core/` 的 `Cargo.toml`、`Cargo.lock`、`.cargo/config.toml`、`rust-toolchain.toml`、下載的腳本和它們的雜湊檔。建置的工作拿不到上傳的金鑰，但它做出來的檔就是簽章後傳到商店的那一個（ADR-0036，`.github/docs/README.md`）
 - `worker/site/` 裡 wrangler 上傳的檔：`copy.js`、`count.js`、`deck.js`、`demo.js`、`feedback.js`、`more.js` 會在訪客的瀏覽器裡執行（`count.js` 由 `worker/scripts/site-files.ts` 從 `protocol/src/families.ts`、`protocol/src/counts.ts` 的三個值和 `worker/count/visitor.js` 寫出；`demo.js` 從 `worker/src/teaching-animation.ts` 和 `worker/demo/player.js` 寫出；改的是來源的檔，和寫出來的一起看）；`_headers`、`_redirects` 不會被執行，但決定過卡頁面、樣式表和這六支程式帶什麼標頭、哪個網址送哪個檔（`worker/README.md`「Static Assets」）
 - `package.json` 的 `scripts`，特別是 `preinstall`、`install`、`postinstall`、`prepare`：安裝套件時就會執行
 - 新增的套件、lockfile 裡的變動：解析到的網址和雜湊要對得上公開的套件庫
 - 安裝套件和 wrangler 啟動時會讀的檔：`.npmrc`、`.pnpmfile.cjs`（或 `.mjs`、`.js`）、`pnpm-workspace.yaml`、`worker/`、`studio/` 底下的 `.env*`
-- 部署的工作會呼叫的任何腳本
 
-審外人的 PR 時，`/code-review` 照這份清單列出動到哪幾項、每一項改了什麼；動到任何一項，維護者自己看過才合併。
+第二級，拿不到部署、上傳金鑰的工作流程和它們呼叫的腳本，維護者指定的審查者逐行看過、`/code-review` 找到的問題修完、檢查全過就可以合併：
+
+- `checks*.yml`、`android-flow.*`、`android-emulator.sh`、`cache.yml`、`changed-paths.sh`、`pr-description.yml`、`watch-test.yml`。它們的權杖只能讀；`checks-browser.yml`、`checks-ios.yml` 另外能在 PR 留言
+- wrangler 的設定檔裡的註解
+
+兩級的工作流程都照這兩條：
+
+- 用的 action 一律釘在完整的 commit SHA，不用標籤或分支
+- 用 `pull_request_target` 觸發，或把 secrets 交給建置、測試的步驟：不接受
+
+外人的 PR 不分級：`/code-review` 照這份清單列出動到哪幾項、每一項改了什麼；動到任何一項，維護者自己看過才合併。
 
 ## 工作時對外的請求
 
@@ -84,20 +95,14 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 PR 的說明要寫出它關的票（`Closes #N`、`Fixes #N`、`Resolves #N`）或只是相關的票（`Refs #N`）；一個都沒有，`pr-description` 檢查失敗，合併後票也不會自動關。
 
-PR 的說明照 `/pr` 的格式，「Evidence」列出下面每一項的結果：
+PR 的說明照 `/pr` 的格式。完成是這三件：
 
-- `go build ./...`、`go vet -tags iamrealtest ./...`、`gofmt -l .`
-- `go test -count=1 -tags iamrealtest ./...`（要設 `IAMREAL_BB` 指到 `bb`）
-- 動到 `protocol/` 時：在 `protocol/` 跑 `pnpm typecheck`、`pnpm test`，再跑下面 `web/` 和 `worker/` 的那幾項（兩邊都引用它）
-- 動到 `web/` 時：在 `web/` 跑 `pnpm typecheck`、`pnpm test`、`pnpm test:e2e`、`pnpm test:ui`
-- 動到 `worker/` 或 `.github/workflows/` 時：在 `worker/` 跑 `pnpm typecheck`、`pnpm test`（工作流程的檢查在 `worker/test/workflows.test.ts`）；動到 `studio/` 引用的那七個檔（`worker/src/network.ts`、`worker/src/pages/html.ts`、`worker/src/access-jwt.ts`、`worker/src/generated-id.ts`、`worker/src/studio-listing.ts`、`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）時也跑下面 `studio/` 的那幾項
-- 動到 `studio/` 時：在 `studio/` 跑 `pnpm typecheck`、`pnpm test`，在 `web/` 跑 `pnpm test:worker`（瀏覽器裡走一次註冊、登入和審核頁）
-- 動到 `device-core/` 或 `spec/vectors/` 時：在 `device-core/` 跑 `cargo fmt --check`、`cargo clippy --locked --release --all-targets -- -D warnings`、`cargo test --locked --release`（要設 `BB_LIB_DIR`，見 `device-core/README.md`）
-- 動到 `ios/`、`device-core/`、`design/copy/app.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `ios/` 跑 `./build-core.sh simulator`、`xcodebuild test`、`./check-app-test.sh`，和上傳用的 `./build-core.sh device`、`./archive.sh`、`./check-archive-test.sh`（要 Apple 晶片的 Mac，指令見 `ios/README.md`；和別的工作樹同時跑時，`-destination` 用 `id=` 指定自己的模擬器）
-- 動到 `android/`、`device-core/`、`spec/vectors/`、`design/copy/app.md`、`design/copy/app.json`、`design/copy/card-proof.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `android/` 跑 `./gradlew build`（要先在 `device-core/` 跑 `./fetch-crs.sh`，見 `android/README.md`）
-- 兩個 app 在模擬器上的完整過卡流程（Android 的 `android/test/card-proof.ts`、iOS 的 `CardProofTests`，都由 `web/test/app-backend.ts` 帶起來）在合併之後跑（#837）：Android 的測試由 GitHub Actions 在合併後跑（`android-flow`，#911；連續合併時，排隊的只跑最後一個），iOS 的測試由維護者的電腦定時在最新的 `main` 上跑；那台電腦把同一個提交的兩個結果合起來，寫成那個提交的 commit status `full-flow`，失敗時開一張 issue。上傳 app 的工作流程只上傳 `full-flow` 成功的提交（`.github/full-flow/README.md`）。`android-flow` 也在動到 Android app、app 包進去的檔（例如 `design/copy/card-proof.json`）、`device-core/` 或這套測試的 PR 上自動跑，分成八份同時跑，約 14 到 16 分鐘，不是必要檢查
-- 動到過卡核心的 PR 在合併之前要跑過這兩套測試，結果列在「Evidence」：Android 的測試等 PR 上的 `android-flow` 通過，附上那次執行的連結（PR 改的檔不在它的路徑裡、它沒有跑時，在自己的電腦上跑）；iOS 的測試在自己的電腦上跑（要開著的模擬器和 `IAMREAL_BB`；指令見 `ios/README.md`「用假卡片過卡」、`android/README.md`「模擬器上過一次卡」）。過卡核心是讀卡、PIN、算證明、送出的程式：
-  - `device-core/`
-  - `android/jni/`、`android/build-native.sh`，和 `android/app/src/main/kotlin/tw/iamreal/app/` 的 `card/`、`core/`、`flow/`、`backend/`、`Wiring.kt`、`ui/Model.kt`
-  - `ios/App/` 的 `Card.swift`、`CardChannel.swift`、`GpkiCard.swift`、`NFCCard.swift`、`DeviceCore.swift`、`Bridge.h`、`CardProofFlow.swift`、`CardProofModel.swift`、`Backend.swift`、`CRLNumbers.swift`
-- 動到畫面時：截圖由 GitHub Actions 在 PR 上拍，PR 上有一則留言連過去，維護者從那裡看；PR 不提交截圖。多了或少了一個畫面，改 `design/screens/README.md` 的表，和拍它的測試或 `web/test/screens.ts`。`design/screens/` 裡 Android app 的那幾張，GitHub Actions 不拍：把改到的那幾張放在 PR 的說明裡（`design/screens/README.md`「重拍」）
+1. PR 上出現的每一項檢查都通過。哪個路徑跑哪個檢查寫在工作流程裡；本機的指令在各目錄 `README.md` 講怎麼單獨執行、建置的那一節
+2. CI 不跑、要自己做的只有兩件：動到過卡核心時，跑 iOS 的完整過卡流程（`ios/docs/build-and-test.md`「用假卡片過卡」）；動到 Android app 的畫面時，拍改到的那幾張截圖，放在 PR 的說明裡（GitHub Actions 不拍它們，`design/screens/README.md`「重拍」）。上線起改紀錄規則要附的逐筆比較另外算，見「規則和算法只有一份」
+3. 「Evidence」寫檢查的連結和前一項的結果
+
+過卡核心是讀卡、PIN、算證明、送出的程式：
+
+- `device-core/`
+- `android/jni/`、`android/build-native.sh`，和 `android/app/src/main/kotlin/tw/iamreal/app/` 的 `card/`、`core/`、`flow/`、`backend/`、`Wiring.kt`、`ui/Model.kt`
+- `ios/App/` 的 `Card.swift`、`CardChannel.swift`、`GpkiCard.swift`、`NFCCard.swift`、`DeviceCore.swift`、`Bridge.h`、`CardProofFlow.swift`、`CardProofModel.swift`、`Backend.swift`、`CRLNumbers.swift`

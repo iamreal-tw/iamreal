@@ -165,6 +165,8 @@ go build -o iamreal-crl ./cmd/iamreal-crl
 go test ./crl/...
 ```
 
+整個 Go 模組的檢查（`go build`、`go vet`、`gofmt`、所有套件的測試）寫在 `verifier/README.md`「怎麼單獨執行」。
+
 - `spec/vectors/poseidon2-constants.json`：常數、置換；`spec/vectors/poseidon2.json`：`hash_2`、`hash_3`、`scoped_id`、`revocation_tree`（樹根和每一份證明）。
 - 樹和規格裡的遞迴定義（測試裡另寫一份慢的）在亂數的樹上比對；每份證明用電路的檢查方式（`assert_not_in_tree`）重算回樹根。
 - Poseidon2 另有一份 `math/big` 寫的慢版本（`poseidon2/reference_test.go`），兩份互相比對。

@@ -30,6 +30,8 @@ go build ./prooflog
 go test ./prooflog
 ```
 
+整個 Go 模組的檢查（`go build`、`go vet`、`gofmt`、所有套件的測試）寫在 `verifier/README.md`「怎麼單獨執行」。
+
 **標準答案**（`vectors_test.go`）：
 
 - `spec/vectors/record.json` 的 `files`：每份檔案照它的 `proof_log`（正式或測試的證明紀錄的表）是有效（指紋相同）或在哪一行、用哪個代碼失敗。
