@@ -22,11 +22,11 @@
 
 ## 每一步都有的
 
-列出每個畫面都有的字：頁首、步數、上一步和下一步、進度清單的狀態、取消。見 [`card-proof/every-step.md`](card-proof/every-step.md)。
+列出各步共用的字：頁首、步數、上一步和下一步、進度清單的狀態、瀏覽器擋下元件的視窗時的提示、取消。見 [`card-proof/every-step.md`](card-proof/every-step.md)。
 
 ### app 的來意和步數
 
-說明持卡人在 app 裡按下什麼，決定走哪幾個畫面，以及畫面上寫第幾步。見 [`card-proof/app-intents-and-steps.md`](card-proof/app-intents-and-steps.md)。
+說明持卡人在 app 裡按下的按鈕怎麼決定走哪幾個畫面，以及畫面上寫第幾步。見 [`card-proof/app-intents-and-steps.md`](card-proof/app-intents-and-steps.md)。
 
 ### app：每個畫面
 
@@ -42,11 +42,11 @@
 
 ## 分路頁
 
-列出網頁在第 1 步之前那一頁的字：用手機，或用電腦和讀卡機。見 [`card-proof/choose.md`](card-proof/choose.md)。
+列出網頁在第 1 步之前那一頁的字，那一頁讓人選用手機，或用電腦和讀卡機。見 [`card-proof/choose.md`](card-proof/choose.md)。
 
 ## 1. 開始之前
 
-列出第 1 步的字，包括停止收過卡時和人太多的時候寫什麼。見 [`card-proof/1-before.md`](card-proof/1-before.md)。
+列出第 1 步的字，包括「停止收過卡時」和「人太多的時候」寫什麼。見 [`card-proof/1-before.md`](card-proof/1-before.md)。
 
 ## 2. 讀取卡片
 
@@ -58,7 +58,7 @@
 
 ## 4. 你的帳號
 
-列出第 4 步的字，包括還沒有宣告、已經有宣告，和今天已經到了一天的上限時寫什麼。見 [`card-proof/4-accounts.md`](card-proof/4-accounts.md)。
+列出第 4 步的字，包括「還沒有宣告」「已經有宣告」和「今天已經到了一天的上限」這幾種情況。見 [`card-proof/4-accounts.md`](card-proof/4-accounts.md)。
 
 ## 5. 確認
 
@@ -70,8 +70,8 @@
 
 ## 6. 掛上去
 
-列出最後一步的字，包括證明紀錄記下的和確認時畫面說的不同時寫什麼。見 [`card-proof/6-hang.md`](card-proof/6-hang.md)。
+列出最後一步的字，包括「證明紀錄記下的，和確認時畫面說的不同」那一節。見 [`card-proof/6-hang.md`](card-proof/6-hang.md)。
 
 ## 示範
 
-列出過卡流程裡兩處會動的示範寫的字。見 [`card-proof/demo.md`](card-proof/demo.md)。
+列出過卡流程裡兩處會動的示範上寫的字。見 [`card-proof/demo.md`](card-proof/demo.md)。

@@ -10,11 +10,11 @@ carries which value.
 This is not part of the protocol specification: nothing here changes what a
 record is or how it is verified. It can change without invalidating records.
 
-This file keeps the opening above and an index. Each section is a file of [`card-proof/`](card-proof): to change a section, change its file. A new endpoint is a new file there (named in lower case with hyphens, its first line a `## ` heading) and, in the index below, the same heading with one line under it that holds one link, to that file (`card-proof/<name>.md`, without an anchor). `worker/test/docs-index.test.ts` checks that the index and the files of `card-proof/` match one to one.
+This file keeps the opening above and an index. Each section is a file of [`card-proof/`](card-proof): to change a section, change its file. A new endpoint or section is a new file there (named in lower case, with digits and hyphens, its first line a `## ` heading) and, in the index below, the same heading with one line under it that holds one link, to that file (`card-proof/<name>.md`, without an anchor). `worker/test/docs-index.test.ts` checks that the index and the files of `card-proof/` match one to one.
 
 ## Rules for every endpoint
 
-What holds for every endpoint: the format of requests and responses, the headers, the limits and the errors. See [`card-proof/rules.md`](card-proof/rules.md).
+What holds for every endpoint: the format of requests and responses, the headers, the limits, the errors, and what the server keeps in its connection log. See [`card-proof/rules.md`](card-proof/rules.md).
 
 ## `POST /api/v1/challenges`
 
@@ -42,7 +42,7 @@ The last line of the fingerprint file the server published. See [`card-proof/fin
 
 ## `GET /api/v1/rebuild`
 
-How far the last rebuild from the proof log is. See [`card-proof/rebuild.md`](card-proof/rebuild.md).
+How far the last rebuild from the proof log has come. See [`card-proof/rebuild.md`](card-proof/rebuild.md).
 
 ## `POST /api/v1/counts`
 
@@ -58,7 +58,7 @@ The card of a card page as it would be with another face of the list. See [`card
 
 ## `POST /api/v1/card-page`
 
-What a card page says now, and the card's records of today. See [`card-proof/card-page.md`](card-proof/card-page.md).
+What a card page says now, and the card's records of today; with the list of when a device sends a short ID. See [`card-proof/card-page.md`](card-proof/card-page.md).
 
 ## `POST /api/v1/card-image`
 

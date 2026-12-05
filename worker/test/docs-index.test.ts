@@ -12,29 +12,29 @@ import { test } from "node:test";
 const REPO = join(import.meta.dirname, "..", "..");
 
 /**
- * The indexes, each with the directory of its files, beside it. `lastKept` is the last `## ` section the index
- * keeps whole; without one, every section is an entry of the index. With `subsections`, a `### ` heading is an
- * entry too: a section of the document that was split further.
+ * An index: the file, and the directory of the files it lists, beside it. `lastKept` is the last `## ` section the
+ * index keeps whole; without one, every section is an entry of the index. With `subsections`, a `### ` heading is
+ * an entry too: a section of the document that was split further.
  */
 interface Index {
-  index: string;
-  files: string;
+  file: string;
+  dir: string;
   lastKept?: string;
   subsections?: boolean;
 }
-const readme = (dir: string, lastKept?: string): Index => ({ index: `${dir}/README.md`, files: `${dir}/docs`, ...(lastKept === undefined ? {} : { lastKept }) });
+const readme = (dir: string, lastKept?: string): Index => ({ file: `${dir}/README.md`, dir: `${dir}/docs`, ...(lastKept === undefined ? {} : { lastKept }) });
 const INDEXES: readonly Index[] = [
   readme("worker", "單獨執行"),
   readme("ios"),
   readme("web"),
   readme(".github"),
   readme("android"),
-  { index: "design/copy/card-proof.md", files: "design/copy/card-proof", subsections: true },
-  { index: "docs/api/card-proof.md", files: "docs/api/card-proof" },
+  { file: "design/copy/card-proof.md", dir: "design/copy/card-proof", subsections: true },
+  { file: "docs/api/card-proof.md", dir: "docs/api/card-proof" },
 ];
 
 /** The index: each section after the ones it keeps, as its heading and the file of the directory its one line links to. */
-function entries({ index, files, lastKept, subsections }: Index): { heading: string; file: string }[] {
+function entries({ file: index, dir: files, lastKept, subsections }: Index): { heading: string; file: string }[] {
   const sections = readFileSync(join(REPO, index), "utf8").split(subsections ? /^(?=#{2,3} )/m : /^(?=## )/m);
   const last = lastKept === undefined ? 0 : sections.findIndex((s) => s.startsWith(`## ${lastKept}\n`));
   assert.notEqual(last, -1, `${index} has the section ${lastKept}`);
@@ -56,11 +56,11 @@ function entries({ index, files, lastKept, subsections }: Index): { heading: str
 }
 
 for (const index of INDEXES) {
-  test(`${index.index}: each file of ${index.files}/ is in the index exactly once, and each file the index links to is there`, () => {
-    assert.deepEqual(entries(index).map((x) => x.file).sort(), readdirSync(join(REPO, index.files)).sort());
+  test(`${index.file}: each file of ${index.dir}/ is in the index exactly once, and each file the index links to is there`, () => {
+    assert.deepEqual(entries(index).map((x) => x.file).sort(), readdirSync(join(REPO, index.dir)).sort());
   });
 
-  test(`${index.index}: each file of ${index.files}/ starts with the heading the index lists it under`, () => {
-    for (const { heading, file } of entries(index)) assert.equal(readFileSync(join(REPO, index.files, file), "utf8").split("\n")[0], heading, file);
+  test(`${index.file}: each file of ${index.dir}/ starts with the heading the index lists it under`, () => {
+    for (const { heading, file } of entries(index)) assert.equal(readFileSync(join(REPO, index.dir, file), "utf8").split("\n")[0], heading, file);
   });
 }
