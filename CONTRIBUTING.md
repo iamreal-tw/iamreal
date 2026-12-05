@@ -23,7 +23,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 - 測試直接讀 `design/copy/` 來比對畫面
 - 標題字型收的字是固定的字表 `design/fonts/charset.txt`，改字不必重做字型。用到字表裡沒有的字時，`worker/` 的字型測試會列出缺的字：把字加進字表，跑 `design/fonts/subset.sh`，字表和產生的字型檔一起提交（`design/fonts/README.md`）
 - 寫任何給人看的句子之前，讀 `docs/design/principles.md`
-- 改了對外的文字（`design/copy/`、根目錄的 `README.md`、商店頁的文字、教外人自己驗證的說明）之後，用 `/iamreal-writing-review` 審查：Editorial 看語體和搭配，照它改完之後，Fact Review 比對程式、ADR 和原稿，確認技術事實和隱私承諾沒有變。各目錄的 `README.md` 和 `docs/` 是寫給貢獻者的，照 `CLAUDE.md`「目錄」寫
+- 改了對外的文字（`design/copy/`、根目錄的 `README.md`、商店頁的文字、教外人自己驗證的說明）之後，用 `/iamreal-writing-review` 審查：Editorial 看語體和搭配，照它改完之後，Fact Review 比對程式、ADR 和原稿，確認技術事實和隱私承諾沒有變。其餘各目錄的 `README.md` 和 `docs/` 是寫給貢獻者的，照 `CLAUDE.md`「目錄」寫
 
 ## 規則和算法只有一份
 
@@ -98,7 +98,7 @@ PR 的說明要寫出它關的票（`Closes #N`、`Fixes #N`、`Resolves #N`）�
 PR 的說明照 `/pr` 的格式。完成是這三件：
 
 1. PR 上出現的每一項檢查都通過。哪個路徑跑哪個檢查寫在工作流程裡；本機的指令在各目錄 `README.md` 講怎麼單獨執行、建置的那一節
-2. CI 不跑、要自己做的只有兩件：動到過卡核心時，跑 iOS 的完整過卡流程（`ios/docs/build-and-test.md`「用假卡片過卡」）；動到 Android app 的畫面時，重拍 `design/screens/` 裡它的截圖，放在 PR 的說明裡（`design/screens/README.md`「重拍」）
+2. CI 不跑、要自己做的只有兩件：動到過卡核心時，跑 iOS 的完整過卡流程（`ios/docs/build-and-test.md`「用假卡片過卡」）；動到 Android app 的畫面時，拍改到的那幾張截圖，放在 PR 的說明裡（GitHub Actions 不拍它們，`design/screens/README.md`「重拍」）
 3. 「Evidence」寫檢查的連結和前一項的結果
 
 過卡核心是讀卡、PIN、算證明、送出的程式：
