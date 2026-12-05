@@ -1483,7 +1483,8 @@ test("the paths of checks-ios.yml hold every file of the repository the iOS test
   // the one for checks-browser.yml.
   const read = new Set<string>();
   const tests = join(REPO, "ios", "Tests");
-  for (const f of readdirSync(tests)) {
+  for (const f of readdirSync(tests, { recursive: true, encoding: "utf8" })) {
+    if (!/\.(swift|h)$/.test(f)) continue;
     const text = readFileSync(join(tests, f), "utf8");
     for (const m of text.matchAll(/Repository\.(?:data|text)\("([^"\\]+)"\)/g)) read.add(m[1]!);
     for (const m of text.matchAll(/(?:Repository\.)?vectors\("([^"\\]+)"\)/g)) read.add(`spec/vectors/${m[1]!}`);
