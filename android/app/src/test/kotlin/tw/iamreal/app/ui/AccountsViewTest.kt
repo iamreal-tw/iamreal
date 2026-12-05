@@ -158,8 +158,8 @@ class AccountsViewTest {
     @Test
     fun `the search handed to the map app is for the words of the copy, and nothing else goes with it`() {
         val office = java.net.URLEncoder.encode("戶政事務所", "UTF-8")
-        // design/copy/card-proof.md, "1. 開始之前": the map app searches for 戶政事務所; no place is given, what is near is the map's to tell.
-        assertTrue(File(System.getProperty("iamreal.copy"), "card-proof.md").readText().contains("搜尋「戶政事務所」"))
+        // design/copy/card-proof/1-before.md, "1. 開始之前": the map app searches for 戶政事務所; no place is given, what is near is the map's to tell.
+        assertTrue(File(System.getProperty("iamreal.copy"), "card-proof/1-before.md").readText().contains("搜尋「戶政事務所」"))
         assertEquals("geo:0,0?q=$office", FIND_OFFICE_MAP)
         assertEquals("https://www.google.com/maps/search/?api=1&query=$office", FIND_OFFICE_SITE)
     }

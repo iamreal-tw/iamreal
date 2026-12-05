@@ -19,6 +19,17 @@ enum Repository {
         String(decoding: try data(path), as: UTF8.self)
     }
 
+    /// design/copy/card-proof.md is an index (#1093): the whole document is its opening and the files of
+    /// design/copy/card-proof/ its index links to, in the index's order.
+    static func cardProofCopy() throws -> String {
+        let index = try text("design/copy/card-proof.md")
+        let opening = try XCTUnwrap(index.components(separatedBy: "\n## ").first)
+        let link = try NSRegularExpression(pattern: #"\]\((card-proof/[a-z0-9-]+\.md)\)"#)
+        let files = link.matches(in: index, range: NSRange(index.startIndex..., in: index)).map { (index as NSString).substring(with: $0.range(at: 1)) }
+        XCTAssertGreaterThanOrEqual(files.count, 10, "card-proof.md: the entries of the index")
+        return try ([opening] + files.map { try text("design/copy/\($0)") }).joined(separator: "\n")
+    }
+
     /// spec/vectors/<name>, as JSON.
     static func vectors(_ name: String) throws -> [String: Any] {
         try XCTUnwrap(try JSONSerialization.jsonObject(with: data("spec/vectors/\(name)")) as? [String: Any])

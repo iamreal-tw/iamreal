@@ -22,10 +22,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { SITE_DOMAIN, cardPath, presentationOf } from "../src/platforms.ts";
 import { type Copy, fill } from "../src/ui/copy.ts";
+import { cardProofCopy } from "./card-proof-copy.ts";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const web = join(here, "..");
-const md = readFileSync(join(web, "..", "design", "copy", "card-proof.md"), "utf8");
+// The whole document: card-proof.md's opening and the files of card-proof/ its index lists (#1093).
+const md = cardProofCopy();
 const copy = JSON.parse(readFileSync(join(web, "..", "design", "copy", "card-proof.json"), "utf8")) as Copy & Record<string, Record<string, string>>;
 
 /** The values the Markdown's examples use ("例子裡的 … 是會換掉的值"). */

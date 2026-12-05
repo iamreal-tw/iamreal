@@ -2,14 +2,15 @@ import Foundation
 import XCTest
 @testable import IamrealApp
 
-/// design/copy/card-proof.md, against which a screen's sentences are held;
+/// design/copy/card-proof.md and the files of design/copy/card-proof/ its index
+/// lists (`Repository.cardProofCopy`), against which a screen's sentences are held;
 /// with app.md and home.md, whose sentences the home screen in the place of
 /// step 1 has (app.md, 主畫面).
 struct CopyDocument {
     let text: String
 
     static func load() throws -> CopyDocument {
-        CopyDocument(text: try ["card-proof.md", "app.md", "home.md"].map { try Repository.text("design/copy/\($0)") }.joined(separator: "\n"))
+        CopyDocument(text: try ([Repository.cardProofCopy()] + ["app.md", "home.md"].map { try Repository.text("design/copy/\($0)") }).joined(separator: "\n"))
     }
 
     /// Every sentence on the screen is one of the document's: with the

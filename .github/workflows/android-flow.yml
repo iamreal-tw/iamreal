@@ -60,6 +60,7 @@ on:
       - design/motion/**
       - design/screens/proof-og-image.png
       - docs/api/card-proof.md
+      - docs/api/card-proof/**
       - .github/workflows/cache.yml
       - .github/workflows/gradle-retry.sh
       - web/test/app-backend.ts
