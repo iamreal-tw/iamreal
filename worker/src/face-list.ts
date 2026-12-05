@@ -173,8 +173,6 @@ export interface FaceFields {
   /** The setting of the shade between it and the words; it is laid under white words only (pages/proof-card.ts, `shadeUnderWords`). */
   readonly shade: Shade;
   readonly licence: Licence;
-  /** Whether it is a political one: such a face is chosen only with a permit issued in the last 30 minutes (#900; proof-log.ts, `chooseFace`). */
-  readonly political: boolean;
   /** Who made it (`isDesigner`). */
   readonly designer: string;
   /** The series it is in, a series of its designer's, or null for none. */
@@ -220,14 +218,14 @@ export interface FacesNow {
  * Why a face is not listed. Of the fields: `code` (not a face ID, or one
  * that is kept), `code_taken` (a face of the list has it, listed or
  * unlisted), `name`, `credit`, `credit_url`, `ink`, `shade`,
- * `licence`, `political`, `designer`, `series` (not a series, or one of
+ * `licence`, `designer`, `series` (not a series, or one of
  * another designer), `categories` (none, or one that is not there),
  * `official_only` (a designer's face, in the category of the faces this
  * project provides). Of
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
  */
-export type ListRefusal = "code" | "code_taken" | "name" | "credit" | "credit_url" | "ink" | "shade" | "licence" | "political" | "designer" | "series" | "categories" | "official_only" | "too_large" | PngRefusal | "contrast" | "not_written";
+export type ListRefusal = "code" | "code_taken" | "name" | "credit" | "credit_url" | "ink" | "shade" | "licence" | "designer" | "series" | "categories" | "official_only" | "too_large" | PngRefusal | "contrast" | "not_written";
 
 /** What listing a face came to. With `contrast`, what was measured (face-check.ts). */
 export type Listing = { readonly listed: true; readonly face: Face } | { readonly listed: false; readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] };
@@ -260,7 +258,7 @@ export function moved(order: readonly string[], one: string, step: Step, counts:
   return out;
 }
 
-/** The field of `fields` that is not in its form, or null. Every one must be there: a face with no licence, no word on whether it is political or no designer is not listed. */
+/** The field of `fields` that is not in its form, or null. Every one must be there: a face with no licence or no designer is not listed. */
 export function wrongField(fields: TypedFields): ListRefusal | null {
   if (!isFaceCode(fields.code)) return "code";
   if (!isWords(fields.name, NAME_MOST)) return "name";
@@ -269,7 +267,6 @@ export function wrongField(fields: TypedFields): ListRefusal | null {
   if (fields.ink !== "dark" && fields.ink !== "light") return "ink";
   if (!isShade(fields.shade)) return "shade";
   if (!LICENCES.includes(fields.licence as Licence)) return "licence";
-  if (typeof fields.political !== "boolean") return "political";
   if (!isDesigner(fields.designer)) return "designer";
   if (fields.series !== null && !isSeriesCode(fields.series)) return "series";
   return null;
@@ -292,7 +289,7 @@ export function isCreditUrl(v: unknown): v is string {
  * (#919) has neither `designer` nor `series`.
  */
 export type FaceLine =
-  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; political: boolean; designer?: string; series?: string | null }
+  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; designer?: string; series?: string | null }
   | { time: string; action: "unlist"; code: string }
   | { time: string; action: "series"; code: string; designer: string; name: string };
 
@@ -308,13 +305,12 @@ export const listLine = (time: string, f: Face): FaceLine => ({
   shade: f.shade,
   sha256: f.sha256,
   licence: f.licence,
-  political: f.political,
   ...(f.designer === null ? {} : { designer: f.designer, series: f.series }),
 });
 
 /** Whether two faces are one: every field but when they were listed and unlisted. */
 export function sameFace(a: Face, b: Face): boolean {
-  const fields = (f: Face): unknown[] => [f.code, f.name, f.credit, f.creditUrl, f.ink, f.shade, f.licence, f.political, f.designer, f.series, f.sha256];
+  const fields = (f: Face): unknown[] => [f.code, f.name, f.credit, f.creditUrl, f.ink, f.shade, f.licence, f.designer, f.series, f.sha256];
   return JSON.stringify(fields(a)) === JSON.stringify(fields(b));
 }
 
@@ -338,7 +334,7 @@ const linesOf = (text: string): [number, AnyLine][] =>
  * differ is an error, as is an `unlist` of a code never listed. A `list`
  * with no `designer` is of a face listed before designers were written down:
  * it has none, and no series. A line of another action is not about the
- * faces and is passed over. By code.
+ * faces and is passed over. The legacy `political` field is ignored. By code.
  */
 export function facesOfLines(text: string): Face[] {
   const faces = new Map<string, Face>();
@@ -354,7 +350,7 @@ export function facesOfLines(text: string): Face[] {
       const before = faces.get(l.code);
       const shade = readShade(l.shade);
       if (shade === undefined) throw new Error(`faces: line ${n} has an invalid shade`);
-      const face: Face = { code: l.code, name: l.name, credit: l.credit, creditUrl: l.credit_url, ink: l.ink, shade, licence: l.licence, political: l.political, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
+      const face: Face = { code: l.code, name: l.name, credit: l.credit, creditUrl: l.credit_url, ink: l.ink, shade, licence: l.licence, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
       if (before !== undefined && !sameFace(before, face)) throw new Error(`faces: line ${n} lists a face with other fields than before`);
       faces.set(l.code, face);
     }

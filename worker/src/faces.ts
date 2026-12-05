@@ -65,7 +65,6 @@ interface FaceRow extends Record<string, SqlStorageValue> {
   shade: number;
   sha256: string;
   licence: string;
-  political: number;
   designer: string | null;
   series: string | null;
   listed_at: string;
@@ -77,7 +76,7 @@ const seriesOfRow = (r: SeriesRow): Series => ({ code: r.code, designer: r.desig
 // Keep the original SQLite values for faces listed before #1062.
 const STORED_SHADES = ["none", "standard", "light", "deep"] as const;
 
-const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: STORED_SHADES[r.shade]!, licence: r.licence as Licence, political: r.political === 1, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
+const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: STORED_SHADES[r.shade]!, licence: r.licence as Licence, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
 
 /** A setting that is not taken: thrown inside the transaction that would have made it, which is then undone. */
 class NotSet extends Error {
@@ -188,10 +187,9 @@ export class Faces extends DurableObject<Env> {
     return face === null || face.unlistedAt !== null ? null : pictureFaceOf(face);
   }
 
-  /** Whether the face of this code is a political one, if it is listed now; null if it is not listed. What choosing a face asks of the list (api.ts, `postCardFace`): a political face is chosen only with a permit just issued (proof-log.ts, `chooseFace`). */
-  inList(code: string): { political: boolean } | null {
-    const face = this.#face(code);
-    return face === null || face.unlistedAt !== null ? null : { political: face.political };
+  /** Whether the face with this code can be chosen now. */
+  inList(code: string): boolean {
+    return this.#sql.exec("SELECT 1 FROM faces WHERE code = ? AND unlisted_at IS NULL", code).toArray().length !== 0;
   }
 
   /** A code no face of the list has, for a face that is listed with none (face-list.ts, `generatedCode`). */
@@ -235,8 +233,8 @@ export class Faces extends DurableObject<Env> {
     const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, fields.designer, fields.series, categories);
     if (wrong !== null) return { listed: false, why: wrong };
     const time = thisSecond();
-    const { code, name, credit, creditUrl, ink, shade, licence, political, designer, series } = fields;
-    const face: Face = { code, name, credit, creditUrl, ink, shade, licence, political, designer, series, sha256, listedAt: time, unlistedAt: null };
+    const { code, name, credit, creditUrl, ink, shade, licence, designer, series } = fields;
+    const face: Face = { code, name, credit, creditUrl, ink, shade, licence, designer, series, sha256, listedAt: time, unlistedAt: null };
     // A line of this code that is in the file although its face is not in the list (written while the object could not
     // tell, append-line.ts) holds the code to that line's face: the same fields list it, any other is refused, so that
     // the file never lists one code with two faces.
@@ -246,7 +244,8 @@ export class Faces extends DurableObject<Env> {
     if (there !== undefined && !sameFace(there, face)) return { listed: false, why: "code_taken" };
     if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
     this.ctx.storage.transactionSync(() => {
-      this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, STORED_SHADES.indexOf(shade), sha256, licence, political ? 1 : 0, designer, series, work, time);
+      // Existing databases require a value for the retired column.
+      this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, STORED_SHADES.indexOf(shade), sha256, licence, designer, series, work, time);
       for (const category of categories) this.#append(category, code);
     });
     console.log(JSON.stringify({ event: "face_listed", code }));
@@ -612,7 +611,7 @@ async function keepPicture(bucket: R2Bucket, { sha256, picture }: Seen, file: Ui
 export type WorkFields = Omit<StudioWork, "categories" | "picture" | "shade"> & { readonly shade: Shade };
 
 /** The fields of the face a work is listed as: the licence is the terms its designer agreed to, and there is no link of the credit. */
-const fieldsOf = ({ name, credit, ink, shade, political, designer }: WorkFields, code: string, series: string | null): FaceFields => ({ code, name, credit, creditUrl: "", ink, shade, licence: "face-terms", political, designer, series });
+const fieldsOf = ({ name, credit, ink, shade, designer }: WorkFields, code: string, series: string | null): FaceFields => ({ code, name, credit, creditUrl: "", ink, shade, licence: "face-terms", designer, series });
 
 /**
  * Lists a work a maintainer approved on the studio's review pages
@@ -627,12 +626,12 @@ const fieldsOf = ({ name, credit, ink, shade, political, designer }: WorkFields,
  */
 export async function listStudioWork(env: Env, asked: StudioWork): Promise<StudioListing> {
   const refused = (why: StudioRefusal, contrasts?: readonly BlockContrast[]): StudioListing => ({ came: "refused", why, ...(contrasts !== undefined && { contrasts }) });
-  const { id, name, credit, ink, political, designer, categories, picture: file } = asked;
+  const { id, name, credit, ink, designer, categories, picture: file } = asked;
   if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw new TypeError("a work's ID is 32 hexadecimal digits");
   if (designer === OFFICIAL) return refused("designer");
   const shade = readShade(asked.shade);
   if (shade === undefined) return refused("shade");
-  const work: WorkFields = { id, code: asked.code ?? null, name, credit, ink, shade, political, designer, series: asked.series ?? null };
+  const work: WorkFields = { id, code: asked.code ?? null, name, credit, ink, shade, designer, series: asked.series ?? null };
   if (work.series !== null && "name" in work.series && !isWords(work.series.name, SERIES_NAME_MOST)) return refused("series");
   const faces = facesOf(env);
   // The fields as a face's: with a code the list would take, when there is none yet.

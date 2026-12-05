@@ -28,8 +28,8 @@
 #
 # The same rules as checks.yml: triggered by pull_request, never
 # pull_request_target; its token can only read; no secret; caches can only be
-# restored; ASCII only. worker/test/workflows.test.ts checks this file
-# against worker/test/workflows.ts, which has its job written out.
+# restored. worker/test/workflows.test.ts checks this file against the rules
+# of worker/test/workflows.ts for a workflow that only runs checks.
 #
 # The card, its certificate and the issuers' keys are made as the test starts
 # (web/test/app-backend.ts), the back end is the Worker in the local workerd

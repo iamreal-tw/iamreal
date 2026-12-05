@@ -1,110 +1,20 @@
 ## 排程做什麼
 
-每小時一次。先公布連線紀錄最舊一筆的日期（[連線紀錄](connection-log.md#連線紀錄)）、使用統計明細最舊一檔的日期（[使用統計](counts.md#使用統計)）和最早一天的加總的日期（[使用統計的加總](count-totals.md#使用統計的加總)），三件各做各的，和下面的鏡像也互不影響；接著公布最舊一份回饋的日期，並在有新的回饋時寄出通知信（[回饋](feedback.md#回饋)），這兩件同樣各自進行，一件出錯不影響其他工作；再做一輪清冊鏡像。鏡像之後算使用統計的加總：鏡像失敗也照算，算完才把鏡像的錯誤丟出來，這一次執行照樣算失敗；加總自己出錯只寫一行 `{"event":"count_totals_not_made","error":"Error"}`，下一個小時再算。鏡像在前，是因為鏡像的一輪從自己開始時算時間（`src/round-budget.ts`）。
+每小時一次。現在做的事在 [`src/index.ts`](../src/index.ts) 的 `scheduled` 和 [`src/mirror.ts`](../src/mirror.ts)（照 [`spec/revocation-tree.md`](../../spec/revocation-tree.md)），測試在 [`test/mirror.test.ts`](../test/mirror.test.ts)。清冊鏡像排在使用統計的加總之前，是因為鏡像的一輪從自己開始時算時間（`src/round-budget.ts`）。
 
-清冊鏡像的程式在 [`src/mirror.ts`](../src/mirror.ts)，照 [`spec/revocation-tree.md`](../../spec/revocation-tree.md)。鏡像四步：
-
-**一、抓和存。**
-
-1. 同時抓 G2、G3 的清冊，兩份互不等待。每一份從送出請求到收完最多等 5 分鐘：G2 的清冊約 17 MB，每秒 0.5 Mbit 也收得完；排程一次的牆上時間最多 15 分鐘（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)「Wall time limits by invocation type」），等回應的時間不算 CPU 時間（同一頁「CPU time」）。
-2. 收到完整的 `200` 時，算內容的 SHA-256。R2 裡已經有 `crl/<SHA-256>.crl` 就不重存；沒有才寫入。
-3. **請求帶條件**（[#266](https://github.com/iamreal-tw/iamreal/issues/266)）。內政部一天簽 4 份清冊，鏡像一天問 24 次，大約 20 次是同一份。寫入一份新的檔時，把內政部那一次回應的 `ETag`、`Last-Modified` 和問的網址記在那個 R2 物件的自訂中繼資料（`source`、`etag`、`last-modified`）。下一輪先列出 `crl/`，每個網址找它最後存進來、帶著這些標頭、而且索引裡是可用清冊（驗過內政部的簽章）的那個檔：有 `ETag` 就帶 `If-None-Match`，沒有 `ETag` 才帶 `If-Modified-Since`，只帶一個。內政部回 `304` 時不下載、不存，那一輪這一份的結果是 `not_modified`，寫出條件所指的那個檔的 SHA-256；那個檔索引裡已經有行就不建樹，還沒有行的（上一輪中斷）照第二步補上。回 `304` 時那個檔要還在儲存桶裡，不在就算失敗
-   - 標頭跟著檔走：檔被刪掉，它的條件也跟著沒有。下一輪用的是同一個網址更早的那個檔的標頭（內政部已經不是那一份，所以整份下載）；那個網址一個帶標頭的檔都沒有時不帶條件
-   - 整份下載回來、發現儲存桶已經有同樣內容的檔時（`already_stored`），如果內政部這一次說的標頭和那個檔記的不同，把檔連同新的標頭重寫一次，下一輪就用新的。少了這一步，內政部把同一份內容重新放上去（`ETag` 變了）之後，到下一份清冊之前每一輪都會整份下載
-   - 不記的：回應沒有 `Content-Length` 的（可能是截斷的，見下面）、標頭不是可見的 ASCII 或超過 256 個字元的。這一版之前存的檔沒有標頭：部署後第一輪照舊整份下載，照上一點把標頭補記上去，第二輪開始帶條件
-   - **只拿驗過章的檔當條件**：內政部的兩個網址是明文 HTTP，路上的人可以回一次假的內容、配上內政部真的 `ETag`。那個檔會被存下來（索引裡是不可用的一行），但不會被拿來當條件，下一輪照樣問到真的那一份。拿它當條件的話，內政部自己會一直回 `304`，到下一份清冊之前鏡像都拿不到真的
-   - 沒有 `ETag`、只有 `Last-Modified` 時，條件是「在那之後有沒有改」：內政部換回比較舊的檔時會回 `304`。現在兩個網址都給 `ETag`，不走這一條
-   - 內政部兩個標頭都不給時，每一輪照舊整份下載、比 SHA-256
-   - 沒帶條件卻收到 `304` 算失敗
-4. 下面的情況算失敗，那一份不存任何檔，另一份照常：
-   - 狀態不是 `200`（帶了條件的 `304` 除外）、連不上、超過 5 分鐘
-   - 執行環境回報連線中斷
-   - 收到的長度和回應的 `Content-Length` 不同
-   - 內容是 0 個位元組
-   - 內容超過 32 MiB（33,554,432 個位元組）。回應有 `Content-Length` 時看它，不讀內容；沒有時邊讀邊數，超過就停
-
-**二、補索引。** 列出儲存桶裡 `crl/` 底下的清冊檔，讀 `crl/index.jsonl`；有檔案、索引裡沒有行的，一個一個讀出來：
-
-1. 核對內容的 SHA-256 和檔名相同。
-2. 讀清冊、驗章（[`src/crl.ts`](../src/crl.ts)）：可不可用、原因代碼和它們的順序，和 Go 的 [`crl/`](../../crl) 相同。簽章用兩把發證金鑰各試一次，哪一把驗得過，`issuer` 就是哪一把。
-3. 可用的建樹（[`src/crl-tree.ts`](../src/crl-tree.ts)），得到樹根。
-4. 這個檔的行加進索引，整份索引重寫一次。
-5. 把索引現在列著的最新清冊告訴證明紀錄的 Durable Object（第三步）。
-
-所以：
-
-- **可用不可用都存、都有一行。** 內政部的伺服器回一頁 HTML 的錯誤訊息，也會存起來，索引裡是 `-not_usable_der`。
-- **索引裡已經有的檔不再讀、不再建樹。** 內政部沒有換清冊的那幾個小時，這一步只列一次儲存桶、讀一次索引，索引不重寫。
-- **寫到一半失敗，下一輪補得回來。** 補的依據是儲存桶裡有什麼，不是這一輪抓到什麼：上一輪存了檔、還沒寫行就結束，這一輪補上那一行，內政部那時已經換了清冊也一樣。索引是一個物件，每次整份換掉，不會有人讀到半份。讀到的索引有寫法不合規格的行、重複的行、對不到檔案的行時，那些行不算數，從檔案重來。
-- **一個檔拿不到行，只是那個檔的事。** 內容和檔名不符、讀不出來、建樹時 Barretenberg 出錯：那個檔記一行 `failed`，其他檔照做，Durable Object 照樣被告知，下一輪再試那個檔。這一次排程最後以例外結束。
-- **這一輪抓到的檔先做，一定做。** 之前留下、還沒有行的檔接著做，照寫進儲存桶的時間，新的先做（過卡要用的是最新的清冊）；但這一輪開始補索引滿 2.5 分鐘之後就不再開始新的一份，留給下一輪。一輪假設自己拿得到 300,000 毫秒的 CPU 時間（`wrangler.jsonc` 的 `limits.cpu_ms` 設的數字；排程實際拿到的是不是這個數字還沒量到，見 [Cloudflare 上第一次建樹](#cloudflare-上第一次建樹)），留下的 2.5 分鐘給最後開始的那一份建樹：最大的一份（G2）在本機要 27 到 29 秒，留的是本機的 5 倍；Cloudflare 上量到的是四棵樹約 157 秒，不到本機的 2 倍。Worker 裡讀不到自己用了多少 CPU 時間，所以用牆上時間算；補索引這一段不是在算就是在等儲存桶，用掉的 CPU 時間不會比牆上時間多。**這個算法靠時鐘是新的，而 Cloudflare 上的時鐘只在 I/O 之後才前進**：程式在算的時候 `Date.now()` 停在上一次 I/O 的時間（[Performance and timers](https://developers.cloudflare.com/workers/runtime-apis/performance/)：「only advance or increment after I/O occurs」；[Security model](https://developers.cloudflare.com/workers/reference/security-model/)：「`Date.now()` returns the time of the last I/O. It does not advance during code execution」；2026-11-20 讀的）。一棵樹是幾十秒沒有 I/O 的計算，所以每次要不要再起一份之前，先對儲存桶問一次索引在不在（`head`），問完才讀時鐘（`src/mirror.ts` 的 `elapsedMs`）；前一份失敗、後面沒有任何 I/O 的時候也一樣。把讀時鐘挪到別的地方，這條界線在線上會無聲地失效，而本機的 workerd 時鐘照常前進（同一頁：「In local development, however, timers will increment regardless of whether I/O happens or not」），測試看不出來。整份索引不見時，要分好幾輪才補得完，每一輪寫的行都留著。
-- **一輪做到一半被停掉，寫好的行留著。** 用完 CPU 時間的那一次呼叫會被 Cloudflare 停掉。索引每做完一個檔就寫一次、寫完就告訴 Durable Object，所以停在第二份的建樹時，第一份的行已經在索引裡、Durable Object 也知道；第二份的檔已經存著，之後的某一輪補它的行。這一輪抓到的兩份不看時間、一定做：兩份加起來超過一次呼叫的上限時，沒有哪一輪做得完，那是把鏡像搬出 Worker 的時候（ADR-0023）。
+- **抓清冊，每一份從送出請求到收完最多等 5 分鐘**：G2 的清冊約 17 MB，每秒 0.5 Mbit 也收得完；排程一次的牆上時間最多 15 分鐘（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)「Wall time limits by invocation type」），等回應的時間不算 CPU 時間（同一頁「CPU time」）。
+- **請求帶條件**（[#266](https://github.com/iamreal-tw/iamreal/issues/266)）。內政部一天簽 4 份清冊，鏡像一天問 24 次，大約 20 次是同一份。現在兩個網址都給 `ETag`。
+- **之前留下、還沒有行的檔，這一輪開始補索引滿 2.5 分鐘之後就不再開始新的一份，留給下一輪。** 一輪假設自己拿得到 300,000 毫秒的 CPU 時間（`wrangler.jsonc` 的 `limits.cpu_ms` 設的數字；排程實際拿到的是不是這個數字還沒量到，見 [Cloudflare 上第一次建樹](#cloudflare-上第一次建樹)），留下的 2.5 分鐘給最後開始的那一份建樹：最大的一份（G2）在本機要 27 到 29 秒，留的是本機的 5 倍；Cloudflare 上量到的是四棵樹約 157 秒，不到本機的 2 倍。Worker 裡讀不到自己用了多少 CPU 時間，所以用牆上時間算；補索引這一段不是在算就是在等儲存桶，用掉的 CPU 時間不會比牆上時間多。**這個算法靠時鐘是新的，而 Cloudflare 上的時鐘只在 I/O 之後才前進**：程式在算的時候 `Date.now()` 停在上一次 I/O 的時間（[Performance and timers](https://developers.cloudflare.com/workers/runtime-apis/performance/)：「only advance or increment after I/O occurs」；[Security model](https://developers.cloudflare.com/workers/reference/security-model/)：「`Date.now()` returns the time of the last I/O. It does not advance during code execution」；2026-11-20 讀的）。一棵樹是幾十秒沒有 I/O 的計算，所以每次要不要再起一份之前，先對儲存桶問一次索引在不在（`head`），問完才讀時鐘（`src/mirror.ts` 的 `elapsedMs`）；前一份失敗、後面沒有任何 I/O 的時候也一樣。把讀時鐘挪到別的地方，這條界線在線上會無聲地失效，而本機的 workerd 時鐘照常前進（同一頁：「In local development, however, timers will increment regardless of whether I/O happens or not」），測試看不出來。
 - **兩輪同時跑，不會蓋掉對方的行。** 索引用條件式寫入：只有儲存桶裡的索引還是這一輪讀到的那一份（照 ETag），或讀的時候沒有、現在也還沒有，才寫得進去（[R2 的條件式操作](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/#conditional-operations)）。寫不進去就重讀索引、把自己的行加到新的那一份上再寫，最多試 5 次。Durable Object 那邊沒有同樣的保護：`setNewestCrls` 整份換掉、不比新舊，所以兩輪同時跑時，比較晚讀索引的那一輪第一次交，可能把 Durable Object 換回比較舊的兩份，到它下一次交（寫完下一行，或下一輪開始）才又是最新的。換回來時，最新那一份第一次交來的時間照舊（`crl_arrivals` 的列寫了就不改，不在最新兩份裡也留 7 天），所以它不會被當成剛到，第二新那一份也不會因此多收一段。排程一小時一次、一輪不到一分鐘，兩輪重疊要有一輪跑超過一小時或被手動觸發。
-- **讀一個檔花的時間和記憶體不超過它大小的線性倍數。** 清冊編號最多 20 個位元組、延伸欄位最多 16 個是規格的規定（[#120](https://github.com/iamreal-tw/iamreal/issues/120)）：超過的清冊不可用，讀的時候先看長度、只數個數，不轉成數字、不留下來。16 個以內的延伸欄位兩兩比有沒有重複。見[量到的](#清冊鏡像量到的)「故意做來拖時間的檔」。
-- **不替每一筆廢止建物件**（[#26](https://github.com/iamreal-tw/iamreal/issues/26)）：在原始位元組上逐筆走，簽章驗得過之後再走一遍，每個序號的鍵直接寫進一個 `Uint32Array`，重複的序號和最低 127 位元相同的鍵用排序找。沒有簽章的檔不配置鍵的陣列。讀完之後檔案的位元組就放掉，建樹時只留著鍵。
-- **建樹時讓出執行緒。** 樹切成最多 4,096 塊（樹根往下 12 層的子樹），每做完約 256 個鍵就等一次 `setTimeout(0)`，同一個實例裡等著的請求在這時候被處理。
-
-**三、告訴證明紀錄的 Durable Object。** 從索引取每把發證金鑰最新兩份可用的清冊（照清冊編號，和裝置選清冊的方法相同；不可用的不算），把樹根、編號、清冊日期交給證明紀錄的 Durable Object，它整份換掉自己存的（[`src/proof-log.ts`](../src/proof-log.ts) 的 `setNewestCrls`），並記下每一份第一次交來的時間：同一份（同一把金鑰、同一個清冊編號、同一個樹根）再交一次，時間不變。每一輪一開始讀完索引就交一次，不管有沒有新的清冊；之後每寫完一次索引再交一次，所以 G2 的新清冊不用等 G3 的樹建完。
-
-要守住的只有一條：**鏡像交給 Durable Object 的樹根，交的那一刻已經列在儲存桶的索引裡。** 交出去的是從剛寫成功、或剛讀到的那一份索引算的。寫索引時丟例外的話，那次寫入可能其實做了，所以先重讀索引才決定交什麼；重讀也失敗，就在讀到之前都不交（[`test/mirror-invariant.test.ts`](../test/mirror-invariant.test.ts) 用一個寫入會出錯的假儲存桶，在每一次交的當下核對）。
-
-這一條講的是每一次交的當下，不是 Durable Object 任何時刻存著的東西：見下面「兩輪同時跑」。
-
-**四、寫清冊差異檔**（[#545](https://github.com/iamreal-tw/iamreal/issues/545)）。清冊差異檔從同一把發證金鑰的上一份可用清冊還原出這一份，格式、檔名、哪兩份算相鄰、什麼樣的差異檔不可用，寫在規格「CRL patches」；讀它的程式和標準答案的測試在 [`src/crl-patch.ts`](../src/crl-patch.ts)、[`test/crl-patch.test.ts`](../test/crl-patch.test.ts)（讀 `spec/vectors/crl-patch.json`）。差異檔放在 `crl/patches/<上一份的 SHA-256>-<這一份的 SHA-256>.patch`，不是清冊存檔的一部分：索引不列它，上面兩步列檔案時也不看它。
-
-1. 第二步做完、每一份補上的行都交給 Durable Object 之後才開始，所以差異檔不會讓 G3 的新清冊等 G2 的差異檔。
-2. 這一輪補上行的每一份可用清冊，寫它的差異檔：上一份是索引現在列著的、同一把金鑰照清冊編號排在它前面的那一份可用清冊。第一份沒有。不可用的檔不做差異檔，也不當上一份。這幾份不看時間，一定做，和它們的行一樣。
-3. 接著把索引裡每一對相鄰、還沒有差異檔的可用清冊補上，新的先補。和第二步補舊的檔用同一條時間界線（`catchUpMs`，從這一輪開始補索引算起）：每開始一份之前先看時間，到了就留給下一輪，這不算錯誤。這一版部署之前已經在存檔裡的清冊，也是這樣補上的。哪些差異檔已經有，看第二步列 `crl/` 時一起列到的 `crl/patches/`。
-4. 一份差異檔：從儲存桶讀出兩份原檔，各自核對 SHA-256 和檔名相同；算出差異檔；在記憶體裡用它還原一次，還原出來的 SHA-256 等於檔名的後半才寫。差異檔怎麼找相同的段落不屬於規格，只影響大小：以上一份每 32 個位元組為一段建雜湊表，在這一份上逐位元組找得到的段落，往前往後延伸成一次複製，中間的寫入；延伸之後不到 64 個位元組的段落不複製（內政部的清冊照序號排，同一秒廢止的每一筆，序號以外的 33 個位元組都相同，散在整個檔裡，複製那種段落會跳過中間的整段，見下面「清冊差異檔量到的」）。測試網站 2026-11-28 的存檔，每一對相鄰的可用清冊都量了（見同一節）。
-5. 一份差異檔寫不成（原檔讀不到、還原出來對不上、寫入出錯）只是那一份的事：那份清冊的行、交給 Durable Object 都已經做完，不等它；其他差異檔照做；這一次排程最後以例外結束，下一輪再試。
-6. 一對清冊之間後來多了一份（比較晚才補上行的檔），原本那一對的差異檔留著：它照樣還原得出那一份，只是不再是相鄰的兩份。新的兩對照上面補上。
-
-差異檔從原檔隨時重算得出來，不像原檔那樣鎖（ADR-0033 的鎖只在 `crl/0` 到 `crl/f`）。
-
-```ts
-interface KnownCrl {
-  root: string;      // 樹根，64 個小寫十六進位數字，和紀錄的 smt_root 同一種寫法
-  crlNumber: string; // 清冊編號，十進位
-  crlDate: string;   // 清冊日期：thisUpdate 的台灣日期，YYYY-MM-DD
-}
-type NewestCrls = { G2: KnownCrl[]; G3: KnownCrl[] }; // 每把最多兩份，最新的在前
-```
-
-Durable Object 用 `newestCrls()` 讀出來。送出一筆時的檢查（樹根是不是最新那一份的，或清冊剛換時第二新那一份的；最新那一份是不是太舊）用的就是它和第一次交來的時間（見[送出一筆](submit-record.md#送出一筆)）。
-
-只要有一份清冊沒抓到、有一個檔沒補上行、索引沒寫成、沒交給 Durable Object、或有一份差異檔沒寫成，這一次排程就以例外結束，在 Cloudflare 的紀錄上是失敗的一次；做得到的部分照樣做完。
-
-寫進資料儲存桶的每個物件都設 `Cache-Control`：資料網域的快取規則是「有就照它，沒有就不快取」。
-
-| 物件 | `Cache-Control` | 理由 |
-|---|---|---|
-| `crl/<SHA-256>.crl` | `public, max-age=31536000, immutable` | 檔名就是內容的雜湊，內容不會變 |
-| `crl/index.jsonl` | `public, max-age=60` | 內政部簽發新的清冊就會變 |
-| `crl/patches/<SHA-256>-<SHA-256>.patch` | `public, max-age=31536000, immutable` | 和原檔一樣：檔名是兩份原檔的雜湊，同一個名字還原出來的一定是同一個檔 |
-
-**鏡像在一個換得掉的介面後面**（ADR-0023）：`src/mirror.ts` 的 `CrlMirror`，只有一個方法 `round()`，回傳這一輪做了什麼、哪裡出錯，不丟例外。現在的實作 `crlMirrorInWorker` 全部在 Worker 裡做，要的東西（來源、儲存桶、發證金鑰、雜湊、兩個時間、告訴 Durable Object 的函式 `tell`）由 `src/index.ts` 交給它；超過 Workers 的限制時換掉它（例如在 Containers 跑 Go 的 `crl/`），`src/index.ts` 只改建立它的那幾行。
+- 差異檔從原檔隨時重算得出來，不像原檔那樣鎖（ADR-0033 的鎖只在 `crl/0` 到 `crl/f`）。
 
 **有一種截斷在抓的時候擋不住。** 回應沒有 `Content-Length`（chunked）、連線在最後一塊之前斷掉時，本機的 workerd（1.20261110.1）不回報錯誤，收到的那一段看起來就是完整的回應，會被存起來。它不是內政部簽的清冊，索引裡是不可用的一行。回應有 `Content-Length`、連線提早斷掉時，本機的 workerd 既不報錯也不結束，所以是等到逾時才算失敗。這兩件事在 Cloudflare 上是不是一樣，還沒有在部署的環境看過。
 
-排程寫的紀錄只在即時的輸出看得到（`wrangler tail` 或儀表板的即時紀錄），沒有開保存。每一份來源一行，每一個補上行的檔一行：
-
-```
-{"event":"crl_mirror","at":"2026-11-20T08:00:00.123Z","issuer":"G3","result":"stored","sha256":"…"}
-{"event":"crl_index","at":"2026-11-20T08:00:00.123Z","result":"indexed","sha256":"…","issuer":"G3","crl_number":"2026112016","crl_date":"2026-11-20","root":"…","entries":178020,"keys":178020,"hashes":434659,"read_ms":113,"tree_ms":15657}
-{"event":"crl_patch","at":"2026-11-20T08:00:00.123Z","result":"written","from":"…","to":"…","bytes":11295,"ms":512}
-```
-
-- `crl_mirror` 的 `result` 是 `stored`（新的一份）、`already_stored`（整份下載了，已經有）、`not_modified`（內政部回 `304`，沒有下載；`sha256` 是鏡像手上的那一份）、`failed`（附 `error`）。
-- `crl_patch` 的 `result` 是 `written` 或 `failed`（附 `error`）；`from`、`to` 是兩份原檔的 SHA-256，`bytes` 是差異檔的大小，`ms` 是從讀原檔到寫完，和 `read_ms` 一樣只有本機是準的。
-- `crl_index` 的 `result` 是 `indexed` 或 `failed`（附 `error`）。`entries` 是廢止的筆數，`keys` 是樹裡的鍵數，`hashes` 是建樹算了幾次 Poseidon2；`read_ms` 是從儲存桶讀出來到驗完章，`tree_ms` 是建樹，都是毫秒。**`read_ms` 和 `tree_ms` 只有在本機是準的**：Cloudflare 上時鐘在計算時不前進（見上面「這一輪抓到的檔先做」），這兩個數字都是算完才讀時鐘，中間沒有 I/O，線上會偏小，可能是 0。線上用了多少 CPU 時間看儀表板的 Metrics。
+排程寫的紀錄只在即時的輸出看得到（`wrangler tail` 或儀表板的即時紀錄），沒有開保存。`crl_index` 那幾行的 **`read_ms` 和 `tree_ms` 只有在本機是準的**：Cloudflare 上時鐘在計算時不前進（見上面「之前留下、還沒有行的檔」），這兩個數字都是算完才讀時鐘，中間沒有 I/O，線上會偏小，可能是 0。線上用了多少 CPU 時間看儀表板的 Metrics。
 
 ### 和 Go 的 `crl/` 逐案比對
 
-[`test/crl-testdata.test.ts`](../test/crl-testdata.test.ts)，在 `pnpm test` 裡。每一份清冊當成假的內政部的回應，經過本機 workerd 裡的整個 Worker，看儲存桶裡的索引。
-
-1. `crl/testdata/` 的 61 份自製清冊：每一份的可用不可用、原因代碼、樹根、編號、時間、清冊日期，和 `crl/testdata/expected.json`（Go、`web/`、`device-core/` 的測試讀的同一份）相同。包括清冊編號剛好 20 和 21 個位元組、清冊和一筆的延伸欄位剛好 16 和 17 個。
-2. `crl/testdata/times/` 的 75 份（最後十六份不是時間：九份是延伸欄位的 OID，一個數字剛好是 2^31−1 和 2^31、不是最短寫法、沒寫完、空的，規格「Object identifiers」；七份是元素後面多了東西）：`thisUpdate`、`nextUpdate`、一筆的 `revocationDate` 用各種寫法（沒有秒的 UTCTime、帶時差、有小數、`Z` 後面還有字元、西元 0 年和 9999 年、不存在的日期……）。每一份在索引裡的那一行，和 `crl/testdata/times/expected.json` 寫的逐字相同；Go、`web/`、`device-core/` 的測試讀同一份。時間只收 RFC 5280 的兩種寫法（規格「Times」）：`Z` 結尾、有秒的 UTCTime 和 GeneralizedTime，其他寫法的檔是 `-not_usable_der`。線上的清冊每個時間都是 12 位數字加 `Z` 的 UTCTime。
-3. 把儲存桶裡的清冊檔寫到一個目錄、鏡像寫的清冊差異檔寫到它的子目錄 `patches/`，跑 Go 的 `iamreal-crl index`，印出來的索引和儲存桶裡的 `crl/index.jsonl` 逐位元組相同：子目錄不是存檔的一部分。除了上面 136 份，還有 3 個不是清冊的檔和 1 份測試金鑰簽的清冊。**這一項要有 `go`，沒有就跳過；前兩項不用。**
+[`test/crl-testdata.test.ts`](../test/crl-testdata.test.ts)，在 `pnpm test` 裡。三項：`crl/testdata/` 的自製清冊、`crl/testdata/times/` 的各種時間寫法、拿儲存桶裡的檔跑 Go 的 `iamreal-crl index` 比索引。**第三項要有 `go`，沒有就跳過；前兩項不用。**
 
 2026-11-21 跑的結果（#120 之後，那時是 106 份）：三項都過，共 110 個檔，索引 110 行，沒有一行不同。
 
@@ -187,7 +97,7 @@ Durable Object 用 `newestCrls()` 讀出來。送出一筆時的檢查（樹根�
 
 2026-11-28（台灣時間），[#545](https://github.com/iamreal-tw/iamreal/issues/545) 合併、部署到測試網站之後。
 
-**部署後第一輪。** 04:00（台灣）的排程開始補存檔裡已經有的 68 份清冊之間的差異檔，04:11 看到 43 份：G3 的 33 對全部，G2 照新的先補了最新的 10 對，其餘 23 對留給下一輪（時間界線，見上面第 3 點）。下載兩份最新的差異檔：
+**部署後第一輪。** 04:00（台灣）的排程開始補存檔裡已經有的 68 份清冊之間的差異檔，04:11 看到 43 份：G3 的 33 對全部，G2 照新的先補了最新的 10 對，其餘 23 對留給下一輪（時間界線，`src/round-budget.ts`）。下載兩份最新的差異檔：
 
 | 金鑰 | 差異檔 | 大小 | `Cache-Control` | 還原 |
 |---|---|---|---|---|

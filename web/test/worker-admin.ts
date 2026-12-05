@@ -176,7 +176,7 @@ try {
   const series = await worker.faces.makeSeries("official", "範例的系列");
   if (!series.made) throw new Error(`the series is not made: ${series.why}`);
   for (const [code, name, ink, picture] of [["dark", "範例的卡面一", "light", await darkPicture()], ["light", "範例的卡面二", "dark", await lightPicture()]] as const) {
-    const listing = await worker.faces.list({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: ink === "light", licence: "repository", political: false, designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
+    const listing = await worker.faces.list({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: ink === "light", licence: "repository", designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
   }
   await worker.faces.unlist("light");
@@ -184,7 +184,7 @@ try {
   must((await worker.faces.makeCategory("official", "島民證明提供")) === "done" && (await worker.faces.makeCategory("empty", "還沒有卡面的")) === "done", "two more categories are made");
   for (const [i, name] of ["範例的卡面四", "範例的卡面五", "範例的卡面六"].entries()) {
     const hers = i === 2;
-    const listing = await worker.faces.list({ code: `more-${i + 4}`, name, credit: hers ? "某某" : "島民證明提供", creditUrl: "", ink: i === 1 ? "dark" : "light", shade: i !== 1, licence: hers ? "face-terms" : "repository", political: false, designer: hers ? "ds-7k2q9fm4" : "official", series: null }, hers ? ["sample"] : ["sample", "official"], i === 1 ? await lightPicture() : await darkPicture());
+    const listing = await worker.faces.list({ code: `more-${i + 4}`, name, credit: hers ? "某某" : "島民證明提供", creditUrl: "", ink: i === 1 ? "dark" : "light", shade: i !== 1, licence: hers ? "face-terms" : "repository", designer: hers ? "ds-7k2q9fm4" : "official", series: null }, hers ? ["sample"] : ["sample", "official"], i === 1 ? await lightPicture() : await darkPicture());
     must(listing.listed, `the face more-${i + 4} is listed`, JSON.stringify(listing));
   }
   // The one that is listed is the default face and in the row too: what asks before it is unlisted says both.
@@ -310,7 +310,7 @@ try {
   await page.type('input[name="name"]', "範例的卡面三");
   await page.type('input[name="code"]', "third");
   await page.type('input[name="credit"]', "島民證明提供");
-  for (const [field, value] of [["ink", "light"], ["licence", "repository"], ["political", "no"]]) await page.click(`input[name="${field}"][value="${value}"]`);
+  for (const [field, value] of [["ink", "light"], ["licence", "repository"]]) await page.click(`input[name="${field}"][value="${value}"]`);
   const shade = 'select[name="shade"]';
   check((await page.eval<string>(`document.querySelector('${shade}').value`)) === "standard", "the form starts with the standard shade");
   await page.eval(`document.querySelector('${shade}').value = "deep"`);
@@ -329,7 +329,7 @@ try {
   await loads(page, () => page.clickButton("上架"));
   must((await page.text(".wrong")).includes("圖檔超過 12 MB。"), "a picture that is too large is refused, on the form", await page.text("body"));
   const typed = await page.eval<unknown>(`(() => { const f = new FormData(document.querySelector("form.sections")); return [...f].filter(([k]) => k !== "picture"); })()`);
-  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明提供"], ["credit_url", ""], ["ink", "light"], ["shade", "deep"], ["licence", "repository"], ["political", "no"]];
+  const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明提供"], ["credit_url", ""], ["ink", "light"], ["shade", "deep"], ["licence", "repository"]];
   check(JSON.stringify(typed) === JSON.stringify(want), "what was typed and chosen is there still", JSON.stringify(typed));
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);

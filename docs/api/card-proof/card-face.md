@@ -17,9 +17,7 @@ holds a permit chooses with it: a device keeps it to itself.
   `{"face_permit":"…","face":"black-bear"}`, these two keys alone: the card
   is the one of the record the permit names. A request that names another
   card than that one is refused as `permit_unknown`.
-- A political face (`worker/README.md`, "卡面的清單") is chosen only in the
-  30 minutes after the permit was issued, whatever the permit's own
-  moment: for such a face the card is there each time.
+- A permit within its lifetime can choose any currently listed face.
 - A choice counts toward no limit of a day (`daily_limit` is of records):
   the limit of this endpoint is the one by IP address ("Rules for every
   endpoint").
@@ -42,7 +40,7 @@ holds a permit chooses with it: a device keeps it to itself.
   |---|---|---|
   | `400` | `malformed` | The request cannot be read, also for a scope this proof log does not accept or a scoped ID not in its format |
   | `400` | `permit_unknown` | Not a permit this site takes, or one the card's next record ended |
-  | `400` | `permit_expired` | The permit's moment has come; or the face is a political one and the permit was issued 30 minutes ago or more |
+  | `400` | `permit_expired` | The permit's moment has come |
   | `400` | `permit_card` | An unsigned permit of another card |
   | `400` | `face_unknown` | No face of the list has this code, or it was taken off the list |
   | `429` | `rate_limited` | ("Rules for every endpoint") |
@@ -51,7 +49,8 @@ holds a permit chooses with it: a device keeps it to itself.
   At a site that signs its permits, the permit is looked at in this order:
   its format; whether its `seq` is that of a card's last record, one that
   gave a permit; the card the request names, if it names one; its HMAC;
-  then its moment, the 30 minutes of a political face, and last the face.
+  then its expiry, whether the card's last record is still the same, and
+  last the face.
   Everything up to the HMAC answers `permit_unknown`: a permit with any
   part changed, another card's, another site's, one an earlier key signed
   and a text that is no permit are not told apart, and `permit_expired` is
@@ -65,7 +64,7 @@ holds a permit chooses with it: a device keeps it to itself.
 What the device does with it: the web page keeps the permit in memory,
 never in storage, and it is gone once the page is left. The apps keep it
 on the phone with the island proof ([#902](https://github.com/iamreal-tw/iamreal/issues/902);
-ADR-0016, "app 在手機上留下什麼"): out of backups, replaced by the next
+"What an app keeps on the phone"; ADR-0016, "app 在手機上留下什麼"): out of backups, replaced by the next
 card proof's, deleted when the phone forgets the card, when its moment has
 come and the page of faces is opened, and when the server refuses it. From
 their home screen they send it alone, with the face. With `permit_unknown`

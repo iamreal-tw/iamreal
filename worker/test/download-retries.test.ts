@@ -2,15 +2,28 @@
 // a step runs them (bash -e), with apt-get, curl, sudo, timeout and sleep
 // replaced by stand-ins: APT_INSTALL_LIBCXX, which installs libc++, and
 // WAIT_FOR_GITHUB, the first step of the iOS check. The lines are in the
-// steps, not in a script (test/workflows.ts says why); that the workflows
-// hold exactly these lines is checked by test/workflows.test.ts.
+// steps, not in a script: the first runs in an upload on a commit that may
+// not have the script (test/workflows.ts), the second before the checkout.
+// APT_INSTALL_LIBCXX is the line of test/workflows.ts, which the uploads'
+// jobs hold exactly (test/workflows.test.ts); WAIT_FOR_GITHUB is read from
+// checks-ios.yml.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { APT_INSTALL_LIBCXX, WAIT_FOR_GITHUB } from "./workflows.ts";
+import { WORKER_DIR } from "./build.ts";
+import { APT_INSTALL_LIBCXX, jobsIn } from "./workflows.ts";
+
+/** The first step of the jobs of the iOS check that run on a macOS machine, as checks-ios.yml has it. */
+const WAIT_FOR_GITHUB = ((): string => {
+  const jobs = jobsIn(readFileSync(join(WORKER_DIR, "..", ".github", "workflows", "checks-ios.yml"), "utf8"));
+  const first = ["ios-tests", "ios-builds"].map((job) => (jobs[job]!.steps as Record<string, string>[])[0]!);
+  for (const step of first) assert.equal(step.name, "Wait until the runner reaches github.com");
+  assert.equal(first[0]!.run, first[1]!.run);
+  return first[0]!.run!;
+})();
 
 /**
  * Runs a step's line with stand-ins first on PATH. `failing` is the stand-in

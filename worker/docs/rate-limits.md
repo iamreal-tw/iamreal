@@ -2,46 +2,12 @@
 
 ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限（[#418](https://github.com/iamreal-tw/iamreal/issues/418)）。第一層（Cloudflare 自動的防護）不用設定；第二層（WAF 的一條限流規則）和緊急時的挑戰頁由維護者在儀表板設，見下面「維護者的說明」。全站的總量上限和 Durable Object 撐不住時的 `busy` 在這一節的後面（[#32](https://github.com/iamreal-tw/iamreal/issues/32)）。
 
-程式在 [`src/rate-limit.ts`](../src/rate-limit.ts)，用的是 Workers 的 [Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)。一個位址算成哪一個網路（IPv4 照單一位址、IPv6 照 /64）在 [`src/network.ts`](../src/network.ts)，單獨一個檔、不碰任何綁定：設計師後台是另一個 Worker（[`studio/`](../../studio)），它的請求另算兩類，用自己的綁定和自己的計數，讀位址用的是這同一份（`studio/README.md`「限流」）。
+程式在 [`src/rate-limit.ts`](../src/rate-limit.ts) 和 [`src/network.ts`](../src/network.ts)，用的是 Workers 的 [Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)；測試在 [`test/rate-limit.test.ts`](../test/rate-limit.test.ts)。
 
-**十類分開算**，一類一個綁定，上限寫在 [`wrangler.jsonc`](../wrangler.jsonc) 的 `ratelimits`：
-
-| 類 | 綁定 | 哪些請求 | 每分鐘（起始值，待維護者定） |
-|---|---|---|---|
-| 題目 | `RATE_CHALLENGES` | `POST /api/v1/challenges` | 30 |
-| 卡片現況 | `RATE_CARD_STATE` | `POST /api/v1/card-state` | 30 |
-| 送出 | `RATE_RECORDS` | `POST /api/v1/records` | 30 |
-| 選卡面 | `RATE_CARD_FACE` | `POST /api/v1/card-face`（[選卡面](face-list.md#選卡面)） | 30 |
-| 公開的讀取 | `RATE_PUBLIC_READS` | `GET /api/v1/config`、`fingerprint`、`rebuild`、`faces`，四個合起來 | 180 |
-| 使用統計 | `RATE_COUNTS` | `POST /api/v1/counts`（[使用統計](counts.md#使用統計)） | 120 |
-| 回饋 | `RATE_FEEDBACK` | `POST /api/v1/feedback`（[回饋](feedback.md#回饋)） | 10 |
-| 預覽卡面 | `RATE_FACE_PREVIEWS` | `POST /api/v1/face-preview`、`POST /api/v1/card-image`（[給客戶端的清單、預覽和現況](face-list.md#給客戶端的清單預覽和現況)） | 30 |
-| 島民證明的現況 | `RATE_CARD_PAGES` | `POST /api/v1/card-page`（同上） | 30 |
-| 頁面 | `RATE_PAGES` | 每一個跑到 Worker 的頁面請求（`GET`、`HEAD`），找不到的網址也算 | 300 |
-
-全站的總量上限不照 IP，也不是綁定，見[下面](#全站的總量上限)。
+**十類分開算**，一類一個綁定，上限寫在 [`wrangler.jsonc`](../wrangler.jsonc) 的 `ratelimits`（起始值，待維護者定）。全站的總量上限不照 IP，也不是綁定，見[下面](#全站的總量上限)。
 
 - **擋得住的是在同一條連線上連發的來源**：綁定的計數器在 Cloudflare 的每台機器各一份（下面「這個綁定的性質」）。每次開新連線的來源，請求散到很多台機器，每一台都沒到上限，這一層擋不住，要靠第二層的 WAF 規則（[維護者的說明](#維護者的說明)）。
-
-- **一類被擋不影響另一類**：看了很多頁面的網路，過卡的三個介面照樣回答。
-- **不算的**：Static Assets 直接送的檔（過卡的頁面 `/proof`、樣式、字型，不跑 Worker）；方法不對的請求（`405`）；`/api/` 底下不是介面的路徑（`404`）。這幾種都不問 Durable Object。
 - **`config` 放在公開的讀取**：規格說不帶記號的 `config` 只受照 IP 的上限，沒有說哪一類。它不問 Durable Object；和 `fingerprint`、`rebuild`、`faces` 放在一起是因為都是誰都能隨時問的讀取。一次過卡現在問 `config` 兩次（網頁版），app 在打開、回到主畫面和開始時各問一次。上限照一次過卡最多問 6 次算，所以是題目那一類的 6 倍：題目的上限還沒到之前，`config` 不會先被擋。卡面的清單客戶端在選卡面時才問，而且可以快取 5 分鐘，算在同一類不會讓 `config` 先被擋；客戶端開始問之後照量測再看要不要調。過卡途中問的 `config`（不帶記號）被限流時不停下，用開始時拿到的那一份；沒有那一份時才停在讀卡之前。
-
-**計次的鍵**由一個函式產生（`rateKey`）：類別加上來源的網路。
-
-- IPv4 照單一位址
-- IPv6 照 /64：取前 64 個位元，不管位址怎麼寫（大小寫、補零、`::`、後面接 IPv4 的寫法）都算成同一個鍵
-- 寫成 IPv6 的 IPv4（`::ffff:192.0.2.1`）就是那個 IPv4
-- 來源是 Cloudflare 給的 `CF-Connecting-IP`。沒有這個標頭、或它不是一個位址的請求不算：不拿別人編得出來的字當鍵。在 Cloudflare 上每個請求都有
-- **本機的位址（`127.0.0.0/8`、`::1`）不算**：本機的 workerd 會替沒帶標頭的請求補上它連進來的本機位址，所以 `pnpm dev`、`pnpm local`（用真卡片過卡）和其他測試都不受上限影響。Cloudflare 上不會出現這種來源
-
-**被擋的請求**在讀內文、問 Durable Object 之前就回答：
-
-- 介面：`429`，`{"error":"rate_limited"}`，`Retry-After: 60`
-- 頁面：`429`，一頁 HTML（[`design/copy/too-many-requests.md`](../../design/copy/too-many-requests.md)），`Retry-After: 60`，`Cache-Control: no-store`。頁面上不寫位址，也不把訪客要的網址寫回來
-- 不算進題目的 5 次，不寫連線紀錄（[連線紀錄](connection-log.md#連線紀錄)），即時的輸出也不寫任何一行
-- `Retry-After` 固定是 60：綁定只回答過或不過，不說還剩幾次、什麼時候重新算（文件裡 `limit()` 的回應只有 `success`）；計次的期間是 60 秒，所以 60 秒是最長要等的時間
-- 綁定本身出錯、或環境沒有那個綁定時放行（問不到上限，不能把所有人都擋下），即時的輸出寫一行 `{"event":"rate_limit_unavailable","class":"pages","error":"TypeError"}`，裡面沒有請求的內容。新開一個環境（正式的）時要在它底下另外寫 `ratelimits`：綁定不會從別的環境繼承
 
 **這個綁定的性質**（[文件](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)，2026-11-26 讀的）：
 
@@ -50,32 +16,22 @@ ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限
 - 文件寫「It is not recommended to use IP addresses or locations (regions or countries)」當鍵，理由是很多人可能共用一個 IP。這裡照 ADR-0026 用 IP：上限訂成共用 IP 的家庭或辦公室也用不完的量，擋的是單一來源的大量請求；之後查詢介面發金鑰時，帶金鑰的請求改用金鑰當鍵
 - `namespace_id` 是帳號裡自己取的正整數，「unique within your Cloudflare account」：兩個綁定用同一個就會算在一起。測試環境用 1001 到 1007 和 1009 到 1011（1009 給預覽卡面、1010 給島民證明的現況、1011 給選卡面那一類用）；正式環境要另外十個。1008 用過（送票，之後是送出水啦，兩類都拿掉了），現在沒有綁定用它。1007 用過（2026-11-26 到 11-27 的全站總量上限），現在給回饋那一類用
 
-**改上限**：改 `wrangler.jsonc` 那一行的 `limit`，合併到 `main`，部署後生效。這是「部署會執行到的東西」，維護者看過才合併（`CONTRIBUTING.md`）。照 Cloudflare 的分析裡被擋的量調；被擋的請求後端自己不留紀錄。
+**改上限**：改 `wrangler.jsonc` 那一行的 `limit`，合併到 `main`，部署後生效。這是「部署會執行到的東西」，維護者看過才合併（`CONTRIBUTING.md`）。照 Cloudflare 的分析裡被擋的量調；被擋的請求後端自己不留紀錄。新開一個環境（正式的）時要在它底下另外寫 `ratelimits`：綁定不會從別的環境繼承。
 
-**本機的 workerd 模擬得了這個綁定**（[bindings per environment](https://developers.cloudflare.com/workers/development-testing/bindings-per-env/) 的表：Rate Limiting，local simulations ✅），所以測試直接用它，沒有另外做假的計次。[`test/rate-limit.test.ts`](../test/rate-limit.test.ts) 啟動一個上限只有幾次的 Worker（測試工具把設定檔的副本裡那幾個數字換掉，`startWorker` 的 `rateLimits`），來源用 `CF-Connecting-IP` 標頭給。
+**本機的 workerd 模擬得了這個綁定**（[bindings per environment](https://developers.cloudflare.com/workers/development-testing/bindings-per-env/) 的表：Rate Limiting，local simulations ✅），所以測試直接用它，沒有另外做假的計次。
 
 ### 全站的總量上限
 
-ADR-0026 的「全站的總量上限」：不照 IP，數的是**每分鐘開始過卡的次數**（`src/rate-limit.ts` 的 `withinStarts`，起始值每分鐘 60 次，設定是 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，正式上線前照量測重定，[#52](https://github.com/iamreal-tw/iamreal/issues/52)）。
+ADR-0026 的「全站的總量上限」：不照 IP，數的是**每分鐘開始過卡的次數**（`src/rate-limit.ts` 的 `withinStarts`，起始值寫在 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，正式上線前照量測重定，[#52](https://github.com/iamreal-tw/iamreal/issues/52)）。
 
-- **只算帶記號的那一次 `config`**：持卡人按下「開始過卡」時，客戶端問 `GET /api/v1/config?start`（`docs/api/card-proof.md`）。其他時候問的 `config` 不帶記號，不算進這裡，只受上面照 IP 的上限。
-- **超過時**回 `503`，`{"error":"busy"}`，`Retry-After: 60`。網頁版在讀卡之前就停下，說現在人太多，不開內政部元件的視窗。
-- 先過照 IP 的上限才算這裡：被照 IP 擋下的請求不佔全站的名額。被這裡擋下的也不算：一分鐘裡被擋的再多，下一分鐘照樣有 60 個名額。
-- 沒有來源位址的請求（本機）也算：沒有網路可以不算。上限遠比一個人在本機過卡的次數大。
-- **誰在數**：一個專用的 Durable Object（[`src/starts.ts`](../src/starts.ts)，綁定 `STARTS`，類別 `Starts`，名稱固定是 `starts`）。整個網站只有一份計數器，不分機房。分鐘照時鐘（UTC）算；計數器只放在記憶體，什麼都不存（每次開始過卡都寫一次，成本比計數器本身值得的多）。閒置 10 秒的物件會被移出記憶體，計時器還沒跑完的不會（[使用統計](counts.md#使用統計)也是這樣做）：有人開始過卡的那一分鐘，物件留一個到這一分鐘結束才跑完的計時器，所以一陣請求之後靜 10 秒，這一分鐘不會從零重算。物件還是被停下時（部署、Cloudflare 搬它），這一分鐘從零重算：只會多放人，不會多擋人。
-- **為什麼是另一個物件**：不是證明紀錄的物件，也不是收使用統計的物件（[使用統計](counts.md#使用統計)）。使用統計只受照 IP 的上限，很多網路一起送使用統計時那個物件可能撐不住，開始過卡不該跟著停；證明紀錄的物件撐不住時，照下一節回 `busy`。
+現在做的事在 [`src/rate-limit.ts`](../src/rate-limit.ts) 的 `withinStarts` 和 [`src/starts.ts`](../src/starts.ts)，測試在 [`test/busy.test.ts`](../test/busy.test.ts)。
+
 - **為什麼不用綁定**：原本用的是 Rate Limiting binding，整個網站一個鍵（綁定 `RATE_STARTS`）。綁定的計數器在每台機器各一份，實際的上限是 60 乘上收到請求的機器數：測試網站上 2 秒內 80 次 `config?start` 全部回 `200`（2026-11-27，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）。
-- 物件出錯或不在、或設定不是 0 到 100000 的整數時放行，即時的輸出寫一行 `{"event":"rate_limit_unavailable","class":"starts",…}`，和每一類被綁定放行時相同。物件撐不住（`overloaded`）也一樣放行：接著問的證明紀錄的物件撐不住時，自己會回 `busy`。
 - **改上限**：改 `wrangler.jsonc` 的 `CARD_PROOF_STARTS_PER_MINUTE`，合併到 `main`，部署後生效。這是「部署會執行到的東西」，維護者看過才合併（`CONTRIBUTING.md`）。
 
 ### Durable Object 撐不住時
 
-Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不要馬上重試，[error handling](https://developers.cloudflare.com/durable-objects/best-practices/error-handling/)）時：
-
-- **介面**回 `503`，`{"error":"busy"}`，`Retry-After: 60`，即時的輸出寫 `{"event":"proof_log_overloaded","id":…,"endpoint":…}`。客戶端的畫面和被限流時相同。已經被算了一次、之後才撐不住的那一筆送出，照連線紀錄的規則記下（`error` 是 `busy`）。
-- **頁面**（要讀它的首頁、島民證明、查詢頁、「所有島民證明」頁、掛上去）回 `503`，一頁「現在人太多」（[`design/copy/too-many-requests.md`](../../design/copy/too-many-requests.md)「人太多的時候」），`Retry-After: 60`，`Cache-Control: no-store`。
-- 不問 Durable Object 的（`config`、常見問題這類頁面）照常回答。
-- 本機測不到真的 `overloaded`：測試用的建置有一個開關（`PUT /__test/proof-log-overloaded`），打開後每一次問證明紀錄的物件都照 Cloudflare 的樣子失敗（[`test/busy.test.ts`](../test/busy.test.ts)）。
+Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不要馬上重試，[error handling](https://developers.cloudflare.com/durable-objects/best-practices/error-handling/)）時怎麼回答，在 [`src/api.ts`](../src/api.ts) 和 [`src/visitor.ts`](../src/visitor.ts)，測試在 [`test/busy.test.ts`](../test/busy.test.ts)。本機測不到真的 `overloaded`：測試用的建置有一個開關（`PUT /__test/proof-log-overloaded`），打開後每一次問證明紀錄的物件都照 Cloudflare 的樣子失敗。
 
 ### 維護者的說明
 
