@@ -99,7 +99,7 @@
 - **少一份就不算通過。** `typescript` 是 `main` 要求的那個檢查，名稱不變。它等 `typescript-parts` 結束才跑，有一份失敗、取消或被跳過，它就失敗，不會跟著被跳過。一份失敗時其他兩份照樣跑完（`fail-fast: false`），重跑時可以只重跑失敗的那一份
 - **照路徑跳過的規則不變。** `typescript-parts` 和 `typescript` 的 `if`、第一步都和其他必要檢查相同，讀的都是 `changes` 替 `typescript` 寫的輸出：PR 沒改到 `typescript` 清單裡的檔時兩個一起跳過，合併佇列裡兩個都跑，`changes` 失敗時兩個都在第一步失敗
 - **份數和每一份跑什麼寫在 `worker/test/workflows.ts` 的 `TYPESCRIPT_PARTS`。** 規則要求 `checks.yml` 的兩個工作和它一字不差。`workflows.test.ts` 另外確認三件事：其他檢查合起來是四個套件的型別檢查和測試各一次（`worker/` 的測試除外）；指令是 `worker/package.json` 的 `test` 加上那一個參數；拿這個指令對測試自己建的幾個檔每一份各跑一次，每個檔恰好被跑一次
-- **為什麼是三份。** 這個程式庫的所有工作同時最多用 20 台 runner（GitHub Free，[Actions limits](https://docs.github.com/en/actions/reference/limits)），同時開著好幾個 PR 時，多一份就多一個要排隊的工作，所以取夠用的最少份數：最慢的一份不比 `android` 久。用上面那一次執行裡每個測試的時間估，分兩份時較慢的一份約 7 分鐘，和 `android` 差不多；分三份時約 4 到 5 分鐘。其他檢查沒有自己的一份，也是為了少占一台：最久的 `studio/` 測試（約 100 秒）放在 `worker/` 測試最輕的第一份。測試檔增減之後各份的輕重會變，最慢的一份又接近 `android` 時再調整 `TYPESCRIPT_PARTS`
+- **為什麼是三份。** 這個程式庫的所有工作同時最多用 20 台 runner（GitHub Free，[Actions limits](https://docs.github.com/en/actions/reference/limits)），同時開著好幾個 PR 時，多一份就多一個要排隊的工作，所以取夠用的最少份數：最慢的一份不比 `android` 久。用上面那一次執行裡每個測試的時間估，分兩份時較慢的一份約 7 分鐘，和 `android` 差不多；分三份時約 5 分鐘。分開後第一次在 PR 上跑（[這一次](https://github.com/iamreal-tw/iamreal/actions/runs/47504284779)，2026-12-05）：三份各 5 分 39 秒、5 分 4 秒、4 分 21 秒，從第一份開始到 `typescript` 結束 6 分 7 秒，同一次的 `android` 是 7 分 4 秒。其他檢查沒有自己的一份，也是為了少占一台：最久的 `studio/` 測試（約 100 秒）放在 `worker/` 測試最輕的第一份。測試檔增減之後各份的輕重會變，最慢的一份又接近 `android` 時再調整 `TYPESCRIPT_PARTS`
 
 **清單的涵蓋測試和它看不到的。** 和 `BROWSER_PATHS` 一樣，測試只是多一層提醒：它讀原始碼，找出寫得出來的路徑，確認都在清單裡。漏掉的不會讓 `main` 變紅（佇列全跑），但 PR 階段會少跑那一項，所以讓某個檢查多讀一個目錄的人，要自己把它加進清單。
 
