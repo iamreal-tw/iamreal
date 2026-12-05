@@ -41,6 +41,7 @@ import {
   IOS_PATHS,
   IOS_REVERSE_TESTS,
   IOS_REVERSE_TESTS_PATHS,
+  GATED_JOBS,
   REQUIRED_CHECKS,
   RERUN_IOS_SCRIPT,
   REVERIFY_SCRIPT,
@@ -535,6 +536,34 @@ test("a workflow of level two may have characters outside ASCII where YAML takes
   files[D] = files[D]!.replace("\njobs:\n", "\n# 檢查\njobs:\n");
   assert.deepEqual(workflowProblems(files), [`${D}: line ${files[D]!.split("\n").indexOf("# 檢查") + 1}: a character outside printable ASCII (U+6AA2)`]);
 });
+
+// A change to the text of one job of checks.yml, from its id to the next job's.
+const inJob = (text: string, job: string, change: (job: string) => string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), change);
+const CHANGES_STEP = '      - name: The changes job succeeded\n        env:\n          CHANGES_RESULT: ${{ needs.changes.result }}\n        run: test "$CHANGES_RESULT" = success\n';
+for (const [job, output] of Object.entries(GATED_JOBS)) {
+  const IF = `always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.${output} == 'true')`;
+  const ifProblem = `${C}: job ${job}: its if is not ${IF}`;
+  const stepProblem = `${C}: job ${job}: its first step is not the one that fails unless the changes job succeeded`;
+  const cases: Record<string, [(job: string) => string, string]> = {
+    "without always(), so that it is skipped, and passes, when the changes job fails": [(t) => t.replace("    if: always() && ", "    if: "), ifProblem],
+    "without an if": [(t) => t.replace(/    if: .*\n/, ""), ifProblem],
+    "by another job's output": [(t) => t.replace(`outputs.${output} ==`, "outputs.other =="), ifProblem],
+    "not when the changes job did not succeed": [(t) => t.replace("needs.changes.result != 'success' || ", ""), ifProblem],
+    "without the step that fails unless the changes job succeeded": [(t) => t.replace(CHANGES_STEP, ""), stepProblem],
+    "with that step after another": [(t) => t.replace(CHANGES_STEP, `      - run: "true"\n${CHANGES_STEP}`), stepProblem],
+    "with that step and continue-on-error": [(t) => t.replace(CHANGES_STEP, `${CHANGES_STEP}        continue-on-error: true\n`), stepProblem],
+    "with that step testing another result": [(t) => t.replace('test "$CHANGES_RESULT" = success', 'test "$CHANGES_RESULT" != x'), stepProblem],
+    "not needing the changes job": [(t) => (t.includes("    needs: changes\n") ? t.replace("    needs: changes\n", "") : t.replace("      - changes\n", "")), `${C}: job ${job}: does not need changes`],
+  };
+  for (const [name, [change, problem]] of Object.entries(cases)) {
+    test(`turned away: the job ${job} of checks.yml ${name}`, () => {
+      const files = realFiles();
+      files[C] = inJob(files[C]!, job, change);
+      assert.notEqual(files[C], realFiles()[C], "the change was not made");
+      assert.ok(workflowProblems(files).includes(problem), JSON.stringify(workflowProblems(files)));
+    });
+  }
+}
 
 const withoutJob = (text: string, job: string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), "\n");
 for (const check of REQUIRED_CHECKS) {
