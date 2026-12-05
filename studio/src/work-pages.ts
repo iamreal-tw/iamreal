@@ -223,7 +223,11 @@ function statePart(setting: StudioSetting, work: Work): Html {
 <li>這張卡面的圖檔：${link(addresses.picture)}</li>
 </ul>`;
   }
-  if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要撤回，請刪除這件作品。</p>`;
+  if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改。</p>
+<form method="post" action="/works/${work.id}/withdraw">
+<input type="hidden" name="revision" value="${work.revision}">
+<button type="submit" class="quiet">撤回</button>
+</form>`;
   if (work.state === "approved") return html`<p>這件作品已通過審核，等待上架。</p>`;
   if (work.state === "returned") return html`<div class="problem" role="status">
 <p>這件作品被退回，理由如下：</p>
