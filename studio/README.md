@@ -9,7 +9,7 @@
 | 有 | 還沒有 |
 |---|---|
 | 註冊（email、署名、Threads 帳號或作品集的連結）、用 email 和六位數驗證碼登入、登入後看到「等待核准」、登出（[#767](https://github.com/iamreal-tw/iamreal/issues/767)）；核准之後上傳卡面、看字讀不讀得清楚、看兩張預覽、改名稱和字的顏色、換圖、刪除（[#769](https://github.com/iamreal-tw/iamreal/issues/769)，[作品](#作品)）；送審、看審核的結果（[#770](https://github.com/iamreal-tw/iamreal/issues/770)，[送審](#送審)）；看已上架的作品和可以分享的連結（#771） | 誰在用（[#772](https://github.com/iamreal-tw/iamreal/issues/772)）；要求下架、改署名、刪除帳號（[#774](https://github.com/iamreal-tw/iamreal/issues/774)） |
-| 審核頁：待核准的註冊、核准、不核准、設計師的清單、停用帳號（[#768](https://github.com/iamreal-tw/iamreal/issues/768)）；待審的作品、通過、退回（#770）；通過就上架（[#771](https://github.com/iamreal-tw/iamreal/issues/771)，[上架](#上架)）；每小時有新的註冊或新的送審就寄信通知維護者。測試環境的 Access 應用程式和設定 `REVIEW` 都有了，等第一次部署（[維護者在 Cloudflare 和 GitHub 上設的](#維護者在-cloudflare-和-github-上設的)） | |
+| 審核頁：待核准的註冊、核准、不核准、設計師的清單、停用帳號（[#768](https://github.com/iamreal-tw/iamreal/issues/768)）；待審的作品、通過、退回（#770）；通過就上架（[#771](https://github.com/iamreal-tw/iamreal/issues/771)，[上架](#上架)）；每小時有新的註冊或新的送審就寄信通知維護者。測試環境 2026-12-05 第一次部署（[維護者在 Cloudflare 和 GitHub 上設的](#維護者在-cloudflare-和-github-上設的)） | |
 | 寄信的模組，八種信：驗證碼、還沒有註冊、帳號已經停用、已核准、被退回、已上架、有新的註冊和有新的送審（給維護者） | |
 | 照 IP 的上限兩類，寄驗證碼對同一個 email、同一個網路、整個後台每天各有上限 | |
 | 測試環境的設定檔、部署前的檢查、合併到 `main` 時部署的工作流程 | 正式環境（`studio.iamreal.tw`）的設定和部署：和後端的正式環境一起加 |
@@ -457,25 +457,25 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。那一行把 wrangler 的輸出接到一段 `awk`，把儀表板上的設定和設定檔不同的那一段裡的值遮掉，和後端的部署用同一段（`worker/README.md`「從 GitHub Actions 部署」的「執行紀錄裡不印儀表板上的值」）。
 
-**先部署後端，再部署這裡。** `BACK_END` 綁到後端的具名入口，所以後端上面要先有 `ForStudio`。同一次合併改了兩邊時，兩個工作流程各跑各的：這裡先到的話可能失敗（Cloudflare 收不收連到還沒有的入口，還沒對過），等 `deploy-test` 跑完，在 GitHub 上重跑 `deploy-studio-test` 那一次就好。之後改 `ForStudio` 也是這個順序：先讓後端新舊兩種都收，再改這裡。
+**先部署後端，再部署這裡。** `BACK_END` 綁到後端的具名入口，所以後端上面要先有 `ForStudio`。同一次合併改了兩邊時，兩個工作流程各跑各的：2026-12-05 第一次加這個綁定時，這裡比後端早 5 秒上傳，後端那時還沒有 `ForStudio`，Cloudflare 照樣收了；在後端部署完之前，上架會沒有回應，之後按「上架」再試就好。之後改 `ForStudio` 也是這個順序：先讓後端新舊兩種都收，再改這裡。
 
-**還沒對過的**：只有這一個 Worker 的 `Editor` 權限的權杖，能不能部署一個連到別的 Worker 的 service binding。Cloudflare 的文件沒有寫；第一次部署時看。被拒絕的話停下來討論，不把權杖的範圍放寬到後端的 Worker：那一把就能改後端的程式了。
+**權杖**：只有這一個 Worker 的 `Editor` 權限的權杖，部署得了連到後端的 service binding（2026-12-05，提交 `c79ea557`），不用後端那個 Worker 的權限。部署好的兩個 Worker 之間還沒有真的上架過一件作品：測試網站的分類還沒建。
 
-第一次部署會跑 Durable Object 的 migration `v1`（建 `Accounts`）。後端第一次部署時量過：只有那一個 Worker 的 `Editor` 權限的權杖跑得了 migration（`worker/README.md`「第一次部署量到的」）。
+第一次部署跑了 Durable Object 的 migration `v1`（建 `Accounts`），2026-12-05 成功。後端第一次部署時量過：只有那一個 Worker 的 `Editor` 權限的權杖跑得了 migration（`worker/README.md`「第一次部署量到的」）。
 
 ## 維護者在 Cloudflare 和 GitHub 上設的
 
-部署的權杖做不到的事，由維護者在儀表板做（ADR-0029）。2026-12-05 做了 Worker（還沒接網域）、Email Service 和 Access 這三項；**權杖、Actions secret 和自訂網域還沒做**。有權杖之前，`deploy-studio-test` 每次都打包、檢查，但不上傳（上面「部署」），後端的部署不受影響。
+部署的權杖做不到的事，由維護者在儀表板做（ADR-0029）。測試環境的做到哪裡寫在每一列的「做完」；第一次部署是 2026-12-05（提交 `97edc3ae`），之後合併到 `main` 就自動部署。
 
-| 在哪裡 | 要設什麼 | 靠它的地方 |
-|---|---|---|
-| Workers | 建 Worker `iamreal-studio-test`（儀表板不能建空的，從 Hello World 範本建）；自訂網域 `test-studio.iamreal.tw` | 部署的權杖建不了 Worker、改不了自訂網域。`workers.dev` 的網址由 `workers_dev: false` 關掉 |
-| Cloudflare 的 API 權杖 | 一把 Account API token：範圍「Specified Workers → `iamreal-studio-test`」，權限「Individual Workers: Editor」 | 上傳那一步 |
-| GitHub 的 Actions secrets | `CLOUDFLARE_API_TOKEN_STUDIO_TEST`：上面那一把。`CLOUDFLARE_ACCOUNT_ID` 已經有了 | 同上 |
-| Email Service | 登記寄件的網域 `studio.iamreal.tw`。它加了六筆 DNS 紀錄，都在 `studio.iamreal.tw` 底下：`cf-bounce.studio.iamreal.tw` 的三筆 MX 和 SPF、`cf-bounce._domainkey.studio.iamreal.tw` 的 DKIM、`_dmarc.studio.iamreal.tw` 的 DMARC；`iamreal.tw` 本身的 MX、SPF、DMARC 沒有變（[Domains](https://developers.cloudflare.com/email-service/configuration/domains/)）。Message preview 預設打開，留著（規格 #764 Further Notes） | `MAIL` 的寄件地址要在登記過的網域上。測試環境的後台也從這個網域寄 |
-| Zero Trust → Access | 一個 self-hosted 應用程式，**審核頁自己的，不加進管理後台的那一個**（[為什麼](#為什麼審核頁要自己的-access-應用程式)）：只涵蓋 `test-studio.iamreal.tw` 的路徑 `admin`（設計師的註冊、登入頁不在 Access 後面）；一次性密碼登入；policy 是 Allow、Include 維護者的 email，和管理後台同一份名單；不發 service token。它的 AUD（Application Audience Tag）寫在 `wrangler.jsonc` 測試環境的 `vars.REVIEW.aud`；`team_domain` 和 `worker/wrangler.jsonc` 的 `ADMIN.team_domain` 相同，`notify_to` 是維護者的信箱。重建應用程式會換 AUD，要走 PR 改設定檔 | 審核頁。沒有 `REVIEW` 之前，`/admin/` 底下一律 `404`，也不寄通知信 |
-| 測試網站的管理後台 →「分類和排列」 | 建好設計師能選的七個分類，代號照[上架](#上架)最後一點 | 上架。少了一個，選了那個分類的作品上架會被拒絕 |
-| 部署之後 | 在 `https://test-studio.iamreal.tw/signup` 用自己的信箱註冊一次，確認收得到信、登得進去；順便在儀表板看寄送紀錄留多久（上面「還沒對過的」） | |
+| 在哪裡 | 要設什麼 | 靠它的地方 | 做完 |
+|---|---|---|---|
+| Workers | 建 Worker `iamreal-studio-test`（儀表板不能建空的，從 Hello World 範本建）；自訂網域 `test-studio.iamreal.tw` | 部署的權杖建不了 Worker、改不了自訂網域。`workers.dev` 的網址由 `workers_dev: false` 關掉 | 2026-12-05。部署之後看過：`/signup` 是 `200`，`/admin/` 轉到 Access 的登入頁，`workers.dev` 的網址是 `404`。這個 Worker 對 `HEAD` 回 `404`，檢查時要送 `GET` |
+| Cloudflare 的 API 權杖 | 一把 Account API token：範圍「Specified Workers → `iamreal-studio-test`」，權限「Individual Workers: Editor」 | 上傳那一步 | 2026-12-05，名稱 `iamreal-studio-test-ci`，沒有到期日；只能部署 `iamreal-studio-test` |
+| GitHub 的 Actions secrets | `CLOUDFLARE_API_TOKEN_STUDIO_TEST`：上面那一把。`CLOUDFLARE_ACCOUNT_ID` 已經有了 | 同上 | 2026-12-05 |
+| Email Service | 登記寄件的網域 `studio.iamreal.tw`。它加了六筆 DNS 紀錄，都在 `studio.iamreal.tw` 底下：`cf-bounce.studio.iamreal.tw` 的三筆 MX 和 SPF、`cf-bounce._domainkey.studio.iamreal.tw` 的 DKIM、`_dmarc.studio.iamreal.tw` 的 DMARC；`iamreal.tw` 本身的 MX、SPF、DMARC 沒有變（[Domains](https://developers.cloudflare.com/email-service/configuration/domains/)）。Message preview 預設打開，留著（規格 #764 Further Notes） | `MAIL` 的寄件地址要在登記過的網域上。測試環境的後台也從這個網域寄 | 2026-12-05 |
+| Zero Trust → Access | 一個 self-hosted 應用程式，**審核頁自己的，不加進管理後台的那一個**（[為什麼](#為什麼審核頁要自己的-access-應用程式)）：只涵蓋 `test-studio.iamreal.tw` 的路徑 `admin`（設計師的註冊、登入頁不在 Access 後面）；一次性密碼登入；policy 是 Allow、Include 維護者的 email，和管理後台同一份名單；不發 service token。它的 AUD（Application Audience Tag）寫在 `wrangler.jsonc` 測試環境的 `vars.REVIEW.aud`；`team_domain` 和 `worker/wrangler.jsonc` 的 `ADMIN.team_domain` 相同，`notify_to` 是維護者的信箱。重建應用程式會換 AUD，要走 PR 改設定檔 | 審核頁。沒有 `REVIEW` 之前，`/admin/` 底下一律 `404`，也不寄通知信 | 2026-12-05 |
+| 測試網站的管理後台 →「分類和排列」 | 建好設計師能選的七個分類，代號照[上架](#上架)最後一點 | 上架。少了一個，選了那個分類的作品上架會被拒絕 | 還沒做：分類的內容還沒定 |
+| 部署之後 | 在 `https://test-studio.iamreal.tw/signup` 用自己的信箱註冊一次，確認收得到信、登得進去；順便在儀表板看寄送紀錄留多久（上面「還沒對過的」） | | 還沒做 |
 
 正式環境上線時照同一份再做一次，名稱換成正式的：Worker、自訂網域 `studio.iamreal.tw`、它自己的一把權杖（只放在 GitHub 的 `production` environment，ADR-0029）。寄件的網域兩個環境共用，不用再登記。審核頁的 Access 應用程式正式環境另建一個，只涵蓋 `studio.iamreal.tw` 的路徑 `admin`。
 
