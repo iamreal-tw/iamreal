@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks a built IamrealApp.app, and the sources it was built from, against
-# what issue #168, ADR-0036 require of every build. The last build phase
+# what issue #168 and ADR-0036 require of every build. The last build phase
 # of the app target runs it, so a build that fails a check fails.
 #
 #   ./check-app.sh <path to IamrealApp.app>

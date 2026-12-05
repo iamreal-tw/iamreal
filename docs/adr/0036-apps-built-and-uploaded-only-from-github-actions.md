@@ -11,6 +11,7 @@ Android、iOS 傳到商店的每一個 build 都由 GitHub Actions 建置和上�
 Android 和 iOS 各有正式 app、測試 app，以及不上傳商店的開發用 build。三種識別碼不同，可以同時裝在一支手機上。識別碼不帶服務的名稱，改名時識別碼照舊。
 
 - **環境在建置時寫死。** app 裡沒有切換環境的設定，後端也不能叫 app 換環境（ADR-0035）。正式 app 上線前連測試網站，Google Play 的封閉測試也一樣；上線起連正式網站。測試 app 和開發用 build 永遠連測試網站。卡片簽的場合字串跟著網站（[場合字串的規格](../../spec/scope.md)）。
+- **上線後，過卡的測試在測試網站做。**
 - **app 網域跟著連的網站。** 商店的 app 只認所連網站的 app 網域，不用萬用字元；開發用 build 不認任何 app 網域。上線前測試網站的 app 網域同時開正式 app 和測試 app。
 - **正式 app 自己跑 Google Play 新個人帳號要求的封閉測試。** 測試 app 從 Google Play 的內部測試、封閉測試和 TestFlight 發給測試者，永遠不上正式版。iOS 的測試 app 上線前只給維護者，其他 iPhone 測試者用正式 app 的 TestFlight。
 
@@ -39,13 +40,13 @@ Android 和 iOS 各有正式 app、測試 app，以及不上傳商店的開發�
 - **iOS 用發布憑證簽章，用 Developer 角色的 App Store Connect API 金鑰上傳。** 這把 API 金鑰能上傳、不能送審，碰得到帳號裡所有的 app。Developer 角色能用 Apple 代管的發布憑證才用它，否則把發布憑證的私鑰放在上傳工作用的 environment。CI 不用 Admin 角色的金鑰。
 - **測試 app 和正式 app 共用 GitHub 的 environment `app-test`。** 上傳用的金鑰只給受保護的 `main` 上的上傳工作。Google Play 和 App Store Connect 的兩組權限都止於上傳到測試軌道。
 
-簽章材料和權限的細節見 [Google Play 上傳的工作](../../.github/docs/upload-android.md)和 [TestFlight 上傳的工作](../../ios/docs/upload-to-testflight.md#工作)。
+商店的權限見 [Google Play 的服務帳號權限](https://support.google.com/googleplay/android-developer/answer/9844686)和 [App Store Connect 的 API 金鑰權限](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)。簽章材料和工作分配見 [Google Play 上傳的工作](../../.github/docs/upload-android.md)和 [TestFlight 上傳的工作](../../ios/docs/upload-to-testflight.md#工作)。
 
 ## 可重現的建置
 
 建置從第一版就釘死工具鏈的版本和路徑。
 
-- **Android**：任何人能拿正式版的標籤自己建置，和手機上從 Google Play 裝的逐檔比對，包括 `device-core/` 和內建的電路檔（ADR-0034、ADR-0035）。公開列出跳過的檔和欄位，上線前做好比對步驟。兩個 app 都關掉 Google Play 的自動防護，避免 Play 改動要比對的程式碼。比對的範圍和做法見 [Android 的建置檢查](../../android/docs/build-checks.md#比對從-google-play-裝的-app)。
+- **Android**：任何人能拿一個標籤自己建置，和手機上從 Google Play 裝的逐檔比對，包括 `device-core/` 和內建的電路檔（ADR-0034、ADR-0035）。公開列出跳過的檔和欄位，上線前做好比對步驟。兩個 app 都關掉 Google Play 的自動防護，避免 Play 改動要比對的程式碼。比對的範圍和做法見 [Android 的建置檢查](../../android/docs/build-checks.md#比對從-google-play-裝的-app)。
 - **iOS**：用同一份核心和電路的原始碼，但無法和手機上從 App Store 裝的那一份比對。對外照實寫，不承諾能比對或驗證商店的 build。見 [iOS 的上傳說明](../../ios/docs/upload-to-testflight.md#比對從-app-store-裝的-app)。
 
 ## 怎麼判斷一個修改有沒有越線
