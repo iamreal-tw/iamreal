@@ -13,12 +13,12 @@
 
 停止的時候，不論是哪一個開關停的：
 
-- `GET /api/v1/config` 回 `"paused": true`。知道原因時也會回 `pause_reason`。過卡的第 1 步在讀卡前依原因顯示文字（`design/copy/card-proof.md`「停止收過卡時」）。第 1 步之後停下時，畫面會說「目前暫停取得和更新島民證明，這次沒有公開任何東西。請晚點再來。」網頁第 2 步的按鈕是「再讀一次卡片」，第 5 步只有「回到開頭」
-- `POST /api/v1/challenges` 和 `POST /api/v1/records` 回 `503` `paused`（`docs/api/card-proof.md`）。Worker 在問證明紀錄的物件之前就回：題目不發，送出不計次（同一個題目恢復後照樣能送），證明紀錄不多任何一筆。格式讀不懂的送出照樣是 `400`
+- `GET /api/v1/config` 回 `"paused": true`。知道原因時也會回 `pause_reason`。過卡的第 1 步在讀卡前依原因顯示文字（`design/copy/card-proof.md`「停止收過卡時」）。第 1 步之後停下時，畫面會說「目前暫停取得和更新島民證明，這次沒有公開任何東西。請晚點再來。」網頁第 2 步的按鈕是「再讀一次卡片」，第 5 步只有「回到開頭」。原因是 `proof_untrusted` 時，第 1 步之後的訊息省略「請晚點再來」
+- `POST /api/v1/challenges` 和 `POST /api/v1/records` 回 `503` `paused`（`docs/api/card-proof.md`）。Worker 在問證明紀錄的物件之前就回：題目不發，送出不計次（同一個題目恢復後照樣能送），證明紀錄不多任何一筆。原因是 `proof_untrusted` 時，這兩個介面也會回 `pause_reason`。格式讀不懂的送出照樣是 `400`
 - 卡片現況、指紋、每一種訪客頁面、儲存桶裡的檔案（證明紀錄、清冊存檔）照常。每天換日的那一次照常寫（最後一檔、卡片狀態檔、指紋檔的那一行）：證明紀錄的物件不知道停止了，它的 alarm 照常響。清冊鏡像照常
 - 設定值無效時，API 回 `500`，Worker 產生的頁面也是（和 `PROOF_LOG_KIND` 一樣，不猜）
 
-`challenges` 和 `records` 先看設定值，設定值沒有停止才問管理後台開關的物件。`config` 會問管理後台，除非設定值已經是 `"proof_untrusted"`。設定值是 `"true"` 而問不到管理後台時，`config` 仍然回 `"paused": true`，省略 `pause_reason`。設定值沒有停止而問不到管理後台時，物件過載回 `503` `busy`，其他失敗回 `500` `internal`，`where` 是 `card_proofs_switch`。
+這三個介面先看設定值，再問管理後台，除非設定值已經是 `"proof_untrusted"`。設定值是 `"true"` 而問不到管理後台時，`config` 仍然回 `"paused": true`，題目與送出介面仍回 `503` `paused`，都省略 `pause_reason`。設定值沒有停止而問不到管理後台時，物件過載回 `503` `busy`，其他失敗回 `500` `internal`，`where` 是 `card_proofs_switch`。
 
 [從證明紀錄重建](rebuild.md#從證明紀錄重建)只認設定值：只有管理後台的開關停止、設定值是 `"false"` 時，`REBUILD_PROOF_LOG` 不會開始重建。
 

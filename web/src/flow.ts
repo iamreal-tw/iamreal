@@ -147,7 +147,7 @@ export type Stop =
    * `daily_limit`, `recordsPerDay` is the server's limit of a day as the card's
    * state had it: the screen says that number.
    */
-  | { code: "server"; server: string; status: number; requestId?: string; recordsPerDay?: number }
+  | { code: "server"; server: string; status: number; requestId?: string; recordsPerDay?: number; proofUntrusted?: true }
   /** The account typed for `platform` is not in that platform's format. */
   | { code: "username"; platform: string }
   /** The caller called a step out of order. */
@@ -819,7 +819,7 @@ export class CardProofFlow {
       try {
         const config = await this.timed("config", this.configNow());
         // The maintainer stopped taking card proofs since step 1 asked (docs/api/card-proof.md, `paused`): before the PIN.
-        if (config.paused) throw new FlowStop({ code: "server", server: "paused", status: 200 });
+        if (config.paused) throw new FlowStop({ code: "server", server: "paused", status: 200, ...(config.pauseReason === "proof_untrusted" && { proofUntrusted: true }) });
         progress("config");
         bg.held = await this.askEarly();
         const maxAgeDays = crlMaxAge(config.crlMaxAgeDays);
@@ -1463,7 +1463,7 @@ function toStop(e: unknown): Stop {
   if (e instanceof FlowStop) return e.stop;
   if (e instanceof RevocationError) return { code: "revocation", problem: e.problem };
   if (e instanceof ArtifactError) return { code: "artifact", path: e.path };
-  if (e instanceof ServerError) return { code: "server", server: e.code, status: e.status, ...(e.requestId && { requestId: e.requestId }) };
+  if (e instanceof ServerError) return { code: "server", server: e.code, status: e.status, ...(e.requestId && { requestId: e.requestId }), ...(e.proofUntrusted && { proofUntrusted: true }) };
   if (e instanceof CardError) return cardStop(e);
   return { code: "engine", detail: e instanceof Error ? e.message.slice(0, 200) : "unknown" };
 }

@@ -170,7 +170,7 @@ function messageOf(stop: Stop, submitFailed: boolean): Message {
     case "server": {
       const id = stop.requestId ? { requestId: stop.requestId } : {};
       // The server takes no card proof for now (docs/api/card-proof.md, `paused`): not a failure to send again.
-      if (stop.server === "paused") return { ...say(s.paused), ...id };
+      if (stop.server === "paused") return { ...say(stop.proofUntrusted ? s.paused_proof_untrusted : s.paused), ...id };
       // Too many people (429, or 503 `busy`; ADR-0026): the same request can be sent again, the card not read again.
       if (stop.server === "rate_limited" || stop.server === "busy") return { ...say(s.too_many), retry: true, ...id };
       if (submitFailed) return { ...say(s.submit_failed), retry: true, ...id };

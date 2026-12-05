@@ -1481,8 +1481,15 @@ class Stop(val code: String, val values: Map<String, String> = emptyMap(), val r
     val tooMany: Boolean get() = code == "server" && values["too_many"] == "true"
 
     companion object {
-        fun server(e: ServerException, vararg more: Pair<String, String>) =
-            Stop("server", mapOf("code" to e.code) + (if (e.tooMany) mapOf("too_many" to "true") else emptyMap()) + more, e.requestId)
+        fun server(e: ServerException, vararg more: Pair<String, String>): Stop {
+            val values = buildMap {
+                put("code", e.code)
+                if (e.tooMany) put("too_many", "true")
+                if (e.proofUntrusted) put("pause_reason", CardProof.PauseReason.PROOF_UNTRUSTED.code)
+                putAll(more)
+            }
+            return Stop("server", values, e.requestId)
+        }
 
         fun core(e: DeviceCoreException) = Stop(if (e.code == DeviceCoreException.ARGUMENT) "clock" else "engine")
 

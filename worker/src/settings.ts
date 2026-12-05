@@ -63,7 +63,7 @@ export interface ProofLogSettings {
    * docs/pause-and-resume.md): "true" means maintenance, "proof_untrusted"
    * means a proof incident, and "false" or an absent setting means null.
    * A reason from the setting stops card proofs as the admin's switch
-   * does (api.ts, `cardProofsPaused`;
+   * does (api.ts, `cardProofPauseReason`;
    * card-proofs-switch.ts): `challenges` and `records` answer
    * `paused` and the proof log takes no record; `config` says so, so that a
    * device says it before it reads a card. Everything else goes on: the

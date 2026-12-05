@@ -88,14 +88,19 @@ describe("CARD_PROOFS_PAUSED", () => {
     await pause("false");
   });
 
-  test("proof_untrusted: config names the reason and challenges are still refused", async () => {
+  test("proof_untrusted: config and both refusal responses name the incident", async () => {
     name = await freshProofLog(worker);
+    const root = await publishG3(worker);
+    const before = await sub(worker, newCard(), root, "threads:alice");
     await pause("proof_untrusted");
     try {
       const c = await config();
       assert.equal(c.paused, true);
       assert.equal(c.pause_reason, "proof_untrusted");
-      assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });
+      const refused = { status: 503, body: { error: "paused", pause_reason: "proof_untrusted" } };
+      assert.deepEqual(await challenge(), refused);
+      assert.deepEqual(await submit(worker, before), refused);
+      assert.equal(await count(), 0);
     } finally {
       await pause("false");
     }
@@ -302,6 +307,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     await worker.setAccessCerts(certsOf(key));
     await pause("true");
     assert.equal((await config()).pause_reason, "proof_untrusted");
+    assert.deepEqual(await challenge(), { status: 503, body: { error: "paused", pause_reason: "proof_untrusted" } });
 
     assert.equal(await turn("resume", "恢復。"), 303);
     assert.equal((await config()).pause_reason, "maintenance");

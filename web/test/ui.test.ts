@@ -209,6 +209,12 @@ describe("stops", () => {
     assert.ok(!("code" in m) && !m.retry);
     assert.equal(m.requestId, "ab");
     for (const phase of ["submit_failed", "stopped", "chosen"]) assert.deepEqual(progressButtons(phase, stop), ["restart"], phase);
+
+    const incident = { ...stop, proofUntrusted: true } as const;
+    const duringIncident = stopMessage(incident, true);
+    assert.equal(text(duringIncident), COPY.stops.paused_proof_untrusted);
+    assert.equal(duringIncident.requestId, "ab");
+    assert.deepEqual(progressButtons("stopped", incident), ["restart"]);
   });
 
   test("every server error carries its request ID", () => {

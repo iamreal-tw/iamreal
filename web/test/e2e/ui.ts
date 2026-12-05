@@ -3391,9 +3391,9 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     await page.waitFor(`[...document.querySelectorAll('main button')].some((b) => b.textContent === ${JSON.stringify(C.common.next)}) || null`, "step 1 not stopped: 下一步");
     await page.clickButton(C.common.next);
     await waitStep("read", "step 2");
-    await setPaused(true);
+    await setPaused("proof_untrusted");
     const r = await readCard();
-    check(!r.done && r.item === "server" && r.why.startsWith(C.stops.paused), `step 2, stopped on the way: under 連線 "${r.why}" (${r.item})`);
+    check(!r.done && r.item === "server" && r.why === C.stops.paused_proof_untrusted, `step 2, stopped on the way: under 連線 "${r.why}" (${r.item})`);
     await checkNoReport("paused");
     check((await buttonTexts()).includes(C.read.read_again), `step 2, stopped: 再讀一次卡片, as every stop of step 2 ${JSON.stringify(await buttonTexts())}`);
     check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), "step 2, stopped: no PIN field");
@@ -3411,12 +3411,13 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     check(early.answered() === 1, "the reading asked for a challenge, and was turned away");
     await typeRows({ [THREADS]: "pia" });
     await waitConfirm();
-    await setPaused(true);
+    await setPaused("proof_untrusted");
     const signs = componentCount("MakeSignature");
     const records = await recordCount();
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
-    check(!d.done && d.item === "server" && d.message.startsWith(C.stops.paused), `step 5, stopped: under 連線 "${d.message}" (${d.item})`);
+    check(!d.done && d.item === "server" && d.message.startsWith(C.stops.paused_proof_untrusted), `step 5, stopped: under 連線 "${d.message}" (${d.item})`);
+    check(!d.message.includes(C.stops.paused), "step 5 omits the invitation to come back later");
     await checkNoReport("paused");
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([A.restart]), `step 5, stopped: 回到開頭 only ${JSON.stringify(await buttonTexts())}`);
     check(refused("paused") && componentCount("MakeSignature") === signs && (await recordCount()) === records, "step 5, stopped: the server answered paused; no second signature, nothing recorded");

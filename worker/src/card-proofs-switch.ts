@@ -4,7 +4,7 @@
 // (src/admin/). A deploy does not change what an object stores, so a deploy
 // does not resume what the admin stopped, as it does the setting
 // CARD_PROOFS_PAUSED. Taking card proofs is stopped while either of the two
-// says so (api.ts, `cardProofsPaused`).
+// says so (api.ts, `cardProofPauseReason`).
 //
 // - Every change of the switch adds a line to a public file of the data
 //   bucket, PAUSES_KEY: when (UTC), stopped or resumed, and the reason the

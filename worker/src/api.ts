@@ -152,24 +152,19 @@ function settings(env: Env): ReturnType<typeof proofLogSettingsOf> {
   }
 }
 
-/**
- * Whether taking card proofs is stopped: by the setting CARD_PROOFS_PAUSED,
- * or by the admin's switch (card-proofs-switch.ts), which is not asked when
- * the setting says so. A failure to ask it is `card_proofs_switch`, or, when
- * the object is overloaded, `busy`, as the proof log's is.
- */
-async function cardProofsPaused(env: Env): Promise<boolean> {
-  if (settings(env).cardProofsPauseReason !== null) return true;
-  return (await adminPauseReason(env)) !== null;
-}
-
-/** Reads the admin switch's pause reason, or null when the switch is open. */
-async function adminPauseReason(env: Env): Promise<PauseReason | null> {
+/** An incident takes precedence. A stop by setting still applies when the admin switch cannot be read. */
+async function cardProofPauseReason(env: Env, setting: PauseReason | null): Promise<PauseReason | "unknown" | null> {
+  if (setting === "proof_untrusted") return setting;
   try {
-    return await cardProofsSwitchOf(env).pauseReason();
+    return (await cardProofsSwitchOf(env).pauseReason()) ?? setting;
   } catch (e) {
+    if (setting !== null) return "unknown";
     throw new Internal("card_proofs_switch", e);
   }
+}
+
+function refusePaused(reason: PauseReason | "unknown"): Reply {
+  return reason === "proof_untrusted" ? { status: REFUSAL_STATUS.paused, body: { error: "paused", pause_reason: reason } } : refuse("paused");
 }
 
 /** Asks the proof log's object; a failure is `proof_log`, or `schema` when the object says its tables are of another version. */
@@ -228,7 +223,8 @@ async function readBody(request: Request, most: number = MAX_BODY_BYTES): Promis
 /** `POST /api/v1/challenges`: the proof log's object issues and stores it. The body is not read. */
 async function postChallenge(_request: Request, env: Env): Promise<Reply> {
   // The maintainer stopped taking card proofs: no challenge, and the object is not asked.
-  if (await cardProofsPaused(env)) return refuse("paused");
+  const reason = await cardProofPauseReason(env, settings(env).cardProofsPauseReason);
+  if (reason !== null) return refusePaused(reason);
   const issued = await askProofLog(() => proofLogOf(env).issueChallenge());
   return issued.challenge === null ? refuse("paused") : ok({ challenge: issued.challenge });
 }
@@ -257,7 +253,7 @@ async function postChallenge(_request: Request, env: Env): Promise<Reply> {
  * so how many entries there are is not up to whoever sends requests.
  */
 async function postRecord(request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
-  const { kind } = settings(env);
+  const { kind, cardProofsPauseReason } = settings(env);
   const text = await readBody(request);
   if (text === null) return MALFORMED;
   const submission = readSubmission(kind, text);
@@ -265,7 +261,8 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   // The device ID stays here: what goes on to the object and into the record is `fields` alone.
   const { fields, deviceId } = submission;
   // The maintainer stopped taking card proofs: before the object, as its own `paused` is, so the submission does not count.
-  if (await cardProofsPaused(env)) return refuse("paused");
+  const reason = await cardProofPauseReason(env, cardProofsPauseReason);
+  if (reason !== null) return refusePaused(reason);
 
   const proofLog = proofLogOf(env);
   const begun = await askProofLog(() => proofLog.beginSubmission(fields.challenge));
@@ -377,22 +374,10 @@ async function postCardState(request: Request, env: Env): Promise<Reply> {
  */
 async function getConfig(_request: Request, env: Env): Promise<Reply> {
   const { platforms, minApp, cardProofsPauseReason: setting } = settings(env);
-  // A known proof incident wins over either switch's ordinary stop. If the admin's
-  // switch cannot be read but the setting already stops card proofs, the stop still
-  // stands and its reason can be unknown.
-  let reason = setting;
-  if (setting !== "proof_untrusted") {
-    try {
-      const admin = await adminPauseReason(env);
-      reason = admin ?? setting;
-    } catch (e) {
-      if (setting === null) throw e;
-      reason = null;
-    }
-  }
+  const reason = await cardProofPauseReason(env, setting);
   return ok({
-    paused: setting !== null || reason !== null,
-    ...(reason === null ? {} : { pause_reason: reason }),
+    paused: reason !== null,
+    ...(reason === null || reason === "unknown" ? {} : { pause_reason: reason }),
     crl_max_age_days: CRL_MAX_AGE_DAYS,
     platforms: platforms.map((p) => ({ platform: p.platform, display_name: p.displayName, username_format: p.format.text })),
     min_app: { android: { build: minApp.android.build, from: minApp.android.from }, ios: { build: minApp.ios.build, from: minApp.ios.from } },

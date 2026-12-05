@@ -57,10 +57,10 @@ struct TestBackend {
 
     /// From now on the maintainer has stopped taking card proofs, or taken
     /// them again (`CARD_PROOFS_PAUSED`; app-backend.ts, PUT /__app-test/paused).
-    func setPaused(_ paused: Bool) async throws {
+    func setPaused(_ paused: Bool, proofUntrusted: Bool = false) async throws {
         var request = URLRequest(url: origin.appendingPathComponent("__app-test/paused"))
         request.httpMethod = "PUT"
-        request.httpBody = Data(String(paused).utf8)
+        request.httpBody = Data((paused && proofUntrusted ? "proof_untrusted" : String(paused)).utf8)
         let (_, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
     }

@@ -121,11 +121,13 @@ export class ServerError extends Error {
   readonly status: number;
   /** The response's X-Request-Id, for the cardholder to report; null without a response or a readable one. */
   readonly requestId: string | null;
-  constructor(code: string, status: number, requestId: string | null = null) {
+  readonly proofUntrusted: boolean;
+  constructor(code: string, status: number, requestId: string | null = null, proofUntrusted = false) {
     super(`server: ${code} (${status})`);
     this.code = code;
     this.status = status;
     this.requestId = requestId;
+    this.proofUntrusted = proofUntrusted;
   }
 }
 
@@ -170,7 +172,8 @@ async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "PO
   });
   if (res.status !== okStatus) {
     const code = isObject(body) && typeof body.error === "string" && /^[a-z_]{1,40}$/.test(body.error) ? body.error : "http_" + res.status;
-    throw new ServerError(code, res.status, requestIdOf(res));
+    const proofUntrusted = code === "paused" && isObject(body) && body.pause_reason === "proof_untrusted";
+    throw new ServerError(code, res.status, requestIdOf(res), proofUntrusted);
   }
   if (!isObject(body)) throw new ServerError("malformed_response", res.status, requestIdOf(res));
   ids.set(body, requestIdOf(res));
