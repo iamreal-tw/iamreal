@@ -442,7 +442,7 @@ async function submitted(token: string, fields: Partial<typeof AGREED> = {}): Pr
   const id = await workInReview(studio, dark, { ...SAME, ...cookie(token) }, fields);
   return { path: `/works/${id}`, at: `/admin/works/${id}` };
 }
-const PASS = { revision: "3", subject: "plants", political: "no", code: "" };
+const PASS = { revision: "3", subject: "plants", code: "" };
 
 test("withdraws a submission without deleting anything the designer needs to edit and submit again", async () => {
   const alice = await designer();
@@ -568,10 +568,10 @@ describe("submitting a work", () => {
     const again = await stored();
     assert.deepEqual([again.state, again.submitted, again.reason], ["in_review", START.getTime() + 3_600_000, null]);
 
-    const approved = await review(`${at}/approve`, [["revision", String(again.revision)], ["subject", "plants"], ["subject", "taiwan"], ["political", "no"], ["code", ""]]);
+    const approved = await review(`${at}/approve`, [["revision", String(again.revision)], ["subject", "plants"], ["subject", "taiwan"], ["code", ""]]);
     assert.deepEqual([approved.status, approved.headers.get("Location")], [303, "/admin/works"]);
     const last = await stored();
-    assert.deepEqual([last.state, last.subjects, last.political, last.code], ["listed", '["plants","taiwan"]', 0, "d-standin0"]);
+    assert.deepEqual([last.state, last.subjects, last.code], ["listed", '["plants","taiwan"]', "d-standin0"]);
     assert.ok((await (await get("/", alice)).text()).includes("已上架的作品"));
     assert.ok((await (await get(path, alice)).text()).includes("<dd>植物、台灣</dd>"), "the subjects the maintainer chose");
   });
@@ -737,12 +737,12 @@ describe("a series", () => {
 });
 
 describe("a maintainer", () => {
-  test("approves with one subject or more and says whether it is political; a code may be given, in its form, and the designer sees it nowhere", async () => {
+  test("approves with one subject or more; a code may be given, in its form, and the designer sees it nowhere", async () => {
     const alice = await designer();
     const { path, at } = await submitted(alice);
+    assert.doesNotMatch(await (await review(at)).text(), /是不是政治類|name="political"/);
     for (const [fields, says] of [
       [{ ...PASS, subject: "official" }, "請勾選至少一個分類。"],
-      [{ ...PASS, political: "" }, "請選擇是不是政治類。"],
       [{ ...PASS, code: "Night" }, "代號的格式不對"],
       [{ ...PASS, code: "a-code-too-long" }, "代號的格式不對"],
       [{ ...PASS, code: "island" }, "代號的格式不對"],
@@ -753,9 +753,9 @@ describe("a maintainer", () => {
       assert.ok(page.includes(says) && page.includes(`name="code" type="text" autocomplete="off" value="${fields.code}"`), says);
     }
     assert.equal((await stored()).state, "in_review");
-    assert.equal((await review(`${at}/approve`, { ...PASS, political: "yes", code: "qx-night" })).status, 303);
+    assert.equal((await review(`${at}/approve`, { ...PASS, code: "qx-night" })).status, 303);
     const kept = await stored();
-    assert.deepEqual([kept.state, kept.political, kept.code], ["listed", 1, "qx-night"]);
+    assert.deepEqual([kept.state, kept.code], ["listed", "qx-night"]);
     for (const page of [await get("/", alice), await get(path, alice)]) {
       const text = await page.text();
       assert.ok(!text.includes("qx-night") && !text.includes("代號") && !text.includes("政治"));

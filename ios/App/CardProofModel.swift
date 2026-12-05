@@ -1819,7 +1819,7 @@ final class CardProofModel: ObservableObject {
                     // Sent alone, a request a site that signs no permits cannot read: the permit is of no use there.
                     let alone = permit.card == nil && failure.code == "malformed"
                     // A permit the server takes no more is not kept (#900). Refused as expired before its moment by the
-                    // phone's clock, it is of this face (a political one) or of the clock: the phone keeps it.
+                    // phone's clock, the phone keeps it in case its clock is slow.
                     if let stored = permit.kept, alone || failure.code == "permit_unknown" || (failure.code == "permit_expired" && clock() >= permit.until) {
                         kept?.dropPermit(stored)
                     }

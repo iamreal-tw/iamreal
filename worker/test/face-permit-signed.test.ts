@@ -42,9 +42,10 @@ before(async () => {
   proofLogName = await freshProofLog(worker, { clearedOn: CLEARED_ON, facePermitKey: KEY });
   root = await publishG3(worker);
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
-  const fields = (code: string, political: boolean) => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light" as const, shade: true, licence: "repository", political, designer: "official", series: null });
-  assert.equal((await worker.faces.list(fields("black-bear", false), ["animals"], await darkPicture())).listed, true);
-  assert.equal((await worker.faces.list(fields("a-party", true), ["animals"], await darkPicture())).listed, true);
+  const fields = (code: string) => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light" as const, shade: true, licence: "repository", designer: "official", series: null });
+  assert.equal((await worker.faces.list(fields("black-bear"), ["animals"], await darkPicture())).listed, true);
+  assert.equal((await worker.faces.list(fields("a-party"), ["animals"], await darkPicture())).listed, true);
+  await worker.faces.setLegacyPoliticalFlag("a-party");
 });
 after(() => worker.close());
 
@@ -171,15 +172,14 @@ describe("a signed permit", () => {
     assert.deepEqual(await choose(card, second.face_permit), UNKNOWN);
   });
 
-  test("chooses a political face only in the 30 minutes after it was issued", async () => {
+  test("chooses a formerly flagged face with the same signed permit lifetime as any other face", async () => {
     const card = newCard();
     const { permit } = await proves(card, "grace", "2026-11-20", "14:00:00");
-    await worker.setClock(new Date(tw("2026-11-20", "14:30:00").getTime() - 1000));
+    await worker.setClock(tw("2026-11-20", "14:30:01"));
     assert.equal((await choose(card, permit, "a-party")).status, 200);
-    await worker.setClock(tw("2026-11-20", "14:30:00"));
+    assert.equal((await chooseAlone(permit, "a-party")).status, 200);
+    await worker.setClock(tw("2027-02-19", "00:00:00"));
     assert.deepEqual(await choose(card, permit, "a-party"), EXPIRED);
-    assert.deepEqual(await chooseAlone(permit, "a-party"), EXPIRED);
-    assert.equal((await choose(card, permit, "black-bear")).status, 200, "any other face, as before");
   });
 
   test("nothing the back end writes has it: what the proof log's object stores, every file of the data bucket, the connection log, the log lines", async () => {

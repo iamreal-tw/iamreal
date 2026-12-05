@@ -143,7 +143,7 @@ let listings = 0;
 /** The form that lists a face, as a browser sends it: its body and its type. A field of `fields` that is undefined is left out; `categories` are the boxes ticked. */
 async function faceForm(fields: Record<string, string | undefined> = {}, picture?: Uint8Array | null, categories: readonly string[] = [CATEGORY]): Promise<{ body: Uint8Array; type: string }> {
   const form = new FormData();
-  const all = { code: `listed-${++listings}`, name: "測試的卡面", credit: "島民證明提供", credit_url: "", ink: "light", shade: "standard", licence: "repository", political: "no", ...fields };
+  const all = { code: `listed-${++listings}`, name: "測試的卡面", credit: "島民證明提供", credit_url: "", ink: "light", shade: "standard", licence: "repository", ...fields };
   for (const [name, value] of Object.entries(all)) if (value !== undefined) form.append(name, value);
   for (const category of categories) form.append("category", category);
   if (picture !== null) form.append("picture", new Blob([(picture ?? (await picturesOf()).dark) as BlobPart], { type: "image/png" }), "face.png");
@@ -166,7 +166,7 @@ async function readyFaces(route: string): Promise<void> {
   let now = await worker.faces.now();
   if (!now.categories.some((c) => c.code === CATEGORY)) assert.equal(await worker.faces.setCategory(CATEGORY, "測試", 1, []), "done");
   if (!now.faces.some((f) => f.code === FACE)) {
-    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", political: false, designer: "official", series: null }, [CATEGORY], (await picturesOf()).dark);
+    const listing = await worker.faces.list({ code: FACE, name: "後台的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null }, [CATEGORY], (await picturesOf()).dark);
     assert.ok(listing.listed, JSON.stringify(listing));
     now = await worker.faces.now();
   }
@@ -1105,12 +1105,12 @@ describe("the pages of faces", () => {
   before(() => readyFaces("GET /admin/faces"));
 
   test("a maintainer lists a face with the form: it is on the page with its picture, its name and credit as text, and in the public list file", async () => {
-    const res = await list({ code: "from-form", shade: "light", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", political: "yes", licence: "face-terms" });
+    const res = await list({ code: "from-form", shade: "light", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", licence: "face-terms" });
     assert.deepEqual([res.status, res.headers.get("location")], [303, "/admin/faces"], await res.clone().text());
     const page = await facePage();
     assert.ok(page.includes("<strong>&lt;b&gt;台灣黑熊&lt;/b&gt;</strong> <code>from-form</code>") && !page.includes("<b>台灣黑熊"), "the name is text");
     assert.ok(page.includes('<a href="https://example.com/?a=1&amp;b=2" rel="noreferrer">某某 &amp; 某某</a>'));
-    assert.ok(page.includes("給設計師的條款") && page.includes("政治類"));
+    assert.ok(page.includes("給設計師的條款") && !page.includes("政治類"));
     assert.ok(page.includes("白色的字 · 加漸層") && page.includes("<p>分類：測試</p>") && page.includes("島民證明提供"));
     // Ink words have no shade, whatever the form said (#881).
     assert.equal((await list({ code: "ink-shade", ink: "dark", shade: "standard", licence: "iamreal-only" }, (await picturesOf()).light)).status, 303);
@@ -1119,7 +1119,7 @@ describe("the pages of faces", () => {
     assert.deepEqual([...(await listPage()).matchAll(/<input type="radio" name="licence" value="([^"]+)" required( checked)?>/g)].map((m) => [m[1], m[2] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
     assert.ok((await listFile()).split("\n").find((l) => l.includes('"code":"ink-shade"'))!.includes('"licence":"iamreal-only"'));
     const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
-    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: "light", licence: "face-terms", political: true, designer: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
+    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: "light", licence: "face-terms", designer: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
     const picture = await ask("/admin/faces/from-form/picture");
     assert.deepEqual([picture.status, picture.headers.get("content-type")], [200, "image/png"]);
     assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(face.sha256)))[0]!.bytes)));
@@ -1154,7 +1154,6 @@ describe("the pages of faces", () => {
     await refused(await list({ code: FACE }), 409, "這個代號已經有卡面用了");
     await refused(await list({ code: "Not A Code" }), 400, "代號只能是小寫英文");
     await refused(await list({ code: "x".repeat(12) }), 400, "1 到 11 個字元");
-    await refused(await list({ political: undefined }), 400, "沒有選是不是政治類。");
     await refused(await list({ licence: undefined }), 400, "沒有選授權。");
     await refused(await list({ ink: undefined }), 400, "沒有選字的顏色。");
     await refused(await list({ shade: undefined }), 400, "沒有選加不加漸層。");
@@ -1196,7 +1195,7 @@ describe("the pages of faces", () => {
     const namesIn = (part: string): string[] => [...new Set([...part.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]!))];
     assert.deepEqual(namesIn(page.slice(later, never)), ["category"]);
     // The picture is the last field: those before it are read even when it is too large.
-    assert.deepEqual(namesIn(page.slice(never)), ["name", "code", "series", "credit", "credit_url", "ink", "shade", "licence", "political", "picture"]);
+    assert.deepEqual(namesIn(page.slice(never)), ["name", "code", "series", "credit", "credit_url", "ink", "shade", "licence", "picture"]);
     const shade = page.match(/<select name="shade" required>(.*?)<\/select>/s)![1]!;
     const options = [...shade.matchAll(/<option value="([^"]+)"( selected)?>([^<]*)<\/option>/g)];
     assert.deepEqual(options.map((m) => [m[1], Boolean(m[2])]), [["none", false], ["light", false], ["standard", true], ["deep", false]]);
@@ -1209,13 +1208,13 @@ describe("the pages of faces", () => {
   test("a face that is refused is answered with the form again, with what was typed and chosen, as text; a picture that is too large too", async () => {
     const made = await worker.faces.makeSeries("official", "留著的系列");
     assert.ok(made.made);
-    const typed = { code: "kept", name: '"><b>熊</b>', credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", ink: "dark", shade: "deep", licence: "face-terms", political: "yes", series: made.series.code };
+    const typed = { code: "kept", name: '"><b>熊</b>', credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", ink: "dark", shade: "deep", licence: "face-terms", series: made.series.code };
     const filled = async (res: Response, status: number, says: string): Promise<void> => {
       const page = await res.text();
       assert.equal(res.status, status, page);
       assert.ok(page.includes(says), says);
       for (const [name, value] of [["code", "kept"], ["name", "&#34;&gt;&lt;b&gt;熊&lt;/b&gt;"], ["credit", "某某 &amp; 某某"], ["credit_url", "https://example.com/?a=1&amp;b=2"]]) assert.ok(page.includes(`name="${name}" value="${value}"`), `${says} ${name}: ${page.slice(page.indexOf("<main>"))}`);
-      assert.deepEqual([...page.matchAll(/<input type="radio" name="([a-z]+)" value="([a-z-]+)" required checked>/g)].map((m) => [m[1], m[2]]), [["ink", "dark"], ["licence", "face-terms"], ["political", "yes"]]);
+      assert.deepEqual([...page.matchAll(/<input type="radio" name="([a-z]+)" value="([a-z-]+)" required checked>/g)].map((m) => [m[1], m[2]]), [["ink", "dark"], ["licence", "face-terms"]]);
       assert.match(page, /<option value="deep" selected>深<\/option>/);
       assert.ok(page.includes(`<option value="${made.series.code}" selected>`) && page.includes(`name="category" value="${CATEGORY}" checked>`));
     };
@@ -1423,7 +1422,7 @@ describe("the pages of faces", () => {
   });
 
   test("「島民證明提供」 takes no designer's face: the page says so and does not offer one, and one that is sent is refused", async () => {
-    assert.equal((await worker.faces.list({ code: "hers", name: "她的卡面", credit: "某某", creditUrl: "", ink: "light", shade: true, licence: "face-terms", political: false, designer: "ds-7k2q9fm4", series: null }, [CATEGORY], (await picturesOf()).dark)).listed, true);
+    assert.equal((await worker.faces.list({ code: "hers", name: "她的卡面", credit: "某某", creditUrl: "", ink: "light", shade: true, licence: "face-terms", designer: "ds-7k2q9fm4", series: null }, [CATEGORY], (await picturesOf()).dark)).listed, true);
     await press("category/new", "code=official&name=%E5%B3%B6%E6%B0%91%E8%AD%89%E6%98%8E%E6%8F%90%E4%BE%9B", "category.official");
     const section = await sectionOf("category.official");
     assert.ok(section.includes("只放島民證明提供的卡面") && section.includes(`value="${FACE}"`) && !section.includes('value="hers"'));
