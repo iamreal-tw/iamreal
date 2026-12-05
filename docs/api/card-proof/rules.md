@@ -22,7 +22,9 @@
   of a request is not stored, so nothing written for the public says so as a
   fact. They were read again when `face-preview` and `card-page` were made
   ([#726](https://github.com/iamreal-tw/iamreal/issues/726), 2026-12-02),
-  with the same conclusion.
+  with the same conclusion. Reading the documents again and writing down
+  what they say changes no ADR; a short ID or a scoped ID in an address
+  changes ADR-0016 first.
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
   header: the number of seconds to wait, a whole minute at most. The server
   counts the requests of one network in each minute, an IPv4 address by

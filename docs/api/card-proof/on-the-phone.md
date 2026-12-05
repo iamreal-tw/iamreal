@@ -6,15 +6,9 @@ What the list has to hold to is ADR-0016, "app 在手機上留下什麼"; this i
 list itself.
 
 **Changing this list.** Adding, removing or changing an item here needs no
-change to ADR-0016 as long as every point of that section still holds
-afterwards: nothing of what is never kept; of the island proof only what its
-page shows to anyone; nothing asked of the server when the app is opened; one
-island proof; forgetting deletes all of it; out of backups; nothing of it in
-a count; nothing kept by the web page; reminders scheduled by the phone; a
-permit that chooses a face and nothing else. A change after which one of
-them no longer holds changes ADR-0016 first. When a device sends a short ID
-or a permit is listed under `card-page` ("When a device sends a short ID");
-a moment added there follows something the cardholder did, or it changes
+change to ADR-0016 as long as every point of that section of it still holds
+afterwards: the first of them says what each group may hold. A change after
+which one of them no longer holds, a fourth group among them, changes
 ADR-0016 first.
 
 The phone keeps three groups of things. Two more are not defined here: the
@@ -97,7 +91,7 @@ When the cardholder does something, the app sends the short ID; choosing a
 face sends the permit instead (`card-page`, "When a device sends a short
 ID"). The server receives the IP address and the short ID of such a request,
 as it does when the cardholder opens the card page themselves. It keeps a
-connection log of submissions only (ADR-0022, "Rules for every endpoint"):
+connection log of submissions only (ADR-0022; "Rules for every endpoint" here):
 these requests are not in it. The short ID and the permit go in the body of
 the request, never in its address ("Rules for every endpoint" says what the
 network in front keeps of a request).

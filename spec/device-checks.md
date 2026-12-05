@@ -327,6 +327,10 @@ serial numbers in each, about 20 proofs tell one card among a million.
 The rule has no reason code of its own: the card proof stops with the
 reason of the failure.
 
+A change to how a client stops or what it shows changes no ADR; a second
+proof from the same signatures, or a retry that a server's answer starts,
+changes ADR-0016 first.
+
 ## Test vectors
 
 [`vectors/device-checks.json`](vectors/device-checks.json):

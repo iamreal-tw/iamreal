@@ -40,7 +40,9 @@ it keeps, it asks `card-image` for the image. With `proofs_today` at
 `daily_limit` it says before a card is read that the card can be read again
 tomorrow.
 
-When a device sends a short ID. This is the list the other documents point
+### When a device sends a short ID
+
+This is the list the other documents point
 to (ADR-0016, the privacy statement); a moment added to a client is added
 here. Each follows something the cardholder did: an app does not ask when it
 is opened, it shows what it keeps.
@@ -55,8 +57,8 @@ is opened, it shows what it keeps.
 | The cardholder pulls down on the home screen | `card-page`; `card-image` when the version changed | Apps |
 | The page of faces is open without a permit still good: as it opens, or when the permit turns out not to be good | `card-page`, for the card's records of today | Apps |
 
-`card-face` carries the permit, not a short ID. An app sends it only when
-the cardholder presses 「選這張卡面」 or 「換成這一張」, or pressed
+`card-face` carries the permit, not a short ID, and is sent only once the
+cardholder pressed a face. An app sends it only when the cardholder presses 「選這張卡面」 or 「換成這一張」, or pressed
 「更新島民證明後換上」 and the update's submission succeeded. Opening the app,
 entering the page of faces and pressing a face for its preview send no
 permit. The record the permit names (its `seq`) tells which island proof it
