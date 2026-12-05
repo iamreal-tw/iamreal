@@ -61,6 +61,7 @@ import { accountPage, notAName } from "./pages/account.ts";
 import { checkPage } from "./pages/check.ts";
 import { LLMS_TXT, developersPage } from "./pages/developers.ts";
 import { type ExampleFaces, exampleFaces } from "./pages/example-faces.ts";
+import { facePage } from "./pages/face.ts";
 import { type FaqSite, faqPage } from "./pages/faq.ts";
 import { feedbackPage } from "./pages/feedback.ts";
 import { hangPage, hangWithout } from "./pages/hang.ts";
@@ -70,7 +71,7 @@ import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
 import { privacyPage } from "./pages/privacy.ts";
 import { type CardFaces, facesOfCards, withPicture } from "./card-faces.ts";
-import { FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH } from "./face-list.ts";
+import { FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, isFaceCode } from "./face-list.ts";
 import { smallOf, thumbnailOf } from "./face-copies.ts";
 import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { type CardFace, isPicture } from "./pages/proof-card.ts";
@@ -137,7 +138,7 @@ async function picturedImage(parts: VisitorParts, image: CardImage): Promise<Car
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "card_image" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
+type Kind = "home" | "card" | "card_image" | "face" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
@@ -145,6 +146,7 @@ function kindOf(pathname: string): Kind {
   if (FACE_PICTURE.test(pathname)) return "face_picture";
   if (FACE_THUMBNAIL.test(pathname)) return "face_thumbnail";
   if (FACE_SMALL.test(pathname)) return "face_small";
+  if (pathname.startsWith("/faces/")) return "face";
   if (pathname.startsWith("/p/")) return "card";
   if (pathname.startsWith("/threads/")) return "account";
   if (pathname === "/proof-log") return "proof_log";
@@ -295,6 +297,21 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
+}
+
+/** The page of a face, including a face that has been unlisted. */
+async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAgent: string): Promise<Answer> {
+  const code = pathname.slice("/faces/".length);
+  if (!isFaceCode(code)) return page(site, 404, notFoundPage());
+  const now = await parts.faces.now().catch((e: unknown) => { throw new Internal("faces", e); });
+  const face = now.faces.find((item) => item.code === code);
+  if (face === undefined) return page(site, 404, notFoundPage());
+  // An iPod can mention "iPhone OS" without being an iPhone.
+  const showStores = /\b(?:Android\b|iPhone\b(?! OS\b))/.test(userAgent);
+  const answer = page(site, 200, facePage(face, now.faces, showStores), { page: "face" });
+  if (face.unlistedAt !== null) return answer;
+  // A shared cache must not serve one device another device's links.
+  return { ...answer, headers: { ...answer.headers, "Cache-Control": "private, max-age=60", Vary: "User-Agent" } };
 }
 
 /**
@@ -464,6 +481,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     } else if (kind === "home") answer = await home(site, parts);
     else if (kind === "card") answer = await card(site, parts, pathname);
     else if (kind === "card_image") answer = await cardImage(site, parts, new URL(request.url));
+    else if (kind === "face") answer = await oneFace(site, parts, pathname, request.headers.get("User-Agent") ?? "");
     else if (kind === "face_picture") answer = await facePicture(site, parts, pathname);
     else if (kind === "face_thumbnail") answer = await drawnFromCopy(site, parts, new URL(request.url), FACE_THUMBNAIL, thumbnailOf);
     else if (kind === "face_small") answer = await drawnFromCopy(site, parts, new URL(request.url), FACE_SMALL, smallOf);

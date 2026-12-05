@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CARD_PROOF, PAGES, SCREENS_DIR, listed, readArgs } from "./screens.ts";
+import { CARD_PROOF, PAGE_FILES, SCREENS_DIR, listed, readArgs } from "./screens.ts";
 
 const filesOf = (group: string | null): string[] => listed().filter((l) => l.group === group).map((l) => l.file).sort();
 
@@ -17,7 +17,7 @@ test("the README lists each screen once", () => {
 });
 
 test("the pages and the steps of the web card proof the README lists are the ones screens.ts takes", () => {
-  assert.deepEqual(PAGES.flatMap((name) => [`${name}-desktop.png`, `${name}-phone.png`]).sort(), filesOf("pages"));
+  assert.deepEqual([...PAGE_FILES].sort(), filesOf("pages"));
   assert.deepEqual(Object.keys(CARD_PROOF).sort(), filesOf("card-proof"));
 });
 

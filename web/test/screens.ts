@@ -94,6 +94,8 @@ export const CARD_PROOF: Readonly<Record<string, string>> = {
 interface Shot {
   readonly name: string;
   readonly path: string;
+  readonly widths?: readonly WidthKind[];
+  readonly faceState?: "listed" | "unlisted";
   /** The demonstration of /hang: as the page opens, at its last frame, or not there because its player is not loaded. */
   readonly demo?: "first-frame" | "last-frame" | "no-player";
 }
@@ -101,6 +103,9 @@ interface Shot {
 const ALICE = "7K2Q9FM4XD";
 const MISSING = "7K2Q9FM4XE";
 const PROOF = `/p/${ALICE}`;
+const FACE = "/faces/black-bear";
+const RELATED_FACE = { code: "sika-deer", name: "台灣梅花鹿" };
+const PHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
 /** What the proof logs are made with: the Worker, and the tools of its tests, loaded only when the pages are taken. */
 interface Tools {
@@ -110,6 +115,7 @@ interface Tools {
   /** A card whose scoped ID starts so; a new one each time. */
   readonly card: (start?: string) => string;
   readonly facePicture: () => Promise<Uint8Array>;
+  readonly lightFacePicture: () => Promise<Uint8Array>;
   /** Lists the faces the home page and /why name, with the tests' own pictures. */
   readonly exampleFaces: () => Promise<void>;
 }
@@ -149,16 +155,27 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
   },
   {
     make: async (tools) => {
-      const { worker, facePicture } = tools;
+      const { worker, facePicture, lightFacePicture } = tools;
       const alice = await example(tools);
-      const face = { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", designer: "official", series: null };
       const category = await worker.faces.setCategory("animals", "動物", 1, []);
       if (category !== "done") throw new Error(`the face's category was not made: ${JSON.stringify(category)}`);
+      const series = await worker.faces.makeSeries("official", "動物");
+      if (!series.made) throw new Error(`the series was not made: ${JSON.stringify(series)}`);
+      const face = { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, licence: "repository", designer: "official", series: series.series.code };
       const listing = await worker.faces.list(face, ["animals"], await facePicture());
       if (!listing.listed) throw new Error(`the face was not listed: ${JSON.stringify(listing)}`);
+      const related = await worker.faces.list({ ...face, ...RELATED_FACE, creditUrl: "", ink: "dark", shade: "none" }, ["animals"], await lightFacePicture());
+      if (!related.listed) throw new Error(`the related face was not listed: ${JSON.stringify(related)}`);
       await worker.faces.choose(alice, face.code);
     },
-    shots: [{ name: "proof-face", path: PROOF }],
+    shots: [{ name: "proof-face", path: PROOF }, { name: "face-listed", path: FACE, faceState: "listed" }],
+  },
+  {
+    make: async ({ worker }) => {
+      const unlisted = await worker.faces.unlist("black-bear");
+      if (unlisted !== "done") throw new Error(`the face was not unlisted: ${JSON.stringify(unlisted)}`);
+    },
+    shots: [{ name: "face-unlisted", path: FACE, faceState: "unlisted", widths: ["phone"] }],
   },
   {
     make: ({ log, card }) => {
@@ -202,14 +219,22 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
   { make: ({ worker }) => worker.overloadProofLog(true), shots: [{ name: "busy", path: PROOF }] },
 ];
 
-/** The names of the pages taken, each at both widths. */
-export const PAGES: readonly string[] = WORLDS.flatMap((w) => w.shots.map((s) => s.name));
-
 const WIDTHS = [["desktop", 1280], ["phone", 390]] as const;
+type WidthKind = (typeof WIDTHS)[number][0];
+
+function shotsAtWidths(shot: Shot): { file: string; width: number; kind: WidthKind }[] {
+  return WIDTHS.filter(([kind]) => shot.widths?.includes(kind) ?? true)
+    .map(([kind, width]) => ({ file: `${shot.name}-${kind}.png`, width, kind }));
+}
+
+/** The files the page group takes, at the widths requested for each page. */
+export const PAGE_FILES: readonly string[] = WORLDS.flatMap((w) => w.shots.flatMap((shot) => shotsAtWidths(shot).map((s) => s.file)));
 
 /** Opens the page at `url` and returns it whole, `width` wide, as a PNG. */
-async function take(page: Page, url: string, width: number, demo: Shot["demo"]): Promise<Buffer> {
+async function take(page: Page, url: string, width: number, shot: Shot, kind: WidthKind): Promise<Buffer> {
+  const { demo, faceState } = shot;
   await page.send("Network.setBlockedURLs", { urls: demo === "no-player" ? ["*/demo.js*"] : [] });
+  await page.send("Network.setUserAgentOverride", { userAgent: faceState !== undefined && kind === "phone" ? PHONE_UA : "" });
   await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
   // From a blank page: an address that differs from the last only in its `#` would not be loaded again.
   await page.goto("about:blank");
@@ -228,6 +253,13 @@ async function take(page: Page, url: string, width: number, demo: Shot["demo"]):
   }
   // Pictures below the window are loaded only when they come near it.
   await page.eval(`document.fonts.ready.then(() => Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode(); }))).then(() => true)`);
+  if (faceState !== undefined) {
+    await page.waitFor(`(() => {
+      const name = document.querySelector('.face-related a[href="/faces/${RELATED_FACE.code}"] span');
+      const action = document.querySelector(${JSON.stringify(faceState === "unlisted" ? ".face-status" : kind === "phone" ? ".face-stores" : ".face-use a")});
+      return name?.checkVisibility() && name.innerText === ${JSON.stringify(RELATED_FACE.name)} && action?.checkVisibility();
+    })()`, "the related face name and the action or status to be visible", 5_000);
+  }
   await new Promise((r) => setTimeout(r, 400));
   const { cssContentSize } = await page.send("Page.getLayoutMetrics");
   const { data } = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.ceil(cssContentSize.height), scale: 1 } });
@@ -237,7 +269,7 @@ async function take(page: Page, url: string, width: number, demo: Shot["demo"]):
 async function pages(out: string): Promise<void> {
   const { startWorker } = await import("../../worker/test/harness.ts");
   const { cardStarting, pagesWorld, r } = await import("../../worker/test/pages.ts");
-  const { darkPicture, listExampleFaces } = await import("../../worker/test/face-pictures.ts");
+  const { darkPicture, lightPicture, listExampleFaces } = await import("../../worker/test/face-pictures.ts");
   const { Browser } = await import("./e2e/cdp.ts");
   const dir = mkdtempSync(join(tmpdir(), "iamreal-screens-"));
   const worker = await startWorker();
@@ -253,12 +285,15 @@ async function pages(out: string): Promise<void> {
       log: (today, cardProofs) => pagesWorld(worker, today, cardProofs.map((c) => r(...c)), { kind: "production" }),
       card: (start = "") => cardStarting(start),
       facePicture: darkPicture,
+      lightFacePicture: lightPicture,
       exampleFaces: () => listExampleFaces(worker),
     };
     for (const world of WORLDS) {
       await world.make(tools);
       for (const shot of world.shots) {
-        for (const [kind, width] of WIDTHS) writeFileSync(join(out, `${shot.name}-${kind}.png`), await take(page, new URL(shot.path, worker.url).href, width, shot.demo));
+        for (const { file, width, kind } of shotsAtWidths(shot)) {
+          writeFileSync(join(out, file), await take(page, new URL(shot.path, worker.url).href, width, shot, kind));
+        }
       }
     }
   } finally {

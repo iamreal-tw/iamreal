@@ -46,6 +46,7 @@ import { CIRCUITS, CIRCUIT_NAMES } from "../src/circuits.ts";
 import { type FeedbackNotice, feedbackNoticeProblem } from "../src/feedback-notice-setting.ts";
 import { ADMIN_HOSTS } from "../src/headers.ts";
 import { ROUND_CPU_MS } from "../src/round-budget.ts";
+import { APP_STORE, GOOGLE_PLAY } from "../src/pages/face.ts";
 import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { WASM_FILE, WASM_SHA256, vkFile } from "./engine-files.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
@@ -204,6 +205,9 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://www.apple.com/legal/privacy/",
   "https://policies.google.com/privacy",
   GOOGLE_PLAY_TEST,
+  // The store links on the page of a card face. The Worker fetches neither.
+  GOOGLE_PLAY,
+  APP_STORE,
   "https://${site.host}/",
   // The admin's overview, which the mail of new feedback links to (src/feedback-notice.ts). A link only.
   "https://${noticeAdminHost}/admin/",
