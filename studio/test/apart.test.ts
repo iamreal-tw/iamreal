@@ -100,14 +100,17 @@ describe("the studio's paths", () => {
     try {
       assert.equal((await studio.fetch("/admin/", { headers: { "Cf-Access-Jwt-Assertion": jwt } })).status, 403);
       assert.equal((await studio.fetch("/admin/", { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(START), aud: ["ab".repeat(32)] }) } })).status, 200);
+      // The admin's own pages are not among them, for a maintainer who is logged in either.
+      for (const path of ["/admin/faces", "/admin/card-proofs"]) assert.equal((await studio.fetch(path, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(START), aud: ["ab".repeat(32)] }) } })).status, 404, path);
     } finally {
       await studio.setSettings({});
     }
   });
 
   test("and the studio answers none of the back end's: the API, the pages, the admin", async () => {
-    // /admin/ is the review pages' own path here, which this environment does not have yet (no setting REVIEW): 404 too.
-    for (const path of ["/api/v1/config", "/api/v1/records", "/p/7K2Q9FM4XD", "/privacy", "/admin/", "/admin/faces", "/admin/card-proofs", "/proof", "/pages.css"]) assert.equal((await studio.fetch(path)).status, 404, path);
+    // Under /admin/ are the review pages here: everything is 403 to who is not logged in.
+    for (const path of ["/api/v1/config", "/api/v1/records", "/p/7K2Q9FM4XD", "/privacy", "/proof", "/pages.css"]) assert.equal((await studio.fetch(path)).status, 404, path);
+    for (const path of ["/admin/", "/admin/faces", "/admin/card-proofs"]) assert.equal((await studio.fetch(path)).status, 403, path);
   });
 });
 

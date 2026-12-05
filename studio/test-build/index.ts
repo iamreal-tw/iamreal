@@ -5,7 +5,8 @@
 //
 // - `PUT /__test/clock` with milliseconds: the clock.
 // - `PUT /__test/settings` with JSON: settings laid over the environment's
-//   (the limits of codes; `STUDIO`, for a browser on this computer, which asks 127.0.0.1).
+//   (the limits of codes; `STUDIO`, for a browser on this computer, which asks 127.0.0.1;
+//   `null` for one the environment is to be without).
 //   wrangler.jsonc is not touched.
 // - The stand-in for the `send_email` binding MAIL: it keeps every mail it
 //   is given (`GET /__test/mail` answers and forgets them) or, as the test
@@ -120,7 +121,7 @@ export default {
     const request = incoming.body === null ? incoming : new Request(incoming, { body: await incoming.arrayBuffer() });
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
-    const laid = { ...env, ...testSettings, MAIL: mail, ...(backEndDoes !== "real" && { BACK_END: backEnd }) } as unknown as Env;
+    const laid = Object.fromEntries(Object.entries({ ...env, ...testSettings, MAIL: mail, ...(backEndDoes !== "real" && { BACK_END: backEnd }) }).filter(([, value]) => value !== null)) as unknown as Env;
     if (url.pathname.startsWith("/__test/")) {
       const accounts = accountsOf(env) as unknown as DurableObjectStub<Accounts>;
       if (route === "PUT /__test/clock") {

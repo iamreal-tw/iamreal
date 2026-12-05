@@ -80,6 +80,21 @@ describe("the studio's configuration", () => {
     assert.deepEqual(configurationProblems(changed((t) => (t.vars.REVIEW = { ...review, team_domain: backEnd.test!.team_domain }))), []);
   });
 
+  test("the mails of a day are under the 200 the whole Cloudflare account sends, however its day and Taiwan's lie to each other", () => {
+    const vars = (configuredStudio() as Record<string, any>).env.test.vars;
+    const backEnd = experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig as Record<string, any>;
+    // Two of Taiwan's days can be in one of Cloudflare's. Two notices an hour here (src/notice.ts), and the back end's one of new feedback (worker/src/feedback-notice.ts).
+    const most = 2 * Number(vars.CODES_PER_DAY) + 2 * 24 + (backEnd.env.test.vars.FEEDBACK_NOTICE === undefined ? 0 : 24);
+    assert.equal(most, 172, "README.md, \"每天 200 封怎麼分\"");
+    assert.ok(most < 200);
+  });
+
+  test("the notices go to the address the back end's mail binding names, which is a verified one", () => {
+    const vars = (configuredStudio() as Record<string, any>).env.test.vars;
+    const backEnd = experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig as Record<string, any>;
+    assert.equal(vars.REVIEW.notify_to, backEnd.env.test.send_email[0].destination_address);
+  });
+
   test("a build command, or any other key at the top, is a problem", () => {
     assert.notDeepEqual(configurationProblems(changed((_, top) => (top.build = { command: "sh x.sh" }))), []);
     assert.notDeepEqual(configurationProblems(changed((_, top) => (top.r2_buckets = []))), []);
@@ -159,15 +174,15 @@ describe("the deploy build", () => {
 
   test("its bindings are the studio's own: none to the proof log, the public data or the connection log, and of the back end the one entrypoint that lists a face", () => {
     const bindings = bindingsIn(output);
-    assert.deepEqual(bindings, BINDINGS);
+    assert.deepEqual(bindings, { ...BINDINGS, ...REVIEW_BINDING });
     for (const backEnds of ["PROOF_LOG", "DATA", "CONNECTION_LOG", "COUNTS", "STARTS", "CARD_PROOFS_SWITCH", "FEEDBACK_MAIL"]) assert.equal(bindings[backEnds], undefined, backEnds);
     assert.deepEqual(Object.entries(bindings).filter(([, kind]) => /R2|Service|Worker|KV|D1|Queue/.test(kind)), [["BACK_END", "Worker"]]);
     assert.match(output, new RegExp(`env\\.BACK_END \\(iamreal-test#${ENTRYPOINT}\\)`), "what wrangler bound it to");
   });
 
-  test("with the setting REVIEW its bindings are the same and that one more", () => {
-    checkBindings(output, false);
-    assert.throws(() => checkBindings(output, true));
+  test("an environment without the setting REVIEW has the same bindings but that one", () => {
+    checkBindings(output, true);
+    assert.throws(() => checkBindings(output, false));
     assert.deepEqual(Object.keys(REVIEW_BINDING), ["REVIEW"]);
   });
 

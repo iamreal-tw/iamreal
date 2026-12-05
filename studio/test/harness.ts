@@ -16,7 +16,7 @@ export const VARS = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jso
   CODES_PER_EMAIL_PER_DAY: string;
   CODES_PER_NETWORK_PER_DAY: string;
   CODES_PER_DAY: string;
-  REVIEW?: { team_domain: string; aud: string; notify_to: string };
+  REVIEW: { team_domain: string; aud: string; notify_to: string };
 };
 
 /** The studio's origin in the test environment. */
@@ -58,7 +58,7 @@ export interface TestStudio {
   /** Sends a request: `input` is a path on the studio's own origin, or a whole address for another host. Redirects are not followed. */
   fetch(input: string, init?: RequestInit): Promise<Response>;
   setClock(time: Date): Promise<void>;
-  /** Lays settings over the environment's, in place of the ones laid before. */
+  /** Lays settings over the environment's, in place of the ones laid before; `null` takes one away. */
   setSettings(settings: Record<string, unknown>): Promise<void>;
   /** The mails sent since this was last asked. */
   mails(): Promise<Mail[]>;
