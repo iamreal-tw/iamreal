@@ -54,6 +54,8 @@ const BUILDS: Fields = { ...JOB, name: "ios-builds" };
 const on = (job: Fields, conclusion: string | null): Fields => ({ ...job, conclusion, runner_id: 1000006258, runner_name: "GitHub Actions 1000006258" });
 /** The job that is the check of the two, on a Linux machine: failed, because they did not both pass. */
 const CHECK: Fields = { ...on(JOB, "failure"), name: "ios" };
+/** The job that says whether ios-builds runs the tests of its checks (#1084), on a Linux machine: passed. ios-builds waits for it. */
+const CHANGES: Fields = { ...on(JOB, "success"), name: "changes" };
 /** The job that needs it (comment-ios), skipped, with the fields GitHub gave for the one of run 46963625747. */
 const SKIPPED: Fields = { name: "comment-ios", status: "completed", conclusion: "skipped", runner_id: null, runner_name: null, steps: [] };
 
@@ -69,7 +71,7 @@ function rerun(t: { after: (f: () => void) => void }, given: { run?: Fields; job
   const run = { ...RUN, ...given.run };
   const answers = {
     [`GET ${RUN_URL}`]: run,
-    [`GET ${JOBS_URL}`]: { jobs: given.jobs ?? [JOB, BUILDS, CHECK, SKIPPED] },
+    [`GET ${JOBS_URL}`]: { jobs: given.jobs ?? [CHANGES, JOB, BUILDS, CHECK, SKIPPED] },
     [`GET ${RUNS_URL}`]: { workflow_runs: given.runs ?? [run] },
     [RERUN]: {},
     ...given.answers,
@@ -118,8 +120,9 @@ test("rerun-ios.sh: one job no runner took, the other passed: what did not pass 
   }
 });
 
-test("rerun-ios.sh: the jobs it does not look at are the ones on no macOS machine", () => {
+test("rerun-ios.sh: the jobs it does not look at are the check of the two and the one that comments; the changes job is looked at like the two on a macOS machine", () => {
   assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["ios"]);
+  assert.match(readFileSync(SCRIPT, "utf8"), /map\(select\(\.name != "ios" and \.name != "comment-ios"\) \|/);
 });
 
 test("rerun-ios.sh: the jobs it wants to see are the ones on a macOS machine", () => {
@@ -145,6 +148,7 @@ test("rerun-ios.sh: any other run is left as it is", (t) => {
     "the tests were skipped, and no runner took the builds": { jobs: [{ ...JOB, conclusion: "skipped" }, BUILDS, CHECK, SKIPPED] },
     "no runner took the builds, and the tests are not there": { jobs: [BUILDS, CHECK, SKIPPED] },
     "no runner took the tests, and the builds are not there, only a job with a longer name": { jobs: [JOB, { ...BUILDS, name: "ios-builds-2" }, CHECK, SKIPPED] },
+    "the changes job failed, so the builds were skipped, and no runner took the tests": { jobs: [on(CHANGES, "failure"), JOB, { ...BUILDS, conclusion: "skipped" }, CHECK, SKIPPED] },
     "no job": { jobs: [] },
     "every job skipped": { jobs: [SKIPPED] },
     "both passed and no runner took the check of the two": { jobs: [on(JOB, "success"), on(BUILDS, "success"), { ...JOB, name: "ios" }, SKIPPED] },

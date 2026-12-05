@@ -5,6 +5,15 @@
 # time, each on a macOS machine of its own: ios-tests and ios-builds. The
 # check is the job ios, which fails unless both passed: one that failed, was
 # cancelled or was skipped is not a pass (#1034; .github/README.md).
+#
+# Three steps of ios-builds are the tests of the checks themselves:
+# check-app-test.sh, and check-archive-test.sh on each of the two archives.
+# On a pull request they run only when it changes a file of the list the
+# changes job is given (worker/test/workflows.ts; the script:
+# changed-paths.sh, as in checks.yml); on main and when started by hand they
+# always run. The builds, the archives and the checks on them run every time.
+# When the changes job fails ios-builds is skipped, and ios fails for that
+# (#1084; .github/README.md).
 # It runs on macOS, whose minutes count for more than Linux's, so only when
 # the pull request changes ios/, device-core/, a file the app carries or its
 # tests read, cache.yml, whose hash is in the keys of the caches, or this file
@@ -99,6 +108,28 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
+  # Whether ios-builds runs the tests of its checks. As the changes job of
+  # checks.yml: GitHub's checkout with the whole history, then the script.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      reverse-tests: ${{ steps.paths.outputs.reverse-tests }}
+    env:
+      EVENT_NAME: ${{ github.event_name }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      CHECKS: "reverse-tests"
+      REVERSE_TESTS_PATHS: "ios/check-app.sh ios/check-app-test.sh ios/check-archive.sh ios/check-archive-test.sh ios/archive.sh ios/Config/** ios/IamrealApp.xcodeproj/** ios/App/PrivacyInfo.xcprivacy ios/App/Bridge.h ios/Tests/Bridge.h .github/workflows/checks-ios.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Which checks the changed paths call for
+        id: paths
+        run: bash .github/workflows/changed-paths.sh
+
   ios-tests:
     runs-on: xcode-27
     timeout-minutes: 45
@@ -147,6 +178,7 @@ jobs:
           overwrite: true
 
   ios-builds:
+    needs: changes
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -174,26 +206,36 @@ jobs:
       - name: Build the app for the simulator
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build
+      # Skipped only when the changes job said `false`: the pull request changes no file of its list.
       - name: check-app.sh turns away what it should
+        if: needs.changes.outputs.reverse-tests != 'false'
         working-directory: ios
         run: ./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app
       - name: Build the release configuration, with its checks
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build -configuration Release build
-      # The production app and the test app for an iPhone, archived as upload-ios.yml and upload-ios-test.yml archive them (ios/archive.sh), and the
-      # test of the check that archive passes before it is uploaded (ios/check-archive-test.sh).
+      # The production app and the test app for an iPhone, archived as upload-ios.yml and upload-ios-test.yml archive them (ios/archive.sh, which
+      # runs ios/check-archive.sh on what it made), each followed by the test of that check (ios/check-archive-test.sh), skipped as the one above.
       - name: Add the iPhone's target to the Rust of rust-toolchain.toml
         working-directory: device-core
         run: rustup target add aarch64-apple-ios
       - name: Build device-core/ for the iPhone
         working-directory: ios
         run: ./build-core.sh device
-      - name: Archive the production app as upload-ios.yml does, and check-archive.sh turns away what it should
+      - name: Archive the production app as upload-ios.yml does
         working-directory: ios
-        run: ./archive.sh build/IamrealApp.xcarchive 1 2026.1.1 && ./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1
-      - name: Archive the test app as upload-ios-test.yml does, and check-archive.sh turns away what it should
+        run: ./archive.sh build/IamrealApp.xcarchive 1 2026.1.1
+      - name: check-archive.sh turns away what it should, on the production app's archive
+        if: needs.changes.outputs.reverse-tests != 'false'
         working-directory: ios
-        run: ./archive.sh --test-app build/IamrealApp-test.xcarchive 1000001 2026.1.1 && ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
+        run: ./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1
+      - name: Archive the test app as upload-ios-test.yml does
+        working-directory: ios
+        run: ./archive.sh --test-app build/IamrealApp-test.xcarchive 1000001 2026.1.1
+      - name: check-archive.sh turns away what it should, on the test app's archive
+        if: needs.changes.outputs.reverse-tests != 'false'
+        working-directory: ios
+        run: ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
 
   # The check of the two together. always(): when one of them failed or was
   # cancelled this job would otherwise be skipped, which is not a failure.

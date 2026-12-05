@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# Which required checks of checks.yml a pull request calls for (#206): run by
-# the changes job, the only place this is decided. Plain bash and git.
+# What the files a pull request changes call for: run by the changes job of
+# checks.yml, which decides which required checks run (#206), and by the one
+# of checks-ios.yml, which decides whether ios-builds runs the tests of its
+# checks (#1084). The only place either is decided. Plain bash and git.
 #
-# Reads from the environment (checks.yml, the env of the changes job):
+# Reads from the environment (the env of the changes job):
 #   EVENT_NAME          the event's name
 #   BASE_SHA, HEAD_SHA  on pull_request: the tip of the base branch and the
 #                       pull request's head
-#   GO_PATHS, TYPESCRIPT_PATHS, DEVICE_CORE_PATHS, ANDROID_PATHS
-#                       each check's list, patterns separated by spaces: the
-#                       lists of worker/test/workflows.ts
+#   CHECKS              the names of what is decided, separated by spaces,
+#                       each of lowercase letters and `-`: the required
+#                       checks in checks.yml, `reverse-tests` in
+#                       checks-ios.yml
+#   <NAME>_PATHS        for each name (GO_PATHS, DEVICE_CORE_PATHS: the name
+#                       in capitals, `-` as `_`): its list, patterns
+#                       separated by spaces: the lists of
+#                       worker/test/workflows.ts
 #   GITHUB_OUTPUT       where `<check>=true` or `<check>=false` is written
 #
-# On any event other than pull_request (the merge queue's merge_group) every
-# check is `true`. On pull_request a check is `true` when a file the pull
+# On any event other than pull_request (the merge queue's merge_group, a push
+# to main, a run started by hand) every check is `true`. On pull_request a
+# check is `true` when a file the pull
 # request changes matches a pattern of its list. The changed files are those
 # of `git diff BASE...HEAD`: the pull request's head against its merge base
 # with the base branch, as GitHub's own `paths` filter does ("three-dot
@@ -22,13 +30,20 @@
 # A pattern is matched against the whole path from the repository's root,
 # and is one of two forms: a path (that file only), or `<directory>/**`
 # (every file under it). Any other pattern stops the script, as does
-# anything else that goes wrong: the changes job then fails, and every
-# required check fails with it instead of being skipped.
+# anything else that goes wrong: the changes job then fails, and what waits
+# for it fails with it instead of being skipped (every required check of
+# checks.yml; in checks-ios.yml ios-builds is skipped, and the check ios
+# fails for that).
 set -euf -o pipefail
 export LC_ALL=C
 
-checks="go typescript device-core android"
-: "${GITHUB_OUTPUT:?}" "${EVENT_NAME:?}"
+: "${GITHUB_OUTPUT:?}" "${EVENT_NAME:?}" "${CHECKS:?}"
+checks=$CHECKS
+for check in $checks; do
+  case "$check" in
+    *[!a-z-]*) echo "CHECKS: a name that is not of lowercase letters and -" >&2; exit 1 ;;
+  esac
+done
 
 if [ "$EVENT_NAME" != pull_request ]; then
   for check in $checks; do

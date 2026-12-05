@@ -20,3 +20,5 @@ app 的最後一個建置階段跑 `check-app.sh`，不過就是建置失敗。�
 - **核心 panic 時 Rust 會印一行。** C 函式的邊界會接住 panic、回 `IDC_ERR_INTERNAL`，但 Rust 預設在接住之前先把 panic 的訊息和位置寫到標準錯誤。訊息是固定的字串（`device-core/README.md`「錯誤裡沒有值」），不含卡片、憑證、帳號的內容；要不要連這一行都不印，是 `device-core/` 的事
 
 拉取請求的檢查另外建一次 Release 的組態，並 archive 正式 app 和測試 app 各一次，讓這些檢查也對三種 app 跑過。
+
+`check-app-test.sh` 測的是 `check-app.sh` 自己：它把建好的 app、原始碼、`Config/`、專案檔各改壞一處，確認每一種都被擋下、而且訊息說的是那個問題。拉取請求的檢查只在改到下面的檔時跑它（和 `check-archive-test.sh`）：`check-app.sh`、`check-app-test.sh`、`check-archive.sh`、`check-archive-test.sh`、`archive.sh`、`Config/`、`IamrealApp.xcodeproj/`、`App/PrivacyInfo.xcprivacy`、`App/Bridge.h`、`Tests/Bridge.h`，和工作流程自己的幾個檔；合併後在 `main` 上每次都跑（`.github/README.md`「`ios-builds` 裡檢查自己的測試」）。`App/` 其他的原始碼不在裡面，所以改了原始碼、讓測試期待的訊息對不上時（例如 app 多用了一種要申報理由的 API，測試裡寫的那一串名稱就要跟著改），拉取請求的檢查看不出來，合併後 `main` 上那一次才失敗。改 `App/` 的原始碼時如果動到上面清單裡檢查看的東西，先在本機跑一次 `./check-app-test.sh`（[`build-and-test.md`](build-and-test.md)）；合併後才發現的，另開一張拉取請求改 `check-app-test.sh` 期待的訊息。
