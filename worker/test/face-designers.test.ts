@@ -22,7 +22,7 @@ after(() => worker.close());
 
 const ALICE = "ds-7k2q9fm4";
 const BOB = "ds-0000zzzz";
-const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: "standard", licence: "repository", political: false, designer: OFFICIAL, series: null, ...more });
+const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: "standard", licence: "repository", designer: OFFICIAL, series: null, ...more });
 const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
 const made = async (designer: string, name: string): Promise<string> => {
   const series = await worker.faces.makeSeries(designer, name);
@@ -97,7 +97,7 @@ test("the public file has the designer and the series of each listing and a line
   assert.deepEqual(lines[0], { time: "2026-12-03T01:00:00Z", action: "series", code: glass, designer: OFFICIAL, name: "海棠花玻璃" });
   const listing = lines.find((l) => l.code === "her-night")!;
   assert.deepEqual([listing.action, listing.designer, listing.series], ["list", ALICE, now.series.find((s) => s.designer === ALICE)!.code]);
-  assert.deepEqual(Object.keys(listing), ["time", "action", "code", "name", "credit", "credit_url", "ink", "shade", "sha256", "licence", "political", "designer", "series"]);
+  assert.deepEqual(Object.keys(listing), ["time", "action", "code", "name", "credit", "credit_url", "ink", "shade", "sha256", "licence", "designer", "series"]);
   assert.equal(lines.find((l) => l.code === "solo")!.series, null);
   assert.deepEqual(facesOfLines(await listFile()), now.faces);
   assert.deepEqual(seriesOfLines(await listFile()), now.series);
@@ -175,14 +175,14 @@ test("an object made before designers were written down: its faces have neither,
 });
 
 test("the lines written before designers were: a listing with neither key is a face with no designer and no series, and relisting writes the equivalent shade level", () => {
-  const old = '{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"","ink":"light","shade":true,"sha256":"' + "0".repeat(64) + '","licence":"repository","political":false}';
+  const old = '{"time":"2026-12-02T03:04:05Z","action":"list","code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"","ink":"light","shade":true,"sha256":"' + "0".repeat(64) + '","licence":"repository","political":true}';
   assert.equal(facesOfLines(old.replace('"shade":true', '"shade":false'))[0]!.shade, "none");
   const [face] = facesOfLines(`${old}\n`);
   assert.equal(face!.shade, "standard");
   assert.deepEqual([face!.designer, face!.series], [null, null]);
-  // Listed again, its line has neither key, as the first; and the two lines are one face.
+  // Listed again, its line has neither key, as the first. It omits the old political flag, and the two lines are one face.
   const again = JSON.stringify(listLine("2026-12-05T00:00:00Z", face!));
-  assert.equal(again, old.replace("2026-12-02T03:04:05Z", "2026-12-05T00:00:00Z").replace('"shade":true', '"shade":"standard"'));
+  assert.equal(again, old.replace("2026-12-02T03:04:05Z", "2026-12-05T00:00:00Z").replace('"shade":true', '"shade":"standard"').replace(',"political":true', ''));
   assert.deepEqual(facesOfLines(`${old}\n{"time":"2026-12-04T00:00:00Z","action":"unlist","code":"black-bear"}\n${again}\n`), [{ ...face!, listedAt: "2026-12-05T00:00:00Z" }]);
   // The same code with a designer is another face: a face is never changed.
   const withDesigner = again.replace("}", ',"designer":"official","series":null}');

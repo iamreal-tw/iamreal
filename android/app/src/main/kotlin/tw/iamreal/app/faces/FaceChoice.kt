@@ -135,7 +135,7 @@ class FaceChoice(
 
     /**
      * The permit the phone kept that the server takes no more (another record of the card, another key), to be deleted
-     * from the phone. Not one the server only refused for now: a political face, or a phone whose clock is slow.
+     * from the phone. A permit refused before its expiry by the phone's clock is kept.
      */
     @Volatile
     var ended: KeptPermit? = null
@@ -308,7 +308,7 @@ class FaceChoice(
             sending = false
             if (refused != null && gone(p, refused)) {
                 // The server takes this permit no more: another card proof gives one. Its moment not come by the phone's
-                // clock, `permit_expired` is of this face (a political one) or of the clock: the phone keeps the permit.
+                // clock, the phone keeps the permit in case its clock is slow.
                 if (refused.code != "permit_expired" || now() >= p.until) ended = p.kept
                 permit = null
                 // Sent alone and not read: as with no permit.

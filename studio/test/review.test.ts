@@ -121,7 +121,7 @@ const BODIES: Readonly<Record<string, string>> = {
   "POST /admin/signups/reject": form({ email: ALICE.email }),
   "POST /admin/designers/disable": form({ email: ALICE.email, confirm: "yes" }),
   // A work that was uploaded, saved and submitted is at its third revision.
-  "POST /admin/works/:work/approve": form({ revision: "3", subject: "plants", political: "no", code: "" }),
+  "POST /admin/works/:work/approve": form({ revision: "3", subject: "plants", code: "" }),
   "POST /admin/works/:work/list": "",
   "POST /admin/works/:work/return": form({ revision: "3", reason: "花太密。" }),
 };

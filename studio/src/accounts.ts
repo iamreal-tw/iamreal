@@ -173,7 +173,7 @@ const workOfRow = (r: WorkRow): Work => ({
   reason: r.reason,
   listed: r.listed === null || r.picture === null ? null : { at: r.listed, picture: r.picture },
 });
-/** What `workOfRow` reads, of WORK_TABLES. A work's `political` and `code` are the maintainers', and never read for its designer. */
+/** What `workOfRow` reads, of WORK_TABLES. A work's `code` is the maintainer's and is never read for its designer. */
 const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.listed AS listed, w.picture AS picture, w.series AS series, s.name AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
@@ -190,7 +190,7 @@ export type Submitted = "submitted" | "locked" | "changed" | "missing" | "series
  * listed it and where its picture is in the public data (#771). `code` is
  * the face's from then on, whoever made it.
  */
-export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", political: "INTEGER", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
+export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
 
 export class Accounts extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -539,7 +539,7 @@ export class Accounts extends DurableObject<Env> {
   /** Approves the work in review the maintainer saw (`revision`), as they said it is. Whether it did: not for one that was approved, returned or deleted since. */
   async approveWork(id: string, revision: number, said: Approval): Promise<boolean> {
     return (
-      this.ctx.storage.sql.exec("UPDATE works SET state = 'approved', subjects = ?, political = ?, code = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review'", JSON.stringify(said.subjects), said.political ? 1 : 0, said.code, id, revision).rowsWritten > 0
+      this.ctx.storage.sql.exec("UPDATE works SET state = 'approved', subjects = ?, code = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review'", JSON.stringify(said.subjects), said.code, id, revision).rowsWritten > 0
     );
   }
 
@@ -551,14 +551,14 @@ export class Accounts extends DurableObject<Env> {
    */
   async toList(id: string): Promise<{ readonly revision: number; readonly work: StudioWork } | null> {
     const row = this.ctx.storage.sql
-      .exec<WorkRow & { designer: string; credit: string; political: number; code: string | null; series_code: string | null }>(
-        `SELECT ${WORK_COLUMNS}, w.designer AS designer, w.political AS political, w.code AS code, s.code AS series_code, a.name AS credit FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.id = ? AND w.state = 'approved'`,
+      .exec<WorkRow & { designer: string; credit: string; code: string | null; series_code: string | null }>(
+        `SELECT ${WORK_COLUMNS}, w.designer AS designer, w.code AS code, s.code AS series_code, a.name AS credit FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.id = ? AND w.state = 'approved'`,
         id,
       )
       .toArray()[0];
     if (row === undefined) return null;
     const { name, ink, shade, subjects, series, revision } = workOfRow(row);
-    return { revision, work: { id, code: row.code, name, credit: row.credit, ink, shade, political: row.political === 1, designer: row.designer, series: series === null ? null : row.series_code === null ? { name: series.name } : { code: row.series_code }, categories: subjects, picture: this.#picture(id, "whole") } };
+    return { revision, work: { id, code: row.code, name, credit: row.credit, ink, shade, designer: row.designer, series: series === null ? null : row.series_code === null ? { name: series.name } : { code: row.series_code }, categories: subjects, picture: this.#picture(id, "whole") } };
   }
 
   /**
@@ -582,7 +582,7 @@ export class Accounts extends DurableObject<Env> {
 
   /** The back end refused the approved work as it was at `revision`: it is in review again, and what the maintainer said of it, the subjects apart, is for them to say again. Whether it did: not if another press of the button came to something first. */
   async notListed(id: string, revision: number): Promise<boolean> {
-    return this.ctx.storage.sql.exec("UPDATE works SET state = 'in_review', political = NULL, code = NULL, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'approved'", id, revision).rowsWritten > 0;
+    return this.ctx.storage.sql.exec("UPDATE works SET state = 'in_review', code = NULL, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'approved'", id, revision).rowsWritten > 0;
   }
 
   /** Whether the work is listed. */

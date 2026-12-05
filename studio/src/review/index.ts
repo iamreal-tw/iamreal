@@ -162,14 +162,12 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
-    const political = form.get("political");
     const code = (form.get("code") ?? "").trim();
-    const typed: ReviewTyped = { subjects: [...new Set(form.getAll("subject").filter(isSubject))], political: political === "yes" || political === "no" ? political : null, code, reason: "" };
+    const typed: ReviewTyped = { subjects: [...new Set(form.getAll("subject").filter(isSubject))], code, reason: "" };
     const refused = (why: ReviewWorkProblem): Response => page(400, reviewWorkPage(setting.host, found, why, typed));
     if (typed.subjects.length === 0) return refused("subjects");
-    if (typed.political === null) return refused("political");
     if (code !== "" && !isFaceCode(code)) return refused("code");
-    if (!(await accountsOf(env).approveWork(work, found.work.revision, { subjects: typed.subjects, political: typed.political === "yes", code: code === "" ? null : code }))) return reviewConflict(asked);
+    if (!(await accountsOf(env).approveWork(work, found.work.revision, { subjects: typed.subjects, code: code === "" ? null : code }))) return reviewConflict(asked);
     return listed({ env, setting, work }, await listWork(env, setting, work), typed);
   }, noSubmission),
   "POST /admin/works/:work/list": async ({ env, setting, work }) => listed({ env, setting, work }, await listWork(env, setting, work)),
@@ -179,7 +177,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (form === null) return text(400, "bad request\n");
     if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
     const reason = linesOf(form.get("reason"), REASON_MOST);
-    if (reason === null) return page(400, reviewWorkPage(setting.host, found, "reason", { subjects: found.work.subjects, political: null, code: "", reason: form.get("reason") ?? "" }));
+    if (reason === null) return page(400, reviewWorkPage(setting.host, found, "reason", { subjects: found.work.subjects, code: "", reason: form.get("reason") ?? "" }));
     const email = await accountsOf(env).returnWork(work, found.work.revision, reason);
     if (email === null) return reviewConflict(asked);
     // The work is returned whether the mail goes or not: its page says so.

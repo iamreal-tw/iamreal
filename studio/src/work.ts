@@ -109,7 +109,6 @@ export interface InReview {
 /** What a maintainer says of a work that is approved. The back end is asked to list it with this, and with the same again if it did not answer. */
 export interface Approval {
   readonly subjects: readonly Subject[];
-  readonly political: boolean;
   /** The face's code, if the maintainer gave one; null for one the back end makes when the face is listed (#786). */
   readonly code: string | null;
 }
