@@ -22,7 +22,6 @@ import {
   ACTIONS,
   ANDROID_FLOW_SCRIPTS,
   ANDROID_SDK_PARTS,
-  APT_INSTALL_LIBCXX,
   BB_AMD64_LINUX_SHA256,
   CACHE_MODE,
   BROWSER_PATHS,
@@ -39,7 +38,6 @@ import {
   GRADLE_VERSION,
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
-  IOS_DEVELOPER_DIR,
   IOS_PATHS,
   IOS_REVERSE_TESTS,
   IOS_REVERSE_TESTS_PATHS,
@@ -121,13 +119,6 @@ const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
 const GO_JOB = "  go:\n    needs: changes\n";
-/** The `if` of a required check of checks.yml, as written there (#206). */
-const jobIf = (check: string): string => `    if: always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.${check} == 'true')\n`;
-const GO_IF = jobIf("go");
-/** The first step of every required check, as written there. */
-const CHANGES_SUCCEEDED = '      - name: The changes job succeeded\n        env:\n          CHANGES_RESULT: ${{ needs.changes.result }}\n        run: test "$CHANGES_RESULT" = success\n';
-/** The typescript check in parts (#1070), as written there: the head of each of its two jobs, and the last part of the three. */
-const TS_IF = jobIf("typescript");
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";
 /** How checks.yml is triggered by the merge queue (#180), as written there. */
 const MERGE_GROUP = "  merge_group:\n    types:\n      - checks_requested\n";
@@ -466,8 +457,8 @@ for (const [name, changes] of Object.entries(CHANGES)) {
 const FIRST_STEPS = "\n    steps:\n";
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LEVEL_TWO_CHANGES: Record<string, { change: (text: string) => string; problem: (file: string) => RegExp; unless?: (file: string) => boolean }> = {
-  "a secret in a step": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - run: echo "\${{ secrets.T }}"\n`), problem: () => /^the lines with "secrets" in them are/ },
-  "the word secrets in a comment": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      # secrets.T\n`), problem: () => /^the lines with "secrets" in them are/ },
+  "a secret in a step": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - run: echo "\${{ secrets.T }}"\n`), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: the word "secrets" in a workflow of level two`) },
+  "the word secrets in a comment": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      # secrets.T\n`), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: the word "secrets" in a workflow of level two`) },
   "the workflow's token allowed to write": { change: (t) => t.replace("permissions:\n  contents: read\n", "permissions:\n  contents: write\n"), problem: (f) => new RegExp(`^${escaped(f)}: permissions is not exactly contents: read`) },
   "the workflow's token allowed to read and write more": { change: (t) => t.replace("permissions:\n  contents: read\n", "permissions:\n  contents: read\n  pull-requests: write\n"), problem: (f) => new RegExp(`^${escaped(f)}: permissions is not exactly contents: read`) },
   "the workflow without permissions, so the repository's default": { change: (t) => t.replace("permissions:\n  contents: read\n", ""), problem: (f) => new RegExp(`^${escaped(f)}: permissions is not exactly contents: read`) },
@@ -478,6 +469,10 @@ const LEVEL_TWO_CHANGES: Record<string, { change: (text: string) => string; prob
   "an action at a commit that is not the list's": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - uses: actions/checkout@${SHA} # ${ACTIONS["actions/checkout"]!.version}\n`), problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
   "an action that is not on the list": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - uses: someone/else@${SHA} # v1.0.0\n`), problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
   "a job that is another workflow": { change: (t) => `${t}  other:\n    uses: someone/else/.github/workflows/x.yml@${SHA}\n`, problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
+  "on pull_request_target alone, after two spaces": { change: (t) => t.replace(/\non:\n(?: .*\n)+/, "\non:  pull_request_target\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: more than one space before a value`) },
+  "on a list of events with pull_request_target, after two spaces": { change: (t) => t.replace(/\non:\n(?: .*\n)+/, "\non:\n  -  pull_request_target\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: more than one space before a value`) },
+  "on pull_request_target alone": { change: (t) => t.replace(/\non:\n(?: .*\n)+/, "\non: pull_request_target\n"), problem: (f) => new RegExp(`^${escaped(f)}: triggered by pull_request_target`) },
+  "on a list of events with pull_request_target": { change: (t) => t.replace(/\non:\n(?: .*\n)+/, "\non:\n  - pull_request\n  - pull_request_target\n"), problem: (f) => new RegExp(`^${escaped(f)}: triggered by pull_request_target`) },
   "also on pull_request_target": { change: (t) => t.replace("\non:\n", "\non:\n  pull_request_target:\n"), problem: (f) => new RegExp(`^${escaped(f)}: triggered by pull_request_target`) },
   "allowed to save caches": { change: (t) => t.replace(/^cache-mode: \w+$/m, "cache-mode: write"), problem: (f) => new RegExp(`^${escaped(f)}: cache-mode is not `), unless: (f) => CACHE_MODE[f] === "write" },
   "without cache-mode, so the trigger's default": { change: (t) => t.replace(/^cache-mode: \w+\n/m, ""), problem: (f) => new RegExp(`^${escaped(f)}: cache-mode is not `) },
@@ -487,7 +482,7 @@ const LEVEL_TWO_CHANGES: Record<string, { change: (text: string) => string; prob
     problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: uses actions/cache(: this workflow may use no cache|, which saves a cache)`),
     unless: (f) => CACHE_MODE[f] === "write",
   },
-  "a character some parsers take for the end of a line, in a comment": { change: (t) => t.replace("\njobs:\n", "\n# a comment   x: y\njobs:\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: a character that is not printable`) },
+  "a character some parsers take for the end of a line, in a comment": { change: (t) => t.replace("\njobs:\n", "\n# a comment\u2028  x: y\njobs:\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: a character that is not printable`) },
   "a tab": { change: (t) => t.replace("\njobs:\n", "\njobs:\t\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: a character that is not printable`) },
   "a value in flow style, which is not read here": { change: (t) => t.replace("permissions:\n  contents: read\n", "permissions: { contents: read }\n"), problem: (f) => new RegExp(`^${escaped(f)}: line \\d+: a value written in a way not read here`) },
 };
@@ -521,9 +516,16 @@ test("the two levels: every workflow is in one, a new one is in neither, and one
     if (!/secrets\.|: write$/m.test(text)) continue;
     const files = realFiles();
     files["pr-description.yml"] = text;
-    const problems = workflowProblems(files).filter((p) => p.startsWith("pr-description.yml: ") || p.startsWith("the lines with"));
+    const problems = workflowProblems(files).filter((p) => /^pr-description\.yml: (line \d+: the word "secrets" in a workflow of level two|job [\w-]+: permissions other than read)/.test(p));
     assert.notDeepEqual(problems, [], `${f}, read as a workflow of level two`);
   }
+});
+
+test("android-flow.yml on main only when some paths change, the paths of its pull requests, so that a commit there has no result", () => {
+  const files = realFiles();
+  const paths = /\n  pull_request:\n(    paths:\n(?:      - .*\n)+)/.exec(files[F]!)![1]!;
+  files[F] = files[F]!.replace(FLOW_PUSH, `${FLOW_PUSH}${paths}`);
+  assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
 });
 
 test("a workflow of level two may have characters outside ASCII where YAML takes them as written; one of level one may not", () => {
@@ -569,7 +571,6 @@ const cacheStep = (action: string, cache: { readonly path: string; readonly key:
 };
 const GO_BUILD = "      - run: go build ./...\n";
 const AFTER_CHECKOUT = "          persist-credentials: false\n";
-const CHECKOUT = `      - uses: actions/checkout@${ACTIONS["actions/checkout"]!.sha} # ${ACTIONS["actions/checkout"]!.version}\n        with:\n${AFTER_CHECKOUT}`;
 const NOT_ONLY_MAIN = /^cache\.yml: saves a cache and is not triggered by a push to main only/;
 const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   "150 a job of checks.yml with the action that also saves": {

@@ -77,15 +77,16 @@
 // - a difference between this reader and the YAML parser GitHub uses, for
 //   a file inside the part of YAML read here. The part is kept small (no
 //   flow style, quoted keys, anchors, tags, block or multi-line scalars,
-//   escapes in double quotes, tabs or any byte outside printable ASCII,
-//   comments included) to make such a difference unlikely; it is not proven
+//   escapes in double quotes or tabs; in the workflows of level one, no
+//   byte outside printable ASCII, comments included) to make such a
+//   difference unlikely; it is not proven
 //   absent. One was found and closed: this reader once took spaces outside
 //   ASCII (U+00A0, U+3000, U+2003, ...) for spaces, so a line of them
 //   followed by `#` read here as a comment, while libyaml, which takes only
 //   ASCII space for a space, read it as the next line of the value above
-//   and folded the command after the `#` into a `run`. Every byte outside
-//   printable ASCII is now a problem, and only the ASCII space (0x20) counts
-//   as a space here.
+//   and folded the command after the `#` into a `run`. Only the ASCII space
+//   (0x20) counts as a space here now, in both levels, and in a workflow of
+//   level one every byte outside printable ASCII is a problem.
 import { hidingRemoteValues, uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
 import { uploadArgs as studioUploadArgs } from "../../studio/scripts/deploy.ts";
 import { PARTS } from "../../android/test/parts.ts";
@@ -113,6 +114,8 @@ const isBlankOrComment = (s: string): boolean => /^ *(#.*)?$/.test(s);
 /** A scalar after `key: ` or `- `, with its comment taken off. Throws for anything outside the part of YAML read here. */
 function scalar(raw: string, n: number): string {
   const s = withoutTrailingSpaces(raw);
+  // YAML drops the spaces before a value; here they would stay in it, and `on:  pull_request_target` would read as another event's name.
+  if (s.startsWith(" ")) throw new Error(`line ${n}: more than one space before a value`);
   const rest = (after: string): void => {
     if (!/^( +#.*)?$/.test(after)) throw new Error(`line ${n}: something after the quoted value: ${after}`);
   };
@@ -1421,8 +1424,11 @@ export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].so
  */
 const COMMENT_JOBS: Readonly<Record<string, Screens>> = { "checks-browser.yml": "web", "checks-ios.yml": "ios" };
 
-/** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`, and `on.push.paths` where push has paths), by file. */
+/** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`), by file. */
 const ON_PATHS: Readonly<Record<string, readonly string[]>> = { [ANDROID_FLOW_WORKFLOW]: ANDROID_FLOW_PATHS, "checks-browser.yml": BROWSER_PATHS, "checks-circuits.yml": CIRCUITS_PATHS, "checks-ios.yml": IOS_PATHS };
+
+/** Of those, the workflows that run on a push by the same paths (the ones that keep screens). In the others a push has no paths: android-flow.yml runs on every commit of main. */
+const PUSH_BY_PATHS: readonly string[] = ["checks-browser.yml", "checks-ios.yml"];
 
 /** The lists a workflow's changes job hands to changed-paths.sh, other than checks.yml's (CHECK_PATHS), by file. */
 const CHANGES_LISTS: Readonly<Record<string, CheckLists>> = { "checks-ios.yml": { [IOS_REVERSE_TESTS]: IOS_REVERSE_TESTS_PATHS } };
@@ -1531,6 +1537,8 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       continue;
     }
     if (!LEVEL_TWO.includes(f)) continue;
+    // No line with the word "secrets", comments included, whatever SECRET_LINES holds.
+    for (const [i, l] of files[f]!.split("\n").entries()) if (/secrets/i.test(l)) p(`line ${i + 1}: the word "secrets" in a workflow of level two`);
     for (const x of levelTwoProblems(f, doc, checkPaths)) p(x);
   }
   return problems;
@@ -1594,7 +1602,7 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   if (paths !== undefined) {
     const { pull_request: pr, push } = isMap(doc.on) ? doc.on : ({} as YamlMap);
     if (!isMap(pr) || !same(pr.paths, paths)) p("the paths of pull_request are not the list in test/workflows.ts");
-    if (isMap(push) && push.paths !== undefined && !same(push.paths, paths)) p("the paths of push are not the list in test/workflows.ts");
+    if (isMap(push) && push.paths !== undefined && !(PUSH_BY_PATHS.includes(f) && same(push.paths, paths))) p(PUSH_BY_PATHS.includes(f) ? "the paths of push are not the list in test/workflows.ts" : "paths on push, so that a commit of main has no run");
   }
   const lists = f === CHECKS_WORKFLOW ? checkPaths : CHANGES_LISTS[f];
   if (lists !== undefined) {
