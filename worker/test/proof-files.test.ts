@@ -2,7 +2,7 @@
 // workerd (test/harness.ts): Static Assets sends them itself, with the
 // headers of site/_headers, and no code of the Worker runs for them
 // (wrangler.jsonc, "assets"; README.md, "Static Assets"). The headers are the
-// ones web/README.md says the page needs, word for word. The files here are
+// ones web/docs/page-headers.md says the page needs, word for word. The files here are
 // made up; what the page does with those headers in a browser is for the
 // tests of web/.
 import assert from "node:assert/strict";
@@ -43,23 +43,23 @@ after(async () => {
 });
 
 /**
- * The three headers as web/README.md, "頁面需要的標頭", writes them for a site of that kind of proof log: the policy in
+ * The three headers as web/docs/page-headers.md ("頁面需要的標頭") writes them for a site of that kind of proof log: the policy in
  * the code blocks of its section (the first the production log's site's, the second the test log's, which
  * differ in the data domain alone), the other two in their headings.
  */
-function headersInWebReadme(kind: "test" | "production"): Record<string, string> {
-  const readme = readFileSync(join(WORKER_DIR, "..", "web", "README.md"), "utf8");
-  const section = readme.slice(readme.indexOf("\n## 頁面需要的標頭"));
+function headersInPageHeadersDoc(kind: "test" | "production"): Record<string, string> {
+  const section = readFileSync(join(WORKER_DIR, "..", "web", "docs", "page-headers.md"), "utf8");
+  assert.ok(section.startsWith("## 頁面需要的標頭\n"), "web/docs/page-headers.md is the section 頁面需要的標頭");
   const policies = [...(/### `Content-Security-Policy`\n([\s\S]*?)\n### /.exec(section)?.[1] ?? "").matchAll(/\n```\n([^\n]+)\n```\n/g)].map((m) => m[1]!);
-  assert.equal(policies.length, 2, "web/README.md quotes the policy of the production log's site, then the test log's");
+  assert.equal(policies.length, 2, "web/docs/page-headers.md quotes the policy of the production log's site, then the test log's");
   const others = [...section.matchAll(/^### `([A-Za-z-]+): ([^`]+)`$/gm)].map((m) => [m[1]!.toLowerCase(), m[2]!]);
-  assert.equal(others.length, 2, "web/README.md has a heading for each of the other two headers");
+  assert.equal(others.length, 2, "web/docs/page-headers.md has a heading for each of the other two headers");
   return { "content-security-policy": policies[kind === "production" ? 0 : 1]!, ...Object.fromEntries(others) };
 }
 
-/** What a response of the card proof page has for headers: the three of web/README.md, nosniff, and on a test log noindex; what describes the file aside. */
+/** What a response of the card proof page has for headers: the three of web/docs/page-headers.md, nosniff, and on a test log noindex; what describes the file aside. */
 function checkProofHeaders(what: string, res: Response, expect: { test?: boolean; more?: readonly string[] } = {}): void {
-  const want = { ...headersInWebReadme(expect.test === false ? "production" : "test"), "x-content-type-options": "nosniff", ...(expect.test !== false && { "x-robots-tag": "noindex" }) };
+  const want = { ...headersInPageHeadersDoc(expect.test === false ? "production" : "test"), "x-content-type-options": "nosniff", ...(expect.test !== false && { "x-robots-tag": "noindex" }) };
   const got: Record<string, string> = {};
   const aside = new Set(["content-type", "content-length", "transfer-encoding", "mf-content-encoding", "content-encoding", "connection", "date", "vary", "etag", "cache-control", "cf-cache-status", ...(expect.more ?? [])]);
   res.headers.forEach((value, name) => {
@@ -69,9 +69,9 @@ function checkProofHeaders(what: string, res: Response, expect: { test?: boolean
   assert.equal(res.headers.get("set-cookie"), null, `${what}: no cookie`);
 }
 
-test("web/README.md quotes the three headers the page needs for each kind of proof log, and they are the ones of src/headers.ts", () => {
+test("web/docs/page-headers.md quotes the three headers the page needs for each kind of proof log, and they are the ones of src/headers.ts", () => {
   for (const kind of ["production", "test"] as const) {
-    const quoted = headersInWebReadme(kind);
+    const quoted = headersInPageHeadersDoc(kind);
     assert.deepEqual(Object.keys(quoted).sort(), ["content-security-policy", "cross-origin-opener-policy", "document-isolation-policy"]);
     assert.deepEqual(quoted, Object.fromEntries(Object.entries(proofPageHeaders(kind)).map(([name, value]) => [name.toLowerCase(), value])), kind);
   }
@@ -103,7 +103,7 @@ test("site/_headers and site/_redirects in the repository are the ones written f
   for (const line of siteHeaders("test").split("\n")) assert.ok(line.length <= 2000);
 });
 
-test("/proof is the build's index.html, and every file of the build is under /proof/, each with the headers of web/README.md; none of them reaches the Worker's code", async () => {
+test("/proof is the build's index.html, and every file of the build is under /proof/, each with the headers of web/docs/page-headers.md; none of them reaches the Worker's code", async () => {
   await freshProofLog(worker);
   await worker.seen();
   const page = await worker.fetch("/proof");

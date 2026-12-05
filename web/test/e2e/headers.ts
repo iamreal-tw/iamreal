@@ -1,9 +1,9 @@
 // The response headers the headless browser tests expect the card proof page
 // to come with, and serve it with where a test serves the page itself. The
-// Content-Security-Policy is the one README.md asks the server to send: the
+// Content-Security-Policy is the one docs/page-headers.md asks the server to send: the
 // page may connect to its own origin and to its proof log's data domain, so
 // the production log's site and the test log's differ in that one
-// address. The tests check that README.md quotes both exactly.
+// address. The tests check that docs/page-headers.md quotes both exactly.
 
 const policy = (dataOrigin: string): string =>
   `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' ${dataOrigin}; ` +

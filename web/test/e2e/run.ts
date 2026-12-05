@@ -60,9 +60,9 @@ const configs = (process.argv.slice(2).length ? process.argv.slice(2) : ["G3-dip
   return { label: c, issuer: m[1] as IssuerName, isolation: m[2] as "dip" | "none", maxThreads: m[3] ? Number(m[3]) : undefined };
 });
 
-// README.md must quote the policy the test runs under.
-if (!readFileSync(join(web, "README.md"), "utf8").includes(CONTENT_SECURITY_POLICY)) {
-  throw new Error("README.md does not quote the Content-Security-Policy of test/e2e/headers.ts");
+// docs/page-headers.md must quote the policy the test runs under.
+if (!readFileSync(join(web, "docs", "page-headers.md"), "utf8").includes(CONTENT_SECURITY_POLICY)) {
+  throw new Error("docs/page-headers.md does not quote the Content-Security-Policy of test/e2e/headers.ts");
 }
 
 mkdirSync(out, { recursive: true });

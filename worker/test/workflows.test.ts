@@ -1751,7 +1751,8 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
   // Each case: what the pull request does (a path is a file written), and the checks that run. The
   // expected checks are written out here, not worked out from the lists.
   const cases: [string, Op[], string[]][] = [
-    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md", ".github/README.md"], []],
+    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md", ".github/pull_request_template.md"], []],
+    ["the workflows' README and its docs/, whose index worker/'s tests read", [".github/README.md", ".github/docs/caches.md"], ["typescript"]],
     ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], []],
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
     ["go.mod", ["go.mod"], ALL],
@@ -1764,7 +1765,7 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
     ["the workflow that saves the caches the device-core and android jobs restore", [".github/workflows/cache.yml"], ["typescript", "device-core", "android"]],
     ["the Worker", ["worker/src/x.ts"], ["typescript"]],
     ["the page", ["web/src/x.ts"], ["typescript"]],
-    ["the page's README, whose headers worker/'s tests read", ["web/README.md"], ["typescript"]],
+    ["the page's document whose headers worker/'s tests read", ["web/docs/page-headers.md"], ["typescript"]],
     ["the app for Android", ["android/app/x.kt"], ["typescript", "android"]],
     ["the app for iOS", ["ios/x.swift"], ["typescript"]],
     ["the Rust core", ["device-core/checks/src/x.rs"], ["typescript", "device-core", "android"]],
@@ -2001,7 +2002,7 @@ test("every check that runs pnpm install at the root runs when a package of the 
 test("the typescript check runs when anything it uses changes: every file and directory the sources of protocol/, worker/, studio/ and web/ name is in its list", () => {
   const list = CHECK_PATHS.typescript!;
   const { paths, goPackages } = namedByTypeScript(trackedFiles("protocol", "worker", "studio", "web"));
-  for (const p of ["protocol", "spec/vectors", "design/copy", "crl/testdata", "web/README.md", "crl/README.md", "android/gradle/wrapper", "ios/Tests", ".github/workflows", "circuits"]) assert.ok(paths.has(p), `the check found ${p}: ${[...paths].join(", ")}`);
+  for (const p of ["protocol", "spec/vectors", "design/copy", "crl/testdata", "web/docs/page-headers.md", "crl/README.md", "android/gradle/wrapper", "ios/Tests", ".github/workflows", "circuits"]) assert.ok(paths.has(p), `the check found ${p}: ${[...paths].join(", ")}`);
   assert.ok(goPackages.has("./verifier") && goPackages.has("./cmd/iamreal-crl") && goPackages.has("./prooflog"), `the check read the Go commands: ${[...goPackages].join(", ")}`);
   assert.deepEqual(
     [...paths].filter((p) => !holds(list, p)),
