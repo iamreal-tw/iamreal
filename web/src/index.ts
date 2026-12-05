@@ -148,6 +148,7 @@ export const failureOf = (e: unknown): { code: string; requestId: string | null 
 export {
   CardProofFlow,
   FlowStop,
+  NewDay,
   IDLE_MS,
   type Choice,
   type Consequence,

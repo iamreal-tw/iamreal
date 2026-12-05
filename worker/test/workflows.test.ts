@@ -24,7 +24,10 @@ import {
   BB_AMD64_LINUX_SHA256,
   CACHE_KEY_FILES,
   CACHE_MODE,
+  BROWSER_JOBS,
+  BROWSER_PARTS,
   BROWSER_PATHS,
+  BROWSER_TESTS_JOB,
   CHANGED_PATHS_SCRIPT,
   CHANGES_JOB,
   CHECK_BB,
@@ -47,6 +50,8 @@ import {
   INSTALL_PNPM,
   IOS_CACHES,
   IOS_DEVELOPER_DIR,
+  IOS_JOB,
+  IOS_JOBS,
   IOS_PATHS,
   OLD_SOURCES,
   PR_DESCRIPTION_RUN,
@@ -92,7 +97,7 @@ const C = "checks.yml";
 const B = "checks-browser.yml";
 const I = "checks-ios.yml";
 const CIRCUITS_WORKFLOW = "checks-circuits.yml";
-const BROWSER_JOB = "  browser:\n    runs-on: ubuntu-24.04\n";
+const BROWSER_JOB = "  browser:\n    needs: browser-tests\n";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SECRET = "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}";
 const UPLOAD_ENV = `        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}\n          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}\n`;
@@ -294,6 +299,17 @@ const CHANGES: Record<string, Change[]> = {
   "416 checks-ios.yml without the job that comments": [cutFrom(I, "\n  # Says on the pull request where its screens are")],
   "417 the browser job without the upload of the screens": [replace(B, UPLOAD_SCREENS_WEB, "")],
   "418 the browser job taking other screens": [replace(B, "pnpm screens web --last-run", "pnpm screens pages")],
+  // The parts of the browser tests (#1034): each runs, and the check passes only when each passed.
+  "440 a part of the browser tests less": [replace(B, "          - test:ui:2\n", "")],
+  "441 a part of the browser tests without one of its tests": [replace(B, "          - test:e2e test:worker\n", "          - test:e2e\n")],
+  "442 a part of the browser tests excluded": [replace(B, "          - test:e2e test:worker\n", "          - test:e2e test:worker\n        exclude:\n          - tests: test:ui:2\n")],
+  "443 the parts of the browser tests allowed to fail": [replace(B, "    strategy:\n", "    continue-on-error: true\n    strategy:\n")],
+  "444 a test of a part allowed to fail": [replace(B, 'pnpm run "$test" || exit 1', 'pnpm run "$test"')],
+  "445 the browser check skipped when a part failed": [replace(B, "    needs: browser-tests\n    if: always()\n", "    needs: browser-tests\n")],
+  "446 the browser check passing when a part was cancelled": [replace(B, '[ "$RESULT" = success ]', '[ "$RESULT" != failure ]')],
+  "447 the browser check waiting for no part": [replace(B, "    needs: browser-tests\n    if: always()\n", "    if: always()\n")],
+  "448 the parts of the browser tests skipped": [replace(B, "  browser-tests:\n", "  browser-tests:\n    if: github.event_name == 'push'\n")],
+  "449 the job that comments waiting for a part alone": [replace(B, "  comment-web:\n    needs: browser\n", "  comment-web:\n    needs: browser-tests\n")],
   "419 an upload given nothing in checks.yml": [replace(C, "      - run: go build ./...", "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n      - run: go build ./...")],
   // The merge queue (#180): checks.yml also runs on merge_group, and nothing else does.
   "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  push:\n", `on:\n${MERGE_GROUP}  push:\n`)],
@@ -504,8 +520,10 @@ Object.assign(CHANGES, {
 // commit status the uploads ask for, so nothing may make that run pass without the flow, and nothing may
 // give it a token that writes.
 const F = "android-flow.yml";
-const FLOW_STEP = "      - name: The whole card proof flow\n";
-const FLOW_RUN = '        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log"\n';
+const FLOW_STEP = "      - name: This part of the card proof flow\n";
+const FLOW_RUN = '        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}\n';
+const FLOW_RESULT = '        run: echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]\n';
+const FLOW_ALL = '      - name: The parts are the whole flow\n        run: node --experimental-strip-types android/test/flow.ts --all-of "$RUNNER_TEMP/parts"\n';
 const FLOW_PUSH = "  push:\n    branches:\n      - main\n";
 Object.assign(CHANGES, {
   "android-flow 1 not on main": [replace(F, FLOW_PUSH, "")],
@@ -515,7 +533,7 @@ Object.assign(CHANGES, {
   "android-flow 5 in the merge queue": [replace(F, "on:\n", `on:\n${MERGE_GROUP}`)],
   "android-flow 6 a path less": [replace(F, "      - device-core/**\n", "")],
   "android-flow 7 a token that can write the status itself": [replace(F, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  statuses: write\n")],
-  "android-flow 8 the job with a token that can write the status itself": [replace(F, "    timeout-minutes: 90\n", "    timeout-minutes: 90\n    permissions:\n      statuses: write\n")],
+  "android-flow 8 the job with a token that can write the status itself": [replace(F, "    timeout-minutes: 45\n", "    timeout-minutes: 45\n    permissions:\n      statuses: write\n")],
   "android-flow 9 a secret given to the flow": [replace(F, '          IAMREAL_SKIP_BUILD: "1"\n', `          IAMREAL_SKIP_BUILD: "1"\n          T: ${SECRET}\n`)],
   "android-flow 10 allowed to save caches": [replace(F, "cache-mode: read\n", "cache-mode: write\n")],
   "android-flow 11 a run on main cancelled by the next merge": [replace(F, CANCEL_ON_PR, "  cancel-in-progress: true\n")],
@@ -523,11 +541,18 @@ Object.assign(CHANGES, {
   "android-flow 13 passing when the flow fails": [replace(F, FLOW_STEP, `${FLOW_STEP}        continue-on-error: true\n`)],
   "android-flow 14 the flow's exit code ignored": [replace(F, FLOW_RUN, FLOW_RUN.replace(/\n$/, " || true\n"))],
   "android-flow 15 the flow run only on a pull request": [replace(F, FLOW_STEP, `${FLOW_STEP}        if: github.event_name == 'pull_request'\n`)],
-  "android-flow 16 a flow that takes too long cancelled with the job, not failed": [replace(F, "        timeout-minutes: 60\n", "")],
+  "android-flow 16 a flow that takes too long cancelled with the job, not failed": [replace(F, "        timeout-minutes: 25\n", "")],
   "android-flow 16b an emulator that hangs cancelled with the job, not failed": [replace(F, "        timeout-minutes: 15\n", "")],
   "android-flow 17 bb not checked": [replace(F, `      - name: bb is the one of bb.js 6.0.0\n        run: ${CHECK_BB}\n`, "")],
-  "android-flow 18 another commit checked out": [replace(F, "          persist-credentials: false\n", "          persist-credentials: false\n          ref: main\n")],
-  "android-flow 19 a second job": [(f: Record<string, string>) => void (f[F] += "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n")],
+  "android-flow 18 another commit checked out": [replace(F, "          persist-credentials: false\n      - uses: actions/setup-go", "          persist-credentials: false\n          ref: main\n      - uses: actions/setup-go")],
+  "android-flow 20 a part less": [replace(F, "          - 8\n", "")],
+  "android-flow 21 a part twice, in place of another": [replace(F, "          - 8\n", "          - 7\n")],
+  "android-flow 22 a part that fails stops the others": [replace(F, "      fail-fast: false\n", "")],
+  "android-flow 23 the result skipped, not failed, when a part failed": [replace(F, "    needs: part\n    if: always()\n", "    needs: part\n")],
+  "android-flow 24 the result not waiting for the parts": [replace(F, "    needs: part\n", "")],
+  "android-flow 25 a part that failed or was skipped taken for a pass": [replace(F, FLOW_RESULT, '        run: echo "the parts together ended with $RESULT"\n')],
+  "android-flow 26 the parts not compared with the whole flow": [replace(F, FLOW_ALL, "")],
+  "android-flow 19 a third job": [(f: Record<string, string>) => void (f[F] += "  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n")],
 });
 
 // The daily re-verification (#421): by its schedule and by hand only, no secret, no cache, a token
@@ -689,14 +714,47 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     changes: [(f) => void (f[I] = f[I]!.replace(/^cache-mode: .*$/m, "cache-mode: write-only"))],
     problem: /^checks-ios\.yml: cache-mode is not read/,
   },
+  // The check of the two jobs of checks-ios.yml (#1034): one that failed, was cancelled or was skipped is not a pass.
+  "430 the iOS check without the builds": {
+    changes: [(f) => void (f[I] = f[I]!.replace(/\n  ios-builds:\n[\s\S]*?\n(?=  # The check of the two)/, "\n"))],
+    problem: /^checks-ios\.yml: the jobs are not exactly ios-tests, ios-builds, ios and the one that comments/,
+  },
+  "436 the iOS tests skipped unless something failed before": {
+    changes: [replace(I, "      - name: Build the app and run its tests in the simulator\n", "      - name: Build the app and run its tests in the simulator\n        if: failure()\n")],
+    problem: /^checks-ios\.yml: job ios-tests: step \d+: keys not allowed: if/,
+  },
+  "437 the failure of the iOS tests kept under another name": {
+    changes: [replace(I, "          name: ios-failure\n", "          name: screens-ios\n")],
+    problem: /^checks-ios\.yml: job ios-tests: step \d+: keys not allowed: if/,
+  },
+  "431 the iOS check not waiting for the builds": {
+    changes: [replace(I, "      - ios-builds\n", "")],
+    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
+  },
+  "432 the iOS check skipped, so not failed, when a job it waits for failed": {
+    changes: [replace(I, "    if: always()\n", "")],
+    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
+  },
+  "433 the iOS check taking builds that were skipped for builds that passed": {
+    changes: [replace(I, '[ "$BUILDS" = success ]', '[ "$BUILDS" != failure ]')],
+    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
+  },
+  "434 the iOS tests allowed to be skipped": {
+    changes: [replace(I, "  ios-tests:\n", "  ios-tests:\n    if: github.event_name == 'push'\n")],
+    problem: /^checks-ios\.yml: job ios-tests: keys not allowed: if/,
+  },
+  "435 the iOS builds allowed to fail": {
+    changes: [replace(I, "  ios-builds:\n", "  ios-builds:\n    continue-on-error: true\n")],
+    problem: /^checks-ios\.yml: job ios-builds: keys not allowed: continue-on-error/,
+  },
   // device-core/'s own sources (#838): in the key of every cache that holds target/, and given an old time.
   "182 the ios job restoring the device-core job's cache": {
     changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${TARGET.key}\n`)],
-    problem: /^checks-ios\.yml: job ios: step \d+: actions\/cache\/restore is not given exactly /,
+    problem: /^checks-ios\.yml: job ios-tests: step \d+: actions\/cache\/restore is not given exactly /,
   },
   "183 the ios job restoring a target/ whose key leaves out device-core/'s sources, which then are not built": {
     changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${IOS_CACHES.target.key.replace(SOURCES_IN_KEY, "")}\n`)],
-    problem: /^checks-ios\.yml: job ios: step \d+: actions\/cache\/restore is not given exactly /,
+    problem: /^checks-ios\.yml: job ios-tests: step \d+: actions\/cache\/restore is not given exactly /,
   },
   "184 the device-core job restoring a target/ whose key leaves out device-core/'s sources": {
     changes: [replace(C, `          key: ${TARGET.key}\n`, `          key: ${TARGET.key.replace(SOURCES_IN_KEY, "")}\n`)],
@@ -704,11 +762,11 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   },
   "185 the ios job restoring a target/ by the start of its key, so built from other sources": {
     changes: [replace(I, `          key: ${IOS_CACHES.target.key}\n`, `          key: ${IOS_CACHES.target.key}\n          restore-keys: ios-target-\n`)],
-    problem: /^checks-ios\.yml: job ios: step \d+: actions\/cache\/restore is not given exactly /,
+    problem: /^checks-ios\.yml: job ios-tests: step \d+: actions\/cache\/restore is not given exactly /,
   },
   "186 the ios job giving an old time to a file that is in no key": {
     changes: [replace(I, OLD_SOURCES, OLD_SOURCES.replace("device-core/prover", "device-core/prover spec"))],
-    problem: /^checks-ios\.yml: job ios: not exactly the job in test\/workflows\.ts/,
+    problem: /^checks-ios\.yml: job ios-tests: not exactly the job in test\/workflows\.ts/,
   },
   "187 cache.yml's ios job building with another Xcode than the check": {
     changes: [replace(K, `      DEVELOPER_DIR: ${IOS_DEVELOPER_DIR}\n`, "      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer\n")],
@@ -1019,6 +1077,13 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   }
 });
 
+test("the iOS check passes only when the tests and the builds both did: its command, run for every result a job can have (#1034)", () => {
+  const { run } = (IOS_JOBS[IOS_JOB]!.steps as Record<string, string>[])[0]!;
+  const results = ["success", "failure", "cancelled", "skipped", ""];
+  const passed = results.flatMap((tests) => results.map((builds) => ({ tests, builds }))).filter(({ tests, builds }) => spawnSync("bash", ["-e", "-c", run!], { env: { PATH: process.env.PATH ?? "", TESTS: tests, BUILDS: builds } }).status === 0);
+  assert.deepEqual(passed, [{ tests: "success", builds: "success" }]);
+});
+
 test("the reader reads the part of YAML the workflows are written in, values as written", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
   assert.deepEqual(doc.on, CHECKS_ON);
@@ -1028,10 +1093,10 @@ test("the reader reads the part of YAML the workflows are written in, values as 
   const paths = (browserDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths as string[];
   assert.equal(paths[0], "web/**");
   assert.equal(paths.at(-1), ".github/workflows/checks-browser.yml");
-  assert.deepEqual(Object.keys(browserDoc.jobs as object), ["browser", "comment-web"]);
+  assert.deepEqual(Object.keys(browserDoc.jobs as object), ["browser-tests", "browser", "comment-web"]);
   const iosDoc = readYaml(realFiles()[I]!) as Record<string, Yaml>;
   assert.deepEqual((iosDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths, [...IOS_PATHS]);
-  assert.deepEqual(Object.keys(iosDoc.jobs as object), ["ios", "comment-ios"]);
+  assert.deepEqual(Object.keys(iosDoc.jobs as object), ["ios-tests", "ios-builds", "ios", "comment-ios"]);
   const circuitsDoc = readYaml(realFiles()[CIRCUITS_WORKFLOW]!) as Record<string, Yaml>;
   assert.deepEqual((circuitsDoc.on as Record<string, Record<string, Yaml>>).pull_request!.paths, [...CIRCUITS_PATHS]);
   assert.deepEqual(Object.keys(circuitsDoc.jobs as object), ["circuits"]);
@@ -1039,6 +1104,31 @@ test("the reader reads the part of YAML the workflows are written in, values as 
   assert.deepEqual(browser.env, { CHROME: "/usr/bin/google-chrome" });
   assert.ok((browser.steps as Record<string, Yaml>[]).some((s) => s.run === '"$CHROME" --version'));
   assert.deepEqual(readYaml("a: 'it''s # not a comment' # a comment\nb:\n  - x\n  - y: z\n    w: v\n"), { a: "it's # not a comment", b: ["x", { y: "z", w: "v" }] });
+});
+
+test("the parts of the browser tests are the scripts of web/ that test in a browser, each once, test:ui in its two halves (#1034)", () => {
+  const { scripts } = JSON.parse(readFileSync(join(REPO, "web", "package.json"), "utf8")) as { scripts: Record<string, string> };
+  const browserTests = Object.keys(scripts).filter((name) => name.startsWith("test:"));
+  assert.deepEqual(BROWSER_PARTS.flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui").sort());
+  for (const half of ["1", "2"]) assert.equal(scripts[`test:ui:${half}`], `${scripts["test:ui"]} ${half}`);
+});
+
+test("a part of the browser tests fails when one of its tests does, and the check passes only when every part did: their commands, run (#1034)", (t) => {
+  const command = (job: string, name: string): string => (BROWSER_JOBS[job]!.steps as Record<string, string>[]).find((s) => s.name === name)!.run!;
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-browser-parts-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // A pnpm that says what it was asked for, and fails for $FAILS.
+  writeFileSync(join(dir, "pnpm"), '#!/bin/sh\necho "$*"\n[ "$2" != "$FAILS" ]\n', { mode: 0o755 });
+  const sh = (run: string, env: Record<string, string>) => spawnSync("bash", ["-e", "-c", run], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH ?? ""}`, ...env } });
+  for (const part of BROWSER_PARTS) {
+    const tests = part.split(" ");
+    const all = sh(command(BROWSER_TESTS_JOB, "The tests of this part, one after the other"), { TESTS: part, FAILS: "" });
+    assert.equal(all.status, 0, all.stderr);
+    assert.deepEqual(all.stdout.trim().split("\n"), tests.map((name) => `run ${name}`));
+    for (const name of tests) assert.notEqual(sh(command(BROWSER_TESTS_JOB, "The tests of this part, one after the other"), { TESTS: part, FAILS: name }).status, 0, name);
+  }
+  const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) => sh(command("browser", "Every part passed"), { RESULT }).status === 0);
+  assert.deepEqual(passing, ["success"]);
 });
 
 test("every job of checks.yml uses the bb of bb.js 6.0.0: the SHA-256 it checks is that file's", () => {

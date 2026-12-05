@@ -223,5 +223,5 @@ ${sketch(
   profile({ name: null, account: `@${account}`, followers: null, link: { address, found: "訪客找的就是這一行" } }),
 )}
 </section>`;
-  return { title: TITLE, kind: "hang", script: true, demo: true, content };
+  return { title: TITLE, kind: "hang", noindex: true, script: true, demo: true, content };
 }

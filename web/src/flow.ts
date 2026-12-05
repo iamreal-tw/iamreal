@@ -161,6 +161,21 @@ export class FlowStop extends Error {
   }
 }
 
+/**
+ * Midnight in Taiwan passed since the list was shown: proceed() did not go
+ * on, since the record would have another date than the screen said. Not a
+ * stop: no second signature was asked for, nothing was submitted, the PIN is
+ * kept. `consequence` is the same list on the new date, to be shown and
+ * confirmed again.
+ */
+export class NewDay extends Error {
+  readonly consequence: Consequence;
+  constructor(consequence: Consequence) {
+    super("new_day");
+    this.consequence = consequence;
+  }
+}
+
 export interface FlowDeps {
   /** Which proof log's scope string the card signs. Fixed by the page's build, not by a server. */
   proofLog: ProofLog;
@@ -456,6 +471,8 @@ export class CardProofFlow {
   private state: CardStateResponse | null = null;
   private status: CardStatus | null = null;
   private chosen: Consequence | null = null;
+  /** What was picked for `chosen`: worked out again when its date is over (newDay()). */
+  private chosenEntries: Choice | null = null;
   private scopedIdValue: bigint | null = null;
   private submission: Submission | null = null;
   /** When the first signature was made (deps.clock), and the timer that ends the wait for the second. */
@@ -577,6 +594,7 @@ export class CardProofFlow {
     this.status = null;
     this.state = null;
     this.chosen = null;
+    this.chosenEntries = null;
     this.submission = null;
   }
 
@@ -1006,6 +1024,7 @@ export class CardProofFlow {
       throw e;
     }
     this.chosen = consequence;
+    this.chosenEntries = entries;
     this.phaseValue = "chosen";
     this.reached("chosen");
     return consequence;
@@ -1016,8 +1035,31 @@ export class CardProofFlow {
     this.expect("status_known", "chosen");
     this.checkIdle();
     this.chosen = null;
+    this.chosenEntries = null;
     this.phaseValue = "status_known";
     return this.status!;
+  }
+
+  /**
+   * The date in Taiwan is no longer the one the list was shown with:
+   * proceed() would throw NewDay. The page asks before it opens the
+   * component's window, which would have nothing to sign.
+   */
+  get dayIsOver(): boolean {
+    return this.chosen !== null && this.chosen.today !== formatDay(this.today());
+  }
+
+  /** Throws NewDay when the list was shown on another date; the flow then holds the list of today. */
+  private sameDay(today: Day): void {
+    if (this.chosen!.today === formatDay(today)) return;
+    try {
+      this.chosen = consequenceOfChoice(this.status!, this.state!, this.chosenEntries!, today);
+    } catch (e) {
+      // The new day's records are used up (the server's last date was ahead of the device's).
+      if (e instanceof FlowStop) this.again(e.stop);
+      throw e;
+    }
+    throw new NewDay(this.chosen);
   }
 
   /** What `entries` would do now: consequenceOfChoice with the card's state and today's date. */
@@ -1030,10 +1072,11 @@ export class CardProofFlow {
   /**
    * `confirmed` is the list the consequence showed the cardholder and they
    * confirmed (Consequence.accounts), in its order. The card signs only if it
-   * is the list the declaration code will name. What the list does is not
-   * worked out again after midnight: since version 3 of the record rules
-   * (ADR-0018) no event rule reads the date, and a new day only lifts the
-   * day's limit.
+   * is the list the declaration code will name, and only on the date the
+   * consequence had: the record is dated the day of its challenge, and the
+   * screen said that date. On another date it throws NewDay, before the
+   * challenge is asked for or once it came, and the caller shows what that
+   * holds and calls again.
    */
   async proceed(confirmed: readonly Account[]): Promise<Done> {
     this.expect("chosen");
@@ -1043,7 +1086,9 @@ export class CardProofFlow {
     this.checkBackground();
     // The certificate and the CRL, again with today's date: the card may have
     // been read before midnight. No challenge is asked for if they no longer pass.
-    this.checkStillValid(this.today());
+    const pressed = this.today();
+    this.checkStillValid(pressed);
+    this.sameDay(pressed);
     const accounts = chosen.accounts;
     this.phaseValue = "signing";
     this.reached("confirmed");
@@ -1065,6 +1110,13 @@ export class CardProofFlow {
     }
     this.live();
     const today = this.today();
+    // Midnight may have passed while the server answered. The challenge is not used.
+    if (today !== pressed) {
+      this.phaseValue = "chosen";
+      this.checkIdle();
+      this.checkStillValid(today);
+      this.sameDay(today);
+    }
     const checked = checkChallenge(challenge, today);
     if (!checked.ok) {
       this.fail(
@@ -1073,8 +1125,6 @@ export class CardProofFlow {
           : { code: "challenge_not_today", challengeDate: formatDay(checked.challengeDay), today: formatDay(checked.today) },
       );
     }
-    // Midnight may have passed while the server answered.
-    this.checkStillValid(today);
     this.progress("challenge");
     const challengeText = challenge as string;
     const code = await declarationCode(this.scopeStringValue, accounts, challengeText);

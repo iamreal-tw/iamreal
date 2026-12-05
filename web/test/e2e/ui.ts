@@ -5,7 +5,16 @@
 // is built or started; the one Go program here is iamreal-verify, which
 // re-verifies what the Worker published.
 //
-//   IAMREAL_BB=/path/to/bb node --experimental-strip-types test/e2e/ui.ts
+//   IAMREAL_BB=/path/to/bb node --experimental-strip-types test/e2e/ui.ts [1|2]
+//
+// In two halves, each with a back end, a component and a browser of its own,
+// so that the workflow can run them at the same time (#1034,
+// checks-browser.yml): the first is one card's days, to the proof log
+// published and re-verified; the second is what stops a card proof, the other
+// cards, and the two other builds. Without an argument, one after the other.
+// Every step is in one of them (`half`, below). Of 6., the headers are looked
+// at in the first; the connections, the windows and the storage in both, each
+// of its own run.
 //
 // 1. Makes throwaway issuer keys (G2, G3), cards and CRLs (test/fixtures/).
 // 2. Starts the Worker's test build (worker-site.ts, worker/test/harness.ts)
@@ -79,7 +88,7 @@
 // The browser resolves no host name but localhost and 127.0.0.1
 // (--host-resolver-rules): the preview's new tab, on the platform's
 // address, gets no further than its name.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -110,7 +119,24 @@ import { darkPicture, lightPicture } from "../../../worker/test/face-pictures.ts
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..", "..");
 const repo = join(web, "..");
-const out = join(web, "test-output", "ui");
+/** The half of the test this run goes through. */
+const HALF = process.argv[2];
+if (HALF === undefined) {
+  // What an earlier run left is not what this one takes.
+  rmSync(join(web, "test-output", "ui"), { recursive: true, force: true });
+  // Both, also when the first fails: one run says what is wrong in each.
+  const passed = ["1", "2"].map((h) => {
+    console.log(`\n=== half ${h} of 2`);
+    return spawnSync(process.execPath, ["--experimental-strip-types", fileURLToPath(import.meta.url), h], { stdio: "inherit" }).status === 0;
+  });
+  console.log(`\n${passed.map((ok, i) => `half ${i + 1}: ${ok ? "passed" : "FAILED"}`).join("\n")}`);
+  process.exit(passed.every(Boolean) ? 0 : 1);
+}
+if ((HALF !== "1" && HALF !== "2") || process.argv.length > 3) throw new Error("test/e2e/ui.ts [1|2]: which half of the test, both without one");
+/** The half that what follows in this file is in. It is set between the steps; the other half's steps and days are not gone through. */
+let half: "1" | "2" | "both" = "1";
+const inThisHalf = (): boolean => half === "both" || half === HALF;
+const out = join(web, "test-output", "ui", HALF);
 const BB = process.env.IAMREAL_BB;
 if (!BB) throw new Error("set IAMREAL_BB to the bb 6.0.0 executable (verifier/README.md)");
 const PIN = "834271";
@@ -125,7 +151,7 @@ const THREADS_NAME = "Threads";
  * The test build's wait for the second signature (the page's is 5 minutes,
  * test/flow.test.ts): long enough for every case here, short enough to wait out.
  */
-const IDLE_MS = 25_000;
+const IDLE_MS = 35_000;
 
 let failures = 0;
 const check = (ok: boolean, what: string): boolean => {
@@ -226,9 +252,10 @@ let g3Number = 300;
 
 // 2. The Worker and the page ------------------------------------------------------
 
-console.log("building iamreal-verify (tag iamrealtest: it takes the test's issuer keys)");
+// The first half alone has a proof log to re-verify.
 const verifyBin = join(out, "iamreal-verify");
-execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+if (HALF === "1") console.log("building iamreal-verify (tag iamrealtest: it takes the test's issuer keys)");
+if (HALF === "1") execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
 const crsDir = join(out, "crs");
 mkdirSync(crsDir);
 // bb verify reads only the first G1 point, (1, 2) (spec/proof-verification.md, "The CRS").
@@ -380,6 +407,12 @@ let clockScript = (await page.send("Page.addScriptToEvaluateOnNewDocument", { so
  * fake MOICA publish that day's CRL, which the Worker's mirror fetches.
  */
 async function setDay(n: number): Promise<void> {
+  if (!inThisHalf()) return;
+  await nextPagesOn(n);
+  await page.eval(`window.__iamrealClockDays = ${n}`).catch(() => undefined);
+}
+/** setDay() but for the page on the screen, whose clock goes on as it is. */
+async function nextPagesOn(n: number): Promise<void> {
   day = n;
   await site.setClockAhead(AHEAD + n * 86_400_000);
   crls.G3 = await g3CrlOf(n);
@@ -387,7 +420,6 @@ async function setDay(n: number): Promise<void> {
   await mirror();
   await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: clockScript });
   clockScript = (await page.send("Page.addScriptToEvaluateOnNewDocument", { source: clockSource(n) })).identifier as string;
-  await page.eval(`window.__iamrealClockDays = ${n}`).catch(() => undefined);
   console.log(`\n== day ${n}: ${today()}`);
 }
 // "複製連結" writes to the clipboard; the test reads it back.
@@ -819,6 +851,7 @@ async function rewrite(pattern: string, f: (body: any) => any, seen: unknown[] =
 }
 
 const tryStep = async (label: string, f: () => Promise<void>) => {
+  if (!inThisHalf()) return;
   console.log(`\n== ${label}`);
   try {
     await f();
@@ -869,8 +902,13 @@ async function toRead(o: { screenshots?: string } = {}): Promise<void> {
   if (o.screenshots) await screenshot(`${o.screenshots}-2-read`);
 }
 
-/** Steps 1 to 3, up to step 4. */
-async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; screenshots?: string; samePage?: boolean } = {}): Promise<AccountsSeen> {
+/** The page's clock, until it is set again, as if it were `ms` after the midnight in Taiwan that ends the test's day `n` (before it: negative). */
+async function pageAtMidnight(n: number, ms: number): Promise<void> {
+  await page.eval(`window.__iamrealClockDays = ${(Date.parse(`${dayOf(n + 1)}T00:00:00+08:00`) + ms - testNow()) / 86_400_000}`);
+}
+
+/** Steps 1 to 3, up to step 4. `beforePin`: on step 3, before the PIN is typed. */
+async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; screenshots?: string; samePage?: boolean; beforePin?: () => Promise<void> } = {}): Promise<AccountsSeen> {
   // samePage: step 1 is on the screen already (after 取消, 回到開頭 or the wait); no new page load.
   if (!o.samePage) await open();
   await toRead(o);
@@ -931,6 +969,7 @@ async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boolean; s
   }
   const signs = componentCount("MakeSignature");
   await watchWorking();
+  await o.beforePin?.();
   await confirmPin(PIN);
   const st = await waitAccounts();
   check((await whereText()).includes(stepLine(4)), "step 4: 第 4 步，共 7 步");
@@ -1973,7 +2012,7 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
 });
 
 // The page's headers and isolation, read from the first load.
-{
+if (inThisHalf()) {
   const doc = browser.responses.find((r) => r.url === PAGE);
   check(doc?.headers["content-security-policy"] === TEST_SITE_CONTENT_SECURITY_POLICY && readFileSync(join(web, "README.md"), "utf8").includes(TEST_SITE_CONTENT_SECURITY_POLICY), `the page's Content-Security-Policy: ${doc?.headers["content-security-policy"]}`);
   check(doc?.headers["document-isolation-policy"] === ISOLATION_HEADERS["Document-Isolation-Policy"], `the page's Document-Isolation-Policy: ${doc?.headers["document-isolation-policy"]}`);
@@ -2621,6 +2660,10 @@ async function toPin(card: FakeCardSpec): Promise<void> {
   await waitStep("pin", "step 3");
 }
 
+// The second half: no record of the first one's card is in its proof log. Its day is the one the first half ends on.
+half = "2";
+await setDay(8);
+
 // After the PIN: a locked card, a challenge dated another day, a card's state the page cannot read.
 await tryStep("a wrong PIN that locks the card", async () => {
   await toPin(lockable.spec());
@@ -2739,6 +2782,8 @@ await tryStep("the challenge expired when sent (challenge_unknown): 再讀一次
   check(await pinGone(), "step 3 again: the PIN field is empty (the PIN is typed again)");
 });
 
+// In the first half: the card of it, which declares accounts.
+half = "1";
 // On step 3, the PIN typed again and 確認卡片 pressed again while the first
 // confirmation is under way (the server slow to answer card-state).
 await tryStep("確認卡片 pressed again while the card is confirmed: one signature, one card-state", async () => {
@@ -2785,6 +2830,8 @@ await tryStep("確認卡片 pressed again while the card is confirmed: one signa
   await page.clickButton(C.common.cancel);
   await backAtTheBeginning("取消 after 確認卡片 pressed again");
 });
+
+half = "2";
 
 /**
  * 回報問題 under a stop that is an error (card-proof.md, step 5, the request ID and stops.report): the last line of the stop's text, a link to
@@ -3073,10 +3120,10 @@ await tryStep("everything withdrawn, recorded otherwise than step 5 said: one sc
 // 更新島民證明, 改成別的帳號, 停用 @… 的島民證明.
 const single = await makeCard({ serial: "0a90567890abcdef1234567890abcdef" });
 /** Steps 1 to 4 with the server's table cut to Threads on its way to the page. */
-async function toAccountsThreadsOnly(o: { screenshots?: string; seen?: unknown[] } = {}): Promise<AccountsSeen> {
+async function toAccountsThreadsOnly(o: { screenshots?: string; seen?: unknown[]; beforePin?: () => Promise<void> } = {}): Promise<AccountsSeen> {
   const undo = await rewrite("*/api/v1/config", (b) => void (b.platforms = b.platforms.filter((p: { platform: string }) => p.platform === THREADS)), o.seen);
   try {
-    return await toAccounts({ screenshots: o.screenshots });
+    return await toAccounts({ screenshots: o.screenshots, beforePin: o.beforePin });
   } finally {
     await undo();
   }
@@ -3148,6 +3195,67 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
       check((await page.eval<string>("document.title")) === "放到 Threads 個人檔案", "step 7: the page's title");
     },
   });
+});
+
+await tryStep("Threads only: step 5's button before midnight, the challenge after it: the component's window closed unused, the new date, then the record has it (#1031)", async () => {
+  // The first signature is made 17 s before midnight; the wait for the second (IDLE_MS) ends as long after it.
+  await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -17_000) });
+  await page.clickButton(A.refresh);
+  const want: [string, string, string, string[]][] = [[THREADS, THREADS_NAME, at("yui"), [K.unchanged]]];
+  checkConfirm("the challenge over midnight, before", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
+  const signs = componentCount("MakeSignature");
+  const records = await recordCount();
+  const opened = windows.opened;
+  const tabs = await tabsOpen();
+  const last = day;
+  await nextPagesOn(day + 1);
+  const loaded = popupCount();
+  const undo = await intercept("*/api/v1/challenges", async (p) => {
+    // Once the window has loaded: it is counted at the end.
+    for (let i = 0; i < 50 && popupCount() === loaded; i++) await sleep(100);
+    await pageAtMidnight(last, 500);
+    await page.send("Fetch.continueRequest", { requestId: p.requestId });
+  });
+  try {
+    await page.clickButton(C.confirm.button_refresh);
+    await page.waitFor(`document.querySelector('[data-step="confirm"] [data-message]')?.innerText || null`, "the challenge over midnight: the sentence", 10_000);
+  } finally {
+    await undo();
+  }
+  check((await messageText()) === C.confirm.new_day, `the challenge over midnight: "${await messageText()}"`);
+  checkConfirm("the challenge over midnight, after", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
+  // Closed a few milliseconds after it opened: looked at again by the page, as at step 5 with too many people.
+  await sleep(Math.max(...CLOSE_AGAIN_MS) + 500);
+  check(windows.opened === opened + 1 && (await tabsOpen()) === tabs, `the challenge over midnight: the window opened was closed (${windows.opened - opened} opened; ${tabs} tabs before, ${await tabsOpen()} after)`);
+  check(componentCount("MakeSignature") === signs && (await recordCount()) === records, "the challenge over midnight: no second signature, nothing recorded");
+  await finish({ label: "one platform, the challenge over midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME });
+});
+
+await tryStep("Threads only: step 5 before midnight, its button after it: the new date first, then the record has it (#1031)", async () => {
+  const st = await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -17_000) });
+  checkDeclared("one platform, before midnight", st, [["", at("yui")]], 0);
+  await page.clickButton(A.refresh);
+  const want: [string, string, string, string[]][] = [[THREADS, THREADS_NAME, at("yui"), [K.unchanged]]];
+  const before = await waitConfirm();
+  checkConfirm("before midnight", before, want, C.confirm.button_refresh, THREADS_NAME);
+  const signs = componentCount("MakeSignature");
+  const challenges = challengeCount();
+  const records = await recordCount();
+  const windowsBefore = windows.opened;
+  const last = day;
+  await nextPagesOn(day + 1);
+  await pageAtMidnight(last, 500);
+  await page.clickButton(C.confirm.button_refresh);
+  await page.waitFor(`document.querySelector('[data-step="confirm"] [data-message]')?.innerText || null`, "after midnight: the sentence", 10_000);
+  check((await messageText()) === "已經過了午夜，簽署日期換成今天。請再確認一次。", `after midnight: "${await messageText()}"`);
+  // The same screen, dated the new day (checkConfirm reads the test's day).
+  const after = await waitConfirm();
+  checkConfirm("after midnight", after, want, C.confirm.button_refresh, THREADS_NAME);
+  check(before.facts[0]?.[1] === dayOf(last) && after.facts[0]?.[1] === dayOf(last + 1), `the date in the frame: ${before.facts[0]?.[1]}, then ${after.facts[0]?.[1]}`);
+  check(componentCount("MakeSignature") === signs && challengeCount() === challenges && (await recordCount()) === records, "after midnight: no second signature, no challenge, nothing recorded");
+  check(windows.opened === windowsBefore, "after midnight: no window of the component was opened");
+  await screenshot("single-5-confirm-midnight");
+  await finish({ label: "one platform, after midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME });
 });
 
 await tryStep("Threads only, declared: 更新島民證明 (the list as it is), 上一步 and again", async () => {
@@ -3503,6 +3611,7 @@ await tryStep("the proof log overloaded (the Worker's own 503 busy): the screen 
 
 // 6. Storage, connections, policy ---------------------------------------------
 
+half = "both";
 await tryStep("storage", async () => {
   const st = await page.eval<any>(`(async () => ({
     local: Object.fromEntries(Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).map((k) => [k, localStorage.getItem(k)])),
@@ -3518,6 +3627,7 @@ await tryStep("storage", async () => {
   check(st.session === 0 && st.idb.length === 0 && st.caches.length === 0 && st.cookies === "", `nothing else stored: ${JSON.stringify(st)}`);
 });
 
+half = "2";
 // Last, because it leaves a higher CRL number behind.
 await tryStep("before the PIN: a CRL older than the one this browser used", () =>
   stopsBeforePin("a CRL older than the one this browser used", main.spec(), C.stops.crl_rollback, "crl", {
@@ -3540,7 +3650,7 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
   // Nor are the tabs 分享到 Threads opened: each asked for Threads' page to post from, and nothing else.
   const shareSessions = new Set(sharedTo.map((r) => r.sessionId));
   const shareRequests = browser.requests.filter((r) => shareSessions.has(r.sessionId) && !/^(about|data):/.test(r.url)); // data: the pictures of Chrome's own page of a site not found
-  check(shareRequests.length === sharedTo.length && sharedTo.length === 2, `the tabs opened to share asked for Threads' page to post from, once each ${JSON.stringify(shareRequests.map((r) => r.url.slice(0, 60)))}`);
+  check(shareRequests.length === sharedTo.length && sharedTo.length === (HALF === "1" ? 2 : 0), `the tabs opened to share asked for Threads' page to post from, once each ${JSON.stringify(shareRequests.map((r) => r.url.slice(0, 60)))}`);
   const ours = browser.requests.filter((r) => ["page", "worker", "iframe"].includes(r.targetType) && !previewSessions.has(r.sessionId) && !shareSessions.has(r.sessionId) && !ofCardPage(r));
   const outside = ours.filter((r) => {
     // Not a connection: about:, and the pictures in Chrome's own page of a frame that did not load (Threads' on the card's page).
@@ -3567,8 +3677,8 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
   );
   const previewRequests = browser.requests.filter((r) => previewSessions.has(r.sessionId));
   check(
-    previews.length === 1 && previewRequests.every((r) => new URL(r.url).origin === PROFILE_ORIGIN),
-    `one preview tab, which asked for nothing but the platform's page: ${JSON.stringify(previewRequests.map((r) => r.url).slice(0, 3))}`,
+    previews.length === (HALF === "1" ? 1 : 0) && previewRequests.every((r) => new URL(r.url).origin === PROFILE_ORIGIN),
+    `${previews.length === 1 ? "one preview tab" : "no preview tab"}, which asked for nothing but the platform's page: ${JSON.stringify(previewRequests.map((r) => r.url).slice(0, 3))}`,
   );
   check(
     windowCalls.every((c) => c.url === COMPONENT + "/popupForm" || c.url === "about:blank" || (c.url === threadsUrl("alice") && c.features === "noopener,noreferrer")),
@@ -3578,13 +3688,13 @@ await tryStep("before the PIN: a CRL older than the one this browser used", () =
   check(workers > 0, `the requests of the workers were seen too (${workers})`);
   const csp = browser.logs.filter((l) => /Content Security Policy/i.test(l.text));
   check(csp.length === 0, `no Content-Security-Policy violation ${JSON.stringify(csp.slice(0, 3))}`);
-  // Five windows had no request: the silent component's, and the four opened for the second
-  // signature that the challenge of another day, card proofs stopped on step 5, and the
-  // challenge turned away as too many people (rate limited, then the proof log overloaded; #32)
-  // stopped (each closed unused). The blocked clicks opened none. A PIN the bridge does not send: its
+  // In the second half, six windows had no request: the silent component's, and the five opened for the second
+  // signature that the challenge of another day, midnight while the challenge was on its way
+  // (#1031), card proofs stopped on step 5, and the challenge turned away as too many people
+  // (rate limited, then the proof log overloaded; #32) stopped (each closed unused). The blocked clicks opened none. A PIN the bridge does not send: its
   // window is closed unused (and may not have loaded).
   check(
-    popups.size === component.requests.length + 5 + unusedWindows && unusedWindows <= 3,
+    popups.size === component.requests.length + (HALF === "2" ? 6 : 0) + unusedWindows && unusedWindows <= 3,
     `one component window per request (${popups.size} windows, ${component.requests.length} requests, ${unusedWindows} closed unused for a PIN not sent)`,
   );
   check(component.requests.every((r) => r.func !== "MakeSignature" || (r.pin ?? "") !== ""), "no signing request without a PIN");
@@ -3928,5 +4038,5 @@ await browser.close();
 await component.stop();
 writeFileSync(join(out, "worker.log"), worker.logLines().join("\n"));
 await site.close();
-console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
+console.log(failures ? `\nhalf ${HALF}: ${failures} check(s) failed` : `\nhalf ${HALF}: all checks passed`);
 process.exit(failures ? 1 : 0);
