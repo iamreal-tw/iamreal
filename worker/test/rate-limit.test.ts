@@ -138,6 +138,7 @@ describe("the classes are apart", () => {
   test("a network over the limit of one class is answered in every other", async () => {
     for (const [stopped, s] of Object.entries(REQUESTS)) {
       const ip = newIpv4();
+      await minuteWithRoom();
       for (let i = 0; i < LIMITS[s.binding]; i++) await s.send(ip);
       assert.equal((await s.send(ip)).status, 429, stopped);
       for (const [other, o] of Object.entries(REQUESTS)) {
@@ -191,6 +192,7 @@ describe("a request that is turned away leaves nothing", () => {
     const ip = newIpv4();
     const submission = JSON.stringify(await sub(worker, newCard(), root, "threads:alice"));
     const send = async (): Promise<Got> => ask("/api/v1/records", ip, { method: "POST", body: submission });
+    await minuteWithRoom();
     for (let i = 0; i < LIMITS.RATE_RECORDS; i++) assert.equal((await ask("/api/v1/records", ip, { method: "POST", body: "{" })).status, 400);
     const lines = worker.logLines().length;
     for (let i = 0; i < 8; i++) assert.deepEqual(await send(), REFUSED_API);
