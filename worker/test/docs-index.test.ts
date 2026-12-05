@@ -21,17 +21,17 @@ const DIRECTORIES: readonly Directory[] = [{ dir: "worker", lastKept: "單獨執
 type Directory = { dir: string; lastKept?: string; inDocs?: true };
 
 /** The README that holds the directory's index, from the root of the repository. */
-const readme = ({ dir, inDocs }: Directory): string => (inDocs ? `${dir}/docs/README.md` : `${dir}/README.md`);
+const readmePath = ({ dir, inDocs }: Directory): string => (inDocs ? `${dir}/docs/README.md` : `${dir}/README.md`);
 
 /** The index: each `## ` section of the README after the ones it keeps, as its heading and the file of docs/ its one line links to. */
 function index(directory: Directory): { heading: string; file: string }[] {
   const { lastKept, inDocs } = directory;
-  const name = readme(directory);
-  const entry = inDocs ? /^([a-z0-9-]+\.md)$/ : /^docs\/([a-z0-9-]+\.md)$/;
+  const name = readmePath(directory);
+  const entryLink = inDocs ? /^([a-z0-9-]+\.md)$/ : /^docs\/([a-z0-9-]+\.md)$/;
   const sections = readFileSync(join(REPO, name), "utf8").split(/^(?=## )/m);
   const last = lastKept === undefined ? 0 : sections.findIndex((s) => s.startsWith(`## ${lastKept}\n`));
   assert.notEqual(last, -1, `${name} has the section ${lastKept}`);
-  for (const s of sections.slice(0, last + 1)) for (const m of s.matchAll(/\]\(([^)#]+)\)/g)) assert.ok(!entry.test(m[1]!), `${name}: nothing before the index is an entry of it: ${m[1]}`);
+  for (const s of sections.slice(0, last + 1)) for (const m of s.matchAll(/\]\(([^)#]+)\)/g)) assert.ok(!entryLink.test(m[1]!), `${name}: nothing before the index is an entry of it: ${m[1]}`);
   assert.ok(sections.length > last + 1, `${name} has an index`);
   return sections.slice(last + 1).map((s) => {
     const [heading, ...rest] = s.split("\n");
@@ -39,7 +39,7 @@ function index(directory: Directory): { heading: string; file: string }[] {
     assert.equal(lines.length, 1, `${name}, ${heading}: one line under the heading`);
     const links = [...lines[0]!.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1]!);
     assert.equal(links.length, 1, `${name}, ${heading}: one link`);
-    const file = entry.exec(links[0]!)?.[1];
+    const file = entryLink.exec(links[0]!)?.[1];
     assert.ok(file, `${name}, ${heading}: the link is a file of docs/, named in lower case with hyphens: ${links[0]}`);
     return { heading: heading!, file };
   });
@@ -48,7 +48,7 @@ function index(directory: Directory): { heading: string; file: string }[] {
 for (const directory of DIRECTORIES) {
   const { dir, inDocs } = directory;
 
-  test(`${dir}/: each file of docs/ is in the index of ${readme(directory)} exactly once, and each file the index links to is there`, () => {
+  test(`${dir}/: each file of docs/ is in the index of ${readmePath(directory)} exactly once, and each file the index links to is there`, () => {
     const files = readdirSync(join(REPO, dir, "docs")).filter((f) => !(inDocs && f === "README.md"));
     assert.deepEqual(index(directory).map((x) => x.file).sort(), files.sort());
   });
