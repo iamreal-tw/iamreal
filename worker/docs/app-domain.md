@@ -4,32 +4,18 @@ ADR-0040，`GLOSSARY.md`「app 網域」。測試網站的 app 網域 `test-app.
 
 ### 照主機分流
 
-請求的主機是設定 `APP_DOMAIN` 的 `host` 時，Worker 在看路徑之前就交給 app 網域的那一段，`/api/` 也一樣：
+分流的程式在 [`src/app-domain.ts`](../src/app-domain.ts)。這樣做的原因：
 
-| 路徑 | 回什麼 |
-|---|---|
-| `/.well-known/assetlinks.json` | `200`，`application/json`：每個有 Android 簽章金鑰的 app 一筆，`delegate_permission/common.handle_all_urls` |
-| `/.well-known/apple-app-site-association` | `200`，`application/json`：`applinks.details` 一項，`appIDs` 是團隊代號加每個 app 的識別碼，`components` 是 `{"/": "*"}`（每一條路徑、任何查詢字串） |
-| `/.well-known/` 底下其他的 | `404`，純文字 |
-| `/admin`、`/admin/` 底下的 | 任何方法都回 `404`，純文字，`Cache-Control: no-store`：管理後台的路徑，只在管理後台的網域上有（[管理後台](admin.md#管理後台)）。下一點的方法、快取和 `X-Robots-Tag` 不適用於這一列 |
-| 其他每一條路徑，帶查詢字串的也一樣 | `200`，沒裝 app 時的那一頁 |
-
-- 只收 `GET`、`HEAD`，其他的方法回 `405`。不轉址，不看 User-Agent，不設 cookie。快取一小時（`Cache-Control: public, max-age=3600`）；Apple 的 CDN 和手機自己還會再留更久（[Supporting associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains)）。測試網站上每個回應帶 `X-Robots-Tag: noindex`。
+- 快取一小時（`Cache-Control: public, max-age=3600`）；Apple 的 CDN 和手機自己還會再留更久（[Supporting associated domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains)）。
 - **其他主機（`test.iamreal.tw`、本機的 `localhost`）照舊**：兩個檔是找不到的頁面，`404`。所以 `test.iamreal.tw` 上的連結（過卡第 7 步的 `/hang/<短編號>`）照舊在瀏覽器裡打開。
 - **兩個檔不放 Static Assets**：Static Assets 不分主機，放了 `test.iamreal.tw` 也會送。反過來，Static Assets 的檔案在 app 網域上照樣由 Cloudflare 直接送、不跑 Worker：沒裝 app 時的那一頁用的 `/pages.css`、`/fonts/…`、`/favicon.ico` 靠這一點；`/proof` 在 app 網域上打開的也是過卡的頁面，但它問 `/api/` 拿到的是沒裝 app 時的那一頁，走不下去；`site/_redirects` 的轉址（`/proof/` 等）也照樣轉。所以「其他路徑都是沒裝 app 時的那一頁」不包括這些檔的路徑（`wrangler.jsonc` 的 `run_worker_first` 列的那些）：要讓它們也分主機，Worker 得先跑、再讀 Static Assets 的檔，那就要給 Worker 讀檔的 binding，這是 [Static Assets](pages-and-files.md#static-assets) 刻意不給的。QR code 和按鈕都只連 `/`。
 - **不問任何 Durable Object，不算照 IP 的上限**：這裡的回答不讀證明紀錄，Apple 的 CDN 和 Google 的驗證從少數幾個 IP 來抓。整個 zone 的 WAF 限流規則照樣算，資料網域的目錄底下的路徑除外（[維護者的說明](rate-limits.md#維護者的說明)）。不送使用統計（#527）。
-- 設定格式不對時，app 網域的每個請求回 `500`，即時的輸出寫一行 `{"event":"internal_error","page":"app_domain","where":"settings",…}`；網站照常。沒有設定 `APP_DOMAIN` 時，這個主機只是網站的另一個名字。
 
 ### 設定和部署前的檢查
 
 `wrangler.jsonc` 的 `vars.APP_DOMAIN`：`host`、`apple_team_id`（Apple 開發者帳號的團隊代號，不是金鑰，每個簽過的 app 都看得到）、`apps`（每個 app 的識別碼和 `android_sha256`）。`android_sha256` 是 Google 產生的簽章金鑰的 SHA-256（ADR-0040），照 Play Console「應用程式簽署」頁的寫法：大寫十六進位、冒號隔開。
 
-部署前的檢查（`scripts/deploy-build-checks.ts` 的 `checkAppDomains`）核對：
-
-- 測試的證明紀錄的環境有 app 網域，是 `test-app.iamreal.tw`；正式的證明紀錄的環境上線前沒有（`APP_DOMAINS`）
-- 它認的 app 正好是正式 app `tw.iamreal.app` 和測試 app `tw.iamreal.app.test`，各一次；開發用 build `tw.iamreal.app.dev` 不在裡面
-- 團隊代號是 10 個大寫英數字；每個指紋是 32 個位元組的寫法，同一個 app 不重複
-- 每個 app 至少有一把簽章金鑰，`APPS_NOT_ON_GOOGLE_PLAY_YET` 裡的除外，而且那裡的一把都不能有
+部署前的檢查在 [`scripts/deploy-build-checks.ts`](../scripts/deploy-build-checks.ts) 的 `checkAppDomains`。
 
 現在的值：
 
