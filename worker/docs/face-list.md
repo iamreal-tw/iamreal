@@ -109,7 +109,7 @@
 
 **部署不會動它**：`wrangler deploy` 照 `wrangler.jsonc` 寫的是 `vars`，secret 不在裡面，部署之後還在（[Cloudflare 的文件](https://developers.cloudflare.com/workers/wrangler/configuration/)寫 wrangler 不會刪掉 secret，要 `wrangler secret delete` 才會；2026-12-03 讀的）。反過來，`wrangler.jsonc` 的 `vars` 不能出現同名的值：同名的變數會取代 secret，secret 被刪掉（[Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)）。設好之後第一次有 PR 合併、測試網站重新部署之後，再做一次上面第 5 步確認。
 
-**類型選錯會怎樣**（2026-12-03 在測試網站發生過，[#903](https://github.com/iamreal-tw/iamreal/issues/903)）：類型是一般的變數時，後端照常讀得到、照常簽許可，從外面測不出差別。下一次部署，`wrangler deploy` 會把 `wrangler.jsonc` 沒有的變數拿掉（「部署會把值寫回設定檔的」那一段），網站回到 30 分鐘的做法；而且 wrangler 上傳前會印出儀表板上的設定和設定檔差在哪裡，被拿掉的變數連值一起印。GitHub Actions 的執行紀錄是公開的，所以那一把密鑰要當作已經外流，不能改成 Secret 繼續用。部署的那一行現在會把這一段的值遮掉、只留名稱（[從 GitHub Actions 部署](deploy-test.md#從-github-actions-部署)「執行紀錄裡不印儀表板上的值」），但遮不到的地方還有：在自己的電腦上跑 `pnpm run deploy:test` 時 wrangler 照原樣印在終端機；儀表板上任何有權限的人也看得到一般變數的值。
+**類型選錯會怎樣**（2026-12-03 在測試網站發生過，[#903](https://github.com/iamreal-tw/iamreal/issues/903)）：類型是一般的變數時，後端照常讀得到、照常簽許可，從外面測不出差別。下一次部署，`wrangler deploy` 會把 `wrangler.jsonc` 沒有的變數拿掉（[部署會把值寫回設定檔的](pause-and-resume.md)那一段），網站回到 30 分鐘的做法；而且 wrangler 上傳前會印出儀表板上的設定和設定檔差在哪裡，被拿掉的變數連值一起印。GitHub Actions 的執行紀錄是公開的，所以那一把密鑰要當作已經外流，不能改成 Secret 繼續用。部署的那一行現在會把這一段的值遮掉、只留名稱（[從 GitHub Actions 部署](deploy-test.md#從-github-actions-部署)「執行紀錄裡不印儀表板上的值」），但遮不到的地方還有：在自己的電腦上跑 `pnpm run deploy:test` 時 wrangler 照原樣印在終端機；儀表板上任何有權限的人也看得到一般變數的值。
 
 **換一把**：照上面第 1 到 5 步，在同一個 secret 上改值（Edit）。新的版本一生效，舊密鑰簽的許可全部驗不過：每個持卡人下次換卡面時會被要求先更新島民證明，更新之後拿到新密鑰簽的許可。沒有兩把並用的過渡期，也沒有只作廢其中一張的做法。懷疑密鑰外流時就換。
 

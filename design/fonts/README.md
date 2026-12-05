@@ -49,6 +49,6 @@ cd worker && node --experimental-strip-types scripts/site-files.ts   # 拷一份
 
 ## 誰用它
 
-- 訪客的頁面：`worker/site/fonts/` 是 `web/` 的拷貝，從網站自己的網域載入；`worker/site/pages.css` 用 `@import` 載入那裡的 `GenRyuMin2TW-B.css`（`worker/README.md`「Static Assets」）
+- 訪客的頁面：`worker/site/fonts/` 是 `web/` 的拷貝，從網站自己的網域載入；`worker/site/pages.css` 用 `@import` 載入那裡的 `GenRyuMin2TW-B.css`（[Static Assets](../../worker/docs/pages-and-files.md#static-assets)）
 - 過卡的網頁：`web/src/ui/style.css` 用 `@import` 引用 `web/GenRyuMin2TW-B.css`；建置時，`web/GenRyuMin2TW-B.css` 併進頁面自己的樣式表，切片打包進頁面自己的檔案
-- Android、iOS：`GenRyuMin2TW-B.otf` 建置時原樣包進安裝檔（`android/README.md`、`ios/README.md`「包進 app 的檔案」），兩邊的檢查核對包進去的和這裡的逐位元組相同。`GenRyuMin2TW-B.otf` 約 2.1 MB，比只收 `design/copy/` 的字時大 1.7 MB
+- Android、iOS：`GenRyuMin2TW-B.otf` 建置時原樣包進安裝檔（[內建的檔案](../../android/docs/bundled-files.md)、[包進 app 的檔案](../../ios/docs/bundled-files.md)），兩邊的檢查核對包進去的和這裡的逐位元組相同。`GenRyuMin2TW-B.otf` 約 2.1 MB，比只收 `design/copy/` 的字時大 1.7 MB
