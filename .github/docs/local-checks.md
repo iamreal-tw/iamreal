@@ -3,7 +3,7 @@
 工作流程本身在本機跑不起來。檢查它們的規則在 [`worker/test/workflows.ts`](../../worker/test/workflows.ts)，測試在 `worker/test/workflows.test.ts`。規則照 `CONTRIBUTING.md`「部署會執行到的東西」分兩級，每個工作流程檔屬於哪一級列在規則裡（`LEVEL_ONE`、`LEVEL_TWO`）：
 
 - **第一級**（`deploy-*.yml`、`upload-*.yml`、`reverify.yml`、`rerun-ios.yml`）：觸發的條件和每一個工作都要逐字是規則裡寫的，檔案只能有可印的 ASCII。改這些檔的任何一行，要同時改規則。
-- **第二級**（其餘的，只跑檢查）：規則不寫它們的工作，只檢查這幾條：沒有任何一行有 `secrets`，註解也算；工作流程的權限恰好是 `contents: read`，工作自己的權限只能是讀；每個 `uses:` 是清單上的 action，釘在 commit；不用 `pull_request_target` 觸發；`cache-mode` 照「快取」一節的表，只有 `cache.yml` 能存；四個必要檢查都在、不設 `name`；它們（和 `typescript-parts`）都等 `changes`，`if` 以 `always()` 開頭、照 `changes` 的輸出決定，第一步在 `changes` 沒成功時失敗（被 `if` 跳過的必要檢查在 GitHub 上算通過，這一條寫錯就會沒跑測試也能合併）；`paths` 和交給 `changed-paths.sh` 的清單是規則裡寫的那幾份，清單涵蓋檢查用到的檔。在 PR 留截圖連結的兩個工作（`comment-web`、`comment-ios`）權杖能寫 PR，所以照舊逐字寫在規則裡。
+- **第二級**（其餘的，只跑檢查）：規則不寫它們的工作，只檢查這幾條：沒有任何一行有 `secrets`，註解也算；工作流程的權限恰好是 `contents: read`，工作自己的權限只能是讀；每個 `uses:` 是清單上的 action，釘在 commit；不用 `pull_request_target` 觸發；`cache-mode` 照[快取](caches.md)的表，只有 `cache.yml` 能存；四個必要檢查都在、不設 `name`；它們（和 `typescript-parts`）都等 `changes`，`if` 以 `always()` 開頭、照 `changes` 的輸出決定，第一步在 `changes` 沒成功時失敗（被 `if` 跳過的必要檢查在 GitHub 上算通過，這一條寫錯就會沒跑測試也能合併）；`paths` 和交給 `changed-paths.sh` 的清單是規則裡寫的那幾份，清單涵蓋檢查用到的檔。在 PR 留截圖連結的兩個工作（`comment-web`、`comment-ios`）權杖能寫 PR，所以照舊逐字寫在規則裡。
 - 新的工作流程檔沒有列進任何一級，測試會失敗。有 secret 或權杖能寫的檔過不了第二級的檢查，只能列在第一級。
 - **第二級的規則不看的**：步驟跑什麼、失敗時工作會不會還是通過、有沒有少跑一項。這些由改它的人和審查的人逐行看（`CONTRIBUTING.md`）。跑指令的測試（分幾份、每一份跑什麼、`changed-paths.sh`）直接讀工作流程檔裡的指令和清單來跑，不另外抄一份。
 

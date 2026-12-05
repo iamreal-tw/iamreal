@@ -24,8 +24,8 @@
 |---|---|---|
 | 定稿版 | 施工前定下的樣子，還沒有實際的截圖 | 在 |
 | 實作版 | 網站的截圖，由 `pnpm screens` 拍 | 不在 |
-| 實作版（iOS） | iPhone app 的截圖，由 `ios/Tests/ScreensTests.swift` 拍（`ios/README.md`「截圖」） | 不在 |
-| 實作版（Android） | Android app 的截圖，由模擬器上的過卡測試拍（`android/README.md`「模擬器上過一次卡」） | 在：GitHub Actions 上的 `android-flow` 跑這個測試，但是不拍這幾張（沒有設 `IAMREAL_DESIGN_SCREENS`） |
+| 實作版（iOS） | iPhone app 的截圖，由 `ios/Tests/ScreensTests.swift` 拍（[截圖](../../ios/docs/build-and-test.md#截圖)） | 不在 |
+| 實作版（Android） | Android app 的截圖，由模擬器上的過卡測試拍（[模擬器上過一次卡](../../android/docs/build.md#模擬器上過一次卡)） | 在：GitHub Actions 上的 `android-flow` 跑這個測試，但是不拍這幾張（沒有設 `IAMREAL_DESIGN_SCREENS`） |
 | 實作版（程式畫的） | 伺服器畫的連結預覽圖，不是截圖，同樣的程式畫出同樣的圖 | 在：app 把它包進去，測試拿它和程式畫的比 |
 
 不在版控裡的圖，`.gitignore` 擋著，PR 不提交。畫面上的 PR 因此不會在截圖上衝突（#859）。要看它們：
@@ -56,11 +56,11 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | 組 | 拍什麼 | 另外要什麼 |
 |---|---|---|
 | `pages` | 訪客的頁面 | 無 |
-| `card-proof` | 網頁的過卡流程（跑 `pnpm test:ui`） | `IAMREAL_BB`、`pnpm fetch-crs`（`web/README.md`） |
+| `card-proof` | 網頁的過卡流程（跑 `pnpm test:ui`） | `IAMREAL_BB`、`pnpm fetch-crs`（[怎麼單獨執行和測試](../../web/docs/run-and-test.md)） |
 | `studio` | 設計師後台（跑 `test/worker-studio.ts`） | 無 |
 | `maintainer` | 維護者看數字的那一頁 | 無 |
 | `ios` | 實作版（iOS）的那幾張 | 先在 `ios/` 跑 `./build-core.sh simulator`；模擬器不是 iPhone 17 時設 `IAMREAL_IOS_DESTINATION` |
-| `android` | 實作版（Android）的那幾張 | `IAMREAL_BB`、一個開著的模擬器（`android/README.md`） |
+| `android` | 實作版（Android）的那幾張 | `IAMREAL_BB`、一個開著的模擬器（[模擬器上過一次卡](../../android/docs/build.md#模擬器上過一次卡)） |
 
 網站的每一組都要 Chrome；不在 macOS 預設的位置時設 `CHROME`。`--out <目錄>` 寫到別的地方；`--last-run` 拿測試上一次拍的，不重跑測試。
 
@@ -158,7 +158,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 
 ### app 的過卡流程
 
-Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts`，指令見 `android/README.md`「模擬器上過一次卡」）加上 `IAMREAL_DESIGN_SCREENS=<目錄>` 拍：拍的時候把模擬器的螢幕暫時換成 390 dp 寬、一個像素一個 dp，從系統的狀態列下面拍到這一步的最後，至少 844 高。帳號、島民編號、日期是測試的假資料，連結的網址是測試連的本機伺服器。檔名裡的數字是 `design/copy/card-proof.md` 的段落編號（「選一張卡面」沒有編號，和 6 放在一起），不是 app 的第幾步；「畫面」欄寫畫面的名稱，截圖上寫的第幾步、共幾步照那一次過卡經過的畫面計算（同一份文件的「app 的來意和步數」）。iPhone 和 Android 共用名稱的那幾張，換成哪一個 app 的寫在「版本」。iOS 的 app 也拍得出同名的那幾張和啟動畫面（`ios/Tests/ScreensTests.swift`，`ios/README.md`「截圖」：390 點寬、一個像素一個點的整頁，帳號、島民編號、日期是 `design/copy/` 的例子）；每一張放的是哪一個 app 的，寫在「版本」。
+Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts`，指令見 [模擬器上過一次卡](../../android/docs/build.md#模擬器上過一次卡)）加上 `IAMREAL_DESIGN_SCREENS=<目錄>` 拍：拍的時候把模擬器的螢幕暫時換成 390 dp 寬、一個像素一個 dp，從系統的狀態列下面拍到這一步的最後，至少 844 高。帳號、島民編號、日期是測試的假資料，連結的網址是測試連的本機伺服器。檔名裡的數字是 `design/copy/card-proof.md` 的段落編號（「選一張卡面」沒有編號，和 6 放在一起），不是 app 的第幾步；「畫面」欄寫畫面的名稱，截圖上寫的第幾步、共幾步照那一次過卡經過的畫面計算（同一份文件的「app 的來意和步數」）。iPhone 和 Android 共用名稱的那幾張，換成哪一個 app 的寫在「版本」。iOS 的 app 也拍得出同名的那幾張和啟動畫面（`ios/Tests/ScreensTests.swift`，[截圖](../../ios/docs/build-and-test.md#截圖)：390 點寬、一個像素一個點的整頁，帳號、島民編號、日期是 `design/copy/` 的例子）；每一張放的是哪一個 app 的，寫在「版本」。
 
 | 截圖 | 畫面 | 版本 |
 |---|---|---|
@@ -192,7 +192,7 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 
 ### app 的其他畫面
 
-「實作版（iOS）」的由 iOS 的 `ios/Tests/ScreensTests.swift` 拍（`ios/README.md`「截圖」）：390 點寬、一個像素一個點的整頁，日期是 `design/copy/` 的例子（2026-11-16 過卡，下次提醒 2027-02-08）。Android 也拍得出其中幾張（`app-reminder-2-*`、`app-home-ask-phone.png`、`app-reminder-4-from-notification-phone.png`、`app-settings-phone.png`）：模擬器上的過卡測試（`android/test/sections/` 的 `reminder-from-home.ts`、`settings-with-proof.ts`、`reminder-comes.ts`，`IAMREAL_DESIGN_SCREENS`），完成畫面拍這一步的最後 844 高。通知是系統畫的，兩邊都保留定稿版的示意，Android 的測試把模擬器的時鐘撥到提醒的時刻，核對通知的字。
+「實作版（iOS）」的由 iOS 的 `ios/Tests/ScreensTests.swift` 拍（[截圖](../../ios/docs/build-and-test.md#截圖)）：390 點寬、一個像素一個點的整頁，日期是 `design/copy/` 的例子（2026-11-16 過卡，下次提醒 2027-02-08）。Android 也拍得出其中幾張（`app-reminder-2-*`、`app-home-ask-phone.png`、`app-reminder-4-from-notification-phone.png`、`app-settings-phone.png`）：模擬器上的過卡測試（`android/test/sections/` 的 `reminder-from-home.ts`、`settings-with-proof.ts`、`reminder-comes.ts`，`IAMREAL_DESIGN_SCREENS`），完成畫面拍這一步的最後 844 高。通知是系統畫的，兩邊都保留定稿版的示意，Android 的測試把模擬器的時鐘撥到提醒的時刻，核對通知的字。
 
 | 截圖 | 畫面 | 版本 |
 |---|---|---|
@@ -213,6 +213,6 @@ Android 的實作版由模擬器上的過卡測試（`android/test/card-proof.ts
 | `app-feedback-phone.png` | 意見回饋，從設定頁的「提供回饋」打開（`design/copy/app.md`「意見回饋」） | 實作版（iOS） |
 | `app-feedback-from-error-phone.png` | 意見回饋，從過卡出錯畫面的「回報問題」打開：內文的第一行是請求編號，附了一張截圖 | 實作版（iOS） |
 | `app-splash-phone.png` | 啟動畫面（Android 的實作版由模擬器上的過卡測試拍，同上） | 實作版（Android） |
-| `app-update-soon-phone.png` | 這一版快不能過卡了。這一張和下一張是商店的 build 的畫面，有「到 App Store 更新」的按鈕；開發用 build 沒有（`ios/README.md`） | 實作版（iOS） |
+| `app-update-soon-phone.png` | 這一版快不能過卡了。這一張和下一張是商店的 build 的畫面，有「到 App Store 更新」的按鈕；開發用 build 沒有（[建置環境](../../ios/docs/build-environments.md)） | 實作版（iOS） |
 | `app-update-required-phone.png` | 這一版不能過卡了 | 實作版（iOS） |
 | `app-no-nfc-phone.png` | 這支手機沒有 NFC | 實作版（iOS） |
