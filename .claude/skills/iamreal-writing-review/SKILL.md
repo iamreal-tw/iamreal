@@ -4,7 +4,7 @@ description: Editorial and Fact Review of the outward-facing text in a diff, rep
 argument-hint: "[base, default main] [-- paths]"
 ---
 
-Three passes over the **outward-facing text** a diff changes, as `docs/design/principles.md`「文字的寫法」defines it (`design/copy/`, READMEs, the store pages):
+Three passes over the **outward-facing text** a diff changes, as `docs/design/principles.md`「文字的寫法」defines it (`design/copy/`, the root `README.md`, the store pages, and the guides that teach an outsider to verify: `cmd/iamreal-verify/README.md`, `docs/developers.md`, `crl/README.md`). Every other `README.md` and `docs/` is written for contributors and is out of scope.
 
 1. **Editorial** (subagent `iamreal-editorial`, read-only, no `CLAUDE.md`): register and collocation. Annotates only.
 2. **Revision**: you, the caller, revise the text from Editorial's findings.

@@ -93,6 +93,15 @@ IAMREAL_BB=/path/to/bb go test ./verifier            # 加上真證明的測試
 IAMREAL_BB=/path/to/bb IAMREAL_CRS=/path/to/crs go test ./verifier   # 用指定的通用參數目錄
 ```
 
+整個 Go 模組（`verifier/`、`prooflog/`、`crl/`、`cmd/`）的檢查，在程式庫的根目錄跑：
+
+```
+go build ./...
+go vet -tags iamrealtest ./...
+gofmt -l .                                           # 沒有輸出才算過
+IAMREAL_BB=/path/to/bb go test -count=1 -tags iamrealtest ./...
+```
+
 沒給 `IAMREAL_CRS` 時，測試自己寫出 `bn254_g1.dat`（上面那 64 個位元組），`New` 照樣檢查 SHA-256。
 
 **標準答案**（`vectors_test.go`）：`spec/vectors/` 的 `challenge.json`、`scope.json`、`declaration-code.json`、`scoped-id.json`、`issuers.json`、`record.json` 每一個案例各是一個子測試。`scope.json` 的場合、平台、帳號名稱各自也經過一行紀錄的檢查；`declaration-code.json` 比對原文、雜湊、宣告碼、打包值，以及從紀錄重建的最後一個公開輸入；`record.json` 的 `proof_logs`（正式的證明紀錄、測試的證明紀錄）比對清單的寫法、整行和紀錄的雜湊，每一行寫法錯的行都要被拒絕。`record.json` 的指紋、`files` 和公布的證明紀錄由 `prooflog/` 跑。

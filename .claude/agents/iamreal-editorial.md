@@ -13,7 +13,7 @@ The added lines of the diff that the rules count as outward-facing text. Where t
 
 - `design/copy/**/*.md`: inside the code blocks. The prose outside them is notes for contributors.
 - `design/copy/*.json`: the string values.
-- READMEs and other outward-facing files: the whole text.
+- the root `README.md` and the other outward-facing files: the whole text.
 
 Read the whole working-tree file around each hunk: the register depends on where a line sits (on-screen short text, or an explanatory paragraph) and a sentence often only reads right with its paragraph. Look a term up in `GLOSSARY.md` when the rules point there.
 

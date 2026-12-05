@@ -16,6 +16,14 @@ xcodebuild test -project IamrealApp.xcodeproj -scheme IamrealApp \
 - `xcodebuild test` 建置 app、跑 `check-app.sh`、在模擬器上跑 `Tests/`。
 - 拉取請求的檢查（`.github/workflows/checks-ios.yml`）跑的就是上面的指令（它先 `rustup toolchain install` 裝 `rust-toolchain.toml` 的那一版），再用 `-configuration Release build` 建一次，最後照上傳的做法做正式 app 和測試 app 給手機的 archive、跑 `check-archive-test.sh`（「上傳到 TestFlight」）。`check-app-test.sh` 和 `check-archive-test.sh` 在拉取請求上只有改到相關的檔才跑，合併後 `main` 上的檢查有跑的時候每次都跑（[`build-checks.md`](build-checks.md) 最後一段）。測試在一台機器上跑，其他的同時在另一台，兩邊都通過才算通過；它只在改到 `ios/`、`device-core/`、它讀的檔（`.github/docs/README.md` 列出來）或那個工作流程檔時跑。runner、Xcode、模擬器的來源在 `.github/docs/README.md`。
 
+照上傳的做法做給手機的 archive，再測 `check-archive.sh`（版本和 build 的數字是檢查用的那一組）：
+
+```
+./build-core.sh device
+./archive.sh build/IamrealApp.xcarchive 1 2026.1.1
+./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1
+```
+
 要在模擬器上看畫面：用 Xcode 打開 `IamrealApp.xcodeproj` 按執行，或 `xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/IamrealApp.app` 再 `xcrun simctl launch booted tw.iamreal.app.dev`。
 
 ### 用假卡片過卡
