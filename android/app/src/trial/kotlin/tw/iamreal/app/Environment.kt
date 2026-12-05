@@ -1,7 +1,7 @@
 package tw.iamreal.app
 
 /**
- * The environment of the test app, tw.iamreal.app.test (ADR-0040): the test site and the test log, always,
+ * The environment of the test app, tw.iamreal.app.test (ADR-0036): the test site and the test log, always,
  * after launch too. Launch day does not change this file.
  * It is written here and nowhere else; nothing in the app or from the server changes it.
  */

@@ -4,7 +4,7 @@ import Foundation
 /// app, and nothing a server sends, changes it. Which site the app talks
 /// to and which proof log its cards sign for (ADR-0036), by the
 /// compilation condition Config/<environment>.xcconfig sets; and which of
-/// the three apps of ADR-0040 it is, with the production app's page in
+/// the three apps of ADR-0036 it is, with the production app's page in
 /// the App Store.
 enum AppEnvironment {
     #if IAMREAL_ENV_TEST
@@ -25,7 +25,7 @@ enum AppEnvironment {
         return address?.url ?? site
     }
 
-    /// The three apps of ADR-0040, each a configuration of the project.
+    /// The three apps of ADR-0036, each a configuration of the project.
     enum App {
         /// tw.iamreal.app (Release): TestFlight, and the App Store from launch.
         case production

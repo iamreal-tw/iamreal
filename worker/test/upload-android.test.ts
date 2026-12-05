@@ -55,7 +55,7 @@ test("android-version.sh: the greatest build number Google Play takes is taken",
   assert.equal(version("1100000000", "2026-11-21T03:00:00Z", "1000000000").stdout, "name=2026.11.21\ncode=2100000000\n");
 });
 
-test("android-version.sh: the test app's build is its run's number plus 1,000,000 (upload-android-test.yml, ADR-0040)", () => {
+test("android-version.sh: the test app's build is its run's number plus 1,000,000 (upload-android-test.yml, ADR-0036)", () => {
   assert.equal(version("1", "2026-11-21T03:00:00Z", "1000000").stdout, "name=2026.11.21\ncode=1000001\n");
   assert.equal(version("42", "2026-11-21T03:00:00Z", "1000000").stdout, "name=2026.11.21\ncode=1000042\n");
 });

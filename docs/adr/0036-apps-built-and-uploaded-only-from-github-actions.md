@@ -1,117 +1,89 @@
 ---
-status: accepted（部分由 ADR-0040 取代）
+status: accepted
 ---
 
-# app 只從 GitHub Actions 建置和上傳；Android 的簽章金鑰自己產生，不放在 GitHub
+# 正式 app 和測試 app 分開，只從 GitHub Actions 建置和上傳到商店
 
-> app 有正式 app `tw.iamreal.app`、測試 app `tw.iamreal.app.test`，加上不上傳商店的開發用 build `tw.iamreal.app.dev`（ADR-0040）。這一份的「兩個 app」「誰建置、誰上傳」「例外：Google Play 的封閉測試」三段，開頭一段的「正式 app 要維護者推標籤、核准才上傳」，標題和金鑰分層裡的「Android 的簽章金鑰自己產生」（改由 Google 產生），金鑰表上 Android 簽章金鑰那一列和 Google Play 的 API 金鑰「只給一個 app」，金鑰分層裡「測試 app 和正式 app 各一個 environment」那一條，理由裡「Android 的簽章金鑰是唯一丟了補不回來的」和「正式 app 的標籤要先有測試 app 的 build」兩條，由 ADR-0040 取代（先前由 ADR-0037 取代）。其餘有效。
+Android、iOS 傳到商店的每一個 build 都由 GitHub Actions 建置和上傳。維護者的電腦只做開發用的建置，用線裝到自己的手機。能上傳到商店的金鑰不放在這台電腦上，和 ADR-0029 對正式網站的做法相同。金鑰由誰、怎麼保管不寫在這裡。
 
-手機 app（Android、iOS）傳到商店的每一個 build 都由 GitHub Actions 建置和上傳。正式 app 要維護者推標籤、核准才上傳，送審和對一般人發布由維護者在商店的後台手動做。這一份把 ADR-0029 對網站的做法接到 app 上，另外定：兩個 app 識別碼、金鑰分層、版本號、可重現的建置在兩個平台各做到哪裡。
+## 三種 app
 
-金鑰誰保管、怎麼保管，不寫在這裡。
+Android 和 iOS 各有正式 app、測試 app，以及不上傳商店的開發用 build。三種識別碼不同，可以同時裝在一支手機上。識別碼不帶服務的名稱，改名時識別碼照舊。
 
-## 兩個 app
+- **環境在建置時寫死。** app 裡沒有切換環境的設定，後端也不能叫 app 換環境（ADR-0035）。正式 app 上線前連測試網站，Google Play 的封閉測試也一樣；上線起連正式網站。測試 app 和開發用 build 永遠連測試網站。卡片簽的場合字串跟著網站（[場合字串的規格](../../spec/scope.md)）。
+- **app 網域跟著連的網站。** 商店的 app 只認所連網站的 app 網域，不用萬用字元；開發用 build 不認任何 app 網域。上線前測試網站的 app 網域同時開正式 app 和測試 app。
+- **正式 app 自己跑 Google Play 新個人帳號要求的封閉測試。** 測試 app 從 Google Play 的內部測試、封閉測試和 TestFlight 發給測試者，永遠不上正式版。iOS 的測試 app 上線前只給維護者，其他 iPhone 測試者用正式 app 的 TestFlight。
 
-| | 測試 app | 正式 app |
-|---|---|---|
-| 識別碼（Android、iOS 相同） | `tw.iamreal.app.test` | `tw.iamreal.app` |
-| 連哪裡 | 測試網站（ADR-0028） | 正式網站 |
-| 簽的場合字串 | `iamreal-test:public:0` | `iamreal:public:0` |
-| 發到哪裡 | TestFlight、Google Play 的測試軌道；永遠不發到正式軌道 | App Store、Google Play 的正式軌道 |
+識別碼、各組態的網站和場合字串見 [Android 的三種 app](../../android/docs/three-apps.md) 和 [iOS 的建置環境](../../ios/docs/build-environments.md)。
 
-- **環境在建置時寫死。** app 裡沒有切換環境的設定，後端也不能叫 app 換環境（ADR-0035）。
-- **兩個 app 能同時裝在一支手機上**，各自只認自己那個環境的 app 網域。Android 的文件寫明不同的 application ID 是不同的 app（[Configure the app module](https://developer.android.com/build/configure-app-module)）；iOS 沒有明講，要實機測。
-- **識別碼不帶服務的名稱。** 上架之後識別碼改不了，名稱可以改。
+## 測試網站的最低版本
 
-## 誰建置、誰上傳
-
-| | 測試 app | 正式 app |
-|---|---|---|
-| 什麼時候 | 維護者手動觸發工作流程 | 維護者推一個標籤，在 GitHub 上核准之後 |
-| 從哪裡 | 只從 GitHub Actions | 只從 GitHub Actions |
-| 前提 | 無 | 標籤指到的提交，Actions 已經用測試 app 的識別碼建置並上傳過；沒有就直接失敗 |
-| 上傳之後 | 直接到測試者手上 | 維護者在商店的後台送審、發布 |
-
-- **維護者的電腦只做開發用的建置**，用線裝到自己的手機。電腦上不放任何能上傳到商店的金鑰。
-- **合併到 `main` 不會上傳。** 測試者不需要每個提交都收到更新。
-- **維護者電腦上的 coding agent 可以觸發測試 app 的上傳；不推正式 app 的標籤、不核准**，和 ADR-0029 對正式網站的規定相同。
-- **建置和上傳是兩個工作。** 上傳的工作拿得到金鑰，建置的工作拿不到。
+最低版本只分 Android 和 iOS（ADR-0035）。同一平台上，測試 app 和開發用 build 的 build 號碼一律比正式 app 上線前的每一個 build 大。上線那天把測試網站的最低版本調到這些正式 app 舊 build 之上，還連著測試網站的正式 app 在要 PIN 之前停下來，測試 app 和開發用 build 照樣能過卡。上線後，測試網站的最低版本只管後兩種。
 
 ## 版本號和標籤
 
-- **顯示的版本用日期**，例如 `2026.11.20`，月、日不補零（`2026.11.5`）。同一天上傳第二次，版本不變，靠 `build` 分：iOS 的版本只收三個整數（「The required format is three period-separated integers」，[CFBundleShortVersionString](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleshortversionstring)），`2026.11.20.1` 傳不上去；Android 跟著一樣。網站的標籤照 ADR-0029，同一天第二次加 `.1`。
-- **`build` 是兩個 app 各自遞增的整數**（ADR-0035）。
-- **標籤兩個 app 分開**：`android/v2026.11.20`、`ios/v2026.11.20`。不和網站的 `v*` 共用。
-- **app 和網站的版本不互相對應。** 兩邊靠後端的介面和 `config` 相容。
+商店的 build 號碼由各平台的兩個 app 各自遞增。app 和網站的版本各自發，靠後端的介面和 `config` 相容。正式版的提交由維護者推標籤，Android、iOS 和網站的標籤各自分開。coding agent 不推正式 app 的標籤。顯示的版本和 build 號碼怎麼編，見 [Android](../../android/docs/three-apps.md) 和 [iOS](../../ios/docs/upload-to-testflight.md#版本和-build)。
+
+## 誰上傳、誰發布
+
+- **上傳只手動觸發。** 維護者或維護者電腦上的 coding agent 可以觸發。合併到 `main` 或推標籤都不會上傳。兩個 app 在各平台各有一個工作流程，測試 app 建最新的 `main`。
+- **正式 app 只從上傳過測試 app 的提交上傳。** 維護者指定提交，建置前確認它在 `main` 的歷史裡，而且同一個平台的測試 app 上傳工作流程在這個提交成功跑過一次；有一項沒過就停。建置只用這個提交。
+- **建置和上傳是兩個工作。** 建置的工作拿不到簽章和上傳用的金鑰；只有上傳的工作拿得到。CI 只傳到 Google Play 的內部測試和 TestFlight。
+- **維護者在商店後台把 build 給封閉測試者和 TestFlight 外部測試者，也由維護者送審、發布正式版。**
+
+怎麼上傳和發正式版，見 [Android](../../android/docs/release.md)、[iOS](../../ios/docs/release.md) 和[工作流程說明](../../.github/docs/README.md)。
 
 ## 金鑰分層
 
-| 金鑰 | 是什麼 | 放在哪裡 |
-|---|---|---|
-| Android 的 app 簽章金鑰 | 手機靠它判斷一個更新和已經裝的是不是同一個 app。自己產生，交一份給 Google Play | 維護者離線保管。不放在 GitHub，CI 用不到它 |
-| Android 的上傳金鑰 | 對 Google Play 證明這個 build 是我們傳的 | GitHub 的 environment |
-| Google Play 的 API 金鑰 | 一個服務帳號，只給一個 app 的「Release apps to testing tracks」 | GitHub 的 environment |
-| iOS 的發布憑證的私鑰 | 對 Apple 證明這個 build 是我們傳的 | GitHub 的 environment |
-| App Store Connect 的 API 金鑰 | Developer 角色：能上傳，不能送審 | GitHub 的 environment |
+- **兩個 app 的 Android 簽章金鑰都由 Google 產生。** 維護者和 GitHub 都沒有這兩把金鑰。CI 用的是向 Google Play 證明 build 由我們上傳的上傳金鑰，和用來上傳的服務帳號。服務帳號在兩個 app 都只有發布至測試群組的發布權限。
+- **iOS 用發布憑證簽章，用 Developer 角色的 App Store Connect API 金鑰上傳。** 這把 API 金鑰能上傳、不能送審，碰得到帳號裡所有的 app。Developer 角色能用 Apple 代管的發布憑證才用它，否則把發布憑證的私鑰放在上傳工作用的 environment。CI 不用 Admin 角色的金鑰。
+- **測試 app 和正式 app 共用 GitHub 的 environment `app-test`。** 上傳用的金鑰只給受保護的 `main` 上的上傳工作。Google Play 和 App Store Connect 的兩組權限都止於上傳到測試軌道。
 
-- **測試 app 和正式 app 各一個 environment、各一組金鑰**，可以分別撤銷；正式的那個要維護者核准。測試 app 的 Android 簽章金鑰是另一把。
-- **Android 的簽章金鑰自己產生。** Google Play 的說明：「You can have Google generate this key, or you can provide your own. This key cannot be reset if you manage it yourself and lose it.」；上傳金鑰「If compromised or lost, Google can reset it for you.」（[Use Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)，2026-11-20 讀）。新的 app 預設由 Google 產生，要在第一次發到公開測試或正式軌道之前改成自己提供。
-- **Google Play 的 API 金鑰發不了正式版。**「Release apps to testing tracks」的說明寫「Does not allow users to publish apps to production on Google Play」，權限可以只給一個 app（[Add developer account users and manage permissions](https://support.google.com/googleplay/android-developer/answer/9844686)）。
-- **Apple 的 API 金鑰不能只給一個 app。**「Team API keys can access all apps, regardless of their role.」（[Creating API keys for App Store Connect API](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api)）。所以測試 app 的金鑰外流時，拿到的人能把 build 傳到正式 app 底下，但不能送審（[Program roles](https://developer.apple.com/help/account/access/roles/)）。擋在這裡的是送審由維護者手動做。
-- **iOS 的私鑰能不能不放 CI，施工前實測。** Xcode 可以用 Apple 代管的憑證，CI 只拿 API 金鑰；文件寫這預設要 Admin 角色（[Xcode 13 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-13-release-notes)）。Developer 角色的金鑰做得到就用它，私鑰不放任何地方；做不到就照上面的表。不用 Admin 角色的金鑰。
+簽章材料和權限的細節見 [Google Play 上傳的工作](../../.github/docs/upload-android.md)和 [TestFlight 上傳的工作](../../ios/docs/upload-to-testflight.md#工作)。
 
 ## 可重現的建置
 
-| | 做到哪裡 |
-|---|---|
-| Android | 任何人能拿一個標籤自己建置，和手機上從 Google Play 裝的逐檔比對。跳過哪些檔、哪些欄位，公開列出來。比對的步驟在正式上線前做好 |
-| iOS | 比不了，對外照實寫，不給任何「可驗證」的說法 |
+建置從第一版就釘死工具鏈的版本和路徑。
 
-- **Android 只能逐檔比，不能整個檔比。** Google Play 把上傳的檔拆成幾個安裝檔、重新簽章，並在 manifest 加欄位（[Use Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)：「it uses apksigner to add two stamps to your app's manifest」）。做法照 Signal 公開的流程：用 `bundletool` 照同一支手機拆開自己建置的檔，再逐檔比（[Signal-Android 的 reproducible-builds](https://github.com/signalapp/Signal-Android/blob/main/reproducible-builds/README.md)）。
-- **iOS 比不了的原因**：App Store 會對執行檔加 DRM（[Reducing your app's size](https://developer.apple.com/documentation/xcode/reducing-your-app-s-size)：「adding DRM to prevent app piracy」）。Telegram 的說明寫要越獄的手機才拿得到執行檔，而且仍有檔案比不了（[Reproducible Builds for iOS and Android](https://core.telegram.org/reproducible-builds)）。
-- **Google Play 的自動防護關掉。** 它會在上傳的程式碼裡加上安裝來源的檢查，裝到手機上的那一份就和自己建置的比對不起來。正式 app 和測試 app 都關；2026-11-30 關掉之前上傳的 build 已經被改過。
-- **`device-core/` 和內建的電路檔**（ADR-0034、ADR-0035）在 Android 上比得到。iOS 用的是同一份原始碼，但裝到手機上的那一份沒有人能比對。
-- **建置從第一版就釘死工具鏈的版本和路徑。**
+- **Android**：任何人能拿正式版的標籤自己建置，和手機上從 Google Play 裝的逐檔比對，包括 `device-core/` 和內建的電路檔（ADR-0034、ADR-0035）。公開列出跳過的檔和欄位，上線前做好比對步驟。兩個 app 都關掉 Google Play 的自動防護，避免 Play 改動要比對的程式碼。比對的範圍和做法見 [Android 的建置檢查](../../android/docs/build-checks.md#比對從-google-play-裝的-app)。
+- **iOS**：用同一份核心和電路的原始碼，但無法和手機上從 App Store 裝的那一份比對。對外照實寫，不承諾能比對或驗證商店的 build。見 [iOS 的上傳說明](../../ios/docs/upload-to-testflight.md#比對從-app-store-裝的-app)。
 
-## 例外：Google Play 的封閉測試
+## 怎麼判斷一個修改有沒有越線
 
-Google Play 新的個人帳號要先跑封閉測試，至少 12 位測試者連續加入 14 天，才能申請正式上架（[App testing requirements for new personal developer accounts](https://support.google.com/googleplay/android-developer/answer/14151465)）。官方沒有明講這是照 app 還是照帳號算，但句子都照 app 寫，申請的入口在每個 app 自己的頁面；同一頁寫明要求繼續測試的理由包含「insufficient tester engagement during the testing period」。
+看改完後同一個 build 從哪裡建、誰能上傳和發布、哪個工作拿得到哪把金鑰、裝到手機後連哪個網站和簽哪個場合字串，以及任何人還能比對哪些東西。再確認上線時能擋掉還連測試網站的正式 app 舊 build，測試 app 和開發用 build 還能過卡。
 
-- **封閉測試用正式 app 的識別碼跑，那一段期間的 build 連測試網站**，畫面標明是測試。這是「正式 app 連正式網站」唯一的例外。
-- **拿到正式上架的資格之後，建置的設定拿掉這一種組合。**
-- **上線時**同一個識別碼發連正式網站的 build，測試者照一般的更新收到。測試網站的最低版本（ADR-0035）同時調高，還沒更新的 app 在要 PIN 之前停下來。
-- 申請時照實寫測試期間連的是測試環境。
+- **不用改這一份**：上面的決定和上線的界線都還成立，例如重排發布清單、調整 build 號碼的編法而不改大小關係、補上 Android 比對的指令。改這份 ADR 指到的文件和對應的實作。
+- **先改這一份**：其中一條不再成立，例如讓建置的工作拿到上傳金鑰、讓正式 app 用沒上傳過測試 app 的提交、讓 app 執行時切換網站、少比對核心或電路，或對外承諾可以比對 iOS 商店的 build。
 
 ## 理由
 
-- **能上傳的金鑰不放在跑 coding agent 的電腦上**，和 ADR-0029 相同。測試網站允許從維護者的電腦部署，是為了開發時直接看結果；app 用線裝到手機就看得到，不需要上傳的金鑰。
-- **Android 的簽章金鑰是唯一丟了補不回來的。** 它外流時，拿到的人簽的安裝檔，手機會當成這個 app 的更新。CI 用不到它，所以不放在 CI。自己產生，任何人才能核對安裝檔是哪一把金鑰簽的，離開 Google Play 時也還能發更新。
-- **iOS 沒有對應的金鑰。** 發布憑證可以撤銷重發，App Store 上已經發布的 app 不受影響；已經上傳、還沒送審的 build 可能變成無效（[Certificates overview](https://developer.apple.com/help/account/certificates/certificates-overview/)：「Builds already uploaded to App Store Connect but not yet submitted for App Review may be marked as Invalid Binary if they were signed with a revoked certificate.」）。
-- **送審和發布留給維護者手動做**，CI 的金鑰就能縮到只能上傳。正式版不常發。
-- **正式 app 的標籤要先有測試 app 的 build**：正式 app 的每一行程式都先在手機上用測試 app 跑過，兩個 build 只差識別碼、連的網站和場合字串。
-- **iOS 不講做不到的事。** 說「可驗證」而實際上沒有人能比對，比不說更糟。
-- **封閉測試連測試網站**：三個月過一次卡的 app，測試者在正式網站上過一次卡就沒事可做；在測試網站可以重複過卡、試各種錯誤，測試的證明紀錄可以清空。
+- 過卡會寫進公開、不能修改的證明紀錄，用掉更換的次數。正式 app 的封閉測試連測試網站，測試者才能重複過卡、試錯，測試的證明紀錄可以清空，正式的證明紀錄也能等到公開才開張。兩個商店的 app 讓上線後仍能從商店裝到連測試網站的 app。
+- 正式 app 的封閉測試是一次性的成本，Google Play 的申請照 app 算；同一個 app 才有內部測試和封閉測試互斥的限制。上線前 iPhone 的測試者已有正式 app 的 TestFlight 可用。見 [Google Play 封閉測試](../../android/docs/upload-to-google-play.md#封閉測試)和 [TestFlight 上傳說明](../../ios/docs/upload-to-testflight.md#上傳之後維護者做的)。
+- 維護者用線裝就看得到開發結果。送審和發布由維護者手動做，CI 只需要上傳的權限。正式 app 用同一個提交建置，才不會帶上測試 app 上傳之後合進 `main` 的程式。
+- 這個 app 要輸入 PIN。Android 簽章金鑰在手上如果外流，其他人簽的更新手機也會接受；自己產生同樣要交給 Google，逐檔比對本來就跳過簽章，安裝檔裡的憑證也照樣看得見。iOS 的發布憑證可以撤銷重發，商店已發布的 app 不受影響，已上傳、還沒送審的 build 可能失效。見 [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756)和 [Apple 的憑證說明](https://developer.apple.com/help/account/certificates/certificates-overview/)。
 
 ## Considered Options
 
-- **維護者的電腦也能上傳測試 app**：和測試網站一致，但電腦上會多一把 Apple 的金鑰，而那把金鑰碰得到正式 app。
-- **合併到 `main` 就上傳測試 app**：測試者每個提交都收到更新；macOS 的建置慢。
-- **Android 的簽章金鑰由 Google 產生**：不用自己保管。但沒有人能核對金鑰是哪一把，離開 Google Play 就發不了更新，而且註冊之後改不了。
-- **Android 的簽章金鑰放 GitHub，自己簽好再上傳**：CI 外流就是簽章金鑰外流，而它不能重設。
-- **CI 只放 Admin 角色的 Apple API 金鑰，憑證由 Apple 代管**：少放一把私鑰，但把能送審、能改帳號設定的權限放進了 CI。
-- **CI 直接送審、發布**：少按一次，但 CI 的金鑰要能發正式版。
-- **兩個 app 共用一個標籤**：常常只有一個 app 要修。
-- **app 的標籤和網站共用 `v*`**：一個標籤會同時觸發網站的部署和 app 的上傳。
-- **封閉測試用測試 app 的識別碼跑**：很可能不算數，正式 app 要再等 14 天。
-- **封閉測試的 build 連正式網站**：正式的證明紀錄要在公開之前開張；測試者過一次卡就沒事可做。
-- **封閉測試放一個過卡還沒開放的 build**：Google Play 不收沒有功能的 app（[Minimum Functionality](https://support.google.com/googleplay/android-developer/answer/9898783)），測試者也沒有東西可用。
-- **iOS 也承諾可重現的建置**：做得到的只有「我們的建置是確定的」，沒有人能拿它和手機上的那一份比。
+- **只用一個商店的 app**：少一個識別碼和一份商店資料，但上線後只剩不上傳商店的開發用 build 能連測試網站，iPhone 用 Ad Hoc 只能給少數人。
+- **在 app 裡切換環境**：同一個 build 可以試兩邊，但設定或後端就能讓 app 換網站和場合字串。
+- **維護者的電腦也上傳測試 app**：用起來和測試網站相同，但電腦上會多一把碰得到正式 app 的 Apple 金鑰。
+- **合併到 `main` 就上傳測試 app**：測試者每個提交都收到更新，macOS 的建置也要多跑。
+- **推標籤再核准上傳正式 app**：上傳時就要推標籤，現在標籤指向真正發布的提交。
+- **Android 的簽章金鑰自己產生，再交一份給 Google Play**：離開 Google Play 還能發更新，但要保管一把丟了不能重設、外流就能簽假更新的金鑰。
+- **Android 的簽章金鑰放 GitHub 並在 CI 用它簽章**：CI 外流就是不能重設的簽章金鑰外流。
+- **CI 用 Admin 角色的 Apple API 金鑰，憑證由 Apple 代管**：少放一把私鑰，卻讓 CI 能送審和改帳號設定。
+- **兩個 app 各一個 GitHub environment**：Android 能分開，iOS 的 API 金鑰碰得到兩個 app，上傳權限仍然止於測試。
+- **CI 直接送審、發布**：少按一次，卻要把能發正式版的權限交給 CI。
+- **Android 和 iOS 共用一個標籤**：常常只有一個平台要修。
+- **app 的標籤和網站共用 `v*`**：發 app 的標籤也會觸發網站部署。
+- **用測試 app 跑封閉測試，正式 app 直接上架**：Google Play 的申請照 app 算，正式 app 還是要自己跑。
+- **正式 app 的封閉測試連正式網站**：正式的證明紀錄得先開張，測試者過一次卡就沒事可做。
+- **封閉測試放還不能過卡的 build**：測試者沒有東西可用，Google Play 也有[最低功能要求](https://support.google.com/googleplay/android-developer/answer/9898783)。
+- **iOS 也承諾可重現的建置**：即使建置的結果每次都相同，仍無法和手機上裝的那一份比對。
 
 ## Consequences
 
-- **程式庫公開之前，GitHub 的 environment 還不能用**（ADR-0029 的 Consequences）。公開之前只有測試 app，它的金鑰先放在程式庫的 secrets。
-- **正式 app 的識別碼有一段時間裝的是連測試網站的 build。** app 網域跟著 build 連的網站（ADR-0040），所以那段時間掃測試網站的 QR code 打開的是正式 app；上線那天和網址一起換成正式的 app 網域。
-- **每次發正式 app 之前要先觸發一次測試 app 的上傳。**
-- **iOS 的測試 app 和正式 app 沒有金鑰上的隔離。**
-- **還沒驗證的**：兩個識別碼在 iPhone 上並存；Developer 角色的金鑰能不能用 Apple 代管的憑證；封閉測試照 app 算（推論）；TestFlight 的 build 有沒有加 DRM。
-- **`CONTRIBUTING.md`「部署會執行到的東西」要加上 app 的建置**：Gradle、Xcode、Cargo 的設定和建置腳本會在拿著金鑰的工作流程裡執行。施工時補。
+- 多一個永久佔用的識別碼、多一份商店資料。上線後，正式 app 在商店測試軌道上的 build 是下一版正式版，過卡會寫進正式的證明紀錄；在測試網站上測用測試 app。
+- 上線當天，同一個 PR 切換正式 app 的網站和 app 網域、拿掉「測試網站」標示，並從測試網站的 app 網域宣告拿掉正式 app；同時調高測試網站的最低版本。測試者用同一個識別碼照一般更新收到正式版。舊 build 可能還會被系統打開，但一樣會在要 PIN 之前停下來。見 [Android](../../android/docs/app-domain.md)、[iOS](../../ios/docs/app-domain.md)和[網站](../../worker/docs/app-domain.md#上線那天)的切換步驟。
+- 每次發正式版之前，同一平台要先用該提交上傳一次測試 app。iOS 兩個 app 的上傳權限沒有隔離，API 金鑰外流時兩個 app 都可能收到上傳的 build，送審仍由維護者手動做。
+- Google Play 下架 app 時，維護者簽不出手機會接受的更新。這個服務不會改成請大家自行安裝；Google 產生簽章金鑰的選擇在第一個版本發到開放測試或正式版之後就不能改。

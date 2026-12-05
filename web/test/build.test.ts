@@ -194,7 +194,7 @@ test("the test site's target is the local one but for the data domain and the si
   assert.equal(`${site.SITE_DOMAIN}/${cardPath("7K2Q9FM4XD")}`, written);
   const production = await import("../src/target.ts");
   assert.deepEqual([site.SITE_DOMAIN, production.SITE_DOMAIN, local.SITE_DOMAIN], ["test.iamreal.tw", "iamreal.tw", "iamreal.tw"]);
-  // The app domain (ADR-0040): the test site's, as design/copy/app-domain.md names it, with no path; none before the
+  // The app domain (ADR-0036): the test site's, as design/copy/app-domain.md names it, with no path; none before the
   // production site has one (app.iamreal.tw, at launch), and none on this computer's server, which no app connects to.
   const appDomain = /\n## 測試網站（`([a-z.-]+)`）/.exec(readFileSync(join(web, "..", "design", "copy", "app-domain.md"), "utf8"))?.[1];
   assert.equal(appDomain, "test-app.iamreal.tw");

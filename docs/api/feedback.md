@@ -26,7 +26,7 @@ An app sends the device's fields its counts send (spec/counts.md):
 `os`, `browser` or `browser_version`. It sends one more, which its counts
 do not: `app_build`, its build number. The version is the date of the
 upload, the same for two uploads of one day; the build tells them apart
-(ADR-0036, ADR-0040). The web page does not send one.
+(ADR-0036). The web page does not send one.
 
 ## `POST /api/v1/feedback`
 

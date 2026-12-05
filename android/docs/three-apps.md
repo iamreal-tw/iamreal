@@ -1,6 +1,6 @@
 ## 三種 app
 
-Android 有三種 app（ADR-0040），識別碼不同，三個可以同時裝在一支手機上：
+Android 有三種 app（ADR-0036），識別碼不同，三個可以同時裝在一支手機上：
 
 | | 正式 app | 測試 app | 開發用 build |
 |---|---|---|---|
@@ -17,6 +17,6 @@ Android 有三種 app（ADR-0040），識別碼不同，三個可以同時裝在
 
 環境寫在每個 build type 自己的 `app/src/<build type>/kotlin/tw/iamreal/app/Environment.kt`：連哪個網站、簽哪一份證明紀錄、商店頁是哪一頁。測試網站的網址和證明紀錄的編號只寫在 `app/src/main/kotlin/tw/iamreal/app/TestSite.kt` 一個地方，各個 `Environment.kt` 引用它。app 裡沒有切換的設定，後端也不能叫它換。Kotlin 呼叫核心時指定的證明紀錄永遠是這一份（`core/DeviceCore.kt`），所以 app 的程式拿不到正式的證明紀錄的場合字串。上線那天用一個 PR 讓正式 app 改連正式網站：改 `app/src/release/` 的那一個，並把 `release` 從 `app/build.gradle.kts` 的 `onTestSite` 拿掉，它的 app 網域換成 `app.iamreal.tw`（[app 網域](app-domain.md)）（`checkApk` 只對這一組的 build type 要求連測試網站、不准出現正式網站，`BuildTest` 照它核對網站和場合字串）。測試 app 和開發用 build 的檔、它們在 `onTestSite` 裡的位置都不動；正式網站的設定現在還沒有。
 
-**build 號碼為什麼這樣編**（ADR-0040「測試網站的最低版本」）：上線那天，測試網站的最低版本（ADR-0035，比的是 `versionCode`）調到 1,000,000，擋住正式 app 上線前每一個還連著測試網站的 build；測試 app 和開發用 build 一律在 1,000,000 以上，擋不到。正式 app 的號碼是它的上傳工作流程的執行編號，到 1,000,000 還要上傳一百萬次。測試 app 的號碼是另一個工作流程自己數的執行編號加 1,000,000，兩個 app 的號碼不會交錯。開發用 build 固定 2,000,000，比正式 app 和測試 app 都大，所以裝了它的手機不會被最低版本擋。`app/build.gradle.kts` 的 `buildNumbers` 寫了每個 build type 的範圍，`checkManifest` 擋住範圍以外的（[建置時的檢查](build-checks.md)）。
+**build 號碼為什麼這樣編**（ADR-0036「測試網站的最低版本」）：上線那天，測試網站的最低版本（ADR-0035，比的是 `versionCode`）調到 1,000,000，擋住正式 app 上線前每一個還連著測試網站的 build；測試 app 和開發用 build 一律在 1,000,000 以上，擋不到。正式 app 的號碼是它的上傳工作流程的執行編號，到 1,000,000 還要上傳一百萬次。測試 app 的號碼是另一個工作流程自己數的執行編號加 1,000,000，兩個 app 的號碼不會交錯。開發用 build 固定 2,000,000，比正式 app 和測試 app 都大，所以裝了它的手機不會被最低版本擋。`app/build.gradle.kts` 的 `buildNumbers` 寫了每個 build type 的範圍，`checkManifest` 擋住範圍以外的（[建置時的檢查](build-checks.md)）。
 
 第四種 build type `fake` 只給模擬器的測試（[模擬器上過一次卡](build.md#模擬器上過一次卡)）：它是開發用 build 換上假卡片和本機的後端，識別碼 `tw.iamreal.app.dev.fake`、名稱和 build 號碼和開發用 build 相同，不會上傳到任何地方。它的「到 Google Play 更新」開正式 app 的商店頁（`app/src/fake/` 的 `Environment.kt`），模擬器的測試照正式 app 和測試 app 的樣子走過這個按鈕。

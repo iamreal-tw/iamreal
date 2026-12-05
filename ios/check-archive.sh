@@ -2,7 +2,7 @@
 # Checks the archive archive.sh made, before it is handed to the job that
 # signs it and uploads it to App Store Connect (.github/workflows/upload-ios.yml,
 # upload-ios-test.yml): that what goes to TestFlight is the production app
-# of ADR-0040 as it is until launch, or with --test-app the test app, and
+# of ADR-0036 as it is until launch, or with --test-app the test app, and
 # nothing else.
 #
 #   ./check-archive.sh [--test-app] <path to IamrealApp.xcarchive> <version> <build>

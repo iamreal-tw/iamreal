@@ -387,7 +387,7 @@ export function configuredAppDomains(): Record<string, ConfiguredAppDomain> {
 
 /**
  * The app domain of each kind of proof log's site, and the apps it opens
- * (ADR-0040, "app 網域跟著連的網站"): the apps that connect to that site, and
+ * (ADR-0036, "app 網域跟著連的網站"): the apps that connect to that site, and
  * never the development build. Before launch the production app connects
  * to the test site, so the test site's opens both; the production log's
  * site has none until launch day, when the production app moves to it

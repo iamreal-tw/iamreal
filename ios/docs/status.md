@@ -54,7 +54,7 @@
 | `min_app` 讀不懂（包括 app 自己的 build number 不是整數） | 和 `config` 讀不懂相同：留在主畫面，最上面寫原因，不問 PIN、不讀卡 |
 | 手機不能讀卡（沒有 NFC） | 整個畫面換掉主畫面 |
 
-「到 App Store 更新」開的是正式 app（`tw.iamreal.app`，ADR-0040）在 App Store 的頁面，`https://apps.apple.com/app/id<數字>`。TestFlight 和 App Store 是 App Store Connect 的同一筆，所以數字只有一個，連測試網站或正式網站都一樣：
+「到 App Store 更新」開的是正式 app（`tw.iamreal.app`，ADR-0036）在 App Store 的頁面，`https://apps.apple.com/app/id<數字>`。TestFlight 和 App Store 是 App Store Connect 的同一筆，所以數字只有一個，連測試網站或正式網站都一樣：
 
 - **數字是 `6837606453`**，寫在 `App/AppEnvironment.swift` 的 `storeAppID`（一行；只有數字，不帶 `id`）。它是 App Store Connect 正式 app 的「App 資訊」裡的 Apple ID，不是密鑰。要換就改那一行。
 - **正式 app（Release）** 在那兩個畫面有「到 App Store 更新」的按鈕。`storeAppID` 是 `nil` 時沒有按鈕，句子照舊。

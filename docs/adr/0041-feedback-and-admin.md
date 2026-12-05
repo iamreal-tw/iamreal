@@ -57,7 +57,7 @@ status: accepted
 
 **網域和登入**
 
-- **同一個 Worker，自己的網域**：`admin.iamreal.tw`，測試網站是 `test-admin.iamreal.tw`。Worker 照主機分流，和 app 網域相同（ADR-0040）；後台的路徑在其他網域一律 `404`，後台的網域上只有後台。兩個網站各收各的回饋，各有一個管理後台（ADR-0028）。
+- **同一個 Worker，自己的網域**：`admin.iamreal.tw`，測試網站是 `test-admin.iamreal.tw`。Worker 照主機分流，和 app 網域相同（ADR-0036）；後台的路徑在其他網域一律 `404`，後台的網域上只有後台。兩個網站各收各的回饋，各有一個管理後台（ADR-0028）。
 - **Cloudflare Access 擋在前面**：一個只涵蓋後台網域的 self-hosted 應用程式，用一次性密碼登入，名單上只有維護者的 email（[One-time PIN](https://developers.cloudflare.com/cloudflare-one/identity/one-time-pin/)、[app paths](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)，2026-11-29 讀的）。主站不受影響。之後加維護者，在 Access 的名單加 email。
 - **Worker 自己再驗一次**：驗 `Cf-Access-Jwt-Assertion` 的簽章、`iss`、`aud`、`exp`，金鑰照 `kid` 從團隊網域的 `certs` 拿，不寫死（[Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）。驗不過就不回答。只有一個 hostname 的 Access 應用程式只保護那個網址（[Workers 和 Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)）；這一道擋的是 Access 設錯、或請求從別的路徑進來。
 - **登入的強度等於維護者 Gmail 的強度。** 拿到那個信箱的人看得到所有回饋，也能停止收過卡；改不了證明紀錄。

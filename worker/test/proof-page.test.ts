@@ -84,7 +84,7 @@ test("a build of another target is turned away: the tests', the production log's
     ["a mark that does not say which scope string", withCode(',"scope":"iamreal-test:public:0__________"', ""), /says the build signs/],
     ["two marks", { ...good, code: `${good.code}'{"clearedOn":"${CLEARED_ON}","scope":"iamreal:public:0_______________"}'` }, /says the build signs/],
     ["the public site's domain in the links", withCode('"test.iamreal.tw"', '"iamreal.tw"'), /test\.iamreal\.tw/],
-    // The choice of a way before step 1 (ADR-0040): its link to the app domain, and no other.
+    // The choice of a way before step 1 (ADR-0036): its link to the app domain, and no other.
     ["no link to the app domain: a build with no choice of a way", withCode('"https://test-app.iamreal.tw/"', '""'), /test-app\.iamreal\.tw/],
     ["the production site's app domain", withCode('"https://test-app.iamreal.tw/"', '"https://app.iamreal.tw/"'), /https:\/\/app\.iamreal\.tw/],
     ["the app domain with a path, which the apps would not be given", withCode('"https://test-app.iamreal.tw/"', '"https://test-app.iamreal.tw/hang/7K2Q9FM4XD"'), /links to its app domain/],

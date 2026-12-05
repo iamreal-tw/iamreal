@@ -12,3 +12,9 @@
 這些檢查看的是寫錯和不小心加進來的東西。它們看不到的：Android 系統自己寫的 log（app 當掉時系統會記下例外的堆疊；核心的例外只有代碼）、C 函式庫的 `syslog`（Barretenberg 連結到它，在 libc 裡，拿不掉）、`.so` 裡的程式用系統呼叫直接做的事。`.so` 向 libc 要的函式裡有 `syslog`、`fprintf`、`socket`、`connect`（Barretenberg 和 libc++ 帶進來的），app 沒有網路的權限時 `socket` 連不出去。
 
 安裝檔裡另外有 AGP 自己放的兩個小檔：`META-INF/com/android/build/gradle/app-metadata.properties`（AGP 的版本）和 `META-INF/version-control-info.textproto`（建置時的 git 提交）。
+
+### 比對從 Google Play 裝的 app
+
+ADR-0036 承諾在公開上線前備好逐檔比對的步驟，並公開跳過的檔和欄位。Google Play 用 [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756) 把上傳的檔按裝置拆成幾個 APK、重新簽章，並在 manifest 加上簽署來源的欄位，所以整個 APK 的雜湊不會相同。比對時照 [Signal 公開的流程](https://github.com/signalapp/Signal-Android/blob/main/reproducible-builds/README.md)，從發布標籤建置，用 `bundletool` 照同一支手機的條件拆開，再逐檔比對。比對包含 `device-core/` 和內建的電路檔，跳過簽章。要查 Play 用哪一把金鑰簽，讀安裝檔裡的憑證。
+
+正式 app 和測試 app 都關掉 Google Play 的自動防護。這個功能會改動上傳的程式碼，加上安裝來源的檢查，讓手機上的檔不能和自己建置的比對。2026-11-30 關掉以前上傳的 build 已經被改過。

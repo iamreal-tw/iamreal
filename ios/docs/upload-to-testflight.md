@@ -1,6 +1,6 @@
 ## 上傳到 TestFlight
 
-正式 app（Release，`tw.iamreal.app`）和測試 app（TestApp，`tw.iamreal.app.test`）只從 GitHub Actions 上傳（ADR-0036、ADR-0040），各一個工作流程：`.github/workflows/upload-ios.yml` 和 `upload-ios-test.yml`。兩個一樣只能手動觸發，維護者或維護者電腦上的 coding agent 在 `main` 上觸發：
+正式 app（Release，`tw.iamreal.app`）和測試 app（TestApp，`tw.iamreal.app.test`）只從 GitHub Actions 上傳（ADR-0036），各一個工作流程：`.github/workflows/upload-ios.yml` 和 `upload-ios-test.yml`。兩個一樣只能手動觸發，維護者或維護者電腦上的 coding agent 在 `main` 上觸發：
 
 ```
 gh workflow run upload-ios.yml --repo iamreal-tw/iamreal --ref main -f commit=<提交>   # 正式 app
@@ -45,7 +45,7 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
 ### 版本和 build
 
 - **版本是觸發那一天的台灣日期**，年.月.日、不補零，例如 `2026.11.5`、`2026.11.21`。App Store Connect 的版本只收三個整數（[`CFBundleShortVersionString`](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleshortversionstring)：「The required format is three period-separated integers」），所以同一天上傳第二次不加 `.1`（網站的標籤才加，ADR-0029），版本相同，靠 build 分（ADR-0036）。TestFlight 同一個版本可以有好幾個 build。
-- **build 號碼，三種 app 各一段**（ADR-0040「測試網站的最低版本」）：
+- **build 號碼，三種 app 各一段**（ADR-0036「測試網站的最低版本」）：
   - 正式 app：`upload-ios.yml` 的執行編號（`GITHUB_RUN_NUMBER`），1 到 999,999
   - 測試 app：`upload-ios-test.yml` 的執行編號加 1,000,000，1,000,000 到 1,999,999
   - 開發用 build：專案檔 Debug 的 `CURRENT_PROJECT_VERSION`，固定 2,000,000
@@ -66,7 +66,13 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
 
 ### 上傳之後維護者做的
 
+上線前 iPhone 的測試者用正式 app 的 TestFlight，它也連測試網站。測試 app 先只給維護者。Apple 的 [App Review Guidelines 第 2.2 節](https://developer.apple.com/app-store/review/guidelines/#beta-testing) 說明，放上 TestFlight 的 app 應該是預定公開發布的。
+
 - **第一次觸發之前**：在 environment `app-test` 加 variable `APPLE_TEAM_ID`（團隊代號，2026-11-27 加了），和上面「簽章用的 secret」那張表的 secret（測試 app 的描述檔要等它的 App ID 註冊，#485）。
 
 - **出口管制的加密問題：已經寫在 `Config/Info.plist`，不用每個 build 回答。** App Store Connect 問「App 會使用哪種加密演算法？」，維護者 2026-11-27 對 build 3 選「未使用上方提及的任一種演算法」：app 拿來保密的加密只有連伺服器的 HTTPS（`URLSession`）和卡片安全通道的 AES-128、AES-CMAC（`App/CardChannel.swift` 經由系統的 CommonCrypto），都是系統的加密；`device-core/` 執行的只有雜湊、驗簽章和零知識證明。連結進來的零知識證明程式庫裡有 AES 的實作（Noir 的求解器依賴的 `aes`、`cbc` 套件，Barretenberg 的 `AES128Constraint`），但我們的電路沒有用 AES，這段程式不會執行，也不拿來保護任何資料；維護者知道這一點，仍然選上面那個答案（2026-11-28）。所以 `ITSAppUsesNonExemptEncryption` 是 `NO`：Apple 寫 `NO` 表示 app「including any third-party libraries you link against—either uses no encryption, or only uses encryption that’s exempt from export compliance requirements」（[ITSAppUsesNonExemptEncryption](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption)）。app 改用別的加密、或電路用到 AES 時，回頭重看這一項。
 - **對外測試的群組**：第一個 build 上傳之後才能建，關掉截圖回饋（#161）。
+
+### 比對從 App Store 裝的 app
+
+App Store 會對執行檔加 DRM，見 [Apple 的建置說明](https://developer.apple.com/documentation/xcode/reducing-your-app-s-size)。[Telegram 的比對說明](https://core.telegram.org/reproducible-builds) 需要越獄的手機才能取得執行檔，而且仍有檔案比不了。iOS 用和 Android 相同的核心與電路原始碼，但沒有承諾能和手機上裝的那一份比對（ADR-0036）。TestFlight 的 build 是否也加 DRM，還沒驗證。
