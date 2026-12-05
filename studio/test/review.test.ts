@@ -289,14 +289,13 @@ describe("the review pages are on the studio's own domain only, and only where t
   test("an environment without the setting REVIEW has no review pages: 404 for everything under /admin/, and no mail of new sign-ups", async () => {
     await signUp();
     await studio.mails();
-    await studio.setSettings({});
+    await studio.setSettings({ REVIEW: null });
     for (const route of [...ROUTES, "GET /admin", "GET /admin/nothing"]) {
       const res = await ask(pathOf(route), { method: methodOf(route), ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
       assert.equal(res.status, 404, route);
     }
     await studio.scheduled();
     assert.deepEqual(await studio.mails(), []);
-    assert.equal(VARS.REVIEW, undefined, "wrangler.jsonc has none yet: the Access application is not made (README.md)");
   });
 
   test("a setting REVIEW that is not in its form: 500, and the designers' pages are as they were", async () => {

@@ -56,18 +56,25 @@
         //   privacy statement. The studio asks it for nothing.
         // - "mail_from": the address the mails are sent from, the one the binding MAIL allows.
         "STUDIO": { "host": "test-studio.iamreal.tw", "site": "test.iamreal.tw", "mail_from": "no-reply@studio.iamreal.tw" },
-        // REVIEW is not set yet: the review pages (src/review/; README.md, "審核頁") need an Access
-        // application of their own, which the maintainer makes in the dashboard, and its AUD is written
-        // here then, as "REVIEW": { "team_domain", "aud", "notify_to" } (src/setting.ts). Until then every
-        // path under /admin/ is 404 and no mail of new sign-ups is sent.
-        //
+        // The review pages (src/review/; README.md, "審核頁"), under /admin/ on the studio's domain, behind an
+        // Access application of their own. None of the values is a secret.
+        // - "team_domain": the Zero Trust team domain, the same as the back end's admin has.
+        // - "aud": the AUD of the review pages' own Access application, never the admin's: with one
+        //   for both, the back end could read the designers' emails with a JWT sent to the admin.
+        // - "notify_to": where the mails of new sign-ups and new works go, the maintainers' address.
+        "REVIEW": {
+          "team_domain": "https://steep-sea-44e4.cloudflareaccess.com",
+          "aud": "2dd0945ebf42802e09461972df3761b316d7c44f0c2b22520701007cb3bbc9a5",
+          "notify_to": "th33ts@gmail.com"
+        },
         // How many mails of a code are sent in a day (Taiwan's) at most (src/accounts.ts): to one email,
         // from one network, and by the whole studio. Plain digits, 0 to 100000. Starting values for
-        // the maintainer to set (README.md, "限流"); the whole studio's is under the 3,000 mails a
-        // month the account's plan includes.
+        // the maintainer to set (README.md, "限流"). The whole account sends 200 mails a day: the whole
+        // studio's number is what that leaves beside the other mails (README.md, "每天 200 封怎麼分";
+        // test/config.test.ts counts it).
         "CODES_PER_EMAIL_PER_DAY": "5",
         "CODES_PER_NETWORK_PER_DAY": "20",
-        "CODES_PER_DAY": "100"
+        "CODES_PER_DAY": "50"
       }
     }
   }

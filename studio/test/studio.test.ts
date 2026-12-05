@@ -119,7 +119,7 @@ describe("the routes", () => {
   });
 
   test("a path that is not a route is 404, and so is a route by another method", async () => {
-    for (const path of ["/nothing", "/login/", "/login/code", "/logout", "/admin/", "/api/v1/config", "/__nothing"]) assert.equal((await get(path)).status, 404, path);
+    for (const path of ["/nothing", "/login/", "/login/code", "/logout", "/api/v1/config", "/__nothing"]) assert.equal((await get(path)).status, 404, path);
     // What is in a work's place in a path is an ID of one, or no route.
     for (const path of ["/works", "/works/", "/works/1", `/works/${"A".repeat(32)}`, `/works/${"0".repeat(32)}/whole.png`, `/works/${"0".repeat(32)}/shortxpng`, `/works/${"0".repeat(32)}/`]) assert.equal((await get(path)).status, 404, path);
     assert.equal((await post("/", {})).status, 404);
