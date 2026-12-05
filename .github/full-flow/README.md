@@ -5,15 +5,15 @@
 兩個 app 的完整過卡流程是這兩套測試，都由 `web/test/app-backend.ts` 啟動本機的後端：
 
 - Android：`android/test/card-proof.ts`（[`android/README.md`「模擬器上過一次卡」](../../android/README.md#模擬器上過一次卡)）
-- iOS：`CardProofTests`（[`ios/README.md`「用假卡片過卡」](../../ios/README.md#用假卡片過卡)）
+- iOS：`CardProofTests`（[`ios/README.md`「用假卡片過卡」](../../ios/docs/build-and-test.md#用假卡片過卡)）
 
 它們需要模擬器、本機的後端和原生的 `bb`。合併之後，兩套都在 `main` 上跑：
 
-1. Android 的測試在 GitHub 上跑：`main` 每次合併之後，工作流程 [`android-flow`](../workflows/android-flow.yml) 跑一次（#911，[`../README.md`「Android 的完整過卡流程」](../README.md#android-的完整過卡流程911)）
+1. Android 的測試在 GitHub 上跑：`main` 每次合併之後，工作流程 [`android-flow`](../workflows/android-flow.yml) 跑一次（#911，[`../README.md`「Android 的完整過卡流程」](../docs/android-flow.md#android-的完整過卡流程911)）
 2. iOS 的測試在維護者的電腦上跑：電腦每小時執行一次 [`full-flow.ts`](full-flow.ts)，在最新的 `main` 上跑這一套，再讀同一個提交在 GitHub 上的 Android 結果
 3. 兩套測試都通過時，電腦把那個提交的 commit status `full-flow` 寫成 `success`；有一套失敗就寫成 `failure`。Android 沒有結果時不寫 `success`（下面「Android 的結果怎麼讀」）。只有維護者的電腦寫這個 status；`android-flow` 的權杖只能讀
 4. 失敗時，在這個程式庫開一張標籤是 `full-flow` 的 issue
-5. 上傳 app 的四個工作流程在建置之前檢查要上傳的提交：`full-flow` 不是 `success` 就停（[`../workflows/full-flow-commit.sh`](../workflows/full-flow-commit.sh)，[`../README.md`「上傳的提交要有 `full-flow`」](../README.md#上傳的提交要有-full-flow837)）
+5. 上傳 app 的四個工作流程在建置之前檢查要上傳的提交：`full-flow` 不是 `success` 就停（[`../workflows/full-flow-commit.sh`](../workflows/full-flow-commit.sh)，[`../README.md`「上傳的提交要有 `full-flow`」](../docs/full-flow.md#上傳的提交要有-full-flow837)）
 
 GitHub 上的 Android 測試不能用時，執行腳本時加上 `--local-android`，兩套測試都在維護者的電腦上跑（下面「退回全部在電腦上跑」）。
 
