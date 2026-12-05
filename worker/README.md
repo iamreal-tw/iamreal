@@ -2,7 +2,7 @@
 
 **這個目錄讓人檢查的事：規則有照做。** 這裡是 Cloudflare 上的後端（ADR-0023），一個 Worker 專案。紀錄規則、場合字串這些算法在 [`protocol/`](../protocol)，這裡只引用它，不引用這個程式庫的其他目錄。
 
-這份說明只放總覽和索引；其餘各節的內容在 [`docs/`](docs) 底下，一節一份檔案。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題、一行說明和連到那份檔案的連結；`test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案一一對應。
+這份說明只保留總覽、單獨執行的方式和索引；其餘各節的內容在 [`docs/`](docs) 底下，每一節各有一份檔案。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡附上連到那份檔案的連結；`test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
 
 ## 現在有什麼
 
@@ -63,7 +63,7 @@ pnpm typecheck   # 型別檢查
 
 ## app 網域
 
-說明 app 網域的請求如何分流，以及設定和部署前後的檢查。見 [`docs/app-domain.md`](docs/app-domain.md)。
+說明 app 網域的請求如何分流、`APP_DOMAIN` 的設定、部署前的檢查，以及部署後的確認。見 [`docs/app-domain.md`](docs/app-domain.md)。
 
 ## 三樣不是設定值的東西
 
@@ -79,7 +79,7 @@ pnpm typecheck   # 型別檢查
 
 ## 排程做什麼
 
-說明每小時的排程執行哪些工作，包括清冊鏡像，以及量測的結果。見 [`docs/schedule.md`](docs/schedule.md)。
+說明每小時的排程執行哪些工作（包括清冊鏡像），以及量測的結果。見 [`docs/schedule.md`](docs/schedule.md)。
 
 ## 測試的工具
 
@@ -99,11 +99,11 @@ pnpm typecheck   # 型別檢查
 
 ## 限流
 
-說明 Worker 裡依 IP 計算的上限、全站的總量上限，以及維護者的說明。見 [`docs/rate-limits.md`](docs/rate-limits.md)。
+說明 Worker 裡依 IP 計算的上限、全站的總量上限，以及在 Cloudflare 的儀表板上設定的限流規則和緊急時的挑戰頁。見 [`docs/rate-limits.md`](docs/rate-limits.md)。
 
 ## 連線紀錄
 
-說明後端替哪些請求記錄連線紀錄，以及查詢和刪除連線紀錄的做法。見 [`docs/connection-log.md`](docs/connection-log.md)。
+說明後端替哪些請求寫入連線紀錄，以及我們如何查詢連線紀錄、收到查詢或刪除的請求時如何處理。見 [`docs/connection-log.md`](docs/connection-log.md)。
 
 ## 使用統計
 
@@ -111,7 +111,7 @@ pnpm typecheck   # 型別檢查
 
 ## 使用統計的加總
 
-說明每小時的排程如何算出使用統計的加總，以及維護者查看數字的頁面。見 [`docs/count-totals.md`](docs/count-totals.md)。
+說明每小時的排程如何算出使用統計的加總，以及我們在自己的電腦上用指令產生、用來查看這些數字的頁面。見 [`docs/count-totals.md`](docs/count-totals.md)。
 
 ## 回饋
 
@@ -139,11 +139,11 @@ pnpm typecheck   # 型別檢查
 
 ## 部署之後不插卡的檢查
 
-說明 `test/site-check.ts` 對部署好的網站檢查哪些項目，不需要卡片。見 [`docs/site-check.md`](docs/site-check.md)。
+說明 `test/site-check.ts` 不需要卡片，就能對部署好的網站檢查哪些項目。見 [`docs/site-check.md`](docs/site-check.md)。
 
 ## 上線前的量測
 
-記錄上線前量測的數字和量測的方式。見 [`docs/pre-launch-measurements.md`](docs/pre-launch-measurements.md)。
+記錄上線前要量測的數字、已量到的結果和量測的方式。見 [`docs/pre-launch-measurements.md`](docs/pre-launch-measurements.md)。
 
 ## 管理後台
 
@@ -151,7 +151,7 @@ pnpm typecheck   # 型別檢查
 
 ## 維護者在 Cloudflare 和 GitHub 上設的
 
-列出維護者在 Cloudflare 和 GitHub 的儀表板上手動設定的項目。見 [`docs/maintainer-setup.md`](docs/maintainer-setup.md)。
+列出我們在 Cloudflare 和 GitHub 的儀表板上手動設定的項目。見 [`docs/maintainer-setup.md`](docs/maintainer-setup.md)。
 
 ## 套件
 
