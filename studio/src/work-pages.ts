@@ -216,7 +216,7 @@ function statePart(setting: StudioSetting, work: Work): Html {
   const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
   if (work.listed !== null) {
     const addresses = addressesOf(setting, work.listed.picture);
-    return html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架，持卡人可以選用這張卡面。上架之後，不能修改或刪除。</p>
+    return html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>
 <p>可以分享的連結：</p>
 <ul class="links">
 <li>島民證明的網站：${link(addresses.site)}</li>

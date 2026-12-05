@@ -7,6 +7,8 @@ import type { Ink, ListRefusal } from "./face-list.ts";
 
 /** A work a maintainer approved on the studio's review pages, as the studio asks for it to be listed. */
 export interface StudioWork {
+  /** The studio's own ID of the work, 32 hexadecimal digits made at random: asked again with the same one, the back end gives the face it listed. Kept by the back end, and in nothing public. */
+  readonly id: string;
   /** The face's code, if the maintainer gave one; null for one the server makes. */
   readonly code: string | null;
   readonly name: string;
@@ -26,19 +28,19 @@ export interface StudioWork {
 
 /**
  * Why a work is not listed, and nothing was: what `ListRefusal` says, or
- * `unlisted`: the same face of the same designer was listed before and is
+ * `unlisted`: the face of this work was listed before and is
  * unlisted now, which only the admin lists again. Not in it: `not_written`.
  */
 export type StudioRefusal = Exclude<ListRefusal, "not_written"> | "unlisted";
 
 /**
  * What asking came to. Listed: the face's code, its series' code and where
- * its picture is in the public data (`faceKey`); the same for a work that was listed already
- * (`Faces.addOnce`). `not_written`: the bucket did not take what had to be
+ * its picture is in the public data (`faceKey`), and when it was listed, as the public file
+ * writes it; the same for a work that was listed already (`Faces.addWork`). `not_written`: the bucket did not take what had to be
  * written, and the same is to be asked again. Asking again is always safe.
  */
 export type StudioListing =
-  | { readonly came: "listed"; readonly code: string; readonly series: string | null; readonly picture: string }
+  | { readonly came: "listed"; readonly code: string; readonly series: string | null; readonly picture: string; readonly at: string }
   | { readonly came: "refused"; readonly why: StudioRefusal; readonly contrasts?: readonly BlockContrast[] }
   | { readonly came: "not_written" };
 

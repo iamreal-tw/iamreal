@@ -18,7 +18,7 @@ import { listStudioWork } from "./faces.ts";
 import type { AskedByStudio, StudioListing, StudioWork } from "./studio-listing.ts";
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
-  /** Lists a work a maintainer approved. Asked again with the same, it gives the face that is there. */
+  /** Lists a work a maintainer approved. Asked again for the same one, it gives the face that is there. */
   list(work: StudioWork): Promise<StudioListing> {
     return listStudioWork(this.env, work);
   }

@@ -64,8 +64,8 @@ export interface TestStudio {
   mails(): Promise<Mail[]>;
   /** From now on every mail fails (true), or is taken (false). */
   failMail(fails: boolean): Promise<void>;
-  /** From now on the back end's stand-in gives this answer to whatever it is asked, or throws; with null, lists what it is asked to; with `real`, the back end itself is asked (`startWithBackEnd`). */
-  setBackEnd(does: StudioListing | "throws" | "real" | null): Promise<void>;
+  /** From now on the back end's stand-in gives this answer to whatever it is asked, or throws; with `waits`, gives none to what it is asked from now on until the test says `{release}` with one, whatever it says in between; with null, lists what it is asked to; with `real`, the back end itself is asked (`startWithBackEnd`). */
+  setBackEnd(does: StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null): Promise<void>;
   /** The works the stand-in was asked to list since this was last asked, each with its picture's SHA-256 in the picture's place. */
   askedOfBackEnd(): Promise<Record<string, unknown>[]>;
   /** From now on the Access team domain's certs are `certs`: the keys the review pages trust (src/review/access.ts). */

@@ -242,7 +242,7 @@ test("the review pages of works are the copy file's, with one and with none, and
 test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
   assert.deepEqual(Object.values(REVIEW_PROBLEMS), block(COPY, REVIEW, 13));
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
-    const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") ? 12 : 11).filter((l) => l !== "");
+    const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 12 : 11).filter((l) => l !== "");
     assert.equal(textOf(reviewProblemPage(SETTING.host, problem, "/admin/")), reviewBar() + (problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
   }
 });

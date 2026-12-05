@@ -13,23 +13,28 @@
 //   page says what did not pass;
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
-import { now } from "#target";
 import type { AskedByStudio, StudioListing, StudioRefusal } from "../../worker/src/studio-listing.ts";
 import { accountsOf } from "./accounts.ts";
 import { sendMail } from "./mail.ts";
 import type { StudioSetting } from "./setting.ts";
 
-/** What came of it: `gone`, the work was not approved any more; `not_mailed`, listed, but the mail did not go. */
-export type Came = { readonly came: "listed" | "not_mailed" | "not_answered" | "gone" } | { readonly came: "refused"; readonly why: StudioRefusal };
+/**
+ * What came of it. `not_mailed`: listed, but the mail did not go.
+ * `already`: another press of the button listed it. `gone`: it was not approved any
+ * more, and is not listed. `not_kept`: listed, but the studio has the
+ * work no more, since its account was disabled while the back end was asked.
+ */
+export type Came = { readonly came: "listed" | "already" | "not_mailed" | "not_answered" | "gone" | "not_kept" } | { readonly came: "refused"; readonly why: StudioRefusal };
 
 /** Asks the back end to list the approved work of this ID. */
 export async function listWork(env: Env, setting: StudioSetting, id: string): Promise<Came> {
   const accounts = accountsOf(env);
-  const work = await accounts.toList(id);
-  if (work === null) return { came: "gone" };
+  const otherwise = async (): Promise<Came> => ({ came: (await accounts.isListed(id)) ? "already" : "gone" });
+  const approved = await accounts.toList(id);
+  if (approved === null) return otherwise();
   let answer: StudioListing;
   try {
-    answer = await (env.BACK_END as unknown as AskedByStudio).list(work);
+    answer = await (env.BACK_END as unknown as AskedByStudio).list(approved.work);
   } catch (e) {
     console.error(JSON.stringify({ event: "work_not_listed", error: e instanceof Error ? e.name : "unknown" }));
     return { came: "not_answered" };
@@ -38,9 +43,10 @@ export async function listWork(env: Env, setting: StudioSetting, id: string): Pr
     console.error(JSON.stringify({ event: "work_not_listed", error: "not_written" }));
     return { came: "not_answered" };
   }
-  if (answer.came === "refused") return (await accounts.notListed(id)) ? { came: "refused", why: answer.why } : { came: "gone" };
-  const { code, series, picture } = answer;
-  const email = await accounts.wasListed(id, { code, series, picture }, now().getTime());
-  if (email === null) return { came: "gone" };
-  return { came: (await sendMail(env, setting, email, { kind: "listed", picture })) ? "listed" : "not_mailed" };
+  if (answer.came === "refused") return (await accounts.notListed(id, approved.revision)) ? { came: "refused", why: answer.why } : otherwise();
+  const { code, series, picture, at } = answer;
+  const kept = await accounts.wasListed(id, { code, series, picture }, Date.parse(at));
+  if (kept === null) return { came: "not_kept" };
+  if (kept === "listed") return { came: "already" };
+  return { came: (await sendMail(env, setting, kept.email, { kind: "listed", picture })) ? "listed" : "not_mailed" };
 }

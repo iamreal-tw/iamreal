@@ -14,7 +14,8 @@
 // - The stand-in for the binding to the back end, BACK_END
 //   (worker/src/for-studio.ts): it lists what it is asked to, under the code
 //   it is given or another, or, as the test chose (`PUT /__test/back-end`
-//   with JSON), gives that answer, throws (`"throws"`), or is not there and
+//   with JSON), gives that answer, throws (`"throws"`), gives none (`"waits"`) until
+//   the test says which (`{release}`), whatever else it chose since, or is not there and
 //   the back end itself is asked (`"real"`), when that runs alongside.
 //   `GET /__test/back-end` answers what the stand-in was asked since, a
 //   picture as its SHA-256.
@@ -51,16 +52,25 @@ const mail = {
 
 const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
+type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null;
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
-let backEndDoes: StudioListing | "throws" | "real" | null = null;
+let backEndDoes: BackEndDoes = null;
 const asked: unknown[] = [];
 const backEnd: AskedByStudio = {
   async list(work) {
     const sha256 = await hexOf(work.picture);
     asked.push({ ...work, picture: sha256 });
     if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
-    if (backEndDoes !== null && backEndDoes !== "real") return backEndDoes;
-    return { came: "listed", code: work.code ?? "d-standin0", series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png` };
+    if (backEndDoes === "waits") {
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 10));
+        // The choice is another request's to make, which the type checker does not see.
+        const does = backEndDoes as BackEndDoes;
+        if (does !== null && typeof does === "object" && "release" in does) return does.release;
+      }
+    }
+    if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
+    return { came: "listed", code: work.code ?? "d-standin0", series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at: `${now().toISOString().slice(0, 19)}Z` };
   },
 };
 

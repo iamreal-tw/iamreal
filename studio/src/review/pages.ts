@@ -28,6 +28,7 @@ export const REVIEW_PROBLEMS = {
   not_approved: "這件作品已經不在「已通過、還沒上架的作品」的清單裡。",
   not_answered: "作品已通過，但島民證明的伺服器沒有回應或寫入失敗，所以還沒有上架。請回到清單，在「已通過、還沒上架的作品」按「上架」再試一次。",
   list_not_mailed: "作品已經上架，但通知信沒有寄出。設計師登入後，可以在作品的頁面看到可以分享的連結。",
+  not_kept: "作品已經上架，但設計師的帳號在上架的同時停用了，所以設計師後台沒有這件作品的紀錄，也沒有寄信。要下架這張卡面，請到管理後台。",
 } as const;
 export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;
 
@@ -105,7 +106,7 @@ ${account(a)}
     host,
     "設計師",
     html`<p>${accounts.approved.length === 0 ? "現在沒有已核准的設計師。" : `已核准的設計師：${accounts.approved.length} 位。`}已停用的帳號：${accounts.disabled} 個。</p>
-<p class="note">停用之後，帳號的 Email、署名、連結、設計師編號和還沒上架的作品會刪除，只保留 Email 的雜湊和停用的時間：同一個 Email 無法登入，也無法再註冊。停用之後無法恢復。已經上架的卡面在公開的卡面清單中仍帶著這個設計師編號。</p>
+<p class="note">停用之後，帳號的 Email、署名、連結、設計師編號，以及設計師後台裡的所有作品會刪除，只保留 Email 的雜湊和停用的時間：同一個 Email 無法登入，也無法再註冊。停用之後無法恢復。已經上架的卡面在公開的卡面清單中仍帶著這個設計師編號。</p>
 ${items.length === 0 ? html`` : html`<ul class="accounts">
 ${items}
 </ul>`}`,
@@ -114,6 +115,6 @@ ${items}
 
 /** The page that says what was not changed, or what went wrong after it was, with the way back to `back`. */
 export function reviewProblemPage(host: string, problem: ReviewProblem, back: ReviewList): string {
-  return page(host, problem === "not_answered" ? "還沒有上架" : problem === "not_mailed" || problem === "list_not_mailed" || problem === "return_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
+  return page(host, problem === "not_answered" ? "還沒有上架" : problem === "not_mailed" || problem === "list_not_mailed" || problem === "not_kept" || problem === "return_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
 <p><a href="${back}">回到清單</a></p>`);
 }

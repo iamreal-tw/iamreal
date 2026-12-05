@@ -246,7 +246,7 @@ export class Faces extends DeployedFaces {
 
   /** Makes the table of faces what an object made before designers were written down (#919) has, then does what the object does to it when it starts. */
   testBeforeDesigners(): void {
-    for (const column of ["designer", "series"]) this.ctx.storage.sql.exec(`ALTER TABLE faces DROP COLUMN ${column}`);
+    for (const column of ["designer", "series", "work"]) this.ctx.storage.sql.exec(`ALTER TABLE faces DROP COLUMN ${column}`);
     this.addColumns();
   }
 

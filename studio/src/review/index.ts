@@ -101,8 +101,13 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
       return problem(setting, 502, "list_not_mailed", WORKS);
     case "not_answered":
       return problem(setting, 502, "not_answered", WORKS);
+    // By another press of the button: what was asked for is done.
+    case "already":
+      return typed !== undefined ? seeOther(WORKS) : problem(setting, 409, "not_approved", WORKS);
     case "gone":
       return problem(setting, 409, "not_approved", WORKS);
+    case "not_kept":
+      return problem(setting, 409, "not_kept", WORKS);
     case "refused": {
       const [found] = await accountsOf(env).inReview(work);
       return found === undefined ? problem(setting, 409, "changed", WORKS) : page(409, reviewWorkPage(setting.host, found, { refused: came.why }, typed));
@@ -156,9 +161,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (typed.political === null) return refused("political");
     if (code !== "" && !isFaceCode(code)) return refused("code");
     if (!(await accountsOf(env).approveWork(work, found.work.revision, { subjects: typed.subjects, political: typed.political === "yes", code: code === "" ? null : code }))) return problem(setting, 409, "changed", WORKS);
-    const came = await listWork(env, setting, work);
-    // Listed by another press of the button meanwhile: what was asked for is done.
-    return came.came === "gone" ? seeOther(WORKS) : listed({ env, setting, work }, came, typed);
+    return listed({ env, setting, work }, await listWork(env, setting, work), typed);
   }),
   "POST /admin/works/:work/list": async ({ env, setting, work }) => listed({ env, setting, work }, await listWork(env, setting, work)),
   "POST /admin/works/:work/return": ofWork(async ({ request, env, setting, work }, found) => {

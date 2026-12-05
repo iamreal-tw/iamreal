@@ -534,11 +534,11 @@ export class Accounts extends DurableObject<Env> {
 
   /**
    * An approved work as the back end is asked to list it (listing.ts), with its
-   * picture; null for any other. The same each time it is asked while the
+   * picture, and the revision it is at; null for any other. The same each time it is asked while the
    * work is approved: nothing of it can be changed then. A series goes by the
    * code the back end gave it, or by its name while it has none.
    */
-  async toList(id: string): Promise<StudioWork | null> {
+  async toList(id: string): Promise<{ readonly revision: number; readonly work: StudioWork } | null> {
     const row = this.ctx.storage.sql
       .exec<WorkRow & { designer: string; credit: string; political: number; code: string | null; series_code: string | null }>(
         `SELECT ${WORK_COLUMNS}, w.designer AS designer, w.political AS political, w.code AS code, s.code AS series_code, a.name AS credit FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.id = ? AND w.state = 'approved'`,
@@ -546,26 +546,37 @@ export class Accounts extends DurableObject<Env> {
       )
       .toArray()[0];
     if (row === undefined) return null;
-    const { name, ink, shade, subjects, series } = workOfRow(row);
-    return { code: row.code, name, credit: row.credit, ink, shade, political: row.political === 1, designer: row.designer, series: series === null ? null : row.series_code === null ? { name: series.name } : { code: row.series_code }, categories: subjects, picture: this.#picture(id, "whole") };
+    const { name, ink, shade, subjects, series, revision } = workOfRow(row);
+    return { revision, work: { id, code: row.code, name, credit: row.credit, ink, shade, political: row.political === 1, designer: row.designer, series: series === null ? null : row.series_code === null ? { name: series.name } : { code: row.series_code }, categories: subjects, picture: this.#picture(id, "whole") } };
   }
 
-  /** The back end listed an approved work: its code, its series' and where its picture is are kept, and the whole picture, which is public now, is deleted. The email of its designer, who is to be told; null for a work that was not approved any more, by another press of the button above all. */
-  async wasListed(id: string, face: { readonly code: string; readonly series: string | null; readonly picture: string }, time: number): Promise<string | null> {
+  /**
+   * The back end listed a work: its code, its series' and where its picture is are kept, and the whole picture, which is
+   * public now, is deleted. The email of its designer, who is to be told; `listed` for one that was by another press of
+   * the button; null for one that is not here any more. Taken for a work that is back in review too: a press that
+   * was refused may have come between, and what is listed is.
+   */
+  async wasListed(id: string, face: { readonly code: string; readonly series: string | null; readonly picture: string }, time: number): Promise<{ readonly email: string } | "listed" | null> {
     return this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
-      const row = sql.exec<{ email: string }>("SELECT a.email AS email FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ? AND w.state = 'approved'", id).toArray()[0];
+      const row = sql.exec<{ email: string; state: WorkState }>("SELECT a.email AS email, w.state AS state FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ?", id).toArray()[0];
       if (row === undefined) return null;
-      sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
+      if (row.state === "listed") return "listed";
+      sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, reason = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
       if (face.series !== null) sql.exec("UPDATE series SET code = ? WHERE id = (SELECT series FROM works WHERE id = ?)", face.series, id);
       sql.exec("DELETE FROM pictures WHERE work = ? AND kind = 'whole'", id);
-      return row.email;
+      return { email: row.email };
     });
   }
 
-  /** The back end refused an approved work: it is in review again, and what the maintainer said of it, the subjects apart, is for them to say again. Whether it did. */
-  async notListed(id: string): Promise<boolean> {
-    return this.ctx.storage.sql.exec("UPDATE works SET state = 'in_review', political = NULL, code = NULL, revision = revision + 1 WHERE id = ? AND state = 'approved'", id).rowsWritten > 0;
+  /** The back end refused the approved work as it was at `revision`: it is in review again, and what the maintainer said of it, the subjects apart, is for them to say again. Whether it did: not if another press of the button came to something first. */
+  async notListed(id: string, revision: number): Promise<boolean> {
+    return this.ctx.storage.sql.exec("UPDATE works SET state = 'in_review', political = NULL, code = NULL, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'approved'", id, revision).rowsWritten > 0;
+  }
+
+  /** Whether the work is listed. */
+  async isListed(id: string): Promise<boolean> {
+    return this.ctx.storage.sql.exec("SELECT 1 FROM works WHERE id = ? AND state = 'listed'", id).toArray().length > 0;
   }
 
   /** Returns the work in review the maintainer saw, with why. The email of its designer, who is to be told; null if it did not, as `approveWork`. */
