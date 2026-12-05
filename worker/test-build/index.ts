@@ -250,6 +250,12 @@ export class Faces extends DeployedFaces {
     this.addColumns();
   }
 
+  /** Seeds the value that an earlier Worker could have written to this row. */
+  testSetLegacyPoliticalFlag(code: string): void {
+    const changed = this.ctx.storage.sql.exec("UPDATE faces SET political = 1 WHERE code = ?", code).rowsWritten;
+    if (changed !== 1) throw new Error(`no face of code ${code}`);
+  }
+
   /** Makes or changes a category, its place and its faces at once; the admin does it a step at a time. */
   testSetCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting> {
     return this.set(() => {
@@ -984,6 +990,10 @@ export default {
     }
     if (route === "POST /__test/faces/before-designers") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
+      return new Response(null, { status: 204 });
+    }
+    if (route === "PUT /__test/faces/legacy-political") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testSetLegacyPoliticalFlag(await request.text());
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/series") {

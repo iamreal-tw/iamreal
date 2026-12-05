@@ -338,7 +338,7 @@ class FaceChoiceTest {
     }
 
     @Test
-    fun `a kept permit refused as expired before its moment (a political face, a slow clock) is not deleted, and this page goes by the update`() {
+    fun `a kept permit refused as expired before its moment is not deleted, and this page goes by the update`() {
         server.chooseFails = ServerException("permit_expired", 400, null)
         val c = fromHome()
         c.choose("black-bear", onPage = true)

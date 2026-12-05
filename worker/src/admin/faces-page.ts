@@ -48,7 +48,6 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     ink: "沒有選字的顏色。",
     shade: "沒有選加不加漸層。",
     licence: "沒有選授權。",
-    political: "沒有選是不是政治類。",
     designer: "沒有設計師編號，或格式不對。",
     series: "沒有這個系列，或它不是島民證明提供的系列。",
     categories: "至少要勾一個分類；勾的分類要是清單上有的。",
@@ -97,7 +96,7 @@ function faceItem(face: Face, now: FacesNow): Html {
 <p><strong>${face.name}</strong> <code>${face.code}</code> ${listed ? html`<span class="state">上架中</span>` : html`<span class="state state-new">已下架</span>`}${face.code === now.defaultFace ? html` <span class="state state-done">預設</span>` : html``}</p>
 <p>${categories.length === 0 ? "不屬於任何分類" : `分類：${categories.join("、")}`}</p>
 <p class="due">${designer}${inSeries === undefined ? html`` : html` · 系列「${inSeries.name}」`}</p>
-<p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shadeUnderWords(face) !== "none" ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]} · ${face.political ? "政治類" : "不是政治類"}</p>
+<p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shadeUnderWords(face) !== "none" ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]}</p>
 <p class="due">${taiwanTimeWithZone(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${taiwanTimeWithZone(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
 ${listed ? html`<p><a class="press" href="/admin/faces/${face.code}/unlist">下架</a></p>` : categories.length === 0 ? html`<p><a class="press" href="/admin/faces/${face.code}/relist">重新上架</a></p>` : html`<form class="delete" method="post" action="/admin/faces/${face.code}/relist"><p><button type="submit">重新上架</button></p></form>`}
 </div>
@@ -130,13 +129,12 @@ export interface FaceForm {
   readonly ink: string;
   readonly shade: string;
   readonly licence: string;
-  readonly political: string;
   readonly series: string;
   readonly categories: readonly string[];
 }
 
 /** The form as it opens: the standard shade and the licence of a face this project provides (#943). */
-const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: "standard", licence: "iamreal-only" satisfies Licence, political: "", series: "", categories: [] };
+const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: "standard", licence: "iamreal-only" satisfies Licence, series: "", categories: [] };
 
 // The official face form (design/copy/faces.md, 字後面的漸層).
 const SHADE_NAMES = { none: "不加", light: "淡", standard: "標準", deep: "深" } satisfies Record<Shade, string>;
@@ -151,7 +149,7 @@ const SHADE_NAMES = { none: "不加", light: "淡", standard: "標準", deep: "�
  */
 export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_FACE, problem: string | null = null): string {
   const shade = isShade(form.shade) ? form.shade : "standard";
-  const radio = (name: "ink" | "licence" | "political", value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required${form[name] === value ? html` checked` : html``}> ${label}</label>`;
+  const radio = (name: "ink" | "licence", value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required${form[name] === value ? html` checked` : html``}> ${label}</label>`;
   return layout(
     "上架一張卡面",
     frame,
@@ -181,7 +179,6 @@ ${categoryBoxes(now, OFFICIAL, form.categories)}
 <p>島民證明提供的新卡面選「${LICENCE_NAMES["iamreal-only"]}」；同一張圖已經以 Apache License 2.0 公開過的，選「${LICENCE_NAMES.repository}」。上架後不能改。</p>
 <div class="choices">${radio("licence", "iamreal-only", LICENCE_NAMES["iamreal-only"])}${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div>
 <p class="another">現在選的不是「${LICENCE_NAMES["iamreal-only"]}」。授權上架後不能改，送出前再看一次。</p></fieldset>
-<fieldset><legend>是不是政治類</legend><div class="choices">${radio("political", "no", "不是")}${radio("political", "yes", "是")}</div></fieldset>
 <label class="field"><span>圖檔：PNG，${FACE_WIDTH} × ${FACE_HEIGHT} 像素，最大 ${FACE_MOST_BYTES / 1024 / 1024} MB</span><input type="file" name="picture" accept="image/png" required></label>
 </section>
 <section class="panel">

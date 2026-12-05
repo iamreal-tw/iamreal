@@ -5,6 +5,7 @@
 | 測試要做的事 | 用法 |
 |---|---|
 | 送 HTTP 請求 | `worker.fetch("/路徑")`。`worker.fetch` 只重用閒置不到 1 秒的連線，避免用 workerd 已經關閉的連線送出請求（[#809](https://github.com/iamreal-tw/iamreal/issues/809)）。Worker 回應轉址到同一個 origin 時，`worker.fetch` 照 `fetch` 的規則跟隨轉址；轉址到別的 origin 時，`worker.fetch` 丟出錯誤。要收到轉址的 `3xx` 回應本身，兩種情況都要帶 `redirect: "manual"`。Worker 沒有接住例外時，`worker.fetch` 收到的是 `500` 的回應，不會丟出錯誤。也可以對 `worker.url` 用一般的 `fetch` |
+| 等另一個程式跑完再問 Worker | 測試可以用 `spawnSync` 等另一個程式（例如 `go run`），等的時候事件迴圈是停住的。`worker.runSchedule`、`worker.files`、`worker.putFile` 這些經由 miniflare 的 proxy 的呼叫，送出前先讓事件迴圈轉一圈，讓 miniflare 關掉閒置超過 1 秒的連線，避免用 workerd 已經關閉的連線送出請求（[#1088](https://github.com/iamreal-tw/iamreal/issues/1088)，`test/harness-held-loop.test.ts`） |
 | 觸發排程 | `worker.runSchedule()`，回傳 `outcome`（`ok` 或 `exception`） |
 | 讀 R2 的模擬裡寫出來的檔案 | `worker.files("crl/")`：檔名、內容、`Cache-Control`、寫入時間；清冊差異檔也在裡面（`crl/patches/`），只要原檔和索引時濾掉 |
 | 調時鐘 | `worker.setClock(new Date("…"))` |

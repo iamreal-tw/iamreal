@@ -339,7 +339,6 @@ try {
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
   await reviewer.goto(`${ORIGIN}/admin${work}`);
-  await reviewer.click('input[name="political"][value="no"]');
   // The back end (its stand-in: studio/test/listing.test.ts asks the real one) gives no answer the first time; the maintainer asks again from the list (#771).
   await studio.mails();
   await studio.setBackEnd("throws");

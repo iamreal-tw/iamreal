@@ -17,7 +17,6 @@ export interface StudioWork {
   readonly credit: string;
   readonly ink: Ink;
   readonly shade: Shade | boolean;
-  readonly political: boolean;
   /** The designer number of the account: never `official`. */
   readonly designer: string;
   /** Null for none; the code of one the back end made; or the name of one, which is made if its designer has none of that name. */

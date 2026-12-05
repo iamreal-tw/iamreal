@@ -24,7 +24,7 @@ const ALICE = "ds-7k2q9fm4";
 /** Each call is another work, unless it says which. */
 let works = 0;
 const idOf = (n: number): string => n.toString(16).padStart(32, "0");
-const work = (more: Partial<Record<keyof StudioWork, unknown>> = {}): Parameters<TestWorker["faces"]["listForStudio"]>[0] => ({ id: idOf(++works), code: null, name: "黑熊", credit: "Alice", ink: "light", shade: true, political: false, designer: ALICE, series: null, categories: ["animals"], picture: dark, ...more }) as never;
+const work = (more: Partial<Record<keyof StudioWork, unknown>> = {}): Parameters<TestWorker["faces"]["listForStudio"]>[0] => ({ id: idOf(++works), code: null, name: "黑熊", credit: "Alice", ink: "light", shade: true, designer: ALICE, series: null, categories: ["animals"], picture: dark, ...more }) as never;
 const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
 const state = async (): Promise<unknown> => [(await worker.files("faces/")).map((f) => f.key).sort(), await listFile(), await worker.faces.now()];
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
@@ -48,7 +48,6 @@ test("what is refused leaves nothing behind: no picture, no series, no line, no 
   for (const id of [undefined, "", "7", "g".repeat(32)]) await assert.rejects(why({ id, series: NEW }));
   assert.equal(await why({ name: "", series: NEW }), "name");
   assert.equal(await why({ credit: "", series: NEW }), "credit");
-  assert.equal(await why({ political: "no", series: NEW }), "political");
   assert.equal(await why({ series: { name: "" } }), "series");
   assert.equal(await why({ series: { name: "字".repeat(41) } }), "series");
   assert.equal(await why({ series: { code: "s-nonesuch" } }), "series");
@@ -73,7 +72,7 @@ test("a work is listed: the terms' licence and no link, whatever else was sent; 
   assert.equal(now.faces.length, 1);
   assert.equal(came.at, now.faces[0]!.listedAt);
   const { listedAt: _, ...face } = now.faces[0]!;
-  assert.deepEqual(face, { code: came.code, name: "黑熊", credit: "Alice", creditUrl: "", ink: "light", shade: "standard", licence: "face-terms", political: false, designer: ALICE, series: came.series, sha256: sha(dark), unlistedAt: null });
+  assert.deepEqual(face, { code: came.code, name: "黑熊", credit: "Alice", creditUrl: "", ink: "light", shade: "standard", licence: "face-terms", designer: ALICE, series: came.series, sha256: sha(dark), unlistedAt: null });
   assert.deepEqual(now.categories.find((c) => c.code === "animals")!.faces, [came.code]);
   assert.deepEqual(now.series, [{ code: came.series, designer: ALICE, name: "山裡的動物" }]);
   assert.deepEqual(facesOfLines(await listFile()), now.faces);
@@ -106,7 +105,7 @@ test("another work is another face, the picture, the name and everything else th
 });
 
 test("a code that only a line of the public file has is refused before anything is written", async () => {
-  const line = { time: "2026-12-02T00:00:00Z", action: "list", code: "in-the-file", name: "別的", credit: "Bob", credit_url: "", ink: "light", shade: true, sha256: "0".repeat(64), licence: "repository", political: false, designer: "official", series: null };
+  const line = { time: "2026-12-02T00:00:00Z", action: "list", code: "in-the-file", name: "別的", credit: "Bob", credit_url: "", ink: "light", shade: true, sha256: "0".repeat(64), licence: "repository", designer: "official", series: null };
   await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(line)}\n`, FACES_CACHE, FACES_TYPE);
   // A picture of another SHA-256, which nothing was stored of.
   const another = new Uint8Array(Buffer.concat([dark.subarray(0, 33), textChunk(), dark.subarray(33)]));
@@ -147,7 +146,7 @@ test("a write that fails is no refusal: asked again it is listed", async () => {
 });
 
 test("a line of this same work that is in the file although its face is not in the list is the one it is listed by: the file has no second code for it", async () => {
-  const line = { time: "2026-12-02T00:00:00Z", action: "list", code: "d-0rphan00", name: "黑面琵鷺", credit: "Alice", credit_url: "", ink: "light", shade: true, sha256: sha(dark), licence: "face-terms", political: false, designer: ALICE, series: null };
+  const line = { time: "2026-12-02T00:00:00Z", action: "list", code: "d-0rphan00", name: "黑面琵鷺", credit: "Alice", credit_url: "", ink: "light", shade: true, sha256: sha(dark), licence: "face-terms", designer: ALICE, series: null };
   await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(line)}\n`, FACES_CACHE, FACES_TYPE);
   const came = await worker.faces.listForStudio(work({ name: "黑面琵鷺" }));
   assert.ok(came.came === "listed" && came.code === "d-0rphan00", JSON.stringify(came));
