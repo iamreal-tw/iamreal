@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { experimental_readRawConfig } from "wrangler";
 import { bindingsIn, readBuild } from "../../worker/scripts/deploy-build-checks.ts";
-import { BINDINGS, MAIL_FROM, NOT_DEPLOYED, REVIEW_BINDING, RETRY_AFTER_SECONDS, backEndAdmins, checkBindings, checkDeployBuild, configurationProblems, configuredStudio } from "../scripts/deploy-build-checks.ts";
+import { BINDINGS, ENTRYPOINT, MAIL_FROM, NOT_DEPLOYED, REVIEW_BINDING, RETRY_AFTER_SECONDS, backEndAdmins, checkBindings, checkDeployBuild, configurationProblems, configuredStudio } from "../scripts/deploy-build-checks.ts";
 import { STUDIO_DIR, buildStudio } from "./build.ts";
 
 const BACK_END_CONFIG = join(STUDIO_DIR, "..", "worker", "wrangler.jsonc");
@@ -26,10 +26,9 @@ describe("the studio's configuration", () => {
     assert.deepEqual(configurationProblems(configuredStudio()), []);
   });
 
-  test("a binding to the proof log, to a bucket, to another Worker or to anything else is a problem", () => {
+  test("a binding to the proof log, to a bucket or to anything else is a problem", () => {
     const more: Record<string, unknown> = {
       r2_buckets: [{ binding: "DATA", bucket_name: "iamreal-test-data" }],
-      services: [{ binding: "BACK_END", service: "iamreal-test" }],
       kv_namespaces: [{ binding: "KV", id: "0" }],
       d1_databases: [{ binding: "DB", database_id: "0" }],
       secrets_store_secrets: [{ binding: "SECRET", store_id: "0", secret_name: "x" }],
@@ -40,6 +39,21 @@ describe("the studio's configuration", () => {
     for (const [key, value] of Object.entries(more)) assert.notDeepEqual(configurationProblems(changed((t) => (t[key] = value))), [], key);
     assert.notDeepEqual(configurationProblems(changed((t) => t.durable_objects.bindings.push({ name: "PROOF_LOG", class_name: "ProofLog", script_name: "iamreal-test" }))), []);
     assert.notDeepEqual(configurationProblems(changed((t) => (t.durable_objects.bindings[0].script_name = "iamreal-test"))), []);
+  });
+
+  test("the one thing of the back end that is bound is the entrypoint that lists a face, of the same environment's back end: the back end itself, another entrypoint, another Worker, a second binding or none is a problem", () => {
+    const one = { binding: "BACK_END", service: "iamreal-test", entrypoint: "ForStudio" };
+    assert.deepEqual((configuredStudio().env as any).test.services, [one]);
+    const services = (value: unknown): string[] => configurationProblems(changed((t) => (t.services = value)));
+    assert.deepEqual(services([one]), []);
+    assert.notDeepEqual(services([{ binding: "BACK_END", service: "iamreal-test" }]), [], "the whole back end");
+    for (const other of [{ entrypoint: "Faces" }, { entrypoint: "default" }, { service: "iamreal" }, { service: "iamreal-studio-test" }, { binding: "OTHER" }, { environment: "production" }, { remote: true }, { props: {} }]) assert.notDeepEqual(services([{ ...one, ...other }]), [], JSON.stringify(other));
+    assert.notDeepEqual(services([one, { ...one, binding: "OTHER" }]), []);
+    assert.notDeepEqual(services([]), []);
+    assert.notDeepEqual(configurationProblems(changed((t) => delete t.services)), []);
+    // That entrypoint is one the back end's Worker has, and the name of that Worker is the back end's of this environment.
+    assert.ok(readFileSync(join(STUDIO_DIR, "..", "worker", "src", "index.ts"), "utf8").includes(`\nexport { ${ENTRYPOINT} } from "./for-studio.ts";\n`));
+    assert.equal((experimental_readRawConfig({ config: BACK_END_CONFIG }).rawConfig.env as any).test.name, one.service);
   });
 
   test("the one schedule is the hourly one: none, or another, is a problem", () => {
@@ -98,6 +112,8 @@ describe("the studio's configuration", () => {
     assert.notDeepEqual(configurationProblems(changed((t) => (t.vars.STUDIO.host = "studio.iamreal.tw"))), [], "the test environment on the production studio's domain");
     assert.notDeepEqual(configurationProblems(changed((t) => (t.vars.STUDIO.host = "test.iamreal.tw"))), [], "on the site's domain");
     assert.notDeepEqual(configurationProblems(changed((t) => (t.vars.STUDIO.site = "iamreal.tw"))), []);
+    assert.notDeepEqual(configurationProblems(changed((t) => (t.vars.STUDIO.data = "data.iamreal.tw"))), [], "the production site's public data");
+    assert.notDeepEqual(configurationProblems(changed((t) => delete t.vars.STUDIO.data)), []);
     assert.notDeepEqual(configurationProblems(changed((t) => (t.workers_dev = true))), []);
     assert.notDeepEqual(configurationProblems(changed((t) => (t.preview_urls = true))), []);
     assert.notDeepEqual(configurationProblems(changed((t) => (t.name = "iamreal-test"))), []);
@@ -156,11 +172,12 @@ describe("the deploy build", () => {
     checkDeployBuild(dir, output);
   });
 
-  test("its bindings are the studio's own: none to the proof log, the public data or the connection log", () => {
+  test("its bindings are the studio's own: none to the proof log, the public data or the connection log, and of the back end the one entrypoint that lists a face", () => {
     const bindings = bindingsIn(output);
     assert.deepEqual(bindings, { ...BINDINGS, ...REVIEW_BINDING });
     for (const backEnds of ["PROOF_LOG", "DATA", "CONNECTION_LOG", "COUNTS", "STARTS", "CARD_PROOFS_SWITCH", "FEEDBACK_MAIL"]) assert.equal(bindings[backEnds], undefined, backEnds);
-    assert.deepEqual(Object.values(bindings).filter((kind) => /R2|Service|KV|D1|Queue/.test(kind)), []);
+    assert.deepEqual(Object.entries(bindings).filter(([, kind]) => /R2|Service|Worker|KV|D1|Queue/.test(kind)), [["BACK_END", "Worker"]]);
+    assert.match(output, new RegExp(`env\\.BACK_END \\(iamreal-test#${ENTRYPOINT}\\)`), "what wrangler bound it to");
   });
 
   test("an environment without the setting REVIEW has the same bindings but that one", () => {

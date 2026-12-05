@@ -119,7 +119,7 @@ const ofOpenWork = (answers: (asked: Asked, designer: Designer, work: Work) => P
 /** What a change of a work is answered that was not made, for what the work is now: submitted meanwhile, or gone. */
 const notChanged = ({ setting }: Asked, now: Work | null): Response => (now === null ? text(404, "not found\n") : page(statusOf("locked"), workPage(setting, now, "locked")));
 
-const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, missing: 409, changed: 409, studio_full: 503, uploads: 429, busy: 503 };
+const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, missing: 409, changed: 409, studio_full: 503, uploads: 429, busy: 503 };
 const statusOf = (problem: WorkProblem): number => WORK_STATUS[problem] ?? 400;
 
 const workAddress = (id: string): string => `/works/${id}`;
@@ -266,8 +266,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     if (form.get("confirm") !== "yes") return page(400, workPage(setting, work, "confirm"));
-    await accountsOf(env).deleteWork(token, work.id, now().getTime());
-    return seeOther("/");
+    if (await accountsOf(env).deleteWork(token, work.id, now().getTime())) return seeOther("/");
+    // Approved or listed, or deleted meanwhile from another window.
+    const is = await accountsOf(env).work(token, work.id, now().getTime());
+    return is === null ? seeOther("/") : page(statusOf("kept"), workPage(setting, is, "kept"));
   }),
   "GET /works/:work/submit": ofWork(async ({ env, setting }, { token }, work) => {
     if (!mayChange(work) || missingOf(work).length > 0) return seeOther(workAddress(work.id));

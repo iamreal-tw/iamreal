@@ -5,6 +5,7 @@
 // (pages.ts).
 import { FACE_HEIGHT, FACE_WIDTH, MAX_FACE_ID_LENGTH } from "../../../worker/src/face-list.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
+import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
 import { type InReview, REASON_MOST, type Subject } from "../work.ts";
 import { checked, previews, subjectBoxes } from "../work-pages.ts";
 import { minuteOf, page } from "./pages.ts";
@@ -18,6 +19,36 @@ export const REVIEW_WORK_PROBLEMS = {
 } as const;
 export type ReviewWorkProblem = keyof typeof REVIEW_WORK_PROBLEMS;
 
+/** What the back end refused of a work, where one sentence does for it (`refusedSays`): the part that did not pass its checks. What passed the studio's checks passes there, as they are the same code, so these are not expected. */
+const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "unlisted" | "categories">, string>> = {
+  code: "代號",
+  name: "名稱",
+  credit: "署名",
+  credit_url: "署名的連結",
+  ink: "字的顏色",
+  shade: "漸層",
+  licence: "授權",
+  political: "是不是政治類",
+  designer: "設計師編號",
+  series: "系列",
+  official_only: "分類",
+  too_large: "圖檔的大小",
+  not_png: "圖檔的格式",
+  size: "圖檔的尺寸",
+  format: "圖檔的格式",
+  transparent: "圖檔的透明度",
+  damaged: "圖檔的內容",
+  contrast: "卡上的字和記號是否清楚",
+};
+
+/** Why the back end did not list a work, as its page says it. */
+export function refusedSays(why: StudioRefusal): string {
+  if (why === "code_taken") return "沒有上架：這個代號已經有別的卡面使用，已下架的卡面也算。請換一個代號，或把代號留空。";
+  if (why === "unlisted") return "沒有上架：同一張卡面以前上架過，現在是下架的狀態。要重新上架，請到管理後台的「卡面」。";
+  if (why === "categories") return "沒有上架：勾選的分類中，有些還沒有建立。請先在管理後台建立，或改選其他分類。";
+  return `沒有上架：「${REFUSED_PARTS[why]}」沒有通過島民證明的伺服器的檢查。`;
+}
+
 /** What the forms of a work hold, to show again when something is wrong. */
 export interface ReviewTyped {
   readonly subjects: readonly Subject[];
@@ -29,8 +60,8 @@ export interface ReviewTyped {
 /** When a work in review was submitted, as the pages write it. */
 const submittedAt = ({ work }: InReview): string => minuteOf(work.submitted ?? 0);
 
-/** The works in review (`GET /admin/works`). */
-export function reviewWorksPage(host: string, works: readonly InReview[]): string {
+/** The works in review, and the approved ones the back end has not listed (`GET /admin/works`). */
+export function reviewWorksPage(host: string, works: readonly InReview[], approved: readonly InReview[] = []): string {
   return page(
     host,
     "待審的作品",
@@ -39,12 +70,25 @@ ${works.length === 0 ? html`` : html`<ul class="works">
 ${works.map((w) => html`<li><a href="/admin/works/${w.work.id}"><img src="/admin/works/${w.work.id}/thumbnail.png" alt="" width="180" height="114"><span>${w.work.name}</span></a>
 <p class="note">署名：${w.credit}</p>
 <p class="note">${submittedAt(w)} 送審</p></li>`)}
-</ul>`}`,
+</ul>`}
+${approved.length === 0 ? html`` : html`<section>
+<h2>已通過、還沒上架的作品</h2>
+<p>作品通過之後，如果島民證明的伺服器沒有回應或寫入失敗，會列在這裡。按「上架」會用通過時填的資料再試一次；同一件作品不會上架兩次。</p>
+<ul class="accounts">
+${approved.map((w) => html`<li>
+<h3>${w.work.name}</h3>
+<p>署名：${w.credit}</p>
+<form method="post" action="/admin/works/${w.work.id}/list">
+<button type="submit">上架</button>
+</form>
+</li>`)}
+</ul>
+</section>`}`,
   );
 }
 
 /** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
-export function reviewWorkPage(host: string, found: InReview, problem: ReviewWorkProblem | null = null, typed: ReviewTyped = { subjects: found.work.subjects, political: null, code: "", reason: "" }): string {
+export function reviewWorkPage(host: string, found: InReview, problem: ReviewWorkProblem | { readonly refused: StudioRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, political: null, code: "", reason: "" }): string {
   const { work } = found;
   const at = `/admin/works/${work.id}`;
   const political = (value: "yes" | "no", says: string): Html => html`<label class="check"><input type="radio" name="political" value="${value}" required${new Html(typed.political === value ? " checked" : "")}> ${says}</label>`;
@@ -52,7 +96,7 @@ export function reviewWorkPage(host: string, found: InReview, problem: ReviewWor
   return page(
     host,
     work.name,
-    html`${problem === null ? html`` : html`<p class="problem" role="alert">${REVIEW_WORK_PROBLEMS[problem]}</p>`}
+    html`${problem === null ? html`` : html`<p class="problem" role="alert">${typeof problem === "string" ? REVIEW_WORK_PROBLEMS[problem] : refusedSays(problem.refused)}</p>`}
 <dl>
 <dt>設計師</dt>
 <dd>${found.email}</dd>
@@ -91,6 +135,7 @@ ${political("yes", "是")}
 <input id="code" name="code" type="text" autocomplete="off" value="${typed.code}" aria-describedby="code-note">
 <p class="note" id="code-note">可以留空，上架時會自動產生。自己取的代號只能用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元。設計師後台不會向設計師顯示代號，但上架之後，代號會寫在公開的卡面清單裡。</p>
 <button type="submit">通過</button>
+<p class="note">通過之後，會立刻請島民證明的伺服器上架；上架成功時，設計師會收到一封信。上架之後不能修改；要下架，請到管理後台。</p>
 </form>
 </section>
 <section>

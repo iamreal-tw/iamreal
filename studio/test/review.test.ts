@@ -19,7 +19,7 @@ import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness
 import { workInReview } from "./work-forms.ts";
 
 /** Every route of the review pages, as `<method> <path>`: the table of src/review/routes.ts, written out again. */
-const ROUTES = ["GET /admin/", "GET /admin/designers", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/designers/disable", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/return"];
+const ROUTES = ["GET /admin/", "GET /admin/designers", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/designers/disable", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
 /** What each answers a maintainer, when what it is asked for is there. */
 const ANSWERED: Readonly<Record<string, number>> = Object.fromEntries(ROUTES.map((route) => [route, route.startsWith("POST") ? 303 : 200]));
 
@@ -122,19 +122,26 @@ const BODIES: Readonly<Record<string, string>> = {
   "POST /admin/designers/disable": form({ email: ALICE.email, confirm: "yes" }),
   // A work that was uploaded, saved and submitted is at its third revision.
   "POST /admin/works/:work/approve": form({ revision: "3", subject: "plants", political: "no", code: "" }),
+  "POST /admin/works/:work/list": "",
   "POST /admin/works/:work/return": form({ revision: "3", reason: "花太密。" }),
 };
 /** Puts a work of the designer whose session this is in review. */
 async function submit(token: string): Promise<void> {
   work = await workInReview(studio, picture, { "CF-Connecting-IP": IP, "Sec-Fetch-Site": "same-origin", Origin: ORIGIN, Cookie: `${COOKIE}=${token}` });
 }
-/** Makes ALICE's account one that `route` does what it does to: waiting; approved for the route that disables; with a work in review for the ones of works. */
+/** Makes ALICE's account one that `route` does what it does to: waiting; approved for the route that disables; with a work in review for the ones of works, or an approved one for the route that asks for it to be listed. */
 async function readyFor(route: string): Promise<void> {
   await studio.empty();
   await studio.mails();
   const token = await signUp();
   if (route === "POST /admin/designers/disable" || route.includes("/works")) assert.equal((await approve(ALICE.email)).status, 303);
   if (route.includes("/works")) await submit(token);
+  // The route that asks the back end again: of a work it did not answer for.
+  if (route === "POST /admin/works/:work/list") {
+    await studio.setBackEnd("throws");
+    assert.equal((await ask(`/admin/works/${work}/approve`, { method: "POST", body: BODIES["POST /admin/works/:work/approve"]! })).status, 502);
+    await studio.setBackEnd(null);
+  }
   await studio.mails();
 }
 

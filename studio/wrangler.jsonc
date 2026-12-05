@@ -4,7 +4,8 @@
 // this repository.
 //
 // What is NOT here is the point of the file: no binding to the proof log's object, to the public
-// data's bucket or to the connection log's bucket, and no service binding to the back end. The
+// data's bucket or to the connection log's bucket. The one service binding to the back end is to an
+// entrypoint of it that can do one thing, add a face to the list (BACK_END below). The
 // studio cannot read or write anything of a card proof. test/config.test.ts lists the bindings
 // there may be, and fails for any other; the check of a deploy build does the same on what
 // wrangler printed (scripts/deploy-build-checks.ts).
@@ -31,6 +32,11 @@
       "durable_objects": {
         "bindings": [{ "name": "ACCOUNTS", "class_name": "Accounts" }]
       },
+      // BACK_END: the one thing the studio may ask the back end (worker/src/for-studio.ts): list a face a
+      // maintainer approved (src/listing.ts). It is bound to that entrypoint by name, not to the Worker: nothing
+      // else of the back end can be asked through it, its pages and its API included. The test
+      // environment's studio asks the test site's back end (ADR-0028).
+      "services": [{ "binding": "BACK_END", "service": "iamreal-test", "entrypoint": "ForStudio" }],
       // MAIL: the mail of a code (src/mail.ts), through Cloudflare's Email Service. It has no
       // "destination_address": a code goes to whoever asked for one, so this binding can send to any
       // address, and it is the only one in the repository that can (the back end's sends to the
@@ -54,8 +60,10 @@
         //   Worker answers on it and on no other host.
         // - "site": the domain of the site this studio belongs to, where its pages link to the
         //   privacy statement. The studio asks it for nothing.
+        // - "data": the domain of that site's public data, where the picture of a listed face is. It
+        //   is written in the mail of a listed work and on its page; the studio asks it for nothing.
         // - "mail_from": the address the mails are sent from, the one the binding MAIL allows.
-        "STUDIO": { "host": "test-studio.iamreal.tw", "site": "test.iamreal.tw", "mail_from": "no-reply@studio.iamreal.tw" },
+        "STUDIO": { "host": "test-studio.iamreal.tw", "site": "test.iamreal.tw", "data": "test-data.iamreal.tw", "mail_from": "no-reply@studio.iamreal.tw" },
         // The review pages (src/review/; README.md, "審核頁"), under /admin/ on the studio's domain, behind an
         // Access application of their own. None of the values is a secret.
         // - "team_domain": the Zero Trust team domain, the same as the back end's admin has.

@@ -9,9 +9,9 @@ import { Html, html } from "../../worker/src/pages/html.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { Account } from "./account.ts";
 import { accountPart, page } from "./pages.ts";
-import type { StudioSetting } from "./setting.ts";
+import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
-import { type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, missingOf } from "./work.ts";
+import { type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
 
 const MEGABYTES = FACE_MOST_BYTES / 1024 / 1024;
 
@@ -38,6 +38,7 @@ export const WORK_PROBLEMS = {
   series: "你選的系列已經不存在，請重新選擇。",
   series_name: `請填寫新系列的名稱，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
+  kept: "這件作品已通過審核，不能刪除。",
 } as const satisfies Record<PngRefusal | UploadRefusal, string> & Record<string, string>;
 export type WorkProblem = keyof typeof WORK_PROBLEMS;
 
@@ -59,6 +60,9 @@ const pictureField = (id: string): Html => html`<label for="${id}">圖檔</label
 <input id="${id}" name="picture" type="file" accept="image/png" required aria-describedby="${id}-note">
 <p class="note" id="${id}-note">PNG，sRGB，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MEGABYTES} MB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
 
+/** A day as the pages write it: Taiwan's (UTC+8, no summer time). */
+const dayOf = (time: number): string => new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 /** What a work is called while it has no name. */
 const nameOf = (work: Work): string => (work.name === "" ? "還沒有名稱的作品" : work.name);
 
@@ -67,13 +71,19 @@ const stateOf = (work: Work): string => {
   if (work.state === "in_review") return "送審中";
   if (work.state === "returned") return "被退回，理由在作品的頁面上";
   if (work.state === "approved") return "已通過審核";
+  if (work.listed !== null) return `${dayOf(work.listed.at)} 上架`;
   return tooFaint(work.contrasts).length === 0 ? "草稿，字和記號都清楚" : "草稿，有字或記號不清楚";
 };
 
 /** The designer's own page (`/`) once the account is approved: the form that uploads a work, the works, the account (design/copy/studio.md, "核准之後"). */
 export function deskPage(setting: StudioSetting, account: Account, works: readonly Work[], problem: WorkProblem | null = null): string {
+  const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
   // An account with as many works as it may have gets no form, and the page says why.
-  const full = works.length >= WORKS_MOST;
+  const full = others.length >= WORKS_MOST;
+  const list = (these: readonly Work[]): Html => html`<ul class="works">
+${these.map((w) => html`<li><a href="/works/${w.id}"><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"><span>${nameOf(w)}</span></a>
+<p class="note">${stateOf(w)}</p></li>`)}
+</ul>`;
   return page(
     setting,
     "設計師後台",
@@ -89,13 +99,14 @@ ${pictureField("picture")}
 </section>
 <section>
 <h2>你的作品</h2>
-<p>還沒上架的作品：${works.length} 件，最多 ${WORKS_MOST} 件。</p>
-${works.length === 0 ? new Html("") : html`<ul class="works">
-${works.map((w) => html`<li><a href="/works/${w.id}"><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"><span>${nameOf(w)}</span></a>
-<p class="note">${stateOf(w)}</p></li>`)}
-</ul>`}
+<p>還沒上架的作品：${others.length} 件，最多 ${WORKS_MOST} 件。</p>
+${others.length === 0 ? new Html("") : list(others)}
 </section>
-<section>
+${listed.length === 0 ? new Html("") : html`<section>
+<h2>已上架的作品</h2>
+${list(listed)}
+</section>
+`}<section>
 <h2>帳號</h2>
 ${accountPart(account)}
 </section>`,
@@ -201,7 +212,17 @@ const submittedPart = (work: Work): Html => html`<dl>
 </dl>`;
 
 /** What the page of a work says of its state, above everything else of it; nothing of a draft. */
-function statePart(work: Work): Html {
+function statePart(setting: StudioSetting, work: Work): Html {
+  const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
+  if (work.listed !== null) {
+    const addresses = addressesOf(setting, work.listed.picture);
+    return html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>
+<p>可以分享的連結：</p>
+<ul class="links">
+<li>島民證明的網站：${link(addresses.site)}</li>
+<li>這張卡面的圖檔：${link(addresses.picture)}</li>
+</ul>`;
+  }
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要撤回，請刪除這件作品。</p>`;
   if (work.state === "approved") return html`<p>這件作品已通過審核，等待上架。</p>`;
   if (work.state === "returned") return html`<div class="problem" role="status">
@@ -218,11 +239,11 @@ export function workPage(setting: StudioSetting, work: Work, problem: WorkProble
     setting,
     nameOf(work),
     html`${problemOf(setting, problem)}
-${statePart(work)}
+${statePart(setting, work)}
 ${checked(work)}
 ${previews(work, `/works/${work.id}`)}
 ${mayChange(work) ? changePart(work, typed) : submittedPart(work)}
-<section>
+${mayDelete(work) ? html`<section>
 <h2>刪除</h2>
 <p>刪除之後無法恢復。</p>
 <form method="post" action="/works/${work.id}/delete">
@@ -230,7 +251,7 @@ ${mayChange(work) ? changePart(work, typed) : submittedPart(work)}
 <button type="submit" class="quiet">刪除</button>
 </form>
 </section>
-<p><a href="/">回到設計師後台</a></p>`,
+` : new Html("")}<p><a href="/">回到設計師後台</a></p>`,
   );
 }
 
@@ -269,7 +290,7 @@ ${TERMS.map((p) => html`<p>${p}</p>`)}
 <input type="hidden" name="terms" value="${TERMS_SHA256}">
 <label class="check"><input type="checkbox" name="agree" value="yes" required> 我讀過並同意投稿的條款。</label>
 <button type="submit">送審</button>
-<p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；被退回時，會寄信通知你。</p>
+<p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；作品上架或被退回時，會寄信通知你。</p>
 </form>
 <p><a href="/works/${work.id}">回到這件作品</a></p>`,
   );

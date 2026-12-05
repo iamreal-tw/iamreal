@@ -90,7 +90,7 @@ PR 的說明照 `/pr` 的格式，「Evidence」列出下面每一項的結果�
 - `go test -count=1 -tags iamrealtest ./...`（要設 `IAMREAL_BB` 指到 `bb`）
 - 動到 `protocol/` 時：在 `protocol/` 跑 `pnpm typecheck`、`pnpm test`，再跑下面 `web/` 和 `worker/` 的那幾項（兩邊都引用它）
 - 動到 `web/` 時：在 `web/` 跑 `pnpm typecheck`、`pnpm test`、`pnpm test:e2e`、`pnpm test:ui`
-- 動到 `worker/` 或 `.github/workflows/` 時：在 `worker/` 跑 `pnpm typecheck`、`pnpm test`（工作流程的檢查在 `worker/test/workflows.test.ts`）；動到 `studio/` 引用的那六個檔（`worker/src/network.ts`、`worker/src/pages/html.ts`、`worker/src/access-jwt.ts`、`worker/src/generated-id.ts`、`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）時也跑下面 `studio/` 的那幾項
+- 動到 `worker/` 或 `.github/workflows/` 時：在 `worker/` 跑 `pnpm typecheck`、`pnpm test`（工作流程的檢查在 `worker/test/workflows.test.ts`）；動到 `studio/` 引用的那七個檔（`worker/src/network.ts`、`worker/src/pages/html.ts`、`worker/src/access-jwt.ts`、`worker/src/generated-id.ts`、`worker/src/studio-listing.ts`、`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）時也跑下面 `studio/` 的那幾項
 - 動到 `studio/` 時：在 `studio/` 跑 `pnpm typecheck`、`pnpm test`，在 `web/` 跑 `pnpm test:worker`（瀏覽器裡走一次註冊、登入和審核頁）
 - 動到 `device-core/` 或 `spec/vectors/` 時：在 `device-core/` 跑 `cargo fmt --check`、`cargo clippy --locked --release --all-targets -- -D warnings`、`cargo test --locked --release`（要設 `BB_LIB_DIR`，見 `device-core/README.md`）
 - 動到 `ios/`、`device-core/`、`design/copy/app.json` 或 `design/fonts/GenRyuMin2TW-B.otf` 時：在 `ios/` 跑 `./build-core.sh simulator`、`xcodebuild test`、`./check-app-test.sh`，和上傳用的 `./build-core.sh device`、`./archive.sh`、`./check-archive-test.sh`（要 Apple 晶片的 Mac，指令見 `ios/README.md`；和別的工作樹同時跑時，`-destination` 用 `id=` 指定自己的模擬器）

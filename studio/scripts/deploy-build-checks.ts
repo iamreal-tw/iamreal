@@ -6,16 +6,18 @@
 // What they hold:
 //
 // - The bindings are the studio's own and no other (`checkBindings`): the
-//   object of the accounts, the mail, the two per-IP limits and the
-//   settings (`REVIEW` among them once an environment has it). So nothing of the back end is bound: not the proof log's
+//   object of the accounts, the mail, the two per-IP limits, the
+//   settings (`REVIEW` among them once an environment has it) and the one entrypoint of the back end that
+//   adds a face (`BACK_END`). So nothing else of the back end is bound: not the proof log's
 //   object, not the public data's bucket, not the connection log's.
 // - The configuration (`checkConfiguration`): each environment's studio is
 //   on the domain written here and belongs to the site written here; its
 //   mail binding sends from the one address of the setting, on the subdomain
 //   onboarded for sending; the daily limits of codes are numbers; the one
 //   schedule is the hourly one; the review pages' Access application, if it
-//   is set, is not the back end's admin's; there is no build command, no
-//   route, no workers.dev address, no service binding and no secret store.
+//   is set, is not the back end's admin's; the one service binding is to the
+//   entrypoint `ForStudio` of the same environment's back end; there is no build command, no
+//   route, no workers.dev address and no secret store.
 // - The build holds nothing of the test build (`checkNothingOfTheTestBuild`)
 //   and no address but its own, the site's and this repository's, and asks no host for
 //   anything but the Access team domain for its keys (`checkAddresses`).
@@ -34,9 +36,12 @@ const STUDIO_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const WRANGLER_CONFIG = join(STUDIO_DIR, "wrangler.jsonc");
 const BACK_END_CONFIG = join(STUDIO_DIR, "..", "worker", "wrangler.jsonc");
 
-/** The studio of each environment there is: its domain, the site it belongs to, its Worker's name. An environment that is not here is not deployed. */
-export const STUDIOS: Readonly<Record<string, { readonly host: string; readonly site: string; readonly worker: string }>> = {
-  test: { host: "test-studio.iamreal.tw", site: "test.iamreal.tw", worker: "iamreal-studio-test" },
+/** The entrypoint of the back end the studio is bound to (worker/src/for-studio.ts), and no other, nor the back end itself. */
+export const ENTRYPOINT = "ForStudio";
+
+/** The studio of each environment there is: its domain, the site it belongs to, that site's public data and back end, its Worker's name. An environment that is not here is not deployed. */
+export const STUDIOS: Readonly<Record<string, { readonly host: string; readonly site: string; readonly data: string; readonly worker: string; readonly backEnd: string }>> = {
+  test: { host: "test-studio.iamreal.tw", site: "test.iamreal.tw", data: "test-data.iamreal.tw", worker: "iamreal-studio-test", backEnd: "iamreal-test" },
 };
 
 /** The one address the studio's mails are sent from, in every environment: on the subdomain onboarded for sending (README.md, "維護者在 Cloudflare 上設的"). */
@@ -45,6 +50,7 @@ export const MAIL_FROM = "no-reply@studio.iamreal.tw";
 /** The bindings of a deploy build, exactly: name and kind, as wrangler prints them. */
 export const BINDINGS: Readonly<Record<string, string>> = {
   ACCOUNTS: "Durable Object",
+  BACK_END: "Worker",
   MAIL: "Send Email",
   RATE_STUDIO: "Rate Limit",
   RATE_STUDIO_CODES: "Rate Limit",
@@ -75,7 +81,7 @@ export function backEndAdmins(): Record<string, { readonly team_domain?: unknown
 }
 
 /** The keys an environment's block may have, and the top level's. */
-const ENV_KEYS = ["durable_objects", "name", "preview_urls", "ratelimits", "send_email", "triggers", "vars", "workers_dev"];
+const ENV_KEYS = ["durable_objects", "name", "preview_urls", "ratelimits", "send_email", "services", "triggers", "vars", "workers_dev"];
 const TOP_KEYS = ["compatibility_date", "env", "main", "migrations", "send_metrics"];
 
 /** wrangler.jsonc as it is written, not as wrangler fills it in. */
@@ -122,11 +128,13 @@ export function configurationProblems(config: Readonly<Record<string, unknown>>,
     else {
       if (studio!.host !== want.host) p(`STUDIO.host is not ${want.host}`);
       if (studio!.site !== want.site) p(`STUDIO.site is not ${want.site}`);
+      if (studio!.data !== want.data) p(`STUDIO.data is not ${want.data}`);
       if (studio!.mail_from !== MAIL_FROM) p(`STUDIO.mail_from is not ${MAIL_FROM}`);
     }
     if (codeLimitsOf(vars) === null) p("a daily limit of codes is not plain digits, 0 to 100000");
     if (JSON.stringify(env.send_email) !== JSON.stringify([{ name: "MAIL", allowed_sender_addresses: [MAIL_FROM] }])) p(`send_email is not the one binding MAIL that sends from ${MAIL_FROM} only`);
     if (JSON.stringify(env.durable_objects) !== JSON.stringify({ bindings: [{ name: "ACCOUNTS", class_name: "Accounts" }] })) p("durable_objects is not the one binding ACCOUNTS of this Worker's own class");
+    if (JSON.stringify(env.services) !== JSON.stringify([{ binding: "BACK_END", service: want.backEnd, entrypoint: ENTRYPOINT }])) p(`services is not the one binding BACK_END to the entrypoint ${ENTRYPOINT} of ${want.backEnd}`);
     const limits = env.ratelimits;
     const names = Array.isArray(limits) ? limits.map((l) => (l as { name?: unknown }).name) : [];
     if (names.join() !== "RATE_STUDIO,RATE_STUDIO_CODES") p("ratelimits is not RATE_STUDIO and RATE_STUDIO_CODES");
@@ -151,8 +159,9 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 
 /**
  * The addresses written in the build, exactly: the studio's own, in the
- * mails, and the site's privacy statement, on the sign-up page, both made
- * from the setting (`checkConfiguration` holds its two domains); and this
+ * mails, the site's privacy statement, on the sign-up page, and the site and
+ * the picture of a listed work in its public data (src/setting.ts, `addressesOf`), all made
+ * from the setting (`checkConfiguration` holds its three domains); and this
  * repository's on GitHub, where the designer's page links to the template
  * (src/work-pages.ts, TEMPLATE) and, by itself, the address the site's pages
  * write (worker/src/pages/layout.ts, which comes with the drawing of the
@@ -160,7 +169,9 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * for anything.
  */
 export const ADDRESSES: readonly string[] = [
+  "https://${setting.data}/${picture}",
   "https://${setting.host}",
+  "https://${setting.site}/",
   "https://${setting.site}/privacy",
   "https://${setting.site}/privacy#designers",
   "https://github.com/iamreal-tw/iamreal",

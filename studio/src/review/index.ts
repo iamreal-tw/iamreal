@@ -29,6 +29,7 @@ import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
 import { isFaceCode } from "../../../worker/src/face-list.ts";
 import { emailOf, formOf, linesOf } from "../forms.ts";
 import { STUDIO_HEADERS } from "../headers.ts";
+import { type Came, listWork } from "../listing.ts";
 import { sendMail } from "../mail.ts";
 import { previewOf } from "../picture.ts";
 import { workOf } from "../routes.ts";
@@ -91,6 +92,29 @@ const pictureOf =
   };
 const preview = (account: string): ((asked: Asked) => Promise<Response>) => pictureOf("copy", (copy, work) => previewOf(copy, work, work.contrasts, account));
 
+/** What is answered when the back end was asked to list a work (../listing.ts). Refused, the work is in review again, and its page says why, with what was `typed`. */
+async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "work">, came: Came, typed?: ReviewTyped): Promise<Response> {
+  switch (came.came) {
+    case "listed":
+      return seeOther(WORKS);
+    case "not_mailed":
+      return problem(setting, 502, "list_not_mailed", WORKS);
+    case "not_answered":
+      return problem(setting, 502, "not_answered", WORKS);
+    // By another press of the button: what was asked for is done.
+    case "already":
+      return typed !== undefined ? seeOther(WORKS) : problem(setting, 409, "not_approved", WORKS);
+    case "gone":
+      return problem(setting, 409, "not_approved", WORKS);
+    case "not_kept":
+      return problem(setting, 409, "not_kept", WORKS);
+    case "refused": {
+      const [found] = await accountsOf(env).inReview(work);
+      return found === undefined ? problem(setting, 409, "changed", WORKS) : page(409, reviewWorkPage(setting.host, found, { refused: came.why }, typed));
+    }
+  }
+}
+
 /** What each route of REVIEW_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /admin/": async ({ env, setting }) => {
@@ -119,7 +143,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (!(await accountsOf(env).disable(sent.email, now().getTime()))) return problem(setting, 409, "not_listed", DESIGNERS);
     return seeOther(DESIGNERS);
   },
-  "GET /admin/works": async ({ env, setting }) => page(200, reviewWorksPage(setting.host, await accountsOf(env).inReview())),
+  "GET /admin/works": async ({ env, setting }) => page(200, reviewWorksPage(setting.host, await accountsOf(env).inReview(), await accountsOf(env).inReview(null, "approved"))),
   "GET /admin/works/:work": ofWork(async ({ setting }, found) => page(200, reviewWorkPage(setting.host, found))),
   "GET /admin/works/:work/picture.png": pictureOf("whole"),
   "GET /admin/works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
@@ -137,8 +161,9 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (typed.political === null) return refused("political");
     if (code !== "" && !isFaceCode(code)) return refused("code");
     if (!(await accountsOf(env).approveWork(work, found.work.revision, { subjects: typed.subjects, political: typed.political === "yes", code: code === "" ? null : code }))) return problem(setting, 409, "changed", WORKS);
-    return seeOther(WORKS);
+    return listed({ env, setting, work }, await listWork(env, setting, work), typed);
   }),
+  "POST /admin/works/:work/list": async ({ env, setting, work }) => listed({ env, setting, work }, await listWork(env, setting, work)),
   "POST /admin/works/:work/return": ofWork(async ({ request, env, setting, work }, found) => {
     const form = await formOf(request, RETURN_FORM_BYTES);
     if (form === null) return text(400, "bad request\n");
