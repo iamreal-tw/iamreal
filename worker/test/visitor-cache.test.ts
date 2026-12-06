@@ -5,6 +5,40 @@ import { minuteWithRoom, startWorker } from "./harness.ts";
 import { CARD_A, CLEARED_ON, cardStarting, pagesWorld, r } from "./pages.ts";
 import { START, freshProofLog, mustSubmit, publishG3, sub } from "./records.ts";
 
+test("cached HTML reapplies the visitor TTL and age after the cache rewrites headers", async (t) => {
+  // Load the Worker module without pulling Workers runtime types into the Node test project.
+  const { readVisitorCache } = (await import(new URL("../src/visitor-cache.ts", import.meta.url).href)) as {
+    readVisitorCache(cache: Pick<Cache, "match">, key: Request): Promise<Response | undefined>;
+  };
+  const startedAt = Date.parse("2026-11-20T00:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: startedAt + 6_050 });
+  const cache = {
+    async match() {
+      return new Response("proof page", { headers: {
+        "X-Visitor-Cache-Started-At": String(startedAt),
+        "Cache-Control": "public, max-age=14400, must-revalidate",
+        "Expires": "Fri, 20 Nov 2026 04:00:00 GMT",
+        "CDN-Cache-Control": "max-age=14400",
+        "Cloudflare-CDN-Cache-Control": "max-age=14400",
+        "Surrogate-Control": "max-age=14400",
+        "Age": "135",
+        "CF-Cache-Status": "HIT",
+        "X-Content-Type-Options": "nosniff",
+      } });
+    },
+  };
+  const hit = await readVisitorCache(cache, new Request("https://example.test/p/7K2Q9FM4XD"));
+  assert.ok(hit);
+  assert.deepEqual(Object.fromEntries(hit.headers), {
+    "age": "7",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "cf-cache-status": "HIT",
+    "content-type": "text/plain;charset=UTF-8",
+    "x-content-type-options": "nosniff",
+  });
+  assert.equal(await hit.text(), "proof page");
+});
+
 test("a burst of card page requests shares the warm cache without bypassing the Worker", async (t) => {
   const worker = await startWorker({ visitorCache: true });
   t.after(() => worker.close());

@@ -12,6 +12,21 @@ extension CardProofTests {
         return makeModel(keeping: true)
     }
 
+    private func assertPublicFace(
+        _ name: String, code: String, shortID: String, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let url = backend.origin.appendingPathComponent("p").appendingPathComponent(shortID)
+        // Each choice should already be visible on the public page, without a cached response.
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        let (page, response) = try await session.data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, file: file, line: line)
+        XCTAssertTrue(
+            String(decoding: page, as: UTF8.self).contains("卡面：<a href=\"/faces/\(code)\">\(name)</a>"),
+            "the card's face credit links to /faces/\(code)", file: file, line: line
+        )
+    }
+
     /// From the home screen, with no card at hand (#900, #902). The app started again, with the permit the phone kept:
     /// 換一張卡面, a face pressed, 換成這一張, and the server has it, of a request with the permit and the face alone; no
     /// card is tapped, no PIN typed. Three months on by the phone's clock, the permit is deleted and the page offers
@@ -46,8 +61,7 @@ extension CardProofTests {
         XCTAssertEqual(card.taps, taps, "no card was read")
         XCTAssertEqual(pagesAsked.dropFirst(asked).filter { $0 == "card-page" }.count, 0, "with a permit, the day's records are not asked for")
         let shortID = try XCTUnwrap(keptStore.proof?.shortID)
-        let (drawn, _) = try await URLSession(configuration: .ephemeral).data(from: backend.origin.appendingPathComponent("p").appendingPathComponent(shortID))
-        XCTAssertTrue(String(decoding: drawn, as: UTF8.self).contains("卡面：測試卡面甲"))
+        try await assertPublicFace("測試卡面甲", code: "test-dark", shortID: shortID)
 
         // The permit's moment come by the phone's clock: the permit is deleted, the page is the one without. The moment the
         // phone keeps is put in the past, not the clock three months on: the home screen would say how old the card proof
@@ -148,9 +162,7 @@ extension CardProofTests {
         guard case .kept = model.screen.home else { return XCTFail("not the home screen: \(model.screen.texts)") }
         XCTAssertEqual(keptStore.proof?.face?.code, "test-light", "let go")
         // The card's page has the face; the link shared has its image's version.
-        // Not the copy fetched after the first declaration: no cache.
-        let (page, _) = try await URLSession(configuration: .ephemeral).data(from: backend.origin.appendingPathComponent("p").appendingPathComponent(shortID))
-        XCTAssertTrue(String(decoding: page, as: UTF8.self).contains("卡面：測試卡面乙"))
+        try await assertPublicFace("測試卡面乙", code: "test-light", shortID: shortID)
         try await press("用其他 app 分享", in: model)
         XCTAssertEqual(shared.last?.hasSuffix("?v=\(try XCTUnwrap(keptStore.proof?.cardImageVersion))"), true)
 

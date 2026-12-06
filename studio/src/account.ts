@@ -6,6 +6,8 @@
 export interface Account {
   readonly email: string;
   readonly threads: string | null;
+  readonly pendingThreads?: string;
+  readonly threadsRevision?: number;
 }
 
 export interface Signup {
