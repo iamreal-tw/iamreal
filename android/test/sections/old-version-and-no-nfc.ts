@@ -4,9 +4,9 @@ import { nfc, today, tomorrow } from "../tools/backend.ts";
 import { say } from "../tools/copy.ts";
 import { backHome } from "../tools/hang.ts";
 import { awayAndBack, emulatorNow, onTop } from "../tools/phone.ts";
-import { APP, DEVICE_PORT, SITE, check, emulator } from "../tools/run.ts";
+import { APP, DEVICE_PORT, SITE, check, emulator, waitUntil } from "../tools/run.ts";
 import { find, press, shot, shows, textsOf, visible, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
-import { countsSent, pinsHanded, server, waitingTaps } from "../tools/server.ts";
+import { asked, countsSent, holdAnswer, pinsHanded, server, waitingTaps } from "../tools/server.ts";
 import { CARD_STEP, HOME_GET, HOME_TITLE, HOME_UPDATE, accountToSign, anyStep, atHome, atSign, firstTap, getToSign, homeTop, pressSign, signButton, startFromHome, typePin } from "../tools/steps.ts";
 
 /** Android's store, as the copy's {store} (design/copy/card-proof.md). */
@@ -41,15 +41,34 @@ export async function oldVersionAndNoNfc(): Promise<void> {
   press(update);
   await sleep(2_000);
   check(onTop().includes(STORE_PAGE), "the home screen, before the start date: the button opens the app's page of Google Play outside the app");
-  await backHome();
-
   // The start date comes with the home screen on the screen: the start stops before a PIN is asked for, and the home screen is replaced.
+  // Make the two requests overlap: the foreground refresh shows the update gate while the start's own answer is still held.
+  const config = "GET /api/v1/config";
+  const startConfig = "GET /api/v1/config?start";
+  const configBefore = asked.get(config) ?? 0;
+  const startBefore = asked.get(startConfig) ?? 0;
+  const countsBefore = countsSent.length;
   const before = emulatorNow();
   const started = Date.now();
-  emulator.shell(`date @${Math.floor(Date.parse(`${tomorrow}T00:00:30+08:00`) / 1000)}`);
-  startFromHome();
-  await waitText(say("app_before.too_old_title"), "the screen in place of the home screen, from the start", 20_000);
-  emulator.shell(`date @${before + Math.round((Date.now() - started) / 1000)}`);
+  const releaseConfig = holdAnswer(config);
+  const releaseStart = holdAnswer(startConfig);
+  try {
+    await backHome();
+    if (!await waitUntil(() => (asked.get(config) ?? 0) > configBefore)) throw new Error("the foreground config was not requested");
+    emulator.shell(`date @${Math.floor(Date.parse(`${tomorrow}T00:00:30+08:00`) / 1000)}`);
+    startFromHome();
+    if (!await waitUntil(() => (asked.get(startConfig) ?? 0) > startBefore)) throw new Error("the card proof's start config was not requested");
+    releaseConfig();
+    await waitText(say("app_before.too_old_title"), "the screen in place of the home screen, from the foreground config", 20_000);
+    releaseStart();
+    // The update gate alone does not mean that the start has checked the date.
+    const refusedStart = () => countsSent.slice(countsBefore).some((count) => count.event === "stop" && count.reason === "app_too_old");
+    if (!await waitUntil(refusedStart, 20_000)) throw new Error("the marked start did not stop for the minimum app version");
+  } finally {
+    releaseConfig();
+    releaseStart();
+    emulator.shell(`date @${before + Math.round((Date.now() - started) / 1000)}`);
+  }
   await awayAndBack();
   await waitText(soon, "the home screen again, the clock back before the start date", 20_000);
 
