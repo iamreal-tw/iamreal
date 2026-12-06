@@ -7,10 +7,11 @@ import { island } from "../tools/island.ts";
 import { KEPT_IMAGE, KEPT_NAMES, KEPT_PREFS, REMINDER_FILE, cardRequests, keptFiles } from "../tools/kept.ts";
 import { onTop } from "../tools/phone.ts";
 import { APP, DEVICE_PORT, NAME, SITE, check, emulator, waitUntil } from "../tools/run.ts";
-import { find, press, shot, shows, textsOf, visible, waitText, wholeScreen } from "../tools/screen.ts";
+import { find, press, shot, shows, textsOf, toTop, visible, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
 import { designShot } from "../tools/screenshots.ts";
-import { answered, server, sentAt } from "../tools/server.ts";
+import { answered, failNext, ownerDisplayBodies, server, sentAt } from "../tools/server.ts";
 import { HOME_GET, HOME_TITLE, HOME_UPDATE, THREADS, anyStep, atHome, homeSaysDone } from "../tools/steps.ts";
+import { pull } from "./pull-down.ts";
 
 /**
  * The home screen once a card proof was done on this phone (design/copy/app.md, "有島民證明時"): the card it keeps, its page
@@ -121,4 +122,45 @@ export async function homeAndPage(): Promise<void> {
   // The sentence names the account the card declares on Threads, as the card writes it.
   const text = `${say("done.share_text", { ordinal, platform: THREADS, account })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
   await homeWithProof({ shortId, account, shared: text, port: server.port });
+  await displayNotices();
+}
+
+async function displayNotices(): Promise<void> {
+  const failure = { status: 503, code: "busy", requestId: "5d0b7e3a9c2f4e61" };
+  const saved = emulator.shell(`cat ${KEPT_PREFS}`);
+  const owner = say("display_stop.owner_hidden");
+  server.cardDisplayBlocked = true;
+  try {
+    failNext.set("POST /api/v1/card-page", failure);
+    pull();
+    await waitText(say("display_stop.after_unavailable"), "the retained proof's display status was unavailable", 20_000);
+    emulator.tap(await waitNode((n) => n.id === "kept-display-retry", "retry display status"));
+    await waitText(owner, "the owner has stopped display of the retained proof", 20_000);
+    await waitText(say("display_stop.replacement_card"), "the shared replacement-card instructions");
+    shot("owner-display-stopped");
+    check(!wholeScreen().includes(app("home.share")), "the hidden proof is not offered for sharing");
+    check(emulator.shell(`cat ${KEPT_PREFS}`) === saved, "a display stop leaves the proof and permit in storage unchanged");
+
+    const previously = ownerDisplayBodies.length;
+    failNext.set("POST /api/v1/account-display", failure);
+    server.ownerDisplayBlocked = true;
+    press(HOME_UPDATE);
+    await waitText(say("display_stop.before_unavailable"), "the account lookup failed at the signing screen", 20_000);
+    check(find((n) => n.id === "sign", "the signing button remains available").enabled, "a lookup failure does not block signing");
+    toTop();
+    emulator.tap(await waitNode((n) => n.id === "before-display-retry", "retry the public account lookup"));
+    await waitText(say("display_stop.before_hidden"), "the shared notice before signing", 20_000);
+    await waitText(say("display_stop.replacement_card"), "the replacement-card instructions before signing");
+    check(JSON.stringify(ownerDisplayBodies.slice(previously)) === '[{"account":"alice"}]', "the retry sends only the account");
+    shot("owner-display-before-signing");
+    press(say("common.cancel"));
+    await atHome("the card remains after cancelling", 20_000);
+  } finally {
+    server.cardDisplayBlocked = false;
+    server.ownerDisplayBlocked = false;
+  }
+  toTop();
+  pull();
+  await waitText(app("home.share"), "an unset account has the usual home screen again", 20_000);
+  check(!wholeScreen().includes(owner), "removing the setting clears the display notice");
 }

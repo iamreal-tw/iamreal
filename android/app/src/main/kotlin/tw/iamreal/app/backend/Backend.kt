@@ -93,6 +93,14 @@ class Backend(private val site: String, private val data: String) : FaceServer {
     override fun cardPage(shortId: String): ByteArray =
         request("POST", "$site/api/v1/card-page", JSONObject().put("short_id", shortId).toString().toByteArray(), API_TIMEOUT_MS, MAX_ANSWER)
 
+    /** The public display setting for this username. The request contains only the account. */
+    fun accountDisplay(account: String): OwnerDisplay = try {
+        val body = JSONObject().put("account", account).toString().toByteArray()
+        OwnerDisplay.read(request("POST", "$site/api/v1/account-display", body, 3_000, MAX_ANSWER))
+    } catch (_: ServerException) {
+        OwnerDisplay.Unavailable
+    }
+
     /** `POST /api/v1/card-image`: the image of the link preview of the card of [shortId] and [ordinal], a PNG; the two in the body. */
     override fun cardImage(shortId: String, ordinal: Long): ByteArray =
         request("POST", "$site/api/v1/card-image", JSONObject().put("short_id", shortId).put("ordinal", ordinal).toString().toByteArray(), API_TIMEOUT_MS, MAX_IMAGE)

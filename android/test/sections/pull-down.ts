@@ -7,7 +7,7 @@ import { asked, failNext } from "../tools/server.ts";
 import { HOME_GET, atHome } from "../tools/steps.ts";
 
 /** Pulls the home screen down from its top with one continuous touch. */
-const pull = (): void => {
+export const pull = (): void => {
   const { width, height } = emulator.size();
   const x = width >> 1;
   const from = Math.round(height * 0.3);

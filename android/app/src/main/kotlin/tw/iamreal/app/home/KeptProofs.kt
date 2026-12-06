@@ -67,6 +67,9 @@ interface CardPages {
 /** What pulling down did: replaced what is kept, deleted it (the server has no such card), or nothing (no answer that could be used). */
 enum class Refreshed { KEPT, GONE, FAILED }
 
+/** A public card-page notice, kept only in memory. */
+enum class ProofDisplay { ACCOUNT_OWNER, OTHER, UNAVAILABLE }
+
 /**
  * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, and
  * asked for then ([afterCardProof]); given the face chosen ([chose]); asked for again when the cardholder pulls down ([refresh]); forgotten from the
@@ -80,6 +83,9 @@ enum class Refreshed { KEPT, GONE, FAILED }
 class KeptProofs(private val storage: KeptStorage, private val pages: CardPages) {
     @Volatile
     var kept: KeptProof? = read(storage.read())
+        private set
+    @Volatile
+    var display: ProofDisplay? = null
         private set
 
     private var imageRead = false
@@ -136,6 +142,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     @Synchronized
     fun keep(got: Got) {
         generation++
+        display = null
         val account = got.account
         val date = parseDate(got.date)
         if (account == null || date == null) return clear()
@@ -194,15 +201,16 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             pages.cardPage(p.shortId)
         } catch (e: ServerException) {
             if (e.status == 404 && e.code == "proof_unknown") return gone(at)
-            return Refreshed.FAILED
+            return displayFailed(at)
         }
-        val cards = readCards(answer) ?: return Refreshed.FAILED
+        val cards = readCards(answer) ?: return displayFailed(at)
         // Without an ordinal kept (an answer that had none), one card is the card; several cannot be told apart.
-        val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return Refreshed.FAILED else cards.singleOrNull()
+        val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return displayFailed(at) else cards.singleOrNull()
         if (card == null) return gone(at)
         val account = card.account ?: return gone(at)
         synchronized(this) {
             if (generation != at) return Refreshed.FAILED
+            display = card.display
             write(KeptProof(p.shortId, account, card.ordinal, card.lastCardProof, card.face, card.cardImageVersion), imageVersion)
         }
         return Refreshed.KEPT
@@ -277,10 +285,17 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         }
         storage.write(emptyMap())
         kept = null
+        display = null
         keptPermit = null
         imageBytes = null
         imageRead = true
         imageVersion = null
+    }
+
+    @Synchronized
+    private fun displayFailed(at: Int): Refreshed {
+        if (generation == at) display = ProofDisplay.UNAVAILABLE
+        return Refreshed.FAILED
     }
 
     private fun write(p: KeptProof, imageVersion: String?) {
@@ -308,7 +323,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     }
 
     /** A card of `card-page`'s answer: null account for one that declares none on Threads. */
-    private class Card(val account: String?, val ordinal: Long, val lastCardProof: LocalDate, val face: KeptFace?, val cardImageVersion: String?)
+    private class Card(val account: String?, val ordinal: Long, val lastCardProof: LocalDate, val face: KeptFace?, val cardImageVersion: String?, val display: ProofDisplay?)
 
     /** The cards of `card-page`'s answer; null when it cannot be read whole. A field the app does not know is left alone. */
     private fun readCards(body: ByteArray): List<Card>? = try {
@@ -318,7 +333,13 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             val account = if (c.isNull("account")) null else c.getString("account").also { require(isAccount(it)) }
             val face = if (c.isNull("face")) null else c.getJSONObject("face").let { KeptFace(it.getString("code"), it.getString("name"), it.getString("credit")) }
             val version = if (c.isNull("card_image_version")) null else c.getString("card_image_version").also { require(isVersion(it)) }
-            Card(account, c.getLong("ordinal"), parseDate(c.getString("last_card_proof")) ?: return null, face, version)
+            val display = when {
+                c.isNull("display_stop") -> null
+                c.opt("display_stop") == "account_owner" -> ProofDisplay.ACCOUNT_OWNER
+                c.opt("display_stop") == "other" -> ProofDisplay.OTHER
+                else -> ProofDisplay.UNAVAILABLE
+            }
+            Card(account, c.getLong("ordinal"), parseDate(c.getString("last_card_proof")) ?: return null, face, version, display)
         }
     } catch (e: JSONException) {
         null

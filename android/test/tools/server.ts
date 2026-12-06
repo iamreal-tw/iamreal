@@ -39,6 +39,8 @@ export const server = {
   slow: false,
   /** The face picker fixture for #1058, while that screen is under test. */
   faceLinks: false,
+  ownerDisplayBlocked: false,
+  cardDisplayBlocked: false,
   /** The card proof under way, before its submission: what the app is to ask after it. */
   toAsk: undefined as { proof: string; lines: string[] } | undefined,
 };
@@ -53,6 +55,7 @@ export let challengesAsked = 0;
 export const turnAway = new Map<string, { status: 429 | 503; code: "rate_limited" | "busy" }[]>();
 /** How many requests came, by `METHOD /path?query`. */
 export const asked = new Map<string, number>();
+export const ownerDisplayBodies: unknown[] = [];
 /** The next request `line` that comes is turned away as too many. */
 export const away = (line: string, status: 429 | 503, code: "rate_limited" | "busy"): void => void turnAway.set(line, [...(turnAway.get(line) ?? []), { status, code }]);
 /**
@@ -252,6 +255,12 @@ export const front = createServer(async (req, res) => {
     }
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
+    if (line === "POST /api/v1/account-display") {
+      ownerDisplayBodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown);
+      if (server.ownerDisplayBlocked) {
+        return void res.writeHead(200, { "Content-Type": "application/json" }).end('{"selection":"none"}');
+      }
+    }
     if (req.method === "POST" && path === "/api/v1/card-face") {
       try {
         faceChoices.push(Object.keys(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>).sort());
@@ -294,6 +303,10 @@ export const front = createServer(async (req, res) => {
       if (value !== undefined && !["content-encoding", "transfer-encoding", "content-length", "connection"].includes(name)) sent[name] = value;
     }
     let body = answer.body;
+    if (server.cardDisplayBlocked && line === "POST /api/v1/card-page" && answer.status === 200) {
+      const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };
+      body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map((card) => ({ ...card, display_stop: "account_owner" })) }));
+    }
     if (server.faceLinks && line === "GET /api/v1/faces" && answer.status === 200) {
       const list = JSON.parse(body.toString("utf8")) as { categories: { code: string; name: string; faces: string[] }[] };
       // The face is in two categories. Its warning follows the face, even in the other category.

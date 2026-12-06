@@ -296,7 +296,7 @@ private fun Scaled(width: Dp, modifier: Modifier = Modifier, content: @Composabl
 @Composable
 private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing, kept: KeptProof, top: @Composable () -> Unit) {
     val a = r.app
-    val view = homeView(a, m.copy, kept, taiwanToday(), r.home, m.site, paused = m.paused, finished = m.finished)
+    val view = homeView(a, m.copy, kept, taiwanToday(), r.home, m.site, paused = m.paused, finished = m.finished, display = m.keptDisplay)
     // Right after a card proof a screen reader begins at the headline, as the card is put down: not every time the screen comes up.
     val headline = remember { FocusRequester() }
     val comesUp = remember { m.cardLands }
@@ -331,6 +331,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing,
                 },
             )
             for (other in view.others) Small(other, rest.testTag("home-others"))
+            KeptDisplayNotice(m, outside)
             // As above the introduction's button (card-proof.md, step 1): card proofs stopped, or too many people now; 更新島民證明 stays to be pressed again.
             m.pauseReason?.let { Problem(m.copy.pauseNotice(it), Modifier.padding(top = 6.dp)) }
             if (m.startTurnedAway) Problem(m.copy.say("before.busy"), Modifier.padding(top = 6.dp))
