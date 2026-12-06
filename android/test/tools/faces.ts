@@ -14,9 +14,8 @@ export const FACES = {
   dark: { code: "test-dark", name: "測試卡面甲", category: "first", categoryName: "第一類" },
   light: { code: "test-light", name: "測試卡面乙", category: "second", categoryName: "第二類" },
 };
-const FACE_CREDIT = "島民證明提供";
 /** The line under the card: the face's name and credit, a full-width space between them. */
-export const faceLine = (name: string): string => `${name}\u3000${FACE_CREDIT}`;
+export const faceLine = (name: string): string => `${name}\u3000${name === FACES.dark.name ? "測試設計師" : "島民證明提供"}`;
 /** The categories' tabs on the screen (each reads as its name), left to right. */
 export const categoryTabs = (): Node[] => visible().filter((n) => n.id.startsWith("faces-category-")).sort((a, b) => a.left - b.left);
 /** The button of the page of faces. At the bottom of the screen, where `find` takes nothing for being there whole. */
@@ -48,7 +47,6 @@ export async function firstFace(o: { name: string; pick?: typeof FACES.dark; des
   if (server.slow) soonAfterTheSubmission();
   const before = faceRequests();
   shot(`first-face-${o.name}`);
-  if (o.design !== undefined) await designShot(o.design);
   {
     const s = textsOf(visible());
     shows(s, "選一張卡面", [step(5), say("app_sign.face_title"), say("app_sign.face_use")]);
@@ -64,9 +62,12 @@ export async function firstFace(o: { name: string; pick?: typeof FACES.dark; des
     await waitUntil(() => !visible().some((n) => n.id === `face-${FACES.light.code}`));
     emulator.tap(await waitNode((n) => n.id === `face-${f.code}` && n.left >= 0 && n.right <= width, `the face ${f.code}, slid to`));
     await waitText(faceLine(f.name), "the line of the face previewed", 20_000);
+    await waitText(say("faces.designer_notice"), "the notice before the designer face is chosen");
+    shot("first-face-designer-notice");
     await sleep(5_000);
     check(faceRequests().chosen === before.chosen, "選一張卡面: a face pressed is only previewed, nothing is sent");
   }
+  if (o.design !== undefined) await designShot(o.design);
   emulator.tap(await useButton());
   await waitNode((n) => n.id === "hang-copy", "放到 Threads 個人檔案", 20_000);
   const sent = faceRequests().chosen - before.chosen;

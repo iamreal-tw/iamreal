@@ -69,19 +69,22 @@ enum FacesView {
         }
     }
 
-    /// The face's name and credit under the middle of the card, close to it.
+    /// The face's name, credit and any notice under the middle of the card.
     struct Caption: View {
         let faces: FacePicker
 
         var body: some View {
-            Group {
+            VStack(spacing: 4) {
                 if let caption = faces.caption {
                     Text(Self.linked(caption, faces.credit, faces.creditURL)).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
                         .tint(Theme.ink.color)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let notice = faces.designerNotice {
+                    Text(notice).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
                 }
             }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
             .padding(.top, 10)
         }

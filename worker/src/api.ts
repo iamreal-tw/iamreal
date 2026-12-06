@@ -40,6 +40,7 @@ import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import type { CardsOfShortId } from "./page-data.ts";
 import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory } from "./face-list.ts";
+import { OFFICIAL } from "./generated-id.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
@@ -552,7 +553,13 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
     status: 200,
     cache: FACES_LIST_CACHE,
     body: {
-      faces: listed.map((f) => ({ ...faceJson(f), thumbnail: faceThumbnailPath(f.sha256), designer: f.designer, series: f.series })),
+      faces: listed.map((f) => ({
+        ...faceJson(f),
+        thumbnail: faceThumbnailPath(f.sha256),
+        designer: f.designer,
+        series: f.series,
+        designer_sees_use: f.designer !== null && f.designer !== OFFICIAL,
+      })),
       series: catalog.series.filter((s) => inUse.has(s.code)).map((s) => ({ code: s.code, name: s.name, designer: s.designer })),
       categories: [popular, newListings, ...maintainers].filter((c) => c.faces.length > 0),
       row: only(catalog.row),

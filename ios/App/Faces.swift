@@ -15,6 +15,7 @@ struct FaceList: Equatable {
         var creditURL: URL?
         /// The path on the site of the face's thumbnail, `/face-img/<SHA-256>.360.png`.
         var thumbnail: String
+        var designerSeesUse = false
     }
 
     struct Category: Equatable {
@@ -67,7 +68,9 @@ struct FaceList: Equatable {
                   let credit = face["credit"] as? String,
                   let thumbnail = face["thumbnail"] as? String, Self.isThumbnail(thumbnail)
             else { return nil }
-            return Face(code: code, name: name, credit: credit, creditURL: Self.creditURL(face["credit_url"]), thumbnail: thumbnail)
+            let flag = face["designer_sees_use"] as? NSNumber
+            let designerSeesUse = flag.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
+            return Face(code: code, name: name, credit: credit, creditURL: Self.creditURL(face["credit_url"]), thumbnail: thumbnail, designerSeesUse: designerSeesUse)
         }
         let known = Set(self.faces.map(\.code))
         categories = (answer["categories"] as? [[String: Any]] ?? []).compactMap { category in

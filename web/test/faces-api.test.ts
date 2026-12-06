@@ -23,6 +23,20 @@ const png = (): Response => new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]
 const face = (code: string, o: Record<string, unknown> = {}) => ({ code, name: `n-${code}`, credit: "島民證明提供", credit_url: null, thumbnail: `/face-img/${"a".repeat(64)}.360.png`, ...o });
 
 describe("the list of faces (GET /api/v1/faces)", () => {
+  test("only the server's explicit flag calls for the designer notice", async () => {
+    const s = server(() => json(200, {
+      faces: [
+        face("bear", { designer_sees_use: true }),
+        face("glass", { designer_sees_use: false }),
+        face("legacy", { designer: "ds-7k2q9fm4" }),
+        face("other", { designer_sees_use: "true" }),
+      ],
+      categories: [], row: [],
+    }));
+    const { faces } = await requestFaces(s.fetch);
+    assert.deepEqual(faces.map((f) => f.designerSeesUse), [true, false, false, false]);
+  });
+
   test("the faces, the categories and the row, as given", async () => {
     const s = server(() => json(200, { faces: [face("black-bear"), face("glass-white", { credit_url: "https://example.org/a" })], categories: [{ code: "animals", name: "台灣的動物", faces: ["black-bear"] }, { code: "glass", name: "海棠花玻璃", faces: ["glass-white"] }], row: ["glass-white", "black-bear"] }));
     const list = await requestFaces(s.fetch);

@@ -25,9 +25,9 @@ final class FacesTests: XCTestCase {
     /// Three faces, two categories (one face in both), a row of two; and what the app cannot show, left out.
     static let listBody = Data(#"""
     {"faces":[
-      {"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(thumb("a"))","votes":3},
+      {"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(thumb("a"))","votes":3,"designer_sees_use":false},
       {"code":"glass-night","name":"海棠花玻璃・夜晚","credit":"島民證明提供","credit_url":"http://example.com/night","thumbnail":"\#(thumb("b"))"},
-      {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":"https://example.com/glass","thumbnail":"\#(thumb("c"))"},
+      {"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":"https://example.com/glass","thumbnail":"\#(thumb("c"))","designer_sees_use":true},
       {"code":"Bad Code","name":"不收","credit":"","credit_url":null,"thumbnail":"\#(thumb("d"))"},
       {"code":"elsewhere","name":"別的網站","credit":"","credit_url":null,"thumbnail":"https://example.com/x.png"}
     ],
@@ -65,6 +65,19 @@ final class FacesTests: XCTestCase {
         state.list = try XCTUnwrap(FaceList(Self.listBody))
         state.permit = permit
         return state
+    }
+
+    func testTheFaceShownControlsTheDesignerNoticeOnBothScreens() throws {
+        var state = try state(permit: false)
+        XCTAssertNil(screens.firstFace(state).faces?.designerNotice)
+        state.picked = "glass-night"
+        XCTAssertNil(screens.facesPage(state).faces?.designerNotice)
+        state.picked = "glass-white"
+        XCTAssertEqual(screens.firstFace(state).faces?.designerNotice, copy("faces.designer_notice"))
+        XCTAssertEqual(screens.facesPage(state).faces?.designerNotice, copy("faces.designer_notice"))
+        state.picked = nil
+        state.face = nil
+        XCTAssertNil(screens.facesPage(state).faces?.designerNotice)
     }
 
     /// The fifth step is the page of faces with a title and one button: the card and its face, the categories, the faces of the first.
@@ -287,7 +300,11 @@ final class FacesTests: XCTestCase {
         let preview = try XCTUnwrap(UIImage(data: try Repository.data("design/screens/proof-og-image.png"))?.cgImage)
         let thumbnail = try XCTUnwrap(preview.cropping(to: InterimCard.Place.recent.card).flatMap { UIImage(cgImage: $0).pngData() })
         let codes = (1...8).map { "face-\($0)" }
-        let faces = codes.enumerated().map { #"{"code":"\#($1)","name":"台灣百合・\#($0 + 1)","credit":"島民證明提供","credit_url":null,"thumbnail":"\#(Self.thumb("a"))"}"# }
+        let faces = codes.enumerated().map { index, code in
+            let designer = code == "face-2"
+            let credit = designer ? "測試設計師" : "島民證明提供"
+            return #"{"code":"\#(code)","name":"台灣百合・\#(index + 1)","credit":"\#(credit)","credit_url":null,"thumbnail":"\#(Self.thumb("a"))","designer_sees_use":\#(designer)}"#
+        }
         let body = #"{"faces":[\#(faces.joined(separator: ","))],"categories":[{"code":"hot","name":"熱門","faces":[\#(codes.map { "\"\($0)\"" }.joined(separator: ","))]},{"code":"glass","name":"海棠花玻璃","faces":["face-1"]},{"code":"animals","name":"台灣的動物","faces":["face-2"]},{"code":"taiwan","name":"台灣","faces":["face-3"]}],"row":[]}"#
         var state = Screens.FaceState(image: image, face: KeptProof.Face(code: "face-1", name: "台灣百合・1", credit: "島民證明提供", creditURL: nil), account: "@alice")
         state.list = try XCTUnwrap(FaceList(Data(body.utf8)))
@@ -326,6 +343,7 @@ final class FacesTests: XCTestCase {
             ("card-proof-app-6-faces-phone", first, CGSize(width: 390, height: 844 - 47 - 34)),
             ("card-proof-app-6-faces-small-phone", first, CGSize(width: 375, height: 667 - 20)),
         ] {
+            XCTAssertTrue(screen.faces?.texts.contains(copy("faces.designer_notice")) == true)
             let drawn = await ScreensTests.draw(view(screen), width: size.width, height: size.height)
             try ScreensTests.save(try XCTUnwrap(drawn), as: name)
         }
