@@ -55,8 +55,7 @@ import kotlin.concurrent.thread
  *   pinDone()          no tap will follow: the PIN is dropped
  *   declare()          no card: the proof from the two signatures; the
  *                      submission. Only for the list the card signed
- *   resubmit()         the same record again, after the server turned the
- *                      submission away as too many; nothing signed again
+ *   resubmit()         the same record again, after no answer or a rejection for load; nothing signed again
  *   giveUp()           drops everything, unless the record is on its way
  *   cancel()           drops everything
  *
@@ -344,7 +343,7 @@ class CardProof(
     /** The server turned the card's state away as too many: [retryCardState] asks again. */
     private var cardStateTurnedAway = false
 
-    /** The record the server turned away as too many, and what [Done] is made of: [resubmit] sends it again. */
+    /** The record the server did not answer or turned away as too many, and what [Done] is made of: [resubmit] sends it again. */
     private class Unsent(val record: ByteArray, val shown: Consequence, val challenge: String, val shortId: String, val recordsPerDay: Int, val card: CardKey?)
 
     private var unsent: Unsent? = null
@@ -1166,9 +1165,7 @@ class CardProof(
         val signature = try {
             withPin(events, 3, pin ?: throw Stop("state"), { if (!isChosen(it)) throw Stop("other_card") }) { connection, handed -> connection.sign(code, handed) }
         } catch (e: Stop) {
-            // A card the secure channel cannot be made with ends it too: the sentence sends the cardholder to a card reader, and at
-            // this tap there is no 感應卡片 to press again (design/copy/card-proof.md, "5. 確認", app).
-            if (e.code == "card" && (e.values["reason"] in ENDS_AT_PIN_TAP || e.values["reason"] == CardException.Reason.CHANNEL.name)) fail(e)
+            if (e.code == "card" && e.values["reason"] in ENDS_AT_PIN_TAP) fail(e)
             throw e
         }
         try {
@@ -1255,7 +1252,7 @@ class CardProof(
         return submit(Unsent(record, shown, challenge, status.shortId, status.recordsPerDay, status.card))
     }
 
-    /** The record [declare] made, sent again after the server turned it away as too many: nothing signed or computed again. */
+    /** The record [declare] made, sent again without signing or computing anything again. */
     fun resubmit(): Done = counting {
         val kept = unsent
         if (kept == null || ended) throw Stop("state")
@@ -1264,8 +1261,8 @@ class CardProof(
     }
 
     /**
-     * The submission. Turned away as too many, the card proof does not end: the server did not record it, and [resubmit] sends
-     * the same record again (docs/api/card-proof.md, "Rules for every endpoint"). Any other failure ends it.
+     * The submission. With no answer or turned away as too many, [resubmit] sends the same record again.
+     * The challenge can be accepted only once (docs/api/card-proof/records.md).
      */
     private fun submit(record: Unsent): Done {
         // Given up a moment ago: nothing is sent. From here on it cannot be called back.
@@ -1278,7 +1275,7 @@ class CardProof(
             // Not at the limit when the card's state was asked, and at it now: the screen says the limit the state had.
             val limit = if (e.code == "daily_limit") arrayOf("records_per_day" to record.recordsPerDay.toString()) else emptyArray()
             val stop = Stop.server(e, "submitting" to "true", *limit)
-            if (!e.tooMany) fail(stop)
+            if (!stop.canResubmit) fail(stop)
             keep { unsent = record }
             throw stop
         }
@@ -1380,10 +1377,12 @@ class CardProof(
 
         /**
          * Why the tap for another list than the one signed ends the card proof, the PIN and the signatures dropped with everything else: the
-         * card refused the PIN (#949: once is enough), its PIN is locked, or the phone has no NFC. Any other reason has the tap made
-         * again, or the PIN typed again (design/copy/card-proof.md, "5. 確認", app).
+         * card refused the PIN (#949), is locked, or could not be read safely. The phone having no NFC also ends it.
          */
-        val ENDS_AT_PIN_TAP: Set<String> = setOf(CardException.Reason.PIN_INCORRECT.name, CardException.Reason.LOCKED.name, CardException.Reason.NO_NFC.name)
+        private val ENDS_AT_PIN_TAP = setOf(
+            CardException.Reason.PIN_INCORRECT.name, CardException.Reason.LOCKED.name, CardException.Reason.NO_NFC.name,
+            CardException.Reason.CHANNEL.name, CardException.Reason.OTHER.name,
+        )
 
         /**
          * Why the first tap is made again on the same card proof, with the PIN, or with one typed again where the card may have got it;
@@ -1479,6 +1478,9 @@ class CardProof(
 class Stop(val code: String, val values: Map<String, String> = emptyMap(), val requestId: String? = null) : Exception(code) {
     /** The server turned the request away as too many ([ServerException.tooMany]): the same request can be sent again. */
     val tooMany: Boolean get() = code == "server" && values["too_many"] == "true"
+
+    /** A submission can retry the same record after a missing answer or a rejection for load. */
+    val canResubmit: Boolean get() = code == "server" && values["submitting"] == "true" && (tooMany || values["code"] == Backend.NETWORK)
 
     companion object {
         fun server(e: ServerException, vararg more: Pair<String, String>): Stop {

@@ -34,15 +34,7 @@ internal class NfcCard(private val adapter: NfcAdapter?) : Card, ReadsInFront {
     private var front: Activity? = null
 
     /** The tap under way, if any. */
-    @Volatile private var waiting: Waiting? = null
-
-    private class Waiting {
-        /** A [Tag], or [GIVEN_UP]. */
-        val handed = LinkedBlockingQueue<Any>()
-
-        /** The tap is done with the card. */
-        val done = CountDownLatch(1)
-    }
+    @Volatile private var waiting: NfcTap<IsoDep>? = null
 
     /** The app's screen came to the front. On the main thread. */
     override fun resumed(activity: Activity) {
@@ -60,18 +52,12 @@ internal class NfcCard(private val adapter: NfcAdapter?) : Card, ReadsInFront {
     override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T {
         val nfc = adapter ?: throw CardException(CardException.Reason.NO_NFC)
         if (!nfc.isEnabled) throw CardException(CardException.Reason.NFC_OFF)
-        val w = Waiting()
-        cancel.onCancel { w.handed.offer(GIVEN_UP) }
+        val w = NfcTap<IsoDep>()
+        cancel.onCancel(w::cancel)
         waiting = w
         main.post { if (waiting === w) enable() }
         try {
-            val tag = when (val handed = w.handed.poll(WAIT_MS, TimeUnit.MILLISECONDS)) {
-                null -> throw CardException(CardException.Reason.NO_TAP)
-                GIVEN_UP -> throw CardException(CardException.Reason.CANCELLED)
-                else -> handed as Tag
-            }
-            // A card that speaks no ISO 14443-4 is no citizen digital certificate.
-            val iso = IsoDep.get(tag) ?: throw CardException(CardException.Reason.OTHER)
+            val iso = w.awaitChannel(WAIT_MS)
             try {
                 try {
                     iso.connect()
@@ -117,8 +103,8 @@ internal class NfcCard(private val adapter: NfcAdapter?) : Card, ReadsInFront {
     /** Called by the system on a thread of its own when a card is held to the phone; kept until the tap is done with it. */
     private fun discovered(tag: Tag) {
         val w = waiting ?: return
-        w.handed.offer(tag)
-        w.done.await()
+        // A tag without ISO 14443-4 never reaches connect or transceive. Keep waiting on the same tap.
+        if (w.discovered(IsoDep.get(tag))) w.done.await()
     }
 
     private fun enable() {
@@ -136,8 +122,6 @@ internal class NfcCard(private val adapter: NfcAdapter?) : Card, ReadsInFront {
     }
 
     private companion object {
-        val GIVEN_UP = Any()
-
         /** How long a tap waits for a card before it ends as one where none came. */
         const val WAIT_MS = 60_000L
 
@@ -146,4 +130,21 @@ internal class NfcCard(private val adapter: NfcAdapter?) : Card, ReadsInFront {
 
         const val PRESENCE_CHECK_MS = 5_000
     }
+}
+
+/** Hands one usable NFC channel to the tap, or wakes it when cancelled. */
+internal class NfcTap<Channel : Any> {
+    private val handed = LinkedBlockingQueue<Result<Channel>>()
+    val done = CountDownLatch(1)
+
+    fun discovered(channel: Channel?): Boolean =
+        channel != null && handed.offer(Result.success(channel))
+
+    fun cancel() {
+        handed.offer(Result.failure(CardException(CardException.Reason.CANCELLED)))
+    }
+
+    fun awaitChannel(timeoutMs: Long): Channel =
+        handed.poll(timeoutMs, TimeUnit.MILLISECONDS)?.getOrThrow()
+            ?: throw CardException(CardException.Reason.NO_TAP)
 }

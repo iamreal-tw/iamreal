@@ -94,6 +94,8 @@ abstract class VectorCardProofFixture {
             turnAway.getOrPut(request) { ConcurrentLinkedQueue() }.add(Answer(status, """{"error":"$code"}"""))
         }
 
+        @Volatile var disconnectNext: String? = null
+
         /** The requests that came, without their bodies. */
         val lines: List<String> get() = requests.map { it.first }
 
@@ -121,6 +123,10 @@ abstract class VectorCardProofFixture {
             val body = String(ByteArray(length) { input.read().toByte() }, Charsets.UTF_8)
             val request = head.lineSequence().first().substringBeforeLast(" ")
             requests += request to body
+            if (disconnectNext == request) {
+                disconnectNext = null
+                return
+            }
             val answer = turnAway[request]?.poll() ?: answers(request, body) ?: answer(request)
             val bytes = answer.body
             val reason = mapOf(200 to "OK", 201 to "Created", 404 to "Not Found", 429 to "Too Many Requests", 503 to "Service Unavailable")[answer.status]

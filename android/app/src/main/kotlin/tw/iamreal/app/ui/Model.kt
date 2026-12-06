@@ -129,7 +129,7 @@ internal enum class Gate { NO_NFC, TOO_OLD }
 /** The one button of the PIN's step once the card proof ended there, at another tap: 重新輸入 PIN 碼, or 回到開頭. */
 internal enum class PinEnd { PIN_AGAIN, HOME }
 
-/** The buttons under step 5's list when it stopped. RETRY: the server turned a request away as too many, and it is sent again. */
+/** The buttons under step 5's list when it stopped. RETRY sends the same record again. */
 internal enum class ProgressButton { NONE, RETRY, RESTART }
 
 /**
@@ -163,10 +163,9 @@ internal fun pinEndAfter(stop: Stop): PinEnd =
     if (stop.values["code"] == "paused" || stop.values["reason"] == CardException.Reason.CHANNEL.name) PinEnd.HOME else PinEnd.PIN_AGAIN
 
 /**
- * Step 5's button after a stop. Too many people: 再試一次 sends the same record again. Anything else: the signatures are
- * gone with the proof, and the only way on is back to the beginning; so for any stop of the server, `paused` among them.
+ * Step 5's button after a stop. 再試一次 sends the same record again when the submission can be retried.
  */
-internal fun progressButtonAfter(stop: Stop): ProgressButton = if (stop.tooMany) ProgressButton.RETRY else ProgressButton.RESTART
+internal fun progressButtonAfter(stop: Stop): ProgressButton = if (stop.canResubmit) ProgressButton.RETRY else ProgressButton.RESTART
 
 /**
  * What the PIN's step does after another tap that stopped with the PIN still good: whose sentences it says, and whether the PIN's field
@@ -662,9 +661,6 @@ internal class Model(
     var progressButton by mutableStateOf(ProgressButton.NONE)
         private set
 
-    /** The server turned the submission away as too many: step 5's 再試一次 sends the same record again. */
-    private var submitTurnedAway = false
-
     // After the submission
     var done by mutableStateOf<CardProof.Done?>(null)
         private set
@@ -746,6 +742,7 @@ internal class Model(
 
     /** A new card proof; [started], the start's config it falls back on ([startConfig]). */
     private fun newFlow(started: ByteArray?): CardProof {
+        confirmShown = null
         flow?.cancel()
         return CardProof(object : CardProof.Deps {
             override val backend = this@Model.backend
@@ -1501,20 +1498,19 @@ internal class Model(
         pinStop = PastStop(stop.requestId, Messages.reportable(stop))
         val reason = stop.values["reason"]
         when {
-            // The card may have got the PIN: it is typed again (never sent again by itself), and the one the flow kept goes.
-            // So it is for an answer of the card the app does not know: it may be its answer to the PIN.
-            typesAgain(stop) -> {
+            // The card may have got the PIN when it left: the PIN is typed again, never resent by itself.
+            reason == CardException.Reason.PIN_MAYBE_SENT.name -> {
                 flow?.pinDone()
                 pin.clear()
                 pinKept = false
-                // An answer the app does not know has no sentence yet.
                 if (pinMessage == null) pinMessage = copy.say("common.halted")
             }
-            // A card that was locked before takes no PIN, and there is no way to a card without a secure channel: the card proof is over.
-            stop.code == "card" && (reason == CardException.Reason.LOCKED.name || reason == CardException.Reason.CHANNEL.name) -> {
+            // The flow has ended and dropped the signatures. The field must drop its copy of the PIN as well.
+            stop.code == "card" && flow?.over == true -> {
                 pin.clear()
                 pinKept = false
                 pinEnded = pinEndAfter(stop)
+                if (pinMessage == null) pinMessage = copy.say("common.halted")
             }
             // The PIN did not reach a card, or the tap was cancelled: the same PIN, the tap again.
             stop.code == "card" || stop.code == "other_card" -> {
@@ -1706,7 +1702,7 @@ internal class Model(
     }
 
     /** When the confirmation could be seen, the panel of the tap gone, by a clock that only goes forward. */
-    private var confirmShown = 0L
+    private var confirmShown: Long? = null
 
     /**
      * The button of step 5: the proof of the two signatures the card made, and the submission. No card, and nothing to take back
@@ -1714,22 +1710,22 @@ internal class Model(
      */
     fun declare() {
         val f = flow ?: return
-        if (step != Step.CONFIRM || !confirmationPressed(confirmShown, SystemClock.elapsedRealtime())) return
+        val shown = confirmShown ?: return
+        if (step != Step.CONFIRM || !confirmationPressed(shown, SystemClock.elapsedRealtime())) return
         if (f.idleExpired()) return stopped(Stop("idle"))
         progress(f, 0) { f.declare(it) }
     }
 
-    /** 再試一次 under step 5's list, after the server turned the submission away as too many: the same record sent again. */
+    /** 再試一次 under step 5's list: the same record sent again. */
     fun retryDeclare() {
         val f = flow ?: return
-        if (!submitTurnedAway) return
+        if (step != Step.PROGRESS || progressButton != ProgressButton.RETRY) return
         progress(f, 1) { f.resubmit() }
     }
 
     /** The proof and the submission: [run] on the card proof, the first [from] items done already. Of an update ([direct]) they are the last ones of the tap's list. */
     private fun progress(f: CardProof, from: Int, run: (CardProof.Events) -> CardProof.Done) {
         var doneCount = from
-        submitTurnedAway = false
         progressMessage = null
         progressStop = null
         progressButton = ProgressButton.NONE
@@ -1767,10 +1763,6 @@ internal class Model(
                 // Why is said under the two items alone, as for any other card proof.
                 direct = false
                 step = Step.PROGRESS
-                if (stop.tooMany && stop.values["submitting"] == "true") {
-                    // The signatures went into the proof and the PIN is gone: nothing of the card waits now, only the record.
-                    submitTurnedAway = true
-                }
                 progressItems = items(2, doneCount, false, halted = true)
                 progressMessage = messages.stop(stop, Messages.At.DECLARE)
                 progressStop = PastStop(stop.requestId, Messages.reportable(stop))
@@ -2307,9 +2299,14 @@ internal class Model(
 
     /** A stop outside the lists: the card proof is over. The counts are told why, unless the flow told them already. */
     private fun stopped(stop: Stop) {
+        val hadConfirmation = confirmShown != null
         flow?.end(stop)
         dropAll()
-        notice = if (stop.code == "idle") copy.say("app_before.confirm_idle") else null
+        notice = when {
+            stop.code != "idle" -> null
+            hadConfirmation -> copy.say("app_before.confirm_idle")
+            else -> copy.say("app_before.before_confirm_idle")
+        }
         askConfigAgain()
         step = Step.HOME
         opened()
@@ -2338,6 +2335,7 @@ internal class Model(
     fun checkIdle() = held.look()
 
     private fun dropAll(keepDone: Boolean = false) {
+        confirmShown = null
         flow?.cancel()
         flow = null
         working = false
@@ -2352,7 +2350,6 @@ internal class Model(
         pinMessage = null
         pinStop = null
         readBusy = false
-        submitTurnedAway = false
         // A start whose answer will not be told any more (step() tells only the card proof that is there): 下一步 is pressed again.
         starting = false
         status = null
