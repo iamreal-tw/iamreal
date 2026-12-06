@@ -770,7 +770,7 @@ describe("a series", () => {
 });
 
 describe("a maintainer", () => {
-  test("approves with one subject or more; a code may be given, in its form, and the designer sees it nowhere", async () => {
+  test("approves with one subject or more; a code may be given and appears only in the designer's public face link", async () => {
     const alice = await designer();
     const { path, at } = await submitted(alice);
     assert.doesNotMatch(await (await review(at)).text(), /是不是政治類|name="political"/);
@@ -789,10 +789,11 @@ describe("a maintainer", () => {
     assert.equal((await review(`${at}/approve`, { ...PASS, code: "qx-night" })).status, 303);
     const kept = await stored();
     assert.deepEqual([kept.state, kept.code], ["listed", "qx-night"]);
-    for (const page of [await get("/", alice), await get(path, alice)]) {
-      const text = await page.text();
-      assert.ok(!text.includes("qx-night") && !text.includes("代號") && !text.includes("政治"));
-    }
+    const home = await (await get("/", alice)).text();
+    const work = await (await get(path, alice)).text();
+    const faceLink = 'href="https://test.iamreal.tw/faces/qx-night"';
+    assert.ok(work.includes(faceLink));
+    for (const text of [home, work.replace(faceLink, "")]) assert.doesNotMatch(text, /qx-night|代號|政治/);
     assert.equal((await post(path, { name: "x", ink: "light" }, alice)).status, 409);
   });
 

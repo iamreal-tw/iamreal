@@ -388,13 +388,16 @@ try {
   await reviewBoth("/admin/works", "review-approved");
   await loads(reviewer, () => reviewer.clickButton("上架"));
   check((await reviewer.eval<string>("location.pathname")) === "/admin/works" && !(await reviewer.text("main")).includes("還沒上架"), "上架: the browser's own form is taken, and no approved work is left to list", await reviewer.text("body"));
+  const facePage = `https://${VARS.STUDIO.site}/faces/d-standin0`;
   const listed = await studio.mails();
-  check(listed.length === 1 && listed[0]!.to === "alice@example.com" && listed[0]!.subject === "你送審的一件作品已經上架", "the designer is mailed that it is listed", JSON.stringify(listed));
+  check(listed.length === 1 && listed[0]!.to === "alice@example.com" && listed[0]!.subject === "你送審的一件作品已經上架" && listed[0]!.text.includes(`${facePage}\n`), "the designer is mailed the public face page when the work is listed", JSON.stringify(listed));
   await page.goto(`${ORIGIN}/`);
   check((await page.text("main")).includes("已上架的作品") && (await page.text("main")).includes("還沒上架的作品：0 件，最多 10 件。"), "the designer's page has it among the listed ones", await page.text("main"));
   await both("works-listed");
   await page.goto(`${ORIGIN}${work}`);
-  check((await page.text("main")).includes("可以分享的連結：") && (await page.eval<number>("document.querySelectorAll('.links a').length")) === 2 && !(await page.text("main")).includes("確定刪除"), "and its page has the two links, and no form", await page.text("main"));
+  const links = await page.eval<string[]>("[...document.querySelectorAll('.links a')].map((link) => link.href)");
+  const listedPage = await page.text("main");
+  check(listedPage.includes("可以分享的連結：") && links.length === 3 && links.includes(facePage) && !listedPage.includes("確定刪除"), "its page has three links including the public face page, and no form", listedPage);
   await both("work-listed");
   check((await page.eval<number>("document.scripts.length")) === 0, "the pages of works have no script");
 

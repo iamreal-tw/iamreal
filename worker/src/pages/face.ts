@@ -20,7 +20,7 @@ function useFace(face: Face, showStores: boolean) {
 <p class="small">在 app 選卡面時找「${face.name}」</p>
 </section>`;
   }
-  return html`<p class="face-use"><a class="button" href="/proof" data-count="start_card_proof">我也要用這張</a></p>`;
+  return html`<p class="face-use"><a class="button" href="/proof#face=${face.code}" data-count="start_card_proof">我也要用這張</a></p>`;
 }
 
 function relatedFaces(face: Face, faces: FacesNow["faces"]) {
