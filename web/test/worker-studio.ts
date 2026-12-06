@@ -213,10 +213,6 @@ try {
   await page.type("#code", /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]?.text ?? "")?.[1] ?? "");
   await loads(page, () => page.clickButton("登入"));
   must((await page.text("h1")) === "設計師後台", "the designer can upload without a registration review", await page.text("body"));
-  await shot("studio-approved-desktop.png");
-  await width(PHONE);
-  await page.goto(`${ORIGIN}/`);
-  await shot("studio-approved-phone.png");
 
   // The designer uploads a face (#769): this project's own lily, at a face's size. Its ground is light, so that the white words a new work has cannot be read on it, and ink ones can.
   const lily = await readPng(readFileSync(join(web, "..", "design", "faces", "lily.png")), 1200, 757);
