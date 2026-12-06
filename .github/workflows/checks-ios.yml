@@ -37,7 +37,7 @@
 #
 # Xcode and rustup come with the runner's image. ios/build-core.sh gets
 # Barretenberg's static library and the CRS, checking each SHA-256.
-# The simulator tests start the checkout's Worker with made-up cards and keys
+# The card proof flow starts the checkout's Worker with made-up cards and keys
 # (web/test/app-backend.ts). pnpm installs the locked dependencies and Go
 # builds the independent verifier, which checks the proof log using bb.
 #
@@ -208,10 +208,21 @@ jobs:
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
+      - name: Build the app and run its tests in the simulator
+        working-directory: ios
+        run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build test
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4
           package-manager-cache: false
+      - name: Proof masks change across simulator app launches
+        run: node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
+      # app-backend.ts starts with an empty test-output/app. Keep the screens first.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens-ios
+          path: web/test-output/app/screens-ios
+          if-no-files-found: error
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -222,16 +233,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: bb is the one of bb.js 6.0.0
         run: echo "f3af6634d08980744f6c9d18010f65b4fd2bbcf23f99e62fd81078ca9b35aa7e  $IAMREAL_BB" | shasum -a 256 -c
-      - name: Build the app and run its tests in the simulator with the local Worker
+      - name: Run the card proof flow with the local Worker
         working-directory: web
-        run: node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build
-      - name: Proof masks change across simulator app launches
-        run: node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: screens-ios
-          path: web/test-output/app/screens-ios
-          if-no-files-found: error
+        run: node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws
       # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
       # have made-up cards and accounts only; anyone can download these.
       - name: What Xcode and macOS wrote about the failure

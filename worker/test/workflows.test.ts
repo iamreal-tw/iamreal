@@ -984,12 +984,14 @@ test("the iOS check passes only when the tests and the builds both did: its comm
 
 test("the iOS check runs the card proof tests against the same checkout's Worker (#1129)", () => {
   const steps = stepsOf(I, "ios-tests");
-  const tests = steps.find((step) => step.run?.includes("xcodebuild test") || step.run?.endsWith("build test"));
-  assert.ok(tests, "the simulator test step is present");
+  const tests = steps.find((step) => step.run?.includes("test/app-backend.ts"));
+  assert.ok(tests, "the card proof flow has a simulator test step");
   assert.equal(tests.if, undefined);
   assert.equal(tests["working-directory"], "web");
-  assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test /);
-  assert.doesNotMatch(tests.run!, /-skip-testing|-only-testing/);
+  assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test-without-building /);
+  assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
+  assert.doesNotMatch(tests.run!, /-skip-testing/);
+  assert.ok(steps.some((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test")), "the usual simulator suite runs separately");
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   for (const event of ["pull_request", "push"]) {

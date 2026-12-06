@@ -79,7 +79,7 @@
 
 `worker/test/workflows.ts` 的規則擋下 `changes` 拿到的清單和規則裡寫的不同（包括少一項）。`workflows.test.ts` 讀 `checks-ios.yml`，核對 `ios-builds` 等 `changes`、自己沒有 `if`、有 `if` 的步驟只有那三個而且條件相同，並用 `checks-ios.yml` 裡的清單實際跑 `changed-paths.sh`。
 
-**`checks-ios.yml` 的 `paths`** 涵蓋 app、核心、模擬器測試用的資源、同一份工作目錄的 Worker、假卡片工具、Go 獨立驗證器，以及套件安裝和快取用的檔。只改後端（例如島民證明頁的卡面連結）也會觸發 iOS 過卡測試。這會增加後端 PR 使用的 macOS 分鐘數（[#155](https://github.com/iamreal-tw/iamreal/issues/155)）。`worker/test/workflows.test.ts` 核對 `ios/Tests/` 和 `ios/check-app.sh` 原始碼寫明的路徑，並確認 `ios-tests` 透過 `app-backend.ts` 啟動模擬器測試和比對證明紀錄。
+**`checks-ios.yml` 的 `paths`** 涵蓋 app、核心、模擬器測試用的資源、同一份工作目錄的 Worker、假卡片工具、Go 獨立驗證器，以及套件安裝和快取用的檔。只改後端（例如島民證明頁的卡面連結）也會觸發 iOS 過卡測試。這會增加後端 PR 使用的 macOS 分鐘數（[#155](https://github.com/iamreal-tw/iamreal/issues/155)）。`worker/test/workflows.test.ts` 核對 `ios/Tests/` 和 `ios/check-app.sh` 原始碼寫明的路徑，並確認 `ios-tests` 透過 `app-backend.ts` 跑宣告到停用的案例和比對證明紀錄。這個案例在既有模擬器測試、證明遮罩檢查和截圖上傳之後執行，重用已建好的 app。
 
 **`checks-circuits.yml`**（#247，ADR-0038）：改電路的 PR 自動確認三件事，和 `circuits/README.md` 寫給人手動跑的是同一串指令：
 
