@@ -49,7 +49,7 @@ new app.
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
     be in several. A category with no face listed now is left out. The
-    first is made by the server, and has every face listed now: `popular`,
+    server's first category is `popular`,
     "熱門", by how many cards are drawn with the face now, the largest
     number first; of faces with the same number, the one listed last is
     first, then by `code`. A card is counted for the face it chose last
@@ -59,11 +59,16 @@ new app.
     answer; while the server is filling its tables again from the proof
     log, every number is taken as 0.
     The server also makes `new-listings`, "新上架", shown after `popular`
-    when any face has been listed in the last 30 days, including exactly
-    30 days ago. It includes faces this project provides and uses the most
+    when an eligible face has been listed in the last 30 days, including
+    exactly 30 days ago. It includes faces this project provides and uses the most
     recent listing time for a relisted face. It shows at most 30 faces,
     newest first, then by `code` when times are equal. Both codes are
-    reserved by the server.
+    reserved by the server. Both categories omit faces in `politics`
+    (#1054). The maintainer creates and manages that category like any
+    other category. Its fixed code is `politics`, and its name is set by
+    the maintainer. Its faces can still appear in other maintainer categories
+    and in the row. Removing a face from `politics` makes it eligible for
+    both server categories again.
   - `row`: the codes of the faces of the row under "你的島民證明", in order.
   - A face that was unlisted is in none of them; the cards that chose it
     are drawn with the default face.
@@ -77,8 +82,11 @@ new app.
 
 What the device does with it: shows the row and the categories as they are
 given, in that order, with the thumbnails; a code in `categories` or `row`
-that is not in `faces` is left out. It decides nothing with it: which face a
-card has is the server's to draw.
+that is not in `faces` is left out. The server decides which face a card is
+drawn with. The web picker shows the public-use notice
+when the face it shows belongs to the category with code `politics`, even
+if the face was picked in a different category. The client reads membership
+from `categories`, with the same response fields as for any other category.
 
 - **A field it does not know**, in the response or in a face or a category:
   the device ignores it.

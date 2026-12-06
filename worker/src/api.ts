@@ -28,6 +28,7 @@ import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
 import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
+import { POLITICS_CATEGORY } from "iamreal-protocol/face-categories.ts";
 import { type CardFaces, cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
@@ -531,6 +532,7 @@ const NEW_LISTINGS_LIMIT = 30;
  * "熱門" is by the cards drawn with each face by their own choice as they
  * are at this moment (card-faces.ts, `uses`; #899); the numbers are in no
  * answer. "新上架" has up to 30 faces listed in the last 30 days, latest first.
+ * Both leave out faces in the maintainer's politics category (#1054).
  */
 async function getFaces(_request: Request, env: Env): Promise<Reply> {
   settings(env);
@@ -540,9 +542,11 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   const inUse = new Set(listed.map((f) => f.series));
-  const popular = { ...POPULAR, faces: byNumber(listed, (code) => (uses !== null && Object.hasOwn(uses, code) ? uses[code]! : 0)) };
+  const politics = new Set(catalog.categories.find((c) => c.code === POLITICS_CATEGORY)?.faces);
+  const forServerCategories = listed.filter((f) => !politics.has(f.code));
+  const popular = { ...POPULAR, faces: byNumber(forServerCategories, (code) => (uses !== null && Object.hasOwn(uses, code) ? uses[code]! : 0)) };
   const at = now().getTime();
-  const recent = listed.filter((f) => {
+  const recent = forServerCategories.filter((f) => {
     const age = at - Date.parse(f.listedAt);
     return age >= 0 && age <= NEW_LISTINGS_WINDOW_MS;
   });

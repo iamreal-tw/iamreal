@@ -13,6 +13,7 @@ import { tooMany } from "./turned-away.ts";
 import { cardFaceNow, chooseRequests, yourCardNow } from "./done.ts";
 
 const designerNotice = () => page.eval<string>(`document.querySelector('[data-face-designer-notice]:not([hidden])')?.innerText ?? ""`);
+const politicsNotice = () => page.eval<string>(`document.querySelector('[data-face-politics-notice]:not([hidden])')?.innerText ?? ""`);
 const faceShown = () => page.eval<{ face: string; credit: string; creditLink: string; pressed: string[] }>(`({
   face: document.querySelector('[data-face-card]').dataset.drawn ?? "(not drawn)",
   credit: document.querySelector('[data-face-credit]').innerText,
@@ -174,6 +175,7 @@ export async function chooseFaces(): Promise<void> {
   await pickFace("glass-day", `${label}: designer face in the row`);
   await waitStep("faces", `${label}: a designer face is previewed before it is chosen`);
   check(await designerNotice() === C.faces.designer_notice, `${label}: notice before confirming the designer face`);
+  check(await politicsNotice() === C.faces.politics_notice, `${label}: notice before confirming the politics face from the row`);
   await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
   check(await chooseRequests() === beforeDesigner, `${label}: leaving does not send a designer preview`);
   await page.clickButton(C.common.back);
@@ -253,7 +255,9 @@ export async function chooseFaces(): Promise<void> {
   await page.click(`button[data-category="${CATEGORIES[0][0]}"]`);
   await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(facesOf(CATEGORIES[0][0]))} || null`, `${label}: ${CATEGORIES[0][1]}`, 5_000);
   check((await page.eval<string>(`document.querySelector('[data-category][aria-pressed="true"]').dataset.category`)) === CATEGORIES[0][0], `${label}: the category pressed is marked`);
-  // The first category has every face.
+  await pickFace("glass-day", `${label}, the glass category`);
+  check(await politicsNotice() === C.faces.politics_notice, `${label}: the politics notice also appears in another category`);
+  // Back to the first category.
   await page.click(`button[data-category="${listed.categories[0]!.code}"]`);
   await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(listed.categories[0]!.faces.join())} || null`, `${label}: the first category again`, 5_000);
   await faceAtOnce("glass-night", ["black-bear", "glass-white"], `${label}, the page of faces`);
@@ -262,6 +266,7 @@ export async function chooseFaces(): Promise<void> {
   for (const code of ["black-bear", "glass-white", "glass-night"]) await pickFace(code, `${label}, the page of faces`);
   check((await inUse()).join() === "glass-white" && (await canUse()), `${label}: another face previewed: the card's is still the one ${C.faces.in_use}, and ${C.faces.use} can be pressed`);
   check(await designerNotice() === C.faces.designer_notice, `${label}: designer notice below the preview`);
+  check(await politicsNotice() === "", `${label}: no politics notice on a face outside politics`);
   await screenshot("first-6-faces");
   await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
   await sleep(5_000);
