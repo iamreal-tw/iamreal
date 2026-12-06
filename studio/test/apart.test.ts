@@ -44,9 +44,15 @@ const pathOf = (route: { readonly path: string }): string => route.path.replace(
 const PATHS = [...new Set(STUDIO_ROUTES.map(pathOf))].filter((p) => p !== "/");
 
 describe("the studio's paths", () => {
-  test("are /signup, /login, /login/code, /logout, the ones of works and /studio.css", () => {
+  test("are /signup, /login, /login/code, /logout, the ones of works, the public guidelines and /studio.css", () => {
     const work = `/works/${"0".repeat(32)}`;
-    assert.deepEqual(PATHS, ["/signup", "/login", "/login/code", "/logout", "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/withdraw`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, "/studio.css"]);
+    assert.deepEqual(PATHS, [
+      "/signup", "/login", "/login/code", "/logout",
+      "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/withdraw`,
+      `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`,
+      "/guidelines", "/guidelines/none.png", "/guidelines/light.png", "/guidelines/standard.png", "/guidelines/deep.png",
+      "/guidelines/lily.png", "/guidelines/low-contrast.svg", "/guidelines/assurance.svg", "/studio.css",
+    ]);
   });
 
   test("are not there on the site", async () => {
