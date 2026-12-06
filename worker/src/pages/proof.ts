@@ -66,7 +66,7 @@ export function visibleAccount(card: PageCard): string | null {
 }
 
 const STOPPED = "本網站已停止顯示這個帳號";
-const TERMS = html`<a href="/terms#section-4">使用條款第四段</a>`;
+const TERMS = html`<a href="/terms#display">使用條款第四段</a>`;
 const stopNotice = html`${STOPPED} ${TERMS}`;
 
 /** The ordinal of a withdrawn card as the page writes it, above the title (proof-page.md, section 5); a card with an account has it on the card. */

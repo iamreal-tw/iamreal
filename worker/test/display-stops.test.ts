@@ -81,7 +81,12 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.doesNotMatch(stopped, /@alice/);
   assert.ok(stopped.includes(`<title>${block("display-stops.md", "島民證明頁")[0]!}`));
   assert.doesNotMatch(stopped, /這張島民證明現在沒有任何帳號/);
-  assert.match(stopped, /href="\/terms#section-4"/);
+  const termsLink = /href="([^"]+)">使用條款第四段<\/a>/.exec(stopped)?.[1];
+  assert.equal(termsLink, "/terms#display");
+  const terms = new URL(termsLink, worker.url);
+  const termsPage = await worker.fetch(terms.pathname);
+  assert.equal(termsPage.status, 200);
+  assert.ok((await termsPage.text()).includes(`id="${terms.hash.slice(1)}"`));
   const lookup = await get(account);
   assert.ok(!lookup.includes(path));
   assert.ok(lookup.includes(`/p/${CARD_B}`));
