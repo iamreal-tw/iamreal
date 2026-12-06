@@ -1025,7 +1025,9 @@ test("the iOS check runs the card proof tests against the same checkout's Worker
   assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
   assert.doesNotMatch(tests.run!, /-skip-testing/);
   assert.ok(steps.some((step) => step.run?.endsWith("build build-for-testing")), "the flow builds its own test bundle");
-  assert.ok(steps.some((step) => step.run?.includes("ios/test-proof-randomness.mjs")), "the G2 and G3 mask checks run in the proof job");
+  const masks = steps.find((step) => step.run?.includes("ios/test-proof-randomness.mjs"));
+  assert.ok(masks, "the G2 and G3 mask checks run in the proof job");
+  assert.equal(masks.if, undefined);
   const suite = stepsOf(I, "ios-tests");
   assert.ok(suite.some((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test")), "the usual simulator suite runs separately");
   assert.ok(suite.some((step) => (step.with as unknown as { name?: string })?.name === "screens-ios"), "the regular suite uploads its screenshots");
