@@ -257,9 +257,8 @@ export const front = createServer(async (req, res) => {
     for await (const c of req) chunks.push(c as Buffer);
     if (line === "POST /api/v1/account-display") {
       ownerDisplayBodies.push(JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown);
-      if (server.ownerDisplayBlocked) {
-        return void res.writeHead(200, { "Content-Type": "application/json" }).end('{"selection":"none"}');
-      }
+      const selection = server.ownerDisplayBlocked ? "none" : null;
+      return void res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ selection }));
     }
     if (req.method === "POST" && path === "/api/v1/card-face") {
       try {
