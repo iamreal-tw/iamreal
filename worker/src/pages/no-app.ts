@@ -11,7 +11,7 @@ import { CSS_PATH, FAVICON_PATH, type Site, testProofLogMark } from "./layout.ts
 
 /**
  * The store's test the test site's page links to (app-domain.md): before
- * launch, the production app's closed test on Google Play (ADR-0040). The
+ * launch, the production app's closed test on Google Play (ADR-0036). The
  * iPhone's, on TestFlight, is not there yet: the production app has no public
  * link of TestFlight yet (#535). Written whole, for the deploy build's check of
  * addresses (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES`).

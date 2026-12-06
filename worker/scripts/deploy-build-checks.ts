@@ -46,6 +46,7 @@ import { CIRCUITS, CIRCUIT_NAMES } from "../src/circuits.ts";
 import { type FeedbackNotice, feedbackNoticeProblem } from "../src/feedback-notice-setting.ts";
 import { ADMIN_HOSTS } from "../src/headers.ts";
 import { ROUND_CPU_MS } from "../src/round-budget.ts";
+import { APP_STORE, GOOGLE_PLAY } from "../src/pages/face.ts";
 import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
 import { WASM_FILE, WASM_SHA256, vkFile } from "./engine-files.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
@@ -204,6 +205,9 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://www.apple.com/legal/privacy/",
   "https://policies.google.com/privacy",
   GOOGLE_PLAY_TEST,
+  // The store links on the page of a card face. The Worker fetches neither.
+  GOOGLE_PLAY,
+  APP_STORE,
   "https://${site.host}/",
   // The admin's overview, which the mail of new feedback links to (src/feedback-notice.ts). A link only.
   "https://${noticeAdminHost}/admin/",
@@ -387,7 +391,7 @@ export function configuredAppDomains(): Record<string, ConfiguredAppDomain> {
 
 /**
  * The app domain of each kind of proof log's site, and the apps it opens
- * (ADR-0040, "app 網域跟著連的網站"): the apps that connect to that site, and
+ * (ADR-0036, "app 網域跟著連的網站"): the apps that connect to that site, and
  * never the development build. Before launch the production app connects
  * to the test site, so the test site's opens both; the production log's
  * site has none until launch day, when the production app moves to it

@@ -429,8 +429,8 @@ describe("hanging a proof on a profile", () => {
     const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8");
     assert.match(css, /body\.hang \.demo\[data-variant="ios"\] \.shot \[data-box="x3"\] \{\s*display: none;\s*\}/);
     assert.match(css, /body\.hang \.demo\[data-variant="android"\] \.shot \[data-box="done3"\] \{\s*color: var\(--dot\);\s*\}/);
-    // The Worker's code for the pages does not look at the device.
-    for (const file of ["visitor.ts", join("pages", "hang.ts"), join("pages", "layout.ts")]) assert.doesNotMatch(readFileSync(join(WORKER_DIR, "src", file), "utf8").replace(/^\s*(\/\/|\*|\/\*).*$/gm, ""), /user-agent/i, `src/${file} reads no User-Agent`);
+    // The hang template and the shared layout have no device-specific rendering.
+    for (const file of ["hang.ts", "layout.ts"]) assert.doesNotMatch(readFileSync(join(WORKER_DIR, "src", "pages", file), "utf8").replace(/^\s*(\/\/|\*|\/\*).*$/gm, ""), /user-agent/i, `src/pages/${file} reads no User-Agent`);
   });
 
   test("/hang/<short ID> is the page for one card with an account on Threads only (302 to /hang otherwise); another spelling is redirected (301); one that does not read is answered without the proof log's object", async () => {

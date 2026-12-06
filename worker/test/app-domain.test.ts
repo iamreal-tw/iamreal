@@ -1,4 +1,4 @@
-// The app domain (ADR-0040; README.md, "app 網域"): through the Worker's
+// The app domain (ADR-0036; README.md, "app 網域"): through the Worker's
 // HTTP (test/harness.ts), a request whose host is the test environment's app
 // domain gets the two files a phone's system reads (Android App Links, iOS
 // Universal Links) and, for every other path, the page for a phone without
@@ -289,7 +289,7 @@ describe("the check of a deploy build", () => {
     });
   }
 
-  test("a production log's environment with no app domain passes, until launch day (ADR-0040)", () => {
+  test("a production log's environment with no app domain passes, until launch day (ADR-0036)", () => {
     checkAppDomains({ ...good, production: { kind: "production", appDomain: undefined } });
   });
 });

@@ -44,7 +44,7 @@ else
   failed=1
 fi
 
-# The app as built is a Debug build: the development build (ADR-0040).
+# The app as built is a Debug build: the development build (ADR-0036).
 copy
 plutil -replace CFBundleIdentifier -string tw.iamreal.app "$tmp/app/IamrealApp.app/Info.plist"
 expect "the production app's identifier in a Debug build" "the identifier is tw.iamreal.app, not tw.iamreal.app.dev"

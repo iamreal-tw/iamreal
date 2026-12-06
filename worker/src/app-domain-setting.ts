@@ -6,7 +6,7 @@
 
 /** One app that opens the app domain. */
 export interface AppDomainApp {
-  /** The app's identifier, the same on Android and iOS (ADR-0040). */
+  /** The app's identifier, the same on Android and iOS (ADR-0036). */
   readonly id: string;
   /** The SHA-256 of its signing keys on Android, `AA:BB:…` in uppercase; none for an app not on Google Play yet, which assetlinks.json then leaves out. */
   readonly android_sha256: readonly string[];

@@ -680,7 +680,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
 };
 
 /**
- * The commit a production app's upload builds (#641; ADR-0040, on who uploads):
+ * The commit a production app's upload builds (#641; ADR-0036, on who uploads):
  * one the test app of the same store was uploaded from, so that what the
  * production app's testers get is what was tested on the test site, not
  * what main has become since. upload-android.yml and upload-ios.yml are
@@ -768,7 +768,7 @@ const testedParts = (tested: string | undefined): { first: YamlMap; needs: YamlM
 
 /**
  * The two workflows that upload the iPhone app to App Store Connect (#176,
- * #484, ADR-0036, ADR-0040): the production app's and the test app's, each
+ * #484, ADR-0036): the production app's and the test app's, each
  * its own so that their run numbers, which their build numbers come from,
  * are counted apart. Each is started by hand only (the production app's
  * with the commit to build, above), one run at a time, none cancelled; the
@@ -781,7 +781,7 @@ export const IOS_TEST_UPLOAD_ON: Yaml = { workflow_dispatch: null };
 export const IOS_UPLOAD_ON: Yaml = productionUploadOn(IOS_TEST_UPLOAD_WORKFLOW);
 export const IOS_UPLOAD_GROUP = "upload-ios";
 export const IOS_TEST_UPLOAD_GROUP = "upload-ios-test";
-/** The GitHub environment whose keys (App Store Connect's, #161; the Android upload key and Google Play's, #162) only main's runs get (ADR-0037), the same for the two apps of each store (ADR-0040). */
+/** The GitHub environment whose keys (App Store Connect's, #161; the Android upload key and Google Play's, #162) only main's runs get, the same for the two apps of each store (ADR-0036). */
 export const APP_ENVIRONMENT = "app-test";
 /**
  * The jobs of each, exactly, the same but for the step that archives, the
@@ -792,7 +792,7 @@ export const APP_ENVIRONMENT = "app-test";
  * ios/archive.sh, which archives the app unsigned and checks it
  * (ios/check-archive.sh): the production app with the run number as its
  * build, or with --test-app the test app with the run number and 1,000,000
- * (ADR-0040). The identifier is the configuration's. The archive is unsigned
+ * (ADR-0036). The identifier is the configuration's. The archive is unsigned
  * and so carries no entitlements, and the export signs only with what it
  * finds on the app (#143: the first signed app had no NFC tag reading), so
  * the app is then signed ad hoc, with no key and no team, with
@@ -819,7 +819,7 @@ export const APP_ENVIRONMENT = "app-test";
  * - the app is signed once without uploading, and the signed app must carry
  *   the entitlements of the app's entitlements file, no more and no less:
  *   the NFC tag reading, exactly TAG, and the associated domains, exactly
- *   the test site's app domain, applinks:test-app.iamreal.tw (ADR-0040,
+ *   the test site's app domain, applinks:test-app.iamreal.tw (ADR-0036,
  *   #532). What Xcode's signature carries is first seen here (ios/README.md);
  * - only the last step has the App Store Connect key: it writes the key to a
  *   file only it reads, and xcodebuild signs again and uploads.
@@ -831,7 +831,7 @@ const IOS_PROFILE = '"$RUNNER_TEMP/profile.plist"';
 const IOS_MOBILEPROVISION = '"$RUNNER_TEMP/app.mobileprovision"';
 const IOS_ENTITLEMENTS = '"$RUNNER_TEMP/entitlements.plist"';
 const IOS_ARCHIVE = '-archivePath "$RUNNER_TEMP/IamrealApp.xcarchive"';
-/** The app domain both apps declare until launch (ADR-0040, #532): the test site's. */
+/** The app domain both apps declare until launch (ADR-0036, #532): the test site's. */
 const IOS_APP_DOMAIN = "test-app.iamreal.tw";
 const iosUploadJobs = (app: { archive: { name: string; run: string }; identifier: string; profileSecret: string; tested?: string }): YamlMap => {
   const tested = testedParts(app.tested);
@@ -1011,12 +1011,12 @@ export const REVERIFY_JOBS: YamlMap = {
  */
 export const CACHE_ON: Yaml = { push: { branches: ["main"] } };
 /**
- * upload-android.yml (#175, ADR-0036, ADR-0040) and upload-android-test.yml
+ * upload-android.yml (#175, ADR-0036) and upload-android-test.yml
  * (#483): build an app of Android, the production app (tw.iamreal.app) and
  * the test app (tw.iamreal.app.test), and put it on its internal testing
  * track of Google Play, when the maintainer starts it by hand
  * (workflow_dispatch) on main. A file for each app, so that their runs are
- * counted apart (the build number, ADR-0040). The jobs of each, exactly,
+ * counted apart (the build number, ADR-0036). The jobs of each, exactly,
  * the same but for the app (androidUploadJobs), and the production app's
  * first job, "tested" (above), which the build job needs:
  *
@@ -1030,7 +1030,7 @@ export const CACHE_ON: Yaml = { push: { branches: ["main"] } };
  *   checkBundle, checkManifest, checkLibraries); it hands the bundle on as
  *   an artifact.
  * - upload: `environment: app-test`, whose secrets GitHub gives only to jobs
- *   on main (#162), the same for the two apps (ADR-0040). It runs no build:
+ *   on main (#162), the same for the two apps (ADR-0036). It runs no build:
  *   it signs the bundle the build job checked with the upload key
  *   (android-sign.sh), keeps the signed bundle as an artifact (for when the
  *   API does not take it: .github/docs/README.md), then uploads it to the app's
@@ -1056,7 +1056,7 @@ interface AndroidApp {
   /** The step's name for the version and the build task. */
   versionStep: string;
   buildStep: string;
-  /** The build-number offset android-version.sh adds to the run's number (ADR-0040). */
+  /** The build-number offset android-version.sh adds to the run's number (ADR-0036). */
   offset: string;
   /** The artifacts. */
   artifact: string;

@@ -181,15 +181,15 @@ _Avoid_: 測試名冊、測試紀錄（會被讀成測試跑出來的結果）�
 _Avoid_: 測試版、staging
 
 **開發用 build**:
-識別碼 `tw.iamreal.app.dev`、連測試網站的手機 app，不上傳商店，維護者用線裝。和正式 app、測試 app 不同識別碼，三個可以同時裝在一支手機上（ADR-0040）。
+識別碼 `tw.iamreal.app.dev`、連測試網站的手機 app，不上傳商店，維護者用線裝。和正式 app、測試 app 不同識別碼，三個可以同時裝在一支手機上（ADR-0036）。
 _Avoid_: 測試版、beta 版
 
 **正式 app**:
-識別碼 `tw.iamreal.app` 的手機 app。上線前連測試網站，上線起連正式網站（ADR-0040）。
+識別碼 `tw.iamreal.app` 的手機 app。上線前連測試網站，上線起連正式網站（ADR-0036）。
 _Avoid_: 商店的 app、商店的 build（現在有兩個商店的 app）
 
 **測試 app**:
-識別碼 `tw.iamreal.app.test`、永遠連測試網站的手機 app，從 Google Play 的測試軌道和 TestFlight 裝（ADR-0040）。
+識別碼 `tw.iamreal.app.test`、永遠連測試網站的手機 app，從 Google Play 的測試軌道和 TestFlight 裝（ADR-0036）。
 _Avoid_: 測試版、beta 版
 
 **帳號清單**（`accounts`）:
@@ -282,7 +282,7 @@ _Avoid_: 後台（單獨寫時指 Cloudflare、商店這類別家的管理介面
 _Avoid_: 資料站、檔案伺服器、CDN
 
 **app 網域**（`app domain`）:
-只用來打開手機 app 的子網域：在手機上打開它的任何網址，裝了 app 就開 app，沒裝就落在一頁商店的連結。app 不讀網址裡的任何東西。正式的是 `app.iamreal.tw`，測試網站的是 `test-app.iamreal.tw`（ADR-0040）。
+只用來打開手機 app 的子網域：在手機上打開它的任何網址，裝了 app 就開 app，沒裝就落在一頁商店的連結。app 不讀網址裡的任何東西。正式的是 `app.iamreal.tw`，測試網站的是 `test-app.iamreal.tw`（ADR-0036）。
 _Avoid_: 連結主機、app 子網域、深層連結
 
 **副本**（`off-site copy`）:

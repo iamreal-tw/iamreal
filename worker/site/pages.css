@@ -2954,6 +2954,7 @@ body.how main,
 body.feedback main,
 body.proof main,
 body.account main,
+body.face-page main,
 body.proof-missing main,
 body.account-not-a-name main {
   max-width: calc(var(--max-width) + 2 * var(--gutter));
@@ -4814,6 +4815,7 @@ body.account-not-a-name .title {
   body.feedback main,
   body.proof main,
   body.account main,
+  body.face-page main,
   body.proof-missing main,
   body.account-not-a-name main {
     padding: 0 var(--gutter-phone) 56px;
@@ -5374,4 +5376,89 @@ body.feedback form .button:disabled {
 
 body.feedback .done {
   margin-top: 36px;
+}
+
+/* One card face (face-page.md): the proof card's frame and a list of thumbnails. */
+.face-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 40px var(--column-gap);
+  align-items: start;
+  margin-top: 56px;
+}
+
+.face-main {
+  max-width: 600px;
+}
+
+.face-columns h1,
+.face-columns h2 {
+  font-family: var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.face-columns h1 {
+  margin-bottom: 20px;
+  font-size: var(--size-heading);
+  line-height: var(--leading-h2);
+}
+
+.face-columns h2 {
+  margin-bottom: 16px;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+
+.face-main .face-credit {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+.face-use,
+.face-status {
+  margin-top: 24px;
+}
+
+.face-stores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.face-use .small {
+  overflow-wrap: anywhere;
+}
+
+.face-related ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.face-related a {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.face-related a span {
+  display: block;
+  margin-top: 8px;
+}
+
+@media (width < 760px) {
+  .face-columns {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 28px;
+  }
+
+  .face-columns h1 {
+    font-size: var(--size-heading-phone);
+  }
+
+  .face-columns h2 {
+    font-size: var(--size-h3-phone);
+  }
 }

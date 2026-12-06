@@ -10,7 +10,7 @@ set -u
 
 here=$(cd "$(dirname "$0")" && pwd)
 usage="usage: check-archive-test.sh [--test-app] <path to IamrealApp.xcarchive> <version> <build>"
-# The app archived, the other app that goes through a store, and the build number just out of the archived app's range (ADR-0040).
+# The app archived, the other app that goes through a store, and the build number just out of the archived app's range (ADR-0036).
 app_flag= identifier=tw.iamreal.app other=tw.iamreal.app.test out_of_range=1000000
 if [ "${1-}" = --test-app ]; then
   app_flag=--test-app identifier=tw.iamreal.app.test other=tw.iamreal.app out_of_range=2000000

@@ -1,6 +1,6 @@
 ## 怎麼用線裝到手機
 
-裝的是開發用 build（`debug`，識別碼 `tw.iamreal.app.dev`），簽的是這台電腦上 Android 開發用的金鑰，不是 Google Play 的。它和從 Google Play 裝的正式 app、測試 app 識別碼不同，三個可以同時留在手機上（ADR-0040）。
+裝的是開發用 build（`debug`，識別碼 `tw.iamreal.app.dev`），簽的是這台電腦上 Android 開發用的金鑰，不是 Google Play 的。它和從 Google Play 裝的正式 app、測試 app 識別碼不同，三個可以同時留在手機上（ADR-0036）。
 
 1. 手機：設定裡打開「開發人員選項」和「USB 偵錯」，接上線，在手機上允許這台電腦
 2. `$ANDROID_HOME/platform-tools/adb devices` 看得到手機

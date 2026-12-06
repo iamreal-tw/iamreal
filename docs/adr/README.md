@@ -13,9 +13,11 @@
 - 新增 ADR 時在這一頁加一行；結論變了，改它在這一頁的那一行
 - 程式或其他文件和 ADR 對不上時，以 ADR 為準：施工時照 ADR 做；改不動，或不確定是哪一邊錯，開票回報
 
+ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git，編號不重用。
+
 ## 電路和證明
 
-- 電路用 Noir 自己寫，用 Barretenberg 的 UltraHonk；PSE 的 circom 電路只當對照，改電路後重跑逐案比對。[ADR-0012](0012-write-circuits-in-noir.md)（取代 [ADR-0001](0001-use-pse-circuits-unmodified.md)）
+- 電路用 Noir 自己寫，用 Barretenberg 的 UltraHonk；PSE 的 circom 電路只當對照，改電路後重跑逐案比對。[ADR-0012](0012-write-circuits-in-noir.md)
 - 每次過卡卡片簽兩次：場合字串和宣告碼。[ADR-0002](0002-card-signs-twice-per-card-proof.md)
 - 每次過卡一份證明；兩段字的種類由電路檢查；題目不是電路的輸入。[ADR-0013](0013-one-proof-per-card-proof.md)
 - 電路檢查憑證在 `current_time` 當下在效期內。[ADR-0008](0008-add-validity-check-to-certificate-circuit.md)
@@ -74,8 +76,7 @@
 - 限流分三層；被打時過卡先讓路；全站的總量上限擋在 `GET /api/v1/config`。[ADR-0026](0026-rate-limiting-in-three-layers.md)
 - 測試網站是同一個 Worker 專案的另一個環境，只收真卡片，不定期清空。[ADR-0028](0028-test-site-is-a-second-environment.md)
 - 正式網站只從 GitHub Actions 部署，推版本標籤、核准後才部署；部署權杖一個 Worker 一把；快取只有推到 `main` 的執行能存，部署碰不到快取。[ADR-0029](0029-production-deploys-only-from-github-actions.md)
-- app 傳到商店的每一個 build 只從 GitHub Actions 建置和上傳；Android 能逐檔比對，iOS 比不了。[ADR-0036](0036-apps-built-and-uploaded-only-from-github-actions.md)（部分由 ADR-0040 取代）
-- Android、iOS 各有兩個商店的 app：正式 app `tw.iamreal.app` 上線前連測試網站、上線起連正式網站，測試 app `tw.iamreal.app.test` 永遠連測試網站；開發用 build `tw.iamreal.app.dev` 不上傳商店；Android 的簽章金鑰由 Google 產生；CI 只上傳到測試軌道，正式版由維護者在商店的後台發布。[ADR-0040](0040-test-app-and-production-app.md)（取代 [ADR-0037](0037-one-app-identifier.md)，部分取代 ADR-0036）
+- Android、iOS 的正式 app 和測試 app 只從 GitHub Actions 建置和上傳到商店，由維護者送審、發布；開發用 build 不上傳。正式 app 上線前連測試網站、上線起連正式網站；測試 app 和開發用 build 永遠連測試網站。Android 的簽章金鑰由 Google 產生，Android 能逐檔比對，iOS 比不了。[ADR-0036](0036-apps-built-and-uploaded-only-from-github-actions.md)
 - 紀錄目錄和清冊存檔每天抄一份副本到 Cloudflare 以外，其他的從證明紀錄重算；重建卡片狀態走「從證明紀錄重建」一個步驟；出事時照 `docs/playbooks/` 做。[ADR-0033](0033-off-site-copy-of-proof-log-and-crl-archive.md)
 
 ## 回饋和管理後台

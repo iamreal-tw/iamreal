@@ -209,6 +209,7 @@ card proof, sent with the card proof's own IDs.
 | `why` | `/why` |
 | `how` | `/how` |
 | `hang` | `/hang` and everything under it |
+| `face` | `/faces/<code>`: a listed or unlisted card face's page, without its code |
 
 ### Steps
 

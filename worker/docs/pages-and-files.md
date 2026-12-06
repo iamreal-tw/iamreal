@@ -6,9 +6,11 @@
 
 **`/llms.txt` 由 Worker 送、不放 Static Assets**，所以 WAF 的限流規則照樣算它，不用加排除。
 
-**訪客頁面的使用統計**（ADR-0032、ADR-0039，`spec/counts.md`，[#275](https://github.com/iamreal-tw/iamreal/issues/275)）：在島民證明那一頁按的，使用統計也帶短編號，維護者才數得出每張證明帶來幾次開始過卡（#275 2026-11-27 的留言）。「下載 app」的連結還沒有，見[使用統計規格的商店連結](../../spec/counts.md#store-campaign-links)（[#457](https://github.com/iamreal-tw/iamreal/issues/457)）。
+**訪客頁面的使用統計**（ADR-0032、ADR-0039，`spec/counts.md`，[#275](https://github.com/iamreal-tw/iamreal/issues/275)）：在島民證明那一頁按的，使用統計也帶短編號，維護者才數得出每張證明帶來幾次開始過卡（#275 2026-11-27 的留言）。單張卡面頁共用 `face` 代碼，使用統計不帶卡面代號。「下載 app」的連結還沒有，見[使用統計規格的商店連結](../../spec/counts.md#store-campaign-links)（[#457](https://github.com/iamreal-tw/iamreal/issues/457)）。
 
 **圖的網址帶圖的雜湊**（[#631](https://github.com/iamreal-tw/iamreal/issues/631)）。Threads 這類平台照圖的網址快取預覽圖，網址沒變就不重抓；換了圖，網址跟著變，平台就會去抓新的。雜湊不是每次請求時算的：`scripts/site-files.ts` 拷貝圖的時候一起寫出 `src/pages/og-image-path.ts`（`OG_IMAGE_PATH`），頁面照它寫。查詢字串不影響 Static Assets：`/og-image.png?v=…` 送的是同一個檔，也不跑 Worker（`run_worker_first` 的 `!/og-image.png` 只比路徑）。換了 `design/screens/og-image.png` 卻沒重跑那支腳本的話，`test/pages.test.ts` 不過（它自己從圖算雜湊，不讀 Worker 的程式），部署前的檢查也不過（`checkOgImagePath`）。
+
+**單張卡面頁的快取**：上架中的頁面用私有快取和 `Vary: User-Agent`，避免共享快取把另一種裝置的使用入口送給訪客。連結預覽沿用帶圖片雜湊的卡面網址，分享服務可以直接使用快取裡的圖。
 
 **圖示**（`/favicon.ico`，[#356](https://github.com/iamreal-tw/iamreal/issues/356)）：每一頁的 `<head>` 都有 `<link rel="icon" href="/favicon.ico">`，瀏覽器和 Threads 這類連結預覽不看那一行、直接要 `/favicon.ico` 的，拿到的也是同一個檔（Threads 怎麼取圖示還不知道，兩種都放）。圖案由 `scripts/favicon.ts` 用這台電腦的 Chrome 畫（改了記號時手動跑；部署和建置都不跑）。
 

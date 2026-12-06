@@ -1,5 +1,5 @@
 // .github/workflows/tested-commit.sh, run the way the first job of
-// upload-android.yml and upload-ios.yml runs it (#641, ADR-0040): in a git repository made here,
+// upload-android.yml and upload-ios.yml runs it (#641, ADR-0036): in a git repository made here,
 // with main and a branch off it, and with curl replaced by a stand-in that
 // answers as GitHub's REST API answers "List workflow runs for a workflow".
 // The workflows themselves are checked by test/workflows.test.ts.
