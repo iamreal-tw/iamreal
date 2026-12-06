@@ -21,4 +21,8 @@
 | Cloudflare 的 API 權杖 | 兩把 Account API token：範圍「Specified Workers → `iamreal-test`」，權限「Individual Workers: Editor」。`iamreal-test-ci` 放在程式庫的 Actions secrets（`CLOUDFLARE_API_TOKEN_TEST`，帳號編號是 `CLOUDFLARE_ACCOUNT_ID`），`iamreal-test-local` 放在維護者電腦的 `.env.local`，同樣兩個名稱 | [部署測試環境](deploy-test.md#部署測試環境)。這把權杖做得到和做不到的事在[第一次部署量到的](first-deploy-measurements.md#第一次部署量到的) |
 | GitHub 組織的 Actions 設定 | 所有外部貢獻者的工作流程都要先核准才跑 | ADR-0029「外人的 PR」 |
 
+**移動資料網域的路徑。** 給開發者的分級見 [開發者文件「承諾」](../../docs/developers.md#承諾)。跨來源讀檔碰到轉址時，轉址回應本身也要帶 `Access-Control-Allow-Origin`。Cloudflare 的 [Single Redirects](https://developers.cloudflare.com/rules/url-forwarding/single-redirects/) 規則回的 301 會不會帶這個標頭還沒量過。真要搬時在測試網域量過再說，目前的承諾是新舊並存至少 6 個月。
+
+量測和設定步驟可以改在這裡。要改成用轉址取代原有的並存承諾，先改 [ADR-0027](../../docs/adr/0027-public-files-on-data-subdomain.md#怎麼判斷一個修改有沒有越線)，同一個 PR 更新開發者文件。
+
 平常要維護者動手的只有三件：看過並合併動到「部署會執行到的東西」的 PR（`CONTRIBUTING.md`）、清空測試的證明紀錄時清儲存桶和資料網域的快取（[清空測試的證明紀錄](clear-test-proof-log.md#清空測試的證明紀錄)第 3、4 步）、用真卡片過卡。從維護者的電腦部署測試網站是 `pnpm run deploy:test`（[部署測試環境](deploy-test.md#部署測試環境)）。
