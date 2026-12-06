@@ -62,6 +62,7 @@ const seeOther = (location: string): Response => answer(303, { Location: locatio
 
 const DESIGNERS = "/admin/designers";
 const WORKS = "/admin/works";
+const reviewed = (state: "listed" | "returned", id: string): Response => seeOther(`${WORKS}?${state}=${id}`);
 
 /** The largest form that returns a work, in bytes: several times what REASON_MOST characters take, so that a reason that is too long comes back on the page to be cut. */
 const RETURN_FORM_BYTES = 64 * 1024;
@@ -107,14 +108,14 @@ const preview = (account: string): ((asked: Asked) => Promise<Response>) => pict
 async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "work">, came: Came, typed?: ReviewTyped): Promise<Response> {
   switch (came.came) {
     case "listed":
-      return seeOther(WORKS);
+      return reviewed("listed", work);
     case "not_mailed":
       return problem(setting, 502, "list_not_mailed", WORKS);
     case "not_answered":
       return problem(setting, 502, "not_answered", WORKS);
     // By another press of the button: what was asked for is done.
     case "already":
-      return typed !== undefined ? seeOther(WORKS) : problem(setting, 409, "not_approved", WORKS);
+      return typed !== undefined ? reviewed("listed", work) : problem(setting, 409, "not_approved", WORKS);
     case "threads_missing":
       return problem(setting, 409, "threads_missing", WORKS);
     case "gone":
@@ -140,7 +141,18 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (!(await accountsOf(env).disable(sent.email, now().getTime()))) return problem(setting, 409, "not_listed", DESIGNERS);
     return seeOther(DESIGNERS);
   },
-  "GET /admin/works": async ({ env, setting }) => page(200, reviewWorksPage(setting, await accountsOf(env).inReview(), await accountsOf(env).inReview(null, "approved"))),
+  "GET /admin/works": async ({ env, setting, request }) => {
+    const accounts = accountsOf(env);
+    const query = new URL(request.url).searchParams;
+    const state = query.has("listed") ? "listed" : "returned";
+    const id = workOf(":work", query.get(state) ?? "");
+    const [works, approved, outcome] = await Promise.all([
+      accounts.inReview(),
+      accounts.inReview(null, "approved"),
+      id === null ? null : accounts.reviewOutcome(id, state),
+    ]);
+    return page(200, reviewWorksPage(setting, works, approved, outcome === null ? null : { ...outcome, state }));
+  },
   "GET /admin/works/:work": ofWork(async ({ setting }, found) => page(200, reviewWorkPage(setting, found))),
   "GET /admin/works/:work/picture.png": pictureOf("whole"),
   "GET /admin/works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
@@ -185,7 +197,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     reportReviewCounts(env, ctx);
     // The work is returned whether the mail goes or not: its page says so.
     if (!(await sendMail(env, setting, email, { kind: "returned" }))) return problem(setting, 502, "return_not_mailed", WORKS);
-    return seeOther(WORKS);
+    return reviewed("returned", work);
   }, noSubmission),
 };
 

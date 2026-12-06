@@ -226,6 +226,11 @@ label.check { margin: 0 0 12px; font-weight: normal; }
   filter: drop-shadow(0 0 1px var(--bg));
 }
 .live-card .contrast-frames.outdated { visibility: hidden; }
+.work-check { display: grid; }
+.work-check > * { grid-area: 1 / 1; }
+#work-checking, .work-check[data-checking] #work-contrast { visibility: hidden; }
+.work-check[data-checking] #work-checking { visibility: visible; }
+.work-check summary { cursor: pointer; }
 .preview-switch figure .proof-card img { border: none; }
 .live-card .logo-card-body { fill: var(--you); }
 .live-card .logo-chip { fill: var(--bg); }

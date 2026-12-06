@@ -11,6 +11,7 @@ export const EDITOR_SCRIPT = String.raw`
   const status = document.querySelector("#work-save-status");
   const retry = document.querySelector("#work-save-retry");
   const contrast = document.querySelector("#work-contrast");
+  const checking = document.querySelector("#work-checking");
   const submit = document.querySelector("#work-submit");
   const cards = document.querySelectorAll(".live-card .proof-card");
   const frames = {
@@ -44,8 +45,13 @@ export const EDITOR_SCRIPT = String.raw`
         if (!layer) card.querySelector(".face").after(next);
       }
     }
+    showCheck();
+  }
+
+  function showCheck(failed = false) {
     const waiting = appearance() !== savedAppearance;
-    contrast.hidden = waiting;
+    checking.textContent = failed ? checking.dataset.failed : checking.dataset.pending;
+    contrast.parentElement.toggleAttribute("data-checking", waiting);
     for (const frame of Object.values(frames)) frame.classList.toggle("outdated", waiting);
   }
 
@@ -78,6 +84,7 @@ export const EDITOR_SCRIPT = String.raw`
       const result = await response.json();
       if (!response.ok) {
         status.textContent = result.message;
+        showCheck(true);
         return;
       }
 
@@ -88,7 +95,10 @@ export const EDITOR_SCRIPT = String.raw`
       document.title = result.name + document.title.slice(document.title.lastIndexOf("｜"));
       selectedWork.querySelector("span").textContent = result.name;
       selectedWork.closest("li").querySelector(".work-state").textContent = result.state;
+      const detailsOpen = contrast.querySelector("details")?.open;
       contrast.innerHTML = result.contrast;
+      const details = contrast.querySelector("details");
+      if (details && detailsOpen) details.open = true;
       for (const [which, frame] of Object.entries(frames)) frame.innerHTML = result.frames[which];
       submit.innerHTML = result.submit;
       // A pause while typing may save a partial name. Keep the active input
@@ -106,6 +116,7 @@ export const EDITOR_SCRIPT = String.raw`
       }
     } catch {
       status.textContent = status.dataset.failed;
+      showCheck(true);
       retry.hidden = false;
     } finally {
       saving = false;
@@ -113,6 +124,7 @@ export const EDITOR_SCRIPT = String.raw`
         retry.hidden = true;
         submit.inert = true;
         status.textContent = status.dataset.pending;
+        showCheck();
         schedule();
       }
     }
@@ -134,6 +146,7 @@ export const EDITOR_SCRIPT = String.raw`
     void save();
   });
   retry.addEventListener("click", () => {
+    showCheck();
     status.textContent = status.dataset.pending;
     void save();
   });

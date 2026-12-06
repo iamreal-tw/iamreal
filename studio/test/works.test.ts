@@ -625,7 +625,10 @@ describe("submitting a work", () => {
 
     const why = "右上角的花太密。\n請讓「第 N 張」後面乾淨一點 <b>。";
     const returned = await review(`${at}/return`, { revision: "3", reason: `  ${why.replace("\n", "\r\n")}\r\n` });
-    assert.deepEqual([returned.status, returned.headers.get("Location")], [303, "/admin/works"]);
+    assert.equal(returned.status, 303);
+    const returnedList = await (await review(returned.headers.get("Location")!)).text();
+    assert.match(returnedList, /「百合」已退回。/);
+    assert.doesNotMatch(list, /「百合」已退回。/);
     const [mail, ...more] = await studio.mails();
     assert.deepEqual([mail!.to, mail!.subject, more.length], ["alice@example.com", "你送審的一件作品被退回", 0]);
     assert.ok(!mail!.text.includes("百合") && !mail!.text.includes("右上角"), "the mail has neither the work nor why");
@@ -644,7 +647,11 @@ describe("submitting a work", () => {
     assert.deepEqual([again.state, again.submitted, again.reason], ["in_review", START.getTime() + 3_600_000, null]);
 
     const approved = await review(`${at}/approve`, [["revision", String(again.revision)], ["subject", "plants"], ["subject", "taiwan"], ["code", ""]]);
-    assert.deepEqual([approved.status, approved.headers.get("Location")], [303, "/admin/works"]);
+    assert.equal(approved.status, 303);
+    const listedList = await (await review(approved.headers.get("Location")!)).text();
+    assert.match(listedList, /「百合二」已上架。/);
+    assert.match(listedList, /href="https:\/\/test.iamreal.tw\/faces\/d-standin0">查看公開卡面<\/a>/);
+    assert.doesNotMatch(await (await review(returned.headers.get("Location")!)).text(), /已退回。/);
     const last = await stored();
     assert.deepEqual([last.state, last.subjects, last.code], ["listed", '["plants","taiwan"]', "d-standin0"]);
     assert.ok((await (await get("/", alice)).text()).includes("已上架的作品"));

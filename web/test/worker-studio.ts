@@ -288,13 +288,25 @@ try {
   check(await page.eval<boolean>(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     const previous = getComputedStyle(card.querySelector(".shade")).backgroundImage;
+    document.querySelector("#work-contrast details").open = true;
+    const top = card.getBoundingClientRect().top + window.scrollY;
+    card.dataset.testTop = String(top);
     document.querySelector('input[name="shade"][value="deep"]').click();
     return card.querySelector(".shade-deep") !== null
       && getComputedStyle(card.querySelector(".shade")).backgroundImage !== previous
-      && document.querySelector("#work-contrast").hidden;
+      && card.getBoundingClientRect().top + window.scrollY === top
+      && getComputedStyle(document.querySelector("#work-checking")).visibility === "visible";
   })()`), "shade changes the HTML card before the save");
   await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "變更已儲存。"', "the shade saves");
-  check(await page.eval<boolean>('document.querySelectorAll(".preview-short .contrast-frames rect").length === 1 && document.querySelector("#work-contrast").textContent.includes("對比 2.16")'), "the deeper shade saves with one frame and the updated contrast");
+  check(await page.eval<boolean>(`(() => {
+    const card = document.querySelector(".preview-short .proof-card");
+    const contrast = document.querySelector("#work-contrast");
+    return card.getBoundingClientRect().top + window.scrollY === Number(card.dataset.testTop)
+      && document.querySelectorAll(".preview-short .contrast-frames rect").length === 1
+      && contrast.querySelector("details").open
+      && contrast.textContent.includes("對比 2.16")
+      && getComputedStyle(document.querySelector("#work-checking")).visibility === "hidden";
+  })()`), "the saved contrast updates without moving the card or closing the details");
   check(await page.eval<boolean>(`(() => {
     document.querySelector('input[name="shade"][value="light"]').click();
     document.querySelector('input[name="ink"][value="dark"]').click();
