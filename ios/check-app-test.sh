@@ -295,11 +295,24 @@ mkdir "$tmp/project"
 sed 's/isa = PBXProject;/isa = PBXProject; packageReferences = ( XCRemoteSwiftPackageReference );/' "$here/IamrealApp.xcodeproj/project.pbxproj" > "$tmp/project/project.pbxproj"
 expect "a Swift package in the project" "package" IAMREAL_PROJECT_FILE="$tmp/project/project.pbxproj"
 
-# The address the app was opened with, read (#92, #532), and a scheme of its own.
+# Only the face-link entry point can receive the opening URL (#1050).
 source_with 'struct V: View { var body: some View { Text("x").onOpenURL { _ in } } }'
 expect "onOpenURL in the sources" "onOpenURL" IAMREAL_APP_SOURCES="$tmp/src"
+mv "$tmp/src/X.swift" "$tmp/src/FaceLink.swift"
+if out=$(IAMREAL_APP_SOURCES="$tmp/src" "$here/check-app.sh" "$tmp/app/IamrealApp.app" 2>&1); then
+  echo "ok: FaceLink.swift can receive a URL"
+else
+  echo "not ok: FaceLink.swift cannot receive a URL:"
+  printf '%s\n' "$out" | sed 's/^/    /'
+  failed=1
+fi
+mkdir "$tmp/src/nested"
+mv "$tmp/src/FaceLink.swift" "$tmp/src/nested/FaceLink.swift"
+expect "onOpenURL in a second FaceLink.swift" "onOpenURL" IAMREAL_APP_SOURCES="$tmp/src"
 source_with 'struct V: View { var body: some View { Text("x").onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { a in _ = a.webpageURL } } }'
 expect "onContinueUserActivity in the sources" "onContinueUserActivity" IAMREAL_APP_SOURCES="$tmp/src"
+mv "$tmp/src/X.swift" "$tmp/src/FaceLink.swift"
+expect "another receiving API inside FaceLink.swift" "onContinueUserActivity" IAMREAL_APP_SOURCES="$tmp/src"
 source_with 'struct A { @UIApplicationDelegateAdaptor var d: D }'
 expect "an application delegate in the sources" "UIApplicationDelegateAdaptor" IAMREAL_APP_SOURCES="$tmp/src"
 source_with 'final class S: NSObject, UIWindowSceneDelegate {}'

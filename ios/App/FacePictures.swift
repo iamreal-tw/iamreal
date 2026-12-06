@@ -20,6 +20,10 @@ final class FacePictures {
     var changed: () -> Void = {}
 
     private(set) var list: FaceList?
+    var freshList: FaceList? {
+        guard let listAt, clock().timeIntervalSince(listAt) < Self.listLifetime else { return nil }
+        return list
+    }
     private(set) var listFailed = false
     private var listAt: Date?
     private var listing: Task<Void, Never>?
@@ -46,7 +50,7 @@ final class FacePictures {
     func loadList() async {
         if let listing { return await listing.value }
         guard let backend else { return }
-        if let listAt, list != nil, clock().timeIntervalSince(listAt) < Self.listLifetime { return }
+        if freshList != nil { return }
         listFailed = false
         let asking = Task {
             if let came = (try? await backend.faces()).flatMap(FaceList.init) {
