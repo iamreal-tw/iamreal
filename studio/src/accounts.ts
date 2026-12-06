@@ -39,7 +39,7 @@
 //   the designer number of its account, what its designer said of it, how
 //   well the words can be read on it, and its way through review (#770;
 //   SUBMISSION_COLUMNS).
-// - `series`: the series works were submitted into, each with its designer
+// - `series`: the series works were saved into, each with its designer
 //   number and its name, and the code the back end gave it once a work of it
 //   is listed (#771), for as long as a work is in it.
 // - `pictures`: the pictures of the works (work.ts, `Pictures`), in parts of
@@ -159,11 +159,14 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   series: string | null;
   series_name: string | null;
 }
+// Preserve the original SQLite values: 0 for no shade and 1 for standard.
+const STORED_SHADES = ["none", "standard", "light", "deep"] as const;
+
 const workOfRow = (r: WorkRow): Work => ({
   id: r.id,
   name: r.name,
   ink: r.ink as Work["ink"],
-  shade: r.shade === 1,
+  shade: STORED_SHADES[r.shade] ?? "none",
   subjects: JSON.parse(r.subjects) as Work["subjects"],
   contrasts: JSON.parse(r.contrasts) as Work["contrasts"],
   revision: r.revision,
@@ -177,8 +180,8 @@ const workOfRow = (r: WorkRow): Work => ({
 const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.listed AS listed, w.picture AS picture, w.series AS series, s.name AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
-/** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`), `series` for a series that is not there. */
-export type Submitted = "submitted" | "locked" | "changed" | "missing" | "series";
+/** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
+export type Submitted = "submitted" | "locked" | "changed" | "missing";
 
 /**
  * What is kept of a work's way through review, each a column of `works`:
@@ -424,7 +427,7 @@ export class Accounts extends DurableObject<Env> {
       const designer = this.#approved(session, time);
       const full = designer === null ? "works" : this.#noRoom(designer);
       if (full !== null) return full;
-      this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, fields.shade ? 1 : 0, JSON.stringify(fields.subjects), JSON.stringify(contrasts));
+      this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, STORED_SHADES.indexOf(fields.shade), JSON.stringify(fields.subjects), JSON.stringify(contrasts));
       this.#keepPictures(id, pictures);
       return { id };
     });
@@ -435,24 +438,33 @@ export class Accounts extends DurableObject<Env> {
    * measured of them, and new pictures if there are any. Only if it is still
    * the one it was made of (`of.revision`): what was measured is of that
    * one's picture and words. And only if its designer may change it
-   * (work.ts, `mayChange`). Whether it did.
+   * (work.ts, `mayChange`). If a series was chosen, keeps it in the same
+   * transaction; an unavailable series leaves the entire work unchanged.
    */
-  async changeWork(token: string, of: Work, fields: WorkFields, contrasts: readonly BlockContrast[], pictures: Pictures | null, time: number): Promise<boolean> {
+  async changeWork(token: string, of: Work, fields: WorkFields, contrasts: readonly BlockContrast[], pictures: Pictures | null, time: number, choice?: SeriesChoice): Promise<"saved" | "changed" | "series"> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
-      const { rowsWritten } = this.ctx.storage.sql.exec(
-        "UPDATE works SET name = ?, ink = ?, shade = ?, subjects = ?, contrasts = ?, revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state IN ('draft', 'returned')",
+      const designer = this.#approved(session, time);
+      if (designer === null) return "changed";
+      const sql = this.ctx.storage.sql;
+      const series = choice === undefined ? of.series?.id ?? null : this.#seriesId(designer, choice);
+      if (series === undefined) return "series";
+      const { rowsWritten } = sql.exec(
+        "UPDATE works SET name = ?, ink = ?, shade = ?, subjects = ?, contrasts = ?, series = ?, revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state IN ('draft', 'returned')",
         fields.name,
         fields.ink,
-        fields.shade ? 1 : 0,
+        STORED_SHADES.indexOf(fields.shade),
         JSON.stringify(fields.subjects),
         JSON.stringify(contrasts),
+        series,
         of.id,
-        this.#approved(session, time),
+        designer,
         of.revision,
       );
-      if (rowsWritten > 0 && pictures !== null) this.#keepPictures(of.id, pictures);
-      return rowsWritten > 0;
+      if (choice !== undefined) this.#dropSeries();
+      if (rowsWritten === 0) return "changed";
+      if (pictures !== null) this.#keepPictures(of.id, pictures);
+      return "saved";
     });
   }
 
@@ -473,18 +485,27 @@ export class Accounts extends DurableObject<Env> {
     return this.ctx.storage.sql.exec<Series & Record<string, SqlStorageValue>>("SELECT id, name FROM series WHERE designer = ? ORDER BY name", designer).toArray().map(({ id, name }) => ({ id, name }));
   }
 
+  /** A new series whose name already exists is the existing one. */
+  #seriesId(designer: string, choice: SeriesChoice): string | null | undefined {
+    if (choice.kind === "none") return null;
+    const sql = this.ctx.storage.sql;
+    if (choice.kind === "new") {
+      sql.exec("INSERT OR IGNORE INTO series (id, designer, name) VALUES (?, ?, ?)", hex(crypto.getRandomValues(new Uint8Array(8)).buffer), designer, choice.name);
+      return sql.exec<{ id: string }>("SELECT id FROM series WHERE designer = ? AND name = ?", designer, choice.name).toArray()[0]?.id;
+    }
+    return sql.exec<{ id: string }>("SELECT id FROM series WHERE designer = ? AND id = ?", designer, choice.id).toArray()[0]?.id;
+  }
+
   /** Deletes the series no work is in: one is kept for the works that are in it. */
   #dropSeries(): void {
     this.ctx.storage.sql.exec("DELETE FROM series WHERE id NOT IN (SELECT series FROM works WHERE series IS NOT NULL)");
   }
 
   /**
-   * Submits a work of the session's account, if it is still `of`, into a series, its designer
-   * having agreed at `time` to the terms whose SHA-256 is `terms`. What it
-   * lacks is looked at here, of the work as it is kept. A new series of a
-   * name the account has one of is that one. Null: no such work.
+   * Submits the work as saved, if it is still at the revision the form showed
+   * and has everything it needs. Records the terms the designer agreed to.
    */
-  async submitWork(token: string, of: Pick<Work, "id" | "revision">, choice: SeriesChoice, terms: string, time: number): Promise<Submitted | null> {
+  async submitWork(token: string, of: Pick<Work, "id" | "revision">, terms: string, time: number): Promise<Submitted | null> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
@@ -495,14 +516,7 @@ export class Accounts extends DurableObject<Env> {
       if (!mayChange(work)) return "locked";
       if (work.revision !== of.revision) return "changed";
       if (missingOf(work).length > 0) return "missing";
-      if (choice.kind === "new") sql.exec("INSERT OR IGNORE INTO series (id, designer, name) VALUES (?, ?, ?)", hex(crypto.getRandomValues(new Uint8Array(8)).buffer), designer, choice.name);
-      const series =
-        choice.kind === "none"
-          ? null
-          : sql.exec<{ id: string }>(`SELECT id FROM series WHERE designer = ? AND ${choice.kind === "new" ? "name" : "id"} = ?`, designer, choice.kind === "new" ? choice.name : choice.id).toArray()[0]?.id;
-      if (series === undefined) return "series";
-      sql.exec("UPDATE works SET state = 'in_review', series = ?, submitted = ?, terms = ?, told = 0, reason = NULL, revision = revision + 1 WHERE id = ?", series, time, terms, of.id);
-      this.#dropSeries();
+      sql.exec("UPDATE works SET state = 'in_review', submitted = ?, terms = ?, told = 0, reason = NULL, revision = revision + 1 WHERE id = ?", time, terms, of.id);
       return "submitted";
     });
   }
