@@ -132,16 +132,16 @@ describe("the declaration summary of each date", () => {
     const lateRecord = await sub(worker, late, root, "threads:alice");
     const switched = await sub(worker, a, root, "threads:bob");
 
-    await worker.proofLog.setBucketFault({ key: "summary/2026-11-21.jsonl", how: "put takes a while" });
+    await worker.proofLog.setBucketFault({ key: "summary/2026-11-21.jsonl", how: "put waits" });
     await worker.setClock(tw("2026-11-21", "00:00:00"));
     const publishing = worker.proofLog.runAlarm();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await worker.proofLog.untilWriteWaits();
     assert.deepEqual([...(await summaries()).keys()], [], "the publication is still writing the summary");
     // A record of a card in the summary, and one of a new card.
     await mustSubmit(worker, switched, "threads switch");
     await mustSubmit(worker, lateRecord, "threads first");
-    await publishing;
     await worker.proofLog.setBucketFault(null);
+    await publishing;
 
     const files = await summaries();
     const expected = row(a, "2026-11-20", "2026-11-20", { threads: [["alice", "2026-11-20", null]] });
