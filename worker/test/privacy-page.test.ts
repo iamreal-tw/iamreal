@@ -126,7 +126,7 @@ describe("the privacy statement", () => {
   test("the links the copy asks for under its sections", async () => {
     const { page } = await getPage(worker, "/privacy");
     for (const [n, words, href] of [
-      [3, "過卡的 API 文件（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/api/card-proof.md"],
+      [3, "簽署的 API 文件（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/api/card-proof.md"],
       [5, "連線紀錄的設計文件（ADR-0022）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/adr/0022-connection-log-keeps-ip-for-31-days.md"],
       [6, "它的隱私權政策", "https://www.cloudflare.com/privacypolicy/"],
       [7, "使用統計的規格（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md"],
