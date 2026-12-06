@@ -249,13 +249,12 @@ test("the account pages and takedown controls use the copy file's words", () => 
   for (const [i, variant] of variants.entries()) assert.equal(textOf(variant), bar() + shown(block(COPY, "帳號設定", i)));
   assert.deepEqual(Object.values(ACCOUNT_PROBLEMS), block(COPY, "帳號設定", 4));
   assert.match(variants[3]!, /href="\/#works">作品清單<\/a>/);
-  assert.match(variants[3]!, /保留停用時間，並保留 Email 的雜湊/);
   const [advice, request, sent, unlisted] = block(COPY, "要求下架");
   const listed = work(LISTED_WORK);
   const statuses = (active: boolean): ReadonlyMap<string, boolean> => new Map([[listed.id, active]]);
   const html = workPage(SETTING, listed, null, { statuses: statuses(true) });
   assert.ok(textOf(html).includes(shown([advice!, request!])));
-  assert.match(html, />送出下架要求<\/button>/);
+  assert.ok(html.includes(`>${shown([request!])}</button>`));
   for (const [options, says] of [
     [{ statuses: statuses(true) }, request],
     [{ statuses: statuses(true), takedownSent: true }, sent],
@@ -365,9 +364,8 @@ test("before uploading or editing, a designer without JavaScript is told how to 
 
 test("contrast details are expandable below the card, with a slot for the pending check", () => {
   const html = workPage(SETTING, work({}, { signed: 2.4, mark: 2.7 }));
-  const [summary, pending] = block(COPY, "對比的摘要");
+  const [summary, pending, failed] = block(COPY, "對比的摘要");
   assert.ok(html.indexOf('class="previews preview-switch"') >= 0 && html.indexOf('class="previews preview-switch"') < html.indexOf('id="work-contrast"'));
-  assert.match(html, /<details>\s*<summary>有 2 處對比未達 3:1。<\/summary>/);
-  assert.ok(html.includes(summary!.replace("N", "2")));
-  assert.ok(html.includes(`>${pending}</p>`));
+  assert.ok(html.includes(`<details>\n<summary>${summary!.replace("N", "2")}</summary>`));
+  assert.ok(html.includes(`data-pending="${pending}" data-failed="${failed}">${pending}</p>`));
 });

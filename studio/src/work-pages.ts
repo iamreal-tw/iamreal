@@ -133,7 +133,7 @@ ${([
   ["已上架的作品", listed.filter((w) => statuses.get(w.id) !== false && statuses.get(w.id) !== null)],
   ["已下架的作品", listed.filter((w) => statuses.get(w.id) === false)],
   ["曾上架的作品", listed.filter((w) => statuses.get(w.id) === null)],
-] as const).map(([title, works]) => works.length === 0 ? "" : html`<section>
+] as const).map(([title, works]) => works.length === 0 ? html`` : html`<section>
 <h2>${title}</h2>
 ${list(works)}
 </section>`)}`;
@@ -181,7 +181,7 @@ ${faint.map((c) => html`<li>${BLOCKS[c.block]}後面的圖${picture}，${c.block
 <p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>
 </div>`;
   return expandable ? html`<details>
-<summary>有 ${faint.length} 處對比未達 3:1。</summary>
+<summary>有 ${faint.length} 處對比未達 ${CONTRAST_LEAST}:1。</summary>
 ${details}
 </details>` : details;
 }

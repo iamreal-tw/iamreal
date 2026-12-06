@@ -79,7 +79,7 @@ ${items}
 }
 
 /** The page that says what was not changed, or what went wrong after it was, with the way back to `back`. */
-export function reviewProblemPage(site: ReviewSite, problem: ReviewProblem, back: ReviewList): string {
+export function reviewProblemPage(site: ReviewSite, problem: ReviewProblem, back: ReviewList, href: string = back): string {
   return page(site, problem === "not_answered" ? "還沒有上架" : problem === "list_not_mailed" || problem === "not_kept" || problem === "return_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
-<p><a href="${back}">回到清單</a></p>`, back);
+<p><a href="${href}">回到清單</a></p>`, back);
 }

@@ -896,7 +896,10 @@ describe("a maintainer", () => {
     try {
       const res = await review(`${at}/return`, { revision: "3", reason: "花太密。" });
       assert.equal(res.status, 502);
-      assert.ok((await res.text()).includes("作品已經退回，但通知信沒有寄出。"));
+      const warning = await res.text();
+      assert.ok(warning.includes("作品已經退回，但通知信沒有寄出。"));
+      const back = /<a href="([^"]+)">回到清單<\/a>/.exec(warning)![1]!;
+      assert.match(await (await review(back)).text(), /「海棠花玻璃・夜晚」已退回。/);
     } finally {
       await studio.failMail(false);
     }

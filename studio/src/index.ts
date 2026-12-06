@@ -136,12 +136,12 @@ async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string
 /** Public status for the designer's own works, using the existing face usage binding.
  * Read in batches so a long portfolio does not open all its RPCs at once. */
 async function listingStatuses(env: Env, works: readonly Work[], selected?: { id: string; listedAt?: string | null }): Promise<Map<string, boolean | null>> {
-  const listed = works.filter((work) => work.listed !== null);
+  const listed = works.flatMap(({ id, listed }) => listed === null ? [] : [{ id, code: listed.code }]);
   const statuses = new Map<string, boolean | null>();
   for (let i = 0; i < listed.length; i += 4) {
-    await Promise.all(listed.slice(i, i + 4).map(async (work) => {
-      const listedAt = work.id === selected?.id ? selected.listedAt : (await listedProofs(env, work.listed!.code)).listedAt;
-      statuses.set(work.id, listedAt === undefined ? null : listedAt !== null);
+    await Promise.all(listed.slice(i, i + 4).map(async ({ id, code }) => {
+      const listedAt = id === selected?.id ? selected.listedAt : (await listedProofs(env, code)).listedAt;
+      statuses.set(id, listedAt === undefined ? null : listedAt !== null);
     }));
   }
   return statuses;

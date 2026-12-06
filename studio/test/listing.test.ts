@@ -511,7 +511,12 @@ describe("with a stand-in for the back end", () => {
     await studio.failMail(true);
     const res = await approve(id);
     assert.equal(res.status, 502);
-    assert.ok((await res.text()).includes("作品已經上架，但通知信沒有寄出。"));
+    const warning = await res.text();
+    assert.ok(warning.includes("作品已經上架，但通知信沒有寄出。"));
+    const back = /<a href="([^"]+)">回到清單<\/a>/.exec(warning)![1]!;
+    const list = await review(back);
+    assert.match(list, /「海棠花玻璃・夜晚」已上架。/);
+    assert.match(list, /href="https:\/\/test.iamreal.tw\/faces\/d-standin0">查看公開卡面<\/a>/);
     assert.equal((await stored()).state, "listed");
   });
 

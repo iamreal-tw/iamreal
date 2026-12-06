@@ -62,7 +62,7 @@ const seeOther = (location: string): Response => answer(303, { Location: locatio
 
 const DESIGNERS = "/admin/designers";
 const WORKS = "/admin/works";
-const reviewed = (state: "listed" | "returned", id: string): Response => seeOther(`${WORKS}?${state}=${id}`);
+const reviewedPath = (state: "listed" | "returned", id: string): string => `${WORKS}?${state}=${id}`;
 
 /** The largest form that returns a work, in bytes: several times what REASON_MOST characters take, so that a reason that is too long comes back on the page to be cut. */
 const RETURN_FORM_BYTES = 64 * 1024;
@@ -74,7 +74,7 @@ async function emailSent(request: Request): Promise<{ email: string; form: URLSe
   return form === null || email === null ? null : { email, form };
 }
 
-const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: ReviewList): Response => page(status, reviewProblemPage(setting, what, back));
+const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: ReviewList, href?: string): Response => page(status, reviewProblemPage(setting, what, back, href));
 
 /** A route of one work: of one in review only. Review forms can explain why a work left the queue. */
 const ofWork =
@@ -108,14 +108,14 @@ const preview = (account: string): ((asked: Asked) => Promise<Response>) => pict
 async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "work">, came: Came, typed?: ReviewTyped): Promise<Response> {
   switch (came.came) {
     case "listed":
-      return reviewed("listed", work);
+      return seeOther(reviewedPath("listed", work));
     case "not_mailed":
-      return problem(setting, 502, "list_not_mailed", WORKS);
+      return problem(setting, 502, "list_not_mailed", WORKS, reviewedPath("listed", work));
     case "not_answered":
       return problem(setting, 502, "not_answered", WORKS);
     // By another press of the button: what was asked for is done.
     case "already":
-      return typed !== undefined ? reviewed("listed", work) : problem(setting, 409, "not_approved", WORKS);
+      return typed !== undefined ? seeOther(reviewedPath("listed", work)) : problem(setting, 409, "not_approved", WORKS);
     case "threads_missing":
       return problem(setting, 409, "threads_missing", WORKS);
     case "gone":
@@ -196,8 +196,8 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (email === null) return reviewConflict(asked);
     reportReviewCounts(env, ctx);
     // The work is returned whether the mail goes or not: its page says so.
-    if (!(await sendMail(env, setting, email, { kind: "returned" }))) return problem(setting, 502, "return_not_mailed", WORKS);
-    return reviewed("returned", work);
+    if (!(await sendMail(env, setting, email, { kind: "returned" }))) return problem(setting, 502, "return_not_mailed", WORKS, reviewedPath("returned", work));
+    return seeOther(reviewedPath("returned", work));
   }, noSubmission),
 };
 

@@ -34,12 +34,15 @@ export function studioSettingProblem(value: unknown): string | null {
   return null;
 }
 
+/** The public card-face page, for the designer and the review result. */
+export const facePageAddress = (setting: Pick<StudioSetting, "site">, code: string): string => `https://${setting.site}/faces/${code}`;
+
 /** The public addresses that go with a listed work, in its mail and on its page. */
 export function addressesOf(setting: StudioSetting, { code, picture }: { readonly code: string; readonly picture: string }) {
   return {
     site: `https://${setting.site}/`,
     picture: `https://${setting.data}/${picture}`,
-    facePage: `https://${setting.site}/faces/${code}`,
+    facePage: facePageAddress(setting, code),
   };
 }
 
