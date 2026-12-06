@@ -39,6 +39,7 @@ pub const PAGES: &[&str] = &[
     "why",
     "how",
     "hang",
+    "face",
 ];
 
 /// A code of the table and the clients it is for.

@@ -103,14 +103,14 @@ async function submitFrom(card: string, device: string | null): Promise<void> {
 
 describe("a day's totals", () => {
   test("the pages opened in a day, by kind; every kind of the table is there, with 0 for one nobody opened", async () => {
-    await putMinute(`${D}T10:00Z`, [page("home"), page("home"), page("faq")]);
+    await putMinute(`${D}T10:00Z`, [page("home"), page("home"), page("faq"), page("face")]);
     await runAt(AFTER_D);
     const day = await dayFile();
     assert.equal(day.date, D);
-    assert.deepEqual(day.pages, { home: 2, card: 0, account: 0, proof_log: 0, faq: 1, verify: 0, check: 0, prepare: 0, privacy: 0, developers: 0, why: 0, how: 0, hang: 0 });
-    assert.deepEqual(day.browsers, { chrome: 3, edge: 0, firefox: 0, safari: 0, samsung: 0, other: 0 });
-    assert.deepEqual(day.oses, { windows: 3, macos: 0, linux: 0, chromeos: 0, android: 0, ios: 0, other: 0 });
-    assert.deepEqual(day.clients, { web: 3, android: 0, ios: 0 });
+    assert.deepEqual(day.pages, { home: 2, card: 0, account: 0, proof_log: 0, faq: 1, verify: 0, check: 0, prepare: 0, privacy: 0, developers: 0, why: 0, how: 0, hang: 0, face: 1 });
+    assert.deepEqual(day.browsers, { chrome: 4, edge: 0, firefox: 0, safari: 0, samsung: 0, other: 0 });
+    assert.deepEqual(day.oses, { windows: 4, macos: 0, linux: 0, chromeos: 0, android: 0, ios: 0, other: 0 });
+    assert.deepEqual(day.clients, { web: 4, android: 0, ios: 0 });
     assert.deepEqual([day.minutes, day.dropped], [1, 0]);
   });
 
@@ -211,11 +211,11 @@ describe("a day's totals", () => {
     const counts: Record<string, string>[] = [];
     // 101 domains: d0 came 101 times, d1 100 times, …, d100 once; d100 is the one left out.
     for (let i = 0; i <= 100; i++) for (let n = 0; n < 101 - i; n++) counts.push(page(n % 2 === 0 ? "home" : "card", { source: `d${i}.example`, ...(n % 2 === 1 && { short_id: "7K2Q9FM4XD" }) }));
-    counts.push(page("faq"), page("faq", { source: "threads.net" }));
+    counts.push(page("faq"), page("faq", { source: "threads.net" }), page("face", { source: "d0.example" }));
     await putMinute(`${D}T10:00Z`, counts);
     await runAt(AFTER_D);
     const { sources } = await dayFile();
-    assert.deepEqual(Object.keys(sources), ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "developers", "why", "how", "hang"]);
+    assert.deepEqual(Object.keys(sources), ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "developers", "why", "how", "hang", "face"]);
     const kept = new Set(Object.values(sources).flatMap((s: any) => Object.keys(s.domains)));
     assert.deepEqual([...kept].sort(), Array.from({ length: 100 }, (_, i) => `d${i}.example`).sort());
     assert.deepEqual([sources.home.domains["d0.example"], sources.card.domains["d0.example"]], [51, 50]);
@@ -224,6 +224,7 @@ describe("a day's totals", () => {
     assert.deepEqual(sources.home, { none: 0, domains: sources.home.domains, other: 1 });
     assert.deepEqual(sources.card.other, 0);
     assert.deepEqual(sources.faq, { none: 1, domains: {}, other: 1 });
+    assert.deepEqual(sources.face, { none: 0, domains: { "d0.example": 1 }, other: 0 });
     assert.deepEqual(sources.account, { none: 0, domains: {}, other: 0 });
   });
 });

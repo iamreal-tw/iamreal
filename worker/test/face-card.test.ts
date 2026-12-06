@@ -87,13 +87,13 @@ test("a small card with no words shows the part of the face where its subject is
   assert.equal(hexOf([spotted.rgb[(139 * 440 + 436) * 3]!, spotted.rgb[(139 * 440 + 436) * 3 + 1]!, spotted.rgb[(139 * 440 + 436) * 3 + 2]!]), hexOf(red));
 });
 
-test("the line that credits a face: its name and credit escaped, the credit a link only to the list's address, opened in a new tab with no referrer; none for the face the Worker draws", () => {
+test("the line that credits a face: its name links to its face page, both escaped, the credit a link only to the list's address, opened in a new tab with no referrer; none for the face the Worker draws", () => {
   const credited = (name: string, credit: string, creditUrl: string): string => faceCredit({ ...face("light", "standard"), listed: { name, credit, creditUrl } }).text;
   assert.equal(faceCredit(ISLAND_FACE).text, "", "no line, and no room left for it");
-  assert.equal(credited("<b>台灣黑熊</b>", "某某 & 某某", ""), '\n<p class="face-credit">卡面：&lt;b&gt;台灣黑熊&lt;/b&gt;　繪：某某 &amp; 某某</p>');
-  assert.equal(credited("台灣黑熊", "某某", "https://example.com/?a=1&b=2"), '\n<p class="face-credit">卡面：台灣黑熊　繪：<a href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">某某</a></p>');
+  assert.equal(credited("<b>台灣黑熊</b>", "某某 & 某某", ""), '\n<p class="face-credit">卡面：<a href="/faces/test-face">&lt;b&gt;台灣黑熊&lt;/b&gt;</a>　繪：某某 &amp; 某某</p>');
+  assert.equal(credited("台灣黑熊", "某某", "https://example.com/?a=1&b=2"), '\n<p class="face-credit">卡面：<a href="/faces/test-face">台灣黑熊</a>　繪：<a href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">某某</a></p>');
   // An address the list would not have taken (src/face-list.ts, `isCreditUrl`) is no link.
-  for (const url of ["javascript:alert(1)", "http://example.com/", "https://user:pw@example.com/", "https://example.com/a b"]) assert.equal(credited("台灣黑熊", "某某", url), '\n<p class="face-credit">卡面：台灣黑熊　繪：某某</p>', url);
+  for (const url of ["javascript:alert(1)", "http://example.com/", "https://user:pw@example.com/", "https://example.com/a b"]) assert.equal(credited("台灣黑熊", "某某", url), '\n<p class="face-credit">卡面：<a href="/faces/test-face">台灣黑熊</a>　繪：某某</p>', url);
 });
 
 test("the link preview draws the same words and the same mark in the same places on a picture as on the default face", () => {
