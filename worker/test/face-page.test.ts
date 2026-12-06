@@ -66,6 +66,7 @@ test("Android and iPhone visitors get both store links and the name to look for;
     const response = await worker.fetch(`/faces/${FACE}`, { headers: { "User-Agent": ua } });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("vary"), "User-Agent");
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.match(response.headers.get("cache-control") ?? "", /\bprivate\b/);
     const page = await response.text();
     assert.ok(page.includes(`href="${GOOGLE_PLAY}" data-count="download_app_android">${googlePlay}</a>`));

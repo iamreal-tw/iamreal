@@ -65,10 +65,10 @@ after(() => worker.close());
 const post = (path: string, body: unknown): Promise<Response> => worker.fetch(path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
 
 describe("the list of faces", () => {
-  test("every listed face with its code, name, credit, thumbnail, designer and series; the series that have a listed face; the categories in order with their faces; the row; nothing unlisted; the category of the server first; kept by a cache", async () => {
+  test("every listed face with its code, name, credit, thumbnail, designer and series; the series that have a listed face; the categories in order with their faces; the row; nothing unlisted; the category of the server first; each request has its own response", async () => {
     const res = await worker.fetch("/api/v1/faces");
     assert.equal(res.status, 200);
-    assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["application/json", "public, max-age=300", "nosniff"]);
+    assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control"), res.headers.get("X-Content-Type-Options")], ["application/json", "no-store", "nosniff"]);
     assert.match(res.headers.get("X-Request-Id") ?? "", /^[0-9a-f]{16}$/);
     const [d, l] = [sha256(dark), sha256(light)];
     // Exactly these keys, of the answer and of each face: an app that was built while the answer had more reads it without them (#913).

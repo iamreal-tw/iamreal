@@ -7,7 +7,7 @@ ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限
 **十類分開算**，一類一個綁定，上限寫在 [`wrangler.jsonc`](../wrangler.jsonc) 的 `ratelimits`（起始值，待維護者定）。全站的總量上限不照 IP，也不是綁定，見[下面](#全站的總量上限)。
 
 - **擋得住的是在同一條連線上連發的來源**：綁定的計數器在 Cloudflare 的每台機器各一份（下面「這個綁定的性質」）。每次開新連線的來源，請求散到很多台機器，每一台都沒到上限，這一層擋不住，要靠第二層的 WAF 規則（[維護者的說明](#維護者的說明)）。
-- **`config` 放在公開的讀取**：規格說不帶記號的 `config` 只受照 IP 的上限，沒有說哪一類。它不問 Durable Object；和 `fingerprint`、`rebuild`、`faces` 放在一起是因為都是誰都能隨時問的讀取。一次過卡現在問 `config` 兩次（網頁版），app 在打開、回到主畫面和開始時各問一次。上限照一次過卡最多問 6 次算，所以是題目那一類的 6 倍：題目的上限還沒到之前，`config` 不會先被擋。卡面的清單客戶端在選卡面時才問，而且可以快取 5 分鐘，算在同一類不會讓 `config` 先被擋；客戶端開始問之後照量測再看要不要調。過卡途中問的 `config`（不帶記號）被限流時不停下，用開始時拿到的那一份；沒有那一份時才停在讀卡之前。
+- **`config` 放在公開的讀取**：規格說不帶記號的 `config` 只受照 IP 的上限，沒有說哪一類。它不問 Durable Object；和 `fingerprint`、`rebuild`、`faces` 放在一起是因為都是誰都能隨時問的讀取。一次過卡現在問 `config` 兩次（網頁版），app 在打開、回到主畫面和開始時各問一次。上限照一次過卡最多問 6 次算，所以是題目那一類的 6 倍：題目的上限還沒到之前，`config` 不會先被擋。卡面的清單客戶端在選卡面時才問，算在同一類不會讓 `config` 先被擋；客戶端開始問之後照量測再看要不要調。過卡途中問的 `config`（不帶記號）被限流時不停下，用開始時拿到的那一份；沒有那一份時才停在讀卡之前。
 
 **這個綁定的性質**（[文件](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)，2026-11-26 讀的）：
 
@@ -98,7 +98,7 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 2. **Workers 的快取哪些方案能用**：
    - **Workers Cache**（[Workers Cache](https://developers.cloudflare.com/workers/cache/)：設定檔的 `cache.enabled`，Cloudflare 在跑 Worker 之前先查快取，命中就不跑 Worker）：文件沒有列方案的限制。[計價](https://developers.cloudflare.com/workers/platform/pricing/#workers)的請求那一欄（Free 和 Standard 兩列）的註腳寫，打開之後從快取回的請求「billed at the same per-request rate as requests that invoke the Worker」：不另外收費，但命中的也算請求數，只有 CPU 時間不算；註腳接著寫「This includes requests to static assets」：打開之後，平常免費、不限次數的 Static Assets 的請求（`/proof` 的檔、字型、樣式表）也照請求計費。
    - **Cache API**（[`caches.default`](https://developers.cloudflare.com/workers/runtime-apis/cache/)：程式自己存、自己讀，只在回答的那個機房）：Workers Free 和 Paid 都能用，差在每個請求能呼叫幾次，50 和 1,000（[Cache API limits](https://developers.cloudflare.com/workers/platform/limits/#cache-api-limits)）；要自訂網域（`test.iamreal.tw` 是）。
-   - **這個 Worker 沒有用 Workers Cache**：`wrangler.jsonc` 沒有 `cache`。Cache API 只有每一張島民證明的預覽圖用到，存的是畫好的圖，不是頁面（[每一張島民證明的預覽圖](pages-and-files.md#每一張島民證明的預覽圖)，2026-12-01 補）。#423 量到會跑到 Worker 的路徑回應沒有 `cf-cache-status`；文件也寫「Cloudflare Workers runs before the Cloudflare cache」（[計價](https://developers.cloudflare.com/workers/platform/pricing/)）。所以頁面的 `Cache-Control: public, max-age=60`（[快取](pages-and-files.md#讀證明紀錄經過一個介面)）只對瀏覽器和中間的代理有用，每一個跑到 Worker 的頁面請求都跑一次 Worker。要不要打開 Workers Cache 在 [#472](https://github.com/iamreal-tw/iamreal/issues/472)。
+   - **這個 Worker 用 Cache API**：照 IP 的頁面限流先跑，才查同一資料中心的快取。Worker 前面仍沒有快取。見[訪客頁面的快取](pages-and-files.md#訪客頁面的快取)和[每一張島民證明的預覽圖](pages-and-files.md#每一張島民證明的預覽圖)。
    - 快取命中時 WAF 還跑不跑：文件寫 WAF 的各階段在請求進來時依序跑（[feature interoperability](https://developers.cloudflare.com/waf/feature-interoperability/)），沒有直接寫它和 Workers Cache 誰先；這個網站沒有打開 Workers Cache，沒有量過。
 3. **Rate Limiting binding 的計數器存在哪裡、留多久**：每台機器各一份，一分鐘內各台之間看不出同步（上面「這個綁定的性質」，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）。
 

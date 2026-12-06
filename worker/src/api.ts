@@ -6,9 +6,7 @@
 // Every answer has an `X-Request-Id` and sets no cookie and no CORS header.
 // An answer is JSON, but for a count's, which has no body, and a preview's,
 // which is a PNG. Every answer is `Cache-Control: no-store` and so has a
-// request ID of its own, but for the list of faces when it is answered:
-// that is the same for everyone and a cache may keep it, and with it its
-// request ID, which nobody reports, as nothing goes wrong in it. The back end keeps a
+// request ID of its own. The back end keeps a
 // connection log of one kind of request and no other (ADR-0022): a
 // submission of a record that the proof log's object counted, written by
 // connection-log.ts with the IP address it came from, kept 31 days. For
@@ -63,8 +61,6 @@ interface Reply {
   readonly allow?: string;
   /** `Retry-After`, in seconds: with a `429`. */
   readonly retryAfter?: number;
-  /** `Cache-Control`, when it is not `no-store`. */
-  readonly cache?: string;
   /** The body is these bytes, a PNG, and not JSON. */
   readonly image?: Uint8Array;
 }
@@ -511,8 +507,6 @@ async function askFaces<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** How long a cache may keep the list of faces, in seconds: a face listed or unlisted shows within five minutes. */
-const FACES_LIST_CACHE = "public, max-age=300";
 const NEW_LISTINGS_WINDOW_MS = 30 * 24 * 60 * 60 * 1_000;
 const NEW_LISTINGS_LIMIT = 30;
 
@@ -525,8 +519,7 @@ const NEW_LISTINGS_LIMIT = 30;
  * its faces in order, with the server's categories first; and the faces
  * of the row under "你的島民證明", in order (#736,
  * 定了的, 20). An unlisted face is
- * in none of them, and a category with no listed face is left out. The same
- * for everyone, so a cache may keep it.
+ * in none of them, and a category with no listed face is left out.
  *
  * "熱門" is by the cards drawn with each face by their own choice as they
  * are at this moment (card-faces.ts, `uses`; #899); the numbers are in no
@@ -551,7 +544,6 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   const maintainers = catalog.categories.filter((c) => !isServerCategory(c.code)).map((c) => ({ code: c.code, name: c.name, faces: only(c.faces) }));
   return {
     status: 200,
-    cache: FACES_LIST_CACHE,
     body: {
       faces: listed.map((f) => ({
         ...faceJson(f),
@@ -813,7 +805,7 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
   }
   const headers = new Headers({
     ...(reply.image !== undefined ? { "Content-Type": "image/png" } : reply.body !== undefined && { "Content-Type": "application/json" }),
-    "Cache-Control": reply.cache ?? "no-store",
+    "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Request-Id": id,
   });
