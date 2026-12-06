@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { block, copyLines, wantLines } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
@@ -339,6 +341,118 @@ test("a maintainer can set and clear display for an entire Threads account", asy
       .map(([action, category]) => ({ date: "2026-11-21", action, category })));
 });
 
+test("the documented owner settings download agrees with the lookup page", async (t) => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await worker.setVerifier("stand-in");
+  await freshProofLog(worker);
+  const root = await publishG3(worker);
+  const path = "account-owner-settings.jsonl";
+  const decoder = new TextDecoder();
+  const readSettings = async () => {
+    const files = await worker.files(path);
+    assert.deepEqual(files.map(({ key }) => key), [path]);
+    assert.equal(files[0]!.contentType, "application/x-ndjson");
+    assert.equal(files[0]!.cacheControl, "public, max-age=60, must-revalidate");
+    return decoder.decode(files[0]!.bytes);
+  };
+  assert.equal(await readSettings(), "");
+
+  const docs = readFileSync(new URL("../../docs/developers.md", import.meta.url), "utf-8");
+  const example = /^function cardsToDisplay\([\s\S]+?^\}/m.exec(docs);
+  assert.ok(example);
+  const cardsToDisplay = new Function(`${example[0]}\nreturn cardsToDisplay;`)() as
+    (summary: string, settings: string, platform: string, username: string) => { scoped_id: string }[];
+  const compareLookup = async (expected: readonly string[]) => {
+    const summary = decoder.decode((await worker.files("summary/latest.jsonl"))[0]!.bytes);
+    const ids = cardsToDisplay(summary, await readSettings(), "threads", "alice").map(({ scoped_id }) => scoped_id);
+    const lookup = await (await worker.fetch("/threads/@alice")).text();
+    const links = new Set(Array.from(lookup.matchAll(/href="\/p\/([A-Z0-9]{10})"/g), (match) => match[1]));
+    assert.deepEqual(ids.sort(), [...expected].sort());
+    assert.deepEqual([...links].sort(), expected.map((id) => id.slice(0, 10)).sort());
+  };
+
+  const a = cardStarting(CARD_A);
+  const b = cardStarting(CARD_B);
+  await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
+  let time = tw("2026-11-21", "00:00:00");
+  await worker.setClock(time);
+  await worker.proofLog.runAlarm();
+  const key = await signingKey("published-owner-settings");
+  await worker.setAccessCerts(certsOf(key));
+  const origin = `https://${ADMIN.host}`;
+  const auth = async () => ({ "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(time)), Origin: origin });
+  const settingId = async () => {
+    const html = await (await worker.fetch(`${origin}/admin/display-stops`, { headers: await auth() })).text();
+    return /name="setting_id" value="([^"]+)"/.exec(html)?.[1] ?? "";
+  };
+  const verificationFiles = async () => (await worker.files()).filter(({ key }) => /^(proof-log|summary|crl)\//.test(key))
+    .map(({ key, bytes }) => [key, bytes]);
+  const change = async (action: string, fields: Record<string, string>) => {
+    const before = await verificationFiles();
+    const response = await worker.fetch(`${origin}/admin/display-stops/${action}`, {
+      method: "POST", redirect: "manual", headers: await auth(),
+      body: new URLSearchParams(fields),
+    });
+    assert.equal(response.status, 303, await response.text());
+    assert.deepEqual(await verificationFiles(), before);
+  };
+  const confirm = { phase: "apply", verified_reply: "yes" };
+  const set = async (only: string, username = "@Alice", expected?: string) => change("set", {
+    ...confirm, username, choice: only ? "only" : "none", only, expected: expected ?? await settingId(), note_date: "2026-11-20",
+  });
+  const row = (only: string | null, date = "2026-11-21", username = "alice") =>
+    JSON.stringify({ platform: "threads", username, only, date }) + "\n";
+  await compareLookup([a]);
+  await set("");
+  assert.equal(await readSettings(), row(null));
+  await compareLookup([]);
+  await set(CARD_A);
+  assert.equal(await readSettings(), row(a));
+  await compareLookup([a]);
+
+  await mustSubmit(worker, await sub(worker, b, root, "threads:alice"), "threads first");
+  time = tw("2026-11-22", "00:00:00");
+  await worker.setClock(time);
+  await worker.proofLog.runAlarm();
+  const summary = decoder.decode((await worker.files("summary/latest.jsonl"))[0]!.bytes);
+  assert.ok(summary.includes(b));
+  assert.equal(await readSettings(), row(a));
+  await compareLookup([a]);
+  await change("clear", { ...confirm, setting_id: await settingId() });
+  assert.equal(await readSettings(), "");
+  await compareLookup([a, b]);
+
+  await change("stop", { username: "alice", short_id: CARD_A, category: "official_document", authority: "測試機關", reference: "測字第001號" });
+  assert.equal(await readSettings(), "");
+  await change("stop", { username: "alice", short_id: CARD_B, category: "police_report", receiving_unit: "測試分局", received_on: "2026-11-21", profile_has_no_link: "yes" });
+  assert.equal(await readSettings(), "");
+
+  await set("", "bob");
+  await set("", "@Alice", "");
+  const beforeFailure = row(null, "2026-11-22");
+  const bob = row(null, "2026-11-22", "bob");
+  assert.equal(await readSettings(), beforeFailure + bob);
+  await worker.deleteFile(path);
+  await worker.runSchedule();
+  assert.equal(await readSettings(), beforeFailure + bob);
+
+  const fail = (fault: string) => worker.fetch("/__test/display-stops/fail-writes", { method: "PUT", body: fault });
+  const aliceId = await settingId();
+  assert.equal((await fail("owner-settings")).status, 204);
+  await change("clear", { ...confirm, setting_id: aliceId });
+  assert.notEqual(await settingId(), aliceId);
+  assert.equal(await readSettings(), beforeFailure + bob);
+  assert.equal((await fail("none")).status, 204);
+  const deadline = Date.now() + 12_000;
+  let published = await readSettings();
+  while (published !== bob && Date.now() < deadline) {
+    await pause(100);
+    published = await readSettings();
+  }
+  assert.equal(published, bob, "the scheduled retry publishes the latest settings");
+});
+
 test("an owner can move the selection to a replacement card, and withdrawal does not clear a selection", async (t) => {
   const worker = await startWorker();
   t.after(() => worker.close());
@@ -396,7 +510,8 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   await worker.setVerifier("stand-in");
   await freshProofLog(worker);
   const root = await publishG3(worker);
-  await mustSubmit(worker, await sub(worker, cardStarting(CARD_A), root, "threads:alice"), "threads first");
+  const card = cardStarting(CARD_A);
+  await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
   const now = tw("2026-11-21", "12:00:00");
   await worker.setClock(now);
   const key = await signingKey("account-owner-replies");
@@ -411,12 +526,17 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   const deny = "不同意任何島民證明";
   const choose = `只同意 ${CARD_A}`;
   const cancel = "取消設定";
+  const snapshot = async () => new TextDecoder().decode((await worker.files("account-owner-settings.jsonl"))[0]!.bytes);
+  const row = (only: string | null) => JSON.stringify({
+    platform: "threads", username: "alice", only, date: "2026-11-21",
+  }) + "\n";
   const first = "2026-11-21T00:00:00Z";
   const second = "2026-11-21T01:00:00Z";
   const third = "2026-11-21T02:00:00Z";
   assert.equal((await reply("1701", `${deny}。\n`, first)).status, 400);
   assert.equal((await reply("1701", `只同意島民編號 ${CARD_A}`, first)).status, 400);
   assert.equal((await reply("1701", `　\n${deny} \n　`, first)).status, 303);
+  assert.equal(await snapshot(), row(null));
   const admin = async () => (await worker.fetch(`${origin}/admin/display-stops`, { headers })).text();
   const lookup = async () => (await worker.fetch("/threads/@alice")).text();
   assert.match(await admin(), /來源：回覆/);
@@ -426,6 +546,7 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   assert.ok(!publicText.includes(`/p/${CARD_A}`));
   assert.equal((await reply("1702", choose.replace(" ", "\t"), second)).status, 400);
   assert.equal((await reply("1702", choose.replace(" ", " 　 "), second)).status, 303);
+  assert.equal(await snapshot(), row(card));
   assert.equal((await reply("1706", deny, first)).status, 409);
   assert.ok((await lookup()).includes(`/p/${CARD_A}`));
   assert.equal((await reply("1703", ` ${cancel}　\n`, third)).status, 303);
@@ -435,6 +556,7 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   assert.equal((await reply("1704", deny, "2026-11-20T23:00:00Z")).status, 409);
   assert.equal((await reply("1705", deny, "2026-11-19T23:00:00Z")).status, 409);
   assert.equal((await reply("1707", deny, third)).status, 409);
+  assert.equal(await snapshot(), "");
   assert.ok((await lookup()).includes(`/p/${CARD_A}`));
   const file = (await worker.files("display-stops.jsonl"))[0]!;
   assert.deepEqual(new TextDecoder().decode(file.bytes).trim().split("\n").map((line) => JSON.parse(line)),
