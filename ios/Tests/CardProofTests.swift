@@ -63,8 +63,16 @@ final class CardProofTests: XCTestCase {
         now = backend.start
         Answers.thumbnails = 0
         document = try CopyDocument.load()
-        // The faces app-backend.ts lists, and their categories: the document's examples (card-proof.md, 你的島民證明和卡面).
-        values = ["測○○戶": "王○明", backend.origin.host ?? "": "iamreal.tw", "測試卡面甲": "海棠花玻璃・白", "測試卡面乙": "台灣藍鵲", "第一類": "海棠花玻璃", "第二類": "台灣的動物"]
+        // Map the fixture values to the document's examples (card-proof.md, 你的島民證明和卡面).
+        values = [
+            "測○○戶": "王○明",
+            backend.origin.host ?? "": "iamreal.tw",
+            "測試卡面甲": "海棠花玻璃・白",
+            "測試卡面乙": "台灣藍鵲",
+            "測試設計師": "島民證明提供",
+            "第一類": "海棠花玻璃",
+            "第二類": "台灣的動物",
+        ]
     }
 
     /// The server does not take the next faces chosen.

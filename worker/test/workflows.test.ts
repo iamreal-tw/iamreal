@@ -237,7 +237,7 @@ const CHANGES: Record<string, Change[]> = {
   "94 an action not in the list in checks-browser.yml": [replace(B, "      - name: Chrome\n", `      - uses: actions/github-script@${SHA} # v9.0.0\n      - name: Chrome\n`)],
   "97 a fourth workflow": [addFile("checks-other.yml", "name: other\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n")],
   "99 a job of checks.yml other than device-core without the check of bb": [replace(C, "\n  device-core:\n", "\n  device-core-2:\n")],
-  "105 the iOS check on every pull request": [replace(I, "    paths:\n      - ios/**\n      - device-core/**\n      - spec/vectors/**\n      - design/copy/**\n      - design/fonts/**\n      - design/motion/**\n      - design/tokens.json\n      - design/screens/proof-og-image.png\n      - docs/api/card-proof/**\n      - web/circuits/**\n      - verifier/vk/**\n      - web/scripts/fetch-crs.mjs\n      - web/test/fixtures/native-proof-randomness.mjs\n      - web/test/fixtures/proof-randomness.mjs\n      - .github/workflows/cache.yml\n      - .github/workflows/checks-ios.yml\n", "")],
+  "105 the iOS check on every pull request": [replace(I, `    paths:\n${IOS_PATHS.map((path) => `      - ${path}\n`).join("")}`, "")],
   "106 a path less in checks-ios.yml": [replace(I, "      - device-core/**\n", "")],
   "107 checks-ios.yml on pull_request_target": [replace(I, "  pull_request:\n", "  pull_request_target:\n")],
   "111 a secret in the env of checks-ios.yml": [replace(I, "env:\n", "env:\n  T: ${{ secrets.X }}\n")],
@@ -980,6 +980,23 @@ test("the iOS check passes only when the tests and the builds both did: its comm
   const results = ["success", "failure", "cancelled", "skipped", ""];
   const passed = results.flatMap((tests) => results.map((builds) => ({ tests, builds }))).filter(({ tests, builds }) => spawnSync("bash", ["-e", "-c", run!], { env: { PATH: process.env.PATH ?? "", TESTS: tests, BUILDS: builds } }).status === 0);
   assert.deepEqual(passed, [{ tests: "success", builds: "success" }]);
+});
+
+test("the iOS check runs the card proof tests against the same checkout's Worker (#1129)", () => {
+  const steps = stepsOf(I, "ios-tests");
+  const tests = steps.find((step) => step.run?.includes("xcodebuild test") || step.run?.endsWith("build test"));
+  assert.ok(tests, "the simulator test step is present");
+  assert.equal(tests.if, undefined);
+  assert.equal(tests["working-directory"], "web");
+  assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test /);
+  assert.doesNotMatch(tests.run!, /-skip-testing|-only-testing/);
+
+  const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
+  for (const event of ["pull_request", "push"]) {
+    for (const path of ["worker/src/pages/face-credit.ts", "worker/test/harness.ts", "web/test/app-backend.ts", "protocol/src/families.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go"]) {
+      assert.ok(matchesPaths(on[event]!.paths, path), `${event}: ${path}`);
+    }
+  }
 });
 
 test("the steps of ios-builds that test its checks, and only they, are skipped by path; the list is the one of #1084 and names what is there (#1084)", () => {
