@@ -1,4 +1,5 @@
 import SwiftUI
+import Vision
 import XCTest
 @testable import IamrealApp
 
@@ -376,8 +377,37 @@ final class FacesTests: XCTestCase {
 
     /// The pages slid sideways in `view`.
     private static func slidden(in view: UIView) -> UIScrollView? {
-        if let scroll = view as? UIScrollView, scroll.isPagingEnabled { return scroll }
-        return view.subviews.lazy.compactMap(slidden).first
+        ScreensTests.scrollView(in: view) { $0.isPagingEnabled }
+    }
+
+    func testTheSmallPhonesPreviewIsLegibleAtAccessibilityLarge() async throws {
+        guard #available(iOS 17.0, *) else { throw XCTSkip("requires hosted Dynamic Type overrides") }
+        let screen = firstFace(try eightFaces(image: ScreensTests.onlyCard, permit: true))
+        var listHeight: CGFloat = 0
+        let drawn = await ScreensTests.draw(view(screen), width: 375, height: 647, settle: 300_000_000, textSize: .accessibilityLarge) { window in
+            listHeight = Self.slidden(in: window)?.bounds.height ?? 0
+        }
+        XCTAssertGreaterThanOrEqual(ScreensTests.cardWidth(in: try XCTUnwrap(drawn)), 159)
+        XCTAssertGreaterThanOrEqual(listHeight, 44)
+    }
+
+    func testAFaceChoiceCanStillBeRetriedOnTheSmallPhoneAtAccessibilityLarge() async throws {
+        guard #available(iOS 17.0, *) else { throw XCTSkip("requires hosted Dynamic Type overrides") }
+        var state = try eightFaces(image: ScreensTests.onlyCard, permit: true)
+        state.failure = ("rate_limited", "5d0b7e3a9c2f4e61")
+        let screen = firstFace(state)
+        let drawn = await ScreensTests.draw(view(screen), width: 375, height: 647, settle: 300_000_000, textSize: .accessibilityLarge) { window in
+            if let page = ScreensTests.scrollView(in: window, where: { $0.bounds.height > 320 && $0.contentSize.height > $0.bounds.height }) {
+                page.contentOffset.y = page.contentSize.height - page.bounds.height
+                window.layoutIfNeeded()
+            }
+        }
+        let image = try XCTUnwrap(drawn?.cgImage)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLanguages = ["zh-Hant"]
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let rendered = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        XCTAssertTrue(rendered.contains(copy("app_sign.face_use")), "\(rendered)")
     }
 
     /// A thumbnail of another shape than the card's does not stretch its tile: the columns stay where they are.
