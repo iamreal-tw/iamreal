@@ -1,0 +1,53 @@
+// The public guidelines (design/face-guidelines.md). The source uses headings,
+// paragraphs, numbered rules with stable IDs, figures, and links.
+import { Html, html } from "../../worker/src/pages/html.ts";
+import { IMAGE_HEIGHT, IMAGE_WIDTH } from "../../worker/src/pages/card-image.ts";
+import { GUIDELINES } from "./guidelines-assets.ts";
+import { page } from "./pages.ts";
+import type { StudioSetting } from "./setting.ts";
+
+const [heading, ...lines] = GUIDELINES.split("\n");
+const title = heading!.slice(2);
+const rule = /^\d+\. \{#([a-z-]+)\} (.+)$/;
+const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(png|svg))\)$/;
+
+function paragraph(line: string): Html {
+  const pieces: Html[] = [];
+  let start = 0;
+  for (const match of line.matchAll(/\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+)\)/g)) {
+    pieces.push(html`${line.slice(start, match.index)}`, html`<a href="${match[2]!}" class="guideline-download">${match[1]!}</a>`);
+    start = match.index + match[0].length;
+  }
+  pieces.push(html`${line.slice(start)}`);
+  return html`<p>${new Html(pieces.map((piece) => piece.text).join(""))}</p>`;
+}
+
+function render(): Html {
+  return html`${lines.join("\n").trim().split(/\n\n+/).map((block) => {
+    if (block.startsWith("## ")) return html`<h2>${block.slice(3)}</h2>`;
+    if (rule.test(block.split("\n")[0]!)) {
+      return html`<ol class="guideline-rules">${block.split("\n").map((line) => {
+        const [, id, text] = rule.exec(line)!;
+        const stop = text!.indexOf("。") + 1;
+        return html`<li id="${id!}"><a class="rule-link" href="#${id!}">${text!.slice(0, stop)}</a>${text!.slice(stop)}</li>`;
+      })}</ol>`;
+    }
+    if (figure.test(block.split("\n")[0]!)) {
+      return html`<div class="guideline-examples">${block.split("\n").map((line) => {
+        const [, caption, path, extension] = figure.exec(line)!;
+        const [width, height] = extension === "png" ? [IMAGE_WIDTH, IMAGE_HEIGHT] : [856, 540];
+        return html`<figure><img src="${path!}" alt="" width="${width}" height="${height}" loading="lazy"><figcaption>${caption!}</figcaption></figure>`;
+      })}</div>`;
+    }
+    return paragraph(block);
+  })}`;
+}
+
+const body = render();
+
+export const guidelinesPage = (setting: StudioSetting, indexable: boolean): string => page(setting, title, body, { indexable });
+
+const sketch = (shapes: string): string => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 540"><rect width="856" height="540" rx="36" fill="#E2E2E2"/>${shapes}</svg>`;
+
+export const LOW_CONTRAST = sketch('<path d="M1 300h854v203a36 36 0 0 1-36 36H37a36 36 0 0 1-36-36Z" fill="#F6F7F7"/><path d="M48 413h322v12H48zm0 32h420v12H48zm0 34h208v28H48z" fill="#FFF"/><rect x="1" y="1" width="854" height="538" rx="36" fill="none" stroke="#1A1A1A" stroke-width="2"/>');
+export const ASSURANCE = sketch('<rect x="1" y="1" width="854" height="538" rx="36" fill="none" stroke="#1A1A1A" stroke-width="2"/><path d="M428 106c53 31 92 39 132 45v100c0 76-45 128-132 175-87-47-132-99-132-175V151c40-6 79-14 132-45Z" fill="#F6F7F7" stroke="#1A1A1A" stroke-width="4"/>');

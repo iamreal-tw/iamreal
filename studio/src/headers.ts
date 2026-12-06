@@ -16,16 +16,17 @@
  *     (index.ts, `fromThisSite`).
  *   - Cross-Origin-Opener-Policy: a page that opened this one, or that this
  *     one opens, has no hold on it.
- *   - X-Robots-Tag: not to be listed, on either site.
+ *   - X-Robots-Tag: only the production guidelines may be indexed.
  */
-export const STUDIO_HEADERS: Readonly<Record<string, string>> = {
+export const GUIDELINES_HEADERS: Readonly<Record<string, string>> = {
   "X-Content-Type-Options": "nosniff",
   "Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "Cache-Control": "no-store",
   "Referrer-Policy": "same-origin",
   "Cross-Origin-Opener-Policy": "same-origin",
-  "X-Robots-Tag": "noindex",
 };
+
+export const STUDIO_HEADERS: Readonly<Record<string, string>> = { ...GUIDELINES_HEADERS, "X-Robots-Tag": "noindex" };
 
 /** The name of the session's cookie. `__Host-`: a browser takes it only with `Secure`, `Path=/` and no `Domain`, so it is this host's alone, never a sibling domain's to set or to read. */
 export const SESSION_COOKIE = "__Host-studio-session";

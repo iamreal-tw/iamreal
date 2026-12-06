@@ -36,6 +36,7 @@ export const STUDIO_CSS = `:root {
   --radius: 4px;
   --button-height: 56px;
   --focus-ring: 3px;
+  --min-target: 44px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -75,6 +76,23 @@ main { padding-top: 32px; padding-bottom: 64px; }
 h1 { color: var(--ink); font-size: var(--size-h3); font-weight: var(--weight-heading); line-height: var(--leading-h3); margin: 0 0 16px; }
 p { margin: 0 0 16px; }
 .note { color: var(--mute); font-size: var(--size-small); line-height: var(--leading-small); }
+
+/* The public guidelines: the rule links and their examples. */
+.guideline-rules { padding-inline-start: 1.5em; }
+.guideline-rules li { margin-bottom: 16px; padding-inline-start: 4px; scroll-margin-top: 24px; }
+.guideline-rules li:target { background: var(--soft); }
+a[href="/guidelines"], .rule-link, .guideline-download {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--min-target);
+  min-inline-size: var(--min-target);
+  max-inline-size: 100%;
+}
+.rule-link { font-weight: var(--weight-heading); }
+.guideline-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin-bottom: 24px; }
+.guideline-examples figure { margin: 0; }
+.guideline-examples img { display: block; width: 100%; height: auto; }
+.guideline-examples figcaption { color: var(--mute); font-size: var(--size-small); }
 
 /* What is wrong with a form, above it: a line of ink on the soft grey, never red. */
 .problem { margin: 0 0 24px; padding: 12px 16px; border-left: 4px solid var(--ink); background: var(--soft); color: var(--ink); font-weight: var(--weight-heading); }
@@ -174,13 +192,12 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .preview-switch:has(input[value="long"]:checked) .preview-short { display: none; }
 .preview-switch fieldset { margin: 0 0 12px; }
 .work-settings form:has(input[name="ink"][value="dark"]:checked) label:has(input[name="shade"]) { display: none; }
-.work-upload, .guidelines-summary { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); }
-.work-upload summary, .guidelines-summary summary { cursor: pointer; color: var(--ink); font-weight: var(--weight-heading); }
+.work-upload { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+.work-upload summary { cursor: pointer; color: var(--ink); font-weight: var(--weight-heading); }
 summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
 .work-upload { margin-top: 24px; }
 .work-upload[open] > summary { margin-bottom: 12px; }
 .work-upload > :last-child { margin-bottom: 0; }
-.guidelines-summary ul { margin: 12px 0 0; padding-left: 1.2em; }
 
 @media (min-width: 760px) {
   .workspace { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
