@@ -1,3 +1,4 @@
+import SafariServices
 import SwiftUI
 import UIKit
 
@@ -78,8 +79,11 @@ enum FacesView {
                 if let caption = faces.caption {
                     Text(Self.linked(caption, faces.credit, faces.creditURL)).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
                         .tint(Theme.ink.color)
+                        .environment(\.openURL, OpenURLAction { url in
+                            openCredit(url) { UIApplication.shared.presentOverApp(SFSafariViewController(url: $0)) }
+                        })
                 }
-                if let notice = faces.designerNotice {
+                ForEach(faces.notices, id: \.self) { notice in
                     Text(notice).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
                 }
             }
@@ -89,7 +93,13 @@ enum FacesView {
             .padding(.top, 10)
         }
 
-        /// The caption, its credit a link when the credit leads somewhere: opened by the system, in the browser.
+        func openCredit(_ url: URL, present: (URL) -> Void) -> OpenURLAction.Result {
+            guard faces.creditOpensInApp, url == faces.creditURL else { return .systemAction }
+            present(url)
+            return .handled
+        }
+
+        /// The caption, with a link on the credit when it has a destination.
         static func linked(_ caption: String, _ credit: String?, _ url: URL?) -> AttributedString {
             var text = AttributedString(caption)
             if let credit, let url, let range = text.range(of: credit, options: .backwards) {

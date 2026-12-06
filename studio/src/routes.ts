@@ -20,6 +20,12 @@ export interface StudioRoute {
 /** Every route of the studio. */
 export const STUDIO_ROUTES = [
   { method: "GET", path: "/", changes: false, code: false, what: "the designer's own page, by the session's cookie: the account, and once its Threads account is confirmed its works and the form that uploads one; without a session, to the login page (303)" },
+  { method: "GET", path: "/account", changes: false, code: false, what: "the signed-in designer's account settings" },
+  { method: "GET", path: "/account/email", changes: false, code: false, what: "the form for a new email" },
+  { method: "POST", path: "/account/email", changes: true, code: true, what: "mails a code to the available new email" },
+  { method: "POST", path: "/account/email/code", changes: true, code: true, what: "checks the new email's code, moves the account, and mails the previous email" },
+  { method: "GET", path: "/account/delete", changes: false, code: false, what: "the confirmation page for account deletion" },
+  { method: "POST", path: "/account/delete", changes: true, code: false, what: "deletes the signed-in designer's account on confirmation" },
   { method: "GET", path: "/signup", changes: false, code: false, what: "the sign-up form" },
   { method: "POST", path: "/signup", changes: true, code: true, what: "signs up: `email`, `threads`; mails a code and answers the page that takes it" },
   { method: "POST", path: "/threads", changes: true, code: false, what: "confirms and saves a Threads username for a legacy account without one" },
@@ -36,6 +42,7 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/works/:work/delete", changes: true, code: false, what: "deletes a work that is not approved yet, if `confirm` is yes; to the designer's page (303)" },
   { method: "GET", path: "/works/:work/submit", changes: false, code: false, what: "the page that submits a work: the terms and the box that agrees to them; to the work's page (303) while it cannot be submitted" },
   { method: "POST", path: "/works/:work/submit", changes: true, code: false, what: "submits the saved work: `agree` must be yes, `terms` the SHA-256 of the terms and `revision` the work's that the page showed; to its page (303)" },
+  { method: "POST", path: "/works/:work/takedown", changes: true, code: false, what: "mails the maintainers a takedown request for the designer's listed work" },
   { method: "POST", path: "/works/:work/withdraw", changes: true, code: false, what: "returns a work in review to draft at the `revision` the page showed; to its page (303)" },
   { method: "GET", path: "/works/:work/short.png", changes: false, code: false, what: "the card of a short account on the work" },
   { method: "GET", path: "/works/:work/long.png", changes: false, code: false, what: "the card of an account of 30 characters on the work" },

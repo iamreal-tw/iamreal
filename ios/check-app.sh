@@ -20,8 +20,8 @@
 #   test site's app domain, test-app.iamreal.tw, for the production app and
 #   the test app and none for the development build: the file the
 #   configuration signs with, and what the app carries when it carries any;
-# - the app reads nothing of the address it was opened with and registers
-#   no URL scheme of its own (#92);
+# - only FaceLink.swift can receive an opening URL (#1050), and the app
+#   registers no URL scheme of its own (#92);
 # - iPhone only;
 # - the two circuits, the two verification keys, the two files of sentences
 #   and the typeface in the app are the files of this repository, and the
@@ -328,12 +328,13 @@ forbidden "a log or standard output (a release build writes none)" "$sources" \
   "$B(print|debugPrint|dump|NSLog|os_log|os_signpost|Logger|printf|puts|fputs|fwrite|fatalError|preconditionFailure|assertionFailure)\\(" \
   "$B(OSLog|stdout|stderr)([^A-Za-z0-9_]|\$)" \
   'FileHandle\.standard'
-# Opened by a link, the app is the app opened from the home screen: it
-# reads nothing of the address (#92, #527), so nobody's link can put an
-# account or anything else into it. These are the ways an app is handed
-# the address it was opened with, or a scheme of its own to be opened by.
+# FaceLink.swift alone may receive a Universal Link to preselect a listed face
+# (#1050). No other receiver or custom scheme is permitted (#92, #527).
+urlReceiver="$B(onOpenURL)([^A-Za-z0-9_]|\$)"
+found=$(find "$sources" -type f ! -path "$sources/FaceLink.swift" -exec grep -nH -E -- "$urlReceiver" {} + || true)
+[ -z "$found" ] || problem "the opening URL received outside FaceLink.swift (#1050): $(printf '%s\n' "$found" | head -n 1)"
 forbidden "the address the app was opened with read (#92)" "$sources" \
-  "$B(onOpenURL|onContinueUserActivity|handlesExternalEvents|NSUserActivity|NSUserActivityTypeBrowsingWeb|webpageURL|userActivity|URLContexts|openURLContexts|launchOptions|connectionOptions|UIApplicationDelegateAdaptor|UIApplicationDelegate|UIWindowSceneDelegate|UISceneDelegate|CFBundleURLTypes)([^A-Za-z0-9_]|\$)"
+  "$B(onContinueUserActivity|handlesExternalEvents|NSUserActivity|NSUserActivityTypeBrowsingWeb|webpageURL|userActivity|URLContexts|openURLContexts|launchOptions|connectionOptions|UIApplicationDelegateAdaptor|UIApplicationDelegate|UIWindowSceneDelegate|UISceneDelegate|CFBundleURLTypes)([^A-Za-z0-9_]|\$)"
 forbidden "C reached another way than App/Bridge.h" "$sources" \
   "@_silgen_name|@_cdecl|@_extern|$B(dlsym|dlopen|bbapi)"
 for crate in checks prover; do

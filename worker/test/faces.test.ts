@@ -266,6 +266,11 @@ describe("a card drawn with a face", () => {
     return copyLines(b, "台灣黑熊", name, "島民證明提供", credit);
   };
 
+  const officialCredit = (code: string, name: string): string => {
+    const [line] = block("proof-page.md", "1. ", 3);
+    return `<p class="face-credit">${line!.replace("台灣黑熊", `<a href="/faces/${code}">${name}</a>`).replace("島民證明提供", '<a href="/designers/official">島民證明提供</a>')}</p>`;
+  };
+
   test("clearing the proof log left the list as it was", async () => {
     assert.deepEqual((await worker.faces.now()).faces.map((f) => f.code), ["black-bear", "black-deer", "phantom", "sika-deer", "written"]);
   });
@@ -309,16 +314,15 @@ describe("a card drawn with a face", () => {
     assert.match(cardOf((await getPage(worker, "/p/3M8T1RZ6WA")).page), /^<div class="proof-card face-island ink-dark">/);
   });
 
-  test("the line under the card names the face and credits who made it: the credit a link to the list's address, in a new tab, with no referrer; a face with no address, the credit as words; another face, another line", async () => {
+  test("the line under the card links to the face and its official portfolio; another face, another line", async () => {
     const { page } = await getPage(worker, `/p/${CARD_A}`);
-    // black-bear: 台灣黑熊, by 島民證明提供, who leads to https://example.com/bear (the first listing above).
-    assert.equal(creditOf(page), '<p class="face-credit">卡面：<a href="/faces/black-bear">台灣黑熊</a>　繪：<a href="https://example.com/bear" target="_blank" rel="noopener noreferrer">島民證明提供</a></p>');
+    assert.equal(creditOf(page), officialCredit("black-bear", "台灣黑熊"));
     wantLines(page, creditLine("台灣黑熊", "島民證明提供"));
-    assert.equal([...page.matchAll(/https:\/\/example\.com\/bear/g)].length, 1, "the address is in the page once: the credit's link");
+    assert.ok(!page.includes("https://example.com/bear"));
     // Another face: its line. sika-deer has no address.
     await worker.faces.choose(SCOPED, "sika-deer");
     const other = await getPage(worker, `/p/${CARD_A}`);
-    assert.equal(creditOf(other.page), '<p class="face-credit">卡面：<a href="/faces/sika-deer">測試的卡面</a>　繪：島民證明提供</p>');
+    assert.equal(creditOf(other.page), officialCredit("sika-deer", "測試的卡面"));
     wantLines(other.page, creditLine("測試的卡面", "島民證明提供"));
     notOnPage(other.page, "台灣黑熊");
     await worker.faces.choose(SCOPED, "black-bear");
@@ -364,7 +368,7 @@ describe("a card drawn with a face", () => {
     const bob = await getPage(worker, "/p/3M8T1RZ6WA");
     assert.ok(cardOf(bob.page).startsWith(`<div class="proof-card face-picture ink-dark">\n<img class="face" src="/face-img/${sha256(light)}.png" alt="">\n<h1`), "ink words, no shade");
     assert.ok(bob.page.includes(`card.png?v=${versionOf("sika-deer", "bob", "2026-11-07", 2)}`));
-    assert.equal(creditOf(bob.page), '<p class="face-credit">卡面：<a href="/faces/sika-deer">測試的卡面</a>　繪：島民證明提供</p>', "a default face of the list is credited as any face of it");
+    assert.equal(creditOf(bob.page), officialCredit("sika-deer", "測試的卡面"), "a default face of the list is credited as any face of it");
     assert.match(cardOf((await getPage(worker, `/p/${CARD_A}`)).page), /^<div class="proof-card face-picture ink-light">/, "a card that chose a face keeps it");
     // A card whose face is unlisted shows the default one, which is this one now.
     assert.equal(await worker.faces.unlist("black-bear"), "done");

@@ -49,9 +49,10 @@
 // in Taiwan by the real time (an alarm rings by no other), and sweeps then.
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
+import { sendMail } from "./mail.ts";
 import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import type { Account, Listed, Listing, NewOnes, Signup } from "./account.ts";
-import type { CodeLimits } from "./setting.ts";
+import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, mayChange, missingOf } from "./work.ts";
 import type { BlockContrast } from "../../worker/src/face-check.ts";
 import { confirmThreads } from "./threads.ts";
@@ -73,6 +74,9 @@ export const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
  * has an account, or had one that was disabled.
  */
 export type CodeAsked = { readonly kind: "limited" } | { readonly kind: "code"; readonly code: string } | { readonly kind: "not_registered" } | { readonly kind: "disabled" };
+
+export type EmailCodeAsked = "gone" | "email_taken" | "limited" | { readonly code: string };
+export type EmailChanged = "gone" | "email_taken" | "code" | { readonly previousEmail: string };
 
 /** The key in `sends` of how many pictures a designer uploaded. */
 const uploadsOf = (designer: string): string => `uploads:${designer}`;
@@ -135,6 +139,8 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   state: string;
   submitted: number | null;
   reason: string | null;
+  reason_rules: string | null;
+  takedown_for: string | null;
   listed: number | null;
   listed_code: string | null;
   picture: string | null;
@@ -156,10 +162,12 @@ const workOfRow = (r: WorkRow): Work => ({
   series: r.series === null || r.series_name === null ? null : { id: r.series, name: r.series_name },
   submitted: r.submitted,
   reason: r.reason,
+  reasonRules: r.reason_rules === null ? [] : JSON.parse(r.reason_rules) as readonly string[],
+  ...(r.takedown_for === null ? {} : { takedownFor: r.takedown_for }),
   listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
 /** What `workOfRow` reads, of WORK_TABLES. Only the public code of a listed face is read for its designer. */
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
@@ -175,7 +183,7 @@ export type Submitted = "submitted" | "locked" | "changed" | "missing";
  * listed it and where its picture is in the public data (#771). `code` is
  * the face's from then on, whoever made it.
  */
-export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
+export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", reason_rules: "TEXT", takedown_for: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
 
 type ThreadsChange = "saved" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_choose_other" | "change_stale" | "change_unavailable";
 
@@ -183,12 +191,12 @@ export class Accounts extends DurableObject<Env> {
   // Keep each designer’s updates in order across the service call and account disabling.
   #accountChanges = new Map<string, Promise<unknown>>();
 
-  #oneAccountChange<T>(email: string, change: () => Promise<T>): Promise<T> {
-    const done = (this.#accountChanges.get(email) ?? Promise.resolve()).then(change);
+  #oneAccountChange<T>(designer: string, change: () => Promise<T>): Promise<T> {
+    const done = (this.#accountChanges.get(designer) ?? Promise.resolve()).then(change);
     const settled = done.catch(() => {});
-    this.#accountChanges.set(email, settled);
+    this.#accountChanges.set(designer, settled);
     void settled.then(() => {
-      if (this.#accountChanges.get(email) === settled) this.#accountChanges.delete(email);
+      if (this.#accountChanges.get(designer) === settled) this.#accountChanges.delete(designer);
     });
     return done;
   }
@@ -198,6 +206,7 @@ export class Accounts extends DurableObject<Env> {
     const sql = ctx.storage.sql;
     sql.exec("CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, name TEXT NOT NULL, link TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS codes (email TEXT PRIMARY KEY, hash TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL, name TEXT, link TEXT) WITHOUT ROWID");
+    sql.exec("CREATE TABLE IF NOT EXISTS email_changes (designer TEXT PRIMARY KEY, email TEXT NOT NULL, hash TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE INDEX IF NOT EXISTS sessions_email ON sessions (email)");
     sql.exec("CREATE TABLE IF NOT EXISTS unresolved_threads (threads TEXT PRIMARY KEY, designer TEXT NOT NULL) WITHOUT ROWID");
@@ -247,6 +256,24 @@ export class Accounts extends DurableObject<Env> {
     }
   }
 
+  async #codeCounts(email: string, network: string | null, day: string, limits: CodeLimits): Promise<[string, number][]> {
+    return [
+      [`email:${await sha256(`studio-email\n${day}\n${email}`)}`, limits.perEmail],
+      ...(network === null ? [] : ([[`network:${await sha256(`studio-network\n${day}\n${network}`)}`, limits.perNetwork]] as [string, number][])),
+      ["all", limits.all],
+    ];
+  }
+
+  #spendCode(day: string, counted: readonly [string, number][]): boolean {
+    const sql = this.ctx.storage.sql;
+    for (const [key, most] of counted) {
+      const sent = sql.exec<{ n: number }>("SELECT n FROM sends WHERE day = ? AND key = ?", day, key).toArray()[0]?.n ?? 0;
+      if (sent >= most) return false;
+    }
+    for (const [key] of counted) sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
+    return true;
+  }
+
   /**
    * Asks for a code for `email` (already in its one spelling), from
    * `network` (null for a request that is not counted by network), with what
@@ -261,24 +288,14 @@ export class Accounts extends DurableObject<Env> {
   async askCode(email: string, network: string | null, signup: Signup | null, time: number, limits: CodeLimits): Promise<CodeAsked> {
     const sql = this.ctx.storage.sql;
     const day = dayOf(time);
-    // Everything that is awaited comes first: from here to the last statement nothing waits, so no other request's
-    // count or code comes in between this one's reading the counts and its adding to them.
-    const counted: [string, number][] = [
-      [`email:${await sha256(`studio-email\n${day}\n${email}`)}`, limits.perEmail],
-      ...(network === null ? [] : ([[`network:${await sha256(`studio-network\n${day}\n${network}`)}`, limits.perNetwork]] as [string, number][])),
-      ["all", limits.all],
-    ];
+    const counted = await this.#codeCounts(email, network, day, limits);
     const code = newCode();
     const hash = await codeHash(email, code);
     const disabled = await disabledHash(email);
     await this.#sweepDaily();
 
     this.#sweep(time);
-    for (const [key, most] of counted) {
-      const sent = sql.exec<{ n: number }>("SELECT n FROM sends WHERE day = ? AND key = ?", day, key).toArray()[0]?.n ?? 0;
-      if (sent >= most) return { kind: "limited" };
-    }
-    for (const [key] of counted) sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
+    if (!this.#spendCode(day, counted)) return { kind: "limited" };
     if (sql.exec("SELECT 1 FROM disabled WHERE hash = ?", disabled).toArray().length > 0) {
       sql.exec("DELETE FROM codes WHERE email = ?", email);
       return { kind: "disabled" };
@@ -327,6 +344,70 @@ export class Accounts extends DurableObject<Env> {
     return { token };
   }
 
+  /** Email changes share send limits and expiry with login, with their own code and a confirmed account. */
+  async askEmailChange(token: string, email: string, network: string | null, time: number, limits: CodeLimits): Promise<EmailCodeAsked> {
+    const session = await tokenHash(token);
+    const code = newCode();
+    const day = dayOf(time);
+    const [counted, hash, disabled] = await Promise.all([
+      this.#codeCounts(email, network, day, limits),
+      codeHash(email, code),
+      disabledHash(email),
+    ]);
+    await this.#sweepDaily();
+    const account = this.#sessionIdentity(session, time);
+    if (account === null) return "gone";
+    this.#sweep(time);
+    if (!this.#spendCode(day, counted)) return "limited";
+    if (this.#emailUnavailable(email, disabled)) return "email_taken";
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO email_changes (designer, email, hash, expires, tries) VALUES (?, ?, ?, ?, 0)", account.designer, email, hash, time + CODE_MS);
+    return { code };
+  }
+
+  async dropEmailChange(token: string, email: string, code: string, time: number): Promise<void> {
+    const [session, hash] = await Promise.all([tokenHash(token), codeHash(email, code)]);
+    const account = this.#sessionIdentity(session, time);
+    if (account !== null) this.ctx.storage.sql.exec("DELETE FROM email_changes WHERE designer = ? AND email = ? AND hash = ?", account.designer, email, hash);
+  }
+
+  #sessionIdentity(session: string, time: number): { email: string; designer: string } | null {
+    return this.ctx.storage.sql.exec<{ email: string; designer: string }>(
+      "SELECT a.email, a.designer FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ? AND a.threads IS NOT NULL",
+      session, time,
+    ).toArray()[0] ?? null;
+  }
+
+  #emailUnavailable(email: string, hash: string): boolean {
+    return this.ctx.storage.sql.exec("SELECT 1 FROM accounts WHERE email = ? UNION ALL SELECT 1 FROM disabled WHERE hash = ? LIMIT 1", email, hash).toArray().length > 0;
+  }
+
+  /** Moves the existing account in one transaction. Only the session making the change survives. */
+  async changeEmail(token: string, email: string, code: string, time: number): Promise<EmailChanged> {
+    const [session, tried, disabled] = await Promise.all([tokenHash(token), codeHash(email, code), disabledHash(email)]);
+    const account = this.#sessionIdentity(session, time);
+    if (account === null) return "gone";
+    return this.#oneAccountChange(account.designer, async () => this.ctx.storage.transactionSync<EmailChanged>(() => {
+      if (this.#sessionIdentity(session, time)?.email !== account.email) return "gone";
+      const sql = this.ctx.storage.sql;
+      const row = sql.exec<{ hash: string; tries: number }>(
+        "SELECT hash, tries FROM email_changes WHERE designer = ? AND email = ? AND expires > ?", account.designer, email, time,
+      ).toArray()[0];
+      if (row === undefined) return "code";
+      if (!sameHash(row.hash, tried)) {
+        if (row.tries + 1 >= CODE_TRIES) sql.exec("DELETE FROM email_changes WHERE designer = ?", account.designer);
+        else sql.exec("UPDATE email_changes SET tries = tries + 1 WHERE designer = ?", account.designer);
+        return "code";
+      }
+      sql.exec("DELETE FROM email_changes WHERE designer = ?", account.designer);
+      if (this.#emailUnavailable(email, disabled)) return "email_taken";
+      sql.exec("UPDATE accounts SET email = ? WHERE designer = ?", email, account.designer);
+      sql.exec("UPDATE sessions SET email = ? WHERE hash = ?", email, session);
+      sql.exec("DELETE FROM sessions WHERE email = ?", account.email);
+      sql.exec("DELETE FROM codes WHERE email IN (?, ?)", account.email, email);
+      return { previousEmail: account.email };
+    }));
+  }
+
   #threadsTaken(threads: string, designer: string | null = null): boolean {
     return this.ctx.storage.sql.exec(
       `SELECT 1 FROM accounts WHERE threads = ?1 OR pending_threads = ?1
@@ -368,9 +449,9 @@ export class Accounts extends DurableObject<Env> {
       "SELECT a.email, a.designer, a.threads, a.pending_threads, a.threads_revision FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ? AND a.threads IS NOT NULL",
       hash, now().getTime(),
     ).toArray()[0];
-    const email = current()?.email;
-    if (email === undefined) return "gone";
-    return this.#oneAccountChange(email, async () => {
+    const designer = current()?.designer;
+    if (designer === undefined) return "gone";
+    return this.#oneAccountChange(designer, async () => {
       const account = current();
       if (account === undefined) return "gone";
       if (account.pending_threads === null && threads === account.threads) return "saved";
@@ -592,7 +673,7 @@ export class Accounts extends DurableObject<Env> {
       if (!mayChange(work)) return "locked";
       if (work.revision !== of.revision) return "changed";
       if (missingOf(work).length > 0) return "missing";
-      sql.exec("UPDATE works SET state = 'in_review', submitted = ?, terms = ?, told = 0, reason = NULL, revision = revision + 1 WHERE id = ?", time, terms, of.id);
+      sql.exec("UPDATE works SET state = 'in_review', submitted = ?, terms = ?, told = 0, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", time, terms, of.id);
       return "submitted";
     });
   }
@@ -664,7 +745,7 @@ export class Accounts extends DurableObject<Env> {
       const row = sql.exec<{ email: string; state: WorkState }>("SELECT a.email AS email, w.state AS state FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ?", id).toArray()[0];
       if (row === undefined) return null;
       if (row.state === "listed") return "listed";
-      sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, reason = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
+      sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
       if (face.series !== null) sql.exec("UPDATE series SET code = ? WHERE id = (SELECT series FROM works WHERE id = ?)", face.series, id);
       sql.exec("DELETE FROM pictures WHERE work = ? AND kind = 'whole'", id);
       return { email: row.email };
@@ -676,16 +757,35 @@ export class Accounts extends DurableObject<Env> {
     return this.ctx.storage.sql.exec("UPDATE works SET state = 'in_review', code = NULL, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'approved'", id, revision).rowsWritten > 0;
   }
 
+  /** Mails once for the current listing. A failed send leaves it available to retry. */
+  async requestTakedown(token: string, id: string, listedAt: string, setting: StudioSetting, notifyTo: string, time: number): Promise<"sent" | "gone" | "unavailable"> {
+    const session = await tokenHash(token);
+    const designer = this.#confirmed(session, time);
+    if (designer === null) return "gone";
+    return this.#oneAccountChange(designer, async () => {
+      const work = this.#ownedWork(this.#confirmed(session, time), id);
+      if (work?.listed == null) return "gone";
+      // Listing times use the same UTC spelling. An older reply cannot
+      // overwrite a receipt for a more recent listing.
+      if (work.takedownFor !== undefined && work.takedownFor >= listedAt) return "sent";
+      if (!(await sendMail(this.env, setting, notifyTo, { kind: "takedown", code: work.listed.code }))) {
+        return "unavailable";
+      }
+      this.ctx.storage.sql.exec("UPDATE works SET takedown_for = ? WHERE id = ? AND designer = ?", listedAt, id, designer);
+      return "sent";
+    });
+  }
+
   /** Whether the work is listed. */
   async isListed(id: string): Promise<boolean> {
     return this.ctx.storage.sql.exec("SELECT 1 FROM works WHERE id = ? AND state = 'listed'", id).toArray().length > 0;
   }
 
   /** Returns the work in review the maintainer saw, with why. The email of its designer, who is to be told; null if it did not, as `approveWork`. */
-  async returnWork(id: string, revision: number, reason: string): Promise<string | null> {
+  async returnWork(id: string, revision: number, reason: string | null, rules: readonly string[]): Promise<string | null> {
     const [found] = await this.inReview(id);
     if (found === undefined) return null;
-    return this.ctx.storage.sql.exec("UPDATE works SET state = 'returned', reason = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review'", reason, id, revision).rowsWritten > 0 ? found.email : null;
+    return this.ctx.storage.sql.exec("UPDATE works SET state = 'returned', reason = ?, reason_rules = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review'", reason, rules.length === 0 ? null : JSON.stringify(rules), id, revision).rowsWritten > 0 ? found.email : null;
   }
 
   async listed(): Promise<Listing> {
@@ -700,16 +800,30 @@ export class Accounts extends DurableObject<Env> {
    * no more and signs up no more (`askCode`). Whether it did: not for an
    * email with no account.
    */
-  disable(email: string, time: number): Promise<boolean> {
-    return this.#oneAccountChange(email, () => this.#disable(email, time));
+  async disable(email: string, time: number): Promise<boolean> {
+    const account = this.ctx.storage.sql.exec<{ designer: string }>("SELECT designer FROM accounts WHERE email = ?", email).toArray()[0];
+    if (account === undefined) return false;
+    return this.#oneAccountChange(account.designer, () => this.#disable(email, account.designer, time));
   }
 
-  async #disable(email: string, time: number): Promise<boolean> {
+  /** A designer can close only the confirmed account of the session making this request. */
+  async deleteAccount(token: string, time: number): Promise<boolean> {
+    const session = await tokenHash(token);
+    const account = this.#sessionIdentity(session, time);
+    if (account === null) return false;
+    return this.#oneAccountChange(account.designer, async () => {
+      const current = this.#sessionIdentity(session, time);
+      return current?.designer === account.designer && this.#disable(current.email, current.designer, time, session);
+    });
+  }
+
+  async #disable(email: string, designer: string, time: number, session?: string): Promise<boolean> {
     const sql = this.ctx.storage.sql;
     const hash = await disabledHash(email);
     return this.ctx.storage.transactionSync(() => {
+      if (session !== undefined && this.#sessionIdentity(session, time)?.email !== email) return false;
       const account = sql.exec<{ designer: string }>("SELECT designer FROM accounts WHERE email = ?", email).toArray()[0];
-      if (account === undefined) return false;
+      if (account?.designer !== designer) return false;
       sql.exec("DELETE FROM pictures WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
       sql.exec("DELETE FROM works WHERE designer = ?", account.designer);
       sql.exec("DELETE FROM series WHERE designer = ?", account.designer);
@@ -718,6 +832,7 @@ export class Accounts extends DurableObject<Env> {
       sql.exec("DELETE FROM accounts WHERE email = ?", email);
       sql.exec("DELETE FROM sessions WHERE email = ?", email);
       sql.exec("DELETE FROM codes WHERE email = ?", email);
+      sql.exec("DELETE FROM email_changes WHERE designer = ? OR email = ?", account.designer, email);
       sql.exec("INSERT OR IGNORE INTO disabled (hash, at) VALUES (?, ?)", hash, time);
       return true;
     });
@@ -750,6 +865,7 @@ export class Accounts extends DurableObject<Env> {
   #sweep(time: number): void {
     const sql = this.ctx.storage.sql;
     sql.exec("DELETE FROM codes WHERE expires <= ?", time);
+    sql.exec("DELETE FROM email_changes WHERE expires <= ?", time);
     sql.exec("DELETE FROM sessions WHERE expires <= ?", time);
     sql.exec("DELETE FROM sends WHERE day < ?", dayOf(time));
   }

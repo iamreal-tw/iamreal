@@ -14,7 +14,7 @@ xcodebuild test -project IamrealApp.xcodeproj -scheme IamrealApp \
 - `build-core.sh simulator` 編兩份函式庫：app 的，和測試用的（見下面「模擬器的函式庫認測試金鑰」）；`build-core.sh device` 只編 app 的
 - `build-core.sh` 先下載 Barretenberg 的靜態函式庫（`device-core/fetch-barretenberg.sh`）和參數檔（`device-core/fetch-crs.sh`），兩者都核對 SHA-256 才用，再用 `cargo build --locked --release` 編出 `device-core/target/<target>/release/libiamreal_device_core.a`。Xcode 專案連結的就是那個位置的檔，所以改了 `device-core/` 要重跑它。它不放進 Xcode 的建置階段：下載不該發生在 Xcode 的建置裡，Xcode 給建置階段的環境變數（`SDKROOT` 等）也是給 iOS 的，不是給 cargo 在 Mac 上跑的建置腳本的。
 - `xcodebuild test` 建置 app、跑 `check-app.sh`、在模擬器上跑 `Tests/`。
-- 拉取請求的檢查（`.github/workflows/checks-ios.yml`）用 `rustup toolchain install` 裝 `rust-toolchain.toml` 的那一版，並跑上面的模擬器測試，再用下節的假後端跑宣告到停用的案例。另一個工作用 `-configuration Release build` 建一次，最後照上傳的做法做正式 app 和測試 app 給手機的 archive、跑 `check-archive-test.sh`（[上傳到 TestFlight](upload-to-testflight.md)）。`check-app-test.sh` 和 `check-archive-test.sh` 在拉取請求上只有改到相關的檔才跑，合併後 `main` 上的檢查有跑的時候每次都跑（[`build-checks.md`](build-checks.md) 最後一段）。測試在一台機器上跑，其他的同時在另一台，兩邊都通過才算通過；觸發條件見 `.github/docs/README.md`。runner、Xcode、模擬器的來源在 `.github/docs/README.md`。
+- 拉取請求的檢查（`.github/workflows/checks-ios.yml`）用 `rustup toolchain install` 裝 `rust-toolchain.toml` 的那一版，並跑上面的模擬器測試。證明遮罩檢查和使用下節假後端的宣告到停用案例在另一台機器上執行。第三個工作用 `-configuration Release build` 建一次，最後照上傳的做法做正式 app 和測試 app 給手機的 archive、跑 `check-archive-test.sh`（[上傳到 TestFlight](upload-to-testflight.md)）。`check-app-test.sh` 和 `check-archive-test.sh` 在拉取請求上只有改到相關的檔才跑，合併後 `main` 上的檢查有跑的時候每次都跑（[`build-checks.md`](build-checks.md) 最後一段）。三個工作同時執行，全部通過才算通過；觸發條件見 `.github/docs/README.md`。runner、Xcode、模擬器的來源在 `.github/docs/README.md`。
 
 照上傳的做法做給手機的 archive，再測 `check-archive.sh`（版本和 build 的數字是檢查用的那一組）：
 
@@ -81,7 +81,7 @@ xcrun simctl list devices | grep iamreal-iPhone17-2   # 之後用這個查
 
 `ios/` 不引用 `worker/`：和那個腳本之間只有 `backend.json` 和 HTTP。
 
-**這套測試什麼時候跑**（#837）。`checks-ios` 觸發時，完成一般模擬器測試和證明遮罩檢查後，重用已建好的 app，以同一份工作目錄的 Worker 跑 `testACardDeclaresComesAgainSwitchesAndWithdraws`。即使 Xcode 把這個案例算為跳過，`app-backend.ts` 也會因缺少預期的過卡紀錄而失敗。維護者的電腦每小時在最新的 `main` 上搭配假後端跑整套，再讀 GitHub 上 Android 那一套（`android/test/card-proof.ts`）在同一個提交的結果（#911），把兩個結果合起來，寫成那個提交的 commit status `full-flow`，失敗時開一張標籤是 `full-flow` 的 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交（[上傳到 TestFlight](upload-to-testflight.md)）。動到過卡核心的 PR（路徑列在 `CONTRIBUTING.md`「完成的定義」）照舊在合併之前用上面的指令跑。怎麼看一個提交的結果、怎麼在 `main` 上手動跑一次，見 [`.github/full-flow/README.md`](../../.github/full-flow/README.md)。
+**這套測試什麼時候跑**（#837）。`checks-ios` 觸發時，`ios-card-proof` 建置模擬器用的 app 和測試，跑完證明遮罩檢查後重用同一份建置，以同一份工作目錄的 Worker 跑 `testACardDeclaresComesAgainSwitchesAndWithdraws`。即使 Xcode 把這個案例算為跳過，`app-backend.ts` 也會因缺少預期的過卡紀錄而失敗。維護者的電腦每小時在最新的 `main` 上搭配假後端跑整套，再讀 GitHub 上 Android 那一套（`android/test/card-proof.ts`）在同一個提交的結果（#911），把兩個結果合起來，寫成那個提交的 commit status `full-flow`，失敗時開一張標籤是 `full-flow` 的 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交（[上傳到 TestFlight](upload-to-testflight.md)）。動到過卡核心的 PR（路徑列在 `CONTRIBUTING.md`「完成的定義」）照舊在合併之前用上面的指令跑。怎麼看一個提交的結果、怎麼在 `main` 上手動跑一次，見 [`.github/full-flow/README.md`](../../.github/full-flow/README.md)。
 
 ```
 gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.context == "full-flow")][0] | {state, target_url}'

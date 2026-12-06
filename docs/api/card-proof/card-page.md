@@ -26,7 +26,7 @@ read (#736, 定了的, 23).
     page's link preview if the card is displayed, as `records` gives it.
   - `display_stop`: present when the website suppresses this account on this
     card. `other` covers an official document or a police report, and
-    `account_owner` is reserved for an account owner's setting. The response
+    `account_owner` indicates an account owner's display setting. The response
     still includes the card and its account so that the device can retain it.
   - `proofs_today`: the card's records dated today (Taiwan's date), out of
     `daily_limit`, as in `card-state`.

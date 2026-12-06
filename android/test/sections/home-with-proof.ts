@@ -6,10 +6,10 @@ import { OPEN, backHome, wholeHang } from "../tools/hang.ts";
 import { island } from "../tools/island.ts";
 import { KEPT_IMAGE, KEPT_NAMES, KEPT_PREFS, REMINDER_FILE, cardRequests, keptFiles } from "../tools/kept.ts";
 import { onTop } from "../tools/phone.ts";
-import { APP, DEVICE_PORT, NAME, SITE, check, emulator } from "../tools/run.ts";
+import { APP, DEVICE_PORT, NAME, SITE, check, emulator, waitUntil } from "../tools/run.ts";
 import { find, press, shot, shows, textsOf, visible, waitText, wholeScreen } from "../tools/screen.ts";
 import { designShot } from "../tools/screenshots.ts";
-import { answered, server } from "../tools/server.ts";
+import { answered, server, sentAt } from "../tools/server.ts";
 import { HOME_GET, HOME_TITLE, HOME_UPDATE, THREADS, anyStep, atHome, homeSaysDone } from "../tools/steps.ts";
 
 /**
@@ -46,10 +46,15 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
     check(![PIN, NAME, ...backend.certificates.map((c) => c.slice(0, 16))].some((x) => prefs.includes(x)), "it holds no PIN, no name and nothing of the certificate");
   }
 
-  // The card: its page, in the browser.
+  // A reused WebView activity can still show its previous intent while loading the new page.
+  const page = `GET /p/${o.shortId}`;
+  const previousAnswer = sentAt.get(page) ?? 0;
   emulator.tap(find((n) => n.id === "home-card", "the card of the home screen"));
-  await sleep(2_000);
-  check(onTop().includes(`dat=http://${SITE}/p/${o.shortId}`), "the home screen: the card opens its page in the browser");
+  check(await waitUntil(() => {
+    if ((sentAt.get(page) ?? 0) <= previousAnswer || answered.get(page) !== 200) return false;
+    const foreground = onTop().split("\n").find((line) => /mResumedActivity:\s+ActivityRecord\{/.test(line));
+    return foreground?.includes(APP) === false;
+  }), "the home screen: the card opens its page in the browser");
   await backHome();
 
   // 分享到 Threads: Threads's composer (its web intent, outside the app: the emulator has no Threads) with the sentence and, on the line

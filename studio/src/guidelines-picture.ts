@@ -11,6 +11,6 @@ import { LILY_PNG } from "./guidelines-assets.ts";
 export async function lilyExample(ink: PictureFace["ink"], shade: Shade): Promise<Uint8Array> {
   const bytes = Uint8Array.from(atob(LILY_PNG), (character) => character.charCodeAt(0));
   const picture = await readPng(bytes, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
-  const face = { name: "lily", ink, shade, sha256: "", listed: { name: "", credit: "", creditUrl: "" } };
+  const face = { name: "lily", ink, shade, sha256: "", listed: { name: "", credit: "", designer: null } };
   return cardImagePng({ words: checkWords(CHECK_ACCOUNTS[0]), face, over: "none", picture });
 }

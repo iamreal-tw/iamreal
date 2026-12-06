@@ -11,7 +11,7 @@
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
 // units of its own width, so it is the same card at any size.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { type FacePart, FACE_IMAGE_DIR, type FaceFields, SMALL_PART, faceSmallPath, faceThumbnailPath } from "../face-list.ts";
+import { type Face, type FacePart, FACE_IMAGE_DIR, SMALL_PART, faceSmallPath, faceThumbnailPath } from "../face-list.ts";
 import type { Shade } from "../face-shade.ts";
 import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
@@ -43,8 +43,8 @@ export interface DrawnFace extends FaceOfAnyKind {
 
 /** A face that is a picture: one of the list of faces (src/faces.ts). */
 export interface PictureFace extends FaceOfAnyKind {
-  /** Its name, who made it and where that leads, as listed: never changed (src/faces.ts). The page of a card writes them under it (face-credit.ts). */
-  readonly listed: Pick<FaceFields, "name" | "credit" | "creditUrl">;
+  /** Its name, current attribution and designer number (src/faces.ts), shown under the card (face-credit.ts). */
+  readonly listed: Pick<Face, "name" | "credit" | "designer">;
   /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
   readonly sha256: string;
   /** The face's own shade level, regardless of the colour of the words. */
@@ -52,7 +52,7 @@ export interface PictureFace extends FaceOfAnyKind {
 }
 
 /** A face of the list as a card is drawn with it. */
-export const pictureFaceOf = (f: Pick<FaceFields, "code" | "name" | "credit" | "creditUrl" | "ink" | "shade"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, creditUrl: f.creditUrl } });
+export const pictureFaceOf = (f: Pick<Face, "code" | "name" | "credit" | "designer" | "ink" | "shade"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, designer: f.designer } });
 
 /** A face of the card. */
 export type CardFace = DrawnFace | PictureFace;
