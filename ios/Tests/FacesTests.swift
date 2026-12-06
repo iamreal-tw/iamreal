@@ -81,23 +81,6 @@ final class FacesTests: XCTestCase {
         XCTAssertNil(screens.facesPage(state).faces?.designerNotice)
     }
 
-    func testThePoliticsNoticeFollowsTheFaceAcrossCategories() throws {
-        let notice = copy("faces.politics_notice")
-        XCTAssertNotEqual(notice, "faces.politics_notice")
-        var state = try state()
-        state.list?.categories.append(FaceList.Category(code: "politics", name: "政治", faces: ["glass-night"]))
-        state.category = "glass"
-        state.picked = "glass-night"
-        for screen in [screens.firstFace(state), screens.facesPage(state)] {
-            XCTAssertTrue(screen.texts.contains(notice))
-        }
-        state.category = "politics"
-        state.picked = "glass-white"
-        for screen in [screens.firstFace(state), screens.facesPage(state)] {
-            XCTAssertFalse(screen.texts.contains(notice))
-        }
-    }
-
     /// The fifth step is the page of faces with a title and one button: the card and its face, the categories, the faces of the first.
     func testTheFirstFaceIsThePageOfFacesWithOneButton() throws {
         let screen = screens.firstFace(try state())

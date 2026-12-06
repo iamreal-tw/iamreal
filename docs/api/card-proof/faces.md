@@ -83,10 +83,7 @@ new app.
 What the device does with it: shows the row and the categories as they are
 given, in that order, with the thumbnails; a code in `categories` or `row`
 that is not in `faces` is left out. The server decides which face a card is
-drawn with. The web picker shows "選了這張，任何人都看得到你的帳號用了它"
-when the face it shows belongs to the category with code `politics`, even
-if the face was picked in a different category. The client reads membership
-from `categories`, with the same response fields as for any other category.
+drawn with.
 
 - **A field it does not know**, in the response or in a face or a category:
   the device ignores it.
