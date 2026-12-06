@@ -15,8 +15,19 @@ export interface Declaration {
 }
 
 type Stop = Evidence & { readonly shortId: string; readonly ordinal: number; readonly username: string; readonly date: string; readonly stopId: string };
-export type OwnerSetting = OwnerChoice & { readonly username: string; readonly repliedOn: string; readonly replyUrl: string };
-type StoredOwnerSetting = OwnerSetting & { readonly settingId: string };
+export interface OwnerEvidence {
+  readonly kind: "public_reply";
+  readonly reference: string;
+  readonly date: string;
+}
+export type OwnerSetting = OwnerChoice & { readonly username: string; readonly evidence: OwnerEvidence };
+type OwnerRow = OwnerChoice & {
+  readonly username: string;
+  readonly evidenceKind: OwnerEvidence["kind"];
+  readonly evidenceReference: string;
+  readonly evidenceDate: string;
+  readonly settingId: string;
+};
 type Change = { readonly action: "stop"; readonly declaration: Declaration & { readonly ordinal: number }; readonly evidence: Evidence }
   | { readonly action: "resume"; readonly stopId: string }
   | { readonly action: "set"; readonly setting: OwnerSetting }
@@ -27,8 +38,10 @@ type Audit = { readonly date: string } & (
 );
 
 const KEY = "display-stops.jsonl";
-const OWNER_COLUMNS = 'username, only_scoped_id AS "only", replied_on AS repliedOn, reply_url AS replyUrl, setting_id AS settingId';
+const OWNER_COLUMNS = `username, only_scoped_id AS "only", evidence_kind AS evidenceKind,
+  evidence_reference AS evidenceReference, evidence_date AS evidenceDate, setting_id AS settingId`;
 const dateOf = () => formatDay(taiwanDay(now().getTime()));
+const evidenceOf = (row: OwnerRow): OwnerEvidence => ({ kind: row.evidenceKind, reference: row.evidenceReference, date: row.evidenceDate });
 
 export class DisplayStops extends DurableObject<Env> {
   #changing: Promise<unknown> = Promise.resolve();
@@ -46,7 +59,8 @@ export class DisplayStops extends DurableObject<Env> {
     )`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_settings (
       username TEXT PRIMARY KEY NOT NULL, only_scoped_id TEXT,
-      replied_on TEXT NOT NULL, reply_url TEXT NOT NULL, setting_id TEXT NOT NULL UNIQUE
+      evidence_kind TEXT NOT NULL, evidence_reference TEXT NOT NULL,
+      evidence_date TEXT NOT NULL, setting_id TEXT NOT NULL UNIQUE
     )`);
   }
 
@@ -69,16 +83,18 @@ export class DisplayStops extends DurableObject<Env> {
     const stops = scopedIds.map((scopedId) => displayStop(this.#category(scopedId, username), setting, scopedId));
     const owner = setting === undefined ? null : {
       only: setting.only === null ? null : shortId(setting.only),
-      repliedOn: setting.repliedOn,
-      replyUrl: setting.replyUrl,
+      evidence: evidenceOf(setting),
     };
     return { owner, stops };
   }
 
   ownerSettings() {
-    return this.ctx.storage.sql.exec<StoredOwnerSetting>(
+    return this.ctx.storage.sql.exec<OwnerRow>(
       `SELECT ${OWNER_COLUMNS} FROM owner_settings ORDER BY username`,
-    ).toArray().map((setting) => ({ ...setting, only: setting.only === null ? null : shortId(setting.only) }));
+    ).toArray().map((setting) => ({
+      username: setting.username, only: setting.only === null ? null : shortId(setting.only),
+      evidence: evidenceOf(setting), settingId: setting.settingId,
+    }));
   }
 
   accountsChoosingOneCard(): string[] {
@@ -92,8 +108,8 @@ export class DisplayStops extends DurableObject<Env> {
     return stops.filter((stop) => stop === "account_owner").length;
   }
 
-  #ownerSetting(username: string): StoredOwnerSetting | undefined {
-    return this.ctx.storage.sql.exec<StoredOwnerSetting>(
+  #ownerSetting(username: string): OwnerRow | undefined {
+    return this.ctx.storage.sql.exec<OwnerRow>(
       `SELECT ${OWNER_COLUMNS} FROM owner_settings WHERE username = ?`, username,
     ).toArray()[0];
   }
@@ -161,14 +177,17 @@ export class DisplayStops extends DurableObject<Env> {
       evidence.category === "police_report" ? evidence.receivingUnit : null,
       evidence.category === "police_report" ? evidence.receivedOn : null);
     } else if (change.action === "set") {
-      const { username, only, repliedOn, replyUrl } = change.setting;
+      const { username, only, evidence } = change.setting;
       const previous = this.#ownerSetting(username);
-      if (previous && (repliedOn < previous.repliedOn || (only === previous.only && repliedOn === previous.repliedOn && replyUrl === previous.replyUrl))) return "unchanged";
+      if (previous && (evidence.date < previous.evidenceDate ||
+          (only === previous.only && evidence.date === previous.evidenceDate && evidence.kind === previous.evidenceKind &&
+            evidence.reference === previous.evidenceReference))) return "unchanged";
       if (!(await this.#append({ date, action: "set", category: "account_owner" }))) return "not_written";
-      sql.exec(`INSERT INTO owner_settings (username, only_scoped_id, replied_on, reply_url, setting_id)
-        VALUES (?, ?, ?, ?, ?) ON CONFLICT (username) DO UPDATE SET only_scoped_id = excluded.only_scoped_id,
-        replied_on = excluded.replied_on, reply_url = excluded.reply_url, setting_id = excluded.setting_id`,
-      username, only, repliedOn, replyUrl, crypto.randomUUID());
+      sql.exec(`INSERT INTO owner_settings (username, only_scoped_id, evidence_kind, evidence_reference, evidence_date, setting_id)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (username) DO UPDATE SET only_scoped_id = excluded.only_scoped_id,
+        evidence_kind = excluded.evidence_kind, evidence_reference = excluded.evidence_reference,
+        evidence_date = excluded.evidence_date, setting_id = excluded.setting_id`,
+      username, only, evidence.kind, evidence.reference, evidence.date, crypto.randomUUID());
     } else {
       const previous = sql.exec("SELECT 1 FROM owner_settings WHERE setting_id = ?", change.settingId).toArray()[0];
       if (previous === undefined) return "unchanged";

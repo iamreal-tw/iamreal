@@ -6,7 +6,7 @@
 // place that says which one it is.
 import type { Day } from "iamreal-protocol/date.ts";
 import type { Kind } from "iamreal-protocol/record-rules.ts";
-import { displayStopsOf } from "./display-stops.ts";
+import { displayStopsOf, type OwnerEvidence } from "./display-stops.ts";
 import type { DisplayStop } from "./display-policy.ts";
 import { proofLogOf } from "./proof-log.ts";
 
@@ -73,7 +73,7 @@ export interface CardsOfAccount {
   /** Today, by Taiwan's date, on the clock of whoever answered. */
   readonly today: Day;
   readonly cards: readonly AccountCard[];
-  readonly owner?: { readonly only: string | null; readonly repliedOn: string; readonly replyUrl: string };
+  readonly owner?: { readonly only: string | null; readonly evidence: OwnerEvidence };
 }
 
 /** One valid record of a card, and what it did on one platform, as the proof log page lists it. */

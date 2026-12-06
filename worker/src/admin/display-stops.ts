@@ -1,9 +1,10 @@
 import { now } from "#target";
 import { parseDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
-import { displayStopsOf, type Evidence } from "../display-stops.ts";
+import { displayStopsOf, type Evidence, type OwnerEvidence } from "../display-stops.ts";
 import { isThreadsUsername } from "../face-list.ts";
 import { proofLogOf } from "../proof-log.ts";
+import { ownerEvidenceLink } from "../pages/display-stops.ts";
 import { html, thousands } from "../pages/html.ts";
 import { layout, type Frame } from "./frame.ts";
 
@@ -121,7 +122,7 @@ function ownerForms(owners: OwnerSettings) {
 <h2>${OWNER_WORDS.current}</h2>
 ${owners.length === 0 ? html`<p>${OWNER_WORDS.empty}</p>` : html`<ul>${owners.map((owner) => html`<li>
 <p>@${owner.username} · ${owner.only === null ? OWNER_WORDS.none : html`${OWNER_WORDS.only} · ${owner.only}`}</p>
-<p><time>${owner.repliedOn}</time> · <a href="${owner.replyUrl}" rel="noreferrer">${OWNER_WORDS.reply}</a></p>
+<p><time>${owner.evidence.date}</time> · ${ownerEvidenceLink(owner.evidence, OWNER_WORDS.reply)}</p>
 <form method="post" action="${DISPLAY_STOPS_PATH}/clear">
 <input type="hidden" name="setting_id" value="${owner.settingId}">
 <label class="check"><input name="verified_reply" type="checkbox" value="yes" required> ${OWNER_WORDS.verifiedClear}</label>
@@ -155,15 +156,16 @@ async function changeOwnerSetting(env: Env, form: URLSearchParams, action: "set"
   const repliedOn = form.get("replied_on") ?? "";
   const day = parseDay(repliedOn);
   if (!isThreadsUsername(username) || replyUrl === null || day === null || day > taiwanDay(now().getTime())) return "invalid";
+  const evidence: OwnerEvidence = { kind: "public_reply", reference: replyUrl, date: repliedOn };
   const choice = form.get("choice");
   const typed = form.get("only")?.trim() ?? "";
-  if (choice === "none" && typed === "") return store.change({ action, setting: { username, only: null, repliedOn, replyUrl } });
+  if (choice === "none" && typed === "") return store.change({ action, setting: { username, only: null, evidence } });
   const shortId = readShortIdInUrl(typed);
   if (choice !== "only" || shortId === null) return "invalid";
   const { cards } = await proofLogOf(env).pageCards(shortId);
   const matches = cards.filter((card) => card.history.some((row) => row.platform === "threads" && row.after === username));
   if (matches.length !== 1) return "missing";
-  return store.change({ action, setting: { username, only: matches[0]!.scopedId, repliedOn, replyUrl } });
+  return store.change({ action, setting: { username, only: matches[0]!.scopedId, evidence } });
 }
 
 const fields = new Set(["short_id", "username", "category", "authority", "reference", "receiving_unit", "received_on", "profile_has_no_link", "ordinal"]);
