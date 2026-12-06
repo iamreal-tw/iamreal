@@ -169,8 +169,8 @@ export class HipkiCard implements Card {
 }
 
 /** One window of the component: one request, one reply. */
-/** When a closed window is looked at again, and closed again if it is still open (Popup.close). */
-export const CLOSE_AGAIN_MS: readonly number[] = [100, 300, 1000];
+/** Delays between checks, at least 100, 300 and 1,000 ms after close (Popup.close). */
+const CLOSE_CHECK_DELAYS_MS: readonly number[] = [100, 200, 700];
 
 function closeWindow(win: Window | null): void {
   try {
@@ -228,7 +228,7 @@ class Popup {
    * page is still loading in another process (this page's
    * Document-Isolation-Policy puts the component's window in one). `closed`
    * turns true, then false again, and the window stays on the screen. Each
-   * look closes it again if it is still open (CLOSE_AGAIN_MS).
+   * look closes it again if it is still open.
    */
   close(): Promise<void> {
     window.removeEventListener("message", this.onMessage);
@@ -237,17 +237,18 @@ class Popup {
     // A ready window has finished its first navigation. For an unused
     // window, even an immediate `closed` can be transient during startup.
     return new Promise((resolve) => {
-      const confirmClosed = (): void => {
-        if (this.closed()) return resolve();
-        closeWindow(win);
-        setTimeout(confirmClosed, 1_000);
+      const checkAgain = (check: number): void => {
+        const delay = CLOSE_CHECK_DELAYS_MS[check];
+        setTimeout(() => {
+          if (this.closed() && (this.ready || check >= CLOSE_CHECK_DELAYS_MS.length - 1)) {
+            resolve();
+            return;
+          }
+          closeWindow(win);
+          checkAgain(check + 1);
+        }, delay ?? 1_000);
       };
-      if (this.ready) {
-        setTimeout(confirmClosed, CLOSE_AGAIN_MS[0]);
-      } else {
-        for (const ms of CLOSE_AGAIN_MS.slice(0, -1)) setTimeout(() => closeWindow(win), ms);
-        setTimeout(confirmClosed, CLOSE_AGAIN_MS.at(-1));
-      }
+      checkAgain(0);
     });
   }
 

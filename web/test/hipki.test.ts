@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { CardError } from "../src/card/card.ts";
-import { CLOSE_AGAIN_MS, HipkiCard, certificatesOfReply, readerOfReply, replyError, signatureOfReply } from "../src/card/hipki.ts";
+import { HipkiCard, certificatesOfReply, readerOfReply, replyError, signatureOfReply } from "../src/card/hipki.ts";
 
 const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
 const certA = Uint8Array.of(0x30, 0x03, 0x02, 0x01, 0x01);
@@ -166,7 +166,7 @@ describe("the component's window", () => {
       for (let i = 0; i < 3; i++) {
         assert.equal(card.open(), true);
         const released = card.release();
-        t.mock.timers.tick(1_000);
+        for (const delay of [100, 200, 700]) t.mock.timers.tick(delay);
         await released;
       }
       assert.equal(w.opened.length, 3);
@@ -216,7 +216,8 @@ describe("the component's window", () => {
       assert.equal(card.open(), true);
       const released = card.release();
       assert.equal(closed, true);
-      t.mock.timers.tick(150);
+      t.mock.timers.tick(100);
+      t.mock.timers.tick(50);
       closed = false; // Chrome brings back the window while its first page loads.
       t.mock.timers.tick(50);
       assert.equal(card.open(), false);
@@ -230,14 +231,15 @@ describe("the component's window", () => {
       assert.equal(card.open(), true);
       assert.equal(opened, 2);
       const retryReleased = card.release();
-      t.mock.timers.tick(1_000);
+      for (const delay of [100, 200, 700]) t.mock.timers.tick(delay);
       await retryReleased;
     } finally {
       g.window = before;
     }
   });
 
-  test("a window that did not close the first time is closed again", async () => {
+  test("a window that did not close the first time is closed again", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const g = globalThis as { window?: unknown };
     const before = g.window;
     let closes = 0;
@@ -260,13 +262,15 @@ describe("the component's window", () => {
     try {
       const card = new HipkiCard("http://localhost:61161");
       assert.equal(card.open(), true);
-      card.release();
+      const released = card.release();
       assert.equal(closes, 1);
       assert.equal(closed, false, "still open after the first close");
-      await new Promise((r) => setTimeout(r, CLOSE_AGAIN_MS[0]! + 50));
+      t.mock.timers.tick(100);
       assert.equal(closed, true, "closed when looked at again");
       assert.equal(closes, 2);
-      await new Promise((r) => setTimeout(r, CLOSE_AGAIN_MS.at(-1)! + 50));
+      t.mock.timers.tick(200);
+      t.mock.timers.tick(700);
+      await released;
       assert.equal(closes, 2, "a window that is closed is not closed again");
     } finally {
       g.window = before;

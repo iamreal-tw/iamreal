@@ -515,7 +515,15 @@ export function startApp(o: AppOptions): void {
 
     show(2, el("section", { class: "step", attrs: { "data-step": "read" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.insert), message.node, list.node, buttons));
     message.show(o.why ?? null);
-    if (o.now && readButton) onRead(readButton);
+    if (readButton) {
+      const button: HTMLButtonElement = readButton;
+      if (o.now) onRead(button);
+      else {
+        // A timed-out proof can restart while its last window is still closing.
+        button.disabled = true;
+        void card.release().then(() => { button.disabled = false; });
+      }
+    }
   }
 
   /**
