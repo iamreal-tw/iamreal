@@ -29,9 +29,12 @@ test("every colour written in the sheet is a token's", () => {
   assert.ok(!/rgb|hsl/.test(STUDIO_CSS));
 });
 
-test("the narrow layout starts below --breakpoint", () => {
-  assert.equal(TOKENS["--breakpoint"], "760px");
-  assert.deepEqual([...STUDIO_CSS.matchAll(/@media \(([^)]*)\)/g)].map((m) => m[1]), ["max-width: 759px"]);
+test("the editor uses the design breakpoints", () => {
+  assert.deepEqual([...STUDIO_CSS.matchAll(/@media \(([^)]*)\)/g)].map((m) => m[1]), [
+    `min-width: ${TOKENS["--breakpoint"]}`,
+    `min-width: ${TOKENS["--breakpoint-nav"]}`,
+    `width < ${TOKENS["--breakpoint"]}`,
+  ]);
 });
 
 test("the sheet loads nothing: no url() and no @import", () => {

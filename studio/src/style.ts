@@ -146,7 +146,7 @@ button + .note { margin-top: 12px; }
 .problem p { margin: 0; }
 .problem ul { margin: 8px 0; padding-left: 1.2em; font-weight: normal; }
 /* Why a work was returned, with the line breaks it was typed with; and the terms, set apart from the form around them. */
-.problem .reason { margin: 8px 0; font-weight: normal; white-space: pre-line; }
+.works .reason { margin: 8px 0 0; white-space: pre-line; }
 form h2 { margin-top: 32px; }
 .terms { margin: 0 0 24px; padding: 16px 16px 0; border: 1px solid var(--line); border-radius: var(--radius); }
 .works { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
@@ -170,10 +170,43 @@ figcaption { margin-top: 6px; }
 .accounts button { width: auto; margin-top: 0; }
 label.check { margin: 0 0 12px; font-weight: normal; }
 
-@media (max-width: 759px) {
+/* The editor shares the same sidebar at all widths. The other two panels
+   appear when there is room to edit, next to each other below navigation width. */
+.phone-only { display: none; }
+.studio-workspace { max-width: 1680px; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; align-items: start; }
+.work-list section:first-of-type { margin-top: 0; }
+.work-list .works img { width: 64px; height: auto; }
+.works [aria-current="page"] { color: var(--ink); }
+.works form { margin: 8px 0 0; }
+.works form button { width: auto; margin: 0; }
+.preview-switch:has(input[value="short"]:checked) .preview-long,
+.preview-switch:has(input[value="long"]:checked) .preview-short { display: none; }
+.preview-switch fieldset { margin: 0 0 12px; }
+.work-settings form:has(input[name="ink"][value="dark"]:checked) label:has(input[name="shade"]) { display: none; }
+.work-upload { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+.work-upload summary { cursor: pointer; color: var(--ink); font-weight: var(--weight-heading); }
+summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
+.work-upload { margin-top: 24px; }
+.work-upload[open] > summary { margin-bottom: 12px; }
+.work-upload > :last-child { margin-bottom: 0; }
+
+@media (min-width: 760px) {
+  .workspace { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .work-list { grid-column: 1 / -1; }
+}
+
+@media (min-width: 1100px) {
+  .workspace { grid-template-columns: minmax(0, 1.15fr) minmax(0, 2.5fr) minmax(0, 1.55fr); }
+  .work-list { grid-column: auto; }
+}
+
+@media (width < 760px) {
   body { font-size: var(--size-body-phone); }
   .bar-in, main { padding-left: var(--gutter-phone); padding-right: var(--gutter-phone); }
   h1 { font-size: var(--size-h3-phone); }
+  .desktop-only { display: none; }
+  .phone-only { display: block; }
   .accounts h2, .accounts h3 { font-size: var(--size-body-phone); }
 }
 `;

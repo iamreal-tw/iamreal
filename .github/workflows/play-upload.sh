@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts a signed bundle of an app on Google Play's internal testing track
-# (ADR-0036, ADR-0040), with the Google Play Developer API
+# (ADR-0036), with the Google Play Developer API
 # (https://developers.google.com/android-publisher), by curl, openssl and
 # jq alone: no action or tool besides what the runner has.
 #
@@ -15,7 +15,7 @@
 # Google gives it (JSON). Its permissions in Play Console are the app's
 # "Release apps to testing tracks", which "Does not allow users to publish
 # apps to production on Google Play" (ADR-0036), and two that only read, in
-# each of the two apps (ADR-0040).
+# each of the two apps (ADR-0036).
 #
 # 1. A token, for a JWT the account's key signs (Google's "Using OAuth 2.0
 #    for Server to Server Applications",
