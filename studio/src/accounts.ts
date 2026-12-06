@@ -64,6 +64,7 @@
 // Only the alarm goes by the object's own: it is set for the next midnight
 // in Taiwan by the real time (an alarm rings by no other), and sweeps then.
 import { DurableObject } from "cloudflare:workers";
+import type { ReviewCounts } from "../../worker/src/studio-listing.ts";
 import { now } from "#target";
 import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import { PENDING_DAYS } from "./account-times.ts";
@@ -301,7 +302,7 @@ export class Accounts extends DurableObject<Env> {
    * number then (`#newDesigner`). An email that was disabled has no
    * code to try (`askCode`, `disable`).
    */
-  async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<string | null> {
+  async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<{ token: string; registered: boolean } | null> {
     const sql = this.ctx.storage.sql;
     // Everything that is awaited comes first, as in `askCode`: two tries sent at once are counted one after the
     // other, and a code logs in once. The hashes are made for an email without a code too, so that both take as long.
@@ -318,7 +319,8 @@ export class Accounts extends DurableObject<Env> {
       return null;
     }
     sql.exec("DELETE FROM codes WHERE email = ?", email);
-    if (sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length === 0) {
+    const registered = sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length === 0;
+    if (registered) {
       // The page the code was typed on carries what the sign-up form said (`signup`), and it is what is kept with the
       // code: so the one who types the code is the one who filled in that form, not someone who came by the login
       // form and was mailed the code of a sign-up another sent with this email.
@@ -326,7 +328,7 @@ export class Accounts extends DurableObject<Env> {
       sql.exec("INSERT INTO accounts (email, name, link, state, created, told, designer) VALUES (?, ?, ?, 'pending', ?, 0, ?)", email, row.name, row.link, time, this.#newDesigner());
     }
     sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", session, email, time + SESSION_MS);
-    return token;
+    return { token, registered };
   }
 
   /** The account a session's token logs in, or null: no such session, one that ran out, or one whose account is gone. */
@@ -647,6 +649,16 @@ export class Accounts extends DurableObject<Env> {
       sql.exec("INSERT OR IGNORE INTO disabled (hash, at) VALUES (?, ?)", hash, time);
       return true;
     });
+  }
+
+  /** Totals for the back end. Expired registrations are absent, as on the review page. */
+  async reviewCounts(time: number): Promise<ReviewCounts> {
+    return this.ctx.storage.sql.exec<{ registrations: number; works: number }>(
+      `SELECT
+        (SELECT COUNT(*) FROM accounts WHERE state = 'pending' AND created > ?) AS registrations,
+        (SELECT COUNT(*) FROM works WHERE state = 'in_review') AS works`,
+      time - PENDING_MS,
+    ).one();
   }
 
   /**

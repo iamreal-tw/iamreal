@@ -16,6 +16,10 @@
 
 Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送使用統計，這些請求也不計入 Worker 裡照 IP 的上限：前面有 Access，Worker 只回答驗得過的維護者和 AI。整個 zone 的 WAF 限流規則照樣算（[維護者的說明](rate-limits.md#維護者的說明)）。
 
+### 審核件數
+
+設計師後台經既有的 `ForStudio` service binding 上報待核准的註冊和待審的作品。後端在私有儲存桶的 `admin/review-counts.json` 覆寫最新一組及收到時間。這個路徑是物件名稱，HTTP 路徑表沒有上報入口。驗證負數、多餘欄位及覆寫的測試在 `test/admin.test.ts`。
+
 ### 路徑
 
 [`src/admin/routes.ts`](../src/admin/routes.ts) 的 `ADMIN_ROUTES` 是唯一的一張表，Worker 只照它回答；每一條標了誰可以用（`who`），回答在 [`src/admin/index.ts`](../src/admin/index.ts) 的 `ANSWERS`，一條一個。每個回應的標頭和各自的理由在 [`src/headers.ts`](../src/headers.ts) 的 `ADMIN_HEADERS`。

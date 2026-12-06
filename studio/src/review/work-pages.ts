@@ -81,6 +81,7 @@ ${approved.map((w) => html`<li>
 </li>`)}
 </ul>
 </section>`}`,
+    "/admin/works",
   );
 }
 
@@ -125,7 +126,7 @@ ${subjectBoxes(typed.subjects)}
 <label for="code">代號</label>
 <input id="code" name="code" type="text" autocomplete="off" value="${typed.code}" aria-describedby="code-note">
 <p class="note" id="code-note">可以留空，上架時會自動產生。自己取的代號只能用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元。設計師後台不會向設計師顯示代號，但上架之後，代號會寫在公開的卡面清單裡。</p>
-<button type="submit">通過</button>
+<button type="submit">通過並上架</button>
 <p class="note">通過之後，會立刻請島民證明的伺服器上架；上架成功時，設計師會收到一封信。上架之後不能修改；要下架，請到管理後台。</p>
 </form>
 </section>
@@ -141,5 +142,6 @@ ${typed.reason}</textarea>
 </form>
 </section>
 <p><a href="/admin/works">回到待審的作品</a></p>`,
+    "/admin/works",
   );
 }

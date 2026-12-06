@@ -1,6 +1,6 @@
 // What the designers' studio asks the back end (for-studio.ts) and what it
-// is answered (#771; ADR-0043, 「兩邊之間的兩條線」): the one thing there is,
-// listing a face. No code of the runtime and no binding is here: the studio
+// is answered (ADR-0043): listing a face and reporting review counts.
+// No code of the runtime and no binding is here: the studio
 // (studio/) reads its types from this file.
 import type { BlockContrast } from "./face-check.ts";
 import type { Ink, ListRefusal } from "./face-list.ts";
@@ -44,7 +44,14 @@ export type StudioListing =
   | { readonly came: "refused"; readonly why: StudioRefusal; readonly contrasts?: readonly BlockContrast[] }
   | { readonly came: "not_written" };
 
+/** The two totals that may cross from the studio to the back end. */
+export interface ReviewCounts {
+  readonly registrations: number;
+  readonly works: number;
+}
+
 /** What the entrypoint of the back end has (for-studio.ts, `ForStudio`), and nothing more. */
 export interface AskedByStudio {
   list(work: StudioWork): Promise<StudioListing>;
+  reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
 }

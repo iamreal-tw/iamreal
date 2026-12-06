@@ -3,6 +3,7 @@
 // `html` (worker/src/pages/html.ts), which escapes it, and is shown as text:
 // the link a designer gave is never a link here. No page has a script or an
 // inline style (../headers.ts).
+import { layout } from "../../../worker/src/admin/frame.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { Listed, Listing } from "../account.ts";
 import { PENDING_DAYS } from "../account-times.ts";
@@ -36,26 +37,19 @@ export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;
 /** The review pages' lists, each the first page of its kind. */
 export type ReviewList = "/admin/" | "/admin/works" | "/admin/designers";
 
-/** A page of the review pages: the bar on top, with the links to the lists, then `body`. */
-export function page(host: string, title: string, body: Html): string {
-  return html`<!doctype html>
-<html lang="zh-Hant-TW">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>${title}｜島民證明設計師後台的審核頁</title>
-<link rel="stylesheet" href="/studio.css">
-</head>
-<body>
-<header class="bar"><div class="bar-in"><a href="/admin/">島民證明　設計師後台的審核頁</a> <span class="host">${host}</span> <nav class="lists"><a href="/admin/">待核准的註冊</a> <a href="/admin/works">待審的作品</a> <a href="/admin/designers">設計師</a></nav></div></header>
-<main>
+/** The shared admin frame, with links among the studio's review pages. */
+export function page(host: string, title: string, body: Html, current: ReviewList): string {
+  const link = (href: ReviewList, name: string): Html =>
+    html`<a href="${href}"${href === current ? html` aria-current="true"` : html``}>${name}</a>`;
+  return layout(title, { host, section: "review", newFeedback: null, cardProofs: "unknown" }, html`<div class="review">
+<nav class="review-lists" aria-label="審核">
+${link("/admin/", "待核准的註冊")}
+${link("/admin/works", "待審的作品")}
+${link("/admin/designers", "設計師")}
+</nav>
 <h1>${title}</h1>
 ${body}
-</main>
-</body>
-</html>
-`.text;
+</div>`);
 }
 
 /** An account as both lists show it: the email, then the name and the link, each as text. The list of designers adds the designer number (accounts.ts). */
@@ -87,6 +81,7 @@ ${account(a)}
 ${items.length === 0 ? html`` : html`<ul class="accounts">
 ${items}
 </ul>`}`,
+    "/admin/",
   );
 }
 
@@ -111,11 +106,12 @@ ${account(a)}
 ${items.length === 0 ? html`` : html`<ul class="accounts">
 ${items}
 </ul>`}`,
+    "/admin/designers",
   );
 }
 
 /** The page that says what was not changed, or what went wrong after it was, with the way back to `back`. */
 export function reviewProblemPage(host: string, problem: ReviewProblem, back: ReviewList): string {
   return page(host, problem === "not_answered" ? "還沒有上架" : problem === "not_mailed" || problem === "list_not_mailed" || problem === "not_kept" || problem === "return_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
-<p><a href="${back}">回到清單</a></p>`);
+<p><a href="${back}">回到清單</a></p>`, back);
 }
