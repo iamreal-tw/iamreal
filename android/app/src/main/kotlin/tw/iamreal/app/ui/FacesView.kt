@@ -18,7 +18,6 @@ internal class FacesPageView(
     val creditLinked: String?,
     val designerPath: String?,
     val designerNotice: String?,
-    val politicsNotice: String?,
     val categories: List<Category>,
     val marked: String?,
     val inUse: String?,
@@ -137,16 +136,12 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
     val listed = shown?.let { s.list?.face(it) }
     val credit = creditLine(s, listed)
     val categories = s.list?.categories.orEmpty()
-    val inPolitics = listed != null && categories.any { category ->
-        category.code == "politics" && category.faces.any { it.code == listed.code }
-    }
     return FacesPageView(
         title = title,
         credit = credit?.text,
         creditLinked = credit?.linked,
         designerPath = credit?.designerPath,
         designerNotice = if (listed?.designerSeesUse == true) c.say("faces.designer_notice") else null,
-        politicsNotice = if (inPolitics) c.say("faces.politics_notice") else null,
         categories = categories,
         marked = shown,
         inUse = s.face?.code,

@@ -83,7 +83,7 @@ enum FacesView {
                             openCredit(url) { UIApplication.shared.presentOverApp(SFSafariViewController(url: $0)) }
                         })
                 }
-                ForEach(faces.notices, id: \.self) { notice in
+                if let notice = faces.designerNotice {
                     Text(notice).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
                 }
             }
