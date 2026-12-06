@@ -1,4 +1,5 @@
 // The counts the app sent in this part of the card proof flow (../card-proof.ts, 9).
+import assert from "node:assert/strict";
 import { SECTIONS, type Section } from "../parts.ts";
 import { PIN, backend } from "./backend.ts";
 import { NAME, PLAN, SECTIONS_HERE, check } from "./run.ts";
@@ -23,11 +24,14 @@ export function countsChecked(shortIds: string[]): void {
   // Nothing of the card, the accounts, the scoped ID or the PIN.
   const all = JSON.stringify(countsSent);
   for (const never of ["alice", "bob", ...shortIds, PIN, NAME, ...backend.certificates.map((c) => c.slice(0, 16))]) check(!all.includes(never), `no count holds "${never}"`);
+  const shares = countsSent.filter((c) => c.action === "done_share_sheet");
+  assert.deepEqual(shares, SECTIONS_HERE.includes("homeWithProof") ? [{ client: "android", event: "action", action: "done_share_sheet" }] : []);
+  const cardProofCounts = countsSent.filter((c) => c.action !== "done_share_sheet");
   // The phone's system as it gives it: the emulator's Android 10; the fake build's version, `dev`, is no version and is left out.
-  check(countsSent.every((c) => c.os_version === "10" && c.app_version === undefined && typeof c.model === "string" && /^[A-Za-z0-9 \-_.,()+]{1,32}$/.test(c.model)), `every count carries Android's version, 10, and the emulator's model, and no app version: ${text(countsSent[0]!)}`);
+  check(cardProofCounts.every((c) => c.os_version === "10" && c.app_version === undefined && typeof c.model === "string" && /^[A-Za-z0-9 \-_.,()+]{1,32}$/.test(c.model)), `every count carries Android's version, 10, and the emulator's model, and no app version: ${text(countsSent[0]!)}`);
   // Each attempt's counts: one device ID for all of them.
   const attempts = new Map<string, Record<string, unknown>[]>();
-  for (const c of countsSent) attempts.set(c.attempt_id as string, [...(attempts.get(c.attempt_id as string) ?? []), c]);
+  for (const c of cardProofCounts) attempts.set(c.attempt_id as string, [...(attempts.get(c.attempt_id as string) ?? []), c]);
   for (const [id, cs] of attempts) check(new Set(cs.map((c) => c.device_id)).size === 1 && /^[0-9a-f]{32}$/.test(id), `an attempt's counts carry one device ID (${id})`);
   // Each card proof that was done: every step once, and the three timed steps.
   const done = [...attempts.values()].filter((cs) => cs.some((c) => c.event === "step" && c.step === "done"));
@@ -47,9 +51,8 @@ export function countsChecked(shortIds: string[]): void {
     check(JSON.stringify(timed) === JSON.stringify(["crl", "proved", "tree"]), `and how long the CRL, the tree and the proof took: ${timed.join(",")}`);
     check(!cs.some((c) => c.event === "stop"), "and no stop");
   }
-  // After the first card proof was done: 複製連結 on step 6, once, under its attempt ID, after its step done. 分享到 Threads and the system's share sheet are on
-  // the home screen, where no card proof is under way: no count (spec/counts.md, "Actions of a card proof").
-  const after = countsSent.filter((c) => c.event === "action" && typeof c.action === "string" && c.action.startsWith("done_"));
+  // After the first card proof was done: 複製連結 on step 6, once, under its attempt ID, after its step done. 分享到 Threads on the home screen is not counted.
+  const after = cardProofCounts.filter((c) => c.event === "action" && typeof c.action === "string" && c.action.startsWith("done_"));
   if (SECTIONS_HERE.includes("firstProof")) {
     const first = done.find((cs) => cs.includes(after[0]!));
     check(
@@ -66,6 +69,6 @@ export function countsChecked(shortIds: string[]): void {
     check(said.has(expected), `the counts say ${expected}`);
   }
   // Every submission carried the card proof device ID of the counts.
-  const ids = new Set(countsSent.map((c) => c.device_id));
+  const ids = new Set(cardProofCounts.map((c) => c.device_id));
   check(submittedDeviceIds.length >= PLAN.proofs.length && submittedDeviceIds.every((id) => id !== null && ids.has(id)), `every submission carried the card proof device ID the counts carry: ${JSON.stringify(submittedDeviceIds)}`);
 }

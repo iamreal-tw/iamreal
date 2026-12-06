@@ -6,7 +6,7 @@ import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.core.DeviceCoreException
 
 /**
- * The counts of the app's card proofs (spec/counts.md; ADR-0032, ADR-0039): which step a card proof reached, why it
+ * The app's counts (spec/counts.md; ADR-0032, ADR-0039): which step a card proof reached, why it
  * stopped or must be tried again, a card that left during a tap, how long the CRL, the tree and the proof took. One
  * request to `POST /api/v1/counts` for each, whose answer nobody reads.
  *
@@ -84,6 +84,28 @@ class Counts(private val deps: Deps) {
 
     /** The counts of one card proof, under a new attempt ID. */
     fun attempt(): Attempt = Attempt(newId())
+
+    /** The home share sheet button was pressed (spec/counts.md, "App actions without IDs"). */
+    fun shareSheetPressed() {
+        send(JSONObject().put("client", deps.client).put("event", "action").put("action", "done_share_sheet"))
+    }
+
+    /** False when there is nothing to send: the core says the server would drop it. */
+    private fun send(count: JSONObject): Boolean {
+        val body = try {
+            DeviceCore.count(count.toString().toByteArray())
+        } catch (e: DeviceCoreException) {
+            return false
+        } catch (e: RuntimeException) {
+            return false
+        }
+        try {
+            deps.send(body)
+        } catch (e: RuntimeException) {
+            // Not sent: nobody's failure.
+        }
+        return true
+    }
 
     /**
      * The counts of one card proof. Each step is sent once; after a stop, nothing more is: the card proof is over. Any
@@ -166,7 +188,7 @@ class Counts(private val deps: Deps) {
 
         /** False when there is nothing to send: the core says the server would drop it. */
         private fun send(vararg members: Pair<String, String>): Boolean {
-            val body = try {
+            val count = try {
                 val count = JSONObject()
                 count.put("client", deps.client)
                 for ((name, value) in members) count.put(name, value)
@@ -175,19 +197,14 @@ class Counts(private val deps: Deps) {
                 count.put("os_version", deps.osVersion)
                 count.put("app_version", deps.appVersion)
                 count.put("model", deps.model)
-                DeviceCore.count(count.toString().toByteArray())
+                count
             } catch (e: DeviceCoreException) {
                 return false
             } catch (e: RuntimeException) {
                 // A count that cannot be made (no random source, no preferences) is not sent; the card proof goes on.
                 return false
             }
-            try {
-                deps.send(body)
-            } catch (e: RuntimeException) {
-                // Not sent: nobody's failure.
-            }
-            return true
+            return this@Counts.send(count)
         }
     }
 
