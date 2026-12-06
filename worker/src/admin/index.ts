@@ -48,6 +48,7 @@ import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from
 import { type FaceForm, RELIST_PROBLEMS, facesPage, listFacePage, listProblem, relistPage, unlistPage } from "./faces-page.ts";
 import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
+import { readReviewCounts } from "./review-counts.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 import { ADMIN_CSS } from "./style.ts";
@@ -127,8 +128,12 @@ const switchesOf = async (env: Env): Promise<Switches> => ({ admin: await orNull
 
 /** What the frame of the page that answers `asked` says (frame.ts), from what the route read already (`known`) and the rest read now. */
 async function frameOf({ env, setting, url }: Asking, known: { readonly listed?: readonly Listed[] | null; readonly switches?: Switches } = {}): Promise<Frame> {
-  const [listed, switches] = await Promise.all([known.listed === undefined ? listedOrNull(env) : known.listed, known.switches ?? switchesOf(env)]);
-  return { host: setting.host, section: sectionOf(url.pathname), newFeedback: listed === null ? null : listed.filter((l) => l.marks.state === "new").length, cardProofs: cardProofsOf(switches) };
+  const [listed, switches, reviewCounts] = await Promise.all([
+    known.listed === undefined ? listedOrNull(env) : known.listed,
+    known.switches ?? switchesOf(env),
+    orNull("review_counts", () => readReviewCounts(env.CONNECTION_LOG)),
+  ]);
+  return { host: setting.host, section: sectionOf(url.pathname), newFeedback: listed === null ? null : listed.filter((l) => l.marks.state === "new").length, cardProofs: cardProofsOf(switches), reviewCounts };
 }
 
 /** The feedback of a page of the list, each with what its row shows of what it holds. */

@@ -14,12 +14,13 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "../../worker/test/access.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
+import { copySection } from "../../worker/test/copy.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 import { workInReview } from "./work-forms.ts";
 
 /** Every route of the review pages, as `<method> <path>`: the table of src/review/routes.ts, written out again. */
-const ROUTES = ["GET /admin/", "GET /admin/designers", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/designers/disable", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
+const ROUTES = ["GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/designers/disable", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
 /** What each answers a maintainer, when what it is asked for is there. */
 const ANSWERED: Readonly<Record<string, number>> = Object.fromEntries(ROUTES.map((route) => [route, route.startsWith("POST") ? 303 : 200]));
 
@@ -371,7 +372,8 @@ describe("approving a sign-up", () => {
     assert.equal((await approve("eve@example.com")).status, 303);
     for (const page of [pending, await (await ask("/admin/designers")).text()]) {
       assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe/i.test(page));
-      assert.deepEqual([...page.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
+      const main = /<main>([\s\S]+)<\/main>/.exec(page)![1]!;
+      assert.deepEqual([...main.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
     }
   });
 });
@@ -588,4 +590,54 @@ describe("the mail that tells the maintainers of new sign-ups", () => {
     await studio.scheduled();
     assert.equal((await studio.mails())[0]!.subject, "設計師後台有 2 筆新的註冊");
   });
+});
+
+test("review lists share the admin sidebar, stylesheet and current section", async () => {
+  for (const path of ["/admin/", "/admin/designers", "/admin/works"]) {
+    const body = await (await ask(path)).text();
+    assert.match(body, /href="\/admin\/admin\.css"/);
+    assert.match(body, /class="side"/);
+    assert.match(body, /href="\/admin\/" aria-current="true"[^>]*>審核/);
+    for (const link of ["/admin/", "/admin/feedback", "/admin/faces", "/admin/face-settings", "/admin/card-proofs"]) {
+      assert.ok(body.includes(`href="https://test-admin.iamreal.tw${link}"`), link);
+    }
+  }
+});
+
+test("review navigation uses the site's environment on a local studio origin", async () => {
+  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: "127.0.0.1" }, REVIEW });
+  const res = await ask("/admin/", { host: "http://127.0.0.1" });
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /href="https:\/\/test-admin\.iamreal\.tw\/admin\/card-proofs"/);
+});
+
+test("review counts follow registration, submission and decisions even when reporting fails", async () => {
+  await studio.reviewCountsAsked();
+  const token = await signUp();
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 1, works: 0 }]);
+
+  await studio.setBackEnd("throws");
+  assert.equal((await approve(ALICE.email)).status, 303);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 0 }]);
+  await studio.setBackEnd(null);
+  await studio.mails();
+
+  await signUp(BOB);
+  await studio.reviewCountsAsked();
+  assert.equal((await reject(BOB.email)).status, 303);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 0 }]);
+
+  await submit(token);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 1 }]);
+  assert.equal((await ask(`/admin/works/${work}/return`, { method: "POST", body: BODIES["POST /admin/works/:work/return"] })).status, 303);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 0 }]);
+
+  await submit(token);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 1 }]);
+  const detail = await (await ask(`/admin/works/${work}`)).text();
+  const approveButton = /^\[ (通過[^\n]+) \]$/m.exec(copySection("studio.md", "審核頁"))![1];
+  assert.ok(detail.includes(`>${approveButton}</button>`));
+  assert.doesNotMatch(detail, /島民證明提供/);
+  assert.equal((await ask(`/admin/works/${work}/approve`, { method: "POST", body: BODIES["POST /admin/works/:work/approve"] })).status, 303);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 0 }]);
 });

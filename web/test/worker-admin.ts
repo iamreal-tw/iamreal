@@ -395,6 +395,8 @@ try {
   // The switch that stops taking card proofs: 停止收過卡 and 恢復收過卡 at a phone's width, and between them the pages that say it is stopped.
   await page.goto(`${ORIGIN}/admin/card-proofs`);
   const paused = async (): Promise<unknown> => ((await (await worker.fetch("/api/v1/config")).json()) as { paused: unknown }).paused;
+  const cardProofsBeyondWindow = (): Promise<number> =>
+    page.eval<number>(`document.querySelector('.side a[href="/admin/card-proofs"]').getBoundingClientRect().right - document.documentElement.clientWidth`);
   for (const [button, reason, after] of [["停止收過卡", "獨立驗證沒有通過，先停下來查。", "現在停止收過卡"], ["恢復收過卡", "查完了。", "現在照常收過卡"]] as const) {
     await page.type('input[name="reason"]', reason);
     await loads(page, () => page.clickButton(button));
@@ -405,10 +407,19 @@ try {
         await look(w, which, ["/admin/", "總覽", "總覽", "overview-paused"]);
         check((await page.text(".tiles .stopped")).includes(reason), `${which}: the overview says why`, await page.text(".tiles"));
         // The item that says it is in sight on a phone too, without scrolling the row.
-        const right = await page.eval<number>(`document.querySelector('.side a[href="/admin/card-proofs"]').getBoundingClientRect().right - document.documentElement.clientWidth`);
+        const right = await cardProofsBeyondWindow();
         check(right <= 0, `${which}: the sidebar's 過卡 is in sight`, `${right} px beyond the window`);
         await look(w, which, ["/admin/card-proofs", after, "過卡", "card-proofs-paused"]);
       }
+      const counts = await worker.fetch("/__test/studio/review-counts", { method: "POST", body: JSON.stringify({ registrations: 2, works: 4 }) });
+      check(counts.ok && (await counts.json()) === true, "the studio's review counts are recorded for the overview");
+      await page.goto(`${ORIGIN}/admin/`);
+      const sidebar = await page.text(".side");
+      check(sidebar.includes("審核") && sidebar.includes("收到時間"), "phone: the sidebar includes the review counts and received time", sidebar);
+      const right = await cardProofsBeyondWindow();
+      check(right <= 0, "phone: the sidebar's 過卡 is in sight with review counts", `${right} px beyond the window`);
+      check((await sideways()) === 0, "phone: the overview with review counts does not scroll sideways", String(await sideways()));
+      await page.goto(`${ORIGIN}/admin/card-proofs`);
     }
     check((await paused()) === (button === "停止收過卡"), `after ${button} config says paused is ${button === "停止收過卡"}`);
   }

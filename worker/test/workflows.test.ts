@@ -103,6 +103,14 @@ test("the workflows keep to the rules", () => {
   assert.deepEqual(workflowProblems(realFiles()), []);
 });
 
+test("workflows and their scripts use current ADR numbers (#1146)", () => {
+  const stale = readdirSync(WORKFLOWS_DIR).flatMap((file) => {
+    const source = readFileSync(join(WORKFLOWS_DIR, file), "utf8");
+    return /\bADR-00(?:01|37|40)\b/.test(source) ? [file] : [];
+  });
+  assert.deepEqual(stale, []);
+});
+
 const D = "deploy-test.yml";
 /** The studio's deploy workflow (#767), and the token only its upload step has. */
 const S = "deploy-studio-test.yml";
@@ -229,7 +237,7 @@ const CHANGES: Record<string, Change[]> = {
   "94 an action not in the list in checks-browser.yml": [replace(B, "      - name: Chrome\n", `      - uses: actions/github-script@${SHA} # v9.0.0\n      - name: Chrome\n`)],
   "97 a fourth workflow": [addFile("checks-other.yml", "name: other\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n")],
   "99 a job of checks.yml other than device-core without the check of bb": [replace(C, "\n  device-core:\n", "\n  device-core-2:\n")],
-  "105 the iOS check on every pull request": [replace(I, "    paths:\n      - ios/**\n      - device-core/**\n      - spec/vectors/**\n      - design/copy/**\n      - design/fonts/**\n      - design/motion/**\n      - design/tokens.json\n      - design/screens/proof-og-image.png\n      - docs/api/card-proof/**\n      - web/circuits/**\n      - verifier/vk/**\n      - web/scripts/fetch-crs.mjs\n      - .github/workflows/cache.yml\n      - .github/workflows/checks-ios.yml\n", "")],
+  "105 the iOS check on every pull request": [replace(I, "    paths:\n      - ios/**\n      - device-core/**\n      - spec/vectors/**\n      - design/copy/**\n      - design/fonts/**\n      - design/motion/**\n      - design/tokens.json\n      - design/screens/proof-og-image.png\n      - docs/api/card-proof/**\n      - web/circuits/**\n      - verifier/vk/**\n      - web/scripts/fetch-crs.mjs\n      - web/test/fixtures/native-proof-randomness.mjs\n      - web/test/fixtures/proof-randomness.mjs\n      - .github/workflows/cache.yml\n      - .github/workflows/checks-ios.yml\n", "")],
   "106 a path less in checks-ios.yml": [replace(I, "      - device-core/**\n", "")],
   "107 checks-ios.yml on pull_request_target": [replace(I, "  pull_request:\n", "  pull_request_target:\n")],
   "111 a secret in the env of checks-ios.yml": [replace(I, "env:\n", "env:\n  T: ${{ secrets.X }}\n")],
@@ -1645,11 +1653,13 @@ test("reverify.sh: prints how many records and how long, each record that is not
   // common reference string, then what the test tells it to.
   const fake = join(dir, "fake-verify");
   writeFileSync(fake, '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$RUNNER_TEMP/args"\ncp "$4/bn254_g1.dat" "$RUNNER_TEMP/crs-seen"\ncat "$FAKE_STDOUT"\necho "iamreal-verify: $FAKE_STDERR" >&2\nexit "$FAKE_EXIT"\n', { mode: 0o755 });
+  const stepOutput = join(dir, "github-output");
   const run = (stdout: string, stderr: string, exit: number, args = ["test", "https://test-data.iamreal.tw/"]) => {
     writeFileSync(join(dir, "stdout"), stdout);
+    writeFileSync(stepOutput, "");
     return spawnSync("bash", [join(WORKFLOWS_DIR, REVERIFY_SCRIPT), ...args], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH, RUNNER_TEMP: dir, IAMREAL_BB: "/the/bb", IAMREAL_VERIFY: fake, FAKE_STDOUT: join(dir, "stdout"), FAKE_STDERR: stderr, FAKE_EXIT: String(exit) },
+      env: { PATH: process.env.PATH, RUNNER_TEMP: dir, IAMREAL_BB: "/the/bb", IAMREAL_VERIFY: fake, FAKE_STDOUT: join(dir, "stdout"), FAKE_STDERR: stderr, FAKE_EXIT: String(exit), GITHUB_OUTPUT: stepOutput },
     });
   };
   const state = "\nscope iamreal-test:public:0__________\n  cards:\n    E59ECJ4HET5FATK5W27W376YSBYA54YAQMTWD2AXHH8BQB9A74J0  last card proof 2026-11-25  ordinal 1\n      threads alice\n";
@@ -1659,17 +1669,26 @@ test("reverify.sh: prints how many records and how long, each record that is not
   assert.equal(passed.status, 0, passed.stderr);
   assert.match(passed.stdout, new RegExp(`^log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\nreverify: the test proof log at https://test-data\\.iamreal\\.tw/ passed: exit code 0, \\d+ seconds\n$`));
   assert.match(passed.stderr, /every fingerprint is the proof log's/);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
   // What iamreal-verify was asked: the test proof log's table, the public address, bb, and the 64 bytes of the reference string.
   assert.deepEqual(readFileSync(join(dir, "args"), "utf8").split("\n").slice(0, 8), ["-bb", "/the/bb", "-crs", join(dir, "crs"), "-proof-log", "test", "-data", "https://test-data.iamreal.tw/"]);
   assert.equal(createHash("sha256").update(readFileSync(join(dir, "crs-seen"))).digest("hex"), "d6ba9329f8932c12192b37849f772104d20048f76434a3290512d9d814e4116f");
 
+  const warning = "warning: repeated proof randomness: Gemini in records 1, 2";
+  const repeated = run("log file: valid\nrecords: 2\nfingerprint: ab\n", warning, 0);
+  assert.equal(repeated.status, 0);
+  assert.match(repeated.stdout, /passed: exit code 0/);
+  assert.ok(repeated.stderr.includes(warning));
+  assert.equal(readFileSync(stepOutput, "utf8"), "repeated-randomness=true\n");
+
   // A record that is not valid: which, and why; the job fails.
-  const invalid = run(`log file: valid\nrecords: 3\nfingerprint: ${"cd".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 invalid proof (bb verify failed)\n  3 invalid daily_limit\n${state}`, "card-state/2026-11-26.jsonl: card x is different", 1);
+  const invalid = run(`log file: valid\nrecords: 3\nfingerprint: ${"cd".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 invalid proof (bb verify failed)\n  3 invalid daily_limit\n${state}`, `${warning}\ncard-state/2026-11-26.jsonl: card x is different`, 1);
   assert.equal(invalid.status, 1);
   assert.match(invalid.stdout, /^records: 3\n/m);
   assert.match(invalid.stdout, /^  2 invalid proof \(bb verify failed\)\n  3 invalid daily_limit\nreverify: the test proof log at \S+ DID NOT PASS .*: exit code 1, \d+ seconds\n$/m);
   assert.doesNotMatch(invalid.stdout, /1 valid|scope|alice/);
   assert.match(invalid.stderr, /card x is different/);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
 
   // A proof log that is broken: the line and the code.
   const broken = run("log file: broken at line 1001: directory (a file is missing)\n", "", 1);

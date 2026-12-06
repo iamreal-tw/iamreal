@@ -1,5 +1,6 @@
 // What the designers' studio asks the back end (for-studio.ts) and what it
-// is answered (#771, #772; ADR-0043). No code of the runtime or binding is here: the studio
+// is answered (ADR-0043): listing a face, reporting review counts, and reading public face usage.
+// No code of the runtime and no binding is here: the studio
 // (studio/) reads its types from this file.
 import type { BlockContrast } from "./face-check.ts";
 import type { Ink, ListRefusal } from "./face-list.ts";
@@ -43,6 +44,12 @@ export type StudioListing =
   | { readonly came: "refused"; readonly why: StudioRefusal; readonly contrasts?: readonly BlockContrast[] }
   | { readonly came: "not_written" };
 
+/** The two totals that may cross from the studio to the back end. */
+export interface ReviewCounts {
+  readonly registrations: number;
+  readonly works: number;
+}
+
 /** The two public fields of a proof shown to the designer of its chosen face. */
 export type FaceProof = {
   readonly username: string;
@@ -52,6 +59,7 @@ export type FaceProof = {
 /** What the entrypoint of the back end has (for-studio.ts, `ForStudio`), and nothing more. */
 export interface AskedByStudio {
   list(work: StudioWork): Promise<StudioListing>;
+  reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
   /** The current public list, or null while it cannot be read. */
   proofsUsingFace(code: string): Promise<readonly FaceProof[] | null>;
 }

@@ -3,6 +3,7 @@
 // it. Their words are design/copy/studio.md's ("核准之後", "一件作品", "送審",
 // "作品的錯誤訊息"), line for line (test/copy.test.ts).
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
+import type { Shade } from "../../worker/src/face-shade.ts";
 import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST } from "../../worker/src/face-list.ts";
 import type { WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
@@ -33,7 +34,7 @@ export const WORK_PROBLEMS = {
   confirm: "請先勾選「確定刪除這件作品」。",
   locked: "這件作品已經送審，不能再修改。",
   missing: "這件作品還不能送審，缺少的項目列在「送審」那一段。",
-  changed: "打開送審的頁面之後，這件作品有了變動。請重新查看，再送審。",
+  changed: "請重新確認已儲存的作品內容，再送審。",
   agree: "請先閱讀投稿的條款，再勾選「我讀過並同意投稿的條款」。",
   terms: "投稿的條款已經更新，請重新閱讀之後再勾選同意。",
   series: "你選的系列已經不存在，請重新選擇。",
@@ -70,34 +71,33 @@ const nameOf = (work: Work): string => (work.name === "" ? "還沒有名稱的�
 /** What the list of works says of one: its state, and of one that is not submitted yet whether its words can be read. */
 const stateOf = (work: Work): string => {
   if (work.state === "in_review") return "送審中";
-  if (work.state === "returned") return "被退回，理由在作品的頁面上";
+  if (work.state === "returned") return "被退回";
   if (work.state === "approved") return "已通過審核";
   if (work.listed !== null) return `${dayOf(work.listed.at)} 上架`;
   return tooFaint(work.contrasts).length === 0 ? "草稿，字和記號都清楚" : "草稿，有字或記號不清楚";
 };
 
-/** The designer's own page (`/`) once the account is approved: the form that uploads a work, the works, the account (design/copy/studio.md, "核准之後"). */
-export function deskPage(setting: StudioSetting, account: Account, works: readonly Work[], problem: WorkProblem | null = null): string {
+const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
+
+/** The works and upload form shared by the desk and the editor. */
+function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string): Html {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
-  // An account with as many works as it may have gets no form, and the page says why.
   const full = others.length >= WORKS_MOST;
   const list = (these: readonly Work[]): Html => html`<ul class="works">
-${these.map((w) => html`<li><a href="/works/${w.id}"><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"><span>${nameOf(w)}</span></a>
-<p class="note">${stateOf(w)}</p></li>`)}
+${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
+<p class="note">${stateOf(w)}</p>
+${w.state === "returned" ? html`<p class="reason">${w.reason ?? ""}</p>` : new Html("")}
+${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
 </ul>`;
-  return page(
-    setting,
-    "設計師後台",
-    html`${problemOf(setting, full ? "works" : problem)}
-<section>
-<h2>上傳卡面</h2>
-<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
+  const upload = html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
 ${full ? new Html("") : html`<form method="post" action="/works" enctype="multipart/form-data">
 ${pictureField("picture")}
 <button type="submit">上傳</button>
 </form>`}
 <p>還沒開始畫？請下載樣板：<a href="${TEMPLATE.psd}">分層的 PSD</a>、<a href="${TEMPLATE.all}">其他格式和說明</a></p>
-</section>
+`;
+  const uploadProblem = problemOf(setting, full ? "works" : problem);
+  const library = html`
 <section>
 <h2>你的作品</h2>
 <p>還沒上架的作品：${others.length} 件，最多 ${WORKS_MOST} 件。</p>
@@ -106,15 +106,35 @@ ${others.length === 0 ? new Html("") : list(others)}
 ${listed.length === 0 ? new Html("") : html`<section>
 <h2>已上架的作品</h2>
 ${list(listed)}
-</section>
-`}<section>
-<h2>帳號</h2>
-${accountPart(account)}
-</section>`,
-  );
+</section>`}`;
+  return selected === undefined
+    ? html`${PHONE_NOTE}
+<div class="desktop-only">${uploadProblem}</div>
+<section class="desktop-only"><h2>上傳卡面</h2>
+${upload}</section>
+${library}`
+    : html`${PHONE_NOTE}
+${library}
+<div class="desktop-only">${uploadProblem}
+<details class="work-upload"><summary>上傳卡面</summary>${upload}</details>
+</div>`;
 }
 
-/** What each block of the card's words is called. */
+/** The approved designer's home (design/copy/studio.md, "核准之後"). */
+export function deskPage(setting: StudioSetting, account: Account, works: readonly Work[], problem: WorkProblem | null = null): string {
+  return page(setting, "設計師後台", html`${workList(setting, works, problem)}
+<section>
+<h2>帳號</h2>
+${accountPart(account)}
+</section>`);
+}
+
+/** A submission can be withdrawn even at phone widths. */
+const withdrawForm = (work: Work): Html => html`<form method="post" action="/works/${work.id}/withdraw">
+<input type="hidden" name="revision" value="${work.revision}">
+<button type="submit" class="quiet">撤回</button>
+</form>`;
+
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
 /** How well the words can be read on a work: one sentence, or each block that cannot be, how far it is from CONTRAST_LEAST and what can be done. */
@@ -127,21 +147,28 @@ export function checked(work: Work): Html {
 <ul>
 ${faint.map((c) => html`<li>${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
 </ul>
-<p>你可以換字的顏色${work.ink === "light" && !work.shade ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>
+<p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>
 </div>`;
 }
 
 /** The cards of the two accounts on a work, whose pictures are at `at`. */
-export function previews(work: Work, at: string): Html {
+export function previews(work: Work, at: string, switchable = false): Html {
   const [short, long] = CHECK_ACCOUNTS;
   // The address of a preview changes with the work, so that a browser never shows the one before.
-  const preview = (which: "short" | "long", account: string, says: string): Html => html`<figure>
-<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="1200" height="630">
-<figcaption class="note">${says}</figcaption>
+  const shortLabel = "短的帳號";
+  const longLabel = `${long.length} 個字元的帳號（Threads 帳號的長度上限）`;
+  const preview = (which: "short" | "long", account: string, label: string): Html => html`<figure class="preview-${which}">
+<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="1200" height="630"${new Html(switchable ? ' loading="lazy"' : "")}>
+${switchable ? new Html("") : html`<figcaption class="note">${label}</figcaption>`}
 </figure>`;
-  return html`<div class="previews">
-${preview("short", short, "短的帳號")}
-${preview("long", long, `${long.length} 個字元的帳號（Threads 帳號的長度上限）`)}
+  return html`<div class="previews${switchable ? " preview-switch" : ""}">
+${switchable ? html`<fieldset>
+<legend>預覽用的帳號</legend>
+<label class="check"><input name="preview" type="radio" value="short" checked> ${shortLabel}</label>
+<label class="check"><input name="preview" type="radio" value="long"> ${longLabel}</label>
+</fieldset>` : new Html("")}
+${preview("short", short, shortLabel)}
+${preview("long", long, longLabel)}
 </div>
 <p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>`;
 }
@@ -151,14 +178,14 @@ export const subjectBoxes = (ticked: readonly Subject[]): readonly Html[] =>
   Object.entries(SUBJECTS).map(([code, says]) => html`<label class="check"><input type="checkbox" name="subject" value="${code}"${new Html((ticked as readonly string[]).includes(code) ? " checked" : "")}> ${says}</label>`);
 
 /** What is to be done before a work can be submitted, as its page says it. */
-const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（要改哪裡，見這一頁最上面的檢查結果）" };
+const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（要改哪裡，見預覽上方的檢查結果）" };
 
 /** The part of a work's page that submits it, or that says what it lacks. */
 function submitPart(work: Work): Html {
   const missing = missingOf(work);
   return html`<section>
 <h2>送審</h2>
-${missing.length === 0 ? html`<p>送審的是已經儲存的內容。下一頁可以選擇系列，並閱讀投稿的條款。</p>
+${missing.length === 0 ? html`<p>送審的是已經儲存的內容。下一頁可以閱讀投稿的條款。</p>
 <form method="get" action="/works/${work.id}/submit">
 <button type="submit">前往送審</button>
 </form>` : html`<p>送審之前，還需要：</p>
@@ -168,8 +195,10 @@ ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
 </section>`;
 }
 
+const SHADE_LABELS = { none: "不加", light: "淡", standard: "標準", deep: "深" } as const satisfies Record<Shade, string>;
+
 /** The forms that change a work: while its designer may. `typed` is what a form sent that is not taken, to show again. */
-function changePart(work: Work, typed: WorkFields): Html {
+function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped): Html {
   const ink = (value: Work["ink"], says: string): Html => html`<label class="check"><input type="radio" name="ink" value="${value}"${new Html(typed.ink === value ? " checked" : "")}> ${says}</label>`;
   return html`<form method="post" action="/works/${work.id}">
 <label for="name">名稱</label>
@@ -180,24 +209,26 @@ function changePart(work: Work, typed: WorkFields): Html {
 ${ink("light", "白色")}
 ${ink("dark", "墨色（接近黑色）")}
 </fieldset>
-<fieldset>
+<fieldset${new Html(typed.ink === "dark" ? " disabled" : "")}>
 <legend>漸層</legend>
-<label class="check"><input type="checkbox" name="shade" value="yes"${new Html(typed.shade ? " checked" : "")}> 在白色的字後面加一層深色的漸層</label>
+${Object.entries(SHADE_LABELS).map(([value, label]) => html`<label class="check"><input type="radio" name="shade" value="${value}"${new Html(typed.shade === value ? " checked" : "")}> ${label}</label>`)}
 <p class="note">畫卡片時，漸層加在圖和字的中間，不會改動你的圖檔。墨色的字後面沒有漸層。</p>
+${typed.ink === "dark" ? html`<p class="note">改用白色的字並儲存後，就能選擇漸層。</p>` : new Html("")}
 </fieldset>
 <fieldset>
 <legend>分類</legend>
 <p class="note">這張圖畫的是什麼？可複選。</p>
 ${subjectBoxes(typed.subjects)}
 </fieldset>
+${seriesFields(series, seriesTyped)}
 <button type="submit">儲存</button>
 <p class="note">儲存之後，預覽和檢查的結果會跟著更新。</p>
 </form>
 <section>
 <h2>換圖</h2>
-<p>換一張圖之後，名稱、字的顏色、漸層和分類都不變。</p>
+<p>換一張圖之後，名稱、字的顏色、漸層、分類和系列都不變。</p>
 <form method="post" action="/works/${work.id}/picture" enctype="multipart/form-data">
-${pictureField("picture")}
+${pictureField("replacement-picture")}
 <button type="submit" class="quiet">換圖</button>
 </form>
 </section>
@@ -225,38 +256,47 @@ ${proofs.length === 0 ? "" : html`<ul>${proofs.map(({ shortId, username }) => ht
 function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProof[] | null | undefined): Html {
   const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
   if (work.listed !== null) {
-    const addresses = addressesOf(setting, work.listed.picture);
+    const addresses = addressesOf(setting, work.listed);
     return html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>
 <p>可以分享的連結：</p>
 <ul class="links">
 <li>島民證明的網站：${link(addresses.site)}</li>
 <li>這張卡面的圖檔：${link(addresses.picture)}</li>
+<li><a href="${addresses.facePage}">這張卡面的頁面</a></li>
 </ul>${proofs === undefined ? "" : proofUses(addresses.site, proofs)}`;
   }
-  if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>
-<form method="post" action="/works/${work.id}/withdraw">
-<input type="hidden" name="revision" value="${work.revision}">
-<button type="submit" class="quiet">撤回</button>
-</form>`;
+  if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
   if (work.state === "approved") return html`<p>這件作品已通過審核，等待上架。</p>`;
-  if (work.state === "returned") return html`<div class="problem" role="status">
-<p>這件作品被退回，理由如下：</p>
-<p class="reason">${work.reason ?? ""}</p>
-<p>修改並儲存之後，可以再次送審。</p>
-</div>`;
+  if (work.state === "returned") return html`<p>修改並儲存之後，可以再次送審。</p>`;
   return new Html("");
 }
 
-/** The page of a work (`/works/<ID>`; design/copy/studio.md, "一件作品"). `typed` is what a form sent that is not taken, to show again. */
-export function workPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null, typed: WorkFields = work, proofs?: readonly FaceProof[] | null): string {
+/** The editor (`/works/<ID>`), with the author's list alongside the selected work. */
+export function workPage(
+  setting: StudioSetting,
+  work: Work,
+  problem: WorkProblem | null = null,
+  {
+    works = [work],
+    series = [],
+    typed = work,
+    proofs,
+    seriesTyped = { series: work.series?.id ?? "none", name: "" },
+  }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; seriesTyped?: SeriesTyped } = {},
+): string {
   return page(
     setting,
     nameOf(work),
-    html`${problemOf(setting, problem)}
+    html`<div class="workspace">
+<aside class="work-list">${workList(setting, works, null, work.id)}</aside>
+<div class="work-preview desktop-only">
+${problemOf(setting, problem)}
 ${statePart(setting, work, proofs)}
 ${checked(work)}
-${previews(work, `/works/${work.id}`)}
-${mayChange(work) ? changePart(work, typed) : submittedPart(work)}
+${previews(work, `/works/${work.id}`, true)}
+</div>
+<div class="work-settings desktop-only">
+${mayChange(work) ? html`${changePart(work, typed, series, seriesTyped)}${guidelinesSummary}` : submittedPart(work)}
 ${mayDelete(work) ? html`<section>
 <h2>刪除</h2>
 <p>刪除之後無法恢復。</p>
@@ -265,28 +305,22 @@ ${mayDelete(work) ? html`<section>
 <button type="submit" class="quiet">刪除</button>
 </form>
 </section>
-` : new Html("")}<p><a href="/">回到設計師後台</a></p>`,
+` : new Html("")}<p><a href="/">回到設計師後台</a></p>
+</div>
+</div>`,
+    "studio-workspace",
   );
 }
 
-/** What the form that submits a work said of its series, to show again: `series` is none, new or the ID of one. */
+/** Values from an unaccepted save, to show on the settings form again. */
 export interface SeriesTyped {
   readonly series: string;
   readonly name: string;
 }
 
-/** The page that submits a work (`/works/<ID>/submit`; design/copy/studio.md, "送審"). The box that agrees is never ticked for the designer, whatever was sent before. */
-export function submitPage(setting: StudioSetting, work: Work, series: readonly Series[], problem: WorkProblem | null = null, typed: SeriesTyped = { series: work.series?.id ?? "none", name: "" }): string {
+function seriesFields(series: readonly Series[], typed: SeriesTyped): Html {
   const choice = (value: string, says: string): Html => html`<label class="check"><input type="radio" name="series" value="${value}" required${new Html(typed.series === value ? " checked" : "")}> ${says}</label>`;
-  return page(
-    setting,
-    `送審：${work.name}`,
-    html`${problemOf(setting, problem)}
-<figure>
-<img src="/works/${work.id}/short.png?v=${work.revision}" alt="用這張圖當卡面的島民證明卡" width="1200" height="630">
-</figure>
-<form method="post" action="/works/${work.id}/submit">
-<fieldset>
+  return html`<fieldset>
 <legend>系列</legend>
 <p class="note">用同一種畫法畫的作品可以放在同一個系列。作品上架時，系列的名稱會公開；上架之後，不能再換系列。</p>
 ${choice("none", "不屬於任何系列")}
@@ -296,6 +330,28 @@ ${choice("new", "新的系列")}
 <label for="series-name">新系列的名稱</label>
 <input id="series-name" name="series_name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="series-name-note">
 <p class="note" id="series-name-note">選「新的系列」時填寫，最多 ${SERIES_NAME_MOST} 個字。</p>
+`;
+}
+
+const guidelinesSummary = html`<details class="guidelines-summary">
+<summary>卡面設計規範的重點</summary>
+<ul>
+<li>圖要鋪滿整張卡，圖上不放文字。</li>
+<li>卡上的字和記號要清楚，和後面的圖的對比至少要 3:1。</li>
+<li>卡面不能讓人誤以為帳號屬於特定真人或組織，也不能放盾牌、勾或鎖頭等看起來像保證的圖案。</li>
+<li>我們不收攻擊特定個人或團體的卡面。</li>
+</ul>
+</details>`;
+
+/** The terms and consent for the saved work; the checkbox is always blank. */
+export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null): string {
+  return page(
+    setting,
+    `送審：${work.name}`,
+    html`${PHONE_NOTE}
+<div class="desktop-only">
+${problemOf(setting, problem)}
+<form method="post" action="/works/${work.id}/submit">
 <h2>投稿的條款</h2>
 <div class="terms">
 ${TERMS.map((p) => html`<p>${p}</p>`)}
@@ -306,6 +362,7 @@ ${TERMS.map((p) => html`<p>${p}</p>`)}
 <button type="submit">送審</button>
 <p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；作品上架或被退回時，會寄信通知你。</p>
 </form>
+</div>
 <p><a href="/works/${work.id}">回到這件作品</a></p>`,
   );
 }

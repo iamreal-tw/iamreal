@@ -19,8 +19,8 @@ export type Mail =
   | { readonly kind: "new_signups"; readonly count: number }
   /** A maintainer returned a work. Which one and why are on its page, and not in the mail. */
   | { readonly kind: "returned" }
-  /** A work of the designer's is listed: the site, and its picture in the public data (`picture`). Which work it is is not in the mail but by that. */
-  | { readonly kind: "listed"; readonly picture: string }
+  /** A work of the designer's is listed: its public page and picture. */
+  | { readonly kind: "listed"; readonly code: string; readonly picture: string }
   /** To the maintainers: `count` works are in review that no mail told them of. It holds nothing of a designer or a work. */
   | { readonly kind: "new_works"; readonly count: number };
 
@@ -59,10 +59,10 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
         text: `你在島民證明設計師後台送審的一件作品被退回。\n\n退回的理由寫在這件作品的頁面上。修改之後，可以再次送審。\n\n登入設計師後台：${studio}/login\n`,
       };
     case "listed": {
-      const addresses = addressesOf(setting, mail.picture);
+      const addresses = addressesOf(setting, mail);
       return {
         subject: "你送審的一件作品已經上架",
-        text: `你在島民證明設計師後台送審的一件作品已通過審核並上架。持卡人可以選用這張卡面。\n\n可以分享的連結：\n島民證明的網站：${addresses.site}\n這張卡面的圖檔：${addresses.picture}\n\n登入設計師後台：${studio}/login\n`,
+        text: `你在島民證明設計師後台送審的一件作品已通過審核並上架。持卡人可以選用這張卡面。\n\n可以分享的連結：\n島民證明的網站：${addresses.site}\n這張卡面的圖檔：${addresses.picture}\n這張卡面的頁面：${addresses.facePage}\n\n登入設計師後台：${studio}/login\n`,
       };
     }
     case "new_works":

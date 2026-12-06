@@ -1,8 +1,8 @@
 # studio/：設計師後台
 
-**這個目錄讓人檢查的事：設計師後台和過卡分得開。** 這裡是投稿卡面的設計師註冊、登入的地方，也是維護者核准註冊、停用帳號、審作品的地方（[審核頁](#審核頁)），Cloudflare 上的另一個 Worker（規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) 第 11 點）。它拿不到證明紀錄、連線紀錄和過卡的任何資料；後端（[`worker/`](../worker)）拿不到設計師的 email。兩個 Worker 之間只有一條連線：維護者通過一件作品時，設計師後台請後端上架那張卡面；這條連線只能新增卡面（[上架](#上架)）。能寄信給任何人的綁定只在這裡。
+**這個目錄讓人檢查的事：設計師後台和過卡分得開。** 這裡是投稿卡面的設計師註冊、登入的地方，也是維護者核准註冊、停用帳號、審作品的地方（[審核頁](#審核頁)），Cloudflare 上的另一個 Worker（規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) 第 11 點）。它拿不到證明紀錄、連線紀錄和過卡的任何資料；後端（[`worker/`](../worker)）拿不到設計師的 email。兩個 Worker 的界線見 ADR-0043；檢查[上架](#上架)和[審核件數](docs/review-counts.md)各自走同一個具名入口。能寄信給任何人的綁定只在這裡。
 
-它引用 `worker/` 的七樣東西，都是不碰綁定的程式：上架時兩邊傳什麼的型別（`worker/src/studio-listing.ts`）、照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、讀卡面的 PNG、畫島民證明卡、檢查對比的程式（`worker/src/png-read.ts`、`face-copies.ts`、`face-check.ts`、`pages/card-image.ts` 和它們用到的，[作品](#作品)）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具。引用了哪些檔由 [`test/imports.test.ts`](test/imports.test.ts) 和測試裡的清單逐一比對：多引用一個、少引用一個都不過。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
+它引用 `worker/` 的下列程式，都是不碰綁定的程式：上架時兩邊傳什麼的型別（`worker/src/studio-listing.ts`）、照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、管理後台和審核頁共用的外框及樣式（`worker/src/admin/frame.ts`、`worker/src/admin/style.ts`）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、讀卡面的 PNG、畫島民證明卡、檢查對比的程式（`worker/src/png-read.ts`、`face-copies.ts`、`face-check.ts`、`pages/card-image.ts` 和它們用到的，[作品](#作品)）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具。引用了哪些檔由 [`test/imports.test.ts`](test/imports.test.ts) 和測試裡的清單逐一比對：多引用一個、少引用一個都不過。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
 
 ## 現在有什麼
 
@@ -38,7 +38,7 @@ pnpm typecheck   # 型別檢查
 |---|---|
 | `ACCOUNTS` | 存帳號的 Durable Object（SQLite），這個 Worker 自己的類別。不公開，只有這個 Worker 讀得到 |
 | `MAIL` | 寄信（`send_email`）。沒有 `destination_address`，所以寄得到任何地址；`allowed_sender_addresses` 只有 `no-reply@studio.iamreal.tw` |
-| `BACK_END` | 連到後端的 service binding，寫明同一個環境的後端的具名入口 `ForStudio`（`worker/src/for-studio.ts`）。那個入口只有一個方法：上架一張卡面（[上架](#上架)）。後端的頁面、API 和管理後台經這個綁定都叫不到 |
+| `BACK_END` | 連到後端的 service binding，寫明同一個環境的後端的具名入口 `ForStudio`（`worker/src/for-studio.ts`）。那個入口提供[上架](#上架)和[上報審核件數](docs/review-counts.md)。後端的頁面、API 和管理後台經這個綁定都叫不到 |
 | `RATE_STUDIO`、`RATE_STUDIO_CODES` | 照 IP 的上限（[限流](#限流)）。`namespace_id` 是 2001、2002，和後端的 1001 到 1007 不重複 |
 | `REVIEW` | 審核頁的設定：`team_domain`、`aud`（審核頁自己的 Access 應用程式）、`notify_to`（通知信寄給誰）。**可以沒有**：沒有時審核頁是 `404`、不寄通知信。測試環境有 |
 | `STUDIO` | 設定：`host`（後台的網域）、`site`（它所屬的網站的網域，頁面連到隱私權說明和首頁用）、`data`（那個網站的資料網域，寫上架的圖檔的網址用）、`mail_from`（寄件地址，和 `MAIL` 允許的那一個相同） |
@@ -240,7 +240,7 @@ pnpm typecheck   # 型別檢查
 
 維護者核准註冊、停用帳號、審作品的地方，在設計師後台自己的網域上、`/admin/` 底下（ADR-0043「審核頁」，[#768](https://github.com/iamreal-tw/iamreal/issues/768)）。程式在 [`src/review/`](src/review)，測試在 [`test/review.test.ts`](test/review.test.ts)。做法照管理後台（ADR-0041；[管理後台](../worker/docs/admin.md)）：Cloudflare Access 擋在前面，Worker 自己再驗一次 JWT，會改動資料的請求檢查來源，一張路徑表標明每一條誰可以用。
 
-它不在管理後台裡，因為管理後台在後端：放在那裡，後端就要讀得到設計師的 email（ADR-0043 Considered Options）。管理後台每一頁的側欄有一個連結連過來。
+它不在管理後台裡，因為管理後台在後端：放在那裡，後端就要讀得到設計師的 email（ADR-0043 Considered Options）。審核頁和管理後台共用側欄，各自連往同一環境的另一個後台。見[審核件數](docs/review-counts.md)。
 
 ### 每個請求怎麼檢查
 
@@ -262,6 +262,7 @@ pnpm typecheck   # 型別檢查
 | 方法和路徑 | 做什麼 | 改動資料 | 誰能用 |
 |---|---|---|---|
 | `GET /admin/` | 待核准的註冊：email、署名、連結、還有幾天刪除 | | 維護者 |
+| `GET /admin/admin.css` | 兩個後台共用的樣式 | | 維護者 |
 | `GET /admin/designers` | 已核准的設計師：email、署名、連結、設計師編號；被停用的只有數量 | | 維護者 |
 | `POST /admin/signups/approve` | 核准：`email`。寄「已核准」的信，`303` 回清單 | 是 | 維護者 |
 | `POST /admin/signups/reject` | 不核准：`email`。刪掉這個註冊，不寄信，`303` 回清單 | 是 | 維護者 |

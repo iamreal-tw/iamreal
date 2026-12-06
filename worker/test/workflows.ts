@@ -298,7 +298,7 @@ export const BROWSER_PATHS: readonly string[] = [
  * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
  * ios/check-app.sh name is under one of them.
  */
-export const IOS_PATHS: readonly string[] = ["ios/**", "device-core/**", "spec/vectors/**", "design/copy/**", "design/fonts/**", "design/motion/**", "design/tokens.json", "design/screens/proof-og-image.png", "docs/api/card-proof/**", "web/circuits/**", "verifier/vk/**", "web/scripts/fetch-crs.mjs", ".github/workflows/cache.yml", ".github/workflows/checks-ios.yml"];
+export const IOS_PATHS: readonly string[] = ["ios/**", "device-core/**", "spec/vectors/**", "design/copy/**", "design/fonts/**", "design/motion/**", "design/tokens.json", "design/screens/proof-og-image.png", "docs/api/card-proof/**", "web/circuits/**", "verifier/vk/**", "web/scripts/fetch-crs.mjs", "web/test/fixtures/native-proof-randomness.mjs", "web/test/fixtures/proof-randomness.mjs", ".github/workflows/cache.yml", ".github/workflows/checks-ios.yml"];
 /**
  * The paths whose change runs the circuits' check (checks-circuits.yml),
  * exactly (#247): the circuits' source, scripts and tests (circuits/, its
@@ -681,7 +681,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
 };
 
 /**
- * The commit a production app's upload builds (#641; ADR-0036, on who uploads):
+ * The commit a production app's upload builds (#641; ADR-0036, "Who uploads and who releases"):
  * one the test app of the same store was uploaded from, so that what the
  * production app's testers get is what was tested on the test site, not
  * what main has become since. upload-android.yml and upload-ios.yml are
@@ -994,7 +994,12 @@ const reverifyJob = (proofLog: keyof typeof REVERIFY_DATA): YamlMap => ({
     },
     { name: "bb is the one of bb.js 6.0.0", run: CHECK_BB },
     { name: "Build iamreal-verify", run: 'go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify' },
-    { name: `Re-verify the ${proofLog} proof log from record 1`, run: `bash .github/workflows/${REVERIFY_SCRIPT} ${proofLog} ${REVERIFY_DATA[proofLog]}` },
+    { name: `Re-verify the ${proofLog} proof log from record 1`, id: "reverify", run: `bash .github/workflows/${REVERIFY_SCRIPT} ${proofLog} ${REVERIFY_DATA[proofLog]}` },
+    {
+      name: "Notify maintainer of repeated proof randomness",
+      if: "steps.reverify.outputs.repeated-randomness == 'true'",
+      run: `echo "::warning::The ${proofLog} proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1`,
+    },
   ],
 });
 /**

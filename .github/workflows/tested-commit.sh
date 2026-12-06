@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stops an upload of the production app unless the commit it is given is one
-# the test app was uploaded from (#641; ADR-0040, on who uploads): what goes
+# the test app was uploaded from (#641; ADR-0036, "Who uploads and who releases"): what goes
 # to the production app's testers is then the code the test app was tested
 # with on the test site, not what main has become since.
 #

@@ -1,11 +1,11 @@
-# Builds the production app of the iPhone (tw.iamreal.app, ADR-0040)
+# Builds the production app of the iPhone (tw.iamreal.app, ADR-0036)
 # and uploads it to App Store Connect, from where TestFlight hands it to
 # testers (ADR-0036, issue #176); upload-ios-test.yml uploads the test
 # app. Only by hand: the maintainer, or the coding agent on the maintainer's
 # computer, starts it on main with the commit to build,
 # `gh workflow run upload-ios.yml --ref main -f commit=<SHA>`. The commit
 # must be one of main that upload-ios-test.yml uploaded the test app from
-# (#641, ADR-0040), so that the production app is the code tested with the
+# (#641, ADR-0036), so that the production app is the code tested with the
 # test app; the rest of the run (this file) is main's, where the run was
 # started. ios/README.md has the details; worker/test/workflows.ts holds
 # this file's three jobs, exactly, and worker/test/workflows.test.ts checks
@@ -172,7 +172,7 @@ jobs:
       # What Xcode's signature carries is first seen in the signed app: signed once without
       # uploading, it must carry what ios/Config/IamrealApp.entitlements has, no more and no less:
       # the NFC tag reading, exactly TAG, and the associated domains, exactly the test site's app
-      # domain (ADR-0040, #532); and the identifier.
+      # domain (ADR-0036, #532); and the identifier.
       - name: Sign without uploading, and check that the app has its entitlements
         env:
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}

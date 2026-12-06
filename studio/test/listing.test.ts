@@ -76,7 +76,7 @@ describe("with the back end", () => {
 
   test("approved, the face is in the list, its picture is in the public data and the public file has one line more; the designer sees it is listed and gets the mail; the code the back end made is the one that is kept", async () => {
     const alice = await designer();
-    const id = await submit(alice, { series: "new", series_name: "玻璃" });
+    const id = await submit(alice, { series: "new", series_name: "玻璃", shade: "deep" });
     const whole = Buffer.from(String((await studio.stored()).pictures.find((p) => p.kind === "whole" && p.part === 0)!.bytes), "base64");
     const done = await approve(id);
     assert.deepEqual([done.status, done.headers.get("Location")], [303, "/admin/works"]);
@@ -85,13 +85,15 @@ describe("with the back end", () => {
     assert.equal(now.faces.length, 1);
     const face = now.faces[0]!;
     const { designer: number } = (await studio.stored()).accounts[0]!;
-    assert.deepEqual([face.name, face.credit, face.creditUrl, face.shade, face.licence, face.designer, face.unlistedAt], ["海棠花玻璃・夜晚", "Alice", "", "standard", "face-terms", number, null]);
+    assert.deepEqual([face.name, face.credit, face.creditUrl, face.shade, face.licence, face.designer, face.unlistedAt], ["海棠花玻璃・夜晚", "Alice", "", "deep", "face-terms", number, null]);
     assert.match(face.code, /^d-[a-z0-9]{8}$/);
     assert.deepEqual(now.categories.find((c) => c.code === "plants")!.faces, [face.code]);
     assert.deepEqual(now.series, [{ code: face.series, designer: number, name: "玻璃" }]);
     assert.equal(face.sha256, createHash("sha256").update(whole).digest("hex"), "the picture the studio kept, byte for byte");
     assert.deepEqual((await backEnd.files("faces/")).map((f) => f.key).sort(), [`faces/${face.sha256}.png`, facePageCopyKey(face.sha256), FACES_KEY].sort());
-    assert.deepEqual(facesOfLines(await listFile()), now.faces);
+    const raw = await listFile();
+    assert.match(raw, /"shade":"deep"/, "the appended public record writes the actual level");
+    assert.deepEqual(facesOfLines(raw), now.faces);
     assert.ok(!(await listFile()).includes("alice@example.com"));
 
     const kept = await studio.stored();
@@ -103,10 +105,14 @@ describe("with the back end", () => {
     assert.ok(home.includes("<h2>已上架的作品</h2>") && home.includes(" 上架</p>") && home.includes("還沒上架的作品：0 件"));
     const work = await page(`/works/${id}`, alice);
     const address = `https://test-data.iamreal.tw/faces/${face.sha256}.png`;
-    assert.ok(work.includes(`<a href="${address}">`) && work.includes('<a href="https://test.iamreal.tw/">') && !work.includes(face.code));
+    const facePage = `https://test.iamreal.tw/faces/${face.code}`;
+    assert.ok(work.includes(`<a href="${address}">`) && work.includes('<a href="https://test.iamreal.tw/">'));
+    assert.ok(work.includes(`<a href="${facePage}">`));
+    assert.ok(!work.replace(facePage, "").includes(face.code), "the code only appears inside the link's address");
     const mails = await studio.mails();
     assert.deepEqual(mails.map((m) => [m.to, m.subject]), [["alice@example.com", "你送審的一件作品已經上架"]]);
     assert.ok(mails[0]!.text.includes(`${address}\n`) && mails[0]!.text.includes("https://test.iamreal.tw/\n") && !mails[0]!.text.includes("海棠花"));
+    assert.ok(mails[0]!.text.includes(`${facePage}\n`));
 
     // A second work of the series is in the same one, by its code, whatever it is called by now.
     assert.equal((await backEnd.faces.nameSeries(face.series!, "夜裡的玻璃")).made, true);
@@ -275,7 +281,7 @@ describe("with a stand-in for the back end", () => {
     assert.deepEqual(asked[2], asked[0]);
     const { picture, designer: number, id: asId, ...rest } = asked[0]!;
     assert.equal(asId, id);
-    assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", credit: "Alice", ink: "light", shade: true, series: { name: "玻璃" }, categories: ["plants"] }, "and nothing else: no email, no link");
+    assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", credit: "Alice", ink: "light", shade: "standard", series: { name: "玻璃" }, categories: ["plants"] }, "and nothing else: no email, no link");
     assert.deepEqual([(await stored()).state, (await stored()).picture, number], ["listed", `faces/${picture}.png`, (await studio.stored()).accounts[0]!.designer]);
     assert.equal((await studio.mails()).length, 1);
     assert.ok(!(await review("/admin/works")).includes("還沒上架"));

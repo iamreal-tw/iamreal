@@ -195,7 +195,7 @@ export class Faces extends DurableObject<Env> {
   /** Only a designer's currently listed face has a usage list in the studio. */
   isListedDesignerFace(code: string): boolean {
     const face = this.#face(code);
-    return face !== null && face.unlistedAt === null && face.designer !== OFFICIAL;
+    return face !== null && face.unlistedAt === null && face.designer !== null && face.designer !== OFFICIAL;
   }
 
   /** A code no face of the list has, for a face that is listed with none (face-list.ts, `generatedCode`). */
