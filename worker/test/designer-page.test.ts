@@ -16,6 +16,8 @@ const [other] = block("designer-page.md", "卡面");
 const [missing] = block("not-found.md", "頁面");
 const [, faceCredit] = block("face-page.md", "卡面");
 const creditLabel = faceCredit!.slice(0, faceCredit!.indexOf("：") + 1);
+const [proofCredit] = block("proof-page.md", "1. ", 3);
+const proofCreditLabel = proofCredit!.split("　")[1]!.split("：")[0] + "：";
 
 let worker: TestWorker;
 before(async () => {
@@ -95,7 +97,8 @@ test("proof and face pages link their credits to the portfolio, including offici
   ] as const) {
     const response = await worker.fetch(path);
     assert.equal(response.status, 200);
-    assert.ok((await response.text()).includes(`${creditLabel}<a href="${designer}">${credit}</a>`), path);
+    const label = path.startsWith("/p/") ? proofCreditLabel : creditLabel;
+    assert.ok((await response.text()).includes(`${label}<a href="${designer}">${credit}</a>`), path);
   }
 });
 

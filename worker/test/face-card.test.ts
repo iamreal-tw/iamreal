@@ -16,7 +16,7 @@ import { SMALL_PART, faceSmallPath } from "../src/face-list.ts";
 import { CARD_VIEW, ISLAND_FACE, type PictureFace, cardFace, facePicturePath, islandDots, proofCard } from "../src/pages/proof-card.ts";
 import { SHADE, SHADE_SHAPE, type Shade } from "../src/face-shade.ts";
 import { faceCredit } from "../src/pages/face-credit.ts";
-import { codeBlocks, copySection } from "./copy.ts";
+import { block } from "./copy.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
 import { WORKER_DIR } from "./build.ts";
 import { readPng } from "./png.ts";
@@ -91,8 +91,8 @@ test("a small card with no words shows the part of the face where its subject is
 test("the line that credits a face links to its page and the designer’s page, with escaped names", () => {
   const credited = (name: string, credit: string, designer: string | null): string =>
     faceCredit({ ...face("light", "standard"), listed: { name, credit, designer } }).text;
-  const copy = codeBlocks(copySection("proof-page.md", "1. ")).flat().find((line) => line.includes("台灣黑熊"))!;
-  const line = (name: string, credit: string): string => `\n<p class="face-credit">${copy.replace("台灣黑熊", `<a href="/faces/test-face">${name}</a>`).replace("島民證明提供", credit)}</p>`;
+  const [copy] = block("proof-page.md", "1. ", 3);
+  const line = (name: string, credit: string): string => `\n<p class="face-credit">${copy!.replace("台灣黑熊", `<a href="/faces/test-face">${name}</a>`).replace("島民證明提供", credit)}</p>`;
   assert.equal(faceCredit(ISLAND_FACE).text, "");
   assert.equal(credited("<b>台灣黑熊</b>", "某某 & 某某", "ds-7k2q9fm4"), line("&lt;b&gt;台灣黑熊&lt;/b&gt;", '<a href="/designers/ds-7k2q9fm4">某某 &amp; 某某</a>'));
   assert.equal(credited("台灣黑熊", "島民證明提供", "official"), line("台灣黑熊", '<a href="/designers/official">島民證明提供</a>'));
