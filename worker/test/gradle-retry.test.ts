@@ -9,11 +9,11 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { WORKER_DIR } from "./build.ts";
+import { fileURLToPath } from "node:url";
 
-const SCRIPT = join(WORKER_DIR, "..", ".github", "workflows", "gradle-retry.sh");
+const SCRIPT = fileURLToPath(new URL("../../.github/workflows/gradle-retry.sh", import.meta.url));
 
-/** What Gradle 9 printed on GitHub's runner when Maven Central did not answer (run 46045709756, #573). */
+/** Gradle's plugin resolution failure on GitHub's runner (run 46045709756, #573). */
 const PLUGIN_NOT_FOUND = `FAILURE: Build failed with an exception.
 
 * Where:
@@ -192,7 +192,7 @@ test("gradle-retry.sh: what --offline did not find in the cache is fetched: Grad
   for (const missing of [NOT_IN_THE_CACHE, PLUGIN_NOT_FOUND]) {
     const r = retry([{ stderr: missing, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], ["--no-daemon", "build"], RESTORED);
     assert.equal(r.status, 0);
-    assert.deepEqual(r.args, ["3|--no-daemon|build|--offline", "2|--no-daemon|build", "2|--no-daemon|build"]);
+    assert.deepEqual(r.args, ["3|--no-daemon|build|--offline", "2|--no-daemon|build", "4|--no-daemon|build|--info|--console=plain"]);
     // No wait between the offline run and the first one with the network.
     assert.deepEqual(r.slept, ["60"]);
     assert.match(r.stdout, /^::warning::gradle-retry: with --offline Gradle did not find a plugin or a library in the restored cache \(Gradle printed "[^"]+"\); running it with the network$/m);
@@ -226,14 +226,34 @@ test("gradle-retry.sh: a failed dependency verification is not retried, though G
   assert.deepEqual(r.slept, []);
 });
 
-test("gradle-retry.sh: Gradle is run with the arguments given, each run, and its output is shown as it was", () => {
+test("gradle-retry.sh: Gradle keeps its build arguments and only the retry adds diagnostic flags", () => {
   const args = ["--no-daemon", "bundleRelease", "-Piamreal.versionName=2026.11.28", "-Piamreal.versionCode=7", "a b"];
   const r = retry([{ stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], args);
   // The number of arguments, then each: "a b" stays one argument.
-  assert.deepEqual(r.args, ["5|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b", "5|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b"]);
+  assert.deepEqual(r.args, ["5|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b", "7|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b|--info|--console=plain"]);
   assert.ok(r.stdout.includes(`> Task :app:preBuild (run 1)\n${PLUGIN_NOT_FOUND}`));
   assert.ok(r.stdout.includes("> Task :app:preBuild (run 2)\n"));
   assert.equal(r.stderr, "");
+});
+
+test("gradle-retry.sh: retries report the failed module's repository URLs and HTTP errors without dumping info output", () => {
+  const marker = "org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.4.21/org.jetbrains.kotlin.android.gradle.plugin-2.4.21.pom";
+  const google = `https://dl.google.com/dl/android/maven2/${marker}`;
+  const central = `https://repo.maven.apache.org/maven2/${marker}`;
+  const http = `Failed to get resource: GET. [HTTP 503: ${google})]`;
+  const missing = `Resource missing. [HTTP GET: ${google}]`;
+  const recovered = `Downloading ${central} to /tmp/gradle_download`;
+  const r = retry([
+    { stderr: PLUGIN_NOT_FOUND, status: 1 },
+    { stderr: `Starting process 'Gradle build daemon'\n${http}\n${http}\n${PLUGIN_NOT_FOUND}`, status: 1 },
+    { stderr: `Resource missing. [HTTP GET: https://dl.google.com/dl/android/maven2/unrelated.pom]\n${missing}\n${recovered}\nBUILD SUCCESSFUL in 8s\n`, status: 0 },
+  ]);
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout.split(http).length, 2);
+  assert.ok(r.stdout.includes(missing));
+  assert.ok(r.stdout.includes(`Downloading ${central}`));
+  assert.ok(r.stdout.includes("BUILD SUCCESSFUL in 8s"));
+  assert.doesNotMatch(r.stdout, /Starting process|unrelated\.pom|\/tmp\/gradle_download/);
 });
 
 test("gradle-retry.sh: with no command it says how to use it and runs nothing", () => {
