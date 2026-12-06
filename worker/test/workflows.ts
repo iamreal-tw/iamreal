@@ -1383,6 +1383,28 @@ export const RERUN_IOS_JOBS: YamlMap = {
   },
 };
 
+/** The off-site copy (ADR-0033), independent of the daily re-verification. */
+export const OFFSITE_COPY_WORKFLOW = "offsite-copy.yml";
+export const OFFSITE_COPY_SCRIPT = "offsite-copy.sh";
+const OFFSITE_COPY_ON: Yaml = { schedule: [{ cron: "45 16 * * *" }], workflow_dispatch: null };
+const OFFSITE_COPY_MAIN = "github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main'";
+const offsiteCopyJob = (kind: string, site: string, bucket: string, guard: string): YamlMap => ({
+  if: guard,
+  "runs-on": "ubuntu-24.04",
+  "timeout-minutes": "60",
+  permissions: { contents: "read", "id-token": "write" },
+  steps: [
+    step("actions/checkout"),
+    step("actions/setup-go"),
+    { name: "Build iamreal-verify", run: 'go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify' },
+    { name: `Copy the ${kind} proof log and CRL archive`, run: `bash .github/workflows/${OFFSITE_COPY_SCRIPT} ${kind} ${site} ${bucket}` },
+  ],
+});
+const OFFSITE_COPY_JOBS: YamlMap = {
+  test: offsiteCopyJob("test", "https://test-data.iamreal.tw/", "iamreal-offsite-test", OFFSITE_COPY_MAIN),
+  production: offsiteCopyJob("production", "https://data.iamreal.tw/", "iamreal-offsite-prod", "false"),
+};
+
 /**
  * offsite-access-check.yml (#102, temporary): checks on GitHub what the
  * identity of the off-site copy (ADR-0033) lets a workflow do. By hand only;
@@ -1449,7 +1471,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * A file with a secret or a token that can write is turned away here, so it
  * can only be of level one.
  */
-export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_ACCESS_CHECK_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
+export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, OFFSITE_ACCESS_CHECK_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
 export const LEVEL_TWO: readonly string[] = [ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
@@ -1567,6 +1589,13 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (doc.concurrency !== undefined) p("a concurrency");
       if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, RERUN_IOS_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
+      continue;
+    }
+    if (f === OFFSITE_COPY_WORKFLOW) {
+      if (!same(doc.on, OFFSITE_COPY_ON)) p(`not triggered by its schedule and by hand only: ${JSON.stringify(doc.on)}`);
+      if (!same(doc.concurrency, { group: "offsite-copy", "cancel-in-progress": "false" })) p("off-site copies can overlap or cancel a running copy");
+      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.jobs, OFFSITE_COPY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === OFFSITE_ACCESS_CHECK_WORKFLOW) {

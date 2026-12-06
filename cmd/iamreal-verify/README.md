@@ -122,6 +122,18 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -crl-archive <清冊
 - **指紋檔**：證明紀錄成立時，檢查 `fingerprints.jsonl` 的每一行：照樣板只有一種寫法、日期一行比一行晚、筆數不減少、筆數不超過證明紀錄的筆數、`fingerprint` 等於證明紀錄前 `count` 筆紀錄的指紋（筆數 0 時是 64 個 0）。每個問題在標準錯誤印一行（附行號），結束碼是 1；全部對時在標準錯誤印一行「every fingerprint is the proof log's」。沒有 `fingerprints.jsonl` 也算一個問題。
 - 證明紀錄不成立時不檢查雜湊清單、指紋檔和卡片狀態檔。
 
+### 核對單一紀錄檔
+
+要核對從副本取回的紀錄檔，請保留原本的檔名，並以 `-directory` 指定提供 `fingerprints.jsonl` 和 `hashes/` 的紀錄目錄。你可以指定本機目錄或網址。以下指令核對正式證明紀錄的第一個檔案。
+
+```sh
+iamreal-verify verify-part -directory https://data.iamreal.tw/proof-log/ ./0000000000000000.jsonl
+```
+
+如果檔案來自測試證明紀錄，請加上 `-proof-log test`，並使用測試證明紀錄的目錄。指令會重算檔內已公布紀錄的雜湊，從檔案起點的指紋往後重算，並與指紋檔中涵蓋該檔的指紋比對。如果用於比對的指紋也涵蓋後續紀錄，指令會從雜湊清單取得這些紀錄的雜湊。最後一檔只核對到指紋檔最後一行的筆數。
+
+資料相符時，指令會印出已核對的位元組數，結束碼為 0。資料不符時，結束碼為 1。無法讀取檔案或缺少已公布的指紋時，結束碼為 2。此指令只核對檔案與公布指紋是否相符，完整的證明紀錄驗證請依照上面的用法執行。
+
 ### 卡片狀態檔
 
 照規格 `spec/record-rules.md`「The card state file」。後端每天把它存著的每張卡片的狀態寫成一個檔，放在紀錄目錄的 `card-state/<日期>.jsonl`（[`spec/record.md`「Data domain layout」](../../spec/record.md#data-domain-layout)）；日期只在檔名裡。指令拿它和自己從證明紀錄算出來的狀態逐張比（ADR-0025）。證明紀錄成立時才比，從網址讀和給本機的紀錄目錄讀法相同；給單一的紀錄檔案時沒有指紋檔，不比。
