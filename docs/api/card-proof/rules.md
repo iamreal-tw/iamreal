@@ -29,7 +29,10 @@
   ([#726](https://github.com/iamreal-tw/iamreal/issues/726), 2026-12-02),
   with the same conclusion. Reading the documents again and writing down
   what they say changes no ADR; a short ID or a scoped ID in an address
-  changes ADR-0016 first.
+  changes ADR-0016 first. Change ADR-0039 and the privacy statement
+  first if an app's short ID or permit goes in the URL, those requests
+  enter the connection log, or a change crosses the 31-day limit on
+  linking a record.
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
   header: the number of seconds to wait, a whole minute at most. The server
   counts the requests of one network in each minute, an IPv4 address by

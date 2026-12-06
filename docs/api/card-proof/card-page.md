@@ -68,6 +68,8 @@ A change to this list changes no ADR as long as each moment follows
 something the cardholder did and the short ID or the permit is in the body.
 A request that carries either without that (when the app is opened, on a
 schedule, in the background), or carries it in the address, changes ADR-0016
-first.
+first. Change ADR-0039 and the privacy statement first if an app request
+carries the short ID or permit in its URL, is kept in the connection log,
+or crosses the 31-day limit on linking a record.
 
 - **A field it does not know**: the device ignores it.

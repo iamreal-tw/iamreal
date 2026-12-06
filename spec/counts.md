@@ -125,8 +125,8 @@ connection log. The proof log never includes it (ADR-0022, ADR-0039).
 
 Keep the daily totals defined by ADR-0032 and these monthly totals:
 
-- **One total per proof page per month** for openings, app download
-  button presses and card proof starts. All three come from visitor
+- **One row per proof page per month** with separate totals for openings,
+  app download button presses and card proof starts. All three come from visitor
   counts. Card proof counts carry no referring proof page, so there is
   no total of how many card proofs it led to completion.
 - **Devices that submitted exactly two or at least three distinct cards**,
@@ -136,7 +136,7 @@ Keep the daily totals defined by ADR-0032 and these monthly totals:
 - **Card proof counts and stopping reasons by model, version and reader**.
   For apps, use phone model, system version and app version. For the web,
   use browser version, operating system version and reader name. The
-  monthly buckets have no date or ID that links a bucket to a record.
+  monthly buckets contain no date or ID and cannot be joined to a record.
   These buckets and the permanent buckets by source domain have no
   minimum count. Phone model aggregation is pending
   [#958](https://github.com/iamreal-tw/iamreal/issues/958).
