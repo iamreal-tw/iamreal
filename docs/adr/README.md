@@ -90,7 +90,7 @@
 
 - 連線紀錄只記送出一筆的請求和它的 IP，留 31 天；帶著有效題目而失敗的送出連內文一起記；其他的請求不記；對外講到個人資料保護法第 8 條要求的程度。[ADR-0022](0022-connection-log-keeps-ip-for-31-days.md)
 - 分析只數事件：不放 cookie、沒有第三方的程式；使用統計的欄位只能從寫死的表裡選；使用統計不存 IP、不進連線紀錄，明細留 31 天；維護者在自己電腦上看加總。[ADR-0032](0032-analytics-counts-events-not-people.md)（部分由 ADR-0039 取代）
-- 使用統計可以帶活不過一個月的隨機編號：造訪編號（一次造訪）、過卡裝置編號（31 天換）、嘗試編號（一次過卡）；31 天後對不回證明紀錄裡的紀錄；永久保存的只有加總。[ADR-0039](0039-counts-carry-ids-that-live-under-a-month.md)
+- 使用統計可以帶活不過一個月的隨機編號：造訪編號（一次造訪）、過卡裝置編號（31 天換）、嘗試編號（一次過卡）；31 天後，維護者手上沒有資料能把證明紀錄裡的一筆紀錄對回 IP、裝置或瀏覽器；永久保存的只有加總。[ADR-0039](0039-counts-carry-ids-that-live-under-a-month.md)
 - 過卡停在哪一步和錯誤代碼當成使用統計送給後端，裡面沒有匿名編號。[ADR-0032](0032-analytics-counts-events-not-people.md)、[ADR-0016](0016-device-protections-not-set-by-server.md)
 - 網站和過卡的頁面平常不放 cookie；唯一的例外是緊急時的挑戰頁。[ADR-0026](0026-rate-limiting-in-three-layers.md)
 - 設計師後台在自己的網域上放登入用的 cookie。[ADR-0043](0043-designer-studio.md)

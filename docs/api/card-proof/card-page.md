@@ -43,8 +43,8 @@ tomorrow.
 ### When a device sends a short ID
 
 This is the list the other documents point
-to (ADR-0016, the privacy statement); a moment added to a client is added
-here. Each follows something the cardholder did: an app does not ask when it
+to (ADR-0016, ADR-0039, the privacy statement). A moment added to a
+client is added here. Each follows something the cardholder did: an app does not ask when it
 is opened, it shows what it keeps.
 
 | When | Request | Who |

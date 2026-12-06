@@ -9,8 +9,9 @@
   the body, never in the URL.** Of a short ID that is so for `face-preview`,
   `card-page` and `card-image`, which a client sends once a card proof was done (`card-page` lists when): the
   network the service is reached through keeps the address of a request,
-  and lists no field of its body (ADR-0039, "不動的線"). What that rests on:
-  Cloudflare's own view of requests has the path and the query string
+  and lists no field of its body ([ADR-0039](../../adr/0039-counts-carry-ids-that-live-under-a-month.md#不動的線)). What that rests on:
+  Cloudflare's own view of requests covers 31 days (ADR-0022) and includes
+  IP, path and query string
   ([Security Analytics](https://developers.cloudflare.com/waf/analytics/security-analytics/),
   [Security Events](https://developers.cloudflare.com/waf/analytics/security-events/),
   [the fields of HTTP requests](https://developers.cloudflare.com/logs/reference/log-fields/zone/http_requests/)),
@@ -18,7 +19,11 @@
   [Payload logging](https://developers.cloudflare.com/waf/managed-rules/payload-logging/),
   which does record a request's body, is for the Enterprise plan only, has
   to be turned on, and records only the part that matched a rule; this site
-  is on the Free plan (ADR-0026). The documents do not state that the body
+  is on the Free plan (ADR-0026).
+  [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)
+  records the request method and URL for at most seven days. The URL of
+  these requests has no short ID or face change permit.
+  The documents do not state that the body
   of a request is not stored, so nothing written for the public says so as a
   fact. They were read again when `face-preview` and `card-page` were made
   ([#726](https://github.com/iamreal-tw/iamreal/issues/726), 2026-12-02),

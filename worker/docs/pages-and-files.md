@@ -6,7 +6,7 @@
 
 **`/llms.txt` 由 Worker 送、不放 Static Assets**，所以 WAF 的限流規則照樣算它，不用加排除。
 
-**訪客頁面的使用統計**（ADR-0032、ADR-0039，`spec/counts.md`，[#275](https://github.com/iamreal-tw/iamreal/issues/275)）：在島民證明那一頁按的，使用統計也帶短編號，維護者才數得出每張證明帶來幾次開始過卡（#275 2026-11-27 的留言）。「下載 app」的連結還沒有（[#457](https://github.com/iamreal-tw/iamreal/issues/457)）。
+**訪客頁面的使用統計**（ADR-0032、ADR-0039，`spec/counts.md`，[#275](https://github.com/iamreal-tw/iamreal/issues/275)）：在島民證明那一頁按的，使用統計也帶短編號，維護者才數得出每張證明帶來幾次開始過卡（#275 2026-11-27 的留言）。「下載 app」的連結還沒有，見[使用統計規格的商店連結](../../spec/counts.md#store-campaign-links)（[#457](https://github.com/iamreal-tw/iamreal/issues/457)）。
 
 **圖的網址帶圖的雜湊**（[#631](https://github.com/iamreal-tw/iamreal/issues/631)）。Threads 這類平台照圖的網址快取預覽圖，網址沒變就不重抓；換了圖，網址跟著變，平台就會去抓新的。雜湊不是每次請求時算的：`scripts/site-files.ts` 拷貝圖的時候一起寫出 `src/pages/og-image-path.ts`（`OG_IMAGE_PATH`），頁面照它寫。查詢字串不影響 Static Assets：`/og-image.png?v=…` 送的是同一個檔，也不跑 Worker（`run_worker_first` 的 `!/og-image.png` 只比路徑）。換了 `design/screens/og-image.png` 卻沒重跑那支腳本的話，`test/pages.test.ts` 不過（它自己從圖算雜湊，不讀 Worker 的程式），部署前的檢查也不過（`checkOgImagePath`）。
 

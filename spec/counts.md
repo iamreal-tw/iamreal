@@ -14,8 +14,12 @@ ADR-0032 and ADR-0039. The request is in
 [`docs/api/card-proof.md`](../docs/api/card-proof.md), `POST /api/v1/counts`.
 
 The codes below are a first version, set when the counts were built.
-Changing a code needs no ADR. Changing the kinds of things counted, the IDs
-a count carries or how long anything is kept does (ADR-0032, ADR-0039).
+Changing a code, an action's reporting time, or an entry in the totals
+requires no change to [ADR-0039](../docs/adr/0039-counts-carry-ids-that-live-under-a-month.md)
+while its limits still hold. Change ADR-0039 and the privacy statement
+first if the kinds of IDs, their lifetimes, the retention periods, or
+another of its limits would change. ADR-0032 still governs the kinds of
+things counted.
 
 ## A count
 
@@ -50,15 +54,7 @@ A count is a JSON object whose values are all strings. Its members:
   or an `action` whose code is of "Actions of a card proof".
 - **An ID** (`visit_id`, `device_id`, `attempt_id`) is 16 random bytes
   written as 32 lowercase hexadecimal digits. The device makes it from its
-  random source and from nothing else. When each is made and thrown away is
-  in ADR-0039: a visit ID lives in one tab; a card proof device ID is
-  replaced 31 days after it was made; an attempt ID is kept in memory, and
-  replaced when the next card proof begins or the page or the app is
-  closed; after a card proof is done, the two actions of the steps that
-  follow it still carry it (see "Actions of a card proof"). A card
-  proof's count never
-  carries a visit ID, and a visitor's count never a card proof device ID or
-  an attempt ID.
+  random source and from nothing else. See [The three IDs](#the-three-ids).
 - **A version number** is 1 to 4 parts joined by `.`, each part 1 to 5
   decimal digits: `131.0.6778.86`, `18.1`. Nothing else of a version (a
   build's name, a letter) is sent. An app's `os_version` is the system's
@@ -86,8 +82,33 @@ A count is a JSON object whose values are all strings. Its members:
   does not shorten or rewrite it. Nothing of the page's own address is
   read: not its query, not the part after `#`.
 
+A count has no time (the server uses the time it received it, and keeps
+that to the minute), no account, no scoped ID, nothing read from a card, a
+certificate or a CRL, and no text of any error: a failure is one code of
+"Reasons", chosen by the client's own program.
+
+## The three IDs
+
+The device replaces every ID within a month and keeps no old ID. A card
+proof's page and the apps do not read a visit ID. Visitor pages do not
+read the card proof device ID. The visitor's count never carries a card
+proof device ID or an attempt ID. Do Not Track and Global Privacy
+Control do not change the IDs carried by the web client. The apps have
+neither setting.
+
+| ID | Where it is kept | When it is replaced | What it joins |
+|---|---|---|---|
+| `visit_id` | The tab's `sessionStorage` | It disappears when the tab closes. A visitor page opened after the card proof page gets a new ID | Pages in one visit, where the visitor left, and whether they pressed a button to start a card proof or download the app |
+| `device_id` | The web client's `localStorage` or the app's own storage | 31 days after it was made | Card proofs on one device within 31 days, including retries on a later day and submissions for different cards |
+| `attempt_id` | Memory | At the next card proof (the app returns home or the web page reads the next card) or on closing the page or app | Steps and retries of one card proof, and the actions after it is done described in [Actions of a card proof](#actions-of-a-card-proof) |
+
+A visit ID has the same one-month upper limit. The current visitor
+script has no age check. [#1127](https://github.com/iamreal-tw/iamreal/issues/1127)
+tracks the change to enforce this limit.
+
 ### The card proof device ID
 
+The web client uses `localStorage`. Each app uses its own storage.
 A device keeps its card proof device ID with the date it was made on, in
 Taiwan (UTC+8), as one value: the ID, `.`, the date as `YYYY-MM-DD`
 (`0123456789abcdef0123456789abcdef.2027-01-01`). On a day in Taiwan, the
@@ -96,10 +117,34 @@ that exists, not after that day, and fewer than 31 days before it. Else it
 makes a new ID from 16 random bytes and keeps it with that day, in place of
 the old value: the old ID is not kept anywhere (ADR-0039).
 
-A count has no time (the server uses the time it received it, and keeps
-that to the minute), no account, no scoped ID, nothing read from a card, a
-certificate or a CRL, and no text of any error: a failure is one code of
-"Reasons", chosen by the client's own program.
+The submission also carries `device_id` next to the record. The server
+keeps it alongside the IP and the record number for 31 days in the
+connection log. The proof log never includes it (ADR-0022, ADR-0039).
+
+## Totals kept indefinitely
+
+Keep the daily totals defined by ADR-0032 and these monthly totals:
+
+- **One total per proof page per month** for openings, app download
+  button presses and card proof starts. All three come from visitor
+  counts. Card proof counts carry no referring proof page, so there is
+  no total of how many card proofs it led to completion.
+- **Devices that submitted exactly two or at least three distinct cards**,
+  calculated from successful submissions sharing a card proof device ID
+  in the connection log. Counts can be sent by anyone. These
+  submissions require a verified proof.
+- **Card proof counts and stopping reasons by model, version and reader**.
+  For apps, use phone model, system version and app version. For the web,
+  use browser version, operating system version and reader name. The
+  monthly buckets have no date or ID that links a bucket to a record.
+  These buckets and the permanent buckets by source domain have no
+  minimum count. Phone model aggregation is pending
+  [#958](https://github.com/iamreal-tw/iamreal/issues/958).
+
+Only maintainers see these totals. There is no public page or interface
+to look them up by short ID. If a cardholder is later shown their proof
+page's opening count, it goes only in the response completing a card
+proof (ADR-0039).
 
 ## Taking a count
 
@@ -302,8 +347,8 @@ counted. Of the apps, only a version from before its card proof ended
 on the home screen sends `done_share_threads`; the web sends it from
 the screen of the card. Without them nothing says whether
 cardholders take the link anywhere; with the attempt ID, they say it
-of the card proofs that were done. They carry no short ID, no account,
-and no ID but the card proof's own. They count a button pressed, not a
+of the card proofs that were done. They carry no short ID or account, and use the device ID and
+the attempt ID of that card proof. They count a button pressed, not a
 link pasted or a post made: the server reads nothing of Threads
 (ADR-0003). Opening a proof page is not joined to them: it is a
 visitor's `page` (ADR-0039).
@@ -316,6 +361,17 @@ visitor's `page` (ADR-0039).
 | `download_app_android` | web | Pressed the link to the Android app |
 | `download_app_ios` | web | Pressed the link to the iOS app |
 | `copy_proof_link` | web | Copied a proof page's link |
+
+### Store campaign links
+
+The app download links of a proof page carry that page's short ID in the
+store's campaign parameter (`ct` for the App Store, `utm_campaign` for
+Google Play). The apps do not read the parameter. Use the stores'
+campaign reports for installs credited to each proof page.
+
+The links are pending [#457](https://github.com/iamreal-tw/iamreal/issues/457).
+Before implementing them, check whether Google Play can report each
+`utm_campaign` value and whether the App Store has a reporting threshold.
 
 ### Timed steps
 
