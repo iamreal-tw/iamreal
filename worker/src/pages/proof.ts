@@ -7,7 +7,9 @@ import { isThreadsUsername, threadsProfileUrl } from "../face-list.ts";
 export { isThreadsUsername };
 import { SHORT_ID_LENGTH } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfShortId, PageCard } from "../page-data.ts";
+import type { DisplayStop } from "../display-policy.ts";
 import { RECENT_DAYS } from "../views.ts";
+import { ownerSettingsEntry } from "./display-stops.ts";
 import { Html, html, thousands } from "./html.ts";
 import { INTRO, TICK_SVG, type Document, type Site } from "./layout.ts";
 import { type CardImage } from "./card-image.ts";
@@ -66,8 +68,21 @@ export function visibleAccount(card: PageCard): string | null {
 }
 
 const STOPPED = "本網站已停止顯示這個帳號";
+const OWNER_STOPPED = "這個帳號的主人設定了不在本網站顯示";
+const NO_ACCOUNT = "這張島民證明現在沒有任何帳號";
 const TERMS = html`<a href="/terms#display">使用條款第四段</a>`;
-const stopNotice = html`${STOPPED} ${TERMS}`;
+const stoppedWords = (stop: DisplayStop): string => stop === "account_owner" ? OWNER_STOPPED : STOPPED;
+const stopNotice = (stop: DisplayStop): Html => html`${stoppedWords(stop)} ${TERMS}`;
+const currentStop = (card: PageCard): DisplayStop | undefined => {
+  const account = declaredAccount(card);
+  return account === null ? undefined : card.displayStops?.get(account);
+};
+const hiddenTitle = (stop: DisplayStop | undefined): string => stop === undefined ? NO_ACCOUNT : stoppedWords(stop);
+
+function ownerStopCount(card: PageCard): Html {
+  const count = [...(card.displayStops?.values() ?? [])].filter((stop) => stop === "account_owner").length;
+  return count === 0 ? html`` : html`<p class="small">這張卡片宣告過的帳號中，有 ${thousands(count)} 個的主人表示不同意</p>`;
+}
 
 /** The ordinal of a withdrawn card as the page writes it, above the title (proof-page.md, section 5); a card with an account has it on the card. */
 const ordinalOf = (card: PageCard): string => `第 ${thousands(card.ordinal)} 張島民證明`;
@@ -77,7 +92,7 @@ function titleOf(cards: readonly PageCard[]): string {
   if (cards.length > 1) return `這個網址對到 ${cards.length} 張自然人憑證`;
   const account = visibleAccount(cards[0]!);
   if (account !== null) return claimSentence(account);
-  return declaredAccount(cards[0]!) === null ? "這張島民證明現在沒有任何帳號" : STOPPED;
+  return hiddenTitle(currentStop(cards[0]!));
 }
 
 /** Whether the last card proof of a card is more than RECENT_DAYS before today: the amber line under the card, on the page and on its image. */
@@ -109,6 +124,7 @@ function lastCardProofAndRecord(card: PageCard, today: number): Html {
   const giving = visibleAccount(card) !== null;
   // The account of the latest withdrawal on Threads, if there is one.
   const withdrawn = declaredAccount(card) === null ? (rows.find((row) => row.kind === "withdraw")?.before ?? null) : null;
+  const withdrawnStop = withdrawn === null ? undefined : card.displayStops?.get(withdrawn);
   return html`<section class="last">
 <p class="when">上次用自然人憑證簽署：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
     giving
@@ -119,12 +135,15 @@ ${CHECKED_FACTS.map((fact) => html`<li>${TICK_SVG}${fact}</li>`)}
 </ul>`
       : withdrawn === null
         ? new Html("")
-        : card.displayStops?.has(withdrawn) ? html`<p class="small">${stopNotice}</p>` : html`
+        : withdrawnStop !== undefined ? html`<p class="small">${stopNotice(withdrawnStop)}</p>` : html`
 <p class="small">持卡人在那一天停用了這張島民證明，當時寫的是 Threads 的 @${withdrawn}。</p>`
   }
 <h2 class="records">這張島民證明的紀錄</h2>
 <ol class="log">
-${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row, (name) => card.displayStops?.has(name) ? html`〔${STOPPED}〕` : html`@${name}`)}</span></li>`)}
+${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row, (name) => {
+      const stop = card.displayStops?.get(name);
+      return stop === undefined ? html`@${name}` : html`〔${stoppedWords(stop)}〕`;
+    })}</span></li>`)}
 </ol>${giving ? html`
 <p class="small advice">建議每三個月用自然人憑證簽署一次島民證明</p>` : new Html("")}
 </section>`;
@@ -156,14 +175,16 @@ function whatThisIs(account: string): Html {
 function bottom(shortId: string, button: boolean): Html {
   return html`<section class="bottom">
 <p><a class="to-check" href="/check">完整的檢查方法</a></p>
-<p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>${button ? html`
+<p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>
+${ownerSettingsEntry}${button ? html`
 <p>${MINE_BUTTON}</p>` : new Html("")}
 </section>`;
 }
 
 /** proof-page.md section 4, block 3: the one line at the bottom of the other three cases (sections 5, 6 and 8), once on the page; no button. */
-const ABOUT = html`<section class="about">
+const about = (entry: boolean) => html`<section class="about">
 <p>島民證明是有人用一張自然人憑證自願簽署的證明，不是 Threads 或政府發的認證。　<a href="/">認識島民證明</a></p>
+${entry ? ownerSettingsEntry : html``}
 </section>`;
 
 /**
@@ -180,13 +201,14 @@ function cardSections(site: Site, card: PageCard, shortId: string, today: number
   if (account !== null && !isThreadsUsername(account)) throw new Error("pages: a card has an account that is not a Threads username");
   if (account === null) {
     // The ordinal right above the title: a small line in the secondary colour.
-    const stopped = declaredAccount(card) !== null;
-    const title = stopped ? html`${STOPPED}` : html`這張島民證明現在沒有任何帳號`;
+    const stop = currentStop(card);
+    const title = hiddenTitle(stop);
     return html`<div class="first">
 <section class="claim withdrawn">
 <p class="ordinal">${ordinalOf(card)}</p>
+${ownerStopCount(card)}
 ${nested ? html`<h2 class="title">${title}</h2>` : html`<h1 class="title">${title}</h1>`}
-${stopped ? html`<p>${TERMS}</p>` : html``}
+${stop === undefined ? html`` : html`<p>${TERMS}</p>`}
 </section>
 ${lastCardProofAndRecord(card, today)}
 </div>`;
@@ -194,6 +216,7 @@ ${lastCardProofAndRecord(card, today)}
   const face = faces.get(card.scopedId) ?? ISLAND_FACE;
   return html`<div class="first">
 <section class="claim">
+${ownerStopCount(card)}
 ${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1", face })}${staleLine(card, today)}${faceCredit(face)}
 </section>
 ${what}<section class="owner">
@@ -244,9 +267,10 @@ export function proofPage(site: Site, shortId: string, { today, cards }: CardsOf
     // The page as an entry: what this is under the card, the small links and the button at the bottom.
     content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${whatThisIs(account)}\n`, faces)}\n${bottom(shortId, true)}`;
   } else if (cards.length === 1) {
-    content = html`${cardSections(site, cards[0]!, shortId, today, false, new Html(""), faces)}\n${ABOUT}`;
+    content = html`${cardSections(site, cards[0]!, shortId, today, false, new Html(""), faces)}\n${about(true)}`;
   } else {
     const starts = prefixes(cards.map((c) => c.scopedId));
+    const hasVisible = cards.some((card) => visibleAccount(card) !== null);
     content = html`<section class="many">
 <h1 class="title">這個網址對到 ${cards.length} 張自然人憑證</h1>
 <p class="small">它們的島民編號開頭 10 個字元碰巧相同，彼此沒有關聯。</p>
@@ -257,7 +281,7 @@ ${cards.map(
 ${cardSections(site, card, shortId, today, true, new Html(""), faces)}
 </article>`,
 )}
-${cards.some((card) => visibleAccount(card) !== null) ? html`${bottom(shortId, false)}\n` : new Html("")}${ABOUT}`;
+${hasVisible ? html`${bottom(shortId, false)}\n` : new Html("")}${about(!hasVisible)}`;
   }
   return {
     title: titleOf(cards),
@@ -281,6 +305,6 @@ export function proofMissing(site: Site, typed: string): Document {
 <p>如果你是從某個帳號的個人檔案點進來的，請留意這張島民證明並不存在。</p>
 <p><a href="/proof-log#q">查一個 Threads 帳號</a></p>
 </section>
-${ABOUT}`;
+${about(false)}`;
   return { title: "找不到這張島民證明", kind: "proof-missing", noindex: true, content };
 }

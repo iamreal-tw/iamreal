@@ -73,6 +73,7 @@ export interface CardsOfAccount {
   /** Today, by Taiwan's date, on the clock of whoever answered. */
   readonly today: Day;
   readonly cards: readonly AccountCard[];
+  readonly owner?: { readonly only: string | null; readonly repliedOn: string; readonly replyUrl: string };
 }
 
 /** One valid record of a card, and what it did on one platform, as the proof log page lists it. */
@@ -136,8 +137,8 @@ export function pageDataOfProofLog(env: Env): PageData {
     account: async (platform, username) => {
       const found = await proofLogOf(env).pageAccount(platform, username);
       if (platform !== "threads") return found;
-      const stops = await decisions(found.cards.map(({ scopedId }) => ({ scopedId, username })));
-      return { ...found, cards: found.cards.filter((_, i) => stops[i] === null) };
+      const { owner, stops } = await displayStopsOf(env).account(username, found.cards.map(({ scopedId }) => scopedId));
+      return { ...found, cards: found.cards.filter((_, i) => stops[i] === null), ...(owner === null ? {} : { owner }) };
     },
     logPart: (platform, before, n) => proofLogOf(env).pageLogPart(platform, before, n),
   };

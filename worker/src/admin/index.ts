@@ -362,7 +362,7 @@ const stepOf = (form: URLSearchParams): Step | null => {
   return before !== "" ? { before } : after !== "" ? { after } : null;
 };
 
-async function turnDisplayStop(asked: Asked, action: "stop" | "resume"): Promise<Response> {
+async function turnDisplayStop(asked: Asked, action: Parameters<typeof changeDisplayStop>[2]): Promise<Response> {
   const form = await formOf(asked.request);
   if (form === null) return notForm(asked, DISPLAY_STOPS_PATH);
   const result = await changeDisplayStop(asked.env, form, action);
@@ -485,9 +485,15 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
   "POST /admin/card-proofs/change-reason": (asked) => turnSwitch(asked, "change_reason"),
-  "GET /admin/display-stops": async (asked) => page(200, displayStopsPage(await frameOf(asked), await displayStopsOf(asked.env).list())),
+  "GET /admin/display-stops": async (asked) => {
+    const store = displayStopsOf(asked.env);
+    const [frame, stops, owners] = await Promise.all([frameOf(asked), store.list(), store.ownerSettings()]);
+    return page(200, displayStopsPage(frame, stops, owners));
+  },
   "POST /admin/display-stops/stop": (asked) => turnDisplayStop(asked, "stop"),
   "POST /admin/display-stops/resume": (asked) => turnDisplayStop(asked, "resume"),
+  "POST /admin/display-stops/set": (asked) => turnDisplayStop(asked, "set"),
+  "POST /admin/display-stops/clear": (asked) => turnDisplayStop(asked, "clear"),
   "GET /admin/faces": async (asked) => page(200, facesPage(await frameOf(asked), await facesOf(asked.env).now())),
   "GET /admin/faces/{code}/picture": async (asked) => {
     const copy = await pageCopyOfFace(asked);
