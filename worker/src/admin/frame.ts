@@ -11,7 +11,7 @@ import { type Html, html } from "../pages/html.ts";
 import { taiwanTimeWithZone } from "./time.ts";
 
 /** An item of the sidebar that a page of the admin may be under. */
-export type Section = "overview" | "feedback" | "faces" | "arrange" | "card-proofs" | "review";
+export type Section = "overview" | "feedback" | "faces" | "arrange" | "card-proofs" | "display-stops" | "review";
 
 /** Whether card proofs are taken, as far as it could be read. */
 export type CardProofs = "taken" | "stopped" | "unknown";
@@ -38,7 +38,7 @@ interface StudioReviewFrame {
 export function sectionOf(pathname: string): Frame["section"] {
   if (pathname === "/admin/") return "overview";
   const first = pathname.startsWith("/admin/") ? pathname.split("/")[2]! : "";
-  return first === "feedback" ? "feedback" : first === "faces" ? "faces" : first === "face-settings" ? "arrange" : first === "card-proofs" ? "card-proofs" : null;
+  return first === "feedback" ? "feedback" : first === "faces" ? "faces" : first === "face-settings" ? "arrange" : first === "card-proofs" ? "card-proofs" : first === "display-stops" ? "display-stops" : null;
 }
 
 /**
@@ -93,6 +93,7 @@ ${review === null ? html`` : item("review", review, "審核", reviewBadge)}
 ${adminItem("faces", "/admin/faces", "卡面")}
 ${adminItem("arrange", "/admin/face-settings", "分類和排列")}
 ${adminItem("card-proofs", "/admin/card-proofs", "過卡", cardProofs)}
+${reviewing ? html`` : adminItem("display-stops", "/admin/display-stops", "停止顯示")}
 </ul>
 </nav>`;
 }

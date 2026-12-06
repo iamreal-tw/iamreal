@@ -9,6 +9,8 @@
 
 · 伺服器短期保存的換卡面許可資料、設計師登入驗證及防濫用資料，會在到期後一天內刪除。設計師登入狀態另在 30 天後到期，到期後一天內刪除。
 
+· 停止顯示的處置紀錄：管理後台的紀錄在處置生效期間保存，恢復顯示時刪除。公開的紀錄持續保存。
+
 · 回饋保存 90 天。Gmail 往來信件、維護者電腦上的 Claude 對話、以及 Anthropic 收到的資料不受此期限限制。
 
 · 設計師帳號與未公開作品的保存期限，以及停用後保留的資料，見下方「設計師的帳號」。已上架卡面的公開資料會保留。
@@ -19,3 +21,5 @@
 ```
 
 依據：[公開檔案的保存期限](../../../worker/docs/pages-and-files.md#保存期限與還原)、[連線紀錄](../../../worker/docs/connection-log.md)、[使用統計](../../../worker/docs/counts.md)、[選卡面的許可](../../../worker/docs/face-list.md#選卡面)、[回饋](../../../worker/docs/feedback.md)、[設計師後台的保存期限](../../../studio/docs/accounts-and-workers.md#保存與清理)、[清空測試的證明紀錄](../../../worker/docs/clear-test-proof-log.md#清空測試的證明紀錄)。卡片狀態檔的期限依 ADR-0025 與 ADR-0027。
+
+停止顯示的處置紀錄存於 SQLite Durable Object，公開的處置紀錄存於 R2。依據：ADR-0005、#1172。
