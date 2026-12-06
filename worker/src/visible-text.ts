@@ -1,4 +1,4 @@
-// What of a feedback's text can be seen (ADR-0041, "內文只留可見的字元";
+// What of a feedback's text can be seen (ADR-0041, "回饋收什麼";
 // docs/api/feedback.md, "Characters that are taken out"). A text can carry
 // characters that show as nothing and that a language model reads all the
 // same: a maintainer who read the feedback in the admin would hand an AI

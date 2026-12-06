@@ -6,7 +6,7 @@
 // to another address than these. No binding is read here.
 import { type Listed, STATES, type State } from "./feedback-store.ts";
 
-/** What each state is called (ADR-0041, "處理狀態"). */
+/** What each state is called (worker/docs/admin.md, "處理狀態"). */
 export const STATE_NAMES: Readonly<Record<State, string>> = { new: "新的", pending: "待處理", wontfix: "不處理", done: "處理完" };
 
 export interface View {

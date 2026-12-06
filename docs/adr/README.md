@@ -81,7 +81,7 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 
 ## 回饋和管理後台
 
-- 網站和 app 送出的回饋存在不公開的 R2，收到後 90 天刪除；不帶能對回一次過卡的編號，送出回饋不進連線紀錄；不直接進 GitHub。維護者在管理後台（自己的網域，Cloudflare Access 加上 Worker 驗 JWT）標處理狀態、停止和恢復收過卡，每次停止、恢復公開一行；AI 用 service token 進來，能做的比維護者少。[ADR-0041](0041-feedback-and-admin.md)
+- 網站和 app 送出的回饋存在不公開的 R2，收到後 90 天刪除；不帶能對回一次過卡的編號，送出回饋不進連線紀錄，IP 只用來限流、不存；回饋的原文和截圖不進 GitHub。維護者在管理後台（自己的網域，Cloudflare Access 加上 Worker 驗 JWT）標處理狀態、停止和恢復收過卡，也能在停止中更改原因，每次停止、恢復或更改停止原因公開一行；AI 用 service token 進來，能做的比維護者少。[ADR-0041](0041-feedback-and-admin.md)
 
 ## 設計師後台
 
