@@ -2,8 +2,9 @@
 
 Status: **Draft**.
 
-A count is one event a client reports to the server: a visitor opened a
-page, a card proof reached a step or stopped (ADR-0032, ADR-0039). This
+A count is one event a client reports to the server, such as opening a
+page, reaching a step in a card proof, or pressing a designated button
+(ADR-0032, ADR-0039). This
 document defines the table every value of a count is chosen from, and which
 counts the server takes. The three clients (the web page, the Android app,
 the iOS app) and the server use this one table; a thing that means the same

@@ -1,8 +1,8 @@
 ## `POST /api/v1/counts`
 
-One count: a visitor opened a page, or a card proof reached a step or
-stopped (ADR-0032, ADR-0039). The table every value is chosen from, the
-members of a count and which counts are taken are in
+One count reports an event, such as a visitor opening a page, a card
+proof stopping, or a button being pressed (ADR-0032, ADR-0039). The table
+every value is chosen from, the members of a count and which counts are taken are in
 [`spec/counts.md`](../../../spec/counts.md).
 
 - Request: one count, a JSON object whose values are all strings, at most
@@ -29,9 +29,9 @@ members of a count and which counts are taken are in
 - The part of the server that takes counts does not ask the part that
   writes the proof log, so counts never wait on a card proof, nor a card
   proof on them.
-- Counts can be sent by anyone, with any values the table has. They are for
-  the maintainer to see where card proofs stop, and decide nothing about any
-  record (ADR-0005).
+- Counts can be sent by anyone, with any values the table has. The maintainer
+  uses them to understand use of the service and where card proofs stop.
+  They decide nothing about any record (ADR-0005).
 - Errors, each with the JSON body of any error: `429` `rate_limited`
   ("Rules for every endpoint"), and the count is then not read; `405` for
   another method; `500` `internal` when the server's settings are not
