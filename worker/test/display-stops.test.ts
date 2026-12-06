@@ -179,6 +179,10 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const get = async (path: string) => (await worker.fetch(path)).text();
   const advance = (seconds: number) => worker.setClock(new Date(time.getTime() + seconds * 1000));
   const lookup = "/threads/@alice";
+  const display = (body: object) => worker.fetch("/api/v1/account-display", { method: "POST", body: JSON.stringify(body) });
+  assert.equal((await display({ account: "alice", short_id: CARD_A })).status, 400);
+  assert.equal((await display({ account: "@Alice" })).status, 400);
+  assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: null });
   const words = "account-owner-settings.md";
   const lookupCopy = block(words, "查詢頁");
   const entry = copyLines(block(words, "島民證明頁與查詢頁的入口"));
@@ -197,6 +201,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.equal(await get(lookup), before, "a cached visitor page expires at the existing TTL");
   await advance(60);
   await mustSubmit(worker, await sub(worker, b, root, "threads:alice"), "threads first");
+  assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "none" });
   const hidden = await get(lookup);
   assert.doesNotMatch(hidden, /1601|\/post\//);
   wantLines(hidden, [lookupCopy[0]!, lookupCopy[2]!, ...entry]);
@@ -233,6 +238,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.equal((await set(CARD_A, "1602")).status, 303);
   assert.equal((await turn("clear", { setting_id: firstSetting, verified_reply: "yes" })).status, 409);
   await advance(180);
+  assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "only", visible_card: a });
   const chosen = await get(lookup);
   assert.ok(chosen.includes(`/p/${CARD_A}`));
   assert.ok(!chosen.includes(`/p/${CARD_B}`));
@@ -249,6 +255,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.equal((await turn("stop", { ...stop, short_id: CARD_B, category: "official_document", authority: "測試機關", reference: "測字第001號" })).status, 303);
   assert.equal((await set(CARD_B, "1603")).status, 303);
   await advance(300);
+  assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "only", visible_card: null });
   const blockedByDocument = await get(lookup);
   assert.ok(!blockedByDocument.includes(`/p/${CARD_B}`), "the owner's selection cannot override an official document");
   assert.ok(!blockedByDocument.includes(CARD_B), "the lookup must not print the suppressed card's short ID");
