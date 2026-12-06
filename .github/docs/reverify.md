@@ -30,12 +30,16 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
 
 | 最後一行 | 結束碼 | 維護者做什麼 |
 |---|---|---|
-| `passed` | 0 | 不用做 |
+| `passed` | 0 | 有重複亂數的提醒時，照下方步驟查 |
 | `DID NOT PASS` | 1 | 往上看是哪一筆、哪一項，照下一張表 |
 | `could not be checked` | 2 | 下載不到檔這一類：不算沒有通過（ADR-0025），下一次排程會從頭再做一次；連著幾天都這樣才要查 |
 | `did not run to its end` | 其他 | `iamreal-verify` 沒跑完（被停掉、超過工作的上限）：對證明紀錄什麼都還不知道，手動再觸發一次 |
 
 工作在 `reverify.sh` 之前就失敗（裝套件、`bb` 的 SHA-256 不對、編不過）時沒有這一行，那是工作流程自己的問題，和證明紀錄無關。
+
+**收到重複亂數的提醒時。** 獨立驗證通過、但執行紀錄裡有 `warning: repeated proof randomness` 時，驗證步驟仍會印出 `passed: exit code 0`。接下來的 `Notify maintainer of repeated proof randomness` 步驟會讓工作失敗，透過既有的 GitHub 通知信提醒維護者。收信設定見[通知信寄給誰](outside-check.md#通知信寄給誰)。
+
+照提醒列出的紀錄序號，在同一場合內比對匿名編號。若只涉及一張卡片，先查重複是否集中在該卡片的幾筆紀錄。若涉及多張卡片，優先查算證明的軟體及受影響的版本。不同場合的匿名編號無法用來判定是否為同一張卡片。單憑這個提醒不停止收過卡。若驗證步驟本身回報 `DID NOT PASS`，照下表處理。
 
 `DID NOT PASS` 時，照 ADR-0025「沒有通過時」的表：
 

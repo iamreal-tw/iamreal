@@ -18,7 +18,7 @@ import { screenshot } from "./screenshots.ts";
 import { intercept } from "./intercept.ts";
 import { shown } from "./try-step.ts";
 import { checkReport } from "./turned-away.ts";
-import { type DoneExpected, type DoneOptions, type DoneSeen, storageNow, tally, previewsInAll, doneSeen, checkDone, cardFaceNow, lastTimings } from "./done.ts";
+import { type DoneExpected, type DoneOptions, type DoneSeen, storageNow, tally, previewsInAll, chosenInAll, doneSeen, checkDone, cardFaceNow, lastTimings } from "./done.ts";
 
 /** From step 1 (after a page load, 取消, 回到開頭 or the wait running out) to step 2. */
 export async function toRead(o: { screenshots?: string } = {}): Promise<void> {
@@ -268,6 +268,8 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
   const signs = componentCount("MakeSignature");
   const before = await recordCount();
   tally.previewsAtSubmission = previewsInAll();
+  tally.choicesAtSubmission = chosenInAll();
+  const readDone = () => doneSeen({ shots: o.screenshots, faces: o.faces, last: o.last, linkedDesignerFace: o.linkedDesignerFace });
   if (o.dropFirstSubmission) {
     let dropped = false;
     const undo = await intercept("*/api/v1/records", async (p) => {
@@ -284,7 +286,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
       if (o.screenshots) await screenshot(`${o.screenshots}-5-submit-failed`);
       await page.clickButton(C.progress.retry);
       const d = await waitDoneOrMessage();
-      seen = d.done ? await doneSeen({ shots: o.screenshots, faces: o.faces, last: o.last }) : null;
+      seen = d.done ? await readDone() : null;
       checkDone(o, seen, d.message);
     } finally {
       await undo();
@@ -303,7 +305,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     check(threadsUsed > 1, `in progress: a multithreaded proof (${threadsUsed} threads)`);
     if (o.screenshots) await screenshot(`${o.screenshots}-5-progress`);
     const d = await waitDoneOrMessage();
-    seen = d.done ? await doneSeen({ shots: o.screenshots, faces: o.faces, last: o.last }) : null;
+    seen = d.done ? await readDone() : null;
     checkDone(o, seen, d.message);
   }
   await undoCapture?.();

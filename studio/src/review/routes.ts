@@ -28,6 +28,7 @@ export interface ReviewRoute {
 /** Every route of the review pages. */
 export const REVIEW_ROUTES = [
   { method: "GET", path: "/admin/", changes: false, who: ["maintainer"], what: "the sign-ups that wait: each one's email, name, link and when it is deleted, with the buttons that approve it and that do not" },
+  { method: "GET", path: "/admin/admin.css", changes: false, who: ["maintainer"], what: "the stylesheet shared with the back end's admin" },
   { method: "GET", path: "/admin/designers", changes: false, who: ["maintainer"], what: "the approved designers: each one's email, name and link, with the button that disables the account; and how many emails are disabled" },
   { method: "POST", path: "/admin/signups/approve", changes: true, who: ["maintainer"], what: "approves a sign-up that waits: `email`; mails the designer; 303 to the sign-ups" },
   { method: "POST", path: "/admin/signups/reject", changes: true, who: ["maintainer"], what: "does not approve a sign-up that waits: `email`; the account is deleted and no mail is sent; 303 to the sign-ups" },

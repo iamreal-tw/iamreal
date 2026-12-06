@@ -80,7 +80,11 @@ jobs:
       - name: Build iamreal-verify
         run: go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
       - name: Re-verify the test proof log from record 1
+        id: reverify
         run: bash .github/workflows/reverify.sh test https://test-data.iamreal.tw/
+      - name: Notify maintainer of repeated proof randomness
+        if: steps.reverify.outputs.repeated-randomness == 'true'
+        run: 'echo "::warning::The test proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1'
 
   # The production proof log. Not run until its site is there: delete the
   # line `if: false` then.
@@ -109,4 +113,8 @@ jobs:
       - name: Build iamreal-verify
         run: go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
       - name: Re-verify the production proof log from record 1
+        id: reverify
         run: bash .github/workflows/reverify.sh production https://data.iamreal.tw/
+      - name: Notify maintainer of repeated proof randomness
+        if: steps.reverify.outputs.repeated-randomness == 'true'
+        run: 'echo "::warning::The production proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1'

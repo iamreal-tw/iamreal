@@ -8,7 +8,7 @@ import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
 import { type InReview, REASON_MOST, type Subject } from "../work.ts";
 import { checked, previews, subjectBoxes } from "../work-pages.ts";
-import { minuteOf, page } from "./pages.ts";
+import { type ReviewSite, minuteOf, page } from "./pages.ts";
 
 /** Why a work was not approved or returned, as its page says it. */
 export const REVIEW_WORK_PROBLEMS = {
@@ -58,9 +58,9 @@ export interface ReviewTyped {
 const submittedAt = ({ work }: InReview): string => minuteOf(work.submitted ?? 0);
 
 /** The works in review, and the approved ones the back end has not listed (`GET /admin/works`). */
-export function reviewWorksPage(host: string, works: readonly InReview[], approved: readonly InReview[] = []): string {
+export function reviewWorksPage(site: ReviewSite, works: readonly InReview[], approved: readonly InReview[] = []): string {
   return page(
-    host,
+    site,
     "待審的作品",
     html`<p>${works.length === 0 ? "現在沒有等待審核的作品。" : `${works.length} 件作品等待審核。`}</p>
 ${works.length === 0 ? html`` : html`<ul class="works">
@@ -81,16 +81,17 @@ ${approved.map((w) => html`<li>
 </li>`)}
 </ul>
 </section>`}`,
+    "/admin/works",
   );
 }
 
 /** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
-export function reviewWorkPage(host: string, found: InReview, problem: ReviewWorkProblem | { readonly refused: StudioRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }): string {
+export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: StudioRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }): string {
   const { work } = found;
   const at = `/admin/works/${work.id}`;
   const seen = html`<input type="hidden" name="revision" value="${work.revision}">`;
   return page(
-    host,
+    site,
     work.name,
     html`${problem === null ? html`` : html`<p class="problem" role="alert">${typeof problem === "string" ? REVIEW_WORK_PROBLEMS[problem] : refusedSays(problem.refused)}</p>`}
 <dl>
@@ -125,7 +126,7 @@ ${subjectBoxes(typed.subjects)}
 <label for="code">代號</label>
 <input id="code" name="code" type="text" autocomplete="off" value="${typed.code}" aria-describedby="code-note">
 <p class="note" id="code-note">可以留空，上架時會自動產生。自己取的代號只能用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元。設計師後台不會向設計師顯示代號，但上架之後，代號會寫在公開的卡面清單裡。</p>
-<button type="submit">通過</button>
+<button type="submit">通過並上架</button>
 <p class="note">通過之後，會立刻請島民證明的伺服器上架；上架成功時，設計師會收到一封信。上架之後不能修改；要下架，請到管理後台。</p>
 </form>
 </section>
@@ -141,5 +142,6 @@ ${typed.reason}</textarea>
 </form>
 </section>
 <p><a href="/admin/works">回到待審的作品</a></p>`,
+    "/admin/works",
   );
 }

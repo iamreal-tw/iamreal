@@ -6,7 +6,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTestHarness, unstable_readConfig } from "wrangler";
-import type { StudioListing } from "../../worker/src/studio-listing.ts";
+import type { ReviewCounts, StudioListing } from "../../worker/src/studio-listing.ts";
 import { type TestWorker, startWorker } from "../../worker/test/harness.ts";
 import { STUDIO_DIR, buildStudio } from "./build.ts";
 
@@ -67,6 +67,7 @@ export interface TestStudio {
   /** From now on the back end's stand-in gives this answer to whatever it is asked, or throws; with `waits`, gives none to what it is asked from now on until the test says `{release}` with one, whatever it says in between; with null, lists what it is asked to; with `real`, the back end itself is asked (`startWithBackEnd`). */
   setBackEnd(does: StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null): Promise<void>;
   /** The works the stand-in was asked to list since this was last asked, each with its picture's SHA-256 in the picture's place. */
+  reviewCountsAsked(): Promise<ReviewCounts[]>;
   askedOfBackEnd(): Promise<Record<string, unknown>[]>;
   /** From now on the Access team domain's certs are `certs`: the keys the review pages trust (src/review/access.ts). */
   setAccessCerts(certs: unknown): Promise<void>;
@@ -190,6 +191,7 @@ function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Pr
     async setBackEnd(does) {
       await door("back-end", { method: "PUT", body: JSON.stringify(does) }, 204);
     },
+    reviewCountsAsked: async () => (await (await door("review-counts", {}, 200)).json()) as ReviewCounts[],
     askedOfBackEnd: async () => (await (await door("back-end", {}, 200)).json()) as Record<string, unknown>[],
     async setAccessCerts(certs) {
       await door("access-certs", { method: "PUT", body: JSON.stringify(certs) }, 204);

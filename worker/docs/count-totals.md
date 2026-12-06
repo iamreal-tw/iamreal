@@ -22,7 +22,7 @@
 
 ### 維護者看數字的那一頁
 
-後端沒有統計頁，也沒有維護者的登入（ADR-0032，[#436](https://github.com/iamreal-tw/iamreal/issues/436)）。維護者在自己的電腦上跑一支指令，產生一個 HTML 檔，用瀏覽器打開。指令是 [`scripts/maintainer-page.ts`](../scripts/maintainer-page.ts)：
+後端沒有統計頁，也沒有統計頁專用的登入（[#436](https://github.com/iamreal-tw/iamreal/issues/436)）。統計頁之後搬到管理後台（ADR-0041）。改統計頁清單或登入時在這裡更新。搬到管理後台時要改的決定和維護者專用的界線見 [ADR-0032](../../docs/adr/0032-analytics-counts-events-not-people.md#不動的線)。維護者在自己的電腦上跑一支指令，產生一個 HTML 檔，用瀏覽器打開。指令是 [`scripts/maintainer-page.ts`](../scripts/maintainer-page.ts)：
 
 ```sh
 cd worker

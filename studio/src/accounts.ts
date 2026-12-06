@@ -64,6 +64,7 @@
 // Only the alarm goes by the object's own: it is set for the next midnight
 // in Taiwan by the real time (an alarm rings by no other), and sweeps then.
 import { DurableObject } from "cloudflare:workers";
+import type { ReviewCounts } from "../../worker/src/studio-listing.ts";
 import { now } from "#target";
 import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import { PENDING_DAYS } from "./account-times.ts";
@@ -155,6 +156,7 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   submitted: number | null;
   reason: string | null;
   listed: number | null;
+  listed_code: string | null;
   picture: string | null;
   series: string | null;
   series_name: string | null;
@@ -174,10 +176,10 @@ const workOfRow = (r: WorkRow): Work => ({
   series: r.series === null || r.series_name === null ? null : { id: r.series, name: r.series_name },
   submitted: r.submitted,
   reason: r.reason,
-  listed: r.listed === null || r.picture === null ? null : { at: r.listed, picture: r.picture },
+  listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
-/** What `workOfRow` reads, of WORK_TABLES. A work's `code` is the maintainer's and is never read for its designer. */
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.listed AS listed, w.picture AS picture, w.series AS series, s.name AS series_name";
+/** What `workOfRow` reads, of WORK_TABLES. Only the public code of a listed face is read for its designer. */
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
@@ -304,7 +306,7 @@ export class Accounts extends DurableObject<Env> {
    * number then (`#newDesigner`). An email that was disabled has no
    * code to try (`askCode`, `disable`).
    */
-  async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<string | null> {
+  async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<{ token: string; registered: boolean } | null> {
     const sql = this.ctx.storage.sql;
     // Everything that is awaited comes first, as in `askCode`: two tries sent at once are counted one after the
     // other, and a code logs in once. The hashes are made for an email without a code too, so that both take as long.
@@ -321,7 +323,8 @@ export class Accounts extends DurableObject<Env> {
       return null;
     }
     sql.exec("DELETE FROM codes WHERE email = ?", email);
-    if (sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length === 0) {
+    const registered = sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length === 0;
+    if (registered) {
       // The page the code was typed on carries what the sign-up form said (`signup`), and it is what is kept with the
       // code: so the one who types the code is the one who filled in that form, not someone who came by the login
       // form and was mailed the code of a sign-up another sent with this email.
@@ -329,7 +332,7 @@ export class Accounts extends DurableObject<Env> {
       sql.exec("INSERT INTO accounts (email, name, link, state, created, told, designer) VALUES (?, ?, ?, 'pending', ?, 0, ?)", email, row.name, row.link, time, this.#newDesigner());
     }
     sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", session, email, time + SESSION_MS);
-    return token;
+    return { token, registered };
   }
 
   /** The account a session's token logs in, or null: no such session, one that ran out, or one whose account is gone. */
@@ -661,6 +664,16 @@ export class Accounts extends DurableObject<Env> {
       sql.exec("INSERT OR IGNORE INTO disabled (hash, at) VALUES (?, ?)", hash, time);
       return true;
     });
+  }
+
+  /** Totals for the back end. Expired registrations are absent, as on the review page. */
+  async reviewCounts(time: number): Promise<ReviewCounts> {
+    return this.ctx.storage.sql.exec<{ registrations: number; works: number }>(
+      `SELECT
+        (SELECT COUNT(*) FROM accounts WHERE state = 'pending' AND created > ?) AS registrations,
+        (SELECT COUNT(*) FROM works WHERE state = 'in_review') AS works`,
+      time - PENDING_MS,
+    ).one();
   }
 
   /**

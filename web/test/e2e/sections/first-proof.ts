@@ -98,12 +98,14 @@ if (inThisHalf()) {
 }
 
 await tryStep("card proof again, nothing changed (the first submission dropped, then 再試一次)", async () => {
+  const linkedDesignerFace = "glass-day";
   // The server's table names the platforms otherwise: the screen writes the page's own names (src/platforms.ts).
   const seenConfig: any[] = [];
   const undoConfig = await rewrite("*/api/v1/config", (b) => void b.platforms.forEach((r: Record<string, string>) => (r.display_name = "Not " + r.display_name)), seenConfig);
   let st: AccountsSeen;
   try {
-    st = await toAccounts({ screenshots: "refresh" });
+    await page.goto(`${PAGE}#face=${linkedDesignerFace}`);
+    st = await toAccounts({ screenshots: "refresh", samePage: true });
   } finally {
     await undoConfig();
   }
@@ -129,6 +131,7 @@ await tryStep("card proof again, nothing changed (the first submission dropped, 
     record: [[THREADS_NAME, at("alice"), [K.unchanged]]],
     dropFirstSubmission: true,
     screenshots: "refresh",
+    linkedDesignerFace,
   });
 });
 
