@@ -166,7 +166,9 @@ export function engineFiles(): Record<string, string> {
  *     Cloudflare, Apple and Google. Links only.
  *   - The page of the app domain for a phone without the app
  *     (design/copy/app-domain.md): the store's test (src/pages/no-app.ts)
- *     and the site's home page, in the site's own domain. Links only.
+ *     and the site's home page or the same card face, in the site's own
+ *     domain. A card face page links to the same face on the app domain.
+ *     Links only.
  *   - /developers and /llms.txt (design/copy/developers.md): the developer
  *     document on GitHub; and in /llms.txt, the same on every site, the
  *     production site's page for developers and the raw Markdown of the
@@ -208,6 +210,8 @@ export const PAGE_ADDRESSES: readonly string[] = [
   // The store links on the page of a card face. The Worker fetches neither.
   GOOGLE_PLAY,
   APP_STORE,
+  "https://${appHost}${facePath}",
+  "https://${site.host}${facePath}",
   "https://${site.host}/",
   // The admin's overview, which the mail of new feedback links to (src/feedback-notice.ts). A link only.
   "https://${noticeAdminHost}/admin/",

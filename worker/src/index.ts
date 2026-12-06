@@ -46,7 +46,7 @@ export default {
     if (isAdminHost(env, url.hostname)) return admin(request, env);
     if (isAdminPath(url.pathname)) return notOnThisDomain();
     // Then the app domain (src/app-domain.ts): on it there is no API and no page of the site.
-    if (isAppDomainHost(env, url.hostname)) return appDomain(request, env);
+    if (isAppDomainHost(env, url.hostname)) return appDomain(request, env, cardFacesOf(env));
     if (isApiPath(url.pathname)) return api(request, env, API_PARTS, (work) => ctx.waitUntil(work));
     // The only place that says where the pages read the proof log from (src/page-data.ts, `PageData`): its Durable Object;
     // and the faces of cards (src/card-faces.ts, `CardFaces`): the object of the list of faces and the data bucket.

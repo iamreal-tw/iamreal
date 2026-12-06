@@ -13,16 +13,18 @@
 //   /admin and anything under /admin/            404, before this module runs: the
 //                                                admin's paths (src/admin/), which
 //                                                are on the admin's domain only
-//   anything else, with any query                the page for a phone without
-//                                                the app (design/copy/app-domain.md)
+//   /faces/<code> of a listed face               the no-app page with this face's name
+//   anything else                               the general no-app page
 //
-// The apps read nothing of the address (#92): every path opens them alike,
-// so every path is the same page. Nothing here asks the proof log or any other
-// object, writes anything or counts anything. The files of Static Assets
+// The apps can preselect a listed face from its path (#1050). The browser
+// fallback only reads the public face list. Nothing here asks the proof log,
+// writes anything or counts anything. The files of Static Assets
 // (wrangler.jsonc, "assets") are sent on this domain too, as on any other,
 // without the Worker: the page's style sheet, typeface and icon are among
 // them.
 import { type AppDomain, appDomainProblem, appleAppSiteAssociation, assetLinks } from "./app-domain-setting.ts";
+import type { CardFaces } from "./card-faces.ts";
+import { isFaceCode } from "./face-list.ts";
 import { EVERY_RESPONSE, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { Site } from "./pages/layout.ts";
 import { noAppPage } from "./pages/no-app.ts";
@@ -30,6 +32,12 @@ import { proofLogSettingsOf } from "./settings.ts";
 
 /** The setting as it is, or undefined for none (absent, or null). */
 const settingOf = (env: Env): unknown => (env as { APP_DOMAIN?: unknown }).APP_DOMAIN ?? undefined;
+
+/** The host public pages can link to, if this environment has a valid app domain. */
+export function configuredAppDomainHost(env: Env): string | null {
+  const setting = settingOf(env);
+  return appDomainProblem(setting) === null ? (setting as AppDomain).host : null;
+}
 
 /**
  * Whether a request to `hostname` is for the app domain: the setting names
@@ -49,7 +57,7 @@ export const APP_DOMAIN_CACHE = "public, max-age=3600";
  * site says noindex here too. A setting that is not right answers 500 and
  * says so in one line, with nothing of the request.
  */
-export function appDomain(request: Request, env: Env): Response {
+export async function appDomain(request: Request, env: Env, faces: Pick<CardFaces, "listed">): Promise<Response> {
   const { pathname } = new URL(request.url);
   let site: Site | null = null;
   let d: AppDomain;
@@ -77,5 +85,11 @@ export function appDomain(request: Request, env: Env): Response {
   // The production log's app domain has no page until launch (design/copy/app-domain.md); a deploy build's check keeps the
   // setting out of a production log's environment until then.
   if (clearedOn === null) return answer(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": APP_DOMAIN_CACHE }, "not found\n");
-  return answer(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": APP_DOMAIN_CACHE, ...VISITOR_HEADERS }, noAppPage({ ...site, testProofLogClearedOn: clearedOn }));
+  const faceCode = pathname.startsWith("/faces/") ? pathname.slice("/faces/".length) : null;
+  const facePath = !request.url.includes("?") && isFaceCode(faceCode);
+  const listed = facePath ? await faces.listed(faceCode).catch(() => null) : null;
+  const face = facePath && listed !== null ? { code: faceCode, name: listed.listed.name } : null;
+  // A face can appear in or disappear from the list while this link still exists.
+  const cache = facePath ? "no-store" : APP_DOMAIN_CACHE;
+  return answer(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": cache, ...VISITOR_HEADERS }, noAppPage({ ...site, testProofLogClearedOn: clearedOn }, face));
 }
