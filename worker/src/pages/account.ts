@@ -5,6 +5,7 @@
 import { formatDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfAccount } from "../page-data.ts";
+import { ownerSettingsEntry } from "./display-stops.ts";
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { daysAgo, embed, isThreadsUsername, prefixes, profileLine } from "./proof.ts";
@@ -31,22 +32,28 @@ function accountName(account: string): Html {
  * once and only when there is a card to compare it with, then the list,
  * which only grows; on a desktop the list in the right column (pages.css).
  */
-export function accountPage(username: string, { today, cards }: CardsOfAccount): Document {
+export function accountPage(username: string, { today, cards, owner }: CardsOfAccount): Document {
   if (!isThreadsUsername(username)) throw new Error("pages: the account is not in the Threads format");
   const heading = html`<h1 class="title"><span class="line">Threads 的</span>
 ${accountName(username)}</h1>`;
+  const ownerStatement = owner === undefined ? html`` : html`<p>帳號主人於 <time>${owner.date}</time> ${owner.only === null
+    ? "設定不顯示這個帳號的島民證明"
+    : cards.length === 0 ? "設定只顯示一張島民證明"
+    : html`設定只顯示島民編號為 ${owner.only} 的島民證明`}。</p>`;
   let content: Html;
   if (cards.length === 0) {
     content = html`<section class="lookup">
 ${heading}
-<p class="count">現在沒有島民證明寫著這個帳號。</p>
-<p class="small">名稱要和 Threads 上的完全相同。</p>
+${ownerStatement}
+${owner === undefined ? html`<p class="count">現在沒有島民證明寫著這個帳號。</p>
+<p class="small">名稱要和 Threads 上的完全相同。</p>` : html`<p class="count">目前沒有可顯示的島民證明。</p>`}
 </section>`;
   } else {
     const starts = prefixes(cards.map((c) => c.scopedId));
     content = html`<div class="first">
 <section class="claim">
 ${heading}
+${ownerStatement}
 <p class="count">現在有 ${cards.length} 張島民證明寫著這個帳號。</p>
 <p class="small">本網站無法阻止有人填上別人的帳號，張數不代表支持或連署。</p>
 </section>
@@ -65,7 +72,7 @@ ${cards.map(
 </section>
 </div>`;
   }
-  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content };
+  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content: html`${content}<section class="bottom">${ownerSettingsEntry}</section>` };
 }
 
 /** A name that cannot be a Threads username (section 4). It does not write the name, and has no link preview. */
