@@ -250,7 +250,7 @@ await tryStep("Threads only: 停用 @yui.tw 的島民證明; the next day, the f
 });
 
 await tryStep("a stopped Threads declaration shows how to set a replacement card before and after signing", async () => {
-  const next = await makeCard({ serial: "0b90567890abcdef1234567890abcdef" });
+  const next = await makeCard({ serial: "1a90567890abcdef1234567890abcdef" });
   component.card = next.spec();
   await toAccountsThreadsOnly();
   const key = await signingKey("web-display-stop");
@@ -264,6 +264,17 @@ await tryStep("a stopped Threads declaration shows how to set a replacement card
   const set = await admin("set", { username: "alice", choice: "none", verified_reply: "yes" });
   if (set.status !== 303) throw new Error(`set display stop: ${set.status}`);
   try {
+    const stopLookup = await intercept("*/api/v1/account-display", (p) =>
+      page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" }));
+    try {
+      await typeRows({ [THREADS]: "alice" });
+      await waitConfirm();
+      check((await page.text("[data-before-display-stop]")).includes(C.display_stop.before_unavailable), "a failed lookup is reported before signing");
+      await page.clickButton(C.common.back);
+      await waitAccounts();
+    } finally {
+      await stopLookup();
+    }
     const bodies: unknown[] = [];
     const undo = await intercept("*/api/v1/account-display", async (p) => {
       bodies.push(JSON.parse(p.request.postData));
@@ -282,12 +293,22 @@ await tryStep("a stopped Threads declaration shows how to set a replacement card
     const replacement = fill(C.display_stop.replacement_card, { short_id: shortId });
     const before = await page.text("[data-before-display-stop]");
     check(before.includes(C.display_stop.before_hidden) && before.includes(replacement), "confirmation shows the restriction and the replacement instructions");
-    await page.clickButton(C.app_sign.button_publish_proof);
-    await waitStep("your-card", "your island proof with a stopped account", 120_000);
-    await page.waitFor(`!!document.querySelector('[data-display-ready]') || null`, "the stopped account's display decision");
+    const stopCardPage = await intercept("*/api/v1/card-page", (p) =>
+      page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" }));
+    try {
+      await page.clickButton(C.app_sign.button_publish_proof);
+      await waitStep("your-card", "your island proof with a stopped account", 120_000);
+      await page.waitFor(`!!document.querySelector('[data-display-ready]') || null`, "the stopped account's display decision");
+      check((await page.text("[data-display-stop]")).includes(C.display_stop.after_unavailable), "a failed card-page lookup offers a retry");
+    } finally {
+      await stopCardPage();
+    }
+    await page.click("[data-display-stop] button");
+    await page.waitFor(`document.querySelector('[data-display-stop]')?.textContent?.includes(${JSON.stringify(C.display_stop.owner_hidden)}) || null`, "the retried display lookup");
     const after = await page.text("[data-display-stop]");
     check(after.includes(C.display_stop.owner_hidden) && after.includes(replacement), "your island proof shows the same restriction and the replacement instructions");
     check(await page.eval<boolean>(`!document.querySelector('[data-share]')`), "a stopped account does not offer to share to Threads");
+    check(await page.eval<boolean>(`[...document.querySelectorAll('main button, .step button')].some((b) => b.textContent === ${JSON.stringify(C.common.done)})`), "there is no further step to put the stopped proof on Threads");
   } finally {
     const res = await worker.fetch(`${origin}/admin/display-stops`, { headers });
     const id = /name="setting_id" value="([^"]+)"/.exec(await res.text())?.[1];

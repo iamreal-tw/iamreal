@@ -249,15 +249,18 @@ export function startApp(o: AppOptions): void {
   /** A FlowStop that leaves the step to be tried again (the flow did not end). */
   const retryable = (f: CardProofFlow, e: unknown): e is FlowStop => e instanceof FlowStop && f.stop === null;
 
-  /** Puts a step's screen up: where in the `steps` there are, then the screen (putUp); the header links home on step 1. */
-  function show(step: number, screen: HTMLElement, steps: number = STEPS): void {
-    const where = el(
+  function stepIndicator(step: number, steps: number): HTMLElement {
+    return el(
       "div",
       { class: "where", attrs: { "data-where": String(step) } },
       el("p", { class: "count" }, fill(COPY.common.step, { step, steps })),
       el("span", { class: "bar", attrs: { "aria-hidden": "true" } }, ...Array.from({ length: steps }, (_, i) => el("i", { class: i < step ? "on" : "" }))),
     );
-    putUp(step === 1, where, screen);
+  }
+
+  /** Puts a step's screen up: where in the `steps` there are, then the screen (putUp); the header links home on step 1. */
+  function show(step: number, screen: HTMLElement, steps: number = STEPS): void {
+    putUp(step === 1, stepIndicator(step, steps), screen);
   }
 
   /**
@@ -965,7 +968,11 @@ export function startApp(o: AppOptions): void {
           const text = setting.visibleCard === null ? COPY.display_stop.before_selection_unknown : COPY.display_stop.before_hidden;
           replace(display, ...ownerDisplayNotice(text, status.shortId));
         }
-      }, () => undefined).finally(() => { go.disabled = false; });
+      }, () => {
+        if (!display.isConnected) return;
+        display.hidden = false;
+        replace(display, el("p", { class: "stop" }, COPY.display_stop.before_unavailable));
+      }).finally(() => { go.disabled = false; });
     }
     // The whole list to be signed, and each row's consequence, withdrawals included; the platform's ID under its name
     // (README.md, the platform table comes from the server).
@@ -1169,13 +1176,20 @@ export function startApp(o: AppOptions): void {
     single: string | null;
     choosing: FaceChoosing;
     cardPage: Promise<void>;
-    displayStop: CardPage["displayStop"] | null;
+    displayStop: CardPage["displayStop"] | "unavailable" | null;
     list: FaceList | "unavailable" | null;
     listed: Promise<void>;
     images: Map<string, Promise<ImageBitmap>>;
     /** The images of `images` that came. */
     drawn: Map<string, ImageBitmap>;
     thumbnails: Map<string, HTMLImageElement>;
+  }
+
+  function loadCardDisplay(st: Faces): Promise<void> {
+    st.cardPage = st.choosing.load().then((page) => {
+      st.displayStop = page === null ? "unavailable" : page.displayStop ?? null;
+    });
+    return st.cardPage;
   }
 
   function facesOf(d: Done, single: string | null): Faces {
@@ -1192,10 +1206,11 @@ export function startApp(o: AppOptions): void {
     window.addEventListener("pagehide", () => choosing.leaving());
     const st: Faces = {
       done: d, single, choosing,
-      cardPage: choosing.load().then((page) => { st.displayStop = page === null ? undefined : page.displayStop ?? null; }),
+      cardPage: Promise.resolve(),
       displayStop: undefined,
       list: null, listed: Promise.resolve(), images: new Map(), drawn: new Map(), thumbnails: new Map(),
     };
+    void loadCardDisplay(st);
     st.listed = cardFaces.list().then(
       (list) => void (st.list = list.faces.length > 0 ? list : "unavailable"),
       () => void (st.list = "unavailable"),
@@ -1503,8 +1518,16 @@ export function startApp(o: AppOptions): void {
     const display = el("div", { attrs: { "aria-live": "polite", "data-display-stop": "" } });
     display.hidden = true;
     const share = shareButtons(st, message);
+    const hangs = () => view.hangs && st.displayStop !== "account_owner" && st.displayStop !== "other";
+    const retryDisplay = secondary(COPY.progress.retry, () => {
+      retryDisplay.disabled = true;
+      void loadCardDisplay(st).then(() => {
+        if (display.isConnected) drawDisplay();
+      }).finally(() => { retryDisplay.disabled = false; });
+    });
     const drawDisplay = (): void => {
       share.showAvailable();
+      display.hidden = st.displayStop === null;
       if (st.displayStop === "account_owner") {
         display.hidden = false;
         replace(display, ...ownerDisplayNotice(COPY.display_stop.owner_hidden, st.done.shortId));
@@ -1514,6 +1537,12 @@ export function startApp(o: AppOptions): void {
           el("p", { class: "stop" }, COPY.display_stop.other_hidden),
           el("p", { class: "small" }, newTab(`${TERMS_HREF}#display`, {}, COPY.display_stop.terms)),
         );
+      } else if (st.displayStop === "unavailable") {
+        replace(display, el("p", { class: "stop" }, COPY.display_stop.after_unavailable), retryDisplay);
+      }
+      if (view.hangs && !hangs()) {
+        replace(next, COPY.common.done);
+        root.querySelector("[data-where]")?.replaceWith(stepIndicator(YOUR_CARD_STEP, YOUR_CARD_STEP));
       }
       display.dataset.displayReady = "";
     };
@@ -1545,8 +1574,9 @@ export function startApp(o: AppOptions): void {
       );
     };
     const next = primary(view.hangs ? COPY.common.next : COPY.common.done, async () => {
+      await st.cardPage;
       if (st.choosing.pending && !(await waitUntilChosen(st, next, message))) return;
-      if (view.hangs) hangScreen(viewOf(st));
+      if (hangs()) hangScreen(viewOf(st));
       else toCardPage(st.done.shortId);
     });
     show(
