@@ -2,8 +2,8 @@
 // and what the card is when it was not chosen. The clock is the test's.
 import assert from "node:assert/strict";
 import { beforeEach, describe, mock, test } from "node:test";
-import { type CardFace, type CardPage, ServerError } from "../src/api.ts";
-import { FaceChoosing, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
+import { type CardFace, type CardPage, type FaceList, ServerError } from "../src/api.ts";
+import { categoryOfFace, FaceChoosing, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
 
 const face = (code: string): CardFace => ({ code, name: `n-${code}`, credit: "島民證明提供", creditUrl: null });
 const flush = async (): Promise<void> => {
@@ -50,6 +50,33 @@ describe("choosing a face by pressing it", () => {
   beforeEach(() => {
     mock.timers.reset();
     mock.timers.enable({ apis: ["setTimeout"] });
+  });
+
+  test("a linked face opens in its category as a preview until explicitly used (#1045)", async () => {
+    const list: FaceList = {
+      faces: ["a", "b"].map((code) => ({ ...face(code), thumbnail: `/face-img/${code}.png` })),
+      categories: [{ code: "first", name: "熱門", faces: ["a"] }, { code: "second", name: "植物", faces: ["b"] }],
+      row: ["a"],
+    };
+    for (const code of ["unlisted", "unknown"]) assert.equal(categoryOfFace(list, code), null);
+    assert.equal(categoryOfFace(list, "b"), 1);
+    for (const has of [undefined, "a", "b"]) {
+      const { c, asked } = setUp({ has });
+      await c.load();
+      c.preview("b");
+      assert.equal(c.shown, "b");
+      assert.equal(c.previewed, has === "b" ? null : "b");
+      mock.timers.tick(QUIET_MS * 5);
+      c.leaving();
+      assert.equal(await c.settle(), true);
+      assert.equal(asked.length, 0);
+      if (has === "b") continue;
+      assert.equal(c.use(), true);
+      const settled = c.settle();
+      assert.deepEqual(asked.map((x) => x.code), ["b"]);
+      await asked[0]!.answer();
+      assert.equal(await settled, true);
+    }
   });
 
   test("pressed: shown at once, sent once the presses stop, then the card's with its version", async () => {

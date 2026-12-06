@@ -104,10 +104,14 @@ describe("with the back end", () => {
     assert.ok(home.includes("<h2>已上架的作品</h2>") && home.includes(" 上架</p>") && home.includes("還沒上架的作品：0 件"));
     const work = await page(`/works/${id}`, alice);
     const address = `https://test-data.iamreal.tw/faces/${face.sha256}.png`;
-    assert.ok(work.includes(`<a href="${address}">`) && work.includes('<a href="https://test.iamreal.tw/">') && !work.includes(face.code));
+    const facePage = `https://test.iamreal.tw/faces/${face.code}`;
+    assert.ok(work.includes(`<a href="${address}">`) && work.includes('<a href="https://test.iamreal.tw/">'));
+    assert.ok(work.includes(`<a href="${facePage}">`));
+    assert.ok(!work.replace(facePage, "").includes(face.code), "the code only appears inside the link's address");
     const mails = await studio.mails();
     assert.deepEqual(mails.map((m) => [m.to, m.subject]), [["alice@example.com", "你送審的一件作品已經上架"]]);
     assert.ok(mails[0]!.text.includes(`${address}\n`) && mails[0]!.text.includes("https://test.iamreal.tw/\n") && !mails[0]!.text.includes("海棠花"));
+    assert.ok(mails[0]!.text.includes(`${facePage}\n`));
 
     // A second work of the series is in the same one, by its code, whatever it is called by now.
     assert.equal((await backEnd.faces.nameSeries(face.series!, "夜裡的玻璃")).made, true);

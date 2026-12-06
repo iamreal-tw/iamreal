@@ -74,7 +74,7 @@ const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> =
   ...more,
 });
 /** What a work of the copy file's example is once it is listed: on the 5th in Taiwan, which was the 4th in UTC. */
-const LISTED_WORK = { state: "listed", series: { id: "0123456789abcdef", name: "海棠花玻璃" }, subjects: ["taiwan", "plants"], submitted: 0, listed: { at: Date.UTC(2026, 11, 4, 17), picture: "faces/3f9a6c0e5b7d18249a0c4e6f7b8d1a2c5e3f4a6b7c8d9e0f1a2b3c4d5e6f7a8b.png" } } as const;
+const LISTED_WORK = { state: "listed", series: { id: "0123456789abcdef", name: "海棠花玻璃" }, subjects: ["taiwan", "plants"], submitted: 0, listed: { at: Date.UTC(2026, 11, 4, 17), code: "d-7k2q9fm4", picture: "faces/3f9a6c0e5b7d18249a0c4e6f7b8d1a2c5e3f4a6b7c8d9e0f1a2b3c4d5e6f7a8b.png" } } as const;
 /** The copy file's lines of the check that did not pass. */
 const FAINT = "右上角的日期後面的圖太亮，白色的字讀不清楚（對比 2.41，要 3 以上）。";
 
@@ -164,14 +164,14 @@ test("what is wrong with an upload is the copy file's list, each line once", () 
   assert.ok(textOf(workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
 });
 
-test("the pages of works have no script and no inline style, load the studio's own pictures only, and link to nothing of another site but the template, and of a listed work the site and its picture", () => {
+test("the pages of works have no script or inline style, load only studio pictures and link to the template and listed work's public addresses", () => {
   for (const page of [deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), workPage(SETTING, work(LISTED_WORK)), workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), submitPage(SETTING, work({ name: "<script>" }))]) {
     assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.ok([...page.matchAll(/src="([^"]*)"/g)].every((m) => m[1]!.startsWith("/works/")));
     const others = [...page.matchAll(/(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/"));
     assert.deepEqual(others, [
       ...(page.includes(`href="${TEMPLATE.psd}"`) ? [TEMPLATE.psd, TEMPLATE.all] : []),
-      ...(page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`] : []),
+      ...(page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`, "https://iamreal.tw/faces/d-7k2q9fm4"] : []),
     ]);
   }
 });
@@ -211,7 +211,7 @@ test("what a form says is wrong is the copy file's list, each line once", () => 
 test("the mails are the copy file's, subject and text", () => {
   const blocks = codeBlocks(copySection(COPY, "信"));
   assert.equal(blocks.length, 16);
-  const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" }), mailOf(SETTING, { kind: "disabled" }), mailOf(SETTING, { kind: "approved" }), mailOf(SETTING, { kind: "new_signups", count: 3 }), mailOf(SETTING, { kind: "returned" }), mailOf(SETTING, { kind: "new_works", count: 3 }), mailOf(SETTING, { kind: "listed", picture: LISTED_WORK.listed.picture })];
+  const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" }), mailOf(SETTING, { kind: "disabled" }), mailOf(SETTING, { kind: "approved" }), mailOf(SETTING, { kind: "new_signups", count: 3 }), mailOf(SETTING, { kind: "returned" }), mailOf(SETTING, { kind: "new_works", count: 3 }), mailOf(SETTING, { kind: "listed", code: LISTED_WORK.listed.code, picture: LISTED_WORK.listed.picture })];
   for (const [i, mail] of mails.entries()) {
     assert.deepEqual([mail.subject], blocks[2 * i]);
     assert.equal(mail.text, `${blocks[2 * i + 1]!.join("\n")}\n`);
@@ -223,56 +223,60 @@ test("the privacy statement the sign-up page links to is the site's of this stud
   assert.ok(signupPage({ ...SETTING, site: "test.iamreal.tw" }).includes('<a href="https://test.iamreal.tw/privacy#designers">'));
 });
 
-/** The review pages' section of the copy file: block 0 is their bar, then each page's. */
+/** The review pages' copy: block 0 is the local navigation, then each page's. */
 const REVIEW = "審核頁";
-/** What every review page starts with: the first line of the bar, the studio's domain, then the bar's two links. */
+/** The sidebar and local navigation that every review page starts with. */
 const reviewBar = (): string => {
-  const [first, ...links] = block(COPY, REVIEW, 0);
-  return first! + SETTING.host + links.join("");
+  const [title, ...sections] = block("admin.md", "側欄和總覽的審核件數").slice(0, 7);
+  return title! + SETTING.host + sections.join("") + block(COPY, REVIEW, 0).join("");
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
 const LISTED = { email: "alice@example.com", name: "Alice", link: "@alice", created: SIGNED_UP, designer: "ds-7k2q9fm4" };
 
 test("the review page of the sign-ups that wait is the copy file's, with one and with none", () => {
-  assert.equal(textOf(signupsPage(SETTING.host, { pending: [LISTED], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(block(COPY, REVIEW, 1)));
+  assert.equal(textOf(signupsPage(SETTING, { pending: [LISTED], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(block(COPY, REVIEW, 1)));
   const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|天後刪除$|^\[ /.test(l)).map((l) => (l === "1 筆註冊等待核准。" ? block(COPY, REVIEW, 2)[0]! : l));
-  assert.equal(textOf(signupsPage(SETTING.host, { pending: [], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(none));
+  assert.equal(textOf(signupsPage(SETTING, { pending: [], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(none));
 });
 
 test("the review page of the designers is the copy file's, with one and with none", () => {
-  assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 3)));
+  assert.equal(textOf(designersPage(SETTING, { pending: [], approved: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 3)));
   const none = block(COPY, REVIEW, 3).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("已核准的設計師：1 位。", block(COPY, REVIEW, 4)[0]!));
-  assert.equal(textOf(designersPage(SETTING.host, { pending: [], approved: [], disabled: 0 })), reviewBar() + shown(none));
+  assert.equal(textOf(designersPage(SETTING, { pending: [], approved: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
 const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "Alice", link: "@alice" };
 
 test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", () => {
-  assert.equal(textOf(reviewWorksPage(SETTING.host, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 5)));
-  assert.equal(textOf(reviewWorksPage(SETTING.host, [])), reviewBar() + block(COPY, REVIEW, 5)[0]! + block(COPY, REVIEW, 6)[0]!);
-  assert.equal(textOf(reviewWorksPage(SETTING.host, [], [IN_REVIEW])), reviewBar() + block(COPY, REVIEW, 5)[0]! + block(COPY, REVIEW, 6)[0]! + shown(block(COPY, REVIEW, 7)));
-  assert.equal(textOf(reviewWorkPage(SETTING.host, IN_REVIEW)), reviewBar() + shown(block(COPY, REVIEW, 8)));
+  assert.equal(textOf(reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 5)));
+  assert.equal(textOf(reviewWorksPage(SETTING, [])), reviewBar() + block(COPY, REVIEW, 5)[0]! + block(COPY, REVIEW, 6)[0]!);
+  assert.equal(textOf(reviewWorksPage(SETTING, [], [IN_REVIEW])), reviewBar() + block(COPY, REVIEW, 5)[0]! + block(COPY, REVIEW, 6)[0]! + shown(block(COPY, REVIEW, 7)));
+  assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW)), reviewBar() + shown(block(COPY, REVIEW, 8)));
   assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 9));
   assert.deepEqual((["code_taken", "unlisted", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 10));
-  assert.ok(textOf(reviewWorkPage(SETTING.host, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}設計師`));
-  assert.ok(textOf(reviewWorkPage(SETTING.host, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}設計師`));
+  assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}設計師`));
+  assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}設計師`));
 });
 
 test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
   assert.deepEqual(Object.values(REVIEW_PROBLEMS), block(COPY, REVIEW, 13));
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
     const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 12 : 11).filter((l) => l !== "");
-    assert.equal(textOf(reviewProblemPage(SETTING.host, problem, "/admin/")), reviewBar() + (problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
+    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/")), reviewBar() + (problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
   }
 });
 
-test("no review page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing of another site", () => {
+test("no review page has a script, an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", () => {
   const accounts = { pending: [LISTED], approved: [LISTED], disabled: 2 };
-  for (const page of [signupsPage(SETTING.host, accounts, SIGNED_UP), designersPage(SETTING.host, accounts), reviewProblemPage(SETTING.host, "not_pending", "/admin/"), reviewWorksPage(SETTING.host, [IN_REVIEW]), reviewWorkPage(SETTING.host, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
+  for (const page of [signupsPage(SETTING, accounts, SIGNED_UP), designersPage(SETTING, accounts), reviewProblemPage(SETTING, "not_pending", "/admin/"), reviewWorksPage(SETTING, [IN_REVIEW]), reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
     assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
-    assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
-    assert.deepEqual([...page.matchAll(/(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
+    assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/admin/admin.css">']);
+    assert.deepEqual([...page.matchAll(/(?:src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
+    assert.deepEqual(
+      [...page.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")),
+      ["/admin/", "/admin/feedback", "/admin/faces", "/admin/face-settings", "/admin/card-proofs"].map((path) => `https://admin.iamreal.tw${path}`),
+    );
   }
 });

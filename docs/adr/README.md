@@ -49,7 +49,7 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 
 - 每一筆紀錄只有一種寫法，照樣板重寫後逐位元組比對；寫法錯整份不成立，證明或規則不過只是那一筆無效。[ADR-0014](0014-one-spelling-per-record.md)
 - 紀錄不串成鏈；每天公布一次指紋，另外公開雜湊清單。[ADR-0021](0021-proof-log-fingerprint-published-daily.md)
-- 紀錄目錄、雜湊清單、指紋檔、卡片狀態檔、清冊存檔、清冊差異檔和宣告總覽放在 `data.iamreal.tw`，任何網站的頁面都能在瀏覽器裡讀；指紋檔另外由 `iamreal-tw/fingerprints` 每天抄一份。給開發者的承諾分級（不會變、轉址或並存至少 6 個月、只增加、不承諾）只寫在 `docs/developers.md`，上線起生效。[ADR-0027](0027-public-files-on-data-subdomain.md)
+- 紀錄目錄、雜湊清單、指紋檔、卡片狀態檔、清冊存檔、清冊差異檔和宣告總覽放在 `data.iamreal.tw`，任何網站的頁面都能在瀏覽器裡讀。[指紋檔的 GitHub 程式庫](https://github.com/iamreal-tw/fingerprints)和[工作流程](https://github.com/iamreal-tw/fingerprints/blob/main/.github/workflows/copy-fingerprints.yml)已備妥，正式網站上線後啟用每日排程。給開發者的承諾分級（不會變、轉址或並存至少 6 個月、只增加、不承諾）只寫在 `docs/developers.md`，上線起生效。[ADR-0027](0027-public-files-on-data-subdomain.md)
 
 ## 獨立驗證
 

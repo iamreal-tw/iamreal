@@ -7,15 +7,15 @@
 // - While a designer signs up, logs in and logs out on the studio, nothing
 //   of the back end changes: the public data's files, the proof log's and
 //   its fingerprint's among them, are the same byte for byte, and the
-//   connection log has no entry more.
+//   connection log has no entry more. Only the review-counts snapshot changes.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
-import { type TestWorker, startWorker } from "../../worker/test/harness.ts";
+import { type TestWorker } from "../../worker/test/harness.ts";
 import { START, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
-import { ORIGIN, type TestStudio, startStudio } from "./harness.ts";
+import { ORIGIN, type TestStudio, startWithBackEnd } from "./harness.ts";
 
 const SITE = "https://test.iamreal.tw";
 const APP = "https://test-app.iamreal.tw";
@@ -27,7 +27,7 @@ let jwt: string;
 let key: Awaited<ReturnType<typeof signingKey>>;
 
 before(async () => {
-  [backEnd, studio] = await Promise.all([startWorker(), startStudio()]);
+  ({ backEnd, studio } = await startWithBackEnd());
   await backEnd.setVerifier("stand-in");
   await backEnd.setClock(START);
   key = await signingKey("test-key-1");
@@ -35,7 +35,7 @@ before(async () => {
   jwt = await accessJwt(key, maintainerClaims(START));
 });
 after(async () => {
-  await Promise.all([backEnd?.close(), studio?.close()]);
+  await studio?.close();
 });
 
 /** A route's path, with the ID of a work where it names one. */
@@ -80,10 +80,10 @@ describe("the studio's paths", () => {
     }
   });
 
-  test("the review pages' are not there on the back end either: the admin's domain has its own overview at /admin/ and none of the rest, and a JWT of the admin is no way in to the studio's", async () => {
+  test("the review pages' are not there on the back end either: the admin's domain has its own overview and shared stylesheet, and a JWT of the admin is no way in to the studio's", async () => {
     const paths = [...new Set(REVIEW_ROUTES.map(pathOf))];
     const work = `/admin/works/${"0".repeat(32)}`;
-    assert.deepEqual(paths, ["/admin/", "/admin/designers", "/admin/signups/approve", "/admin/signups/reject", "/admin/designers/disable", "/admin/works", work, `${work}/picture.png`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, `${work}/approve`, `${work}/list`, `${work}/return`]);
+    assert.deepEqual(paths, ["/admin/", "/admin/admin.css", "/admin/designers", "/admin/signups/approve", "/admin/signups/reject", "/admin/designers/disable", "/admin/works", work, `${work}/picture.png`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, `${work}/approve`, `${work}/list`, `${work}/return`]);
     for (const route of REVIEW_ROUTES) {
       const init = { method: route.method, headers: { "Cf-Access-Jwt-Assertion": jwt, "Sec-Fetch-Site": "same-origin", ...(route.method === "POST" && { "Content-Type": "application/x-www-form-urlencoded" }) }, ...(route.method === "POST" && { body: "email=alice@example.com&confirm=yes" }) };
       for (const origin of [SITE, APP]) {
@@ -97,7 +97,7 @@ describe("the studio's paths", () => {
         const overview = await onAdmin.text();
         assert.ok(overview.includes("<h1>總覽</h1>") && !overview.includes("/admin/signups/") && !overview.includes("等待核准"));
       }
-      else assert.equal(onAdmin.status, 404, `${route.method} ${route.path} on the admin's domain`);
+      else assert.equal(onAdmin.status, route.path === "/admin/admin.css" ? 200 : 404, `${route.method} ${route.path} on the admin's domain`);
     }
     // The studio trusts the same key here, and its review pages have an Access application of their own: the JWT a maintainer sends the admin is refused.
     await studio.setAccessCerts(certsOf(key));
@@ -124,10 +124,10 @@ describe("while a designer signs up, logs in and logs out", () => {
   /** Everything the back end keeps that a test can read: the public data's files and the connection log's entries. */
   const kept = async (): Promise<{ files: string[]; connectionLog: string[] }> => ({
     files: (await backEnd.files()).map((f) => `${f.key} ${f.cacheControl} ${f.contentType} ${Buffer.from(f.bytes).toString("base64")}`),
-    connectionLog: (await backEnd.connectionLog()).map((e) => `${e.key} ${e.etag} ${e.text}`),
+    connectionLog: (await backEnd.connectionLog()).filter((e) => e.key !== "admin/review-counts.json").map((e) => `${e.key} ${e.etag} ${e.text}`),
   });
 
-  test("the proof log's files, its fingerprint and the connection log are the same byte for byte", async () => {
+  test("the real binding carries only the review counts and leaves proof and connection logs byte for byte the same", async () => {
     // A proof log with a record in it, published: its files and the fingerprint's are in the public data.
     await freshProofLog(backEnd);
     const root = await publishG3(backEnd);
@@ -153,6 +153,9 @@ describe("while a designer signs up, logs in and logs out", () => {
     assert.equal((await post("/logout", {}, cookie)).status, 303);
     assert.equal((await post("/login", { email: "nobody@example.com" })).status, 200);
 
+    await studio.reviewCountsAsked(); // Wait for the background RPC on the real service binding.
+    const report = (await backEnd.connectionLog()).find((e) => e.key === "admin/review-counts.json");
+    assert.deepEqual(report?.entry, { registrations: 1, works: 0, receivedAt: new Date(START.getTime() + 86_400_000).toISOString() });
     assert.deepEqual(await kept(), before);
     assert.equal((await checkProofLog(backEnd)).length, 1, "and the proof log still verifies, with its one record");
   });

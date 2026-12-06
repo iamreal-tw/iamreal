@@ -18,10 +18,16 @@
 //     not answered may have been carried out; not when the permit is over,
 //     as nothing was. While the server does not say either (`unsure`), the
 //     card is the last one known, nothing is shared, and `settle` asks again.
-import type { CardFace, CardPage } from "../api.ts";
+import type { CardFace, CardPage, FaceList } from "../api.ts";
 
 /** How long the presses must have stopped before the face is sent: one request in this long at most, of the 30 a minute `card-face` takes. */
 export const QUIET_MS = 2_000;
+
+/** The first category of a linked face, if it is still in the list. */
+export function categoryOfFace(list: FaceList, code: string): number | null {
+  const category = list.categories.findIndex((c) => c.faces.includes(code));
+  return category === -1 ? null : category;
+}
 
 /** Why the face pressed is not the card's: the permit is over, or there was none; or the server's code and its request ID. */
 export type NotChosen = "expired" | { code: string; requestId: string | null };
