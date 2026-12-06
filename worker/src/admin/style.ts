@@ -352,6 +352,8 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   .side > ul { display: flex; position: static; gap: 2px; padding: 4px 6px; overflow-x: auto; }
   .side li { flex: none; }
   .side li > a { min-height: var(--min-target); padding: 0 6px; gap: 3px; }
+  .side li > a:has(> .badge) { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 4px; }
+  .side li > a > time { max-inline-size: 6em; }
   .badge { padding: 0 4px; }
   main { padding: 12px var(--tool-gutter-phone) 40px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
