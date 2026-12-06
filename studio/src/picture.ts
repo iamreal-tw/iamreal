@@ -19,7 +19,7 @@ import { type Outline, type Pixels, colour, png } from "../../worker/src/raster.
 import type { Pictures, WordsOn } from "./work.ts";
 
 /** A work as the drawing takes a face: of the list's fields only how its words are drawn is drawn. */
-const faceOf = ({ ink, shade }: WordsOn): PictureFace => ({ name: "work", ink, shade, sha256: "", listed: { name: "", credit: "", creditUrl: "" } });
+const faceOf = ({ ink, shade }: WordsOn): PictureFace => ({ name: "work", ink, shade, sha256: "", listed: { name: "", credit: "", designer: null } });
 
 /** What is kept of an uploaded file, and its words measured as `words` says; or why it is not taken. */
 export async function takePicture(file: Uint8Array, words: WordsOn): Promise<{ pictures: Pictures; pixels: Pixels; contrasts: BlockContrast[] } | PngRefusal> {
