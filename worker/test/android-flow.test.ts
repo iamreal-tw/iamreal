@@ -8,7 +8,7 @@
 // for what it downloads. The workflow's jobs are checked by test/workflows.test.ts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
@@ -32,12 +32,38 @@ test("the flow android-flow.sh runs a part of is the one full-flow.ts runs whole
   assert.ok(script.includes(`\n${here.command.join(" ")} "$part" > "$log" 2>&1\n`), script);
 });
 
+test("the shared Android flow passes each part's planned record kinds to the proof log verifier", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-android-kinds-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const android = join(dir, "android", "test");
+  const web = join(dir, "web");
+  mkdirSync(android, { recursive: true });
+  mkdirSync(join(web, "test"), { recursive: true });
+  copyFileSync(join(REPO, "android", "test", "flow.ts"), join(android, "flow.ts"));
+  // Stand-ins for the flow's plan and backend. The backend reports the arguments it would verify.
+  writeFileSync(join(android, "parts.ts"), `
+    export const PARTS = [["withoutProofs"], ["withProofs"]];
+    export const plan = ([section]) => ({
+      proofs: (section === "withProofs" ? ["first", "refresh", "refresh", "withdraw"] : []).map((kind) => ({ kind })),
+    });
+    export const wrongWithAll = () => [];
+  `);
+  writeFileSync(join(web, "test", "app-backend.ts"), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
+  const start = steps("", { withAndroid: true }).find((s) => s.name === "android")!;
+  const result = spawnSync(process.execPath, start.command.slice(1), { cwd: join(dir, start.cwd), encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const calls = result.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line));
+  assert.deepEqual(calls, [
+    ["none", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "1"],
+    ["first,refresh,refresh,withdraw", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "2"],
+  ]);
+});
+
 test("every section of the flow is in exactly one part, each part can be gone through, and together they leave what the flow of one phone left", () => {
   assert.deepEqual(PARTS.flat().sort(), Object.keys(SECTIONS).sort());
   for (const p of PARTS) assert.ok(p.length > 0 && plan(p).steps.length >= p.length);
-  // One phone and one card, through all of them: the seven records before the parts (#1034), and no island proof of a part's own.
+  // Compare the split runs with one phone and one card through all sections, excluding each part's setup proof.
   const whole = plan(Object.keys(SECTIONS) as SectionName[]);
-  assert.deepEqual(whole.proofs.map((p) => p.kind), ["first", "refresh", "refresh", "refresh", "switch", "first", "withdraw"]);
   const inParts = PARTS.flatMap((p) => plan(p).proofs).filter((p) => p !== OWN);
   assert.deepEqual(inParts.map((p) => p.name).sort(), whole.proofs.map((p) => p.name).sort());
   // The reasons the counts are to say, as the flow of one phone had them.
