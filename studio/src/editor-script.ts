@@ -64,6 +64,7 @@ export const EDITOR_SCRIPT = String.raw`
     const sentEdit = edit;
     const sentAppearance = appearance();
     const form = new URLSearchParams(new FormData(editor));
+    form.set("shade", value("shade"));
     try {
       const response = await request(editor.action, {
         method: "POST",
@@ -88,7 +89,11 @@ export const EDITOR_SCRIPT = String.raw`
       contrast.innerHTML = result.contrast;
       for (const [which, frame] of Object.entries(frames)) frame.innerHTML = result.frames[which];
       submit.innerHTML = result.submit;
-      if (form.get("series") === "new" && value("series") === "new" && form.get("series_name") === value("series_name")) {
+      // A pause while typing may save a partial name. Keep the active input
+      // and its caret so the designer can finish the name.
+      if (!series.contains(document.activeElement)
+          && form.get("series") === "new" && value("series") === "new"
+          && form.get("series_name") === value("series_name")) {
         series.innerHTML = result.series;
       }
       draw();

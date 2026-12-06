@@ -318,8 +318,9 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const name = (form.get("name") ?? "").trim();
     const shade = form.get("shade");
     if (shade !== null && shade !== "yes" && !isShade(shade)) return text(400, "bad request\n");
-    // Disabled controls send no level. An older page may still send "yes".
-    const selected = ink === "dark" ? null : shade === "yes" ? "standard" : shade;
+    // Autosave sends the remembered level even if it was chosen just before
+    // switching to dark ink. Older form posts omit or ignore it with dark ink.
+    const selected = ink === "dark" && !autosave ? null : shade === "yes" ? "standard" : shade;
     const subjects = [...new Set(form.getAll("subject").filter(isSubject))];
     const chosen = form.get("series");
     const series = { series: chosen ?? work.series?.id ?? "none", name: (form.get("series_name") ?? "").trim() };
@@ -340,7 +341,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     for (; of !== null && mayChange(of); of = await accounts.work(token, work.id, now().getTime())) {
       const fields: WorkFields = { name, ink, shade: selected ?? of.shade, subjects };
       let contrasts = of.contrasts;
-      if (of.ink !== fields.ink || of.shade !== fields.shade) {
+      if (of.ink !== fields.ink || (fields.ink === "light" && of.shade !== fields.shade)) {
         const whole = await accounts.picture(token, work.id, "whole", now().getTime());
         if (whole?.work.revision !== of.revision) {
           if (autosave) return saveProblem("save_changed");

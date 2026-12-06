@@ -118,7 +118,7 @@ describe("a work", () => {
     assert.match(faint.frames.long, /<rect /);
     const stale = await save(1, { name: "舊分頁", ink: "dark" });
     assert.equal(stale.status, 409);
-    const next = await save(2, { name: "百合", ink: "dark", subject: "plants" });
+    const next = await save(2, { name: "百合", ink: "dark", shade: "light", subject: "plants" });
     assert.equal(next.status, 200);
     const clear = await next.json() as typeof faint;
     assert.equal(clear.revision, 3);
@@ -127,7 +127,7 @@ describe("a work", () => {
     const editor = await (await get(path, alice)).text();
     assert.match(editor, /value="百合"/);
     assert.match(editor, /name="ink" value="dark" checked/);
-    assert.match(editor, /name="shade" value="none" checked/);
+    assert.match(editor, /name="shade" value="light" checked/);
     assert.doesNotMatch(editor, />儲存<|舊分頁/);
   });
 

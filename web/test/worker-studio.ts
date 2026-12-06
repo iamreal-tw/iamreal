@@ -294,6 +294,7 @@ try {
   await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "變更已儲存。"', "the shade saves");
   check(await visible(".preview-short .contrast-frames rect"), "the server returns visible red frames for the faint preview");
   check(await page.eval<boolean>(`(() => {
+    document.querySelector('input[name="shade"][value="light"]').click();
     document.querySelector('input[name="ink"][value="dark"]').click();
     return document.querySelector(".preview-short .proof-card").classList.contains("ink-dark")
       && !document.querySelector(".preview-short .shade");
@@ -302,7 +303,10 @@ try {
   await page.type("#name", "百合");
   await page.click('input[name="subject"][value="plants"]');
   await page.click('input[name="series"][value="new"]');
-  await page.type("#series-name", "花的系列");
+  await page.type("#series-name", "花的");
+  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "變更已儲存。"', "a pause while typing saves the settings");
+  check(await page.eval<boolean>('document.activeElement.id === "series-name" && document.activeElement.value === "花的"'), "autosave keeps focus and the draft series name");
+  await page.send("Input.insertText", { text: "系列" });
   await page.waitFor<boolean>(`document.querySelector("h1").textContent === "百合"
     && document.querySelector("#work-contrast").textContent.includes("卡上的字和記號都清楚，")
     && !document.querySelector("#work-submit").inert`, "the settings and contrast autosave");
@@ -336,7 +340,7 @@ try {
   await page.send("Emulation.setScriptExecutionDisabled", { value: true });
   await page.goto(`${ORIGIN}${work}`);
   check(await page.eval<boolean>(`document.querySelector('input[name=ink][value=dark]').checked
-    && document.querySelector('input[name=shade][value=deep]').checked
+    && document.querySelector('input[name=shade][value=light]').checked
     && document.querySelector('input[name=subject][value=plants]').checked
     && document.querySelector("#name").value === "百合"`), "the saved ink, shade, subject and name survive a reload");
   await previewLoaded("short");
