@@ -48,5 +48,5 @@ export async function listWork(env: Env, setting: StudioSetting, id: string): Pr
   const kept = await accounts.wasListed(id, { code, series, picture }, Date.parse(at));
   if (kept === null) return { came: "not_kept" };
   if (kept === "listed") return { came: "already" };
-  return { came: (await sendMail(env, setting, kept.email, { kind: "listed", picture })) ? "listed" : "not_mailed" };
+  return { came: (await sendMail(env, setting, kept.email, { kind: "listed", code, picture })) ? "listed" : "not_mailed" };
 }

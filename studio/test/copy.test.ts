@@ -71,7 +71,7 @@ const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> =
   ...more,
 });
 /** What a work of the copy file's example is once it is listed: on the 5th in Taiwan, which was the 4th in UTC. */
-const LISTED_WORK = { state: "listed", series: { id: "0123456789abcdef", name: "海棠花玻璃" }, subjects: ["taiwan", "plants"], submitted: 0, listed: { at: Date.UTC(2026, 11, 4, 17), picture: "faces/3f9a6c0e5b7d18249a0c4e6f7b8d1a2c5e3f4a6b7c8d9e0f1a2b3c4d5e6f7a8b.png" } } as const;
+const LISTED_WORK = { state: "listed", series: { id: "0123456789abcdef", name: "海棠花玻璃" }, subjects: ["taiwan", "plants"], submitted: 0, listed: { at: Date.UTC(2026, 11, 4, 17), code: "d-7k2q9fm4", picture: "faces/3f9a6c0e5b7d18249a0c4e6f7b8d1a2c5e3f4a6b7c8d9e0f1a2b3c4d5e6f7a8b.png" } } as const;
 /** The copy file's lines of the check that did not pass. */
 const FAINT = "右上角的日期後面的圖太亮，白色的字讀不清楚（對比 2.41，要 3 以上）。";
 
@@ -146,12 +146,13 @@ test("what is wrong with an upload is the copy file's list, each line once", () 
   assert.ok(textOf(workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
 });
 
-test("the pages of works have no script and no inline style, load the studio's own pictures only, and link to nothing of another site but the template, and of a listed work the site and its picture", () => {
+test("the pages of works load only the studio's own pictures and link to the template or a listed work's public addresses", () => {
   for (const page of [deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), workPage(SETTING, work(LISTED_WORK)), workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), submitPage(SETTING, work({ name: "<script>" }), [{ id: "0", name: '<script>"' }])]) {
     assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.ok([...page.matchAll(/src="([^"]*)"/g)].every((m) => m[1]!.startsWith("/works/")));
     const others = [...page.matchAll(/(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/"));
-    assert.deepEqual(others, page.includes("上傳卡面") ? [TEMPLATE.psd, TEMPLATE.all] : page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`] : []);
+    const listed = ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`, "https://iamreal.tw/faces/d-7k2q9fm4"];
+    assert.deepEqual(others, page.includes("上傳卡面") ? [TEMPLATE.psd, TEMPLATE.all] : page.includes("可以分享的連結") ? listed : []);
   }
 });
 
@@ -190,7 +191,7 @@ test("what a form says is wrong is the copy file's list, each line once", () => 
 test("the mails are the copy file's, subject and text", () => {
   const blocks = codeBlocks(copySection(COPY, "信"));
   assert.equal(blocks.length, 16);
-  const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" }), mailOf(SETTING, { kind: "disabled" }), mailOf(SETTING, { kind: "approved" }), mailOf(SETTING, { kind: "new_signups", count: 3 }), mailOf(SETTING, { kind: "returned" }), mailOf(SETTING, { kind: "new_works", count: 3 }), mailOf(SETTING, { kind: "listed", picture: LISTED_WORK.listed.picture })];
+  const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" }), mailOf(SETTING, { kind: "disabled" }), mailOf(SETTING, { kind: "approved" }), mailOf(SETTING, { kind: "new_signups", count: 3 }), mailOf(SETTING, { kind: "returned" }), mailOf(SETTING, { kind: "new_works", count: 3 }), mailOf(SETTING, { kind: "listed", code: LISTED_WORK.listed.code, picture: LISTED_WORK.listed.picture })];
   for (const [i, mail] of mails.entries()) {
     assert.deepEqual([mail.subject], blocks[2 * i]);
     assert.equal(mail.text, `${blocks[2 * i + 1]!.join("\n")}\n`);

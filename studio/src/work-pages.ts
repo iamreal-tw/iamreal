@@ -215,12 +215,13 @@ const submittedPart = (work: Work): Html => html`<dl>
 function statePart(setting: StudioSetting, work: Work): Html {
   const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
   if (work.listed !== null) {
-    const addresses = addressesOf(setting, work.listed.picture);
+    const addresses = addressesOf(setting, work.listed);
     return html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>
 <p>可以分享的連結：</p>
 <ul class="links">
 <li>島民證明的網站：${link(addresses.site)}</li>
 <li>這張卡面的圖檔：${link(addresses.picture)}</li>
+<li><a href="${addresses.facePage}">這張卡面的頁面</a></li>
 </ul>`;
   }
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>

@@ -230,6 +230,8 @@ function taskList(group: "read" | "progress", items: readonly ListItem[]): { nod
 export function startApp(o: AppOptions): void {
   const root = o.root;
   const card = o.card;
+  // A public face code, carried from its page in the fragment.
+  const linkedFace = new URLSearchParams(window.location.hash.slice(1)).get("face");
   let flow: CardProofFlow | null = null;
   /** The list on screen listens to the engine's progress. */
   let onProgress: ((step: Progress) => void) | null = null;
@@ -1053,13 +1055,23 @@ export function startApp(o: AppOptions): void {
    * Where the submission leads (design/copy/card-proof.md, the section on your island proof and the faces
    * and step 6). Everything withdrawn: straight to the card's page, which
    * says it has no account; nothing to show, hang or share. Otherwise your
-   * island proof, then, with an account new or changed, hang it. The card
+   * island proof, with the page of faces first when there is a listed face
+   * in the entry link. With an account new or changed, hang it. The card
    * proof is over: the engine holds nothing.
    */
   function doneScreen(d: Done, single: string | null): void {
     flow = null;
     const view = doneView(d, single);
-    if (!view.withdrawAll) return yourCard(facesOf(d, single));
+    if (!view.withdrawAll) {
+      const st = facesOf(d, single);
+      if (!linkedFace) return yourCard(st);
+      void Promise.all([st.cardPage, st.listed]).then(() => {
+        const category = st.list === null || st.list === "unavailable" ? null : st.choosing.previewListed(st.list, linkedFace);
+        if (category === null) yourCard(st);
+        else facesPage(st, category);
+      });
+      return;
+    }
     // Nothing else is left to say it: the card's page does not know what step 5 said.
     if (view.mismatch) return withdrawnOtherwise(view);
     toCardPage(d.shortId);
@@ -1095,7 +1107,7 @@ export function startApp(o: AppOptions): void {
   /**
    * What the screens of faces hold, in memory only: the card proof's answer,
    * the choosing (the permit, the card's face, the one pressed), the list,
-   * the images drawn by the server, the thumbnails, the category shown on the page of faces.
+   * the images drawn by the server and the thumbnails.
    */
   interface Faces {
     done: Done;
@@ -1108,7 +1120,6 @@ export function startApp(o: AppOptions): void {
     /** The images of `images` that came. */
     drawn: Map<string, ImageBitmap>;
     thumbnails: Map<string, HTMLImageElement>;
-    category: number;
   }
 
   function facesOf(d: Done, single: string | null): Faces {
@@ -1123,7 +1134,7 @@ export function startApp(o: AppOptions): void {
     // Closed, reloaded, another tab or app in front: not waiting for more presses.
     document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && choosing.leaving());
     window.addEventListener("pagehide", () => choosing.leaving());
-    const st: Faces = { done: d, single, choosing, cardPage: choosing.load(), list: null, listed: Promise.resolve(), images: new Map(), drawn: new Map(), thumbnails: new Map(), category: 0 };
+    const st: Faces = { done: d, single, choosing, cardPage: choosing.load(), list: null, listed: Promise.resolve(), images: new Map(), drawn: new Map(), thumbnails: new Map() };
     st.listed = cardFaces.list().then(
       (list) => void (st.list = list.faces.length > 0 ? list : "unavailable"),
       () => void (st.list = "unavailable"),
@@ -1480,24 +1491,25 @@ export function startApp(o: AppOptions): void {
    * it. Not chosen, the page stays and says why. A face of the row not sent
    * yet is sent first, as the page opens.
    */
-  function facesPage(st: Faces): void {
+  function facesPage(st: Faces, linkedCategory?: number): void {
     const f = COPY.faces;
     // Opened once the list came or could not be had.
     const list = st.list === null || st.list === "unavailable" ? { faces: [], categories: [], row: [] } : st.list;
-    // The first category each time the page opens.
-    st.category = 0;
+    let category = linkedCategory ?? 0;
+    const view = viewOf(st);
+    const { note, record } = linkedCategory === undefined ? { note: null, record: [] } : recordParts(view);
     const card = bigCard(st);
     const message = messageArea();
     const tabs = el("div", { class: "face-tabs", attrs: { "data-face-tabs": "" } });
     const grid = el("div", { class: "face-grid", attrs: { "data-face-grid": "" } });
     const drawCategory = (): void => {
-      const shown = list.categories[st.category] ?? list.categories[0];
+      const shown = list.categories[category] ?? list.categories[0];
       replace(
         tabs,
         ...list.categories.map((c, i) => {
           const b = el("button", { class: "face-tab", attrs: { type: "button", "data-category": c.code, "aria-pressed": String(c === shown) } }, c.name);
           b.addEventListener("click", () => {
-            st.category = i;
+            category = i;
             drawCategory();
           });
           return b;
@@ -1528,15 +1540,18 @@ export function startApp(o: AppOptions): void {
       el(
         "section",
         { class: "step", attrs: { "data-step": "faces" } },
+        note,
+        linkedCategory !== undefined && view.kindsUnreadable ? el("p", { class: "small", attrs: { "data-kinds-unreadable": "" } }, COPY.done.kinds_unreadable) : null,
         el("h1", {}, f.page_title),
         el("div", { class: "face-top" }, ...card.nodes),
         st.list === "unavailable" ? el("p", { class: "small", attrs: { "data-faces-unavailable": "" } }, f.unavailable) : null,
         tabs,
         grid,
+        ...record,
         message.node,
         actions(back, use),
       ),
-      viewOf(st).steps,
+      view.steps,
     );
     drawCategory();
     redraw();

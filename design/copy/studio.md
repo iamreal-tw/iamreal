@@ -317,10 +317,11 @@ PNG，sRGB，寬 2022、高 1276 像素，最大 12 MB。圖檔不含卡上的�
 可以分享的連結：
 島民證明的網站：https://iamreal.tw/
 這張卡面的圖檔：https://data.iamreal.tw/faces/3f9a6c0e5b7d18249a0c4e6f7b8d1a2c5e3f4a6b7c8d9e0f1a2b3c4d5e6f7a8b.png
+[這張卡面的頁面](網址)
 ```
 
-- 兩個網址都是連結。日期和圖檔的網址是會換掉的值；測試網站的後台寫 `test.iamreal.tw` 和 `test-data.iamreal.tw`
-- 設計師的頁面不顯示卡面的代號，也不讓他填（[#786](https://github.com/iamreal-tw/iamreal/issues/786)）
+- 三項都是連結。「這張卡面的頁面」連到網站的 `/faces/<代號>`。日期和網址是會換掉的值；測試網站的後台連到 `test.iamreal.tw` 和 `test-data.iamreal.tw`
+- 設計師的頁面不另外顯示卡面的代號，也不讓他填（[#786](https://github.com/iamreal-tw/iamreal/issues/786)）
 
 ## 送審
 
@@ -530,6 +531,7 @@ PNG，sRGB，寬 2022、高 1276 像素，最大 12 MB。圖檔不含卡上的�
 可以分享的連結：
 島民證明的網站：https://iamreal.tw/
 這張卡面的圖檔：https://data.iamreal.tw/faces/3f9a6c0e5b7d18249a0c4e6f7b8d1a2c5e3f4a6b7c8d9e0f1a2b3c4d5e6f7a8b.png
+這張卡面的頁面：https://iamreal.tw/faces/d-7k2q9fm4
 
 登入設計師後台：https://studio.iamreal.tw/login
 ```
@@ -540,7 +542,7 @@ PNG，sRGB，寬 2022、高 1276 像素，最大 12 MB。圖檔不含卡上的�
 - 第五封信每小時最多寄一封，有還沒通知過的註冊才寄；信裡只有數量和審核頁的網址，沒有設計師的 Email、署名和連結。`3` 是會換掉的值
 - 第六封信不寫作品的名稱和退回的理由，登入之後才看得到
 - 第七封信和第五封信一樣，每小時最多寄一封，只有數量和審核頁的網址，沒有設計師的資料和作品。退回之後再次送審的作品，會再算一次
-- 第八封信不寫作品的名稱，設計師打開圖檔就看得到是哪一件。圖檔的網址是會換掉的值
+- 第八封信不寫作品的名稱，設計師可以開啟卡面頁確認是哪一件。卡面頁和圖檔的網址是會換掉的值
 
 ## 審核頁
 

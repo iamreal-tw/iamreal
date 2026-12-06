@@ -62,7 +62,7 @@ export interface Series {
 /** The series a work is submitted into: one there is (`id`), a new one, or none. */
 export type SeriesChoice = { readonly kind: "none" } | { readonly kind: "one"; readonly id: string } | { readonly kind: "new"; readonly name: string };
 
-/** A work, its pictures apart, as its designer sees it. What a maintainer said when it was approved, its code above all, is not in it. */
+/** A work, its pictures apart, as its designer sees it. The code is public once the face is listed. */
 export interface Work extends WorkFields {
   /** 32 hexadecimal digits, made at random: the only thing its addresses are made of. */
   readonly id: string;
@@ -77,8 +77,8 @@ export interface Work extends WorkFields {
   readonly submitted: number | null;
   /** Why it was returned; null in any other state. */
   readonly reason: string | null;
-  /** When the back end listed it, in milliseconds, and where its picture is in the public data; null before. */
-  readonly listed: { readonly at: number; readonly picture: string } | null;
+  /** When the back end listed it, in milliseconds, and what identifies its page and picture; null before. */
+  readonly listed: { readonly at: number; readonly code: string; readonly picture: string } | null;
 }
 
 /** Whether its designer may change a work: not once it is submitted, until it is returned. */

@@ -155,6 +155,7 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   submitted: number | null;
   reason: string | null;
   listed: number | null;
+  listed_code: string | null;
   picture: string | null;
   series: string | null;
   series_name: string | null;
@@ -171,10 +172,10 @@ const workOfRow = (r: WorkRow): Work => ({
   series: r.series === null || r.series_name === null ? null : { id: r.series, name: r.series_name },
   submitted: r.submitted,
   reason: r.reason,
-  listed: r.listed === null || r.picture === null ? null : { at: r.listed, picture: r.picture },
+  listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
-/** What `workOfRow` reads, of WORK_TABLES. A work's `code` is the maintainer's and is never read for its designer. */
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.listed AS listed, w.picture AS picture, w.series AS series, s.name AS series_name";
+/** What `workOfRow` reads, of WORK_TABLES. Only the public code of a listed face is read for its designer. */
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`), `series` for a series that is not there. */

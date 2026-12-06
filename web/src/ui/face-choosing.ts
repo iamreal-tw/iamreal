@@ -18,7 +18,7 @@
 //     not answered may have been carried out; not when the permit is over,
 //     as nothing was. While the server does not say either (`unsure`), the
 //     card is the last one known, nothing is shared, and `settle` asks again.
-import type { CardFace, CardPage } from "../api.ts";
+import type { CardFace, CardPage, FaceList } from "../api.ts";
 
 /** How long the presses must have stopped before the face is sent: one request in this long at most, of the 30 a minute `card-face` takes. */
 export const QUIET_MS = 2_000;
@@ -107,6 +107,14 @@ export class FaceChoosing {
   preview(code: string | null): void {
     this.previewed = code === this.current?.code ? null : code;
     this.changed();
+  }
+
+  /** Previews a linked face in its first category, if it is still listed. */
+  previewListed(list: FaceList, code: string): number | null {
+    const category = list.categories.findIndex((c) => c.faces.includes(code));
+    if (category === -1) return null;
+    this.preview(code);
+    return category;
   }
 
   /** The page's button: the face previewed is the one chosen, to be sent (`settle`). False when the permit is over: `notChosen` was told. */

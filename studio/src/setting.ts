@@ -34,8 +34,14 @@ export function studioSettingProblem(value: unknown): string | null {
   return null;
 }
 
-/** The public addresses that go with a listed work, in its mail and on its page: the site, and its picture, which is at `picture` of the public data. */
-export const addressesOf = (setting: StudioSetting, picture: string): { readonly site: string; readonly picture: string } => ({ site: `https://${setting.site}/`, picture: `https://${setting.data}/${picture}` });
+/** The public addresses that go with a listed work, in its mail and on its page. */
+export function addressesOf(setting: StudioSetting, face: { readonly code: string; readonly picture: string }) {
+  return {
+    site: `https://${setting.site}/`,
+    picture: `https://${setting.data}/${face.picture}`,
+    facePage: `https://${setting.site}/faces/${face.code}`,
+  };
+}
 
 /** Whether the setting is in its form (`studioSettingProblem`). */
 export const isStudioSetting = (value: unknown): value is StudioSetting => studioSettingProblem(value) === null;
