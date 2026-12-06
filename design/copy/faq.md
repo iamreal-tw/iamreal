@@ -189,6 +189,14 @@
 
 這一題在頁面上的 `id`：`someone-else`，連到這一題寫 `/faq#someone-else`。
 
+### 有人在簽署島民證明時填了我的帳號，怎麼辦？
+
+```
+**請用該 Threads 帳號私訊 [@iamreal.tw](https://www.threads.com/@iamreal.tw)，我們會確認訊息來自該帳號，再依你的要求設定本網站如何顯示島民證明。**
+```
+
+這一題在頁面上的 `id`：`owner-settings`，連到這一題寫 `/faq#owner-settings`。
+
 ### 卡片借人或賣給別人怎麼辦？
 
 ```

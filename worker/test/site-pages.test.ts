@@ -51,7 +51,7 @@ describe("the FAQ", () => {
     // The six the most asked (#713, #1019): their answers open.
     assert.deepEqual(mostAsked.questions.map((q) => q.question), ["我的個資會外流嗎？", "政府會知道我是哪個帳號嗎？", "這個服務要錢嗎？", "有島民證明，就代表不是網軍嗎？", "沒有島民證明，就代表不是台灣人嗎？", "我還沒有自然人憑證，怎麼辦？"]);
     const questions = faqQuestions();
-    assert.equal(questions.length, 25, "faq.md has the 25 questions the page writes");
+    assert.equal(questions.length, 26, "faq.md has the 26 questions the page writes");
     // The title, the categories' names (the list of them), then 最多人問的 and each category: its name, its questions and their
     // answers; after the last, the button (faq.md, 最後一題下面).
     const want = [...copyLines(codeBlocks(readCopy("faq.md"))[0]!), ...categories.map((c) => c.name)];
@@ -132,6 +132,7 @@ describe("the FAQ", () => {
     assert.deepEqual(who.questions.slice(0, 2).map((q) => q.id), ["who", "politics"]);
     assert.equal(faqByQuestion("島民證明有政治立場嗎？").id, "politics");
     assert.equal(faqByQuestion("可以替別人的帳號取得島民證明嗎？").id, "someone-else");
+    assert.equal(faqByQuestion("有人在簽署島民證明時填了我的帳號，怎麼辦？").id, "owner-settings");
 
     // The question of the ordinal (#299): in 它能證明什麼, right after the lost card; not on the home page.
     const what = categories.find((c) => c.id === "cat-what")!;
