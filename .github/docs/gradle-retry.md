@@ -10,4 +10,12 @@
 - **誰告訴腳本快取還原了。** 還原 `~/.gradle/caches` 的步驟有 `id: gradle-caches`，跑 Gradle 的步驟把它的輸出 `cache-hit` 存入環境變數 `GRADLE_CACHE_RESTORED`；值是 `true` 時腳本才離線跑。鍵完全相同才算還原（不設 `restore-keys`）。兩個上傳的工作流程沒有快取，不設這個變數，照舊連網路跑。正式 app 的上傳跑的是它建的那個提交裡的 `gradle-retry.sh` 和下載用的腳本（[正式 app 只建上傳過測試 app 的提交](tested-commit.md)）：那個提交比這項修改舊時，重跑的次數和間隔是修改前的，下載也不重試。
 - **認哪些訊息。** 只看 Gradle 對這次失敗的說明，也就是輸出（stdout 和 stderr）裡第一個 `* What went wrong:` 之後的部分；建置過程裡編譯器、測試印出來的字不算，沒有這段說明（例如 Gradle 被砍掉）就不重跑。說明裡有其中一句才重跑：`was not found in any of the following sources`、`Could not resolve`、`Could not GET`、`Could not HEAD`、`Could not download`、`available for offline mode`。有 `Dependency verification failed` 時不重跑：那是下載到的檔和 `android/gradle/verification-metadata.xml` 對不上，不是網路的問題，要馬上看到。`Could not resolve` 也包括重跑也不會過的失敗（例如版本寫錯），這時多跑三次、多等 6 分鐘才失敗。
 - **重跑時印什麼。** 每次重跑前印一行 GitHub 的警告（`::warning::`，執行的摘要頁看得到），寫第幾次、Gradle 印了哪一句，例如 `gradle-retry: attempt 1 of 4 failed resolving a plugin or a library (Gradle printed "was not found in any of the following sources"); running it again in 60 seconds`；第四次還是這樣失敗時，同一行的結尾是 `not running it again`。從離線改成連網路時印的是 `gradle-retry: with --offline Gradle did not find a plugin or a library in the restored cache (Gradle printed "…"); running it with the network`。
-- **重跑什麼。** 同一行指令、同一個目錄，什麼都不清：前一次編好的（`device-core/target/`、Gradle 的建置目錄）不重做。這些工作的 `timeout-minutes` 沒有因此加長，幾次加起來超過就照舊逾時失敗。
+- **重跑什麼。** 在同一個目錄執行原來的建置工作，保留前一次編好的檔（`device-core/target/`、Gradle 的建置目錄）。這些工作的 `timeout-minutes` 涵蓋所有嘗試與等待。
+
+### 空快取時的來源與診斷（#1154）
+
+Google Maven 只負責 `com.android`、`androidx`、`com.google.android` 及各自的子群組，其他群組由 Maven Central 提供。這項分工同時用在 Gradle 外掛和程式庫。AGP 用到的 Guava、Gson、Protobuf 等 `com.google.*` 群組在 [Google Maven 的群組索引](https://dl.google.com/dl/android/maven2/master-index.xml) 找不到，仍由 Central 提供。
+
+[原始失敗](https://github.com/iamreal-tw/iamreal/actions/runs/47610742593/job/145959712283) 的摘要列出兩個來源，沒有 HTTP 狀態。控制實驗裡，Google Maven 對 Kotlin 外掛的標記 POM 回 503 時，Gradle 在該來源重試三次後就放棄解析，沒有查詢持有 POM 的 Central。限定來源後，Kotlin 外掛只向 Central 查詢。這能排除實驗中重現的路徑，原始執行的失敗來源仍待確認。[Gradle 的來源篩選規則](https://docs.gradle.org/current/userguide/filtering_repository_content.html)
+
+第一次連網建置用原有的日誌層級。第二次起加上 `--info --console=plain`，CI 保留工作進度、編譯和測試錯誤行，以及 Gradle 的失敗摘要。重試結束後，再列出失敗模組在兩個 Maven 來源的請求網址、Gradle 有記錄的 HTTP 狀態，以及只帶來源主機名稱的連線錯誤。摘要沒有模組座標時，只列網路錯誤。這段診斷每次最多顯示 30 條不同的紀錄。
