@@ -1,10 +1,10 @@
 # Builds the production app of Android (tw.iamreal.app) and puts it on
-# Google Play's internal testing track (ADR-0036, ADR-0040), when the
+# Google Play's internal testing track (ADR-0036), when the
 # maintainer starts it by hand on main, with the commit to build: Actions,
 # upload-android, "Run workflow"; or
 # `gh workflow run upload-android.yml --ref main -f commit=<SHA>`. A push or
 # a merge uploads nothing. The commit must be one of main that
-# upload-android-test.yml uploaded the test app from (#641, ADR-0040), so
+# upload-android-test.yml uploaded the test app from (#641, ADR-0036), so
 # that the production app is the code tested with the test app; the rest
 # of the run (this file, the scripts of the upload job) is main's, where the
 # run was started. Until launch the build talks to the test site and

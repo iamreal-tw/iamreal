@@ -173,7 +173,7 @@
         // The mail of new feedback (ADR-0041; src/feedback-notice.ts): the address it is sent from and the one it is
         // sent to, as the binding FEEDBACK_MAIL above holds them. At most one an hour, when feedback came since the last.
         "FEEDBACK_NOTICE": { "from": "feedback@notify.iamreal.tw", "to": "th33ts@gmail.com" },
-        // The app domain (ADR-0040; README.md, "app 網域"): a second custom domain of this Worker, set in the
+        // The app domain (ADR-0036; README.md, "app 網域"): a second custom domain of this Worker, set in the
         // dashboard, whose every address opens the apps named here. On it the Worker answers the two files a
         // phone's system reads, made from this setting, and the page for a phone without the app; nothing else
         // (src/app-domain.ts). The check of a deploy build holds this to the apps of this site
@@ -181,7 +181,7 @@
         // - "apple_team_id": the team of the Apple developer account, in front of each app's identifier in
         //   apple-app-site-association. Not a key: every signed app shows it.
         // - "apps": the apps that open the domain. Before launch both connect to the test site, so both are
-        //   here; the development build never is. On launch day the production app goes (ADR-0040).
+        //   here; the development build never is. On launch day the production app goes (ADR-0036).
         // - "android_sha256": the SHA-256 of the signing keys Google made for the app, as Play Console's App
         //   signing page shows them, which assetlinks.json lists. The production app's: the key in use (the
         //   classic one, not the post-quantum one) and the earlier one, both until a phone shows which one the

@@ -103,6 +103,14 @@ test("the workflows keep to the rules", () => {
   assert.deepEqual(workflowProblems(realFiles()), []);
 });
 
+test("workflows and their scripts use current ADR numbers (#1146)", () => {
+  const stale = readdirSync(WORKFLOWS_DIR).flatMap((file) => {
+    const source = readFileSync(join(WORKFLOWS_DIR, file), "utf8");
+    return /\bADR-00(?:01|37|40)\b/.test(source) ? [file] : [];
+  });
+  assert.deepEqual(stale, []);
+});
+
 const D = "deploy-test.yml";
 /** The studio's deploy workflow (#767), and the token only its upload step has. */
 const S = "deploy-studio-test.yml";

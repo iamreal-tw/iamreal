@@ -1,4 +1,4 @@
-# Builds the test app of Android (tw.iamreal.app.test, ADR-0040) and puts it
+# Builds the test app of Android (tw.iamreal.app.test, ADR-0036) and puts it
 # on Google Play's internal testing track, when the maintainer starts it by
 # hand on main: Actions, upload-android-test, "Run workflow"; or `gh workflow
 # run upload-android-test.yml --ref main`. A push or a merge uploads
@@ -10,7 +10,7 @@
 # file against them.
 #
 # It is upload-android.yml for the other app, a file of its own so that its
-# runs are counted apart (ADR-0040): the build number is this workflow's
+# runs are counted apart (ADR-0036): the build number is this workflow's
 # run's number plus 1,000,000 (android-version.sh), above every build of
 # the production app before launch. The rest is as there:
 #
