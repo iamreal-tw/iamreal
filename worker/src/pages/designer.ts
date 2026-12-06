@@ -1,14 +1,14 @@
 // The public portfolio, with the words of design/copy/designer-page.md.
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type DesignerWorks, type Face, threadsProfileUrl } from "../face-list.ts";
-import { facePagePath } from "./face-links.ts";
+import { faceThumbnails } from "./face-links.ts";
 import { html } from "./html.ts";
 import type { Document } from "./layout.ts";
-import { cardFace, facePicturePath, pictureFaceOf } from "./proof-card.ts";
+import { facePicturePath } from "./proof-card.ts";
 
 export function designerPage({ threads, faces, series }: DesignerWorks): Document {
   const title = threads === null ? "島民證明提供" : `@${threads}`;
   const heading = threads === null ? html`<h1>${title}</h1>` : html`<h1><a href="${threadsProfileUrl(threads)}" rel="noreferrer">${title}</a></h1>
-<a href="/threads/@${threads}">島民證明</a>`;
+<a href="/threads/@${threads}">查詢島民證明</a>`;
   const bySeries = new Map<string | null, Face[]>();
   for (const face of faces) {
     const group = bySeries.get(face.series);
@@ -28,9 +28,7 @@ ${groups.map(({ code, name }) => {
     const works = bySeries.get(code);
     return works === undefined ? html`` : html`<section class="face-related">
 <h2>${name}</h2>
-<ul>${works.map((face) => html`
-<li><a href="${facePagePath(face.code)}">${cardFace(pictureFaceOf(face), { whole: true })}<span>${face.name}</span></a></li>`)}
-</ul>
+${faceThumbnails(works)}
 </section>`;
   })}
 </div>`,

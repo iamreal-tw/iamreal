@@ -1,9 +1,9 @@
 // The page of one card face, with the words of design/copy/face-page.md.
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Face, type FacesNow } from "../face-list.ts";
-import { designerCredit, facePagePath } from "./face-links.ts";
+import { designerCredit, faceThumbnails } from "./face-links.ts";
 import { html } from "./html.ts";
 import type { Document } from "./layout.ts";
-import { cardFace, facePicturePath, fullCardFace, pictureFaceOf } from "./proof-card.ts";
+import { facePicturePath, fullCardFace, pictureFaceOf } from "./proof-card.ts";
 
 export const GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=tw.iamreal.app";
 export const APP_STORE = "https://apps.apple.com/app/id6837606453";
@@ -26,9 +26,7 @@ function relatedFaces(face: Face, faces: FacesNow["faces"]) {
   if (others.length === 0) return html``;
   return html`<section class="face-related">
 <h2>同系列的其他卡面</h2>
-<ul>${others.map((other) => html`
-<li><a href="${facePagePath(other.code)}">${cardFace(pictureFaceOf(other), { whole: true })}<span>${other.name}</span></a></li>`)}
-</ul>
+${faceThumbnails(others)}
 </section>`;
 }
 

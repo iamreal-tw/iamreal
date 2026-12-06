@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { FACES_CACHE, FACES_KEY, FACES_TYPE, facesOfLines, generatedCode, isFaceCode, isSeriesCode, seriesOfLines } from "../src/face-list.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
+import { block } from "./copy.ts";
 import { darkPicture, lightPicture, smallPicture, textChunk } from "./face-pictures.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -154,7 +155,8 @@ test("the faces API, card page API and proof page show the designer’s Threads 
   assert.deepEqual(page.cards[0]?.face, { code: listed.code, name: "黑熊", credit: "@alice", credit_url: "https://www.threads.com/@alice" });
   const rendered = await worker.fetch(`/p/${short}`);
   assert.equal(rendered.status, 200);
-  assert.ok((await rendered.text()).includes(`繪：<a href="/designers/${ALICE}">@alice</a>`));
+  const [, credit] = block("face-page.md", "卡面");
+  assert.ok((await rendered.text()).includes(credit!.replace(/：.*/, `：<a href="/designers/${ALICE}">@alice</a>`)));
 });
 
 test("the studio changes public attribution by appending a designer record, and retries are safe", async () => {

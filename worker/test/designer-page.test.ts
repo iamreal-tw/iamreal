@@ -14,12 +14,14 @@ const DESIGNER = `/designers/${ALICE}`;
 const [account, proof, official] = block("designer-page.md", "署名");
 const [other] = block("designer-page.md", "卡面");
 const [missing] = block("not-found.md", "頁面");
+const [, faceCredit] = block("face-page.md", "卡面");
+const creditLabel = faceCredit!.slice(0, faceCredit!.indexOf("：") + 1);
 
 let worker: TestWorker;
 before(async () => {
   worker = await startWorker();
   await worker.setVerifier("stand-in");
-  await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:alice")]);
+  await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:bob")]);
   const picture = await darkPicture();
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
   const list = async (code: string, name: string, id: number, fields: Partial<StudioWork> = {}) => {
@@ -93,7 +95,7 @@ test("proof and face pages link their credits to the portfolio, including offici
   ] as const) {
     const response = await worker.fetch(path);
     assert.equal(response.status, 200);
-    assert.ok((await response.text()).includes(`繪：<a href="${designer}">${credit}</a>`), path);
+    assert.ok((await response.text()).includes(`${creditLabel}<a href="${designer}">${credit}</a>`), path);
   }
 });
 
@@ -116,5 +118,5 @@ test("renaming the Threads account changes the public links and preview at the s
   assert.ok(page.includes('property="og:title" content="@alice.new"'));
   assert.ok(!page.includes('href="/threads/@alice"'));
   const face = await worker.fetch("/faces/black-bear");
-  assert.ok((await face.text()).includes(`繪：<a href="${DESIGNER}">@alice.new</a>`));
+  assert.ok((await face.text()).includes(`${creditLabel}<a href="${DESIGNER}">@alice.new</a>`));
 });

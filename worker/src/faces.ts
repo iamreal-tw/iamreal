@@ -181,8 +181,8 @@ export class Faces extends DurableObject<Env> {
     const threads = sql.exec<{ threads: string }>("SELECT threads FROM designers WHERE designer = ?", designer).toArray()[0]?.threads ?? null;
     if (designer !== OFFICIAL && threads === null) return null;
     const faces = sql.exec<FaceRow>(
-      "SELECT * FROM faces WHERE unlisted_at IS NULL AND COALESCE(designer, ?) = ? ORDER BY code",
-      OFFICIAL, designer,
+      "SELECT * FROM faces WHERE unlisted_at IS NULL AND designer = ? ORDER BY code",
+      designer,
     ).toArray().map(faceOfRow);
     if (faces.length === 0) return null;
     const series = sql.exec<SeriesRow>("SELECT code, designer, name FROM series WHERE designer = ? ORDER BY name, code", designer).toArray().map(seriesOfRow);
