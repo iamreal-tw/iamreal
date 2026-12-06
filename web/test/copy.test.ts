@@ -56,6 +56,8 @@ const EXAMPLES: Record<string, string> = {
   terms_of_use: "使用條款",
   privacy_statement: "隱私權說明",
   short_id: "7K2Q9FM4XD",
+  post: "這則貼文",
+  feedback: "意見回饋表單",
   // app_faces.under_way_title: the name of the face the update changes the card to.
   face: "台灣藍鵲",
   // app_sign.card_not_this: the link in the sentence.

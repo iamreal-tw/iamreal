@@ -8,6 +8,8 @@
 - `vars.TEST_PROOF_LOG_CLEARED_ON`：第一次清空是 2026-11-21（紀錄規則的版本從 1 加到 2，[#120](https://github.com/iamreal-tw/iamreal/issues/120)）；第二次是 2026-11-23（Durable Object 的類別改名，migration `v2` 刪掉舊的類別，[#277](https://github.com/iamreal-tw/iamreal/issues/277)）；第三次是 2026-11-27（紀錄規則的版本從 2 加到 3，拿掉當天的更正，[#509](https://github.com/iamreal-tw/iamreal/issues/509)）；在那之前寫的是測試網站第一次部署的日期 2026-11-19。清空時和 `PROOF_LOG_OBJECT_NAME` 一起改（[清空測試的證明紀錄](clear-test-proof-log.md#清空測試的證明紀錄)）
 - `vars.TEST_DAILY_LIMIT`、`vars.CARD_PROOFS_PAUSED`、`vars.REBUILD_PROOF_LOG`：維護者在儀表板改；下一次部署寫回設定檔的值（[一天的上限](daily-limit.md#一天的上限)、[停止和恢復收過卡](pause-and-resume.md#停止和恢復收過卡)、[從證明紀錄重建](rebuild.md#從證明紀錄重建)）
 
+- `OWNER_SETTINGS_POST_URL` 可由維護者在 Worker 儀表板設定。填入 `@iamreal.tw` 設定用貼文的完整 HTTPS 網址，去掉查詢參數，例如 `https://www.threads.com/@iamreal.tw/post/貼文代號`。未填或格式不符時，頁面只提供意見回饋表單。重新部署會以設定檔為準，若網址只填在儀表板，需在部署後重新設定。Worker 不向該網址發送請求。
+
 **`limits.cpu_ms` 是 `300000`，寫在最上層。** 一次呼叫最多用多少 CPU 時間：300,000 毫秒是能設的最大值，沒有設是 30 秒（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)「CPU time」，2026-11-20 讀的），一棵樹都建不完（[Cloudflare 上第一次建樹](schedule.md#cloudflare-上第一次建樹)）。
 
 - **為什麼在最上層**：鏡像的一輪照這個數字留餘裕（`src/round-budget.ts` 的 `ROUND_CPU_MS`），那是程式裡的常數，每個環境都一樣。wrangler 4.160.1 讀設定時，`limits` 是環境沒寫就沿用最上層的那一種欄位（`wrangler-dist/cli.js` 的 `normalizeAndValidateLimits` 呼叫 `inheritable`：先拿環境自己的，沒有才拿最上層的），所以之後加的環境不用再寫一次就有。

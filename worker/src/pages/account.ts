@@ -32,7 +32,7 @@ function accountName(account: string): Html {
  * once and only when there is a card to compare it with, then the list,
  * which only grows; on a desktop the list in the right column (pages.css).
  */
-export function accountPage(username: string, { today, cards, owner }: CardsOfAccount): Document {
+export function accountPage(username: string, { today, cards, owner }: CardsOfAccount, ownerPost: string | null = null): Document {
   if (!isThreadsUsername(username)) throw new Error("pages: the account is not in the Threads format");
   const heading = html`<h1 class="title"><span class="line">Threads 的</span>
 ${accountName(username)}</h1>`;
@@ -72,7 +72,7 @@ ${cards.map(
 </section>
 </div>`;
   }
-  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content: html`${content}<section class="bottom">${ownerSettingsEntry}</section>` };
+  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content: html`${content}<section class="bottom">${ownerSettingsEntry(ownerPost)}</section>` };
 }
 
 /** A name that cannot be a Threads username (section 4). It does not write the name, and has no link preview. */

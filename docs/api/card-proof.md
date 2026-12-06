@@ -60,6 +60,10 @@ The card of a card page as it would be with another face of the list. See [`card
 
 What a card page says now, and the card's records of today; with the list of when a device sends a short ID. See [`card-proof/card-page.md`](card-proof/card-page.md).
 
+## `GET /api/v1/account-owner-post`
+
+Gives the configured URL of the Threads post for requesting a display setting. See [`card-proof/account-owner-post.md`](card-proof/account-owner-post.md).
+
 ## `POST /api/v1/account-display`
 
 Reads an account owner's display setting before signing. See [`card-proof/account-display.md`](card-proof/account-display.md).

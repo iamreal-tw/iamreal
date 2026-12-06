@@ -20,6 +20,12 @@ import { facePermitKeyOf } from "./face-permits.ts";
 import { MIN_APP, type MinAppJson } from "./min-app.ts";
 
 export type { ProofLogKind };
+/** The public post where account owners can ask for a display setting. */
+export function ownerSettingsPostOf(env: Env): string | null {
+  const url = (env as { OWNER_SETTINGS_POST_URL?: unknown }).OWNER_SETTINGS_POST_URL;
+  return typeof url === "string" && /^https:\/\/(?:www\.)?threads\.com\/@iamreal\.tw\/post\/[A-Za-z0-9_-]+\/?$/.exec(url)?.[0] === url ? url : null;
+}
+
 export type PauseReason = "maintenance" | "proof_untrusted";
 
 export const isPauseReason = (value: unknown): value is PauseReason => value === "maintenance" || value === "proof_untrusted";

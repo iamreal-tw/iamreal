@@ -50,7 +50,7 @@
 // formats from the server's table (the engine's CardStatus); each
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
-import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, ownerSettingsPost, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
@@ -236,6 +236,7 @@ export function startApp(o: AppOptions): void {
   // A public face code, carried from its page in the fragment.
   const linkedFace = new URLSearchParams(window.location.hash.slice(1)).get("face");
   let flow: CardProofFlow | null = null;
+  let ownerPost: Promise<string | null> | undefined;
   /** The list on screen listens to the engine's progress. */
   let onProgress: ((step: Progress) => void) | null = null;
 
@@ -929,10 +930,24 @@ export function startApp(o: AppOptions): void {
   // Step 5: confirm, then in progress ---------------------------------------------------
 
   function ownerDisplayNotice(text: string, shortId: string): HTMLElement[] {
-    return [
-      el("p", { class: "stop" }, text),
-      el("p", { class: "small" }, sentence(COPY.display_stop.replacement_card, { short_id: shortId })),
-    ];
+    const copy = COPY.display_stop;
+    const fallback = parts(copy.owner_feedback, { feedback: copy.owner_feedback_link })
+      .map((p) => p.placeholder === "feedback" ? newTab(reportHref(undefined), {}, p.text) : p.text);
+    const hint = el("p", { class: "small" }, ...fallback);
+    ownerPost ??= ownerSettingsPost().catch(() => {
+      ownerPost = undefined;
+      return null;
+    });
+    void ownerPost.then((url) => {
+      if (url === null) return;
+      const instructions = parts(copy.replacement_card, { short_id: shortId, post: copy.owner_post }).map((p) => {
+        if (p.placeholder === "post") return newTab(url, {}, p.text);
+        if (p.placeholder === "short_id") return el("code", {}, p.text);
+        return p.text;
+      });
+      replace(hint, ...instructions);
+    });
+    return [el("p", { class: "stop" }, text), hint];
   }
 
   function confirmScreen(f: CardProofFlow, cq: Consequence, back: () => void, why: Message | null = null): void {

@@ -188,7 +188,10 @@
     "after_unavailable": "目前無法查詢這張島民證明的顯示狀態。",
     "owner_hidden": "這個帳號的主人設定了不在本網站顯示",
     "other_hidden": "本網站已停止顯示這個帳號",
-    "replacement_card": "如果這是你的帳號，而且你換了新卡，請先用新卡簽署，再用該帳號以「只同意 {short_id}」回覆 @iamreal.tw 的置頂貼文。",
+    "replacement_card": "如果這是你的帳號，而且你換了新卡，請先用新卡簽署，再用該帳號以「只同意 {short_id}」回覆 @iamreal.tw 的{post}。",
+    "owner_post": "這則貼文",
+    "owner_feedback": "如果這是你的帳號，而且你換了新卡，請使用{feedback}提出設定請求。",
+    "owner_feedback_link": "意見回饋表單",
     "terms": "使用條款第四段"
   },
   "progress": {

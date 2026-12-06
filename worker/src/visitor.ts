@@ -88,7 +88,7 @@ import { whyPage } from "./pages/why.ts";
 import { OTHER_SCHEMA } from "./proof-log.ts";
 import { busyPage, tooManyRequestsPage } from "./pages/too-many-requests.ts";
 import { RETRY_AFTER_SECONDS, isOverloaded, withinLimit } from "./rate-limit.ts";
-import { proofLogSettingsOf } from "./settings.ts";
+import { ownerSettingsPostOf, proofLogSettingsOf } from "./settings.ts";
 import { finishVisitorPage, readVisitorCache, visitorCache, visitorCacheRequest } from "./visitor-cache.ts";
 
 /** What the pages are given besides the environment: the piece that is behind an interface, so that it can be replaced by itself. */
@@ -268,7 +268,7 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
   try {
     const image = cardImageOf(found, faces);
     const preview = image === null ? undefined : { path: cardImagePath(short, await cardImageVersion(image)), alt: cardImageAlt(image) };
-    return page(site, 200, proofPage(site, short, found, preview, faces), { page: "card", shortId: short });
+    return page(site, 200, proofPage(site, short, found, preview, faces, site.ownerSettingsPost), { page: "card", shortId: short });
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
@@ -406,7 +406,7 @@ async function threadsAccount(site: Site, parts: VisitorParts, pathname: string)
   if (!isThreadsUsername(name)) return page(site, 404, notAName());
   if (name !== typed) return redirect(301, `/threads/@${name}`);
   const cards = await ask(() => parts.pageData.account(PLATFORM, name));
-  return page(site, 200, accountPage(name, cards), { page: "account" });
+  return page(site, 200, accountPage(name, cards, site.ownerSettingsPost), { page: "account" });
 }
 
 /**
@@ -491,7 +491,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
   try {
     try {
       const settings = proofLogSettingsOf(env);
-      site = { testProofLogClearedOn: settings.testProofLogClearedOn, host: settings.siteHost };
+      site = { testProofLogClearedOn: settings.testProofLogClearedOn, host: settings.siteHost, ownerSettingsPost: ownerSettingsPostOf(env) };
       faqSite = { dailyLimit: settings.dailyLimit };
     } catch (e) {
       throw new Internal("settings", e);
