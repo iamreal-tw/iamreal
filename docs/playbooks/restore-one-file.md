@@ -12,13 +12,20 @@
 ## 步驟
 
 1. **營運者** 從副本下載該版本，保留原檔名。交給 coding agent 本機檔案路徑、原物件路徑、版本與公布日期，清冊檔則帶回檔名。不開放副本或轉交權杖。
-2. **coding agent** 到程式庫根目錄建置工具，再進入營運者交接的下載目錄。以下用測試網站的第一個紀錄檔示範。
+2. **coding agent** 在程式庫根目錄建置工具。工作目錄留給後面的下載和核對使用。
 
    ```sh
-   go build -o /private/tmp/iamreal-verify ./cmd/iamreal-verify
-   /private/tmp/iamreal-verify verify-part -proof-log test \
-     -directory https://test-data.iamreal.tw/proof-log/ ./0000000000000000.jsonl
-   wc -c < ./0000000000000000.jsonl
+   work=$(mktemp -d)
+   go build -o "$work/iamreal-verify" ./cmd/iamreal-verify
+   ```
+
+   把 `download_dir` 設為營運者交接的下載目錄（絕對路徑）。以下用測試網站的第一個紀錄檔示範。
+
+   ```sh
+   file=0000000000000000.jsonl
+   "$work/iamreal-verify" verify-part -proof-log test \
+     -directory https://test-data.iamreal.tw/proof-log/ "$download_dir/$file"
+   wc -c < "$download_dir/$file"
    ```
 
    成功時會印出 `published bytes verified`。核對該數字等於檔案的完整位元組數，因為指令只驗到已公布的筆數。重驗用的指紋若有公開留存的一份，也核對同日期、筆數與指紋；正式的另存一份在 [iamreal-tw/fingerprints](https://github.com/iamreal-tw/fingerprints)。要查較早版本時，[用已保存的指紋檔和相應的雜湊清單](../../cmd/iamreal-verify/README.md#核對單一紀錄檔)，並重新確認正本需要的仍是那一版。結束碼 1 是資料不相符，2 是讀不到檔或缺少可用的指紋。任一檢查未過就停，回報缺的檔案或不相符的值。
@@ -26,13 +33,18 @@
    清冊檔改用整個檔案的 SHA-256 比對檔名。先把 `file` 設為營運者交接的檔名。
 
    ```sh
-   printf '%s  %s\n' "${file%.crl}" "$file" | shasum -a 256 -c
+   printf '%s  %s\n' "${file%.crl}" "$download_dir/$file" | shasum -a 256 -c
    ```
 
    確認結束碼為 0 且顯示 `OK`。把驗過的路徑和輸出交回營運者。
 3. **營運者** 寫入前再確認正本需要的版本。若已換日或同一路徑可能正在更新，重新核對目標與公布進度，避免蓋回舊的未滿檔。臨時建立一把寫入範圍只限目標 R2 桶的權杖。若是清冊檔，先記下對應的 `crl/0` 到 `crl/f` 其中一條無限期 bucket lock 規則，僅拿掉這一條（[#103](https://github.com/iamreal-tw/iamreal/issues/103)）。紀錄檔沒有這個步驟。
-4. **營運者** 上傳已核對的原始位元組到同一路徑。上傳嘗試結束後立即刪掉臨時權杖；清冊檔也立即加回原來那一條無限期規則。上傳失敗也要完成這兩件事，才能重新診斷。交回物件路徑、上傳結果、權杖已刪除與清冊鎖已恢復的確認。
-5. **營運者** 手動觸發 [`reverify`](../../.github/docs/reverify.md)，交回執行連結。**coding agent** 從正本的公開網址下載同一檔，重跑第 2 步並讀獨立驗證結果。
+4. **營運者** 上傳已核對的原始位元組到同一路徑。上傳嘗試結束後立即刪掉臨時權杖；清冊檔也立即加回原來那一條無限期規則。上傳失敗或開始上傳前中止，也要依已做的操作收回權杖、恢復規則，才能重新診斷。交回物件路徑、上傳結果、權杖已刪除與清冊鎖已恢復的確認。
+5. **營運者** 手動觸發 [`reverify`](../../.github/docs/reverify.md)，交回執行連結。**coding agent** 從正本的公開網址下載同一檔到另一個目錄，重跑第 2 步的核對並讀獨立驗證結果。將 `key` 設為交接的公開物件路徑，含 `proof-log/` 或 `crl/`。
+
+   ```sh
+   download_dir=$(mktemp -d "$work/public.XXXXXXXX")
+   curl -fsS --max-time 60 -o "$download_dir/${key##*/}" "https://test-data.iamreal.tw/$key"
+   ```
 
 ## 怎麼確認做完
 
