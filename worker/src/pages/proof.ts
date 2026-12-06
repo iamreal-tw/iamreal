@@ -81,7 +81,8 @@ const hiddenTitle = (stop: DisplayStop | undefined): string => stop === undefine
 
 function ownerStopCount(card: PageCard): Html {
   const count = [...(card.displayStops?.values() ?? [])].filter((stop) => stop === "account_owner").length;
-  return count === 0 ? html`` : html`<p class="small">這張卡片宣告過的帳號中，有 ${thousands(count)} 個的主人表示不同意</p>`;
+  return count === 0 ? html`` : html`<p class="small">這張卡片宣告過的帳號中，有 ${thousands(count)} 個的主人表示不同意</p>
+`;
 }
 
 /** The ordinal of a withdrawn card as the page writes it, above the title (proof-page.md, section 5); a card with an account has it on the card. */
@@ -206,8 +207,7 @@ function cardSections(site: Site, card: PageCard, shortId: string, today: number
     return html`<div class="first">
 <section class="claim withdrawn">
 <p class="ordinal">${ordinalOf(card)}</p>
-${ownerStopCount(card)}
-${nested ? html`<h2 class="title">${title}</h2>` : html`<h1 class="title">${title}</h1>`}
+${ownerStopCount(card)}${nested ? html`<h2 class="title">${title}</h2>` : html`<h1 class="title">${title}</h1>`}
 ${stop === undefined ? html`` : html`<p>${TERMS}</p>`}
 </section>
 ${lastCardProofAndRecord(card, today)}
@@ -216,8 +216,7 @@ ${lastCardProofAndRecord(card, today)}
   const face = faces.get(card.scopedId) ?? ISLAND_FACE;
   return html`<div class="first">
 <section class="claim">
-${ownerStopCount(card)}
-${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1", face })}${staleLine(card, today)}${faceCredit(face)}
+${ownerStopCount(card)}${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1", face })}${staleLine(card, today)}${faceCredit(face)}
 </section>
 ${what}<section class="owner">
 <h2 class="ask">@${account} 的個人檔案上，有沒有這個連結？</h2>

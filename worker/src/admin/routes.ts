@@ -41,6 +41,7 @@ export const ADMIN_ROUTES = [
   { method: "POST", path: "/admin/display-stops/stop", changes: true, who: ["maintainer"], what: "stops display of one declaration using structured evidence, after appending to the public file" },
   { method: "POST", path: "/admin/display-stops/resume", changes: true, who: ["maintainer"], what: "resumes display of one declaration, after appending to the public file" },
   { method: "POST", path: "/admin/display-stops/set", changes: true, who: ["maintainer"], what: "sets the display choice for one account, after appending to the public file" },
+  { method: "POST", path: "/admin/display-stops/reply", changes: true, who: ["maintainer"], what: "applies a verified reply from an account owner" },
   { method: "POST", path: "/admin/display-stops/clear", changes: true, who: ["maintainer"], what: "clears the current display choice for one account, after appending to the public file" },
   { method: "GET", path: "/admin/faces", changes: false, who: ["maintainer"], what: "the list of faces (src/faces.ts): every face that was listed, each with its categories, its designer and its series, and what unlists it or lists it again; the maintainer's only, as everything about the faces is" },
   { method: "GET", path: "/admin/faces/list", changes: false, who: ["maintainer"], what: "the form that lists a face" },

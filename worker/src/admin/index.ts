@@ -494,6 +494,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/display-stops/resume": (asked) => turnDisplayStop(asked, "resume"),
   "POST /admin/display-stops/set": (asked) => turnDisplayStop(asked, "set"),
   "POST /admin/display-stops/clear": (asked) => turnDisplayStop(asked, "clear"),
+  "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
   "GET /admin/faces": async (asked) => page(200, facesPage(await frameOf(asked), await facesOf(asked.env).now())),
   "GET /admin/faces/{code}/picture": async (asked) => {
     const copy = await pageCopyOfFace(asked);

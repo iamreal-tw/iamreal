@@ -15,33 +15,44 @@ export interface Declaration {
 }
 
 type Stop = Evidence & { readonly shortId: string; readonly ordinal: number; readonly username: string; readonly date: string; readonly stopId: string };
-export interface OwnerEvidence {
-  readonly kind: "public_reply";
-  readonly reference: string;
-  readonly date: string;
+export interface OwnerReply {
+  readonly username: string;
+  readonly text: string;
+  readonly id: string;
+  readonly time: string;
 }
-export type OwnerSetting = OwnerChoice & { readonly username: string; readonly evidence: OwnerEvidence };
+export type OwnerSetting = OwnerChoice & {
+  readonly username: string;
+  readonly reply: OwnerReply | null;
+};
 type OwnerRow = OwnerChoice & {
   readonly username: string;
-  readonly evidenceKind: OwnerEvidence["kind"];
-  readonly evidenceReference: string;
-  readonly evidenceDate: string;
+  readonly source: "reply" | "manual";
+  readonly setAt: number;
+  readonly replyId: string | null;
+  readonly replyUsername: string | null;
+  readonly replyText: string | null;
+  readonly replyTime: string | null;
   readonly settingId: string;
 };
+type ReplyChange = { readonly action: "apply_reply"; readonly reply: OwnerReply } & (
+  { readonly choice: "clear" } | { readonly choice: "set"; readonly only: string | null }
+);
 type Change = { readonly action: "stop"; readonly declaration: Declaration & { readonly ordinal: number }; readonly evidence: Evidence }
   | { readonly action: "resume"; readonly stopId: string }
   | { readonly action: "set"; readonly setting: OwnerSetting }
-  | { readonly action: "clear"; readonly settingId: string };
+  | { readonly action: "clear"; readonly settingId: string }
+  | ReplyChange;
 type Audit = { readonly date: string } & (
   | { readonly action: "stop" | "resume"; readonly category: StopCategory }
   | { readonly action: "set" | "clear"; readonly category: "account_owner" }
 );
 
 const KEY = "display-stops.jsonl";
-const OWNER_COLUMNS = `username, only_scoped_id AS "only", evidence_kind AS evidenceKind,
-  evidence_reference AS evidenceReference, evidence_date AS evidenceDate, setting_id AS settingId`;
-const dateOf = () => formatDay(taiwanDay(now().getTime()));
-const evidenceOf = (row: OwnerRow): OwnerEvidence => ({ kind: row.evidenceKind, reference: row.evidenceReference, date: row.evidenceDate });
+const OWNER_COLUMNS = `username, only_scoped_id AS "only", source, set_at AS setAt, setting_id AS settingId,
+  reply_id AS replyId, reply_username AS replyUsername, reply_text AS replyText, reply_time AS replyTime`;
+const RECENT_REPLY_MS = 24 * 60 * 60 * 1000;
+const dateOf = (at = now().getTime()) => formatDay(taiwanDay(at));
 
 export class DisplayStops extends DurableObject<Env> {
   #changing: Promise<unknown> = Promise.resolve();
@@ -59,8 +70,16 @@ export class DisplayStops extends DurableObject<Env> {
     )`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_settings (
       username TEXT PRIMARY KEY NOT NULL, only_scoped_id TEXT,
-      evidence_kind TEXT NOT NULL, evidence_reference TEXT NOT NULL,
-      evidence_date TEXT NOT NULL, setting_id TEXT NOT NULL UNIQUE
+      source TEXT NOT NULL CHECK (source IN ('reply', 'manual')), set_at INTEGER NOT NULL,
+      reply_id TEXT, reply_username TEXT, reply_text TEXT, reply_time TEXT, setting_id TEXT NOT NULL UNIQUE,
+      CHECK ((reply_id IS NOT NULL AND reply_username IS NOT NULL AND reply_text IS NOT NULL AND reply_time IS NOT NULL)
+        OR (source = 'manual' AND reply_id IS NULL AND reply_username IS NULL AND reply_text IS NULL AND reply_time IS NULL))
+    )`);
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_reply_progress (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1), through INTEGER NOT NULL
+    )`);
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_replies_seen (
+      reply_id TEXT PRIMARY KEY NOT NULL, expires_at INTEGER NOT NULL
     )`);
   }
 
@@ -83,7 +102,7 @@ export class DisplayStops extends DurableObject<Env> {
     const stops = scopedIds.map((scopedId) => displayStop(this.#category(scopedId, username), setting, scopedId));
     const owner = setting === undefined ? null : {
       only: setting.only === null ? null : shortId(setting.only),
-      evidence: evidenceOf(setting),
+      date: dateOf(setting.setAt),
     };
     return { owner, stops };
   }
@@ -91,9 +110,10 @@ export class DisplayStops extends DurableObject<Env> {
   ownerSettings() {
     return this.ctx.storage.sql.exec<OwnerRow>(
       `SELECT ${OWNER_COLUMNS} FROM owner_settings ORDER BY username`,
-    ).toArray().map((setting) => ({
-      username: setting.username, only: setting.only === null ? null : shortId(setting.only),
-      evidence: evidenceOf(setting), settingId: setting.settingId,
+    ).toArray().map(({ username, only, source, setAt, settingId, replyId, replyUsername, replyText, replyTime }) => ({
+      username, only: only === null ? null : shortId(only), source, date: dateOf(setAt), settingId,
+      reply: replyId === null || replyUsername === null || replyText === null || replyTime === null
+        ? null : { id: replyId, username: replyUsername, text: replyText, time: replyTime },
     }));
   }
 
@@ -130,7 +150,11 @@ export class DisplayStops extends DurableObject<Env> {
   }
 
   change(change: Change): Promise<"changed" | "unchanged" | "not_written"> {
-    const result = this.#changing.then(() => this.#change(change));
+    return this.#serialize(() => this.#change(change));
+  }
+
+  #serialize<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#changing.then(operation);
     this.#changing = result.catch(() => {});
     return result;
   }
@@ -155,8 +179,71 @@ export class DisplayStops extends DurableObject<Env> {
     return false;
   }
 
+  #writeOwnerSetting(setting: OwnerSetting, source: OwnerRow["source"], at: number): void {
+    const { username, only, reply } = setting;
+    this.ctx.storage.sql.exec(`INSERT INTO owner_settings
+      (username, only_scoped_id, source, set_at, reply_id, reply_username, reply_text, reply_time, setting_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (username) DO UPDATE SET
+      only_scoped_id = excluded.only_scoped_id, source = excluded.source, set_at = excluded.set_at,
+      reply_id = excluded.reply_id, reply_username = excluded.reply_username, reply_text = excluded.reply_text,
+      reply_time = excluded.reply_time, setting_id = excluded.setting_id`,
+    username, only, source, at, reply?.id ?? null, reply?.username ?? null, reply?.text ?? null, reply?.time ?? null, crypto.randomUUID());
+  }
+
+  #advanceReplyProgress(at: number): void {
+    this.ctx.storage.sql.exec(`INSERT INTO owner_reply_progress (singleton, through) VALUES (1, ?)
+      ON CONFLICT (singleton) DO UPDATE SET through = max(through, excluded.through)`, at);
+  }
+
+  #pruneReplies(): void {
+    this.ctx.storage.sql.exec("DELETE FROM owner_replies_seen WHERE expires_at <= ?", Date.now());
+  }
+
+  override alarm(): Promise<void> {
+    return this.#serialize(async () => {
+      this.#pruneReplies();
+      const { next } = this.ctx.storage.sql.exec<{ next: number | null }>("SELECT min(expires_at) AS next FROM owner_replies_seen").one();
+      if (next !== null) await this.ctx.storage.setAlarm(next);
+    });
+  }
+
+  async #applyReply(change: ReplyChange): Promise<"changed" | "unchanged" | "not_written"> {
+    const { reply } = change;
+    const sql = this.ctx.storage.sql;
+    const at = Date.parse(reply.time);
+    this.#pruneReplies();
+    const through = sql.exec<{ through: number }>("SELECT through FROM owner_reply_progress WHERE singleton = 1").toArray()[0]?.through;
+    if (through !== undefined && at < through - RECENT_REPLY_MS) return "unchanged";
+    if (sql.exec("SELECT 1 FROM owner_replies_seen WHERE reply_id = ?", reply.id).toArray().length !== 0) return "unchanged";
+
+    const previous = this.#ownerSetting(reply.username);
+    if (previous?.replyId === reply.id) return "unchanged";
+    // The poller sends replies in time order. Without an active setting, a
+    // late reply, including a timestamp tied with the cursor, must not
+    // recreate a setting after a cancellation.
+    const changeSetting = previous === undefined
+      ? change.choice === "set" && (through === undefined || at > through)
+      : at >= previous.setAt;
+    const expiry = Date.now() + RECENT_REPLY_MS;
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > expiry) await this.ctx.storage.setAlarm(expiry);
+    const action = change.choice === "clear" ? "clear" : "set";
+    if (changeSetting && !(await this.#append({ date: dateOf(), action, category: "account_owner" }))) return "not_written";
+    this.ctx.storage.transactionSync(() => {
+      if (changeSetting) {
+        if (change.choice === "clear") sql.exec("DELETE FROM owner_settings WHERE username = ?", reply.username);
+        else this.#writeOwnerSetting({ username: reply.username, only: change.only, reply }, "reply", at);
+      }
+      this.#advanceReplyProgress(at);
+      sql.exec("INSERT INTO owner_replies_seen (reply_id, expires_at) VALUES (?, ?)", reply.id, expiry);
+    });
+    return changeSetting ? "changed" : "unchanged";
+  }
+
   async #change(change: Change): Promise<"changed" | "unchanged" | "not_written"> {
-    const date = dateOf();
+    if (change.action === "apply_reply") return this.#applyReply(change);
+    const at = now().getTime();
+    const date = dateOf(at);
     const sql = this.ctx.storage.sql;
     if (change.action === "resume") {
       // A form rendered for an earlier stop cannot resume a new one for the same declaration.
@@ -177,22 +264,20 @@ export class DisplayStops extends DurableObject<Env> {
       evidence.category === "police_report" ? evidence.receivingUnit : null,
       evidence.category === "police_report" ? evidence.receivedOn : null);
     } else if (change.action === "set") {
-      const { username, only, evidence } = change.setting;
+      const { username, only, reply } = change.setting;
       const previous = this.#ownerSetting(username);
-      if (previous && (evidence.date < previous.evidenceDate ||
-          (only === previous.only && evidence.date === previous.evidenceDate && evidence.kind === previous.evidenceKind &&
-            evidence.reference === previous.evidenceReference))) return "unchanged";
+      if (previous?.source === "manual" && previous.only === only && previous.replyId === (reply?.id ?? null) &&
+          previous.replyTime === (reply?.time ?? null) && previous.replyText === (reply?.text ?? null)) return "unchanged";
       if (!(await this.#append({ date, action: "set", category: "account_owner" }))) return "not_written";
-      sql.exec(`INSERT INTO owner_settings (username, only_scoped_id, evidence_kind, evidence_reference, evidence_date, setting_id)
-        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (username) DO UPDATE SET only_scoped_id = excluded.only_scoped_id,
-        evidence_kind = excluded.evidence_kind, evidence_reference = excluded.evidence_reference,
-        evidence_date = excluded.evidence_date, setting_id = excluded.setting_id`,
-      username, only, evidence.kind, evidence.reference, evidence.date, crypto.randomUUID());
+      this.#writeOwnerSetting(change.setting, "manual", reply === null ? at : Date.parse(reply.time));
     } else {
       const previous = sql.exec("SELECT 1 FROM owner_settings WHERE setting_id = ?", change.settingId).toArray()[0];
       if (previous === undefined) return "unchanged";
       if (!(await this.#append({ date, action: "clear", category: "account_owner" }))) return "not_written";
-      sql.exec("DELETE FROM owner_settings WHERE setting_id = ?", change.settingId);
+      this.ctx.storage.transactionSync(() => {
+        sql.exec("DELETE FROM owner_settings WHERE setting_id = ?", change.settingId);
+        this.#advanceReplyProgress(at);
+      });
     }
     return "changed";
   }

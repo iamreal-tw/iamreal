@@ -186,8 +186,6 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://www.threads.com/",
   "https://www.threads.com/@${account}",
   "https://www.threads.com/@${account}/embed/",
-  // A rendered link to the account owner's reply. The Worker does not request this URL.
-  "https://www.threads.com/@${username}/post/${reply[2]}",
   "https://www.threads.com;",
   "https://${site.host}/p/${short}",
   "https://${site.host}${image.path}",
