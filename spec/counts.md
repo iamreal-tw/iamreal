@@ -154,8 +154,11 @@ Keep these monthly totals:
   use browser version, operating system version and reader name. The
   monthly buckets contain no date or ID and cannot be joined to a record.
   These buckets and the permanent buckets by source domain have no
-  minimum count. Phone model aggregation is pending
-  [#958](https://github.com/iamreal-tw/iamreal/issues/958).
+  minimum count. For each day, client and dimension, track at most the
+  first 20,000 distinct values. Keep the 100 tracked values with the most
+  attempts, breaking ties in ascending byte order. Add counts for all
+  other values to `other` and attempts with no value to `none` before
+  adding the day's counts to the month.
 
 Only maintainers see these totals. There is no public page or interface
 to look them up by short ID. If a cardholder is later shown their proof
