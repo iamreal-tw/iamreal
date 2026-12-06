@@ -24,7 +24,7 @@ import { type Html, html } from "../pages/html.ts";
 import { type CardProofsSwitchState, PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
 import { type PauseReason, pauseReasonFromSetting } from "../settings.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
-import { type CardProofs, type Frame, layout, reviewAddress } from "./frame.ts";
+import { type CardProofs, type Frame, layout, NO_REVIEW_COUNTS, receivedReviewTime, reviewAddress } from "./frame.ts";
 import { type Glance, type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 import { taiwanDate, taiwanTime, taiwanTimeWithZone } from "./time.ts";
 import { type Around, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, viewAddress } from "./views.ts";
@@ -144,15 +144,15 @@ export function overviewPage(frame: Frame, o: Overview, now: Date): string {
     return html`<li>${href === null ? html`<div>${what}</div>` : html`<a${stopped ? html` class="stopped"` : html``} href="${href}"${href.startsWith("/") ? html`` : html` rel="noreferrer"`}>${what}</a>`}</li>`;
   };
   const counts = frame.reviewCounts;
-  const received = counts == null ? [] : [html`收到時間 <time datetime="${counts.receivedAt}">${taiwanTimeWithZone(counts.receivedAt)}</time>`];
+  const received = counts == null ? [] : [receivedReviewTime(counts.receivedAt)];
   return layout(
     "總覽",
     frame,
     html`<h1>總覽</h1>
 <ul class="tiles">
 ${tile("/admin/feedback?show=new", "新的回饋", frame.newFeedback === null ? "讀不到" : `${frame.newFeedback} 份`)}
-${tile(reviewAddress(frame.host, "works"), "待審的作品", counts == null ? "還沒有數字" : `${counts.works} 件`, received)}
-${tile(reviewAddress(frame.host), "待核准的註冊", counts == null ? "還沒有數字" : `${counts.registrations} 件`, received)}
+${tile(reviewAddress(frame.host, "works"), "待審的作品", counts == null ? NO_REVIEW_COUNTS : `${counts.works} 件`, received)}
+${tile(reviewAddress(frame.host), "待核准的註冊", counts == null ? NO_REVIEW_COUNTS : `${counts.registrations} 件`, received)}
 ${tile("/admin/card-proofs", "收過卡", { taken: "照常", stopped: "停止", unknown: "讀不到" }[frame.cardProofs], whyStopped(o.switches), frame.cardProofs === "stopped")}
 </ul>
 <h2>新的和待處理的回饋</h2>

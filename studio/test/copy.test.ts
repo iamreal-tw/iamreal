@@ -202,12 +202,12 @@ test("the privacy statement the sign-up page links to is the site's of this stud
   assert.ok(signupPage({ ...SETTING, site: "test.iamreal.tw" }).includes('<a href="https://test.iamreal.tw/privacy#designers">'));
 });
 
-/** The review pages' section of the copy file: block 0 is their bar, then each page's. */
+/** The review pages' copy: block 0 is the local navigation, then each page's. */
 const REVIEW = "審核頁";
-/** What every review page starts with: the first line of the bar, the studio's domain, then the bar's two links. */
+/** The sidebar and local navigation that every review page starts with. */
 const reviewBar = (): string => {
-  const [first, ...links] = block(COPY, REVIEW, 0);
-  return first! + SETTING.host + links.join("");
+  const [title, ...sections] = block("admin.md", "側欄和總覽的審核件數").slice(0, 7);
+  return title! + SETTING.host + sections.join("") + block(COPY, REVIEW, 0).join("");
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
@@ -247,11 +247,15 @@ test("what the review pages say was not changed is the copy file's list, each li
   }
 });
 
-test("no review page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing of another site", () => {
+test("no review page has a script, an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", () => {
   const accounts = { pending: [LISTED], approved: [LISTED], disabled: 2 };
   for (const page of [signupsPage(SETTING.host, accounts, SIGNED_UP), designersPage(SETTING.host, accounts), reviewProblemPage(SETTING.host, "not_pending", "/admin/"), reviewWorksPage(SETTING.host, [IN_REVIEW]), reviewWorkPage(SETTING.host, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
     assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
-    assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
-    assert.deepEqual([...page.matchAll(/(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
+    assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/admin/admin.css">']);
+    assert.deepEqual([...page.matchAll(/(?:src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
+    assert.deepEqual(
+      [...page.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")),
+      ["/admin/", "/admin/feedback", "/admin/faces", "/admin/face-settings", "/admin/card-proofs"].map((path) => `https://admin.iamreal.tw${path}`),
+    );
   }
 });

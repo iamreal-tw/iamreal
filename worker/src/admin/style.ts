@@ -115,8 +115,8 @@ p { margin: 0 0 6px; }
   font-weight: var(--weight-heading);
   white-space: nowrap;
 }
-.side li > a:has(.review-received) { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 4px; }
-.review-received { grid-column: 1 / -1; color: var(--mute); font-size: var(--tool-size-small); }
+.side li > a:has(> time) { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 4px; }
+.side li > a > time { grid-column: 1 / -1; color: var(--mute); font-size: var(--tool-size-small); }
 .badge.unknown { background: var(--line); color: var(--ink); }
 /* Read out, not drawn. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

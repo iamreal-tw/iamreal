@@ -50,6 +50,12 @@ export function reviewAddress(host: string, reviewDestination: "" | "works" = ""
   return reviewStudioHost === undefined ? null : `https://${reviewStudioHost}/admin/${reviewDestination}`;
 }
 
+export const NO_REVIEW_COUNTS = "還沒有數字";
+
+export function receivedReviewTime(receivedAt: string): Html {
+  return html`<time datetime="${receivedAt}">收到時間 ${taiwanTimeWithZone(receivedAt)}</time>`;
+}
+
 /** The sidebar: its items in #931's order, each with the number or the state it has. */
 function sidebar(frame: Frame): Html {
   const item = (section: Section, href: string, name: string, says: Html = html``): Html => html`<li><a href="${href}"${href.startsWith("/") ? html`` : html` rel="noreferrer"`}${section === frame.section ? html` aria-current="true"` : html``}>${name}${says}</a></li>`;
@@ -64,9 +70,9 @@ function sidebar(frame: Frame): Html {
   const review = reviewing ? "/admin/" : reviewAddress(frame.host);
   const counts = frame.reviewCounts;
   const reviewBadge = reviewing ? html`` : counts == null
-    ? html` <span class="badge unknown">還沒有數字</span>`
+    ? html` <span class="badge unknown">${NO_REVIEW_COUNTS}</span>`
     : html` <span class="badge">${String(BigInt(counts.registrations) + BigInt(counts.works))}</span>
-<time class="review-received" datetime="${counts.receivedAt}">收到時間 ${taiwanTimeWithZone(counts.receivedAt)}</time>`;
+${receivedReviewTime(counts.receivedAt)}`;
   const newFeedback = frame.newFeedback === null ? unknown : frame.newFeedback === 0 ? html`` : html` <span class="badge">${frame.newFeedback}<span class="unseen"> 份新的</span></span>`;
   const cardProofs = frame.cardProofs === "taken" ? html`` : frame.cardProofs === "unknown" ? unknown : html` <span class="badge">停止中</span>`;
   return html`<nav class="side" aria-label="管理後台">

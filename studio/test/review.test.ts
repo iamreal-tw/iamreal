@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "../../worker/test/access.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
+import { copySection } from "../../worker/test/copy.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 import { workInReview } from "./work-forms.ts";
@@ -627,7 +628,8 @@ test("review counts follow registration, submission and decisions even when repo
   await submit(token);
   assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 1 }]);
   const detail = await (await ask(`/admin/works/${work}`)).text();
-  assert.match(detail, />通過並上架<\/button>/);
+  const approveButton = /^\[ (通過[^\n]+) \]$/m.exec(copySection("studio.md", "審核頁"))![1];
+  assert.ok(detail.includes(`>${approveButton}</button>`));
   assert.doesNotMatch(detail, /島民證明提供/);
   assert.equal((await ask(`/admin/works/${work}/approve`, { method: "POST", body: BODIES["POST /admin/works/:work/approve"] })).status, 303);
   assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 0 }]);

@@ -22,6 +22,8 @@ import { START } from "./records.ts";
 const ADMIN_ORIGIN = `https://${ADMIN.host}`;
 const SITE = "https://test.iamreal.tw";
 const APP = "https://test-app.iamreal.tw";
+const [, OVERVIEW, FEEDBACK, REVIEW, FACES, ARRANGE, CARD_PROOFS, NEW_FEEDBACK, PENDING_WORKS, PENDING_SIGNUPS, NO_COUNTS, RECEIVED, TIME_ZONE] =
+  block("admin.md", "側欄和總覽的審核件數");
 
 /** The CSP of every answer of the admin: no script, nothing of another site, no inline style. */
 const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -236,12 +238,12 @@ describe("the frame every page is in", () => {
   test("six items in the spec's order, each to its page; 審核 links to the same environment, including when no counts arrived", async () => {
     const items = sidebar(await (await ask("/admin/")).text());
     assert.deepEqual(items.map((i) => [i.words, i.href]), [
-      ["總覽", "/admin/"],
-      ["回饋", "/admin/feedback"],
-      ["審核 還沒有數字", STUDIO],
-      ["卡面", "/admin/faces"],
-      ["分類和排列", "/admin/face-settings"],
-      ["過卡", "/admin/card-proofs"],
+      [OVERVIEW, "/admin/"],
+      [FEEDBACK, "/admin/feedback"],
+      [`${REVIEW} ${NO_COUNTS}`, STUDIO],
+      [FACES, "/admin/faces"],
+      [ARRANGE, "/admin/face-settings"],
+      [CARD_PROOFS, "/admin/card-proofs"],
     ]);
   });
 
@@ -323,7 +325,7 @@ describe("the overview", () => {
     await sendFeedback("one");
     await sendFeedback("two");
     const body = await overview();
-    assert.deepEqual(boxes(body), ["新的回饋 2 份", "待審的作品 還沒有數字", "待核准的註冊 還沒有數字", "收過卡 照常"]);
+    assert.deepEqual(boxes(body), [`${NEW_FEEDBACK} 2 份`, `${PENDING_WORKS} ${NO_COUNTS}`, `${PENDING_SIGNUPS} ${NO_COUNTS}`, "收過卡 照常"]);
     const links = [...body.slice(body.indexOf('<ul class="tiles">'), body.indexOf("</ul>", body.indexOf('<ul class="tiles">'))).matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
     assert.deepEqual(links, ["/admin/feedback?show=new", "https://test-studio.iamreal.tw/admin/works", "https://test-studio.iamreal.tw/admin/", "/admin/card-proofs"]);
   });
@@ -343,10 +345,11 @@ describe("the overview", () => {
       assert.equal(await send(counts), false);
     }
     const body = await overview();
-    assert.deepEqual(boxes(body).slice(1, 3), ["待審的作品 4 件 收到時間 2026-12-06 11:14 台灣時間", "待核准的註冊 2 件 收到時間 2026-12-06 11:14 台灣時間"]);
+    const received = `${RECEIVED} 2026-12-06 11:14 ${TIME_ZONE}`;
+    assert.deepEqual(boxes(body).slice(1, 3), [`${PENDING_WORKS} 4 件 ${received}`, `${PENDING_SIGNUPS} 2 件 ${received}`]);
     const feedback = await (await ask("/admin/feedback")).text();
     assert.match(feedback, /審核 <span class="badge">6</);
-    assert.ok(feedback.includes("收到時間 2026-12-06 11:14 台灣時間"));
+    assert.ok(feedback.includes(received));
     assert.equal((await ask("/admin/review-counts", { method: "POST", body: "registrations=0&works=0" })).status, 404);
   });
 
