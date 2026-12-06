@@ -61,7 +61,7 @@
 // The apps do not import worker/ (CLAUDE.md); what they share with this
 // file is backend.json and HTTP.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createPrivateKey } from "node:crypto";
+import { createHash, createPrivateKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
@@ -218,7 +218,7 @@ try {
   worker.moica.serve("G2", crls.G2);
   worker.moica.serve("G3", crls.G3);
   const round = await worker.runSchedule();
-  check(round.outcome === "ok", `the Worker's schedule mirrored the two CRLs (${round.outcome})`);
+  if (round.outcome !== "ok") throw new Error(`the Worker's schedule could not mirror the CRLs (${round.outcome})`);
   const face = (code: string, name: string, ink: string) => ({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: true, licence: "repository", designer: "official", series: null });
   check((await worker.faces.setCategory("first", "第一類", 1, [])) === "done", "the category first");
   check((await worker.faces.setCategory("second", "第二類", 2, [])) === "done", "the category second");
@@ -228,6 +228,22 @@ try {
   check((await worker.faces.list(face("test-light", "測試卡面乙", "dark"), ["second"], await lightPicture())).listed, "the face test-light listed");
   await worker.setClock(start);
   check((await worker.faces.setRow(["test-dark", "test-light"])) === "done", "the row under 你的島民證明");
+
+  // The schedule can finish before the client ever asks the mirror. Verify the files through the
+  // same HTTP server the app uses, so a setup failure stops here instead of looking like a failed tap.
+  const mirrorFile = async (name: string): Promise<Buffer> => {
+    const response = await fetch(`${front.origin}/crl/${name}`, { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new Error(`the local CRL mirror returned HTTP ${response.status} for ${name}`);
+    return Buffer.from(await response.arrayBuffer());
+  };
+  const index: { sha256: string }[] = (await mirrorFile("index.jsonl")).toString("utf8").trim().split("\n").map((line) => JSON.parse(line));
+  for (const [issuer, crl] of Object.entries(crls)) {
+    const sha = createHash("sha256").update(crl).digest("hex");
+    if (!index.some((line) => line.sha256 === sha) || !(await mirrorFile(`${sha}.crl`)).equals(Buffer.from(crl))) {
+      throw new Error(`the local CRL mirror does not serve the expected ${issuer} file`);
+    }
+  }
+  console.log("the local CRL index and both CRL files are ready");
 
   // 4. What the tests read ---------------------------------------------------------
   writeFileSync(
