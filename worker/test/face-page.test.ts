@@ -67,7 +67,6 @@ test("Android and iPhone visitors get both store links and the name to look for;
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("vary"), "User-Agent");
     assert.equal(response.headers.get("Cache-Control"), "no-store");
-    assert.match(response.headers.get("cache-control") ?? "", /\bprivate\b/);
     const page = await response.text();
     assert.ok(page.includes(`href="${GOOGLE_PLAY}" data-count="download_app_android">${googlePlay}</a>`));
     assert.ok(page.includes(`href="${APP_STORE}" data-count="download_app_ios">${appStore}</a>`));
@@ -79,7 +78,9 @@ test("Android and iPhone visitors get both store links and the name to look for;
     "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)",
     "Mozilla/5.0 (iPod touch; CPU iPhone OS 15_7 like Mac OS X)",
   ]) {
-    const page = await (await worker.fetch(`/faces/${FACE}`, { headers: { "User-Agent": ua } })).text();
+    const response = await worker.fetch(`/faces/${FACE}`, { headers: { "User-Agent": ua } });
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    const page = await response.text();
     assert.ok(page.includes(webEntry));
     assert.ok(!page.includes(GOOGLE_PLAY) && !page.includes(APP_STORE));
   }

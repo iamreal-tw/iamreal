@@ -282,7 +282,7 @@ try {
   await visitor.send("Page.enable");
   await visitor.send("Runtime.enable");
   const res = await fetch(`${ORIGIN}/p/${short}`);
-  check(res.status === 200 && res.headers.get("cache-control") === "public, max-age=60", `GET /p/${short}: ${res.status}, cached for at most 60 seconds`);
+  check(res.status === 200 && res.headers.get("cache-control") === "public, max-age=60, must-revalidate", `GET /p/${short}: ${res.status}, cached for at most 60 seconds`);
   await visitor.goto(`${ORIGIN}/p/${short}`);
   await shot(visitor, "card-desktop.png", 1100);
   await shot(visitor, "card-phone.png", 390);
