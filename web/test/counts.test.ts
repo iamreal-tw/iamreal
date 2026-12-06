@@ -300,7 +300,7 @@ describe("the card proof device ID's 31 days", () => {
 
 describe("the visitors' visit, as the card proof page opens (ADR-0039)", () => {
   test("the visit ID is taken away, and never read", () => {
-    const kept = new Map([[VISIT_ID_KEY, "00112233445566778899aabbccddeeff"], ["other", "x"]]);
+    const kept = new Map([[VISIT_ID_KEY, "00112233445566778899aabbccddeeff.1793491200000"], ["other", "x"]]);
     const storage = {
       getItem: (): never => assert.fail("the card proof page reads no visit ID"),
       removeItem: (key: string): void => void kept.delete(key),
