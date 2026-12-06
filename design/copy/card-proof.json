@@ -329,6 +329,7 @@
   "app_pin": {
     "need_pin": "請輸入 PIN 碼。",
     "nfc_off": "手機的 NFC 關著。請先打開 NFC，再輸入 PIN 碼。",
+    "edit_rejected": "這次輸入在 PIN 欄位原有的圓點後加了空白，欄位沒有更新。請清除欄位，再用鍵盤輸入 PIN 碼。",
     "pin_format": "卡片的 PIN 碼是 6 到 10 個半形的英數字或符號。這個 PIN 碼沒有送給卡片，請再輸入一次。"
   },
   "app_accounts": {

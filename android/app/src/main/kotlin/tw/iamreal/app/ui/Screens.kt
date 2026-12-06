@@ -47,8 +47,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.SpanStyle
@@ -415,7 +417,12 @@ private fun Pin(m: Model, outside: Outside) {
         Subhead(c.say("app_sign.pin_label"))
         PinInput(m.pin, open = { m.step == Step.PIN && !m.pinBusy && m.pinEnded == null && !m.pinKept && !m.nfcOff }, tag = "pin", modifier = Modifier.fillMaxWidth())
     }
-    if (m.nfcOff) Problem(c.say("app_pin.nfc_off")) else m.pinNote?.let { Problem(it) }
+    if (m.nfcOff) {
+        Problem(c.say("app_pin.nfc_off"))
+    } else m.pinNote?.let { note ->
+        val announcement = if (m.pin.rejectedEdit) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
+        Problem(note, announcement)
+    }
     m.pinStop?.let { StopNotes(m, it) }
     Small(c.say("app_sign.stays"))
     view.agree?.let { Agree(m, it, outside) }

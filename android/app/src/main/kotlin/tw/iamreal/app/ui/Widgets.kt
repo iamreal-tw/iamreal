@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -65,18 +68,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -557,21 +555,29 @@ internal fun AccountField(value: String, prefix: String, enabled: Boolean, tag: 
 /**
  * The PIN's field. What it holds is a row of marks, drawn as dots: each character typed
  * goes into [pin], which the app overwrites, and never into the field's
- * text. Typing adds at the end and deleting takes from the end. [open] is
- * asked at each change too: a key can come after the field was shut, and
- * before it is drawn so.
+ * text. [open] is asked at each change too: a key can come after the field
+ * was shut, and before it is drawn so.
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 internal fun PinInput(pin: PinField, open: () -> Boolean, tag: String, modifier: Modifier = Modifier) = Field(open(), modifier.heightIn(min = Type.buttonHeight)) {
+    val latestOpen by rememberUpdatedState(open)
+    val input = remember(pin) { pin.input { latestOpen() } }
     BasicTextField(
-        TextFieldValue(PinField.MARK.toString().repeat(pin.length), TextRange(pin.length)),
-        { typed -> if (open()) pin.edit(typed.text) },
-        Modifier.weight(1f).testTag(tag),
+        state = pin.editor,
+        modifier = Modifier.weight(1f).testTag(tag).onPreviewKeyEvent {
+            // Undoing a change to the marks cannot undo the corresponding edit to the PIN.
+            pin.editor.undoState.clearHistory()
+            false
+        },
         enabled = open(),
-        singleLine = true,
+        inputTransformation = input,
+        lineLimits = TextFieldLineLimits.SingleLine,
         textStyle = TextStyle(color = Colours.ink, fontSize = 22.sp, fontFamily = Type.mono, letterSpacing = 0.3.em),
         cursorBrush = SolidColor(Colours.ink),
-        visualTransformation = { TransformedText(AnnotatedString(PinField.DOT.toString().repeat(it.length)), OffsetMapping.Identity) },
+        outputTransformation = {
+            for (index in 0 until length) replace(index, index + 1, PinField.DOT.toString())
+        },
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
     )
 }
