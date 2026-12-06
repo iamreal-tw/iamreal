@@ -61,11 +61,17 @@ name: checks-ios
 
 on:
   pull_request:
+    # Keep the proof page, routes, API, and harness. The exclusions cover
+    # visitor-only rendering, admin presentation and Worker-only tests.
     paths:
       - ios/**
       - device-core/**
       - spec/vectors/**
-      - design/copy/**
+      - design/copy/app.json
+      - design/copy/app.md
+      - design/copy/card-proof.json
+      - design/copy/card-proof.md
+      - design/copy/card-proof/**
       - design/fonts/**
       - design/motion/**
       - design/tokens.json
@@ -78,6 +84,34 @@ on:
       - web/test/fixtures/**
       - web/package.json
       - worker/**
+      - '!worker/README.md'
+      - '!worker/docs/**'
+      - '!worker/src/pages/account.ts'
+      - '!worker/src/pages/check.ts'
+      - '!worker/src/pages/developers.ts'
+      - '!worker/src/pages/faq.ts'
+      - '!worker/src/pages/feedback.ts'
+      - '!worker/src/pages/hang.ts'
+      - '!worker/src/pages/home.ts'
+      - '!worker/src/pages/how.ts'
+      - '!worker/src/pages/prepare.ts'
+      - '!worker/src/pages/privacy.ts'
+      - '!worker/src/pages/privacy/**'
+      - '!worker/src/pages/proof-log-page.ts'
+      - '!worker/src/pages/terms.ts'
+      - '!worker/src/pages/verify.ts'
+      - '!worker/src/pages/why.ts'
+      - '!worker/src/admin/arrange-page.ts'
+      - '!worker/src/admin/faces-page.ts'
+      - '!worker/src/admin/frame.ts'
+      - '!worker/src/admin/pages.ts'
+      - '!worker/src/admin/style.ts'
+      - '!worker/src/admin/views.ts'
+      - '!worker/test/**'
+      - worker/test/build.ts
+      - worker/test/crls.ts
+      - worker/test/face-pictures.ts
+      - worker/test/harness.ts
       - protocol/**
       - studio/package.json
       - circuits/package.json

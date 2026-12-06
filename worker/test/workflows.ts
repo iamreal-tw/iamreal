@@ -289,7 +289,7 @@ export const BROWSER_PATHS: readonly string[] = [
 ];
 
 /**
- * The paths whose change runs the iOS check (checks-ios.yml), exactly: the
+ * The paths whose change runs the iOS check on main (checks-ios.yml): the
  * app, the core it links, what the app carries (the circuits, the
  * verification keys) and what its tests read (the vectors, the copy, the
  * hashes of the page's CRS), the local Worker, the fake card and the Go
@@ -298,7 +298,7 @@ export const BROWSER_PATHS: readonly string[] = [
  * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
  * ios/check-app.sh name is under one of them.
  */
-export const IOS_PATHS: readonly string[] = [
+export const IOS_PUSH_PATHS: readonly string[] = [
   "ios/**",
   "device-core/**",
   "spec/vectors/**",
@@ -330,6 +330,52 @@ export const IOS_PATHS: readonly string[] = [
   ".github/workflows/cache.yml",
   ".github/workflows/checks-ios.yml",
 ];
+/** On pull requests, limit copy to what the app carries or its tests read.
+ * Keep new Worker paths included by default. The exceptions cover known
+ * presentation modules and tests outside the fake backend's harness.
+ */
+export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
+  if (path === "design/copy/**") return [
+    "design/copy/app.json",
+    "design/copy/app.md",
+    "design/copy/card-proof.json",
+    "design/copy/card-proof.md",
+    "design/copy/card-proof/**",
+  ];
+  if (path === "worker/**") return [
+    path,
+    "!worker/README.md",
+    "!worker/docs/**",
+    "!worker/src/pages/account.ts",
+    "!worker/src/pages/check.ts",
+    "!worker/src/pages/developers.ts",
+    "!worker/src/pages/faq.ts",
+    "!worker/src/pages/feedback.ts",
+    "!worker/src/pages/hang.ts",
+    "!worker/src/pages/home.ts",
+    "!worker/src/pages/how.ts",
+    "!worker/src/pages/prepare.ts",
+    "!worker/src/pages/privacy.ts",
+    "!worker/src/pages/privacy/**",
+    "!worker/src/pages/proof-log-page.ts",
+    "!worker/src/pages/terms.ts",
+    "!worker/src/pages/verify.ts",
+    "!worker/src/pages/why.ts",
+    "!worker/src/admin/arrange-page.ts",
+    "!worker/src/admin/faces-page.ts",
+    "!worker/src/admin/frame.ts",
+    "!worker/src/admin/pages.ts",
+    "!worker/src/admin/style.ts",
+    "!worker/src/admin/views.ts",
+    "!worker/test/**",
+    "worker/test/build.ts",
+    "worker/test/crls.ts",
+    "worker/test/face-pictures.ts",
+    "worker/test/harness.ts",
+  ];
+  return [path];
+});
+
 /**
  * The paths whose change runs the circuits' check (checks-circuits.yml),
  * exactly (#247): the circuits' source, scripts and tests (circuits/, its
@@ -1325,8 +1371,19 @@ export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */
 export const CHECK_PATHS: CheckLists = { go: GO_PATHS, typescript: TYPESCRIPT_PATHS, "device-core": DEVICE_CORE_PATHS, android: ANDROID_PATHS };
 
-/** Whether `path`, from the repository's root, matches one of `patterns`, each of the two forms above. */
-export const matchesPaths = (patterns: readonly string[], path: string): boolean => patterns.some((p) => (p.endsWith("/**") ? path.startsWith(p.slice(0, -2)) : path === p));
+/** Whether repository-relative `path` is included by the ordered path filter. */
+export function matchesPaths(patterns: readonly string[], path: string): boolean {
+  // GitHub's paths filter uses the last matching pattern. The shell-based
+  // required checks use positive patterns only (see pathsProblems).
+  let included = false;
+  for (const pattern of patterns) {
+    const exclude = pattern.startsWith("!");
+    const p = exclude ? pattern.slice(1) : pattern;
+    const matches = p.endsWith("/**") ? path.startsWith(p.slice(0, -2)) : path === p;
+    if (matches) included = !exclude;
+  }
+  return included;
+}
 
 /**
  * The problems in the lists themselves: a pattern of another form, a list
@@ -1495,8 +1552,11 @@ const COMMENT_JOBS: Readonly<Record<string, Screens>> = { "checks-browser.yml": 
 /** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`), by file. */
 const ON_PATHS: Readonly<Record<string, readonly string[]>> = { [ANDROID_FLOW_WORKFLOW]: ANDROID_FLOW_PATHS, "checks-browser.yml": BROWSER_PATHS, "checks-circuits.yml": CIRCUITS_PATHS, "checks-ios.yml": IOS_PATHS };
 
-/** Of those, the workflows that run on a push by the same paths (the ones that keep screens). In the others a push has no paths: android-flow.yml runs on every commit of main. */
-const PUSH_BY_PATHS: readonly string[] = ["checks-browser.yml", "checks-ios.yml"];
+/** Push filters for the workflows that keep screenshots. Android flow runs on every push to main. */
+const PUSH_BY_PATHS: Readonly<Record<string, readonly string[]>> = {
+  "checks-browser.yml": BROWSER_PATHS,
+  "checks-ios.yml": IOS_PUSH_PATHS,
+};
 
 /** The lists a workflow's changes job hands to changed-paths.sh, other than checks.yml's (CHECK_PATHS), by file. */
 const CHANGES_LISTS: Readonly<Record<string, CheckLists>> = { "checks-ios.yml": { [IOS_REVERSE_TESTS]: IOS_REVERSE_TESTS_PATHS } };
@@ -1688,7 +1748,11 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   if (paths !== undefined) {
     const { pull_request: pr, push } = isMap(doc.on) ? doc.on : ({} as YamlMap);
     if (!isMap(pr) || !same(pr.paths, paths)) p("the paths of pull_request are not the list in test/workflows.ts");
-    if (isMap(push) && push.paths !== undefined && !(PUSH_BY_PATHS.includes(f) && same(push.paths, paths))) p(PUSH_BY_PATHS.includes(f) ? "the paths of push are not the list in test/workflows.ts" : "paths on push, so that a commit of main has no run");
+    const pushPaths = PUSH_BY_PATHS[f];
+    if (pushPaths !== undefined && !same(push, { branches: ["main"], paths: pushPaths })) {
+      p("the push trigger is not main with the paths in test/workflows.ts");
+    }
+    if (pushPaths === undefined && isMap(push) && push.paths !== undefined) p("paths on push, so that a commit of main has no run");
   }
   const lists = f === CHECKS_WORKFLOW ? checkPaths : CHANGES_LISTS[f];
   if (lists !== undefined) {
