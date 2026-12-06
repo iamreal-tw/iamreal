@@ -111,7 +111,7 @@ function beside(path: string): { ink?: Ink; shade?: boolean } {
 }
 
 /** A candidate's picture as a face: it is not of the list, so it has no name there and no credit. */
-const faceWith = (sha256: string, ink: Ink, shade: boolean): PictureFace => ({ name: "candidate", ink, sha256, shade: shade ? "standard" : "none", listed: { name: "", credit: "", creditUrl: "" } });
+const faceWith = (sha256: string, ink: Ink, shade: boolean): PictureFace => ({ name: "candidate", ink, sha256, shade: shade ? "standard" : "none", listed: { name: "", credit: "", designer: "official" } });
 
 /** Reads one picture as a candidate; throws what `readPng` throws for a file that is not a PNG it reads. */
 export async function candidateOf(dir: string, file: string): Promise<Candidate> {

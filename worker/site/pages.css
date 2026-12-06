@@ -5738,3 +5738,42 @@ body.feedback .done {
     font-size: var(--size-h3-phone);
   }
 }
+
+/* The designer's portfolio (designer-page.md). */
+.designer-works {
+  display: grid;
+  gap: 36px;
+  margin-top: clamp(28px, 6vw, 56px);
+}
+
+.designer-works header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 20px;
+}
+
+.designer-works h1,
+.designer-works h2 {
+  font-family: var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.designer-works h1 {
+  font-size: clamp(var(--size-heading-phone), 5vw, var(--size-heading));
+  line-height: var(--leading-h2);
+}
+
+.designer-works h2 {
+  margin-bottom: 16px;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+
+.designer-works .face-related ul {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+}
+
+.designer-works .face-related li {
+  max-width: 300px;
+}

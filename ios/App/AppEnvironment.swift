@@ -10,6 +10,8 @@ enum AppEnvironment {
     #if IAMREAL_ENV_TEST
     /// The test site (ADR-0028).
     static let site = URL(string: "https://test.iamreal.tw")!
+    /// The Universal Link host named by the store builds' entitlement.
+    static let appLinkHost = "test-app.iamreal.tw"
     /// Where the test site's public files are.
     static let publicFiles = URL(string: "https://test-data.iamreal.tw")!
     /// The test log: the card signs `iamreal-test:public:0`.

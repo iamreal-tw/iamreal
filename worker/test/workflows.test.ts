@@ -239,7 +239,8 @@ const CHANGES: Record<string, Change[]> = {
   "94 an action not in the list in checks-browser.yml": [replace(B, "      - name: Chrome\n", `      - uses: actions/github-script@${SHA} # v9.0.0\n      - name: Chrome\n`)],
   "97 a fourth workflow": [addFile("checks-other.yml", "name: other\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n")],
   "99 a job of checks.yml other than device-core without the check of bb": [replace(C, "\n  device-core:\n", "\n  device-core-2:\n")],
-  "105 the iOS check on every pull request": [replace(I, `    paths:\n${IOS_PATHS.map((path) => `      - ${path}\n`).join("")}`, "")],
+  "105 paths-ignore in checks-ios.yml": [replace(I, "    paths:\n      - ios/**", "    paths-ignore:\n      - ios/**")],
+  "1034 the narrower iOS filter also on main": [replace(I, "      - design/copy/**\n", "      - design/copy/app.json\n")],
   "106 a path less in checks-ios.yml": [replace(I, "      - device-core/**\n", "")],
   "107 checks-ios.yml on pull_request_target": [replace(I, "  pull_request:\n", "  pull_request_target:\n")],
   "111 a secret in the env of checks-ios.yml": [replace(I, "env:\n", "env:\n  T: ${{ secrets.X }}\n")],
@@ -1553,6 +1554,54 @@ test(
   },
 );
 
+test("unrelated site and studio changes skip iOS on PRs, and app dependencies still trigger it (#1034)", () => {
+  const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
+  const pr = on.pull_request!.paths;
+  const push = on.push!.paths;
+  const siteOnly = [
+    "design/copy/privacy/01-opening.md",
+    "design/copy/faq.md",
+    "design/copy/studio.md",
+    "worker/src/pages/privacy/01-opening.ts",
+    "worker/src/pages/terms.ts",
+    "worker/src/admin/style.ts",
+    "worker/src/admin/pages.ts",
+    "worker/test/pages.test.ts",
+  ];
+  const appDependencies = [
+    "design/copy/app.json",
+    "design/copy/app.md",
+    "design/copy/card-proof.json",
+    "design/copy/card-proof.md",
+    "design/copy/card-proof/6-hang.md",
+    "worker/src/pages/faq.ts", // The home module resolves FAQ IDs when the Worker starts.
+    "worker/src/pages/home.ts",
+    "worker/src/pages/proof.ts",
+    "worker/src/pages/face-credit.ts",
+    "worker/src/pages/card-image.ts",
+    "worker/src/pages/proof-card.ts",
+    "worker/src/admin/feedback-store.ts",
+    "worker/test/build.ts",
+    "worker/test/crls.ts",
+    "worker/test/face-pictures.ts",
+    "worker/test/harness.ts",
+    "worker/test-build/index.ts",
+    "worker/site/_headers",
+    "worker/wrangler.jsonc",
+    "web/test/app-backend.ts",
+    "studio/package.json",
+  ];
+  for (const path of siteOnly) {
+    assert.equal(matchesPaths(pr, path), false, path);
+    assert.equal(matchesPaths(push, path), true, path);
+  }
+  assert.equal(matchesPaths(pr, "studio/src/index.ts"), false);
+  for (const path of appDependencies) {
+    assert.equal(matchesPaths(pr, path), true, path);
+    assert.equal(matchesPaths(push, path), true, path);
+  }
+});
+
 test("the paths of checks-ios.yml hold every file of the repository the iOS tests and check-app.sh read", () => {
   // Found by reading their source: `Repository.data("…")`, `.text("…")` and `.vectors("…")` in
   // ios/Tests/, and the paths check-app.sh compares the app's files with (`<name> <path>` lines
@@ -1567,11 +1616,39 @@ test("the paths of checks-ios.yml hold every file of the repository the iOS test
     for (const m of text.matchAll(/(?:Repository\.)?vectors\("([^"\\]+)"\)/g)) read.add(`spec/vectors/${m[1]!}`);
     for (const m of text.matchAll(/: "((?:web|verifier|spec|design|device-core)\/[^"]+)"/g)) read.add(m[1]!);
   }
+  const copyIndex = readFileSync(join(REPO, "design/copy/card-proof.md"), "utf8");
+  for (const m of copyIndex.matchAll(/\]\((card-proof\/[a-z0-9-]+\.md)\)/g)) read.add(`design/copy/${m[1]!}`);
+  const project = readFileSync(join(REPO, "ios/IamrealApp.xcodeproj/project.pbxproj"), "utf8");
+  for (const m of project.matchAll(/path = "?\.\.\/(design\/[^";]+)"?;/g)) read.add(m[1]!);
   const check = readFileSync(join(REPO, "ios", "check-app.sh"), "utf8");
   for (const m of check.matchAll(/^\S+ ((?:web|verifier|design)\/\S+)$/gm)) read.add(m[1]!);
   for (const m of check.matchAll(/\$repo\/([A-Za-z0-9_.\/-]+)/g)) read.add(m[1]!);
   assert.ok(read.has("spec/vectors/scope.json") && read.has("web/circuits/card_proof_rs2048.json") && read.has("design/copy/app.md") && read.has("design/fonts/GenRyuMin2TW-B.otf"), `the check read the sources: ${[...read].join(", ")}`);
   assert.deepEqual([...read].filter((p) => !matchesPaths(IOS_PATHS, p)), []);
+});
+
+test("the iOS PR filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
+  const queue = ["web/test/app-backend.ts", "ios/test-proof-randomness.mjs"];
+  const seen = new Set<string>();
+  while (queue.length > 0) {
+    const path = queue.pop()!;
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const absolute = join(REPO, path);
+    // These modules run in Node before the Worker starts. The Worker itself
+    // also bundles the visitor and admin routes, whose isolated responses
+    // aren't exercised by the iOS tests.
+    const source = readFileSync(absolute, "utf8").replace(/^import type\b[^;]+;/gm, "");
+    for (const specifier of namesIn(source).specifiers) {
+      if (!specifier.startsWith(".")) continue;
+      const imported = resolve(dirname(absolute), specifier);
+      if (existsSync(imported) && statSync(imported).isFile()) queue.push(relative(REPO, imported));
+    }
+  }
+  assert.deepEqual([...seen].filter((path) => !matchesPaths(IOS_PATHS, path)).sort(), []);
+  for (const path of ["worker/test/harness.ts", "worker/scripts/deploy.ts", "web/test/fixtures/native-proof-randomness.mjs"]) {
+    assert.ok(seen.has(path), `the import scan reached ${path}`);
+  }
 });
 
 /**
