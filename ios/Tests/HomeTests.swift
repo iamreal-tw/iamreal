@@ -95,6 +95,80 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(pages.asked, [])
     }
 
+    func testStoppedDisplayKeepsTheProofAndCanBeRetried() async {
+        var card = Self.card("alice", 128)
+        card["display_stop"] = "account_owner"
+        let pages = Pages(.success(Pages.cards([card])))
+        let store = MemoryKeptProofStore(Self.alice)
+        let kept = KeptProofs(store: store, backend: pages)
+        let stopped = await kept.refresh()
+        XCTAssertEqual(stopped, .kept)
+        XCTAssertEqual(kept.display, .accountOwner)
+        XCTAssertEqual(store.proof?.account, "alice")
+        XCTAssertNil(KeptProofs(store: store, backend: pages).display)
+
+        pages.page = .success(Data("{}".utf8))
+        let unavailable = await kept.refresh()
+        XCTAssertEqual(unavailable, .failed)
+        XCTAssertEqual(kept.display, .unavailable)
+        XCTAssertEqual(store.proof?.account, "alice")
+
+        pages.page = .success(Pages.cards([Self.card("alice", 128)]))
+        let restored = await kept.refresh()
+        XCTAssertEqual(restored, .kept)
+        XCTAssertNil(kept.display)
+    }
+
+    func testTheStoppedProofIsStillShownWithoutSharingActions() async throws {
+        var stopped = state()
+        stopped.display = .accountOwner
+        var proof = Self.alice
+        proof.cardImage = try Repository.data("design/screens/proof-og-image.png")
+        let screen = screens.home(proof, stopped)
+        XCTAssertTrue(screen.texts.contains(copy("display_stop.owner_hidden")))
+        XCTAssertTrue(screen.texts.contains(copy("display_stop.replacement_card")))
+        XCTAssertNil(screen.top)
+        XCTAssertNil(screen.beside)
+        XCTAssertEqual(screen.buttons.last?.action, .start(.update))
+        guard case .kept(let kept) = screen.home else { return XCTFail("the proof is still shown") }
+        XCTAssertFalse(kept.rows.contains { $0.button.action == .hangKept })
+        if #available(iOS 16.4, *) {
+            let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }, unscrolled: true)
+            let image = await ScreensTests.draw(view, height: nil)
+            try ScreensTests.save(try XCTUnwrap(image), as: "app-owner-display-stopped-phone")
+        }
+    }
+
+    func testTheOwnerSettingComparesTheFullScopedID() {
+        let prefix = "7K2Q9FM4XD"
+        let card = prefix + String(repeating: "0", count: 42)
+        let another = prefix + "8" + String(repeating: "0", count: 41)
+        let visible = OwnerDisplay.read(Data(#"{"selection":"only","visible_card":"\#(card)"}"#.utf8))
+        XCTAssertNil(visible.notice(scopedID: card))
+        XCTAssertEqual(visible.notice(scopedID: another), "display_stop.before_hidden")
+        XCTAssertEqual(visible.notice(scopedID: nil), "display_stop.before_selection_unknown")
+        XCTAssertEqual(OwnerDisplay.read(Data(#"{"selection":"only","visible_card":null}"#.utf8)), .only(nil))
+        XCTAssertEqual(OwnerDisplay.read(Data(#"{"selection":"only","visible_card":"7K2Q9FM4XD"}"#.utf8)), .unavailable)
+        let noncanonical = String(card.dropLast()) + "F"
+        XCTAssertEqual(OwnerDisplay.read(Data(#"{"selection":"only","visible_card":"\#(noncanonical)"}"#.utf8)), .unavailable)
+        XCTAssertEqual(OwnerDisplay.read(Data(#"{"selection":null}"#.utf8)), .unset)
+    }
+
+    func testAmbiguousCardPageKeepsTheLocalProof() async {
+        var proof = Self.alice
+        proof.ordinal = nil
+        var stopped = Self.card("alice", 128)
+        stopped["display_stop"] = "account_owner"
+        let pages = Pages(.success(Pages.cards([stopped, Self.card("alice", 2)])))
+        let store = MemoryKeptProofStore(proof)
+        let kept = KeptProofs(store: store, backend: pages)
+        let result = await kept.refresh()
+        XCTAssertEqual(result, .failed)
+        XCTAssertEqual(kept.display, .unavailable)
+        XCTAssertEqual(kept.proof, proof)
+        XCTAssertEqual(store.proof, proof)
+    }
+
     func testTheCardOfTheKeptOrdinalIsKept() async {
         let pages = Pages(.success(Pages.cards([Self.card("bob", 3), Self.card("alice", 128, last: "2026-11-20")])))
         let store = MemoryKeptProofStore(Self.alice)
@@ -110,13 +184,16 @@ final class HomeTests: XCTestCase {
 
     /// The link shared right after a face was chosen has its version (#879), though the server was not asked again, or had been before.
     func testAFaceChosenIsKeptAtOnceAndAnAnswerAskedForBeforeDoesNotUndoIt() async {
-        let pages = Pages(.success(Pages.cards([Self.card("alice", 128)])))
+        var card = Self.card("alice", 128)
+        card["display_stop"] = "account_owner"
+        let pages = Pages(.success(Pages.cards([card])))
         let store = MemoryKeptProofStore(Self.alice)
         let kept = KeptProofs(store: store, backend: pages)
         let face = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditURL: nil)
         pages.onCardPage = { kept.chose(shortID: "7K2Q9FM4XD", ordinal: 128, face: face, version: "ba9876543210", image: Data([9])) }
         let refreshed = await kept.refresh()
         XCTAssertEqual(refreshed, .failed)
+        XCTAssertEqual(kept.display, .accountOwner)
         XCTAssertEqual(store.proof?.face, face)
         XCTAssertEqual(store.proof?.cardImageVersion, "ba9876543210")
         XCTAssertEqual(store.proof?.cardImage, Data([9]))

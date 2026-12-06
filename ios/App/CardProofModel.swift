@@ -42,6 +42,7 @@ final class CardProofModel: ObservableObject {
         var kept: KeptProofs?
         /// The server's requests of choosing a face; none: no faces are offered.
         var faces: FaceBackend?
+        var accountDisplay: ((String) async -> OwnerDisplay)? = nil
         /// Keeps the phone from locking by itself: while a card is read and what it signed goes on its way.
         var keepAwake: (Bool) -> Void = { _ in }
     }
@@ -62,6 +63,81 @@ final class CardProofModel: ObservableObject {
             shown = next
         }
     }
+    struct DisplayTarget: Hashable {
+        let attempt: ObjectIdentifier
+        let account: String
+    }
+
+    @Published private var ownerDisplay: [DisplayTarget: OwnerDisplay] = [:]
+    private var checkingDisplay: Set<DisplayTarget> = []
+
+    var displayTarget: DisplayTarget? {
+        guard deps.accountDisplay != nil, let flow else { return nil }
+        let threads = Platform.threads
+        let chosen = consequence?.accounts.first { $0.platform == threads.id }?.username
+        let account: String?
+        switch screen.step {
+        case .confirm: account = chosen
+        case .pin:
+            if status != nil {
+                account = chosen
+            } else if route?.intent.fillsFirst == true {
+                account = threads.tidy(typed[threads.id] ?? "")
+            } else {
+                account = published?.account
+            }
+        default: return nil
+        }
+        guard let account, KeptProofs.isAccount(account) else { return nil }
+        return DisplayTarget(attempt: ObjectIdentifier(flow), account: account)
+    }
+
+    func lookupOwnerDisplay(retry: Bool = false) {
+        guard let target = displayTarget, let flow, let load = deps.accountDisplay,
+              !checkingDisplay.contains(target),
+              retry ? ownerDisplay[target] == .unavailable : ownerDisplay[target] == nil else { return }
+        checkingDisplay.insert(target)
+        ownerDisplay.removeValue(forKey: target)
+        Task { [weak self] in
+            let answer = await load(target.account)
+            guard let self, self.flow === flow else { return }
+            self.checkingDisplay.remove(target)
+            self.ownerDisplay[target] = answer
+        }
+    }
+
+    /// Display notices decorate the screen without changing the card proof's steps or actions.
+    var displayScreen: Screen {
+        var result = screen
+        if let target = displayTarget {
+            if let display = ownerDisplay[target] {
+                if let key = display.notice(scopedID: flow?.displayScopedID) {
+                    var blocks: [Block] = [.strong(copy(key))]
+                    if display == .unavailable {
+                        blocks.append(.buttons([Button(label: copy("progress.retry"), action: .retryOwnerDisplay)]))
+                    } else {
+                        blocks.append(.small(copy("display_stop.replacement_card")))
+                    }
+                    let insert = result.blocks.firstIndex { if case .pinField = $0 { return true }; return false }
+                    result.blocks.insert(contentsOf: blocks, at: insert ?? result.blocks.endIndex)
+                }
+            } else {
+                for index in result.buttons.indices where Self.publishesOrSigns(result.buttons[index].action) {
+                    result.buttons[index].enabled = false
+                }
+            }
+        }
+        if screen.step == .hang, !hangingFromLimit, hangingKept || finished != nil,
+           let display = deps.kept?.display {
+            result.blocks = display.blocks(copy)
+        }
+        return result
+    }
+
+    private static func publishesOrSigns(_ action: Action) -> Bool {
+        action == .toRead || action == .confirmCard || action == .declare
+    }
+
     /// What the PIN field holds: until the card has signed, also while 感應卡片 is up, whose 上一步 leads back to it. Changed
     /// before that, it is another PIN, whatever its characters.
     @Published var pinText = "" {
@@ -362,6 +438,12 @@ final class CardProofModel: ObservableObject {
         case .openFAQ: deps.open(deps.site.appendingPathComponent("faq"))
         case .openPrivacy: deps.open(deps.site.appendingPathComponent("privacy"))
         case .openTerms: deps.open(deps.site.appendingPathComponent("terms"))
+        case .openDisplayTerms:
+            var terms = URLComponents(url: deps.site.appendingPathComponent("terms"), resolvingAgainstBaseURL: false)
+            terms?.fragment = "display"
+            if let page = terms?.url { deps.open(page) }
+        case .retryOwnerDisplay: lookupOwnerDisplay(retry: true)
+        case .retryKeptDisplay: Task { await refreshKept() }
         case .declare: declare()
         case .submitAgain: run { await self.submit() }
         case .restart: finish()
@@ -484,7 +566,7 @@ final class CardProofModel: ObservableObject {
         // The home screen, in the place of step 1 (#736, 定了的, 2): what step 1 said, around the introduction or the kept card.
         let state = Screens.HomeState(
             notice: notice, pauseReason: pauseReason, updateFrom: updateFrom, ended: ended, withdrawn: withdrawnNote, finished: justFinished, cardLands: cardLands, busy: startTurnedAway, starting: starting != nil,
-            reminder: reminderScreens.home(deps.reminders), today: Self.taiwanDay(deps.flow.clock()))
+            reminder: reminderScreens.home(deps.reminders), today: Self.taiwanDay(deps.flow.clock()), display: deps.kept?.display)
         return screens.home(deps.kept?.proof, state)
     }
 
@@ -956,6 +1038,8 @@ final class CardProofModel: ObservableObject {
     /// Drops the card proof under way, and the PIN with it. What it was for stays, for another from the PIN;
     /// the home screen drops that too.
     private func reset() {
+        ownerDisplay.removeAll()
+        checkingDisplay.removeAll()
         confirmShown = nil
         dropPIN()
         route = route.map { Route($0.intent) }

@@ -372,6 +372,8 @@ final class CardProofFlow {
     private var shortID = ""
     /// The scope string and scoped ID the card's state was asked with.
     private var faceCard: FaceCard?
+    /// The card already known to the flow, for comparing the account owner’s selection on the device.
+    var displayScopedID: String? { faceCard?.scopedID }
     /// The list chosen: what the screen said of it, the list as it would be
     /// sent and the screen's rows, both as the core takes them.
     private var chosen: (consequence: Consequence, accounts: Data, rows: Data)?

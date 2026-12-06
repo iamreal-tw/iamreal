@@ -129,12 +129,15 @@ final class KeptProofs {
     private let store: KeptProofStore
     private let backend: CardPageBackend?
     private(set) var proof: KeptProof?
+    private(set) var display: ProofDisplay?
     private var observers: [() -> Void] = []
     /// Changed by every card proof, choice of a face and forgetting: an answer to a request sent before is not kept over them.
     private var generation = 0
     /// Two requests may be under way at once: the answer of the one asked first is not kept over the other's.
     private var asked = 0
     private var answered = 0
+    /// Display answers stay relevant across a face change, until another proof is kept or forgotten.
+    private var answeredDisplay = 0
 
     init(store: KeptProofStore, backend: CardPageBackend?) {
         self.store = store
@@ -151,6 +154,12 @@ final class KeptProofs {
         guard proof != self.proof else { return }
         self.proof = proof
         if let proof { store.save(proof) } else { store.forget() }
+        for changed in observers { changed() }
+    }
+
+    private func setDisplay(_ display: ProofDisplay?) {
+        guard self.display != display else { return }
+        self.display = display
         for changed in observers { changed() }
     }
 
@@ -173,8 +182,10 @@ final class KeptProofs {
     /// Nothing of it is left on the phone (設定, 讓這支手機忘記這張島民證明).
     func forget() {
         generation += 1
+        answeredDisplay = asked
         store.forget()
         keep(nil)
+        setDisplay(nil)
     }
 
     /// The server has `face` as the face of the card of `shortID` and `ordinal` now, of this version: kept at once, so
@@ -207,6 +218,8 @@ final class KeptProofs {
             return false
         }
         generation += 1
+        answeredDisplay = asked
+        if backend != nil { setDisplay(.pending) }
         // The same card again: its image stays until the new one comes.
         let before = proof.flatMap { $0.shortID == done.shortID && $0.ordinal == done.answer.ordinal ? $0 : nil }
         keep(KeptProof(
@@ -263,27 +276,39 @@ final class KeptProofs {
                 keep(now)
             }
         }
+        func acceptDisplay(_ display: ProofDisplay?) {
+            guard turn > answeredDisplay else { return }
+            answeredDisplay = turn
+            setDisplay(display)
+        }
         let body: Data
         do {
             body = try await backend.cardPage(shortID: kept.shortID)
         } catch let failure as BackendFailure where failure.code == "proof_unknown" {
-            if generation == at, turn > answered { forget() }
+            if generation == at, turn > answered, turn > answeredDisplay { forget() } else { acceptDisplay(.unavailable) }
             return .gone
         } catch {
+            acceptDisplay(.unavailable)
             await early?.value
             return .failed
         }
         guard let cards = Self.cards(body) else {
+            acceptDisplay(.unavailable)
             await early?.value
             return .failed
         }
-        // Another card proof may have been done meanwhile, or another face chosen: that is what is kept.
-        guard generation == at, turn > answered else { return .failed }
+        guard kept.ordinal != nil || cards.count <= 1 else {
+            acceptDisplay(.unavailable)
+            return .failed
+        }
         let card = kept.ordinal.map { ordinal in cards.first { $0.ordinal == ordinal } } ?? (cards.count == 1 ? cards.first : nil)
         guard let card else {
-            forget()
+            if generation == at, turn > answered, turn > answeredDisplay { forget() } else { acceptDisplay(.unavailable) }
             return .gone
         }
+        acceptDisplay(card.display)
+        // Another card proof may have been done meanwhile, or another face chosen: that is what is kept.
+        guard generation == at, turn > answered else { return .failed }
         var image: Data?
         if card.cardImageVersion == kept.cardImageVersion, let early {
             await early.value
@@ -333,6 +358,7 @@ final class KeptProofs {
         var lastCardProof: String
         var face: KeptProof.Face?
         var cardImageVersion: String?
+        var display: ProofDisplay? = nil
     }
 
     /// An account as a server may give one to be shown and put in a link:
@@ -363,7 +389,7 @@ final class KeptProofs {
             let version = (card["card_image_version"] as? String).flatMap { v in
                 v.utf8.count == 12 && v.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) ? v : nil
             }
-            out.append(Card(account: account, ordinal: ordinal, lastCardProof: last, face: face, cardImageVersion: version))
+            out.append(Card(account: account, ordinal: ordinal, lastCardProof: last, face: face, cardImageVersion: version, display: ProofDisplay(flag: card["display_stop"])))
         }
         return out
     }

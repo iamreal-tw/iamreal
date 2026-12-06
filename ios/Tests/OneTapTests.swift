@@ -85,7 +85,8 @@ final class OneTapTests: XCTestCase {
     /// 用自然人憑證簽署 with the PIN typed.
     private func onSign(
         _ certificate: [String: Any], mirror: [String: Any] = [:],
-        beginCRLDownload: (@MainActor () -> (@MainActor () -> Void))? = nil
+        beginCRLDownload: (@MainActor () -> (@MainActor () -> Void))? = nil,
+        kept: KeptProofs? = nil, accountDisplay: ((String) async -> OwnerDisplay)? = nil
     ) async throws -> CardProofModel {
         let today = try XCTUnwrap(certificate["today"] as? String)
         let noon = try XCTUnwrap(ISO8601DateFormatter().date(from: "\(today)T12:00:00+08:00"))
@@ -122,8 +123,8 @@ final class OneTapTests: XCTestCase {
             flow: flow, copy: Copy.bundled(), appCopy: Copy.bundled("app"),
             reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier(), clock: Date.init, calendar: .current),
             openSchedule: {}, openSettings: {}, site: URL(string: "https://test.invalid")!,
-            open: { _ in }, copyText: { _ in }, share: { _ in }))
-        model.perform(.start(.withdraw))
+            open: { _ in }, copyText: { _ in }, share: { _ in }, kept: kept, accountDisplay: accountDisplay))
+        model.perform(.start(kept == nil ? .withdraw : .update))
         while let work = model.work { await work.value }
         XCTAssertEqual(model.screen.step, .pin)
         // The start asks for the challenge on the side: what a test counts after this is the tap's.
@@ -131,6 +132,40 @@ final class OneTapTests: XCTestCase {
         XCTAssertEqual(backend.asked, ["config", "challenges"])
         model.pinText = Self.pin
         return model
+    }
+
+    func testTheSigningScreenShowsTheOwnerSettingAndAllowsSigningAfterALookupFails() async throws {
+        let certificate = try certificateCase("a citizen's primary-card signing certificate, issued with G3")
+        let proof = KeptProof(shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128,
+                              lastCardProof: "2026-11-16", face: nil)
+        let kept = KeptProofs(store: MemoryKeptProofStore(proof), backend: nil)
+        var asked: [String] = []
+        let model = try await onSign(certificate, kept: kept, accountDisplay: { account in
+            asked.append(account)
+            return asked.count == 1 ? .unavailable : .none
+        })
+        let say = Copy.bundled()
+        XCTAssertEqual(model.displayScreen.buttons.last?.enabled, false)
+        model.lookupOwnerDisplay()
+        for _ in 0..<100 where !model.displayScreen.texts.contains(say("display_stop.before_unavailable")) {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(model.displayScreen.texts.contains(say("display_stop.before_unavailable")))
+        XCTAssertEqual(model.displayScreen.buttons.last?.enabled, true)
+        model.perform(.retryOwnerDisplay)
+        for _ in 0..<100 where !model.displayScreen.texts.contains(say("display_stop.before_hidden")) {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(model.displayScreen.texts.contains(say("display_stop.before_hidden")))
+        XCTAssertTrue(model.displayScreen.texts.contains(say("display_stop.replacement_card")))
+        XCTAssertEqual(model.displayScreen.buttons.last?.enabled, true)
+        XCTAssertEqual(asked, ["alice", "alice"])
+        XCTAssertFalse(backend.asked.contains("records"))
+        if #available(iOS 16.4, *) {
+            let view = ScreenView(screen: model.displayScreen, copy: say, pinText: .constant(Self.pin), perform: { _ in }, type: { _, _ in }, unscrolled: true)
+            let image = await ScreensTests.draw(view, height: nil)
+            try ScreensTests.save(try XCTUnwrap(image), as: "app-owner-display-before-signing-phone")
+        }
     }
 
     private func tap(_ model: CardProofModel) async {

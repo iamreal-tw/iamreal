@@ -56,6 +56,7 @@ extension Screens {
         var reminder = HomeReminder()
         /// Today, Taiwan's date: how long ago the last card proof was is counted to it.
         var today: Day
+        var display: ProofDisplay? = nil
     }
 
     /// What a card proof that left an account did, as the home screen says it right after it (#1003).
@@ -182,12 +183,16 @@ extension Screens {
         let faces = HomeRow(button: Button(label: appCopy("home.faces"), action: .allFaces))
         var rows: [HomeRow] = []
         // More than three months: updating is the main button, sharing the first of the rows (#736, 定了的, 4).
-        if stale {
+        if state.display != nil {
+            rows = [faces]
+        } else if stale {
             rows = [HomeRow(button: share), faces]
         } else {
             rows = [faces] + (state.paused ? [] : [HomeRow(button: update)])
         }
-        rows.append(HomeRow(button: Button(label: appCopy("home.hang"), action: .hangKept)))
+        if state.display == nil {
+            rows.append(HomeRow(button: Button(label: appCopy("home.hang"), action: .hangKept)))
+        }
         // Not answered yet: the question in the place of the reminder's row (#736, 定了的, 5).
         var ask: HomeAsk?
         if state.reminder.ask {
@@ -200,9 +205,10 @@ extension Screens {
         }
         let home = HomeKept(
             image: kept.imageNow, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"),
-            finished: state.finished.flatMap { $0.on == state.today ? $0 : nil }.map { HomeFinished(title: finishedTitle($0.did, account: handle), share: appCopy("home.finished_share"), cardLands: state.cardLands, others: $0.others) },
+            finished: state.finished.flatMap { $0.on == state.today ? $0 : nil }.map { HomeFinished(title: finishedTitle($0.did, account: handle), share: state.display == nil ? appCopy("home.finished_share") : nil, cardLands: state.cardLands, others: $0.others) },
             lands: state.cardLands)
-        if stale {
+        let blocks = blocks + (state.display?.blocks(copy) ?? [])
+        if stale || state.display != nil {
             // Stopped card proofs: no button to start one, the message in its place.
             return Screen(step: .home, blocks: blocks, buttons: state.paused ? [] : [update], warnings: warnings, notice: state.notice, settings: settingsButton, home: .kept(home))
         }
