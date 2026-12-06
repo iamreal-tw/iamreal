@@ -2,7 +2,7 @@
 // submission of a record (`POST /api/v1/records`) that the proof log's
 // object counted, and for nothing else. The bucket is private and has no
 // public domain; its lifecycle rule deletes every object under
-// `connection/` 31 days after it was written (README.md, "連線紀錄").
+// `connection/` 31 days after it was written (worker/docs/connection-log.md, "連線紀錄").
 // Whether that rule does its work is seen from outside: every hour the
 // date of the oldest entry is published, and nothing else of the log
 // (`oldestDay`).
@@ -132,7 +132,7 @@ export const OLDEST_KEY = "connection-log/oldest.json";
  * bucket was looked at, and the date of its oldest entry. Not how many
  * entries there are, no key, nothing an entry holds. Whoever checks from
  * outside reads from it whether the bucket's lifecycle rule deletes what
- * is older than 31 days (README.md, "連線紀錄"), and whether this look
+ * is older than 31 days (worker/docs/connection-log.md, "連線紀錄"), and whether this look
  * still happens.
  */
 export const oldestFile = (checked: Date, oldest: string | null): string => `${JSON.stringify({ checked: checked.toISOString(), oldest })}\n`;
