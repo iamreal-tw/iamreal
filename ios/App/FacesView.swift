@@ -80,9 +80,7 @@ enum FacesView {
                     Text(Self.linked(caption, faces.credit, faces.creditURL)).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.mute.color)
                         .tint(Theme.ink.color)
                         .environment(\.openURL, OpenURLAction { url in
-                            guard faces.creditOpensInApp, url == faces.creditURL else { return .systemAction }
-                            UIApplication.shared.presentOverApp(SFSafariViewController(url: url))
-                            return .handled
+                            openCredit(url) { UIApplication.shared.presentOverApp(SFSafariViewController(url: $0)) }
                         })
                 }
                 ForEach(faces.notices, id: \.self) { notice in
@@ -93,6 +91,12 @@ enum FacesView {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
             .padding(.top, 10)
+        }
+
+        func openCredit(_ url: URL, present: (URL) -> Void) -> OpenURLAction.Result {
+            guard faces.creditOpensInApp, url == faces.creditURL else { return .systemAction }
+            present(url)
+            return .handled
         }
 
         /// The caption, with a link on the credit when it has a destination.

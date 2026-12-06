@@ -36,39 +36,37 @@ extension Screens {
         var goingOn = false
     }
 
-    /// The face shown: the one picked, or the card's.
-    private func shownFace(_ state: FaceState) -> (code: String?, name: String?, credit: String?, creditURL: URL?) {
-        if let picked = state.picked, let face = state.list?.face(picked) { return (picked, face.name, face.credit, face.creditURL) }
-        return (state.face?.code, state.face?.name, state.face?.credit, FaceList.creditURL(state.face?.creditURL))
-    }
-
     /// The parts both screens have: the card and its line, the faces with the one shown marked.
     private func picker(_ state: FaceState, codes: [String]) -> FacePicker {
-        let shown = shownFace(state)
-        let listed = shown.code.flatMap { state.list?.face($0) }
+        let picked = state.picked.flatMap { state.list?.face($0) }
+        let listed = picked ?? state.face.flatMap { state.list?.face($0.code) }
+        let shownCode = listed?.code ?? state.face?.code
+        let shownName = listed?.name ?? state.face?.name
+        let shownCredit = listed?.credit ?? state.face?.credit
+        let creditURL = listed.map(\.creditURL) ?? FaceList.creditURL(state.face?.creditURL)
         let designerPage = listed?.designer.flatMap { URL(string: "https://\(host)/designers/\($0)") }
         let politics = state.list?.categories.first { $0.code == "politics" }
-        let politicalFace = shown.code.map { politics?.faces.contains($0) == true } ?? false
+        let politicalFace = shownCode.map { politics?.faces.contains($0) == true } ?? false
         let noticeKey = "faces.politics_notice"
         let politicsNotice = politicalFace ? copy(noticeKey) : nil
-        let caption = shown.name.map { name in [name, shown.credit ?? ""].filter { !$0.isEmpty }.joined(separator: "\u{3000}") }
+        let caption = shownName.map { name in [name, shownCredit ?? ""].filter { !$0.isEmpty }.joined(separator: "\u{3000}") }
         let tiles: [FaceTile] = codes.compactMap { code in
             guard let face = state.list?.face(code) else { return nil }
             let inUse = code == state.face?.code
-            return FaceTile(code: code, name: face.name, thumbnail: state.thumbnails[code], picked: code == shown.code, action: .pickFace(code), badge: inUse ? copy("faces.in_use") : nil)
+            return FaceTile(code: code, name: face.name, thumbnail: state.thumbnails[code], picked: code == shownCode, action: .pickFace(code), badge: inUse ? copy("faces.in_use") : nil)
         }
         let image = state.picked == nil ? state.image : state.preview
         return FacePicker(
             title: copy("faces.page_title"),
             image: image,
-            interim: image == nil ? shown.code.flatMap { state.thumbnails[$0] }.map { InterimCard(thumbnail: $0) } : nil,
+            interim: image == nil ? shownCode.flatMap { state.thumbnails[$0] }.map { InterimCard(thumbnail: $0) } : nil,
             account: state.account,
             told: state.told,
             name: copy("common.service_name"),
             loading: state.picked != nil && state.preview == nil && !state.previewLost,
             caption: caption,
-            credit: shown.credit.flatMap { $0.isEmpty ? nil : $0 },
-            creditURL: designerPage ?? shown.creditURL,
+            credit: shownCredit.flatMap { $0.isEmpty ? nil : $0 },
+            creditURL: designerPage ?? creditURL,
             creditOpensInApp: designerPage != nil,
             designerNotice: listed?.designerSeesUse == true ? copy("faces.designer_notice") : nil,
             politicsNotice: politicsNotice == noticeKey ? nil : politicsNotice,

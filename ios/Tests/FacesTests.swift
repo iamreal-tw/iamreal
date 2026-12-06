@@ -83,11 +83,8 @@ final class FacesTests: XCTestCase {
 
     func testThePoliticsNoticeFollowsTheFaceAcrossCategories() throws {
         let key = "faces.politics_notice"
-        let sharedNotice = copy(key)
-        // The membership test can run before #1054 adds the shared entry.
-        let notice = sharedNotice == key ? "A public-use notice" : sharedNotice
-        let screenCopy = Copy(json: try JSONSerialization.data(withJSONObject: ["faces": ["politics_notice": notice]]))
-        let screens = Screens(copy: screenCopy, appCopy: appCopy, host: "iamreal.tw")
+        let notice = copy(key)
+        try XCTSkipIf(notice == key, "Requires the shared copy from #1054")
         var state = try state()
         state.list?.categories.append(FaceList.Category(code: "politics", name: "政治", faces: ["glass-night"]))
         state.category = "glass"
@@ -173,25 +170,39 @@ final class FacesTests: XCTestCase {
         let links = line.runs.compactMap { run in run.link.map { (String(line[run.range].characters), $0) } }
         XCTAssertEqual(links.map(\.0), ["島民證明提供"])
         XCTAssertEqual(links.map(\.1), [URL(string: "https://example.com/glass")!])
+        let legacyURL = try XCTUnwrap(links.first?.1)
+        _ = FacesView.Caption(faces: faces).openCredit(legacyURL) { _ in XCTFail("Legacy credit belongs in the system browser") }
         // No address: no link.
         XCTAssertNil(try XCTUnwrap(screens.firstFace(try self.state()).faces).creditURL)
     }
 
     func testTheCreditOpensTheDesignersPageOnBothFaceScreens() throws {
         let body = String(decoding: Self.listBody, as: UTF8.self)
-            .replacingOccurrences(of: #""code":"glass-white","#, with: #""code":"glass-white","designer":"ds-x3p8d0qa","#)
+            .replacingOccurrences(of: #""code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供""#, with: #""code":"glass-white","designer":"ds-x3p8d0qa","name":"海棠花玻璃・白","credit":"@alice""#)
             .replacingOccurrences(of: #""code":"black-bear","#, with: #""code":"black-bear","designer":"official","#)
+            .replacingOccurrences(of: #""code":"glass-night","#, with: #""code":"glass-night","designer":null,"#)
         var state = try state()
         state.list = try XCTUnwrap(FaceList(Data(body.utf8)))
-        for (picked, designer) in [("glass-white", "ds-x3p8d0qa"), ("black-bear", "official")] {
-            state.picked = picked
+        for (code, designer, credit) in [("glass-white", "ds-x3p8d0qa", "@alice"),
+                                        ("black-bear", "official", "島民證明提供"),
+                                        ("glass-night", "official", "島民證明提供")] {
+            state.picked = code
             let expected = try XCTUnwrap(URL(string: "https://iamreal.tw/designers/\(designer)"))
             for screen in both(state) {
                 let faces = try XCTUnwrap(screen.faces)
+                XCTAssertEqual(faces.credit, credit)
                 XCTAssertTrue(faces.creditOpensInApp)
                 let line = FacesView.Caption.linked(try XCTUnwrap(faces.caption), faces.credit, faces.creditURL)
                 XCTAssertEqual(line.runs.compactMap(\.link), [expected])
+                var presented: [URL] = []
+                _ = FacesView.Caption(faces: faces).openCredit(try XCTUnwrap(line.runs.compactMap(\.link).first)) { presented.append($0) }
+                XCTAssertEqual(presented, [expected])
             }
+        }
+        state.picked = nil
+        state.face = KeptProof.Face(code: "glass-white", name: "海棠花玻璃・白", credit: "@alice.old", creditURL: nil)
+        for screen in both(state) {
+            XCTAssertEqual(screen.faces?.credit, "@alice")
         }
     }
 

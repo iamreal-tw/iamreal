@@ -56,6 +56,8 @@ struct FaceList: Equatable {
     }
 
     private static func designer(_ value: Any?) -> String? {
+        // Explicit null is a project-provided face listed before designer numbers.
+        if value is NSNull { return "official" }
         guard let code = value as? String else { return nil }
         if code == "official" { return code }
         guard code.hasPrefix("ds-"), code.utf8.count == 11,
