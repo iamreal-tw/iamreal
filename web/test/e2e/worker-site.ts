@@ -85,8 +85,16 @@ export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<
     if (ahead !== null) await worker.setClock(new Date(Date.now() + ahead));
   };
   const server: Server = createServer(async (req, res) => {
+    const path = (req.url ?? "/").split("?")[0]!;
+    const began = performance.now();
+    res.once("close", () => {
+      const ms = Math.round(performance.now() - began);
+      if (!res.writableFinished || ms >= 10_000 || (path.startsWith("/crl/") && res.statusCode >= 400)) {
+        const result = res.writableFinished ? `HTTP ${res.statusCode}` : "closed without an answer";
+        console.warn(`local Worker: ${req.method} ${path}: ${result} after ${ms} ms`);
+      }
+    });
     try {
-      const path = (req.url ?? "/").split("?")[0]!;
       if (own !== undefined && (await own(req, res, path))) return;
       // In the place of the data domain: the bucket's files, read-only.
       if (DATA_PATHS.test(path)) {
@@ -124,6 +132,9 @@ export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<
       res.end(String(e));
     }
   });
+  // The apps can keep an idle connection while the test drives the next screen or makes a proof.
+  // Keep it open across those gaps, as the Android test's own front server does (#402).
+  server.keepAliveTimeout = 300_000;
   try {
     await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
   } catch (e) {
