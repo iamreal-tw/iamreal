@@ -306,6 +306,7 @@ extension CardProofTests {
 
     func testAnUnknownAnswerAtAnotherTapEndsTheCardProof() async throws {
         try await onTheLastDay()
+        values["apdu"] = "`X`"
         let model = makeModel()
         try await toConfirmation(model)
         try await press("上一步", in: model)
