@@ -1627,18 +1627,23 @@ final class ScreensTests: XCTestCase {
     func testTheWrappedIntroductionQuestionsStartBothLinesAtTheLeft() async throws {
         guard #available(iOS 17.0, *) else { throw XCTSkip("requires hosted Dynamic Type overrides") }
         let intro = screens.home(nil, Self.homeState())
-        for question in intro.under {
-            let screen = Screen(step: .home, blocks: [], under: [question])
+        let width: CGFloat = 220
+        for block in intro.under {
+            guard case .question(let question, _) = block else { continue }
+            let screen = Screen(step: .home, blocks: [], under: [block])
             let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }, unscrolled: true)
-            let drawn = await Self.draw(view, width: 300, height: nil, settle: 300_000_000, textSize: .accessibilityLarge)
+            let drawn = await Self.draw(view, width: width, height: 290, settle: 300_000_000, textSize: .accessibilityLarge)
             let image = try XCTUnwrap(drawn?.cgImage)
             let request = VNRecognizeTextRequest()
             request.recognitionLanguages = ["zh-Hant"]
             try VNImageRequestHandler(cgImage: image).perform([request])
-            let lines = (request.results ?? []).sorted { $0.boundingBox.midY > $1.boundingBox.midY }.dropFirst()
-            XCTAssertGreaterThanOrEqual(lines.count, 2)
+            // The isolated question is below the header, with its chevron at the right edge.
+            let lines = (request.results ?? []).filter { line in
+                line.boundingBox.midY < 0.62 && line.boundingBox.minX < 0.75
+            }
+            XCTAssertGreaterThanOrEqual(lines.count, 2, question)
             for line in lines {
-                XCTAssertEqual(line.boundingBox.minX * 300, 20, accuracy: 4, "\(line.topCandidates(1).first?.string ?? "")")
+                XCTAssertEqual(line.boundingBox.minX * width, 20, accuracy: 4, "\(line.topCandidates(1).first?.string ?? "")")
             }
         }
     }
