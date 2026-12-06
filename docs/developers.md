@@ -85,7 +85,7 @@
 | 不會變 | 島民證明的網址 `iamreal.tw/p/<短編號>`（ADR-0020） |
 | 不會變 | 紀錄的格式和唯一的寫法；紀錄的雜湊和指紋的算法（`iamreal-record-v1`、`iamreal-fingerprint-v1`）；場合字串、匿名編號的算法、短編號、平台代號 |
 | 不會變 | 證明紀錄、雜湊清單、指紋檔、清冊存檔的內容永久保存；寫滿的紀錄檔和它的雜湊清單、每一份清冊不再改變（ADR-0027） |
-| 改了會轉址，或新舊並存至少 6 個月 | 查詢頁的網址 `iamreal.tw/threads/@<帳號名稱>`：改了由伺服器轉址。資料網域的路徑 `proof-log/`、`crl/`、`summary/`：要搬移時，新舊兩處都保留至少 6 個月。帳號主人的設定檔 `account-owner-settings.jsonl`：路徑或格式若有不相容的改動，會轉址或繼續提供舊路徑或舊格式至少 6 個月 |
+| 改了會轉址，或新舊並存至少 6 個月 | 查詢頁的網址 `iamreal.tw/threads/@<帳號名稱>`：改了由伺服器轉址。資料網域的路徑 `proof-log/`、`crl/`、`summary/`：要搬移時，新舊兩處都保留至少 6 個月。帳號主人的設定檔 `account-owner-settings.jsonl`：更改路徑時會轉址或保留舊路徑至少 6 個月。若格式有不相容的改動，舊格式會繼續提供至少 6 個月 |
 | 只增加 | 平台表；紀錄規則（已經寫入的紀錄算出的結果不變；結果會不同的新規則從生效日起適用，ADR-0031）；宣告總覽的欄位 |
 | 不承諾 | 所有頁面的 HTML 和文字；`/api/v1/*`（我們自己的網頁和 app 用的介面）；卡片狀態檔（`proof-log/card-state/`）；資料網域上 `connection-log/`、`count-events/`、`count-totals/`、`feedback/` 底下的檔案、`card-proof-pauses.jsonl` 和 `display-stops.jsonl`；測試網站和測試的證明紀錄 |
 
