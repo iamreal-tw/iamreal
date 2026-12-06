@@ -1,11 +1,12 @@
 // The page for a phone without the app, on the app domain (src/app-domain.ts):
 // design/copy/app-domain.md. A document of its own, not the visitors'
-// layout: the app domain has no other page, so there is no navigation bar
-// and no foot, and its one link to the site is written whole. No script: it
+// layout: it has no navigation bar or footer, and its one link to the site
+// is written whole. A face link tells the holder which face to find. No script: it
 // tells no device from another and sends nobody anywhere by itself. No link
 // preview and no counts (#527). On a test log's site it has the mark of a
 // test log above everything else (design/copy/test-site.md), as every page
 // of the site has.
+import { facePagePath, findFaceInApp } from "./face-links.ts";
 import { html } from "./html.ts";
 import { CSS_PATH, FAVICON_PATH, type Site, testProofLogMark } from "./layout.ts";
 
@@ -19,7 +20,7 @@ import { CSS_PATH, FAVICON_PATH, type Site, testProofLogMark } from "./layout.ts
 export const GOOGLE_PLAY_TEST = "https://play.google.com/apps/testing/tw.iamreal.app";
 
 /** The page of a test log's app domain: a site with the date its log was last cleared on. There is none of the production log's yet: it is made at launch (app-domain.md). */
-export function noAppPage(site: Site & { readonly testProofLogClearedOn: string }): string {
+export function noAppPage(site: Site & { readonly testProofLogClearedOn: string }, face: { code: string; name: string } | null): string {
   const title = "「島民證明」測試 app";
   return html`<!DOCTYPE html>
 <html lang="zh-Hant">
@@ -39,9 +40,12 @@ ${testProofLogMark(site.testProofLogClearedOn)}
 <p class="stores"><a class="button" href="${GOOGLE_PLAY_TEST}">Android：加入 Google Play 測試</a></p>
 <p class="small">Android 要先列入測試名單。</p>
 <h2>已經裝了 app？</h2>
-<p>直接從手機的主畫面打開島民證明的 app。從哪裡打開，接下來的步驟都一樣。</p>
+<p>直接從手機的主畫面打開島民證明的 app。${face === null ? "從哪裡打開，接下來的步驟都一樣。" : ""}</p>
+${face === null ? "" : html`<p class="small">${findFaceInApp(face.name)}</p>`}
 <p class="small">需要有 NFC 的手機：iPhone（iOS 15 以上）或 Android（10 以上）。</p>
-<p class="back"><a href="https://${site.host}/">回到 ${site.host}</a></p>
+<p class="back">${face === null
+  ? html`<a href="https://${site.host}/">回到 ${site.host}</a>`
+  : html`<a href="https://${site.host}${facePagePath(face.code)}">查看卡面</a>`}</p>
 </main>
 </body>
 </html>
