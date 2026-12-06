@@ -1384,28 +1384,6 @@ export const RERUN_IOS_JOBS: YamlMap = {
 };
 
 /**
- * offsite-access-check.yml (#102, temporary): checks on GitHub what the
- * identity of the off-site copy (ADR-0033) lets a workflow do. By hand only;
- * its one job's token can only read, and it may ask GitHub for an OIDC token
- * (id-token: write), which AWS exchanges for the role only for main. It runs
- * the one script, and is removed once its results are on #102.
- */
-export const OFFSITE_ACCESS_CHECK_WORKFLOW = "offsite-access-check.yml";
-export const OFFSITE_ACCESS_CHECK_SCRIPT = "offsite-access-check.sh";
-export const OFFSITE_ACCESS_CHECK_ON: Yaml = { workflow_dispatch: null };
-export const OFFSITE_ACCESS_CHECK_JOBS: YamlMap = {
-  check: {
-    "runs-on": "ubuntu-24.04",
-    "timeout-minutes": "10",
-    permissions: { contents: "read", "id-token": "write" },
-    steps: [
-      { uses: uses("actions/checkout"), with: { "persist-credentials": "false" } },
-      { name: "Check what the off-site copy's identity can do", run: `bash .github/workflows/${OFFSITE_ACCESS_CHECK_SCRIPT}` },
-    ],
-  },
-};
-
-/**
  * The Android app's whole card proof flow, in an emulator (android-flow.yml,
  * #911): on a pull request that changes one of these paths, and on every push
  * to main. The maintainer's computer takes the result of main's run for the
@@ -1449,7 +1427,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * A file with a secret or a token that can write is turned away here, so it
  * can only be of level one.
  */
-export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_ACCESS_CHECK_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
+export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
 export const LEVEL_TWO: readonly string[] = [ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
@@ -1567,14 +1545,6 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (doc.concurrency !== undefined) p("a concurrency");
       if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, RERUN_IOS_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
-      continue;
-    }
-    if (f === OFFSITE_ACCESS_CHECK_WORKFLOW) {
-      // By hand only: no push, pull request or other workflow starts it.
-      if (!same(doc.on, OFFSITE_ACCESS_CHECK_ON)) p(`not triggered by hand only: ${JSON.stringify(doc.on)}`);
-      if (doc.concurrency !== undefined) p("a concurrency");
-      if (doc.env !== undefined) p("an env at the top");
-      if (!same(doc.jobs, OFFSITE_ACCESS_CHECK_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (LEVEL_ONE.includes(f)) {
