@@ -352,6 +352,7 @@ try {
     for (const [w, which] of [[PHONE, "phone"], [DESKTOP, "desktop"]] as const) {
       await widthOf(w);
       await reviewer.goto(`${ORIGIN}${path}`);
+      check(await reviewer.eval<boolean>("getComputedStyle(document.body).getPropertyValue('--tool-size').trim() === '14px' && document.querySelector('.side [aria-current]') !== null && document.querySelectorAll('.side li').length === 6"), `${which}: ${name} uses the shared admin frame`);
       check((await reviewSideways()) === 0, `${which}: ${name} does not scroll sideways`, String(await reviewSideways()));
       await shotOf(`studio-${name}-${which}.png`);
     }
@@ -382,7 +383,7 @@ try {
   // The back end (its stand-in: studio/test/listing.test.ts asks the real one) gives no answer the first time; the maintainer asks again from the list (#771).
   await studio.mails();
   await studio.setBackEnd("throws");
-  await loads(reviewer, () => reviewer.clickButton("通過"));
+  await loads(reviewer, () => reviewer.clickButton("通過並上架"));
   check((await reviewer.text("h1")) === "還沒有上架", "通過: the browser's own form is taken, and the page says the back end did not answer", await reviewer.text("body"));
   await studio.setBackEnd(null);
   await reviewBoth("/admin/works", "review-approved");
@@ -433,7 +434,7 @@ try {
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();

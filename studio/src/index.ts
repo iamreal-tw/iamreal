@@ -40,6 +40,7 @@ import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts"
 import { sendMail } from "./mail.ts";
 import { LINK_MOST, NAME_MOST, codePage, loginPage, pendingPage, signupPage, tooManyRequestsPage } from "./pages.ts";
 import { noticeNew } from "./notice.ts";
+import { reportReviewCounts } from "./review-counts.ts";
 import { isReviewPath, review } from "./review/index.ts";
 import { measure, measureKept, previewOf, takePicture } from "./picture.ts";
 import { type RouteKey, routeOf } from "./routes.ts";
@@ -53,6 +54,7 @@ import { type SeriesTyped, type WorkProblem, deskPage, submitPage, workPage } fr
 export { Accounts } from "./accounts.ts";
 
 interface Asked {
+  readonly ctx: Pick<ExecutionContext, "waitUntil">;
   readonly request: Request;
   readonly env: Env;
   readonly setting: StudioSetting;
@@ -210,7 +212,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (email === null) return page(400, loginPage(setting, typed, "email"));
     return mailCode(asked, email, null, (problem) => loginPage(setting, typed, problem));
   },
-  "POST /login/code": async ({ request, env, setting }) => {
+  "POST /login/code": async ({ request, env, setting, ctx }) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     const email = emailOf(form.get("email"));
@@ -222,9 +224,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const link = lineOf(form.get("link"), LINK_MOST);
     const signup = name === null || link === null ? null : { name, link };
     // A code that is not six digits is no try: it is refused here, and the email's code keeps its tries.
-    const token = /^[0-9]{6}$/.test(code) ? await accountsOf(env).tryCode(email, code, signup, now().getTime()) : null;
-    if (token === null) return page(400, codePage(setting, email, signup, "code"));
-    return seeOther("/", { "Set-Cookie": sessionCookie(token, SESSION_MS / 1000) });
+    const login = /^[0-9]{6}$/.test(code) ? await accountsOf(env).tryCode(email, code, signup, now().getTime()) : null;
+    if (login === null) return page(400, codePage(setting, email, signup, "code"));
+    if (login.registered) reportReviewCounts(env, ctx);
+    return seeOther("/", { "Set-Cookie": sessionCookie(login.token, SESSION_MS / 1000) });
   },
   "POST /logout": async ({ request, env }) => {
     const token = sessionTokenOf(request);
@@ -326,7 +329,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (form.get("terms") !== TERMS_SHA256) return page(400, submitPage(setting, work, "terms"));
     if (form.get("agree") !== "yes") return page(400, submitPage(setting, work, "agree"));
     const came = await accounts.submitWork(token, work, TERMS_SHA256, now().getTime());
-    if (came === "submitted") return seeOther(workAddress(work.id));
+    if (came === "submitted") {
+      reportReviewCounts(env, asked.ctx);
+      return seeOther(workAddress(work.id));
+    }
     const is = await accounts.work(token, work.id, now().getTime());
     return is !== null && (came === "missing" || came === "changed") ? showWork(asked, token, is, { problem: came }) : notChanged(asked, token, is);
   }),
@@ -364,7 +370,7 @@ function fromThisSite(request: Request): boolean {
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: Pick<ExecutionContext, "waitUntil">): Promise<Response> {
     const setting: unknown = (env as { STUDIO?: unknown }).STUDIO;
     const limits = codeLimitsOf(env as unknown as Record<string, unknown>);
     if (!isStudioSetting(setting) || limits === null) {
@@ -373,7 +379,7 @@ export default {
     }
     const url = new URL(request.url);
     if (url.hostname !== setting.host) return text(404, "not found\n");
-    if (isReviewPath(url.pathname)) return review(request, env, setting, fromThisSite);
+    if (isReviewPath(url.pathname)) return review(request, env, setting, fromThisSite, ctx);
     if (!(await withinLimit(env, "studio", request))) return tooMany(setting);
     const found = routeOf(request.method, url.pathname);
     if (found === null) return text(404, "not found\n");
@@ -381,7 +387,7 @@ export default {
     if (route.changes && !fromThisSite(request)) return text(403, "forbidden\n");
     if (route.code && !(await withinLimit(env, "codes", request))) return tooMany(setting);
     try {
-      return await ANSWERS[key]({ request, env, setting, limits, work });
+      return await ANSWERS[key]({ request, env, setting, limits, work, ctx });
     } catch (e) {
       console.error(JSON.stringify({ event: "internal_error", where: "route", error: e instanceof Error ? e.name : "unknown" }));
       return text(500, "internal error\n");

@@ -122,7 +122,7 @@ pnpm typecheck   # 型別檢查
 
 ## 管理後台
 
-記錄管理後台的登入和每個請求為什麼這樣檢查、AI 用 service token 進入的方式，以及在 Cloudflare 上設了什麼。見 [`docs/admin.md`](docs/admin.md)。
+記錄管理後台的登入和每個請求為什麼這樣檢查、AI 用 service token 進入的方式，以及在 Cloudflare 上設了什麼，以及如何檢查審核件數。見 [`docs/admin.md`](docs/admin.md)。
 
 ## 維護者在 Cloudflare 和 GitHub 上設的
 

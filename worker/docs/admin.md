@@ -31,6 +31,10 @@ Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送�
 
 調整狀態名稱、首頁預設列哪些狀態或呈現刪除倒數的方式，且不改回饋的保存期限、狀態物件不含個資、可操作的身分不變，改這一節和對應的程式、測試。要增加自由填寫的備註、改寫原回饋，或擴大 service token 的權限，先改 [ADR-0041](../../docs/adr/0041-feedback-and-admin.md#怎麼判斷一個修改有沒有越線)。
 
+### 審核件數
+
+設計師後台經既有的 `ForStudio` service binding 上報待核准的註冊和待審的作品。後端在私有儲存桶的 `admin/review-counts.json` 覆寫最新一組及收到時間。這個路徑是物件名稱，HTTP 路徑表沒有上報入口。驗證負數、多餘欄位及覆寫的測試在 `test/admin.test.ts`。
+
 ### 路徑
 
 [`src/admin/routes.ts`](../src/admin/routes.ts) 的 `ADMIN_ROUTES` 是唯一的一張表，Worker 只照它回答；每一條標了誰可以用（`who`），回答在 [`src/admin/index.ts`](../src/admin/index.ts) 的 `ANSWERS`，一條一個。每個回應的標頭和各自的理由在 [`src/headers.ts`](../src/headers.ts) 的 `ADMIN_HEADERS`。

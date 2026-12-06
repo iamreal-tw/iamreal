@@ -19,7 +19,7 @@
 //   entrypoint `ForStudio` of the same environment's back end; there is no build command, no
 //   route, no workers.dev address and no secret store.
 // - The build holds nothing of the test build (`checkNothingOfTheTestBuild`)
-//   and no address but its own, the site's and this repository's, and asks no host for
+//   and no address but its own, the site's, the shared sidebar's and this repository's, and asks no host for
 //   anything but the Access team domain for its keys (`checkAddresses`).
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -169,6 +169,9 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * for anything.
  */
 export const ADDRESSES: readonly string[] = [
+  // The shared sidebar links the corresponding admin and studio domains.
+  "https://${adminHost}${adminSectionPath}",
+  "https://${reviewStudioHost}/admin/${reviewDestination}",
   "https://${setting.data}/${picture}",
   "https://${setting.host}",
   "https://${setting.site}/",

@@ -57,7 +57,14 @@ type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
 let backEndDoes: BackEndDoes = null;
 const asked: unknown[] = [];
+const reviewCounts: unknown[] = [];
+const waiting = new Set<Promise<unknown>>();
 const backEnd: AskedByStudio = {
+  async reportReviewCounts(counts) {
+    reviewCounts.push(counts);
+    if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
+    return true;
+  },
   async list(work) {
     const sha256 = await hexOf(work.picture);
     asked.push({ ...work, picture: sha256 });
@@ -115,7 +122,7 @@ export class Accounts extends DeployedAccounts {
 const done = (): Response => new Response(null, { status: 204 });
 
 export default {
-  async fetch(incoming, env): Promise<Response> {
+  async fetch(incoming, env, ctx): Promise<Response> {
     // The whole body is read before the studio gets the request, as in worker/test-build/index.ts (`withWholeBody`):
     // one left unread makes the local workerd close its connection to wrangler's proxy, and a request fails.
     const request = incoming.body === null ? incoming : new Request(incoming, { body: await incoming.arrayBuffer() });
@@ -140,6 +147,10 @@ export default {
       if (route === "PUT /__test/back-end") {
         backEndDoes = (await request.json()) as typeof backEndDoes;
         return done();
+      }
+      if (route === "GET /__test/review-counts") {
+        await Promise.allSettled(waiting);
+        return Response.json(reviewCounts.splice(0));
       }
       if (route === "GET /__test/back-end") return Response.json(asked.splice(0));
       if (route === "PUT /__test/access-certs") {
@@ -174,6 +185,11 @@ export default {
       }
       return new Response("no such door\n", { status: 404 });
     }
-    return worker.fetch(request as never, laid);
+    return worker.fetch(request as never, laid, {
+      waitUntil(promise) {
+        waiting.add(promise);
+        ctx.waitUntil(promise.finally(() => { waiting.delete(promise); }));
+      },
+    });
   },
 } satisfies ExportedHandler<Env>;
