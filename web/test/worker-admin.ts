@@ -200,6 +200,7 @@ try {
     ["/admin/faces/dark/unlist", "下架「範例的卡面一」", "卡面", "faces-unlist"],
     ["/admin/face-settings", "分類和排列", "分類和排列", "arrange"],
     ["/admin/card-proofs", "現在照常收過卡", "過卡", "card-proofs"],
+    ["/admin/display-stops", "停止顯示", "停止顯示", "display-stops"],
     ["/admin/nothing", "找不到", null, "not-found"],
   ];
   /** Opens a page at a width, checks it is there, under its item, and does not scroll sideways, and saves its screenshot. */

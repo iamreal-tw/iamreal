@@ -59,7 +59,15 @@ export function daysAgo(day: number, today: number): string {
   return today - day <= 0 ? "今天" : `${today - day} 天前`;
 }
 
-const currentOf = (card: PageCard): string | null => card.slots.find((s) => s.platform === PLATFORM)?.current ?? null;
+const declaredAccount = (card: PageCard): string | null => card.slots.find((s) => s.platform === PLATFORM)?.current ?? null;
+export function visibleAccount(card: PageCard): string | null {
+  const account = declaredAccount(card);
+  return account !== null && !card.displayStops?.has(account) ? account : null;
+}
+
+const STOPPED = "本網站已停止顯示這個帳號";
+const TERMS = html`<a href="/terms#display">使用條款第四段</a>`;
+const stopNotice = html`${STOPPED} ${TERMS}`;
 
 /** The ordinal of a withdrawn card as the page writes it, above the title (proof-page.md, section 5); a card with an account has it on the card. */
 const ordinalOf = (card: PageCard): string => `第 ${thousands(card.ordinal)} 張島民證明`;
@@ -67,8 +75,9 @@ const ordinalOf = (card: PageCard): string => `第 ${thousands(card.ordinal)} �
 /** The title of the link preview (proof-page.md, section 7). */
 function titleOf(cards: readonly PageCard[]): string {
   if (cards.length > 1) return `這個網址對到 ${cards.length} 張自然人憑證`;
-  const account = currentOf(cards[0]!);
-  return account === null ? "這張島民證明現在沒有任何帳號" : claimSentence(account);
+  const account = visibleAccount(cards[0]!);
+  if (account !== null) return claimSentence(account);
+  return declaredAccount(cards[0]!) === null ? "這張島民證明現在沒有任何帳號" : STOPPED;
 }
 
 /** Whether the last card proof of a card is more than RECENT_DAYS before today: the amber line under the card, on the page and on its image. */
@@ -97,9 +106,9 @@ const CHECKED_FACTS = ["本國國民的自然人憑證，有效", "在 Threads �
  */
 function lastCardProofAndRecord(card: PageCard, today: number): Html {
   const rows = card.history.filter((row) => row.platform === PLATFORM);
-  const giving = currentOf(card) !== null;
+  const giving = visibleAccount(card) !== null;
   // The account of the latest withdrawal on Threads, if there is one.
-  const withdrawn = giving ? null : (rows.find((row) => row.kind === "withdraw")?.before ?? null);
+  const withdrawn = declaredAccount(card) === null ? (rows.find((row) => row.kind === "withdraw")?.before ?? null) : null;
   return html`<section class="last">
 <p class="when">上次用自然人憑證簽署：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
     giving
@@ -110,12 +119,12 @@ ${CHECKED_FACTS.map((fact) => html`<li>${TICK_SVG}${fact}</li>`)}
 </ul>`
       : withdrawn === null
         ? new Html("")
-        : html`
+        : card.displayStops?.has(withdrawn) ? html`<p class="small">${stopNotice}</p>` : html`
 <p class="small">持卡人在那一天停用了這張島民證明，當時寫的是 Threads 的 @${withdrawn}。</p>`
   }
 <h2 class="records">這張島民證明的紀錄</h2>
 <ol class="log">
-${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row)}</span></li>`)}
+${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row, (name) => card.displayStops?.has(name) ? html`〔${STOPPED}〕` : html`@${name}`)}</span></li>`)}
 </ol>${giving ? html`
 <p class="small advice">建議每三個月用自然人憑證簽署一次島民證明</p>` : new Html("")}
 </section>`;
@@ -167,15 +176,17 @@ const ABOUT = html`<section class="about">
  * has the face the card is drawn with.
  */
 function cardSections(site: Site, card: PageCard, shortId: string, today: number, nested: boolean, what: Html, faces: Faces): Html {
-  const account = currentOf(card);
+  const account = visibleAccount(card);
   if (account !== null && !isThreadsUsername(account)) throw new Error("pages: a card has an account that is not a Threads username");
   if (account === null) {
     // The ordinal right above the title: a small line in the secondary colour.
-    const title = html`這張島民證明現在沒有任何帳號`;
+    const stopped = declaredAccount(card) !== null;
+    const title = stopped ? html`${STOPPED}` : html`這張島民證明現在沒有任何帳號`;
     return html`<div class="first">
 <section class="claim withdrawn">
 <p class="ordinal">${ordinalOf(card)}</p>
 ${nested ? html`<h2 class="title">${title}</h2>` : html`<h1 class="title">${title}</h1>`}
+${stopped ? html`<p>${TERMS}</p>` : html``}
 </section>
 ${lastCardProofAndRecord(card, today)}
 </div>`;
@@ -210,7 +221,7 @@ const NO_FACES: Faces = new Map();
 export function cardImageOf({ today, cards }: CardsOfShortId, faces: Faces = NO_FACES): CardImage | null {
   if (cards.length !== 1) return null;
   const card = cards[0]!;
-  const account = currentOf(card);
+  const account = visibleAccount(card);
   if (account === null) return null;
   return { words: { account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, face: faces.get(card.scopedId) ?? ISLAND_FACE, over: overThreeMonths(card, today) ? "three-months" : "none" };
 }
@@ -227,7 +238,7 @@ export function cardImageOf({ today, cards }: CardsOfShortId, faces: Faces = NO_
 export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId, image?: Document["image"], faces: Faces = NO_FACES): Document {
   if (cards.length === 0) throw new Error("pages: no card for the short ID");
   // The account of the one card of the short ID; null when its place is withdrawn or there are several cards.
-  const account = cards.length === 1 ? currentOf(cards[0]!) : null;
+  const account = cards.length === 1 ? visibleAccount(cards[0]!) : null;
   let content: Html;
   if (account !== null) {
     // The page as an entry: what this is under the card, the small links and the button at the bottom.
@@ -246,7 +257,7 @@ ${cards.map(
 ${cardSections(site, card, shortId, today, true, new Html(""), faces)}
 </article>`,
 )}
-${cards.some((card) => currentOf(card) !== null) ? html`${bottom(shortId, false)}\n` : new Html("")}${ABOUT}`;
+${cards.some((card) => visibleAccount(card) !== null) ? html`${bottom(shortId, false)}\n` : new Html("")}${ABOUT}`;
   }
   return {
     title: titleOf(cards),

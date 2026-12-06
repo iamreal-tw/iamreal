@@ -29,6 +29,7 @@ import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
 import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
 import { type CardFaces, cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
+import { displayStopsOf } from "./display-stops.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
@@ -655,8 +656,9 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
   const { cards, today } = await drawnCardsOf(env, faces, fields.short_id);
   if (cards.length === 0) return fail(404, "proof_unknown");
   const list = cards.some((c) => isPicture(c.image.face)) ? (await askFaces(() => faces.now())).faces : [];
+  const stops = await displayStopsOf(env).decisions(cards.map(({ image, scopedId }) => ({ scopedId, username: image.words.account })));
   const out = [];
-  for (const { image, scopedId } of cards) {
+  for (const [index, { image, scopedId }] of cards.entries()) {
     const { words, face } = image;
     const listed = isPicture(face) ? list.find((f) => f.code === face.name) : undefined;
     const { proofsOnLastDate } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), scopedId));
@@ -667,6 +669,7 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
       face: listed === undefined ? null : faceJson(listed),
       card_image_version: await cardImageVersion(image),
       proofs_today: words.checkedOn === today ? proofsOnLastDate : 0,
+      ...(stops[index] === null ? {} : { display_stop: stops[index] }),
     });
   }
   return ok({ cards: out, daily_limit: dailyLimit });
