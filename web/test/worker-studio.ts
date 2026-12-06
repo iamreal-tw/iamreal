@@ -394,6 +394,7 @@ try {
   await reviewBoth(`/admin${work}`, "review-work");
   check(JSON.stringify(await reviewer.eval<number[]>("[...document.images].map((i) => (i.complete ? i.naturalWidth : 0))")) === "[1200,1200,2022]", "with the card of two accounts and the picture");
   await studio.mails();
+  await reviewer.click('input[name="rule"][value="text-contrast"]');
   await reviewer.type("#reason", "右上角的「第 N 張」後面的花太密。");
   await loads(reviewer, () => reviewer.clickButton("退回"));
   must((await reviewer.eval<string>("location.pathname")) === "/admin/works" && (await reviewer.text("main")).includes("現在沒有等待審核的作品。"), "退回: the browser's own form is taken, and no work waits", await reviewer.text("body"));
@@ -402,7 +403,12 @@ try {
 
   // The designer reads why, and submits it again.
   await page.goto(`${ORIGIN}${work}`);
-  check((await page.text(".reason")) === "右上角的「第 N 張」後面的花太密。", "the designer reads why it was returned", await page.text("main"));
+  check((await page.text(".reason + .reason")) === "右上角的「第 N 張」後面的花太密。", "the designer reads the written reason", await page.text("main"));
+  check(await page.eval<boolean>(`(() => {
+    const rule = document.querySelector(".reason a");
+    return rule?.getAttribute("href") === "/guidelines#text-contrast"
+      && rule.getClientRects().length > 0;
+  })()`), "the cited guideline links to its stable anchor");
   await both("work-returned");
   check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the returned work keeps its series in the editor");
   await loads(page, () => page.clickButton("前往送審"));

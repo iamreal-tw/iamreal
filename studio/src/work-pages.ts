@@ -11,6 +11,7 @@ import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof } from "../../worker/src/studio-listing.ts";
 import type { Account } from "./account.ts";
+import { GUIDELINE_RULES } from "./guidelines.ts";
 import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { type StudioSetting, addressesOf } from "./setting.ts";
@@ -87,6 +88,13 @@ const UNLISTED = "這件作品已下架。";
 
 const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
 
+/** Resolve saved IDs against today's guidelines. Retired IDs have no link. */
+function returnedReason(work: Work): Html {
+  const rules = GUIDELINE_RULES.filter(({ id }) => work.reasonRules.includes(id));
+  return html`${rules.map(({ id, number, title }) => html`<p class="reason"><a href="/guidelines#${id}">不符合規範第 ${number} 條：${title}</a></p>`)}
+${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
+}
+
 /** The works and upload form shared by the desk and the editor. */
 function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string, selectedListed?: boolean | null): Html {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
@@ -94,7 +102,7 @@ function workList(setting: StudioSetting, works: readonly Work[], problem: WorkP
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
 <p class="note work-state">${w.id === selected && selectedListed === false ? UNLISTED : stateOf(w)}</p>
-${w.state === "returned" ? html`<p class="reason">${w.reason ?? ""}</p>` : new Html("")}
+${w.state === "returned" ? returnedReason(w) : new Html("")}
 ${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
 </ul>`;
   const upload = html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>

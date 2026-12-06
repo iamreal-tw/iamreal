@@ -265,7 +265,7 @@ pnpm typecheck   # 型別檢查
 | `GET /admin/works/:work/picture.png`、`short.png`、`long.png`、`thumbnail.png` | 它的原尺寸的圖、兩張預覽、縮圖 | | 維護者 |
 | `POST /admin/works/:work/approve` | 通過並上架：`subject`（至少一個）、`code`（可以留空）、`revision`。上架了：寄「已上架」的信，`303` 回待審的作品。後端不讓它上架：`409`，同一頁寫原因。後端沒有回應：`502` | 是 | 維護者 |
 | `POST /admin/works/:work/list` | 已通過、還沒上架的作品，再請後端上架一次。沒有欄位。回答和上一條相同 | 是 | 維護者 |
-| `POST /admin/works/:work/return` | 退回：`reason`（最多 1000 個字）、`revision`。寄「被退回」的信，`303` 回待審的作品 | 是 | 維護者 |
+| `POST /admin/works/:work/return` | `revision` 和至少一個 `rule` 或一段 `reason`（最多 1000 個字）。寄「被退回」的信，`303` 回待審的作品 | 是 | 維護者 |
 
 `/admin/works/` 底下的路徑只提供送審中的作品，其他作品和查不到的作品通常回 `404`。送出通過或退回時，作品如果已撤回成草稿，回 `409` 並顯示撤回訊息。`list` 只給已通過、還沒上架的作品，其他的回 `409`。
 

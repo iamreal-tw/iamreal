@@ -6,6 +6,7 @@
 import { FACE_HEIGHT, FACE_WIDTH, MAX_FACE_ID_LENGTH } from "../../../worker/src/face-list.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
+import { GUIDELINE_RULES } from "../guidelines.ts";
 import { type InReview, REASON_MOST, type Subject } from "../work.ts";
 import { checked, previews, subjectBoxes } from "../work-pages.ts";
 import { type ReviewSite, minuteOf, page } from "./pages.ts";
@@ -14,7 +15,7 @@ import { type ReviewSite, minuteOf, page } from "./pages.ts";
 export const REVIEW_WORK_PROBLEMS = {
   subjects: "請勾選至少一個分類。",
   code: `代號的格式不對：只能用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元，開頭和結尾不能是連字號，代號也不能是 island。`,
-  reason: `請填寫退回的理由，最多 ${REASON_MOST} 個字。`,
+  reason: `請勾選至少一條規範，或填寫補充說明。補充說明最多 ${REASON_MOST} 個字。`,
 } as const;
 export type ReviewWorkProblem = keyof typeof REVIEW_WORK_PROBLEMS;
 
@@ -52,6 +53,7 @@ export interface ReviewTyped {
   readonly subjects: readonly Subject[];
   readonly code: string;
   readonly reason: string;
+  readonly rules?: readonly string[];
 }
 
 /** When a work in review was submitted, as the pages write it. */
@@ -134,10 +136,15 @@ ${subjectBoxes(typed.subjects)}
 <h2>退回</h2>
 <form method="post" action="${at}/return">
 ${seen}
-<label for="reason">退回的理由</label>
-<textarea id="reason" name="reason" rows="6" required aria-describedby="reason-note">
+<fieldset>
+<legend>不符合的規範</legend>
+<p class="note">請勾選至少一條規範，或填寫補充說明。</p>
+${GUIDELINE_RULES.map(({ id, title, number }) => html`<label class="check"><input type="checkbox" name="rule" value="${id}"${new Html(typed.rules?.includes(id) ? " checked" : "")}> 第 ${number} 條　${title}</label>`)}
+</fieldset>
+<label for="reason">補充說明</label>
+<textarea id="reason" name="reason" rows="6" aria-describedby="reason-note">
 ${typed.reason}</textarea>
-<p class="note" id="reason-note">最多 ${REASON_MOST} 個字，會顯示在設計師的作品頁面上。設計師會收到一封信，信裡沒有理由。</p>
+<p class="note" id="reason-note">補充說明最多 ${REASON_MOST} 個字。通知信會請設計師到作品頁面查看退回的理由。</p>
 <button type="submit" class="quiet">退回</button>
 </form>
 </section>

@@ -564,6 +564,41 @@ test("only the designer can withdraw the current submission, and only while it i
 });
 
 describe("submitting a work", () => {
+  test("a return can cite guidelines and show their links with the written reason", async () => {
+    const alice = await designer();
+    const { path, at } = await submitted(alice);
+    const reviewPage = await (await review(at)).text();
+    assert.match(reviewPage, /name="rule" value="text-contrast"/);
+    assert.equal((await review(`${at}/return`, { revision: "3", reason: " " })).status, 400);
+    assert.equal((await review(`${at}/return`, { revision: "3", rule: "retired-rule" })).status, 400);
+    assert.deepEqual(await studio.mails(), []);
+
+    const reason = "帳號後面的花太密。\n請留出空間。";
+    const returned = await review(`${at}/return`, [["revision", "3"], ["rule", "mark-visibility"], ["rule", "text-contrast"], ["reason", reason]]);
+    assert.equal(returned.status, 303);
+    const links = [
+      '<a href="/guidelines#text-contrast">',
+      '<a href="/guidelines#mark-visibility">',
+    ];
+    for (const url of ["/", path]) {
+      const page = await (await get(url, alice)).text();
+      assert.ok(links.every((link) => page.includes(link) && page.indexOf(link) < page.indexOf(reason)));
+    }
+    const guidelines = await get("/guidelines", null);
+    assert.equal(guidelines.status, 200);
+    assert.match(await guidelines.text(), /id="text-contrast"/);
+    const [mail, ...more] = await studio.mails();
+    assert.equal(more.length, 0);
+    assert.equal(mail?.subject, "你送審的一件作品被退回");
+    assert.doesNotMatch(mail?.text ?? "", /guidelines#|字讀得清楚|花太密/);
+
+    assert.equal((await send(path, AGREED, alice)).status, 303);
+    assert.equal((await review(`${at}/return`, { revision: "5", rule: "canvas" })).status, 303);
+    const again = await (await get(path, alice)).text();
+    assert.match(again, /<a href="\/guidelines#canvas">/);
+    assert.doesNotMatch(again, /guidelines#text-contrast|花太密/);
+  });
+
   test("submitted, returned with why and a mail, changed, submitted again and approved: what the designer and the maintainer see at each step", async () => {
     const alice = await designer();
     await studio.mails();
@@ -825,7 +860,7 @@ describe("a maintainer", () => {
     for (const reason of ["", " \r\n ", "字".repeat(REASON_MOST + 1), "字".repeat(5 * REASON_MOST), "a\u0000b"]) {
       const res = await review(`${at}/return`, { revision: "3", reason });
       assert.equal(res.status, 400);
-      assert.ok((await res.text()).includes("請填寫退回的理由，最多 1000 個字。"));
+      assert.ok((await res.text()).includes("請勾選至少一條規範，或填寫補充說明。補充說明最多 1000 個字。"));
     }
     assert.deepEqual([(await stored()).state, await studio.mails()], ["in_review", []]);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: "😀".repeat(REASON_MOST) })).status, 303, "the longest there is fits the form");
