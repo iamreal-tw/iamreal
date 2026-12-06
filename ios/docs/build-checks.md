@@ -9,7 +9,7 @@ app 的最後一個建置階段跑 `check-app.sh`，不過就是建置失敗。�
 - app 裡沒有任何執行檔連結 `AdSupport` 或 `AppTrackingTransparency`；沒有 `Frameworks/`；專案檔沒有 Swift 套件。這是「沒有第三方 SDK」能從建置看出來的部分
 - 原始碼沒有 `identifierForVendor`
 - entitlement 是那一種 app 的：讀卡只有 `TAG`；正式 app、測試 app 的 app 網域只有 `test-app.iamreal.tw`，開發用 build 沒有（[app 網域](app-domain.md)）
-- app 不讀打開它的網址：原始碼沒有 `onOpenURL`、`onContinueUserActivity`、`NSUserActivity`、app 或 scene 的 delegate 這些名稱，`Info.plist` 沒有 `CFBundleURLTypes`
+- 只有 `App/FaceLink.swift` 可用 `onOpenURL` 接收[單張卡面連結](app-domain.md#app-網域)。`onContinueUserActivity`、`NSUserActivity`、app 或 scene 的 delegate 等接收網址的 API 仍會被擋下，`Info.plist` 沒有 `CFBundleURLTypes`
 - `App/` 的原始碼沒有寫 log 或標準輸出的呼叫（`print`、`NSLog`、`os_log`、`Logger`、`FileHandle.standardError`、`fatalError` 等），Debug 也沒有；`device-core/` 兩個套件的 `src/` 沒有 `println!`、`eprintln!`、`dbg!`，也沒有拿 `stdout()`、`stderr()`。所以 release build 自己不輸出 log
 - 模擬器的 Debug 以外的 app，執行檔裡沒有 `idc_testing_session_open` 和測試用函式庫的記號（[模擬器的函式庫認測試金鑰](build-and-test.md#模擬器的函式庫認測試金鑰)）
 - 原始碼只經過 `App/Bridge.h` 碰 C：它是 app 的 bridging header，內容只有引入 `device-core/` 標頭檔的那一行，`App/` 裡沒有別的 C、Objective-C 或 module map。測試的 target 另有 `Tests/Bridge.h`，內容只有引入測試用標頭檔的那一行。靜態函式庫裡還有 Barretenberg 自己的 C 函式，app 不准呼叫（`device-core/README.md`「Poseidon2 不開放成 C 函式」）
