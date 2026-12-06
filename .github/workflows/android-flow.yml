@@ -165,19 +165,13 @@ jobs:
       - name: Start the emulator
         timeout-minutes: 15
         run: mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"
-      - name: Proof masks change across emulator app launches
-        if: matrix.part == 1
-        timeout-minutes: 10
-        env:
-          ANDROID_SERIAL: emulator-5554
-        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" node android/test/proof-randomness.mjs
       - name: This part of the card proof flow
         timeout-minutes: 25
         working-directory: web
         env:
           ANDROID_SERIAL: emulator-5554
           IAMREAL_SKIP_BUILD: "1"
-        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
+        run: export ANDROID_HOME="$RUNNER_TEMP/emulator/sdk"; if [ "${{ matrix.part }}" = 1 ]; then node ../android/test/proof-randomness.mjs; fi; bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
       - name: The screens and the logs the test left, beside the two logs
         if: always()
         run: mkdir -p "$RUNNER_TEMP/flow" && for d in android/test-output android/test-failures; do if [ -d "$d" ]; then cp -R "$d" "$RUNNER_TEMP/flow/"; fi; done
