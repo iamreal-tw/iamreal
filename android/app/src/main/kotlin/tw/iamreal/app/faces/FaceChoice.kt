@@ -162,8 +162,7 @@ class FaceChoice(
         @Synchronized get() = sending || (state.picked != null && !state.previewOnly)
 
     /** The list of faces, or that it could not be had. */
-    fun list() {
-        val list = lists.get()
+    fun list(list: FaceList? = lists.get()) {
         synchronized(this) { state = state.copy(list = list, listFailed = list == null) }
     }
 

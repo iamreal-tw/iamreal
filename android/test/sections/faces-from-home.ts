@@ -10,8 +10,45 @@ import { cardProof } from "../tools/proof.ts";
 import { APP, check, emulator, waitUntil } from "../tools/run.ts";
 import { find, press, shot, shows, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
 import { DESIGN_SCREENS, STATUS_BAR, designCapture, designSize, testSize } from "../tools/screenshots.ts";
-import { asked, faceChoices } from "../tools/server.ts";
+import { asked, faceChoices, server } from "../tools/server.ts";
 import { atHome, homeSaysDone } from "../tools/steps.ts";
+
+async function faceLinks(): Promise<void> {
+  const open = (code: string): void => {
+    emulator.shell(`am start -a android.intent.action.VIEW -d https://test-app.iamreal.tw/faces/${code} -n ${APP}/tw.iamreal.app.MainActivity`);
+  };
+  const listing = "GET /api/v1/faces";
+  const before = asked.get(listing) ?? 0;
+  const sent = faceRequests().chosen;
+  server.faceLinks = true;
+  try {
+    emulator.shell(`am force-stop ${APP}`);
+    open("gone");
+    await waitUntil(() => (asked.get(listing) ?? 0) > before, 20_000);
+    await atHome("an unknown or unlisted link leaves the home screen up", 10_000);
+    open(FACES.dark.code);
+    await waitText(faceLine(FACES.dark.name), "the linked face preview", 20_000);
+    await waitNode((n) => n.id === `face-${FACES.dark.code}`, "the category containing the linked face");
+    const warning = say("faces.politics_notice");
+    await waitText(warning, "the warning for a face in the politics category");
+    shot("linked-political-face");
+    emulator.tap(await waitNode((n) => n.id === "faces-credit", "the linked credit"));
+    await waitText("@alice", "the designer page inside the app", 20_000);
+    check((asked.get("GET /designers/ds-7k2q9fm4") ?? 0) > 0, "the credit opens the designer's public URL");
+    shot("linked-designer-page");
+    emulator.shell("input keyevent KEYCODE_BACK");
+    await waitText(warning, "back to the same face");
+    emulator.tap(await waitNode((n) => n.id === "faces-category-official", "the other category"));
+    emulator.tap(await waitNode((n) => n.id === `face-${FACES.light.code}`, "the ordinary face"));
+    await waitText(faceLine(FACES.light.name), "the ordinary face's preview");
+    check(!wholeScreen().includes(warning), "the ordinary face has no political notice");
+    shot("linked-face-other-selection");
+    check(faceRequests().chosen === sent, "opening a face link and following its credit only previews the face");
+  } finally {
+    server.faceLinks = false;
+    await startAgain();
+  }
+}
 
 /**
  * 換一張卡面 of the home screen (#736, 定了的, 21 to 23; #900, #902). The app started again, with the permit the phone kept:
@@ -43,6 +80,7 @@ export async function facesFromHome(shortId: string): Promise<void> {
   const earlier = keptPermit();
   check(earlier !== undefined, "the card proof before left its permit to choose a face on the phone");
   if (earlier === undefined) return;
+  await faceLinks();
   const recordsBefore = records();
   let first = true;
   for (const f of [FACES.light, FACES.dark]) {

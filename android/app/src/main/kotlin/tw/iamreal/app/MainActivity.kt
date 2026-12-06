@@ -30,6 +30,7 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 import androidx.activity.result.PickVisualMediaRequest
 import tw.iamreal.app.backend.Backend
+import tw.iamreal.app.faces.linkedFace
 import tw.iamreal.app.feedback.Device
 import tw.iamreal.app.feedback.Feedback
 import tw.iamreal.app.feedback.Screenshots
@@ -209,6 +210,7 @@ class MainActivity : ComponentActivity() {
                 override fun handleOnBackPressed() {
                     if (reminder.back()) return
                     if (model.panel != null) return model.cancelTap()
+                    if (model.designerPage != null) return model.closeDesignerPage()
                     when (model.step) {
                         // Step 6 shown from the home screen goes back to it; the home screen itself leaves the app.
                         Step.HOME -> if (model.facesPage) model.closeFaces() else if (model.hangFromHome) model.backFromHangFromHome() else finish()
@@ -283,13 +285,19 @@ class MainActivity : ComponentActivity() {
      * Opened from the reminder's notification: the home screen says so. A card proof under way is left as it is; from
      * the screens after the submission, and from step 6 or the page of faces opened on the home screen, back to the home screen. Another app could open the app the same way: all it gets is that sentence.
      *
-     * Opened by an address of the app domain (README.md, "app 網域"): nothing. The address is not read, so
-     * it is the same as opened from the home screen; a card proof under way stays where it was (issue #92).
+     * An app-domain face link opens the picker at that face (#1058). Other paths open as from the home screen.
      */
     private fun handle(intent: Intent?) {
-        if (intent?.getBooleanExtra(Phone.FROM_REMINDER, false) != true) return
+        if (intent == null) return
         // Opened again from the list of recent apps: the system hands back the intent the task began with.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (!intent.getBooleanExtra(Phone.FROM_REMINDER, false)) {
+            if (intent.action == Intent.ACTION_VIEW && reminder(applicationContext).screen == Screen.CARD_PROOF) {
+                val appDomain = if (Environment.SITE == TestSite.SITE) "test-app.iamreal.tw" else "app.iamreal.tw"
+                intent.dataString?.let { linkedFace(it, appDomain) }?.let { model(applicationContext).openLinkedFace(it) }
+            }
+            return
+        }
         intent.removeExtra(Phone.FROM_REMINDER)
         val model = model(applicationContext)
         reminder(applicationContext).openedFromNotification()

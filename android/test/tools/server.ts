@@ -37,6 +37,8 @@ export const server = {
   cardStateFromBefore: false,
   /** Whether the server takes as long as an ordinary network to answer ([ANSWERS_IN]). */
   slow: false,
+  /** The face picker fixture for #1058, while that screen is under test. */
+  faceLinks: false,
   /** The card proof under way, before its submission: what the app is to ask after it. */
   toAsk: undefined as { proof: string; lines: string[] } | undefined,
 };
@@ -229,6 +231,9 @@ export const front = createServer(async (req, res) => {
     askedAt.set(line, Date.now());
     asked.set(line, (asked.get(line) ?? 0) + 1);
     askedOfCard(line);
+    if (server.faceLinks && line === "GET /designers/ds-7k2q9fm4") {
+      return void res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<h1>@alice</h1>");
+    }
     if (line === "POST /api/v1/records" && server.dropNextRecord) {
       server.dropNextRecord = false;
       for await (const _ of req) void _;
@@ -289,6 +294,16 @@ export const front = createServer(async (req, res) => {
       if (value !== undefined && !["content-encoding", "transfer-encoding", "content-length", "connection"].includes(name)) sent[name] = value;
     }
     let body = answer.body;
+    if (server.faceLinks && line === "GET /api/v1/faces" && answer.status === 200) {
+      const list = JSON.parse(body.toString("utf8")) as { categories: { code: string; name: string; faces: string[] }[] };
+      // The face is in two categories. Its warning follows the face, even in the other category.
+      list.categories = [
+        { code: "official", name: "島民證明提供", faces: ["test-light"] },
+        { code: "first", name: "第一類", faces: ["test-dark"] },
+        { code: "politics", name: "政治", faces: ["test-dark"] },
+      ];
+      body = Buffer.from(JSON.stringify(list));
+    }
     const given = server.minApp;
     if (path === "/api/v1/config" && typeof given === "object" && answer.status === 200) body = Buffer.from(JSON.stringify({ ...(JSON.parse(body.toString("utf8")) as object), min_app: given.value }));
     if (path === "/api/v1/card-state" && answer.status === 200) {

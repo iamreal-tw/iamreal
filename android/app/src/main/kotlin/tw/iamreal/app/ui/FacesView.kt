@@ -18,6 +18,7 @@ internal class FacesPageView(
     val creditLinked: String?,
     val creditUrl: String?,
     val designerNotice: String?,
+    val politicsNotice: String?,
     val categories: List<Category>,
     val marked: String?,
     val inUse: String?,
@@ -68,18 +69,18 @@ internal enum class CardPlace(val x: Int, val y: Int, val width: Int, val height
 
 /**
  * The line of name and credit of the face shown, a full-width space between them (proof-page.md, 署名), and the credit's
- * link when the list gives one: the credit is the link. None for the face the server draws itself.
+ * link to the designer's page when the list identifies a designer. Older listings can still give a credit link.
  */
 private class CreditLine(val text: String, val linked: String?, val url: String?)
 
 private fun creditLine(s: FacesState, listed: Face?): CreditLine? {
     val (name, credit) = when {
-        s.picked != null && listed != null -> listed.name to listed.credit
+        listed != null -> listed.name to listed.credit
         else -> s.face?.let { it.name to it.credit } ?: return null
     }
     if (name.isEmpty()) return null
     if (credit.isEmpty()) return CreditLine(name, null, null)
-    val url = listed?.creditUrl?.takeIf { listed.credit == credit }
+    val url = listed?.designer?.let { "/designers/$it" } ?: listed?.creditUrl
     return CreditLine("$name\u3000$credit", if (url != null) credit else null, url)
 }
 
@@ -135,13 +136,18 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
     val shown = s.picked ?: s.face?.code
     val listed = shown?.let { s.list?.face(it) }
     val credit = creditLine(s, listed)
+    val categories = s.list?.categories.orEmpty()
+    val inPolitics = listed != null && categories.any { category ->
+        category.code == "politics" && category.faces.any { it.code == listed.code }
+    }
     return FacesPageView(
         title = title,
         credit = credit?.text,
         creditLinked = credit?.linked,
         creditUrl = credit?.url,
         designerNotice = if (listed?.designerSeesUse == true) c.say("faces.designer_notice") else null,
-        categories = s.list?.categories ?: emptyList(),
+        politicsNotice = if (inPolitics && c.has("faces.politics_notice")) c.say("faces.politics_notice") else null,
+        categories = categories,
         marked = shown,
         inUse = s.face?.code,
         inUseLabel = c.say("faces.in_use"),
