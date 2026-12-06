@@ -186,19 +186,22 @@ test("android-emulator.sh recovers when adbd loses the first root request", (t) 
   const dir = mkdtempSync(join(tmpdir(), "iamreal-adbd-"));
   const sdk = join(dir, "sdk");
   const bin = join(dir, "bin");
-  const pidFile = join(dir, "emulator.pid");
-  t.after(() => {
-    if (existsSync(pidFile)) process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM");
-    rmSync(dir, { recursive: true, force: true });
-  });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const path of [bin, join(sdk, "emulator"), join(sdk, "platform-tools")]) mkdirSync(path, { recursive: true });
   const executable = (path: string, source: string) => writeFileSync(path, `#!/bin/bash\n${source}\n`, { mode: 0o755 });
   for (const command of ["sudo", "unzip", "sha256sum", "sleep"]) executable(join(bin, command), "exit 0");
   executable(join(bin, "curl"), 'while [ "$1" != --output ]; do shift; done; touch "$2"');
+  executable(join(bin, "timeout"), `
+    case "$1 $2" in
+      "--kill-after=2 5") shift 2 ;;
+      "10 "*) shift ;;
+      *) exit 2 ;;
+    esac
+    exec "$@"
+  `);
   executable(join(sdk, "emulator", "emulator"), `
     if [ "$1" = -accel-check ]; then exit 0; fi
-    echo "$$" > "$STATE/emulator.pid"
-    exec /bin/sleep 30
+    while [ -d "$STATE" ]; do /bin/sleep 1; done
   `);
   executable(join(sdk, "platform-tools", "adb"), `
     [ "$1 $2" = "-s emulator-5554" ] || exit 2
@@ -219,7 +222,15 @@ test("android-emulator.sh recovers when adbd loses the first root request", (t) 
           echo 'unable to connect for root: closed' >&2
           exit 1
         fi ;;
-      reconnect) touch "$STATE/reconnected" ;;
+      reconnect)
+        echo reconnect >> "$STATE/calls"
+        if [ -f "$STATE/reconnect-attempted" ]; then
+          touch "$STATE/reconnected"
+          echo 'reconnecting emulator-5554 [offline]'
+        else
+          touch "$STATE/reconnect-attempted"
+          echo "device 'emulator-5554' not found"
+        fi ;;
       "logcat -d -s zygote64:I") echo '-Xmx512m' ;;
       "logcat -c") ;;
       "shell stop; setprop sys.boot_completed 0; start") test -f "$STATE/rooted" ;;
@@ -234,7 +245,7 @@ test("android-emulator.sh recovers when adbd loses the first root request", (t) 
     timeout: 15_000,
   });
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-  assert.equal(readFileSync(join(dir, "calls"), "utf8"), "root\nroot\n");
+  assert.equal(readFileSync(join(dir, "calls"), "utf8"), "root\nreconnect\nreconnect\nroot\n");
   assert.match(result.stdout, /fake-fingerprint/);
 });
 
