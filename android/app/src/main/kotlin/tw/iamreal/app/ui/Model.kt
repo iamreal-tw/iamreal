@@ -1841,17 +1841,6 @@ internal class Model(
     private var faceLinkRequest = 0
     private var firstFaceLink: FaceLink? = null
 
-    var designerPage by mutableStateOf<String?>(null)
-        private set
-
-    fun openDesignerPage(path: String) {
-        designerPage = path
-    }
-
-    fun closeDesignerPage() {
-        designerPage = null
-    }
-
     /** The face named before the card proof is being chosen, or [facesGoingOn]: the buttons wait. */
     var facesBusy by mutableStateOf(false)
         private set
@@ -1930,7 +1919,6 @@ internal class Model(
         faceChoice = c
         faces = c?.state
         facesLink = null
-        closeDesignerPage()
         limitAsked = false
         facesBusy = false
         facesGoingOn = false
@@ -1989,10 +1977,10 @@ internal class Model(
      * On the page of faces without a permit still good, the day's limit is asked of the server, once for the page: when it
      * opens, or when the permit turns out not to be good (#736, 定了的, 23; #902).
      */
-    private fun askLimitOnce(c: FaceChoice) {
+    private fun askLimitOnce(c: FaceChoice, then: (() -> Unit)? = null) {
         if (!facesPage || limitAsked || c.state.permitted(System.currentTimeMillis())) return
         limitAsked = true
-        withFaces(c, run = { c.askLimit() })
+        withFaces(c, busy = then != null, run = { c.askLimit() }, then = then ?: {})
     }
 
     private var limitAsked = false
@@ -2017,8 +2005,10 @@ internal class Model(
         show(c)
         facesPage = true
         // One after the other, so that the faces do not wait for the limit to be answered.
-        if (list == null) withFaces(c, run = { c.list() })
-        askLimitOnce(c)
+        if (list == null) {
+            withFaces(c, run = { c.list() })
+            askLimitOnce(c)
+        }
     }
 
     /** Opens a listed face for preview. With no proof yet, the first picker uses the link after the normal card proof. */
@@ -2046,9 +2036,11 @@ internal class Model(
     }
 
     private fun revealFace(link: FaceLink) {
-        closeDesignerPage()
+        val c = faceChoice ?: return
+        // An outside intent can pick the thumbnail. Only a press in the app can ask for anything of the card.
+        c.pick(link.code, keeps = facesPage)
         facesLink = link
-        pickFace(link.code)
+        faces = c.state
     }
 
     /** 上一步 of the page of faces, and the system's back: the home screen again, the card as it was. Not while one is being chosen: the home screen would show the face before. */
@@ -2102,6 +2094,7 @@ internal class Model(
         }
         val view = facesPageView(copy, s, System.currentTimeMillis(), pauseReason)
         if (!view.enabled) return
+        if (facesLink != null && !limitAsked) return askLimitOnce(c) { useFace(chooses = false) }
         val wanted = s.list?.face(picked).let { Purpose.Face(picked, it?.name ?: "", it?.thumbnail) }
         if (c.settled) return start(wanted)
         // The server has not said which face the card has since the last one failed: asked before the page is left.

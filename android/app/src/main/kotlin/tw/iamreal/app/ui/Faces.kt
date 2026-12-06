@@ -41,7 +41,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -131,17 +130,6 @@ private fun InterimCard(thumbnail: ImageBitmap, modifier: Modifier) =
  */
 @Composable
 internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit = {}) {
-    val picker = rememberSaveableStateHolder()
-    val path = m.designerPage
-    if (path != null) {
-        DesignerPage(m.site, path, m.copy.say("common.back"), outside, m::closeDesignerPage)
-    } else picker.SaveableStateProvider("faces") {
-        FacePicker(m, top)
-    }
-}
-
-@Composable
-private fun FacePicker(m: Model, top: @Composable () -> Unit) {
     val s = shown(m, m.faces ?: return)
     val first = m.step == Step.FACES
     val v = if (first) firstFaceView(m.copy, s) else facesPageView(m.copy, s, System.currentTimeMillis(), m.pauseReason)
@@ -166,7 +154,7 @@ private fun FacePicker(m: Model, top: @Composable () -> Unit) {
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.width(cardWidth).onSizeChanged { card = it.height }) { FacesCard(m, s) }
-                Credit(v.credit, v.creditLinked, v.designerPath, m::openDesignerPage)
+                Credit(v.credit, v.creditLinked, v.designerPath) { path -> outside.openDesigner(m.site + path) }
                 v.designerNotice?.let { Small(it, Modifier.testTag("faces-designer-notice")) }
                 v.politicsNotice?.let { Small(it, Modifier.testTag("faces-politics-notice")) }
             }

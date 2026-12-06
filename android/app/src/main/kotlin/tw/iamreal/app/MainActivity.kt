@@ -143,6 +143,19 @@ class MainActivity : ComponentActivity() {
                     false
                 }
             },
+            openDesigner = { address ->
+                // A session extra, even null, asks the browser for a Custom Tab in this task.
+                // The browser owns any browsing storage. Request an isolated tab when it supports one.
+                val options = Bundle().apply {
+                    putBinder("android.support.customtabs.extra.SESSION", null)
+                    putBoolean("androidx.browser.customtabs.extra.ENABLE_EPHEMERAL_BROWSING", true)
+                }
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).putExtras(options))
+                } catch (_: ActivityNotFoundException) {
+                    // There is no browser to show the designer's page.
+                }
+            },
             copy = { text -> (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", text)) },
             share = { text ->
                 // The system's share sheet with the text the screen gives; which app it goes to is the cardholder's to pick.
@@ -210,7 +223,6 @@ class MainActivity : ComponentActivity() {
                 override fun handleOnBackPressed() {
                     if (reminder.back()) return
                     if (model.panel != null) return model.cancelTap()
-                    if (model.designerPage != null) return model.closeDesignerPage()
                     when (model.step) {
                         // Step 6 shown from the home screen goes back to it; the home screen itself leaves the app.
                         Step.HOME -> if (model.facesPage) model.closeFaces() else if (model.hangFromHome) model.backFromHangFromHome() else finish()

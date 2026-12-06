@@ -7,7 +7,7 @@ import { backHome } from "../tools/hang.ts";
 import { KEPT_PREFS, keptPermit, startAgain } from "../tools/kept.ts";
 import { emulatorNow, onTop } from "../tools/phone.ts";
 import { cardProof } from "../tools/proof.ts";
-import { APP, check, emulator, waitUntil } from "../tools/run.ts";
+import { APP, SITE, check, emulator, waitUntil } from "../tools/run.ts";
 import { find, press, shot, shows, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
 import { DESIGN_SCREENS, STATUS_BAR, designCapture, designSize, testSize } from "../tools/screenshots.ts";
 import { asked, faceChoices, server } from "../tools/server.ts";
@@ -24,6 +24,7 @@ async function faceLinks(): Promise<void> {
     check(await waitUntil(() => (asked.get(listing) ?? 0) > before, 20_000), "the cold-start link checked its code against the face list");
     await atHome("an unknown or unlisted link leaves the home screen up", 10_000);
     const beforeIgnored = faceRequests();
+    const pageRequests = asked.get("POST /api/v1/card-page") ?? 0;
     for (const address of [
       "https://test-app.iamreal.tw/?face=test-dark&account=alice",
       "https://test-app.iamreal.tw/threads/alice",
@@ -42,13 +43,13 @@ async function faceLinks(): Promise<void> {
     await waitNode((n) => n.id === `face-${FACES.dark.code}`, "the category containing the linked face");
     const warning = say("faces.politics_notice");
     await waitText(warning, "the warning for a face in the politics category");
+    check(faceRequests().previews === beforeIgnored.previews && (asked.get("POST /api/v1/card-page") ?? 0) === pageRequests, "incoming links reveal only the public thumbnail and ask nothing of the card");
     shot("linked-political-face");
     emulator.tap(await waitNode((n) => n.id === "faces-credit", "the linked credit"));
-    await waitText("@alice", "the designer page inside the app", 20_000);
-    const back = await waitNode((n) => n.id === "designer-back", "the app's back button on the designer page");
-    check((asked.get("GET /designers/ds-7k2q9fm4") ?? 0) > 0, "the credit opens the designer's public URL");
+    check(await waitUntil(() => onTop().includes(`dat=http://${SITE}/designers/ds-7k2q9fm4`), 20_000), "the credit opens the designer's public URL");
+    await waitText("@alice", "the designer page opened by the app", 20_000);
     shot("linked-designer-page");
-    emulator.tap(back);
+    emulator.shell("input keyevent KEYCODE_BACK");
     await waitText(warning, "back to the same face");
     emulator.tap(await waitNode((n) => n.id === "faces-category-official", "the other category"));
     emulator.tap(await waitNode((n) => n.id === `face-${FACES.light.code}`, "the ordinary face"));

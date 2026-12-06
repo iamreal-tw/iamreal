@@ -79,6 +79,7 @@ import tw.iamreal.app.ui.demo.SenseDemo
  */
 internal class Outside(
     val open: (String) -> Boolean,
+    val openDesigner: (String) -> Unit,
     val copy: (String) -> Unit,
     val share: (String) -> Unit,
     val nfcSettings: () -> Unit,
@@ -108,9 +109,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
     // The tags below are the names a test finds the fields by.
     Box(Modifier.fillMaxSize().background(Colours.bg).safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }.onPlaced { landing.within = it }) {
         val home = m.step == Step.HOME && m.gate == null && !m.hangFromHome && !m.facesPage
-        // Keep the website's AndroidView out of the card landing animation layer.
-        val motion = if (m.designerPage == null) Modifier.graphicsLayer { translationY = landing.frame.shake.dp.toPx() } else Modifier
-        Column(Modifier.fillMaxSize().then(motion)) {
+        Column(Modifier.fillMaxSize().graphicsLayer { translationY = landing.frame.shake.dp.toPx() }) {
             // The settings from the home screen only (design/copy/app.md, "設定"): not while a card proof is under way.
             val settings = m.step == Step.HOME && !m.hangFromHome && !m.facesPage
             Header(r.app.say("test_site.mark"), m.copy.say("common.service_name"), if (settings) r.app.say("settings.open") else null) { r.openSettings() }
