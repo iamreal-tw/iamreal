@@ -20,9 +20,10 @@
 //
 // Every count carries the visit ID, the two names of the browser and the
 // operating system, and nothing else. The visit ID is 16 random bytes kept
-// in the tab's sessionStorage: it is gone when the tab is closed, and the
-// card proof page takes it away when it opens, so a page shown after a card
-// proof makes a new one. This script never reads the card proof device ID.
+// in the tab's sessionStorage with the time it was made. It is replaced
+// after 31 days. It is gone when the tab is closed, and the card proof page
+// takes it away when it opens, so a page shown after a card proof makes a
+// new one. This script never reads the card proof device ID.
 // Do Not Track and Global Privacy Control change nothing (ADR-0032).
 //
 // The page is whole without this script, and nothing waits for it: a
@@ -32,16 +33,23 @@ const page = tag === null ? undefined : tag.dataset.page;
 const shortId = tag === null ? undefined : tag.dataset.shortId;
 const { browser, os } = familiesOf(navigator.userAgent);
 
+const VISIT_ID_LIFETIME_MS = 31 * 24 * 60 * 60 * 1000;
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 /** For a tab whose sessionStorage cannot be used: one ID while the page is open. */
 let pageId = null;
 /** The tab's visit ID: read each time, as the card proof page may have taken it away while this page was kept. */
 const visitId = () => {
   try {
-    const kept = sessionStorage.getItem(VISIT_ID_KEY);
-    if (kept !== null && COUNT_ID.test(kept)) return kept;
+    const now = Date.now();
+    const kept = sessionStorage.getItem(VISIT_ID_KEY)?.split(".");
+    if (kept?.length === 2) {
+      const [id, timestamp] = kept;
+      const madeAt = Number(timestamp);
+      const age = now - madeAt;
+      if (COUNT_ID.test(id) && Number.isSafeInteger(madeAt) && madeAt >= 0 && String(madeAt) === timestamp && age >= 0 && age < VISIT_ID_LIFETIME_MS) return id;
+    }
     const made = newId();
-    sessionStorage.setItem(VISIT_ID_KEY, made);
+    sessionStorage.setItem(VISIT_ID_KEY, `${made}.${now}`);
     return made;
   } catch {
     return (pageId ??= newId());

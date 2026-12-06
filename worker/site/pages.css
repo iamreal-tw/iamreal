@@ -938,12 +938,13 @@ body.home main ol {
   list-style: none;
 }
 
-/* Read by a screen reader, not shown: each figure's one sentence; on hanging a proof and on how to check a proof, what each picture shows;
+/* Read by a screen reader, not shown: each figure's one sentence; on hanging a proof, on how to check a proof and on how it works, what each picture shows;
    the island proof card's whole sentence (src/pages/proof-card.ts). */
 body.home .sr,
 body.why-page .sr,
 body.check .sr,
 body.hang .sr,
+body.how .sr,
 .proof-card .sr {
   position: absolute;
   width: 1px;
@@ -3173,10 +3174,11 @@ body.developers .document a {
 
 /* How it works (/how) -------------------------------------------------------- */
 
-/* Laid out after design/DESIGN.md, as wide as the site (body.prepare main): seven sections, a thin line between
-   each two, each laid out its own way: the card's two texts side by side; what the proof says in the size of a
-   lead; the fields of a record as rows; the two things anyone can verify side by side, each under its number; the nine things a
-   proof cannot guarantee in two columns, each led by its first sentence in bold; the three ways on in a row. */
+/* Laid out after design/DESIGN.md, as wide as the site (body.prepare main): six sections after the opening, a thin
+   line between each two, each laid out its own way: the card's two texts side by side; what answers the question in
+   the size of a lead; the two pictures (how.md, 示意圖); what the proof log shows and its fingerprint side by side; the
+   two things anyone can check side by side, each under its number; the nine limits in two columns, each led by its
+   first sentence in bold; the three ways on in a row. */
 body.how .part {
   margin-top: var(--section);
   padding-top: var(--section);
@@ -3192,8 +3194,7 @@ body.how .part h2 {
   letter-spacing: normal;
 }
 
-body.how .part p,
-body.how .fields {
+body.how .part p {
   max-width: var(--measure);
 }
 
@@ -3214,28 +3215,12 @@ body.how .texts p {
   border-top: 1px solid var(--ink);
 }
 
-body.how .public .texts {
-  margin-bottom: 0;
-}
-
 body.how .says {
   font-family: var(--font-display);
   font-weight: var(--weight-heading);
   font-size: var(--size-lead);
   line-height: var(--leading-h3);
   color: var(--ink);
-}
-
-body.how .fields {
-  margin: 20px 0 28px;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--ink);
-}
-
-body.how .fields li {
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
 }
 
 body.how .two {
@@ -3304,6 +3289,250 @@ body.how .ways a {
   font-weight: var(--weight-heading);
   font-size: var(--size-lead);
   line-height: var(--leading-h3);
+}
+
+/* The two pictures (how.md, 示意圖), on the soft grey like the pictures of /check and /hang (below), with room
+   above and below them in their section. */
+body.how .part .sketch {
+  margin: 32px 0;
+  max-width: 920px;
+}
+
+body.how .sketch .sketch-note {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* Picture 1: three stops left to right, an arrow between each two with what goes along it above it. */
+body.how .route {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px minmax(0, 1fr) 110px minmax(0, 1fr);
+  align-items: start;
+}
+
+body.how .stop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+body.how .stop-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+body.how .stop-does {
+  max-width: 15em;
+  font-size: var(--size-small);
+  line-height: 1.6;
+  color: var(--mute);
+  text-wrap: balance;
+}
+
+body.how .drawn {
+  position: relative;
+  display: block;
+  width: 120px;
+  height: 96px;
+}
+
+/* Your phone or computer: a phone, your citizen certificate card leaning on it in raspberry with its chip in the
+   highlighter yellow, as the card of the home page's first step. */
+body.how .device .phone {
+  position: absolute;
+  left: 30px;
+  top: 0;
+  width: 50px;
+  height: 92px;
+  border: 1.5px solid var(--ink);
+  border-radius: 9px;
+  background: var(--bg);
+}
+
+body.how .device .phone::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  width: 14px;
+  height: 3px;
+  margin-left: -7px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+body.how .device .citizen-card {
+  position: absolute;
+  left: 52px;
+  top: 46px;
+  width: 64px;
+  height: 40px;
+  border-radius: 5px;
+  background: var(--you);
+  transform: rotate(-8deg);
+  box-shadow: var(--shadow-card);
+}
+
+body.how .device .chip {
+  position: absolute;
+  left: 9px;
+  top: 13px;
+  width: 12px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--mark);
+}
+
+/* The server: a frame with grey bars. The proof log: three such sheets, one over the other. */
+body.how .server {
+  display: grid;
+  align-content: center;
+  gap: 8px;
+  width: 110px;
+  height: 86px;
+  margin-top: 5px;
+  padding: 18px 16px;
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+body.how .server i,
+body.how .log i {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+body.how .server i.short,
+body.how .log i.short {
+  width: 60%;
+}
+
+body.how .log .sheet {
+  position: absolute;
+  display: grid;
+  gap: 6px;
+  width: 92px;
+  height: 52px;
+  padding: 10px;
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+body.how .log .sheet:nth-child(2) {
+  left: 10px;
+  top: 18px;
+}
+
+body.how .log .sheet:nth-child(3) {
+  left: 20px;
+  top: 36px;
+}
+
+body.how .hop {
+  position: relative;
+  height: 96px;
+  margin-top: 28px;
+}
+
+body.how .hop::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 8px;
+  top: 50%;
+  border-top: 1.5px solid var(--ink);
+}
+
+body.how .hop::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  top: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border-top: 1.5px solid var(--ink);
+  border-right: 1.5px solid var(--ink);
+  transform: rotate(45deg);
+}
+
+body.how .hop-what {
+  position: absolute;
+  left: 0;
+  right: 8px;
+  bottom: calc(50% + 6px);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Picture 2: one record, a white card with a thin frame, an item a row, its name in the secondary colour. */
+body.how .record-items {
+  max-width: 560px;
+  margin: 0;
+  padding: 4px 20px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+
+body.how .record-items > div {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+body.how .record-items > div:first-child {
+  border-top: 0;
+}
+
+body.how .record-items dt {
+  color: var(--mute);
+}
+
+body.how .record-items dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+body.how .record-items .code {
+  font-family: var(--font-mono);
+  font-size: var(--size-small);
+}
+
+/* The proof, a long string: two lines of it. */
+body.how .record-items .proof-text {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--mute);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+body.how .record-items .blank {
+  display: block;
+  width: 80%;
+  height: 8px;
+  margin-top: 8px;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+body.how .record-items .blank.short {
+  width: 50%;
 }
 
 /* The privacy statement (/privacy) ------------------------------------------- */
@@ -3595,11 +3824,12 @@ body.check .sketch mark {
   color: inherit;
 }
 
-/* The pictures of hanging a proof and of how to check a proof ----------------- */
+/* The pictures of hanging a proof, of how to check a proof and of how it works ---- */
 
-/* A picture (src/pages/sketch.ts): a rounded panel on the soft grey, its title a small line in the secondary colour. Ink, text, secondary, line and soft only, and on hanging a proof raspberry where to press (below). */
+/* A picture (src/pages/sketch.ts): a rounded panel on the soft grey, its title a small line in the secondary colour. Ink, text, secondary, line and soft only, and on hanging a proof raspberry where to press (below); on how it works the citizen certificate card (body.how, below). */
 body.check .sketch,
-body.hang .sketch {
+body.hang .sketch,
+body.how .sketch {
   margin: 0;
   padding: 24px;
   background: var(--soft);
@@ -3607,7 +3837,8 @@ body.hang .sketch {
 }
 
 body.check .sketch figcaption,
-body.hang .sketch figcaption {
+body.hang .sketch figcaption,
+body.how .sketch figcaption {
   margin: 0 0 16px;
   font-size: var(--size-small);
   line-height: var(--leading-small);
@@ -3615,12 +3846,14 @@ body.hang .sketch figcaption {
 }
 
 body.check .sketch p,
-body.hang .sketch p {
+body.hang .sketch p,
+body.how .sketch p {
   margin: 0;
 }
 
 body.check .sketch .sketch-note,
-body.hang .sketch .sketch-note {
+body.hang .sketch .sketch-note,
+body.how .sketch .sketch-note {
   margin-top: 16px;
   font-size: 16px;
   line-height: var(--leading-small);
@@ -4949,6 +5182,48 @@ body.account-not-a-name .title {
     gap: 4px;
   }
 
+  /* The pictures: picture 1's three stops one under another, the arrows pointing down with what goes along them to
+     their right; picture 2's item names over their values. */
+  body.how .route {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body.how .hop {
+    height: 56px;
+    margin: 6px 0;
+  }
+
+  body.how .hop::before {
+    left: 50%;
+    right: auto;
+    top: 4px;
+    bottom: 10px;
+    border-top: 0;
+    border-left: 1.5px solid var(--ink);
+  }
+
+  body.how .hop::after {
+    left: calc(50% - 4px);
+    right: auto;
+    top: auto;
+    bottom: 10px;
+    transform: rotate(135deg);
+  }
+
+  body.how .hop-what {
+    left: calc(50% + 12px);
+    right: auto;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+    text-align: left;
+  }
+
+  body.how .record-items > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
   /* How to check a proof: everything one column; the three things one under another. */
   body.check .intro .lead {
     font-size: var(--size-lead-phone);
@@ -4996,7 +5271,8 @@ body.account-not-a-name .title {
   }
 
   body.check .sketch,
-  body.hang .sketch {
+  body.hang .sketch,
+  body.how .sketch {
     padding: 20px 16px;
   }
 
