@@ -50,11 +50,13 @@ test("the shared Android flow passes each part's planned record kinds to the pro
   `);
   writeFileSync(join(web, "test", "app-backend.ts"), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   const start = steps("", { withAndroid: true }).find((s) => s.name === "android")!;
-  for (const [part, kinds] of [["1", "none"], ["2", "first,refresh,refresh,withdraw"]] as const) {
-    const result = spawnSync(process.execPath, [...start.command.slice(1), part], { cwd: join(dir, start.cwd), encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr || result.stdout);
-    assert.ok(result.stdout.split("\n").includes(JSON.stringify([kinds, "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", part])), result.stdout);
-  }
+  const result = spawnSync(process.execPath, start.command.slice(1), { cwd: join(dir, start.cwd), encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const calls = result.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line));
+  assert.deepEqual(calls, [
+    ["none", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "1"],
+    ["first,refresh,refresh,withdraw", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "2"],
+  ]);
 });
 
 test("every section of the flow is in exactly one part, each part can be gone through, and together they leave what the flow of one phone left", () => {
