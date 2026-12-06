@@ -96,7 +96,7 @@ upload, the same for two uploads of one day; the build tells them apart
   | `screenshot` | A file: a PNG or a JPEG of at most 1 MiB (1,048,576 bytes), whose `Content-Type` is `image/png` or `image/jpeg`, the type its first bytes are (a PNG's signature `89 50 4E 47 0D 0A 1A 0A`; a JPEG's `FF D8 FF`). Its file name is not read or kept | Up to three, in the order they are to be shown |
 
   A client makes each screenshot anew on the device before it sends it
-  (ADR-0041, "回饋收什麼"): drawn again and saved from its pixels alone, so
+  ([ADR-0041](../adr/0041-feedback-and-admin.md#回饋收什麼), [feedback fields and limits](../../worker/docs/feedback.md#回饋欄位與上限)): drawn again and saved from its pixels alone, so
   that nothing of its EXIF (the place, the camera) is sent, its long side
   at most 2,000 pixels. The server does not decode a screenshot: it checks
   how many there are, how large each is and what each begins with.
