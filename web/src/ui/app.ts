@@ -929,23 +929,18 @@ export function startApp(o: AppOptions): void {
 
   // Step 5: confirm, then in progress ---------------------------------------------------
 
-  function ownerDisplayNotice(text: string, shortId: string): HTMLElement[] {
+  function ownerDisplayNotice(text: string): HTMLElement[] {
     const copy = COPY.display_stop;
-    const fallback = parts(copy.owner_feedback, { feedback: copy.owner_feedback_link })
-      .map((p) => p.placeholder === "feedback" ? newTab(reportHref(undefined), {}, p.text) : p.text);
-    const hint = el("p", { class: "small" }, ...fallback);
+    const words = { post: copy.owner_post };
+    const hint = el("p", { class: "small" }, fill(copy.replacement_card, words));
     ownerPost ??= ownerSettingsPost().catch(() => {
       ownerPost = undefined;
       return null;
     });
     void ownerPost.then((url) => {
       if (url === null) return;
-      const instructions = parts(copy.replacement_card, { short_id: shortId, post: copy.owner_post }).map((p) => {
-        if (p.placeholder === "post") return newTab(url, {}, p.text);
-        if (p.placeholder === "short_id") return el("code", {}, p.text);
-        return p.text;
-      });
-      replace(hint, ...instructions);
+      replace(hint, ...parts(copy.replacement_card, words)
+        .map((p) => p.placeholder === "post" ? newTab(url, {}, p.text) : p.text));
     });
     return [el("p", { class: "stop" }, text), hint];
   }
@@ -977,11 +972,11 @@ export function startApp(o: AppOptions): void {
         if (!display.isConnected) return;
         if (setting.selection === "none") {
           display.hidden = false;
-          replace(display, ...ownerDisplayNotice(COPY.display_stop.before_hidden, status.shortId));
+          replace(display, ...ownerDisplayNotice(COPY.display_stop.before_hidden));
         } else if (setting.selection === "only" && setting.visibleCard !== status.scopedId) {
           display.hidden = false;
           const text = setting.visibleCard === null ? COPY.display_stop.before_selection_unknown : COPY.display_stop.before_hidden;
-          replace(display, ...ownerDisplayNotice(text, status.shortId));
+          replace(display, ...ownerDisplayNotice(text));
         }
       }, () => {
         if (!display.isConnected) return;
@@ -1545,7 +1540,7 @@ export function startApp(o: AppOptions): void {
       display.hidden = st.displayStop === null;
       if (st.displayStop === "account_owner") {
         display.hidden = false;
-        replace(display, ...ownerDisplayNotice(COPY.display_stop.owner_hidden, st.done.shortId));
+        replace(display, ...ownerDisplayNotice(COPY.display_stop.owner_hidden));
       } else if (st.displayStop === "other") {
         display.hidden = false;
         replace(display,
