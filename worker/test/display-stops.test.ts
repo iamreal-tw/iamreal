@@ -304,7 +304,8 @@ test("an owner can move the selection to a replacement card, and withdrawal does
   await set(CARD_A);
   await mustSubmit(worker, await sub(worker, a, root), "threads withdraw");
   const account = await get("/threads/@alice");
-  wantLines(account, [block(words, "查詢頁")[2]!.replace("2026-11-20", "2026-11-21")]);
+  const lookupCopy = block(words, "查詢頁");
+  wantLines(account, [lookupCopy[1]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!]);
   assert.match(await get("/admin/display-stops", true), /來源：人工/);
   assert.ok(!account.includes(`/p/${CARD_B}`));
   wantLines(await get(`/p/${CARD_B}`), [hidden]);
