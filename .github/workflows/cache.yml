@@ -1,9 +1,7 @@
-# Writes the caches the checks of a pull request restore (checks.yml and
-# checks-ios.yml), with each push to main (ADR-0029). This is the only workflow that may write a
-# cache: it alone has cache-mode: write. checks.yml and checks-ios.yml have
-# cache-mode: read, and every other workflow, the deploys and the uploads of
-# the apps among them, has cache-mode: none (worker/test/workflows.ts turns
-# away a change to any of this). "Access
+# Writes the caches the checks of a pull request restore, with each push
+# to main (ADR-0029). This is the only workflow with cache-mode: write.
+# The checks that restore caches have cache-mode: read. The deploys and
+# uploads have cache-mode: none (worker/test/workflows.ts). "Access
 # is enforced with scoped cache tokens, so a job cannot restore or save
 # caches beyond the mode it is granted" (GitHub's "Workflow syntax",
 # cache-mode): that holds for whatever a step runs, not only for the cache
@@ -13,7 +11,7 @@
 # either the current branch or the default branch (usually main)", and a
 # cache a pull request's run creates is scoped to its merge ref and "can only
 # be restored by re-runs of the pull request" (GitHub's "Dependency caching",
-# "Restrictions for accessing a cache"). So what a run of those two restores
+# "Restrictions for accessing a cache"). So what a check restores
 # was written by a run of this file on main, or by nothing. This file refers
 # to no secret and its GITHUB_TOKEN can only read (contents: read): the step
 # that saves holds a token that can write the cache and nothing else.
@@ -191,3 +189,18 @@ jobs:
       - name: Build device-core/ for the iPhone
         working-directory: ios
         run: ./build-core.sh device
+
+  # The exact Ubuntu package used for Chinese text in browser screenshots.
+  cache-browser-fonts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/browser-fonts
+          key: browser-fonts-ubuntu-24.04-${{ hashFiles('.github/workflows/browser-fonts.sh') }}
+      - name: Download the verified Chinese typeface package
+        run: bash .github/workflows/browser-fonts.sh download

@@ -31,12 +31,12 @@ PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔�
 | 工作流程 | `cache-mode` | 快取的 action |
 |---|---|---|
 | `cache.yml`（推到 `main`） | `write`：能還原、能存 | `actions/cache` |
-| `checks.yml`（PR 和合併佇列）、`checks-ios.yml`（PR 和 `main`）、`android-flow.yml`（PR 和 `main`） | `read`：能還原、不能存 | `actions/cache/restore` |
-| `deploy-test.yml`、`deploy-studio-test.yml`、`checks-browser.yml`、`checks-circuits.yml`、`upload-android.yml`、`upload-android-test.yml`、`upload-ios.yml`、`upload-ios-test.yml`、`pr-description.yml`、`rerun-ios.yml`、`reverify.yml`、`watch-test.yml` | `none`：都不能 | 沒有 |
+| `checks.yml`（PR 和合併佇列）、`checks-ios.yml`（PR 和 `main`）、`android-flow.yml`（PR 和 `main`）、`checks-browser.yml`（PR、`main` 和手動） | `read`：能還原、不能存 | `actions/cache/restore` |
+| `deploy-test.yml`、`deploy-studio-test.yml`、`checks-circuits.yml`、`upload-android.yml`、`upload-android-test.yml`、`upload-ios.yml`、`upload-ios-test.yml`、`pr-description.yml`、`rerun-ios.yml`、`reverify.yml`、`watch-test.yml` | `none`：都不能 | 沒有 |
 
 - **界線是 `cache-mode`，不是用哪個 action。** `read`「allows cache restores but prevents cache saves」，`none`「prevents all cache access」（[2026-09-10 的 changelog](https://github.blog/changelog/2026-09-10-control-github-actions-cache-access-with-cache-mode)）；「Access is enforced with scoped cache tokens, so a job cannot restore or save caches beyond the mode it is granted」（[workflow syntax 的 `cache-mode`](https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax#cache-mode)，2026-11-21 讀）。`checks.yml` 的 `run` 步驟跑的是 PR 的程式；工作裡的程式可以不經過任何 action，拿工作自己的權杖直接對快取服務存東西（[Cacheract](https://adnanthekhan.com/2024/12/21/cacheract-the-monster-in-your-build-cache/)）。所以只用沒有存檔步驟的 `actions/cache/restore` 擋不住它，擋住它的是權杖本身不能存。
 - **每個檔都寫明，不靠預設。** 沒寫的時候「a `read` or `write` default is used based on the trigger type」（同一頁）。工作層級不准設：「Job-level settings override workflow-level settings」（changelog）。新的工作流程要寫 `none`。
-- **action 跟著 `cache-mode` 走，是讓檔案看得出它在做什麼。** `checks.yml`、`checks-ios.yml`、`android-flow.yml` 只用 `actions/cache/restore`（「It works similarly to the `cache` action except that it doesn't have a post step to save the cache」，[restore 的 README](https://github.com/actions/cache/blob/v6.1.0/restore/README.md)），`none` 的檔不用任何快取的 action。不被允許的快取步驟不會失敗（「the cache step logs an informational message and continues」，workflow syntax 那一頁），寫錯了不會有人發現，所以由 `worker/test/workflows.ts` 擋。
+- **action 跟著 `cache-mode` 走，是讓檔案看得出它在做什麼。** `checks.yml`、`checks-ios.yml`、`android-flow.yml`、`checks-browser.yml` 只用 `actions/cache/restore`（「It works similarly to the `cache` action except that it doesn't have a post step to save the cache」，[restore 的 README](https://github.com/actions/cache/blob/v6.1.0/restore/README.md)），`none` 的檔不用任何快取的 action。不被允許的快取步驟不會失敗（「the cache step logs an informational message and continues」，workflow syntax 那一頁），寫錯了不會有人發現，所以由 `worker/test/workflows.ts` 擋。
 - **`cache-mode` 底下還有 GitHub 替快取劃的範圍**（[Dependency caching 的 Restrictions for accessing a cache](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)，2026-11-21 讀）。一次執行讀得到的只有自己分支和預設分支的快取：「Workflow runs can restore caches created in either the current branch or the default branch (usually `main`)」；PR 的執行「can also restore caches created in the base branch」。PR 的執行存的快取，別的執行讀不到：它「can only be restored by re-runs of the pull request. It cannot be restored by the base branch or other pull requests targeting that base branch」。那一頁沒有提合併佇列；佇列的執行跑在這個程式庫的暫時分支上，它存不了快取靠的是 `cache-mode: read`，不是這一條。
 - `cache.yml` 只在推到 `main` 時觸發，不引用任何 secret，`GITHUB_TOKEN` 只能讀（`contents: read`）：存快取的那一步手上只有寫快取的權杖（`cache-mode: write`），沒有 secret，也沒有能改程式庫的權杖。
 - `deploy-test.yml` 是 `cache-mode: none`，部署的那一包和快取無關。這是它為了快取唯一多的一行，作用是拿掉它碰快取的能力。
@@ -115,3 +115,9 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 `worker/test/workflows.ts` 擋下的改動：任何一個檔的 `cache-mode` 和上表不同或沒寫，新的工作流程不是 `none`，工作層級設了 `cache-mode`；`checks.yml`、`checks-ios.yml`、`android-flow.yml` 的工作用會存快取的 `actions/cache` 或 `actions/cache/save`；`deploy-test.yml`、`deploy-studio-test.yml`、`checks-browser.yml`、`checks-circuits.yml`、四個上傳 app 的工作流程或新的工作流程用任何一種快取的 action（測試對每一個 `upload-*.yml` 各試一次，之後新增的也算）；`cache.yml` 在推到 `main` 以外的事件上觸發、引用 secret、權限不是恰好 `contents: read`；工作還原的快取，鍵裡有不在那個工作的路徑清單裡的檔。規則不檢查的，由改它的人和審查的人逐行看：工作還原的是不是自己的快取，快取的 `path`、`key`、`restore-keys`，`cache.yml` 的工作跑什麼。
 
 怎麼部署、上傳那一步還信任什麼：[從 GitHub Actions 部署](../../worker/docs/deploy-test.md#從-github-actions-部署)。
+
+## 瀏覽器截圖的中文字型（#998）
+
+2026-12-04 有三次瀏覽器檢查在下載 61 MB 的 Ubuntu `fonts-noto-cjk` 時用完四次重試，測試沒有開始。瀏覽器工作現在先還原這個套件，由 `cache.yml` 在推到 `main` 時存下一份，三份測試和合併截圖的工作共用。鍵含 Ubuntu 版本和 `browser-fonts.sh` 的雜湊。更新字型時，在腳本裡一起換版本和 [Ubuntu 公布的 SHA-256](https://packages.ubuntu.com/noble/all/fonts-noto-cjk/download)。
+
+有快取時，先核對套件的 SHA-256，再用 `dpkg` 從本機安裝。Ubuntu 的字型和 fontconfig 設定都隨同一份套件安裝，還原這一步不用查 Ubuntu 鏡像。沒有快取時，用 `apt-get` 從 runner 的鏡像下載釘住的版本。每次更新套件清單和下載各限兩分鐘，最多試四次，中間等 30、60、90 秒。驗過 SHA-256 的套件才移進快取的目錄。四次都失敗時，工作記下字型下載失敗，測試沒有開始。

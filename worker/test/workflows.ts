@@ -284,6 +284,7 @@ export const BROWSER_PATHS: readonly string[] = [
   "pnpm-workspace.yaml",
   "circuits/package.json",
   ...ROOT_FILES_PATHS,
+  ".github/workflows/browser-fonts.sh",
   ".github/workflows/checks-browser.yml",
 ];
 
@@ -484,7 +485,7 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
  *
  * The actions follow the mode, so that the file says what it does:
- * android-flow.yml, checks.yml and checks-ios.yml (`read`) use only `actions/cache/restore`,
+ * android-flow.yml, checks.yml, checks-browser.yml and checks-ios.yml (`read`) use only `actions/cache/restore`,
  * which "works similarly to the `cache` action except that it doesn't have a
  * post step to save the cache" (https://github.com/actions/cache/blob/v6.1.0/restore/README.md);
  * a workflow with `none` uses no cache action. A step that is not permitted
@@ -495,7 +496,7 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * a new one too, must say `none`.
  */
 export const CACHE_WORKFLOW = "cache.yml";
-export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-ios.yml": "read", [CACHE_WORKFLOW]: "write" };
+export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [CACHE_WORKFLOW]: "write" };
 const cacheMode = (file: string): "read" | "write" | "none" => CACHE_MODE[file] ?? "none";
 /** The action each mode is written with. `actions/cache/save` is in no list: nothing here needs it. */
 const CACHE_ACTION = { read: "actions/cache/restore", write: "actions/cache" } as const;
