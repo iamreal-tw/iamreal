@@ -37,7 +37,7 @@ export const ADMIN_ROUTES = [
   { method: "POST", path: "/admin/card-proofs/pause", changes: true, who: ["maintainer"], what: "stops taking card proofs, with `reason` and `pause_reason` (maintenance by default), a line of the public file first (src/card-proofs-switch.ts); 303 to the switch's page" },
   { method: "POST", path: "/admin/card-proofs/resume", changes: true, who: ["maintainer"], what: "takes card proofs again, with `reason`, a line of the public file first; 303 to the switch's page" },
   { method: "POST", path: "/admin/card-proofs/change-reason", changes: true, who: ["maintainer"], what: "changes the admin's `pause_reason` while its switch is stopped, with `reason`, a line of the public file first; 303 to the switch's page" },
-  { method: "GET", path: "/admin/display-stops", changes: false, who: ["maintainer"], what: "the current display stops and the forms for stopping and resuming one declaration" },
+  { method: "GET", path: "/admin/display-stops", changes: false, who: ["maintainer"], what: "current display stops and account settings, with forms to manage both" },
   { method: "POST", path: "/admin/display-stops/stop", changes: true, who: ["maintainer"], what: "stops display of one declaration using structured evidence, after appending to the public file" },
   { method: "POST", path: "/admin/display-stops/resume", changes: true, who: ["maintainer"], what: "resumes display of one declaration, after appending to the public file" },
   { method: "POST", path: "/admin/display-stops/set", changes: true, who: ["maintainer"], what: "sets the display choice for one account, after appending to the public file" },

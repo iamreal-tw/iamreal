@@ -20,7 +20,7 @@
 // parts. A row of the list is one link, so it has the feedback's issues as
 // text, not as links of their own. The times are in Taiwan (time.ts).
 import type { Client } from "iamreal-protocol/counts.ts";
-import { type Html, html } from "../pages/html.ts";
+import { type Html, html, thousands } from "../pages/html.ts";
 import { type CardProofsSwitchState, PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
 import { type PauseReason, pauseReasonFromSetting } from "../settings.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
@@ -134,6 +134,7 @@ export interface Overview {
   readonly open: number | null;
   readonly items: readonly ListItem[];
   readonly switches: Switches;
+  readonly singleChoiceStops: number | null;
   readonly marked: Marked | null;
 }
 
@@ -153,6 +154,7 @@ export function overviewPage(frame: Frame, o: Overview, now: Date): string {
 ${tile("/admin/feedback?show=new", "新的回饋", frame.newFeedback === null ? "讀不到" : `${frame.newFeedback} 份`)}
 ${tile(reviewAddress(frame.host, "works"), "待審的作品", counts == null ? NO_REVIEW_COUNTS : `${counts.works} 件`, received)}
 ${tile("/admin/card-proofs", "收過卡", { taken: "照常", stopped: "停止", unknown: "讀不到" }[frame.cardProofs], whyStopped(o.switches), frame.cardProofs === "stopped")}
+${tile("/admin/display-stops", "因帳號主人只同意一張而未顯示的島民證明", o.singleChoiceStops === null ? "讀不到" : `${thousands(o.singleChoiceStops)} 張`)}
 </ul>
 <h2>新的和待處理的回饋</h2>
 ${markedLine(o.marked)}

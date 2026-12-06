@@ -9,6 +9,17 @@ import { layout, type Frame } from "./frame.ts";
 
 export const DISPLAY_STOPS_PATH = "/admin/display-stops";
 export const DISPLAY_STOPS_TITLE = "停止顯示";
+
+export async function singleChoiceStopCount(env: Env): Promise<number | null> {
+  try {
+    const store = displayStopsOf(env);
+    const usernames = await store.accountsChoosingOneCard();
+    if (usernames.length === 0) return 0;
+    return await store.countHiddenBySingleChoices(await proofLogOf(env).currentThreadsDeclarations(usernames));
+  } catch {
+    return null;
+  }
+}
 export const DISPLAY_STOP_PROBLEMS = {
   invalid: "請核對島民編號、帳號和依據欄位。",
   missing: "島民編號和帳號必須對應到一張島民證明。請先核對島民證明頁。",

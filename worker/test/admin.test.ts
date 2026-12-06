@@ -323,17 +323,18 @@ describe("the frame every page is in", () => {
 });
 
 describe("the overview", () => {
-  /** What each of the three boxes says. */
+  /** What each of the overview boxes says. */
   const boxes = (body: string): string[] => [...(/<ul class="tiles">([\s\S]*?)<\/ul>/.exec(body)?.[1] ?? "").matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => visible(m[1]!).trim());
   const overview = async (): Promise<string> => (await ask("/admin/")).text();
 
-  test("three boxes: how many feedback are new, missing review counts, and whether card proofs are taken", async () => {
+  test("the overview links to the new feedback, review, card proof, and display pages", async () => {
     await sendFeedback("one");
     await sendFeedback("two");
     const body = await overview();
-    assert.deepEqual(boxes(body), [`${NEW_FEEDBACK} 2 份`, `${PENDING_WORKS} ${NO_COUNTS}`, "收過卡 照常"]);
+    const [choiceStops, zero] = block("account-owner-settings.md", "管理總覽");
+    assert.deepEqual(boxes(body), [`${NEW_FEEDBACK} 2 份`, `${PENDING_WORKS} ${NO_COUNTS}`, "收過卡 照常", `${choiceStops} ${zero!.replace("{N}", "0")}`]);
     const links = [...body.slice(body.indexOf('<ul class="tiles">'), body.indexOf("</ul>", body.indexOf('<ul class="tiles">'))).matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
-    assert.deepEqual(links, ["/admin/feedback?show=new", "https://test-studio.iamreal.tw/admin/works", "/admin/card-proofs"]);
+    assert.deepEqual(links, ["/admin/feedback?show=new", "https://test-studio.iamreal.tw/admin/works", "/admin/card-proofs", "/admin/display-stops"]);
   });
 
   test("only the latest valid studio counts appear in the overview and sidebar", async () => {

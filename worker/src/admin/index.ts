@@ -50,7 +50,7 @@ import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
-import { changeDisplayStop, DISPLAY_STOP_PROBLEMS, DISPLAY_STOPS_PATH, displayStopsPage } from "./display-stops.ts";
+import { changeDisplayStop, DISPLAY_STOP_PROBLEMS, DISPLAY_STOPS_PATH, displayStopsPage, singleChoiceStopCount } from "./display-stops.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 import { ADMIN_CSS } from "./style.ts";
@@ -380,10 +380,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // to look at, and the AI is led to the list, which is what it reads.
     const query = new URLSearchParams([...url.searchParams].filter(([name]) => name === "show" || name === "after"));
     if (who.kind === "ai" || query.size > 0) return seeOther(query.size > 0 ? `/admin/feedback?${query}` : "/admin/feedback");
-    const [listed, switches] = await Promise.all([listedOrNull(env), switchesOf(env)]);
+    const [listed, switches, singleChoiceStops] = await Promise.all([listedOrNull(env), switchesOf(env), singleChoiceStopCount(env)]);
     const open = listed === null ? null : inView(OVERVIEW, listed);
     const items = await withGlances(env, open?.slice(0, LIST_PAGE) ?? []);
-    return page(200, overviewPage(await frameOf(asked, { listed, switches }), { open: open?.length ?? null, items, switches, marked: markedOf(url.searchParams) }, now()));
+    return page(200, overviewPage(await frameOf(asked, { listed, switches }), { open: open?.length ?? null, items, switches, singleChoiceStops, marked: markedOf(url.searchParams) }, now()));
   },
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
   "GET /admin/feedback": async (asked) => {

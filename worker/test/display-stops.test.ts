@@ -190,19 +190,30 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.equal(await get(lookup), before, "a cached visitor page expires at the existing TTL");
   await advance(60);
   await mustSubmit(worker, await sub(worker, b, root, "threads:alice"), "threads first");
-  const afterSecondCard = await inputs();
   const hidden = await get(lookup);
   assert.ok(hidden.includes(reply));
-  wantLines(hidden, [lookupCopy[0]!, lookupCopy[2]!, ...entry]);
+  wantLines(hidden, [lookupCopy[0]!, lookupCopy[3]!, ...entry]);
   assert.ok(!hidden.includes(`/p/${CARD_A}`));
   assert.ok(!hidden.includes(`/p/${CARD_B}`));
   const card = await get(`/p/${CARD_A}`);
   assert.doesNotMatch(card, /@alice/);
-  wantLines(card, [...block(words, "島民證明頁").map((line) => line.replace("{N}", "1")), ...entry]);
+  const hiddenCardCopy = block(words, "島民證明頁").map((line) => line.replace("{N}", "1"));
+  wantLines(card, [...hiddenCardCopy, ...entry]);
+  wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[1]!]);
   assert.equal((await worker.fetch(`/p/${CARD_A}/card.png`, { redirect: "manual" })).status, 404);
   assert.equal((await worker.fetch(`/hang/${CARD_A}`, { redirect: "manual" })).headers.get("Location"), "/hang");
   const app = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: CARD_A }) });
   assert.deepEqual((await app.json() as { cards: { account: string; display_stop: string }[] }).cards.map(({ account, display_stop }) => [account, display_stop]), [["alice", "account_owner"]]);
+
+  const thirdShortId = "4M8T1RZ6WA";
+  const c = cardStarting(thirdShortId);
+  await mustSubmit(worker, await sub(worker, c, root, "threads:alice"), "threads first");
+  await mustSubmit(worker, await sub(worker, c, root, "threads:bob"), "threads switch");
+  const switched = await get(`/p/${thirdShortId}`);
+  assert.match(switched, /@bob/);
+  assert.doesNotMatch(switched, /@alice/);
+  wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(switched)![0], [hiddenCardCopy[1]!]);
+  const beforeMoreSettings = await inputs();
 
   const firstSetting = /name="setting_id" value="([^"]+)"/.exec(await admin())![1]!;
   const stop = { short_id: CARD_A, username: "alice" };
@@ -232,12 +243,62 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   await advance(300);
   const blockedByDocument = await get(lookup);
   assert.ok(!blockedByDocument.includes(`/p/${CARD_B}`), "the owner's selection cannot override an official document");
+  assert.ok(!blockedByDocument.includes(CARD_B), "the lookup must not print the suppressed card's short ID");
+  wantLines(blockedByDocument, [lookupCopy[2]!, lookupCopy[3]!]);
   await clear();
   await advance(360);
   assert.ok(!(await get(lookup)).includes("/post/Example"));
-  assert.deepEqual(await inputs(), afterSecondCard);
+  assert.deepEqual(await inputs(), beforeMoreSettings);
   const file = (await worker.files("display-stops.jsonl"))[0]!;
   assert.deepEqual(new TextDecoder().decode(file.bytes).trim().split("\n").map((line) => JSON.parse(line)),
     [["set", "account_owner"], ["stop", "police_report"], ["set", "account_owner"], ["clear", "account_owner"], ["stop", "official_document"], ["set", "account_owner"], ["clear", "account_owner"]]
       .map(([action, category]) => ({ date: "2026-11-21", action, category })));
+});
+
+test("an owner can move the selection to a replacement card, and withdrawal does not clear a selection", async (t) => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await worker.setVerifier("stand-in");
+  await freshProofLog(worker);
+  const root = await publishG3(worker);
+  const a = cardStarting(CARD_A);
+  const b = cardStarting(CARD_B);
+  await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
+  const time = tw("2026-11-21", "00:00:00");
+  await worker.setClock(time);
+  const key = await signingKey("account-owner-card-replacement");
+  await worker.setAccessCerts(certsOf(key));
+  const origin = `https://${ADMIN.host}`;
+  const jwt = await accessJwt(key, maintainerClaims(time));
+  const headers = { "Cf-Access-Jwt-Assertion": jwt, Origin: origin };
+  const get = async (path: string, auth = false) => (await worker.fetch(auth ? `${origin}${path}` : path, auth ? { headers } : {})).text();
+  const set = async (only: string, post: string) => {
+    const response = await worker.fetch(`${origin}/admin/display-stops/set`, {
+      method: "POST", redirect: "manual", headers,
+      body: new URLSearchParams({ username: "alice", choice: "only", only, reply_url: `https://www.threads.com/@alice/post/${post}`, replied_on: "2026-11-21", verified_reply: "yes" }),
+    });
+    assert.equal(response.status, 303);
+  };
+  const words = "account-owner-settings.md";
+  const adminCount = async (n: number) => wantLines(await get("/admin/", true), block(words, "管理總覽").slice(0, 2).map((line) => line.replace("{N}", String(n))));
+  const hidden = block(words, "島民證明頁")[1]!;
+  await set(CARD_A, "FirstReply");
+  await adminCount(0);
+  await mustSubmit(worker, await sub(worker, b, root, "threads:alice"), "threads first");
+  wantLines(await get(`/p/${CARD_B}`), [hidden]);
+  assert.match(await get(`/p/${CARD_A}`), /@alice/);
+  await adminCount(1);
+
+  await set(CARD_B, "SecondReply");
+  wantLines(await get(`/p/${CARD_A}`), [hidden]);
+  assert.match(await get(`/p/${CARD_B}`), /@alice/);
+  await adminCount(1);
+
+  await set(CARD_A, "ThirdReply");
+  await mustSubmit(worker, await sub(worker, a, root), "threads withdraw");
+  const account = await get("/threads/@alice");
+  assert.ok(account.includes("/post/ThirdReply"), "the selection survives withdrawal of the designated card");
+  assert.ok(!account.includes(`/p/${CARD_B}`));
+  wantLines(await get(`/p/${CARD_B}`), [hidden]);
+  await adminCount(1);
 });

@@ -38,6 +38,7 @@ export function accountPage(username: string, { today, cards, owner }: CardsOfAc
 ${accountName(username)}</h1>`;
   const ownerStatement = owner === undefined ? html`` : html`<p>帳號主人於 <time>${owner.repliedOn}</time> 表示：${owner.only === null
     ? "不同意任何島民證明代表這個帳號"
+    : cards.length === 0 ? "只同意一張島民證明"
     : html`只同意島民編號為 ${owner.only} 的島民證明`}。<a href="${owner.replyUrl}" rel="noreferrer">查看 Threads 上的回覆</a></p>`;
   let content: Html;
   if (cards.length === 0) {

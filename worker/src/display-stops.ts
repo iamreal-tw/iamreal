@@ -27,6 +27,7 @@ type Audit = { readonly date: string } & (
 );
 
 const KEY = "display-stops.jsonl";
+const OWNER_COLUMNS = 'username, only_scoped_id AS "only", replied_on AS repliedOn, reply_url AS replyUrl, setting_id AS settingId';
 const dateOf = () => formatDay(taiwanDay(now().getTime()));
 
 export class DisplayStops extends DurableObject<Env> {
@@ -50,10 +51,16 @@ export class DisplayStops extends DurableObject<Env> {
   }
 
   decisions(declarations: readonly Declaration[]): (DisplayStop | null)[] {
+    return this.#decisions(declarations, false);
+  }
+
+  #decisions(declarations: readonly Declaration[], singleChoiceOnly: boolean): (DisplayStop | null)[] {
     const owners = new Map<string, OwnerChoice | undefined>();
     return declarations.map(({ scopedId, username }) => {
       if (!owners.has(username)) owners.set(username, this.#ownerSetting(username));
-      return displayStop(this.#category(scopedId, username), owners.get(username), scopedId);
+      const owner = owners.get(username);
+      if (singleChoiceOnly && (owner === undefined || owner.only === null)) return null;
+      return displayStop(this.#category(scopedId, username), owner, scopedId);
     });
   }
 
@@ -70,13 +77,24 @@ export class DisplayStops extends DurableObject<Env> {
 
   ownerSettings() {
     return this.ctx.storage.sql.exec<StoredOwnerSetting>(
-      'SELECT username, only_scoped_id AS "only", replied_on AS repliedOn, reply_url AS replyUrl, setting_id AS settingId FROM owner_settings ORDER BY username',
+      `SELECT ${OWNER_COLUMNS} FROM owner_settings ORDER BY username`,
     ).toArray().map((setting) => ({ ...setting, only: setting.only === null ? null : shortId(setting.only) }));
+  }
+
+  accountsChoosingOneCard(): string[] {
+    return this.ctx.storage.sql.exec<{ username: string }>(
+      "SELECT username FROM owner_settings WHERE only_scoped_id IS NOT NULL",
+    ).toArray().map(({ username }) => username);
+  }
+
+  countHiddenBySingleChoices(declarations: readonly Declaration[]): number {
+    const stops = this.#decisions(declarations, true);
+    return stops.filter((stop) => stop === "account_owner").length;
   }
 
   #ownerSetting(username: string): StoredOwnerSetting | undefined {
     return this.ctx.storage.sql.exec<StoredOwnerSetting>(
-      'SELECT username, only_scoped_id AS "only", replied_on AS repliedOn, reply_url AS replyUrl, setting_id AS settingId FROM owner_settings WHERE username = ?', username,
+      `SELECT ${OWNER_COLUMNS} FROM owner_settings WHERE username = ?`, username,
     ).toArray()[0];
   }
 
