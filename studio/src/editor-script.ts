@@ -9,6 +9,7 @@ export const EDITOR_SCRIPT = String.raw`
   const revision = editor.elements.namedItem("revision");
   const series = document.querySelector("#work-series");
   const status = document.querySelector("#work-save-status");
+  const retry = document.querySelector("#work-save-retry");
   const contrast = document.querySelector("#work-contrast");
   const submit = document.querySelector("#work-submit");
   const cards = document.querySelectorAll(".live-card .proof-card");
@@ -61,6 +62,7 @@ export const EDITOR_SCRIPT = String.raw`
   async function save() {
     if (saving || savedEdit === edit) return;
     saving = true;
+    retry.hidden = true;
     const sentEdit = edit;
     const sentAppearance = appearance();
     const form = new URLSearchParams(new FormData(editor));
@@ -104,9 +106,11 @@ export const EDITOR_SCRIPT = String.raw`
       }
     } catch {
       status.textContent = status.dataset.failed;
+      retry.hidden = false;
     } finally {
       saving = false;
       if (edit !== sentEdit) {
+        retry.hidden = true;
         submit.inert = true;
         status.textContent = status.dataset.pending;
         schedule();
@@ -120,12 +124,17 @@ export const EDITOR_SCRIPT = String.raw`
     edit++;
     draw();
     submit.inert = true;
+    retry.hidden = true;
     status.textContent = status.dataset.pending;
     addEventListener("beforeunload", warnOfChanges);
     schedule();
   });
   editor.addEventListener("submit", (event) => {
     event.preventDefault();
+    void save();
+  });
+  retry.addEventListener("click", () => {
+    status.textContent = status.dataset.pending;
     void save();
   });
 }

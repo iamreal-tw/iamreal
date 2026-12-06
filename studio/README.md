@@ -384,12 +384,11 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 ## 頁面送的標頭
 
-回應的標頭定義在 [`src/headers.ts`](src/headers.ts)。收錄標頭的例外見[卡面設計規範](docs/guidelines.md#搜尋引擎收錄)，其餘標頭的理由和管理後台相同：
+回應的標頭定義在 [`src/headers.ts`](src/headers.ts)。收錄標頭的例外見[卡面設計規範](docs/guidelines.md#搜尋引擎收錄)，編輯頁的例外見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。其他標頭的理由和管理後台相同：
 
 | 標頭 | 值 | 為什麼 |
 |---|---|---|
 | `Content-Security-Policy` | `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` | 只載入自己的樣式表和圖，表單只送回自己，頁面不能被嵌入 |
-| 編輯頁的 CSP 另外加上 | `script-src 'self'; connect-src 'self'` | 只允許同源的編輯程式和自動儲存請求。行內程式和 eval 仍受限制 |
 | `Cache-Control` | `no-store` | 頁面上有 email，任何快取都不留 |
 | `Referrer-Policy` | `same-origin` | 見上面「從別的網站送來的請求」 |
 | `Cross-Origin-Opener-Policy` | `same-origin` | 打開這一頁的頁面、這一頁打開的頁面都碰不到它 |

@@ -83,7 +83,7 @@ const LISTED_WORK = { state: "listed", series: { id: "0123456789abcdef", name: "
 const FAINT = "右上角的日期後面的圖太亮，白色的字讀不清楚（對比 2.41，要 3 以上）。";
 
 const phoneNote = (): string => shown(block(COPY, "手機版作品清單"));
-const editorText = (page: string): string => textOf(page.replace(/<aside class="work-list">[\s\S]*?<\/aside>/, "").replace(/<div class="live-card">[\s\S]*?<\/svg>\s*<\/div><noscript>/g, "<noscript>"));
+const editorText = (page: string): string => textOf(page.replace(/<button[^>]+id="work-save-retry"[^>]*>[^<]*<\/button>/, "").replace(/<aside class="work-list">[\s\S]*?<\/aside>/, "").replace(/<div class="live-card">[\s\S]*?<\/svg>\s*<\/div><noscript>/g, "<noscript>"));
 
 
 test("the page of an account that is approved is the copy file's, with its works; with as many as it may have, no form and why", () => {
@@ -106,7 +106,8 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   assert.doesNotMatch(editor, /class="guidelines-summary"/);
   const status = block(COPY, "自動儲存的狀態");
   assert.ok(editor.includes(`data-pending="${status[0]}" data-saved="${status[1]}"`));
-  assert.match(editor, /<noscript><p class="note">請啟用 JavaScript，才能編輯作品。<\/p><\/noscript>/);
+  assert.ok(editor.includes(`id="work-save-retry" hidden>${shown([status[2]!])}</button>`));
+  assert.match(editor, /<noscript><p class="note">請啟用 JavaScript，才能修改作品設定。<\/p><\/noscript>/);
   assert.equal(editorText(editor), bar() + shown(block(COPY, "一件作品")));
   assert.ok(editorText(workPage(SETTING, work({ name: "" }))).includes(`${bar()}還沒有名稱的作品卡上的字和記號都清楚`));
   const [intro, line, what] = block(COPY, "一件作品", 1);

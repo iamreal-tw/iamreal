@@ -235,9 +235,10 @@ ${subjectBoxes(typed.subjects)}
 <div id="work-series">${seriesFields(series, seriesTyped)}</div>
 </fieldset>
 <p class="note">變更會自動儲存。</p>
-<noscript><p class="note">請啟用 JavaScript，才能編輯作品。</p></noscript>
+<noscript><p class="note">請啟用 JavaScript，才能修改作品設定。</p></noscript>
 <p id="work-save-status" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}" data-pending="正在儲存變更。" data-saved="變更已儲存。"></p>
 </form>
+<button type="button" class="quiet" id="work-save-retry" hidden>再試一次</button>
 <section>
 <h2>換圖</h2>
 <p>換一張圖之後，名稱、字的顏色、漸層、分類和系列都不變。</p>

@@ -27,3 +27,10 @@
 
 - 設計師後台的正式網域是 `studio.iamreal.tw`，測試網域是 `test-studio.iamreal.tw`。審核頁在設計師後台的 `/admin/` 下。把 `studio.iamreal.tw` 登記為寄件網域後，照維護者設定核對 Email Service 加入的 MX、SPF、DKIM 和 DMARC 紀錄；本網站的 MX 和 DMARC 及回饋通知的寄件網域照舊。
 - 測試網站的設計師後台由 `deploy-studio-test.yml` 部署，用 `CLOUDFLARE_API_TOKEN_STUDIO_TEST`。後端的部署不拿它；設計師後台的部署也不拿後端的權杖。設計師後台沒有從電腦部署的指令。
+
+
+## 作品編輯器
+
+作品的自動儲存和舊版表單共用 `POST /works/:work`。自動儲存用 `Accept: application/json` 取得同一版作品的對比結果和紅框。請求帶著編輯時的 `revision`。同一件作品已變動時，這個請求以 `409` 回覆，避免蓋掉另一個分頁的設定。
+
+編輯頁的 CSP 另外加上 `script-src 'self'; connect-src 'self'`，讓編輯頁載入自己的程式並送出同源的自動儲存請求。行內程式和 eval 仍受限制。

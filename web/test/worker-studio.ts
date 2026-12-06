@@ -247,7 +247,7 @@ try {
   })`);
   await page.send("Emulation.setScriptExecutionDisabled", { value: false });
   const previewLoaded = (which: "short" | "long"): Promise<boolean> =>
-    page.waitFor<boolean>(`document.querySelector('.preview-${which} img')?.naturalWidth > 0`, `the ${which} account preview`);
+    page.waitFor<boolean>(`[...document.querySelectorAll('.preview-${which} img')].some((img) => img.naturalWidth > 0 && img.getClientRects().length > 0)`, `the ${which} account preview`);
   /** The page of the work, at both widths. */
   const both = async (name: string): Promise<void> => {
     for (const [w, which] of [[PHONE, "phone"], [DESKTOP, "desktop"]] as const) {
@@ -283,6 +283,7 @@ try {
     return !document.documentElement.dataset.inlineRan;
   })()`), "the editor's CSP blocks inline script");
   check(await page.eval<boolean>("!Array.from(document.querySelectorAll('#work-editor button')).length"), "the editor has no Save button");
+  check(await page.eval<boolean>('document.querySelectorAll(".preview-short .contrast-frames rect").length === 4'), "the initial preview has four faint blocks");
   check(await page.eval<boolean>(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     const previous = getComputedStyle(card.querySelector(".shade")).backgroundImage;
@@ -292,7 +293,7 @@ try {
       && document.querySelector("#work-contrast").hidden;
   })()`), "shade changes the HTML card before the save");
   await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "變更已儲存。"', "the shade saves");
-  check(await visible(".preview-short .contrast-frames rect"), "the server returns visible red frames for the faint preview");
+  check(await page.eval<boolean>('document.querySelectorAll(".preview-short .contrast-frames rect").length === 1 && document.querySelector("#work-contrast").textContent.includes("對比 2.16")'), "the deeper shade saves with one frame and the updated contrast");
   check(await page.eval<boolean>(`(() => {
     document.querySelector('input[name="shade"][value="light"]').click();
     document.querySelector('input[name="ink"][value="dark"]').click();
