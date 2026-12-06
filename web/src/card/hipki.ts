@@ -90,6 +90,7 @@ const PIN_UNSAFE = /[+%]/;
 export class HipkiCard implements Card {
   private readonly origin: string;
   private next: Popup | null = null;
+  private busy: Promise<void> | null = null;
   /** The reader of the last readCertificates() (readerOfReply), or null. */
   private reader: string | null = null;
 
@@ -101,31 +102,43 @@ export class HipkiCard implements Card {
 
   /**
    * Opens the component's window for the next readCertificates() or sign().
-   * Call it synchronously in the click handler. Returns false if the browser
-   * blocked the window: nothing was sent, and the next call reports
-   * `popup_blocked` without sending anything either.
+   * Call it synchronously in the click handler, after release() has settled.
+   * Returns false if the browser blocks it or the previous window is in use
+   * or still closing. No request is sent in either case.
    */
   open(): boolean {
-    this.release();
+    if (this.busy || this.next?.opened) return false;
     this.next = new Popup(this.origin);
     return this.next.opened;
   }
 
-  /** Closes a window from open() that no request used. */
-  release(): void {
-    this.next?.close();
+  /** Closes an unused window and waits until the previous window is closed. */
+  release(): Promise<void> {
+    const popup = this.next;
     this.next = null;
+    if (popup?.opened) this.waitForClose(popup.close());
+    return this.busy ?? Promise.resolve();
   }
 
-  private take(): Popup {
-    const p = this.next ?? new Popup(this.origin);
+  private waitForClose(closed: Promise<void>): void {
+    this.busy = closed.then(() => { this.busy = null; });
+  }
+
+  private request(body: string, onConnected?: () => void): Promise<string> {
+    if (this.busy) return Promise.reject(new CardError("popup_blocked"));
+    const popup = this.next ?? new Popup(this.origin);
     this.next = null;
-    return p;
+    const reply = popup.request(body, onConnected);
+    if (popup.opened) {
+      const close = () => popup.close();
+      this.waitForClose(reply.then(close, close));
+    }
+    return reply;
   }
 
   async readCertificates(onConnected?: () => void): Promise<Uint8Array[]> {
     this.reader = null;
-    const reply = await this.take().request(JSON.stringify({ func: "GetUserCert" }), onConnected);
+    const reply = await this.request(JSON.stringify({ func: "GetUserCert" }), onConnected);
     const certificates = certificatesOfReply(reply);
     this.reader = readerOfReply(reply);
     return certificates;
@@ -149,9 +162,8 @@ export class HipkiCard implements Card {
       this.release();
       throw new CardError("card_error", pin === "" ? "no_pin" : "pin_characters");
     }
-    const popup = this.take();
     // The request is built here and handed to the window; no field keeps it.
-    const reply = await popup.request(JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin }));
+    const reply = await this.request(JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin }));
     return signatureOfReply(reply);
   }
 }
@@ -218,11 +230,25 @@ class Popup {
    * turns true, then false again, and the window stays on the screen. Each
    * look closes it again if it is still open (CLOSE_AGAIN_MS).
    */
-  close(): void {
+  close(): Promise<void> {
     window.removeEventListener("message", this.onMessage);
     const win = this.win;
     closeWindow(win);
-    if (win) for (const ms of CLOSE_AGAIN_MS) setTimeout(() => closeWindow(win), ms);
+    // A ready window has finished its first navigation. For an unused
+    // window, even an immediate `closed` can be transient during startup.
+    return new Promise((resolve) => {
+      const confirmClosed = (): void => {
+        if (this.closed()) return resolve();
+        closeWindow(win);
+        setTimeout(confirmClosed, 1_000);
+      };
+      if (this.ready) {
+        setTimeout(confirmClosed, CLOSE_AGAIN_MS[0]);
+      } else {
+        for (const ms of CLOSE_AGAIN_MS.slice(0, -1)) setTimeout(() => closeWindow(win), ms);
+        setTimeout(confirmClosed, CLOSE_AGAIN_MS.at(-1));
+      }
+    });
   }
 
   private closed(): boolean {
@@ -253,7 +279,6 @@ class Popup {
         clearInterval(closedPoll);
         this.waitingReady = null;
         this.waitingReply = null;
-        this.close();
         if (err) reject(err);
         else resolve(text!);
       };
