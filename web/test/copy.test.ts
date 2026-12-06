@@ -53,6 +53,7 @@ const EXAMPLES: Record<string, string> = {
   // app_sign.kept_forever, app_sign.withdraw_kept: the words in bold, which end the sentence.
   cannot_delete: "公開之後無法刪除。",
   // app_sign.agree_publish and the others: the link in the sentence.
+  terms_of_use: "使用條款",
   privacy_statement: "隱私權說明",
   short_id: "7K2Q9FM4XD",
   // app_faces.under_way_title: the name of the face the update changes the card to.

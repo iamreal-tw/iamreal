@@ -230,6 +230,7 @@ card proof, sent with the card proof's own IDs.
 | `verify` | `/verify` |
 | `check` | `/check` |
 | `prepare` | `/prepare` |
+| `terms` | `/terms` |
 | `privacy` | `/privacy` |
 | `developers` | `/developers` |
 | `why` | `/why` |
