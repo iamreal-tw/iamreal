@@ -641,6 +641,67 @@ final class FacesTests: XCTestCase {
         XCTAssertFalse(model.holdsFacePreviews)
     }
 
+    func testAFaceLinkPreselectsTheListedFaceWithoutSendingProofData() async throws {
+        let faces = Faces()
+        let pages = Pages(proofsToday: 1)
+        let model = model(faces, pages)
+        let link = try XCTUnwrap(URL(string: "https://test-app.iamreal.tw/faces/glass-night"))
+        await FaceLink.deliver(link, to: model.openFaceLink)
+        let picker = try XCTUnwrap(model.screen.faces)
+        XCTAssertEqual(picker.tiles.filter(\.picked).map(\.code), ["glass-night"])
+        XCTAssertEqual(picker.caption, "海棠花玻璃・夜晚\u{3000}島民證明提供")
+        XCTAssertEqual(picker.account, "@alice")
+        XCTAssertTrue(pages.asked.isEmpty)
+        XCTAssertFalse(faces.asked.contains { $0.hasPrefix("face-preview") || $0.hasPrefix("card-face") })
+    }
+
+    func testOtherLinksDoNotChangeTheScreenOrTheSelectedFace() async throws {
+        let faces = Faces()
+        let pages = Pages(proofsToday: 1)
+        let model = model(faces, pages)
+        let host = "https://test-app.iamreal.tw"
+        let ignored = [
+            "\(host)/threads/@alice", "\(host)/faces/@alice", "\(host)/faces/glass-night?account=alice",
+            "\(host)/faces/glass-night?", "\(host)/faces/glass-night#alice", "\(host)/faces/glass-night/",
+            "\(host)/faces/%67lass-night", "\(host)/faces/-glass", "\(host)/faces/glass-",
+            "\(host)/faces/glass-nights", "\(host)/faces/GLASS", "\(host)/faces/none",
+            "https://test.iamreal.tw/faces/glass-night", "https://test-app.iamreal.tw.example.com/faces/glass-night",
+            "https://alice@test-app.iamreal.tw/faces/glass-night", "https://test-app.iamreal.tw:443/faces/glass-night",
+            "http://test-app.iamreal.tw/faces/glass-night",
+        ]
+        let home = model.screen
+        for address in ignored {
+            await FaceLink.deliver(try XCTUnwrap(URL(string: address)), to: model.openFaceLink)
+            XCTAssertEqual(model.screen, home, address)
+        }
+        await FaceLink.deliver(try XCTUnwrap(URL(string: "\(host)/faces/glass-night")), to: model.openFaceLink)
+        let picker = try XCTUnwrap(model.screen.faces)
+        for address in ignored {
+            await FaceLink.deliver(try XCTUnwrap(URL(string: address)), to: model.openFaceLink)
+            XCTAssertEqual(model.screen.faces?.caption, picker.caption, address)
+            XCTAssertEqual(model.screen.faces?.account, picker.account, address)
+            XCTAssertEqual(model.screen.faces?.tiles.filter(\.picked).map(\.code), ["glass-night"], address)
+        }
+        XCTAssertTrue(pages.asked.isEmpty)
+    }
+
+    func testADelistedFaceFromAnOlderListDoesNotOpenThePicker() async throws {
+        let faces = Faces()
+        let pages = Pages(proofsToday: 1)
+        let clock = Clock()
+        let model = model(faces, pages, clock: clock)
+        let link = try XCTUnwrap(URL(string: "https://test-app.iamreal.tw/faces/glass-night"))
+        await FaceLink.deliver(link, to: model.openFaceLink)
+        XCTAssertEqual(model.screen.faces?.tiles.filter(\.picked).map(\.code), ["glass-night"])
+        model.perform(.back)
+        let home = model.screen
+        clock.now.addTimeInterval(FacePictures.listLifetime + 1)
+        faces.list = Data(#"{"faces":[]}"#.utf8)
+        await FaceLink.deliver(link, to: model.openFaceLink)
+        XCTAssertEqual(model.screen, home)
+        XCTAssertTrue(pages.asked.isEmpty)
+    }
+
     /// The card of the home screen is put down as it comes up.
     private func lands(_ model: CardProofModel) -> Bool {
         if case .kept(let kept) = model.screen.home { return kept.lands } else { return false }

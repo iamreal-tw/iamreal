@@ -79,6 +79,10 @@ struct IamrealApp: App {
                         .transaction { $0.animation = nil }
                     }
                 }
+                .opensFaceLinks { code in
+                    guard pages.pages.isEmpty else { return }
+                    await model.openFaceLink(code)
+                }
                 // The colors are design/tokens.json's, whatever the phone's appearance.
                 .preferredColorScheme(.light)
                 // Back from the system's settings, where notifications may have been allowed.

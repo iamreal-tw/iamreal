@@ -186,6 +186,10 @@ final class CardProofModel: ObservableObject {
     private var choosing: FaceChoosing?
     /// The face only previewed on the page of faces, other than the card's.
     private var previewed: String?
+    /// A linked face uses the public thumbnail until the holder asks for a preview.
+    private var previewedFromLink = false
+    /// A listed face brought to the introduction, until the first face picker opens.
+    private var faceLinkForFirstPicker: String?
     /// For the tests: nothing of the card is left once the page opened from the home screen is.
     var holdsFacePreviews: Bool { !pictures.previews.isEmpty }
     /// The face named before the card proof is being chosen: whatever the reason it was not, `notChanged` says so.
@@ -973,6 +977,7 @@ final class CardProofModel: ObservableObject {
         permit = nil
         choosing = nil
         previewed = nil
+        previewedFromLink = false
         pictures.forgetPreviews()
         choosingNamed = false
         notChanged = false
@@ -996,6 +1001,7 @@ final class CardProofModel: ObservableObject {
         chosen = nil
         goingOn = false
         previewed = nil
+        previewedFromLink = false
         pictures.forgetPreviews()
         faceToday = nil
     }
@@ -1777,7 +1783,7 @@ final class CardProofModel: ObservableObject {
         let picked = choosing?.picked ?? previewed
         state.picked = picked
         state.preview = picked.flatMap { pictures.previews[$0] }
-        state.previewLost = picked.map(pictures.previewsLost.contains) ?? false
+        state.previewLost = previewedFromLink || (picked.map(pictures.previewsLost.contains) ?? false)
         state.expired = permitLapsed
         state.failure = faceFailure
         state.permit = permitNow != nil
@@ -1805,6 +1811,35 @@ final class CardProofModel: ObservableObject {
     /// Whether the screens of faces are up.
     private var facesShown: Bool {
         (facesPage && facesFromHome) || (finished != nil && after == .yours)
+    }
+
+    /// Resolve only against the public list. An incoming link never interrupts card work.
+    func openFaceLink(_ code: String) async {
+        guard screen.home != nil || facesShown, !goingOn else { return }
+        let step = screen.step
+        await pictures.loadList()
+        guard screen.step == step, !goingOn, pictures.freshList?.face(code) != nil else { return }
+        if facesShown {
+            preselectLinkedFace(code)
+        } else if screen.home != nil {
+            if deps.kept?.proof != nil {
+                openFacesPage(linkedFace: code)
+            } else {
+                faceLinkForFirstPicker = code
+            }
+        }
+    }
+
+    private func preselectLinkedFace(_ code: String) {
+        guard let card = faceCard, let list = pictures.freshList, list.face(code) != nil else { return }
+        notChanged = false
+        faceFailure = nil
+        faceCategory = list.categories.first { $0.faces.contains(code) }?.code
+        previewed = code == card.face?.code ? nil : code
+        previewedFromLink = previewed != nil
+        showFaces()
+        pictures.show([code])
+        redraw()
     }
 
     /// The choosing of a face for the card of `shortID` and `ordinal`, with the permit. What the server was told is kept
@@ -1880,6 +1915,7 @@ final class CardProofModel: ObservableObject {
                 askToday()
             }
         }
+        previewedFromLink = false
         previewed = code == card.face?.code ? nil : code
         redraw()
         guard previewed != nil else { return }
@@ -1890,10 +1926,11 @@ final class CardProofModel: ObservableObject {
     /// 換一張卡面 of the home screen: the page of faces. Without a permit, the card's records today are asked for
     /// once (`card-page`): the page says before a card is read that it
     /// cannot be read again today (#736, 定了的, 23).
-    private func openFacesPage() {
+    private func openFacesPage(linkedFace: String? = nil) {
         guard finished == nil, flow == nil, screen.home != nil, let kept = deps.kept, let proof = kept.proof else { return }
         facesFromHome = true
         previewed = nil
+        previewedFromLink = false
         pictures.forgetPreviews()
         notChanged = false
         faceFailure = nil
@@ -1905,6 +1942,10 @@ final class CardProofModel: ObservableObject {
         facesPage = true
         faceCategory = nil
         faceToday = nil
+        if let linkedFace {
+            preselectLinkedFace(linkedFace)
+            return
+        }
         showFaces()
         Task {
             await pictures.loadList()
@@ -1972,9 +2013,14 @@ final class CardProofModel: ObservableObject {
         if !Screens.hadAccount(done) {
             after = .yours
             faceCategory = nil
+            let linkedFace = faceLinkForFirstPicker
+            faceLinkForFirstPicker = nil
             showFaces()
             Task {
                 await pictures.loadList()
+                if let linkedFace, finished?.done.shortID == done.shortID, after == .yours, !goingOn, previewed == nil {
+                    preselectLinkedFace(linkedFace)
+                }
                 showFaces()
             }
             return redraw()
