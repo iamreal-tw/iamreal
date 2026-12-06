@@ -8,6 +8,7 @@
 // - It checks public declarations, reads public uses of a listed designer
 //   face, appends designer and face listings, and accepts work review totals.
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { displayStopsOf } from "./display-stops.ts";
 import { keepReviewCounts } from "./admin/review-counts.ts";
 import { isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
@@ -32,6 +33,9 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
 
   async proofsUsingFace(code: string): Promise<readonly FaceProof[] | null> {
     if (!isFaceCode(code) || !(await facesOf(this.env).isListedDesignerFace(code))) return [];
-    return proofLogOf(this.env).proofsUsingFace(code);
+    const proofs = await proofLogOf(this.env).proofsUsingFace(code);
+    if (!proofs?.length) return proofs;
+    const stops = await displayStopsOf(this.env).decisions(proofs.map(({ scopedId, username }) => ({ scopedId, username })));
+    return proofs.flatMap(({ shortId, username }, i) => stops[i] === null ? [{ shortId, username }] : []);
   }
 }

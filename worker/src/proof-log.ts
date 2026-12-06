@@ -1264,11 +1264,11 @@ export class ProofLog extends DurableObject<Env> {
   }
 
   /** The public proof links and current Threads usernames for cards that chose this face. */
-  proofsUsingFace(face: string): readonly FaceProof[] | null {
+  proofsUsingFace(face: string): readonly (FaceProof & { scopedId: string })[] | null {
     this.#checkTables();
     if (!this.#viewsAtLastRecord) return null;
-    return this.ctx.storage.sql.exec<FaceProof>(
-      `SELECT c.short_id AS shortId, s.current AS username FROM card_faces f
+    return this.ctx.storage.sql.exec<FaceProof & { scopedId: string }>(
+      `SELECT c.scoped_id AS scopedId, c.short_id AS shortId, s.current AS username FROM card_faces f
        JOIN view_cards c USING (scope_string, scoped_id)
        JOIN view_slots s USING (scope_string, scoped_id)
        WHERE f.scope_string = ? AND f.face = ? AND s.platform = ? AND s.current IS NOT NULL

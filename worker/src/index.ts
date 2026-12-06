@@ -25,6 +25,7 @@ import { proofLogSettingsOf } from "./settings.ts";
 import { type VisitorParts, visitor } from "./visitor.ts";
 
 export { CardProofsSwitch } from "./card-proofs-switch.ts";
+export { DisplayStops } from "./display-stops.ts";
 export { Counts } from "./counts.ts";
 export { Faces } from "./faces.ts";
 export { ForStudio } from "./for-studio.ts";

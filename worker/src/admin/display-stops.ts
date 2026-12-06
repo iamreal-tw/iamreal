@@ -1,0 +1,115 @@
+import { now } from "#target";
+import { parseDay, taiwanDay } from "iamreal-protocol/date.ts";
+import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
+import { displayStopsOf, type Evidence } from "../display-stops.ts";
+import { isThreadsUsername } from "../face-list.ts";
+import { proofLogOf } from "../proof-log.ts";
+import { html } from "../pages/html.ts";
+import { layout, type Frame } from "./frame.ts";
+
+export const DISPLAY_STOPS_PATH = "/admin/display-stops";
+export const DISPLAY_STOPS_TITLE = "停止顯示";
+export const DISPLAY_STOP_PROBLEMS = {
+  invalid: "請核對島民編號、帳號和依據欄位。",
+  missing: "島民編號和帳號必須對應到一張島民證明。請先核對島民證明頁。",
+  unchanged: "顯示狀態未變更，請核對目前的處置。",
+  not_written: "無法確認公開紀錄已寫入，顯示狀態未變更。請再試一次。",
+};
+
+const WORDS = {
+  shortId: "島民編號",
+  username: "Threads 帳號",
+  stop: "停止顯示這一個帳號",
+  stopButton: "停止顯示",
+  resume: "恢復顯示",
+  current: "目前的處置",
+  empty: "目前沒有停止顯示的帳號。",
+  official_document: "公文",
+  police_report: "報案證明",
+  authority: "機關",
+  reference: "文號",
+  receivingUnit: "受理單位",
+  receivedOn: "受理日期",
+  noLink: "我已核對，這個帳號的個人檔案上沒有這張島民證明的連結。",
+  publicLine: "每次停止或恢復顯示都會公開日期、動作和原因的類別。",
+};
+
+type Stops = Awaited<ReturnType<ReturnType<typeof displayStopsOf>["list"]>>;
+
+export function displayStopsPage(frame: Frame, stops: Stops): string {
+  return layout(DISPLAY_STOPS_TITLE, frame, html`
+<h1>${DISPLAY_STOPS_TITLE}</h1>
+<h2>${WORDS.stop}</h2>
+<p>${WORDS.publicLine}</p>
+<form method="post" action="${DISPLAY_STOPS_PATH}/stop">
+<label class="field"><span>${WORDS.shortId}</span><input type="text" name="short_id" required maxlength="10"></label>
+<label class="field"><span>${WORDS.username}</span><input type="text" name="username" required maxlength="31"></label>
+<fieldset>
+<legend>${WORDS.official_document}</legend>
+<label><input type="radio" name="category" value="official_document" required> ${WORDS.official_document}</label>
+<label class="field"><span>${WORDS.authority}</span><input name="authority" type="text" maxlength="100"></label>
+<label class="field"><span>${WORDS.reference}</span><input name="reference" type="text" maxlength="100"></label>
+</fieldset>
+<fieldset>
+<legend>${WORDS.police_report}</legend>
+<label><input type="radio" name="category" value="police_report" required> ${WORDS.police_report}</label>
+<label class="field"><span>${WORDS.receivingUnit}</span><input name="receiving_unit" type="text" maxlength="100"></label>
+<label class="field"><span>${WORDS.receivedOn}</span><input name="received_on" type="date"></label>
+<label class="check"><input name="profile_has_no_link" type="checkbox" value="yes"> ${WORDS.noLink}</label>
+</fieldset>
+<button type="submit">${WORDS.stopButton}</button>
+</form>
+<h2>${WORDS.current}</h2>
+${stops.length === 0 ? html`<p>${WORDS.empty}</p>` : html`<ul>${stops.map((stop) => html`<li>
+<p><a href="https://${frame.host.startsWith("test-") ? "test.iamreal.tw" : "iamreal.tw"}/p/${stop.shortId}">${stop.shortId}</a> @${stop.username} · ${stop.date} · ${WORDS[stop.category]}</p>
+<p>${stop.category === "official_document"
+    ? html`${WORDS.authority} ${stop.authority} · ${WORDS.reference} ${stop.reference}`
+    : html`${WORDS.receivingUnit} ${stop.receivingUnit} · ${WORDS.receivedOn} ${stop.receivedOn}`}</p>
+<form method="post" action="${DISPLAY_STOPS_PATH}/resume">
+<input type="hidden" name="short_id" value="${stop.shortId}">
+<input type="hidden" name="username" value="${stop.username}">
+<input type="hidden" name="scoped_id" value="${stop.scopedId}">
+<button type="submit">${WORDS.resume}</button>
+</form></li>`)}</ul>`}`);
+}
+
+const fields = new Set(["short_id", "username", "category", "authority", "reference", "receiving_unit", "received_on", "profile_has_no_link", "scoped_id"]);
+
+function evidenceOf(form: URLSearchParams): Evidence | null {
+  const field = (name: string): string | null => {
+    const value = form.get(name)?.trim() ?? "";
+    return value.length > 0 && value.length <= 100 && /^[\p{L}\p{N}\p{P}\p{Zs}]+$/u.test(value) ? value : null;
+  };
+  const category = form.get("category");
+  if (category === "official_document") {
+    const authority = field("authority");
+    const reference = field("reference");
+    if (authority !== null && reference !== null) return { category, authority, reference };
+  }
+  if (category === "police_report" && form.get("profile_has_no_link") === "yes") {
+    const receivingUnit = field("receiving_unit");
+    const text = form.get("received_on") ?? "";
+    const date = parseDay(text);
+    if (receivingUnit !== null && date !== null && date <= taiwanDay(now().getTime())) return { category, receivingUnit, receivedOn: text };
+  }
+  return null;
+}
+
+export async function changeDisplayStop(env: Env, form: URLSearchParams, action: "stop" | "resume") {
+  const shortId = readShortIdInUrl(form.get("short_id")?.trim() ?? "");
+  const username = (form.get("username") ?? "").trim().replace(/^@/, "").toLowerCase();
+  if (shortId === null || !isThreadsUsername(username) || [...form.keys()].some((name) => !fields.has(name) || form.getAll(name).length !== 1)) return "invalid";
+  const store = displayStopsOf(env);
+  if (action === "resume") {
+    const scopedId = form.get("scoped_id");
+    const matches = (await store.list()).filter((stop) => stop.shortId === shortId && stop.username === username && (scopedId === null || stop.scopedId === scopedId));
+    if (matches.length !== 1) return "unchanged";
+    return store.change({ action, declaration: matches[0]! });
+  }
+  const evidence = evidenceOf(form);
+  if (evidence === null) return "invalid";
+  const { cards } = await proofLogOf(env).pageCards(shortId);
+  const matches = cards.filter((card) => card.history.some((row) => row.platform === "threads" && (row.before === username || row.after === username)));
+  if (matches.length !== 1) return "missing";
+  return store.change({ action, declaration: { scopedId: matches[0]!.scopedId, username }, evidence });
+}
