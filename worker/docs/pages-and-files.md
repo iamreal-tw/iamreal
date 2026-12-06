@@ -221,3 +221,9 @@
 | `pnpm test:worker` | [`web/test/worker-card-proof.ts`](../../web/test/worker-card-proof.ts)：過卡之後打開 `/p/<短編號>` 和首頁，比對 `design/copy/` 的句子，各拍桌機和手機寬度的截圖（`web/test-output/worker/screens/`）。接著 [`web/test/worker-admin.ts`](../../web/test/worker-admin.ts)：管理後台的每一頁各拍桌機和手機寬度的截圖（`web/test-output/worker-admin/screens/`），確認沒有左右捲動、側欄標對了項目；在手機寬度改處理狀態後按「存下」，再按「刪除」，兩個按鈕都在手機寬度按（[管理後台](admin.md#每個請求怎麼檢查)）。最後 [`web/test/worker-proof-log.ts`](../../web/test/worker-proof-log.ts)：在「所有島民證明」頁按「更多」 |
 
 - 三套測試用到的埠都由系統分配：Worker、它前面的小服務、假的內政部和假的元件各自的埠，以及 Chrome 的除錯埠。所以不同工作樹裡的測試可以同時跑。同一個工作樹裡，同一套一次只跑一份：每一套的建置和輸出寫在 `web/test-output/` 裡各自固定的位置，開始時會清空或覆寫。
+
+### 保存期限與還原
+
+核對公開檔案的期限時，依 [ADR-0027](../../docs/adr/0027-public-files-on-data-subdomain.md) 與 [ADR-0025](../../docs/adr/0025-each-proof-reverified-once-by-a-second-implementation.md)：紀錄目錄、雜湊清單、指紋檔及廢止清冊存檔永久保存，卡片狀態檔留 7 天；有日期的宣告總覽只保留最新一份往前 7 天內的日期，`summary/latest.jsonl` 持續更新。連線紀錄、使用統計明細及加總的公開期限檢查檔各只留最新版。
+
+SQLite Durable Object 的 [Cloudflare 還原點](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)涵蓋過去 30 天，例如已過期的題目、換卡面時被取代的資料和設計師後台資料。R2 存放的連線紀錄、回饋、使用統計和公開檔案不適用這個還原機制。測試環境清空時留下的舊物件，見[清空測試的證明紀錄](clear-test-proof-log.md)。

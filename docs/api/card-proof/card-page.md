@@ -59,7 +59,8 @@ is opened, it shows what it keeps.
 | A face was chosen, and the app has not its name or its image | `card-page`, `card-image` | Apps |
 | A face may have been chosen: `card-face` failed for a reason other than the permit | `card-page`; an app `card-image` when the version changed | Web page, apps |
 | The cardholder pulls down on the home screen | `card-page`; `card-image` when the version changed | Apps |
-| The page of faces is open without a permit still good: as it opens, or when the permit turns out not to be good | `card-page`, for the card's records of today | Apps |
+| The cardholder opens the page of faces from the app's home screen without a usable permit, or the app finds that the permit is no longer usable while the cardholder is choosing a face | `card-page`, for the card's records of today | Apps |
+| The cardholder presses 「更新島民證明後換上」 after opening the page of faces from a face link, when the app has yet to check today's limit | `card-page`, for the card's records of today | iOS |
 
 `card-face` carries the permit, not a short ID, and is sent only once the
 cardholder pressed a face. An app sends it only when the cardholder presses 「選這張卡面」 or 「換成這一張」, or pressed
