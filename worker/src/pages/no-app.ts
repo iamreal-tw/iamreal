@@ -22,6 +22,7 @@ export const GOOGLE_PLAY_TEST = "https://play.google.com/apps/testing/tw.iamreal
 /** The page of a test log's app domain: a site with the date its log was last cleared on. There is none of the production log's yet: it is made at launch (app-domain.md). */
 export function noAppPage(site: Site & { readonly testProofLogClearedOn: string }, face: { code: string; name: string } | null): string {
   const title = "「島民證明」測試 app";
+  const facePath = face === null ? null : facePagePath(face.code);
   return html`<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -43,9 +44,9 @@ ${testProofLogMark(site.testProofLogClearedOn)}
 <p>直接從手機的主畫面打開島民證明的 app。${face === null ? "從哪裡打開，接下來的步驟都一樣。" : ""}</p>
 ${face === null ? "" : html`<p class="small">${findFaceInApp(face.name)}</p>`}
 <p class="small">需要有 NFC 的手機：iPhone（iOS 15 以上）或 Android（10 以上）。</p>
-<p class="back">${face === null
+<p class="back">${facePath === null
   ? html`<a href="https://${site.host}/">回到 ${site.host}</a>`
-  : html`<a href="https://${site.host}${facePagePath(face.code)}">查看卡面</a>`}</p>
+  : html`<a href="https://${site.host}${facePath}">查看卡面</a>`}</p>
 </main>
 </body>
 </html>

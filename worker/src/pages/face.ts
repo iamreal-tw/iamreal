@@ -11,9 +11,10 @@ export const APP_STORE = "https://apps.apple.com/app/id6837606453";
 function useFace(face: Face, showStores: boolean, appHost: string | null) {
   if (face.unlistedAt !== null) return html`<p class="face-status">這張卡面已下架。</p>`;
   if (showStores) {
+    const facePath = facePagePath(face.code);
     return html`<section class="face-use">
 <h2>我也要用這張</h2>
-${appHost === null ? "" : html`<p><a class="button" href="https://${appHost}${facePagePath(face.code)}">在 app 中開啟</a></p>`}
+${appHost === null ? "" : html`<p><a class="button" href="https://${appHost}${facePath}">在 app 中開啟</a></p>`}
 <p class="face-stores"><a class="button" href="${GOOGLE_PLAY}" data-count="download_app_android">前往 Google Play</a>
 <a class="button" href="${APP_STORE}" data-count="download_app_ios">前往 App Store</a></p>
 <p class="small">${findFaceInApp(face.name)}</p>
