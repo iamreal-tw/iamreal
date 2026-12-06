@@ -175,6 +175,54 @@ records before it changed. Forging or altering a record is already
 prevented by the proof (ADR-0004); the fingerprint is about omission, order
 and equivocation (ADR-0021).
 
+## Data domain layout
+
+The production and test proof logs use the same layout at different URLs.
+The origins and publication guarantees are in
+[ADR-0027](../docs/adr/0027-public-files-on-data-subdomain.md).
+
+```text
+proof-log/
+  0000000000000000.jsonl
+  0000000000001000.jsonl
+  fingerprints.jsonl
+  hashes/
+    0000000000000000.txt
+  card-state/
+    2026-11-18.jsonl
+crl/
+  index.jsonl
+  <SHA-256>.crl
+  patches/
+    <previous SHA-256>-<current SHA-256>.patch
+summary/
+  2026-11-30.jsonl
+  latest.jsonl
+connection-log/
+  oldest.json
+count-events/
+  oldest.json
+count-totals/
+  oldest.json
+```
+
+The paths in this layout do not carry version numbers. The record and
+fingerprint format versions are in their algorithm strings. No directory
+listing is needed.
+The final fingerprint line's `count` identifies the required log files
+and hash lists. [The CRL archive index](revocation-tree.md#archive-index)
+lists the archived CRLs, and [CRL patches](revocation-tree.md#crl-patches)
+are derived from the index. See [The card state file](record-rules.md#the-card-state-file),
+[Declaration summary](declaration-summary.md) and
+[Public files](../docs/api/card-proof/public-files.md#public-files) for
+the remaining formats.
+
+Update the layout here when a change stays within ADR-0027, such as
+listing another public file without changing an existing commitment.
+A change to a boundary or to an item's commitment tier needs an ADR-0027
+update first. Follow [the developer commitments](../docs/developers.md#承諾)
+when changing a committed path.
+
 ## The published proof log
 
 A record is about 20 KB, almost all of it the proof, so the proof log is
@@ -258,12 +306,22 @@ directory without one. The proof log is published at most once per Taiwan date:
 publishing again on the same date with the same fingerprint changes nothing,
 and with more records it is refused, so that a date's line never changes.
 
-**What is published when.** A full log file and its list are published
-when the file is full. Once a day the last file and its list are published,
-then the fingerprint line that covers them (ADR-0027). The directory may
-therefore hold more records than the `count` of the fingerprint file's last
-line: those records are not published yet. A re-verifier checks the proof log
-up to that `count`.
+### What is published when
+
+A full log file and its list are published when the file is full. At the
+Taiwan date rollover, the Durable Object writes the following in order
+([ADR-0027](../docs/adr/0027-public-files-on-data-subdomain.md#界線)):
+
+1. The last log file, if it is not full, and its hash list, replacing the
+   previous day's copies. The file only grows by appending records until it
+   is full, after which it no longer changes.
+2. The card state file.
+3. The new fingerprint line, after the preceding writes succeed.
+
+The directory may hold more records than the `count` of the fingerprint
+file's last line because full files do not wait for the date rollover.
+A re-verifier checks only up to that `count`: the extra records are not
+published yet.
 
 With the proof log, the server publishes once a day the state it keeps of
 every card, as a card state file: the states after the first `count`

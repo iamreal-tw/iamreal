@@ -47,9 +47,11 @@
 
 ### 每天換日公布證明紀錄
 
-證明紀錄每天公布一次（ADR-0027「每天換日時」；`spec/record.md`「What is published when」）：台灣的日期換了之後，物件的 alarm 第一次響的時候。現在做的事在 [`src/proof-log.ts`](../src/proof-log.ts)、[`src/card-table.ts`](../src/card-table.ts)、[`src/views.ts`](../src/views.ts)、[`src/proof-log-files.ts`](../src/proof-log-files.ts)，測試在 [`test/publication.test.ts`](../test/publication.test.ts)、[`test/publication-verify.test.ts`](../test/publication-verify.test.ts)、[`test/declaration-summary.test.ts`](../test/declaration-summary.test.ts)。
+證明紀錄每天公布一次（[What is published when](../../spec/record.md#what-is-published-when)）：台灣的日期換了之後，物件的 alarm 第一次響的時候。現在做的事在 [`src/proof-log.ts`](../src/proof-log.ts)、[`src/card-table.ts`](../src/card-table.ts)、[`src/views.ts`](../src/views.ts)、[`src/proof-log-files.ts`](../src/proof-log-files.ts)，測試在 [`test/publication.test.ts`](../test/publication.test.ts)、[`test/publication-verify.test.ts`](../test/publication-verify.test.ts)、[`test/declaration-summary.test.ts`](../test/declaration-summary.test.ts)。
 
-- **宣告總覽和公布分開，寫不成不擋那一行**（維護者在 [#665](https://github.com/iamreal-tw/iamreal/issues/665) 定的）：最後一檔、卡片狀態檔、指紋檔那一行照常公布，宣告總覽在那一行之後另外寫。
+- **宣告總覽和公布分開，寫不成不擋那一行**（維護者在 [#665](https://github.com/iamreal-tw/iamreal/issues/665) 定的）：最後一檔、卡片狀態檔、指紋檔那一行照常公布，宣告總覽在那一行之後另外寫。後端用那一行的筆數算出總覽，先寫 `summary/<日期>.jsonl`，再從日期檔取同一份位元組寫成 `summary/latest.jsonl`。兩份檔的快取都和指紋檔一樣是 60 秒。日期檔寫不成時，不會更新 `latest.jsonl`；若日期檔已寫好而 `latest.jsonl` 沒寫成，日期檔留著，`latest.jsonl` 仍可能是上一份，或還沒有。後端會重試，下一行指紋公布後只再處理最新一行的總覽。獨立驗證如何比對見 [宣告總覽](../../cmd/iamreal-verify/README.md#宣告總覽)。
+
+  寫入和重試的實作改在這一節記錄。只要公布順序、保留期限和其他界線仍成立，不用改 ADR-0027；要改界線時，先改 [ADR-0027](../../docs/adr/0027-public-files-on-data-subdomain.md#怎麼判斷一個修改有沒有越線)。
 - **有日期的宣告總覽留 7 個日期**，是程式刪的，不是儲存桶的生命週期規則（卡片狀態檔用的那種）：生命週期規則照物件建立的時間刪，公布停了 7 天以上時會連 `latest.jsonl` 一起刪掉。
 - **同一刻。** 日期、筆數、指紋和卡片狀態表的複本，是在同一段不等任何東西的程式裡取的（`#publicationMoment`，中間沒有 `await`）。複本是用 SQLite 把卡片狀態表整張複製成另一張表 `cards_copy`，資料不經過 JavaScript。之後的讀和寫都可以等：最後一檔用 `seq` 不超過那一刻筆數的紀錄組成（紀錄只往後加，那些不會變，所以不需要複本），卡片狀態檔只從複本讀。所以卡片狀態檔就是那一行 `count` 筆之後的狀態，這是它的格式要的。
 - **那一行最後寫，前面有一步沒成就不寫。** 指紋檔的一行涵蓋的每一筆紀錄，在那一行出現時都下載得到。
@@ -94,7 +96,7 @@
 
 **部署後要維護者做的**
 
-- 儲存桶的生命週期規則：刪掉 `proof-log/card-state/` 底下超過 7 天的物件（ADR-0027「留多久」）。這是儲存桶的設定，程式不刪卡片狀態檔；沒設的話每天多一個檔，一直留著。測試的儲存桶 `iamreal-test-data` 已經有這條規則：名稱 `card-state-7-days`，物件建立 7 天後刪除（2026-11-20 在儀表板確認，[#185](https://github.com/iamreal-tw/iamreal/issues/185)）；它的前綴當時是改名之前的目錄，[#277](https://github.com/iamreal-tw/iamreal/issues/277) 部署之後由維護者改成 `proof-log/card-state/`。正式的儲存桶建立時同樣要設（[#111](https://github.com/iamreal-tw/iamreal/issues/111)）。
+- 儲存桶的生命週期規則：刪掉 `proof-log/card-state/` 底下超過 7 天的物件（[ADR-0027「界線」](../../docs/adr/0027-public-files-on-data-subdomain.md#界線)）。這是儲存桶的設定，程式不刪卡片狀態檔；沒設的話每天多一個檔，一直留著。測試的儲存桶 `iamreal-test-data` 已經有這條規則：名稱 `card-state-7-days`，物件建立 7 天後刪除（2026-11-20 在儀表板確認，[#185](https://github.com/iamreal-tw/iamreal/issues/185)）；它的前綴當時是改名之前的目錄，[#277](https://github.com/iamreal-tw/iamreal/issues/277) 部署之後由維護者改成 `proof-log/card-state/`。正式的儲存桶建立時同樣要設（[#111](https://github.com/iamreal-tw/iamreal/issues/111)）。
 - WAF 的限流規則 `Per IP: Worker paths (API and pages)` 的排除加資料網域的 `/summary/`（宣告總覽，[#665](https://github.com/iamreal-tw/iamreal/issues/665)），照[維護者的說明](rate-limits.md#維護者的說明)「一」的式子（那裡已經寫成加上之後的樣子）。宣告總覽不用設生命週期規則：舊的由程式刪（上面）。
 - 部署後第一個台灣午夜過後，看 `https://test-data.iamreal.tw/proof-log/fingerprints.jsonl` 有沒有那一天的一行、`proof-log/card-state/<那一天>.jsonl`、`summary/<那一天>.jsonl`、`summary/latest.jsonl` 在不在、它們的 `Cache-Control` 是不是 `public, max-age=60`；`wrangler tail` 有沒有 `proof_log_not_published`、`summary_not_written`。然後用 `iamreal-verify -proof-log test -data https://test-data.iamreal.tw/` 獨立驗證一次。
 - **第一次公布看過了**（2026-11-21 03:30 UTC 看的；這一版是 2026-11-20 13:40 UTC 前後部署的）：

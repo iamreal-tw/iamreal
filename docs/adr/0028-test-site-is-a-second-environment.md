@@ -26,7 +26,7 @@ status: accepted
 全部開放：過卡頁面、訪客的頁面、證明紀錄和清冊的下載。不宣傳；每一頁標「測試的證明紀錄」，加 `noindex`。
 
 - 頁面：`test.iamreal.tw`
-- 證明紀錄和清冊：`test-data.iamreal.tw`，目錄照 ADR-0027 的排法。`iamreal-verify` 換網址就能獨立驗證測試的證明紀錄。
+- 證明紀錄和清冊：`test-data.iamreal.tw`，目錄照 [`spec/record.md`「Data domain layout」](../../spec/record.md#data-domain-layout) 的排法。`iamreal-verify` 換網址就能獨立驗證測試的證明紀錄。
 
 連線紀錄、限流和正式網站相同（ADR-0022、ADR-0026），用同一份隱私權說明。
 
