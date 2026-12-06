@@ -76,6 +76,7 @@ import {
 } from "./proof-log-files.ts";
 import { PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
+import type { FaceProof } from "./studio-listing.ts";
 import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
 
 /**
@@ -322,6 +323,7 @@ const TABLES: readonly string[] = [
      face         TEXT NOT NULL,
      PRIMARY KEY (scope_string, scoped_id)
    ) WITHOUT ROWID`,
+  "CREATE INDEX IF NOT EXISTS card_faces_by_face ON card_faces (scope_string, face)",
 ];
 
 /**
@@ -1250,6 +1252,20 @@ export class ProofLog extends DurableObject<Env> {
       scopeOf(this.settings.kind),
     );
     return Object.fromEntries(rows.toArray().map((r) => [r.face, r.cards]));
+  }
+
+  /** The public proof links and current Threads usernames for cards that chose this face. */
+  proofsUsingFace(face: string): readonly FaceProof[] | null {
+    this.#checkTables();
+    if (!this.#viewsAtLastRecord) return null;
+    return this.ctx.storage.sql.exec<FaceProof>(
+      `SELECT c.short_id AS shortId, s.current AS username FROM card_faces f
+       JOIN view_cards c USING (scope_string, scoped_id)
+       JOIN view_slots s USING (scope_string, scoped_id)
+       WHERE f.scope_string = ? AND f.face = ? AND s.platform = ? AND s.current IS NOT NULL
+       ORDER BY s.current, c.short_id`,
+      scopeOf(this.settings.kind), face, PAGES_PLATFORM,
+    ).toArray();
   }
 
   /** The state of one card and the number of records it was computed at. */

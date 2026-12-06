@@ -1,6 +1,6 @@
-// What the designers' studio may ask the back end (src/for-studio.ts; #771):
-// listing a work a maintainer approved, and nothing else. By itself here; with the studio
-// in front of it, each in its own Worker, studio/test/listing.test.ts.
+// The back end's studio entrypoint (src/for-studio.ts): the exposed methods,
+// listing an approved work, and exclusion of project faces from usage reads.
+// With both Workers running, see studio/test/listing.test.ts.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -9,6 +9,8 @@ import { FACES_CACHE, FACES_KEY, FACES_TYPE, facesOfLines, generatedCode, isFace
 import type { StudioWork } from "../src/studio-listing.ts";
 import { darkPicture, lightPicture, smallPicture, textChunk } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
+import { CARD_A, cardStarting } from "./pages.ts";
+import { day, mustSubmit, publishG3, sub } from "./records.ts";
 
 let worker: TestWorker;
 let dark: Uint8Array;
@@ -29,8 +31,8 @@ const listFile = async (): Promise<string> => new TextDecoder().decode((await wo
 const state = async (): Promise<unknown> => [(await worker.files("faces/")).map((f) => f.key).sort(), await listFile(), await worker.faces.now()];
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-test("the entrypoint has only the listing and counts methods, and no `fetch`: no domain leads to it, and nothing of it unlists or changes a face", async () => {
-  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "list", "reportReviewCounts"]);
+test("the entrypoint lists a face, reports review counts, and reads public face usage, with no fetch", async () => {
+  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "list", "reportReviewCounts", "proofsUsingFace"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "Faces", "ForStudio", "ProofLog", "Starts"]);
@@ -170,4 +172,25 @@ test("the back end measures and records the shade the studio sent", async () => 
   assert.ok(old.came === "listed");
   assert.equal((await worker.faces.now()).faces.find((f) => f.code === old.code)!.shade, "none");
   assert.deepEqual(await worker.faces.listForStudio(work({ shade: "yes" })), { came: "refused", why: "shade" });
+});
+
+test("usage is withheld for project faces, including rows from before designer numbers", async () => {
+  const official = "project-use";
+  const { listed } = await worker.faces.list({ code: official, name: "黑熊", credit: "島民證明", creditUrl: "", ink: "light", shade: "standard", licence: "repository", designer: "official", series: null }, ["animals"], dark);
+  assert.equal(listed, true);
+  await worker.setVerifier("stand-in");
+  const root = await publishG3(worker);
+  await day(worker, 0);
+  const card = cardStarting(CARD_A);
+  await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+  await worker.faces.choose(card, official);
+  const using = async (): Promise<unknown> => {
+    const response = await worker.fetch("/__test/faces/proofs-using-face", { method: "POST", body: official });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.deepEqual(await using(), [], "project faces with the official marker have no usage list");
+  await worker.faces.beforeDesigners();
+  assert.equal((await worker.faces.now()).faces.find((face) => face.code === official)?.designer, null);
+  assert.deepEqual(await using(), [], "legacy project faces have no usage list either");
 });

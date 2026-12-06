@@ -31,6 +31,7 @@
 import { now } from "#target";
 import { isShade } from "../../worker/src/face-shade.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
+import type { AskedByStudio, FaceProof } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import type { Account, Signup } from "./account.ts";
@@ -115,6 +116,15 @@ const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promi
     return work === null ? text(404, "not found\n") : answers(asked, designer, work);
   });
 
+/** Reads usage after the work's ownership has been checked. A failed read leaves the work page available. */
+async function listedProofs(env: Env, code: string): Promise<readonly FaceProof[] | null> {
+  try {
+    return await (env.BACK_END as unknown as AskedByStudio).proofsUsingFace(code);
+  } catch {
+    return null;
+  }
+}
+
 /** A route that changes a work or submits it: for one its designer may change. The page of any other says why not. */
 const ofOpenWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   ofWork(async (asked, designer, work) => (mayChange(work) ? answers(asked, designer, work) : notChanged(asked, designer.token, work)));
@@ -133,8 +143,12 @@ async function showWork(
 ): Promise<Response> {
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
-  const [works, series] = await Promise.all([accounts.works(token, time), mayChange(work) ? accounts.series(token, time) : []]);
-  return page(status, workPage(asked.setting, work, problem, { works, series, typed, seriesTyped }));
+  const [works, series, proofs] = await Promise.all([
+    accounts.works(token, time),
+    mayChange(work) ? accounts.series(token, time) : [],
+    work.listed === null ? undefined : listedProofs(asked.env, work.listed.code),
+  ]);
+  return page(status, workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs }));
 }
 
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */

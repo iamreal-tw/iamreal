@@ -13,6 +13,12 @@
 
 核對註冊和換帳號時的確認方式，照 [ADR-0043「設計師的帳號和登入」](../../docs/adr/0043-designer-studio.md#設計師的帳號和登入)。註冊和換 Threads 帳號時，都要確認這個帳號有有效的島民證明；維護者只審作品。對外告知須和對應功能一起更新。
 
+## 核對「誰在用」
+
+這是 [ADR-0043「另一個 Worker」](../../docs/adr/0043-designer-studio.md#另一個-worker)的五條線之一。開啟已上架的作品頁時，設計師後台確認作品屬於登入者後，以卡面代號呼叫 `ForStudio.proofsUsingFace`。後端只回目前仍選用這張卡面的公開 Threads 帳號和島民證明短編號。標記為 `official` 或缺少設計師編號的舊卡面都屬於專案提供，回空名單。證明現況暫時無法讀取時，作品頁顯示提示。設計師後台每次開啟作品頁時重新查詢，儲存裡沒有這份名單。
+
+從程式庫根目錄執行 `cd studio && node --experimental-strip-types --test --test-concurrency=1 test/listing.test.ts`。測試在同一個 workerd 裡接起兩個 Worker，用假卡片過卡和選卡面，核對換卡面、下架或收回帳號後名單更新，以及非作品擁有者無法讀取名單。上線須和三個客戶端的選卡面告知同步（[#773](https://github.com/iamreal-tw/iamreal/issues/773)）。
+
 ## 核對網域和部署
 
 - 設計師後台的正式網域是 `studio.iamreal.tw`，測試網域是 `test-studio.iamreal.tw`。審核頁在設計師後台的 `/admin/` 下。把 `studio.iamreal.tw` 登記為寄件網域後，照維護者設定核對 Email Service 加入的 MX、SPF、DKIM 和 DMARC 紀錄；本網站的 MX 和 DMARC 及回饋通知的寄件網域照舊。

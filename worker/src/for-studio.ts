@@ -15,8 +15,10 @@
 //   every field and at the picture itself.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { keepReviewCounts } from "./admin/review-counts.ts";
-import { listStudioWork } from "./faces.ts";
-import type { AskedByStudio, ReviewCounts, StudioListing, StudioWork } from "./studio-listing.ts";
+import { isFaceCode } from "./face-list.ts";
+import { facesOf, listStudioWork } from "./faces.ts";
+import { proofLogOf } from "./proof-log.ts";
+import type { AskedByStudio, FaceProof, ReviewCounts, StudioListing, StudioWork } from "./studio-listing.ts";
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   /** Lists a work a maintainer approved. Asked again for the same one, it gives the face that is there. */
@@ -26,5 +28,10 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
 
   reportReviewCounts(counts: ReviewCounts): Promise<boolean> {
     return keepReviewCounts(this.env.CONNECTION_LOG, counts);
+  }
+
+  async proofsUsingFace(code: string): Promise<readonly FaceProof[] | null> {
+    if (!isFaceCode(code) || !(await facesOf(this.env).isListedDesignerFace(code))) return [];
+    return proofLogOf(this.env).proofsUsingFace(code);
   }
 }
