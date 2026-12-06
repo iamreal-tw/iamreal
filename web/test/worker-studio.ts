@@ -106,6 +106,7 @@ try {
     [PHONE, "phone", { email: "bob@example.com", threads: "@bob" }],
   ] as const) {
     await width(w);
+    await page.send("Emulation.setScriptExecutionDisabled", { value: true });
     await studio.mails();
 
     // Without a session the studio's first page is the login form.
@@ -244,8 +245,9 @@ try {
     preview: document.querySelector(".work-preview").getBoundingClientRect().toJSON(),
     settings: document.querySelector(".work-settings").getBoundingClientRect().toJSON(),
   })`);
+  await page.send("Emulation.setScriptExecutionDisabled", { value: false });
   const previewLoaded = (which: "short" | "long"): Promise<boolean> =>
-    page.waitFor<boolean>(`document.querySelector('.preview-${which} img')?.naturalWidth === 1200`, `the ${which} account preview`);
+    page.waitFor<boolean>(`document.querySelector('.preview-${which} img')?.naturalWidth > 0`, `the ${which} account preview`);
   /** The page of the work, at both widths. */
   const both = async (name: string): Promise<void> => {
     for (const [w, which] of [[PHONE, "phone"], [DESKTOP, "desktop"]] as const) {
@@ -274,14 +276,37 @@ try {
   check(await visible(".work-list form[action='/works']"), "the editor can upload another work");
   await page.click(".work-upload summary");
   await both("work-faint");
-  await page.type("#name", "百合");
-  await page.click('input[name="ink"][value="dark"]');
+  check(await page.eval<boolean>(`(() => {
+    const script = document.createElement("script");
+    script.textContent = 'document.documentElement.dataset.inlineRan = "yes"';
+    document.head.append(script);
+    return !document.documentElement.dataset.inlineRan;
+  })()`), "the editor's CSP blocks inline script");
+  check(await page.eval<boolean>("!Array.from(document.querySelectorAll('#work-editor button')).length"), "the editor has no Save button");
+  check(await page.eval<boolean>(`(() => {
+    const card = document.querySelector(".preview-short .proof-card");
+    const previous = getComputedStyle(card.querySelector(".shade")).backgroundImage;
+    document.querySelector('input[name="shade"][value="deep"]').click();
+    return card.querySelector(".shade-deep") !== null
+      && getComputedStyle(card.querySelector(".shade")).backgroundImage !== previous
+      && document.querySelector("#work-contrast").hidden;
+  })()`), "shade changes the HTML card before the save");
+  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "變更已儲存。"', "the shade saves");
+  check(await visible(".preview-short .contrast-frames rect"), "the server returns visible red frames for the faint preview");
+  check(await page.eval<boolean>(`(() => {
+    document.querySelector('input[name="ink"][value="dark"]').click();
+    return document.querySelector(".preview-short .proof-card").classList.contains("ink-dark")
+      && !document.querySelector(".preview-short .shade");
+  })()`), "ink changes the HTML card immediately and removes the shade");
   check(!await visible('input[name="shade"]'), "shade levels cannot be chosen with ink selected");
+  await page.type("#name", "百合");
   await page.click('input[name="subject"][value="plants"]');
   await page.click('input[name="series"][value="new"]');
   await page.type("#series-name", "花的系列");
-  await loads(page, () => page.clickButton("儲存"));
-  must((await page.text("h1")) === "百合" && (await page.text("main")).includes("卡上的字和記號都清楚，"), "with ink words they can be read", await page.text("main"));
+  await page.waitFor<boolean>(`document.querySelector("h1").textContent === "百合"
+    && document.querySelector("#work-contrast").textContent.includes("卡上的字和記號都清楚，")
+    && !document.querySelector("#work-submit").inert`, "the settings and contrast autosave");
+  check(await page.eval<boolean>("document.querySelector('.preview-short .contrast-frames rect') === null"), "the saved contrast removes the frames when the words can be read");
   await previewLoaded("short");
   check(await page.eval<boolean>("document.querySelector('input[name=shade]').matches(':disabled')"), "ink disables the shade levels");
   const desktop = await panels();
@@ -308,7 +333,13 @@ try {
 
   // The designer submits it (#770), in a new series.
   const work = await page.eval<string>("document.querySelector('.works a').getAttribute('href')");
+  await page.send("Emulation.setScriptExecutionDisabled", { value: true });
   await page.goto(`${ORIGIN}${work}`);
+  check(await page.eval<boolean>(`document.querySelector('input[name=ink][value=dark]').checked
+    && document.querySelector('input[name=shade][value=deep]').checked
+    && document.querySelector('input[name=subject][value=plants]').checked
+    && document.querySelector("#name").value === "百合"`), "the saved ink, shade, subject and name survive a reload");
+  await previewLoaded("short");
   await loads(page, () => page.clickButton("前往送審"));
   must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).includes("設計師保證這是自己的作品，沒有侵害他人的權利。"), "the page that submits a work opens, with the terms on it", await page.text("body"));
   await both("submit");
@@ -336,6 +367,8 @@ try {
   await loads(page, () => page.clickButton("前往送審"));
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
+
+  await page.send("Emulation.setScriptExecutionDisabled", { value: false });
 
   // The maintainer sees it, and returns it.
   /** A review page at both widths. */
@@ -396,7 +429,7 @@ try {
     return a?.textContent === '@alice' && a.href === 'https://test.iamreal.tw/p/7K2Q9FM4XD';
   })()`), "the designer sees the account linked to its public proof", await page.text("main"));
   await both("work-listed");
-  check((await page.eval<number>("document.scripts.length")) === 0, "the pages of works have no script");
+  check((await page.eval<number>("document.scripts.length")) === 0, "the listed work page has no script");
 
   // The designers, then disabling Alice.
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
@@ -424,7 +457,7 @@ try {
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /editor.js", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();

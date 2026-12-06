@@ -1,3 +1,5 @@
+import tokens from "../../design/tokens.json" with { type: "json" };
+
 // The studio's style sheet (`GET /studio.css`): the site's tokens
 // (design/tokens.json), so that the studio looks like the same house, and
 // the system's typeface only: the studio carries no file of a typeface.
@@ -5,9 +7,7 @@
 //
 // Raspberry red is what you have to do (design/DESIGN.md): the button that
 // sends a form, and the links. The button that logs out is drawn in ink.
-// The pages have no script and no inline style (headers.ts). This file
-// holds no code of the Worker's runtime, so that the test reads it on its
-// own.
+// The pages have no inline style (headers.ts).
 
 /** The studio's style sheet. */
 export const STUDIO_CSS = `:root {
@@ -192,6 +192,197 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .preview-switch:has(input[value="long"]:checked) .preview-short { display: none; }
 .preview-switch fieldset { margin: 0 0 12px; }
 .work-settings form:has(input[name="ink"][value="dark"]:checked) label:has(input[name="shade"]) { display: none; }
+/* The same card rules as worker/site/pages.css, checked in test/style.test.ts. */
+.live-card {
+  position: relative;
+  --card-ratio: ${tokens["--card-ratio"]};
+  --radius-card: ${tokens["--radius-card"]};
+  --shadow-card: ${tokens["--shadow-card"]};
+  --card-shade: ${tokens["--card-shade"]};
+  --card-shade-light: ${tokens["--card-shade-light"]};
+  --card-shade-deep: ${tokens["--card-shade-deep"]};
+  --mark-light-card: ${tokens["--mark-light-card"]};
+  --mark-light-chip: ${tokens["--mark-light-chip"]};
+  --mark-light-island: ${tokens["--mark-light-island"]};
+  --font-display: ${tokens["--font-display"]};
+}
+.live-card .sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.live-card .contrast-frames {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--you);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 1px var(--bg));
+}
+.live-card .contrast-frames.outdated { visibility: hidden; }
+.preview-switch figure .proof-card img { border: none; }
+.live-card .logo-card-body { fill: var(--you); }
+.live-card .logo-chip { fill: var(--bg); }
+.live-card .logo-island-body { fill: var(--ink); stroke: var(--bg); }
+.editor-fields { margin: 0; padding: 0; border: none; min-width: 0; }
+#work-submit[inert] { opacity: 0.65; }
+.workspace:has(.editor-fields:disabled) .live-card { display: none; }
+
+.proof-card {
+  position: relative;
+  container-type: inline-size;
+  width: 100%;
+  aspect-ratio: var(--card-ratio);
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--bg);
+  box-shadow: var(--shadow-card);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+
+.proof-card.ink-light {
+  color: var(--bg);
+}
+
+.proof-card .face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.proof-card p {
+  margin: 0;
+}
+
+/* The mark, then the name. The mark keeps its own colours on any face: the red card is the mark's, the one red on
+   the card (design/DESIGN.md, 元件). */
+.proof-card .card-name {
+  position: absolute;
+  top: 5cqw;
+  left: 5.6cqw;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  font-size: 3.7cqw;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+}
+
+.proof-card .card-name .logo {
+  flex: none;
+  width: 5.4cqw;
+  height: 5.4cqw;
+  margin-right: 1.5cqw;
+}
+
+/* The ordinal, and under it the day the card was last signed on: two small lines, their right ends on one line. */
+.proof-card .card-meta {
+  position: absolute;
+  top: 5cqw;
+  right: 5.6cqw;
+  text-align: right;
+  font-weight: 500;
+  font-size: 2.9cqw;
+  line-height: 1.55;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The sentence and the account, from the bottom up. */
+.proof-card .card-claim {
+  position: absolute;
+  right: 5.6cqw;
+  bottom: 5cqw;
+  left: 5.6cqw;
+}
+
+/* The sentence: two lines, broken after the comma; 3.7% of the card's width, about 13px on a phone. */
+.proof-card .card-say {
+  font-weight: 500;
+  font-size: 3.7cqw;
+  line-height: 1.55;
+}
+
+/* The account: the card's largest words, in the headings' typeface, on one line; smaller the longer it is
+   (proof-card.ts, accountSize, ACCOUNT_SIZES: the same numbers); nothing beside it. */
+.proof-card .card-account {
+  margin-top: 1.4cqw;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  line-height: 1.08;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+}
+
+.proof-card .card-account.size-1 {
+  font-size: 10.6cqw;
+}
+
+.proof-card .card-account.size-2 {
+  font-size: 8cqw;
+}
+
+.proof-card .card-account.size-3 {
+  font-size: 6.1cqw;
+}
+
+.proof-card .card-account.size-4 {
+  font-size: 4.5cqw;
+}
+
+/* Only an account of the widest letters (thirty of m) comes to these two. */
+.proof-card .card-account.size-5 {
+  font-size: 3.6cqw;
+}
+
+.proof-card .card-account.size-6 {
+  font-size: 2.8cqw;
+}
+
+/* A face that is a picture (src/pages/proof-card.ts, PictureFace): the picture covers the card. Over it and under the
+   white words, if the face has it, the shade: two dark gradients (--card-shade and its variants; face-shade.ts has the same
+   numbers, and src/pages/card-image.ts draws them on the link preview). A face of ink words has none. */
+.proof-card img.face {
+  object-fit: cover;
+}
+
+.proof-card .shade {
+  position: absolute;
+  inset: 0;
+  background: var(--card-shade);
+}
+
+.proof-card .shade-light {
+  background: var(--card-shade-light);
+}
+
+.proof-card .shade-deep {
+  background: var(--card-shade-deep);
+}
+
+/* The mark on a face of white words (src/pages/card-image.ts, REVERSED_MARK): a light island, a lighter red card, a near-black chip
+   and line around the island. */
+.proof-card.ink-light .logo-card-body {
+  fill: var(--mark-light-card);
+}
+
+.proof-card.ink-light .logo-chip {
+  fill: var(--mark-light-chip);
+}
+
+.proof-card.ink-light .logo-island-body {
+  fill: var(--mark-light-island);
+  stroke: var(--mark-light-chip);
+}
+
 .work-upload { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); }
 .work-upload summary { cursor: pointer; color: var(--ink); font-weight: var(--weight-heading); }
 summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }

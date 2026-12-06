@@ -70,15 +70,17 @@ pnpm typecheck   # 型別檢查
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
 | `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`。`303` 到它的頁；圖沒有被接受就回 `/` 那一頁，寫原因 | 是 |
 | `GET /works/:work` | 一件作品：檢查的結果、兩張預覽、改它的表單 | |
-| `POST /works/:work` | 改 `name`、`ink`（`light`、`dark`）、`shade`（`yes` 或沒有）、`subject`（可以沒有，可以好幾個）；字的顏色或漸層變了就重量對比。`303` 回它的頁 | 是 |
+| `POST /works/:work` | 改名稱、字色、漸層、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
 | `POST /works/:work/delete` | 刪除，`confirm` 要是 `yes`。`303` 到 `/` | 是 |
-| `GET /works/:work/submit` | 送審的那一頁：系列、條款、同意的方塊。現在不能送審的作品 `303` 回它的頁 | |
-| `POST /works/:work/submit` | 送審：`series`（`none`、`new` 或自己某個系列的代號）、`series_name`（`new` 時）、`agree` 要是 `yes`、`terms` 是頁面上那一版條款的 SHA-256、`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
+| `GET /works/:work/submit` | 送審的那一頁列出條款和同意的方塊。現在不能送審的作品回作品頁 | |
+| `POST /works/:work/submit` | 送審的 `agree` 要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
+| `GET /works/:work/copy.png` | HTML 卡片用的縮小卡面 | |
 | `GET /works/:work/thumbnail.png` | 縮圖 | |
 | `GET /studio.css` | 樣式表 | |
+| `GET /editor.js` | 作品編輯頁載入的同源程式 | |
 
 `:work` 是作品的代號：32 個十六進位的字，隨機產生。`/works` 底下的每一條都要登入（沒有登入 `303` 到 `/login`）、帳號要確認 Threads（未確認時 `303` 到 `/`），而且只答自己的作品：別人的和不存在的都是同一個 `404`。
 
@@ -378,7 +380,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 **這些上限可以被拿來擋人，這是已知的代價。** 知道一個設計師 email 的人，對它要 5 次驗證碼，那個 email 當天就登不進來；對一組還有效的驗證碼連錯 5 次，那一組就作廢；從三個以上的網路要滿 50 次，整個後台當天就寄不出驗證碼。已經登入的人不受影響（登入狀態 30 天）。上限放寬就是讓別人能對同一個信箱寄更多信，兩邊只能取一個；被擋的那一天，設計師看到的是「今天寄出的驗證碼已達上限，請明天再試」。
 
-**照網路算一天，要記住網路一天。** `sends` 表裡存的是「日期加網路」的 SHA-256，不是位址本身，隔天就刪；IPv4 只有四十多億種，讀得到儲存的人算得回來，所以這不算不存。它不進連線紀錄，也沒有別的地方存 IP：被擋下的請求、其他的請求都不寫任何東西，設計師後台不寫連線紀錄、不送使用統計（它沒有那兩個綁定，頁面也沒有程式）。
+**照網路算一天，要記住網路一天。** `sends` 表裡存的是「日期加網路」的 SHA-256，不是位址本身，隔天就刪；IPv4 只有四十多億種，讀得到儲存的人算得回來，所以這不算不存。它不進連線紀錄，也沒有別的地方存 IP：被擋下的請求、其他的請求都不寫任何東西，設計師後台不寫連線紀錄、不送使用統計（它沒有那兩個綁定）。
 
 ## 頁面送的標頭
 
@@ -386,7 +388,8 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 | 標頭 | 值 | 為什麼 |
 |---|---|---|
-| `Content-Security-Policy` | `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` | 完全沒有程式；只載入自己的樣式表和圖；表單只送回自己；不能被別的頁面嵌入 |
+| `Content-Security-Policy` | `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` | 只載入自己的樣式表和圖，表單只送回自己，頁面不能被嵌入 |
+| 編輯頁的 CSP 另外加上 | `script-src 'self'; connect-src 'self'` | 只允許同源的編輯程式和自動儲存請求。行內程式和 eval 仍受限制 |
 | `Cache-Control` | `no-store` | 頁面上有 email，任何快取都不留 |
 | `Referrer-Policy` | `same-origin` | 見上面「從別的網站送來的請求」 |
 | `Cross-Origin-Opener-Policy` | `same-origin` | 打開這一頁的頁面、這一頁打開的頁面都碰不到它 |
@@ -421,7 +424,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 ### 瀏覽器裡走一次
 
-`web/test/worker-studio.ts`（`web/` 的 `pnpm test:worker` 的一部分，PR 上由 `browser` 那個檢查跑）用無頭的 Chrome 走一次：註冊、輸入信裡的驗證碼、看到設計師的作品頁、登出、再登入，桌機和手機寬度各一次；再由另一個帶著 JWT 的分頁打開審核頁，審核作品並停用其中一個帳號，設計師那邊跟著看到結果；停用之前，設計師上傳一張卡面，看到哪些字讀不清楚，換成墨色的字之後過了，送審；維護者退回，設計師讀到理由、再送一次，維護者通過；後端（替身）第一次沒有回應，維護者在清單按「上架」，設計師看到「已上架」和兩個連結。它看的是 fetch 的測試看不到的事：瀏覽器自己帶的 `Origin` 和 `Sec-Fetch-Site` 過得了檢查、瀏覽器收下了 cookie 而且頁面讀不到它、頁面沒有程式、沒有向別的網域要任何東西。
+`web/test/worker-studio.ts`（`web/` 的 `pnpm test:worker` 的一部分，PR 上由 `browser` 那個檢查跑）用無頭的 Chrome 走一次：註冊、輸入信裡的驗證碼、看到設計師的作品頁、登出、再登入，桌機和手機寬度各一次；再由另一個帶著 JWT 的分頁打開審核頁，審核作品並停用其中一個帳號，設計師那邊跟著看到結果；停用之前，設計師上傳一張卡面，看到哪些字讀不清楚，換成墨色的字之後過了，送審；維護者退回，設計師讀到理由、再送一次，維護者通過；後端（替身）第一次沒有回應，維護者在清單按「上架」，設計師看到「已上架」和兩個連結。它看的是 fetch 的測試看不到的事：瀏覽器自己帶的 `Origin` 和 `Sec-Fetch-Site` 過得了檢查、瀏覽器收下了 cookie 而且頁面讀不到它、編輯器的 CSP 阻擋行內程式、頁面沒有向別的網域要任何東西。
 
 本機是 http。Chrome 只在位址是這台電腦自己的時候才收 http 來的 `Secure` cookie，所以這個測試把測試專用的建置的網域蓋成 `127.0.0.1`（`CONTRIBUTING.md`「工作時對外的請求」：本機的測試頁用 `http://127.0.0.1:<埠>` 開）。
 
