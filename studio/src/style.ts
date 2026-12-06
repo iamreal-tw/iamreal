@@ -233,7 +233,7 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .editor-fields { margin: 0; padding: 0; border: none; min-width: 0; }
 #work-submit[inert] { opacity: 0.65; }
 #work-save-retry[hidden] { display: none; }
-.workspace:has(.editor-fields:disabled) .live-card { display: none; }
+.workspace:has(.editor-fields:disabled) :is(.live-card, .autosave-note) { display: none; }
 
 .proof-card {
   position: relative;

@@ -234,7 +234,7 @@ ${subjectBoxes(typed.subjects)}
 </fieldset>
 <div id="work-series">${seriesFields(series, seriesTyped)}</div>
 </fieldset>
-<p class="note">變更會自動儲存。</p>
+<p class="note autosave-note">變更會自動儲存。</p>
 <noscript><p class="note">請啟用 JavaScript，才能修改作品設定。</p></noscript>
 <p id="work-save-status" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}" data-pending="正在儲存變更。" data-saved="變更已儲存。"></p>
 </form>
@@ -298,7 +298,7 @@ function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProo
   }
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
   if (work.state === "approved") return html`<p>這件作品已通過審核，等待上架。</p>`;
-  if (work.state === "returned") return html`<p>修改並儲存之後，可以再次送審。</p>`;
+  if (work.state === "returned") return html`<p>修改之後，可以再次送審。</p>`;
   return new Html("");
 }
 
