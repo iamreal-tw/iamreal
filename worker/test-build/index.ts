@@ -323,6 +323,19 @@ export class ProofLog extends DeployedProofLog {
     super(ctx, testEnv(env));
   }
 
+  #cardPageReads = 0;
+
+  override pageCards(shortId: string): ReturnType<DeployedProofLog["pageCards"]> {
+    this.#cardPageReads++;
+    return super.pageCards(shortId);
+  }
+
+  testTakeCardPageReads(): number {
+    const reads = this.#cardPageReads;
+    this.#cardPageReads = 0;
+    return reads;
+  }
+
   protected override timedWork(): readonly TimedWork[] {
     const extra: TimedWork = {
       due: () => this.#extraDue,
@@ -903,6 +916,7 @@ export default {
    * - `GET /__test/seen` answers the method and path of every request that
    *   reached this code since it was last asked, the doors aside: what
    *   Static Assets answers by itself is not among them.
+   * - `GET /__test/proof-log/card-page-reads` takes the number of `pageCards` calls since the last count.
    *
    * Anything else is the Worker's.
    */
@@ -1117,6 +1131,7 @@ export default {
     }
     if (route === "POST /__test/proof-log/rebuild") return json({ begun: await testProofLogOf(env).testBeginRebuild(((await request.json()) as { token: string }).token) });
     if (route === "GET /__test/proof-log/rebuild") return json(await testProofLogOf(env).rebuildStatus());
+    if (route === "GET /__test/proof-log/card-page-reads") return json(await testProofLogOf(env).testTakeCardPageReads());
     if (route === "GET /__test/proof-log/stored") return json(await testProofLogOf(env).testStored());
     if (route === "GET /__test/proof-log/kept") return json(await testProofLogOf(env).testKept());
     if (route === "GET /__test/proof-log/tables") return json(await testProofLogOf(env).testTables());

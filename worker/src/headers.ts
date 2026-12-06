@@ -148,10 +148,11 @@ export const VISITOR_FILE_CACHE = "no-cache";
 
 /**
  * How long a page that shows the proof log may be kept by a cache: 60 seconds,
- * whether it found what was asked for or not (ADR-0026). Without it a
- * cache in front of the Worker would keep a `404` for longer than that.
+ * whether it found what was asked for or not (ADR-0026).
  */
-export const PROOF_LOG_PAGE_CACHE = "public, max-age=60";
+export const PROOF_LOG_PAGE_CACHE_SECONDS = 60;
+export const PROOF_LOG_PAGE_CACHE = `public, max-age=${PROOF_LOG_PAGE_CACHE_SECONDS}`;
+export const PROOF_LOG_PAGE_REVALIDATE = `${PROOF_LOG_PAGE_CACHE}, must-revalidate`;
 
 /**
  * The one answer of the admin that is kept, by the maintainer's own browser

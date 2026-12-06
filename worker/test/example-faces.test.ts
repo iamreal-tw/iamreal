@@ -134,7 +134,7 @@ describe("the home page and /why with the list's faces", () => {
     }
     assert.equal(await worker.faces.setDefault("lily"), "done");
     const res = await worker.fetch("/");
-    assert.equal(res.headers.get("Cache-Control"), "public, max-age=60");
+    assert.equal(res.headers.get("Cache-Control"), "public, max-age=60, must-revalidate");
     const page = await res.text();
     const [l, d] = [sha256(light), sha256(dark)];
     // The first screen's card has the default face, its picture asked for at once; the rest when they are about to be seen.

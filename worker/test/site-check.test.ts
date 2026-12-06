@@ -97,6 +97,12 @@ test("a page: another status, a header missing, a cookie, no noindex in the page
   };
   await failsOnly({ site: siteWith("/faq", without("Content-Security-Policy")) }, "GET /faq", /Content-Security-Policy/);
   await failsOnly({ site: siteWith("/proof-log", without("X-Robots-Tag")) }, "GET /proof-log", /X-Robots-Tag/);
+  const withoutRevalidation = (res: Response, body: string): Response => {
+    const headers = new Headers(res.headers);
+    headers.set("Cache-Control", "public, max-age=60");
+    return new Response(body, { status: res.status, headers });
+  };
+  await failsOnly({ site: siteWith("/proof-log", withoutRevalidation) }, "GET /proof-log", /must-revalidate/);
   await failsOnly({ site: siteWith("/proof-log", (res, body) => new Response(body, { status: 500, headers: res.headers })) }, "GET /proof-log", /status is 500/);
   // The page of a card that is not on the proof log must be a 404, whatever it says.
   await failsOnly({ site: siteWith("/p/7K2Q9FM4XD", (res, body) => new Response(body, { status: 200, headers: res.headers })) }, "GET /p/7K2Q9FM4XD", /status is 200/);
