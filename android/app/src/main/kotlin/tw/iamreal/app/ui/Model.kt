@@ -2201,6 +2201,7 @@ internal class Model(
      * then what the server says of it now, and its image. Everything withdrawn: nothing is kept.
      */
     private fun keep(d: CardProof.Done) {
+        keptDisplay = if (d.accounts.isEmpty()) null else ProofDisplay.PENDING
         if (d.accounts.isEmpty()) {
             // At once, as after 忘記: the home screen comes up before what is queued is done.
             kept = null
@@ -2250,6 +2251,7 @@ internal class Model(
         // Here, not after what is queued: an answer to a pull under way, written to the screen before, would show the card again.
         keptProofs.forget()
         kept = null
+        keptDisplay = null
         onForgotten()
         keptImage = null
         keptPicture = null

@@ -68,7 +68,7 @@ interface CardPages {
 enum class Refreshed { KEPT, GONE, FAILED }
 
 /** A public card-page notice, kept only in memory. */
-enum class ProofDisplay { ACCOUNT_OWNER, OTHER, UNAVAILABLE }
+enum class ProofDisplay { PENDING, ACCOUNT_OWNER, OTHER, UNAVAILABLE }
 
 /**
  * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, and
@@ -142,7 +142,6 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     @Synchronized
     fun keep(got: Got) {
         generation++
-        display = null
         val account = got.account
         val date = parseDate(got.date)
         if (account == null || date == null) return clear()
@@ -150,6 +149,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         // The same card keeps its face and its image until the server says otherwise; another card's go.
         val same = before != null && before.shortId == got.shortId && before.ordinal == got.ordinal
         if (!same) clear()
+        display = ProofDisplay.PENDING
         keptPermit = got.permit
         write(KeptProof(got.shortId, account, got.ordinal, date, if (same) before!!.face else null, got.cardImageVersion), if (same) imageVersion else null)
     }

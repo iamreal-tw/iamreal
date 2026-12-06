@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import tw.iamreal.app.Environment
 import tw.iamreal.app.flow.CardProof
+import tw.iamreal.app.home.ProofDisplay
 import tw.iamreal.app.flow.MinApp
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.ui.demo.HangDemo
@@ -413,6 +414,7 @@ private fun Read(m: Model, outside: Outside) {
 private fun Pin(m: Model, outside: Outside, ownerDisplay: OwnerDisplayLookup) {
     val c = m.copy
     val busy = m.pinBusy
+    val displayPending = ownerDisplay.pending(m.displayAccount)
     val view = m.messages.signView(m.signs)
     Title(c.say("app_sign.title"))
     view.intro?.let { Body(it) }
@@ -442,8 +444,8 @@ private fun Pin(m: Model, outside: Outside, ownerDisplay: OwnerDisplayLookup) {
             else -> {
                 when {
                     m.nfcOff -> Button(c.say("app_read.nfc_settings"), wide, primary = true) { outside.nfcSettings() }
-                    m.pinKept -> Button(c.say("app_read.tap_again"), wide, primary = true, enabled = !busy) { m.confirmCard() }
-                    else -> Button(view.button, wide.testTag("sign"), primary = true, enabled = !busy) { if (m.thirdTap) m.confirmCard() else m.sign() }
+                    m.pinKept -> Button(c.say("app_read.tap_again"), wide, primary = true, enabled = !busy && !displayPending) { m.confirmCard() }
+                    else -> Button(view.button, wide.testTag("sign"), primary = true, enabled = !busy && !displayPending) { if (m.thirdTap) m.confirmCard() else m.sign() }
                 }
                 // Another tap stopped, with the PIN kept since the first: only 取消 is the way out (design/copy/card-proof.md, "5. 確認", app).
                 if (back && !(m.pinKept && m.pinFromFirstTap)) Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
@@ -581,8 +583,10 @@ private fun HangFromLimit(m: Model, outside: Outside) {
 private fun HangFromHome(m: Model, outside: Outside) {
     val c = m.copy
     val kept = m.kept ?: return
-    val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
-    HangWhole(m, outside, view.title, view.why, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
+    if (m.keptDisplay == null) {
+        val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
+        HangWhole(m, outside, view.title, view.why, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
+    } else KeptDisplayNotice(m, outside)
     HangDone(c) { m.backFromHangFromHome() }
 }
 
@@ -783,7 +787,7 @@ private fun Confirm(m: Model, outside: Outside, ownerDisplay: OwnerDisplayLookup
     BeforeDisplayNotice(m, ownerDisplay)
     Agree(m, view.agree, outside)
     Actions {
-        Button(view.button, Modifier.fillMaxWidth().testTag("declare"), primary = true) { m.declare() }
+        Button(view.button, Modifier.fillMaxWidth().testTag("declare"), primary = true, enabled = !ownerDisplay.pending(m.displayAccount)) { m.declare() }
         Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backToAccounts() }
     }
     Cancel(c.say("common.cancel")) { m.cancel() }
@@ -880,7 +884,9 @@ internal fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
 private fun Hang(m: Model, outside: Outside) {
     val c = m.copy
     val d = m.done ?: return
-    if (m.kept?.shortId == d.shortId && m.kept?.ordinal == d.answer.ordinal && m.keptDisplay != null) {
+    if (m.keptDisplay == ProofDisplay.PENDING ||
+        (m.kept?.shortId == d.shortId && m.kept?.ordinal == d.answer.ordinal && m.keptDisplay != null)
+    ) {
         KeptDisplayNotice(m, outside)
         HangDone(c, waits = m.finishing) { m.finishHanging() }
         return

@@ -24,6 +24,8 @@ internal class OwnerDisplayLookup(private val scope: CoroutineScope, private val
 
     fun result(account: String): OwnerDisplay? = results[account]
 
+    fun pending(account: String?): Boolean = account != null && results[account] == null
+
     fun lookup(account: String, retry: Boolean = false) {
         if (results.containsKey(account) && !(retry && results[account] == OwnerDisplay.Unavailable)) return
         results[account] = null
@@ -66,7 +68,7 @@ internal fun KeptDisplayNotice(m: Model, outside: Outside) {
         ProofDisplay.ACCOUNT_OWNER -> "display_stop.owner_hidden"
         ProofDisplay.OTHER -> "display_stop.other_hidden"
         ProofDisplay.UNAVAILABLE -> "display_stop.after_unavailable"
-        null -> return
+        null, ProofDisplay.PENDING -> return
     }
     DisplayNotice(m.copy, key, "kept-display-stop")
     when (m.keptDisplay) {
@@ -76,7 +78,7 @@ internal fun KeptDisplayNotice(m: Model, outside: Outside) {
             LinkInSentence(terms, terms, "display-terms", small = true) { outside.open("${m.site}/terms#display") }
         }
         ProofDisplay.UNAVAILABLE -> Button(m.copy.say("progress.retry"), Modifier.testTag("kept-display-retry"), enabled = !m.refreshing) { m.refreshKept() }
-        null -> {}
+        null, ProofDisplay.PENDING -> {}
     }
 }
 
