@@ -77,6 +77,7 @@ a:hover { color: var(--you-hover); }
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
+textarea:focus-visible,
 summary:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;
@@ -114,6 +115,8 @@ p { margin: 0 0 6px; }
   font-weight: var(--weight-heading);
   white-space: nowrap;
 }
+.side li > a:has(> time) { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 4px; }
+.side li > a > time { grid-column: 1 / -1; color: var(--mute); font-size: var(--tool-size-small); }
 .badge.unknown { background: var(--line); color: var(--ink); }
 /* Read out, not drawn. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -127,7 +130,6 @@ main { width: 100%; max-width: var(--max-width); padding: 16px var(--tool-gutter
 .tiles .what { display: block; color: var(--mute); font-size: var(--tool-size-small); }
 .tiles strong { display: block; color: var(--ink); font-size: var(--tool-size-number); line-height: 1.4; }
 .tiles .why { display: block; font-size: var(--tool-size-small); }
-.tiles > li > a[rel] > strong { color: var(--you); font-size: var(--tool-size); line-height: 2.2; }
 .tiles > li > a.stopped { border-color: var(--you); background: var(--you); color: var(--bg); }
 .tiles > li > a.stopped:hover { background: var(--you-hover); }
 .tiles > li > a.stopped > * { color: var(--bg); }
@@ -258,6 +260,26 @@ ol.arranged img, .pick img, .now img { display: block; flex: none; width: 72px; 
 .licence:has(input[value="iamreal-only"]:checked) > .another { display: none; }
 input[type="file"] { width: 100%; min-height: var(--tool-control); font: inherit; }
 
+/* Review pages on the studio domain. */
+.review { max-width: 52rem; }
+.review-lists { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.review-lists [aria-current] { font-weight: var(--weight-heading); }
+.review .accounts, .review .works { margin: 12px 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.review .accounts > li, .review .works > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.review .accounts form { display: inline-block; margin: 6px 8px 0 0; }
+.review .works > li > a { display: flex; align-items: center; gap: 12px; font-weight: var(--weight-heading); }
+.review img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.review figure { margin: 0 0 12px; }
+.review .note { color: var(--mute); font-size: var(--tool-size-small); }
+.review .problem { padding: 8px 12px; border: 1px solid var(--ink); }
+.review dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 12px 0; }
+.review dd { margin: 0; }
+.review section { margin: 16px 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.review textarea { display: block; width: 100%; padding: 6px 10px; border: 1px solid var(--mute); border-radius: var(--radius); font: inherit; resize: vertical; }
+.review button.quiet { background: var(--bg); border-color: var(--ink); color: var(--ink); }
+.review button.quiet:hover { background: var(--soft); }
+.review button + .note { margin-top: 6px; }
+
 /* The forms. */
 fieldset { border: none; margin: 0 0 12px; padding: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); }
@@ -330,6 +352,8 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
   .side > ul { display: flex; position: static; gap: 2px; padding: 4px 6px; overflow-x: auto; }
   .side li { flex: none; }
   .side li > a { min-height: var(--min-target); padding: 0 6px; gap: 3px; }
+  .side li > a:has(> .badge) { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 4px; }
+  .side li > a > time { max-inline-size: 6em; }
   .badge { padding: 0 4px; }
   main { padding: 12px var(--tool-gutter-phone) 40px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -49,7 +49,7 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 
 - 每一筆紀錄只有一種寫法，照樣板重寫後逐位元組比對；寫法錯整份不成立，證明或規則不過只是那一筆無效。[ADR-0014](0014-one-spelling-per-record.md)
 - 紀錄不串成鏈；每天公布一次指紋，另外公開雜湊清單。[ADR-0021](0021-proof-log-fingerprint-published-daily.md)
-- 紀錄目錄、雜湊清單、指紋檔、卡片狀態檔、清冊存檔、清冊差異檔和宣告總覽放在 `data.iamreal.tw`，任何網站的頁面都能在瀏覽器裡讀；指紋檔另外由 `iamreal-tw/fingerprints` 每天抄一份。給開發者的承諾分級（不會變、轉址或並存至少 6 個月、只增加、不承諾）只寫在 `docs/developers.md`，上線起生效。[ADR-0027](0027-public-files-on-data-subdomain.md)
+- 紀錄目錄、雜湊清單、指紋檔、卡片狀態檔、清冊存檔、清冊差異檔和宣告總覽放在 `data.iamreal.tw`，任何網站的頁面都能在瀏覽器裡讀。[指紋檔的 GitHub 程式庫](https://github.com/iamreal-tw/fingerprints)和[工作流程](https://github.com/iamreal-tw/fingerprints/blob/main/.github/workflows/copy-fingerprints.yml)已備妥，正式網站上線後啟用每日排程。給開發者的承諾分級（不會變、轉址或並存至少 6 個月、只增加、不承諾）只寫在 `docs/developers.md`，上線起生效。[ADR-0027](0027-public-files-on-data-subdomain.md)
 
 ## 獨立驗證
 
@@ -85,12 +85,12 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 
 ## 設計師後台
 
-- 設計師用 email 加一次性驗證碼註冊和登入；註冊或換 Threads 帳號時要有有效的島民證明。署名屬於設計師，公開的卡面清單用設計師編號連到最新一筆 Threads 帳號；可以從公開的證明紀錄把設計師後台存的 email 對到島民證明和匿名編號。設計師後台是另一個 Worker：能寄給任何人的綁定只在它那裡，它拿不到證明紀錄和連線紀錄，後端拿不到設計師的 email 和未通過的作品；只有「誰在用」「確認帳號」「帳號換了」「上架」四條線。只有維護者審作品、下架；圖檔網址由內容決定，公開清單只增不改。兩個 Worker 都不拿能寫程式庫的權杖。[ADR-0043](0043-designer-studio.md)
+- 設計師用 email 加一次性的驗證碼註冊和登入，帳號不連到任何島民證明；登入用的 cookie 只在設計師後台的網域上。設計師後台是另一個 Worker：能寄給任何人的寄信綁定只在它那裡，它拿不到證明紀錄和連線紀錄，後端拿不到設計師的 email 和作品，兩邊之間只有「誰在用」「上架」兩條線。設計師看得到用他卡面的島民證明的帳號名稱和連結。審核頁在設計師後台的網域上，用管理後台的那一套登入。卡面清單在後端的資料庫，圖檔放在資料網域、網址由內容決定；上架是後端的一個動作，審核頁的「通過」和管理後台的「卡面」頁叫的是同一個；上架後不能改，下架只在管理後台，上架和下架記在資料網域上一份只增不改的檔；兩個 Worker 都不拿能寫程式庫的權杖。[ADR-0043](0043-designer-studio.md)
 
 ## 隱私和維護者看得到什麼
 
 - 連線紀錄只記被算了一次的送出一筆和它的 IP，留 31 天並自動刪除；成功的記第幾筆，失敗的連內文一起記；對外講到個人資料保護法第 8 條要求的程度，並告知可查到送出的線路。[ADR-0022](0022-connection-log-keeps-ip-for-31-days.md)
-- 分析只數事件：不放 cookie、沒有第三方的程式；使用統計的欄位只能從寫死的表裡選；使用統計不存 IP、不進連線紀錄，明細留 31 天；維護者在自己電腦上看加總。[ADR-0032](0032-analytics-counts-events-not-people.md)（部分由 ADR-0039 取代）
+- 使用統計只數事件：網站和過卡頁面不放 cookie（緊急挑戰頁除外）、沒有第三方分析程式；欄位照固定規格；不存 IP、不進連線紀錄，明細留 31 天，每天的總數永久保存，只有維護者看得到。[ADR-0032](0032-analytics-counts-events-not-people.md)
 - 使用統計可以帶活不過一個月的隨機編號：造訪編號（一次造訪）、過卡裝置編號（31 天換）、嘗試編號（一次過卡）；31 天後，維護者手上沒有資料能把證明紀錄裡的一筆紀錄對回 IP、裝置或瀏覽器；永久保存的只有加總。[ADR-0039](0039-counts-carry-ids-that-live-under-a-month.md)
 - 過卡停在哪一步和錯誤代碼當成使用統計送給後端，裡面沒有匿名編號。[ADR-0032](0032-analytics-counts-events-not-people.md)、[ADR-0016](0016-device-protections-not-set-by-server.md)
 - 網站和過卡的頁面平常不放 cookie；唯一的例外是緊急時的挑戰頁。[ADR-0026](0026-rate-limiting-in-three-layers.md)

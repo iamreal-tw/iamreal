@@ -12,7 +12,7 @@ const [otherFaces] = block("face-page.md", "同系列");
 const [missing] = block("not-found.md", "頁面");
 const GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=tw.iamreal.app";
 const APP_STORE = "https://apps.apple.com/app/id6837606453";
-const webEntry = `href="/proof" data-count="start_card_proof">${use}</a>`;
+const webEntry = `href="/proof#face=${FACE}" data-count="start_card_proof">${use}</a>`;
 
 let worker: TestWorker;
 before(async () => {
@@ -71,7 +71,7 @@ test("Android and iPhone visitors get both store links and the name to look for;
     assert.ok(page.includes(`href="${GOOGLE_PLAY}" data-count="download_app_android">${googlePlay}</a>`));
     assert.ok(page.includes(`href="${APP_STORE}" data-count="download_app_ios">${appStore}</a>`));
     assert.ok(page.includes(hint!.replace("<名稱>", name!)));
-    assert.ok(!page.includes(webEntry));
+    assert.ok(!page.includes(`>${use}</a>`));
   }
   for (const ua of [
     "Mozilla/5.0 (Macintosh; Intel Mac OS X)",

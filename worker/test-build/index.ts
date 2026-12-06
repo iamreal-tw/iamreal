@@ -972,6 +972,9 @@ export default {
     }
     // What another Worker can call of an entrypoint is what its class has, up to WorkerEntrypoint, which has nothing of its own.
     if (route === "GET /__test/faces/for-studio") return json([Object.getPrototypeOf(ForStudio) === WorkerEntrypoint, ...Object.getOwnPropertyNames(ForStudio.prototype)]);
+    if (route === "POST /__test/studio/review-counts") {
+      return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
+    }
     if (route === "POST /__test/faces/list-for-studio") {
       const work = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as Omit<StudioWork, "picture">;
       return json(await new ForStudio(ctx, deployedEnv).list({ ...work, picture: new Uint8Array(await request.arrayBuffer()) }));

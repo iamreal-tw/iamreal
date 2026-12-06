@@ -8,7 +8,7 @@
 # counts up by one for each run of a workflow, plus the app's offset:
 # 0 for the production app (upload-android.yml), 1000000 for the test app
 # (upload-android-test.yml), so that the test app's are above every build of
-# the production app before launch (ADR-0040, android/README.md). Uploads on
+# the production app before launch (ADR-0036, android/README.md). Uploads on
 # the same day have the same name and different build numbers, as the iOS
 # app's do (the reason: .github/docs/README.md, the section on uploading the
 # Android app).

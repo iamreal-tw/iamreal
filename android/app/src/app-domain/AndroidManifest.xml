@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The app domain of the production app and of the test app (ADR-0040;
+<!-- The app domain of the production app and of the test app (ADR-0036;
      README.md, "app 網域"): the manifest of both build types, release and
      trial (app/build.gradle.kts, sourceSets), with the host each opens for
      from appDomains. The development build does not have this file and opens

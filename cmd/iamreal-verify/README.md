@@ -159,6 +159,8 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -crl-archive <清冊
 
 ## 輸出
 
+證明中只由亂數決定的欄位有重複時，請參閱[證明亂數的提醒](docs/proof-randomness.md)。
+
 文字輸出（`testdata/` 的測試的證明紀錄，`-proof-log test`）：
 
 ```

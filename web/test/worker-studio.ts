@@ -11,7 +11,7 @@
 // its own rules: studio/test/studio.test.ts writes those headers and that
 // cookie itself, and cannot see whether a browser's are taken.
 //
-// Each page is saved as a screenshot at both widths
+// Pages are saved at desktop and phone widths; the editor also at a narrow desktop width
 // (test-output/worker-studio/screens/); test/screens.ts takes the ones of
 // design/screens/README.md from there (studio/README.md, "瀏覽器裡走一次").
 //
@@ -85,6 +85,7 @@ try {
   const screens = join(out, "screens");
   mkdirSync(screens, { recursive: true });
   const PHONE = 375;
+  const TWO_COLUMNS = 960;
   const DESKTOP = 1280;
   const width = (w: number): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 600 });
   const shot = async (file: string): Promise<void> => {
@@ -217,6 +218,8 @@ try {
   check(approved.length === 1 && approved[0]!.to === "alice@example.com" && approved[0]!.subject === "你的設計師帳號已經核准", "the designer is mailed that the account is approved", JSON.stringify(approved));
 
   // The designer logs in and waits no more.
+  // Chrome defers lazy images in background tabs. The reviewer was just in front.
+  await page.send("Page.bringToFront");
   await width(DESKTOP);
   await page.goto(`${ORIGIN}/login`);
   await page.type("#email", "alice@example.com");
@@ -244,12 +247,19 @@ try {
   };
   /** Every picture of the page is there, and how wide each is. */
   const pictures = (): Promise<number[]> => page.eval<number[]>("[...document.images].map((i) => (i.complete ? i.naturalWidth : 0))");
+  const visible = (selector: string): Promise<boolean> =>
+    page.eval<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((element) => element.getClientRects().length > 0)`);
+  const panel = (selector: string): Promise<{ left: number; top: number }> =>
+    page.eval(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`);
+  const previewLoaded = (which: "short" | "long"): Promise<boolean> =>
+    page.waitFor<boolean>(`document.querySelector('.preview-${which} img')?.naturalWidth === 1200`, `the ${which} account preview`);
   /** The page of the work, at both widths. */
   const both = async (name: string): Promise<void> => {
     for (const [w, which] of [[PHONE, "phone"], [DESKTOP, "desktop"]] as const) {
       await width(w);
       await page.goto(await here());
       check((await sideways()) === 0, `${which}: ${name} does not scroll sideways`, String(await sideways()));
+      if (await visible(".preview-short")) await previewLoaded("short");
       await shot(`studio-${name}-${which}.png`);
     }
   };
@@ -262,15 +272,45 @@ try {
   await loads(page, () => page.clickButton("上傳"));
   must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a face is uploaded by the browser's own form, and its page opens", `${await here()}: ${await page.text("body")}`);
   check((await page.text(".problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "the page says which words cannot be read", await page.text("main"));
-  check(JSON.stringify(await pictures()) === "[1200,1200]", "and shows the card of two accounts", JSON.stringify(await pictures()));
+  await previewLoaded("short");
+  check((await visible(".preview-short")) && !(await visible(".preview-long")), "the short account is shown first");
+  await page.click('input[name="preview"][value="long"]');
+  await previewLoaded("long");
+  check(!(await visible(".preview-short")) && (await visible(".preview-long")), "the long account replaces the short preview");
+  await page.click(".work-upload summary");
+  check(await visible(".work-list form[action='/works']"), "the editor can upload another work");
+  await page.click(".work-upload summary");
   await both("work-faint");
   await page.type("#name", "百合");
   await page.click('input[name="ink"][value="dark"]');
+  check(!await visible('input[name="shade"]'), "shade levels cannot be chosen with ink selected");
   await page.click('input[name="subject"][value="plants"]');
+  await page.click('input[name="series"][value="new"]');
+  await page.type("#series-name", "花的系列");
   await loads(page, () => page.clickButton("儲存"));
   must((await page.text("h1")) === "百合" && (await page.text("main")).includes("卡上的字和記號都清楚，"), "with ink words they can be read", await page.text("main"));
-  check(JSON.stringify(await pictures()) === "[1200,1200]", "and the two cards are shown again", JSON.stringify(await pictures()));
+  await previewLoaded("short");
+  check(await page.eval<boolean>("document.querySelector('input[name=shade]').matches(':disabled')"), "ink disables the shade levels");
+  const list = await panel(".work-list");
+  const preview = await panel(".work-preview");
+  const settings = await panel(".work-settings");
+  check(list.left < preview.left && preview.left < settings.left && list.top === preview.top && preview.top === settings.top, "desktop: list, preview, and settings are in three columns");
+
+  await width(TWO_COLUMNS);
+  await page.goto(await here());
+  const middleList = await panel(".work-list");
+  const middlePreview = await panel(".work-preview");
+  const middleSettings = await panel(".work-settings");
+  check(middleList.top < middlePreview.top && middlePreview.top === middleSettings.top && middlePreview.left < middleSettings.left, "narrow desktop: the list is above the two columns");
+  check((await sideways()) === 0, "narrow desktop: the editor does not scroll sideways");
+  await previewLoaded("short");
+  await shot("studio-work-two-columns.png");
+
   await both("work");
+  await width(PHONE);
+  await page.goto(await here());
+  check(await visible(".phone-only") && await visible(".works") && !await visible("input[type=file], .work-preview, .work-settings"), "phone: the list and desktop notice are visible, with no upload or editor");
+  await width(DESKTOP);
   await loads(page, () => page.click('main a[href="/"]'));
   check((await page.text("main")).includes("還沒上架的作品：1 件，最多 10 件。") && JSON.stringify(await pictures()) === "[360]", "the designer's page lists the work", await page.text("main"));
   await both("works");
@@ -285,8 +325,7 @@ try {
   const asked0 = browser.requests.length;
   await page.clickButton("送審");
   check(!browser.requests.slice(asked0).some((r) => r.method === "POST"), "without the box ticked the browser does not send it");
-  await page.click('input[name="series"][value="new"]');
-  await page.type("#series-name", "花的系列");
+  check(await page.eval<boolean>("document.querySelector('input[name=series], #series-name') === null"), "the submit form has no series controls");
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
   must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("花的系列"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
@@ -299,11 +338,11 @@ try {
   must(await page.eval<boolean>(`document.querySelector('${withdraw}').getClientRects().length > 0`), "the withdrawal button is visible on a phone");
   await studio.mails();
   await loads(page, () => page.click(withdraw));
-  must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("前往送審"), "撤回: the same work becomes editable", await page.text("body"));
+  must((await page.eval<string>("location.pathname")) === work && (await page.text(".works")).includes("草稿"), "撤回: the same work is a draft again", await page.text("body"));
   check((await studio.mails()).length === 0, "withdrawing sends no mail");
   await width(DESKTOP);
-  await loads(page, () => page.clickButton("前往送審"));
   check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the series is still chosen");
+  await loads(page, () => page.clickButton("前往送審"));
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
 
@@ -313,6 +352,7 @@ try {
     for (const [w, which] of [[PHONE, "phone"], [DESKTOP, "desktop"]] as const) {
       await widthOf(w);
       await reviewer.goto(`${ORIGIN}${path}`);
+      check(await reviewer.eval<boolean>("getComputedStyle(document.body).getPropertyValue('--tool-size').trim() === '14px' && document.querySelector('.side [aria-current]') !== null && document.querySelectorAll('.side li').length === 6"), `${which}: ${name} uses the shared admin frame`);
       check((await reviewSideways()) === 0, `${which}: ${name} does not scroll sideways`, String(await reviewSideways()));
       await shotOf(`studio-${name}-${which}.png`);
     }
@@ -334,27 +374,31 @@ try {
   await page.goto(`${ORIGIN}${work}`);
   check((await page.text(".reason")) === "右上角的「第 N 張」後面的花太密。", "the designer reads why it was returned", await page.text("main"));
   await both("work-returned");
+  check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the returned work keeps its series in the editor");
   await loads(page, () => page.clickButton("前往送審"));
-  check(await page.eval<boolean>("!document.querySelector('input[name=agree]').checked && document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "its series is chosen, and the box is to be ticked again");
+  check(await page.eval<boolean>("!document.querySelector('input[name=agree]').checked"), "the consent box is to be ticked again");
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
   await reviewer.goto(`${ORIGIN}/admin${work}`);
   // The back end (its stand-in: studio/test/listing.test.ts asks the real one) gives no answer the first time; the maintainer asks again from the list (#771).
   await studio.mails();
   await studio.setBackEnd("throws");
-  await loads(reviewer, () => reviewer.clickButton("通過"));
+  await loads(reviewer, () => reviewer.clickButton("通過並上架"));
   check((await reviewer.text("h1")) === "還沒有上架", "通過: the browser's own form is taken, and the page says the back end did not answer", await reviewer.text("body"));
   await studio.setBackEnd(null);
   await reviewBoth("/admin/works", "review-approved");
   await loads(reviewer, () => reviewer.clickButton("上架"));
   check((await reviewer.eval<string>("location.pathname")) === "/admin/works" && !(await reviewer.text("main")).includes("還沒上架"), "上架: the browser's own form is taken, and no approved work is left to list", await reviewer.text("body"));
+  const facePage = `https://${VARS.STUDIO.site}/faces/d-standin0`;
   const listed = await studio.mails();
-  check(listed.length === 1 && listed[0]!.to === "alice@example.com" && listed[0]!.subject === "你送審的一件作品已經上架", "the designer is mailed that it is listed", JSON.stringify(listed));
+  check(listed.length === 1 && listed[0]!.to === "alice@example.com" && listed[0]!.subject === "你送審的一件作品已經上架" && listed[0]!.text.includes(`${facePage}\n`), "the designer is mailed the public face page when the work is listed", JSON.stringify(listed));
   await page.goto(`${ORIGIN}/`);
   check((await page.text("main")).includes("已上架的作品") && (await page.text("main")).includes("還沒上架的作品：0 件，最多 10 件。"), "the designer's page has it among the listed ones", await page.text("main"));
   await both("works-listed");
   await page.goto(`${ORIGIN}${work}`);
-  check((await page.text("main")).includes("可以分享的連結：") && (await page.eval<number>("document.querySelectorAll('.links a').length")) === 2 && !(await page.text("main")).includes("確定刪除"), "and its page has the two links, and no form", await page.text("main"));
+  const links = await page.eval<string[]>("[...document.querySelectorAll('.links a')].map((link) => link.href)");
+  const listedPage = await page.text("main");
+  check(listedPage.includes("可以分享的連結：") && links.length === 3 && links.includes(facePage) && !listedPage.includes("確定刪除"), "its page has three links including the public face page, and no form", listedPage);
   await both("work-listed");
   check((await page.eval<number>("document.scripts.length")) === 0, "the pages of works have no script");
 
@@ -390,7 +434,7 @@ try {
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();
