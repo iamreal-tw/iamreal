@@ -184,7 +184,10 @@ describe("with the back end", () => {
     const id = await submit(alice);
     assert.equal((await approve(id)).status, 303);
     await studio.mails();
-    const { code } = (await studio.stored()).works[0]!;
+    const { works, accounts } = await studio.stored();
+    const { code } = works[0]!;
+    const designerNumber = accounts.find((account) => account.threads === "alice")?.designer;
+    assert.ok(designerNumber);
     const url = `/faces/${String(code)}`;
     const before = await listFile();
     assert.match(await page("/", alice), /href="\/threads\/change"/);
@@ -210,7 +213,7 @@ describe("with the back end", () => {
     assert.match(await page("/", alice), /<dd>@carol<\/dd>/);
     const rendered = await backEnd.fetch(url);
     assert.equal(rendered.status, 200);
-    assert.match(await rendered.text(), /class="face-credit small"[^>]*>[^<]*@carol<\/p>/);
+    assert.ok((await rendered.text()).includes(`<a href="/designers/${designerNumber}">@carol</a>`));
     assert.ok((await listFile()).startsWith(before));
     await designer("alice@other.example");
 
