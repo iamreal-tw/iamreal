@@ -165,10 +165,11 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * repository's on GitHub, where the designer's page links to the template
  * (src/work-pages.ts, TEMPLATE) and, by itself, the address the site's pages
  * write (worker/src/pages/layout.ts, which comes with the drawing of the
- * card; no page here writes it). The code names no other host, and asks none
- * for anything.
+ * card; no page here writes it). The guidelines sketches declare the SVG
+ * namespace (src/guidelines.ts). That declaration sends no request.
  */
 export const ADDRESSES: readonly string[] = [
+  "http://www.w3.org/2000/svg",
   "https://${setting.data}/${picture}",
   "https://${setting.host}",
   "https://${setting.site}/",

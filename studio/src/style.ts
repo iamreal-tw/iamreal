@@ -76,6 +76,16 @@ h1 { color: var(--ink); font-size: var(--size-h3); font-weight: var(--weight-hea
 p { margin: 0 0 16px; }
 .note { color: var(--mute); font-size: var(--size-small); line-height: var(--leading-small); }
 
+/* The public guidelines: the rule links and their examples. */
+.guideline-rules { padding-inline-start: 1.5em; }
+.guideline-rules li { margin-bottom: 16px; padding-inline-start: 4px; scroll-margin-top: 24px; }
+.guideline-rules li:target { background: var(--soft); }
+.rule-link { font-weight: var(--weight-heading); }
+.guideline-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin-bottom: 24px; }
+.guideline-examples figure { margin: 0; }
+.guideline-examples img { display: block; width: 100%; height: auto; }
+.guideline-examples figcaption { color: var(--mute); font-size: var(--size-small); }
+
 /* What is wrong with a form, above it: a line of ink on the soft grey, never red. */
 .problem { margin: 0 0 24px; padding: 12px 16px; border-left: 4px solid var(--ink); background: var(--soft); color: var(--ink); font-weight: var(--weight-heading); }
 

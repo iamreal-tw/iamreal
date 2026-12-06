@@ -8,7 +8,7 @@ import type { WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { Account } from "./account.ts";
-import { accountPart, page } from "./pages.ts";
+import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
 import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
@@ -192,6 +192,7 @@ ${subjectBoxes(typed.subjects)}
 <button type="submit">儲存</button>
 <p class="note">儲存之後，預覽和檢查的結果會跟著更新。</p>
 </form>
+<p>${GUIDELINES_LINK}</p>
 <section>
 <h2>換圖</h2>
 <p>換一張圖之後，名稱、字的顏色、漸層和分類都不變。</p>

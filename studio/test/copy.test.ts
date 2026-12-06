@@ -35,7 +35,10 @@ const shown = (lines: readonly string[]): string =>
     .join("");
 
 /** What every page starts with: the bar's line of the copy file, then the studio's domain. */
-const bar = (): string => shown(block(COPY, "每一頁")) + SETTING.host;
+const bar = (): string => {
+  const [brand, ...links] = block(COPY, "每一頁");
+  return brand! + SETTING.host + shown(links);
+};
 
 test("the sign-up page is the copy file's", () => {
   assert.equal(textOf(signupPage(SETTING)), bar() + shown(block(COPY, "註冊")));
@@ -91,7 +94,7 @@ test("the page of an account that is approved is the copy file's, with its works
 
 test("the page of a work is the copy file's, and what is wrong with it is the copy file's line for each block", () => {
   assert.equal(textOf(workPage(SETTING, work())), bar() + shown(block(COPY, "一件作品")));
-  assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes(`${SETTING.host}還沒有名稱的作品卡上的字和記號都清楚`));
+  assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes(`${bar()}還沒有名稱的作品卡上的字和記號都清楚`));
   const [intro, line, what] = block(COPY, "一件作品", 1);
   assert.equal(line, FAINT);
   assert.ok(textOf(workPage(SETTING, work({ shade: false }, { signed: 2.4199 }))).includes(intro! + line! + what!));

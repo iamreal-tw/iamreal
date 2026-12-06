@@ -24,19 +24,21 @@ export type Problem = keyof typeof PROBLEMS;
 
 const NOTHING = new Html("");
 
+export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>`;
+
 /** A whole page: the bar on top, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
-export function page(setting: StudioSetting, title: string, body: Html): string {
+export function page(setting: StudioSetting, title: string, body: Html, { indexable = false } = {}): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
+${indexable ? NOTHING : html`<meta name="robots" content="noindex">`}
 <title>${title}｜島民證明設計師後台</title>
 <link rel="stylesheet" href="/studio.css">
 </head>
 <body>
-<header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span></div></header>
+<header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}</nav></div></header>
 <main>
 <h1>${title}</h1>
 ${body}

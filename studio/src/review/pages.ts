@@ -5,6 +5,7 @@
 // inline style (../headers.ts).
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { Listed, Listing } from "../account.ts";
+import { GUIDELINES_LINK } from "../pages.ts";
 import { PENDING_DAYS } from "../account-times.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -48,7 +49,7 @@ export function page(host: string, title: string, body: Html): string {
 <link rel="stylesheet" href="/studio.css">
 </head>
 <body>
-<header class="bar"><div class="bar-in"><a href="/admin/">島民證明　設計師後台的審核頁</a> <span class="host">${host}</span> <nav class="lists"><a href="/admin/">待核准的註冊</a> <a href="/admin/works">待審的作品</a> <a href="/admin/designers">設計師</a></nav></div></header>
+<header class="bar"><div class="bar-in"><a href="/admin/">島民證明　設計師後台的審核頁</a> <span class="host">${host}</span> <nav class="lists"><a href="/admin/">待核准的註冊</a> <a href="/admin/works">待審的作品</a> <a href="/admin/designers">設計師</a> ${GUIDELINES_LINK}</nav></div></header>
 <main>
 <h1>${title}</h1>
 ${body}

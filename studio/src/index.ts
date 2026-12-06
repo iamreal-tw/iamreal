@@ -34,7 +34,9 @@ import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import type { Account, Signup } from "./account.ts";
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
-import { NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
+import { lilyExample } from "./guidelines-picture.ts";
+import { GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
 import { LINK_MOST, NAME_MOST, codePage, loginPage, pendingPage, signupPage, tooManyRequestsPage } from "./pages.ts";
@@ -308,6 +310,16 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
   "GET /works/:work/thumbnail.png": pictureOf("thumbnail"),
+  "GET /guidelines": async ({ setting }) => {
+    return new Response(guidelinesPage(setting), { headers: { ...GUIDELINES_HEADERS, "Content-Type": "text/html; charset=utf-8" } });
+  },
+  "GET /guidelines/none.png": async () => image(await lilyExample("light", "none")),
+  "GET /guidelines/light.png": async () => image(await lilyExample("light", "light")),
+  "GET /guidelines/standard.png": async () => image(await lilyExample("light", "standard")),
+  "GET /guidelines/deep.png": async () => image(await lilyExample("light", "deep")),
+  "GET /guidelines/lily.png": async () => image(await lilyExample("dark", "none")),
+  "GET /guidelines/low-contrast.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LOW_CONTRAST),
+  "GET /guidelines/assurance.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, ASSURANCE),
   "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS),
 };
 
