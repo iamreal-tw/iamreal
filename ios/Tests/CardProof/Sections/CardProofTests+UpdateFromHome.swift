@@ -32,7 +32,7 @@ extension CardProofTests {
             "公開之後無法刪除。",
             "輸入自然人憑證 PIN 碼",
             "PIN 碼、姓名、憑證和簽章，都不會傳送到伺服器。",
-            "簽署即表示你接受隱私權說明。",
+            say("app_sign.agree_sign", ["terms_of_use": say("confirm.terms_of_use"), "privacy_statement": say("confirm.privacy_statement")]),
             "感應卡片，簽署並公開",
             "取消",
         ])

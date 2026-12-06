@@ -107,7 +107,7 @@ describe("a day's totals", () => {
     await runAt(AFTER_D);
     const day = await dayFile();
     assert.equal(day.date, D);
-    assert.deepEqual(day.pages, { home: 2, card: 0, account: 0, proof_log: 0, faq: 1, verify: 0, check: 0, prepare: 0, privacy: 0, developers: 0, why: 0, how: 0, hang: 0, face: 1 });
+    assert.deepEqual(day.pages, { home: 2, card: 0, account: 0, proof_log: 0, faq: 1, verify: 0, check: 0, prepare: 0, terms: 0, privacy: 0, developers: 0, why: 0, how: 0, hang: 0, face: 1 });
     assert.deepEqual(day.browsers, { chrome: 4, edge: 0, firefox: 0, safari: 0, samsung: 0, other: 0 });
     assert.deepEqual(day.oses, { windows: 4, macos: 0, linux: 0, chromeos: 0, android: 0, ios: 0, other: 0 });
     assert.deepEqual(day.clients, { web: 4, android: 0, ios: 0 });
@@ -215,7 +215,7 @@ describe("a day's totals", () => {
     await putMinute(`${D}T10:00Z`, counts);
     await runAt(AFTER_D);
     const { sources } = await dayFile();
-    assert.deepEqual(Object.keys(sources), ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "privacy", "developers", "why", "how", "hang", "face"]);
+    assert.deepEqual(Object.keys(sources), ["home", "card", "account", "proof_log", "faq", "verify", "check", "prepare", "terms", "privacy", "developers", "why", "how", "hang", "face"]);
     const kept = new Set(Object.values(sources).flatMap((s: any) => Object.keys(s.domains)));
     assert.deepEqual([...kept].sort(), Array.from({ length: 100 }, (_, i) => `d${i}.example`).sort());
     assert.deepEqual([sources.home.domains["d0.example"], sources.card.domains["d0.example"]], [51, 50]);

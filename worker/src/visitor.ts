@@ -16,6 +16,7 @@
 //   /verify           how to verify the proof log (design/copy/verify.md)
 //   /check            how to check a proof (design/copy/check.md)
 //   /prepare          what a card proof needs (design/copy/prepare.md)
+//   /terms            the terms of use (design/copy/terms.md)
 //   /privacy          the privacy statement (design/copy/privacy/)
 //   /developers       for developers (design/copy/developers.md)
 //   /why              why a proof (design/copy/why.md)
@@ -70,6 +71,7 @@ import { homePage } from "./pages/home.ts";
 import { type Document, type Site, layout } from "./pages/layout.ts";
 import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
+import { termsPage } from "./pages/terms.ts";
 import { privacyPage } from "./pages/privacy.ts";
 import { type CardFaces, facesOfCards, withPicture } from "./card-faces.ts";
 import { FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, isFaceCode } from "./face-list.ts";
@@ -140,7 +142,7 @@ async function picturedImage(parts: VisitorParts, image: CardImage): Promise<Car
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "card_image" | "face" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
+type Kind = "home" | "card" | "card_image" | "face" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "terms" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
@@ -156,6 +158,7 @@ function kindOf(pathname: string): Kind {
   if (pathname === "/verify") return "verify";
   if (pathname === "/check") return "check";
   if (pathname === "/prepare") return "prepare";
+  if (pathname === "/terms") return "terms";
   if (pathname === "/privacy") return "privacy";
   if (pathname === "/feedback") return "feedback";
   if (pathname === "/developers") return "developers";
@@ -557,6 +560,7 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   if (kind === "verify") return page(site, 200, verifyPage(), { page: kind });
   if (kind === "check") return page(site, 200, checkPage(site), { page: kind });
   if (kind === "prepare") return page(site, 200, preparePage(), { page: kind });
+  if (kind === "terms") return page(site, 200, termsPage(), { page: kind });
   if (kind === "privacy") return page(site, 200, privacyPage(), { page: kind });
   if (kind === "developers") return page(site, 200, developersPage(), { page: kind });
   if (kind === "why") return page(site, 200, whyPage(await facesOfExamples(parts, kind) ?? exampleFaces(null)), { page: kind });

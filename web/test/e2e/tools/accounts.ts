@@ -91,7 +91,7 @@ export interface ConfirmSeen {
   account: string;
   facts: string[][];
   title: string;
-  /** The line above the buttons, to the privacy statement. */
+  /** The line above the buttons, with links to the terms and privacy statement. */
   agree: string;
   /** The parts of the screen in the document's order, by the attribute each has. */
   order: string[];

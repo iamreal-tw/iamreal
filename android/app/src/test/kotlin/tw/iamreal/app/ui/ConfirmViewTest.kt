@@ -2,6 +2,7 @@ package tw.iamreal.app.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.iamreal.app.flow.CardProof.Consequence
 import tw.iamreal.app.flow.CardProof.Row
@@ -75,7 +76,8 @@ class ConfirmViewTest {
         assertEquals(sentence to "@alice", view.framed!!.sentence to view.framed!!.account)
         assertEquals(listOf("簽署日期" to "2026-11-16（今天）", "島民編號" to "7K2Q9FM4XD 開頭"), facts(view.framed))
         assertEquals(listOf(private, cannotDelete to cannotDelete), notes(view.notes))
-        assertEquals("簽署即表示你接受{privacy_statement}。", view.agree)
+        assertEquals(copy.say("app_sign.agree_sign"), view.agree)
+        assertTrue(view.agree!!.contains("{terms_of_use}"))
         assertEquals("感應卡片，簽署並公開", view.button)
     }
 
@@ -98,7 +100,8 @@ class ConfirmViewTest {
             assertEquals(sentence to "@alice", view.framed!!.sentence to view.framed!!.account)
             assertEquals(dated, facts(view.framed))
             assertEquals(kept, notes(view.notes))
-            assertEquals("公開即表示你接受{privacy_statement}。", view.agree)
+            assertEquals(copy.say("app_sign.agree_publish"), view.agree)
+            assertTrue(view.agree!!.contains("{terms_of_use}"))
             assertEquals("公開島民證明", view.button)
             assertNoList(view)
         }

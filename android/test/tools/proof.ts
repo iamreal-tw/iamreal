@@ -160,7 +160,7 @@ async function signScreen(p: Proof, at: string | undefined): Promise<void> {
   check(framed() === said, `用自然人憑證簽署: the frame is ${JSON.stringify(said)}`);
   if (at === undefined) check(!anyStep(s), "用自然人憑證簽署 of an update says no step");
   else shows(s, "用自然人憑證簽署", [at]);
-  const published = [say("app_sign.date_today", { date: p.date }), say("app_sign.private"), say("app_sign.cannot_delete"), say("app_sign.agree_sign", { privacy_statement: say("confirm.privacy_statement") })];
+  const published = [say("app_sign.date_today", { date: p.date }), say("app_sign.private"), say("app_sign.cannot_delete"), say("app_sign.agree_sign", { terms_of_use: say("confirm.terms_of_use"), privacy_statement: say("confirm.privacy_statement") })];
   if (update) shows(s, "用自然人憑證簽署, which makes it public,", [say("app_sign.date"), say("confirm.short_id_label"), say("confirm.short_id", { short_id: p.shortId! }), ...published]);
   else for (const a of [say("app_sign.date"), say("confirm.short_id_label"), ...published]) check(!s.includes(a), `用自然人憑證簽署, with a confirmation to come, does not say "${a.slice(0, 40)}"`);
   // 上一步 where a screen came before this one; 取消 on every one.
@@ -212,7 +212,7 @@ async function confirmScreen(p: Proof, at: string): Promise<string> {
   }[p.does];
   const points = [...does, say("app_sign.private"), say(empty ? "app_sign.withdraw_kept" : "app_sign.kept_forever", { cannot_delete: cannotDelete })];
   const button = { get: say("app_sign.button_publish_proof"), update: say("app_sign.button_publish_proof"), switch: say("confirm.button_switch", { account }), withdraw: say("confirm.button_withdraw", { account }) }[p.does];
-  shows(s, "the confirmation", [at, say(empty ? "confirm.intro_withdraw_all" : "app_sign.confirm_intro"), say("app_sign.date"), p.date, say("confirm.short_id_label"), ...points, say(empty ? "app_sign.agree_withdraw" : "app_sign.agree_publish", { privacy_statement: say("confirm.privacy_statement") }), button, say("common.back"), say("common.cancel")]);
+  shows(s, "the confirmation", [at, say(empty ? "confirm.intro_withdraw_all" : "app_sign.confirm_intro"), say("app_sign.date"), p.date, say("confirm.short_id_label"), ...points, say(empty ? "app_sign.agree_withdraw" : "app_sign.agree_publish", { terms_of_use: say("confirm.terms_of_use"), privacy_statement: say("confirm.privacy_statement") }), button, say("common.back"), say("common.cancel")]);
   check(points.every((t, i) => i === 0 || s.indexOf(t) > s.indexOf(points[i - 1]!)), "the confirmation: first what this one does, then what is so of every record");
   check(framed() === (empty ? `${say("app_sign.withdraw", { platform: THREADS })}\n${account}` : framedAs(account)), "the confirmation: the frame is what was signed");
   for (const a of [say("app_sign.date_today", { date: p.date }), say("confirm.intro"), say("confirm.listed_together"), say("confirm.withdraw_stays"), say("confirm.date"), THREADS]) check(!s.includes(a), `the confirmation does not say "${a.slice(0, 40)}"`);
@@ -220,14 +220,33 @@ async function confirmScreen(p: Proof, at: string): Promise<string> {
   const shortId = s.map((t) => opening.exec(t)?.[1]).find((x) => x !== undefined) ?? "";
   check(shortId !== "", `the confirmation shows how the card's short ID begins: ${shortId}`);
   if (p.thorough) {
-    // The privacy statement, in the browser; back in the app, the confirmation is as it was, and the card proof goes on from it.
-    emulator.tap(find((n) => n.id === "privacy", "the confirmation's line of the privacy statement"));
-    await sleep(2_000);
-    check(onTop().includes(`dat=http://${SITE}/privacy`), "the confirmation: 隱私權說明 opens the site's /privacy in the browser");
-    emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
-    await waitText(say("app_sign.confirm_title"), "the confirmation again, from the browser", 10_000);
+    for (const [link, path] of [[0, "terms"], [1, "privacy"]] as const) {
+      emulator.tap(agreementLink(link));
+      await sleep(2_000);
+      check(onTop().includes(`dat=http://${SITE}/${path}`), `the confirmation opens the site's /${path} in the browser`);
+      emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+      await waitText(say("app_sign.confirm_title"), "the confirmation again, from the browser", 10_000);
+    }
   }
   return shortId;
+}
+
+/** UI Automator exposes the sentence as one node. Find the two underlines in the first confirmation's single line. */
+function agreementLink(index: number): { x: number; y: number } {
+  const line = find((n) => n.id === "agreement", "the agreement sentence");
+  const pixels = emulator.pixels();
+  for (let y = line.top; y < line.bottom; y++) {
+    const runs: number[] = [];
+    let start = line.left;
+    for (let x = line.left; x <= line.right; x++) {
+      const [r, g, b] = x < line.right ? pixels.at(x, y) : [0, 0, 0];
+      if (r > 160 && g < 100 && b > g + 25) continue;
+      if (x - start > 20) runs.push(Math.floor((start + x) / 2));
+      start = x + 1;
+    }
+    if (runs.length === 2) return { x: runs[index]!, y: y - 2 };
+  }
+  throw new Error("the agreement sentence has two underlined links");
 }
 
 /** 上一步 of the confirmation, and the list the card signed chosen again there: the confirmation, and the card is not held to the phone again. Returns the confirmation's step. */

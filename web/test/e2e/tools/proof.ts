@@ -214,12 +214,14 @@ export function checkConfirm(label: string, c: ConfirmSeen, want: [platform: str
   const a = C.app_sign;
   const rows = c.rows.map((r) => [r.platform, r.name, r.account, r.kinds]);
   const empty = want.every((r) => r[3].includes(C.kinds.withdraw));
-  // Its one link (card-proof.md, step 5): the privacy statement, in a new tab.
-  check(c.agree === fill(empty ? a.agree_withdraw : a.agree_publish, { privacy_statement: f.privacy_statement }), `${label}: step 5, the line above the buttons "${c.agree}"`);
+  const agreementLinks = { terms_of_use: f.terms_of_use, privacy_statement: f.privacy_statement };
+  check(c.agree === fill(empty ? a.agree_withdraw : a.agree_publish, agreementLinks), `${label}: step 5, the line above the buttons "${c.agree}"`);
   check(c.title === (empty ? a.confirm_title_withdraw : a.confirm_title), `${label}: step 5's heading "${c.title}"`);
   // The order a screen reader has them in; 取消 is the last, in a row of its own.
   check(JSON.stringify(c.order) === JSON.stringify(["h1", "data-intro", "data-record", "data-points", "data-agree", "buttons", "buttons"]), `${label}: step 5, the heading, what is made public, the points, the privacy statement, the buttons ${JSON.stringify(c.order)}`);
-  check(JSON.stringify(c.links) === JSON.stringify([`${f.privacy_statement} /privacy _blank noopener noreferrer`]), `${label}: step 5 links to the privacy statement only, in a new tab ${JSON.stringify(c.links)}`);
+  const privacy = `${f.privacy_statement} /privacy _blank noopener noreferrer`;
+  const links = empty ? [privacy] : [`${f.terms_of_use} /terms _blank noopener noreferrer`, privacy];
+  check(JSON.stringify(c.links) === JSON.stringify(links), `${label}: step 5 agreement links open in new tabs ${JSON.stringify(c.links)}`);
   // Hang it is there only when an account is new or changed; with everything withdrawn step 5 is the last.
   const steps = empty ? 5 : want.every((r) => r[3].includes(C.kinds.unchanged)) ? 6 : 7;
   check(c.where.includes(stepLine(5, steps)), `${label}: 第 5 步，共 ${steps} 步 "${c.where}"`);

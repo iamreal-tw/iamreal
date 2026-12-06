@@ -406,7 +406,7 @@ internal class Messages(private val c: Copy) {
         val intro: String?,
         val framed: Framed?,
         val notes: List<Note>,
-        /** The line that leads to 隱私權說明, where the signing makes it public; `{privacy_statement}` is the link. */
+        /** The line above the buttons, with the placeholders for the agreement links. */
         val agree: String?,
         val button: String,
     )
@@ -442,7 +442,7 @@ internal class Messages(private val c: Copy) {
         val listedTogether: String?,
         /** First what this one does, then what is so of every record. */
         val notes: List<Note>,
-        /** The line that leads to 隱私權說明; `{privacy_statement}` is the link. */
+        /** The line above the buttons, with the placeholders for the agreement links. */
         val agree: String,
         val button: String,
     )

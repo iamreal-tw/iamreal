@@ -674,7 +674,7 @@ export interface ConfirmView {
   listedTogether: boolean;
   /** First what this one does, then the two that are so of every record; in the last, the value `cannot_delete` is shown in bold. */
   points: Sentence[];
-  /** The line above the buttons; `{privacy_statement}` is the link. */
+  /** The line above the buttons, with the placeholders for the agreement links. */
   agree: string;
   button: string;
 }
