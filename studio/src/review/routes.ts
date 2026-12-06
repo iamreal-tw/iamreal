@@ -39,7 +39,7 @@ export const REVIEW_ROUTES = [
   { method: "GET", path: "/admin/works/:work/thumbnail.png", changes: false, who: ["maintainer"], what: "it, small" },
   { method: "POST", path: "/admin/works/:work/approve", changes: true, who: ["maintainer"], what: "approves a work in review: `subject` (one or more), `code` (may be empty), `revision` the one the page showed; the back end lists it and the designer is mailed; 303 to the works, or the page again with what the back end refused" },
   { method: "POST", path: "/admin/works/:work/list", changes: true, who: ["maintainer"], what: "asks the back end again to list an approved work, with what was said when it was approved; mails the designer; 303 to the works" },
-  { method: "POST", path: "/admin/works/:work/return", changes: true, who: ["maintainer"], what: "returns a work in review: `reason`, `revision`; mails the designer; 303 to the works" },
+  { method: "POST", path: "/admin/works/:work/return", changes: true, who: ["maintainer"], what: "returns a work in review: `revision`, one or more `rule` IDs and/or `reason`; mails the designer; 303 to the works" },
 ] as const satisfies readonly ReviewRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */

@@ -135,6 +135,7 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   state: string;
   submitted: number | null;
   reason: string | null;
+  reason_rules: string | null;
   listed: number | null;
   listed_code: string | null;
   picture: string | null;
@@ -156,10 +157,11 @@ const workOfRow = (r: WorkRow): Work => ({
   series: r.series === null || r.series_name === null ? null : { id: r.series, name: r.series_name },
   submitted: r.submitted,
   reason: r.reason,
+  reasonRules: r.reason_rules === null ? [] : JSON.parse(r.reason_rules) as readonly string[],
   listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
 /** What `workOfRow` reads, of WORK_TABLES. Only the public code of a listed face is read for its designer. */
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
@@ -175,7 +177,7 @@ export type Submitted = "submitted" | "locked" | "changed" | "missing";
  * listed it and where its picture is in the public data (#771). `code` is
  * the face's from then on, whoever made it.
  */
-export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
+export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", reason_rules: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
 
 type ThreadsChange = "saved" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_choose_other" | "change_stale" | "change_unavailable";
 
@@ -592,7 +594,7 @@ export class Accounts extends DurableObject<Env> {
       if (!mayChange(work)) return "locked";
       if (work.revision !== of.revision) return "changed";
       if (missingOf(work).length > 0) return "missing";
-      sql.exec("UPDATE works SET state = 'in_review', submitted = ?, terms = ?, told = 0, reason = NULL, revision = revision + 1 WHERE id = ?", time, terms, of.id);
+      sql.exec("UPDATE works SET state = 'in_review', submitted = ?, terms = ?, told = 0, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", time, terms, of.id);
       return "submitted";
     });
   }
@@ -664,7 +666,7 @@ export class Accounts extends DurableObject<Env> {
       const row = sql.exec<{ email: string; state: WorkState }>("SELECT a.email AS email, w.state AS state FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ?", id).toArray()[0];
       if (row === undefined) return null;
       if (row.state === "listed") return "listed";
-      sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, reason = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
+      sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
       if (face.series !== null) sql.exec("UPDATE series SET code = ? WHERE id = (SELECT series FROM works WHERE id = ?)", face.series, id);
       sql.exec("DELETE FROM pictures WHERE work = ? AND kind = 'whole'", id);
       return { email: row.email };
@@ -682,10 +684,10 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** Returns the work in review the maintainer saw, with why. The email of its designer, who is to be told; null if it did not, as `approveWork`. */
-  async returnWork(id: string, revision: number, reason: string): Promise<string | null> {
+  async returnWork(id: string, revision: number, reason: string | null, rules: readonly string[]): Promise<string | null> {
     const [found] = await this.inReview(id);
     if (found === undefined) return null;
-    return this.ctx.storage.sql.exec("UPDATE works SET state = 'returned', reason = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review'", reason, id, revision).rowsWritten > 0 ? found.email : null;
+    return this.ctx.storage.sql.exec("UPDATE works SET state = 'returned', reason = ?, reason_rules = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review'", reason, rules.length === 0 ? null : JSON.stringify(rules), id, revision).rowsWritten > 0 ? found.email : null;
   }
 
   async listed(): Promise<Listing> {
