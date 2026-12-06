@@ -116,6 +116,14 @@ type noArchive struct{}
 func (noArchive) CRLDates(string, string) ([]verifier.Date, error) { return nil, nil }
 
 func run(args []string, stdout, stderr io.Writer, d deps) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "verify-part":
+			return runVerifyPart(args[1:], stdout, stderr)
+		case "offsite-copy":
+			return runOffsiteCopy(args[1:], stdout, stderr)
+		}
+	}
 	fs := flag.NewFlagSet("iamreal-verify", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	bb := fs.String("bb", "", "path of the `bb` 6.0.0 executable (required)")
@@ -130,6 +138,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	summaryDate := fs.String("summary", "", "`date` (YYYY-MM-DD) of the declaration summary to compare, with -data; by default that of the fingerprint file's last line")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: iamreal-verify -bb <bb> -crs <dir> [flags] [log file | log directory | -]")
+		fmt.Fprintln(stderr, "       iamreal-verify verify-part -directory <URL or directory> [-proof-log test] <record file>")
 		fs.PrintDefaults()
 	}
 	var applyTestOptions func(*deps) error

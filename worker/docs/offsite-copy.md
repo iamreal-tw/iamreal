@@ -26,6 +26,12 @@
 - 角色沒有 `s3:ListBucketVersions`：列檔只看得到每個檔名最新的版本
 - 不能用正式的儲存桶試東西：傳上去的任何版本都鎖 90 天，之後也會留著，除非維護者手動刪
 
+### 執行抄副本
+
+`offsite-copy.yml` 每天台灣時間 00:45 抄到 `iamreal-offsite-test`。合併後可用 `gh workflow run offsite-copy.yml --ref main` 手動觸發。檢查執行摘要和 `Copy the test proof log and CRL archive` 的紀錄。缺檔、補抄和抽檔結果會逐檔印出。下載不到時摘要顯示 `Could not check`，下一次從列檔接著查。執行步驟和驗收見[每天抄副本](../../.github/docs/offsite-copy.md)。
+
+測試證明紀錄清空時，由維護者一起清掉測試副本目前的 `proof-log/` 鍵，避免同名紀錄檔沿用清空前的副本。清冊存檔照舊留著。正式的那份留到 #111，屆時先照[信任政策](#信任政策)核對 environment 的 OIDC 身分和規則，再啟用。
+
 ### 照著重建
 
 在維護者自己的電腦上用 AWS CLI 2.32 以上。登入一律用短期的方式，不產生存取金鑰：管理帳號用 `aws login`（瀏覽器登入，最多 12 小時，[sign-in](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)），用完 `aws logout`；成員帳號用身分中心的 `aws sso login`。
