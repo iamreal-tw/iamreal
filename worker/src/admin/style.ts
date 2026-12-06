@@ -262,7 +262,8 @@ input[type="file"] { width: 100%; min-height: var(--tool-control); font: inherit
 
 /* Review pages on the studio domain. */
 .review { max-width: 52rem; }
-.review-lists { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.review-lists { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.review-lists a[href="/guidelines"] { display: inline-flex; align-items: center; min-height: var(--min-target); min-width: var(--min-target); }
 .review-lists [aria-current] { font-weight: var(--weight-heading); }
 .review .accounts, .review .works { margin: 12px 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .review .accounts > li, .review .works > li { padding: 10px 0; border-bottom: 1px solid var(--line); }

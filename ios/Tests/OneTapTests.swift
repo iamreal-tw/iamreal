@@ -83,7 +83,10 @@ final class OneTapTests: XCTestCase {
 
     /// The card of `certificate`, the server as `mirror` says, and a card proof that reads the card at the tap that signs, on
     /// 用自然人憑證簽署 with the PIN typed.
-    private func onSign(_ certificate: [String: Any], mirror: [String: Any] = [:]) async throws -> CardProofModel {
+    private func onSign(
+        _ certificate: [String: Any], mirror: [String: Any] = [:],
+        beginCRLDownload: (@MainActor () -> (@MainActor () -> Void))? = nil
+    ) async throws -> CardProofModel {
         let today = try XCTUnwrap(certificate["today"] as? String)
         let noon = try XCTUnwrap(ISO8601DateFormatter().date(from: "\(today)T12:00:00+08:00"))
         let start = elapsed
@@ -100,22 +103,23 @@ final class OneTapTests: XCTestCase {
         let issuers = try JSONSerialization.data(withJSONObject: try XCTUnwrap(vectors["issuers"] as? [[String: Any]]).map { key in
             ["issuer": try XCTUnwrap(key["issuer"] as? String), "modulus": try XCTUnwrap(key["modulus"] as? String).replacingOccurrences(of: "0x", with: "")]
         })
+        var flow = Flow.Dependencies(
+            proofLog: .test, backend: backend, card: card,
+            clock: { [unowned self] in noon.addingTimeInterval(self.elapsed - start) },
+            crlNumbers: MemoryCRLNumbers(),
+            openSession: {
+                var handle: idc_session = 0
+                let code = issuers.withUnsafeBytes {
+                    idc_testing_session_open(UInt32(IDC_PROOF_LOG_TEST), $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &handle)
+                }
+                guard code == IDC_OK else { throw DeviceCore.Failure(code: code) }
+                return DeviceCore.Session(handle: handle)
+            },
+            proofFiles: BundledFile.proofFiles(for:),
+            elapsed: { [unowned self] in self.elapsed })
+        if let beginCRLDownload { flow.beginCRLDownload = beginCRLDownload }
         let model = CardProofModel(CardProofModel.Dependencies(
-            flow: Flow.Dependencies(
-                proofLog: .test, backend: backend, card: card,
-                clock: { [unowned self] in noon.addingTimeInterval(self.elapsed - start) },
-                crlNumbers: MemoryCRLNumbers(),
-                openSession: {
-                    var handle: idc_session = 0
-                    let code = issuers.withUnsafeBytes {
-                        idc_testing_session_open(UInt32(IDC_PROOF_LOG_TEST), $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &handle)
-                    }
-                    guard code == IDC_OK else { throw DeviceCore.Failure(code: code) }
-                    return DeviceCore.Session(handle: handle)
-                },
-                proofFiles: BundledFile.proofFiles(for:),
-                elapsed: { [unowned self] in self.elapsed }),
-            copy: Copy.bundled(), appCopy: Copy.bundled("app"),
+            flow: flow, copy: Copy.bundled(), appCopy: Copy.bundled("app"),
             reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier(), clock: Date.init, calendar: .current),
             openSchedule: {}, openSettings: {}, site: URL(string: "https://test.invalid")!,
             open: { _ in }, copyText: { _ in }, share: { _ in }))
@@ -213,6 +217,40 @@ final class OneTapTests: XCTestCase {
         }
     }
 
+    func testLeavingDuringTheCRLDownloadClearsPINAndFinishesChecking() async throws {
+        let (certificate, mirror) = try revoked()
+        for files in [mirror, mirror.filter { $0.key == "index.jsonl" }] {
+            var downloadActive = false
+            var ended = 0
+            let model = try await onSign(certificate, mirror: files, beginCRLDownload: {
+                XCTAssertFalse(downloadActive)
+                downloadActive = true
+                return {
+                    XCTAssertTrue(downloadActive)
+                    downloadActive = false
+                    ended += 1
+                }
+            })
+            backend.hold = { name in
+                XCTAssertTrue(downloadActive)
+                if name.hasSuffix(".crl") {
+                    XCTAssertTrue(model.holdsPIN)
+                    model.seen(.gone)
+                    XCTAssertFalse(model.holdsPIN)
+                    XCTAssertTrue(model.holdsSignatures)
+                }
+            }
+            await tap(model)
+            let copy = Copy.bundled()
+            let why = files.count == mirror.count ? copy("stops.revoked")
+                : copy("stops.crl_unavailable", ["code": "crl_unavailable"])
+            over(model, at: 2, why: why, "left during CRL download")
+            XCTAssertEqual(card.pinsReceived, 1)
+            XCTAssertEqual(ended, 1)
+            XCTAssertFalse(downloadActive)
+        }
+    }
+
     /// The signatures' five minutes run from the tap, also while the checks that follow it wait for the network, with nothing
     /// pressed: all of it is dropped, the home screen says so, and no request names the card.
     func testTheSignaturesTimeRunsWhileTheChecksDo() async throws {
@@ -226,7 +264,7 @@ final class OneTapTests: XCTestCase {
         model.perform(.toRead)
         for _ in 0..<500 where model.screen.step != .home { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(model.screen.step, .home)
-        XCTAssertEqual(model.screen.warnings.map(\.text), [Copy.bundled()("app_before.confirm_idle")])
+        XCTAssertEqual(model.screen.warnings.map(\.text), [Copy.bundled()("app_before.before_confirm_idle")])
         XCTAssertFalse(model.holdsPIN)
         XCTAssertFalse(model.holdsSignatures)
         XCTAssertEqual(card.signatures, 2)

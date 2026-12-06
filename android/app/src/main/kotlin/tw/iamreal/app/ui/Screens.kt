@@ -770,7 +770,7 @@ private fun Progress(m: Model) {
     m.progressStop?.let { StopNotes(m, it) }
     when (m.progressButton) {
         ProgressButton.NONE -> {}
-        // Too many people: the record sent again; the card is not read again.
+        // The same record is sent again without the card.
         ProgressButton.RETRY -> {
             Actions { Button(c.say("progress.retry"), Modifier.fillMaxWidth(), primary = true) { m.retryDeclare() } }
             Cancel(c.say("common.cancel")) { m.cancel() }

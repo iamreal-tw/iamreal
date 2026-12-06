@@ -77,6 +77,11 @@ export async function turnedAwayAtSubmission(): Promise<void> {
   shot("busy-5-the-submission");
   await designShot("card-proof-app-5-busy-phone.png");
   const [tapsBefore, handed] = [server.taps, pinsHanded];
+  server.dropNextRecord = true;
+  press(say("progress.retry"));
+  await waitText(say("stops.submit_failed"), "the submission received no answer", 20_000);
+  shows(wholeScreen(), "the submission received no answer,", [item, say("stops.submit_failed"), say("progress.retry"), say("common.cancel")]);
+  shot("submission-with-no-answer");
   press(say("progress.retry"));
   await sleep(1_000);
   check(server.taps === tapsBefore && pinsHanded === handed && waitingTaps.length === 0, "再試一次 after the submission: the card was not held to the phone again");

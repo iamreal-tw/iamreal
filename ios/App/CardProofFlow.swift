@@ -95,6 +95,8 @@ final class CardProofFlow {
         /// A clock that only goes forward, in seconds, and runs on while the
         /// phone sleeps: with `clock`, how long something is held (HeldSince).
         var elapsed: () -> TimeInterval = HeldSince.sinceStart
+        /// Asks the system for time to finish the download and returns the operation that releases it.
+        var beginCRLDownload: @MainActor () -> (@MainActor () -> Void) = { {} }
 
         var moment: HeldSince { HeldSince(wall: clock(), elapsed: elapsed()) }
     }
@@ -596,13 +598,13 @@ final class CardProofFlow {
         return held.challenge
     }
 
-    /// The first of the checks that need no signature: the CRL of the
-    /// certificate's issuer, and that the certificate is not on it.
-    private func checkRevocation(_ session: DeviceCore.Session, issuer: String) async throws {
-        let from = Date()
+    private func downloadCRL(_ session: DeviceCore.Session) async throws -> Data {
+        let end = firstSignedAt != nil ? deps.beginCRLDownload() : nil
+        defer { end?() }
         let unavailable = Stop.revocation(problem: "crl_unavailable", days: nil)
         let answer = try? await deps.backend.crlIndex()
         try live()
+        try checkHeld()
         guard let index = answer else { throw unavailable }
         let choice = try Self.object(try session.chooseCRL(index: index))
         guard choice["ok"] as? Bool == true, let sha256 = choice["sha256"] as? String else {
@@ -610,7 +612,16 @@ final class CardProofFlow {
         }
         let file = try? await deps.backend.crl(sha256: sha256)
         try live()
-        guard let crl = file else { throw unavailable }
+        try checkHeld()
+        guard let file else { throw unavailable }
+        return file
+    }
+
+    /// The first of the checks that need no signature: the CRL of the
+    /// certificate's issuer, and that the certificate is not on it.
+    private func checkRevocation(_ session: DeviceCore.Session, issuer: String) async throws {
+        let from = Date()
+        let crl = try await downloadCRL(session)
         let (config, highest) = (config, deps.crlNumbers.highest(for: issuer))
         let checked = try Self.object(try await Self.background { try session.checkCRL(crl, config: config, highest: highest) })
         if let highest = checked["highest_after"] as? String { deps.crlNumbers.remember(highest, for: issuer) }
@@ -727,6 +738,7 @@ final class CardProofFlow {
             }
             // The challenge the card signed: the proof is made for the one the session took, and only if it is still dated today.
             try checkChallenge(challenge)
+            try checkHeld()
         } catch {
             throw fail(error)
         }

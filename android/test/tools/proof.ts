@@ -446,7 +446,7 @@ export async function recorded(p: Pick<Proof, "name" | "does" | "turnedAway" | "
   else await waitText(HOME_GET, "the introduction, right after the submission", 300_000);
   check(server.taps - o.tapsBefore === o.taps, `the card was held to the phone ${o.taps} times (${server.taps - o.tapsBefore})`);
   check(waitingTaps.length === 0 && pinsHanded === o.handed, "after the card signed, it was not asked for, nor handed a PIN");
-  check(recordsSent() - o.recordsBefore === (p.turnedAway ? 2 : 1), `the record was sent ${p.turnedAway ? "twice, the first turned away" : "once"}`);
+  check(recordsSent() - o.recordsBefore === (p.turnedAway ? 3 : 1), `the record was sent ${p.turnedAway ? "three times, with one rejection and one missing answer" : "once"}`);
   // The app sends its counts one after the other, each once the one before was answered, and this process answers nothing while it reads
   // the screen: an app stopped right after this would take `done` with it, never sent (#911).
   check(await waitUntil(() => countsOfDone() === o.doneBefore + 1, 40_000), "the app sent the count of its step done");

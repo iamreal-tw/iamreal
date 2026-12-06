@@ -98,7 +98,8 @@ import {
 export interface WindowedCard extends Card {
   /** Opens the window for the next request; false if the browser blocked it. */
   open(): boolean;
-  release(): void;
+  /** Closes an unused window and waits until the previous window is closed. */
+  release(): Promise<void>;
 }
 
 export interface AppOptions {
@@ -475,9 +476,10 @@ export function startApp(o: AppOptions): void {
         render();
       };
       render();
-      const stopped = (e: unknown): void => {
+      const stopped = async (e: unknown): Promise<void> => {
         if (flow !== f) return;
-        card.release();
+        await card.release();
+        if (flow !== f) return;
         onProgress = null;
         back.disabled = false;
         if (retryable(f, e)) {
@@ -497,7 +499,9 @@ export function startApp(o: AppOptions): void {
       f.readCard().then(
         (r) => {
           if (flow !== f) return;
-          f.checksDone().then(() => {
+          f.checksDone().then(async () => {
+            if (flow !== f) return;
+            await card.release();
             if (flow !== f) return;
             onProgress = null;
             list.render(itemStates(READ_ITEMS, seen, { running: false, stoppedAt: null, allDone: true }));
@@ -511,7 +515,15 @@ export function startApp(o: AppOptions): void {
 
     show(2, el("section", { class: "step", attrs: { "data-step": "read" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.insert), message.node, list.node, buttons));
     message.show(o.why ?? null);
-    if (o.now && readButton) onRead(readButton);
+    if (readButton) {
+      const button: HTMLButtonElement = readButton;
+      if (o.now) onRead(button);
+      else {
+        // A timed-out proof can restart while its last window is still closing.
+        button.disabled = true;
+        void card.release().then(() => { button.disabled = false; });
+      }
+    }
   }
 
   /**
@@ -565,12 +577,17 @@ export function startApp(o: AppOptions): void {
       back.disabled = true;
       message.show(null);
       replace(working, say(pinText.signing));
-      f.confirmCard(value).then((status) => flow === f && accounts(f, status), stopped);
+      f.confirmCard(value).then(async (status) => {
+        if (flow !== f) return;
+        await card.release();
+        if (flow === f) accounts(f, status);
+      }, stopped);
     }
 
-    function stopped(e: unknown): void {
+    async function stopped(e: unknown): Promise<void> {
       if (flow !== f) return;
-      card.release();
+      await card.release();
+      if (flow !== f) return;
       const stop = stopOf(e);
       if (afterWrongPin(stop)) return;
       replace(working);
@@ -995,12 +1012,16 @@ export function startApp(o: AppOptions): void {
 
     const finish = (work: Promise<Done>): void => {
       work.then(
-        (done) => {
+        async (done) => {
+          if (flow !== f) return;
+          await card.release();
+          if (flow !== f) return;
           onProgress = null;
-          if (flow === f) doneScreen(done, single);
+          doneScreen(done, single);
         },
-        (e) => {
-          card.release();
+        async (e) => {
+          if (flow !== f) return;
+          await card.release();
           if (flow !== f) return;
           onProgress = null;
           // Midnight passed: nothing was signed or submitted. The same list with the date its record would have now.

@@ -461,6 +461,43 @@ class OneTapTest : VectorCardProofFixture() {
     }
 
     @Test
+    fun `an unknown card answer at another tap ends the card proof and drops the PIN and signatures`() {
+        val server = server()
+        server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
+        var refusal: CardException? = null
+        val f = flow(server, Answering { refusal })
+        val pin = typed()
+        f.connected()
+        f.signBoth(pin, alice, events)
+        f.choose(mapOf("threads" to "bob"))
+        refusal = CardException(CardException.Reason.OTHER)
+        assertEquals(CardException.Reason.OTHER.name, stopOf { f.signAgain(null, events) }.values["reason"])
+        assertFalse(f.signed)
+        assertFalse(f.pinKept)
+        assertTrue(pin.bytes.all { it == 0.toByte() })
+        assertEquals("state", stopOf { f.signAgain(typed(), events) }.code)
+        assertEquals(0, server.lines.count { it == records })
+    }
+
+    @Test
+    fun `a submission with no answer can send the same record again without the card`() {
+        val server = server()
+        val card = VectorCard()
+        val f = flow(server, card)
+        f.connected()
+        f.signBoth(typed(), alice, events)
+        server.disconnectNext = records
+        assertEquals("network", stopOf { f.declare(events) }.values["code"])
+        assertFalse(f.pinKept)
+        assertFalse(f.signed)
+        assertEquals(listOf("threads" to "alice"), f.resubmit().accounts)
+        val bodies = server.requests.filter { it.first == records }.map { it.second }
+        assertEquals(2, bodies.size)
+        assertEquals(bodies[0], bodies[1])
+        assertEquals(listOf(1, 1), listOf(card.taps, card.pinsHanded))
+    }
+
+    @Test
     fun `no secure channel at another tap - the card proof is over, the PIN and the signatures gone`() {
         val server = server()
         server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }

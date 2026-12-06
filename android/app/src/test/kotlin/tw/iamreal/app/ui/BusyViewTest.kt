@@ -24,7 +24,8 @@ class BusyViewTest {
             val stop = Stop.server(e)
             assertEquals(e.code, copy.say("stops.too_many"), messages.stop(stop, Messages.At.PIN))
             assertEquals(e.code, copy.say("stops.too_many"), messages.stop(stop, Messages.At.DECLARE))
-            assertEquals(e.code, ProgressButton.RETRY, progressButtonAfter(stop))
+            assertEquals(e.code, ReadButton.RETRY, readButtonAfter(stop, over = false, signed = true))
+            assertEquals(e.code, ReadButton.TAP, readButtonAfter(stop, over = false, signed = false))
             assertEquals(e.code, "0123456789abcdef", stop.requestId)
         }
     }
@@ -36,6 +37,13 @@ class BusyViewTest {
             assertEquals(e.code, copy.say("stops.too_many"), messages.stop(stop, Messages.At.DECLARE))
             assertEquals(e.code, ProgressButton.RETRY, progressButtonAfter(stop))
         }
+    }
+
+    @Test
+    fun `a submission with no answer shows the uncertainty and offers a retry`() {
+        val stop = Stop.server(ServerException("network", 0, null), "submitting" to "true")
+        assertEquals(copy.say("stops.submit_failed"), messages.stop(stop, Messages.At.DECLARE))
+        assertEquals(ProgressButton.RETRY, progressButtonAfter(stop))
     }
 
     @Test

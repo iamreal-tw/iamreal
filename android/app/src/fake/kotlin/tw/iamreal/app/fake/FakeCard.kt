@@ -161,6 +161,7 @@ internal class FakeCard(private val side: TestSide) : Card {
                 // As the card's own: a tap given up ends at the next command (card/GpkiCard.kt).
                 if (cancel.isCancelled) throw CardException(CardException.Reason.CANCELLED)
                 if (leaves == "signing") throw CardException(CardException.Reason.DROPPED)
+                if (card.optBoolean("unknown_answer")) throw CardException(CardException.Reason.OTHER)
                 val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(decode.decode(card.getString("key"))))
                 return Signature.getInstance("SHA256withRSA").run {
                     initSign(key)
