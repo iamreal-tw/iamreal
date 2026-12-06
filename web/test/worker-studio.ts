@@ -266,7 +266,10 @@ try {
   await choose("#picture", files.face);
   await loads(page, () => page.clickButton("上傳"));
   must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a face is uploaded by the browser's own form, and its page opens", `${await here()}: ${await page.text("body")}`);
-  check((await page.text(".problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "the page says which words cannot be read", await page.text("main"));
+  check((await page.text("#work-contrast summary")) === "有 5 處對比未達 3:1。"
+    && !(await page.eval<boolean>('document.querySelector("#work-contrast details").open')), "the initial contrast shows a summary with details collapsed");
+  await page.click("#work-contrast summary");
+  check((await page.text("#work-contrast .problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "expanding the contrast shows which words cannot be read", await page.text("main"));
   await previewLoaded("short");
   check((await visible(".preview-short")) && !(await visible(".preview-long")), "the short account is shown first");
   await page.click('input[name="preview"][value="long"]');
