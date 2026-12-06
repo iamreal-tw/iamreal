@@ -103,7 +103,16 @@ struct ScreenView: View {
             // place, how far it was scrolled) carries over to it.
             if let faces = screen.faces {
                 GeometryReader { viewport in
-                    facesPage(faces, size: viewport.size)
+                    let minimumHeight = faceControlsHeight + minimumFaceCardHeight + Theme.minTarget.value + 2
+                    if keepsFacePreviewLegible && faceControlsHeight > 0 && minimumHeight > viewport.size.height {
+                        // On a very short screen, the controls (including a possible error) can need scrolling too.
+                        ScrollView {
+                            facesPage(faces, size: CGSize(width: viewport.size.width, height: minimumHeight))
+                                .frame(height: minimumHeight)
+                        }
+                    } else {
+                        facesPage(faces, size: viewport.size)
+                    }
                 }
                 .id(screen.page)
             } else if unscrolled {
@@ -242,14 +251,16 @@ struct ScreenView: View {
     /// enough that the faces have most of the page; the categories in one
     /// line; and at the bottom one line of buttons, with only what stops
     /// them above it. The page has no title: the card says what it is.
+    private var keepsFacePreviewLegible: Bool { screen.place != nil && sizeCategory.isAccessibilityCategory }
+    private var minimumFaceCardHeight: CGFloat { 160 / FacesView.cardAspect }
+
     private func facesPage(_ faces: FacePicker, size: CGSize) -> some View {
-        let keepPreviewLegible = screen.place != nil && sizeCategory.isAccessibilityCategory
-        let minimumCardHeight = 160 / FacesView.cardAspect
+        let keepPreviewLegible = keepsFacePreviewLegible
         let preferredListHeight = FacesView.listHeight(width: size.width)
-        // Keep the usual list height if it fits beside the preview's minimum. Leave room for the two rules.
-        let listHeight = keepPreviewLegible && faceControlsHeight > 0
-            ? min(preferredListHeight, max(Theme.minTarget.value, size.height - faceControlsHeight - minimumCardHeight - 2))
-            : preferredListHeight
+        let available = max(0, size.height - faceControlsHeight - 2)
+        let minimumCardHeight = keepPreviewLegible && faceControlsHeight > 0
+            ? minimumFaceCardHeight : nil
+        let listHeight = minimumCardHeight.map { min(preferredListHeight, available - $0) } ?? preferredListHeight
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -264,7 +275,7 @@ struct ScreenView: View {
                 .fixedSize(horizontal: false, vertical: keepPreviewLegible)
                 .background(faceControlsSpace(keepPreviewLegible))
                 FacesView.Card(faces: faces)
-                    .frame(maxWidth: FacesView.pageCard, minHeight: keepPreviewLegible ? minimumCardHeight : nil)
+                    .frame(maxWidth: FacesView.pageCard, minHeight: minimumCardHeight)
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(screen.place == nil ? .isHeader : [])
                 VStack(alignment: .leading, spacing: 0) {

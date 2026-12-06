@@ -1585,12 +1585,12 @@ final class ScreensTests: XCTestCase {
         host.view.frame = window.bounds
         host.view.layoutIfNeeded()
         try? await Task.sleep(nanoseconds: settle)
+        look(window)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        look(window)
         window.isHidden = true
         return image
     }
@@ -1599,14 +1599,29 @@ final class ScreensTests: XCTestCase {
         guard #available(iOS 17.0, *) else { throw XCTSkip("requires hosted Dynamic Type overrides") }
         let reminder = HomeReminder(on: true, day: Day(2027, 2, 8))
         let screen = screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 18), reminder: reminder))
-        let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }, unscrolled: true)
-        let drawn = await Self.draw(view, height: nil, settle: 300_000_000, textSize: .accessibilityLarge)
-        let image = try XCTUnwrap(drawn?.cgImage)
+        let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in })
+        let drawn = await Self.draw(view, height: 763, settle: 300_000_000, textSize: .accessibilityLarge) { window in
+            if let page = Self.scrollView(in: window, where: { $0.contentSize.height > $0.bounds.height }) {
+                page.contentOffset.y = page.contentSize.height - page.bounds.height
+                window.layoutIfNeeded()
+            }
+        }
+        let snapshot = try XCTUnwrap(drawn)
+        try Self.save(snapshot, as: "app-home-reminder-accessibility-phone")
+        let image = try XCTUnwrap(snapshot.cgImage)
         let request = VNRecognizeTextRequest()
         request.usesLanguageCorrection = false
         try VNImageRequestHandler(cgImage: image).perform([request])
         let rendered = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         XCTAssertTrue(rendered.contains { $0.contains("2027-02-08") }, "\(rendered)")
+    }
+
+    static func scrollView(in view: UIView, where matches: (UIScrollView) -> Bool) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, matches(scroll) { return scroll }
+        for child in view.subviews {
+            if let scroll = scrollView(in: child, where: matches) { return scroll }
+        }
+        return nil
     }
 
     func testTheWrappedIntroductionQuestionsStartBothLinesAtTheLeft() async throws {

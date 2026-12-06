@@ -202,6 +202,7 @@ struct HomeRowsView: View {
                         rowLabel(row)
                             .contentShape(Rectangle())
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .disabled(!row.button.enabled)
                 }
             }
@@ -245,35 +246,35 @@ struct HomeRowsView: View {
                 inline(label.fixedSize(horizontal: false, vertical: true), detail.fixedSize(horizontal: false, vertical: true), chevron)
             }
         } else {
-            HStack(spacing: 12) {
+            HStack(spacing: HomeRowSpacing.horizontal) {
                 label.fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
+                Spacer(minLength: HomeRowSpacing.spacer)
                 chevron
             }
         }
     }
 
     private func inline(_ label: some View, _ detail: some View, _ chevron: some View) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: HomeRowSpacing.horizontal) {
             label
-            Spacer(minLength: 8)
+            Spacer(minLength: HomeRowSpacing.spacer)
             detail
             chevron
         }
     }
 
     private func stacked(_ label: Text, _ detail: Text, _ chevron: some View) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: HomeRowSpacing.horizontal) {
+            VStack(alignment: .leading, spacing: HomeRowSpacing.lineGap) {
                 label
                 detail
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
+            Spacer(minLength: HomeRowSpacing.spacer)
             chevron
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, HomeRowSpacing.stackedPadding)
     }
 
     private func small(_ text: String) -> some View {
@@ -284,17 +285,22 @@ struct HomeRowsView: View {
     }
 }
 
+private enum HomeRowSpacing {
+    static let horizontal: CGFloat = 12
+    static let spacer: CGFloat = 8
+    static let lineGap: CGFloat = 4
+    static let stackedPadding: CGFloat = 6
+}
+
 /// The value stays beside the label when both fit, and otherwise goes on its own line.
 @available(iOS 16.0, *)
 private struct HomeRowValueLayout: Layout {
-    private let spacing: CGFloat = 12
-    private let spacer: CGFloat = 8
-
     private func frames(width proposedWidth: CGFloat?, subviews: Subviews) -> (CGSize, [CGRect]) {
         let label = subviews[0].sizeThatFits(.unspecified)
         let value = subviews[1].sizeThatFits(.unspecified)
         let arrow = subviews[2].sizeThatFits(.unspecified)
-        let ideal = label.width + value.width + arrow.width + 3 * spacing + spacer
+        let spacing = HomeRowSpacing.horizontal
+        let ideal = label.width + value.width + arrow.width + 3 * spacing + HomeRowSpacing.spacer
         let width = proposedWidth.flatMap { $0.isFinite ? $0 : nil } ?? ideal
         let arrowX = width - arrow.width
         if width >= ideal {
@@ -305,11 +311,11 @@ private struct HomeRowValueLayout: Layout {
                 CGRect(origin: CGPoint(x: arrowX, y: (height - arrow.height) / 2), size: arrow),
             ])
         }
-        let textWidth = ProposedViewSize(width: max(0, arrowX - 2 * spacing - spacer), height: nil)
+        let textWidth = ProposedViewSize(width: max(0, arrowX - 2 * spacing - HomeRowSpacing.spacer), height: nil)
         let wrappedLabel = subviews[0].sizeThatFits(textWidth)
         let wrappedValue = subviews[1].sizeThatFits(textWidth)
-        let top: CGFloat = 6
-        let valueY = top + wrappedLabel.height + 4
+        let top = HomeRowSpacing.stackedPadding
+        let valueY = top + wrappedLabel.height + HomeRowSpacing.lineGap
         let height = valueY + wrappedValue.height + top
         return (CGSize(width: width, height: height), [
             CGRect(origin: CGPoint(x: 0, y: top), size: wrappedLabel),
