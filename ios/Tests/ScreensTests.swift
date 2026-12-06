@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import XCTest
+import Vision
 @testable import IamrealApp
 
 /// The screens of design/screens/ (card-proof-app-*, app-splash), made from
@@ -1571,9 +1572,10 @@ final class ScreensTests: XCTestCase {
     /// `view` 390 points wide, as tall as it is (or `height`), one pixel a
     /// point, once what moves on it has come to rest. `look`: at what is drawn, before it is gone.
     @available(iOS 16.4, *)
-    static func draw<V: View>(_ view: V, width: CGFloat = 390, height: CGFloat?, settle: UInt64 = 1_500_000_000, look: (UIWindow) -> Void = { _ in }) async -> UIImage? {
+    static func draw<V: View>(_ view: V, width: CGFloat = 390, height: CGFloat?, settle: UInt64 = 1_500_000_000, textSize: UIContentSizeCategory? = nil, look: (UIWindow) -> Void = { _ in }) async -> UIImage? {
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return nil }
         let host = UIHostingController(rootView: view)
+        if #available(iOS 17.0, *), let textSize { host.traitOverrides.preferredContentSizeCategory = textSize }
         host.safeAreaRegions = []
         let size = CGSize(width: width, height: height ?? host.sizeThatFits(in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)).height.rounded(.up))
         let window = UIWindow(windowScene: scene)
@@ -1583,14 +1585,67 @@ final class ScreensTests: XCTestCase {
         host.view.frame = window.bounds
         host.view.layoutIfNeeded()
         try? await Task.sleep(nanoseconds: settle)
+        look(window)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        look(window)
         window.isHidden = true
         return image
+    }
+
+    func testTheReminderShowsTheWholeDateAtAccessibilityLarge() async throws {
+        guard #available(iOS 17.0, *) else { throw XCTSkip("requires hosted Dynamic Type overrides") }
+        let reminder = HomeReminder(on: true, day: Day(2027, 2, 8))
+        let screen = screens.home(try Self.keptAlice(), Self.homeState(today: Day(2026, 11, 18), reminder: reminder))
+        let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in })
+        let drawn = await Self.draw(view, height: 763, settle: 300_000_000, textSize: .accessibilityLarge) { window in
+            if let page = Self.scrollView(in: window, where: { $0.contentSize.height > $0.bounds.height }) {
+                page.contentOffset.y = page.contentSize.height - page.bounds.height
+                window.layoutIfNeeded()
+            }
+        }
+        let snapshot = try XCTUnwrap(drawn)
+        try Self.save(snapshot, as: "app-home-reminder-accessibility-phone")
+        let image = try XCTUnwrap(snapshot.cgImage)
+        let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = false
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let rendered = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        XCTAssertTrue(rendered.contains { $0.contains("2027-02-08") }, "\(rendered)")
+    }
+
+    static func scrollView(in view: UIView, where matches: (UIScrollView) -> Bool) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, matches(scroll) { return scroll }
+        for child in view.subviews {
+            if let scroll = scrollView(in: child, where: matches) { return scroll }
+        }
+        return nil
+    }
+
+    func testTheWrappedIntroductionQuestionsStartBothLinesAtTheLeft() async throws {
+        guard #available(iOS 17.0, *) else { throw XCTSkip("requires hosted Dynamic Type overrides") }
+        let intro = screens.home(nil, Self.homeState())
+        let width: CGFloat = 220
+        for block in intro.under {
+            guard case .question(let question, _) = block else { continue }
+            let screen = Screen(step: .home, blocks: [], under: [block])
+            let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }, unscrolled: true)
+            let drawn = await Self.draw(view, width: width, height: 290, settle: 300_000_000, textSize: .accessibilityLarge)
+            let image = try XCTUnwrap(drawn?.cgImage)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["zh-Hant"]
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            // The isolated question is below the header, with its chevron at the right edge.
+            let lines = (request.results ?? []).filter { line in
+                line.boundingBox.midY < 0.62 && line.boundingBox.minX < 0.75
+            }
+            XCTAssertGreaterThanOrEqual(lines.count, 2, question)
+            for line in lines {
+                XCTAssertEqual(line.boundingBox.minX * width, 20, accuracy: 4, "\(line.topCandidates(1).first?.string ?? "")")
+            }
+        }
     }
 
     static func save(_ image: UIImage, as name: String) throws {
