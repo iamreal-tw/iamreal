@@ -56,7 +56,7 @@ const testBuild = build("test", values);
 test("the only addresses in the deploy build are MOICA's two, the ones crl/README.md gives, and the ones the pages write", () => {
   checkAddresses(deploy);
   // The pages' are the repository, Threads, the site's own domain (the link /hang/<short ID> copies), MOICA's site
-  // (the two links of /prepare), the government's certificate policy (the one link of /how's section 7), the maintainer's blog (the FAQ's 誰在做島民證明？) and the privacy policies /privacy links to
+  // (the two links of /prepare), the government's certificate policy (the one link of /how's section 6), the maintainer's blog (the FAQ's 誰在做島民證明？) and the privacy policies /privacy links to
   // (Cloudflare's, Apple's, Google's), the production app's closed test on Google Play, which the app domain's page links to, the store pages linked from a card face, and what /llms.txt
   // lists: the production site's /developers and the repository's raw Markdown, and the admin's list the mail of new feedback
   // links to, each over HTTPS. (The data
