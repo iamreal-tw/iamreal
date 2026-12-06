@@ -1,6 +1,6 @@
 // The test environment: the test site and the test log. The three
 // configurations of the project are based on this file, one for each app
-// of ADR-0040, so all three talk to the test site: Debug is the
+// of ADR-0036, so all three talk to the test site: Debug is the
 // development build (tw.iamreal.app.dev) and TestApp the test app
 // (tw.iamreal.app.test), which always do; Release is the production app
 // (tw.iamreal.app), which does until launch. On launch day one PR gives

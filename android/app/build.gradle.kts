@@ -1,4 +1,4 @@
-// The app, as its three apps (README.md, ADR-0040). What this file decides: the identifiers, the build
+// The app, as its three apps (README.md, ADR-0036). What this file decides: the identifiers, the build
 // numbers, the one Android version the app is built for, how the native library and the bundled files get
 // into the installer, and the checks of what was built.
 import com.android.build.api.artifact.SingleArtifact
@@ -24,23 +24,23 @@ val bundledLists = files(rootProject.file("bundled.sha256"), rootProject.file(".
 // The build type of the emulator test (README.md, "模擬器上過一次卡"): a fake card, the library of the
 // tests, a server on this machine. It is installed next to the app under its own identifier and goes nowhere.
 val fakeBuild = "fake"
-// The build type of the test app (ADR-0040, GLOSSARY.md "測試 app"): a release build that always talks to the
+// The build type of the test app (ADR-0036, GLOSSARY.md "測試 app"): a release build that always talks to the
 // test site. Not named "test…": AGP takes no build type whose name starts with "test".
 val testAppBuild = "trial"
-// The identifier each build type must come out with (ADR-0040): release is the production app, trial the
+// The identifier each build type must come out with (ADR-0036): release is the production app, trial the
 // test app, debug the development build; a phone can have the three side by side. checkManifest holds each
 // build to it.
 val ids = mapOf("release" to "tw.iamreal.app", testAppBuild to "tw.iamreal.app.test", "debug" to "tw.iamreal.app.dev", fakeBuild to "tw.iamreal.app.dev.fake")
 // The build types that talk to the test site and sign for the test log, and name nothing of production
-// (ADR-0040; checkApk, BuildTest): the test app and the development build always, the production app until
+// (ADR-0036; checkApk, BuildTest): the test app and the development build always, the production app until
 // launch. The PR of launch day takes "release" out of this set, with its Environment.kt; the others stay.
 val onTestSite = setOf("release", testAppBuild, "debug", fakeBuild)
-// The build numbers (versionCode) each build type may have (ADR-0040, "測試網站的最低版本"; README.md,
+// The build numbers (versionCode) each build type may have (ADR-0036, "測試網站的最低版本"; README.md,
 // "build 號碼"): the production app's are below 1,000,000, the test app's from 1,000,000 to below 2,000,000,
 // the development build's is 2,000,000. On launch day the test site's minimum version goes to 1,000,000 and
 // stops only the production app's builds from before launch. checkManifest holds each build to its range.
 val buildNumbers = mapOf("release" to 1..999_999, testAppBuild to 1_000_000..1_999_999, "debug" to 2_000_000..2_000_000, fakeBuild to 2_000_000..2_000_000)
-// The app domain each build type opens for (ADR-0040, "app 網域跟著連的網站"; README.md, "app 網域"): the
+// The app domain each build type opens for (ADR-0036, "三種 app"; README.md, "app 網域"): the
 // production app and the test app, on the test site, the test site's; the development build none, so no
 // debug key's fingerprint is published. The two that have one take src/app-domain/AndroidManifest.xml
 // (sourceSets, below), whole host, any path, https only, with this host; checkManifest holds every build
@@ -153,7 +153,7 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        // The production app (ADR-0040); each build type adds its suffix. The site each talks to and the proof
+        // The production app (ADR-0036); each build type adds its suffix. The site each talks to and the proof
         // log it signs for are in its build type's Environment.kt (src/<build type>/kotlin/).
         applicationId = "tw.iamreal.app"
         minSdk = minApi
@@ -165,19 +165,19 @@ android {
 
     buildTypes {
         debug {
-            // The development build (ADR-0040): for a phone on a cable and for the emulator, next to the other two.
+            // The development build (ADR-0036): for a phone on a cable and for the emulator, next to the other two.
             applicationIdSuffix = ".dev"
             ndk { abiFilters += debugAbis }
         }
         release {
-            // The production app (ADR-0040): phones only.
+            // The production app (ADR-0036): phones only.
             ndk { abiFilters += releaseAbis }
             isMinifyEnabled = true
             proguardFiles("proguard-rules.pro")
             manifestPlaceholders["appDomain"] = appDomains.getValue("release")
         }
         create(testAppBuild) {
-            // The test app (ADR-0040): built as the production app is, under its own identifier.
+            // The test app (ADR-0036): built as the production app is, under its own identifier.
             initWith(getByName("release"))
             applicationIdSuffix = ".test"
             manifestPlaceholders["appDomain"] = appDomains.getValue(testAppBuild)
@@ -553,7 +553,7 @@ abstract class CheckApk : DefaultTask() {
                 if (!testing.get() && text.contains("iamreal-device-core:testing-issuer-keys")) problems += "$lib is the library of the tests: it trusts issuer keys other than MOICA's"
             }
             // A class, a method or a text the Kotlin code refers to is in the dex file as text.
-            // A build type on the test site talks to it (onTestSite, ADR-0040, Environment.kt): its address is in a
+            // A build type on the test site talks to it (onTestSite, ADR-0036, Environment.kt): its address is in a
             // dex (in a release build, as the start of the addresses R8 put together). The fake build talks to this
             // machine instead.
             val testSiteAddress = "https://test.iamreal.tw"
@@ -740,7 +740,7 @@ tasks.withType<Test>().configureEach {
     // The files an installer carries, where bundleFiles takes them from.
     systemProperty("iamreal.bundled", listOf("../web/circuits", "../verifier/vk", "../device-core/vendor/crs").joinToString(File.pathSeparator) { rootProject.file(it).path })
     systemProperty("iamreal.copy", rootProject.file("../design/copy").path)
-    // The name under the icon of each app (ADR-0040): the production app's in main/, the test app's in trial/, the development build's in debug/.
+    // The name under the icon of each app (ADR-0036): the production app's in main/, the test app's in trial/, the development build's in debug/.
     systemProperty("iamreal.strings.production", file("src/main/res/values/strings.xml").path)
     systemProperty("iamreal.strings.test", file("src/$testAppBuild/res/values/strings.xml").path)
     systemProperty("iamreal.strings.dev", file("src/debug/res/values/strings.xml").path)

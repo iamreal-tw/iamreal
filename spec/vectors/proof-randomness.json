@@ -1,0 +1,18 @@
+{
+  "field_bytes": 32,
+  "field_count": 458,
+  "may_repeat": [[0, 8], [275, 303]],
+  "must_change_as_group": {
+    "Gemini": [8, 12],
+    "witness commitment 1": [12, 16],
+    "witness commitment 2": [16, 20],
+    "witness commitment 3": [20, 24],
+    "witness commitment 4": [24, 28],
+    "witness commitment 5": [28, 32],
+    "witness commitment 6": [32, 36],
+    "witness commitment 7": [36, 40],
+    "witness commitment 8": [40, 44],
+    "Libra commitment": [44, 48],
+    "Libra:Sum": [48, 49]
+  }
+}

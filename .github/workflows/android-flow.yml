@@ -171,7 +171,7 @@ jobs:
         env:
           ANDROID_SERIAL: emulator-5554
           IAMREAL_SKIP_BUILD: "1"
-        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
+        run: export ANDROID_HOME="$RUNNER_TEMP/emulator/sdk"; if [ "${{ matrix.part }}" = 1 ]; then node ../android/test/proof-randomness.mjs; fi; bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
       - name: The screens and the logs the test left, beside the two logs
         if: always()
         run: mkdir -p "$RUNNER_TEMP/flow" && for d in android/test-output android/test-failures; do if [ -d "$d" ]; then cp -R "$d" "$RUNNER_TEMP/flow/"; fi; done

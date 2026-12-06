@@ -1,4 +1,4 @@
-// Who sent a request to the admin (ADR-0041, "Worker 自己再驗一次"): the
+// Who sent a request to the admin (worker/docs/admin.md, "網域和登入"): the
 // check of the Access JWT (../access-jwt.ts, which says what is accepted),
 // with the Worker's own clock and way to the team domain's keys (`#target`),
 // which the test build replaces. The admin's setting (setting.ts) names the

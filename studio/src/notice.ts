@@ -1,6 +1,6 @@
 // The mails that tell the maintainers there are new sign-ups (issue #768)
 // and new works to review (#770); the way of the back end's mail of new
-// feedback (ADR-0041 "有新的回饋時"). The hourly schedule (index.ts) runs
+// feedback (worker/docs/feedback.md, "通知信"). The hourly schedule (index.ts) runs
 // them: when accounts wait, or works are in review, that no mail told of,
 // and no mail of their kind was tried in this hour (UTC), it sends one to
 // the address of the setting `REVIEW`.

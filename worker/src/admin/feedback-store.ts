@@ -1,5 +1,5 @@
 // What the admin reads and writes of the feedback in the bucket that is not
-// public (ADR-0041, "處理狀態"; src/feedback.ts):
+// public (worker/docs/admin.md, "處理狀態"; src/feedback.ts):
 //
 //   feedback/<day>/<name>.json               a feedback, as it was received; never written again
 //   feedback/<day>/<name>/state.json         what the maintainers marked of it

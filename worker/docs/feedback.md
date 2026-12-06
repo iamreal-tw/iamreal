@@ -4,6 +4,23 @@
 
 收什麼、存在哪裡寫在 [`src/feedback.ts`](../src/feedback.ts) 開頭，測試在 [`test/feedback.test.ts`](../test/feedback.test.ts)。外部檢查（`test/outside-check.ts`）比對資料網域的 `feedback/oldest.json` 的那一行，2026-11-29 測試網站上的檔出現之後打開（`FEEDBACK_CHECKED`）。
 
+### 回饋管道
+
+第一次更換回饋管道，頁尾的「意見回饋」先拿掉，再關掉 GitHub Discussions；表單上線時加回頁尾，連到表單。
+
+### 回饋欄位與上限
+
+- **使用者填的**：內文最多 4,000 字；選填的 email；最多三張 PNG 或 JPEG。
+- **自動帶的**：客戶端（`web`、`android`、`ios`）；app 的版本和 build 號碼，網頁版是瀏覽器和版本；作業系統和版本；手機型號。格式照使用統計的表檢查（`spec/counts.md`；build 號碼使用統計不帶，格式在 `docs/api/feedback.md`），不合的那一欄不收。
+
+- 截圖長邊縮到 2,000 像素、每張 1 MB 以內（介面以 1 MiB 計，見[回饋介面](../../docs/api/feedback.md)）。後端檢查檔頭確實是 PNG 或 JPEG，大小超過的整份不收；後端也檢查內文長度和張數。
+- 每份回饋一個物件，每張截圖一個物件，前綴 `feedback/`，和連線紀錄同一個儲存桶。R2 從物件建立開始算 90 天；[Cloudflare 的生命週期文件](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)說通常在到期後 24 小時內移除。過期有沒有刪，用和[連線紀錄](connection-log.md#連線紀錄)相同的方式查公開檔。
+- 全站每天的份數先查 R2 再寫入。剩一個名額時，兩份同時送出可能都通過檢查而多收一份。已經數到上限時回 `full_today`。見 [`dayIsFull`](../src/feedback.ts) 和 [`postFeedback`](../src/api.ts)。
+
+調整這一節的欄位格式、內文長度、截圖張數和尺寸，或每天上限的數值，且仍守住 [ADR-0041](../../docs/adr/0041-feedback-and-admin.md#怎麼判斷一個修改有沒有越線) 的界線，只改這裡和對應的介面、程式、測試。要讓回饋自動帶上過卡的編號、改保存期限、把未重新編碼的截圖送出，或拿掉全站每日上限，先改 ADR。
+
+### 讀取單份回饋
+
 **在自己的電腦上看回饋**：維護者平常在[管理後台](admin.md#管理後台)看回饋，也可以在自己的電腦上用 [`scripts/feedback.ts`](../scripts/feedback.ts) 讀，權杖和金鑰檔和[查連線紀錄](connection-log.md#查連線紀錄)是同一份（同一個儲存桶，只能讀）：
 
 ```sh
@@ -13,7 +30,11 @@ node --experimental-strip-types scripts/feedback.ts --from 2026-11-29 --to 2026-
 
 一份一行 JSON（鍵和物件的內容，字串只留可見的字元；截圖不印），舊的在前；`--from`、`--to` 是 UTC 的日期，最長 33 天。**交給 AI 工具時一次只給一份**（ADR-0041「交給 AI、回信、開票」）：用 `--key <鍵>` 只印那一份，不要把整段日期的輸出交給它。印出來的是別人寫的字和 email：和連線紀錄一樣，不要留著輸出的檔、不要貼到公開的地方。
 
-**通知信**（ADR-0041「有新的回饋時」，[#616](https://github.com/iamreal-tw/iamreal/issues/616)）：程式在 [`src/feedback-notice.ts`](../src/feedback-notice.ts)。
+### 通知信
+
+每小時的排程有新回饋才寄一封。寄不出去只是晚一點知道，管理後台照樣列得出回饋。程式在 [`src/feedback-notice.ts`](../src/feedback-notice.ts)。
+
+調整排程或綁定名稱，且只有一個能寄給固定維護者信箱的綁定，內容仍只有網站、份數和後台連結，照這一節和對應的程式、測試改。要讓 Worker 寄給其他人、持有寄信 API 權杖、寄出回饋內容，或改動主網域的 MX 或 DMARC，先改 [ADR-0041](../../docs/adr/0041-feedback-and-admin.md#有新的回饋時)。
 
 - 排程 30 秒內沒做完的那一次，即時的輸出寫一行 `feedback_notice_not_sent`，信之後可能照樣寄出
 - 一份回饋收到得比較早，卻在排程列出回饋之後才寫入，而它的名稱排在那一次列出的最新一份之前時（例如同一秒收到的兩份），這一份回饋不會算進任何一封通知信。收到和寫入之間，存回饋的程式要先列出當天的回饋、算每天的上限（`src/api.ts`）。管理後台照樣列得出這一份回饋

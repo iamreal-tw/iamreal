@@ -135,7 +135,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 
 ### 設計師後台
 
-`web/test/worker-studio.ts` 拍的（`studio/README.md`「瀏覽器裡走一次」），頁面上方的網域因此是 `127.0.0.1`；手機寬 375px。設計師是測試編的。
+`web/test/worker-studio.ts` 拍的（`studio/README.md`「瀏覽器裡走一次」），頁面上方的網域因此是 `127.0.0.1`；手機寬 375px，兩欄寬 960px。設計師是測試編的。
 
 | 截圖 | 畫面 | 版本 |
 |---|---|---|
@@ -145,9 +145,9 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `studio-pending-desktop.png`、`studio-pending-phone.png` | 登入之後，帳號等待核准 | 實作版 |
 | `studio-approved-desktop.png`、`studio-approved-phone.png` | 登入之後，帳號核准了，還沒有作品 | 實作版 |
 | `studio-work-faint-desktop.png`、`studio-work-faint-phone.png` | 一件作品，剛上傳，有字讀不清楚。圖是官方卡面的百合 | 實作版 |
-| `studio-work-desktop.png`、`studio-work-phone.png` | 同一件作品，換成墨色的字，檢查過了 | 實作版 |
+| `studio-work-desktop.png`、`studio-work-two-columns.png`、`studio-work-phone.png` | 同一件作品，換成墨色的字，檢查過了 | 實作版 |
 | `studio-works-desktop.png`、`studio-works-phone.png` | 登入之後，有一件作品 | 實作版 |
-| `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：系列和投稿的條款 | 實作版 |
+| `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：投稿的條款 | 實作版 |
 | `studio-work-in-review-desktop.png`、`studio-work-in-review-phone.png` | 一件作品，送審中 | 實作版 |
 | `studio-work-returned-desktop.png`、`studio-work-returned-phone.png` | 同一件作品，被退回 | 實作版 |
 | `studio-works-listed-desktop.png`、`studio-works-listed-phone.png` | 登入之後，有一件已上架的作品 | 實作版 |

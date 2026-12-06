@@ -124,7 +124,7 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -crl-archive <清冊
 
 ### 卡片狀態檔
 
-照規格 `spec/record-rules.md`「The card state file」。後端每天把它存著的每張卡片的狀態寫成一個檔，放在紀錄目錄的 `card-state/<日期>.jsonl`（ADR-0027）；日期只在檔名裡。指令拿它和自己從證明紀錄算出來的狀態逐張比（ADR-0025）。證明紀錄成立時才比，從網址讀和給本機的紀錄目錄讀法相同；給單一的紀錄檔案時沒有指紋檔，不比。
+照規格 `spec/record-rules.md`「The card state file」。後端每天把它存著的每張卡片的狀態寫成一個檔，放在紀錄目錄的 `card-state/<日期>.jsonl`（[`spec/record.md`「Data domain layout」](../../spec/record.md#data-domain-layout)）；日期只在檔名裡。指令拿它和自己從證明紀錄算出來的狀態逐張比（ADR-0025）。證明紀錄成立時才比，從網址讀和給本機的紀錄目錄讀法相同；給單一的紀錄檔案時沒有指紋檔，不比。
 
 - **讀哪一天的**：預設是 `fingerprints.jsonl` 最後一行（照樣板寫的行裡的最後一行）的日期。`-card-state <日期>` 指定別天的，例如還留著的前幾天。
 - **檔案對應到第幾筆**：同一天指紋檔那一行的筆數（`count`）。檔案本身不寫筆數。指紋檔裡同一天有兩行以上時（指紋檔本身壞了，由指紋檔的檢查報出），不知道是哪一個筆數，不比。

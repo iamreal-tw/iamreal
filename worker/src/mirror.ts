@@ -2,7 +2,7 @@
 //
 // 1. Asks MOICA for each issuer key's complete CRL and keeps every distinct
 //    file, as the original bytes, in the data bucket under
-//    `crl/<SHA-256>.crl` (ADR-0027). It asks with a condition: MOICA signs
+//    `crl/<SHA-256>.crl` (spec/record.md, "Data domain layout"). It asks with a condition: MOICA signs
 //    a CRL four times a day and the mirror asks every hour, so most rounds
 //    the file is the one it has, and MOICA says so without sending it
 //    (`lastAnswers`).
