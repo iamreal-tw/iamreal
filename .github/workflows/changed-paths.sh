@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # What the files a pull request changes call for: run by the changes job of
 # checks.yml, which decides which required checks run (#206), and by the one
-# of checks-ios.yml, which decides whether ios-builds runs the tests of its
-# checks (#1084). The only place either is decided. Plain bash and git.
+# of checks-ios.yml, which decides whether the simulator and archive jobs run their
+# reverse tests (#1084). The only place either is decided. Plain bash and git.
 #
 # Reads from the environment (the env of the changes job):
 #   EVENT_NAME          the event's name
@@ -32,7 +32,7 @@
 # (every file under it). Any other pattern stops the script, as does
 # anything else that goes wrong: the changes job then fails, and what waits
 # for it fails with it instead of being skipped (every required check of
-# checks.yml; in checks-ios.yml ios-builds is skipped, and the check ios
+# checks.yml; in checks-ios.yml ios-tests and ios-builds are skipped, and the check ios
 # fails for that).
 set -euf -o pipefail
 export LC_ALL=C
