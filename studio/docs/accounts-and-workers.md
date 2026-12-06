@@ -34,3 +34,14 @@
 作品的自動儲存和舊版表單共用 `POST /works/:work`。自動儲存用 `Accept: application/json` 取得同一版作品的對比結果和紅框。請求帶著編輯時的 `revision`。同一件作品已變動時，這個請求以 `409` 回覆，避免蓋掉另一個分頁的設定。
 
 編輯頁的 CSP 另外加上 `script-src 'self'; connect-src 'self'`，讓編輯頁載入自己的程式並送出同源的自動儲存請求。行內程式和 eval 仍受限制。
+
+
+## 核對換 Email、刪除帳號和要求下架
+
+在 `studio/` 逐檔執行 `node --experimental-strip-types --test --test-concurrency=1 test/studio.test.ts` 和 `node --experimental-strip-types --test --test-concurrency=1 test/listing.test.ts`。前者檢查換地址、驗證碼和登入狀態。後者接上兩個 Worker，核對通知、既有下架流程和公開清單。
+
+換 Email 的驗證碼與登入驗證碼共用限額和有效期限，分開保存，避免其中一種驗證碼用於另一種操作。請求驗證碼的回應不揭露地址能否使用。更換完成後，發起操作的登入狀態移到新地址，其他登入狀態作廢。寄到原地址的通知信不寫新地址。
+
+帳號刪除和維護者停用使用同一筆交易。測試會核對帳號與作品的後台副本被刪除，公開清單仍保留已上架的卡面。
+
+下架通知寄出後，作品記住目前的公開上架時間，同一版卡面重複按不再寄信。重新上架後可以再送出要求。

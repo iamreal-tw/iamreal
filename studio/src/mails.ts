@@ -9,6 +9,9 @@ import { type StudioSetting, addressesOf } from "./setting.ts";
 export type Mail =
   /** A code, to log in with or to finish signing up. */
   | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "email_change_code"; readonly code: string }
+  | { readonly kind: "email_changed" }
+  | { readonly kind: "takedown"; readonly code: string }
   /** Someone asked to log in with an email that has no account. */
   | { readonly kind: "not_registered" }
   /** Someone asked to log in or to sign up with an email whose account was disabled. */
@@ -28,6 +31,21 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
       return {
         subject: "島民證明設計師後台的驗證碼",
         text: `你的驗證碼是 ${mail.code}，10 分鐘內有效。\n\n請在設計師後台輸入驗證碼的那一頁輸入這組驗證碼。如果那一頁已經關掉，請到 ${studio}/ 重新開始。\n\n如果你沒有要註冊或登入，請忽略這封信。沒有這組驗證碼，別人無法登入。\n`,
+      };
+    case "email_change_code":
+      return {
+        subject: "島民證明設計師後台更換 Email 的驗證碼",
+        text: `你的驗證碼是 ${mail.code}，10 分鐘內有效。\n\n請在設計師後台輸入這組驗證碼，以確認新的 Email。\n\n如果你沒有要更換 Email，請忽略這封信。\n`,
+      };
+    case "email_changed":
+      return {
+        subject: "島民證明設計師後台的登入 Email 已更換",
+        text: `你的設計師帳號已改用新的 Email 登入。\n\n如果你沒有更換 Email，請寫信到隱私權說明上的聯絡信箱：https://${setting.site}/privacy\n`,
+      };
+    case "takedown":
+      return {
+        subject: "有設計師要求下架卡面",
+        text: `有設計師要求下架代號為 ${mail.code} 的卡面。\n\n請到管理後台的「卡面」頁面處理。\n`,
       };
     case "not_registered":
       return {
