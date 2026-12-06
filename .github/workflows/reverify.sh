@@ -23,7 +23,8 @@
 # are its first lines (valid or broken at which line, how many records, the
 # fingerprint) and each record that is not valid.
 #
-# Ends with iamreal-verify's exit code, so the job fails unless it is 0:
+# Ends with iamreal-verify's exit code, or 2 if the verifier passed but
+# saving its diagnostics or signaling the warning failed:
 #   0  it passed
 #   1  it did not pass: the maintainer does what ADR-0025 says
 #   2  it could not be checked (a file could not be read): not a failure of

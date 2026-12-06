@@ -46,7 +46,8 @@ func TestProofRandomnessWarnings(t *testing.T) {
 		// An equal witness commitment or a partial Gemini match is silent.
 		copyGroup("witness commitment 1", 1, 0)
 		offset := layout.Groups["Gemini"][0] * layout.FieldBytes
-		proofs[1][offset] = proofs[0][offset]
+		end := offset + layout.FieldBytes
+		copy(proofs[1][offset:end], proofs[0][offset:end])
 		if repeat {
 			copyGroup("Gemini", 2, 0)
 			copyGroup("Gemini", 3, 0)
