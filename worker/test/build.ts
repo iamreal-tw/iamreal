@@ -22,6 +22,7 @@ export { WORKER_DIR };
 export interface TestBuildValues {
   /** The fake MOICA's origin. */
   readonly moica: string;
+  readonly threadsOrigin?: string;
   readonly issuers: readonly IssuerKey[];
   /** How long the mirror waits for the fake MOICA, in milliseconds. */
   readonly crlTimeoutMs: number;
@@ -41,6 +42,8 @@ export function buildWorker(kind: "deploy" | "test", outDir: string, values?: Te
       "#target:./test-build/target.ts",
       "--define",
       `__IAMREAL_TEST_MOICA__:${JSON.stringify(values!.moica)}`,
+      "--define",
+      `__IAMREAL_TEST_THREADS__:${JSON.stringify(values!.threadsOrigin ?? values!.moica)}`,
       "--define",
       `__IAMREAL_TEST_CRL_TIMEOUT_MS__:${JSON.stringify(values!.crlTimeoutMs)}`,
       "--define",

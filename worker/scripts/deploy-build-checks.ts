@@ -227,11 +227,19 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/proof-verification.md",
 ];
 
+// The owner reply schedule only reads replies to the configured posts, refreshes
+// its own credential and hides the replies it just read (src/owner-reply-poller.ts).
+const THREADS_API_ADDRESSES: readonly string[] = [
+  "https://graph.threads.com/${postId}/replies",
+  "https://graph.threads.com/${replyId}/manage_reply",
+  "https://graph.threads.com/refresh_access_token",
+];
+
 export function checkAddresses(b: BuildContents): void {
   assert.deepEqual(
     urlsIn(b.code),
-    [...addressesInCrlReadme(), ...PAGE_ADDRESSES].sort(),
-    "the only addresses in the deploy build are MOICA's two, the ones crl/README.md gives, and the ones the pages write",
+    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...THREADS_API_ADDRESSES].sort(),
+    "the deploy build only contains the CRL sources, the addresses the pages write, and the Threads reply schedule endpoints",
   );
 }
 

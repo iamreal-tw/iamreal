@@ -69,8 +69,8 @@
       // admin's domain test-admin.iamreal.tw (ADMIN below), which are set in the dashboard (ADR-0029).
       "workers_dev": false,
       "preview_urls": false,
-      // The CRL mirror, every hour.
-      "triggers": { "crons": ["0 * * * *"] },
+      // The CRL mirror runs every hour and the owner reply poll runs every five minutes.
+      "triggers": { "crons": ["0 * * * *", "*/5 * * * *"] },
       // PROOF_LOG: the proof log's object. COUNTS: the object that takes the counts (ADR-0032), which
       // is another one, so that counts never wait on the proof log or it on them. STARTS: the object that
       // keeps the site-wide limit (ADR-0026; src/starts.ts), another again, so that neither of the others
@@ -132,6 +132,9 @@
         { "name": "RATE_CARD_PAGES", "namespace_id": "1010", "simple": { "limit": 30, "period": 60 } }
       ],
       "vars": {
+        // THREADS_OWNER_POST_IDS and the THREADS_OWNER_TOKEN secret enable the owner reply poll.
+        // Both are omitted here so the test site does not contact Threads.
+        // THREADS_OWNER_HIDE_REPLIES defaults to true (see docs/owner-reply-poller.md).
         // The name of the proof log's Durable Object: clearing the test log is giving it a new name.
         // The name of a test log's object always starts with "test-"; keep that when changing it.
         // The production log's never does.

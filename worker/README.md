@@ -120,6 +120,10 @@ pnpm typecheck   # 型別檢查
 
 記錄上線前要量測的數字、已量到的結果和量測的方式。見 [`docs/pre-launch-measurements.md`](docs/pre-launch-measurements.md)。
 
+## Threads 回覆排程
+
+啟用設定與本機測試見 [Threads 回覆排程](docs/owner-reply-poller.md)。
+
 ## 管理後台
 
 記錄管理後台的登入和每個請求為什麼這樣檢查、AI 用 service token 進入的方式，以及在 Cloudflare 上設了什麼，以及如何檢查審核件數。見 [`docs/admin.md`](docs/admin.md)。

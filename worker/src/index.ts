@@ -19,6 +19,7 @@ import { COUNT_EVENTS_OLDEST_KEY, COUNT_EVENTS_PREFIX } from "./counts.ts";
 import { FEEDBACK_OLDEST_KEY, FEEDBACK_OVERDUE_DAYS, FEEDBACK_PREFIX } from "./feedback.ts";
 import { noticeNewFeedback } from "./feedback-notice.ts";
 import { type CrlMirror, crlMirrorInWorker } from "./mirror.ts";
+import { OWNER_REPLY_CRON, runOwnerReplySchedule } from "./owner-reply-poller.ts";
 import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { proofLogSettingsOf } from "./settings.ts";
@@ -64,7 +65,8 @@ export default {
    * (feedback-notice.ts), by itself; then one
    * round of the CRL mirror, and then the counts' totals.
    */
-  async scheduled(_controller, env): Promise<void> {
+  async scheduled(controller, env): Promise<void> {
+    if (controller.cron === OWNER_REPLY_CRON) return runOwnerReplySchedule(env);
     // First, and by itself: the mirror's trouble is not this file's, nor the other way round. If the bucket
     // cannot be listed or the file cannot be written, the file keeps its earlier time, which is what a check
     // from outside sees; here it is one line in the live log.

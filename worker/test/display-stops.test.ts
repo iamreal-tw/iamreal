@@ -353,9 +353,10 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   assert.equal((await reply("1703", cancel, third)).status, 409);
   assert.equal((await reply("1704", deny, "2026-11-20T23:00:00Z")).status, 409);
   assert.equal((await reply("1705", deny, "2026-11-19T23:00:00Z")).status, 409);
-  assert.equal((await reply("1707", deny, third)).status, 409);
   assert.ok((await lookup()).includes(`/p/${CARD_A}`));
+  assert.equal((await reply("1707", deny, third)).status, 303);
+  assert.ok(!(await lookup()).includes(`/p/${CARD_A}`));
   const file = (await worker.files("display-stops.jsonl"))[0]!;
   assert.deepEqual(new TextDecoder().decode(file.bytes).trim().split("\n").map((line) => JSON.parse(line)),
-    ["set", "set", "clear"].map((action) => ({ date: "2026-11-21", action, category: "account_owner" })));
+    ["set", "set", "clear", "set"].map((action) => ({ date: "2026-11-21", action, category: "account_owner" })));
 });

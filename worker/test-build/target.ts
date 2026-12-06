@@ -57,3 +57,8 @@ export function setTestAccessCerts(certs: unknown): void {
 export function takeAccessCertsAsked(): string[] {
   return accessCertsAsked.splice(0);
 }
+
+declare const __IAMREAL_TEST_THREADS__: string;
+export const THREADS_REFRESH_URL = __IAMREAL_TEST_THREADS__ + "/refresh_access_token";
+export const threadsRepliesUrl = (postId: string): string => `${__IAMREAL_TEST_THREADS__}/${postId}/replies`;
+export const threadsManageReplyUrl = (replyId: string): string => `${__IAMREAL_TEST_THREADS__}/${replyId}/manage_reply`;

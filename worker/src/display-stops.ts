@@ -4,6 +4,8 @@ import { formatDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { appendLine } from "./append-line.ts";
 import { displayStop, type DisplayStop, type OwnerChoice, type StopCategory } from "./display-policy.ts";
+import { pollOwnerReplies } from "./owner-reply-poller.ts";
+import { compareReplyIds } from "./owner-replies.ts";
 
 export type Evidence =
   | { readonly category: "official_document"; readonly authority: string; readonly reference: string }
@@ -76,8 +78,11 @@ export class DisplayStops extends DurableObject<Env> {
         OR (source = 'manual' AND reply_id IS NULL AND reply_username IS NULL AND reply_text IS NULL AND reply_time IS NULL))
     )`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_reply_progress (
-      singleton INTEGER PRIMARY KEY CHECK (singleton = 1), through INTEGER NOT NULL
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1), through INTEGER NOT NULL, ties_until INTEGER
     )`);
+    if (ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('owner_reply_progress') WHERE name = 'ties_until'").toArray().length === 0) {
+      ctx.storage.sql.exec("ALTER TABLE owner_reply_progress ADD COLUMN ties_until INTEGER");
+    }
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_replies_seen (
       reply_id TEXT PRIMARY KEY NOT NULL, expires_at INTEGER NOT NULL
     )`);
@@ -153,6 +158,10 @@ export class DisplayStops extends DurableObject<Env> {
     return this.#serialize(() => this.#change(change));
   }
 
+  pollReplies(settings: Parameters<typeof pollOwnerReplies>[2], time: number) {
+    return this.#serialize(() => pollOwnerReplies(this.env, this.ctx.storage, settings, time));
+  }
+
   #serialize<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.#changing.then(operation);
     this.#changing = result.catch(() => {});
@@ -190,13 +199,18 @@ export class DisplayStops extends DurableObject<Env> {
     username, only, source, at, reply?.id ?? null, reply?.username ?? null, reply?.text ?? null, reply?.time ?? null, crypto.randomUUID());
   }
 
-  #advanceReplyProgress(at: number): void {
-    this.ctx.storage.sql.exec(`INSERT INTO owner_reply_progress (singleton, through) VALUES (1, ?)
-      ON CONFLICT (singleton) DO UPDATE SET through = max(through, excluded.through)`, at);
+  #advanceReplyProgress(at: number, tiesUntil: number): void {
+    this.ctx.storage.sql.exec(`INSERT INTO owner_reply_progress (singleton, through, ties_until) VALUES (1, ?, ?)
+      ON CONFLICT (singleton) DO UPDATE SET through = excluded.through, ties_until = excluded.ties_until
+      WHERE excluded.through > owner_reply_progress.through`, at, tiesUntil);
   }
 
-  #pruneReplies(): void {
-    this.ctx.storage.sql.exec("DELETE FROM owner_replies_seen WHERE expires_at <= ?", Date.now());
+  protected replyProgressTime(): number {
+    return Date.now();
+  }
+
+  #pruneReplies(time = this.replyProgressTime()): void {
+    this.ctx.storage.sql.exec("DELETE FROM owner_replies_seen WHERE expires_at <= ?", time);
   }
 
   override alarm(): Promise<void> {
@@ -211,20 +225,29 @@ export class DisplayStops extends DurableObject<Env> {
     const { reply } = change;
     const sql = this.ctx.storage.sql;
     const at = Date.parse(reply.time);
-    this.#pruneReplies();
-    const through = sql.exec<{ through: number }>("SELECT through FROM owner_reply_progress WHERE singleton = 1").toArray()[0]?.through;
-    if (through !== undefined && at < through - RECENT_REPLY_MS) return "unchanged";
+    const receivedAt = this.replyProgressTime();
+    this.#pruneReplies(receivedAt);
+    const progress = sql.exec<{ through: number; tiesUntil: number | null }>(
+      "SELECT through, ties_until AS tiesUntil FROM owner_reply_progress WHERE singleton = 1",
+    ).toArray()[0];
+    if (progress !== undefined) {
+      if (at < progress.through - RECENT_REPLY_MS) return "unchanged";
+      // The initial timestamp is the conservative cutoff basis for a row from before ties_until.
+      const tiesUntil = progress.tiesUntil ?? progress.through + RECENT_REPLY_MS;
+      // After the IDs can expire, never replay the cutoff second. A different
+      // reply first seen after this window must be posted again.
+      if (at === progress.through && receivedAt >= tiesUntil) return "unchanged";
+    }
     if (sql.exec("SELECT 1 FROM owner_replies_seen WHERE reply_id = ?", reply.id).toArray().length !== 0) return "unchanged";
 
     const previous = this.#ownerSetting(reply.username);
     if (previous?.replyId === reply.id) return "unchanged";
-    // The poller sends replies in time order. Without an active setting, a
-    // late reply, including a timestamp tied with the cursor, must not
-    // recreate a setting after a cancellation.
+    if (previous === undefined && progress !== undefined && at < progress.through) return "unchanged";
     const changeSetting = previous === undefined
-      ? change.choice === "set" && (through === undefined || at > through)
-      : at >= previous.setAt;
-    const expiry = Date.now() + RECENT_REPLY_MS;
+      ? change.choice === "set"
+      : at > previous.setAt || (at === previous.setAt &&
+        (previous.replyId === null || compareReplyIds(reply.id, previous.replyId) > 0));
+    const expiry = receivedAt + RECENT_REPLY_MS;
     const alarm = await this.ctx.storage.getAlarm();
     if (alarm === null || alarm > expiry) await this.ctx.storage.setAlarm(expiry);
     const action = change.choice === "clear" ? "clear" : "set";
@@ -234,7 +257,7 @@ export class DisplayStops extends DurableObject<Env> {
         if (change.choice === "clear") sql.exec("DELETE FROM owner_settings WHERE username = ?", reply.username);
         else this.#writeOwnerSetting({ username: reply.username, only: change.only, reply }, "reply", at);
       }
-      this.#advanceReplyProgress(at);
+      this.#advanceReplyProgress(at, expiry);
       sql.exec("INSERT INTO owner_replies_seen (reply_id, expires_at) VALUES (?, ?)", reply.id, expiry);
     });
     return changeSetting ? "changed" : "unchanged";
@@ -276,7 +299,7 @@ export class DisplayStops extends DurableObject<Env> {
       if (!(await this.#append({ date, action: "clear", category: "account_owner" }))) return "not_written";
       this.ctx.storage.transactionSync(() => {
         sql.exec("DELETE FROM owner_settings WHERE setting_id = ?", change.settingId);
-        this.#advanceReplyProgress(at);
+        this.#advanceReplyProgress(at, this.replyProgressTime() + RECENT_REPLY_MS);
       });
     }
     return "changed";

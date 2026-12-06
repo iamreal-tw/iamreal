@@ -157,7 +157,7 @@ export interface TestWorker {
   /** Sends the Worker an HTTP request. A relative address is the Worker's own. */
   fetch(input: string, init?: RequestInit): Promise<Response>;
   /** Runs the hourly schedule once and waits for it. `outcome` is "ok" unless it threw. */
-  runSchedule(): Promise<{ outcome: string }>;
+  runSchedule(cron?: string): Promise<{ outcome: string }>;
   /** The files in the simulated R2 bucket, in the order of their keys. */
   files(prefix?: string): Promise<StoredFile[]>;
   /**
@@ -555,6 +555,7 @@ export type { BucketFault, CardToWrite, KeptRecords, RuleEvent, RuleStateAnswer,
 const DEPLOYED_PROOF_LOG_OBJECT = String(unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" }, { hideWarnings: true }).vars.PROOF_LOG_OBJECT_NAME);
 
 export interface StartOptions {
+  readonly threadsOrigin?: string;
   /** How long the mirror waits for the fake MOICA, in milliseconds. The deployed build waits minutes (src/target.ts). */
   readonly crlTimeoutMs?: number;
   /**
@@ -797,7 +798,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const server = createTestHarness({ root: run, workers: [{ configPath: "wrangler.jsonc", env: "test", prebuiltWorkerDir: dir }, ...(options.alongside ?? [])] });
   let url: URL;
   try {
-    buildWorker("test", dir, { moica: moica.origin, issuers: options.issuers ?? testIssuers(), crlTimeoutMs: options.crlTimeoutMs ?? 2000, crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS });
+    buildWorker("test", dir, { moica: moica.origin, threadsOrigin: options.threadsOrigin, issuers: options.issuers ?? testIssuers(), crlTimeoutMs: options.crlTimeoutMs ?? 2000, crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS });
     ({ url } = await server.listen());
   } catch (e) {
     await moica.close();
@@ -885,7 +886,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     url,
     moica,
     fetch,
-    runSchedule: async () => (await viaProxy()).scheduled({ cron: HOURLY, scheduledTime: new Date() }),
+    runSchedule: async (cron = HOURLY) => (await viaProxy()).scheduled({ cron, scheduledTime: new Date() }),
     async files(prefix = "") {
       const { DATA } = await bindings();
       const keys: string[] = [];

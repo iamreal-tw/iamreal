@@ -1,4 +1,5 @@
 import { now } from "#target";
+import { byBytes } from "iamreal-protocol/bytes.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { displayStopsOf, type OwnerReply } from "./display-stops.ts";
@@ -16,6 +17,13 @@ export function readOwnerReply(username: string, text: string, id: string, time:
   const at = Date.parse(time);
   if (parseDay(time.slice(0, 10)) === null || !Number.isFinite(at) || at > now().getTime()) return null;
   return { username: account, text, id, time: new Date(at).toISOString() };
+}
+
+/** Threads sends decimal IDs as strings, possibly larger than a JavaScript Number. */
+export function compareReplyIds(a: string, b: string): number {
+  const first = BigInt(a);
+  const second = BigInt(b);
+  return first < second ? -1 : first > second ? 1 : byBytes(a, b);
 }
 
 export async function ownerCard(env: Env, username: string, shortId: string): Promise<string | null> {

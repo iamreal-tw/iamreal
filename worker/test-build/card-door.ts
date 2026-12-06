@@ -44,6 +44,9 @@ export interface RuleStateAnswer {
 
 /** The settings of the environment a test may replace (`PUT /__test/settings`); wrangler.jsonc has the deployed ones. */
 export interface TestSettings {
+  readonly THREADS_OWNER_POST_IDS?: string;
+  readonly THREADS_OWNER_TOKEN?: string;
+  readonly THREADS_OWNER_HIDE_REPLIES?: string;
   readonly PROOF_LOG_KIND?: string;
   readonly PROOF_LOG_OBJECT_NAME?: string;
   /** The maintainer stopped taking card proofs (src/settings.ts): "true" stops it. wrangler.jsonc sets "false". */

@@ -58,3 +58,8 @@ export function now(): Date {
 export function accessCerts(url: string): Promise<Response> {
   return fetch(url, { headers: { Accept: "application/json" } });
 }
+
+// The Threads API endpoints used by the scheduled poll of the official posts.
+export const THREADS_REFRESH_URL = "https://graph.threads.com/refresh_access_token";
+export const threadsRepliesUrl = (postId: string): string => `https://graph.threads.com/${postId}/replies`;
+export const threadsManageReplyUrl = (replyId: string): string => `https://graph.threads.com/${replyId}/manage_reply`;

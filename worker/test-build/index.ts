@@ -213,6 +213,16 @@ export class CardProofsSwitch extends DeployedCardProofsSwitch {
 }
 
 export class DisplayStops extends DeployedDisplayStops {
+  #replyTimeOffset = 0;
+
+  protected override replyProgressTime(): number {
+    return super.replyProgressTime() + this.#replyTimeOffset;
+  }
+
+  testAdvanceReplyTime(offsetMs: number): void {
+    this.#replyTimeOffset = offsetMs;
+  }
+
   #failWrites: false | "before" | "after" = false;
 
   protected override get bucket(): R2Bucket {
@@ -1009,6 +1019,12 @@ export default {
     }
     if (route === "GET /__test/faces/for-studio") return json([Object.getPrototypeOf(ForStudio) === WorkerEntrypoint, ...Object.getOwnPropertyNames(ForStudio.prototype)]);
     if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
+    if (route === "PUT /__test/display-stops/reply-time-offset") {
+      const offset = Number(await request.text());
+      if (!Number.isSafeInteger(offset) || offset < 0) return new Response(null, { status: 400 });
+      await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>).testAdvanceReplyTime(offset);
+      return new Response(null, { status: 204 });
+    }
     if (route === "PUT /__test/display-stops/fail-writes") {
       const fault = await request.text();
       await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>).testFailWrites(fault === "before" || fault === "after" ? fault : false);
