@@ -584,7 +584,7 @@ try {
   await counted.send("Runtime.enable");
   await counted.send("Page.bringToFront");
   await desktop(counted);
-  const visitIdNow = (): Promise<string | null> => counted.eval<string | null>(`sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)})`);
+  const storedVisitId = `sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)})?.split(".")[0] ?? null`;
   /** Opens a page as a link on another site does: with that `Referer`, and waits for its counts' script to have made the visit ID. */
   const openFrom = async (url: string, referrer: string): Promise<void> => {
     const loaded = new Promise<void>((resolve) => {
@@ -601,7 +601,7 @@ try {
   // http: the local site is http, and a browser sends no Referer from https to http.
   const THREADS_LINK = "http://l.threads.com/?u=https%3A%2F%2Fiamreal.tw%2Fp%2Fsecret-in-query&e=AT0secret";
   await openFrom(`${ORIGIN}/p/${short}?utm_campaign=secret-in-query#also-secret`, THREADS_LINK);
-  const before = await counted.waitFor<string>(`sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)})`, "the page of the card to make a visit ID", 5_000);
+  const before = await counted.waitFor<string>(storedVisitId, "the page of the card to make a visit ID", 5_000);
   // 複製連結 on the page of hanging this card's proof, then back; then 更新島民證明 on the page of the card: the card proof page opens.
   await counted.goto(`${ORIGIN}/hang/${short}`);
   await counted.eval(`document.querySelector('[data-count="copy_proof_link"]').click()`);
@@ -629,9 +629,9 @@ try {
   ];
   for (const [path] of kinds) {
     await counted.goto(`${ORIGIN}${path}`);
-    await counted.waitFor<string>(`sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)})`, `${path} to make or read the visit ID`, 5_000);
+    await counted.waitFor<string>(storedVisitId, `${path} to make or read the visit ID`, 5_000);
   }
-  const after = await visitIdNow();
+  const after = await counted.eval<string | null>(storedVisitId);
   check(after !== null && after !== before, `a visitor's page after the card proof page has a new visit ID (${before} → ${after})`);
   // Without the script: the page of the card is the same, and nothing is counted of it.
   const noCount = await browser.newPage();
