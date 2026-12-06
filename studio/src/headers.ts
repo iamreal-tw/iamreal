@@ -5,9 +5,9 @@
  * Sent with every answer.
  *
  *   - X-Content-Type-Options: an answer is read as the type it says.
- *   - Content-Security-Policy: no script at all, inline or not; the studio's
- *     own style sheet and images only, nothing of another site; forms sent
- *     to this origin only; the page cannot be framed.
+ *   - Content-Security-Policy: same-origin style sheets, images and forms;
+ *     the page cannot be framed. The editor alone also allows same-origin
+ *     scripts and connections.
  *   - Cache-Control: no cache keeps anything of it. A page shows an email.
  *   - Referrer-Policy: same-origin. A link on a page (the privacy statement)
  *     tells the site it leads to nothing; the studio's own forms carry
@@ -27,11 +27,15 @@ export const GUIDELINES_HEADERS: Readonly<Record<string, string>> = {
 };
 
 export const STUDIO_HEADERS: Readonly<Record<string, string>> = { ...GUIDELINES_HEADERS, "X-Robots-Tag": "noindex" };
+export const EDITOR_HEADERS: Readonly<Record<string, string>> = {
+  ...STUDIO_HEADERS,
+  "Content-Security-Policy": `${STUDIO_HEADERS["Content-Security-Policy"]}; script-src 'self'; connect-src 'self'`,
+};
 
 /** The name of the session's cookie. `__Host-`: a browser takes it only with `Secure`, `Path=/` and no `Domain`, so it is this host's alone, never a sibling domain's to set or to read. */
 export const SESSION_COOKIE = "__Host-studio-session";
 
-/** `Set-Cookie` for a new session of `token`, kept for `seconds`: not readable by a script (there is none), sent over HTTPS only, and not with a request another site makes but a link followed to the studio. */
+/** `Set-Cookie` for a new session of `token`, kept for `seconds`: not readable by a script, sent over HTTPS only, and not with a request another site makes but a link followed to the studio. */
 export const sessionCookie = (token: string, seconds: number): string => `${SESSION_COOKIE}=${token}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
 
 /** `Set-Cookie` that takes the session's cookie away. */

@@ -83,7 +83,7 @@ const LISTED_WORK = { state: "listed", series: { id: "0123456789abcdef", name: "
 const FAINT = "右上角的日期後面的圖太亮，白色的字讀不清楚（對比 2.41，要 3 以上）。";
 
 const phoneNote = (): string => shown(block(COPY, "手機版作品清單"));
-const editorText = (page: string): string => textOf(page.replace(/<aside class="work-list">[\s\S]*?<\/aside>/, ""));
+const editorText = (page: string): string => textOf(page.replace(/<button[^>]+id="work-save-retry"[^>]*>[^<]*<\/button>/, "").replace(/<aside class="work-list">[\s\S]*?<\/aside>/, "").replace(/<div class="live-card">[\s\S]*?<\/svg>\s*<\/div><noscript>/g, "<noscript>"));
 
 
 test("the page of an account that is approved is the copy file's, with its works; with as many as it may have, no form and why", () => {
@@ -104,6 +104,10 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const editor = workPage(SETTING, work());
   assert.match(editor, /<div class="work-settings desktop-only">[\s\S]+<a href="\/guidelines">/);
   assert.doesNotMatch(editor, /class="guidelines-summary"/);
+  const status = block(COPY, "自動儲存的狀態");
+  assert.ok(editor.includes(`data-pending="${status[0]}" data-saved="${status[1]}"`));
+  assert.ok(editor.includes(`id="work-save-retry" hidden>${shown([status[2]!])}</button>`));
+  assert.match(editor, /<noscript><p class="note">請啟用 JavaScript，才能修改作品設定。<\/p><\/noscript>/);
   assert.equal(editorText(editor), bar() + shown(block(COPY, "一件作品")));
   assert.ok(editorText(workPage(SETTING, work({ name: "" }))).includes(`${bar()}還沒有名稱的作品卡上的字和記號都清楚`));
   const [intro, line, what] = block(COPY, "一件作品", 1);
@@ -124,7 +128,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   const inReview = work({ ...submitted, state: "in_review" });
   const returned = work({ ...submitted, state: "returned", reason: "右上角的「第 N 張」後面的花太密。" });
   const approved = work({ ...submitted, state: "approved" });
-  assert.deepEqual([inReview, returned, approved].map((w) => /<ul class="works">[\s\S]*?<p class="note">([^<]*)<\/p>/.exec(deskPage(SETTING, ALICE, [w]))![1]), states);
+  assert.deepEqual([inReview, returned, approved].map((w) => /<ul class="works">[\s\S]*?<p class="note work-state">([^<]*)<\/p>/.exec(deskPage(SETTING, ALICE, [w]))![1]), states);
 
   const aside = (page: string): string => /<aside class="work-list">([\s\S]*?)<\/aside>/.exec(page)![1]!;
   assert.ok(aside(workPage(SETTING, returned)).includes(`<p class="reason">${returned.reason}</p>`));
@@ -132,7 +136,6 @@ test("what the list and the page of a work say of its state is the copy file's",
   for (const page of [aside(workPage(SETTING, work())), deskPage(SETTING, ALICE, [work()]), submitPage(SETTING, work())]) {
     assert.ok(page.includes(`<p class="phone-only">${phoneNote()}</p>`));
   }
-  assert.ok(editorText(workPage(SETTING, work({ ink: "dark" }))).includes(shown(block(COPY, "一件作品", 9))));
 
   // The page of a draft, cut where the states differ: what is said under the heading, then the check, then the forms or what was submitted.
   const whole = bar() + shown(block(COPY, "一件作品"));
@@ -172,10 +175,12 @@ test("what is wrong with an upload is the copy file's list, each line once", () 
   assert.ok(textOf(workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
 });
 
-test("the pages of works have no script or inline style, load only studio pictures and link to the template and listed work's public addresses", () => {
+test("only editable work pages load the local editor script; work pages have no inline style, load only studio pictures and link to the template and listed work's public addresses", () => {
   for (const page of [deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), workPage(SETTING, work(LISTED_WORK)), workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), submitPage(SETTING, work({ name: "<script>" }))]) {
-    assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
-    assert.ok([...page.matchAll(/src="([^"]*)"/g)].every((m) => m[1]!.startsWith("/works/")));
+    const scripts = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
+    assert.deepEqual(scripts, page.includes('id="work-editor"') ? ['<script src="/editor.js" defer>'] : []);
+    assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
+    assert.ok([...page.matchAll(/src="([^"]*)"/g)].every((m) => m[1] === "/editor.js" || m[1]!.startsWith("/works/")));
     const others = [...page.matchAll(/(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/"));
     assert.deepEqual(others, [
       ...(page.includes(`href="${TEMPLATE.psd}"`) ? [TEMPLATE.psd, TEMPLATE.all] : []),

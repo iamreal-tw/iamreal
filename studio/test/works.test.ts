@@ -98,6 +98,39 @@ const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到
 const NOT_READ = "下列的字或記號不清楚";
 
 describe("a work", () => {
+  test("autosave returns the saved contrast, frames, and revision and rejects an older editor", async () => {
+    const alice = await designer();
+    const path = await add(alice, light);
+    const editorResponse = await get(path, alice);
+    const csp = editorResponse.headers.get("Content-Security-Policy") ?? "";
+    assert.match(csp, /; script-src 'self'; connect-src 'self'$/);
+    assert.doesNotMatch(csp, /unsafe-/);
+    await editorResponse.text();
+    const save = (revision: number, fields: Record<string, string>) =>
+      post(path, { revision: String(revision), ...fields }, alice, { ...SAME, Accept: "application/json" });
+    const first = await save(1, { name: "百合", ink: "light", shade: "none" });
+    assert.equal(first.status, 200);
+    assert.match(first.headers.get("Content-Type") ?? "", /^application\/json/);
+    const faint = await first.json() as { revision: number; contrast: string; frames: { short: string; long: string } };
+    assert.equal(faint.revision, 2);
+    assert.ok(faint.contrast.includes(NOT_READ));
+    assert.match(faint.frames.short, /<rect x="[^"]+" y="[^"]+" width="[^"]+" height="[^"]+"/);
+    assert.match(faint.frames.long, /<rect /);
+    const stale = await save(1, { name: "舊分頁", ink: "dark" });
+    assert.equal(stale.status, 409);
+    const next = await save(2, { name: "百合", ink: "dark", shade: "light", subject: "plants" });
+    assert.equal(next.status, 200);
+    const clear = await next.json() as typeof faint;
+    assert.equal(clear.revision, 3);
+    assert.ok(clear.contrast.includes(READ));
+    assert.deepEqual(clear.frames, { short: "", long: "" });
+    const editor = await (await get(path, alice)).text();
+    assert.match(editor, /value="百合"/);
+    assert.match(editor, /name="ink" value="dark" checked/);
+    assert.match(editor, /name="shade" value="light" checked/);
+    assert.doesNotMatch(editor, />儲存<|舊分頁/);
+  });
+
   test("uploaded by an approved account: its page says its words can be read and shows the two cards, each the one the back end draws", async () => {
     const alice = await designer();
     assert.match(await (await get("/", alice)).text(), /還沒上架的作品：0 件/);
@@ -316,7 +349,7 @@ describe("who can", () => {
   test("nobody but its designer reads or changes a work: not without a login, not after one, not another designer", async () => {
     const [alice, bob] = [await designer(), await designer("bob@example.com")];
     const path = await add(alice, dark);
-    const reads = [path, `${path}/short.png`, `${path}/long.png`, `${path}/thumbnail.png`];
+    const reads = [path, `${path}/short.png`, `${path}/long.png`, `${path}/copy.png`, `${path}/thumbnail.png`];
     const tries = async (token: string | null): Promise<Response[]> => [
       ...(await Promise.all(reads.map((p) => get(p, token)))),
       await post(path, { name: "x", ink: "dark" }, token),

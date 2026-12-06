@@ -2,15 +2,17 @@
 // the account is approved, the page of one work, and the page that submits
 // it. Their words are design/copy/studio.md's ("核准之後", "一件作品", "送審",
 // "作品的錯誤訊息"), line for line (test/copy.test.ts).
-import { CHECK_ACCOUNTS, CONTRAST_LEAST, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
+import { CHECK_ACCOUNTS, CONTRAST_LEAST, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
 import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST } from "../../worker/src/face-list.ts";
 import type { WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
+import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof } from "../../worker/src/studio-listing.ts";
 import type { Account } from "./account.ts";
 import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
+import { faceOf, previewFrames } from "./picture.ts";
 import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
@@ -35,6 +37,8 @@ export const WORK_PROBLEMS = {
   locked: "這件作品已經送審，不能再修改。",
   missing: "這件作品還不能送審，缺少的項目列在「送審」那一段。",
   changed: "請重新確認已儲存的作品內容，再送審。",
+  save_changed: "這件作品已變更，請重新整理頁面後再編輯。",
+  save_failed: "無法儲存變更，請稍後再試。",
   agree: "請先閱讀投稿的條款，再勾選「我讀過並同意投稿的條款」。",
   terms: "投稿的條款已經更新，請重新閱讀之後再勾選同意。",
   series: "你選的系列已經不存在，請重新選擇。",
@@ -85,7 +89,7 @@ function workList(setting: StudioSetting, works: readonly Work[], problem: WorkP
   const full = others.length >= WORKS_MOST;
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
-<p class="note">${stateOf(w)}</p>
+<p class="note work-state">${stateOf(w)}</p>
 ${w.state === "returned" ? html`<p class="reason">${w.reason ?? ""}</p>` : new Html("")}
 ${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
 </ul>`;
@@ -152,15 +156,21 @@ ${faint.map((c) => html`<li>${BLOCKS[c.block]}後面的圖${picture}，${c.block
 }
 
 /** The cards of the two accounts on a work, whose pictures are at `at`. */
-export function previews(work: Work, at: string, switchable = false): Html {
+export function previews(work: Work, at: string, switchable = false, live = false): Html {
   const [short, long] = CHECK_ACCOUNTS;
   // The address of a preview changes with the work, so that a browser never shows the one before.
   const shortLabel = "短的帳號";
   const longLabel = `${long.length} 個字元的帳號（Threads 帳號的長度上限）`;
-  const preview = (which: "short" | "long", account: string, label: string): Html => html`<figure class="preview-${which}">
-<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="1200" height="630"${new Html(switchable ? ' loading="lazy"' : "")}>
+  const preview = (which: "short" | "long", account: string, label: string): Html => {
+    const png = html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="1200" height="630"${new Html(switchable ? ' loading="lazy"' : "")}>`;
+    return html`<figure class="preview-${which}">
+${live ? html`<div class="live-card">
+${proofCard(checkWords(account), { face: faceOf(work), picturePath: `${at}/copy.png?v=${work.revision}`, heading: "h2", lazy: true })}
+<svg class="contrast-frames" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" aria-hidden="true">${previewFrames(work.contrasts, account)}</svg>
+</div><noscript>${png}</noscript>` : png}
 ${switchable ? new Html("") : html`<figcaption class="note">${label}</figcaption>`}
 </figure>`;
+  };
   return html`<div class="previews${switchable ? " preview-switch" : ""}">
 ${switchable ? html`<fieldset>
 <legend>預覽用的帳號</legend>
@@ -181,12 +191,13 @@ export const subjectBoxes = (ticked: readonly Subject[]): readonly Html[] =>
 const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（要改哪裡，見預覽上方的檢查結果）" };
 
 /** The part of a work's page that submits it, or that says what it lacks. */
-function submitPart(work: Work): Html {
+function submitPart(work: Work, revision = false): Html {
   const missing = missingOf(work);
   return html`<section>
 <h2>送審</h2>
 ${missing.length === 0 ? html`<p>送審的是已經儲存的內容。下一頁可以閱讀投稿的條款。</p>
 <form method="get" action="/works/${work.id}/submit">
+${revision ? html`<input type="hidden" name="revision" value="${work.revision}">` : ""}
 <button type="submit">前往送審</button>
 </form>` : html`<p>送審之前，還需要：</p>
 <ul>
@@ -200,7 +211,9 @@ const SHADE_LABELS = { none: "不加", light: "淡", standard: "標準", deep: "
 /** The forms that change a work: while its designer may. `typed` is what a form sent that is not taken, to show again. */
 function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped): Html {
   const ink = (value: Work["ink"], says: string): Html => html`<label class="check"><input type="radio" name="ink" value="${value}"${new Html(typed.ink === value ? " checked" : "")}> ${says}</label>`;
-  return html`<form method="post" action="/works/${work.id}">
+  return html`<form id="work-editor" method="post" action="/works/${work.id}" data-ink="${work.ink}" data-shade="${work.shade}">
+<input type="hidden" name="revision" value="${work.revision}">
+<fieldset class="editor-fields" disabled>
 <label for="name">名稱</label>
 <input id="name" name="name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="name-note">
 <p class="note" id="name-note">作品上架時顯示的名稱，最多 ${NAME_MOST} 個字。</p>
@@ -213,17 +226,19 @@ ${ink("dark", "墨色（接近黑色）")}
 <legend>漸層</legend>
 ${Object.entries(SHADE_LABELS).map(([value, label]) => html`<label class="check"><input type="radio" name="shade" value="${value}"${new Html(typed.shade === value ? " checked" : "")}> ${label}</label>`)}
 <p class="note">畫卡片時，漸層加在圖和字的中間，不會改動你的圖檔。墨色的字後面沒有漸層。</p>
-${typed.ink === "dark" ? html`<p class="note">改用白色的字並儲存後，就能選擇漸層。</p>` : new Html("")}
 </fieldset>
 <fieldset>
 <legend>分類</legend>
 <p class="note">這張圖畫的是什麼？可複選。</p>
 ${subjectBoxes(typed.subjects)}
 </fieldset>
-${seriesFields(series, seriesTyped)}
-<button type="submit">儲存</button>
-<p class="note">儲存之後，預覽和檢查的結果會跟著更新。</p>
+<div id="work-series">${seriesFields(series, seriesTyped)}</div>
+</fieldset>
+<p class="note autosave-note">變更會自動儲存。</p>
+<noscript><p class="note">請啟用 JavaScript，才能修改作品設定。</p></noscript>
+<p id="work-save-status" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}" data-pending="正在儲存變更。" data-saved="變更已儲存。"></p>
 </form>
+<button type="button" class="quiet" id="work-save-retry" hidden>再試一次</button>
 <section>
 <h2>換圖</h2>
 <p>換一張圖之後，名稱、字的顏色、漸層、分類和系列都不變。</p>
@@ -232,7 +247,23 @@ ${pictureField("replacement-picture")}
 <button type="submit" class="quiet">換圖</button>
 </form>
 </section>
-${submitPart(work)}`;
+<div id="work-submit">${submitPart(work, true)}</div>`;
+}
+
+/** An autosave's data and fragments describe the same committed revision. */
+export function savedSettings(work: Work, series: readonly Series[]) {
+  return {
+    revision: work.revision,
+    name: nameOf(work),
+    state: stateOf(work),
+    contrast: checked(work).text,
+    frames: {
+      short: previewFrames(work.contrasts, CHECK_ACCOUNTS[0]).map((frame) => frame.text).join(""),
+      long: previewFrames(work.contrasts, CHECK_ACCOUNTS[1]).map((frame) => frame.text).join(""),
+    },
+    submit: submitPart(work, true).text,
+    series: seriesFields(series, { series: work.series?.id ?? "none", name: "" }).text,
+  };
 }
 
 /** What a work was submitted with, once it cannot be changed. */
@@ -267,7 +298,7 @@ function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProo
   }
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
   if (work.state === "approved") return html`<p>這件作品已通過審核，等待上架。</p>`;
-  if (work.state === "returned") return html`<p>修改並儲存之後，可以再次送審。</p>`;
+  if (work.state === "returned") return html`<p>修改之後，可以再次送審。</p>`;
   return new Html("");
 }
 
@@ -284,6 +315,7 @@ export function workPage(
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
   }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; seriesTyped?: SeriesTyped } = {},
 ): string {
+  const editable = mayChange(work);
   return page(
     setting,
     nameOf(work),
@@ -292,11 +324,11 @@ export function workPage(
 <div class="work-preview desktop-only">
 ${problemOf(setting, problem)}
 ${statePart(setting, work, proofs)}
-${checked(work)}
-${previews(work, `/works/${work.id}`, true)}
+<div id="work-contrast">${checked(work)}</div>
+${previews(work, `/works/${work.id}`, true, editable)}
 </div>
 <div class="work-settings desktop-only">
-${mayChange(work) ? html`${changePart(work, typed, series, seriesTyped)}<p>${GUIDELINES_LINK}</p>` : submittedPart(work)}
+${editable ? html`${changePart(work, typed, series, seriesTyped)}<p>${GUIDELINES_LINK}</p>` : submittedPart(work)}
 ${mayDelete(work) ? html`<section>
 <h2>刪除</h2>
 <p>刪除之後無法恢復。</p>
@@ -308,7 +340,7 @@ ${mayDelete(work) ? html`<section>
 ` : new Html("")}<p><a href="/">回到設計師後台</a></p>
 </div>
 </div>`,
-    { mainClass: "studio-workspace" },
+    { mainClass: "studio-workspace", editor: editable },
   );
 }
 
