@@ -147,7 +147,9 @@ try {
     await loads(page, () => page.clickButton("登入"));
     must((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "設計師後台", `${which}: with the mail's code, the workspace opens`, `${await here()}: ${await page.text("body")}`);
     const main = await page.text("main");
-    check(main.includes("上傳卡面") && main.includes(who.email) && main.includes(who.threads), `${which}: it shows the account as it was signed up`, main);
+    check(main.includes(who.email) && main.includes(who.threads), `${which}: it shows the account as it was signed up`, main);
+    const workspace = which === "desktop" ? "上傳卡面" : "請用電腦上傳和編輯";
+    check(main.includes(workspace), `${which}: the workspace shows the controls for this screen width`, main);
     check((await sideways()) === 0, `${which}: the account's page does not scroll sideways`, String(await sideways()));
     await shot(`studio-registered-${which}.png`);
 
@@ -210,7 +212,7 @@ try {
   await loads(page, () => page.clickButton("寄送驗證碼"));
   await page.type("#code", /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]?.text ?? "")?.[1] ?? "");
   await loads(page, () => page.clickButton("登入"));
-  must((await page.text("h1")) === "設計師後台", "after the approval the designer's page waits no more", await page.text("body"));
+  must((await page.text("h1")) === "設計師後台", "the designer can upload without a registration review", await page.text("body"));
   await shot("studio-approved-desktop.png");
   await width(PHONE);
   await page.goto(`${ORIGIN}/`);
