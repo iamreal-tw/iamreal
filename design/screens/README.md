@@ -96,6 +96,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `check-desktop.png`、`check-phone.png` | `/check`（如何檢查島民證明） | 實作版 |
 | `faq-desktop.png`、`faq-phone.png` | `/faq`（「最多人問的」六題展開，其他題收著；最後是「取得我的島民證明」） | 實作版 |
 | `faq-question-desktop.png`、`faq-question-phone.png` | `/faq#threads-knows`（連到某一題：那一題展開） | 實作版 |
+| `faq-shutdown-desktop.png`、`faq-shutdown-phone.png` | `/faq#shutdown`（展開「這個服務倒了怎麼辦？」） | 實作版 |
 | `maintainer-page-desktop.png` | 維護者在自己電腦上看數字的那一頁（`worker/scripts/maintainer-page.ts`），用固定的假資料（`worker/test/maintainer-page-browser.ts` 產生）；只有維護者看，不是網站的頁面 | 實作版 |
 | `busy-desktop.png`、`busy-phone.png` | 要讀證明紀錄的頁面，證明紀錄撐不住時（`503`，「現在人太多」；這裡是 `/p/7K2Q9FM4XD`） | 實作版 |
 | `privacy-desktop.png`、`privacy-phone.png` | `/privacy`（隱私權說明） | 實作版 |

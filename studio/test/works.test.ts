@@ -24,7 +24,7 @@ const COOKIE = "__Host-studio-session";
 /** 2026-12-01 03:04:05 UTC. */
 const START = new Date(Date.UTC(2026, 11, 1, 3, 4, 5));
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
-const FACE: PictureFace = { name: "work", ink: "light", shade: "standard", sha256: "", listed: { name: "", credit: "", creditUrl: "" } };
+const FACE: PictureFace = { name: "work", ink: "light", shade: "standard", sha256: "", listed: { name: "", credit: "", designer: null } };
 
 let studio: TestStudio;
 let key: Awaited<ReturnType<typeof signingKey>>;
@@ -98,6 +98,39 @@ const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到
 const NOT_READ = "下列的字或記號不清楚";
 
 describe("a work", () => {
+  test("autosave returns the saved contrast, frames, and revision and rejects an older editor", async () => {
+    const alice = await designer();
+    const path = await add(alice, light);
+    const editorResponse = await get(path, alice);
+    const csp = editorResponse.headers.get("Content-Security-Policy") ?? "";
+    assert.match(csp, /; script-src 'self'; connect-src 'self'$/);
+    assert.doesNotMatch(csp, /unsafe-/);
+    await editorResponse.text();
+    const save = (revision: number, fields: Record<string, string>) =>
+      post(path, { revision: String(revision), ...fields }, alice, { ...SAME, Accept: "application/json" });
+    const first = await save(1, { name: "百合", ink: "light", shade: "none" });
+    assert.equal(first.status, 200);
+    assert.match(first.headers.get("Content-Type") ?? "", /^application\/json/);
+    const faint = await first.json() as { revision: number; contrast: string; frames: { short: string; long: string } };
+    assert.equal(faint.revision, 2);
+    assert.ok(faint.contrast.includes(NOT_READ));
+    assert.match(faint.frames.short, /<rect x="[^"]+" y="[^"]+" width="[^"]+" height="[^"]+"/);
+    assert.match(faint.frames.long, /<rect /);
+    const stale = await save(1, { name: "舊分頁", ink: "dark" });
+    assert.equal(stale.status, 409);
+    const next = await save(2, { name: "百合", ink: "dark", shade: "light", subject: "plants" });
+    assert.equal(next.status, 200);
+    const clear = await next.json() as typeof faint;
+    assert.equal(clear.revision, 3);
+    assert.ok(clear.contrast.includes(READ));
+    assert.deepEqual(clear.frames, { short: "", long: "" });
+    const editor = await (await get(path, alice)).text();
+    assert.match(editor, /value="百合"/);
+    assert.match(editor, /name="ink" value="dark" checked/);
+    assert.match(editor, /name="shade" value="light" checked/);
+    assert.doesNotMatch(editor, />儲存<|舊分頁/);
+  });
+
   test("uploaded by an approved account: its page says its words can be read and shows the two cards, each the one the back end draws", async () => {
     const alice = await designer();
     assert.match(await (await get("/", alice)).text(), /還沒上架的作品：0 件/);
@@ -316,7 +349,7 @@ describe("who can", () => {
   test("nobody but its designer reads or changes a work: not without a login, not after one, not another designer", async () => {
     const [alice, bob] = [await designer(), await designer("bob@example.com")];
     const path = await add(alice, dark);
-    const reads = [path, `${path}/short.png`, `${path}/long.png`, `${path}/thumbnail.png`];
+    const reads = [path, `${path}/short.png`, `${path}/long.png`, `${path}/copy.png`, `${path}/thumbnail.png`];
     const tries = async (token: string | null): Promise<Response[]> => [
       ...(await Promise.all(reads.map((p) => get(p, token)))),
       await post(path, { name: "x", ink: "dark" }, token),
@@ -531,6 +564,41 @@ test("only the designer can withdraw the current submission, and only while it i
 });
 
 describe("submitting a work", () => {
+  test("a return can cite guidelines and show their links with the written reason", async () => {
+    const alice = await designer();
+    const { path, at } = await submitted(alice);
+    const reviewPage = await (await review(at)).text();
+    assert.match(reviewPage, /name="rule" value="text-contrast"/);
+    assert.equal((await review(`${at}/return`, { revision: "3", reason: " " })).status, 400);
+    assert.equal((await review(`${at}/return`, { revision: "3", rule: "retired-rule" })).status, 400);
+    assert.deepEqual(await studio.mails(), []);
+
+    const reason = "帳號後面的花太密。\n請留出空間。";
+    const returned = await review(`${at}/return`, [["revision", "3"], ["rule", "mark-visibility"], ["rule", "text-contrast"], ["reason", reason]]);
+    assert.equal(returned.status, 303);
+    const links = [
+      '<a href="/guidelines#text-contrast">',
+      '<a href="/guidelines#mark-visibility">',
+    ];
+    for (const url of ["/", path]) {
+      const page = await (await get(url, alice)).text();
+      assert.ok(links.every((link) => page.includes(link) && page.indexOf(link) < page.indexOf(reason)));
+    }
+    const guidelines = await get("/guidelines", null);
+    assert.equal(guidelines.status, 200);
+    assert.match(await guidelines.text(), /id="text-contrast"/);
+    const [mail, ...more] = await studio.mails();
+    assert.equal(more.length, 0);
+    assert.equal(mail?.subject, "你送審的一件作品被退回");
+    assert.doesNotMatch(mail?.text ?? "", /guidelines#|字讀得清楚|花太密/);
+
+    assert.equal((await send(path, AGREED, alice)).status, 303);
+    assert.equal((await review(`${at}/return`, { revision: "5", rule: "canvas" })).status, 303);
+    const again = await (await get(path, alice)).text();
+    assert.match(again, /<a href="\/guidelines#canvas">/);
+    assert.doesNotMatch(again, /guidelines#text-contrast|花太密/);
+  });
+
   test("submitted, returned with why and a mail, changed, submitted again and approved: what the designer and the maintainer see at each step", async () => {
     const alice = await designer();
     await studio.mails();
@@ -792,7 +860,7 @@ describe("a maintainer", () => {
     for (const reason of ["", " \r\n ", "字".repeat(REASON_MOST + 1), "字".repeat(5 * REASON_MOST), "a\u0000b"]) {
       const res = await review(`${at}/return`, { revision: "3", reason });
       assert.equal(res.status, 400);
-      assert.ok((await res.text()).includes("請填寫退回的理由，最多 1000 個字。"));
+      assert.ok((await res.text()).includes("請勾選至少一條規範，或填寫補充說明。補充說明最多 1000 個字。"));
     }
     assert.deepEqual([(await stored()).state, await studio.mails()], ["in_review", []]);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: "😀".repeat(REASON_MOST) })).status, 303, "the longest there is fits the form");

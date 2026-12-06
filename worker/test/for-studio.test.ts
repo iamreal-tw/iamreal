@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { FACES_CACHE, FACES_KEY, FACES_TYPE, facesOfLines, generatedCode, isFaceCode, isSeriesCode, seriesOfLines } from "../src/face-list.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
+import { block } from "./copy.ts";
 import { darkPicture, lightPicture, smallPicture, textChunk } from "./face-pictures.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -36,7 +37,7 @@ test("the entrypoint confirms Threads, changes attribution, lists a face, report
   assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "reportReviewCounts", "proofsUsingFace"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
-  assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "Faces", "ForStudio", "ProofLog", "Starts"]);
+  assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "DisplayStops", "Faces", "ForStudio", "ProofLog", "Starts"]);
 });
 
 test("account confirmation returns exactly a boolean for missing, current and withdrawn proofs", async () => {
@@ -154,7 +155,9 @@ test("the faces API, card page API and proof page show the designer’s Threads 
   assert.deepEqual(page.cards[0]?.face, { code: listed.code, name: "黑熊", credit: "@alice", credit_url: "https://www.threads.com/@alice" });
   const rendered = await worker.fetch(`/p/${short}`);
   assert.equal(rendered.status, 200);
-  assert.match(await rendered.text(), /href="https:\/\/www\.threads\.com\/@alice"[^>]*>@alice<\/a>/);
+  const [line] = block("proof-page.md", "1. ", 3);
+  const credit = line!.split("　")[1]!;
+  assert.ok((await rendered.text()).includes(credit.replace(/：.*/, `：<a href="/designers/${ALICE}">@alice</a>`)));
 });
 
 test("the studio changes public attribution by appending a designer record, and retries are safe", async () => {

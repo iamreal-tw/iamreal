@@ -35,10 +35,12 @@ import type { AskedByStudio, FaceProof } from "../../worker/src/studio-listing.t
 import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import type { Account, Signup } from "./account.ts";
+import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { lilyExample } from "./guidelines-picture.ts";
-import { GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
 import { changeThreadsPage, codePage, completeThreadsPage, loginPage, signupPage, tooManyRequestsPage } from "./pages.ts";
@@ -48,12 +50,12 @@ import { reportReviewCounts } from "./review-counts.ts";
 import { isReviewPath, review } from "./review/index.ts";
 import { measure, measureKept, previewOf, takePicture } from "./picture.ts";
 import { type RouteKey, routeOf } from "./routes.ts";
-import { type CodeLimits, type StudioSetting, codeLimitsOf, isStudioSetting } from "./setting.ts";
+import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
 import { FIRST_WORDS, type PictureKind, type SeriesChoice, type Work, type WorkFields, isSubject, mayChange, missingOf } from "./work.ts";
-import { type SeriesTyped, type WorkProblem, deskPage, submitPage, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, savedSettings, submitPage, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -67,9 +69,10 @@ interface Asked {
   readonly work: string;
 }
 
-const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...headers, ...STUDIO_HEADERS } });
+const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...STUDIO_HEADERS, ...headers } });
 const text = (status: number, body: string): Response => answer(status, { "Content-Type": "text/plain; charset=utf-8" }, body);
 const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
+const json = (status: number, body: object): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(body));
 const seeOther = (location: string, more: Record<string, string> = {}): Response => answer(303, { Location: location, ...more }, null);
 const tooMany = (setting: StudioSetting): Response => answer(429, { "Content-Type": "text/html; charset=utf-8", "Retry-After": String(RETRY_AFTER_SECONDS) }, tooManyRequestsPage(setting));
 
@@ -120,11 +123,13 @@ const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promi
   });
 
 /** Reads usage after the work's ownership has been checked. A failed read leaves the work page available. */
-async function listedProofs(env: Env, code: string): Promise<readonly FaceProof[] | null> {
+async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string | null; proofs: readonly FaceProof[] | null }> {
   try {
-    return await (env.BACK_END as unknown as AskedByStudio).proofsUsingFace(code);
+    const result = await (env.BACK_END as unknown as AskedByStudio).proofsUsingFace(code, true);
+    if (result !== null && "listedAt" in result) return result;
+    return { proofs: result };
   } catch {
-    return null;
+    return { proofs: null };
   }
 }
 
@@ -146,19 +151,23 @@ async function showWork(
 ): Promise<Response> {
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
-  const [works, series, proofs] = await Promise.all([
+  const [works, series, usage] = await Promise.all([
     accounts.works(token, time),
     mayChange(work) ? accounts.series(token, time) : [],
     work.listed === null ? undefined : listedProofs(asked.env, work.listed.code),
   ]);
-  return page(status, workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs }));
+  const listedAt = usage?.listedAt;
+  const listedNow = listedAt === undefined ? null : listedAt !== null;
+  const takedownSent = listedNow === true && work.takedownFor === listedAt;
+  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, listedNow, takedownSent });
+  return mayChange(work) ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body) : page(status, body);
 }
 
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */
 const notChanged = (asked: Asked, token: string, now: Work | null): Response | Promise<Response> =>
   now === null ? text(404, "not found\n") : showWork(asked, token, now, { problem: "locked" });
 
-const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, missing: 409, changed: 409, studio_full: 503, uploads: 429, busy: 503 };
+const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, missing: 409, changed: 409, save_changed: 409, takedown_unavailable: 503, takedown_unlisted: 409, studio_full: 503, uploads: 429, busy: 503 };
 const statusOf = (problem: WorkProblem): number => WORK_STATUS[problem] ?? 400;
 
 const workAddress = (id: string): string => `/works/${id}`;
@@ -205,6 +214,53 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { token, account } = designer;
     return page(200, account.threads === null ? completeThreadsPage(setting) : deskPage(setting, account, await accountsOf(env).works(token, now().getTime())));
   },
+  "GET /account": forDesigner(async ({ setting }, { account }) => page(200, accountSettingsPage(setting, account))),
+  "GET /account/email": forDesigner(async ({ setting }) => page(200, emailChangePage(setting))),
+  "POST /account/email": forDesigner(async ({ request, env, setting, limits, ctx }, { token }) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    const typed = form.get("email") ?? "";
+    const email = emailOf(typed);
+    if (email === null) return page(400, emailChangePage(setting, typed, "email"));
+    const accounts = accountsOf(env);
+    const result = await accounts.askEmailChange(token, email, networkOfRequest(request), now().getTime(), limits);
+    if (result === "gone") return seeOther("/login");
+    if (result === "limited") return page(429, emailChangePage(setting, typed, result));
+    // An unavailable address gets the same answer. Email delivery must not
+    // change either the status or timing that the requester can observe.
+    if (typeof result !== "string") {
+      ctx.waitUntil((async () => {
+        if (!(await sendMail(env, setting, email, { kind: "email_change_code", code: result.code }))) {
+          await accounts.dropEmailChange(token, email, result.code, now().getTime());
+        }
+      })());
+    }
+    return page(200, emailChangeCodePage(setting, email));
+  }),
+  "POST /account/email/code": forDesigner(async ({ request, env, setting }, { token, account }) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    const email = emailOf(form.get("email"));
+    if (email === null) return text(400, "bad request\n");
+    const code = (form.get("code") ?? "").trim();
+    if (!/^[0-9]{6}$/.test(code)) return page(400, emailChangeCodePage(setting, email, "code"));
+    const changed = await accountsOf(env).changeEmail(token, email, code, now().getTime());
+    if (changed === "gone") return seeOther("/login");
+    if (changed === "code") return page(400, emailChangeCodePage(setting, email, changed));
+    if (changed === "email_taken") return page(409, emailChangePage(setting, email, changed));
+    if (!(await sendMail(env, setting, changed.previousEmail, { kind: "email_changed" }))) {
+      return page(200, accountSettingsPage(setting, { ...account, email }, "notice_failed"));
+    }
+    return seeOther("/account");
+  }),
+  "GET /account/delete": forDesigner(async ({ setting }) => page(200, deleteAccountPage(setting))),
+  "POST /account/delete": forDesigner(async ({ request, setting, env, ctx }, { token }) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    if (form.get("confirm") !== "yes") return page(400, deleteAccountPage(setting, "confirm"));
+    if (await accountsOf(env).deleteAccount(token, now().getTime())) reportReviewCounts(env, ctx);
+    return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
+  }),
   "GET /signup": async ({ setting }) => page(200, signupPage(setting)),
   "POST /signup": async (asked) => {
     const { request, setting } = asked;
@@ -302,22 +358,28 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     });
   }),
   "GET /works/:work": ofWork(async (asked, { token }, work) => showWork(asked, token, work)),
-  "POST /works/:work": ofOpenWork(async (asked, { token }, work) => {
+  "POST /works/:work": ofWork(async (asked, { token }, work) => {
     const { request, env } = asked;
     const accounts = accountsOf(env);
+    const autosave = request.headers.get("Accept") === "application/json";
+    const saveProblem = (problem: WorkProblem): Response => json(statusOf(problem), { message: WORK_PROBLEMS[problem] });
+    if (!mayChange(work)) return autosave ? saveProblem("locked") : notChanged(asked, token, work);
     const form = await formOf(request);
     const ink = form?.get("ink");
     if (form === null || (ink !== "light" && ink !== "dark")) return text(400, "bad request\n");
+    if (autosave && form.get("revision") !== String(work.revision)) return saveProblem("save_changed");
     const name = (form.get("name") ?? "").trim();
     const shade = form.get("shade");
     if (shade !== null && shade !== "yes" && !isShade(shade)) return text(400, "bad request\n");
-    // Disabled controls send no level. An older page may still send "yes".
-    const selected = ink === "dark" ? null : shade === "yes" ? "standard" : shade;
+    // Autosave sends the remembered level even if it was chosen just before
+    // switching to dark ink. Older form posts omit or ignore it with dark ink.
+    const selected = ink === "dark" && !autosave ? null : shade === "yes" ? "standard" : shade;
     const subjects = [...new Set(form.getAll("subject").filter(isSubject))];
     const chosen = form.get("series");
     const series = { series: chosen ?? work.series?.id ?? "none", name: (form.get("series_name") ?? "").trim() };
     const typed = { name, ink, shade: selected ?? work.shade, subjects } satisfies WorkFields;
-    const refused = (problem: WorkProblem): Promise<Response> => showWork(asked, token, work, { problem, typed, seriesTyped: series });
+    const refused = (problem: WorkProblem): Response | Promise<Response> =>
+      autosave ? saveProblem(problem) : showWork(asked, token, work, { problem, typed, seriesTyped: series });
     if (name !== "" && !isWords(name, WORK_NAME_MOST)) return refused("name");
     let choice: SeriesChoice | undefined;
     if (chosen === "new") {
@@ -332,15 +394,20 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     for (; of !== null && mayChange(of); of = await accounts.work(token, work.id, now().getTime())) {
       const fields: WorkFields = { name, ink, shade: selected ?? of.shade, subjects };
       let contrasts = of.contrasts;
-      if (of.ink !== fields.ink || of.shade !== fields.shade) {
+      if (of.ink !== fields.ink || (fields.ink === "light" && of.shade !== fields.shade)) {
         const whole = await accounts.picture(token, work.id, "whole", now().getTime());
-        if (whole === null) continue;
-        if (whole.work.revision !== of.revision) continue;
+        if (whole?.work.revision !== of.revision) {
+          if (autosave) return saveProblem("save_changed");
+          continue;
+        }
         contrasts = await measureKept(whole.bytes, fields);
       }
       const saved = await accounts.changeWork(token, of, fields, contrasts, null, now().getTime(), choice);
-      if (saved === "saved") return seeOther(workAddress(work.id));
+      if (typeof saved !== "string") {
+        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()))) : seeOther(workAddress(work.id));
+      }
       if (saved === "series") return refused("series");
+      if (autosave) return saveProblem("save_changed");
     }
     return notChanged(asked, token, of);
   }),
@@ -355,7 +422,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       let of: Work | null = work;
       for (; of !== null && mayChange(of); of = await accounts.work(designer.token, work.id, now().getTime())) {
         const contrasts = of === work ? taken.contrasts : measure(taken.pixels, of);
-        if ((await accounts.changeWork(designer.token, of, of, contrasts, taken.pictures, now().getTime())) === "saved") return seeOther(workAddress(work.id));
+        if (typeof (await accounts.changeWork(designer.token, of, of, contrasts, taken.pictures, now().getTime())) !== "string") return seeOther(workAddress(work.id));
       }
       return notChanged(asked, designer.token, of);
     });
@@ -370,9 +437,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const is = await accountsOf(env).work(token, work.id, now().getTime());
     return is === null ? seeOther("/") : showWork(asked, token, is, { problem: "kept" });
   }),
-  "GET /works/:work/submit": ofWork(async ({ setting }, _designer, work) => {
+  "GET /works/:work/submit": ofWork(async (asked, { token }, work) => {
+    const revision = new URL(asked.request.url).searchParams.get("revision");
+    if (revision !== null && revision !== String(work.revision)) return showWork(asked, token, work, { problem: "changed" });
     if (!mayChange(work) || missingOf(work).length > 0) return seeOther(workAddress(work.id));
-    return page(200, submitPage(setting, work));
+    return page(200, submitPage(asked.setting, work));
   }),
   "POST /works/:work/submit": ofOpenWork(async (asked, { token }, work) => {
     const { request, env, setting } = asked;
@@ -392,6 +461,17 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const is = await accounts.work(token, work.id, now().getTime());
     return is !== null && (came === "missing" || came === "changed") ? showWork(asked, token, is, { problem: came }) : notChanged(asked, token, is);
   }),
+  "POST /works/:work/takedown": ofWork(async (asked, { token }, work) => {
+    if (work.listed === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
+    const { env, setting } = asked;
+    const { listedAt } = await listedProofs(env, work.listed.code);
+    if (listedAt === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
+    if (listedAt === undefined || !isReviewSetting(env.REVIEW)) return showWork(asked, token, work, { problem: "takedown_unavailable" });
+    const result = await accountsOf(env).requestTakedown(token, work.id, listedAt, setting, env.REVIEW.notify_to, now().getTime());
+    if (result === "gone") return text(404, "not found\n");
+    if (result === "unavailable") return showWork(asked, token, work, { problem: "takedown_unavailable" });
+    return seeOther(workAddress(work.id));
+  }),
   "POST /works/:work/withdraw": ofWork(async (asked, { token }, work) => {
     const { request, env } = asked;
     const form = await formOf(request);
@@ -403,6 +483,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   }),
   "GET /works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
+  "GET /works/:work/copy.png": pictureOf("copy"),
   "GET /works/:work/thumbnail.png": pictureOf("thumbnail"),
   "GET /guidelines": async ({ setting }) => {
     const indexable = setting.host === "studio.iamreal.tw";
@@ -418,6 +499,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /guidelines/low-contrast.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LOW_CONTRAST),
   "GET /guidelines/assurance.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, ASSURANCE),
   "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS),
+  "GET /editor.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, EDITOR_SCRIPT),
 };
 
 /**

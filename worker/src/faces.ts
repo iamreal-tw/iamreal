@@ -42,7 +42,7 @@ import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, readShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -175,6 +175,20 @@ export class Faces extends DurableObject<Env> {
     return { faces, categories, row, defaultFace: set[0]?.face ?? null, series };
   }
 
+  /** Public works and current attribution, read together from the list. */
+  designerWorks(designer: string): DesignerWorks | null {
+    const sql = this.#sql;
+    const threads = sql.exec<{ threads: string }>("SELECT threads FROM designers WHERE designer = ?", designer).toArray()[0]?.threads ?? null;
+    if (designer !== OFFICIAL && threads === null) return null;
+    const faces = sql.exec<FaceRow>(
+      "SELECT * FROM faces WHERE unlisted_at IS NULL AND designer = ? ORDER BY code",
+      designer,
+    ).toArray().map(faceOfRow);
+    if (faces.length === 0) return null;
+    const series = sql.exec<SeriesRow>("SELECT code, designer, name FROM series WHERE designer = ? ORDER BY name, code", designer).toArray().map(seriesOfRow);
+    return { threads, faces, series };
+  }
+
   /**
    * The face a card is drawn with: the one it chose (`chosen`, a code, or
    * null for none) if that is listed now, or else the default one if that
@@ -201,9 +215,9 @@ export class Faces extends DurableObject<Env> {
   }
 
   /** Only a designer's currently listed face has a usage list in the studio. */
-  isListedDesignerFace(code: string): boolean {
+  listedDesignerFaceAt(code: string): string | null {
     const face = this.#face(code);
-    return face !== null && face.unlistedAt === null && face.designer !== null && face.designer !== OFFICIAL;
+    return face !== null && face.unlistedAt === null && face.designer !== null && face.designer !== OFFICIAL ? face.listedAt : null;
   }
 
   /** A code no face of the list has, for a face that is listed with none (face-list.ts, `generatedCode`). */

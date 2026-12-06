@@ -56,6 +56,9 @@ export type FaceProof = {
   readonly shortId: string;
 };
 
+/** A listed work's status and its current public uses, if those could be read. */
+export type FaceUsage = { readonly listedAt: string | null; readonly proofs: readonly FaceProof[] | null };
+
 /** Only the result of the attribution change crosses back to the studio. */
 export type DesignerThreadsChange = "saved" | "no_proof" | "not_written";
 
@@ -65,6 +68,6 @@ export interface AskedByStudio {
   changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange>;
   list(work: StudioWork): Promise<StudioListing>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
-  /** The current public list, or null while it cannot be read. */
-  proofsUsingFace(code: string): Promise<readonly FaceProof[] | null>;
+  /** The current public list. The status option keeps the older Worker reply readable during rollout. */
+  proofsUsingFace(code: string, withStatus?: true): Promise<FaceUsage | readonly FaceProof[] | null>;
 }

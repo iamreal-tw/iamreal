@@ -48,20 +48,22 @@ export const site = await startWorkerSite({ proofFiles: dist, issuers });
 export const { worker } = site;
 /**
  * The list of faces the screens of faces show (docs/api/card-proof.md,
- * faces): two categories, four faces, a row of three; no default face, so a
+ * faces): three categories, five faces, a row of four; no default face, so a
  * card that chose none is the one the Worker draws itself.
  */
 const FACES = [
   { designer: "official", code: "glass-white", name: "海棠花玻璃・白", credit: "島民證明提供", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
   { designer: "ds-7k2q9fm4", code: "glass-night", name: "海棠花玻璃・夜晚", credit: "測試設計師", creditUrl: "", ink: "light", shade: true, categories: ["glass"], light: false },
   { designer: "ds-7k2q9fm4", code: "glass-day", name: "海棠花玻璃・白日", credit: "測試設計師", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
+  { designer: "official", code: "glass-red", name: "海棠花玻璃・紅", credit: "島民證明提供", creditUrl: "", ink: "dark", shade: false, categories: ["glass", "politics"], light: true },
   { designer: "official", code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, categories: ["animals"], light: false },
 ] as const;
 export const CATEGORIES = [
   ["glass", "海棠花玻璃"],
   ["animals", "台灣的動物"],
+  ["politics", "政治"],
 ] as const;
-export const ROW = ["black-bear", "glass-white", "glass-day"];
+export const ROW = ["black-bear", "glass-white", "glass-day", "glass-red"];
 {
   for (const [i, [code, name]] of CATEGORIES.entries()) if ((await worker.faces.setCategory(code, name, i + 1, [])) !== "done") throw new Error(`category ${code}`);
   const [dark, light] = [await darkPicture(), await lightPicture()];

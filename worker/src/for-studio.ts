@@ -8,12 +8,13 @@
 // - It checks public declarations, reads public uses of a listed designer
 //   face, appends designer and face listings, and accepts work review totals.
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { displayStopsOf } from "./display-stops.ts";
 import { keepReviewCounts } from "./admin/review-counts.ts";
 import { isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
-import type { AskedByStudio, DesignerThreadsChange, FaceProof, ReviewCounts, StudioListing, StudioWork } from "./studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, FaceProof, FaceUsage, ReviewCounts, StudioListing, StudioWork } from "./studio-listing.ts";
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   /** Whether a valid record currently declares this Threads account. */
@@ -37,8 +38,16 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     return keepReviewCounts(this.env.CONNECTION_LOG, counts);
   }
 
-  async proofsUsingFace(code: string): Promise<readonly FaceProof[] | null> {
-    if (!isFaceCode(code) || !(await facesOf(this.env).isListedDesignerFace(code))) return [];
-    return proofLogOf(this.env).proofsUsingFace(code);
+  async proofsUsingFace(code: string, withStatus?: true): Promise<FaceUsage | readonly FaceProof[] | null> {
+    const listedAt = isFaceCode(code) ? await facesOf(this.env).listedDesignerFaceAt(code) : null;
+    const proofs = listedAt === null ? [] : await this.#publicUses(code);
+    return withStatus ? { listedAt, proofs } : proofs;
+  }
+
+  async #publicUses(code: string): Promise<readonly FaceProof[] | null> {
+    const proofs = await proofLogOf(this.env).proofsUsingFace(code);
+    if (!proofs?.length) return proofs;
+    const stops = await displayStopsOf(this.env).decisions(proofs.map(({ scopedId, username }) => ({ scopedId, username })));
+    return proofs.flatMap(({ shortId, username }, i) => stops[i] === null ? [{ shortId, username }] : []);
   }
 }

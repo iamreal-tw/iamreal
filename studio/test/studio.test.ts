@@ -15,9 +15,9 @@ import { STUDIO_ROUTES } from "../src/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /signup", "POST /signup", "POST /threads", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css"];
+const ROUTES = ["GET /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js"];
 /** The routes that change something. */
-const CHANGING = ["POST /signup", "POST /threads", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/withdraw"];
+const CHANGING = ["POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw"];
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const COOKIE = "__Host-studio-session";
@@ -241,7 +241,7 @@ test("the public examples match the backend card renderer byte for byte", async 
     ["lily", "dark", "none"],
   ] as const;
   for (const [name, ink, shade] of variants) {
-    const face = { name: "lily", sha256: "", listed: { name: "", credit: "", creditUrl: "" }, ink, shade };
+    const face = { name: "lily", sha256: "", listed: { name: "", credit: "", designer: null }, ink, shade };
     // Render the reference first so Miniflare's response body can be read immediately.
     const expected = await cardImagePng({ words: checkWords("alice"), face, over: "none", picture });
     const response = await get(`/guidelines/${name}.png`);
@@ -615,6 +615,62 @@ describe("a mail that cannot be sent", () => {
 });
 
 describe("a session", () => {
+  test("a designer changes email with a code sent to the new address", async () => {
+    const cookie = await signUp();
+    const before = (await studio.stored()).accounts[0]!.designer;
+    const other = await signUp({ email: "bob@example.com", threads: "bob" });
+    const email = "alice.new@example.com";
+    assert.match(await (await get("/", { cookie })).text(), /href="\/account">帳號/);
+    const account = await get("/account", { cookie });
+    assert.equal(account.status, 200);
+    assert.match(await account.text(), /alice@example.com[\s\S]+@alice/);
+    const taken = await post("/account/email", { email: "bob@example.com" }, { cookie });
+    assert.equal(taken.status, 200);
+    assert.deepEqual(await studio.mails(), []);
+    const available = await post("/account/email", { email }, { cookie });
+    assert.equal(available.status, 200);
+    assert.equal((await taken.text()).replaceAll("bob@example.com", email), await available.text());
+    const [sent] = await studio.mails();
+    assert.equal(sent?.to, email);
+    const code = /驗證碼是 ([0-9]{6})，/.exec(sent?.text ?? "")![1]!;
+    assert.equal((await post("/login/code", { email, code })).status, 400, "a change code cannot log in");
+    assert.equal((await post("/account/email/code", { email, code }, { cookie: other })).status, 400);
+    assert.equal((await post("/account/email/code", { email, code: wrongCodeFor(code) }, { cookie })).status, 400);
+    assert.match(await (await get("/account", { cookie })).text(), /alice@example.com/);
+    assert.equal((await post("/account/email/code", { email, code }, { cookie })).status, 303);
+    const [notice] = await studio.mails();
+    assert.equal(notice?.to, ALICE.email);
+    assert.ok(!(notice?.text ?? "").includes(email), "the previous address does not receive the new one");
+    const changed = (await studio.stored()).accounts.find((row) => row.email === email);
+    assert.equal(changed?.designer, before);
+    assert.equal(changed?.threads, "alice");
+    assert.equal((await post("/login/code", { email, code: await askCode(email) })).status, 303);
+    assert.equal((await post("/login", { email: ALICE.email })).status, 200);
+    assert.doesNotMatch((await studio.mails())[0]!.text, /驗證碼是/);
+  });
+
+  test("account deletion requires confirmation, ends all sessions, and blocks the email", async () => {
+    const other = await signUp({ email: "bob@example.com", threads: "bob" });
+    assert.equal((await post("/account/email", { email: ALICE.email }, { cookie: other })).status, 200);
+    await studio.mails();
+    const cookie = await signUp();
+    const second = tokenOf(await post("/login/code", { email: ALICE.email, code: await askCode() }));
+    assert.equal((await post("/account/delete", {}, { cookie })).status, 400);
+    assert.equal((await post("/account/email", { email: "alice.new@example.com" }, { cookie })).status, 200);
+    await studio.mails();
+    assert.equal((await get("/account", { cookie })).status, 200);
+    assert.equal((await post("/account/delete", { confirm: "yes" }, { cookie })).status, 303);
+    assert.equal((await get("/account", { cookie })).headers.get("Location"), "/login");
+    assert.equal((await get("/account", { cookie: second })).headers.get("Location"), "/login");
+    const kept = await studio.stored();
+    assert.deepEqual(kept.accounts.map(({ email }) => email), ["bob@example.com"]);
+    assert.deepEqual(kept.sessions.map(({ email }) => email), ["bob@example.com"]);
+    assert.deepEqual([kept.codes, kept.email_changes], [[], []], "including other requests that held Alice's email");
+    assert.equal(kept.disabled.length, 1);
+    assert.equal((await post("/signup", ALICE)).status, 200);
+    assert.match((await studio.mails())[0]!.text, /無法再註冊/);
+  });
+
   test("without a cookie, with a made-up one, with one of a wrong form: to the login page", async () => {
     await signUp();
     for (const cookie of [null, "A".repeat(43), "x", "", `${"A".repeat(43)}; other=1`]) {

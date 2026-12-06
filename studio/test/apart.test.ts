@@ -47,11 +47,12 @@ describe("the studio's paths", () => {
   test("are /signup, the Threads forms, /login, /login/code, /logout, the ones of works, the public guidelines and /studio.css", () => {
     const work = `/works/${"0".repeat(32)}`;
     assert.deepEqual(PATHS, [
+      "/account", "/account/email", "/account/email/code", "/account/delete",
       "/signup", "/threads", "/threads/change", "/login", "/login/code", "/logout",
-      "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/withdraw`,
-      `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`,
+      "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/takedown`, `${work}/withdraw`,
+      `${work}/short.png`, `${work}/long.png`, `${work}/copy.png`, `${work}/thumbnail.png`,
       "/guidelines", "/guidelines/none.png", "/guidelines/light.png", "/guidelines/standard.png", "/guidelines/deep.png",
-      "/guidelines/lily.png", "/guidelines/low-contrast.svg", "/guidelines/assurance.svg", "/studio.css",
+      "/guidelines/lily.png", "/guidelines/low-contrast.svg", "/guidelines/assurance.svg", "/studio.css", "/editor.js",
     ]);
   });
 

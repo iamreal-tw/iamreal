@@ -11,7 +11,7 @@
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
 // units of its own width, so it is the same card at any size.
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { type FacePart, FACE_IMAGE_DIR, type FaceFields, SMALL_PART, faceSmallPath, faceThumbnailPath } from "../face-list.ts";
+import { type Face, type FacePart, FACE_IMAGE_DIR, SMALL_PART, faceSmallPath, faceThumbnailPath } from "../face-list.ts";
 import type { Shade } from "../face-shade.ts";
 import { GLYPHS } from "./card-glyphs.ts";
 import { Html, html, thousands } from "./html.ts";
@@ -43,8 +43,8 @@ export interface DrawnFace extends FaceOfAnyKind {
 
 /** A face that is a picture: one of the list of faces (src/faces.ts). */
 export interface PictureFace extends FaceOfAnyKind {
-  /** Its name, who made it and where that leads, as listed: never changed (src/faces.ts). The page of a card writes them under it (face-credit.ts). */
-  readonly listed: Pick<FaceFields, "name" | "credit" | "creditUrl">;
+  /** Its name, current attribution and designer number (src/faces.ts), shown under the card (face-credit.ts). */
+  readonly listed: Pick<Face, "name" | "credit" | "designer">;
   /** The SHA-256 of the picture as it was uploaded, in lowercase hex: the page shows the copy of it this site sends (`facePicturePath`). */
   readonly sha256: string;
   /** The face's own shade level, regardless of the colour of the words. */
@@ -52,7 +52,7 @@ export interface PictureFace extends FaceOfAnyKind {
 }
 
 /** A face of the list as a card is drawn with it. */
-export const pictureFaceOf = (f: Pick<FaceFields, "code" | "name" | "credit" | "creditUrl" | "ink" | "shade"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, creditUrl: f.creditUrl } });
+export const pictureFaceOf = (f: Pick<Face, "code" | "name" | "credit" | "designer" | "ink" | "shade"> & { readonly sha256: string }): PictureFace => ({ name: f.code, ink: f.ink, sha256: f.sha256, shade: f.shade, listed: { name: f.name, credit: f.credit, designer: f.designer } });
 
 /** A face of the card. */
 export type CardFace = DrawnFace | PictureFace;
@@ -195,10 +195,10 @@ const faceDrawing = (face: DrawnFace, { x, y, width, height }: FacePart): Html =
   html`<svg class="face" viewBox="${x} ${y} ${width} ${height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">${face.art}</svg>`;
 
 /** The face, as the lowest layer of a card with words: a drawing, or a picture and over it its shade. */
-const faceLayer = (face: CardFace, lazy: boolean): Html => {
+const faceLayer = (face: CardFace, lazy: boolean, picturePath: string | undefined): Html => {
   if (!isPicture(face)) return faceDrawing(face, { x: 0, y: 0, ...CARD_VIEW });
   const shade = shadeUnderWords(face);
-  const picture = facePicture(facePicturePath(face.sha256), lazy);
+  const picture = facePicture(picturePath ?? facePicturePath(face.sha256), lazy);
   if (shade === "none") return picture;
   const css = shade === "standard" ? "shade" : `shade shade-${shade}`;
   return html`${picture}
@@ -216,12 +216,12 @@ const faceClasses = (face: CardFace): string => `face-${isPicture(face) ? "pictu
  * `lazy`, for a card far down a page, the face's picture is asked for when
  * the card is about to be seen.
  */
-export function proofCard(words: CardWords, { face = ISLAND_FACE, heading, lazy = false }: { face?: CardFace; heading?: "h1" | "h2"; lazy?: boolean } = {}): Html {
+export function proofCard(words: CardWords, { face = ISLAND_FACE, heading, lazy = false, picturePath }: { face?: CardFace; heading?: "h1" | "h2"; lazy?: boolean; picturePath?: string } = {}): Html {
   const { account, checkedOn, ordinal } = words;
   const hidden = heading === undefined ? new Html("") : new Html(' aria-hidden="true"');
   const title = heading === "h1" ? html`<h1 class="sr">${claimSentence(account)}</h1>\n` : heading === "h2" ? html`<h2 class="sr">${claimSentence(account)}</h2>\n` : new Html("");
   return html`<div class="proof-card ${faceClasses(face)}">
-${faceLayer(face, lazy)}
+${faceLayer(face, lazy, picturePath)}
 ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
 <div class="card-meta">
 <p class="card-ordinal">${ordinalWords(ordinal)}</p>

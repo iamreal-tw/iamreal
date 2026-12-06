@@ -98,18 +98,33 @@ booted
 echo "booted after $SECONDS seconds, the downloads included; $(heap)"
 # The emulator hands dalvik.vm.heapsize to the system while it boots. When zygote starts before that, every app has 16 MiB (its default), and
 # the app's files of the proof do not fit (one run of ten, #911). The property is there now: zygote is started once more, always.
-# Asked to be root, adbd starts again, and what it answers may be lost with the connection ("unable to connect for root: closed", one start of
-# eight): what counts is who it is after.
-on root || true
-for _ in $(seq 30); do
-  user=$(timeout 10 "$adb" -s "emulator-$port" shell id -u 2> /dev/null | tr -d '\r') || user=
-  if [ "$user" = 0 ]; then break; fi
-  sleep 2
-done
-if [ "$user" != 0 ]; then
-  echo "::error::adbd did not become root in a minute"
-  exit 1
-fi
+# A root request can lose its connection while adbd restarts. Ask again only when the
+# emulator answers as an unprivileged user. If its transport stays offline, reconnect it once.
+# ADB can answer OK with "device not found" when there is no transport to reconnect yet.
+root_adb() { timeout --kill-after=2 5 "$adb" -s "emulator-$port" "$@"; }
+rooted() {
+  local deadline=$((SECONDS + 60)) user reply missing=0 reconnected=0
+  while (( SECONDS < deadline )) && kill -0 "$pid" 2> /dev/null; do
+    if user=$(root_adb shell id -u 2> /dev/null | tr -d '\r'); then
+      if [ "$user" = 0 ]; then return 0; fi
+      missing=0
+      if [[ "$user" =~ ^[0-9]+$ ]]; then root_adb root || true; fi
+    elif (( ++missing == 3 && !reconnected )); then
+      missing=0
+      echo "adbd has not answered three probes; asking ADB to reconnect emulator-$port"
+      if reply=$(root_adb reconnect); then
+        echo "$reply"
+        if [[ "$reply" == "reconnecting emulator-$port ["* ]]; then reconnected=1; fi
+      fi
+    fi
+    sleep 2
+  done
+  echo "::error::adbd did not become root during emulator startup"
+  timeout --kill-after=2 5 "$adb" devices -l || true
+  tail -50 "$log"
+  return 1
+}
+rooted
 on logcat -c
 on shell 'stop; setprop sys.boot_completed 0; start'
 booted

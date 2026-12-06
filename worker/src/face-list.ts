@@ -206,6 +206,13 @@ export interface Category {
   readonly faces: readonly string[];
 }
 
+/** A public portfolio with at least one listed face. Only the official portfolio has no Threads account. */
+export interface DesignerWorks {
+  readonly threads: string | null;
+  readonly faces: readonly Face[];
+  readonly series: readonly Series[];
+}
+
 /** Everything the object keeps. */
 export interface FacesNow {
   /** Every face that was ever listed, by code. */

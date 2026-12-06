@@ -33,7 +33,8 @@ export const IMAGE_HEIGHT = 630;
  * that changes a pixel (test/card-image.test.ts keeps the pixels of two
  * cards and says so).
  */
-export const DRAWING = 6;
+// Revision 7 moves previews off addresses previously served with a year of freshness.
+export const DRAWING = 7;
 
 /**
  * The colours, as design/tokens.json has them (test/card-image.test.ts

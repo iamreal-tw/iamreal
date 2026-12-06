@@ -29,7 +29,9 @@ final class FacesWithoutLikesTests: XCTestCase {
     func testWithoutLikesTheListIsReadAndIsTheListReadWithThem() throws {
         let without = try XCTUnwrap(FaceList(Self.answer(likes: false)))
         XCTAssertEqual(without.faces.map(\.code), ["black-bear", "glass-white"])
-        XCTAssertEqual(without.faces.first, FaceList.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditURL: nil, thumbnail: Self.thumb("a")))
+        XCTAssertEqual(without.faces.first, FaceList.Face(
+            code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditURL: nil,
+            thumbnail: Self.thumb("a"), designer: "official"))
         XCTAssertEqual(without.categories.map(\.name), ["熱門", "台灣的動物"])
 
         XCTAssertEqual(try XCTUnwrap(FaceList(Self.answer(likes: true))), without)

@@ -34,6 +34,7 @@ export interface Mail {
 export interface Stored {
   readonly accounts: Record<string, unknown>[];
   readonly codes: Record<string, unknown>[];
+  readonly email_changes: Record<string, unknown>[];
   readonly sessions: Record<string, unknown>[];
   readonly sends: Record<string, unknown>[];
   readonly disabled: Record<string, unknown>[];

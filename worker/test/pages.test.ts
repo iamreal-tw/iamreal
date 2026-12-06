@@ -211,7 +211,7 @@ describe("the page of a card", () => {
     assert.ok(page.includes(`</div>\n<p class="stale">${amberLine().replace("120", "91")}</p>\n</section>`), "the line right under the card");
   });
 
-  test("one card with an account: the link preview's image is the card, at its address with its version; the image is a PNG kept for a year", async () => {
+  test("one card with an account: the link preview's image is the card, at its address with its version; the image is a PNG kept for a minute", async () => {
     await exampleCards(false);
     const version = cardVersion("alice", "2026-11-06", 1);
     const { page } = await getPage(worker, `/p/${CARD_A}`);
@@ -221,7 +221,7 @@ describe("the page of a card", () => {
       const res = await worker.fetch(path, { method });
       assert.equal(res.status, 200, `${method} ${path}`);
       assert.equal(res.headers.get("content-type"), "image/png");
-      checkVisitorHeaders(`${method} ${path}`, res, { cache: "public, max-age=31536000, immutable" });
+      checkVisitorHeaders(`${method} ${path}`, res, { cache: "public, max-age=60, must-revalidate" });
       const body = new Uint8Array(await res.arrayBuffer());
       if (method === "HEAD") {
         assert.equal(body.length, 0, "HEAD: no body");

@@ -147,6 +147,7 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       { name: "check", path: "/check" },
       { name: "faq", path: "/faq" },
       { name: "faq-question", path: "/faq#threads-knows" },
+      { name: "faq-shutdown", path: "/faq#shutdown" },
       { name: "privacy", path: "/privacy" },
       { name: "prepare", path: "/prepare" },
       { name: "developers", path: "/developers" },

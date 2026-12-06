@@ -282,7 +282,10 @@ struct FacePicker: Equatable {
     /// The credit at the end of the caption, and where it leads: the credit is a link then.
     var credit: String?
     var creditURL: URL?
+    var creditOpensInApp = false
     var designerNotice: String?
+    var politicsNotice: String?
+    var notices: [String] { [designerNotice, politicsNotice].compactMap { $0 } }
     /// In place of the grid: the list could not be had.
     var unavailable: String?
     /// The categories as tabs, and which is chosen.
@@ -300,7 +303,7 @@ struct FacePicker: Equatable {
     /// (faces.expired), or the code of any other reason, and the request's ID under it.
     var failed: [String] = []
     var texts: [String] {
-        [title] + [caption, designerNotice, unavailable].compactMap { $0 } + categories.map(\.label)
+        [title] + [caption].compactMap { $0 } + notices + [unavailable].compactMap { $0 } + categories.map(\.label)
             + tiles.flatMap { [$0.name] + ($0.badge.map { [$0] } ?? []) } + (above.map { [$0] } ?? [])
             + failed
     }

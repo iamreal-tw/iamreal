@@ -20,6 +20,12 @@ export interface StudioRoute {
 /** Every route of the studio. */
 export const STUDIO_ROUTES = [
   { method: "GET", path: "/", changes: false, code: false, what: "the designer's own page, by the session's cookie: the account, and once its Threads account is confirmed its works and the form that uploads one; without a session, to the login page (303)" },
+  { method: "GET", path: "/account", changes: false, code: false, what: "the signed-in designer's account settings" },
+  { method: "GET", path: "/account/email", changes: false, code: false, what: "the form for a new email" },
+  { method: "POST", path: "/account/email", changes: true, code: true, what: "mails a code to the available new email" },
+  { method: "POST", path: "/account/email/code", changes: true, code: true, what: "checks the new email's code, moves the account, and mails the previous email" },
+  { method: "GET", path: "/account/delete", changes: false, code: false, what: "the confirmation page for account deletion" },
+  { method: "POST", path: "/account/delete", changes: true, code: false, what: "deletes the signed-in designer's account on confirmation" },
   { method: "GET", path: "/signup", changes: false, code: false, what: "the sign-up form" },
   { method: "POST", path: "/signup", changes: true, code: true, what: "signs up: `email`, `threads`; mails a code and answers the page that takes it" },
   { method: "POST", path: "/threads", changes: true, code: false, what: "confirms and saves a Threads username for a legacy account without one" },
@@ -31,14 +37,16 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/logout", changes: true, code: false, what: "ends the session and clears its cookie; to the login page (303)" },
   { method: "POST", path: "/works", changes: true, code: false, what: "adds a work (`multipart/form-data`): `picture`, the file; to its page (303), or the designer's page again with why the file is not taken" },
   { method: "GET", path: "/works/:work", changes: false, code: false, what: "a work's page: how well its words can be read, the card of two accounts on it, the forms that change it" },
-  { method: "POST", path: "/works/:work", changes: true, code: false, what: "saves the settings of an editable work: `name`, `ink`, `shade` (none, light, standard, deep), `subject` (none or more), `series` (none, new, or a series ID), `series_name` when new; measures the saved appearance and redirects to the work (303)" },
+  { method: "POST", path: "/works/:work", changes: true, code: false, what: "saves the settings of an editable work: `name`, `ink`, `shade` (none, light, standard, deep), `subject` (none or more), `series` (none, new, or a series ID), `series_name` when new; measures the saved appearance; with JSON Accept it requires the current revision and returns the saved contrast and frames, otherwise redirects (303)" },
   { method: "POST", path: "/works/:work/picture", changes: true, code: false, what: "gives a work that is not submitted another picture (`multipart/form-data`): `picture`; the rest of it stays; to its page (303), or the page again with why the file is not taken" },
   { method: "POST", path: "/works/:work/delete", changes: true, code: false, what: "deletes a work that is not approved yet, if `confirm` is yes; to the designer's page (303)" },
   { method: "GET", path: "/works/:work/submit", changes: false, code: false, what: "the page that submits a work: the terms and the box that agrees to them; to the work's page (303) while it cannot be submitted" },
   { method: "POST", path: "/works/:work/submit", changes: true, code: false, what: "submits the saved work: `agree` must be yes, `terms` the SHA-256 of the terms and `revision` the work's that the page showed; to its page (303)" },
+  { method: "POST", path: "/works/:work/takedown", changes: true, code: false, what: "mails the maintainers a takedown request for the designer's listed work" },
   { method: "POST", path: "/works/:work/withdraw", changes: true, code: false, what: "returns a work in review to draft at the `revision` the page showed; to its page (303)" },
   { method: "GET", path: "/works/:work/short.png", changes: false, code: false, what: "the card of a short account on the work" },
   { method: "GET", path: "/works/:work/long.png", changes: false, code: false, what: "the card of an account of 30 characters on the work" },
+  { method: "GET", path: "/works/:work/copy.png", changes: false, code: false, what: "the owner’s resized artwork for the HTML preview" },
   { method: "GET", path: "/works/:work/thumbnail.png", changes: false, code: false, what: "the work, small" },
   { method: "GET", path: "/guidelines", changes: false, code: false, what: "the public card face design guidelines" },
   { method: "GET", path: "/guidelines/none.png", changes: false, code: false, what: "the official example card with the none shade" },
@@ -49,6 +57,7 @@ export const STUDIO_ROUTES = [
   { method: "GET", path: "/guidelines/low-contrast.svg", changes: false, code: false, what: "the low-contrast illustration" },
   { method: "GET", path: "/guidelines/assurance.svg", changes: false, code: false, what: "the implied-assurance illustration" },
   { method: "GET", path: "/studio.css", changes: false, code: false, what: "the studio's style sheet" },
+  { method: "GET", path: "/editor.js", changes: false, code: false, what: "the studio editor’s browser script" },
 ] as const satisfies readonly StudioRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */

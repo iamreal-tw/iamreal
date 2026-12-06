@@ -1,21 +1,16 @@
 # The iOS check of a pull request: builds device-core/ for the simulator,
 # builds the app of ios/ and runs its tests in the simulator, and archives
 # the production app and the test app for an iPhone the way upload-ios.yml
-# and upload-ios-test.yml do (ios/README.md). Two jobs do it at the same
-# time, each on a macOS machine of its own: ios-tests and ios-builds. The
-# check is the job ios, which fails unless both passed: one that failed, was
-# cancelled or was skipped is not a pass (#1034; .github/docs/README.md).
+# and upload-ios-test.yml do (ios/README.md). Three macOS jobs run in
+# parallel: ios-tests for the simulator suite, ios-builds for the Release
+# build and the two archives, and ios-card-proof for the proof checks.
+# The ios job requires all three to succeed (#1034).
 #
-# Three steps of ios-builds are the tests of the checks themselves, the
-# "reverse tests" (each breaks what was built in one way and sees the check
-# turn it away): check-app-test.sh, and check-archive-test.sh on each of the
-# two archives.
-# On a pull request they run only when it changes a file of the list the
-# changes job is given (worker/test/workflows.ts; the script:
-# changed-paths.sh, as in checks.yml); on main and when started by hand they
-# always run. The builds, the archives and the checks on them run every time.
-# When the changes job fails ios-builds is skipped, and ios fails for that
-# (#1084; .github/docs/README.md).
+# The reverse tests run check-app-test.sh on the simulator's Debug build
+# and check-archive-test.sh on each archive. On pull requests, the changes
+# job selects these steps by path. On main and when started by hand they
+# always run. The checks on the actual simulator builds and archives run
+# every time the workflow runs (#1084).
 #
 # The workflow runs on macOS, whose minutes count for more than Linux's, so only when
 # the pull request changes ios/, device-core/, a file the app carries or its
@@ -61,11 +56,17 @@ name: checks-ios
 
 on:
   pull_request:
+    # Keep the proof page, routes, API, and harness. The exclusions cover
+    # visitor-only rendering, admin presentation and Worker-only tests.
     paths:
       - ios/**
       - device-core/**
       - spec/vectors/**
-      - design/copy/**
+      - design/copy/app.json
+      - design/copy/app.md
+      - design/copy/card-proof.json
+      - design/copy/card-proof.md
+      - design/copy/card-proof/**
       - design/fonts/**
       - design/motion/**
       - design/tokens.json
@@ -78,6 +79,32 @@ on:
       - web/test/fixtures/**
       - web/package.json
       - worker/**
+      - '!worker/README.md'
+      - '!worker/docs/**'
+      - '!worker/src/pages/account.ts'
+      - '!worker/src/pages/check.ts'
+      - '!worker/src/pages/developers.ts'
+      - '!worker/src/pages/feedback.ts'
+      - '!worker/src/pages/hang.ts'
+      - '!worker/src/pages/how.ts'
+      - '!worker/src/pages/prepare.ts'
+      - '!worker/src/pages/privacy.ts'
+      - '!worker/src/pages/privacy/**'
+      - '!worker/src/pages/proof-log-page.ts'
+      - '!worker/src/pages/terms.ts'
+      - '!worker/src/pages/verify.ts'
+      - '!worker/src/pages/why.ts'
+      - '!worker/src/admin/arrange-page.ts'
+      - '!worker/src/admin/faces-page.ts'
+      - '!worker/src/admin/frame.ts'
+      - '!worker/src/admin/pages.ts'
+      - '!worker/src/admin/style.ts'
+      - '!worker/src/admin/views.ts'
+      - '!worker/test/**'
+      - worker/test/build.ts
+      - worker/test/crls.ts
+      - worker/test/face-pictures.ts
+      - worker/test/harness.ts
       - protocol/**
       - studio/package.json
       - circuits/package.json
@@ -157,7 +184,7 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
-  # Whether ios-builds runs the tests of its checks. As the changes job of
+  # Whether the simulator and archive reverse tests run. As the changes job of
   # checks.yml: GitHub's checkout with the whole history, then the script.
   changes:
     runs-on: ubuntu-24.04
@@ -180,12 +207,9 @@ jobs:
         run: bash .github/workflows/changed-paths.sh
 
   ios-tests:
+    needs: changes
     runs-on: xcode-27
     timeout-minutes: 45
-    env:
-      IAMREAL_BB: ${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/arm64-macos/bb
-      WRANGLER_SEND_METRICS: "false"
-      WRANGLER_HIDE_BANNER: "true"
     steps:
       - name: Wait until the runner reaches github.com
         run: for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1
@@ -211,31 +235,16 @@ jobs:
       - name: Build the app and run its tests in the simulator
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build test
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22.23.4
-          package-manager-cache: false
-      - name: Proof masks change across simulator app launches
-        run: node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
-      # app-backend.ts starts with an empty test-output/app. Keep the screens first.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-ios
           path: web/test-output/app/screens-ios
           if-no-files-found: error
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Install pnpm
-        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
-      - name: Install the packages
-        run: pnpm install --frozen-lockfile
-      - name: bb is the one of bb.js 6.0.0
-        run: echo "f3af6634d08980744f6c9d18010f65b4fd2bbcf23f99e62fd81078ca9b35aa7e  $IAMREAL_BB" | shasum -a 256 -c
-      - name: Run the card proof flow with the local Worker
-        working-directory: web
-        run: node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws
+      # Skipped only when the changes job said `false`: the pull request changes no file of its list.
+      - name: check-app.sh turns away what it should
+        if: needs.changes.outputs.reverse-tests != 'false'
+        working-directory: ios
+        run: ./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app
       # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
       # have made-up cards and accounts only; anyone can download these.
       - name: What Xcode and macOS wrote about the failure
@@ -276,14 +285,6 @@ jobs:
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
-      - name: Build the app for the simulator
-        working-directory: ios
-        run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build
-      # Skipped only when the changes job said `false`: the pull request changes no file of its list.
-      - name: check-app.sh turns away what it should
-        if: needs.changes.outputs.reverse-tests != 'false'
-        working-directory: ios
-        run: ./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app
       - name: Build the release configuration, with its checks
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build -configuration Release build
@@ -310,21 +311,87 @@ jobs:
         working-directory: ios
         run: ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
 
-  # The check of the two together. always(): when one of them failed or was
-  # cancelled this job would otherwise be skipped, which is not a failure.
+  ios-card-proof:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      IAMREAL_BB: ${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/arm64-macos/bb
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - name: Wait until the runner reaches github.com
+        run: for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry
+          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: device-core/target
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
+      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
+        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
+      - name: Install the Rust of rust-toolchain.toml, with the simulator's target
+        working-directory: device-core
+        run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+      - name: Build device-core/ for the simulator
+        working-directory: ios
+        run: ./build-core.sh simulator
+      - name: Build the app and its tests for the simulator
+        working-directory: ios
+        run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build-for-testing
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - name: Proof masks change across simulator app launches
+        run: node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install pnpm
+        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
+      - name: Install the packages
+        run: pnpm install --frozen-lockfile
+      - name: bb is the one of bb.js 6.0.0
+        run: echo "f3af6634d08980744f6c9d18010f65b4fd2bbcf23f99e62fd81078ca9b35aa7e  $IAMREAL_BB" | shasum -a 256 -c
+      - name: Run the card proof flow with the local Worker
+        working-directory: web
+        run: node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws
+      # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
+      # have made-up cards and accounts only; anyone can download these.
+      - name: What Xcode and macOS wrote about the failure
+        if: failure()
+        run: mkdir -p "$RUNNER_TEMP/ios-failure" && { cp -R ios/build/Logs/Test/*.xcresult "$RUNNER_TEMP/ios-failure/" || true; cp "$HOME"/Library/Logs/DiagnosticReports/IamrealApp*.ips "$RUNNER_TEMP/ios-failure/" || true; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ios-card-proof-failure
+          path: ${{ runner.temp }}/ios-failure
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  # Report a failure even when a job it needs fails or is skipped.
   ios:
     needs:
       - ios-tests
       - ios-builds
+      - ios-card-proof
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: The tests and the builds passed
+      - name: The simulator tests, builds and proof checks passed
         env:
           TESTS: ${{ needs.ios-tests.result }}
           BUILDS: ${{ needs.ios-builds.result }}
-        run: echo "ios-tests ended with $TESTS, ios-builds with $BUILDS" && [ "$TESTS" = success ] && [ "$BUILDS" = success ]
+          CARD_PROOF: ${{ needs.ios-card-proof.result }}
+        run: echo "ios-tests ended with $TESTS, ios-builds with $BUILDS, ios-card-proof with $CARD_PROOF" && [ "$TESTS" = success ] && [ "$BUILDS" = success ] && [ "$CARD_PROOF" = success ]
 
   # Says on the pull request where its screens are: one comment, changed in
   # place on each push. The one job of this file whose token can write, and
