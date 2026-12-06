@@ -161,17 +161,25 @@ test("the studio changes public attribution by appending a designer record, and 
   const listed = await worker.faces.listForStudio(work());
   assert.ok(listed.came === "listed");
   const before = await listFile();
+  await freshProofLog(worker);
+  await worker.setVerifier("stand-in");
   const change = async (designer: string, threads: string): Promise<unknown> => {
     const res = await worker.fetch("/__test/faces/change-designer-threads", { method: "POST", body: JSON.stringify([designer, threads]) });
     assert.equal(res.status, 200);
     return res.json();
   };
-  assert.equal(await change("official", "alice_new"), false);
-  assert.equal(await change(ALICE, "@alice_new"), false);
+  assert.equal(await change("official", "alice_new"), "not_written");
+  assert.equal(await change(ALICE, "@alice_new"), "not_written");
+  assert.equal(await change(ALICE, "alice_new"), "no_proof");
   assert.equal(await listFile(), before);
-  assert.equal(await change(ALICE, "alice_new"), true);
+  const changedCard = newCard();
+  const root = await publishG3(worker);
+  await mustSubmit(worker, await sub(worker, changedCard, root, "threads:alice_new"), "threads first");
+  assert.equal(await change(ALICE, "alice_new"), "saved");
   const after = await listFile();
-  assert.equal(await change(ALICE, "alice_new"), true);
+  await day(worker, 1);
+  await mustSubmit(worker, await sub(worker, changedCard, root), "threads withdraw");
+  assert.equal(await change(ALICE, "alice_new"), "saved");
   assert.equal(await listFile(), after);
   assert.ok(after.startsWith(before));
   const { time, ...record } = JSON.parse(after.slice(before.length));
@@ -186,10 +194,7 @@ test("the studio changes public attribution by appending a designer record, and 
   assert.equal(face?.credit, "@alice_new");
   assert.equal(face?.credit_url, "https://www.threads.com/@alice_new");
 
-  await freshProofLog(worker);
-  await worker.setVerifier("stand-in");
   const card = newCard();
-  const root = await publishG3(worker);
   await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
   await worker.faces.choose(card, listed.code);
   const short = shortId(card);

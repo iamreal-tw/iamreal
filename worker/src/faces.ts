@@ -45,10 +45,11 @@ import { pageCopyOf } from "./face-copies.ts";
 import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, readShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
+import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import type { StudioListing, StudioRefusal, StudioWork } from "./studio-listing.ts";
+import type { DesignerThreadsChange, StudioListing, StudioRefusal, StudioWork } from "./studio-listing.ts";
 
 /** The name of the one object (`idFromName`). */
 export const FACES_OBJECT = "faces";
@@ -327,28 +328,31 @@ export class Faces extends DurableObject<Env> {
   /** Write the public attribution once. Recover the line if a previous attempt lost its reply. */
   async #ensureDesigner(designer: string, threads: string): Promise<boolean> {
     if (this.#sql.exec("SELECT 1 FROM designers WHERE designer = ?", designer).toArray().length !== 0) return true;
-    return this.#writeDesigner(designer, threads, false);
+    return (await this.#writeDesigner(designer, threads, false)) === "saved";
   }
 
   /** Append a new attribution, keeping the public history and every face’s designer number. */
-  changeDesignerThreads(designer: string, threads: string): Promise<boolean> {
+  changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange> {
     return this.#one(() => this.#writeDesigner(designer, threads, true));
   }
 
-  async #writeDesigner(designer: string, threads: string, replace: boolean): Promise<boolean> {
+  async #writeDesigner(designer: string, threads: string, replace: boolean): Promise<DesignerThreadsChange> {
     let written: string | undefined;
     try {
       const file = await inTime(this.bucket.get(FACES_KEY));
       written = file === null ? undefined : designersOfLines(await inTime(file.text())).get(designer);
     } catch (e) {
       console.error(JSON.stringify({ event: "face_file_not_read", error: e instanceof Error ? e.name : "unknown" }));
-      return false;
+      return "not_written";
     }
-    // A retry can find the line even if the previous call never updated SQLite.
+    // An already public line can be recovered even if the proof was withdrawn after it was written.
     const latest = replace ? threads : written ?? threads;
-    if (written !== latest && !(await this.#line({ time: thisSecond(), action: "designer", designer, threads: latest }))) return false;
+    if (written !== latest) {
+      if (replace && !(await proofLogOf(this.env).hasCurrentAccount("threads", threads))) return "no_proof";
+      if (!(await this.#line({ time: thisSecond(), action: "designer", designer, threads: latest }))) return "not_written";
+    }
     this.#sql.exec("INSERT INTO designers (designer, threads) VALUES (?, ?) ON CONFLICT(designer) DO UPDATE SET threads = excluded.threads", designer, latest);
-    return true;
+    return "saved";
   }
 
   /** Unlists a face: its line, then its row. The cards that chose it show the default one from then on. */

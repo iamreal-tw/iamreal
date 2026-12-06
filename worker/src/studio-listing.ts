@@ -56,10 +56,13 @@ export type FaceProof = {
   readonly shortId: string;
 };
 
+/** Only the result of the attribution change crosses back to the studio. */
+export type DesignerThreadsChange = "saved" | "no_proof" | "not_written";
+
 /** What the entrypoint of the back end has (for-studio.ts, `ForStudio`), and nothing more. */
 export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
-  changeDesignerThreads(designer: string, threads: string): Promise<boolean>;
+  changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange>;
   list(work: StudioWork): Promise<StudioListing>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
   /** The current public list, or null while it cannot be read. */

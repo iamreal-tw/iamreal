@@ -24,7 +24,7 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/signup", changes: true, code: true, what: "signs up: `email`, `threads`; mails a code and answers the page that takes it" },
   { method: "POST", path: "/threads", changes: true, code: false, what: "confirms and saves a Threads username for a legacy account without one" },
   { method: "GET", path: "/threads/change", changes: false, code: false, what: "the form for a designer to change their confirmed Threads username" },
-  { method: "POST", path: "/threads/change", changes: true, code: false, what: "confirms `threads`, publishes the new attribution and saves it; 303 to the designer's page" },
+  { method: "POST", path: "/threads/change", changes: true, code: false, what: "takes `revision`, confirms `threads`, publishes the new attribution and saves it; 303 to the designer's page" },
   { method: "GET", path: "/login", changes: false, code: false, what: "the login form" },
   { method: "POST", path: "/login", changes: true, code: true, what: "asks for a code: `email`; mails one, or to an email with no account the mail that says so, and answers the page that takes a code, the same for both" },
   { method: "POST", path: "/login/code", changes: true, code: true, what: "tries a code: `email`, `code` (and `threads` when the page came of the sign-up form, to show again); sets the session's cookie and goes to the designer's page (303), or answers the page again" },

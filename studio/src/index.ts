@@ -238,16 +238,19 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /threads/change": forDesigner(async ({ request, setting, env }, { account, token }) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
+    const rawRevision = form.get("revision") ?? "";
+    const revision = Number(rawRevision);
+    if (!/^\d+$/.test(rawRevision) || !Number.isSafeInteger(revision)) return text(400, "bad request\n");
     const typed = form.get("threads") ?? "";
     const threads = threadsOf(typed);
     if (threads === null) return page(400, changeThreadsPage(setting, account, typed, "threads"));
     const accounts = accountsOf(env);
-    const result = await accounts.changeThreads(token, threads);
+    const result = await accounts.changeThreads(token, threads, revision);
     if (result === "saved") return seeOther("/");
     if (result === "gone") return seeOther("/login");
     const current = await accounts.accountOf(token, now().getTime());
     if (current === null) return seeOther("/login");
-    const status = result === "proof_unavailable" || result === "change_unavailable" ? 503 : result === "threads_taken" || result === "change_pending" ? 409 : 400;
+    const status = result === "proof_unavailable" || result === "change_unavailable" ? 503 : result === "threads_taken" || result === "change_pending" || result === "change_stale" ? 409 : 400;
     return page(status, changeThreadsPage(setting, current, typed, result === "change_pending" ? "change_unavailable" : result));
   }),
   "GET /login": async ({ setting }) => page(200, loginPage(setting)),

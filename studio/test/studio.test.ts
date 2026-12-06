@@ -285,7 +285,7 @@ describe("signing up and logging in", () => {
     assert.match(page, /<dd>alice@example\.com<\/dd>/);
     assert.match(page, /<dd>@alice<\/dd>/);
     const [{ designer, ...account }] = (await studio.stored()).accounts as [Record<string, unknown>];
-    assert.deepEqual(account, { email: "alice@example.com", name: "", link: "", threads: "alice", pending_threads: null, state: "approved", created: time.getTime(), told: 0 });
+    assert.deepEqual(account, { email: "alice@example.com", name: "", link: "", threads: "alice", pending_threads: null, threads_revision: 0, state: "approved", created: time.getTime(), told: 0 });
     // The designer number (#919): made at random with the account, and nothing of the email is in it.
     assert.match(String(designer), /^ds-[a-z0-9]{8}$/);
 

@@ -47,7 +47,7 @@ function pagesOf(studio: () => TestStudio) {
       await studio().mails();
       return { Cookie: login.headers.get("Set-Cookie")!.split(";")[0]! };
     },
-    changeThreads: (cookie: Record<string, string>, threads: string): Promise<Response> => post("/threads/change", { threads }, cookie),
+    changeThreads: (cookie: Record<string, string>, threads: string, revision = "0"): Promise<Response> => post("/threads/change", { threads, revision }, cookie),
     submit: (cookie: Record<string, string>, fields: Parameters<typeof workInReview>[3] = {}): Promise<string> => workInReview(studio(), dark, { ...SAME, ...cookie }, fields),
     page: async (path: string, cookie: Record<string, string>): Promise<string> => (await studio().fetch(path, { headers: cookie })).text(),
     review: async (path: string): Promise<string> => (await studio().fetch(path, { headers: await jwt() })).text(),
@@ -210,7 +210,7 @@ describe("with the back end", () => {
     assert.match(await page("/", alice), /<dd>@carol<\/dd>/);
     const rendered = await backEnd.fetch(url);
     assert.equal(rendered.status, 200);
-    assert.match(await rendered.text(), /繪：@carol/);
+    assert.match(await rendered.text(), /class="face-credit small"[^>]*>[^<]*@carol<\/p>/);
     assert.ok((await listFile()).startsWith(before));
     await designer("alice@other.example");
 
@@ -219,6 +219,38 @@ describe("with the back end", () => {
     const bobRecord = JSON.parse((await listFile()).slice(beforeFirstListing.length));
     assert.equal(bobRecord.action, "designer");
     assert.equal(bobRecord.threads, "dora");
+  });
+
+  test("retrying a change cannot publish after proof withdrawal or overwrite a later change", async () => {
+    const root = await publishG3(backEnd);
+    const card = newCard();
+    await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_retry"), "threads first");
+    const alice = await designer();
+    const before = await listFile();
+    await backEnd.faces.failWrites("before");
+    try {
+      assert.equal((await changeThreads(alice, "alice_retry")).status, 503);
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    try {
+      await day(backEnd, 1);
+      await mustSubmit(backEnd, await sub(backEnd, card, root), "threads withdraw");
+      assert.equal((await changeThreads(alice, "alice_retry")).status, 400);
+      assert.equal(await listFile(), before);
+
+      await day(backEnd, 2);
+      await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_retry"), "threads refresh");
+      assert.equal((await changeThreads(alice, "alice_retry")).status, 303);
+      assert.match(await page("/threads/change", alice), /name="revision" value="1"/);
+      assert.equal((await changeThreads(alice, "bob", "1")).status, 303);
+      const newer = await listFile();
+      assert.equal((await changeThreads(alice, "alice_retry", "0")).status, 409);
+      assert.match(await page("/", alice), /<dd>@bob<\/dd>/);
+      assert.equal(await listFile(), newer);
+    } finally {
+      await backEnd.setClock(START);
+    }
   });
 
   test("no domain of the back end leads to the entrypoint", async () => {

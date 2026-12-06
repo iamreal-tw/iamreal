@@ -13,7 +13,7 @@ import { isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
-import type { AskedByStudio, FaceProof, ReviewCounts, StudioListing, StudioWork } from "./studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, FaceProof, ReviewCounts, StudioListing, StudioWork } from "./studio-listing.ts";
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   /** Whether a valid record currently declares this Threads account. */
@@ -22,9 +22,9 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     return proofLogOf(this.env).hasCurrentAccount("threads", username);
   }
 
-  /** Writes the designer’s new attribution. Returns only whether it was saved. */
-  async changeDesignerThreads(designer: string, threads: string): Promise<boolean> {
-    if (!isDesigner(designer) || designer === OFFICIAL || !isThreadsUsername(threads)) return false;
+  /** Writes the designer’s new attribution. Returns only its outcome. */
+  async changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange> {
+    if (!isDesigner(designer) || designer === OFFICIAL || !isThreadsUsername(threads)) return "not_written";
     return facesOf(this.env).changeDesignerThreads(designer, threads);
   }
 

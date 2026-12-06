@@ -177,15 +177,19 @@ export type Submitted = "submitted" | "locked" | "changed" | "missing";
  */
 export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
 
-type ThreadsChange = "saved" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_unavailable";
+type ThreadsChange = "saved" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_stale" | "change_unavailable";
 
 export class Accounts extends DurableObject<Env> {
-  // Keep updates in order across the service call, including disabling an account.
-  #changingThreads: Promise<unknown> = Promise.resolve();
+  // Keep each designer’s updates in order across the service call and account disabling.
+  #accountChanges = new Map<string, Promise<unknown>>();
 
-  #oneAccountChange<T>(change: () => Promise<T>): Promise<T> {
-    const done = this.#changingThreads.then(change);
-    this.#changingThreads = done.catch(() => {});
+  #oneAccountChange<T>(email: string, change: () => Promise<T>): Promise<T> {
+    const done = (this.#accountChanges.get(email) ?? Promise.resolve()).then(change);
+    const settled = done.catch(() => {});
+    this.#accountChanges.set(email, settled);
+    void settled.then(() => {
+      if (this.#accountChanges.get(email) === settled) this.#accountChanges.delete(email);
+    });
     return done;
   }
 
@@ -213,6 +217,7 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_threads ON accounts (threads)");
     if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'pending_threads'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN pending_threads TEXT");
     sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_pending_threads ON accounts (pending_threads)");
+    if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'threads_revision'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN threads_revision INTEGER NOT NULL DEFAULT 0");
     this.submittable();
   }
 
@@ -327,13 +332,13 @@ export class Accounts extends DurableObject<Env> {
 
   /** The account a non-expired session logs in. */
   async accountOf(token: string, time: number): Promise<Account | null> {
-    const account = this.ctx.storage.sql.exec<{ email: string; threads: string | null; pending_threads: string | null }>(
-      "SELECT a.email, a.threads, a.pending_threads FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?",
+    const account = this.ctx.storage.sql.exec<{ email: string; threads: string | null; pending_threads: string | null; threads_revision: number }>(
+      "SELECT a.email, a.threads, a.pending_threads, a.threads_revision FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?",
       await tokenHash(token), time,
     ).toArray()[0];
     if (account === undefined) return null;
-    const { email, threads, pending_threads } = account;
-    return { email, threads, ...(pending_threads === null ? {} : { pendingThreads: pending_threads }) };
+    const { email, threads, pending_threads, threads_revision } = account;
+    return { email, threads, threadsRevision: threads_revision, ...(pending_threads === null ? {} : { pendingThreads: pending_threads }) };
   }
 
   /** Completes a legacy account once, preserving its designer number and works. */
@@ -351,20 +356,23 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** Reserve the new name before publishing. A lost reply can leave the line public, so only retry the same change. */
-  changeThreads(token: string, threads: string): Promise<ThreadsChange> {
-    return this.#oneAccountChange(async () => {
-      const hash = await tokenHash(token);
-      const sql = this.ctx.storage.sql;
-      const current = () => sql.exec<{ email: string; designer: string; threads: string; pending_threads: string | null }>(
-        "SELECT a.email, a.designer, a.threads, a.pending_threads FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ? AND a.threads IS NOT NULL",
-        hash, now().getTime(),
-      ).toArray()[0];
+  async changeThreads(token: string, threads: string, revision: number): Promise<ThreadsChange> {
+    const hash = await tokenHash(token);
+    const sql = this.ctx.storage.sql;
+    const current = () => sql.exec<{ email: string; designer: string; threads: string; pending_threads: string | null; threads_revision: number }>(
+      "SELECT a.email, a.designer, a.threads, a.pending_threads, a.threads_revision FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ? AND a.threads IS NOT NULL",
+      hash, now().getTime(),
+    ).toArray()[0];
+    const email = current()?.email;
+    if (email === undefined) return "gone";
+    return this.#oneAccountChange(email, async () => {
       const account = current();
       if (account === undefined) return "gone";
+      if (account.pending_threads === null && threads === account.threads) return "saved";
+      if (revision !== account.threads_revision) return "change_stale";
       if (account.pending_threads !== null) {
         if (threads !== account.pending_threads) return "change_pending";
       } else {
-        if (threads === account.threads) return "saved";
         const problem = await confirmThreads(this.env, threads);
         if (problem !== null) return problem;
         // The session may have ended and another account may have taken the name during the proof check.
@@ -374,11 +382,12 @@ export class Accounts extends DurableObject<Env> {
       }
       try {
         const saved = await (this.env.BACK_END as unknown as AskedByStudio).changeDesignerThreads(account.designer, threads);
-        if (saved !== true) return "change_unavailable";
+        if (saved === "no_proof") return "no_proof";
+        if (saved !== "saved") return "change_unavailable";
       } catch {
         return "change_unavailable";
       }
-      sql.exec("UPDATE accounts SET threads = ?, pending_threads = NULL WHERE email = ?", threads, account.email);
+      sql.exec("UPDATE accounts SET threads = ?, pending_threads = NULL, threads_revision = threads_revision + 1 WHERE email = ?", threads, account.email);
       return "saved";
     });
   }
@@ -664,7 +673,7 @@ export class Accounts extends DurableObject<Env> {
    * email with no account.
    */
   disable(email: string, time: number): Promise<boolean> {
-    return this.#oneAccountChange(() => this.#disable(email, time));
+    return this.#oneAccountChange(email, () => this.#disable(email, time));
   }
 
   async #disable(email: string, time: number): Promise<boolean> {
