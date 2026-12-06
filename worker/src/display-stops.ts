@@ -4,7 +4,7 @@ import { formatDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { appendLine } from "./append-line.ts";
 import { displayStop, type DisplayStop, type OwnerChoice, type StopCategory } from "./display-policy.ts";
-import { pollOwnerReplies } from "./owner-reply-poller.ts";
+import { pollOwnerReplies, type OwnerReplyPollSettings } from "./owner-reply-poller.ts";
 import { compareReplyIds } from "./owner-replies.ts";
 
 export type Evidence =
@@ -158,7 +158,7 @@ export class DisplayStops extends DurableObject<Env> {
     return this.#serialize(() => this.#change(change));
   }
 
-  pollReplies(settings: Parameters<typeof pollOwnerReplies>[2], time: number) {
+  pollReplies(settings: OwnerReplyPollSettings, time: number) {
     return this.#serialize(() => pollOwnerReplies(this.env, this.ctx.storage, settings, time));
   }
 

@@ -132,9 +132,9 @@
         { "name": "RATE_CARD_PAGES", "namespace_id": "1010", "simple": { "limit": 30, "period": 60 } }
       ],
       "vars": {
-        // THREADS_OWNER_POST_IDS and the THREADS_OWNER_TOKEN secret enable the owner reply poll.
-        // Both are omitted here so the test site does not contact Threads.
-        // THREADS_OWNER_HIDE_REPLIES defaults to true (see docs/owner-reply-poller.md).
+        // THREADS_OWNER_POST_IDS and THREADS_OWNER_TOKEN enable the owner reply poll.
+        // Enabled Workers set these as secrets so deployments preserve them. The test site omits both.
+        // THREADS_OWNER_HIDE_REPLIES is optional and defaults to true (see docs/owner-reply-poller.md).
         // The name of the proof log's Durable Object: clearing the test log is giving it a new name.
         // The name of a test log's object always starts with "test-"; keep that when changing it.
         // The production log's never does.

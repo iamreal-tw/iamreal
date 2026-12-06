@@ -9,6 +9,8 @@ node --experimental-strip-types --test --test-concurrency=1 test/owner-reply-pol
 
 ## 啟用
 
+在要啟用的 Worker 的「Variables and Secrets」把下列名稱設為 Secret。貼文編號和開關是一般設定值，也用 Secret 類型保存，讓 Wrangler 重新部署時保留。 [Cloudflare 的部署設定](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth)
+
 - `THREADS_OWNER_POST_IDS` 是官方帳號指定貼文的編號。多則用逗號分隔。
 - `THREADS_OWNER_TOKEN` 是 Worker 的密鑰，內容為 JSON，包含 `access_token`（官方帳號的長期存取權杖）和 `expires_at`（到期的 ISO 8601 時間，含時區）。權杖至少需有 `threads_basic`、`threads_read_replies`。預設會隱藏已讀取的回覆，這也需要 `threads_manage_replies`。若要關閉隱藏，把 `THREADS_OWNER_HIDE_REPLIES` 設成字串 `false`。見 [Meta 的權杖文件](https://www.postman.com/meta/threads/request/34203612-7a45f35b-0646-4d4e-ace7-5b32ad56f327)與[隱藏回覆文件](https://www.postman.com/meta/threads/request/34203612-b819fb2c-8315-461f-8f30-365f7a32d1b1)。
 - 貼文編號與權杖都設定後才會開始輪詢。測試網站省略這兩項。啟用前先核對官方貼文及權杖權限，並確認該環境的維護者通知信綁定已設定。

@@ -21,7 +21,7 @@ interface Credential {
   readonly expiresAt: number;
 }
 
-interface PollSettings {
+export interface OwnerReplyPollSettings {
   readonly posts: readonly string[];
   readonly seed: Credential;
   readonly logName: string;
@@ -86,7 +86,7 @@ interface ReceivedReply {
   readonly reply: OwnerReply | null;
 }
 
-async function readReplies(settings: PollSettings, token: string, signal: AbortSignal): Promise<ReceivedReply[]> {
+async function readReplies(settings: OwnerReplyPollSettings, token: string, signal: AbortSignal): Promise<ReceivedReply[]> {
   const replies = new Map<string, ReceivedReply>();
   for (const post of settings.posts) {
     const url = new URL(threadsRepliesUrl(post));
@@ -122,7 +122,7 @@ async function hideReply(id: string, token: string, signal: AbortSignal): Promis
 }
 
 /** Runs serially in the poller's own DisplayStops instance. Applying a reply calls the instance that owns the settings. */
-export async function pollOwnerReplies(env: Env, storage: DurableObjectStorage, settings: PollSettings, time: number): Promise<Problem[]> {
+export async function pollOwnerReplies(env: Env, storage: DurableObjectStorage, settings: OwnerReplyPollSettings, time: number): Promise<Problem[]> {
   const seedFingerprint = await sha256Hex(new TextEncoder().encode(settings.seed.token));
   const stored = await storage.get<PollState>(POLL_STATE);
   const state: PollState = stored?.seedFingerprint === seedFingerprint

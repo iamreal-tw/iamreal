@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting } from "./pages.ts";
 import { freshProofLog, mustSubmit, publishG3, sub, tw } from "./records.ts";
@@ -15,11 +15,18 @@ function reply(id: string, username: string, text: string, seconds: string) {
   return { id, username, text, timestamp: `2026-11-20T16:00:${seconds}+0000` };
 }
 
+async function fakeThreads(t: TestContext, respond: RequestListener): Promise<string> {
+  const server = createServer(respond);
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve, reject) => server.close((e) => e ? reject(e) : resolve())));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
 test("the reply schedule applies complete pages in time order using the API author", async (t) => {
   const requests: URL[] = [];
   let later: ReturnType<typeof reply>[] = [];
   let failPage = false;
-  const server = createServer((req, res) => {
+  const threadsOrigin = await fakeThreads(t, (req, res) => {
     const url = new URL(req.url!, "http://fake");
     requests.push(url);
     const first = url.pathname === "/123/replies" && !url.searchParams.has("after");
@@ -35,9 +42,7 @@ test("the reply schedule applies complete pages in time order using the API auth
     const paging = first ? { next: "https://example.invalid/unused", cursors: { after: "page-two" } } : undefined;
     res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data, paging }));
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>((resolve, reject) => server.close((e) => e ? reject(e) : resolve())));
-  const worker = await startWorker({ threadsOrigin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+  const worker = await startWorker({ threadsOrigin });
   t.after(() => worker.close());
   await worker.setVerifier("stand-in");
   const name = await freshProofLog(worker);
@@ -107,16 +112,14 @@ test("the reply schedule applies complete pages in time order using the API auth
 test("a failed refresh and consecutive read failures alert the maintainer, then a renewed token survives restart", async (t) => {
   const requests: { path: string; token: string | null }[] = [];
   let fail = true;
-  const server = createServer((req, res) => {
+  const threadsOrigin = await fakeThreads(t, (req, res) => {
     const url = new URL(req.url!, "http://fake");
     const refresh = url.pathname === "/refresh_access_token";
     requests.push({ path: url.pathname, token: req.headers.authorization ?? null });
     const body = refresh ? { access_token: "fake-renewed", expires_in: 5_184_000 } : { data: [] };
     res.writeHead(fail ? 503 : 200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>((resolve, reject) => server.close((e) => e ? reject(e) : resolve())));
-  const worker = await startWorker({ threadsOrigin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+  const worker = await startWorker({ threadsOrigin });
   t.after(() => worker.close());
   const settings = {
     THREADS_OWNER_POST_IDS: "123",
@@ -153,7 +156,7 @@ test("hiding retries a failure, skips hidden replies, and can be disabled", asyn
   const attempts: string[] = [];
   const fields: (string | null)[] = [];
   let includeExtra = false;
-  const server = createServer((req, res) => {
+  const threadsOrigin = await fakeThreads(t, (req, res) => {
     const url = new URL(req.url!, "http://fake");
     res.setHeader("Content-Type", "application/json");
     if (req.method === "POST" && url.searchParams.get("hide") === "true") {
@@ -178,9 +181,7 @@ test("hiding retries a failure, skips hidden replies, and can be disabled", asyn
     ].map((row) => ({ ...row, hide_status: hidden.has(row.id) ? "HIDDEN" : "NOT_HUSHED" }));
     res.end(JSON.stringify({ data }));
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>((resolve, reject) => server.close((e) => e ? reject(e) : resolve())));
-  const worker = await startWorker({ threadsOrigin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+  const worker = await startWorker({ threadsOrigin });
   t.after(() => worker.close());
   const settings = { THREADS_OWNER_POST_IDS: "123", THREADS_OWNER_TOKEN: SEED };
   await worker.setSettings(settings);
