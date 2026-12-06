@@ -26,7 +26,9 @@ test("every value :root sets is the token's", () => {
 test("every colour written in the sheet is a token's", () => {
   const colours = new Set(Object.values(TOKENS).filter((v) => /^#[0-9A-F]{6}$/.test(v)));
   for (const [c] of STUDIO_CSS.matchAll(/#[0-9A-Fa-f]{3,8}\b/g)) assert.ok(colours.has(c), c);
-  assert.ok(!/rgb|hsl/.test(STUDIO_CSS));
+  for (const [colour] of STUDIO_CSS.matchAll(/(?:rgb|hsl)\([^)]+\)/g)) {
+    assert.ok(Object.values(TOKENS).some((value) => value.includes(colour)), colour);
+  }
 });
 
 test("the editor uses the design breakpoints", () => {
@@ -39,4 +41,11 @@ test("the editor uses the design breakpoints", () => {
 
 test("the sheet loads nothing: no url() and no @import", () => {
   assert.ok(!/url\(|@import|@font-face/.test(STUDIO_CSS));
+});
+
+test("the live preview uses the same card rules as the public card", () => {
+  const site = readFileSync(join(STUDIO_DIR, "..", "worker", "site", "pages.css"), "utf8");
+  const rules = [...STUDIO_CSS.matchAll(/^\.proof-card[^{}]*\{[^{}]*\}/gm)].map(([rule]) => rule);
+  assert.ok(rules.length > 15);
+  for (const rule of rules) assert.ok(site.includes(rule), rule);
 });

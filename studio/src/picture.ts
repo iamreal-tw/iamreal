@@ -12,14 +12,15 @@
 import { type BlockContrast, checkWords, contrastsOf, tooFaint } from "../../worker/src/face-check.ts";
 import { pageCopyOf, thumbnailOf } from "../../worker/src/face-copies.ts";
 import { FACE_HEIGHT, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts";
-import { TOKENS, type WordBlock, drawCardImage } from "../../worker/src/pages/card-image.ts";
-import type { PictureFace } from "../../worker/src/pages/proof-card.ts";
+import { TOKENS, type WordBlock, drawCardImage, layCardWords, lineOutlines, markShapes } from "../../worker/src/pages/card-image.ts";
+import { CARD_VIEW, type PictureFace } from "../../worker/src/pages/proof-card.ts";
+import { html, type Html } from "../../worker/src/pages/html.ts";
 import { type PngRefusal, PngRefused, readPng } from "../../worker/src/png-read.ts";
 import { type Outline, type Pixels, colour, png } from "../../worker/src/raster.ts";
 import type { Pictures, WordsOn } from "./work.ts";
 
 /** A work as the drawing takes a face: of the list's fields only how its words are drawn is drawn. */
-const faceOf = ({ ink, shade }: WordsOn): PictureFace => ({ name: "work", ink, shade, sha256: "", listed: { name: "", credit: "", creditUrl: "" } });
+export const faceOf = ({ ink, shade }: WordsOn): PictureFace => ({ name: "work", ink, shade, sha256: "", listed: { name: "", credit: "", creditUrl: "" } });
 
 /** What is kept of an uploaded file, and its words measured as `words` says; or why it is not taken. */
 export async function takePicture(file: Uint8Array, words: WordsOn): Promise<{ pictures: Pictures; pixels: Pixels; contrasts: BlockContrast[] } | PngRefusal> {
@@ -44,11 +45,16 @@ export const measureKept = async (whole: Uint8Array, words: WordsOn): Promise<Bl
 const FRAME = { away: 6, line: 3, around: 7 } as const;
 
 /** The smallest rectangle that has all of `outlines` in it, and its line's `width`, FRAME.away from them: its four sides. */
-function frameOf(outlines: readonly Outline[], width: number): Outline[] {
+function boundsOf(outlines: readonly Outline[]): { left: number; top: number; right: number; bottom: number } {
   const all = outlines.flat();
   const [xs, ys] = [all.map((p) => p.x), all.map((p) => p.y)];
   const [left, right] = [Math.min(...xs) - FRAME.away, Math.max(...xs) + FRAME.away];
   const [top, bottom] = [Math.min(...ys) - FRAME.away, Math.max(...ys) + FRAME.away];
+  return { left, top, right, bottom };
+}
+
+function frameOf(outlines: readonly Outline[], width: number): Outline[] {
+  const { left, top, right, bottom } = boundsOf(outlines);
   const half = width / 2;
   const side = (x0: number, y0: number, x1: number, y1: number): Outline => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
   return [
@@ -57,6 +63,21 @@ function frameOf(outlines: readonly Outline[], width: number): Outline[] {
     side(left - half, top + half, left + half, bottom - half),
     side(right - half, top + half, right + half, bottom - half),
   ];
+}
+
+/** The frames for the HTML card, in its own coordinate system. */
+export function previewFrames(contrasts: readonly BlockContrast[], account: string): Html[] {
+  const faint = tooFaint(contrasts.filter((c) => c.account === account));
+  if (faint.length === 0) return [];
+  const { mark, lines } = layCardWords(checkWords(account), 0, 0, CARD_VIEW.width);
+  const ink = colour(TOKENS["--ink"]);
+  return faint.map(({ block }) => {
+    const outlines = block === "mark"
+      ? markShapes(mark.x, mark.y, mark.size, { card: ink, chip: ink, island: ink, around: ink }).at(-1)!.outlines
+      : lines.filter((line) => line.block === block).flatMap(lineOutlines);
+    const { left, top, right, bottom } = boundsOf(outlines);
+    return html`<rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}"/>`;
+  });
 }
 
 /**
