@@ -1,5 +1,6 @@
 package tw.iamreal.app.flow
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -142,12 +143,26 @@ class CountsTest {
     }
 
     @Test
+    fun `each home share sheet press sends the vector without reading or creating an ID`() {
+        val cases = JSONObject(java.io.File(System.getProperty("iamreal.vectors"), "counts.json").readText()).getJSONArray("cases")
+        val want = (0 until cases.length()).map(cases::getJSONObject).single {
+            val count = it.optJSONObject("count") ?: return@single false
+            it.getBoolean("taken") && count.optString("client") == "android" && count.optString("action") == "done_share_sheet"
+        }.getJSONObject("count")
+        val r = RecordedCounts(sendFails = true)
+        repeat(2) { r.counts.shareSheetPressed() }
+        val expected = want.keys().asSequence().associateWith(want::getString)
+        assertEquals(List(2) { expected }, r.sent.map { count -> count.keys().asSequence().associateWith(count::getString) })
+        assertNull(r.stored)
+    }
+
+    @Test
     fun `the actions after done are sent as the vectors' counts of the app`() {
         val cases = org.json.JSONObject(java.io.File(System.getProperty("iamreal.vectors"), "counts.json").readText()).getJSONArray("cases")
         val ours = (0 until cases.length()).map(cases::getJSONObject).filter {
             // Some cases are not objects at all: not ours.
             val count = it.optJSONObject("count") ?: return@filter false
-            it.getBoolean("taken") && count.optString("client") == "android" && count.optString("action").startsWith("done_")
+            it.getBoolean("taken") && count.optString("client") == "android" && count.has("attempt_id") && count.optString("action").startsWith("done_")
         }
         assertEquals(setOf("done_copy_link", "done_share_threads"), ours.map { it.getJSONObject("count").getString("action") }.toSet())
         for (case in ours) {

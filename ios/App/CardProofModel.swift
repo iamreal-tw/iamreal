@@ -385,10 +385,13 @@ final class CardProofModel: ObservableObject {
             let username = accounts.first(where: { $0.platform == platform })?.username
             if let username, let address = Platform.of(platform)?.profile(username) { deps.open(address) }
         case .shareOn(let platform):
-            // The home screen's two buttons (card-proof.md, 分享到 Threads): not of a card proof, so not counted.
+            // Opening Threads from home is not counted (spec/counts.md).
             if let kept = homeShared, kept.platform == platform, let address = Platform.of(platform)?.newPost(kept.text) { deps.open(address) }
         case .share:
-            if let kept = homeShared { deps.share(kept.text) }
+            if let kept = homeShared {
+                deps.flow.counts?.shareSheetPressed()
+                deps.share(kept.text)
+            }
         case .preview(let platform): preview(platform)
         case .openSettings: deps.openSettings()
         case .report(let requestID): deps.openFeedback(requestID)

@@ -2,8 +2,9 @@
 
 Status: **Draft**.
 
-A count is one event a client reports to the server: a visitor opened a
-page, a card proof reached a step or stopped (ADR-0032, ADR-0039). This
+A count is one event a client reports to the server, such as opening a
+page, reaching a step in a card proof, or pressing a designated button
+(ADR-0032, ADR-0039). This
 document defines the table every value of a count is chosen from, and which
 counts the server takes. The three clients (the web page, the Android app,
 the iOS app) and the server use this one table; a thing that means the same
@@ -37,7 +38,7 @@ A count is a JSON object whose values are all strings. Its members:
 | `source` | A domain a visitor came from (see "Sources") | May be in a `page`; no other count |
 | `step` | A code of "Steps", or for `duration` of "Timed steps" | `step`, `duration` |
 | `reason` | A code of "Reasons" | `stop`, `retry` |
-| `action` | A code of "Actions of a card proof" or "Actions of a visitor" | `action` |
+| `action` | A code of "Actions of a card proof", "Actions of a visitor", or "App actions without IDs" | `action` |
 | `tap` | `1`, `2` or `3`: which tap of an app's card proof. `1`: the tap (issue #1004), which reads the certificate and signs the scope string and the declaration code. `3`: another tap, which signs the declaration code of another list. `2`: only from older apps, whose card signed at a second tap | `action`, when `action` is `tap_dropped`; no other count |
 | `took` | A code of "Durations" | `duration` |
 | `visit_id` | A visit ID | A visitor's count |
@@ -55,6 +56,10 @@ A count is a JSON object whose values are all strings. Its members:
   "Actions of a visitor". Its client is `web`.
 - **A card proof's count** is a `step`, a `stop`, a `retry`, a `duration`,
   or an `action` whose code is of "Actions of a card proof".
+- **An app action without IDs** is an `action` from `android` or `ios`
+  whose code is of "App actions without IDs". It has only `client`, `event`
+  and `action`. If any other member is present, including `visit_id`,
+  `device_id`, `attempt_id` or `short_id`, the server drops the whole count.
 - **An ID** (`visit_id`, `device_id`, `attempt_id`) is 16 random bytes
   written as 32 lowercase hexadecimal digits. The device makes it from its
   random source and from nothing else. See [The three IDs](#the-three-ids).
@@ -362,16 +367,17 @@ again, and the card proof goes on.
 | `done_copy_link` | web, android, ios | After the card proof was done, the cardholder pressed the button that copies their proof page's link, on the step that hangs it on a profile |
 | `done_share_threads` | web, android, ios | After the card proof was done, the cardholder pressed the button that opens Threads to post their proof page's link |
 
-The two `done_` actions are the only counts sent after the step `done`.
-They carry the attempt ID of the card proof that was done: the device
+After the step `done`, only `done_copy_link` and `done_share_threads`
+carry the attempt ID of the card proof that was done. The device
 keeps it in memory while the cardholder is on the steps that follow
 `done`, and drops it when the cardholder leaves them (back to the
 beginning, for the proof page that the web opens at the end, or by closing
 the page or the app) or a new card proof begins. In an app, the steps
 that follow `done` are the card with its faces and the one that hangs
 the link. The home screen comes after them: the attempt ID is dropped
-there, and "share to Threads", which is on the home screen, is not
-counted. Of the apps, only a version from before its card proof ended
+there. The home screen's "share to Threads" is not counted. Its system
+share sheet button is counted as an [app action without IDs](#app-actions-without-ids).
+Of the apps, only a version from before its card proof ended
 on the home screen sends `done_share_threads`; the web sends it from
 the screen of the card. Without them nothing says whether
 cardholders take the link anywhere; with the attempt ID, they say it
@@ -380,6 +386,16 @@ the attempt ID of that card proof. They count a button pressed, not a
 link pasted or a post made: the server reads nothing of Threads
 (ADR-0003). Opening a proof page is not joined to them: it is a
 visitor's `page` (ADR-0039).
+
+### App actions without IDs
+
+| Code | Clients | Meaning |
+|---|---|---|
+| `done_share_sheet` | android, ios | The cardholder pressed the app home screen's button to open the system share sheet. Which app they chose and whether they shared are not counted. |
+
+Each count taken adds to the daily action count for its client. It is
+not joined to a card proof or counted in monthly totals, including when the
+home screen is shown just after a card proof.
 
 ### Actions of a visitor
 

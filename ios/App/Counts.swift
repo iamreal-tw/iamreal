@@ -2,7 +2,7 @@ import Foundation
 import Security
 import UIKit
 
-/// The counts of the app's card proofs (spec/counts.md; ADR-0032,
+/// The app's counts (spec/counts.md; ADR-0032,
 /// ADR-0039): which step a card proof reached, why it stopped or must be
 /// tried again, a card that left during a tap, the record sent again, how
 /// long the CRL, the tree and the proof took. One request to
@@ -72,6 +72,11 @@ final class Counts {
         Attempt(counts: self, id: deps.random(16).map { String(format: "%02x", $0) }.joined())
     }
 
+    /// The home share sheet button was pressed (spec/counts.md, "App actions without IDs").
+    func shareSheetPressed() {
+        _ = send(["client": "ios", "event": "action", "action": "done_share_sheet"])
+    }
+
     /// False when there is nothing to send: the core says the server would drop it.
     fileprivate func send(_ members: [String: String], attempt id: String) -> Bool {
         guard let device = deviceID() else { return false }
@@ -82,6 +87,10 @@ final class Counts {
         count["os_version"] = deps.osVersion
         count["app_version"] = deps.appVersion
         count["model"] = deps.model
+        return send(count)
+    }
+
+    private func send(_ count: [String: String]) -> Bool {
         guard let json = try? JSONSerialization.data(withJSONObject: count),
               let body = try? DeviceCore.count(json)
         else { return false }

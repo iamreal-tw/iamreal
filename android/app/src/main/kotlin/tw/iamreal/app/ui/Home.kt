@@ -339,7 +339,10 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing,
                 // Threads' composer, the text filled in; beside it the system's share sheet with the same text.
                 Row(rest.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(view.main.label, Modifier.weight(1f).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }
-                    ShareSymbol(m.copy.say("app_done.share_other")) { outside.share(view.shared) }
+                    ShareSymbol(m.copy.say("app_done.share_other")) {
+                        m.shareSheetPressed()
+                        outside.share(view.shared)
+                    }
                 }
             } else {
                 Button(view.main.label, Modifier.fillMaxWidth().padding(top = 6.dp).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }

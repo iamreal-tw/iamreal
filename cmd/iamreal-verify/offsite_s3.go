@@ -1,0 +1,109 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os/exec"
+	"regexp"
+	"time"
+)
+
+type offsiteS3 struct{ bucket string }
+
+func (s offsiteS3) aws(operation string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "aws", append([]string{
+		"s3api", operation, "--bucket", s.bucket, "--output", "json", "--no-cli-pager",
+	}, args...)...).CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %v: %s", operation, err, out)
+	}
+	return out, nil
+}
+
+func (s offsiteS3) list() (map[string]int64, error) {
+	sizes := map[string]int64{}
+	for _, prefix := range []string{"proof-log/", "crl/"} {
+		out, err := s.aws("list-objects-v2", "--prefix", prefix)
+		if err != nil {
+			return nil, err
+		}
+		var listing struct {
+			Contents []struct {
+				Key  string
+				Size int64
+			}
+		}
+		if err := json.Unmarshal(out, &listing); err != nil {
+			return nil, fmt.Errorf("list %s: %w", prefix, err)
+		}
+		for _, object := range listing.Contents {
+			sizes[object.Key] = object.Size
+		}
+	}
+	return sizes, nil
+}
+
+func (s offsiteS3) publication(key string) (string, error) {
+	out, err := s.aws("head-object", "--key", key)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", key, err)
+	}
+	var head struct{ Metadata map[string]string }
+	if err := json.Unmarshal(out, &head); err != nil {
+		return "", fmt.Errorf("%s metadata: %w", key, err)
+	}
+	return head.Metadata["publication-date"], nil
+}
+
+func (s offsiteS3) put(file stagedCopy) error {
+	args := []string{
+		"--key", file.key, "--body", file.path, "--storage-class", "GLACIER_IR",
+		"--checksum-algorithm", "SHA256", "--checksum-sha256", base64.StdEncoding.EncodeToString(file.sum[:]),
+	}
+	if file.date != "" {
+		args = append(args, "--metadata", "publication-date="+file.date)
+	}
+	if _, err := s.aws("put-object", args...); err != nil {
+		return fmt.Errorf("%s: %w", file.key, err)
+	}
+	return nil
+}
+
+func (s offsiteS3) get(key, path string) error {
+	if _, err := s.aws("get-object", "--key", key, path); err != nil {
+		return fmt.Errorf("%s: %w", key, err)
+	}
+	return nil
+}
+
+var copyBucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
+
+func runOffsiteCopy(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("iamreal-verify offsite-copy", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	data := fs.String("data", "", "public URL with proof-log/ and crl/ or a local directory")
+	bucket := fs.String("bucket", "", "S3 bucket")
+	kind := fs.String("proof-log", "", "production or test")
+	if err := fs.Parse(args); err != nil {
+		return exitError
+	}
+	if fs.NArg() != 0 || *data == "" || !copyBucketPattern.MatchString(*bucket) {
+		fmt.Fprintln(stderr, "usage: iamreal-verify offsite-copy -data <URL or directory> -bucket <bucket> -proof-log <production or test>")
+		return exitError
+	}
+	r, err := copyProofLog(*kind)
+	if err != nil {
+		return copyStatus(stderr, err)
+	}
+	src, err := openSource(*data)
+	if err != nil {
+		return copyStatus(stderr, err)
+	}
+	return copyOffsite(src, r, offsiteS3{*bucket}, stdout)
+}

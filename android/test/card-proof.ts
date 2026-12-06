@@ -120,8 +120,8 @@
 //    as an action with its tap; 複製連結 after the first card proof was
 //    done one count, under its attempt ID, and none once the app was left
 //    with the system's back and opened again; 分享到 Threads, on the home
-//    screen, none, nor the system's share sheet; every submission carried the card proof
-//    device ID the counts carry.
+//    screen, none; the system's share sheet, once without IDs or device details. Each
+//    submission carried the device ID of the card proof's counts.
 //
 // With IAMREAL_STORE_SCREENS set to a directory, the first declaration also
 // leaves there the four screenshots of the app's page on Google Play (#489;

@@ -2270,6 +2270,8 @@ internal class Model(
         attempt?.afterDone("done_copy_link")
     }
 
+    fun shareSheetPressed() = counts.shareSheetPressed()
+
     // Leaving ----------------------------------------------------------------------------
 
     /**

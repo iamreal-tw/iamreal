@@ -147,6 +147,9 @@ export type CardProofAction = keyof typeof CARD_PROOF_ACTIONS;
 /** The actions of a card proof pressed after it was done: sent with its attempt ID, and the only counts after `done`. */
 export const AFTER_DONE: ReadonlySet<CardProofAction> = new Set(["done_copy_link", "done_share_threads"]);
 
+/** App actions outside a card proof, with no IDs or device details. */
+export const APP_ACTIONS = { done_share_sheet: APPS } as const satisfies Codes;
+
 /** The actions of a visitor on a page. */
 export const VISITOR_ACTIONS = {
   start_card_proof: WEB,
@@ -298,6 +301,7 @@ function rulesOf(c: Readonly<Record<string, string>>): Readonly<Partial<Record<M
     case "action":
       // Pressed on a proof page, a visitor's action carries the page's short ID too.
       if (isFor(VISITOR_ACTIONS, c["action"], client)) return { action: () => true, short_id: (v) => SHORT_ID.test(v), ...VISITOR };
+      if (isFor(APP_ACTIONS, c["action"], client)) return { action: () => true };
       if (!isFor(CARD_PROOF_ACTIONS, c["action"], client)) return null;
       return { action: () => true, ...(c["action"] === "tap_dropped" && { tap: (v: string) => has(TAPS, v) }), ...CARD_PROOF };
     default:

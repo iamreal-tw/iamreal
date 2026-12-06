@@ -49,6 +49,8 @@ import {
   UPLOAD_ANDROID_SCRIPTS,
   LEVEL_ONE,
   LEVEL_TWO,
+  OFFSITE_COPY_SCRIPT,
+  OFFSITE_COPY_WORKFLOW,
   WORKFLOW_FILES,
   type Yaml,
   jobsIn,
@@ -65,7 +67,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
+const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -453,6 +455,20 @@ Object.assign(CHANGES, {
   "reverify 16 the production proof log running before its site is there": [replace(R, "  production:\n    if: false\n", "  production:\n")],
 });
 
+const OC = OFFSITE_COPY_WORKFLOW;
+const COPY_TEST_RUN = "        run: bash .github/workflows/offsite-copy.sh test https://test-data.iamreal.tw/ iamreal-offsite-test\n";
+Object.assign(CHANGES, {
+  "off-site copy triggered by a pull request": [replace(OC, "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n")],
+  "off-site copy on another schedule": [replace(OC, '    - cron: "45 16 * * *"\n', '    - cron: "30 16 * * *"\n')],
+  "off-site copy uses a secret": [replace(OC, COPY_TEST_RUN, `        env:\n          AWS_SECRET_ACCESS_KEY: ${SECRET}\n${COPY_TEST_RUN}`)],
+  "off-site copy with another permission": [replace(OC, "      id-token: write\n", "      id-token: write\n      actions: write\n")],
+  "off-site copy from a branch other than main": [replace(OC, "github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/other'")],
+  "off-site copy sends test data to the production bucket": [replace(OC, COPY_TEST_RUN, COPY_TEST_RUN.replace("iamreal-offsite-test", "iamreal-offsite-prod"))],
+  "off-site copy enables production": [replace(OC, "  production:\n    if: false\n", "  production:\n")],
+  "off-site copy proceeds from cache": [replace(OC, "cache-mode: none\n", "cache-mode: read\n")],
+  "off-site copy can interrupt another copy": [replace(OC, "  cancel-in-progress: false\n", "  cancel-in-progress: true\n")],
+});
+
 for (const [name, changes] of Object.entries(CHANGES)) {
   test(`turned away: ${name}`, () => {
     const files = realFiles();
@@ -512,8 +528,8 @@ for (const f of LEVEL_TWO) {
 test("the two levels: every workflow is in one, a new one is in neither, and one with a secret or a token that writes cannot be of level two", () => {
   assert.deepEqual([...LEVEL_ONE].filter((f) => LEVEL_TWO.includes(f)), []);
   assert.deepEqual([...WORKFLOW_FILES], Object.keys(realFiles()).sort());
-  // The files of level one are the ones CONTRIBUTING.md names: what deploys, uploads, re-verifies and re-runs.
-  assert.deepEqual(Object.keys(realFiles()).filter((f) => /^(deploy-|upload-|reverify\.yml$|rerun-ios\.yml$)/.test(f)).sort(), [...LEVEL_ONE].sort());
+  // The files of level one are the ones CONTRIBUTING.md names: what deploys, uploads, re-verifies, re-runs iOS and copies files off site.
+  assert.deepEqual(Object.keys(realFiles()).filter((f) => /^(deploy-|upload-|reverify\.yml$|rerun-ios\.yml$|offsite-copy\.yml$)/.test(f)).sort(), [...LEVEL_ONE].sort());
   // Each workflow of level one as it is, under another name: with that name in neither level, and then with it in level two's place.
   for (const f of LEVEL_ONE) {
     const files = realFiles();

@@ -30,7 +30,7 @@
 // - A source domain and the values of the monthly cells (a version, a card
 //   reader's name, a phone model) are strings anyone can make up: each day keeps the 100
 //   that came most often of each, and the rest together as `other`.
-import { AFTER_DONE, BROWSERS, CARD_PROOF_ACTIONS, type CardProofAction, CLIENTS, type Client, type Count, DURATIONS, OSES, PAGES, REASONS, STEPS, TIMED_STEPS, VISITOR_ACTIONS } from "iamreal-protocol/counts.ts";
+import { AFTER_DONE, APP_ACTIONS, BROWSERS, CARD_PROOF_ACTIONS, type CardProofAction, CLIENTS, type Client, type Count, DURATIONS, OSES, PAGES, REASONS, STEPS, TIMED_STEPS, VISITOR_ACTIONS } from "iamreal-protocol/counts.ts";
 import { COUNT_EVENTS_PREFIX } from "./counts.ts";
 
 export const COUNT_TOTALS_PREFIX = "count-totals/";
@@ -98,7 +98,7 @@ type Numbers = Record<string, number>;
 const zeros = (codes: readonly string[]): Numbers => Object.fromEntries(codes.map((c) => [c, 0]));
 const codesFor = (table: Table, client: Client): string[] => Object.keys(table).filter((c) => table[c]!.includes(client));
 const byClient = (table: Table): Record<Client, Numbers> => Object.fromEntries(CLIENTS.map((client) => [client, zeros(codesFor(table, client))])) as Record<Client, Numbers>;
-const ACTIONS: Table = { ...VISITOR_ACTIONS, ...CARD_PROOF_ACTIONS };
+const ACTIONS: Table = { ...VISITOR_ACTIONS, ...CARD_PROOF_ACTIONS, ...APP_ACTIONS };
 const APPS: readonly Client[] = ["android", "ios"];
 
 /** Adds one to a code of a table, if the table has it. */

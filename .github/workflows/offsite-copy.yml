@@ -1,0 +1,57 @@
+# ADR-0033: copy only the public record directory and CRL archive.
+# The production job stays disabled until launch. See .github/docs/offsite-copy.md.
+name: offsite-copy
+
+on:
+  schedule:
+    - cron: "45 16 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+cache-mode: none
+
+concurrency:
+  group: offsite-copy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build iamreal-verify
+        run: go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
+      - name: Copy the test proof log and CRL archive
+        run: bash .github/workflows/offsite-copy.sh test https://test-data.iamreal.tw/ iamreal-offsite-test
+  production:
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build iamreal-verify
+        run: go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
+      - name: Copy the production proof log and CRL archive
+        run: bash .github/workflows/offsite-copy.sh production https://data.iamreal.tw/ iamreal-offsite-prod

@@ -141,13 +141,31 @@ final class CountsTests: XCTestCase {
         XCTAssertEqual(sent.map { $0["event"]! }, ["step", "stop"])
     }
 
+    func testHomeShareSheetPressSendsTheVectorWithoutCreatingAnID() throws {
+        let vectors = try XCTUnwrap(try JSONSerialization.jsonObject(with: Repository.data("spec/vectors/counts.json")) as? [String: Any])
+        let cases = try XCTUnwrap(vectors["cases"] as? [[String: Any]])
+        let expected = cases.compactMap { c -> [String: String]? in
+            guard c["taken"] as? Bool == true, let count = c["count"] as? [String: String],
+                  count["client"] == "ios", count["action"] == "done_share_sheet"
+            else { return nil }
+            return count
+        }
+        XCTAssertEqual(expected.count, 1)
+        let counts = counts()
+        counts.shareSheetPressed()
+        counts.shareSheetPressed()
+        XCTAssertEqual(sent, expected + expected)
+        XCTAssertNil(stored)
+        XCTAssertEqual(next, 0)
+    }
+
     /// spec/vectors/counts.json, `cases`: the actions after done are sent as the iOS app's counts there.
     func testTheActionsAfterDoneAreSentAsTheVectorsCounts() throws {
         let vectors = try XCTUnwrap(try JSONSerialization.jsonObject(with: Repository.data("spec/vectors/counts.json")) as? [String: Any])
         let cases = try XCTUnwrap(vectors["cases"] as? [[String: Any]])
         let ours = cases.filter { c in
             guard c["taken"] as? Bool == true, let count = c["count"] as? [String: Any] else { return false }
-            return count["client"] as? String == "ios" && (count["action"] as? String)?.hasPrefix("done_") == true
+            return count["client"] as? String == "ios" && count["attempt_id"] != nil && (count["action"] as? String)?.hasPrefix("done_") == true
         }
         XCTAssertEqual(Set(ours.compactMap { ($0["count"] as? [String: Any])?["action"] as? String }), ["done_copy_link", "done_share_threads"])
         for c in ours {
