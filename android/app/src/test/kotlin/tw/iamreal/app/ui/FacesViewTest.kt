@@ -20,9 +20,9 @@ import java.io.File
 class FacesViewTest {
     private val card = Copy(File(File(System.getProperty("iamreal.copy")), "card-proof.json").readText())
     private val list = FaceList.read(
-        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"https://example.com/black-bear","thumbnail":"/face-img/b.png"},""" +
+        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"https://example.com/black-bear","thumbnail":"/face-img/b.png","designer_sees_use":true},""" +
             """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/m.png"},""" +
-            """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/g.png"}],""" +
+            """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/g.png","designer_sees_use":false}],""" +
             """"categories":[{"code":"glass","name":"海棠花玻璃","faces":["glass-white"]},{"code":"animals","name":"台灣的動物","faces":["black-bear","blue-magpie"]}],""" +
             """"row":["glass-white","black-bear"]}""").toByteArray(),
     )
@@ -36,6 +36,16 @@ class FacesViewTest {
         )
 
     private fun page(s: FacesState, at: Long = now, pauseReason: CardProof.PauseReason? = null) = facesPageView(card, s, at, pauseReason)
+
+    @Test
+    fun `the face shown controls the designer notice on both screens`() {
+        val notice = card.say("faces.designer_notice")
+        assertEquals(notice, firstFaceView(card, state(picked = "black-bear")).designerNotice)
+        assertEquals(notice, page(state(picked = "black-bear", permit = false)).designerNotice)
+        assertNull(page(state()).designerNotice)
+        assertNull(page(state(picked = "blue-magpie")).designerNotice)
+        assertNull(firstFaceView(card, state(face = null)).designerNotice)
+    }
 
     @Test
     fun `選一張卡面, the title, every category, one button that can be pressed as it is`() {

@@ -153,7 +153,7 @@ export async function typeRows(entries: Record<string, string>): Promise<void> {
 }
 
 /** The page is past the submission. */
-export const AFTER_SUBMISSION = `(document.querySelector('[data-step="your-card"], [data-step="withdrawn"]') || (location.pathname.startsWith("/p/") && document.readyState !== "loading"))`;
+export const AFTER_SUBMISSION = `(document.querySelector('[data-step="your-card"], [data-step="faces"], [data-step="withdrawn"]') || (location.pathname.startsWith("/p/") && document.readyState !== "loading"))`;
 /** Where the submission led (your island proof; the card's page, or the screen of a difference, when everything was withdrawn), or where step 5 stopped: the reason under its item, or the message of step 5. */
 export async function waitDoneOrMessage(): Promise<{ done: boolean; main: string; message: string; item: string }> {
   const r = await page.waitFor<string>(

@@ -100,7 +100,10 @@ struct ScreenView: View {
             // Another page is another view, from its top: nothing of the page before (a button at the same
             // place, how far it was scrolled) carries over to it.
             if let faces = screen.faces {
-                facesPage(faces).id(screen.page)
+                GeometryReader { viewport in
+                    facesPage(faces, width: viewport.size.width)
+                }
+                .id(screen.page)
             } else if unscrolled {
                 content.id(screen.page)
                 Spacer(minLength: 0)
@@ -237,13 +240,15 @@ struct ScreenView: View {
     /// enough that the faces have most of the page; the categories in one
     /// line; and at the bottom one line of buttons, with only what stops
     /// them above it. The page has no title: the card says what it is.
-    private func facesPage(_ faces: FacePicker) -> some View {
+    private func facesPage(_ faces: FacePicker, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 warningsAndNotice
                 // As a step of the card proof: which, and what to do.
                 if let place = screen.place {
-                    stepBars(place, title: faces.title).padding(.top, 12).padding(.bottom, 18)
+                    stepBars(place, title: faces.title)
+                        .padding(.top, 12)
+                        .padding(.bottom, faces.designerNotice == nil ? 18 : 6)
                 }
                 FacesView.Card(faces: faces).frame(maxWidth: FacesView.pageCard).frame(maxWidth: .infinity)
                     .accessibilityAddTraits(screen.place == nil ? .isHeader : [])
@@ -256,7 +261,7 @@ struct ScreenView: View {
             // The card gets smaller only on a phone that would not leave the list its least height.
             .layoutPriority(1)
             Divider().overlay(Theme.line.color)
-            FacesView.Pages(faces: faces, perform: perform).frame(minHeight: FacesView.listHeight(width: UIScreen.main.bounds.width))
+            FacesView.Pages(faces: faces, perform: perform).frame(minHeight: FacesView.listHeight(width: width))
             Divider().overlay(Theme.line.color)
             VStack(alignment: .leading, spacing: 0) {
                 if !faces.failed.isEmpty {

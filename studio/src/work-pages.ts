@@ -8,6 +8,7 @@ import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST }
 import type { WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
+import type { FaceProof } from "../../worker/src/studio-listing.ts";
 import type { Account } from "./account.ts";
 import { accountPart, page } from "./pages.ts";
 import { type StudioSetting, addressesOf } from "./setting.ts";
@@ -242,8 +243,17 @@ const submittedPart = (work: Work): Html => html`<dl>
 <dd>${work.subjects.map((s) => SUBJECTS[s]).join("、")}</dd>
 </dl>`;
 
+/** A fresh view of the public proofs for a listed work, using the studio's site in this environment. */
+function proofUses(site: string, proofs: readonly FaceProof[] | null): Html {
+  return html`<section class="proof-uses">
+<h2>誰選用了這張卡面</h2>
+${proofs === null ? html`<p>暫時無法顯示使用這張卡面的島民證明清單。</p>` : html`<p>${proofs.length} 張島民證明正在用這張卡面</p>
+${proofs.length === 0 ? "" : html`<ul>${proofs.map(({ shortId, username }) => html`<li><a href="${new URL(`p/${shortId}`, site).href}">@${username}</a></li>`)}</ul>`}`}
+</section>`;
+}
+
 /** What the page of a work says of its state, above everything else of it; nothing of a draft. */
-function statePart(setting: StudioSetting, work: Work): Html {
+function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProof[] | null | undefined): Html {
   const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
   if (work.listed !== null) {
     const addresses = addressesOf(setting, work.listed);
@@ -253,7 +263,7 @@ function statePart(setting: StudioSetting, work: Work): Html {
 <li>島民證明的網站：${link(addresses.site)}</li>
 <li>這張卡面的圖檔：${link(addresses.picture)}</li>
 <li><a href="${addresses.facePage}">這張卡面的頁面</a></li>
-</ul>`;
+</ul>${proofs === undefined ? "" : proofUses(addresses.site, proofs)}`;
   }
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
   if (work.state === "approved") return html`<p>這件作品已通過審核，等待上架。</p>`;
@@ -270,8 +280,9 @@ export function workPage(
     works = [work],
     series = [],
     typed = work,
+    proofs,
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
-  }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; seriesTyped?: SeriesTyped } = {},
+  }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; seriesTyped?: SeriesTyped } = {},
 ): string {
   return page(
     setting,
@@ -280,7 +291,7 @@ export function workPage(
 <aside class="work-list">${workList(setting, works, null, work.id)}</aside>
 <div class="work-preview desktop-only">
 ${problemOf(setting, problem)}
-${statePart(setting, work)}
+${statePart(setting, work, proofs)}
 ${checked(work)}
 ${previews(work, `/works/${work.id}`, true)}
 </div>

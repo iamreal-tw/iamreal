@@ -975,6 +975,7 @@ export default {
       return json(await new ForStudio(ctx, testEnv(deployedEnv)).hasValidThreadsProof(await request.json() as string));
     }
     if (route === "GET /__test/faces/for-studio") return json([Object.getPrototypeOf(ForStudio) === WorkerEntrypoint, ...Object.getOwnPropertyNames(ForStudio.prototype)]);
+    if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, deployedEnv).proofsUsingFace(await request.text()));
     if (route === "POST /__test/studio/review-counts") {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
     }

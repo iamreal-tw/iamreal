@@ -136,7 +136,11 @@ test("what the list and the page of a work say of its state is the copy file's",
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
   assert.equal(editorText(workPage(SETTING, inReview)), top + said(4) + check + said(7) + end);
   assert.equal(editorText(workPage(SETTING, approved)), top + said(5) + check + said(7) + back, "nothing deletes it");
-  assert.equal(editorText(workPage(SETTING, work(LISTED_WORK))), top + said(8) + check + said(7) + back);
+  const listed = work(LISTED_WORK);
+  const uses = block(COPY, "誰選用了這張卡面");
+  assert.equal(editorText(workPage(SETTING, listed, null, { proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })), top + said(8) + shown(uses) + check + said(7) + back);
+  assert.equal(editorText(workPage(SETTING, listed, null, { proofs: [] })), top + said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")]) + check + said(7) + back);
+  assert.equal(editorText(workPage(SETTING, listed, null, { proofs: null })), top + said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)]) + check + said(7) + back);
   assert.equal(editorText(workPage(SETTING, returned)), top + said(6) + check + forms + end);
   assert.ok(textOf(workPage(SETTING, work({ ...submitted, series: null, state: "approved" }))).includes("系列不屬於任何系列"));
   // What a draft lacks before it is submitted.

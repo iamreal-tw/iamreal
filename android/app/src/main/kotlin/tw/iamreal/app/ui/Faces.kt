@@ -150,6 +150,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.width(cardWidth).onSizeChanged { card = it.height }) { FacesCard(m, s) }
                 Credit(v.credit, v.creditLinked, v.creditUrl, outside)
+                v.designerNotice?.let { Small(it, Modifier.testTag("faces-designer-notice")) }
             }
             v.unavailable?.let { Body(it) }
         }

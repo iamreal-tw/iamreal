@@ -9,7 +9,7 @@ new app.
 - Response `200`:
 
   ```json
-  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","series":"s-x3p8d0qa"}],
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","series":"s-x3p8d0qa","designer_sees_use":false}],
    "series":[{"code":"s-x3p8d0qa","name":"海棠花玻璃","designer":"official"}],
    "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
                  {"code":"new-listings","name":"新上架","faces":["black-bear"]},
@@ -35,7 +35,12 @@ new app.
     are one designer's; or it is `official`, for a face this project
     provides, which no designer made (the pages write "島民證明提供"); `series` is a series' code or
     `null`. Both are `null` for a face listed before they were written
-    down.
+    down. `designer_sees_use` is a boolean. It is true for a listed
+    designer's face, and false for project-provided faces, including older
+    ones with no designer number. When true, show the notice before a
+    cardholder applies the face. The designer can see the account names
+    and proof links for proofs whose cardholders chose the face and still
+    display it. Clients treat an absent field as false.
   - `series`: the series that have a face listed now, in ascending order
     of `code`, each with its `code`, its `name` as it is now and its
     `designer`. The faces of a series are those of `faces` with its code in

@@ -381,6 +381,11 @@ try {
   const links = await page.eval<string[]>("[...document.querySelectorAll('.links a')].map((link) => link.href)");
   const listedPage = await page.text("main");
   check(listedPage.includes("可以分享的連結：") && links.length === 3 && links.includes(facePage) && !listedPage.includes("確定刪除"), "its page has three links including the public face page, and no form", listedPage);
+  check(await visible(".work-preview .proof-uses") && (await page.text(".work-preview .proof-uses p")) === "1 張島民證明正在用這張卡面", "the designer sees the number of public proofs using the face in the preview column", listedPage);
+  check(await page.eval<boolean>(`(() => {
+    const a = document.querySelector('.work-preview .proof-uses a');
+    return a?.textContent === '@alice' && a.href === 'https://test.iamreal.tw/p/7K2Q9FM4XD';
+  })()`), "the designer sees the account linked to its public proof", await page.text("main"));
   await both("work-listed");
   check((await page.eval<number>("document.scripts.length")) === 0, "the pages of works have no script");
 

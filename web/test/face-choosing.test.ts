@@ -54,7 +54,7 @@ describe("choosing a face by pressing it", () => {
 
   test("a linked face opens in its category as a preview until explicitly used (#1045)", async () => {
     const list: FaceList = {
-      faces: ["a", "b"].map((code) => ({ ...face(code), thumbnail: `/face-img/${code}.png` })),
+      faces: ["a", "b"].map((code) => ({ ...face(code), thumbnail: `/face-img/${code}.png`, designerSeesUse: code === "b" })),
       categories: [{ code: "first", name: "熱門", faces: ["a"] }, { code: "second", name: "植物", faces: ["b"] }],
       row: ["a"],
     };

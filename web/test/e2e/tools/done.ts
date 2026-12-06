@@ -145,11 +145,11 @@ const recordNow = () =>
   })`);
 
 /** The requests to choose a face the page sent since your island proof came up (`chooseBase`): the browser's, as the page may have left. */
-const chosenInAll = () => browser.requests.filter((x) => x.url === `${PAGE_ORIGIN}/api/v1/card-face`).length;
+export const chosenInAll = () => browser.requests.filter((x) => x.url === `${PAGE_ORIGIN}/api/v1/card-face`).length;
 let chooseBase = 0;
 /** The requests to draw a face the page ever sent, and how many of them when the last submission began (finish). */
 export const previewsInAll = () => browser.requests.filter((x) => x.url === `${PAGE_ORIGIN}/api/v1/face-preview`).length;
-export const tally = { previewsAtSubmission: 0 };
+export const tally = { previewsAtSubmission: 0, choicesAtSubmission: 0 };
 export const chooseRequests = async () => chosenInAll() - chooseBase;
 
 export const yourCardNow = () =>
@@ -181,6 +181,8 @@ export const storageNow = () =>
 export let lastTimings: [string, number][] = [];
 
 export interface DoneOptions {
+  /** A designer face the entry link must preview before your island proof. */
+  linkedDesignerFace?: string;
   /** The screenshots' prefix. */
   shots?: string;
   /** What to do on your island proof before 下一步. */
@@ -205,6 +207,16 @@ export async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
   let previews = 0;
   let storage = "";
   lastTimings = [];
+  if (o.linkedDesignerFace !== undefined) {
+    await waitStep("faces", "the designer face from the entry link");
+    await facesLoaded(page, "the linked designer face is drawn");
+    const shown = await page.eval<string>(`document.querySelector('[data-face-card]').dataset.drawn`);
+    check(shown === o.linkedDesignerFace, `the face from the entry link is previewed (${shown})`);
+    check(await page.text("[data-face-designer-notice]:not([hidden])") === C.faces.designer_notice, "the linked designer face shows the notice before confirmation");
+    check(chosenInAll() === tally.choicesAtSubmission, "opening the linked designer preview does not choose it");
+    await page.clickButton(C.common.back);
+    await waitStep("your-card", "back from the linked designer preview");
+  }
   if (await page.eval<boolean>(`!!${step("your-card")}`)) {
     await checkHeader("your-card", "your island proof");
     check(await pinGone(), "your island proof: the PIN is nowhere on the page");
@@ -263,7 +275,7 @@ async function cardPage(sid: string): Promise<{ pageHtml: string; pageOrdinal: s
   };
 }
 
-export interface DoneExpected {
+export interface DoneExpected extends Pick<DoneOptions, "linkedDesignerFace"> {
   label: string;
   /** The card's list after the record: [name, account]; empty when everything was withdrawn. */
   card: [string, string][];
@@ -349,7 +361,8 @@ export function checkDone(o: DoneExpected, d: DoneSeen | null, message = ""): vo
     check(!y!.main.includes(C.faces.pick) && !y!.main.includes(C.faces.all), `${o.label}: the card had an account: no ${C.faces.pick}, no ${C.faces.all}`);
     // The card itself, where it has a face: the web has the server draw it with `face-preview` too (#736, 25).
     const own = d!.pageFace === "" ? 0 : 1;
-    if (!o.faces) check(d!.previews === own, `${o.label}: no row, no face drawn but the card's own (${d!.previews}, of ${own})`);
+    const linked = o.linkedDesignerFace !== undefined && o.linkedDesignerFace !== d!.pageFace ? 1 : 0;
+    if (!o.faces) check(d!.previews === own + linked, `${o.label}: no row, only the current and linked faces drawn (${d!.previews}, of ${own + linked})`);
   } else {
     check(!y!.change && JSON.stringify(y!.row) === JSON.stringify(ROW), `${o.label}: the row of faces, as the server gives it ${JSON.stringify(y!.row)}`);
     check(y!.main.includes(C.faces.pick) && y!.main.includes(C.faces.all), `${o.label}: ${C.faces.pick}, ${C.faces.all}`);

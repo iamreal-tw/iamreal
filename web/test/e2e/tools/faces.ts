@@ -12,6 +12,7 @@ import { intercept } from "./intercept.ts";
 import { tooMany } from "./turned-away.ts";
 import { cardFaceNow, chooseRequests, yourCardNow } from "./done.ts";
 
+const designerNotice = () => page.eval<string>(`document.querySelector('[data-face-designer-notice]:not([hidden])')?.innerText ?? ""`);
 const faceShown = () => page.eval<{ face: string; credit: string; creditLink: string; pressed: string[] }>(`({
   face: document.querySelector('[data-face-card]').dataset.drawn ?? "(not drawn)",
   credit: document.querySelector('[data-face-credit]').innerText,
@@ -168,6 +169,16 @@ export async function chooseFaces(): Promise<void> {
   const addressed = await page.eval<string[]>(`performance.getEntriesByType("resource").map((e) => new URL(e.name).pathname).filter((p) => p.startsWith("/p/"))`);
   check(addressed.length === 0, `${label}: nothing asked with the short ID in its address ${JSON.stringify(addressed)}`);
   const sid = /\/p\/([0-9A-Z]{10})/.exec(new URL(y.shares[0]![1]).searchParams.get("text") ?? "")?.[1] ?? "";
+  check(await designerNotice() === "", `${label}: the built-in face has no designer notice`);
+  const beforeDesigner = await chooseRequests();
+  await pickFace("glass-day", `${label}: designer face in the row`);
+  await waitStep("faces", `${label}: a designer face is previewed before it is chosen`);
+  check(await designerNotice() === C.faces.designer_notice, `${label}: notice before confirming the designer face`);
+  await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
+  check(await chooseRequests() === beforeDesigner, `${label}: leaving does not send a designer preview`);
+  await page.clickButton(C.common.back);
+  await waitStep("your-card", `${label}: back from the designer preview`);
+  check(await designerNotice() === "", `${label}: back without choosing clears the notice`);
   const ms = await pressedToChanged("black-bear");
   console.log(`   ${label}, the row: the card changed ${ms} ms after the press`);
   check(ms < 100, `${label}, the row: the card changed within 100 ms (${ms} ms)`);
@@ -242,7 +253,7 @@ export async function chooseFaces(): Promise<void> {
   await page.click(`button[data-category="${CATEGORIES[0][0]}"]`);
   await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(facesOf(CATEGORIES[0][0]))} || null`, `${label}: ${CATEGORIES[0][1]}`, 5_000);
   check((await page.eval<string>(`document.querySelector('[data-category][aria-pressed="true"]').dataset.category`)) === CATEGORIES[0][0], `${label}: the category pressed is marked`);
-  // The first category has every face of the three.
+  // The first category has every face.
   await page.click(`button[data-category="${listed.categories[0]!.code}"]`);
   await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(listed.categories[0]!.faces.join())} || null`, `${label}: the first category again`, 5_000);
   await faceAtOnce("glass-night", ["black-bear", "glass-white"], `${label}, the page of faces`);
@@ -250,10 +261,12 @@ export async function chooseFaces(): Promise<void> {
   // Three previewed, then longer than the row waits for another press (QUIET_MS), the page hidden too: nothing is sent.
   for (const code of ["black-bear", "glass-white", "glass-night"]) await pickFace(code, `${label}, the page of faces`);
   check((await inUse()).join() === "glass-white" && (await canUse()), `${label}: another face previewed: the card's is still the one ${C.faces.in_use}, and ${C.faces.use} can be pressed`);
+  check(await designerNotice() === C.faces.designer_notice, `${label}: designer notice below the preview`);
   await screenshot("first-6-faces");
   await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
   await sleep(5_000);
   await pickFace("glass-white", `${label}, the page of faces`);
+  check(await designerNotice() === "", `${label}: an official face has no notice`);
   check(!(await canUse()), `${label}: the one ${C.faces.in_use} pressed: ${C.faces.use} cannot be pressed`);
   await pickFace("glass-night", `${label}, the page of faces`);
   await leavePage(C.common.back);
@@ -276,6 +289,7 @@ export async function chooseFaces(): Promise<void> {
   await leavePage(C.faces.use);
   check((await faceShown()).face === "glass-night" && (await cardFaceNow(sid)).face === "glass-night", `${label}: ${C.faces.use}: your island proof shows the face, and the server has it`);
   await chosenOnServer(sid, "glass-night", `${label}: ${C.faces.use}`);
+  check(await designerNotice() === C.faces.designer_notice, `${label}: your island proof shows the notice for the chosen designer face`);
   check((await chooseRequests()) === tried + 1, `${label}: it was sent once (${(await chooseRequests()) - tried})`);
 }
 
@@ -289,11 +303,12 @@ export async function changeFace(): Promise<void> {
   await page.clickButton(C.faces.change);
   await waitStep("faces", C.faces.change);
   await facesLoaded(page, `${C.faces.change}: the page of faces`);
-  await pickFace("black-bear", C.faces.change);
+  await pickFace("glass-night", C.faces.change);
   await page.clickButton(C.faces.use);
   await waitStep("your-card", `${C.faces.change}: ${C.faces.use}`);
   await facesLoaded(page, `${C.faces.change}: your island proof again`);
-  check((await chooseRequests()) === 1 && (await faceShown()).face === "black-bear", `${C.faces.change}: the card is the face chosen there, sent once (${await chooseRequests()})`);
+  check((await chooseRequests()) === 1 && (await faceShown()).face === "glass-night", `${C.faces.change}: the card is the face chosen there, sent once (${await chooseRequests()})`);
+  check(await designerNotice() === C.faces.designer_notice, `${C.faces.change}: notice under the chosen face`);
 }
 
 /** The server does not take the face (too many people), at 分享到 Threads: no tab goes to Threads, the code is on the screen, and the card is the one the server has. */

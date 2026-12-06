@@ -1,4 +1,3 @@
-import { START as PROOF_START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 // A work a maintainer approves is listed by the back end (src/listing.ts;
 // #771), first with both Workers in one local workerd, the studio's binding
 // connected to the back end's entrypoint as wrangler.jsonc says, then with
@@ -11,7 +10,8 @@ import { FACES_KEY, facePageCopyKey, facesOfLines } from "../../worker/src/face-
 import type { StudioListing } from "../../worker/src/studio-listing.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
-import { START } from "../../worker/test/records.ts";
+import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
+import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { refusedSays } from "../src/review/work-pages.ts";
 import { SUBJECTS } from "../src/work.ts";
 import { ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
@@ -37,12 +37,13 @@ function pagesOf(studio: () => TestStudio) {
       await studio().mails();
       await studio().failMail(false);
     },
-    /** Signs a designer up and approves the account; the cookie of the login. */
+    /** Signs a designer up and returns the login cookie. */
     async designer(email = "alice@example.com"): Promise<Record<string, string>> {
       const who = { email, threads: email.split("@")[0]! };
       assert.equal((await post("/signup", who, {})).status, 200);
       const code = /驗證碼是 ([0-9]{6})，/.exec((await studio().mails())[0]!.text)![1]!;
       const login = await post("/login/code", { ...who, code }, {});
+      assert.equal(login.status, 303, await login.text());
       await studio().mails();
       return { Cookie: login.headers.get("Set-Cookie")!.split(";")[0]! };
     },
@@ -66,12 +67,11 @@ describe("with the back end", () => {
   before(async () => {
     ({ studio, backEnd } = await startWithBackEnd(LIMITS));
     await backEnd.setVerifier("stand-in");
-    await backEnd.setClock(PROOF_START);
+    await backEnd.setClock(START);
     const root = await publishG3(backEnd);
     for (const username of ["alice", "bob", "carol", "dora"]) {
       await mustSubmit(backEnd, await sub(backEnd, newCard(), root, `threads:${username}`), "threads first");
     }
-    await backEnd.setClock(START);
     for (const [i, [code, name]] of Object.entries(SUBJECTS).entries()) if (code !== "food") assert.equal(await backEnd.faces.setCategory(code, name, i + 1, []), "done");
   });
   after(() => studio?.close());
@@ -186,6 +186,75 @@ describe("with the back end", () => {
       }
     }
     assert.deepEqual(await everything(), was);
+  });
+
+  test("only the designer sees the current public proofs that chose a listed face", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    assert.equal((await approve(id, { code: "alice-usage" })).status, 303);
+    await studio.mails();
+    const other = await designer("bob@example.com");
+    const otherId = await submit(other);
+    assert.equal((await approve(otherId, { code: "other-usage" })).status, 303);
+
+    await backEnd.setVerifier("stand-in");
+    const root = await publishG3(backEnd);
+    await day(backEnd, 0);
+    const card = cardStarting(CARD_A);
+    const { face_permit } = await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice"), "threads first");
+    const choose = async (face: string): Promise<void> => {
+      const res = await backEnd.fetch("/api/v1/card-face", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: card, face_permit, face }) });
+      assert.equal(res.status, 200, await res.text());
+    };
+    const path = `/works/${id}`;
+    const link = `<a href="https://test.iamreal.tw/p/${CARD_A}">@alice</a>`;
+    const sees = async (count: number): Promise<void> => {
+      const html = await page(path, alice);
+      assert.ok(html.includes(`${count} 張島民證明正在用這張卡面`), html.match(/<section class="proof-uses">[\s\S]*?<\/section>/)?.[0]);
+      assert.equal(html.includes(link), count === 1);
+    };
+
+    assert.equal(await backEnd.faces.setDefault("alice-usage"), "done");
+    await sees(0);
+    assert.equal(await backEnd.faces.setDefault(null), "done");
+    await choose("alice-usage");
+    await sees(1);
+
+    await studio.asLegacyAccount("alice@example.com", true);
+    const beforeConfirmation = await studio.fetch(path, { headers: alice });
+    assert.deepEqual([beforeConfirmation.status, beforeConfirmation.headers.get("Location")], [303, "/"]);
+    assert.doesNotMatch(await beforeConfirmation.text(), /proof-uses/);
+    const completionPage = await page("/", alice);
+    assert.match(completionPage, /補填 Threads 帳號/);
+    assert.ok(!completionPage.includes(link));
+
+    const confirmed = await studio.fetch("/threads", {
+      method: "POST",
+      headers: { ...SAME, ...alice, "Content-Type": "application/x-www-form-urlencoded" },
+      body: "threads=%40alice",
+    });
+    assert.deepEqual([confirmed.status, confirmed.headers.get("Location")], [303, "/"]);
+    await sees(1);
+    assert.ok((await (await backEnd.fetch(`/p/${CARD_A}`)).text()).includes("@alice"));
+    assert.equal((await studio.fetch(path, { headers: other })).status, 404);
+    assert.equal((await studio.fetch(path)).headers.get("Location"), "/login");
+    assert.ok(!(await page(`/works/${otherId}`, other)).includes(link));
+    for (const host of ["test.iamreal.tw", "test-app.iamreal.tw", ADMIN.host]) {
+      const res = await backEnd.fetch(`https://${host}/api/v1/proofsUsingFace?face=alice-usage`, { redirect: "manual" });
+      assert.ok(res.status >= 400, `${host}: ${res.status}`);
+      assert.ok(!(await res.text()).includes(CARD_A));
+    }
+    assert.equal(await backEnd.faces.unlist("alice-usage"), "done");
+    await sees(0);
+    assert.equal(await backEnd.faces.relist("alice-usage"), "done");
+    await sees(1);
+    await choose("other-usage");
+    await sees(0);
+    assert.ok((await page(`/works/${otherId}`, other)).includes(link));
+    await choose("alice-usage");
+    await day(backEnd, 1);
+    await mustSubmit(backEnd, await sub(backEnd, card, root), "threads withdraw");
+    await sees(0);
   });
 });
 
