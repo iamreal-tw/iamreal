@@ -241,7 +241,7 @@ test("the public examples match the backend card renderer byte for byte", async 
     ["lily", "dark", "none"],
   ] as const;
   for (const [name, ink, shade] of variants) {
-    const face = { name: "lily", sha256: "", listed: { name: "", credit: "", creditUrl: "" }, ink, shade };
+    const face = { name: "lily", sha256: "", listed: { name: "", credit: "", designer: null }, ink, shade };
     // Render the reference first so Miniflare's response body can be read immediately.
     const expected = await cardImagePng({ words: checkWords("alice"), face, over: "none", picture });
     const response = await get(`/guidelines/${name}.png`);

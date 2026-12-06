@@ -24,7 +24,7 @@ const COOKIE = "__Host-studio-session";
 /** 2026-12-01 03:04:05 UTC. */
 const START = new Date(Date.UTC(2026, 11, 1, 3, 4, 5));
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
-const FACE: PictureFace = { name: "work", ink: "light", shade: "standard", sha256: "", listed: { name: "", credit: "", creditUrl: "" } };
+const FACE: PictureFace = { name: "work", ink: "light", shade: "standard", sha256: "", listed: { name: "", credit: "", designer: null } };
 
 let studio: TestStudio;
 let key: Awaited<ReturnType<typeof signingKey>>;
