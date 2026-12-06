@@ -51,6 +51,7 @@ import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, f
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
 import { changeDisplayStop, DISPLAY_STOP_PROBLEMS, DISPLAY_STOPS_PATH, displayStopsPage, singleChoiceStopCount } from "./display-stops.ts";
+import { type OwnerForm, changeFromReply, ownerSettingAction } from "./owner-settings.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 import { ADMIN_CSS } from "./style.ts";
@@ -362,13 +363,26 @@ const stepOf = (form: URLSearchParams): Step | null => {
   return before !== "" ? { before } : after !== "" ? { after } : null;
 };
 
-async function turnDisplayStop(asked: Asked, action: Parameters<typeof changeDisplayStop>[2]): Promise<Response> {
+async function turnDisplayStop(asked: Asked, action: "stop" | "resume" | "reply"): Promise<Response> {
   const form = await formOf(asked.request);
   if (form === null) return notForm(asked, DISPLAY_STOPS_PATH);
-  const result = await changeDisplayStop(asked.env, form, action);
+  const result = await (action === "reply" ? changeFromReply(asked.env, form) : changeDisplayStop(asked.env, form, action));
   if (result === "changed") return seeOther(DISPLAY_STOPS_PATH);
   const status = { invalid: 400, missing: 404, unchanged: 409, not_written: 503 }[result];
   return problem(asked, status, DISPLAY_STOP_PROBLEMS[result], DISPLAY_STOPS_PATH);
+}
+
+async function showDisplayStops(asked: Asked, status: number, form: OwnerForm): Promise<Response> {
+  const store = displayStopsOf(asked.env);
+  const [frame, stops, owners] = await Promise.all([frameOf(asked), store.list(), store.ownerSettings()]);
+  return page(status, displayStopsPage(frame, stops, owners, form));
+}
+
+async function turnOwnerSetting(asked: Asked, action: "set" | "clear"): Promise<Response> {
+  const form = await formOf(asked.request);
+  if (form === null) return notForm(asked, DISPLAY_STOPS_PATH);
+  const result = await ownerSettingAction(asked.env, form, action);
+  return result.status === 303 ? seeOther(`${DISPLAY_STOPS_PATH}?owner_changed=1#owner-settings`) : showDisplayStops(asked, result.status, result.form);
 }
 
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
@@ -485,15 +499,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
   "POST /admin/card-proofs/change-reason": (asked) => turnSwitch(asked, "change_reason"),
-  "GET /admin/display-stops": async (asked) => {
-    const store = displayStopsOf(asked.env);
-    const [frame, stops, owners] = await Promise.all([frameOf(asked), store.list(), store.ownerSettings()]);
-    return page(200, displayStopsPage(frame, stops, owners));
-  },
+  "GET /admin/display-stops": (asked) => showDisplayStops(asked, 200, { saved: asked.url.searchParams.get("owner_changed") === "1" }),
   "POST /admin/display-stops/stop": (asked) => turnDisplayStop(asked, "stop"),
   "POST /admin/display-stops/resume": (asked) => turnDisplayStop(asked, "resume"),
-  "POST /admin/display-stops/set": (asked) => turnDisplayStop(asked, "set"),
-  "POST /admin/display-stops/clear": (asked) => turnDisplayStop(asked, "clear"),
+  "POST /admin/display-stops/set": (asked) => turnOwnerSetting(asked, "set"),
+  "POST /admin/display-stops/clear": (asked) => turnOwnerSetting(asked, "clear"),
   "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
   "GET /admin/faces": async (asked) => page(200, facesPage(await frameOf(asked), await facesOf(asked.env).now())),
   "GET /admin/faces/{code}/picture": async (asked) => {

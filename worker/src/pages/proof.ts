@@ -143,7 +143,7 @@ ${CHECKED_FACTS.map((fact) => html`<li>${TICK_SVG}${fact}</li>`)}
 <ol class="log">
 ${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row, (name) => {
       const stop = card.displayStops?.get(name);
-      return stop === undefined ? html`@${name}` : html`〔${stoppedWords(stop)}〕`;
+      return stop === undefined ? html`@${name}` : html`〔已隱去的帳號〕`;
     })}</span></li>`)}
 </ol>${giving ? html`
 <p class="small advice">建議每三個月用自然人憑證簽署一次島民證明</p>` : new Html("")}

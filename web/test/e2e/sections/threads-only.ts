@@ -249,22 +249,44 @@ await tryStep("Threads only: 停用 @yui.tw 的島民證明; the next day, the f
   await waitStep("before", "step 1, after 取消");
 });
 
-await tryStep("a stopped Threads declaration shows how to set a replacement card before and after signing", async () => {
-  const next = await makeCard({ serial: "1a90567890abcdef1234567890abcdef" });
-  component.card = next.spec();
-  await toAccountsThreadsOnly();
+await tryStep("a new card can publish before the owner moves the display setting to it", async () => {
+  const first = await makeCard({ serial: "1a90567890abcdef1234567890abcdef" });
+  const next = await makeCard({ serial: "2a90567890abcdef1234567890abcdef" });
   const key = await signingKey("web-display-stop");
   await worker.setAccessCerts(certsOf(key));
   const origin = `https://${ADMIN.host}`;
-  // The Worker clock stays at the last proxied request while this test signs its Access JWT.
-  const time = new Date(Date.now() + AHEAD + day * 86_400_000 - 60_000);
-  const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(time)) };
+  const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(new Date(Date.now() + AHEAD + day * 86_400_000 - 60_000))) };
   const admin = (action: string, fields: Record<string, string>) => worker.fetch(`${origin}/admin/display-stops/${action}`, {
     method: "POST", redirect: "manual", headers, body: new URLSearchParams(fields),
   });
-  const set = await admin("set", { username: "alice", choice: "none", verified_reply: "yes" });
-  if (set.status !== 303) throw new Error(`set display stop: ${set.status}`);
+  const settingId = async () => {
+    const res = await worker.fetch(`${origin}/admin/display-stops`, { headers });
+    return /name="setting_id" value="([^"]+)"/.exec(await res.text())?.[1] ?? "";
+  };
+  const choose = async (shortId: string) => {
+    const form = { username: "alice", choice: "only", only: `https://iamreal.tw/p/${shortId}` };
+    const expected = await settingId();
+    if ((await admin("set", { ...form, phase: "review" })).status !== 200 ||
+        (await admin("set", { ...form, phase: "apply", expected, verified_reply: "yes" })).status !== 303) {
+      throw new Error("could not confirm the account display setting");
+    }
+  };
+  const idOf = (confirmation: Awaited<ReturnType<typeof waitConfirm>>) => {
+    const id = confirmation.facts.find(([label]) => label === C.confirm.short_id_label)?.[1]?.split(" ")[0];
+    if (!id) throw new Error("could not read the short ID from the confirmation");
+    return id;
+  };
+  component.card = first.spec();
+  await toAccountsThreadsOnly();
+  await typeRows({ [THREADS]: "alice" });
+  const cardA = idOf(await waitConfirm());
+  await page.clickButton(C.app_sign.button_publish_proof);
+  await waitStep("your-card", "the first island proof", 120_000);
+  await choose(cardA);
+
   try {
+    component.card = next.spec();
+    await toAccountsThreadsOnly();
     const stopLookup = await intercept("*/api/v1/account-display", (p) =>
       page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" }));
     try {
@@ -281,21 +303,22 @@ await tryStep("a stopped Threads declaration shows how to set a replacement card
       bodies.push(JSON.parse(p.request.postData));
       await page.send("Fetch.continueRequest", { requestId: p.requestId });
     });
+    let cardB;
     try {
       await typeRows({ [THREADS]: "alice" });
-      await waitConfirm();
+      cardB = idOf(await waitConfirm());
     } finally {
       await undo();
     }
     check(JSON.stringify(bodies) === JSON.stringify([{ account: "alice" }]), "the display lookup sends only the account");
-    const replacement = C.display_stop.replacement_card;
     check((await page.text("[data-before-display-stop]")).includes(C.display_stop.before_hidden), "confirmation shows the restriction");
-    check((await page.text("[data-before-display-stop] p.small")) === replacement, "confirmation asks the owner to send a direct message");
+    check(await page.eval<boolean>(`Boolean(document.querySelector('[data-before-display-stop]').compareDocumentPosition(document.querySelector('[data-record]')) & Node.DOCUMENT_POSITION_FOLLOWING)`), "the display warning is before the public record");
+    check((await page.text("[data-intro]")) === C.display_stop.record_intro, "confirmation says where the account is published");
     const stopCardPage = await intercept("*/api/v1/card-page", (p) =>
       page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" }));
     try {
       await page.clickButton(C.app_sign.button_publish_proof);
-      await waitStep("your-card", "your island proof with a stopped account", 120_000);
+      await waitStep("your-card", "the new island proof with a stopped account", 120_000);
       await page.waitFor(`!!document.querySelector('[data-display-ready]') || null`, "the stopped account's display decision");
       check((await page.text("[data-display-stop]")).includes(C.display_stop.after_unavailable), "a failed card-page lookup offers a retry");
     } finally {
@@ -303,13 +326,24 @@ await tryStep("a stopped Threads declaration shows how to set a replacement card
     }
     await page.click("[data-display-stop] button");
     await page.waitFor(`document.querySelector('[data-display-stop]')?.textContent?.includes(${JSON.stringify(C.display_stop.owner_hidden)}) || null`, "the retried display lookup");
-    check((await page.text("[data-display-stop]")).includes(C.display_stop.owner_hidden), "your island proof shows the restriction");
-    check((await page.text("[data-display-stop] p.small")) === replacement, "your island proof asks the owner to send a direct message");
+    check((await page.text("[data-display-stop] p.small")) === C.display_stop.replacement_card, "the new proof asks the owner to include the link");
+    const proofLink = await page.eval<string>(`document.querySelector('[data-owner-proof-link]').href`);
+    check(new URL(proofLink).pathname === `/p/${cardB}`, "the displayed link goes to the new proof");
+    await page.click("[data-owner-proof-copy]");
+    await page.waitFor(`document.querySelector('[data-owner-proof-copy]').textContent === ${JSON.stringify(C.done.copied)} || null`, "the link was copied");
+    check(await page.eval<string>("navigator.clipboard.readText()") === proofLink, "the copied link is the new proof's public link");
     check(await page.eval<boolean>(`!document.querySelector('[data-share]')`), "a stopped account does not offer to share to Threads");
-    check(await page.eval<boolean>(`[...document.querySelectorAll('main button, .step button')].some((b) => b.textContent === ${JSON.stringify(C.common.done)})`), "there is no further step to put the stopped proof on Threads");
+    check(await page.eval<boolean>(`[...document.querySelectorAll('main button, .step button')].some((b) => b.textContent === ${JSON.stringify(C.common.done)})`), "the cardholder can finish without putting the proof on Threads");
+    await page.clickButton(C.common.done);
+    await page.waitFor(`location.pathname === ${JSON.stringify(`/p/${cardB}`)} || null`, "the second cardholder finishes at the new proof's page");
+    const publicCard = async (id: string) => (await worker.fetch(`/p/${id}`)).text();
+    check(!(await publicCard(cardB)).includes("@alice") && (await publicCard(cardA)).includes("@alice"), "the new proof is public without the account, and the older proof shows it");
+    await choose(cardB);
+    check((await publicCard(cardB)).includes("@alice") && !(await publicCard(cardA)).includes("@alice"), "changing the setting shows the account on the new proof alone, without another signature");
   } finally {
-    const res = await worker.fetch(`${origin}/admin/display-stops`, { headers });
-    const id = /name="setting_id" value="([^"]+)"/.exec(await res.text())?.[1];
-    if (id === undefined || (await admin("clear", { setting_id: id, verified_reply: "yes" })).status !== 303) throw new Error("could not clear the test setting");
+    const id = await settingId();
+    if (id === "" || (await admin("clear", { setting_id: id, phase: "apply", verified_reply: "yes" })).status !== 303) {
+      throw new Error("could not clear the test setting");
+    }
   }
 });

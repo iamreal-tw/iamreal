@@ -277,6 +277,9 @@ const OTHER_MEANINGS: Record<string, string[]> = {
   "nfc.usage": ["簽章"],
   "app_sign.stays": ["簽章"],
   "app_new_card.old_stays": ["證明紀錄"],
+  // The stopped-account confirmation names the public record to distinguish it from the island proof page (#1219).
+  "display_stop.record_public": ["證明紀錄"],
+  "display_stop.record_intro": ["證明紀錄"],
 };
 
 test("the old words of the flow are on no screen of getting and updating an island proof, nor in the apps", () => {
