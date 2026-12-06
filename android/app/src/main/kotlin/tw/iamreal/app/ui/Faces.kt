@@ -156,7 +156,6 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                 Box(Modifier.width(cardWidth).onSizeChanged { card = it.height }) { FacesCard(m, s) }
                 Credit(v.credit, v.creditLinked, v.designerPath) { path -> outside.openDesigner(m.site + path) }
                 v.designerNotice?.let { Small(it, Modifier.testTag("faces-designer-notice")) }
-                v.politicsNotice?.let { Small(it, Modifier.testTag("faces-politics-notice")) }
             }
             v.unavailable?.let { Body(it) }
         }

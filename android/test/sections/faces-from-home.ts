@@ -43,8 +43,6 @@ async function faceLinks(): Promise<void> {
     openFaceLink(FACES.dark.code);
     await waitText(faceLine(FACES.dark.name), "the linked face when the app starts cold", 20_000);
     await waitNode((n) => n.id === `face-${FACES.dark.code}`, "the category containing the linked face");
-    const warning = say("faces.politics_notice");
-    await waitText(warning, "the warning for a face in the politics category");
     check(faceRequests().previews === beforeIgnored.previews && (asked.get("POST /api/v1/card-page") ?? 0) === pageRequests, "incoming links reveal only the public thumbnail and ask nothing of the card");
     shot("linked-political-face");
     emulator.tap(await waitNode((n) => n.id === "faces-credit", "the linked credit"));
@@ -52,11 +50,10 @@ async function faceLinks(): Promise<void> {
     await waitText("@alice", "the designer page opened by the app", 20_000);
     shot("linked-designer-page");
     emulator.shell("input keyevent KEYCODE_BACK");
-    await waitText(warning, "back to the same face");
+    await waitText(faceLine(FACES.dark.name), "back to the same face");
     emulator.tap(await waitNode((n) => n.id === "faces-category-official", "the other category"));
     emulator.tap(await waitNode((n) => n.id === `face-${FACES.light.code}`, "the ordinary face"));
     await waitText(faceLine(FACES.light.name), "the ordinary face's preview");
-    check(!wholeScreen().includes(warning), "the ordinary face has no political notice");
     shot("linked-face-other-selection");
     check(faceRequests().chosen === sent, "opening a face link and following its credit only previews the face");
   } finally {
