@@ -50,6 +50,7 @@ import { scopeOf } from "iamreal-protocol/scope.ts";
 import type { ProofLogRecord } from "iamreal-protocol/record.ts";
 import { type CardState, type RecordResult, RULES_VERSION, type SlotState, applyRecord } from "iamreal-protocol/record-rules.ts";
 import { type ApiParts, api, isApiPath } from "../src/api.ts";
+import { DisplayStops as DeployedDisplayStops, displayStopsOf } from "../src/display-stops.ts";
 import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from "../src/card-proofs-switch.ts";
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
 import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
@@ -208,6 +209,20 @@ export class CardProofsSwitch extends DeployedCardProofsSwitch {
 
   testFailWrites(fails: false | "before" | "after"): void {
     this.#failWrites = fails;
+  }
+}
+
+export class DisplayStops extends DeployedDisplayStops {
+  #failWrites: false | "before" | "after" = false;
+
+  protected override get bucket(): R2Bucket {
+    if (this.#failWrites === "before") return failingBucket(super.bucket);
+    if (this.#failWrites === "after") return writtenThenFailingBucket(super.bucket);
+    return super.bucket;
+  }
+
+  testFailWrites(failure: false | "before" | "after"): void {
+    this.#failWrites = failure;
   }
 }
 
@@ -993,7 +1008,12 @@ export default {
       return json(await new ForStudio(ctx, deployedEnv).changeDesignerThreads(designer, threads));
     }
     if (route === "GET /__test/faces/for-studio") return json([Object.getPrototypeOf(ForStudio) === WorkerEntrypoint, ...Object.getOwnPropertyNames(ForStudio.prototype)]);
-    if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, deployedEnv).proofsUsingFace(await request.text()));
+    if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
+    if (route === "PUT /__test/display-stops/fail-writes") {
+      const fault = await request.text();
+      await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>).testFailWrites(fault === "before" || fault === "after" ? fault : false);
+      return new Response(null, { status: 204 });
+    }
     if (route === "POST /__test/studio/review-counts") {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
     }

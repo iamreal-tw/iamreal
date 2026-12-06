@@ -49,3 +49,5 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
 
 > _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+
+處理證明紀錄、清冊存檔或副本的營運異常時，從[營運處置手冊](../playbooks/)找對應的步驟。

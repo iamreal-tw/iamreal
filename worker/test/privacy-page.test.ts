@@ -131,6 +131,7 @@ describe("the privacy statement", () => {
       [6, "它的隱私權政策", "https://www.cloudflare.com/privacypolicy/"],
       [7, "使用統計的規格（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md"],
       [8, "了解更多", "/faq#threads-knows"],
+      [9, "意見回饋表單", "/feedback"],
       [12, "回饋的 API 文件（英文）", "https://github.com/iamreal-tw/iamreal/blob/main/docs/api/feedback.md"],
       [13, "Apple 的隱私權政策", "https://www.apple.com/legal/privacy/"],
       [13, "Google 的隱私權政策", "https://policies.google.com/privacy"],
@@ -140,7 +141,7 @@ describe("the privacy statement", () => {
       assert.ok(page.includes(`<a href="${href}">${words}</a>`), `the page links ${words} to ${href}`);
     }
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    assert.equal(main.match(/<a\b/g)?.length, 9, "no other link in the statement");
+    assert.equal(main.match(/<a\b/g)?.length, 10, "no other link in the statement");
   });
 
   test("section 12, 回饋, has the id feedback.md links to, section 16, 設計師的帳號, the one studio.md links to, and no other heading has one", async () => {

@@ -49,6 +49,8 @@ import { type FaceForm, RELIST_PROBLEMS, facesPage, listFacePage, listProblem, r
 import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { readReviewCounts } from "./review-counts.ts";
+import { displayStopsOf } from "../display-stops.ts";
+import { changeDisplayStop, DISPLAY_STOP_PROBLEMS, DISPLAY_STOPS_PATH, displayStopsPage } from "./display-stops.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 import { ADMIN_CSS } from "./style.ts";
@@ -360,6 +362,15 @@ const stepOf = (form: URLSearchParams): Step | null => {
   return before !== "" ? { before } : after !== "" ? { after } : null;
 };
 
+async function turnDisplayStop(asked: Asked, action: "stop" | "resume"): Promise<Response> {
+  const form = await formOf(asked.request);
+  if (form === null) return notForm(asked, DISPLAY_STOPS_PATH);
+  const result = await changeDisplayStop(asked.env, form, action);
+  if (result === "changed") return seeOther(DISPLAY_STOPS_PATH);
+  const status = { invalid: 400, missing: 404, unchanged: 409, not_written: 503 }[result];
+  return problem(asked, status, DISPLAY_STOP_PROBLEMS[result], DISPLAY_STOPS_PATH);
+}
+
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /": async () => seeOther("/admin/"),
@@ -474,6 +485,9 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
   "POST /admin/card-proofs/change-reason": (asked) => turnSwitch(asked, "change_reason"),
+  "GET /admin/display-stops": async (asked) => page(200, displayStopsPage(await frameOf(asked), await displayStopsOf(asked.env).list())),
+  "POST /admin/display-stops/stop": (asked) => turnDisplayStop(asked, "stop"),
+  "POST /admin/display-stops/resume": (asked) => turnDisplayStop(asked, "resume"),
   "GET /admin/faces": async (asked) => page(200, facesPage(await frameOf(asked), await facesOf(asked.env).now())),
   "GET /admin/faces/{code}/picture": async (asked) => {
     const copy = await pageCopyOfFace(asked);
