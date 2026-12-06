@@ -11,6 +11,7 @@ import type { IssuerKey } from "../../src/issuers.ts";
 import { BB_WASM_PATH } from "../../src/index.ts";
 import { proofEngine } from "../../src/prover/engine.ts";
 import type { Choice } from "../../src/flow.ts";
+import { noirInputs, type RandomnessFixture } from "./randomness-inputs.ts";
 import { localStorageStore } from "../../src/storage.ts";
 
 const t0 = performance.now();
@@ -119,4 +120,12 @@ async function main() {
 const report = (body: unknown) =>
   fetch("/__report", { method: "POST", body: JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) });
 
-main().then(report, (e) => report({ error: e instanceof Error ? `${e.message}\n${e.stack}` : String(e), violations }));
+async function makeRandomnessProof() {
+  const fixture: RandomnessFixture = await (await sameOriginFetch("/__fixture.json")).json();
+  const wasmPath = new URL(BB_WASM_PATH, location.origin).href;
+  const prover = proofEngine({ fetch: sameOriginFetch, wasmPath });
+  const { proof, publicInputs } = await prover.prove(fixture.circuit, noirInputs(fixture));
+  return { proof: btoa(String.fromCharCode(...proof)), publicInputs, mode: await prover.ready(), violations };
+}
+
+(location.search === "?randomness" ? makeRandomnessProof() : main()).then(report, (e) => report({ error: e instanceof Error ? `${e.message}\n${e.stack}` : String(e), violations }));
