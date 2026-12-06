@@ -1409,7 +1409,7 @@ export class ProofLog extends DurableObject<Env> {
    * Moves one full log file, the one that follows the first `before`
    * records: writes the file and its record hash list to the data bucket,
    * each read back and compared byte for byte, and only then deletes the
-   * file's 1,000 records here (ADR-0027).
+   * file's 1,000 records here (spec/record.md, "The published proof log").
    *
    * - The log file is written before its list: at no moment does the
    *   bucket hold a list without a log file (spec/record.md, "Record

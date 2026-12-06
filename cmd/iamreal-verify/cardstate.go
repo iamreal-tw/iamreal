@@ -2,8 +2,8 @@ package main
 
 // The card state file (spec/record-rules.md, "The card state file"): the
 // states the server keeps, published once a day in the log directory as
-// card-state/<date>.jsonl (spec/record.md, "Data domain layout"). The command compares the file of one
-// date with the states it computes from the proof log, and reports every card
+// card-state/<date>.jsonl (spec/record.md, "Data domain layout"). The
+// command compares the file of one date with the states it computes from the proof log, and reports every card
 // that differs (ADR-0025).
 
 import (

@@ -207,7 +207,8 @@ count-totals/
 ```
 
 The paths in this layout do not carry version numbers. The record and
-fingerprint format versions are in their algorithm strings. No directory listing is needed.
+fingerprint format versions are in their algorithm strings. No directory
+listing is needed.
 The final fingerprint line's `count` identifies the required log files
 and hash lists. [The CRL archive index](revocation-tree.md#archive-index)
 lists the archived CRLs, and [CRL patches](revocation-tree.md#crl-patches)

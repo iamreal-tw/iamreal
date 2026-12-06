@@ -33,7 +33,7 @@ export const CACHE_DAILY = "public, max-age=60";
 /** The fingerprint file's place in the data bucket. */
 export const FINGERPRINT_FILE = PROOF_LOG_DIRECTORY + FINGERPRINT_FILE_NAME;
 
-/** The place in the data bucket of the card state file of a date in Taiwan (spec/record.md, "Data domain layout"). */
+/** Where the card state file of a date in Taiwan goes (spec/record.md, "Data domain layout"). */
 export function cardStateFileKey(date: Day): string {
   return `${PROOF_LOG_DIRECTORY}card-state/${formatDay(date)}.jsonl`;
 }
