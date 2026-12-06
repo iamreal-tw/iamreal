@@ -57,7 +57,7 @@
 // ID, the account or anything else of the address.
 import { now } from "#target";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
-import { CARD_IMAGE_CACHE, EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
+import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.ts";
 import { checkPage } from "./pages/check.ts";
@@ -80,7 +80,7 @@ import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVer
 import { type CardFace, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import { PLATFORM, cardImageOf, isThreadsUsername, proofMissing, proofPage } from "./pages/proof.ts";
+import { PLATFORM, cardImageOf, isThreadsUsername, proofMissing, visibleAccount, proofPage } from "./pages/proof.ts";
 import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.ts";
 import { verifyPage } from "./pages/verify.ts";
 import { howPage } from "./pages/how.ts";
@@ -284,16 +284,15 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
  * holds. With another version than the card's now, or none, a redirect
  * (302) to the address with the version now: a platform that kept an old
  * address gets the card as it is now, which says its own date. With the
- * version now, the image, kept by any cache for a year; this data centre's
- * cache (the Cache API) keeps it too, so that the image of a version is
- * drawn once there.
+ * version now, the image can be cached for one minute. This data centre reuses
+ * its cached PNG only after checking visibility.
  */
 async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Answer> {
   const typed = typedAfter(url.pathname, "/p/").slice(0, -"/card.png".length);
   const short = readShortIdInUrl(typed);
   if (short === null || short !== typed) return page(site, 404, notFoundPage());
   const found = await ask(() => parts.pageData.cards(short));
-  const headers = { "Content-Type": "image/png", "Cache-Control": CARD_IMAGE_CACHE };
+  const headers = { "Content-Type": "image/png", "Cache-Control": PROOF_LOG_PAGE_CACHE };
   const faces = await drawnFaces(parts, found.cards);
   try {
     const image = cardImageOf(found, faces);
@@ -301,7 +300,7 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
     const now = await cardImageVersion(image);
     if (url.searchParams.get("v") !== now) return { status: 302, headers: { Location: cardImagePath(short, now), "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: null };
     // Kept by the address with the version only: another query is the same image.
-    return (await keptPng(`${url.origin}${cardImagePath(short, now)}`, headers, async () => cardImagePng(await picturedImage(parts, image))))!;
+    return (await keptPng(`${url.origin}${cardImagePath(short, now)}&__drawn_card=1`, headers, async () => cardImagePng(await picturedImage(parts, image))))!;
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
@@ -455,7 +454,7 @@ async function hang(site: Site, parts: VisitorParts, pathname: string): Promise<
   if (short !== null && short !== typed) return redirect(301, `/hang/${short}`);
   if (short === null) return redirect(302, "/hang");
   const { cards } = await ask(() => parts.pageData.cards(short));
-  const account = cards.length === 1 ? (cards[0]!.slots.find((s) => s.platform === PLATFORM)?.current ?? null) : null;
+  const account = cards.length === 1 ? visibleAccount(cards[0]!) : null;
   if (account === null) return redirect(302, "/hang");
   return page(site, 200, hangPage(site, short, account), { page: "hang" });
 }
@@ -512,7 +511,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
           if (hit !== undefined) return hit;
         }
       }
-      if (kind === "home" || kind === "card" || kind === "account" || kind === "proof_log" || kind === "hang") {
+      if (kind === "home" || kind === "card" || kind === "card_image" || kind === "account" || kind === "proof_log" || kind === "hang") {
         startedAt = now().getTime();
       }
       answer = await visitorPage(url, kind, site, faqSite, parts, request);

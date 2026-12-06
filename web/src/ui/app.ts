@@ -54,6 +54,7 @@ import { type CardFace, type CardProofFlow, type CardStatus, type Config, type C
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
+import { POLITICS_CATEGORY } from "iamreal-protocol/face-categories.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import { COPY, fill, parts } from "./copy.ts";
 import { categoryOfFace, FaceChoosing } from "./face-choosing.ts";
@@ -1183,6 +1184,11 @@ export function startApp(o: AppOptions): void {
     return st.list !== null && st.list !== "unavailable" ? st.list.faces.find((f) => f.code === code) : undefined;
   }
 
+  function isPoliticsFace(st: Faces, code: string | null): boolean {
+    return code !== null && st.list !== null && st.list !== "unavailable"
+      && st.list.categories.some((c) => c.code === POLITICS_CATEGORY && c.faces.includes(code));
+  }
+
   /**
    * The image of the card with the face `code`, drawn by the server
    * (face-preview, the short ID in the body). Asked once a face.
@@ -1250,7 +1256,8 @@ export function startApp(o: AppOptions): void {
     const box = el("div", { class: "face-card-box" }, canvas);
     const own = certCard(view);
     const credit = el("p", { class: "face-credit", attrs: { "data-face-credit": "" } });
-    const notice = el("p", { class: "face-credit", attrs: { "data-face-designer-notice": "" } }, COPY.faces.designer_notice);
+    const designerNotice = el("p", { class: "face-credit", attrs: { "data-face-designer-notice": "" } }, COPY.faces.designer_notice);
+    const politicsNotice = el("p", { class: "face-credit", attrs: { "data-face-politics-notice": "" } }, COPY.faces.politics_notice);
     const ctx = canvas.getContext("2d");
     /** The server's image of the face `code`, unless another face is shown by now. */
     const draw = (code: string, image: ImageBitmap): void => {
@@ -1293,11 +1300,12 @@ export function startApp(o: AppOptions): void {
       // The face's name and credit, a full-width space between them, as the card page writes them (proof-page.md, the credit);
       // none for the face the server draws itself.
       const f = faceOf(st, code);
-      notice.hidden = listedFace(st, code)?.designerSeesUse !== true;
+      designerNotice.hidden = listedFace(st, code)?.designerSeesUse !== true;
+      politicsNotice.hidden = !isPoliticsFace(st, code);
       if (f === null) return void replace(credit);
       replace(credit, el("span", { attrs: { "data-face-name": "" } }, f.name), "\u3000", f.creditUrl ? newTab(f.creditUrl, { "data-face-credit-link": "" }, f.credit) : f.credit);
     };
-    return { nodes: [box, own, credit, notice], render };
+    return { nodes: [box, own, credit, designerNotice, politicsNotice], render };
   }
 
   /** A face's thumbnail, to press; marked while it is the one shown (markShown). On the page of faces, a small tag on the card's own: faces.in_use. */
@@ -1476,7 +1484,7 @@ export function startApp(o: AppOptions): void {
         facesPart,
         el("div", { class: "face-head" }, el("h2", {}, f.pick), textButton(f.all, () => facesPage(st))),
         el("div", { class: "face-row", attrs: { "data-face-row": "" } }, ...row.map((x) => thumb(st, x, (code) => {
-          if (x.designerSeesUse) facesPage(st, { preview: code });
+          if (x.designerSeesUse || isPoliticsFace(st, code)) facesPage(st, { preview: code });
           else pick(code);
         }))),
       );
@@ -1530,7 +1538,7 @@ export function startApp(o: AppOptions): void {
     const f = COPY.faces;
     // Opened once the list came or could not be had.
     const list = st.list === null || st.list === "unavailable" ? { faces: [], categories: [], row: [] } : st.list;
-    let category = linkedCategory ?? 0;
+    let category = linkedCategory ?? (preview === undefined ? null : categoryOfFace(list, preview)) ?? 0;
     const view = viewOf(st);
     const { note, record } = linkedCategory === undefined ? { note: null, record: [] } : recordParts(view);
     const card = bigCard(st);

@@ -162,11 +162,3 @@ export const PROOF_LOG_PAGE_REVALIDATE = `${PROOF_LOG_PAGE_CACHE}, must-revalida
  * what is kept is nobody's secret.
  */
 export const ADMIN_THUMBNAIL_CACHE = "private, max-age=86400";
-
-/**
- * How long the link preview's image of a card, at the address with its
- * version, may be kept by a cache: as long as a cache will, as the version
- * changes with everything drawn on it (src/pages/card-image.ts,
- * `cardImageVersion`; README.md, "每一張島民證明的預覽圖").
- */
-export const CARD_IMAGE_CACHE = "public, max-age=31536000, immutable";

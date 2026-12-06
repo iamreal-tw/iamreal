@@ -96,6 +96,31 @@ describe("the list of faces", () => {
     for (const face of list.faces) assert.equal(Object.hasOwn(face, "likes"), false, String(face.code));
   });
 
+  test("membership in politics takes a face out of both server categories until it is removed (#1054)", async () => {
+    const list = async (): Promise<{ categories: { code: string; name: string; faces: string[] }[]; row: string[] }> => {
+      const res = await worker.fetch("/api/v1/faces");
+      assert.equal(res.status, 200);
+      return await res.json();
+    };
+    const before = await list();
+    assert.equal(await worker.faces.makeCategory("politics", "政治"), "done");
+    assert.deepEqual(await list(), before, "an empty politics category is omitted");
+    assert.equal(await worker.faces.addFaces("politics", ["black-bear"]), "done");
+    try {
+      const after = await list();
+      assert.deepEqual(after.categories, [
+        { code: "popular", name: "熱門", faces: ["glass-night", "glass-white"] },
+        { code: "new-listings", name: NEW_LISTINGS_NAME(), faces: ["glass-night", "glass-white"] },
+        ...before.categories.slice(2),
+        { code: "politics", name: "政治", faces: ["black-bear"] },
+      ]);
+      assert.deepEqual(after.row, before.row);
+    } finally {
+      assert.equal(await worker.faces.dropFace("politics", "black-bear"), "done");
+    }
+    assert.deepEqual(await list(), before, "both server categories include the face again");
+  });
+
   test("a thumbnail is the face's picture, 360 wide, a PNG kept by any cache for a year; one that is not there is the 404 page", async () => {
     const res = await worker.fetch(`/face-img/${sha256(dark)}.360.png`);
     assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);

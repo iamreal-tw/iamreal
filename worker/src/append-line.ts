@@ -7,7 +7,7 @@
 // - The file is written only over the object that was read, with the old
 //   lines as they were (`onlyIf`), or only if there is still none.
 // - A write that fails or whose answer does not come may have been done all
-//   the same, so the file is read again: if the line is its last, it was
+//   the same, so the file is read again: if the line is at the end of the same file we tried to write, it was
 //   written. Only when the write is done after that reading too (the bucket
 //   answers neither in time) can the file have a line for a change that did
 //   not happen; whoever asked tries again, and the later of two lines alike
@@ -28,22 +28,25 @@ export async function inTime<T>(work: Promise<T>): Promise<T> {
 
 /**
  * Adds `line` (which ends in a line feed) to the file `key` of `bucket`,
- * written with `httpMetadata`. Returns null when the line is the file's
- * last, or the error that kept it from being written.
+ * written with `httpMetadata`. Returns null when the append is confirmed,
+ * or the error that kept it from being confirmed.
  */
 export async function appendLine(bucket: R2Bucket, key: string, line: string, httpMetadata: R2HTTPMetadata): Promise<Error | null> {
+  let next: string | undefined;
   try {
     const old = await inTime(bucket.get(key));
     const before = old === null ? "" : await inTime(old.text());
     // Written only over the object that was read, or only if there is still none.
     const onlyIf = old === null ? new Headers({ "If-None-Match": "*" }) : { etagMatches: old.etag };
-    const written = await inTime(bucket.put(key, before + line, { httpMetadata, onlyIf }));
+    next = before + line;
+    const written = await inTime(bucket.put(key, next, { httpMetadata, onlyIf }));
     if (written === null) throw new Error("the file changed in between");
     return null;
   } catch (e) {
+    if (next === undefined) return e instanceof Error ? e : new Error("unknown");
     try {
       const file = await inTime(bucket.get(key));
-      if (file !== null && (await inTime(file.text())).endsWith(line)) return null;
+      if (file !== null && (await inTime(file.text())) === next) return null;
     } catch {
       // Not read either: not written, as far as anyone can tell.
     }

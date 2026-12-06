@@ -25,7 +25,8 @@
     // v6 makes the class of the object that keeps the list of faces (src/faces.ts): the faces a card can have,
     // and the settings beside them. Another object than the proof log's, so that clearing the test log, which
     // gives that one a new name, leaves the list.
-    { "tag": "v6", "new_sqlite_classes": ["Faces"] }
+    { "tag": "v6", "new_sqlite_classes": ["Faces"] },
+    { "tag": "v7", "new_sqlite_classes": ["DisplayStops"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
   // be set. Without it the hourly schedule was stopped after about 30 seconds, less than the
@@ -83,7 +84,8 @@
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
           { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
-          { "name": "FACES", "class_name": "Faces" }
+          { "name": "FACES", "class_name": "Faces" },
+          { "name": "DISPLAY_STOPS", "class_name": "DisplayStops" }
         ]
       },
       // The public files, downloaded from test-data.iamreal.tw (ADR-0027).

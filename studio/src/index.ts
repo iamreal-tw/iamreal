@@ -38,7 +38,8 @@ import type { Account, Signup } from "./account.ts";
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { lilyExample } from "./guidelines-picture.ts";
-import { GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
 import { changeThreadsPage, codePage, completeThreadsPage, loginPage, signupPage, tooManyRequestsPage } from "./pages.ts";
@@ -53,7 +54,7 @@ import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
 import { FIRST_WORDS, type PictureKind, type SeriesChoice, type Work, type WorkFields, isSubject, mayChange, missingOf } from "./work.ts";
-import { type SeriesTyped, type WorkProblem, deskPage, submitPage, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, savedSettings, submitPage, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -67,9 +68,10 @@ interface Asked {
   readonly work: string;
 }
 
-const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...headers, ...STUDIO_HEADERS } });
+const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...STUDIO_HEADERS, ...headers } });
 const text = (status: number, body: string): Response => answer(status, { "Content-Type": "text/plain; charset=utf-8" }, body);
 const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
+const json = (status: number, body: object): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(body));
 const seeOther = (location: string, more: Record<string, string> = {}): Response => answer(303, { Location: location, ...more }, null);
 const tooMany = (setting: StudioSetting): Response => answer(429, { "Content-Type": "text/html; charset=utf-8", "Retry-After": String(RETRY_AFTER_SECONDS) }, tooManyRequestsPage(setting));
 
@@ -151,14 +153,15 @@ async function showWork(
     mayChange(work) ? accounts.series(token, time) : [],
     work.listed === null ? undefined : listedProofs(asked.env, work.listed.code),
   ]);
-  return page(status, workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs }));
+  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs });
+  return mayChange(work) ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body) : page(status, body);
 }
 
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */
 const notChanged = (asked: Asked, token: string, now: Work | null): Response | Promise<Response> =>
   now === null ? text(404, "not found\n") : showWork(asked, token, now, { problem: "locked" });
 
-const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, missing: 409, changed: 409, studio_full: 503, uploads: 429, busy: 503 };
+const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, missing: 409, changed: 409, save_changed: 409, studio_full: 503, uploads: 429, busy: 503 };
 const statusOf = (problem: WorkProblem): number => WORK_STATUS[problem] ?? 400;
 
 const workAddress = (id: string): string => `/works/${id}`;
@@ -302,22 +305,28 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     });
   }),
   "GET /works/:work": ofWork(async (asked, { token }, work) => showWork(asked, token, work)),
-  "POST /works/:work": ofOpenWork(async (asked, { token }, work) => {
+  "POST /works/:work": ofWork(async (asked, { token }, work) => {
     const { request, env } = asked;
     const accounts = accountsOf(env);
+    const autosave = request.headers.get("Accept") === "application/json";
+    const saveProblem = (problem: WorkProblem): Response => json(statusOf(problem), { message: WORK_PROBLEMS[problem] });
+    if (!mayChange(work)) return autosave ? saveProblem("locked") : notChanged(asked, token, work);
     const form = await formOf(request);
     const ink = form?.get("ink");
     if (form === null || (ink !== "light" && ink !== "dark")) return text(400, "bad request\n");
+    if (autosave && form.get("revision") !== String(work.revision)) return saveProblem("save_changed");
     const name = (form.get("name") ?? "").trim();
     const shade = form.get("shade");
     if (shade !== null && shade !== "yes" && !isShade(shade)) return text(400, "bad request\n");
-    // Disabled controls send no level. An older page may still send "yes".
-    const selected = ink === "dark" ? null : shade === "yes" ? "standard" : shade;
+    // Autosave sends the remembered level even if it was chosen just before
+    // switching to dark ink. Older form posts omit or ignore it with dark ink.
+    const selected = ink === "dark" && !autosave ? null : shade === "yes" ? "standard" : shade;
     const subjects = [...new Set(form.getAll("subject").filter(isSubject))];
     const chosen = form.get("series");
     const series = { series: chosen ?? work.series?.id ?? "none", name: (form.get("series_name") ?? "").trim() };
     const typed = { name, ink, shade: selected ?? work.shade, subjects } satisfies WorkFields;
-    const refused = (problem: WorkProblem): Promise<Response> => showWork(asked, token, work, { problem, typed, seriesTyped: series });
+    const refused = (problem: WorkProblem): Response | Promise<Response> =>
+      autosave ? saveProblem(problem) : showWork(asked, token, work, { problem, typed, seriesTyped: series });
     if (name !== "" && !isWords(name, WORK_NAME_MOST)) return refused("name");
     let choice: SeriesChoice | undefined;
     if (chosen === "new") {
@@ -332,15 +341,20 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     for (; of !== null && mayChange(of); of = await accounts.work(token, work.id, now().getTime())) {
       const fields: WorkFields = { name, ink, shade: selected ?? of.shade, subjects };
       let contrasts = of.contrasts;
-      if (of.ink !== fields.ink || of.shade !== fields.shade) {
+      if (of.ink !== fields.ink || (fields.ink === "light" && of.shade !== fields.shade)) {
         const whole = await accounts.picture(token, work.id, "whole", now().getTime());
-        if (whole === null) continue;
-        if (whole.work.revision !== of.revision) continue;
+        if (whole?.work.revision !== of.revision) {
+          if (autosave) return saveProblem("save_changed");
+          continue;
+        }
         contrasts = await measureKept(whole.bytes, fields);
       }
       const saved = await accounts.changeWork(token, of, fields, contrasts, null, now().getTime(), choice);
-      if (saved === "saved") return seeOther(workAddress(work.id));
+      if (typeof saved !== "string") {
+        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()))) : seeOther(workAddress(work.id));
+      }
       if (saved === "series") return refused("series");
+      if (autosave) return saveProblem("save_changed");
     }
     return notChanged(asked, token, of);
   }),
@@ -355,7 +369,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       let of: Work | null = work;
       for (; of !== null && mayChange(of); of = await accounts.work(designer.token, work.id, now().getTime())) {
         const contrasts = of === work ? taken.contrasts : measure(taken.pixels, of);
-        if ((await accounts.changeWork(designer.token, of, of, contrasts, taken.pictures, now().getTime())) === "saved") return seeOther(workAddress(work.id));
+        if (typeof (await accounts.changeWork(designer.token, of, of, contrasts, taken.pictures, now().getTime())) !== "string") return seeOther(workAddress(work.id));
       }
       return notChanged(asked, designer.token, of);
     });
@@ -370,9 +384,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const is = await accountsOf(env).work(token, work.id, now().getTime());
     return is === null ? seeOther("/") : showWork(asked, token, is, { problem: "kept" });
   }),
-  "GET /works/:work/submit": ofWork(async ({ setting }, _designer, work) => {
+  "GET /works/:work/submit": ofWork(async (asked, { token }, work) => {
+    const revision = new URL(asked.request.url).searchParams.get("revision");
+    if (revision !== null && revision !== String(work.revision)) return showWork(asked, token, work, { problem: "changed" });
     if (!mayChange(work) || missingOf(work).length > 0) return seeOther(workAddress(work.id));
-    return page(200, submitPage(setting, work));
+    return page(200, submitPage(asked.setting, work));
   }),
   "POST /works/:work/submit": ofOpenWork(async (asked, { token }, work) => {
     const { request, env, setting } = asked;
@@ -403,6 +419,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   }),
   "GET /works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
+  "GET /works/:work/copy.png": pictureOf("copy"),
   "GET /works/:work/thumbnail.png": pictureOf("thumbnail"),
   "GET /guidelines": async ({ setting }) => {
     const indexable = setting.host === "studio.iamreal.tw";
@@ -418,6 +435,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /guidelines/low-contrast.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LOW_CONTRAST),
   "GET /guidelines/assurance.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, ASSURANCE),
   "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS),
+  "GET /editor.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, EDITOR_SCRIPT),
 };
 
 /**
