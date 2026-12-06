@@ -781,6 +781,11 @@ export class Accounts extends DurableObject<Env> {
     return this.ctx.storage.sql.exec("SELECT 1 FROM works WHERE id = ? AND state = 'listed'", id).toArray().length > 0;
   }
 
+  /** A completed review, for the Access-protected works list after a form submission. */
+  async reviewOutcome(id: string, state: "listed" | "returned"): Promise<{ name: string; code: string | null } | null> {
+    return this.ctx.storage.sql.exec<{ name: string; code: string | null }>("SELECT name, code FROM works WHERE id = ? AND state = ?", id, state).toArray()[0] ?? null;
+  }
+
   /** Returns the work in review the maintainer saw, with why. The email of its designer, who is to be told; null if it did not, as `approveWork`. */
   async returnWork(id: string, revision: number, reason: string | null, rules: readonly string[]): Promise<string | null> {
     const [found] = await this.inReview(id);

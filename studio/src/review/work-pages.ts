@@ -6,6 +6,7 @@
 import { FACE_HEIGHT, FACE_WIDTH, MAX_FACE_ID_LENGTH } from "../../../worker/src/face-list.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
+import { facePageAddress } from "../setting.ts";
 import { GUIDELINE_RULES } from "../guidelines.ts";
 import { type InReview, REASON_MOST, type Subject } from "../work.ts";
 import { checked, previews, subjectBoxes } from "../work-pages.ts";
@@ -60,11 +61,18 @@ export interface ReviewTyped {
 const submittedAt = ({ work }: InReview): string => minuteOf(work.submitted ?? 0);
 
 /** The works in review, and the approved ones the back end has not listed (`GET /admin/works`). */
-export function reviewWorksPage(site: ReviewSite, works: readonly InReview[], approved: readonly InReview[] = []): string {
+export function reviewWorksPage(
+  site: ReviewSite,
+  works: readonly InReview[],
+  approved: readonly InReview[] = [],
+  outcome: { name: string; state: "listed" | "returned"; code: string | null } | null = null,
+): string {
   return page(
     site,
     "待審的作品",
-    html`<p>${works.length === 0 ? "現在沒有等待審核的作品。" : `${works.length} 件作品等待審核。`}</p>
+    html`${outcome?.state === "returned" ? html`<p role="status">「${outcome.name}」已退回。</p>` : ""}
+${outcome?.state === "listed" && outcome.code !== null ? html`<p role="status">「${outcome.name}」已上架。<a href="${facePageAddress(site, outcome.code)}">查看公開卡面</a></p>` : ""}
+<p>${works.length === 0 ? "現在沒有等待審核的作品。" : `${works.length} 件作品等待審核。`}</p>
 ${works.length === 0 ? html`` : html`<ul class="works">
 ${works.map((w) => html`<li><a href="/admin/works/${w.work.id}"><img src="/admin/works/${w.work.id}/thumbnail.png" alt="" width="180" height="114"><span>${w.work.name}</span></a>
 <p class="note">署名：${w.credit}</p>

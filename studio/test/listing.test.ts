@@ -87,7 +87,7 @@ describe("with the back end", () => {
     const id = await submit(alice, { series: "new", series_name: "玻璃", shade: "deep" });
     const whole = Buffer.from(String((await studio.stored()).pictures.find((p) => p.kind === "whole" && p.part === 0)!.bytes), "base64");
     const done = await approve(id);
-    assert.deepEqual([done.status, done.headers.get("Location")], [303, "/admin/works"]);
+    assert.deepEqual([done.status, done.headers.get("Location")], [303, `/admin/works?listed=${id}`]);
 
     const now = await backEnd.faces.now();
     assert.equal(now.faces.length, 1);
@@ -294,7 +294,7 @@ describe("with the back end", () => {
     const other = await designer("bob@example.com");
     assert.equal((await requestTakedown(id, other)).status, 404);
     assert.deepEqual(await studio.mails(), []);
-    assert.match(await page(`/works/${id}`, alice), /要求下架/);
+    assert.match(await page(`/works/${id}`, alice), /送出下架要求/);
     await studio.failMail(true);
     assert.equal((await requestTakedown(id, alice)).status, 503);
     await studio.failMail(false);
@@ -307,6 +307,11 @@ describe("with the back end", () => {
     assert.match(await page(`/works/${id}`, alice), /已送出下架要求/);
     assert.equal(await backEnd.faces.unlist("alice-down"), "done");
     assert.match(await page(`/works/${id}`, alice), /這件作品已下架/);
+    const otherWork = await submit(alice);
+    for (const path of ["/", `/works/${id}`, `/works/${otherWork}`]) {
+      const html = await page(path, alice);
+      assert.match(html, new RegExp(`已下架的作品</h2>[\\s\\S]*?href="/works/${id}"[\\s\\S]*?曾於 2026-11-20 上架`), path);
+    }
     assert.equal((await requestTakedown(id, alice)).status, 409);
     const pictureKey = new URL(picture).pathname.slice(1);
     const checksum = pictureKey.slice("faces/".length, -".png".length);
@@ -315,7 +320,7 @@ describe("with the back end", () => {
     }
     await backEnd.setClock(new Date(START.getTime() + 1_000));
     assert.equal(await backEnd.faces.relist("alice-down"), "done");
-    assert.match(await page(`/works/${id}`, alice), /<button[^>]*>要求下架<\/button>/);
+    assert.match(await page(`/works/${id}`, alice), /<button[^>]*>送出下架要求<\/button>/);
     const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
     const draft = await submit(alice);
     assert.equal((await deleteAccount(alice)).status, 303);
@@ -506,7 +511,12 @@ describe("with a stand-in for the back end", () => {
     await studio.failMail(true);
     const res = await approve(id);
     assert.equal(res.status, 502);
-    assert.ok((await res.text()).includes("作品已經上架，但通知信沒有寄出。"));
+    const warning = await res.text();
+    assert.ok(warning.includes("作品已經上架，但通知信沒有寄出。"));
+    const back = /<a href="([^"]+)">回到清單<\/a>/.exec(warning)![1]!;
+    const list = await review(back);
+    assert.match(list, /「海棠花玻璃・夜晚」已上架。/);
+    assert.match(list, /href="https:\/\/test.iamreal.tw\/faces\/d-standin0">查看公開卡面<\/a>/);
     assert.equal((await stored()).state, "listed");
   });
 

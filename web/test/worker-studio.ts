@@ -266,7 +266,10 @@ try {
   await choose("#picture", files.face);
   await loads(page, () => page.clickButton("上傳"));
   must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a face is uploaded by the browser's own form, and its page opens", `${await here()}: ${await page.text("body")}`);
-  check((await page.text(".problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "the page says which words cannot be read", await page.text("main"));
+  check((await page.text("#work-contrast summary")) === "有 5 處對比未達 3:1。"
+    && !(await page.eval<boolean>('document.querySelector("#work-contrast details").open')), "the initial contrast shows a summary with details collapsed");
+  await page.click("#work-contrast summary");
+  check((await page.text("#work-contrast .problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "expanding the contrast shows which words cannot be read", await page.text("main"));
   await previewLoaded("short");
   check((await visible(".preview-short")) && !(await visible(".preview-long")), "the short account is shown first");
   await page.click('input[name="preview"][value="long"]');
@@ -288,13 +291,25 @@ try {
   check(await page.eval<boolean>(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     const previous = getComputedStyle(card.querySelector(".shade")).backgroundImage;
+    document.querySelector("#work-contrast details").open = true;
+    const top = card.getBoundingClientRect().top + window.scrollY;
+    card.dataset.testTop = String(top);
     document.querySelector('input[name="shade"][value="deep"]').click();
     return card.querySelector(".shade-deep") !== null
       && getComputedStyle(card.querySelector(".shade")).backgroundImage !== previous
-      && document.querySelector("#work-contrast").hidden;
+      && card.getBoundingClientRect().top + window.scrollY === top
+      && getComputedStyle(document.querySelector("#work-checking")).visibility === "visible";
   })()`), "shade changes the HTML card before the save");
   await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "變更已儲存。"', "the shade saves");
-  check(await page.eval<boolean>('document.querySelectorAll(".preview-short .contrast-frames rect").length === 1 && document.querySelector("#work-contrast").textContent.includes("對比 2.16")'), "the deeper shade saves with one frame and the updated contrast");
+  check(await page.eval<boolean>(`(() => {
+    const card = document.querySelector(".preview-short .proof-card");
+    const contrast = document.querySelector("#work-contrast");
+    return card.getBoundingClientRect().top + window.scrollY === Number(card.dataset.testTop)
+      && document.querySelectorAll(".preview-short .contrast-frames rect").length === 1
+      && contrast.querySelector("details").open
+      && contrast.textContent.includes("對比 2.16")
+      && getComputedStyle(document.querySelector("#work-checking")).visibility === "hidden";
+  })()`), "the saved contrast updates without moving the card or closing the details");
   check(await page.eval<boolean>(`(() => {
     document.querySelector('input[name="shade"][value="light"]').click();
     document.querySelector('input[name="ink"][value="dark"]').click();

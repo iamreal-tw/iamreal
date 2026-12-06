@@ -133,6 +133,25 @@ async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string
   }
 }
 
+/** Public status for the designer's own works, using the existing face usage binding.
+ * Read in batches so a long portfolio does not open all its RPCs at once. */
+async function listingStatuses(env: Env, works: readonly Work[], selected?: { id: string; listedAt?: string | null }): Promise<Map<string, boolean | null>> {
+  const listed = works.flatMap(({ id, listed }) => listed === null ? [] : [{ id, code: listed.code }]);
+  const statuses = new Map<string, boolean | null>();
+  for (let i = 0; i < listed.length; i += 4) {
+    await Promise.all(listed.slice(i, i + 4).map(async ({ id, code }) => {
+      const listedAt = id === selected?.id ? selected.listedAt : (await listedProofs(env, code)).listedAt;
+      statuses.set(id, listedAt === undefined ? null : listedAt !== null);
+    }));
+  }
+  return statuses;
+}
+
+async function showDesk({ env, setting }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
+  const works = await accountsOf(env).works(token, now().getTime());
+  return page(problem === null ? 200 : statusOf(problem), deskPage(setting, account, works, problem, await listingStatuses(env, works)));
+}
+
 /** A route that changes a work or submits it: for one its designer may change. The page of any other says why not. */
 const ofOpenWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   ofWork(async (asked, designer, work) => (mayChange(work) ? answers(asked, designer, work) : notChanged(asked, designer.token, work)));
@@ -157,9 +176,9 @@ async function showWork(
     work.listed === null ? undefined : listedProofs(asked.env, work.listed.code),
   ]);
   const listedAt = usage?.listedAt;
-  const listedNow = listedAt === undefined ? null : listedAt !== null;
-  const takedownSent = listedNow === true && work.takedownFor === listedAt;
-  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, listedNow, takedownSent });
+  const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
+  const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
+  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, statuses, takedownSent });
   return mayChange(work) ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body) : page(status, body);
 }
 
@@ -208,11 +227,10 @@ async function upload({ request, env }: Asked, { token }: Designer, another: boo
 /** What each route of STUDIO_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /": async (asked) => {
-    const { env, setting } = asked;
+    const { setting } = asked;
     const designer = await loggedIn(asked);
     if (designer === null) return seeOther("/login");
-    const { token, account } = designer;
-    return page(200, account.threads === null ? completeThreadsPage(setting) : deskPage(setting, account, await accountsOf(env).works(token, now().getTime())));
+    return designer.account.threads === null ? page(200, completeThreadsPage(setting)) : showDesk(asked, designer);
   },
   "GET /account": forDesigner(async ({ setting }, { account }) => page(200, accountSettingsPage(setting, account))),
   "GET /account/email": forDesigner(async ({ setting }) => page(200, emailChangePage(setting))),
@@ -347,9 +365,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
   },
   "POST /works": forDesigner(async (asked, designer) => {
-    const { env, setting } = asked;
-    const accounts = accountsOf(env);
-    const refused = async (problem: WorkProblem): Promise<Response> => page(statusOf(problem), deskPage(setting, designer.account, await accounts.works(designer.token, now().getTime()), problem));
+    const accounts = accountsOf(asked.env);
+    const refused = (problem: WorkProblem): Promise<Response> => showDesk(asked, designer, problem);
     return upload(asked, designer, true, refused, async (file) => {
       const taken = await takePicture(file, FIRST_WORDS);
       if (typeof taken === "string") return refused(taken);

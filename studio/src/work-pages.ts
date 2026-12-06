@@ -85,6 +85,10 @@ const stateOf = (work: Work): string => {
 };
 
 const UNLISTED = "這件作品已下架。";
+const STATUS_UNAVAILABLE = "目前無法確認作品是否仍在上架。";
+const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
+
+const EDITOR_NOTE = html`<noscript><p class="note">編輯作品需要 JavaScript。啟用後，請重新整理這一頁，就能接著編輯。</p></noscript>`;
 
 const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
 
@@ -96,17 +100,23 @@ ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
 /** The works and upload form shared by the desk and the editor. */
-function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string, selectedListed?: boolean | null): Html {
+function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string, statuses: ReadonlyMap<string, boolean | null> = new Map()): Html {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
   const full = others.length >= WORKS_MOST;
+  const listedState = (w: Work): string => {
+    const current = statuses.get(w.id);
+    if (w.listed === null || current === true || current === undefined) return stateOf(w);
+    return `${current === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(w.listed.at)}`;
+  };
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
-<p class="note work-state">${w.id === selected && selectedListed === false ? UNLISTED : stateOf(w)}</p>
+<p class="note work-state">${listedState(w)}</p>
 ${w.state === "returned" ? returnedReason(w) : new Html("")}
 ${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
 </ul>`;
   const upload = html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
-${full ? new Html("") : html`<form method="post" action="/works" enctype="multipart/form-data">
+${full ? new Html("") : html`${EDITOR_NOTE}
+<form method="post" action="/works" enctype="multipart/form-data">
 ${pictureField("picture")}
 <button type="submit">上傳</button>
 </form>`}
@@ -114,15 +124,19 @@ ${pictureField("picture")}
 `;
   const uploadProblem = problemOf(setting, full ? "works" : problem);
   const library = html`
-<section>
+<section id="works">
 <h2>你的作品</h2>
 <p>還沒上架的作品：${others.length} 件，最多 ${WORKS_MOST} 件。</p>
 ${others.length === 0 ? new Html("") : list(others)}
 </section>
-${listed.length === 0 ? new Html("") : html`<section>
-<h2>已上架的作品</h2>
-${list(listed)}
-</section>`}`;
+${([
+  ["已上架的作品", listed.filter((w) => statuses.get(w.id) !== false && statuses.get(w.id) !== null)],
+  ["已下架的作品", listed.filter((w) => statuses.get(w.id) === false)],
+  ["曾上架的作品", listed.filter((w) => statuses.get(w.id) === null)],
+] as const).map(([title, works]) => works.length === 0 ? html`` : html`<section>
+<h2>${title}</h2>
+${list(works)}
+</section>`)}`;
   return selected === undefined
     ? html`${PHONE_NOTE}
 <div class="desktop-only">${uploadProblem}</div>
@@ -138,8 +152,8 @@ ${library}
 }
 
 /** The approved designer's home (design/copy/studio.md, "核准之後"). */
-export function deskPage(setting: StudioSetting, account: Account, works: readonly Work[], problem: WorkProblem | null = null): string {
-  return page(setting, "設計師後台", html`${workList(setting, works, problem)}
+export function deskPage(setting: StudioSetting, account: Account, works: readonly Work[], problem: WorkProblem | null = null, statuses?: ReadonlyMap<string, boolean | null>): string {
+  return page(setting, "設計師後台", html`${workList(setting, works, problem, undefined, statuses)}
 <section>
 <h2><a href="/account">帳號</a></h2>
 ${accountPart(account)}
@@ -155,17 +169,21 @@ const withdrawForm = (work: Work): Html => html`<form method="post" action="/wor
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
 /** How well the words can be read on a work: one sentence, or each block that cannot be, how far it is from CONTRAST_LEAST and what can be done. */
-export function checked(work: Work): Html {
+export function checked(work: Work, expandable = false): Html {
   const faint = tooFaint(leastOf(work.contrasts));
   if (faint.length === 0) return html`<p>卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
   const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
-  return html`<div class="problem" role="status">
+  const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
 <p>下列的字或記號不清楚，位置在預覽上用紅框標示：</p>
 <ul>
 ${faint.map((c) => html`<li>${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
 </ul>
 <p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>
 </div>`;
+  return expandable ? html`<details>
+<summary>有 ${faint.length} 處對比未達 ${CONTRAST_LEAST}:1。</summary>
+${details}
+</details>` : details;
 }
 
 /** The cards of the two accounts on a work, whose pictures are at `at`. */
@@ -201,7 +219,7 @@ export const subjectBoxes = (ticked: readonly Subject[]): readonly Html[] =>
   Object.entries(SUBJECTS).map(([code, says]) => html`<label class="check"><input type="checkbox" name="subject" value="${code}"${new Html((ticked as readonly string[]).includes(code) ? " checked" : "")}> ${says}</label>`);
 
 /** What is to be done before a work can be submitted, as its page says it. */
-const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（要改哪裡，見預覽上方的檢查結果）" };
+const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（要改哪裡，見預覽下方的檢查結果）" };
 
 /** The part of a work's page that submits it, or that says what it lacks. */
 function submitPart(work: Work, revision = false): Html {
@@ -248,7 +266,6 @@ ${subjectBoxes(typed.subjects)}
 <div id="work-series">${seriesFields(series, seriesTyped)}</div>
 </fieldset>
 <p class="note autosave-note">變更會自動儲存。</p>
-<noscript><p class="note">請啟用 JavaScript，才能修改作品設定。</p></noscript>
 <p id="work-save-status" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}" data-pending="正在儲存變更。" data-saved="變更已儲存。"></p>
 </form>
 <button type="button" class="quiet" id="work-save-retry" hidden>再試一次</button>
@@ -269,7 +286,7 @@ export function savedSettings(work: Work, series: readonly Series[]) {
     revision: work.revision,
     name: nameOf(work),
     state: stateOf(work),
-    contrast: checked(work).text,
+    contrast: checked(work, true).text,
     frames: {
       short: previewFrames(work.contrasts, CHECK_ACCOUNTS[0]).map((frame) => frame.text).join(""),
       long: previewFrames(work.contrasts, CHECK_ACCOUNTS[1]).map((frame) => frame.text).join(""),
@@ -301,7 +318,7 @@ function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProo
   const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
   if (work.listed !== null) {
     const addresses = addressesOf(setting, work.listed);
-    return html`${listedNow === false ? html`<p>${UNLISTED}</p>` : html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>`}
+    return html`${listedNow === false || listedNow === null ? html`<p>${listedNow === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(work.listed.at)}</p>` : html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>`}
 <p>可以分享的連結：</p>
 <ul class="links">
 <li>島民證明的網站：${link(addresses.site)}</li>
@@ -309,7 +326,8 @@ function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProo
 <li><a href="${addresses.facePage}">這張卡面的頁面</a></li>
 </ul>${proofs === undefined ? "" : proofUses(addresses.site, proofs)}
 ${listedNow === true ? takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown">
-<button type="submit" class="quiet">要求下架</button>
+<p>你送出下架要求後，後台會通知我們處理。卡面下架後，已公開的圖檔仍會保留。</p>
+<button type="submit" class="quiet">送出下架要求</button>
 </form>` : ""}`;
   }
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
@@ -328,22 +346,26 @@ export function workPage(
     series = [],
     typed = work,
     proofs,
-    listedNow,
+    statuses,
     takedownSent = false,
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
-  }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; listedNow?: boolean | null; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
+  }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
 ): string {
   const editable = mayChange(work);
   return page(
     setting,
     nameOf(work),
     html`<div class="workspace">
-<aside class="work-list">${workList(setting, works, null, work.id, listedNow)}</aside>
+<aside class="work-list">${workList(setting, works, null, work.id, statuses)}</aside>
 <div class="work-preview desktop-only">
 ${problemOf(setting, problem)}
-${statePart(setting, work, proofs, listedNow, takedownSent)}
-<div id="work-contrast">${checked(work)}</div>
+${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent)}
+${editable ? EDITOR_NOTE : ""}
 ${previews(work, `/works/${work.id}`, true, editable)}
+<div class="work-check">
+<div id="work-contrast">${checked(work, true)}</div>
+${editable ? html`<p id="work-checking" role="status" data-pending="正在檢查對比。" data-failed="對比未能更新。">正在檢查對比。</p>` : ""}
+</div>
 </div>
 <div class="work-settings desktop-only">
 ${editable ? html`${changePart(work, typed, series, seriesTyped)}<p>${GUIDELINES_LINK}</p>` : submittedPart(work)}
