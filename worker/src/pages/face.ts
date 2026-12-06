@@ -1,14 +1,12 @@
 // The page of one card face, with the words of design/copy/face-page.md.
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Face, type FacesNow } from "../face-list.ts";
+import { designerCredit, facePagePath } from "./face-links.ts";
 import { html } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { cardFace, facePicturePath, fullCardFace, pictureFaceOf } from "./proof-card.ts";
 
 export const GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=tw.iamreal.app";
 export const APP_STORE = "https://apps.apple.com/app/id6837606453";
-
-/** The public page of a face's code, whether it is listed now or was listed before. */
-export const facePagePath = (code: string): string => `/faces/${code}`;
 
 function useFace(face: Face, showStores: boolean) {
   if (face.unlistedAt !== null) return html`<p class="face-status">這張卡面已下架。</p>`;
@@ -43,7 +41,7 @@ export function facePage(face: Face, faces: FacesNow["faces"], showStores: boole
 <section class="face-main">
 <h1>${face.name}</h1>
 ${fullCardFace(pictureFaceOf(face))}
-<p class="face-credit small">繪：${face.credit}</p>
+<p class="face-credit small">繪：${designerCredit(face)}</p>
 ${useFace(face, showStores)}
 </section>
 ${relatedFaces(face, faces)}

@@ -154,7 +154,7 @@ test("the faces API, card page API and proof page show the designer’s Threads 
   assert.deepEqual(page.cards[0]?.face, { code: listed.code, name: "黑熊", credit: "@alice", credit_url: "https://www.threads.com/@alice" });
   const rendered = await worker.fetch(`/p/${short}`);
   assert.equal(rendered.status, 200);
-  assert.match(await rendered.text(), /href="https:\/\/www\.threads\.com\/@alice"[^>]*>@alice<\/a>/);
+  assert.ok((await rendered.text()).includes(`繪：<a href="/designers/${ALICE}">@alice</a>`));
 });
 
 test("the studio changes public attribution by appending a designer record, and retries are safe", async () => {

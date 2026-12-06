@@ -32,7 +32,8 @@
       "why",
       "how",
       "hang",
-      "face"
+      "face",
+      "designer"
     ],
     "steps": {
       "open": [
@@ -1017,6 +1018,44 @@
         "os": "ios",
         "event": "page",
         "page": "face",
+        "short_id": "7K2Q9FM4XD"
+      },
+      "taken": false
+    },
+    {
+      "name": "a designer's page, without the designer number or Threads account",
+      "count": {
+        "client": "web",
+        "visit_id": "00112233445566778899aabbccddeeff",
+        "browser": "safari",
+        "os": "ios",
+        "event": "page",
+        "page": "designer"
+      },
+      "taken": true
+    },
+    {
+      "name": "a designer's page cannot carry the designer number",
+      "count": {
+        "client": "web",
+        "visit_id": "00112233445566778899aabbccddeeff",
+        "browser": "safari",
+        "os": "ios",
+        "event": "page",
+        "page": "designer",
+        "designer": "ds-7k2q9fm4"
+      },
+      "taken": false
+    },
+    {
+      "name": "a designer's page cannot carry a short ID",
+      "count": {
+        "client": "web",
+        "visit_id": "00112233445566778899aabbccddeeff",
+        "browser": "safari",
+        "os": "ios",
+        "event": "page",
+        "page": "designer",
         "short_id": "7K2Q9FM4XD"
       },
       "taken": false

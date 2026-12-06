@@ -21,7 +21,7 @@ import { WORKER_DIR } from "./build.ts";
 import { readPng } from "./png.ts";
 
 const SHA = "ab".repeat(32);
-const face = (ink: "dark" | "light", shade: Shade): PictureFace => ({ name: "test-face", ink, sha256: SHA, shade, listed: { name: "測試的卡面", credit: "島民證明提供", creditUrl: "" } });
+const face = (ink: "dark" | "light", shade: Shade): PictureFace => ({ name: "test-face", ink, sha256: SHA, shade, listed: { name: "測試的卡面", credit: "島民證明提供", designer: "official" } });
 const hexOf = (c: Colour): string => `#${Buffer.from(c).toString("hex").toUpperCase()}`;
 
 /** A picture in the card's proportions: a field, and whatever `draw` lays on it (in a box 856 by 540, the card's own units). */
@@ -87,13 +87,14 @@ test("a small card with no words shows the part of the face where its subject is
   assert.equal(hexOf([spotted.rgb[(139 * 440 + 436) * 3]!, spotted.rgb[(139 * 440 + 436) * 3 + 1]!, spotted.rgb[(139 * 440 + 436) * 3 + 2]!]), hexOf(red));
 });
 
-test("the line that credits a face: its name links to its face page, both escaped, the credit a link only to the list's address, opened in a new tab with no referrer; none for the face the Worker draws", () => {
-  const credited = (name: string, credit: string, creditUrl: string): string => faceCredit({ ...face("light", "standard"), listed: { name, credit, creditUrl } }).text;
-  assert.equal(faceCredit(ISLAND_FACE).text, "", "no line, and no room left for it");
-  assert.equal(credited("<b>台灣黑熊</b>", "某某 & 某某", ""), '\n<p class="face-credit">卡面：<a href="/faces/test-face">&lt;b&gt;台灣黑熊&lt;/b&gt;</a>　繪：某某 &amp; 某某</p>');
-  assert.equal(credited("台灣黑熊", "某某", "https://example.com/?a=1&b=2"), '\n<p class="face-credit">卡面：<a href="/faces/test-face">台灣黑熊</a>　繪：<a href="https://example.com/?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">某某</a></p>');
-  // An address the list would not have taken (src/face-list.ts, `isCreditUrl`) is no link.
-  for (const url of ["javascript:alert(1)", "http://example.com/", "https://user:pw@example.com/", "https://example.com/a b"]) assert.equal(credited("台灣黑熊", "某某", url), '\n<p class="face-credit">卡面：<a href="/faces/test-face">台灣黑熊</a>　繪：某某</p>', url);
+test("the line that credits a face links to its page and the designer’s page, with escaped names", () => {
+  const credited = (name: string, credit: string, designer: string | null): string =>
+    faceCredit({ ...face("light", "standard"), listed: { name, credit, designer } }).text;
+  assert.equal(faceCredit(ISLAND_FACE).text, "");
+  assert.equal(credited("<b>台灣黑熊</b>", "某某 & 某某", "ds-7k2q9fm4"), '\n<p class="face-credit">卡面：<a href="/faces/test-face">&lt;b&gt;台灣黑熊&lt;/b&gt;</a>　繪：<a href="/designers/ds-7k2q9fm4">某某 &amp; 某某</a></p>');
+  for (const designer of ["official", null]) {
+    assert.equal(credited("台灣黑熊", "島民證明提供", designer), '\n<p class="face-credit">卡面：<a href="/faces/test-face">台灣黑熊</a>　繪：<a href="/designers/official">島民證明提供</a></p>');
+  }
 });
 
 test("the link preview draws the same words and the same mark in the same places on a picture as on the default face", () => {

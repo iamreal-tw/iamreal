@@ -38,8 +38,8 @@ test("a listed face has its own preview and links to the other listed faces of i
   assert.equal(response.status, 200);
   const page = await response.text();
   assert.ok(page.includes(`<h1>${name}</h1>`));
-  assert.ok(page.includes(`>${credit}</p>`));
-  assert.ok(!page.includes("https://example.com/bear"), "the credit is plain text");
+  assert.ok(page.includes(`${credit!.replace("繪：", '繪：<a href="/designers/official">')}</a></p>`));
+  assert.ok(!page.includes("https://example.com/bear"), "the credit goes to the portfolio");
   assert.ok(!page.includes("card-account") && !page.includes("card-signed"));
   assert.ok(page.includes(`<h2>${otherFaces}</h2>`));
   assert.ok(page.includes('href="/faces/sika-deer"'));

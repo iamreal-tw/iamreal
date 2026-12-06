@@ -5,6 +5,8 @@
 //   /p/…              the page of a card (design/copy/proof-page.md)
 //   /p/…/card.png     the link preview's image of a card, a PNG
 //                     (proof-page.md, section 7, 預覽圖; pages/card-image.ts)
+//   /faces/…         the page of a card face (design/copy/face-page.md)
+//   /designers/…     the portfolio of a designer (design/copy/designer-page.md)
 //   /face-img/….png   the picture of a card's face, as the page of a card
 //                     shows it (faces.ts; README.md, "卡面的清單"), its
 //                     thumbnail, as the list of faces gives it (api.ts),
@@ -57,6 +59,8 @@
 // ID, the account or anything else of the address.
 import { now } from "#target";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
+import { isDesigner } from "./generated-id.ts";
+import { designerPage } from "./pages/designer.ts";
 import { CARD_IMAGE_CACHE, EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.ts";
@@ -142,7 +146,7 @@ async function picturedImage(parts: VisitorParts, image: CardImage): Promise<Car
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "card_image" | "face" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "terms" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
+type Kind = "home" | "card" | "card_image" | "face" | "designer" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "terms" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
@@ -151,6 +155,7 @@ function kindOf(pathname: string): Kind {
   if (FACE_THUMBNAIL.test(pathname)) return "face_thumbnail";
   if (FACE_SMALL.test(pathname)) return "face_small";
   if (pathname.startsWith("/faces/")) return "face";
+  if (pathname.startsWith("/designers/")) return "designer";
   if (pathname.startsWith("/p/")) return "card";
   if (pathname.startsWith("/threads/")) return "account";
   if (pathname === "/proof-log") return "proof_log";
@@ -320,6 +325,14 @@ async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAg
   if (face.unlistedAt !== null) return answer;
   // The links vary by device, so this response is not cacheable.
   return withoutCache({ ...answer, headers: { ...answer.headers, Vary: "User-Agent" } });
+}
+
+async function oneDesigner(site: Site, parts: VisitorParts, pathname: string): Promise<Answer> {
+  const designer = pathname.slice("/designers/".length);
+  if (!isDesigner(designer)) return page(site, 404, notFoundPage());
+  const works = await parts.faces.designerWorks(designer).catch((e: unknown) => { throw new Internal("faces", e); });
+  if (works === null) return withoutCache(page(site, 404, notFoundPage()));
+  return withoutCache(page(site, 200, designerPage(works), { page: "designer" }));
 }
 
 /**
@@ -548,6 +561,7 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   if (kind === "card") return card(site, parts, pathname);
   if (kind === "card_image") return cardImage(site, parts, url);
   if (kind === "face") return oneFace(site, parts, pathname, request.headers.get("User-Agent") ?? "");
+  if (kind === "designer") return oneDesigner(site, parts, pathname);
   if (kind === "face_picture") return facePicture(site, parts, pathname);
   if (kind === "face_thumbnail") return drawnFromCopy(site, parts, url, FACE_THUMBNAIL, thumbnailOf);
   if (kind === "face_small") return drawnFromCopy(site, parts, url, FACE_SMALL, smallOf);
