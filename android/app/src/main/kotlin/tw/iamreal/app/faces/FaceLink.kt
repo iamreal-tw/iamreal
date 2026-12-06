@@ -3,8 +3,6 @@ package tw.iamreal.app.faces
 import android.content.Intent
 import tw.iamreal.app.Environment
 import tw.iamreal.app.TestSite
-import java.net.URI
-import java.net.URISyntaxException
 
 /** A request to reveal a face, including a new request for the same face. */
 internal data class FaceLink(val request: Int, val code: String)
@@ -16,15 +14,10 @@ internal fun linkedFace(intent: Intent): String? {
     return intent.dataString?.let { linkedFace(it, appDomain) }
 }
 
-/** The one app-domain path that carries a face, using the same code as the public list. */
+/** Only the canonical app-domain address can preselect a face (#1050). */
 internal fun linkedFace(address: String, appDomain: String): String? {
-    val uri = try {
-        URI(address.substringBefore('#').substringBefore('?'))
-    } catch (_: URISyntaxException) {
-        return null
-    }
-    if (uri.scheme != "https" || uri.rawAuthority != appDomain) return null
-    val path = uri.rawPath ?: return null
-    if (!path.startsWith("/faces/")) return null
-    return path.removePrefix("/faces/").takeIf(FaceList.CODE::matches)
+    val prefix = "https://$appDomain/faces/"
+    if (!address.startsWith(prefix)) return null
+    // Match the whole suffix so an escape, query or fragment cannot be part of a face link.
+    return address.removePrefix(prefix).takeIf(FaceList.CODE::matches)
 }

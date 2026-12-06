@@ -8,13 +8,16 @@ class FaceLinkTest {
     private val domain = "test-app.iamreal.tw"
 
     @Test
-    fun `the face page carries its code regardless of query and fragment`() {
-        assertEquals(
-            linkedFace("https://$domain/faces/black-bear", domain),
-            linkedFace("https://$domain/faces/black-bear?account=alice&face=blue-magpie#account=alice", domain),
-        )
+    fun `the canonical face page carries its code`() {
         assertEquals("black-bear", linkedFace("https://$domain/faces/black-bear", domain))
-        assertEquals("black-bear", linkedFace("https://$domain/faces/black-bear?account=%#%", domain))
+    }
+
+    @Test
+    fun `queries and fragments make a face link ineligible even when empty`() {
+        val address = "https://$domain/faces/black-bear"
+        for (suffix in listOf("?face=blue-magpie", "#account=alice", "?account=alice#preview", "?", "#")) {
+            assertNull(address + suffix, linkedFace(address + suffix, domain))
+        }
     }
 
     @Test

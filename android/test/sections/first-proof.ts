@@ -27,8 +27,10 @@ export async function firstProof(): Promise<void> {
     date: today,
     start: async () => {
       // The thorough walkthrough restarts the app before this callback.
-      openAppAddress("https://test-app.iamreal.tw/faces/test-light?account=alice&face=test-dark#account=alice");
+      openFaceLink(FACES.light.code);
       await atHome("a face link with no proof yet starts at the introduction", 10_000);
+      openAppAddress("https://test-app.iamreal.tw/faces/test-dark?account=alice&face=test-light#account=alice");
+      await atHome("a face link with a query and fragment leaves the earlier choice pending", 10_000);
       openFaceLink("gone");
       await atHome("an unknown face leaves the earlier choice pending", 10_000);
       startFromHome();

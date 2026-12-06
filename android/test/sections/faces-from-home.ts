@@ -27,6 +27,8 @@ async function faceLinks(): Promise<void> {
     const pageRequests = asked.get("POST /api/v1/card-page") ?? 0;
     for (const address of [
       "https://test-app.iamreal.tw/?face=test-dark&account=alice",
+      "https://test-app.iamreal.tw/faces/test-dark?account=alice",
+      "https://test-app.iamreal.tw/faces/test-dark#test-light",
       "https://test-app.iamreal.tw/threads/alice",
       "https://test.iamreal.tw/faces/test-dark",
       "https://test-app.iamreal.tw/faces/TEST-DARK",
@@ -38,7 +40,7 @@ async function faceLinks(): Promise<void> {
     openFaceLink(FACES.light.code);
     await waitText(faceLine(FACES.light.name), "the linked face when the app is already open", 20_000);
     emulator.shell(`am force-stop ${APP}`);
-    openAppAddress("https://test-app.iamreal.tw/faces/test-dark?account=alice&face=test-light#test-light");
+    openFaceLink(FACES.dark.code);
     await waitText(faceLine(FACES.dark.name), "the linked face when the app starts cold", 20_000);
     await waitNode((n) => n.id === `face-${FACES.dark.code}`, "the category containing the linked face");
     const warning = say("faces.politics_notice");
