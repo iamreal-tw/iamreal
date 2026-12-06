@@ -145,7 +145,10 @@ enum Home: Equatable {
     var texts: [String] {
         switch self {
         case .intro(let intro): return intro.title + [intro.lead]
-        case .kept(let kept): return (kept.finished.map { [$0.title] } ?? []) + [kept.card.spoken ?? kept.card.label, kept.checked] + (kept.finished.map { $0.others + [$0.share] } ?? [])
+        case .kept(let kept):
+            let card = [kept.card.spoken ?? kept.card.label, kept.checked]
+            guard let finished = kept.finished else { return card }
+            return [finished.title] + card + finished.others + (finished.share.map { [$0] } ?? [])
         }
     }
 
@@ -225,7 +228,7 @@ struct HomeKept: Equatable {
 /// (#1003; design/copy/app.md, 有島民證明時): over the card that it is done, over the main button to share it.
 struct HomeFinished: Equatable {
     var title: String
-    var share: String
+    var share: String?
     /// The screen comes up for the first time: its card is put down (CardLanding).
     var cardLands: Bool
     /// Under the day, in small words: the other cards that declare the account (done.other_cards).
@@ -595,6 +598,9 @@ enum Action: Equatable {
     case openFAQ
     case openPrivacy
     case openTerms
+    case openDisplayTerms
+    case retryOwnerDisplay
+    case retryKeptDisplay
     /// The confirmation, no card: the proof and the submission.
     case declare
     /// The same record to the server again.

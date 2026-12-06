@@ -8,13 +8,14 @@ struct CardProofView: View {
 
     var body: some View {
         ScreenView(
-            screen: model.screen,
+            screen: model.displayScreen,
             copy: model.copy,
             pinText: $model.pinText,
             perform: model.perform,
             type: model.type,
             refresh: { await model.refreshKept() })
             .task { model.open() }
+            .task(id: model.displayTarget) { model.lookupOwnerDisplay() }
     }
 }
 
@@ -236,8 +237,8 @@ struct ScreenView: View {
             ForEach(Array(screen.blocks.enumerated()), id: \.offset) { index, block in
                 self.block(block, first: index == 0)
             }
-            if case .kept(let kept) = screen.home, let finished = kept.finished {
-                Text(finished.share).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+            if case .kept(let kept) = screen.home, let share = kept.finished?.share {
+                Text(share).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 20)
             }

@@ -133,6 +133,7 @@ extension CardProofModel {
             openFeedback: { [weak pages] requestID in pages?.openFeedback(requestID: requestID) },
             kept: kept,
             faces: backend,
+            accountDisplay: backend.accountDisplay,
             keepAwake: { UIApplication.shared.isIdleTimerDisabled = $0 }))
     }
 
