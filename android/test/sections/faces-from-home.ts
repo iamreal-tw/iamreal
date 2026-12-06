@@ -45,9 +45,10 @@ async function faceLinks(): Promise<void> {
     shot("linked-political-face");
     emulator.tap(await waitNode((n) => n.id === "faces-credit", "the linked credit"));
     await waitText("@alice", "the designer page inside the app", 20_000);
+    const back = await waitNode((n) => n.id === "designer-back", "the app's back button on the designer page");
     check((asked.get("GET /designers/ds-7k2q9fm4") ?? 0) > 0, "the credit opens the designer's public URL");
     shot("linked-designer-page");
-    emulator.shell("input keyevent KEYCODE_BACK");
+    emulator.tap(back);
     await waitText(warning, "back to the same face");
     emulator.tap(await waitNode((n) => n.id === "faces-category-official", "the other category"));
     emulator.tap(await waitNode((n) => n.id === `face-${FACES.light.code}`, "the ordinary face"));
