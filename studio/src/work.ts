@@ -104,7 +104,7 @@ export interface InReview {
   readonly work: Work;
   readonly email: string;
   readonly credit: string;
-  readonly link: string;
+  readonly link: string | null;
 }
 
 /** What a maintainer says of a work that is approved. The back end is asked to list it with this, and with the same again if it did not answer. */

@@ -26,7 +26,7 @@
 // and no other; test/studio.test.ts goes through each of them.
 //
 // Every hour the schedule (wrangler.jsonc, "triggers") sends the maintainers
-// the mails of new sign-ups and of new works to review, if there are any
+// a mail about new works to review, if there are any
 // (notice.ts).
 import { now } from "#target";
 import { isShade } from "../../worker/src/face-shade.ts";
@@ -41,7 +41,8 @@ import { lilyExample } from "./guidelines-picture.ts";
 import { GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
-import { LINK_MOST, NAME_MOST, codePage, loginPage, pendingPage, signupPage, tooManyRequestsPage } from "./pages.ts";
+import { codePage, completeThreadsPage, loginPage, signupPage, tooManyRequestsPage } from "./pages.ts";
+import { confirmThreads, threadsOf } from "./threads.ts";
 import { noticeNew } from "./notice.ts";
 import { reportReviewCounts } from "./review-counts.ts";
 import { isReviewPath, review } from "./review/index.ts";
@@ -89,7 +90,7 @@ async function mailCode({ request, env, setting, limits }: Asked, email: string,
   return page(200, codePage(setting, email, signup));
 }
 
-/** Who asks for something of works: an approved account, and the token of its session, which the accounts' object goes by (accounts.ts). */
+/** Who asks for something of works: an account with confirmed Threads, and the token of its session, which the accounts' object goes by (accounts.ts). */
 interface Designer {
   readonly token: string;
   readonly account: Account;
@@ -102,13 +103,13 @@ async function loggedIn({ request, env }: Asked): Promise<Designer | null> {
   return token === null || account === null ? null : { token, account };
 }
 
-/** A route of works: for an approved account only. Without a session to the login page (303); an account that waits is refused, before anything of its request is read. */
+/** A route of works: for an account with confirmed Threads. Without a session to login, and without Threads to the completion form. */
 const forDesigner =
   (answers: (asked: Asked, designer: Designer) => Promise<Response>) =>
   async (asked: Asked): Promise<Response> => {
     const designer = await loggedIn(asked);
     if (designer === null) return seeOther("/login");
-    return designer.account.state === "approved" ? answers(asked, designer) : text(403, "forbidden\n");
+    return designer.account.threads === null ? seeOther("/") : answers(asked, designer);
   };
 
 /** A route of one work: of the designer's own only. Another's, and one that is not there, are the same 404. */
@@ -202,21 +203,36 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const designer = await loggedIn(asked);
     if (designer === null) return seeOther("/login");
     const { token, account } = designer;
-    return page(200, account.state === "pending" ? pendingPage(setting, account) : deskPage(setting, account, await accountsOf(env).works(token, now().getTime())));
+    return page(200, account.threads === null ? completeThreadsPage(setting) : deskPage(setting, account, await accountsOf(env).works(token, now().getTime())));
   },
   "GET /signup": async ({ setting }) => page(200, signupPage(setting)),
   "POST /signup": async (asked) => {
     const { request, setting } = asked;
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
-    const typed = { email: form.get("email") ?? "", name: form.get("name") ?? "", link: form.get("link") ?? "" };
+    const typed = { email: form.get("email") ?? "", threads: form.get("threads") ?? "" };
     const email = emailOf(typed.email);
     if (email === null) return page(400, signupPage(setting, typed, "email"));
-    const name = lineOf(typed.name, NAME_MOST);
-    if (name === null) return page(400, signupPage(setting, typed, "name"));
-    const link = lineOf(typed.link, LINK_MOST);
-    if (link === null) return page(400, signupPage(setting, typed, "link"));
-    return mailCode(asked, email, { name, link }, (problem) => signupPage(setting, typed, problem));
+    const threads = threadsOf(typed.threads);
+    if (threads === null) return page(400, signupPage(setting, typed, "threads"));
+    const problem = await confirmThreads(asked.env, threads);
+    if (problem !== null) return page(problem === "proof_unavailable" ? 503 : 400, signupPage(setting, typed, problem));
+    return mailCode(asked, email, { threads }, (problem) => signupPage(setting, typed, problem));
+  },
+  "POST /threads": async (asked) => {
+    const { request, setting, env } = asked;
+    const designer = await loggedIn(asked);
+    if (designer === null) return seeOther("/login");
+    if (designer.account.threads !== null) return seeOther("/");
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    const typed = form.get("threads");
+    const threads = threadsOf(typed);
+    if (threads === null) return page(400, completeThreadsPage(setting, typed ?? "", "threads"));
+    const problem = await confirmThreads(env, threads);
+    const result = problem ?? await accountsOf(env).completeThreads(designer.token, threads);
+    if (result === "saved" || result === "gone") return seeOther("/");
+    return page(result === "proof_unavailable" ? 503 : result === "threads_taken" ? 409 : 400, completeThreadsPage(setting, typed ?? "", result));
   },
   "GET /login": async ({ setting }) => page(200, loginPage(setting)),
   "POST /login": async (asked) => {
@@ -228,7 +244,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (email === null) return page(400, loginPage(setting, typed, "email"));
     return mailCode(asked, email, null, (problem) => loginPage(setting, typed, problem));
   },
-  "POST /login/code": async ({ request, env, setting, ctx }) => {
+  "POST /login/code": async ({ request, env, setting }) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     const email = emailOf(form.get("email"));
@@ -236,13 +252,17 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const code = (form.get("code") ?? "").trim();
     // What the sign-up form said, which the page carries: for its button that asks for another code, and for the
     // account, which is made only of what the page it is made from carried (accounts.ts, `tryCode`).
-    const name = lineOf(form.get("name"), NAME_MOST);
-    const link = lineOf(form.get("link"), LINK_MOST);
-    const signup = name === null || link === null ? null : { name, link };
-    // A code that is not six digits is no try: it is refused here, and the email's code keeps its tries.
-    const login = /^[0-9]{6}$/.test(code) ? await accountsOf(env).tryCode(email, code, signup, now().getTime()) : null;
+    const threads = threadsOf(form.get("threads"));
+    const signup = threads === null ? null : { threads };
+    if (!/^[0-9]{6}$/.test(code)) return page(400, codePage(setting, email, signup, "code"));
+    if (signup !== null) {
+      const problem = await confirmThreads(env, signup.threads);
+      if (problem === "proof_unavailable") return page(503, codePage(setting, email, signup, problem));
+      if (problem !== null) return page(400, signupPage(setting, { email, threads: signup.threads }, problem));
+    }
+    const login = await accountsOf(env).tryCode(email, code, signup, now().getTime());
     if (login === null) return page(400, codePage(setting, email, signup, "code"));
-    if (login.registered) reportReviewCounts(env, ctx);
+    if (login === "threads_taken") return page(409, signupPage(setting, { email, threads: threads ?? "" }, login));
     return seeOther("/", { "Set-Cookie": sessionCookie(login.token, SESSION_MS / 1000) });
   },
   "POST /logout": async ({ request, env }) => {

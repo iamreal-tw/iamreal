@@ -70,7 +70,7 @@ describe("the per-IP limits", () => {
     assert.equal(res.status, 429);
     assert.equal(res.headers.get("Retry-After"), "60");
     assert.equal((await post("/login/code", { email: "a0@example.com", code: "000000" }, ip(1))).status, 429, "trying a code is the same class");
-    assert.equal((await post("/signup", { email: "a4@example.com", name: "A", link: "@a" }, ip(1))).status, 429, "signing up too");
+    assert.equal((await post("/signup", { email: "a4@example.com", threads: "a" }, ip(1))).status, 429, "signing up too");
     assert.equal((await get("/login", ip(1))).status, 200, "the pages are not stopped by it");
     assert.equal((await studio.mails()).length, 3, "nothing was mailed for a request that was turned away");
   });
@@ -93,7 +93,7 @@ describe("the day's limits of mails of a code", () => {
     assert.equal((await askCode("alice@example.com", ip(1))).status, 200);
     assert.equal((await askCode("Alice@Example.com", ip(2))).status, 200, "the same email in another spelling");
     await limited(await askCode("alice@example.com", ip(3)));
-    await limited(await post("/signup", { email: "alice@example.com", name: "Alice", link: "@alice" }, ip(4)));
+    await limited(await post("/signup", { email: "alice@example.com", threads: "alice" }, ip(4)));
     assert.equal((await askCode("bob@example.com", ip(3))).status, 200, "another email is not stopped");
     assert.equal((await studio.mails()).length, 3);
   });
@@ -175,9 +175,9 @@ describe("the day's limits of mails of a code", () => {
 
 describe("what is kept, and for how long", () => {
   const signUp = async (email: string): Promise<string> => {
-    assert.equal((await post("/signup", { email, name: "Alice", link: "@alice" }, null)).status, 200);
+    assert.equal((await post("/signup", { email, threads: email.split("@")[0]! }, null)).status, 200);
     const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
-    const res = await post("/login/code", { email, name: "Alice", link: "@alice", code }, null);
+    const res = await post("/login/code", { email, threads: email.split("@")[0]!, code }, null);
     assert.equal(res.status, 303);
     return /=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie")!)![1]!;
   };
@@ -202,18 +202,5 @@ describe("what is kept, and for how long", () => {
     assert.deepEqual(kept.sends, []);
   });
 
-  test("an account that was not approved is deleted 30 days after it was made, with its sessions", async () => {
-    const token = await signUp("alice@example.com");
-    await later(30 * DAY - 1);
-    await studio.sweep();
-    assert.equal((await studio.stored()).accounts.length, 1, "a millisecond before 30 days");
-    await later(1);
-    await studio.sweep();
-    const kept = await studio.stored();
-    assert.deepEqual(kept.accounts, []);
-    assert.deepEqual(kept.sessions, []);
-    const res = await studio.fetch("/", { headers: { Cookie: `__Host-studio-session=${token}` } });
-    assert.equal(res.status, 303);
-    assert.ok(!JSON.stringify(kept).includes("alice"), "nothing of the email is left");
-  });
+
 });

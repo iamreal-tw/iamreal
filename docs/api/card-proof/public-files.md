@@ -37,3 +37,11 @@ respects the existing boundaries. Changing a boundary, such as exposing
 more than the two values in one of these checks, needs an
 [ADR-0027](../../adr/0027-public-files-on-data-subdomain.md#怎麼判斷一個修改有沒有越線)
 update first.
+
+A designer record is `{"time":"…","action":"designer","designer":"ds-7k2q9fm4","threads":"alice"}`.
+The latest such record for a designer number supplies `@alice` and
+`https://www.threads.com/@alice` to the faces of that designer. A new
+studio listing omits `credit` and `credit_url`. Official listings still
+write those keys. Older listings without a designer record use the
+credit and URL from their own listing. A designer record can precede
+the successful listing of the first face.

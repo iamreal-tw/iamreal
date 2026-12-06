@@ -172,7 +172,8 @@ describe("the deploy build", () => {
     checkDeployBuild(dir, output);
   });
 
-  test("its bindings are the studio's own: none to the proof log, the public data or the connection log, and of the back end the one entrypoint that lists a face", () => {
+  test("its bindings are the studio's own: none to the proof log, the public data or the connection log, and of the back end the one entrypoint that confirms an account, lists a face and reports review counts", () => {
+    assert.match(readBuild(dir).code, /\.BACK_END\.hasValidThreadsProof\(/);
     const bindings = bindingsIn(output);
     assert.deepEqual(bindings, { ...BINDINGS, ...REVIEW_BINDING });
     for (const backEnds of ["PROOF_LOG", "DATA", "CONNECTION_LOG", "COUNTS", "STARTS", "CARD_PROOFS_SWITCH", "FEEDBACK_MAIL"]) assert.equal(bindings[backEnds], undefined, backEnds);

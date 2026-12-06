@@ -3,7 +3,8 @@
 // parts.html). This file only turns data into HTML; the Worker
 // (src/visitor.ts) reads the address and the proof log.
 import { formatDay } from "iamreal-protocol/date.ts";
-import { platformsOf } from "iamreal-protocol/platforms.ts";
+import { isThreadsUsername, threadsProfileUrl } from "../face-list.ts";
+export { isThreadsUsername };
 import { SHORT_ID_LENGTH } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfShortId, PageCard } from "../page-data.ts";
 import { RECENT_DAYS } from "../views.ts";
@@ -16,16 +17,6 @@ import { recordWords } from "./record-words.ts";
 
 /** The one platform the pages show: the first version lists Threads only (proof-page.md). The other platforms of a test log are not shown. */
 export const PLATFORM = "threads";
-
-/**
- * Whether `username` is a Threads username in its one spelling, by the
- * platform table (spec/scope.md), which has the same row for Threads in
- * both proof logs. The page links to and embeds an account by its name, so a
- * name that is not one stops the page.
- */
-export function isThreadsUsername(username: string): boolean {
-  return platformsOf("production").find((p) => p.platform === PLATFORM)?.format.accepts(username) === true;
-}
 
 /** The length of a scoped ID's text form (spec/scoped-id.md). */
 const SCOPED_ID_LENGTH = 52;
@@ -60,7 +51,7 @@ export function embed(account: string): Html {
  * already checked; it is escaped all the same.
  */
 export function profileLine(account: string): Html {
-  return html`<p class="small to-profile">看不到個人檔案？<a href="https://www.threads.com/@${account}">到 Threads 上看</a></p>`;
+  return html`<p class="small to-profile">看不到個人檔案？<a href="${threadsProfileUrl(account)}">到 Threads 上看</a></p>`;
 }
 
 /** How long ago a date was, as the pages write it: 今天 or N 天前, in whole days. A date after today (the clock stepped back) is written as today. */

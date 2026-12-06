@@ -24,13 +24,14 @@ import type { StudioSetting } from "./setting.ts";
  * more, and is not listed. `not_kept`: listed, but the studio has the
  * work no more, since its account was disabled while the back end was asked.
  */
-export type Came = { readonly came: "listed" | "already" | "not_mailed" | "not_answered" | "gone" | "not_kept" } | { readonly came: "refused"; readonly why: StudioRefusal };
+export type Came = { readonly came: "listed" | "already" | "not_mailed" | "not_answered" | "threads_missing" | "gone" | "not_kept" } | { readonly came: "refused"; readonly why: StudioRefusal };
 
 /** Asks the back end to list the approved work of this ID. */
 export async function listWork(env: Env, setting: StudioSetting, id: string): Promise<Came> {
   const accounts = accountsOf(env);
   const otherwise = async (): Promise<Came> => ({ came: (await accounts.isListed(id)) ? "already" : "gone" });
   const approved = await accounts.toList(id);
+  if (approved === "threads_missing") return { came: approved };
   if (approved === null) return otherwise();
   let answer: StudioListing;
   try {

@@ -1,5 +1,5 @@
 // The review pages (ADR-0043, "審核頁"; README.md, "審核頁"): where the
-// maintainers approve sign-ups, disable accounts and review works, under /admin/ on the
+// maintainers disable accounts and review works, under /admin/ on the
 // studio's own domain, with Cloudflare Access in front. The way is the back
 // end's admin's (ADR-0041). The Worker hands a request to this module when
 // its path is under /admin/ (../index.ts), after its host was checked.
@@ -38,7 +38,7 @@ import { workOf } from "../routes.ts";
 import { type StudioSetting, isReviewSetting } from "../setting.ts";
 import { type InReview, type PictureKind, REASON_MOST, type Work, isSubject } from "../work.ts";
 import { identityOf } from "./access.ts";
-import { type ReviewList, type ReviewProblem, designersPage, reviewProblemPage, signupsPage } from "./pages.ts";
+import { type ReviewList, type ReviewProblem, designersPage, reviewProblemPage } from "./pages.ts";
 import { REVIEW_ROUTES, type ReviewRoute, type ReviewRouteKey } from "./routes.ts";
 import { type ReviewTyped, type ReviewWorkProblem, reviewWorkPage, reviewWorksPage } from "./work-pages.ts";
 
@@ -59,7 +59,6 @@ const text = (status: number, body: string): Response => answer(status, { "Conte
 const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
 const seeOther = (location: string): Response => answer(303, { Location: location }, null);
 
-const SIGNUPS = "/admin/";
 const DESIGNERS = "/admin/designers";
 const WORKS = "/admin/works";
 
@@ -115,6 +114,8 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
     // By another press of the button: what was asked for is done.
     case "already":
       return typed !== undefined ? seeOther(WORKS) : problem(setting, 409, "not_approved", WORKS);
+    case "threads_missing":
+      return problem(setting, 409, "threads_missing", WORKS);
     case "gone":
       return problem(setting, 409, "not_approved", WORKS);
     case "not_kept":
@@ -128,28 +129,9 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
 
 /** What each route of REVIEW_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Response> } = {
-  "GET /admin/": async ({ env, setting }) => {
-    const time = now().getTime();
-    return page(200, signupsPage(setting, await accountsOf(env).listed(time), time));
-  },
+  "GET /admin/": async () => seeOther(WORKS),
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
-  "GET /admin/designers": async ({ env, setting }) => page(200, designersPage(setting, await accountsOf(env).listed(now().getTime()))),
-  "POST /admin/signups/approve": async ({ request, env, setting, ctx }) => {
-    const sent = await emailSent(request);
-    if (sent === null) return text(400, "bad request\n");
-    if (!(await accountsOf(env).approve(sent.email, now().getTime()))) return problem(setting, 409, "not_pending", SIGNUPS);
-    reportReviewCounts(env, ctx);
-    // The account is approved whether the mail goes or not: the designer's own page says so at the next login.
-    if (!(await sendMail(env, setting, sent.email, { kind: "approved" }))) return problem(setting, 502, "not_mailed", SIGNUPS);
-    return seeOther(SIGNUPS);
-  },
-  "POST /admin/signups/reject": async ({ request, env, setting, ctx }) => {
-    const sent = await emailSent(request);
-    if (sent === null) return text(400, "bad request\n");
-    if (!(await accountsOf(env).reject(sent.email))) return problem(setting, 409, "not_pending", SIGNUPS);
-    reportReviewCounts(env, ctx);
-    return seeOther(SIGNUPS);
-  },
+  "GET /admin/designers": async ({ env, setting }) => page(200, designersPage(setting, await accountsOf(env).listed())),
   "POST /admin/designers/disable": async ({ request, env, setting }) => {
     const sent = await emailSent(request);
     if (sent === null) return text(400, "bad request\n");

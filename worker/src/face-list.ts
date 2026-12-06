@@ -6,8 +6,14 @@
 import type { BlockContrast } from "./face-check.ts";
 import { type Shade, isShade, readShade } from "./face-shade.ts";
 import { OFFICIAL, type Random, fromTheSystem, generated, isDesigner } from "./generated-id.ts";
+import { platformsOf } from "iamreal-protocol/platforms.ts";
 import { isFaceId } from "iamreal-protocol/face-id.ts";
 import type { PngRefusal } from "./png-read.ts";
+
+const threadsFormat = platformsOf("production").find((row) => row.platform === "threads")!.format;
+
+export const isThreadsUsername = (value: unknown): value is string => typeof value === "string" && threadsFormat.accepts(value);
+export const threadsProfileUrl = (account: string): string => `https://www.threads.com/@${account}`;
 
 /** The size of a face's picture, in pixels: the card at 600 dots an inch (#724). */
 export const FACE_WIDTH = 2022;
@@ -289,7 +295,8 @@ export function isCreditUrl(v: unknown): v is string {
  * (#919) has neither `designer` nor `series`.
  */
 export type FaceLine =
-  | { time: string; action: "list"; code: string; name: string; credit: string; credit_url: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; designer?: string; series?: string | null }
+  | { time: string; action: "list"; code: string; name: string; credit?: string; credit_url?: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; designer?: string; series?: string | null }
+  | { time: string; action: "designer"; designer: string; threads: string }
   | { time: string; action: "unlist"; code: string }
   | { time: string; action: "series"; code: string; designer: string; name: string };
 
@@ -299,8 +306,7 @@ export const listLine = (time: string, f: Face): FaceLine => ({
   action: "list",
   code: f.code,
   name: f.name,
-  credit: f.credit,
-  credit_url: f.creditUrl,
+  ...(f.credit === "" ? {} : { credit: f.credit, credit_url: f.creditUrl }),
   ink: f.ink,
   shade: f.shade,
   sha256: f.sha256,
@@ -336,7 +342,7 @@ const linesOf = (text: string): [number, AnyLine][] =>
  * it has none, and no series. A line of another action is not about the
  * faces and is passed over. The legacy `political` field is ignored. By code.
  */
-export function facesOfLines(text: string): Face[] {
+export function facesOfLines(text: string, attribution = true): Face[] {
   const faces = new Map<string, Face>();
   for (const [n, line] of linesOf(text)) {
     if (line.action === "unlist") {
@@ -350,13 +356,29 @@ export function facesOfLines(text: string): Face[] {
       const before = faces.get(l.code);
       const shade = readShade(l.shade);
       if (shade === undefined) throw new Error(`faces: line ${n} has an invalid shade`);
-      const face: Face = { code: l.code, name: l.name, credit: l.credit, creditUrl: l.credit_url, ink: l.ink, shade, licence: l.licence, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
+      const face: Face = { code: l.code, name: l.name, credit: l.credit ?? "", creditUrl: l.credit_url ?? "", ink: l.ink, shade, licence: l.licence, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
       if (before !== undefined && !sameFace(before, face)) throw new Error(`faces: line ${n} lists a face with other fields than before`);
       faces.set(l.code, face);
     }
   }
-  return [...faces.values()].sort((a, b) => (a.code < b.code ? -1 : 1));
+  const designers = attribution ? designersOfLines(text) : new Map<string, string>();
+  return [...faces.values()].map((face) => withDesignerCredit(face, designers.get(face.designer ?? ""))).sort((a, b) => (a.code < b.code ? -1 : 1));
 }
+
+/** The latest public Threads username for each designer number. */
+export function designersOfLines(text: string): Map<string, string> {
+  const designers = new Map<string, string>();
+  for (const [n, line] of linesOf(text)) {
+    if (line.action !== "designer") continue;
+    const { designer, threads } = line as Extract<FaceLine, { action: "designer" }>;
+    if (!isDesigner(designer) || designer === OFFICIAL || !isThreadsUsername(threads)) throw new Error(`faces: line ${n} has an invalid designer record`);
+    designers.set(designer, threads);
+  }
+  return designers;
+}
+
+export const withDesignerCredit = (face: Face, threads: string | undefined): Face =>
+  threads === undefined ? face : { ...face, credit: `@${threads}`, creditUrl: threadsProfileUrl(threads) };
 
 /**
  * The series the public file comes to: a `series` line makes the series of

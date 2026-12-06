@@ -42,7 +42,7 @@ import { now } from "#target";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, faceKey, facePageCopyKey, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, unusedCode, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, readShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
@@ -102,6 +102,7 @@ const TABLES = [
      listed_at   TEXT NOT NULL,
      unlisted_at TEXT
    ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS designers (designer TEXT PRIMARY KEY, threads TEXT NOT NULL) WITHOUT ROWID`,
   // The series (#919): a row's designer never changes; its name may.
   `CREATE TABLE IF NOT EXISTS series (code TEXT PRIMARY KEY, designer TEXT NOT NULL, name TEXT NOT NULL) WITHOUT ROWID`,
   // The settings beside it.
@@ -152,10 +153,16 @@ export class Faces extends DurableObject<Env> {
     return rows.length === 0 ? null : faceOfRow(rows[0]!);
   }
 
+  #credited(face: Face): Face {
+    const threads = this.#sql.exec<{ threads: string }>("SELECT threads FROM designers WHERE designer = ?", face.designer).toArray()[0]?.threads;
+    return withDesignerCredit(face, threads);
+  }
+
   /** Everything the object keeps. */
   now(): FacesNow {
     const sql = this.#sql;
-    const faces = sql.exec<FaceRow>("SELECT * FROM faces ORDER BY code").toArray().map(faceOfRow);
+    const designers = new Map(sql.exec<{ designer: string; threads: string }>("SELECT designer, threads FROM designers").toArray().map((row) => [row.designer, row.threads]));
+    const faces = sql.exec<FaceRow>("SELECT * FROM faces ORDER BY code").toArray().map((row) => withDesignerCredit(faceOfRow(row), designers.get(row.designer ?? "")));
     const members = sql.exec<{ category: string; face: string }>("SELECT category, face FROM category_faces ORDER BY category, position, face").toArray();
     const categories = sql
       .exec<{ code: string; name: string; position: number }>("SELECT code, name, position FROM categories ORDER BY position, code")
@@ -176,7 +183,7 @@ export class Faces extends DurableObject<Env> {
     for (const code of [chosen, this.now().defaultFace]) {
       if (code === null) continue;
       const face = this.#face(code);
-      if (face !== null && face.unlistedAt === null) return pictureFaceOf(face);
+      if (face !== null && face.unlistedAt === null) return pictureFaceOf(this.#credited(face));
     }
     return null;
   }
@@ -184,7 +191,7 @@ export class Faces extends DurableObject<Env> {
   /** The face of this code as a card is drawn with it, if it is listed now; null if it is not (never listed, or unlisted). A card may choose only a face this gives (api.ts, `postCardFace`). */
   listed(code: string): PictureFace | null {
     const face = this.#face(code);
-    return face === null || face.unlistedAt !== null ? null : pictureFaceOf(face);
+    return face === null || face.unlistedAt !== null ? null : pictureFaceOf(this.#credited(face));
   }
 
   /** Whether the face with this code can be chosen now. */
@@ -239,7 +246,8 @@ export class Faces extends DurableObject<Env> {
     const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, fields.designer, fields.series, categories);
     if (wrong !== null) return { listed: false, why: wrong };
     const time = thisSecond();
-    const { code, name, credit, creditUrl, ink, shade, licence, designer, series } = fields;
+    const { code, name, ink, shade, licence, designer, series } = fields;
+    const { credit, creditUrl } = work === null ? fields : withoutCredit(fields);
     const face: Face = { code, name, credit, creditUrl, ink, shade, licence, designer, series, sha256, listedAt: time, unlistedAt: null };
     // A line of this code that is in the file although its face is not in the list (written while the object could not
     // tell, append-line.ts) holds the code to that line's face: the same fields list it, any other is refused, so that
@@ -280,7 +288,7 @@ export class Faces extends DurableObject<Env> {
     const named = work.series !== null && "name" in work.series ? this.#seriesNamed(work.designer, work.series.name) : null;
     const series = work.series === null ? null : "code" in work.series ? work.series.code : (named?.code ?? null);
     const isNew = work.series !== null && series === null;
-    const written = isNew ? undefined : inFile.find((f) => this.#face(f.code) === null && (work.code === null || work.code === f.code) && sameFace(f, { ...f, ...fieldsOf(work, f.code, series), sha256 }));
+    const written = isNew ? undefined : inFile.find((f) => this.#face(f.code) === null && (work.code === null || work.code === f.code) && sameFace(f, { ...f, ...withoutCredit(fieldsOf(work, f.code, series)), sha256 }));
     const code = written?.code ?? work.code ?? unusedCode((c) => this.#face(c) !== null || inFile.some((f) => f.code === c));
     if (written === undefined && inFile.some((f) => f.code === code)) return { why: "code_taken" };
     const why = this.mayAdd(code, work.designer, series, categories);
@@ -311,8 +319,25 @@ export class Faces extends DurableObject<Env> {
         if (!made.made) return { listed: false, why: made.why === "not_written" ? "not_written" : "series" };
         series = made.series.code;
       }
+      if (!(await this.#ensureDesigner(work.designer, work.threads))) return { listed: false, why: "not_written" };
       return this.#add(fieldsOf(work, place.code, series), sha256, categories, work.id);
     });
+  }
+
+  /** Write the public attribution once. Recover the line if a previous attempt lost its reply. */
+  async #ensureDesigner(designer: string, threads: string): Promise<boolean> {
+    if (this.#sql.exec("SELECT 1 FROM designers WHERE designer = ?", designer).toArray().length !== 0) return true;
+    let written: string | undefined;
+    try {
+      const file = await inTime(this.bucket.get(FACES_KEY));
+      written = file === null ? undefined : designersOfLines(await inTime(file.text())).get(designer);
+    } catch (e) {
+      console.error(JSON.stringify({ event: "face_file_not_read", error: e instanceof Error ? e.name : "unknown" }));
+      return false;
+    }
+    if (written === undefined && !(await this.#line({ time: thisSecond(), action: "designer", designer, threads }))) return false;
+    this.#sql.exec("INSERT INTO designers (designer, threads) VALUES (?, ?)", designer, written ?? threads);
+    return true;
   }
 
   /** Unlists a face: its line, then its row. The cards that chose it show the default one from then on. */
@@ -412,7 +437,7 @@ export class Faces extends DurableObject<Env> {
   async #inFile(): Promise<readonly Face[] | "not_read"> {
     try {
       const file = await inTime(this.bucket.get(FACES_KEY));
-      return file === null ? [] : facesOfLines(await inTime(file.text()));
+      return file === null ? [] : facesOfLines(await inTime(file.text()), false);
     } catch (e) {
       console.error(JSON.stringify({ event: "face_file_not_read", error: e instanceof Error ? e.name : "unknown" }));
       return "not_read";
@@ -616,8 +641,11 @@ async function keepPicture(bucket: R2Bucket, { sha256, picture }: Seen, file: Ui
 /** A work of the studio's as it is listed, its categories and its picture apart. */
 export type WorkFields = Omit<StudioWork, "categories" | "picture" | "shade"> & { readonly shade: Shade };
 
-/** The fields of the face a work is listed as: the licence is the terms its designer agreed to, and there is no link of the credit. */
-const fieldsOf = ({ name, credit, ink, shade, designer }: WorkFields, code: string, series: string | null): FaceFields => ({ code, name, credit, creditUrl: "", ink, shade, licence: "face-terms", designer, series });
+/** The public listing and database row get attribution through the designer record. */
+const withoutCredit = <T extends FaceFields>(fields: T): T => ({ ...fields, credit: "", creditUrl: "" });
+
+const fieldsOf = ({ name, threads, ink, shade, designer }: WorkFields, code: string, series: string | null): FaceFields =>
+  ({ code, name, credit: `@${threads}`, creditUrl: threadsProfileUrl(threads), ink, shade, licence: "face-terms", designer, series });
 
 /**
  * Lists a work a maintainer approved on the studio's review pages
@@ -632,12 +660,13 @@ const fieldsOf = ({ name, credit, ink, shade, designer }: WorkFields, code: stri
  */
 export async function listStudioWork(env: Env, asked: StudioWork): Promise<StudioListing> {
   const refused = (why: StudioRefusal, contrasts?: readonly BlockContrast[]): StudioListing => ({ came: "refused", why, ...(contrasts !== undefined && { contrasts }) });
-  const { id, name, credit, ink, designer, categories, picture: file } = asked;
+  const { id, name, threads, ink, designer, categories, picture: file } = asked;
   if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw new TypeError("a work's ID is 32 hexadecimal digits");
   if (designer === OFFICIAL) return refused("designer");
+  if (!isThreadsUsername(threads)) return refused("credit");
   const shade = readShade(asked.shade);
   if (shade === undefined) return refused("shade");
-  const work: WorkFields = { id, code: asked.code ?? null, name, credit, ink, shade, designer, series: asked.series ?? null };
+  const work: WorkFields = { id, code: asked.code ?? null, name, threads, ink, shade, designer, series: asked.series ?? null };
   if (work.series !== null && "name" in work.series && !isWords(work.series.name, SERIES_NAME_MOST)) return refused("series");
   const faces = facesOf(env);
   // The fields as a face's: with a code the list would take, when there is none yet.

@@ -2,45 +2,26 @@
 // This file holds no code of the Worker's runtime, so that the pages and
 // the tests read it on their own.
 
-/**
- * The states of an account: made pending, when the code mailed to its email
- * is entered, and approved by a maintainer on the review pages (review/).
- * An account that is not approved, or that is disabled, is deleted: there
- * is no third state (accounts.ts, `reject`, `disable`).
- */
-export type AccountState = "pending" | "approved";
-
-/** An account, as the pages show it to its own designer. */
+/** An account without Threads predates account confirmation. */
 export interface Account {
   readonly email: string;
-  readonly name: string;
-  readonly link: string;
-  readonly state: AccountState;
+  readonly threads: string | null;
 }
 
-/** What the sign-up form said besides the email. */
 export interface Signup {
-  readonly name: string;
-  readonly link: string;
+  readonly threads: string;
 }
 
-/** An account as the review pages list it to a maintainer: with when it was made, in milliseconds. */
-export interface Listed {
-  readonly email: string;
-  readonly name: string;
-  readonly link: string;
-  readonly created: number;
+export interface Listed extends Account {
   readonly designer: string;
 }
 
-/** What the review pages list: the accounts that wait, the oldest first; the approved ones, by email; and how many emails are disabled, of which nothing but a hash is kept. */
 export interface Listing {
-  readonly pending: readonly Listed[];
-  readonly approved: readonly Listed[];
+  readonly accounts: readonly Listed[];
   readonly disabled: number;
 }
 
-/** The sign-ups, or the submitted works, no mail has told the maintainers of: how many, and when the newest of them was made or submitted. */
+/** The submitted works, no mail has told the maintainers of: how many, and when the newest of them was made or submitted. */
 export interface NewOnes {
   readonly count: number;
   readonly through: number;

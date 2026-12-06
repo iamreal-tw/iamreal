@@ -99,8 +99,8 @@ export function reviewWorkPage(site: ReviewSite, found: InReview, problem: Revie
 <dd>${found.email}</dd>
 <dt>署名</dt>
 <dd>${found.credit}</dd>
-<dt>Threads 帳號或作品集的連結</dt>
-<dd>${found.link}</dd>
+${found.link === null ? html`` : html`<dt>署名的連結</dt>
+<dd>${found.link}</dd>`}
 <dt>系列</dt>
 <dd>${work.series?.name ?? "不屬於任何系列"}</dd>
 <dt>送審的時間</dt>

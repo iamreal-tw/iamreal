@@ -13,8 +13,8 @@ export interface StudioWork {
   /** The face's code, if the maintainer gave one; null for one the server makes. */
   readonly code: string | null;
   readonly name: string;
-  /** The name the designer signs with. */
-  readonly credit: string;
+  /** The designer’s confirmed Threads username. */
+  readonly threads: string;
   readonly ink: Ink;
   readonly shade: Shade | boolean;
   /** The designer number of the account: never `official`. */
@@ -58,6 +58,7 @@ export type FaceProof = {
 
 /** What the entrypoint of the back end has (for-studio.ts, `ForStudio`), and nothing more. */
 export interface AskedByStudio {
+  hasValidThreadsProof(username: string): Promise<boolean>;
   list(work: StudioWork): Promise<StudioListing>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
   /** The current public list, or null while it cannot be read. */

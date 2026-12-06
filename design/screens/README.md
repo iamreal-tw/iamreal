@@ -142,8 +142,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `studio-login-desktop.png`、`studio-login-phone.png` | 登入 | 實作版 |
 | `studio-signup-desktop.png`、`studio-signup-phone.png` | 註冊，填好了 | 實作版 |
 | `studio-code-desktop.png`、`studio-code-phone.png` | 輸入驗證碼 | 實作版 |
-| `studio-pending-desktop.png`、`studio-pending-phone.png` | 登入之後，帳號等待核准 | 實作版 |
-| `studio-approved-desktop.png`、`studio-approved-phone.png` | 登入之後，帳號核准了，還沒有作品 | 實作版 |
+| `studio-registered-desktop.png`、`studio-registered-phone.png` | 完成註冊後，還沒有作品 | 實作版 |
 | `studio-work-faint-desktop.png`、`studio-work-faint-phone.png` | 一件作品，剛上傳，有字讀不清楚。圖是官方卡面的百合 | 實作版 |
 | `studio-work-desktop.png`、`studio-work-two-columns.png`、`studio-work-phone.png` | 同一件作品，換成墨色的字，檢查過了 | 實作版 |
 | `studio-works-desktop.png`、`studio-works-phone.png` | 登入之後，有一件作品 | 實作版 |
@@ -155,7 +154,6 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `studio-review-approved-desktop.png`、`studio-review-approved-phone.png` | 維護者的審核頁：有一件作品已通過、還沒上架 | 實作版 |
 | `studio-review-works-desktop.png`、`studio-review-works-phone.png` | 維護者的審核頁：待審的作品 | 實作版 |
 | `studio-review-work-desktop.png`、`studio-review-work-phone.png` | 維護者的審核頁：審一件作品 | 實作版 |
-| `studio-review-signups-desktop.png`、`studio-review-signups-phone.png` | 維護者的審核頁：待核准的註冊 | 實作版 |
 | `studio-review-designers-desktop.png`、`studio-review-designers-phone.png` | 維護者的審核頁：設計師 | 實作版 |
 
 ### app 的過卡流程

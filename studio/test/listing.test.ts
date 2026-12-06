@@ -11,7 +11,7 @@ import type { StudioListing } from "../../worker/src/studio-listing.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
-import { START, TEST_SCOPE, day, mustSubmit, publishG3, sub } from "../../worker/test/records.ts";
+import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { refusedSays } from "../src/review/work-pages.ts";
 import { SUBJECTS } from "../src/work.ts";
 import { ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
@@ -37,13 +37,13 @@ function pagesOf(studio: () => TestStudio) {
       await studio().mails();
       await studio().failMail(false);
     },
-    /** Signs a designer up and approves the account; the cookie of the login. */
+    /** Signs a designer up and returns the login cookie. */
     async designer(email = "alice@example.com"): Promise<Record<string, string>> {
-      const who = { email, name: "Alice", link: "@alice" };
+      const who = { email, threads: email.split("@")[0]! };
       assert.equal((await post("/signup", who, {})).status, 200);
       const code = /驗證碼是 ([0-9]{6})，/.exec((await studio().mails())[0]!.text)![1]!;
       const login = await post("/login/code", { ...who, code }, {});
-      assert.equal((await post("/admin/signups/approve", { email }, await jwt())).status, 303);
+      assert.equal(login.status, 303, await login.text());
       await studio().mails();
       return { Cookie: login.headers.get("Set-Cookie")!.split(";")[0]! };
     },
@@ -66,7 +66,12 @@ describe("with the back end", () => {
   const { start, designer, submit, page, approve, stored } = pagesOf(() => studio);
   before(async () => {
     ({ studio, backEnd } = await startWithBackEnd(LIMITS));
+    await backEnd.setVerifier("stand-in");
     await backEnd.setClock(START);
+    const root = await publishG3(backEnd);
+    for (const username of ["alice", "bob", "carol", "dora"]) {
+      await mustSubmit(backEnd, await sub(backEnd, newCard(), root, `threads:${username}`), "threads first");
+    }
     for (const [i, [code, name]] of Object.entries(SUBJECTS).entries()) if (code !== "food") assert.equal(await backEnd.faces.setCategory(code, name, i + 1, []), "done");
   });
   after(() => studio?.close());
@@ -85,7 +90,7 @@ describe("with the back end", () => {
     assert.equal(now.faces.length, 1);
     const face = now.faces[0]!;
     const { designer: number } = (await studio.stored()).accounts[0]!;
-    assert.deepEqual([face.name, face.credit, face.creditUrl, face.shade, face.licence, face.designer, face.unlistedAt], ["海棠花玻璃・夜晚", "Alice", "", "deep", "face-terms", number, null]);
+    assert.deepEqual([face.name, face.credit, face.creditUrl, face.shade, face.licence, face.designer, face.unlistedAt], ["海棠花玻璃・夜晚", "@alice", "https://www.threads.com/@alice", "deep", "face-terms", number, null]);
     assert.match(face.code, /^d-[a-z0-9]{8}$/);
     assert.deepEqual(now.categories.find((c) => c.code === "plants")!.faces, [face.code]);
     assert.deepEqual(now.series, [{ code: face.series, designer: number, name: "玻璃" }]);
@@ -214,6 +219,22 @@ describe("with the back end", () => {
     assert.equal(await backEnd.faces.setDefault(null), "done");
     await choose("alice-usage");
     await sees(1);
+
+    await studio.asLegacyAccount("alice@example.com", true);
+    const beforeConfirmation = await studio.fetch(path, { headers: alice });
+    assert.deepEqual([beforeConfirmation.status, beforeConfirmation.headers.get("Location")], [303, "/"]);
+    assert.doesNotMatch(await beforeConfirmation.text(), /proof-uses/);
+    const completionPage = await page("/", alice);
+    assert.match(completionPage, /補填 Threads 帳號/);
+    assert.ok(!completionPage.includes(link));
+
+    const confirmed = await studio.fetch("/threads", {
+      method: "POST",
+      headers: { ...SAME, ...alice, "Content-Type": "application/x-www-form-urlencoded" },
+      body: "threads=%40alice",
+    });
+    assert.deepEqual([confirmed.status, confirmed.headers.get("Location")], [303, "/"]);
+    await sees(1);
     assert.ok((await (await backEnd.fetch(`/p/${CARD_A}`)).text()).includes("@alice"));
     assert.equal((await studio.fetch(path, { headers: other })).status, 404);
     assert.equal((await studio.fetch(path)).headers.get("Location"), "/login");
@@ -256,6 +277,24 @@ describe("with a stand-in for the back end", () => {
     return [done];
   };
 
+  test("a legacy account’s approved work can be retried after the designer confirms Threads", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    await studio.asLegacyAccount("alice@example.com", false);
+    const blocked = await approve(id);
+    assert.equal(blocked.status, 409);
+    assert.match(await blocked.text(), /作品已通過審核。設計師補填 Threads 帳號後，就可以上架。/);
+    assert.equal((await stored()).state, "approved");
+    assert.deepEqual(await studio.askedOfBackEnd(), []);
+    const completed = await studio.fetch("/threads", {
+      method: "POST", headers: { ...SAME, ...alice, "Content-Type": "application/x-www-form-urlencoded" },
+      body: "threads=%40alice",
+    });
+    assert.equal(completed.status, 303);
+    assert.equal((await list(id)).status, 303);
+    assert.equal((await stored()).state, "listed");
+  });
+
   test("no answer, or a write that failed: the work stays approved and cannot be deleted; the review pages ask again with the same, and it is listed", async () => {
     const alice = await designer();
     const id = await submit(alice, { series: "new", series_name: "玻璃" });
@@ -281,7 +320,7 @@ describe("with a stand-in for the back end", () => {
     assert.deepEqual(asked[2], asked[0]);
     const { picture, designer: number, id: asId, ...rest } = asked[0]!;
     assert.equal(asId, id);
-    assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", credit: "Alice", ink: "light", shade: "standard", series: { name: "玻璃" }, categories: ["plants"] }, "and nothing else: no email, no link");
+    assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", threads: "alice", ink: "light", shade: "standard", series: { name: "玻璃" }, categories: ["plants"] }, "and nothing else: no email, no link");
     assert.deepEqual([(await stored()).state, (await stored()).picture, number], ["listed", `faces/${picture}.png`, (await studio.stored()).accounts[0]!.designer]);
     assert.equal((await studio.mails()).length, 1);
     assert.ok(!(await review("/admin/works")).includes("還沒上架"));

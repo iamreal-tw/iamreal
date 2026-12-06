@@ -9,15 +9,17 @@
 - 驗證碼的雜湊避免原碼直接出現在儲存裡；六位數只有一百萬種，讀得到儲存的人在 10 分鐘內就能試完。登入狀態的值是 32 個隨機位元組，無法用同樣的方法試完。
 - Message preview 約保存 7 天。Email Service 的活動紀錄說明沒有寫寄送紀錄的保存期限；數據說明的 31 天是指含收件地址的事件數據。文件沒寫新帳號每天有多少額度，達上限時綁定回 `E_DAILY_LIMIT_EXCEEDED`。寄件網域登記後由維護者確認實際額度。文件出處見[寄信](../README.md#寄信)。
 
-## #1055、#1056 施工後
+## 既有帳號的遷移
 
-核對註冊和換帳號時的確認方式，照 [ADR-0043「設計師的帳號和登入」](../../docs/adr/0043-designer-studio.md#設計師的帳號和登入)。註冊和換 Threads 帳號時，都要確認這個帳號有有效的島民證明；維護者只審作品。對外告知須和對應功能一起更新。
+帳號資料庫啟動時新增可空白的 `threads` 欄位與唯一索引。原帳號、設計師編號與作品保留，舊署名、連結和核准狀態也保留。既有待核准帳號照一般帳號登入。使用既有登入狀態或重新登入時，後台要求補填 Threads 帳號，確認成功才開放作品操作。作品審核可照常進行；通過的作品留在清單，等設計師補填後再上架。沒有設計師紀錄的舊卡面暫用原署名，下一次上架會補上公開紀錄。
+
+用 `test/studio.test.ts` 核對舊帳號和新註冊，用 `test/listing.test.ts` 檢查待上架的舊作品。確認帳號時，設計師後台透過共用的 `BACK_END` 綁定只送 Threads 帳號。`hasValidThreadsProof` 只回目前是否有有效的證明紀錄。紀錄是否有效依公開紀錄規則計算，資格檢查另看帳號是否仍由該紀錄宣告。停用會清除帳號與它占用的 Threads 帳號，公開清單已寫入的紀錄照舊保留。
 
 ## 核對「誰在用」
 
-這是 [ADR-0043「另一個 Worker」](../../docs/adr/0043-designer-studio.md#另一個-worker)的五條線之一。開啟已上架的作品頁時，設計師後台確認作品屬於登入者後，以卡面代號呼叫 `ForStudio.proofsUsingFace`。後端只回目前仍選用這張卡面的公開 Threads 帳號和島民證明短編號。標記為 `official` 或缺少設計師編號的舊卡面都屬於專案提供，回空名單。證明現況暫時無法讀取時，作品頁顯示提示。設計師後台每次開啟作品頁時重新查詢，儲存裡沒有這份名單。
+這是 [ADR-0043「另一個 Worker」](../../docs/adr/0043-designer-studio.md#另一個-worker)的五條線之一。開啟已上架的作品頁時，設計師後台確認登入者已確認 Threads 帳號、且作品屬於登入者後，以卡面代號呼叫 `ForStudio.proofsUsingFace`。後端只回目前仍選用這張卡面的公開 Threads 帳號和島民證明短編號。標記為 `official` 或缺少設計師編號的舊卡面都屬於專案提供，回空名單。證明現況暫時無法讀取時，作品頁顯示提示。設計師後台每次開啟作品頁時重新查詢，儲存裡沒有這份名單。
 
-從程式庫根目錄執行 `cd studio && node --experimental-strip-types --test --test-concurrency=1 test/listing.test.ts`。測試在同一個 workerd 裡接起兩個 Worker，用假卡片過卡和選卡面，核對換卡面、下架或收回帳號後名單更新，以及非作品擁有者無法讀取名單。上線須和三個客戶端的選卡面告知同步（[#773](https://github.com/iamreal-tw/iamreal/issues/773)）。
+從程式庫根目錄執行 `cd studio && node --experimental-strip-types --test --test-concurrency=1 test/listing.test.ts`。測試在同一個 workerd 裡接起兩個 Worker，用假卡片過卡和選卡面，核對換卡面、下架或收回帳號後名單更新，以及非作品擁有者無法讀取名單。舊帳號補填前到補填頁，補填成功後可讀原有作品的名單。上線須和三個客戶端的選卡面告知同步（[#773](https://github.com/iamreal-tw/iamreal/issues/773)）。
 
 ## 核對網域和部署
 

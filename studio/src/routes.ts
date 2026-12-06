@@ -19,12 +19,13 @@ export interface StudioRoute {
 
 /** Every route of the studio. */
 export const STUDIO_ROUTES = [
-  { method: "GET", path: "/", changes: false, code: false, what: "the designer's own page, by the session's cookie: the account, and once it is approved its works and the form that uploads one; without a session, to the login page (303)" },
+  { method: "GET", path: "/", changes: false, code: false, what: "the designer's own page, by the session's cookie: the account, and once its Threads account is confirmed its works and the form that uploads one; without a session, to the login page (303)" },
   { method: "GET", path: "/signup", changes: false, code: false, what: "the sign-up form" },
-  { method: "POST", path: "/signup", changes: true, code: true, what: "signs up: `email`, `name`, `link`; mails a code and answers the page that takes it" },
+  { method: "POST", path: "/signup", changes: true, code: true, what: "signs up: `email`, `threads`; mails a code and answers the page that takes it" },
+  { method: "POST", path: "/threads", changes: true, code: false, what: "confirms and saves a Threads username for a legacy account without one" },
   { method: "GET", path: "/login", changes: false, code: false, what: "the login form" },
   { method: "POST", path: "/login", changes: true, code: true, what: "asks for a code: `email`; mails one, or to an email with no account the mail that says so, and answers the page that takes a code, the same for both" },
-  { method: "POST", path: "/login/code", changes: true, code: true, what: "tries a code: `email`, `code` (and `name`, `link` when the page came of the sign-up form, to show again); sets the session's cookie and goes to the designer's page (303), or answers the page again" },
+  { method: "POST", path: "/login/code", changes: true, code: true, what: "tries a code: `email`, `code` (and `threads` when the page came of the sign-up form, to show again); sets the session's cookie and goes to the designer's page (303), or answers the page again" },
   { method: "POST", path: "/logout", changes: true, code: false, what: "ends the session and clears its cookie; to the login page (303)" },
   { method: "POST", path: "/works", changes: true, code: false, what: "adds a work (`multipart/form-data`): `picture`, the file; to its page (303), or the designer's page again with why the file is not taken" },
   { method: "GET", path: "/works/:work", changes: false, code: false, what: "a work's page: how well its words can be read, the card of two accounts on it, the forms that change it" },

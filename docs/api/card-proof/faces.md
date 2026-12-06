@@ -22,7 +22,9 @@ new app.
     `face-preview` takes;
     `name` and `credit` are its name and who made it, as the card page
     writes them; `credit_url` is where the credit leads, an `https:`
-    address, or `null`; `thumbnail` is the path on this site of a picture of
+    address, or `null`. A public designer record supplies the
+    `@username` credit and Threads profile URL for that designer;
+    `thumbnail` is the path on this site of a picture of
     the face, 360 by 227 pixels, a PNG, with no words on it. What is at a
     thumbnail's path never changes (`Cache-Control: public,
     max-age=31536000, immutable`). `designer`

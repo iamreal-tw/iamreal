@@ -57,7 +57,7 @@ const jwt = async (): Promise<Record<string, string>> => ({ "Cf-Access-Jwt-Asser
 
 /** Signs `email` up and logs it in; the session's token. */
 async function signUp(email: string): Promise<string> {
-  const who = { email, name: "Alice", link: "@alice" };
+  const who = { email, threads: email.split("@")[0]! };
   await studio.mails();
   assert.equal((await post("/signup", who, null)).status, 200);
   const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
@@ -66,12 +66,7 @@ async function signUp(email: string): Promise<string> {
   return /=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie")!)![1]!;
 }
 
-/** The same, approved by a maintainer. */
-async function designer(email = "alice@example.com"): Promise<string> {
-  const token = await signUp(email);
-  assert.equal((await post("/admin/signups/approve", { email }, null, { ...SAME, ...(await jwt()) })).status, 303);
-  return token;
-}
+const designer = (email = "alice@example.com"): Promise<string> => signUp(email);
 
 /** Uploads a picture as a new work; the path of its page. */
 async function add(token: string, file: Uint8Array): Promise<string> {
@@ -318,13 +313,6 @@ describe("a file", () => {
 });
 
 describe("who can", () => {
-  test("an account that waits has nothing to upload with, and is refused", async () => {
-    const bob = await signUp("bob@example.com");
-    assert.ok(!(await (await get("/", bob)).text()).includes('type="file"'));
-    assert.equal((await upload("/works", dark, bob)).status, 403);
-    assert.deepEqual((await studio.stored()).works, []);
-  });
-
   test("nobody but its designer reads or changes a work: not without a login, not after one, not another designer", async () => {
     const [alice, bob] = [await designer(), await designer("bob@example.com")];
     const path = await add(alice, dark);
@@ -561,7 +549,7 @@ describe("submitting a work", () => {
 
     const at = `/admin${path}`;
     const list = await (await review("/admin/works")).text();
-    assert.ok(list.includes("1 件作品等待審核。") && list.includes(`href="${at}"`) && list.includes("署名：Alice") && list.includes("2026-12-01 11:04 送審"));
+    assert.ok(list.includes("1 件作品等待審核。") && list.includes(`href="${at}"`) && list.includes("署名：@alice") && list.includes("2026-12-01 11:04 送審"));
     const shown = await (await review(at)).text();
     assert.ok(shown.includes("alice@example.com") && shown.includes("<dd>@alice</dd>") && shown.includes(READ) && shown.includes("不屬於任何系列") && shown.includes('value="plants" checked'));
     for (const which of ["short", "long", "thumbnail"]) assert.ok(Buffer.from(await bytesOf(await review(`${at}/${which}.png`))).equals(Buffer.from(await bytesOf(await get(`${path}/${which}.png`, alice)))), which);

@@ -2,32 +2,16 @@
 // 登入狀態"): one object for the environment, its state in SQLite, which
 // nothing reads but this Worker. Nine tables:
 //
-// - `accounts`: an email, the name works are signed with, the link the
-//   designer gave, the state (pending, approved), when it was made,
-//   whether a mail has told the maintainers of it (`told`), and its designer
-//   number (`designer`; #919): what the public list of faces says of who made
-//   a face of this account's, in place of anything of the account. It is
-//   made at random when the account is (worker/src/generated-id.ts), never
-//   from the email, and no two accounts have the same. It is deleted with
-//   the account: after that nothing here says whose it was, and the email
-//   gets another if it signs up again. An account is
-//   made when the code sent to its email is entered, never before: nobody
-//   is on the list who did not read that mailbox. A maintainer approves it
-//   on the review pages (src/review/), or does not, and then it is deleted.
+// - `accounts`: email, confirmed Threads username, creation time and
+//   designer number. Older accounts keep their previous registration data.
+// - `codes`: hash, expiry and failed tries for an email's one-time code,
+//   along with the Threads username from a new registration.
 // - `disabled`: the emails whose accounts a maintainer disabled, each as a
-//   hash, with when. The account itself is deleted, its email, name and
-//   link with it: the hash is all that stays, so that the email logs in no
+//   hash, with when. The account itself is deleted: the hash is all that stays, so that the email logs in no
 //   more and signs up no more. It is not made with a day or a secret:
 //   whoever reads this storage can tell whether an email they know of was
 //   disabled, and that is all (README.md says so).
-// - `kept`: one value to a name. `notice_tried` is the hour (UTC) a mail of
-//   new sign-ups was last tried in, and `works_notice_tried` one of new
-//   works to review (src/notice.ts).
-// - `codes`: at most one code to an email, as a hash, with when it runs out
-//   (CODE_MS after it was made), how many wrong tries it has had (CODE_TRIES
-//   and it is gone) and, for an email with no account, what the sign-up form
-//   said. A code is deleted when it is used, when it runs out and when a
-//   new one is asked for.
+// - `kept`: the UTC hour in which a work review notice was last attempted.
 // - `sessions`: a login, as the hash of the cookie's token, with its email
 //   and when it runs out (SESSION_MS after the login).
 // - `sends`: how many mails of a code were sent in a day (Taiwan's), to one
@@ -67,8 +51,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { ReviewCounts } from "../../worker/src/studio-listing.ts";
 import { now } from "#target";
 import { generatedDesigner } from "../../worker/src/generated-id.ts";
-import { PENDING_DAYS } from "./account-times.ts";
-import type { Account, AccountState, Listed, Listing, NewOnes, Signup } from "./account.ts";
+import type { Account, Listed, Listing, NewOnes, Signup } from "./account.ts";
 import type { CodeLimits } from "./setting.ts";
 import { type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, mayChange, missingOf } from "./work.ts";
 import type { BlockContrast } from "../../worker/src/face-check.ts";
@@ -80,9 +63,6 @@ export const CODE_MS = 10 * 60 * 1000;
 export const CODE_TRIES = 5;
 /** How long a login lasts: 30 days. */
 export const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
-/** How long an account that was not approved is kept: 30 days. */
-export const PENDING_MS = PENDING_DAYS * 24 * 60 * 60 * 1000;
-
 /**
  * What came of asking for a code: over one of the day's limits, and nothing
  * is to be sent; a code, to be mailed; or, for an email with no account that
@@ -215,6 +195,11 @@ export class Accounts extends DurableObject<Env> {
     // An object made before the review pages has accounts without `told`: none of them was told of.
     if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'told'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN told INTEGER NOT NULL DEFAULT 0");
     this.numberAccounts();
+    // Keep old account and code columns so the migration never drops existing data.
+    for (const table of ["accounts", "codes"]) {
+      if (sql.exec(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = 'threads'`).toArray().length === 0) sql.exec(`ALTER TABLE ${table} ADD COLUMN threads TEXT`);
+    }
+    sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_threads ON accounts (threads)");
     this.submittable();
   }
 
@@ -286,7 +271,7 @@ export class Accounts extends DurableObject<Env> {
       return { kind: "not_registered" };
     }
     const kept = registered ? null : signup;
-    sql.exec("INSERT OR REPLACE INTO codes (email, hash, expires, tries, name, link) VALUES (?, ?, ?, 0, ?, ?)", email, hash, time + CODE_MS, kept?.name ?? null, kept?.link ?? null);
+    sql.exec("INSERT OR REPLACE INTO codes (email, hash, expires, tries, threads) VALUES (?, ?, ?, 0, ?)", email, hash, time + CODE_MS, kept?.threads ?? null);
     return { kind: "code", code };
   }
 
@@ -295,56 +280,58 @@ export class Accounts extends DurableObject<Env> {
     this.ctx.storage.sql.exec("DELETE FROM codes WHERE email = ? AND hash = ?", email, await codeHash(email, code));
   }
 
-  /**
-   * Tries `code` for `email`: the token of a new session if it is the
-   * email's code, not run out; null otherwise, whatever the reason. A wrong
-   * try is counted, and the fifth deletes the code. The right code is
-   * deleted too: it logs in once. With it an email that has no account gets
-   * one, pending, of what its sign-up form said, if the page the code was
-   * typed on came of that same form (`signup`: what the page carried, or
-   * null from the login form's page). The new account gets its designer
-   * number then (`#newDesigner`). An email that was disabled has no
-   * code to try (`askCode`, `disable`).
-   */
-  async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<{ token: string; registered: boolean } | null> {
+  /** A correct code logs in once and creates an account only from the sign-up it belongs to. */
+  async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<{ token: string } | "threads_taken" | null> {
     const sql = this.ctx.storage.sql;
-    // Everything that is awaited comes first, as in `askCode`: two tries sent at once are counted one after the
-    // other, and a code logs in once. The hashes are made for an email without a code too, so that both take as long.
     const tried = await codeHash(email, code);
     const token = newToken();
     const session = await tokenHash(token);
 
     this.#sweep(time);
-    const row = sql.exec<{ hash: string; tries: number; name: string | null; link: string | null }>("SELECT hash, tries, name, link FROM codes WHERE email = ?", email).toArray()[0];
+    const row = sql.exec<{ hash: string; tries: number; threads: string | null }>(
+      "SELECT hash, tries, threads FROM codes WHERE email = ?", email,
+    ).toArray()[0];
     if (row === undefined) return null;
     if (!sameHash(row.hash, tried)) {
       if (row.tries + 1 >= CODE_TRIES) sql.exec("DELETE FROM codes WHERE email = ?", email);
       else sql.exec("UPDATE codes SET tries = tries + 1 WHERE email = ?", email);
       return null;
     }
-    sql.exec("DELETE FROM codes WHERE email = ?", email);
-    const registered = sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length === 0;
-    if (registered) {
-      // The page the code was typed on carries what the sign-up form said (`signup`), and it is what is kept with the
-      // code: so the one who types the code is the one who filled in that form, not someone who came by the login
-      // form and was mailed the code of a sign-up another sent with this email.
-      if (row.name === null || row.link === null || signup === null || signup.name !== row.name || signup.link !== row.link) return null;
-      sql.exec("INSERT INTO accounts (email, name, link, state, created, told, designer) VALUES (?, ?, ?, 'pending', ?, 0, ?)", email, row.name, row.link, time, this.#newDesigner());
+    const registered = sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length > 0;
+    if (!registered) {
+      if (signup === null || signup.threads !== row.threads) return null;
+      if (this.#threadsTaken(signup.threads)) return "threads_taken";
+      sql.exec("INSERT INTO accounts (email, name, link, state, created, told, designer, threads) VALUES (?, '', '', 'approved', ?, 0, ?, ?)", email, time, this.#newDesigner(), signup.threads);
     }
+    sql.exec("DELETE FROM codes WHERE email = ?", email);
     sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", session, email, time + SESSION_MS);
-    return { token, registered };
+    return { token };
   }
 
-  /** The account a session's token logs in, or null: no such session, one that ran out, or one whose account is gone. */
+  #threadsTaken(threads: string): boolean {
+    return this.ctx.storage.sql.exec("SELECT 1 FROM accounts WHERE threads = ?", threads).toArray().length !== 0;
+  }
+
+  /** The account a non-expired session logs in. */
   async accountOf(token: string, time: number): Promise<Account | null> {
-    const row = this.ctx.storage.sql
-      .exec<{ email: string; name: string; link: string; state: AccountState }>(
-        "SELECT a.email AS email, a.name AS name, a.link AS link, a.state AS state FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?",
-        await tokenHash(token),
-        time,
-      )
-      .toArray()[0];
-    return row === undefined ? null : { email: row.email, name: row.name, link: row.link, state: row.state };
+    return this.ctx.storage.sql.exec<{ email: string; threads: string | null }>(
+      "SELECT a.email, a.threads FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?",
+      await tokenHash(token), time,
+    ).toArray()[0] ?? null;
+  }
+
+  /** Completes a legacy account once, preserving its designer number and works. */
+  async completeThreads(token: string, threads: string): Promise<"saved" | "gone" | "threads_taken"> {
+    const hash = await tokenHash(token);
+    const sql = this.ctx.storage.sql;
+    const account = sql.exec<{ email: string }>(
+      "SELECT a.email FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ? AND a.threads IS NULL",
+      hash, now().getTime(),
+    ).toArray()[0];
+    if (account === undefined) return "gone";
+    if (this.#threadsTaken(threads)) return "threads_taken";
+    sql.exec("UPDATE accounts SET threads = ? WHERE email = ?", threads, account.email);
+    return "saved";
   }
 
   /** Ends the session of a token: the cookie logs in no more, wherever a copy of it is. */
@@ -352,21 +339,21 @@ export class Accounts extends DurableObject<Env> {
     this.ctx.storage.sql.exec("DELETE FROM sessions WHERE hash = ?", await tokenHash(token));
   }
 
-  /** The designer number of the approved account whose session has this hash, or null. */
-  #approved(session: string, time: number): string | null {
-    const row = this.ctx.storage.sql.exec<{ designer: string }>("SELECT a.designer AS designer FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ? AND a.state = 'approved'", session, time).toArray()[0];
+  /** The designer number of the confirmed account whose session has this hash, or null. */
+  #confirmed(session: string, time: number): string | null {
+    const row = this.ctx.storage.sql.exec<{ designer: string }>("SELECT a.designer AS designer FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ? AND a.threads IS NOT NULL", session, time).toArray()[0];
     return row === undefined ? null : row.designer;
   }
 
-  /** The works of a session's account, the newest first; none without a session of an approved one. */
+  /** The works of a session's account, the newest first; none without a session of a confirmed one. */
   async works(token: string, time: number): Promise<Work[]> {
-    const designer = this.#approved(await tokenHash(token), time);
+    const designer = this.#confirmed(await tokenHash(token), time);
     return this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE w.designer = ? ORDER BY w.made DESC, w.id`, designer).toArray().map(workOfRow);
   }
 
   /** The work of this ID, if it is one of the session's account; null for any other, whether it is there or not. */
   async work(token: string, id: string, time: number): Promise<Work | null> {
-    const designer = this.#approved(await tokenHash(token), time);
+    const designer = this.#confirmed(await tokenHash(token), time);
     const row = this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE w.id = ? AND w.designer = ?`, id, designer).toArray()[0];
     return row === undefined ? null : workOfRow(row);
   }
@@ -399,11 +386,11 @@ export class Accounts extends DurableObject<Env> {
    * Whether the session's account may upload a picture now, for a work more
    * (`another`) or for one it has: null if it may, and the upload is counted
    * in the day's then, before the file is read, so that one that is not
-   * taken counts too. Without a session of an approved account: `works`.
+   * taken counts too. Without a session of a confirmed account: `works`.
    */
   async mayUpload(token: string, another: boolean, time: number): Promise<UploadRefusal | null> {
     const sql = this.ctx.storage.sql;
-    const designer = this.#approved(await tokenHash(token), time);
+    const designer = this.#confirmed(await tokenHash(token), time);
     if (designer === null) return "works";
     const full = another ? this.#noRoom(designer) : null;
     if (full !== null) return full;
@@ -427,7 +414,7 @@ export class Accounts extends DurableObject<Env> {
     const session = await tokenHash(token);
     const id = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
     return this.ctx.storage.transactionSync(() => {
-      const designer = this.#approved(session, time);
+      const designer = this.#confirmed(session, time);
       const full = designer === null ? "works" : this.#noRoom(designer);
       if (full !== null) return full;
       this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, STORED_SHADES.indexOf(fields.shade), JSON.stringify(fields.subjects), JSON.stringify(contrasts));
@@ -447,7 +434,7 @@ export class Accounts extends DurableObject<Env> {
   async changeWork(token: string, of: Work, fields: WorkFields, contrasts: readonly BlockContrast[], pictures: Pictures | null, time: number, choice?: SeriesChoice): Promise<"saved" | "changed" | "series"> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
-      const designer = this.#approved(session, time);
+      const designer = this.#confirmed(session, time);
       if (designer === null) return "changed";
       const sql = this.ctx.storage.sql;
       const series = choice === undefined ? of.series?.id ?? null : this.#seriesId(designer, choice);
@@ -475,7 +462,7 @@ export class Accounts extends DurableObject<Env> {
   async deleteWork(token: string, id: string, time: number): Promise<boolean> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
-      if (this.ctx.storage.sql.exec("DELETE FROM works WHERE id = ? AND designer = ? AND state NOT IN ('approved', 'listed')", id, this.#approved(session, time)).rowsWritten === 0) return false;
+      if (this.ctx.storage.sql.exec("DELETE FROM works WHERE id = ? AND designer = ? AND state NOT IN ('approved', 'listed')", id, this.#confirmed(session, time)).rowsWritten === 0) return false;
       this.ctx.storage.sql.exec("DELETE FROM pictures WHERE work = ?", id);
       this.#dropSeries();
       return true;
@@ -484,7 +471,7 @@ export class Accounts extends DurableObject<Env> {
 
   /** The series of the session's account, by name. */
   async series(token: string, time: number): Promise<Series[]> {
-    const designer = this.#approved(await tokenHash(token), time);
+    const designer = this.#confirmed(await tokenHash(token), time);
     return this.ctx.storage.sql.exec<Series & Record<string, SqlStorageValue>>("SELECT id, name FROM series WHERE designer = ? ORDER BY name", designer).toArray().map(({ id, name }) => ({ id, name }));
   }
 
@@ -512,7 +499,7 @@ export class Accounts extends DurableObject<Env> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
-      const designer = this.#approved(session, time);
+      const designer = this.#confirmed(session, time);
       const row = sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE w.id = ? AND w.designer = ?`, of.id, designer).toArray()[0];
       if (designer === null || row === undefined) return null;
       const work = workOfRow(row);
@@ -526,7 +513,7 @@ export class Accounts extends DurableObject<Env> {
 
   /** Returns the designer's submission at this revision to draft, keeping its settings and last submission. */
   async withdrawWork(token: string, of: Pick<Work, "id" | "revision">, time: number): Promise<boolean> {
-    const designer = this.#approved(await tokenHash(token), time);
+    const designer = this.#confirmed(await tokenHash(token), time);
     return this.ctx.storage.sql.exec("UPDATE works SET state = 'draft', revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state = 'in_review'", of.id, designer, of.revision).rowsWritten > 0;
   }
 
@@ -538,13 +525,13 @@ export class Accounts extends DurableObject<Env> {
   /** The works in review, for the review pages, or the one of this ID: the ones submitted first come first. Or the ones that are approved and not listed yet. */
   async inReview(id: string | null = null, state: "in_review" | "approved" = "in_review"): Promise<InReview[]> {
     return this.ctx.storage.sql
-      .exec<WorkRow & { email: string; credit: string; link: string }>(
-        `SELECT ${WORK_COLUMNS}, a.email AS email, a.name AS credit, a.link AS link FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.state = ?2 AND (?1 IS NULL OR w.id = ?1) ORDER BY w.submitted, w.id`,
+      .exec<WorkRow & { email: string; credit: string; threads: string | null; link: string }>(
+        `SELECT ${WORK_COLUMNS}, a.email AS email, COALESCE('@' || a.threads, a.name) AS credit, a.threads AS threads, a.link AS link FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.state = ?2 AND (?1 IS NULL OR w.id = ?1) ORDER BY w.submitted, w.id`,
         id,
         state,
       )
       .toArray()
-      .map((r) => ({ work: workOfRow(r), email: r.email, credit: r.credit, link: r.link }));
+      .map((r) => ({ work: workOfRow(r), email: r.email, credit: r.credit, link: r.threads === null ? r.link : null }));
   }
 
   /** A work in review, with one of its pictures, for the review pages. */
@@ -566,16 +553,17 @@ export class Accounts extends DurableObject<Env> {
    * work is approved: nothing of it can be changed then. A series goes by the
    * code the back end gave it, or by its name while it has none.
    */
-  async toList(id: string): Promise<{ readonly revision: number; readonly work: StudioWork } | null> {
+  async toList(id: string): Promise<{ readonly revision: number; readonly work: StudioWork } | "threads_missing" | null> {
     const row = this.ctx.storage.sql
-      .exec<WorkRow & { designer: string; credit: string; code: string | null; series_code: string | null }>(
-        `SELECT ${WORK_COLUMNS}, w.designer AS designer, w.code AS code, s.code AS series_code, a.name AS credit FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.id = ? AND w.state = 'approved'`,
+      .exec<WorkRow & { designer: string; threads: string | null; code: string | null; series_code: string | null }>(
+        `SELECT ${WORK_COLUMNS}, w.designer AS designer, w.code AS code, s.code AS series_code, a.threads AS threads FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.id = ? AND w.state = 'approved'`,
         id,
       )
       .toArray()[0];
     if (row === undefined) return null;
+    if (row.threads === null) return "threads_missing";
     const { name, ink, shade, subjects, series, revision } = workOfRow(row);
-    return { revision, work: { id, code: row.code, name, credit: row.credit, ink, shade, designer: row.designer, series: series === null ? null : row.series_code === null ? { name: series.name } : { code: row.series_code }, categories: subjects, picture: this.#picture(id, "whole") } };
+    return { revision, work: { id, code: row.code, name, threads: row.threads, ink, shade, designer: row.designer, series: series === null ? null : row.series_code === null ? { name: series.name } : { code: row.series_code }, categories: subjects, picture: this.#picture(id, "whole") } };
   }
 
   /**
@@ -614,32 +602,10 @@ export class Accounts extends DurableObject<Env> {
     return this.ctx.storage.sql.exec("UPDATE works SET state = 'returned', reason = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review'", reason, id, revision).rowsWritten > 0 ? found.email : null;
   }
 
-  /** What the review pages list at `time`, after what has run out is deleted: no sign-up is shown that is past its 30 days. */
-  async listed(time: number): Promise<Listing> {
+  async listed(): Promise<Listing> {
     const sql = this.ctx.storage.sql;
-    this.#sweep(time);
-    const of = (state: AccountState, order: string): Listed[] => sql.exec<{ email: string; name: string; link: string; created: number; designer: string }>(`SELECT email, name, link, created, designer FROM accounts WHERE state = ? ORDER BY ${order}`, state).toArray();
-    return { pending: of("pending", "created, email"), approved: of("approved", "email"), disabled: sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM disabled").one().n };
-  }
-
-  /** Approves the account of `email` that waits. Whether it did: not for an email with no account, or one approved already. */
-  async approve(email: string, time: number): Promise<boolean> {
-    this.#sweep(time);
-    return this.ctx.storage.sql.exec("UPDATE accounts SET state = 'approved' WHERE email = ? AND state = 'pending'", email).rowsWritten > 0;
-  }
-
-  /**
-   * Does not approve the account of `email` that waits: it is deleted, with
-   * its sessions and its code, and nothing of it is kept. The email may sign
-   * up again. Whether it did: not for an email with no account, or an
-   * approved one.
-   */
-  async reject(email: string): Promise<boolean> {
-    const sql = this.ctx.storage.sql;
-    if (sql.exec("DELETE FROM accounts WHERE email = ? AND state = 'pending'", email).rowsWritten === 0) return false;
-    sql.exec("DELETE FROM sessions WHERE email = ?", email);
-    sql.exec("DELETE FROM codes WHERE email = ?", email);
-    return true;
+    const accounts = sql.exec<Listed & Record<string, SqlStorageValue>>("SELECT email, threads, designer FROM accounts ORDER BY email").toArray();
+    return { accounts, disabled: sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM disabled").one().n };
   }
 
   /**
@@ -652,7 +618,7 @@ export class Accounts extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     const hash = await disabledHash(email);
     return this.ctx.storage.transactionSync(() => {
-      const account = sql.exec<{ designer: string }>("SELECT designer FROM accounts WHERE email = ? AND state = 'approved'", email).toArray()[0];
+      const account = sql.exec<{ designer: string }>("SELECT designer FROM accounts WHERE email = ?", email).toArray()[0];
       if (account === undefined) return false;
       sql.exec("DELETE FROM pictures WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
       sql.exec("DELETE FROM works WHERE designer = ?", account.designer);
@@ -666,54 +632,35 @@ export class Accounts extends DurableObject<Env> {
     });
   }
 
-  /** Totals for the back end. Expired registrations are absent, as on the review page. */
-  async reviewCounts(time: number): Promise<ReviewCounts> {
+  async reviewCounts(): Promise<ReviewCounts> {
     return this.ctx.storage.sql.exec<{ registrations: number; works: number }>(
-      `SELECT
-        (SELECT COUNT(*) FROM accounts WHERE state = 'pending' AND created > ?) AS registrations,
-        (SELECT COUNT(*) FROM works WHERE state = 'in_review') AS works`,
-      time - PENDING_MS,
+      "SELECT 0 AS registrations, COUNT(*) AS works FROM works WHERE state = 'in_review'",
     ).one();
   }
 
-  /**
-   * The sign-ups that wait, or the works in review, that no mail told the
-   * maintainers of, at `time`, if a mail of them is to be tried now: null
-   * when there are none, or when one of their kind was tried in this hour
-   * (UTC) already. Asking counts as the hour's try: a mail that fails is not
-   * tried again until the next.
-   */
-  async newOnes(kind: "signups" | "works", time: number): Promise<NewOnes | null> {
+  /** The works in review that no mail has reported, at most one attempt per UTC hour. */
+  async newOnes(time: number): Promise<NewOnes | null> {
     const sql = this.ctx.storage.sql;
-    this.#sweep(time);
     const hour = new Date(time).toISOString().slice(0, 13);
-    const tried = kind === "signups" ? "notice_tried" : "works_notice_tried";
+    const tried = "works_notice_tried";
     if (sql.exec<{ value: string }>("SELECT value FROM kept WHERE name = ?", tried).toArray()[0]?.value === hour) return null;
-    const { count, through } = sql
-      .exec<{ count: number; through: number | null }>(kind === "signups" ? "SELECT COUNT(*) AS count, MAX(created) AS through FROM accounts WHERE state = 'pending' AND told = 0" : "SELECT COUNT(*) AS count, MAX(submitted) AS through FROM works WHERE state = 'in_review' AND told = 0")
-      .one();
+    const { count, through } = sql.exec<{ count: number; through: number | null }>(
+      "SELECT COUNT(*) AS count, MAX(submitted) AS through FROM works WHERE state = 'in_review' AND told = 0",
+    ).one();
     if (count === 0 || through === null) return null;
     sql.exec("INSERT OR REPLACE INTO kept (name, value) VALUES (?, ?)", tried, hour);
     return { count, through };
   }
 
-  /** A mail told the maintainers of the sign-ups made, or the works submitted, up to `through`: they are counted in no later one. A work submitted again is (`submitWork`). */
-  async toldOf(kind: "signups" | "works", through: number): Promise<void> {
-    this.ctx.storage.sql.exec(kind === "signups" ? "UPDATE accounts SET told = 1 WHERE created <= ?" : "UPDATE works SET told = 1 WHERE submitted <= ?", through);
+  async toldOf(through: number): Promise<void> {
+    this.ctx.storage.sql.exec("UPDATE works SET told = 1 WHERE submitted <= ?", through);
   }
 
-  /**
-   * Deletes what has run out at `time`: codes, sessions, the counts of
-   * earlier days, and the accounts that were not approved in PENDING_MS,
-   * with their sessions.
-   */
   #sweep(time: number): void {
     const sql = this.ctx.storage.sql;
     sql.exec("DELETE FROM codes WHERE expires <= ?", time);
     sql.exec("DELETE FROM sessions WHERE expires <= ?", time);
     sql.exec("DELETE FROM sends WHERE day < ?", dayOf(time));
-    sql.exec("DELETE FROM sessions WHERE email IN (SELECT email FROM accounts WHERE state = 'pending' AND created <= ?)", time - PENDING_MS);
-    sql.exec("DELETE FROM accounts WHERE state = 'pending' AND created <= ?", time - PENDING_MS);
   }
 
   /** Sets the alarm that sweeps at the next midnight in Taiwan, unless one is set: the day's counts are deleted when the day is over, whether anyone asks for a code then or not. */
