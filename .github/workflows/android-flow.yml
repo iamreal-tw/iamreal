@@ -165,6 +165,12 @@ jobs:
       - name: Start the emulator
         timeout-minutes: 15
         run: mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"
+      - name: Proof masks change across emulator app launches
+        if: matrix.part == 1
+        timeout-minutes: 10
+        env:
+          ANDROID_SERIAL: emulator-5554
+        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" node android/test/proof-randomness.mjs
       - name: This part of the card proof flow
         timeout-minutes: 25
         working-directory: web
