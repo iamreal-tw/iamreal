@@ -11,14 +11,10 @@ import { APP, check, emulator } from "../tools/run.ts";
 import { field, press, textsOf, toTop, visible, waitNode, waitText } from "../tools/screen.ts";
 import { storeShot } from "../tools/screenshots.ts";
 import { countsSent, server } from "../tools/server.ts";
-import { anyStep, atHome, homeSaysDone, step } from "../tools/steps.ts";
+import { anyStep, atHome, homeSaysDone, startFromHome, step } from "../tools/steps.ts";
 
 /** A first declaration: @alice. Up to the home screen with the island proof kept. */
 export async function firstProof(): Promise<void> {
-  openAppAddress("https://test-app.iamreal.tw/faces/test-light?account=alice&face=test-dark#account=alice");
-  await atHome("a face link with no proof yet starts at the introduction", 10_000);
-  openFaceLink("gone");
-  await atHome("an unknown face leaves the earlier choice pending", 10_000);
   server.slow = true;
   const shortId = await cardProof({
     what: "a first declaration: @alice",
@@ -29,6 +25,14 @@ export async function firstProof(): Promise<void> {
     current: "",
     newImage: true,
     date: today,
+    start: async () => {
+      // The thorough walkthrough restarts the app before this callback.
+      openAppAddress("https://test-app.iamreal.tw/faces/test-light?account=alice&face=test-dark#account=alice");
+      await atHome("a face link with no proof yet starts at the introduction", 10_000);
+      openFaceLink("gone");
+      await atHome("an unknown face leaves the earlier choice pending", 10_000);
+      startFromHome();
+    },
   });
   await firstFace({ name: "first", linked: FACES.light, pick: FACES.dark, design: "card-proof-app-6-faces-phone.png" });
 
