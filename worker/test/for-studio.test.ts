@@ -32,8 +32,8 @@ const listFile = async (): Promise<string> => new TextDecoder().decode((await wo
 const state = async (): Promise<unknown> => [(await worker.files("faces/")).map((f) => f.key).sort(), await listFile(), await worker.faces.now()];
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-test("the entrypoint confirms Threads, lists a face, reports review counts and reads public face usage, with no fetch", async () => {
-  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "list", "reportReviewCounts", "proofsUsingFace"]);
+test("the entrypoint confirms Threads, changes attribution, lists a face, reports review counts and reads public face usage, with no fetch", async () => {
+  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "reportReviewCounts", "proofsUsingFace"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "DisplayStops", "Faces", "ForStudio", "ProofLog", "Starts"]);
@@ -155,6 +155,55 @@ test("the faces API, card page API and proof page show the designer’s Threads 
   const rendered = await worker.fetch(`/p/${short}`);
   assert.equal(rendered.status, 200);
   assert.match(await rendered.text(), /href="https:\/\/www\.threads\.com\/@alice"[^>]*>@alice<\/a>/);
+});
+
+test("the studio changes public attribution by appending a designer record, and retries are safe", async () => {
+  const listed = await worker.faces.listForStudio(work());
+  assert.ok(listed.came === "listed");
+  const before = await listFile();
+  // The Faces object uses the deployed log binding. Switch the test back to that log.
+  await worker.switchProofLog({});
+  await worker.setVerifier("stand-in");
+  const change = async (designer: string, threads: string): Promise<unknown> => {
+    const res = await worker.fetch("/__test/faces/change-designer-threads", { method: "POST", body: JSON.stringify([designer, threads]) });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  assert.equal(await change("official", "alice_new"), "not_written");
+  assert.equal(await change(ALICE, "@alice_new"), "not_written");
+  assert.equal(await change(ALICE, "alice_new"), "no_proof");
+  assert.equal(await listFile(), before);
+  const changedCard = newCard();
+  const root = await publishG3(worker);
+  await mustSubmit(worker, await sub(worker, changedCard, root, "threads:alice_new"), "threads first");
+  assert.equal(await change(ALICE, "alice_new"), "saved");
+  const after = await listFile();
+  await day(worker, 1);
+  await mustSubmit(worker, await sub(worker, changedCard, root), "threads withdraw");
+  assert.equal(await change(ALICE, "alice_new"), "saved");
+  assert.equal(await listFile(), after);
+  assert.ok(after.startsWith(before));
+  const { time, ...record } = JSON.parse(after.slice(before.length));
+  assert.ok(time);
+  assert.deepEqual(record, { action: "designer", designer: ALICE, threads: "alice_new" });
+  assert.equal(facesOfLines(after).find((face) => face.code === listed.code)?.credit, "@alice_new");
+
+  const catalogue = await worker.fetch("/api/v1/faces");
+  const { faces } = await catalogue.json() as { faces: { code: string; credit: string; credit_url: string; designer: string }[] };
+  const face = faces.find((face) => face.code === listed.code);
+  assert.equal(face?.designer, ALICE);
+  assert.equal(face?.credit, "@alice_new");
+  assert.equal(face?.credit_url, "https://www.threads.com/@alice_new");
+
+  const card = newCard();
+  await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+  await worker.faces.choose(card, listed.code);
+  const short = shortId(card);
+  const api = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: short }) });
+  const page = await api.json() as { cards: { face: unknown }[] };
+  assert.deepEqual(page.cards[0]?.face, { code: listed.code, name: "黑熊", credit: "@alice_new", credit_url: "https://www.threads.com/@alice_new" });
+  const rendered = await worker.fetch(`/p/${short}`);
+  assert.match(await rendered.text(), /@alice_new<\/a>/);
 });
 
 test("a code that only a line of the public file has is refused before anything is written", async () => {

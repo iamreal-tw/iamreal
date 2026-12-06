@@ -41,7 +41,7 @@ import { lilyExample } from "./guidelines-picture.ts";
 import { GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
-import { codePage, completeThreadsPage, loginPage, signupPage, tooManyRequestsPage } from "./pages.ts";
+import { changeThreadsPage, codePage, completeThreadsPage, loginPage, signupPage, tooManyRequestsPage } from "./pages.ts";
 import { confirmThreads, threadsOf } from "./threads.ts";
 import { noticeNew } from "./notice.ts";
 import { reportReviewCounts } from "./review-counts.ts";
@@ -234,6 +234,26 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (result === "saved" || result === "gone") return seeOther("/");
     return page(result === "proof_unavailable" ? 503 : result === "threads_taken" ? 409 : 400, completeThreadsPage(setting, typed ?? "", result));
   },
+  "GET /threads/change": forDesigner(async ({ setting }, { account }) => page(200, changeThreadsPage(setting, account))),
+  "POST /threads/change": forDesigner(async ({ request, setting, env }, { account, token }) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    const rawRevision = form.get("revision") ?? "";
+    const revision = Number(rawRevision);
+    if (!/^\d+$/.test(rawRevision) || !Number.isSafeInteger(revision)) return text(400, "bad request\n");
+    const typed = form.get("threads") ?? "";
+    const threads = threadsOf(typed);
+    if (threads === null) return page(400, changeThreadsPage(setting, account, typed, "threads"));
+    const accounts = accountsOf(env);
+    const result = await accounts.changeThreads(token, threads, revision);
+    if (result === "saved") return seeOther("/");
+    if (result === "gone") return seeOther("/login");
+    const current = await accounts.accountOf(token, now().getTime());
+    if (current === null) return seeOther("/login");
+    const status = result === "proof_unavailable" || result === "change_unavailable" ? 503
+      : result === "no_proof" ? 400 : 409;
+    return page(status, changeThreadsPage(setting, current, typed, result === "change_pending" ? "change_unavailable" : result));
+  }),
   "GET /login": async ({ setting }) => page(200, loginPage(setting)),
   "POST /login": async (asked) => {
     const { request, setting } = asked;
