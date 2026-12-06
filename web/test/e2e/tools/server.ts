@@ -48,25 +48,26 @@ export const site = await startWorkerSite({ proofFiles: dist, issuers });
 export const { worker } = site;
 /**
  * The list of faces the screens of faces show (docs/api/card-proof.md,
- * faces): two categories, three faces, a row of two; no default face, so a
+ * faces): two categories, four faces, a row of three; no default face, so a
  * card that chose none is the one the Worker draws itself.
  */
 const FACES = [
-  { code: "glass-white", name: "海棠花玻璃・白", credit: "島民證明提供", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
-  { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, categories: ["glass"], light: false },
-  { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, categories: ["animals"], light: false },
+  { designer: "official", code: "glass-white", name: "海棠花玻璃・白", credit: "島民證明提供", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
+  { designer: "ds-7k2q9fm4", code: "glass-night", name: "海棠花玻璃・夜晚", credit: "測試設計師", creditUrl: "", ink: "light", shade: true, categories: ["glass"], light: false },
+  { designer: "ds-7k2q9fm4", code: "glass-day", name: "海棠花玻璃・白日", credit: "測試設計師", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
+  { designer: "official", code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, categories: ["animals"], light: false },
 ] as const;
 export const CATEGORIES = [
   ["glass", "海棠花玻璃"],
   ["animals", "台灣的動物"],
 ] as const;
-export const ROW = ["black-bear", "glass-white"];
+export const ROW = ["black-bear", "glass-white", "glass-day"];
 {
   for (const [i, [code, name]] of CATEGORIES.entries()) if ((await worker.faces.setCategory(code, name, i + 1, [])) !== "done") throw new Error(`category ${code}`);
   const [dark, light] = [await darkPicture(), await lightPicture()];
   for (const f of FACES) {
     const { categories, light: isLight, ...fields } = f;
-    const listing = await worker.faces.list({ ...fields, licence: "repository", designer: "official", series: null }, categories, isLight ? light : dark);
+    const listing = await worker.faces.list({ ...fields, licence: "repository", series: null }, categories, isLight ? light : dark);
     if (!listing.listed) throw new Error(`listing ${f.code}: ${JSON.stringify(listing)}`);
   }
   if ((await worker.faces.setRow(ROW)) !== "done") throw new Error("the row");

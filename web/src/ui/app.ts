@@ -1137,9 +1137,11 @@ export function startApp(o: AppOptions): void {
   /** A face by its code: from the list, or the card's own when the list does not have it. */
   function faceOf(st: Faces, code: string | null): CardFace | null {
     if (code === null) return null;
-    const listed = st.list !== null && st.list !== "unavailable" ? st.list.faces.find((f) => f.code === code) : undefined;
-    if (listed !== undefined) return listed;
-    return code === st.choosing.current?.code ? st.choosing.current : null;
+    return listedFace(st, code) ?? (code === st.choosing.current?.code ? st.choosing.current : null);
+  }
+
+  function listedFace(st: Faces, code: string | null): FaceItem | undefined {
+    return st.list !== null && st.list !== "unavailable" ? st.list.faces.find((f) => f.code === code) : undefined;
   }
 
   /**
@@ -1209,6 +1211,7 @@ export function startApp(o: AppOptions): void {
     const box = el("div", { class: "face-card-box" }, canvas);
     const own = certCard(view);
     const credit = el("p", { class: "face-credit", attrs: { "data-face-credit": "" } });
+    const notice = el("p", { class: "face-credit", attrs: { "data-face-designer-notice": "" } }, COPY.faces.designer_notice);
     const ctx = canvas.getContext("2d");
     /** The server's image of the face `code`, unless another face is shown by now. */
     const draw = (code: string, image: ImageBitmap): void => {
@@ -1251,10 +1254,11 @@ export function startApp(o: AppOptions): void {
       // The face's name and credit, a full-width space between them, as the card page writes them (proof-page.md, the credit);
       // none for the face the server draws itself.
       const f = faceOf(st, code);
+      notice.hidden = listedFace(st, code)?.designerSeesUse !== true;
       if (f === null) return void replace(credit);
       replace(credit, el("span", { attrs: { "data-face-name": "" } }, f.name), "\u3000", f.creditUrl ? newTab(f.creditUrl, { "data-face-credit-link": "" }, f.credit) : f.credit);
     };
-    return { nodes: [box, own, credit], render };
+    return { nodes: [box, own, credit, notice], render };
   }
 
   /** A face's thumbnail, to press; marked while it is the one shown (markShown). On the page of faces, a small tag on the card's own: faces.in_use. */
@@ -1432,7 +1436,10 @@ export function startApp(o: AppOptions): void {
       replace(
         facesPart,
         el("div", { class: "face-head" }, el("h2", {}, f.pick), textButton(f.all, () => facesPage(st))),
-        el("div", { class: "face-row", attrs: { "data-face-row": "" } }, ...row.map((x) => thumb(st, x, pick))),
+        el("div", { class: "face-row", attrs: { "data-face-row": "" } }, ...row.map((x) => thumb(st, x, (code) => {
+          if (x.designerSeesUse) facesPage(st, code);
+          else pick(code);
+        }))),
       );
     };
     const next = primary(view.hangs ? COPY.common.next : COPY.common.done, async () => {
@@ -1480,7 +1487,7 @@ export function startApp(o: AppOptions): void {
    * it. Not chosen, the page stays and says why. A face of the row not sent
    * yet is sent first, as the page opens.
    */
-  function facesPage(st: Faces): void {
+  function facesPage(st: Faces, preview?: string): void {
     const f = COPY.faces;
     // Opened once the list came or could not be had.
     const list = st.list === null || st.list === "unavailable" ? { faces: [], categories: [], row: [] } : st.list;
@@ -1540,7 +1547,10 @@ export function startApp(o: AppOptions): void {
     );
     drawCategory();
     redraw();
-    if (st.choosing.pending) void waitUntilChosen(st, use, message);
+    const ready = st.choosing.pending ? waitUntilChosen(st, use, message) : Promise.resolve(true);
+    if (preview !== undefined) void ready.then(() => {
+      if (use.isConnected) st.choosing.preview(preview);
+    });
   }
 
   /** The accounts of the list that other cards declare too, one sentence each. */

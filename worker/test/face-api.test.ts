@@ -74,9 +74,9 @@ describe("the list of faces", () => {
     // Exactly these keys, of the answer and of each face: an app that was built while the answer had more reads it without them (#913).
     assert.deepEqual(await res.json(), {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, series: null },
-        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", series: glassSeries },
-        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", series: glassSeries },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, series: null, designer_sees_use: true },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", series: glassSeries, designer_sees_use: false },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", series: glassSeries, designer_sees_use: false },
       ],
       series: [{ code: glassSeries, name: "海棠花玻璃", designer: "official" }],
       categories: [

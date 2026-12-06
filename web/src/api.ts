@@ -517,10 +517,11 @@ export interface FaceItem {
   /** An https: address, or null for a credit with no link. */
   creditUrl: string | null;
   thumbnail: string;
+  designerSeesUse: boolean;
 }
 
-/** A face as `card-page` gives the one a card is drawn with: a FaceItem with no thumbnail. */
-export type CardFace = Omit<FaceItem, "thumbnail">;
+/** A face as `card-page` gives the one a card is drawn with. */
+export type CardFace = Omit<FaceItem, "thumbnail" | "designerSeesUse">;
 
 /** The list of faces as the screens show it: the faces, the categories in order, the row under 你的島民證明 in order. */
 export interface FaceList {
@@ -561,7 +562,7 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
   for (const x of b.faces) {
     const f = readCardFace(x);
     if (f === null || !isObject(x) || typeof x.thumbnail !== "string" || !SITE_PATH.test(x.thumbnail) || faces.some((g) => g.code === f.code)) continue;
-    faces.push({ ...f, thumbnail: x.thumbnail });
+    faces.push({ ...f, thumbnail: x.thumbnail, designerSeesUse: x.designer_sees_use === true });
   }
   const known = new Set(faces.map((f) => f.code));
   const codes = (x: unknown): string[] => (Array.isArray(x) ? [...new Set(x.filter((c): c is string => typeof c === "string" && known.has(c)))] : []);
