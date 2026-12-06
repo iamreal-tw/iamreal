@@ -21,15 +21,21 @@ export interface Frame {
   /** The admin's domain. */
   readonly host: string;
   /** The item the page is under, null for none. */
-  readonly section: Section | null;
+  readonly section: Exclude<Section, "review"> | null;
   /** How many feedback are new, null if it could not be read. */
   readonly newFeedback: number | null;
   readonly cardProofs: CardProofs;
   readonly reviewCounts?: (ReviewCounts & { readonly receivedAt: string }) | null;
 }
 
+interface StudioReviewFrame {
+  readonly host: string;
+  readonly site: string;
+  readonly section: "review";
+}
+
 /** The item a path of the admin is under: a path that is no route too, by where it would be. */
-export function sectionOf(pathname: string): Section | null {
+export function sectionOf(pathname: string): Frame["section"] {
   if (pathname === "/admin/") return "overview";
   const first = pathname.startsWith("/admin/") ? pathname.split("/")[2]! : "";
   return first === "feedback" ? "feedback" : first === "faces" ? "faces" : first === "face-settings" ? "arrange" : first === "card-proofs" ? "card-proofs" : null;
@@ -41,12 +47,15 @@ export function sectionOf(pathname: string): Section | null {
  * application of their own. The admin only links there: the back end asks
  * the studio for nothing.
  */
-const STUDIO_OF: Readonly<Record<string, string>> = { "admin.iamreal.tw": "studio.iamreal.tw", "test-admin.iamreal.tw": "test-studio.iamreal.tw" };
+const ENVIRONMENTS = [
+  { site: "iamreal.tw", admin: "admin.iamreal.tw", studio: "studio.iamreal.tw" },
+  { site: "test.iamreal.tw", admin: "test-admin.iamreal.tw", studio: "test-studio.iamreal.tw" },
+] as const;
 
 /** The address of the review pages of the admin at `host`, or null: a domain that is neither site's has none. */
 export function reviewAddress(host: string, reviewDestination: "" | "works" = ""): string | null {
   // A name no other module has, so that the bundle keeps it: the check of a deploy build reads the address as the code writes it (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES`).
-  const reviewStudioHost = STUDIO_OF[host];
+  const reviewStudioHost = ENVIRONMENTS.find(({ admin }) => admin === host)?.studio;
   return reviewStudioHost === undefined ? null : `https://${reviewStudioHost}/admin/${reviewDestination}`;
 }
 
@@ -57,24 +66,24 @@ export function receivedReviewTime(receivedAt: string): Html {
 }
 
 /** The sidebar: its items in #931's order, each with the number or the state it has. */
-function sidebar(frame: Frame): Html {
+function sidebar(frame: Frame | StudioReviewFrame): Html {
   const item = (section: Section, href: string, name: string, says: Html = html``): Html => html`<li><a href="${href}"${href.startsWith("/") ? html`` : html` rel="noreferrer"`}${section === frame.section ? html` aria-current="true"` : html``}>${name}${says}</a></li>`;
   const unknown = html` <span class="badge unknown">讀不到</span>`;
   const reviewing = frame.section === "review";
-  const adminHost = Object.keys(STUDIO_OF).find((host) => STUDIO_OF[host] === frame.host);
+  const adminHost = reviewing ? ENVIRONMENTS.find(({ site }) => site === frame.site)?.admin : undefined;
   const adminLink = (adminSectionPath: string): string | null => reviewing ? (adminHost === undefined ? null : `https://${adminHost}${adminSectionPath}`) : adminSectionPath;
   const adminItem = (section: Section, path: string, name: string, says?: Html): Html => {
     const href = adminLink(path);
-    return href === null ? html`` : item(section, href, name, reviewing ? undefined : says);
+    return href === null ? html`` : item(section, href, name, says);
   };
   const review = reviewing ? "/admin/" : reviewAddress(frame.host);
-  const counts = frame.reviewCounts;
+  const counts = reviewing ? null : frame.reviewCounts;
   const reviewBadge = reviewing ? html`` : counts == null
     ? html` <span class="badge unknown">${NO_REVIEW_COUNTS}</span>`
     : html` <span class="badge">${String(BigInt(counts.registrations) + BigInt(counts.works))}</span>
 ${receivedReviewTime(counts.receivedAt)}`;
-  const newFeedback = frame.newFeedback === null ? unknown : frame.newFeedback === 0 ? html`` : html` <span class="badge">${frame.newFeedback}<span class="unseen"> 份新的</span></span>`;
-  const cardProofs = frame.cardProofs === "taken" ? html`` : frame.cardProofs === "unknown" ? unknown : html` <span class="badge">停止中</span>`;
+  const newFeedback = reviewing ? html`` : frame.newFeedback === null ? unknown : frame.newFeedback === 0 ? html`` : html` <span class="badge">${frame.newFeedback}<span class="unseen"> 份新的</span></span>`;
+  const cardProofs = reviewing || frame.cardProofs === "taken" ? html`` : frame.cardProofs === "unknown" ? unknown : html` <span class="badge">停止中</span>`;
   return html`<nav class="side" aria-label="管理後台">
 <p class="place">管理後台 <span class="host">${frame.host}</span></p>
 <ul>
@@ -89,7 +98,7 @@ ${adminItem("card-proofs", "/admin/card-proofs", "過卡", cardProofs)}
 }
 
 /** A page of the admin: the sidebar and `body`. */
-export function layout(title: string, frame: Frame, body: Html): string {
+export function layout(title: string, frame: Frame | StudioReviewFrame, body: Html): string {
   return html`<!doctype html>
 <html lang="zh-Hant">
 <head>

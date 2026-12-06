@@ -8,7 +8,7 @@ import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
 import { type InReview, REASON_MOST, type Subject } from "../work.ts";
 import { checked, previews, subjectBoxes } from "../work-pages.ts";
-import { minuteOf, page } from "./pages.ts";
+import { type ReviewSite, minuteOf, page } from "./pages.ts";
 
 /** Why a work was not approved or returned, as its page says it. */
 export const REVIEW_WORK_PROBLEMS = {
@@ -58,9 +58,9 @@ export interface ReviewTyped {
 const submittedAt = ({ work }: InReview): string => minuteOf(work.submitted ?? 0);
 
 /** The works in review, and the approved ones the back end has not listed (`GET /admin/works`). */
-export function reviewWorksPage(host: string, works: readonly InReview[], approved: readonly InReview[] = []): string {
+export function reviewWorksPage(site: ReviewSite, works: readonly InReview[], approved: readonly InReview[] = []): string {
   return page(
-    host,
+    site,
     "待審的作品",
     html`<p>${works.length === 0 ? "現在沒有等待審核的作品。" : `${works.length} 件作品等待審核。`}</p>
 ${works.length === 0 ? html`` : html`<ul class="works">
@@ -86,12 +86,12 @@ ${approved.map((w) => html`<li>
 }
 
 /** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
-export function reviewWorkPage(host: string, found: InReview, problem: ReviewWorkProblem | { readonly refused: StudioRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }): string {
+export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: StudioRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }): string {
   const { work } = found;
   const at = `/admin/works/${work.id}`;
   const seen = html`<input type="hidden" name="revision" value="${work.revision}">`;
   return page(
-    host,
+    site,
     work.name,
     html`${problem === null ? html`` : html`<p class="problem" role="alert">${typeof problem === "string" ? REVIEW_WORK_PROBLEMS[problem] : refusedSays(problem.refused)}</p>`}
 <dl>

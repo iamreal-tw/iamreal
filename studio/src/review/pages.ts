@@ -6,6 +6,7 @@
 import { layout } from "../../../worker/src/admin/frame.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { Listed, Listing } from "../account.ts";
+import type { StudioSetting } from "../setting.ts";
 import { PENDING_DAYS } from "../account-times.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -37,11 +38,13 @@ export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;
 /** The review pages' lists, each the first page of its kind. */
 export type ReviewList = "/admin/" | "/admin/works" | "/admin/designers";
 
+export type ReviewSite = Pick<StudioSetting, "host" | "site">;
+
 /** The shared admin frame, with links among the studio's review pages. */
-export function page(host: string, title: string, body: Html, current: ReviewList): string {
+export function page(site: ReviewSite, title: string, body: Html, current: ReviewList): string {
   const link = (href: ReviewList, name: string): Html =>
     html`<a href="${href}"${href === current ? html` aria-current="true"` : html``}>${name}</a>`;
-  return layout(title, { host, section: "review", newFeedback: null, cardProofs: "unknown" }, html`<div class="review">
+  return layout(title, { host: site.host, site: site.site, section: "review" }, html`<div class="review">
 <nav class="review-lists" aria-label="審核">
 ${link("/admin/", "待核准的註冊")}
 ${link("/admin/works", "待審的作品")}
@@ -58,7 +61,7 @@ const account = (a: Listed): Html => html`<h2>${a.email}</h2>
 <p>Threads 帳號或作品集的連結：${a.link}</p>`;
 
 /** The sign-ups that wait (`GET /admin/`). */
-export function signupsPage(host: string, accounts: Listing, now: number): string {
+export function signupsPage(site: ReviewSite, accounts: Listing, now: number): string {
   const items = accounts.pending.map(
     (a) => html`<li>
 ${account(a)}
@@ -74,7 +77,7 @@ ${account(a)}
 </li>`,
   );
   return page(
-    host,
+    site,
     "待核准的註冊",
     html`<p>${accounts.pending.length === 0 ? "現在沒有等待核准的註冊。" : `${accounts.pending.length} 筆註冊等待核准。`}</p>
 <p class="note">核准之後，設計師會收到一封信。不核准的註冊會直接刪除，不會寄信；沒有處理的註冊，在註冊 ${PENDING_DAYS} 天後自動刪除。</p>
@@ -86,7 +89,7 @@ ${items}
 }
 
 /** The approved designers (`GET /admin/designers`). */
-export function designersPage(host: string, accounts: Listing): string {
+export function designersPage(site: ReviewSite, accounts: Listing): string {
   const items = accounts.approved.map(
     (a) => html`<li>
 ${account(a)}
@@ -99,7 +102,7 @@ ${account(a)}
 </li>`,
   );
   return page(
-    host,
+    site,
     "設計師",
     html`<p>${accounts.approved.length === 0 ? "現在沒有已核准的設計師。" : `已核准的設計師：${accounts.approved.length} 位。`}已停用的帳號：${accounts.disabled} 個。</p>
 <p class="note">停用之後，帳號的 Email、署名、連結、設計師編號，以及設計師後台裡的所有作品會刪除，只保留 Email 的雜湊和停用的時間：同一個 Email 無法登入，也無法再註冊。停用之後無法恢復。已經上架的卡面在公開的卡面清單中仍帶著這個設計師編號。</p>
@@ -111,7 +114,7 @@ ${items}
 }
 
 /** The page that says what was not changed, or what went wrong after it was, with the way back to `back`. */
-export function reviewProblemPage(host: string, problem: ReviewProblem, back: ReviewList): string {
-  return page(host, problem === "not_answered" ? "還沒有上架" : problem === "not_mailed" || problem === "list_not_mailed" || problem === "not_kept" || problem === "return_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
+export function reviewProblemPage(site: ReviewSite, problem: ReviewProblem, back: ReviewList): string {
+  return page(site, problem === "not_answered" ? "還沒有上架" : problem === "not_mailed" || problem === "list_not_mailed" || problem === "not_kept" || problem === "return_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
 <p><a href="${back}">回到清單</a></p>`, back);
 }

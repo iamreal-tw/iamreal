@@ -604,6 +604,13 @@ test("review lists share the admin sidebar, stylesheet and current section", asy
   }
 });
 
+test("review navigation uses the site's environment on a local studio origin", async () => {
+  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: "127.0.0.1" }, REVIEW });
+  const res = await ask("/admin/", { host: "http://127.0.0.1" });
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /href="https:\/\/test-admin\.iamreal\.tw\/admin\/card-proofs"/);
+});
+
 test("review counts follow registration, submission and decisions even when reporting fails", async () => {
   await studio.reviewCountsAsked();
   const token = await signUp();

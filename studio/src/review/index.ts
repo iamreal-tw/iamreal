@@ -73,7 +73,7 @@ async function emailSent(request: Request): Promise<{ email: string; form: URLSe
   return form === null || email === null ? null : { email, form };
 }
 
-const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: ReviewList): Response => page(status, reviewProblemPage(setting.host, what, back));
+const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: ReviewList): Response => page(status, reviewProblemPage(setting, what, back));
 
 /** A route of one work: of one in review only. Review forms can explain why a work left the queue. */
 const ofWork =
@@ -121,7 +121,7 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
       return problem(setting, 409, "not_kept", WORKS);
     case "refused": {
       const [found] = await accountsOf(env).inReview(work);
-      return found === undefined ? problem(setting, 409, "changed", WORKS) : page(409, reviewWorkPage(setting.host, found, { refused: came.why }, typed));
+      return found === undefined ? problem(setting, 409, "changed", WORKS) : page(409, reviewWorkPage(setting, found, { refused: came.why }, typed));
     }
   }
 }
@@ -130,10 +130,10 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
 const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /admin/": async ({ env, setting }) => {
     const time = now().getTime();
-    return page(200, signupsPage(setting.host, await accountsOf(env).listed(time), time));
+    return page(200, signupsPage(setting, await accountsOf(env).listed(time), time));
   },
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
-  "GET /admin/designers": async ({ env, setting }) => page(200, designersPage(setting.host, await accountsOf(env).listed(now().getTime()))),
+  "GET /admin/designers": async ({ env, setting }) => page(200, designersPage(setting, await accountsOf(env).listed(now().getTime()))),
   "POST /admin/signups/approve": async ({ request, env, setting, ctx }) => {
     const sent = await emailSent(request);
     if (sent === null) return text(400, "bad request\n");
@@ -157,8 +157,8 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (!(await accountsOf(env).disable(sent.email, now().getTime()))) return problem(setting, 409, "not_listed", DESIGNERS);
     return seeOther(DESIGNERS);
   },
-  "GET /admin/works": async ({ env, setting }) => page(200, reviewWorksPage(setting.host, await accountsOf(env).inReview(), await accountsOf(env).inReview(null, "approved"))),
-  "GET /admin/works/:work": ofWork(async ({ setting }, found) => page(200, reviewWorkPage(setting.host, found))),
+  "GET /admin/works": async ({ env, setting }) => page(200, reviewWorksPage(setting, await accountsOf(env).inReview(), await accountsOf(env).inReview(null, "approved"))),
+  "GET /admin/works/:work": ofWork(async ({ setting }, found) => page(200, reviewWorkPage(setting, found))),
   "GET /admin/works/:work/picture.png": pictureOf("whole"),
   "GET /admin/works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /admin/works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
@@ -170,7 +170,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
     const code = (form.get("code") ?? "").trim();
     const typed: ReviewTyped = { subjects: [...new Set(form.getAll("subject").filter(isSubject))], code, reason: "" };
-    const refused = (why: ReviewWorkProblem): Response => page(400, reviewWorkPage(setting.host, found, why, typed));
+    const refused = (why: ReviewWorkProblem): Response => page(400, reviewWorkPage(setting, found, why, typed));
     if (typed.subjects.length === 0) return refused("subjects");
     if (code !== "" && !isFaceCode(code)) return refused("code");
     if (!(await accountsOf(env).approveWork(work, found.work.revision, { subjects: typed.subjects, code: code === "" ? null : code }))) return reviewConflict(asked);
@@ -191,7 +191,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (form === null) return text(400, "bad request\n");
     if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
     const reason = linesOf(form.get("reason"), REASON_MOST);
-    if (reason === null) return page(400, reviewWorkPage(setting.host, found, "reason", { subjects: found.work.subjects, code: "", reason: form.get("reason") ?? "" }));
+    if (reason === null) return page(400, reviewWorkPage(setting, found, "reason", { subjects: found.work.subjects, code: "", reason: form.get("reason") ?? "" }));
     const email = await accountsOf(env).returnWork(work, found.work.revision, reason);
     if (email === null) return reviewConflict(asked);
     reportReviewCounts(env, ctx);
