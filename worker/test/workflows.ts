@@ -680,7 +680,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
 };
 
 /**
- * The commit a production app's upload builds (#641; ADR-0036, on who uploads):
+ * The commit a production app's upload builds (#641; ADR-0036, "Who uploads and who releases"):
  * one the test app of the same store was uploaded from, so that what the
  * production app's testers get is what was tested on the test site, not
  * what main has become since. upload-android.yml and upload-ios.yml are
