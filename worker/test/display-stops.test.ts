@@ -111,7 +111,8 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.deepEqual(await inputs(), original);
   assert.doesNotMatch(await admin(), /測試分局/);
   const file = (await worker.files("display-stops.jsonl"))[0]!;
-  assert.equal(new TextDecoder().decode(file.bytes),
+  const firstPublicLines = new TextDecoder().decode(file.bytes);
+  assert.equal(firstPublicLines,
     '{"date":"2026-11-21","action":"stop","category":"police_report"}\n' +
     '{"date":"2026-11-21","action":"resume","category":"police_report"}\n');
 
@@ -128,6 +129,11 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.equal((switched.match(/<li><time>/g) ?? []).length, 3, "display stops preserve the history's rows");
   assert.equal((await resume()).status, 303);
   assert.match(await freshPage(), /@alice/, "resuming restores the historical account too");
+  assert.doesNotMatch(await admin(), /測試機關|測字第001號/);
+  const afterOfficial = (await worker.files("display-stops.jsonl"))[0]!;
+  assert.equal(new TextDecoder().decode(afterOfficial.bytes), firstPublicLines +
+    '{"date":"2026-11-21","action":"stop","category":"official_document"}\n' +
+    '{"date":"2026-11-21","action":"resume","category":"official_document"}\n');
 
   const collision = cardStarting(CARD_B);
   await mustSubmit(worker, await sub(worker, collision, root, "threads:alice"), "threads first");

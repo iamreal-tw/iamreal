@@ -436,14 +436,17 @@ export class Accounts extends DurableObject<Env> {
 
   /** The work of this ID, if it is one of the session's account; null for any other, whether it is there or not. */
   async work(token: string, id: string, time: number): Promise<Work | null> {
-    const designer = this.#confirmed(await tokenHash(token), time);
+    return this.#ownedWork(this.#confirmed(await tokenHash(token), time), id);
+  }
+
+  #ownedWork(designer: string | null, id: string): Work | null {
     const row = this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE w.id = ? AND w.designer = ?`, id, designer).toArray()[0];
     return row === undefined ? null : workOfRow(row);
   }
 
   /** A work as `work` gives it, with one of its pictures. */
   async picture(token: string, id: string, kind: PictureKind, time: number): Promise<{ work: Work; bytes: Uint8Array } | null> {
-    const work = await this.work(token, id, time);
+    const work = this.#ownedWork(this.#confirmed(await tokenHash(token), time), id);
     return work === null ? null : { work, bytes: this.#picture(id, kind) };
   }
 
@@ -514,7 +517,7 @@ export class Accounts extends DurableObject<Env> {
    * (work.ts, `mayChange`). If a series was chosen, keeps it in the same
    * transaction; an unavailable series leaves the entire work unchanged.
    */
-  async changeWork(token: string, of: Work, fields: WorkFields, contrasts: readonly BlockContrast[], pictures: Pictures | null, time: number, choice?: SeriesChoice): Promise<"saved" | "changed" | "series"> {
+  async changeWork(token: string, of: Work, fields: WorkFields, contrasts: readonly BlockContrast[], pictures: Pictures | null, time: number, choice?: SeriesChoice): Promise<Work | "changed" | "series"> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
       const designer = this.#confirmed(session, time);
@@ -537,7 +540,7 @@ export class Accounts extends DurableObject<Env> {
       if (choice !== undefined) this.#dropSeries();
       if (rowsWritten === 0) return "changed";
       if (pictures !== null) this.#keepPictures(of.id, pictures);
-      return "saved";
+      return this.#ownedWork(designer, of.id)!;
     });
   }
 
