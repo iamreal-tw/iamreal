@@ -1,5 +1,5 @@
-// The log directory in the data bucket (ADR-0027; spec/record.md, "The
-// published proof log"): where its files are, how one is written, and how one
+// The log directory in the data bucket (spec/record.md, "Data domain
+// layout"): where its files are, how one is written, and how one
 // is read again. Which files there are and what is in them is the proof log's
 // object's (proof-log.ts); their names and the spelling of a record hash list
 // are protocol/'s.
@@ -11,7 +11,7 @@ import { hexOf, sha256Hex } from "iamreal-protocol/bytes.ts";
 import { type Day, formatDay, parseDay } from "iamreal-protocol/date.ts";
 import { FINGERPRINT_FILE_NAME, LINES_PER_FILE, proofLogFileName } from "iamreal-protocol/record.ts";
 
-/** The log directory's place in the data bucket (ADR-0027). */
+/** The log directory's place in the data bucket (spec/record.md, "Data domain layout"). */
 export const PROOF_LOG_DIRECTORY = "proof-log/";
 
 /**
@@ -33,7 +33,7 @@ export const CACHE_DAILY = "public, max-age=60";
 /** The fingerprint file's place in the data bucket. */
 export const FINGERPRINT_FILE = PROOF_LOG_DIRECTORY + FINGERPRINT_FILE_NAME;
 
-/** The place in the data bucket of the card state file of a date in Taiwan (ADR-0027). */
+/** Where the card state file of a date in Taiwan goes (spec/record.md, "Data domain layout"). */
 export function cardStateFileKey(date: Day): string {
   return `${PROOF_LOG_DIRECTORY}card-state/${formatDay(date)}.jsonl`;
 }

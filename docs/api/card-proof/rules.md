@@ -9,8 +9,9 @@
   the body, never in the URL.** Of a short ID that is so for `face-preview`,
   `card-page` and `card-image`, which a client sends once a card proof was done (`card-page` lists when): the
   network the service is reached through keeps the address of a request,
-  and lists no field of its body (ADR-0039, "不動的線"). What that rests on:
-  Cloudflare's own view of requests has the path and the query string
+  and lists no field of its body ([ADR-0039](../../adr/0039-counts-carry-ids-that-live-under-a-month.md#不動的線)). What that rests on:
+  Cloudflare's own view of requests covers 31 days (ADR-0022) and includes
+  IP, path and query string
   ([Security Analytics](https://developers.cloudflare.com/waf/analytics/security-analytics/),
   [Security Events](https://developers.cloudflare.com/waf/analytics/security-events/),
   [the fields of HTTP requests](https://developers.cloudflare.com/logs/reference/log-fields/zone/http_requests/)),
@@ -18,13 +19,20 @@
   [Payload logging](https://developers.cloudflare.com/waf/managed-rules/payload-logging/),
   which does record a request's body, is for the Enterprise plan only, has
   to be turned on, and records only the part that matched a rule; this site
-  is on the Free plan (ADR-0026). The documents do not state that the body
+  is on the Free plan (ADR-0026).
+  [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/)
+  records the request method and URL for at most seven days. The URL of
+  these requests has no short ID or face change permit.
+  The documents do not state that the body
   of a request is not stored, so nothing written for the public says so as a
   fact. They were read again when `face-preview` and `card-page` were made
   ([#726](https://github.com/iamreal-tw/iamreal/issues/726), 2026-12-02),
   with the same conclusion. Reading the documents again and writing down
   what they say changes no ADR; a short ID or a scoped ID in an address
-  changes ADR-0016 first.
+  changes ADR-0016 first. Change ADR-0039 and the privacy statement
+  first if an app's short ID or permit goes in the URL, those requests
+  enter the connection log, or a change crosses the 31-day limit on
+  linking a record.
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
   header: the number of seconds to wait, a whole minute at most. The server
   counts the requests of one network in each minute, an IPv4 address by

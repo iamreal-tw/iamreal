@@ -1,5 +1,5 @@
-// Who sent a request that came through Cloudflare Access (ADR-0041, "Worker
-// 自己再驗一次"): the Worker checks the JWT Access puts in
+// Who sent a request that came through Cloudflare Access (worker/docs/admin.md,
+// "網域和登入"): the Worker checks the JWT Access puts in
 // `Cf-Access-Jwt-Assertion` itself, as https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/
 // says (read 2026-11-29). Access in front of the domain is the first check;
 // this one holds when Access is set wrong or a request comes in some other

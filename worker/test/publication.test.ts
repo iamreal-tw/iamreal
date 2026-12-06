@@ -169,15 +169,15 @@ describe("a proof log with records", () => {
     const submission = await sub(worker, late, root, "threads:alice");
 
     // The first write of the publication takes a while, and a record is written meanwhile.
-    await worker.proofLog.setBucketFault({ key: `proof-log/${proofLogFileName(0)}`, how: "put takes a while" });
+    await worker.proofLog.setBucketFault({ key: `proof-log/${proofLogFileName(0)}`, how: "put waits" });
     await worker.setClock(tw("2026-11-21", "00:00:00"));
     const publishing = worker.proofLog.runAlarm();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await worker.proofLog.untilWriteWaits();
     assert.deepEqual([...(await directory()).keys()], [], "the publication is still writing its first file");
     // The record's challenge is of the day before, which the proof log takes.
     assert.equal((await mustSubmit(worker, submission, "threads first")).seq, 2);
-    await publishing;
     await worker.proofLog.setBucketFault(null);
+    await publishing;
 
     const files = await directory();
     assert.equal(text(files.get(FINGERPRINTS)!), line("2026-11-21", 1, moment.proofLog.fingerprint));
@@ -201,14 +201,14 @@ describe("the card state file is written from a copy of the card state table", (
 
     await worker.setClock(tw("2026-11-21", "00:00:00"));
     const [change, first] = [await sub(worker, a, root, "threads:carol"), await sub(worker, late, root, "threads:dave")];
-    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-21.jsonl", how: "put takes a while" });
+    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-21.jsonl", how: "put waits" });
     const publishing = worker.proofLog.runAlarm();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await worker.proofLog.untilWriteWaits();
     assert.deepEqual([...(await directory()).keys()], [proofLogFileName(0), hashListName(0)], "the publication is writing the card state file");
     assert.equal((await mustSubmit(worker, change, "threads switch")).seq, 3);
     assert.equal((await mustSubmit(worker, first, "threads first")).seq, 4);
-    await publishing;
     await worker.proofLog.setBucketFault(null);
+    await publishing;
 
     const files = await directory();
     assert.deepEqual(rowsOf(files.get("card-state/2026-11-21.jsonl")!), rows);
@@ -601,13 +601,13 @@ describe("a publication that cannot be finished", () => {
 
     // The publication of 2026-11-22 has looked at the bucket's file and is writing the card state file when a line
     // that is not the object's appears in it.
-    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-22.jsonl", how: "put takes a while" });
+    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-22.jsonl", how: "put waits" });
     await worker.setClock(tw("2026-11-22", "00:00:00"));
     const publishing = worker.proofLog.runAlarm();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await worker.proofLog.untilWriteWaits();
     await worker.putFile(`proof-log/${FINGERPRINTS}`, foreign, MINUTE, PROOF_LOG_FILE_TYPE);
-    await publishing;
     await worker.proofLog.setBucketFault(null);
+    await publishing;
     assert.equal(text((await directory()).get(FINGERPRINTS)!), foreign, "the file is not written over");
     assert.equal(differs(), logged + 1);
     assert.equal(((await published()) as { date: unknown }).date, "2026-11-21");
@@ -634,13 +634,13 @@ describe("a publication that cannot be finished", () => {
     const dates = async (): Promise<unknown[]> => text((await directory()).get(FINGERPRINTS)!).split("\n").slice(0, -1).map((l) => JSON.parse(l).date);
     /** A publication at midnight of `date` whose write of the fingerprint file takes a while, during which `change` is done to the bucket's file. */
     const publishWhile = async (date: string, change: () => Promise<void>): Promise<void> => {
-      await worker.proofLog.setBucketFault({ key: `proof-log/${FINGERPRINTS}`, how: "put takes a while" });
+      await worker.proofLog.setBucketFault({ key: `proof-log/${FINGERPRINTS}`, how: "put waits" });
       await worker.setClock(tw(date, "00:00:00"));
       const publishing = worker.proofLog.runAlarm();
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await worker.proofLog.untilWriteWaits();
       await change();
-      await publishing;
       await worker.proofLog.setBucketFault(null);
+      await publishing;
     };
 
     // Another's line appears in the file once the object has looked at it: the object's write does not happen.
@@ -658,13 +658,13 @@ describe("a publication that cannot be finished", () => {
     // the second failure in a row): that write does not happen either, on a file that is no longer the one looked at;
     // the try after it (four minutes later) writes every line.
     await worker.putFile(`proof-log/${FINGERPRINTS}`, whole, MINUTE, PROOF_LOG_FILE_TYPE);
-    await worker.proofLog.setBucketFault({ key: `proof-log/${FINGERPRINTS}`, how: "put takes a while" });
+    await worker.proofLog.setBucketFault({ key: `proof-log/${FINGERPRINTS}`, how: "put waits" });
     await worker.setClock(tw("2026-11-22", "00:03:00"));
     const trying = worker.proofLog.runAlarm();
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await worker.proofLog.untilWriteWaits();
     await worker.deleteFile(`proof-log/${FINGERPRINTS}`);
-    await trying;
     await worker.proofLog.setBucketFault(null);
+    await trying;
     assert.equal((await directory()).has(FINGERPRINTS), false);
     assert.equal(count("proof_log_not_published"), failed + 2);
     await alarmAt("2026-11-22", "00:07:00");
@@ -684,13 +684,13 @@ describe("a publication that cannot be finished", () => {
     await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
     const failures = notPublished();
     // The publication begins a second before midnight of 2026-11-21, and its card state file takes a while.
-    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-21.jsonl", how: "put takes a while" });
+    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-21.jsonl", how: "put waits" });
     await worker.setClock(tw("2026-11-21", "23:59:59"));
     const publishing = worker.proofLog.runAlarm();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await worker.proofLog.untilWriteWaits();
     await worker.setClock(tw("2026-11-22", "00:00:00"));
-    await publishing;
     await worker.proofLog.setBucketFault(null);
+    await publishing;
     assert.equal((await directory()).has(FINGERPRINTS), false);
     assert.deepEqual(await published(), { date: null, count: 0, fingerprint: EMPTY_FINGERPRINT });
     assert.equal(notPublished(), failures + 1);

@@ -1,5 +1,5 @@
-// The mail that tells the maintainers there is new feedback (ADR-0041, "有新的
-// 回饋時"; README.md, "回饋"). The hourly schedule (index.ts) runs it: when
+// The mail that tells the maintainers there is new feedback (worker/docs/feedback.md,
+// "通知信"). The hourly schedule (index.ts) runs it: when
 // feedback was received since the last mail, and no mail went in this hour
 // (UTC), it sends one through the `send_email` binding FEEDBACK_MAIL, which
 // sends to the maintainers' one address and from the one address of the

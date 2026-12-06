@@ -1,6 +1,6 @@
 ## 連線紀錄
 
-後端替送出一筆（`POST /api/v1/records`）的請求記一筆連線紀錄，其他的請求不記（ADR-0022，[#20](https://github.com/iamreal-tw/iamreal/issues/20)）。這是後端唯一存 IP 的地方。程式在 [`src/connection-log.ts`](../src/connection-log.ts)，一個不引用別的模組的檔。測試在 [`test/connection-log.test.ts`](../test/connection-log.test.ts)。
+後端只替被算了一次的送出一筆（`POST /api/v1/records`）寫連線紀錄。界線見 [ADR-0022](../../docs/adr/0022-connection-log-keeps-ip-for-31-days.md)。這是後端唯一存 IP 的地方。程式在 [`src/connection-log.ts`](../src/connection-log.ts)，一個不引用別的模組的檔。測試在 [`test/connection-log.test.ts`](../test/connection-log.test.ts)。
 
 2026-12-02 以前的版本替兩個已經拿掉的介面（卡面票選的選票和水啦）寫過另一種連線紀錄：只有請求編號、時間、結果、錯誤代碼、IP、國家代碼、網路業者編號，沒有過卡裝置編號、第幾筆和內文。測試網站上的那幾筆照 31 天的規則到期刪除；到期之前，[查連線紀錄](#查連線紀錄)的指令照樣讀得出來（`test/connection-log-query.test.ts`）。
 
@@ -24,6 +24,12 @@
 **Cloudflare 上看過的**：寫得進去，每小時的排程列得出最舊的一筆（2026-11-27，[上線前的量測](pre-launch-measurements.md#不用維護者就量得到的)）。
 
 **還沒在 Cloudflare 上看過的**：`CF-Connecting-IP`、`request.cf` 的 `country` 和 `asn` 實際的值（本機的 workerd 裡 IP 是測試自己帶的標頭）；滿 32 天後 `oldest.json` 的日期有沒有跟著往後移（2026-12-30 看，[滿 32 天後看的](pre-launch-measurements.md#滿-32-天後看的)）。
+
+### 記哪些請求和欄位
+
+[過卡 API 的共通規則](../../docs/api/card-proof/rules.md#rules-for-every-endpoint)列出哪些請求寫進連線紀錄、哪些不記，以及成功與失敗各記哪些欄位。不經過後端、由代管業者直接送出的檔案也不在連線紀錄裡，例如清冊、參數檔和電路檔。
+
+加一種不記的請求，或改欄位的名稱而仍記同樣的資料，更新對應的規格即可。若改動讓 ADR-0022 的任一條不再成立，例如開始記沒被算的送出、增加 IP 的用途、改變讀取權限或保存期限，先改 ADR。
 
 ### 查連線紀錄
 

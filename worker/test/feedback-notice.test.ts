@@ -1,4 +1,4 @@
-// The mail that tells the maintainers there is new feedback (ADR-0041, "有新的回饋時";
+// The mail that tells the maintainers there is new feedback (worker/docs/feedback.md, "通知信";
 // issue #616), against the whole Worker in the local workerd
 // (test/harness.ts). Feedback goes in over HTTP, the hourly schedule runs,
 // and what the `send_email` binding was given is read from the test build's

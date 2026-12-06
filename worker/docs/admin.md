@@ -6,7 +6,9 @@
 
 - **網域**：測試網站的管理後台在 `test-admin.iamreal.tw`，寫在 `wrangler.jsonc` 的 `vars.ADMIN.host`。請求的主機是它時，Worker 在看路徑之前就把請求交給 `src/admin/`，`/api/` 也一樣：Worker 在這個網域上只回答管理後台。Static Assets 的檔案（`wrangler.jsonc` 的 `run_worker_first` 排除的那些：`/pages.css`、`/fonts/…`、`/proof` 等）在這個網域上照樣由 Cloudflare 直接送、不跑 Worker，前面只有 Access 擋著，和 [app 網域](app-domain.md#照主機分流)的情形相同。所以 `site/_headers` 有一條只套用在這個網域的規則（`https://test-admin.iamreal.tw/*`，`src/headers.ts` 的 `ADMIN_SITE_FILE_HEADERS`）：這些檔案在這裡多帶一個 `Content-Security-Policy: sandbox`；檔案原本帶的 `Content-Security-Policy` 和這個 `sandbox`，瀏覽器會同時套用。在這個網域上打開過卡頁面這類帶程式的頁面時，頁面裡的程式不會執行，頁面的來源也不是管理後台的來源。所以在管理後台的網域上，Worker 和 Static Assets 送出的頁面都不執行程式，這些頁面不能借用維護者的登入讀取回饋或執行管理後台的操作；Cloudflare 自己的 `/cdn-cgi/` 頁面和瀏覽器的擴充功能不在這個範圍內。這條規則的效果是在本機的 workerd 裡看到的（`test/admin.test.ts`）；Cloudflare 上還沒看過，第一次部署後要看（[部署後的確認](app-domain.md#部署後的確認)）。
 - **登入**：Cloudflare Access 擋在前面，維護者用 email 收一次性密碼登入，AI 帶上 service token 的兩個標頭通過驗證（下面[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。Access 驗過之後，以 `Cf-Access-Jwt-Assertion` 標頭把 JWT 傳給 Worker；AI 的請求是不是也這樣，要部署 #614 之後才看得到（[AI 用 service token 進來](#ai-用-service-token-進來)「部署後的確認」）。
-- **Worker 自己再驗一次 JWT**（[`src/access-jwt.ts`](../src/access-jwt.ts)，由 [`src/admin/access.ts`](../src/admin/access.ts) 接上這個 Worker 的時鐘和拿金鑰的方法；設計師後台的審核頁用同一個檔驗它自己的 Access 應用程式，`studio/README.md`「審核頁」；照 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）。兩種身分怎麼分，見[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)。
+- **Worker 自己再驗一次 JWT**（[`src/access-jwt.ts`](../src/access-jwt.ts)，由 [`src/admin/access.ts`](../src/admin/access.ts) 接上這個 Worker 的時鐘和拿金鑰的方法；設計師後台的審核頁用同一個檔驗它自己的 Access 應用程式，`studio/README.md`「審核頁」；照 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）。驗 `Cf-Access-Jwt-Assertion` 的簽章、`iss`、`aud`、`exp`。金鑰照 `kid` 從團隊網域的 `certs` 拿，不寫死。驗不過就不回答。兩種身分怎麼分，見[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)。
+
+調整 JWT 的驗證細節或部署設定，且 Access 仍只擋後台網域、Worker 仍獨立驗身分、金鑰仍不寫死，改這一節和對應程式即可。要讓請求繞過其中一道，讓另一個網域也回答後台路徑，或寫死驗證金鑰，先改 [ADR-0041](../../docs/adr/0041-feedback-and-admin.md#管理後台)。
 
 ### 每個請求怎麼檢查
 
@@ -15,6 +17,19 @@
 會改動資料的動作，Worker 不接受別的網站送來的請求：別的網站不能借維護者瀏覽器裡的登入替他按按鈕（ADR-0041「後台本身的攻擊面」）。`Sec-Fetch-Site` 和 `Origin` 這兩個標頭由送出請求的一方填寫，這道檢查擋的是別的網站讓瀏覽器送出的請求；手上有維護者 `CF_Authorization` cookie 的命令列程式自己填上管理後台的 `Origin`，Worker 一樣接受。AI 的請求兩個標頭都沒帶時，Worker 接受，理由見[為什麼 AI 的請求可以不帶 Sec-Fetch-Site 和 Origin](#為什麼-ai-的請求可以不帶-sec-fetch-site-和-origin)。
 
 Worker 不替管理後台的請求寫連線紀錄，管理後台的頁面不送使用統計，這些請求也不計入 Worker 裡照 IP 的上限：前面有 Access，Worker 只回答驗得過的維護者和 AI。整個 zone 的 WAF 限流規則照樣算（[維護者的說明](rate-limits.md#維護者的說明)）。
+
+### 處理狀態
+
+| 狀態 | 意思 |
+|---|---|
+| 新的 | 收到之後還沒看過 |
+| 待處理 | 看過了，要做事 |
+| 不處理 | 看過了，不用做事：重複的、垃圾訊息、已經修好的 |
+| 處理完 | 做完了 |
+
+另外記兩樣，不分狀態：issue 編號（可以不只一個）、已回覆。管理後台首頁預設列「新的」和「待處理」，每一份旁邊寫還有幾天刪除。
+
+調整狀態名稱、首頁預設列哪些狀態或呈現刪除倒數的方式，且不改回饋的保存期限、狀態物件不含個資、可操作的身分不變，改這一節和對應的程式、測試。要增加自由填寫的備註、改寫原回饋，或擴大 service token 的權限，先改 [ADR-0041](../../docs/adr/0041-feedback-and-admin.md#怎麼判斷一個修改有沒有越線)。
 
 ### 審核件數
 
@@ -52,7 +67,7 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 
 ### 加一位維護者
 
-在 Access 的應用程式 `iamreal-test-admin`，政策 `iamreal-test-admin: maintainer` 的 Include → Emails 加入新維護者的 email（Zero Trust → Access controls → Applications）。程式不用改：Worker 認的是 Access 簽發的 JWT，不是一份 email 名單。加進名單，就是讓他看得到這個網站所有的回饋，包括 email 和內文（ADR-0041「Consequences」）。移除一位維護者時，從同一個地方刪除他的 email，並在應用程式撤銷現有的 session（Revoke existing tokens）：他已經登入的 session 在到期（一個月）之前都還有效。
+在 Access 的應用程式 `iamreal-test-admin`，政策 `iamreal-test-admin: maintainer` 的 Include → Emails 加入新維護者的 email（Zero Trust → Access controls → Applications）。程式不用改：Worker 認的是 Access 簽發的 JWT，不是一份 email 名單。加進名單，就是讓他看得到這個網站所有的回饋，包括 email 和內文（[ADR-0041「代價」](../../docs/adr/0041-feedback-and-admin.md#代價)）。移除一位維護者時，從同一個地方刪除他的 email，並在應用程式撤銷現有的 session（Revoke existing tokens）：他已經登入的 session 在到期（一個月）之前都還有效。
 
 ### 部署後的確認
 
@@ -112,6 +127,8 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 - **確定外流時**：刪掉這把 service token；已經用它換到的 `CF_Authorization` cookie 在 session 到期前（一個月）還有效，所以同時在應用程式 `iamreal-test-admin` 撤銷現有的 session（Revoke existing tokens，維護者也要重新登入）。再建一把同名的 service token（Custom 填 8760 小時，或選「1 year」），應用程式 `iamreal-test-admin` 的政策 `iamreal-test-admin: ai` 改選新的那一把，新的值寫進 `.env.local`。取得這把 service token 的人，最多做得到 AI 做得到的事（ADR-0041 的表），刪不了回饋、停不了收過卡。
 
 ### 寄件的子網域
+
+登記寄件的子網域時，先在測試網站確認新增的 DNS 紀錄和 `iamreal.tw` 的 null MX、DMARC `p=reject` 是否衝突。
 
 2026-11-29 只做了查證。2026-12-01 登記了 `notify.iamreal.tw`：儀表板列出的紀錄和下表相同，DKIM 紀錄裡的公鑰是 Cloudflare 產生的，沒有一筆在 `iamreal.tw` 本身；登記之後，這幾筆紀錄用 `dig` 都查得到。登記的步驟在[回饋](feedback.md#回饋)「部署前維護者要在儀表板做的設定」（#616）。
 

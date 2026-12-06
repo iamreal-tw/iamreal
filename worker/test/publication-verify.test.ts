@@ -91,14 +91,14 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
     // written, after the publication's moment: one changes a card that is in the file, one is of a new card.
     await worker.setClock(tw("2026-11-23", "00:00:10"));
     const late = [await sub(worker, withdraws, root, "threads:dave"), await sub(worker, newCard(), root, "threads:alice")] as const;
-    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-23.jsonl", how: "put takes a while" });
+    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-23.jsonl", how: "put waits" });
     const publishing = worker.proofLog.runAlarm();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await worker.proofLog.untilWriteWaits();
     assert.deepEqual(await worker.files("proof-log/card-state/2026-11-23"), [], "the publication is writing the card state file");
     await mustSubmit(worker, late[0], "threads switch");
     await mustSubmit(worker, late[1], "threads first");
-    await publishing;
     await worker.proofLog.setBucketFault(null);
+    await publishing;
     const records = await checkProofLog(worker);
     assert.equal(records.length, 2005);
 
