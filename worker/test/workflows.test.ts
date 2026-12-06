@@ -1538,8 +1538,6 @@ test("unrelated site and studio changes skip iOS on PRs, and app dependencies st
     "design/copy/faq.md",
     "design/copy/studio.md",
     "worker/src/pages/privacy/01-opening.ts",
-    "worker/src/pages/faq.ts",
-    "worker/src/pages/home.ts",
     "worker/src/pages/terms.ts",
     "worker/src/admin/style.ts",
     "worker/src/admin/pages.ts",
@@ -1551,6 +1549,8 @@ test("unrelated site and studio changes skip iOS on PRs, and app dependencies st
     "design/copy/card-proof.json",
     "design/copy/card-proof.md",
     "design/copy/card-proof/6-hang.md",
+    "worker/src/pages/faq.ts", // The home module resolves FAQ IDs when the Worker starts.
+    "worker/src/pages/home.ts",
     "worker/src/pages/proof.ts",
     "worker/src/pages/face-credit.ts",
     "worker/src/pages/card-image.ts",
