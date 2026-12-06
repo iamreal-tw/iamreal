@@ -34,6 +34,7 @@ pub const PAGES: &[&str] = &[
     "verify",
     "check",
     "prepare",
+    "terms",
     "privacy",
     "developers",
     "why",
