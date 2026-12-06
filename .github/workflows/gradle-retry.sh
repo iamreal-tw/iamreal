@@ -8,12 +8,13 @@
 #
 # With GRADLE_CACHE_RESTORED=true in the environment (checks.yml,
 # cache.yml and android-flow.yml set it when ~/.gradle/caches was restored for exactly the key's
-# files) Gradle is first run once with --offline added: every plugin and
+# files) Gradle is first run with --offline added: every plugin and
 # library the build names is then in the restored cache, which a whole
 # `gradlew build` of the same build files filled, and Gradle asks no
-# repository for anything (#825). When that run fails resolving (something
-# is not in the cache after all), the runs above follow, with the network;
-# any other failure ends the step at once, as below.
+# repository for anything (#825). Try both Central endpoints offline if
+# necessary, since the metadata cache identifies repositories by URL. If
+# neither has the dependencies cached, the runs above follow with the
+# network. Any other failure ends the step at once, as below.
 #
 # Why: on GitHub's runners Gradle, resolving from nothing, three times
 # found the Kotlin plugin in none of its repositories, and passed when run
@@ -44,6 +45,7 @@ if [ "$#" -eq 0 ]; then
 fi
 
 ATTEMPTS=4
+MIRROR_ARGUMENT="-Piamreal.mavenCentralMirror=true"
 # What Gradle prints when it could not get a plugin or a library, or a file
 # of one, from the repositories, or, with --offline, from its cache.
 RESOLVING=(
@@ -135,6 +137,10 @@ if [ "${GRADLE_CACHE_RESTORED:-}" = true ]; then
   run quiet "$@" --offline
   [ "$status" -eq 0 ] && exit 0
   [ -n "$reason" ] || exit "$status"
+  echo "gradle-retry: trying the Google Cloud Maven Central mirror's cached dependencies with --offline"
+  run quiet "$@" --offline "$MIRROR_ARGUMENT"
+  [ "$status" -eq 0 ] && exit 0
+  [ -n "$reason" ] || exit "$status"
   echo "::warning::gradle-retry: with --offline Gradle did not find a plugin or a library in the restored cache (Gradle printed \"$reason\"); running it with the network"
 fi
 
@@ -143,7 +149,7 @@ mode=quiet
 while :; do
   if (( attempt % 2 == 0 )); then
     echo "gradle-retry: using the Google Cloud Maven Central mirror for attempt $attempt of $ATTEMPTS"
-    run "$mode" "$@" -Piamreal.mavenCentralMirror=true
+    run "$mode" "$@" "$MIRROR_ARGUMENT"
   else
     run "$mode" "$@"
   fi

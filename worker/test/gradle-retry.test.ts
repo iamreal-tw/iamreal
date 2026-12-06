@@ -193,12 +193,28 @@ test("gradle-retry.sh: without the cache restored, or with any other value, Grad
   }
 });
 
-test("gradle-retry.sh: what --offline did not find in the cache is fetched: Gradle is run again at once with the network, then retried as without a cache", () => {
+test("gradle-retry.sh: a cache filled by the mirror can be used without the network", () => {
+  const r = retry([{ stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], ["--no-daemon", "build"], RESTORED);
+  assert.equal(r.status, 0);
+  assert.deepEqual(r.args, [
+    "3|--no-daemon|build|--offline",
+    "4|--no-daemon|build|--offline|-Piamreal.mavenCentralMirror=true",
+  ]);
+  assert.deepEqual(r.slept, []);
+  assert.doesNotMatch(r.stdout, /running it with the network/);
+});
+
+test("gradle-retry.sh: when neither endpoint's offline cache is complete, the network runs first with Central", () => {
   for (const missing of [NOT_IN_THE_CACHE, PLUGIN_NOT_FOUND]) {
-    const r = retry([{ stderr: missing, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], ["--no-daemon", "build"], RESTORED);
+    const r = retry([{ stderr: missing, status: 1 }, { stderr: missing, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], ["--no-daemon", "build"], RESTORED);
     assert.equal(r.status, 0);
-    assert.deepEqual(r.args, ["3|--no-daemon|build|--offline", "2|--no-daemon|build", "5|--no-daemon|build|-Piamreal.mavenCentralMirror=true|--info|--console=plain"]);
-    // No wait between the offline run and the first one with the network.
+    assert.deepEqual(r.args, [
+      "3|--no-daemon|build|--offline",
+      "4|--no-daemon|build|--offline|-Piamreal.mavenCentralMirror=true",
+      "2|--no-daemon|build",
+      "5|--no-daemon|build|-Piamreal.mavenCentralMirror=true|--info|--console=plain",
+    ]);
+    // Neither offline attempt waits before trying the next endpoint.
     assert.deepEqual(r.slept, ["60"]);
     assert.match(r.stdout, /^::warning::gradle-retry: with --offline Gradle did not find a plugin or a library in the restored cache \(Gradle printed "[^"]+"\); running it with the network$/m);
     assert.match(r.stdout, /^::warning::gradle-retry: attempt 1 of 4 failed resolving/m);
@@ -212,6 +228,16 @@ test("gradle-retry.sh: with --offline any other failure, and a failed dependency
     assert.deepEqual(r.args, ["3|--no-daemon|build|--offline"]);
     assert.doesNotMatch(r.stdout, /gradle-retry/);
   }
+});
+
+test("gradle-retry.sh: a dependency verification failure in the mirror's offline cache is terminal", () => {
+  const r = retry([{ stderr: NOT_IN_THE_CACHE, status: 1 }, { stderr: VERIFICATION_FAILED, status: 7 }, ok], ["--no-daemon", "build"], RESTORED);
+  assert.equal(r.status, 7);
+  assert.deepEqual(r.args, [
+    "3|--no-daemon|build|--offline",
+    "4|--no-daemon|build|--offline|-Piamreal.mavenCentralMirror=true",
+  ]);
+  assert.deepEqual(r.slept, []);
 });
 
 test("gradle-retry.sh: any other failure ends it at once, with Gradle's exit status, and prints no warning", () => {
