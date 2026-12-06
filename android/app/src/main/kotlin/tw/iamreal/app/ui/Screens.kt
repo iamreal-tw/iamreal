@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import tw.iamreal.app.Environment
 import tw.iamreal.app.flow.CardProof
+import tw.iamreal.app.home.ProofDisplay
 import tw.iamreal.app.flow.MinApp
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.ui.demo.HangDemo
@@ -106,6 +107,7 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
     }
     // What stands in the place of the home screen's card, over everything, while it comes down.
     val landing = rememberCardLanding(m)
+    val ownerDisplay = rememberOwnerDisplay(m)
     // The tags below are the names a test finds the fields by.
     Box(Modifier.fillMaxSize().background(Colours.bg).safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }.onPlaced { landing.within = it }) {
         val home = m.step == Step.HOME && m.gate == null && !m.hangFromHome && !m.facesPage
@@ -154,9 +156,9 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.CARD -> FirstCard(m, outside)
                         Step.READ -> Read(m, outside)
                         Step.ANOTHER_CARD -> AnotherCard(m)
-                        Step.PIN -> Pin(m, outside)
+                        Step.PIN -> Pin(m, outside, ownerDisplay)
                         Step.ACCOUNTS -> if (m.hangFromLimit) HangFromLimit(m, outside) else Accounts(m, outside)
-                        Step.CONFIRM -> Confirm(m, outside)
+                        Step.CONFIRM -> Confirm(m, outside, ownerDisplay)
                         Step.PROGRESS -> Progress(m)
                         Step.RECORDED -> RecordedOtherwise(m)
                         Step.FACES -> {}
@@ -409,13 +411,15 @@ private fun Read(m: Model, outside: Outside) {
  * button is the tap.
  */
 @Composable
-private fun Pin(m: Model, outside: Outside) {
+private fun Pin(m: Model, outside: Outside, ownerDisplay: OwnerDisplayLookup) {
     val c = m.copy
     val busy = m.pinBusy
+    val displayPending = ownerDisplay.pending(m.displayAccount)
     val view = m.messages.signView(m.signs)
     Title(c.say("app_sign.title"))
     view.intro?.let { Body(it) }
     view.framed?.let { Frame(it) }
+    BeforeDisplayNotice(m, ownerDisplay)
     if (view.notes.isNotEmpty()) Notes(view.notes)
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Subhead(c.say("app_sign.pin_label"))
@@ -440,8 +444,8 @@ private fun Pin(m: Model, outside: Outside) {
             else -> {
                 when {
                     m.nfcOff -> Button(c.say("app_read.nfc_settings"), wide, primary = true) { outside.nfcSettings() }
-                    m.pinKept -> Button(c.say("app_read.tap_again"), wide, primary = true, enabled = !busy) { m.confirmCard() }
-                    else -> Button(view.button, wide.testTag("sign"), primary = true, enabled = !busy) { if (m.thirdTap) m.confirmCard() else m.sign() }
+                    m.pinKept -> Button(c.say("app_read.tap_again"), wide, primary = true, enabled = !busy && !displayPending) { m.confirmCard() }
+                    else -> Button(view.button, wide.testTag("sign"), primary = true, enabled = !busy && !displayPending) { if (m.thirdTap) m.confirmCard() else m.sign() }
                 }
                 // Another tap stopped, with the PIN kept since the first: only 取消 is the way out (design/copy/card-proof.md, "5. 確認", app).
                 if (back && !(m.pinKept && m.pinFromFirstTap)) Button(c.say("common.back"), wide, enabled = !busy) { m.backFromPin() }
@@ -579,8 +583,10 @@ private fun HangFromLimit(m: Model, outside: Outside) {
 private fun HangFromHome(m: Model, outside: Outside) {
     val c = m.copy
     val kept = m.kept ?: return
-    val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
-    HangWhole(m, outside, view.title, view.why, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
+    if (m.keptDisplay == null) {
+        val view = m.messages.hangFromHome(kept.account, Platforms.known.singleOrNull()?.name)
+        HangWhole(m, outside, view.title, view.why, view.profiles, view.demoLines, view.account, emptyList(), kept.shortId)
+    } else KeptDisplayNotice(m, outside)
     HangDone(c) { m.backFromHangFromHome() }
 }
 
@@ -755,7 +761,7 @@ private fun rowName(platform: String, known: Boolean): String = (if (known) Plat
 private fun rowAccount(platform: String, known: Boolean, username: String): String = if (known) Platforms.handle(platform, username) else username
 
 @Composable
-private fun Confirm(m: Model, outside: Outside) {
+private fun Confirm(m: Model, outside: Outside, ownerDisplay: OwnerDisplayLookup) {
     val c = m.copy
     val q = m.consequence ?: return
     val status = m.status ?: return
@@ -778,9 +784,10 @@ private fun Confirm(m: Model, outside: Outside) {
     // Several platforms: as plain to see as the list, apart from the points. With one, the sentence printed says what is made public.
     view.listedTogether?.let { Stress(it, Modifier.padding(top = 12.dp)) }
     Notes(view.notes)
+    BeforeDisplayNotice(m, ownerDisplay)
     Agree(m, view.agree, outside)
     Actions {
-        Button(view.button, Modifier.fillMaxWidth().testTag("declare"), primary = true) { m.declare() }
+        Button(view.button, Modifier.fillMaxWidth().testTag("declare"), primary = true, enabled = !ownerDisplay.pending(m.displayAccount)) { m.declare() }
         Button(c.say("common.back"), Modifier.fillMaxWidth()) { m.backToAccounts() }
     }
     Cancel(c.say("common.cancel")) { m.cancel() }
@@ -877,6 +884,13 @@ internal fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
 private fun Hang(m: Model, outside: Outside) {
     val c = m.copy
     val d = m.done ?: return
+    if (m.keptDisplay == ProofDisplay.PENDING ||
+        (m.kept?.shortId == d.shortId && m.kept?.ordinal == d.answer.ordinal && m.keptDisplay != null)
+    ) {
+        KeptDisplayNotice(m, outside)
+        HangDone(c, waits = m.finishing) { m.finishHanging() }
+        return
+    }
     val view = m.messages.done(d, m.single)
     val account = d.accounts.firstOrNull { (platform, _) -> Platforms.of(platform) != null }?.let { Platforms.handle(it.first, it.second) }
     HangWhole(m, outside, view.hangTitle, view.why, view.profiles, view.demoLines, account, view.notes, d.shortId, replaces = m.newCard)

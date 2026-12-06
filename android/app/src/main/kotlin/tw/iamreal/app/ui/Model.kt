@@ -49,6 +49,7 @@ import tw.iamreal.app.home.KeptPermit
 import tw.iamreal.app.home.KeptProof
 import tw.iamreal.app.home.KeptProofs
 import tw.iamreal.app.home.KeptStorage
+import tw.iamreal.app.home.ProofDisplay
 import tw.iamreal.app.ui.demo.HangDemoPlayer
 import tw.iamreal.app.ui.demo.HangTimeline
 import tw.iamreal.app.ui.demo.SenseDemoPlayer
@@ -389,6 +390,26 @@ internal class Model(
         opened()
     }
     private var flow: CardProof? = null
+
+    val displayAttempt: Any? get() = flow
+
+    /** The public username alone is passed to the display lookup. */
+    val displayAccount: String?
+        get() {
+            val proposed = consequence?.accounts?.firstOrNull { it.first == Platforms.THREADS.platform }?.second
+            return when (step) {
+                Step.CONFIRM -> proposed
+                Step.PIN -> when (val signing = signs) {
+                    Signs.Chosen -> proposed
+                    is Signs.Declares -> signing.account.removePrefix("@")
+                    is Signs.Publishes -> signing.said.account
+                    is Signs.Withdraws -> null
+                }
+                else -> null
+            }?.takeIf { it.isNotEmpty() }?.lowercase()
+        }
+
+    fun accountDisplay(account: String) = backend.accountDisplay(account)
 
     var step by mutableStateOf(Step.HOME)
         private set
@@ -2162,6 +2183,7 @@ internal class Model(
 
     private fun keptIs(png: ByteArray?, picture: ImageBitmap?) {
         kept = keptProofs.kept
+        keptDisplay = keptProofs.display
         keptImage = keptProofs.image
         // Another by now: whoever changed it tells so too.
         keptPicture = picture.takeIf { png === keptProofs.imageNow }
@@ -2171,11 +2193,15 @@ internal class Model(
         if (kept == null && hangFromHome) backFromHangFromHome()
     }
 
+    var keptDisplay by mutableStateOf<ProofDisplay?>(null)
+        private set
+
     /**
      * A card proof was done on this phone: the island proof it got is the one kept, without asking (#736, 定了的, 7), and
      * then what the server says of it now, and its image. Everything withdrawn: nothing is kept.
      */
     private fun keep(d: CardProof.Done) {
+        keptDisplay = if (d.accounts.isEmpty()) null else ProofDisplay.PENDING
         if (d.accounts.isEmpty()) {
             // At once, as after 忘記: the home screen comes up before what is queued is done.
             kept = null
@@ -2225,6 +2251,7 @@ internal class Model(
         // Here, not after what is queued: an answer to a pull under way, written to the screen before, would show the card again.
         keptProofs.forget()
         kept = null
+        keptDisplay = null
         onForgotten()
         keptImage = null
         keptPicture = null

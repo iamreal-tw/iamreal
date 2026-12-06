@@ -98,7 +98,8 @@ export async function interruptions(): Promise<void> {
     await waitText(say("app_stops.pin_maybe_received"), `${what}: the sentence for a PIN that may have reached the card`, 20_000);
     await sleep(2_000);
     check(pinsHanded === handed + 1 && waitingTaps.length === 0, `${what}: handed once, and the app waits for no card by itself`);
-    check(visible().some(signButton) && field("pin").text === "" && !textsOf(visible()).includes(again), `${what}: the PIN's field, empty, no 再感應一次`);
+    const sign = find(signButton, `${what}: the signing button`);
+    check(sign.enabled && field("pin").text === "" && !wholeScreen().includes(again), `${what}: the PIN's field, empty, no 再感應一次`);
   };
   const kept = async (): Promise<void> => {
     pressSign();

@@ -67,6 +67,9 @@ interface CardPages {
 /** What pulling down did: replaced what is kept, deleted it (the server has no such card), or nothing (no answer that could be used). */
 enum class Refreshed { KEPT, GONE, FAILED }
 
+/** A public card-page notice, kept only in memory. */
+enum class ProofDisplay { PENDING, ACCOUNT_OWNER, OTHER, UNAVAILABLE }
+
 /**
  * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, and
  * asked for then ([afterCardProof]); given the face chosen ([chose]); asked for again when the cardholder pulls down ([refresh]); forgotten from the
@@ -80,6 +83,9 @@ enum class Refreshed { KEPT, GONE, FAILED }
 class KeptProofs(private val storage: KeptStorage, private val pages: CardPages) {
     @Volatile
     var kept: KeptProof? = read(storage.read())
+        private set
+    @Volatile
+    var display: ProofDisplay? = null
         private set
 
     private var imageRead = false
@@ -129,6 +135,10 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     /** Changed by every keep, face chosen and forget: an answer to a request sent before is not written over them. */
     private var generation = 0
 
+    /** A page can still say whether the same proof is shown after its face has changed. */
+    private var displayRequests = 0
+    private var answeredDisplay = 0
+
     /**
      * A card proof was done on this phone: what it got replaces what was kept, or, with no account left, deletes it. The
      * permit is the one it got, or none: the record it wrote ended the one before, the same card's too.
@@ -136,6 +146,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     @Synchronized
     fun keep(got: Got) {
         generation++
+        answeredDisplay = displayRequests
         val account = got.account
         val date = parseDate(got.date)
         if (account == null || date == null) return clear()
@@ -143,6 +154,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         // The same card keeps its face and its image until the server says otherwise; another card's go.
         val same = before != null && before.shortId == got.shortId && before.ordinal == got.ordinal
         if (!same) clear()
+        display = ProofDisplay.PENDING
         keptPermit = got.permit
         write(KeptProof(got.shortId, account, got.ordinal, date, if (same) before!!.face else null, got.cardImageVersion), if (same) imageVersion else null)
     }
@@ -189,19 +201,23 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
 
     /** What [refresh] does, but for the image. */
     private fun readPage(): Refreshed {
-        val (p, at) = synchronized(this) { (kept ?: return Refreshed.GONE) to generation }
+        val (p, at, turn) = synchronized(this) {
+            val p = kept ?: return Refreshed.GONE
+            Triple(p, generation, ++displayRequests)
+        }
         val answer = try {
             pages.cardPage(p.shortId)
         } catch (e: ServerException) {
-            if (e.status == 404 && e.code == "proof_unknown") return gone(at)
-            return Refreshed.FAILED
+            if (e.status == 404 && e.code == "proof_unknown") return gone(at, turn)
+            return displayFailed(turn)
         }
-        val cards = readCards(answer) ?: return Refreshed.FAILED
+        val cards = readCards(answer) ?: return displayFailed(turn)
         // Without an ordinal kept (an answer that had none), one card is the card; several cannot be told apart.
-        val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return Refreshed.FAILED else cards.singleOrNull()
-        if (card == null) return gone(at)
-        val account = card.account ?: return gone(at)
+        val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return displayFailed(turn) else cards.singleOrNull()
+        if (card == null) return gone(at, turn)
+        val account = card.account ?: return gone(at, turn)
         synchronized(this) {
+            acceptDisplay(turn, card.display)
             if (generation != at) return Refreshed.FAILED
             write(KeptProof(p.shortId, account, card.ordinal, card.lastCardProof, card.face, card.cardImageVersion), imageVersion)
         }
@@ -261,10 +277,12 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     }
 
     @Synchronized
-    private fun gone(at: Int): Refreshed {
-        if (generation == at) {
+    private fun gone(at: Int, turn: Int): Refreshed {
+        if (generation == at && turn > answeredDisplay) {
             generation++
             clear()
+        } else {
+            acceptDisplay(turn, ProofDisplay.UNAVAILABLE)
         }
         return Refreshed.GONE
     }
@@ -277,10 +295,24 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         }
         storage.write(emptyMap())
         kept = null
+        answeredDisplay = displayRequests
+        display = null
         keptPermit = null
         imageBytes = null
         imageRead = true
         imageVersion = null
+    }
+
+    @Synchronized
+    private fun displayFailed(turn: Int): Refreshed {
+        acceptDisplay(turn, ProofDisplay.UNAVAILABLE)
+        return Refreshed.FAILED
+    }
+
+    private fun acceptDisplay(turn: Int, status: ProofDisplay?) {
+        if (turn <= answeredDisplay) return
+        answeredDisplay = turn
+        display = status
     }
 
     private fun write(p: KeptProof, imageVersion: String?) {
@@ -308,7 +340,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     }
 
     /** A card of `card-page`'s answer: null account for one that declares none on Threads. */
-    private class Card(val account: String?, val ordinal: Long, val lastCardProof: LocalDate, val face: KeptFace?, val cardImageVersion: String?)
+    private class Card(val account: String?, val ordinal: Long, val lastCardProof: LocalDate, val face: KeptFace?, val cardImageVersion: String?, val display: ProofDisplay?)
 
     /** The cards of `card-page`'s answer; null when it cannot be read whole. A field the app does not know is left alone. */
     private fun readCards(body: ByteArray): List<Card>? = try {
@@ -318,7 +350,13 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             val account = if (c.isNull("account")) null else c.getString("account").also { require(isAccount(it)) }
             val face = if (c.isNull("face")) null else c.getJSONObject("face").let { KeptFace(it.getString("code"), it.getString("name"), it.getString("credit")) }
             val version = if (c.isNull("card_image_version")) null else c.getString("card_image_version").also { require(isVersion(it)) }
-            Card(account, c.getLong("ordinal"), parseDate(c.getString("last_card_proof")) ?: return null, face, version)
+            val display = when {
+                c.isNull("display_stop") -> null
+                c.opt("display_stop") == "account_owner" -> ProofDisplay.ACCOUNT_OWNER
+                c.opt("display_stop") == "other" -> ProofDisplay.OTHER
+                else -> ProofDisplay.UNAVAILABLE
+            }
+            Card(account, c.getLong("ordinal"), parseDate(c.getString("last_card_proof")) ?: return null, face, version, display)
         }
     } catch (e: JSONException) {
         null
