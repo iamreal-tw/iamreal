@@ -57,7 +57,7 @@ export type FaceProof = {
 };
 
 /** A listed work's status and its current public uses, if those could be read. */
-export type FaceUsage = { readonly listed: boolean; readonly proofs: readonly FaceProof[] | null };
+export type FaceUsage = { readonly listedAt: string | null; readonly proofs: readonly FaceProof[] | null };
 
 /** Only the result of the attribution change crosses back to the studio. */
 export type DesignerThreadsChange = "saved" | "no_proof" | "not_written";

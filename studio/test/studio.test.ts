@@ -624,9 +624,12 @@ describe("a session", () => {
     const account = await get("/account", { cookie });
     assert.equal(account.status, 200);
     assert.match(await account.text(), /alice@example.com[\s\S]+@alice/);
-    assert.equal((await post("/account/email", { email: "bob@example.com" }, { cookie })).status, 409);
+    const taken = await post("/account/email", { email: "bob@example.com" }, { cookie });
+    assert.equal(taken.status, 200);
     assert.deepEqual(await studio.mails(), []);
-    assert.equal((await post("/account/email", { email }, { cookie })).status, 200);
+    const available = await post("/account/email", { email }, { cookie });
+    assert.equal(available.status, 200);
+    assert.equal((await taken.text()).replaceAll("bob@example.com", email), await available.text());
     const [sent] = await studio.mails();
     assert.equal(sent?.to, email);
     const code = /驗證碼是 ([0-9]{6})，/.exec(sent?.text ?? "")![1]!;
@@ -647,6 +650,9 @@ describe("a session", () => {
   });
 
   test("account deletion requires confirmation, ends all sessions, and blocks the email", async () => {
+    const other = await signUp({ email: "bob@example.com", threads: "bob" });
+    assert.equal((await post("/account/email", { email: ALICE.email }, { cookie: other })).status, 200);
+    await studio.mails();
     const cookie = await signUp();
     const second = tokenOf(await post("/login/code", { email: ALICE.email, code: await askCode() }));
     assert.equal((await post("/account/delete", {}, { cookie })).status, 400);
@@ -657,7 +663,9 @@ describe("a session", () => {
     assert.equal((await get("/account", { cookie })).headers.get("Location"), "/login");
     assert.equal((await get("/account", { cookie: second })).headers.get("Location"), "/login");
     const kept = await studio.stored();
-    assert.deepEqual([kept.accounts, kept.sessions, kept.codes, kept.email_changes], [[], [], [], []]);
+    assert.deepEqual(kept.accounts.map(({ email }) => email), ["bob@example.com"]);
+    assert.deepEqual(kept.sessions.map(({ email }) => email), ["bob@example.com"]);
+    assert.deepEqual([kept.codes, kept.email_changes], [[], []], "including other requests that held Alice's email");
     assert.equal(kept.disabled.length, 1);
     assert.equal((await post("/signup", ALICE)).status, 200);
     assert.match((await studio.mails())[0]!.text, /無法再註冊/);

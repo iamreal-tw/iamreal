@@ -123,13 +123,13 @@ const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promi
   });
 
 /** Reads usage after the work's ownership has been checked. A failed read leaves the work page available. */
-async function listedProofs(env: Env, code: string): Promise<{ listed: boolean | null; proofs: readonly FaceProof[] | null }> {
+async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string | null; proofs: readonly FaceProof[] | null }> {
   try {
     const result = await (env.BACK_END as unknown as AskedByStudio).proofsUsingFace(code, true);
-    if (result !== null && "listed" in result) return result;
-    return { listed: null, proofs: result };
+    if (result !== null && "listedAt" in result) return result;
+    return { proofs: result };
   } catch {
-    return { listed: null, proofs: null };
+    return { proofs: null };
   }
 }
 
@@ -156,8 +156,10 @@ async function showWork(
     mayChange(work) ? accounts.series(token, time) : [],
     work.listed === null ? undefined : listedProofs(asked.env, work.listed.code),
   ]);
-  const takedownSent = new URL(asked.request.url).searchParams.get("takedown") === "sent";
-  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, listedNow: usage?.listed, takedownSent });
+  const listedAt = usage?.listedAt;
+  const listedNow = listedAt === undefined ? null : listedAt !== null;
+  const takedownSent = listedNow === true && work.takedownFor === listedAt;
+  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, listedNow, takedownSent });
   return mayChange(work) ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body) : page(status, body);
 }
 
@@ -214,7 +216,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   },
   "GET /account": forDesigner(async ({ setting }, { account }) => page(200, accountSettingsPage(setting, account))),
   "GET /account/email": forDesigner(async ({ setting }) => page(200, emailChangePage(setting))),
-  "POST /account/email": forDesigner(async ({ request, env, setting, limits }, { token }) => {
+  "POST /account/email": forDesigner(async ({ request, env, setting, limits, ctx }, { token }) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     const typed = form.get("email") ?? "";
@@ -223,11 +225,15 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const accounts = accountsOf(env);
     const result = await accounts.askEmailChange(token, email, networkOfRequest(request), now().getTime(), limits);
     if (result === "gone") return seeOther("/login");
-    if (result === "email_taken") return page(409, emailChangePage(setting, typed, result));
     if (result === "limited") return page(429, emailChangePage(setting, typed, result));
-    if (!(await sendMail(env, setting, email, { kind: "email_change_code", code: result.code }))) {
-      await accounts.dropEmailChange(token, email, result.code, now().getTime());
-      return page(503, emailChangePage(setting, typed, "not_sent"));
+    // An unavailable address gets the same answer. Email delivery must not
+    // change either the status or timing that the requester can observe.
+    if (typeof result !== "string") {
+      ctx.waitUntil((async () => {
+        if (!(await sendMail(env, setting, email, { kind: "email_change_code", code: result.code }))) {
+          await accounts.dropEmailChange(token, email, result.code, now().getTime());
+        }
+      })());
     }
     return page(200, emailChangeCodePage(setting, email));
   }),
@@ -458,13 +464,13 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /works/:work/takedown": ofWork(async (asked, { token }, work) => {
     if (work.listed === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
     const { env, setting } = asked;
-    const usage = await listedProofs(env, work.listed.code);
-    if (usage.listed === false) return showWork(asked, token, work, { problem: "takedown_unlisted" });
-    if (usage.listed === null || !isReviewSetting(env.REVIEW)
-        || !(await sendMail(env, setting, env.REVIEW.notify_to, { kind: "takedown", code: work.listed.code }))) {
-      return showWork(asked, token, work, { problem: "takedown_unavailable" });
-    }
-    return seeOther(`${workAddress(work.id)}?takedown=sent`);
+    const { listedAt } = await listedProofs(env, work.listed.code);
+    if (listedAt === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
+    if (listedAt === undefined || !isReviewSetting(env.REVIEW)) return showWork(asked, token, work, { problem: "takedown_unavailable" });
+    const result = await accountsOf(env).requestTakedown(token, work.id, listedAt, setting, env.REVIEW.notify_to, now().getTime());
+    if (result === "gone") return text(404, "not found\n");
+    if (result === "unavailable") return showWork(asked, token, work, { problem: "takedown_unavailable" });
+    return seeOther(workAddress(work.id));
   }),
   "POST /works/:work/withdraw": ofWork(async (asked, { token }, work) => {
     const { request, env } = asked;

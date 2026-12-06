@@ -39,9 +39,9 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   }
 
   async proofsUsingFace(code: string, withStatus?: true): Promise<FaceUsage | readonly FaceProof[] | null> {
-    const listed = isFaceCode(code) && await facesOf(this.env).isListedDesignerFace(code);
-    const proofs = listed ? await this.#publicUses(code) : [];
-    return withStatus ? { listed, proofs } : proofs;
+    const listedAt = isFaceCode(code) ? await facesOf(this.env).listedDesignerFaceAt(code) : null;
+    const proofs = listedAt === null ? [] : await this.#publicUses(code);
+    return withStatus ? { listedAt, proofs } : proofs;
   }
 
   async #publicUses(code: string): Promise<readonly FaceProof[] | null> {

@@ -49,9 +49,10 @@
 // in Taiwan by the real time (an alarm rings by no other), and sweeps then.
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
+import { sendMail } from "./mail.ts";
 import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import type { Account, Listed, Listing, NewOnes, Signup } from "./account.ts";
-import type { CodeLimits } from "./setting.ts";
+import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, mayChange, missingOf } from "./work.ts";
 import type { BlockContrast } from "../../worker/src/face-check.ts";
 import { confirmThreads } from "./threads.ts";
@@ -139,6 +140,7 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   submitted: number | null;
   reason: string | null;
   reason_rules: string | null;
+  takedown_for: string | null;
   listed: number | null;
   listed_code: string | null;
   picture: string | null;
@@ -161,10 +163,11 @@ const workOfRow = (r: WorkRow): Work => ({
   submitted: r.submitted,
   reason: r.reason,
   reasonRules: r.reason_rules === null ? [] : JSON.parse(r.reason_rules) as readonly string[],
+  ...(r.takedown_for === null ? {} : { takedownFor: r.takedown_for }),
   listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
 /** What `workOfRow` reads, of WORK_TABLES. Only the public code of a listed face is read for its designer. */
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
@@ -180,7 +183,7 @@ export type Submitted = "submitted" | "locked" | "changed" | "missing";
  * listed it and where its picture is in the public data (#771). `code` is
  * the face's from then on, whoever made it.
  */
-export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", reason_rules: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
+export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", reason_rules: "TEXT", takedown_for: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
 
 type ThreadsChange = "saved" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_choose_other" | "change_stale" | "change_unavailable";
 
@@ -354,9 +357,9 @@ export class Accounts extends DurableObject<Env> {
     await this.#sweepDaily();
     const account = this.#sessionIdentity(session, time);
     if (account === null) return "gone";
-    if (this.#emailUnavailable(email, disabled)) return "email_taken";
     this.#sweep(time);
     if (!this.#spendCode(day, counted)) return "limited";
+    if (this.#emailUnavailable(email, disabled)) return "email_taken";
     this.ctx.storage.sql.exec("INSERT OR REPLACE INTO email_changes (designer, email, hash, expires, tries) VALUES (?, ?, ?, ?, 0)", account.designer, email, hash, time + CODE_MS);
     return { code };
   }
@@ -754,6 +757,25 @@ export class Accounts extends DurableObject<Env> {
     return this.ctx.storage.sql.exec("UPDATE works SET state = 'in_review', code = NULL, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'approved'", id, revision).rowsWritten > 0;
   }
 
+  /** Mails once for the current listing. A failed send leaves it available to retry. */
+  async requestTakedown(token: string, id: string, listedAt: string, setting: StudioSetting, notifyTo: string, time: number): Promise<"sent" | "gone" | "unavailable"> {
+    const session = await tokenHash(token);
+    const designer = this.#confirmed(session, time);
+    if (designer === null) return "gone";
+    return this.#oneAccountChange(designer, async () => {
+      const work = this.#ownedWork(this.#confirmed(session, time), id);
+      if (work?.listed == null) return "gone";
+      // Listing times use the same UTC spelling. An older reply cannot
+      // overwrite a receipt for a more recent listing.
+      if (work.takedownFor !== undefined && work.takedownFor >= listedAt) return "sent";
+      if (!(await sendMail(this.env, setting, notifyTo, { kind: "takedown", code: work.listed.code }))) {
+        return "unavailable";
+      }
+      this.ctx.storage.sql.exec("UPDATE works SET takedown_for = ? WHERE id = ? AND designer = ?", listedAt, id, designer);
+      return "sent";
+    });
+  }
+
   /** Whether the work is listed. */
   async isListed(id: string): Promise<boolean> {
     return this.ctx.storage.sql.exec("SELECT 1 FROM works WHERE id = ? AND state = 'listed'", id).toArray().length > 0;
@@ -789,7 +811,10 @@ export class Accounts extends DurableObject<Env> {
     const session = await tokenHash(token);
     const account = this.#sessionIdentity(session, time);
     if (account === null) return false;
-    return this.#oneAccountChange(account.designer, () => this.#disable(account.email, account.designer, time, session));
+    return this.#oneAccountChange(account.designer, async () => {
+      const current = this.#sessionIdentity(session, time);
+      return current?.designer === account.designer && this.#disable(current.email, current.designer, time, session);
+    });
   }
 
   async #disable(email: string, designer: string, time: number, session?: string): Promise<boolean> {
@@ -807,7 +832,7 @@ export class Accounts extends DurableObject<Env> {
       sql.exec("DELETE FROM accounts WHERE email = ?", email);
       sql.exec("DELETE FROM sessions WHERE email = ?", email);
       sql.exec("DELETE FROM codes WHERE email = ?", email);
-      sql.exec("DELETE FROM email_changes WHERE designer = ?", account.designer);
+      sql.exec("DELETE FROM email_changes WHERE designer = ? OR email = ?", account.designer, email);
       sql.exec("INSERT OR IGNORE INTO disabled (hash, at) VALUES (?, ?)", hash, time);
       return true;
     });

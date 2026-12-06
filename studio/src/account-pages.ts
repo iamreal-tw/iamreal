@@ -7,7 +7,6 @@ import type { StudioSetting } from "./setting.ts";
 export const ACCOUNT_PROBLEMS = {
   email: PROBLEMS.email,
   limited: PROBLEMS.limited,
-  not_sent: PROBLEMS.not_sent,
   code: PROBLEMS.code,
   email_taken: "這個 Email 無法使用，請改用其他 Email。",
   notice_failed: "Email 已更換，但通知信未能寄到原本的 Email。",
@@ -32,7 +31,7 @@ export function emailChangePage(setting: StudioSetting, typed = "", problem?: Ac
 <form method="post" action="/account/email">
 <label for="email">新的 Email</label>
 <input id="email" name="email" type="email" required autocomplete="email" value="${typed}">
-<p class="note">驗證碼會寄到新的 Email。更換完成後，原本的 Email 會收到通知。</p>
+<p class="note">如果新的 Email 可以使用，後台會寄出驗證碼。更換完成後，後台會寄通知到原本的 Email。</p>
 <button type="submit">寄送驗證碼</button>
 </form>
 ${back}`);
@@ -40,7 +39,7 @@ ${back}`);
 
 export function emailChangeCodePage(setting: StudioSetting, email: string, problem?: AccountProblem): string {
   return page(setting, "輸入驗證碼", html`${problemOf(problem)}
-<p>信已寄到 ${email}。</p>
+<p>如果這個 Email 可以使用，你會在 ${email} 收到驗證碼。</p>
 <form method="post" action="/account/email/code">
 <input type="hidden" name="email" value="${email}">
 <label for="code">驗證碼</label>
@@ -56,8 +55,8 @@ ${back}`);
 
 export function deleteAccountPage(setting: StudioSetting, problem?: AccountProblem): string {
   return page(setting, "刪除帳號", html`${problemOf(problem)}
-<p>刪除後，你會登出。後台會刪除你的 Email、帳號內保存的 Threads 帳號，以及草稿和其他未上架的作品。這個 Email 之後無法再次註冊。</p>
-<p>已上架的卡面會留在公開清單上，署名照舊。要一併下架，請先到各件作品的頁面按「要求下架」。</p>
+<p>刪除後，你會登出。後台會刪除你的 Email、Threads 帳號資料和保存在後台的作品，包括草稿和其他未上架的作品。這個 Email 之後無法再次註冊。</p>
+<p>已上架的卡面會維持上架，署名照舊。要請我們下架，請在刪除帳號之前，到各件作品的頁面按「要求下架」。下架後，公開清單上的紀錄和已公開的圖檔仍會保留。</p>
 <form method="post" action="/account/delete">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除帳號</label>
 <button type="submit">刪除帳號</button>

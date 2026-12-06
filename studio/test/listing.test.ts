@@ -291,16 +291,28 @@ describe("with the back end", () => {
     const other = await designer("bob@example.com");
     assert.equal((await requestTakedown(id, other)).status, 404);
     assert.deepEqual(await studio.mails(), []);
-    assert.equal((await requestTakedown(id, alice)).status, 303);
-    const [request] = await studio.mails();
+    assert.match(await page(`/works/${id}`, alice), /要求下架/);
+    await studio.failMail(true);
+    assert.equal((await requestTakedown(id, alice)).status, 503);
+    await studio.failMail(false);
+    const replies = await Promise.all([requestTakedown(id, alice), requestTakedown(id, alice)]);
+    assert.deepEqual(replies.map((response) => response.status), [303, 303]);
+    const [request, ...duplicates] = await studio.mails();
+    assert.deepEqual(duplicates, []);
     assert.equal(request?.to, REVIEW.notify_to);
     assert.match(request?.text ?? "", /alice-down/);
-    assert.ok((await page(`/works/${id}`, alice)).includes("要求下架"));
+    assert.match(await page(`/works/${id}`, alice), /已送出下架要求/);
     assert.equal(await backEnd.faces.unlist("alice-down"), "done");
     assert.match(await page(`/works/${id}`, alice), /這件作品已下架/);
     assert.equal((await requestTakedown(id, alice)).status, 409);
-    assert.ok((await backEnd.files(new URL(picture).pathname.slice(1))).length > 0);
+    const pictureKey = new URL(picture).pathname.slice(1);
+    const checksum = pictureKey.slice("faces/".length, -".png".length);
+    for (const key of [pictureKey, facePageCopyKey(checksum)]) {
+      assert.ok((await backEnd.files(key)).some((file) => file.key === key));
+    }
+    await backEnd.setClock(new Date(START.getTime() + 1_000));
     assert.equal(await backEnd.faces.relist("alice-down"), "done");
+    assert.match(await page(`/works/${id}`, alice), /<button[^>]*>要求下架<\/button>/);
     const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
     const draft = await submit(alice);
     assert.equal((await deleteAccount(alice)).status, 303);
