@@ -56,7 +56,7 @@ import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import { COPY, fill, parts } from "./copy.ts";
-import { FaceChoosing } from "./face-choosing.ts";
+import { categoryOfFace, FaceChoosing } from "./face-choosing.ts";
 import { button, el, oneLine, replace, sentence } from "./dom.ts";
 import { frame } from "./frame.ts";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
@@ -1065,10 +1065,12 @@ export function startApp(o: AppOptions): void {
     if (!view.withdrawAll) {
       const st = facesOf(d, single);
       if (!linkedFace) return yourCard(st);
-      void Promise.all([st.cardPage, st.listed]).then(() => {
-        const category = st.list === null || st.list === "unavailable" ? null : st.choosing.previewListed(st.list, linkedFace);
-        if (category === null) yourCard(st);
-        else facesPage(st, category);
+      void st.listed.then(async () => {
+        const category = st.list === null || st.list === "unavailable" ? null : categoryOfFace(st.list, linkedFace);
+        if (category === null) return yourCard(st);
+        await st.cardPage;
+        st.choosing.preview(linkedFace);
+        facesPage(st, category);
       });
       return;
     }

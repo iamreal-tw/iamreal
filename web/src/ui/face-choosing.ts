@@ -23,6 +23,12 @@ import type { CardFace, CardPage, FaceList } from "../api.ts";
 /** How long the presses must have stopped before the face is sent: one request in this long at most, of the 30 a minute `card-face` takes. */
 export const QUIET_MS = 2_000;
 
+/** The first category of a linked face, if it is still in the list. */
+export function categoryOfFace(list: FaceList, code: string): number | null {
+  const category = list.categories.findIndex((c) => c.faces.includes(code));
+  return category === -1 ? null : category;
+}
+
 /** Why the face pressed is not the card's: the permit is over, or there was none; or the server's code and its request ID. */
 export type NotChosen = "expired" | { code: string; requestId: string | null };
 
@@ -107,14 +113,6 @@ export class FaceChoosing {
   preview(code: string | null): void {
     this.previewed = code === this.current?.code ? null : code;
     this.changed();
-  }
-
-  /** Previews a linked face in its first category, if it is still listed. */
-  previewListed(list: FaceList, code: string): number | null {
-    const category = list.categories.findIndex((c) => c.faces.includes(code));
-    if (category === -1) return null;
-    this.preview(code);
-    return category;
   }
 
   /** The page's button: the face previewed is the one chosen, to be sent (`settle`). False when the permit is over: `notChosen` was told. */

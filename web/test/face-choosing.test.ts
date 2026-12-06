@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, mock, test } from "node:test";
 import { type CardFace, type CardPage, type FaceList, ServerError } from "../src/api.ts";
-import { FaceChoosing, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
+import { categoryOfFace, FaceChoosing, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
 
 const face = (code: string): CardFace => ({ code, name: `n-${code}`, credit: "島民證明提供", creditUrl: null });
 const flush = async (): Promise<void> => {
@@ -58,14 +58,12 @@ describe("choosing a face by pressing it", () => {
       categories: [{ code: "first", name: "熱門", faces: ["a"] }, { code: "second", name: "植物", faces: ["b"] }],
       row: ["a"],
     };
+    for (const code of ["unlisted", "unknown"]) assert.equal(categoryOfFace(list, code), null);
+    assert.equal(categoryOfFace(list, "b"), 1);
     for (const has of [undefined, "a", "b"]) {
       const { c, asked } = setUp({ has });
       await c.load();
-      for (const code of ["unlisted", "unknown"]) {
-        assert.equal(c.previewListed(list, code), null);
-        assert.equal(c.shown, has ?? null);
-      }
-      assert.equal(c.previewListed(list, "b"), 1);
+      c.preview("b");
       assert.equal(c.shown, "b");
       assert.equal(c.previewed, has === "b" ? null : "b");
       mock.timers.tick(QUIET_MS * 5);
