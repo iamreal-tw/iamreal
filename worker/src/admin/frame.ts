@@ -80,7 +80,7 @@ function sidebar(frame: Frame | StudioReviewFrame): Html {
   const counts = reviewing ? null : frame.reviewCounts;
   const reviewBadge = reviewing ? html`` : counts == null
     ? html` <span class="badge unknown">${NO_REVIEW_COUNTS}</span>`
-    : html` <span class="badge">${String(BigInt(counts.registrations) + BigInt(counts.works))}</span>
+    : html` <span class="badge">${counts.works}</span>
 ${receivedReviewTime(counts.receivedAt)}`;
   const newFeedback = reviewing ? html`` : frame.newFeedback === null ? unknown : frame.newFeedback === 0 ? html`` : html` <span class="badge">${frame.newFeedback}<span class="unseen"> 份新的</span></span>`;
   const cardProofs = reviewing || frame.cardProofs === "taken" ? html`` : frame.cardProofs === "unknown" ? unknown : html` <span class="badge">停止中</span>`;

@@ -1086,6 +1086,15 @@ export class ProofLog extends DurableObject<Env> {
     return { today: taiwanDay(now().getTime()), cards: cardsOfShortId(this.ctx.storage.sql, scopeOf(this.settings.kind), short) };
   }
 
+  /** Whether the current account index contains this declaration in the open scope. */
+  hasCurrentAccount(platform: string, username: string): boolean {
+    this.#checkViews();
+    return this.ctx.storage.sql.exec(
+      "SELECT 1 FROM view_slots WHERE scope_string = ? AND platform = ? AND current = ? LIMIT 1",
+      scopeOf(this.settings.kind), platform, username,
+    ).toArray().length !== 0;
+  }
+
   /** The cards that give their place on a platform to this username now, in the proof log's open scope, and today's date in Taiwan (page-data.ts, `PageData`). */
   pageAccount(platform: string, username: string): CardsOfAccount {
     this.#checkViews();

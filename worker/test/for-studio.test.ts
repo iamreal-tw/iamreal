@@ -8,6 +8,8 @@ import { after, before, test } from "node:test";
 import { FACES_CACHE, FACES_KEY, FACES_TYPE, facesOfLines, generatedCode, isFaceCode, isSeriesCode, seriesOfLines } from "../src/face-list.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
 import { darkPicture, lightPicture, smallPicture, textChunk } from "./face-pictures.ts";
+import { shortId } from "iamreal-protocol/scoped-id.ts";
+import { day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 
 let worker: TestWorker;
@@ -24,16 +26,35 @@ const ALICE = "ds-7k2q9fm4";
 /** Each call is another work, unless it says which. */
 let works = 0;
 const idOf = (n: number): string => n.toString(16).padStart(32, "0");
-const work = (more: Partial<Record<keyof StudioWork, unknown>> = {}): Parameters<TestWorker["faces"]["listForStudio"]>[0] => ({ id: idOf(++works), code: null, name: "黑熊", credit: "Alice", ink: "light", shade: true, designer: ALICE, series: null, categories: ["animals"], picture: dark, ...more }) as never;
+const work = (more: Partial<Record<keyof StudioWork, unknown>> = {}): Parameters<TestWorker["faces"]["listForStudio"]>[0] => ({ id: idOf(++works), code: null, name: "黑熊", threads: "alice", ink: "light", shade: true, designer: ALICE, series: null, categories: ["animals"], picture: dark, ...more }) as never;
 const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
 const state = async (): Promise<unknown> => [(await worker.files("faces/")).map((f) => f.key).sort(), await listFile(), await worker.faces.now()];
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-test("the entrypoint has only the listing and counts methods, and no `fetch`: no domain leads to it, and nothing of it unlists or changes a face", async () => {
-  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "list", "reportReviewCounts"]);
+test("the entrypoint has only the account confirmation, listing and counts methods, and no `fetch`: no domain leads to it, and nothing of it unlists or changes a face", async () => {
+  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "list", "reportReviewCounts"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "Faces", "ForStudio", "ProofLog", "Starts"]);
+});
+
+test("account confirmation returns exactly a boolean for missing, current and withdrawn proofs", async () => {
+  await freshProofLog(worker);
+  await worker.setVerifier("stand-in");
+  const confirm = async (username: string): Promise<unknown> => {
+    const answer = await worker.fetch("/__test/faces/confirm-threads", { method: "POST", body: JSON.stringify(username) });
+    assert.equal(answer.status, 200);
+    return answer.json();
+  };
+  const card = newCard();
+  const root = await publishG3(worker);
+  assert.equal(await confirm("alice"), false);
+  assert.equal(await confirm("https://www.threads.com/@alice"), false);
+  await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+  assert.equal(await confirm("alice"), true);
+  await day(worker, 1);
+  await mustSubmit(worker, await sub(worker, card, root), "threads withdraw");
+  assert.equal(await confirm("alice"), false);
 });
 
 test("what is refused leaves nothing behind: no picture, no series, no line, no face", async () => {
@@ -47,7 +68,7 @@ test("what is refused leaves nothing behind: no picture, no series, no line, no 
   for (const code of ["Bear", "", 7]) assert.equal(await why({ code, series: NEW }), "code", String(code));
   for (const id of [undefined, "", "7", "g".repeat(32)]) await assert.rejects(why({ id, series: NEW }));
   assert.equal(await why({ name: "", series: NEW }), "name");
-  assert.equal(await why({ credit: "", series: NEW }), "credit");
+  assert.equal(await why({ threads: "", series: NEW }), "credit");
   assert.equal(await why({ series: { name: "" } }), "series");
   assert.equal(await why({ series: { name: "字".repeat(41) } }), "series");
   assert.equal(await why({ series: { code: "s-nonesuch" } }), "series");
@@ -61,7 +82,7 @@ test("what is refused leaves nothing behind: no picture, no series, no line, no 
   assert.deepEqual(await state(), was);
 });
 
-test("a work is listed: the terms' licence and no link, whatever else was sent; a code the server makes; its new series; where its picture is", async () => {
+test("a work is listed: the terms' licence and the Threads attribution; a code the server makes; its new series; where its picture is", async () => {
   const BEAR = idOf(1000);
   const came = await worker.faces.listForStudio({ ...work({ id: BEAR, series: { name: "山裡的動物" } }), licence: "repository", creditUrl: "https://example.com/" } as never);
   assert.ok(came.came === "listed", JSON.stringify(came));
@@ -72,9 +93,13 @@ test("a work is listed: the terms' licence and no link, whatever else was sent; 
   assert.equal(now.faces.length, 1);
   assert.equal(came.at, now.faces[0]!.listedAt);
   const { listedAt: _, ...face } = now.faces[0]!;
-  assert.deepEqual(face, { code: came.code, name: "黑熊", credit: "Alice", creditUrl: "", ink: "light", shade: "standard", licence: "face-terms", designer: ALICE, series: came.series, sha256: sha(dark), unlistedAt: null });
+  assert.deepEqual(face, { code: came.code, name: "黑熊", credit: "@alice", creditUrl: "https://www.threads.com/@alice", ink: "light", shade: "standard", licence: "face-terms", designer: ALICE, series: came.series, sha256: sha(dark), unlistedAt: null });
   assert.deepEqual(now.categories.find((c) => c.code === "animals")!.faces, [came.code]);
   assert.deepEqual(now.series, [{ code: came.series, designer: ALICE, name: "山裡的動物" }]);
+  const lines = (await listFile()).trimEnd().split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(lines.filter((line) => line.action === "designer").map(({ time, ...line }) => line), [{ action: "designer", designer: ALICE, threads: "alice" }]);
+  assert.equal(lines.at(-1).action, "list");
+  assert.ok(!("credit" in lines.at(-1)) && !("credit_url" in lines.at(-1)));
   assert.deepEqual(facesOfLines(await listFile()), now.faces);
 
   // Asked again, with its series by name or by code, even under another name since: the same face, and nothing more.
@@ -102,6 +127,33 @@ test("another work is another face, the picture, the name and everything else th
   assert.deepEqual([a, b].map((l) => now.series.find((s) => s.code === l.series)?.name), ["甲", "乙"]);
   assert.equal(c.series, null);
   assert.deepEqual([...new Set(now.faces.filter((f) => f.name === "雲豹").map((f) => f.sha256))], [sha(dark)]);
+});
+
+test("the faces API, card page API and proof page show the designer’s Threads credit; official credit stays as listed", async () => {
+  const listed = await worker.faces.listForStudio(work());
+  assert.ok(listed.came === "listed");
+  const official = { code: "black-bear", name: "黑熊", credit: "島民證明提供", creditUrl: "", ink: "light", shade: "standard", licence: "repository", designer: "official", series: null } as const;
+  const officialListing = await worker.faces.list(official, ["official"], dark);
+  assert.ok(officialListing.listed, JSON.stringify(officialListing));
+  const cards = newCard();
+  const root = await publishG3(worker);
+  await mustSubmit(worker, await sub(worker, cards, root, "threads:alice"), "threads first");
+  const short = shortId(cards);
+  const catalogue = await worker.fetch("/api/v1/faces");
+  assert.equal(catalogue.status, 200);
+  const { faces } = await catalogue.json() as { faces: { code: string; credit: string; credit_url: string | null }[] };
+  assert.deepEqual(faces.filter((face) => [official.code, listed.code].includes(face.code)).map((face) => [face.code, face.credit, face.credit_url]).sort(), [
+    [listed.code, "@alice", "https://www.threads.com/@alice"],
+    [official.code, "島民證明提供", null],
+  ].sort());
+  await worker.faces.choose(cards, listed.code);
+  const api = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: short }) });
+  assert.equal(api.status, 200);
+  const page = await api.json() as { cards: { face: unknown }[] };
+  assert.deepEqual(page.cards[0]?.face, { code: listed.code, name: "黑熊", credit: "@alice", credit_url: "https://www.threads.com/@alice" });
+  const rendered = await worker.fetch(`/p/${short}`);
+  assert.equal(rendered.status, 200);
+  assert.match(await rendered.text(), /href="https:\/\/www\.threads\.com\/@alice"[^>]*>@alice<\/a>/);
 });
 
 test("a code that only a line of the public file has is refused before anything is written", async () => {
@@ -146,7 +198,7 @@ test("a write that fails is no refusal: asked again it is listed", async () => {
 });
 
 test("a line of this same work that is in the file although its face is not in the list is the one it is listed by: the file has no second code for it", async () => {
-  const line = { time: "2026-12-02T00:00:00Z", action: "list", code: "d-0rphan00", name: "黑面琵鷺", credit: "Alice", credit_url: "", ink: "light", shade: true, sha256: sha(dark), licence: "face-terms", designer: ALICE, series: null };
+  const line = { time: "2026-12-02T00:00:00Z", action: "list", code: "d-0rphan00", name: "黑面琵鷺", ink: "light", shade: true, sha256: sha(dark), licence: "face-terms", designer: ALICE, series: null };
   await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(line)}\n`, FACES_CACHE, FACES_TYPE);
   const came = await worker.faces.listForStudio(work({ name: "黑面琵鷺" }));
   assert.ok(came.came === "listed" && came.code === "d-0rphan00", JSON.stringify(came));

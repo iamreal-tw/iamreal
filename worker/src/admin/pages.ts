@@ -152,7 +152,6 @@ export function overviewPage(frame: Frame, o: Overview, now: Date): string {
 <ul class="tiles">
 ${tile("/admin/feedback?show=new", "新的回饋", frame.newFeedback === null ? "讀不到" : `${frame.newFeedback} 份`)}
 ${tile(reviewAddress(frame.host, "works"), "待審的作品", counts == null ? NO_REVIEW_COUNTS : `${counts.works} 件`, received)}
-${tile(reviewAddress(frame.host), "待核准的註冊", counts == null ? NO_REVIEW_COUNTS : `${counts.registrations} 件`, received)}
 ${tile("/admin/card-proofs", "收過卡", { taken: "照常", stopped: "停止", unknown: "讀不到" }[frame.cardProofs], whyStopped(o.switches), frame.cardProofs === "stopped")}
 </ul>
 <h2>新的和待處理的回饋</h2>

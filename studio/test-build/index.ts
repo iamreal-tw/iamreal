@@ -60,6 +60,9 @@ const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
 const backEnd: AskedByStudio = {
+  async hasValidThreadsProof(username) {
+    return username !== "no_proof";
+  },
   async reportReviewCounts(counts) {
     reviewCounts.push(counts);
     if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
@@ -100,6 +103,10 @@ export class Accounts extends DeployedAccounts {
   fillWorks(n: number): void {
     const sql = this.ctx.storage.sql;
     for (let i = sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM works").one().n; i < n; i++) sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, revision) VALUES (?, 'ds-00000000', 0, '', 'light', 1, '[]', '[]', 1)", `fill-${i}`);
+  }
+
+  asLegacyAccount(email: string, pending: boolean): void {
+    this.ctx.storage.sql.exec("UPDATE accounts SET threads = NULL, name = 'Alice', link = '@alice', state = ? WHERE email = ?", pending ? "pending" : "approved", email);
   }
 
   beforeDesigners(): void {
@@ -167,6 +174,11 @@ export default {
         return done();
       }
       if (route === "GET /__test/stored") return Response.json(await accounts.stored());
+      if (route === "POST /__test/legacy-account") {
+        const { email, pending } = await request.json<{ email: string; pending: boolean }>();
+        await accounts.asLegacyAccount(email, pending);
+        return done();
+      }
       if (route === "POST /__test/before-designers") {
         await accounts.beforeDesigners();
         return done();

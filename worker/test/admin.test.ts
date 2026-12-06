@@ -22,7 +22,7 @@ import { START } from "./records.ts";
 const ADMIN_ORIGIN = `https://${ADMIN.host}`;
 const SITE = "https://test.iamreal.tw";
 const APP = "https://test-app.iamreal.tw";
-const [, OVERVIEW, FEEDBACK, REVIEW, FACES, ARRANGE, CARD_PROOFS, NEW_FEEDBACK, PENDING_WORKS, PENDING_SIGNUPS, NO_COUNTS, RECEIVED, TIME_ZONE] =
+const [, OVERVIEW, FEEDBACK, REVIEW, FACES, ARRANGE, CARD_PROOFS, NEW_FEEDBACK, PENDING_WORKS, NO_COUNTS, RECEIVED, TIME_ZONE] =
   block("admin.md", "側欄和總覽的審核件數");
 
 /** The CSP of every answer of the admin: no script, nothing of another site, no inline style. */
@@ -317,17 +317,17 @@ describe("the frame every page is in", () => {
 });
 
 describe("the overview", () => {
-  /** What each of the four boxes says. */
+  /** What each of the three boxes says. */
   const boxes = (body: string): string[] => [...(/<ul class="tiles">([\s\S]*?)<\/ul>/.exec(body)?.[1] ?? "").matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => visible(m[1]!).trim());
   const overview = async (): Promise<string> => (await ask("/admin/")).text();
 
-  test("four boxes: how many feedback are new, missing review counts, and whether card proofs are taken", async () => {
+  test("three boxes: how many feedback are new, missing review counts, and whether card proofs are taken", async () => {
     await sendFeedback("one");
     await sendFeedback("two");
     const body = await overview();
-    assert.deepEqual(boxes(body), [`${NEW_FEEDBACK} 2 份`, `${PENDING_WORKS} ${NO_COUNTS}`, `${PENDING_SIGNUPS} ${NO_COUNTS}`, "收過卡 照常"]);
+    assert.deepEqual(boxes(body), [`${NEW_FEEDBACK} 2 份`, `${PENDING_WORKS} ${NO_COUNTS}`, "收過卡 照常"]);
     const links = [...body.slice(body.indexOf('<ul class="tiles">'), body.indexOf("</ul>", body.indexOf('<ul class="tiles">'))).matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
-    assert.deepEqual(links, ["/admin/feedback?show=new", "https://test-studio.iamreal.tw/admin/works", "https://test-studio.iamreal.tw/admin/", "/admin/card-proofs"]);
+    assert.deepEqual(links, ["/admin/feedback?show=new", "https://test-studio.iamreal.tw/admin/works", "/admin/card-proofs"]);
   });
 
   test("only the latest valid studio counts appear in the overview and sidebar", async () => {
@@ -346,9 +346,9 @@ describe("the overview", () => {
     }
     const body = await overview();
     const received = `${RECEIVED} 2026-12-06 11:14 ${TIME_ZONE}`;
-    assert.deepEqual(boxes(body).slice(1, 3), [`${PENDING_WORKS} 4 件 ${received}`, `${PENDING_SIGNUPS} 2 件 ${received}`]);
+    assert.deepEqual(boxes(body).slice(1, 2), [`${PENDING_WORKS} 4 件 ${received}`]);
     const feedback = await (await ask("/admin/feedback")).text();
-    assert.match(feedback, /審核 <span class="badge">6</);
+    assert.match(feedback, /審核 <span class="badge">4</);
     assert.ok(feedback.includes(received));
     assert.equal((await ask("/admin/review-counts", { method: "POST", body: "registrations=0&works=0" })).status, 404);
   });
@@ -359,20 +359,20 @@ describe("the overview", () => {
     assert.equal((await ask("/admin/card-proofs/pause", { method: "POST", body: new URLSearchParams({ reason: "<b>獨立驗證</b>沒有通過" }).toString() })).status, 303);
     try {
       let body = await overview();
-      assert.equal(boxes(body)[3], "收過卡 停止 理由：<b>獨立驗證</b>沒有通過");
+      assert.equal(boxes(body)[2], "收過卡 停止 理由：<b>獨立驗證</b>沒有通過");
       assert.ok(stopped(body) && !body.includes("<b>獨立"));
       // Both: the reason of the one, and that the other stops too.
       await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
       body = await overview();
-      assert.equal(boxes(body)[3], "收過卡 停止 理由：<b>獨立驗證</b>沒有通過 設定值 CARD_PROOFS_PAUSED 也是停止。");
+      assert.equal(boxes(body)[2], "收過卡 停止 理由：<b>獨立驗證</b>沒有通過 設定值 CARD_PROOFS_PAUSED 也是停止。");
     } finally {
       assert.equal((await ask("/admin/card-proofs/resume", { method: "POST", body: "reason=test" })).status, 303);
     }
     const body = await overview();
-    assert.equal(boxes(body)[3], "收過卡 停止 從設定值 CARD_PROOFS_PAUSED 停止的，沒有記理由。");
+    assert.equal(boxes(body)[2], "收過卡 停止 從設定值 CARD_PROOFS_PAUSED 停止的，沒有記理由。");
     assert.ok(stopped(body));
     await worker.setSettings({ CARD_PROOFS_PAUSED: "yes" });
-    assert.equal(boxes(await overview())[3], "收過卡 停止 設定值 CARD_PROOFS_PAUSED 無效，介面都回 500。");
+    assert.equal(boxes(await overview())[2], "收過卡 停止 設定值 CARD_PROOFS_PAUSED 無效，介面都回 500。");
   });
 
   test("the table has the feedback that is new, then the pending, the newest of each first, and none of the rest", async () => {
@@ -418,7 +418,7 @@ describe("the overview", () => {
     await worker.failConnectionLog("list");
     try {
       const body = await overview();
-      assert.deepEqual([boxes(body)[0], boxes(body)[3]], ["新的回饋 讀不到", "收過卡 照常"]);
+      assert.deepEqual([boxes(body)[0], boxes(body)[2]], ["新的回饋 讀不到", "收過卡 照常"]);
       assert.ok(visible(body).includes("新的和待處理的回饋 讀不到。"), visible(body));
       // The switch is there to be turned while the feedback cannot be read.
       const page = await ask("/admin/card-proofs");
@@ -434,7 +434,7 @@ describe("the overview", () => {
     await worker.overloadCardProofsSwitch(true);
     try {
       const body = await overview();
-      assert.equal(boxes(body)[3], "收過卡 讀不到");
+      assert.equal(boxes(body)[2], "收過卡 讀不到");
       assert.ok(visible(body).includes("過卡 讀不到"));
     } finally {
       await worker.overloadCardProofsSwitch(false);

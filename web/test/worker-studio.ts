@@ -102,8 +102,8 @@ try {
 
   // The two designers are made up: one signs up at each width.
   for (const [w, which, who] of [
-    [DESKTOP, "desktop", { email: "alice@example.com", name: "Alice", link: "@alice" }],
-    [PHONE, "phone", { email: "bob@example.com", name: "Bob", link: "https://example.com/bob" }],
+    [DESKTOP, "desktop", { email: "alice@example.com", threads: "@alice" }],
+    [PHONE, "phone", { email: "bob@example.com", threads: "@bob" }],
   ] as const) {
     await width(w);
     await studio.mails();
@@ -119,8 +119,7 @@ try {
     must((await page.text("h1")) === "註冊設計師帳號", `${which}: the sign-up page opens`, await page.text("body"));
     check((await sideways()) === 0, `${which}: the sign-up page does not scroll sideways`, String(await sideways()));
     await page.type("#email", who.email);
-    await page.type("#name", who.name);
-    await page.type("#link", who.link);
+    await page.type("#threads", who.threads);
     await shot(`studio-signup-${which}.png`);
     const before = browser.requests.length;
     await loads(page, () => page.clickButton("寄送驗證碼"));
@@ -143,14 +142,14 @@ try {
     check((await sessionCookies()).length === 0, `${which}: no session's cookie after a wrong code`);
     if (which === "phone") await shot("studio-code-wrong-phone.png");
 
-    // The code of the mail: logged in, the account waits.
+    // The code of the mail opens the workspace.
     await page.type("#code", code);
     await loads(page, () => page.clickButton("登入"));
-    must((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "等待核准", `${which}: with the mail's code, the account's page opens and says it waits`, `${await here()}: ${await page.text("body")}`);
+    must((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "設計師後台", `${which}: with the mail's code, the workspace opens`, `${await here()}: ${await page.text("body")}`);
     const main = await page.text("main");
-    check(main.includes("已經收到你的申請。") && main.includes(who.email) && main.includes(who.name) && main.includes(who.link), `${which}: it shows the account as it was signed up`, main);
+    check(main.includes("上傳卡面") && main.includes(who.email) && main.includes(who.threads), `${which}: it shows the account as it was signed up`, main);
     check((await sideways()) === 0, `${which}: the account's page does not scroll sideways`, String(await sideways()));
-    await shot(`studio-pending-${which}.png`);
+    await shot(`studio-registered-${which}.png`);
 
     // The cookie, as the browser took it.
     const cookies = await sessionCookies();
@@ -164,7 +163,7 @@ try {
 
     // A reload is still logged in; then log out.
     await page.goto(`${ORIGIN}/`);
-    check((await page.text("h1")) === "等待核准", `${which}: still logged in after a reload`);
+    check((await page.text("h1")) === "設計師後台", `${which}: still logged in after a reload`);
     await loads(page, () => page.clickButton("登出"));
     must((await here()) === `${ORIGIN}/login`, `${which}: after 登出 the login page is back`, await here());
     check((await sessionCookies()).length === 0, `${which}: the browser keeps the cookie no more`);
@@ -178,7 +177,7 @@ try {
     must(again !== "" && (await page.text("h1")) === "輸入驗證碼", `${which}: the login form mails a new code`, await page.text("body"));
     await page.type("#code", again);
     await loads(page, () => page.clickButton("登入"));
-    check((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "等待核准", `${which}: and it logs in to the same account`, `${await here()}: ${await page.text("body")}`);
+    check((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "設計師後台", `${which}: and it logs in to the same account`, `${await here()}: ${await page.text("body")}`);
     await loads(page, () => page.clickButton("登出"));
   }
 
@@ -200,24 +199,9 @@ try {
   const buttonOf = (action: string, email: string): string => `form[action="${action}"] input[value="${email}"] ~ button`;
   await studio.mails();
 
-  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
-    await widthOf(w);
-    await reviewer.goto(`${ORIGIN}/admin/`);
-    must((await reviewer.text("h1")) === "待核准的註冊", `${which}: the page of the sign-ups that wait opens`, await reviewer.text("body"));
-    const main = await reviewer.text("main");
-    check(main.includes("2 筆註冊等待核准。") && main.includes("alice@example.com") && main.includes("bob@example.com") && main.includes("30 天後刪除"), `${which}: it lists the two sign-ups`, main);
-    check((await reviewSideways()) === 0, `${which}: it does not scroll sideways`, String(await reviewSideways()));
-    await shotOf(`studio-review-signups-${which}.png`);
-  }
+  await reviewer.goto(`${ORIGIN}/admin/`);
+  must((await reviewer.eval<string>("location.pathname")) === "/admin/works", "the review landing page opens the works list");
 
-  // Approve Alice by the page's own button: the browser's own Origin and Sec-Fetch-Site are taken.
-  await widthOf(DESKTOP);
-  await loads(reviewer, () => reviewer.click(buttonOf("/admin/signups/approve", "alice@example.com")));
-  must((await reviewer.eval<string>("location.pathname")) === "/admin/" && (await reviewer.text("main")).includes("1 筆註冊等待核准。"), "核准: the browser's own form is taken, and one sign-up waits", await reviewer.text("body"));
-  const approved = await studio.mails();
-  check(approved.length === 1 && approved[0]!.to === "alice@example.com" && approved[0]!.subject === "你的設計師帳號已經核准", "the designer is mailed that the account is approved", JSON.stringify(approved));
-
-  // The designer logs in and waits no more.
   // Chrome defers lazy images in background tabs. The reviewer was just in front.
   await page.send("Page.bringToFront");
   await width(DESKTOP);
@@ -402,24 +386,18 @@ try {
   await both("work-listed");
   check((await page.eval<number>("document.scripts.length")) === 0, "the pages of works have no script");
 
-  // Not approving Bob deletes the sign-up.
-  await reviewer.goto(`${ORIGIN}/admin/`);
-  await loads(reviewer, () => reviewer.click(buttonOf("/admin/signups/reject", "bob@example.com")));
-  check((await reviewer.text("main")).includes("現在沒有等待核准的註冊。"), "不核准: the sign-up is gone from the list", await reviewer.text("main"));
-  check(!JSON.stringify(await studio.stored()).includes("bob@example.com"), "and nothing stored holds its email");
-
   // The designers, then disabling Alice.
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await widthOf(w);
     await reviewer.goto(`${ORIGIN}/admin/designers`);
     must((await reviewer.text("h1")) === "設計師", `${which}: the page of the designers opens`, await reviewer.text("body"));
-    check((await reviewer.text("main")).includes("已核准的設計師：1 位。已停用的帳號：0 個。"), `${which}: it lists the approved designer`, await reviewer.text("main"));
+    check((await reviewer.text("main")).includes("設計師帳號：2 個。已停用的帳號：0 個。"), `${which}: it lists the approved designer`, await reviewer.text("main"));
     check((await reviewSideways()) === 0, `${which}: it does not scroll sideways`, String(await reviewSideways()));
     await shotOf(`studio-review-designers-${which}.png`);
   }
   await reviewer.click('form[action="/admin/designers/disable"] input[type="checkbox"]');
   await loads(reviewer, () => reviewer.click(buttonOf("/admin/designers/disable", "alice@example.com")));
-  check((await reviewer.text("main")).includes("現在沒有已核准的設計師。已停用的帳號：1 個。"), "停用: the account is gone from the list, and one email is disabled", await reviewer.text("main"));
+  check((await reviewer.text("main")).includes("設計師帳號：1 個。已停用的帳號：1 個。"), "停用: the account is gone from the list, and one email is disabled", await reviewer.text("main"));
   check((await reviewer.eval<number>("document.scripts.length")) === 0 && (await reviewer.eval<string>("document.cookie")) === "", "the review pages have no script and no cookie a page can read");
   await page.goto(`${ORIGIN}/`);
   check((await here()) === `${ORIGIN}/login`, "the disabled designer's session is over", await here());
@@ -434,7 +412,7 @@ try {
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/signups/approve", "POST /admin/signups/reject", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();

@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { type TestWorker } from "../../worker/test/harness.ts";
-import { START, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
+import { START, checkProofLog, day, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
 import { ORIGIN, type TestStudio, startWithBackEnd } from "./harness.ts";
@@ -44,9 +44,9 @@ const pathOf = (route: { readonly path: string }): string => route.path.replace(
 const PATHS = [...new Set(STUDIO_ROUTES.map(pathOf))].filter((p) => p !== "/");
 
 describe("the studio's paths", () => {
-  test("are /signup, /login, /login/code, /logout, the ones of works and /studio.css", () => {
+  test("are /signup, /threads, /login, /login/code, /logout, the ones of works and /studio.css", () => {
     const work = `/works/${"0".repeat(32)}`;
-    assert.deepEqual(PATHS, ["/signup", "/login", "/login/code", "/logout", "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/withdraw`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, "/studio.css"]);
+    assert.deepEqual(PATHS, ["/signup", "/threads", "/login", "/login/code", "/logout", "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/withdraw`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, "/studio.css"]);
   });
 
   test("are not there on the site", async () => {
@@ -77,7 +77,7 @@ describe("the studio's paths", () => {
   test("the review pages' are not there on the back end either: the admin's domain has its own overview and shared stylesheet, and a JWT of the admin is no way in to the studio's", async () => {
     const paths = [...new Set(REVIEW_ROUTES.map(pathOf))];
     const work = `/admin/works/${"0".repeat(32)}`;
-    assert.deepEqual(paths, ["/admin/", "/admin/admin.css", "/admin/designers", "/admin/signups/approve", "/admin/signups/reject", "/admin/designers/disable", "/admin/works", work, `${work}/picture.png`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, `${work}/approve`, `${work}/list`, `${work}/return`]);
+    assert.deepEqual(paths, ["/admin/", "/admin/admin.css", "/admin/designers", "/admin/designers/disable", "/admin/works", work, `${work}/picture.png`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, `${work}/approve`, `${work}/list`, `${work}/return`]);
     for (const route of REVIEW_ROUTES) {
       const init = { method: route.method, headers: { "Cf-Access-Jwt-Assertion": jwt, "Sec-Fetch-Site": "same-origin", ...(route.method === "POST" && { "Content-Type": "application/x-www-form-urlencoded" }) }, ...(route.method === "POST" && { body: "email=alice@example.com&confirm=yes" }) };
       for (const origin of [SITE, APP]) {
@@ -99,7 +99,7 @@ describe("the studio's paths", () => {
     await studio.setSettings({ REVIEW: { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" } });
     try {
       assert.equal((await studio.fetch("/admin/", { headers: { "Cf-Access-Jwt-Assertion": jwt } })).status, 403);
-      assert.equal((await studio.fetch("/admin/", { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(START), aud: ["ab".repeat(32)] }) } })).status, 200);
+      assert.equal((await studio.fetch("/admin/", { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(START), aud: ["ab".repeat(32)] }) } })).status, 303);
       // The admin's own pages are not among them, for a maintainer who is logged in either.
       for (const path of ["/admin/faces", "/admin/card-proofs"]) assert.equal((await studio.fetch(path, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(START), aud: ["ab".repeat(32)] }) } })).status, 404, path);
     } finally {
@@ -121,9 +121,9 @@ describe("while a designer signs up, logs in and logs out", () => {
     connectionLog: (await backEnd.connectionLog()).filter((e) => e.key !== "admin/review-counts.json").map((e) => `${e.key} ${e.etag} ${e.text}`),
   });
 
-  test("the real binding carries only the review counts and leaves proof and connection logs byte for byte the same", async () => {
+  test("account confirmation uses the real binding and leaves proof and connection logs byte for byte the same", async () => {
     // A proof log with a record in it, published: its files and the fingerprint's are in the public data.
-    await freshProofLog(backEnd);
+    await backEnd.setClock(START);
     const root = await publishG3(backEnd);
     await mustSubmit(backEnd, await sub(backEnd, newCard(), root, "threads:alice"), "threads first");
     // The next day: the object's alarm publishes the day's log file, the card state's and the fingerprint's line.
@@ -137,19 +137,17 @@ describe("while a designer signs up, logs in and logs out", () => {
 
     const post = (path: string, fields: Record<string, string>, cookie?: string): Promise<Response> =>
       studio.fetch(path, { method: "POST", headers: { "CF-Connecting-IP": "203.0.113.9", "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ORIGIN, ...(cookie !== undefined && { Cookie: cookie }) }, body: new URLSearchParams(fields).toString() });
-    assert.equal((await post("/signup", { email: "alice@example.com", name: "Alice", link: "@alice" })).status, 200);
+    assert.equal((await post("/signup", { email: "alice@example.com", threads: "alice" })).status, 200);
     const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
     assert.equal((await post("/login/code", { email: "alice@example.com", code: code === "000000" ? "000001" : "000000" })).status, 400);
-    const login = await post("/login/code", { email: "alice@example.com", name: "Alice", link: "@alice", code });
+    const login = await post("/login/code", { email: "alice@example.com", threads: "alice", code });
     assert.equal(login.status, 303);
     const cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
     assert.equal((await studio.fetch("/", { headers: { Cookie: cookie } })).status, 200);
     assert.equal((await post("/logout", {}, cookie)).status, 303);
     assert.equal((await post("/login", { email: "nobody@example.com" })).status, 200);
 
-    await studio.reviewCountsAsked(); // Wait for the background RPC on the real service binding.
-    const report = (await backEnd.connectionLog()).find((e) => e.key === "admin/review-counts.json");
-    assert.deepEqual(report?.entry, { registrations: 1, works: 0, receivedAt: new Date(START.getTime() + 86_400_000).toISOString() });
+    assert.ok(!(await backEnd.connectionLog()).some((e) => e.key === "admin/review-counts.json"));
     assert.deepEqual(await kept(), before);
     assert.equal((await checkProofLog(backEnd)).length, 1, "and the proof log still verifies, with its one record");
   });

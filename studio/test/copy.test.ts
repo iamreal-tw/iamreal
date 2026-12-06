@@ -8,12 +8,12 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { mailOf } from "../src/mails.ts";
-import { PROBLEMS, codePage, loginPage, pendingPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
+import { PROBLEMS, codePage, loginPage, completeThreadsPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { TEMPLATE, WORK_PROBLEMS, deskPage, submitPage, workPage } from "../src/work-pages.ts";
-import { REVIEW_PROBLEMS, designersPage, reviewProblemPage, signupsPage } from "../src/review/pages.ts";
+import { REVIEW_PROBLEMS, designersPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
 const COPY = "studio.md";
@@ -50,10 +50,10 @@ test("the page that takes a code is the copy file's", () => {
 });
 
 test("the page of an account that waits is the copy file's", () => {
-  assert.equal(textOf(pendingPage(SETTING, { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending" })), bar() + shown(block(COPY, "等待核准")));
+  assert.equal(textOf(completeThreadsPage(SETTING)), bar() + shown(block(COPY, "補填 Threads 帳號")));
 });
 
-const ALICE = { email: "alice@example.com", name: "Alice", link: "@alice", state: "approved" } as const;
+const ALICE = { email: "alice@example.com", threads: "alice" } as const;
 /** A work every block of which is at `contrast` on both cards, but the ones `faint` says. */
 const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> = {}): Work => ({
   id: "0123456789abcdef0123456789abcdef",
@@ -81,15 +81,15 @@ const editorText = (page: string): string => textOf(page.replace(/<aside class="
 
 test("the page of an account that is approved is the copy file's, with its works; with as many as it may have, no form and why", () => {
   const unnamed = work({ name: "", id: "f".repeat(32) }, { signed: 2.415 });
-  assert.equal(textOf(deskPage(SETTING, ALICE, [work(), unnamed])), bar() + "設計師後台" + phoneNote() + shown(block(COPY, "核准之後").slice(1)));
+  assert.equal(textOf(deskPage(SETTING, ALICE, [work(), unnamed])), bar() + "設計師後台" + phoneNote() + shown(block(COPY, "設計師的作品").slice(1)));
   const full = deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => work()));
   assert.ok(textOf(full).includes(`設計師後台${phoneNote()}${WORK_PROBLEMS.works}上傳卡面`) && textOf(full).includes("還沒上架的作品：10 件，最多 10 件。"));
   assert.ok(!full.includes('type="file"') && !full.includes("[ 上傳 ]"));
   assert.ok(!deskPage(SETTING, ALICE, []).includes("<ul"));
   // The listed ones are by themselves, and not counted among the ten.
-  const home = "設計師後台" + phoneNote() + shown(block(COPY, "核准之後").slice(1));
+  const home = "設計師後台" + phoneNote() + shown(block(COPY, "設計師的作品").slice(1));
   const at = home.indexOf("帳號Email");
-  assert.equal(textOf(deskPage(SETTING, ALICE, [work(LISTED_WORK), work(), unnamed])), bar() + home.slice(0, at) + shown(block(COPY, "核准之後", 2)) + home.slice(at));
+  assert.equal(textOf(deskPage(SETTING, ALICE, [work(LISTED_WORK), work(), unnamed])), bar() + home.slice(0, at) + shown(block(COPY, "設計師的作品", 2)) + home.slice(at));
   assert.ok(deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => work(LISTED_WORK))).includes('type="file"'));
 });
 
@@ -109,7 +109,7 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
 });
 
 test("what the list and the page of a work say of its state is the copy file's", () => {
-  const states = block(COPY, "核准之後", 1);
+  const states = block(COPY, "設計師的作品", 1);
   const submitted = { series: { id: "0123456789abcdef", name: "海棠花玻璃" }, subjects: ["taiwan", "plants"], submitted: 0 } as const;
   const inReview = work({ ...submitted, state: "in_review" });
   const returned = work({ ...submitted, state: "returned", reason: "右上角的「第 N 張」後面的花太密。" });
@@ -171,15 +171,14 @@ test("the pages of works have no script or inline style, load only studio pictur
 });
 
 test("the page that takes a code after the sign-up form says the same, and carries the form for its button", () => {
-  const page = codePage(SETTING, "alice@example.com", { name: "Alice", link: "@alice" });
+  const page = codePage(SETTING, "alice@example.com", { threads: "alice" });
   assert.equal(textOf(page), bar() + shown(block(COPY, "輸入驗證碼")));
   assert.ok(page.includes('<form method="post" action="/signup" class="again">'));
   assert.ok(codePage(SETTING, "alice@example.com").includes('<form method="post" action="/login" class="again">'));
 });
 
 test("no page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing else", () => {
-  const account = { email: "alice@example.com", name: "Alice", link: "@alice", state: "pending" } as const;
-  for (const page of [signupPage(SETTING), loginPage(SETTING), codePage(SETTING, "alice@example.com", { name: "Alice", link: "@alice" }, "code"), pendingPage(SETTING, account), tooManyRequestsPage(SETTING)]) {
+  for (const page of [signupPage(SETTING), loginPage(SETTING), codePage(SETTING, "alice@example.com", { threads: "alice" }, "code"), completeThreadsPage(SETTING), tooManyRequestsPage(SETTING)]) {
     assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
     assert.deepEqual([...page.matchAll(/(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), page.includes("/privacy#designers") ? ["https://iamreal.tw/privacy#designers"] : []);
@@ -204,8 +203,8 @@ test("what a form says is wrong is the copy file's list, each line once", () => 
 
 test("the mails are the copy file's, subject and text", () => {
   const blocks = codeBlocks(copySection(COPY, "信"));
-  assert.equal(blocks.length, 16);
-  const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" }), mailOf(SETTING, { kind: "disabled" }), mailOf(SETTING, { kind: "approved" }), mailOf(SETTING, { kind: "new_signups", count: 3 }), mailOf(SETTING, { kind: "returned" }), mailOf(SETTING, { kind: "new_works", count: 3 }), mailOf(SETTING, { kind: "listed", code: LISTED_WORK.listed.code, picture: LISTED_WORK.listed.picture })];
+  assert.equal(blocks.length, 12);
+  const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" }), mailOf(SETTING, { kind: "disabled" }), mailOf(SETTING, { kind: "returned" }), mailOf(SETTING, { kind: "new_works", count: 3 }), mailOf(SETTING, { kind: "listed", code: LISTED_WORK.listed.code, picture: LISTED_WORK.listed.picture })];
   for (const [i, mail] of mails.entries()) {
     assert.deepEqual([mail.subject], blocks[2 * i]);
     assert.equal(mail.text, `${blocks[2 * i + 1]!.join("\n")}\n`);
@@ -226,45 +225,39 @@ const reviewBar = (): string => {
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
-const LISTED = { email: "alice@example.com", name: "Alice", link: "@alice", created: SIGNED_UP, designer: "ds-7k2q9fm4" };
-
-test("the review page of the sign-ups that wait is the copy file's, with one and with none", () => {
-  assert.equal(textOf(signupsPage(SETTING, { pending: [LISTED], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(block(COPY, REVIEW, 1)));
-  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|天後刪除$|^\[ /.test(l)).map((l) => (l === "1 筆註冊等待核准。" ? block(COPY, REVIEW, 2)[0]! : l));
-  assert.equal(textOf(signupsPage(SETTING, { pending: [], approved: [], disabled: 0 }, SIGNED_UP)), reviewBar() + shown(none));
-});
+const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4" };
 
 test("the review page of the designers is the copy file's, with one and with none", () => {
-  assert.equal(textOf(designersPage(SETTING, { pending: [], approved: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 3)));
-  const none = block(COPY, REVIEW, 3).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("已核准的設計師：1 位。", block(COPY, REVIEW, 4)[0]!));
-  assert.equal(textOf(designersPage(SETTING, { pending: [], approved: [], disabled: 0 })), reviewBar() + shown(none));
+  assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)));
+  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
+  assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
-const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "Alice", link: "@alice" };
+const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null };
 
 test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", () => {
-  assert.equal(textOf(reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 5)));
-  assert.equal(textOf(reviewWorksPage(SETTING, [])), reviewBar() + block(COPY, REVIEW, 5)[0]! + block(COPY, REVIEW, 6)[0]!);
-  assert.equal(textOf(reviewWorksPage(SETTING, [], [IN_REVIEW])), reviewBar() + block(COPY, REVIEW, 5)[0]! + block(COPY, REVIEW, 6)[0]! + shown(block(COPY, REVIEW, 7)));
-  assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW)), reviewBar() + shown(block(COPY, REVIEW, 8)));
-  assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 9));
-  assert.deepEqual((["code_taken", "unlisted", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 10));
+  assert.equal(textOf(reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 3)));
+  assert.equal(textOf(reviewWorksPage(SETTING, [])), reviewBar() + block(COPY, REVIEW, 3)[0]! + block(COPY, REVIEW, 4)[0]!);
+  assert.equal(textOf(reviewWorksPage(SETTING, [], [IN_REVIEW])), reviewBar() + block(COPY, REVIEW, 3)[0]! + block(COPY, REVIEW, 4)[0]! + shown(block(COPY, REVIEW, 5)));
+  assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW)), reviewBar() + shown(block(COPY, REVIEW, 6)));
+  assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 7));
+  assert.deepEqual((["code_taken", "unlisted", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 8));
   assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}設計師`));
   assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}設計師`));
 });
 
 test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
-  assert.deepEqual(Object.values(REVIEW_PROBLEMS), block(COPY, REVIEW, 13));
+  assert.deepEqual(Object.values(REVIEW_PROBLEMS), block(COPY, REVIEW, 11));
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
-    const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 12 : 11).filter((l) => l !== "");
-    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/")), reviewBar() + (problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
+    const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 10 : 9).filter((l) => l !== "");
+    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
   }
 });
 
 test("no review page has a script, an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", () => {
-  const accounts = { pending: [LISTED], approved: [LISTED], disabled: 2 };
-  for (const page of [signupsPage(SETTING, accounts, SIGNED_UP), designersPage(SETTING, accounts), reviewProblemPage(SETTING, "not_pending", "/admin/"), reviewWorksPage(SETTING, [IN_REVIEW]), reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
+  const accounts = { accounts: [LISTED], disabled: 2 };
+  for (const page of [designersPage(SETTING, accounts), reviewProblemPage(SETTING, "not_listed", "/admin/designers"), reviewWorksPage(SETTING, [IN_REVIEW]), reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
     assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/admin/admin.css">']);
     assert.deepEqual([...page.matchAll(/(?:src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
