@@ -63,6 +63,9 @@ const backEnd: AskedByStudio = {
   async hasValidThreadsProof(username) {
     return username !== "no_proof";
   },
+  async changeDesignerThreads() {
+    throw new Error("Use both Workers to change the designer’s Threads account");
+  },
   async reportReviewCounts(counts) {
     reviewCounts.push(counts);
     if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
@@ -89,7 +92,7 @@ const backEnd: AskedByStudio = {
   },
 };
 
-const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept", "works", "series", "pictures"] as const;
+const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept", "works", "series", "pictures", "unresolved_threads"] as const;
 
 const base64 = (bytes: ArrayBuffer): string => {
   let text = "";
