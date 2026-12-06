@@ -24,6 +24,7 @@ export interface OwnerReply {
 export type OwnerSetting = OwnerChoice & {
   readonly username: string;
   readonly reply: OwnerReply | null;
+  readonly noteDate?: string | null;
 };
 type OwnerRow = OwnerChoice & {
   readonly username: string;
@@ -33,6 +34,7 @@ type OwnerRow = OwnerChoice & {
   readonly replyUsername: string | null;
   readonly replyText: string | null;
   readonly replyTime: string | null;
+  readonly noteDate: string | null;
   readonly settingId: string;
 };
 type ReplyChange = { readonly action: "apply_reply"; readonly reply: OwnerReply } & (
@@ -40,7 +42,7 @@ type ReplyChange = { readonly action: "apply_reply"; readonly reply: OwnerReply 
 );
 type Change = { readonly action: "stop"; readonly declaration: Declaration & { readonly ordinal: number }; readonly evidence: Evidence }
   | { readonly action: "resume"; readonly stopId: string }
-  | { readonly action: "set"; readonly setting: OwnerSetting }
+  | { readonly action: "set"; readonly setting: OwnerSetting; readonly expected: string | null }
   | { readonly action: "clear"; readonly settingId: string }
   | ReplyChange;
 type Audit = { readonly date: string } & (
@@ -50,7 +52,7 @@ type Audit = { readonly date: string } & (
 
 const KEY = "display-stops.jsonl";
 const OWNER_COLUMNS = `username, only_scoped_id AS "only", source, set_at AS setAt, setting_id AS settingId,
-  reply_id AS replyId, reply_username AS replyUsername, reply_text AS replyText, reply_time AS replyTime`;
+  reply_id AS replyId, reply_username AS replyUsername, reply_text AS replyText, reply_time AS replyTime, note_date AS noteDate`;
 const RECENT_REPLY_MS = 24 * 60 * 60 * 1000;
 const dateOf = (at = now().getTime()) => formatDay(taiwanDay(at));
 
@@ -71,10 +73,13 @@ export class DisplayStops extends DurableObject<Env> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_settings (
       username TEXT PRIMARY KEY NOT NULL, only_scoped_id TEXT,
       source TEXT NOT NULL CHECK (source IN ('reply', 'manual')), set_at INTEGER NOT NULL,
-      reply_id TEXT, reply_username TEXT, reply_text TEXT, reply_time TEXT, setting_id TEXT NOT NULL UNIQUE,
+      reply_id TEXT, reply_username TEXT, reply_text TEXT, reply_time TEXT, setting_id TEXT NOT NULL UNIQUE, note_date TEXT,
       CHECK ((reply_id IS NOT NULL AND reply_username IS NOT NULL AND reply_text IS NOT NULL AND reply_time IS NOT NULL)
         OR (source = 'manual' AND reply_id IS NULL AND reply_username IS NULL AND reply_text IS NULL AND reply_time IS NULL))
     )`);
+    if (!ctx.storage.sql.exec<{ name: string }>("PRAGMA table_info(owner_settings)").toArray().some(({ name }) => name === "note_date")) {
+      ctx.storage.sql.exec("ALTER TABLE owner_settings ADD COLUMN note_date TEXT");
+    }
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_reply_progress (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1), through INTEGER NOT NULL
     )`);
@@ -110,10 +115,8 @@ export class DisplayStops extends DurableObject<Env> {
   ownerSettings() {
     return this.ctx.storage.sql.exec<OwnerRow>(
       `SELECT ${OWNER_COLUMNS} FROM owner_settings ORDER BY username`,
-    ).toArray().map(({ username, only, source, setAt, settingId, replyId, replyUsername, replyText, replyTime }) => ({
-      username, only: only === null ? null : shortId(only), source, date: dateOf(setAt), settingId,
-      reply: replyId === null || replyUsername === null || replyText === null || replyTime === null
-        ? null : { id: replyId, username: replyUsername, text: replyText, time: replyTime },
+    ).toArray().map(({ username, only, source, setAt, settingId, noteDate }) => ({
+      username, only: only === null ? null : shortId(only), source, date: dateOf(setAt), settingId, noteDate,
     }));
   }
 
@@ -182,12 +185,12 @@ export class DisplayStops extends DurableObject<Env> {
   #writeOwnerSetting(setting: OwnerSetting, source: OwnerRow["source"], at: number): void {
     const { username, only, reply } = setting;
     this.ctx.storage.sql.exec(`INSERT INTO owner_settings
-      (username, only_scoped_id, source, set_at, reply_id, reply_username, reply_text, reply_time, setting_id)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (username) DO UPDATE SET
+      (username, only_scoped_id, source, set_at, reply_id, reply_username, reply_text, reply_time, setting_id, note_date)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (username) DO UPDATE SET
       only_scoped_id = excluded.only_scoped_id, source = excluded.source, set_at = excluded.set_at,
       reply_id = excluded.reply_id, reply_username = excluded.reply_username, reply_text = excluded.reply_text,
-      reply_time = excluded.reply_time, setting_id = excluded.setting_id`,
-    username, only, source, at, reply?.id ?? null, reply?.username ?? null, reply?.text ?? null, reply?.time ?? null, crypto.randomUUID());
+      reply_time = excluded.reply_time, setting_id = excluded.setting_id, note_date = excluded.note_date`,
+    username, only, source, at, reply?.id ?? null, reply?.username ?? null, reply?.text ?? null, reply?.time ?? null, crypto.randomUUID(), setting.noteDate ?? null);
   }
 
   #advanceReplyProgress(at: number): void {
@@ -264,12 +267,13 @@ export class DisplayStops extends DurableObject<Env> {
       evidence.category === "police_report" ? evidence.receivingUnit : null,
       evidence.category === "police_report" ? evidence.receivedOn : null);
     } else if (change.action === "set") {
-      const { username, only, reply } = change.setting;
+      const { username, only, noteDate } = change.setting;
       const previous = this.#ownerSetting(username);
-      if (previous?.source === "manual" && previous.only === only && previous.replyId === (reply?.id ?? null) &&
-          previous.replyTime === (reply?.time ?? null) && previous.replyText === (reply?.text ?? null)) return "unchanged";
+      if ((previous?.settingId ?? null) !== change.expected) return "unchanged";
+      if (previous?.source === "manual" && previous.only === only && previous.noteDate === (noteDate ?? null) &&
+          previous.replyId === null) return "unchanged";
       if (!(await this.#append({ date, action: "set", category: "account_owner" }))) return "not_written";
-      this.#writeOwnerSetting(change.setting, "manual", reply === null ? at : Date.parse(reply.time));
+      this.#writeOwnerSetting(change.setting, "manual", at);
     } else {
       const previous = sql.exec("SELECT 1 FROM owner_settings WHERE setting_id = ?", change.settingId).toArray()[0];
       if (previous === undefined) return "unchanged";

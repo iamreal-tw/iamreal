@@ -4,11 +4,11 @@ import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { displayStopsOf, type Evidence } from "../display-stops.ts";
 import { isThreadsUsername } from "../face-list.ts";
 import { proofLogOf } from "../proof-log.ts";
-import { applyOwnerReply, ownerCard, readOwnerReply } from "../owner-replies.ts";
 import { html, thousands } from "../pages/html.ts";
 import { layout, type Frame } from "./frame.ts";
+import { type OwnerForm, type OwnerSettings, DISPLAY_STOPS_PATH, ownerForms } from "./owner-settings.ts";
 
-export const DISPLAY_STOPS_PATH = "/admin/display-stops";
+export { DISPLAY_STOPS_PATH };
 export const DISPLAY_STOPS_TITLE = "停止顯示";
 
 export async function singleChoiceStopCount(env: Env): Promise<number | null> {
@@ -48,12 +48,11 @@ const WORDS = {
 };
 
 type Stops = Awaited<ReturnType<ReturnType<typeof displayStopsOf>["list"]>>;
-type OwnerSettings = Awaited<ReturnType<ReturnType<typeof displayStopsOf>["ownerSettings"]>>;
 
-export function displayStopsPage(frame: Frame, stops: Stops, owners: OwnerSettings): string {
+export function displayStopsPage(frame: Frame, stops: Stops, owners: OwnerSettings, form: OwnerForm = {}): string {
   return layout(DISPLAY_STOPS_TITLE, frame, html`
 <h1>${DISPLAY_STOPS_TITLE}</h1>
-${ownerForms(owners)}
+${ownerForms(owners, form)}
 <h2>${WORDS.stop}</h2>
 <p>${WORDS.publicLine}</p>
 <form method="post" action="${DISPLAY_STOPS_PATH}/stop">
@@ -87,104 +86,6 @@ ${stops.length === 0 ? html`<p>${WORDS.empty}</p>` : html`<ul>${stops.map((stop)
 </form></li>`)}</ul>`}`);
 }
 
-const OWNER_WORDS = {
-  title: "帳號主人的設定",
-  current: "生效中的帳號設定",
-  empty: "目前沒有生效中的帳號設定。",
-  none: "不同意任何島民證明代表這個帳號",
-  only: "只同意指定的島民證明",
-  source: "來源",
-  reply: "回覆",
-  manual: "人工",
-  replyId: "回覆編號",
-  replyAccount: "回覆帳號",
-  replyText: "回覆內容",
-  replyTime: "回覆時間（含時區）",
-  optionalReply: "依據（可留空）",
-  verified: "我已確認提出要求的人能控制該帳號，且這是最新的要求。",
-  verifiedClear: "我已核對帳號主人最新的要求，確認他要取消設定。",
-  applyReply: "套用回覆",
-  set: "設定",
-  clear: "取消設定",
-  audit: "每次設定或取消設定都會公開日期、動作和原因的類別。",
-};
-
-function replyFields(required: boolean) {
-  const needed = required ? html` required` : html``;
-  return html`
-<label class="field"><span>${OWNER_WORDS.replyId}</span><input name="reply_id" inputmode="numeric" maxlength="32"${needed}></label>
-<label class="field"><span>${OWNER_WORDS.replyAccount}</span><input name="reply_username" maxlength="31"${needed}></label>
-<label class="field"><span>${OWNER_WORDS.replyText}</span><textarea name="reply_text" maxlength="500"${needed}></textarea></label>
-<label class="field"><span>${OWNER_WORDS.replyTime}</span><input name="reply_time" type="text" maxlength="35" placeholder="2026-11-21T08:00:00+08:00"${needed}></label>`;
-}
-
-function ownerForms(owners: OwnerSettings) {
-  return html`
-<h2>${OWNER_WORDS.title}</h2>
-<p>${OWNER_WORDS.audit}</p>
-<form method="post" action="${DISPLAY_STOPS_PATH}/set">
-<label class="field"><span>${WORDS.username}</span><input name="username" required maxlength="31"></label>
-<fieldset>
-<legend>${OWNER_WORDS.title}</legend>
-<label><input type="radio" name="choice" value="none" required> ${OWNER_WORDS.none}</label>
-<label><input type="radio" name="choice" value="only" required> ${OWNER_WORDS.only}</label>
-<label class="field"><span>${WORDS.shortId}</span><input name="only" maxlength="10"></label>
-</fieldset>
-<fieldset><legend>${OWNER_WORDS.optionalReply}</legend>${replyFields(false)}</fieldset>
-<label class="check"><input name="verified_reply" type="checkbox" value="yes" required> ${OWNER_WORDS.verified}</label>
-<button type="submit">${OWNER_WORDS.set}</button>
-</form>
-<h2>${OWNER_WORDS.applyReply}</h2>
-<form method="post" action="${DISPLAY_STOPS_PATH}/reply">
-${replyFields(true)}
-<label class="check"><input name="verified_reply" type="checkbox" value="yes" required> ${OWNER_WORDS.verified}</label>
-<button type="submit">${OWNER_WORDS.applyReply}</button>
-</form>
-<h2>${OWNER_WORDS.current}</h2>
-${owners.length === 0 ? html`<p>${OWNER_WORDS.empty}</p>` : html`<ul>${owners.map((owner) => html`<li>
-<p>@${owner.username} · ${owner.only === null ? OWNER_WORDS.none : html`${OWNER_WORDS.only} · ${owner.only}`}</p>
-<p><time>${owner.date}</time> · ${OWNER_WORDS.source}：${OWNER_WORDS[owner.source]}</p>
-${owner.reply === null ? html`` : html`
-<p>${OWNER_WORDS.replyId}：${owner.reply.id} · ${OWNER_WORDS.replyAccount}：@${owner.reply.username} · ${OWNER_WORDS.replyTime}：<time>${owner.reply.time}</time></p>
-<p>${OWNER_WORDS.replyText}：${owner.reply.text}</p>`}
-<form method="post" action="${DISPLAY_STOPS_PATH}/clear">
-<input type="hidden" name="setting_id" value="${owner.settingId}">
-<label class="check"><input name="verified_reply" type="checkbox" value="yes" required> ${OWNER_WORDS.verifiedClear}</label>
-<button type="submit">${OWNER_WORDS.clear}</button>
-</form></li>`)}</ul>`}`;
-}
-
-const replyFieldNames = ["reply_id", "reply_username", "reply_text", "reply_time"] as const;
-const replyFieldsAllowed = new Set<string>([...replyFieldNames, "verified_reply"]);
-const ownerFields = new Set<string>(["username", "choice", "only", ...replyFieldsAllowed]);
-
-async function changeOwnerSetting(env: Env, form: URLSearchParams, action: "set" | "clear" | "reply") {
-  if (form.get("verified_reply") !== "yes") return "invalid";
-  const store = displayStopsOf(env);
-  if (action === "clear") {
-    const settingId = form.get("setting_id");
-    if (settingId === null || [...form].length !== 2 || !/^[a-f0-9-]{36}$/.test(settingId)) return "invalid";
-    return store.change({ action, settingId });
-  }
-  const allowed = action === "reply" ? replyFieldsAllowed : ownerFields;
-  if ([...form.keys()].some((name) => !allowed.has(name) || form.getAll(name).length !== 1)) return "invalid";
-  const [id, author, text, time] = replyFieldNames.map((name) => form.get(name) ?? "") as [string, string, string, string];
-  if (action === "reply") return applyOwnerReply(env, author, text, id, time);
-
-  const username = (form.get("username") ?? "").trim().replace(/^@/, "").toLowerCase();
-  if (!isThreadsUsername(username)) return "invalid";
-  const reply = [id, author, text, time].every((value) => value === "") ? null : readOwnerReply(author, text, id, time);
-  if ([id, author, text, time].some((value) => value !== "") && reply?.username !== username) return "invalid";
-  const choice = form.get("choice");
-  const typed = form.get("only")?.trim() ?? "";
-  if (choice === "none" && typed === "") return store.change({ action, setting: { username, only: null, reply } });
-  const shortId = readShortIdInUrl(typed);
-  if (choice !== "only" || shortId === null) return "invalid";
-  const only = await ownerCard(env, username, shortId);
-  if (only === null) return "missing";
-  return store.change({ action, setting: { username, only, reply } });
-}
-
 const fields = new Set(["short_id", "username", "category", "authority", "reference", "receiving_unit", "received_on", "profile_has_no_link", "ordinal"]);
 
 function evidenceOf(form: URLSearchParams): Evidence | null {
@@ -207,8 +108,7 @@ function evidenceOf(form: URLSearchParams): Evidence | null {
   return null;
 }
 
-export async function changeDisplayStop(env: Env, form: URLSearchParams, action: "stop" | "resume" | "set" | "clear" | "reply") {
-  if (action === "set" || action === "clear" || action === "reply") return changeOwnerSetting(env, form, action);
+export async function changeDisplayStop(env: Env, form: URLSearchParams, action: "stop" | "resume") {
   const store = displayStopsOf(env);
   if (action === "resume") {
     const stopId = form.get("stop_id");

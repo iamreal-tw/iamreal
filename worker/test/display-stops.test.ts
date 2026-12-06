@@ -148,6 +148,74 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.equal((await resume()).status, 303);
 });
 
+test("the owner form reviews a full proof link and explains field errors on the same page", async (t) => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await worker.setVerifier("stand-in");
+  await freshProofLog(worker);
+  const root = await publishG3(worker);
+  await mustSubmit(worker, await sub(worker, cardStarting(CARD_A), root, "threads:alice"), "threads first");
+  const time = tw("2026-11-21", "00:00:00");
+  await worker.setClock(time);
+  const key = await signingKey("review-owner-setting");
+  await worker.setAccessCerts(certsOf(key));
+  const origin = `https://${ADMIN.host}`;
+  const headers = { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(time)), Origin: origin };
+  const form = (only: string) => ({ username: "@alice", choice: "only", only, note_date: "2026-11-20", phase: "review" });
+  const turn = (path: string, fields: Record<string, string>) => worker.fetch(`${origin}/admin/display-stops/${path}`, {
+    method: "POST", redirect: "manual", headers, body: new URLSearchParams(fields),
+  });
+  const confirmation = (page: string, action: "set" | "clear") => {
+    const actionTag = `<form method="post" action="/admin/display-stops/${action}">`;
+    const confirmation = page.split(actionTag).slice(1).map((chunk) => chunk.split("</form>")[0]!)
+      .find((form) => form.includes('name="phase" value="apply"'));
+    assert.ok(confirmation, "the preview supplies a confirmation form");
+    const values = [...confirmation.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)];
+    return { ...Object.fromEntries(values.map((m) => [m[1]!, m[2]!])), verified_reply: "yes" };
+  };
+  const bad = await turn("set", form("https://example.com/p/7K2Q9FM4XD"));
+  assert.equal(bad.status, 400);
+  const badPage = await bad.text();
+  assert.match(badPage, /aria-describedby="owner-only-error"/);
+  assert.match(badPage, /https:\/\/example\.com\/p\//);
+  assert.doesNotMatch(badPage, /name="reply_text"|套用回覆/);
+
+  const controls = block("account-owner-settings.md", "管理後台");
+  const reviewCopy = block("account-owner-settings.md", "管理後台", 1);
+  const link = `https://iamreal.tw/p/${CARD_A}?v=a123`;
+  const reviewed = await turn("set", form(link));
+  assert.equal(reviewed.status, 200);
+  const preview = await reviewed.text();
+  wantLines(preview, [reviewCopy[1]!, reviewCopy[3]!, reviewCopy[2]!]);
+  assert.match(preview, new RegExp(CARD_A));
+  assert.deepEqual(await (await worker.fetch("/api/v1/account-display", { method: "POST", body: '{"account":"alice"}' })).json(), { selection: null });
+  const apply = confirmation(preview, "set");
+  const applied = await turn("set", apply);
+  assert.equal(applied.status, 303);
+  assert.equal((await turn("set", apply)).status, 409, "a confirmation for older data cannot replace the new setting");
+  const status = await (await worker.fetch(`${origin}/admin/display-stops?owner_changed=1`, { headers })).text();
+  wantLines(status, [reviewCopy.at(-1)!, `${controls[6]!} 2026-11-20`]);
+  const publicPage = await (await worker.fetch("/threads/@alice")).text();
+  assert.match(publicPage, /帳號主人於 <time>2026-11-21<\/time>/);
+  assert.doesNotMatch(publicPage, /備註日期/);
+  const id = /name="setting_id" value="([^"]+)"/.exec(status)![1]!;
+  const reviewedClear = await turn("clear", { setting_id: id, phase: "review" });
+  assert.equal(reviewedClear.status, 200);
+  const clearPreview = await reviewedClear.text();
+  assert.match(clearPreview, new RegExp(CARD_A));
+  await mustSubmit(worker, await sub(worker, cardStarting(CARD_B), root, "threads:alice"), "threads first");
+  const next = await turn("set", form(CARD_B));
+  assert.equal(next.status, 200);
+  const nextPreview = await next.text();
+  wantLines(nextPreview, [`${reviewCopy[1]!} ${controls[4]!} · ${CARD_A}`, `${reviewCopy[2]!} ${controls[4]!} · ${CARD_B}`]);
+  assert.equal((await turn("set", confirmation(nextPreview, "set"))).status, 303);
+  assert.equal((await turn("clear", confirmation(clearPreview, "clear"))).status, 409, "a preview of the older setting cannot clear its replacement");
+  const current = await (await worker.fetch(`${origin}/admin/display-stops`, { headers })).text();
+  const nextId = /name="setting_id" value="([^"]+)"/.exec(current)![1]!;
+  const currentClear = await turn("clear", { setting_id: nextId, phase: "review" });
+  assert.equal((await turn("clear", confirmation(await currentClear.text(), "clear"))).status, 303);
+});
+
 test("a maintainer can set and clear display for an entire Threads account", async (t) => {
   const worker = await startWorker({ visitorCache: true });
   t.after(() => worker.close());
@@ -172,9 +240,9 @@ test("a maintainer can set and clear display for an entire Threads account", asy
     method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": jwt, Origin: origin },
     body: new URLSearchParams(fields),
   });
-  const set = (only: string, id = "1601", author = "alice") => turn("set", {
-    username: "@Alice", choice: only === "" ? "none" : "only", only, verified_reply: "yes",
-    reply_id: id, reply_username: author, reply_text: only === "" ? "不同意任何島民證明" : `只同意 ${only}`, reply_time: "2026-11-20T02:00:00Z",
+  const set = async (only: string, extra: Record<string, string> = {}) => turn("set", {
+    username: "@Alice", choice: only === "" ? "none" : "only", only, verified_reply: "yes", phase: "apply",
+    expected: /name="setting_id" value="([^"]+)"/.exec(await admin())?.[1] ?? "", ...extra,
   });
   const get = async (path: string) => (await worker.fetch(path)).text();
   const advance = (seconds: number) => worker.setClock(new Date(time.getTime() + seconds * 1000));
@@ -189,14 +257,15 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const before = await get(lookup);
   assert.ok(before.includes(`/p/${CARD_A}`));
   const adminCopy = block(words, "管理後台");
-  wantLines(await admin(), adminCopy.slice(0, adminCopy.indexOf("來源")));
-  assert.equal((await set("", "1601", "bob")).status, 400);
-  assert.equal((await set("", "not-a-media-id")).status, 400);
+  wantLines(await admin(), adminCopy.slice(0, adminCopy.indexOf("目前沒有生效中的帳號設定。") + 1));
+  assert.doesNotMatch(await admin(), /套用回覆|name="reply_text"/);
+  assert.equal((await set("", { reply_username: "bob" })).status, 400);
+  assert.equal((await set("", { note_date: "2026-02-31" })).status, 400);
   assert.equal((await worker.fetch("/__test/display-stops/fail-writes", { method: "PUT", body: "before" })).status, 204);
   assert.equal((await set("")).status, 503);
   assert.equal((await worker.fetch("/__test/display-stops/fail-writes", { method: "PUT", body: "none" })).status, 204);
   assert.equal((await set("")).status, 303);
-  wantLines(await admin(), adminCopy.slice(adminCopy.indexOf("來源")));
+  wantLines(await admin(), [`${adminCopy.at(-4)!}：${adminCopy.at(-3)!}`, adminCopy.at(-1)!]);
   assert.deepEqual(await inputs(), original);
   assert.equal(await get(lookup), before, "a cached visitor page expires at the existing TTL");
   await advance(60);
@@ -204,7 +273,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "none" });
   const hidden = await get(lookup);
   assert.doesNotMatch(hidden, /1601|\/post\//);
-  wantLines(hidden, [lookupCopy[0]!, lookupCopy[2]!, ...entry]);
+  wantLines(hidden, [lookupCopy[0]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!, ...entry]);
   assert.ok(!hidden.includes(`/p/${CARD_A}`));
   assert.ok(!hidden.includes(`/p/${CARD_B}`));
   const card = await get(`/p/${CARD_A}`);
@@ -212,7 +281,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const hiddenCardCopy = block(words, "島民證明頁").map((line) => line.replace("{N}", "1"));
   wantLines(card, [...hiddenCardCopy, ...entry]);
   assert.ok(card.includes(`<h1 class="title">${hiddenCardCopy[1]!}</h1>`));
-  wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[1]!]);
+  wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[2]!]);
   assert.equal((await worker.fetch(`/p/${CARD_A}/card.png`, { redirect: "manual" })).status, 404);
   assert.equal((await worker.fetch(`/hang/${CARD_A}`, { redirect: "manual" })).headers.get("Location"), "/hang");
   const app = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: CARD_A }) });
@@ -225,7 +294,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const switched = await get(`/p/${thirdShortId}`);
   assert.match(switched, /@bob/);
   assert.doesNotMatch(switched, /@alice/);
-  wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(switched)![0], [hiddenCardCopy[1]!]);
+  wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(switched)![0], [hiddenCardCopy[2]!]);
   const beforeMoreSettings = await inputs();
 
   const firstSetting = /name="setting_id" value="([^"]+)"/.exec(await admin())![1]!;
@@ -235,31 +304,31 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const stopped = await get(`/p/${CARD_A}`);
   wantLines(stopped, [block("display-stops.md", "島民證明頁")[0]!]);
   assert.ok(!stopped.includes(block(words, "島民證明頁")[1]!));
-  assert.equal((await set(CARD_A, "1602")).status, 303);
-  assert.equal((await turn("clear", { setting_id: firstSetting, verified_reply: "yes" })).status, 409);
+  assert.equal((await set(CARD_A)).status, 303);
+  assert.equal((await turn("clear", { setting_id: firstSetting, phase: "apply", verified_reply: "yes" })).status, 409);
   await advance(180);
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "only", visible_card: a });
   const chosen = await get(lookup);
   assert.ok(chosen.includes(`/p/${CARD_A}`));
   assert.ok(!chosen.includes(`/p/${CARD_B}`));
-  wantLines(chosen, [lookupCopy[1]!]);
+  wantLines(chosen, [lookupCopy[1]!.replace("2026-11-20", "2026-11-21")]);
   assert.match(await get(`/p/${CARD_A}`), /@alice/);
   assert.ok(!(await get(`/p/${CARD_A}`)).includes(block(words, "島民證明頁")[1]!));
   const clear = async () => {
     const settingId = /name="setting_id" value="([^"]+)"/.exec(await admin())![1]!;
-    assert.equal((await turn("clear", { setting_id: settingId, verified_reply: "yes" })).status, 303);
+    assert.equal((await turn("clear", { setting_id: settingId, phase: "apply", verified_reply: "yes" })).status, 303);
   };
   await clear();
   await advance(240);
   assert.ok((await get(lookup)).includes(`/p/${CARD_B}`));
   assert.equal((await turn("stop", { ...stop, short_id: CARD_B, category: "official_document", authority: "測試機關", reference: "測字第001號" })).status, 303);
-  assert.equal((await set(CARD_B, "1603")).status, 303);
+  assert.equal((await set(CARD_B)).status, 303);
   await advance(300);
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "only", visible_card: null });
   const blockedByDocument = await get(lookup);
   assert.ok(!blockedByDocument.includes(`/p/${CARD_B}`), "the owner's selection cannot override an official document");
   assert.ok(!blockedByDocument.includes(CARD_B), "the lookup must not print the suppressed card's short ID");
-  wantLines(blockedByDocument, [lookupCopy[1]!, lookupCopy[2]!]);
+  wantLines(blockedByDocument, [lookupCopy[1]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!]);
   await clear();
   await advance(360);
   assert.ok(!(await get(lookup)).includes("帳號主人於"));
@@ -288,9 +357,10 @@ test("an owner can move the selection to a replacement card, and withdrawal does
   const headers = { "Cf-Access-Jwt-Assertion": jwt, Origin: origin };
   const get = async (path: string, auth = false) => (await worker.fetch(auth ? `${origin}${path}` : path, auth ? { headers } : {})).text();
   const set = async (only: string) => {
+    const expected = /name="setting_id" value="([^"]+)"/.exec(await get("/admin/display-stops", true))?.[1] ?? "";
     const response = await worker.fetch(`${origin}/admin/display-stops/set`, {
       method: "POST", redirect: "manual", headers,
-      body: new URLSearchParams({ username: "alice", choice: "only", only, verified_reply: "yes" }),
+      body: new URLSearchParams({ username: "alice", choice: "only", only, phase: "apply", expected, verified_reply: "yes" }),
     });
     assert.equal(response.status, 303);
   };
@@ -349,8 +419,8 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   assert.equal((await reply("1701", `　\n${deny} \n　`, first)).status, 303);
   const admin = async () => (await worker.fetch(`${origin}/admin/display-stops`, { headers })).text();
   const lookup = async () => (await worker.fetch("/threads/@alice")).text();
-  assert.match(await admin(), /1701/);
-  assert.ok((await admin()).includes(new Date(first).toISOString()));
+  assert.match(await admin(), /來源：回覆/);
+  assert.doesNotMatch(await admin(), /1701|2026-11-21T00:00:00Z/);
   const publicText = await lookup();
   assert.doesNotMatch(publicText, /1701|\/post\/|2026-11-21T00:00:00Z/);
   assert.ok(!publicText.includes(`/p/${CARD_A}`));

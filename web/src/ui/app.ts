@@ -928,19 +928,13 @@ export function startApp(o: AppOptions): void {
 
   // Step 5: confirm, then in progress ---------------------------------------------------
 
-  function ownerDisplayNotice(text: string): HTMLElement[] {
-    return [
-      el("p", { class: "stop" }, text),
-      el("p", { class: "small" }, COPY.display_stop.replacement_card),
-    ];
-  }
-
   function confirmScreen(f: CardProofFlow, cq: Consequence, back: () => void, why: Message | null = null): void {
     const c = COPY.confirm;
     const status = f.cardStatus;
     const single = status === null ? null : onePlatform(status);
     const view = confirmView(cq, single, status?.shortId ?? "");
     const message = messageArea();
+    const intro = el("p", { class: "lead", attrs: { "data-intro": "" } }, view.intro);
     const display = el("div", { attrs: { "aria-live": "polite", "data-before-display-stop": "" } });
     display.hidden = true;
     const account = cq.accounts.find((a) => a.platform === "threads");
@@ -958,21 +952,23 @@ export function startApp(o: AppOptions): void {
     go.dataset.confirmSign = "";
     if (account !== undefined && status !== null) {
       go.disabled = true;
-      void accountDisplay(account.username).then((setting) => {
-        if (!display.isConnected) return;
-        if (setting.selection === "none") {
-          display.hidden = false;
-          replace(display, ...ownerDisplayNotice(COPY.display_stop.before_hidden));
-        } else if (setting.selection === "only" && setting.visibleCard !== status.scopedId) {
-          display.hidden = false;
-          const text = setting.visibleCard === null ? COPY.display_stop.before_selection_unknown : COPY.display_stop.before_hidden;
-          replace(display, ...ownerDisplayNotice(text));
-        }
-      }, () => {
+      const words = COPY.display_stop;
+      const showNotice = (text: string, replacement: boolean): void => {
         if (!display.isConnected) return;
         display.hidden = false;
-        replace(display, el("p", { class: "stop" }, COPY.display_stop.before_unavailable));
-      }).finally(() => { go.disabled = false; });
+        replace(intro, words.record_intro);
+        replace(display,
+          el("p", { class: "stop" }, words.record_public, text),
+          replacement ? el("p", { class: "small" }, words.before_replacement_card) : null,
+        );
+      };
+      void accountDisplay(account.username).then((setting) => {
+        if (setting.selection === "none" || (setting.selection === "only" && setting.visibleCard !== null && setting.visibleCard !== status.scopedId)) {
+          showNotice(words.before_hidden, true);
+        } else if (setting.selection === "only" && setting.visibleCard === null) {
+          showNotice(words.before_selection_unknown, true);
+        }
+      }, () => showNotice(words.before_unavailable, false)).finally(() => { go.disabled = false; });
     }
     // The whole list to be signed, and each row's consequence, withdrawals included; the platform's ID under its name
     // (README.md, the platform table comes from the server).
@@ -989,7 +985,8 @@ export function startApp(o: AppOptions): void {
         "section",
         { class: "step", attrs: { "data-step": "confirm" } },
         el("h1", {}, view.title),
-        el("p", { class: "lead", attrs: { "data-intro": "" } }, view.intro),
+        display,
+        intro,
         // One platform: what is made public, and nothing else, in one frame, as in the apps. The sentence is broken after its comma.
         view.framed
           ? el(
@@ -1023,7 +1020,6 @@ export function startApp(o: AppOptions): void {
             return p.text;
           }),
         ),
-        display,
         message.node,
         actions(secondary(COPY.common.back, back), go),
         cancel(),
@@ -1530,7 +1526,26 @@ export function startApp(o: AppOptions): void {
       display.hidden = st.displayStop === null;
       if (st.displayStop === "account_owner") {
         display.hidden = false;
-        replace(display, ...ownerDisplayNotice(COPY.display_stop.owner_hidden));
+        const words = COPY.display_stop;
+        const feedback = el("p", { class: "small", attrs: { "aria-live": "polite" } });
+        const copy = secondary(COPY.hang.copy, async () => {
+          pageCounts().action("done_copy_link");
+          try {
+            await navigator.clipboard.writeText(view.url);
+            replace(copy, COPY.done.copied);
+            replace(feedback);
+          } catch {
+            replace(feedback, words.copy_failed);
+          }
+        });
+        copy.dataset.ownerProofCopy = "";
+        replace(display,
+          el("p", { class: "stop" }, words.owner_hidden),
+          el("p", { class: "small" }, words.replacement_card),
+          el("p", { class: "linkbox" }, newTab(view.url, { class: "id", "data-owner-proof-link": "" }, view.url)),
+          copy,
+          feedback,
+        );
       } else if (st.displayStop === "other") {
         display.hidden = false;
         replace(display,
