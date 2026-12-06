@@ -72,6 +72,16 @@ class PinFieldTest {
         assertEquals("the line break at the end of a paste is no part of it", "123456", after("", "123456\n"))
     }
 
+    @Test
+    fun `a deletion delivered after an insertion restores the PIN before redraw`() {
+        // Both edits are delivered to PinField. This does not exercise Compose's decision to call it.
+        type("123")
+        edit("___4")
+        assertEquals("1234", held())
+        edit("___")
+        assertEquals("123", held())
+    }
+
     /** A password manager, or a screen reader, sets the whole text at once: the PIN is that one, and nothing of what was there. */
     @Test
     fun `text set in the place of what was typed is the PIN`() {
@@ -94,6 +104,15 @@ class PinFieldTest {
         assertEquals(false, sent())
         after("", "\u2022123456")
         assertEquals(false, sent())
+    }
+
+    @Test
+    fun `a space after dots set again is retained in a PIN the card accepts as input`() {
+        assertEquals("123 456", after("123", "\u2022\u2022\u2022 456"))
+        assertNotNull(SecureChannel.pinBlock(bytes()))
+
+        assertEquals("123 456", after("123", "123 456"))
+        assertNotNull(SecureChannel.pinBlock(bytes()))
     }
 
     /** What is between the characters left at both ends is what came, also when it is a character that was there already. */
