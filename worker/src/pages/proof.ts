@@ -3,7 +3,7 @@
 // parts.html). This file only turns data into HTML; the Worker
 // (src/visitor.ts) reads the address and the proof log.
 import { formatDay } from "iamreal-protocol/date.ts";
-import { isThreadsUsername } from "../face-list.ts";
+import { isThreadsUsername, threadsProfileUrl } from "../face-list.ts";
 export { isThreadsUsername };
 import { SHORT_ID_LENGTH } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfShortId, PageCard } from "../page-data.ts";
@@ -51,7 +51,7 @@ export function embed(account: string): Html {
  * already checked; it is escaped all the same.
  */
 export function profileLine(account: string): Html {
-  return html`<p class="small to-profile">看不到個人檔案？<a href="https://www.threads.com/@${account}">到 Threads 上看</a></p>`;
+  return html`<p class="small to-profile">看不到個人檔案？<a href="${threadsProfileUrl(account)}">到 Threads 上看</a></p>`;
 }
 
 /** How long ago a date was, as the pages write it: 今天 or N 天前, in whole days. A date after today (the clock stepped back) is written as today. */

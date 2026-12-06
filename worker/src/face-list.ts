@@ -13,7 +13,7 @@ import type { PngRefusal } from "./png-read.ts";
 const threadsFormat = platformsOf("production").find((row) => row.platform === "threads")!.format;
 
 export const isThreadsUsername = (value: unknown): value is string => typeof value === "string" && threadsFormat.accepts(value);
-export const threadsProfileUrl = (username: string): string => `https://www.threads.com/@${username}`;
+export const threadsProfileUrl = (account: string): string => `https://www.threads.com/@${account}`;
 
 /** The size of a face's picture, in pixels: the card at 600 dots an inch (#724). */
 export const FACE_WIDTH = 2022;
