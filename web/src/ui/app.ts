@@ -39,7 +39,7 @@
 // step 1, why); the link written after a stop that the cardholder
 // cannot get past on this page (links.prepare, after
 // stops.component_unreachable, to the site's page /prepare); step 5's line
-// above its buttons (app_sign.agree_publish), to the site's privacy statement
+// above its buttons (app_sign.agree_publish), to the site's terms and privacy statement
 // (card-proof.md, step 5, why); and, under a stop that is an error,
 // stops.report to the site's feedback page, with the stop's request ID after the # if it has one (reportHref), which the page
 // puts in the text and no request carries. The new tab gets the account
@@ -130,7 +130,7 @@ const HELP_HREF: Record<HelpTopic, string> = { prepare: "/prepare" };
  * map finds what is near; this page asks for no location.
  */
 const FIND_OFFICE_HREF = "https://www.google.com/maps/search/?api=1&query=%E6%88%B6%E6%94%BF%E4%BA%8B%E5%8B%99%E6%89%80";
-/** app_sign.agree_publish, app_sign.agree_withdraw: the site's privacy statement, a page of the site made by the Worker (card-proof.md, step 5). */
+/** app_sign.agree_publish, app_sign.agree_withdraw: links to the site's terms and privacy statement (card-proof.md, step 5). */
 const TERMS_HREF = "/terms";
 const PRIVACY_HREF = "/privacy";
 /** before.how_to_get_moica: MOICA's page on applying (who can apply, where, what to bring: card-proof.md, step 1). */
