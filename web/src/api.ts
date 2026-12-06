@@ -601,12 +601,6 @@ export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: 
   };
 }
 
-/** This public URL is the only data in the response and the request carries no card or account. */
-export async function requestOwnerSettingsPost(fetchFn: Fetch): Promise<string | null> {
-  const { url } = await request(fetchFn, "/api/v1/account-owner-post", { method: "GET" }, 200, 3_000);
-  return typeof url === "string" && /^https:\/\/(?:www\.)?threads\.com\/@iamreal\.tw\/post\/[A-Za-z0-9_-]+\/?$/.exec(url)?.[0] === url ? url : null;
-}
-
 export type AccountDisplay = { selection: null | "none" } | { selection: "only"; visibleCard: string | null };
 
 /** The account is the entire request. The device compares a publicly visible card locally. */

@@ -262,8 +262,6 @@ await tryStep("a stopped Threads declaration shows how to set a replacement card
   const admin = (action: string, fields: Record<string, string>) => worker.fetch(`${origin}/admin/display-stops/${action}`, {
     method: "POST", redirect: "manual", headers, body: new URLSearchParams(fields),
   });
-  const post = "https://www.threads.com/@iamreal.tw/post/example-123";
-  await worker.setSettings({ OWNER_SETTINGS_POST_URL: post });
   const set = await admin("set", { username: "alice", choice: "none", verified_reply: "yes" });
   if (set.status !== 303) throw new Error(`set display stop: ${set.status}`);
   try {
@@ -290,10 +288,9 @@ await tryStep("a stopped Threads declaration shows how to set a replacement card
       await undo();
     }
     check(JSON.stringify(bodies) === JSON.stringify([{ account: "alice" }]), "the display lookup sends only the account");
-    const replacement = fill(C.display_stop.replacement_card, { post: C.display_stop.owner_post });
-    await page.waitFor(`document.querySelector('[data-before-display-stop] a')?.href === ${JSON.stringify(post)} || null`, "the official settings post before signing");
+    const replacement = C.display_stop.replacement_card;
     check((await page.text("[data-before-display-stop]")).includes(C.display_stop.before_hidden), "confirmation shows the restriction");
-    check((await page.text("[data-before-display-stop] p.small")) === replacement, "confirmation asks the owner to reply with the proof link");
+    check((await page.text("[data-before-display-stop] p.small")) === replacement, "confirmation asks the owner to send a direct message");
     const stopCardPage = await intercept("*/api/v1/card-page", (p) =>
       page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" }));
     try {
@@ -306,13 +303,11 @@ await tryStep("a stopped Threads declaration shows how to set a replacement card
     }
     await page.click("[data-display-stop] button");
     await page.waitFor(`document.querySelector('[data-display-stop]')?.textContent?.includes(${JSON.stringify(C.display_stop.owner_hidden)}) || null`, "the retried display lookup");
-    await page.waitFor(`document.querySelector('[data-display-stop] a')?.href === ${JSON.stringify(post)} || null`, "the official settings post after signing");
     check((await page.text("[data-display-stop]")).includes(C.display_stop.owner_hidden), "your island proof shows the restriction");
-    check((await page.text("[data-display-stop] p.small")) === replacement, "your island proof asks the owner to reply with the proof link");
+    check((await page.text("[data-display-stop] p.small")) === replacement, "your island proof asks the owner to send a direct message");
     check(await page.eval<boolean>(`!document.querySelector('[data-share]')`), "a stopped account does not offer to share to Threads");
     check(await page.eval<boolean>(`[...document.querySelectorAll('main button, .step button')].some((b) => b.textContent === ${JSON.stringify(C.common.done)})`), "there is no further step to put the stopped proof on Threads");
   } finally {
-    await worker.setSettings({});
     const res = await worker.fetch(`${origin}/admin/display-stops`, { headers });
     const id = /name="setting_id" value="([^"]+)"/.exec(await res.text())?.[1];
     if (id === undefined || (await admin("clear", { setting_id: id, verified_reply: "yes" })).status !== 303) throw new Error("could not clear the test setting");

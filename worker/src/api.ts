@@ -46,7 +46,7 @@ import { OFFICIAL } from "./generated-id.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
 import { cardImageOf } from "./pages/proof.ts";
-import { type PauseReason, ownerSettingsPostOf, proofLogSettingsOf } from "./settings.ts";
+import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import type { ProofVerifier } from "./verify.ts";
@@ -766,7 +766,6 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/faces", { method: "GET", rate: "public_reads", handle: getFaces }],
   ["/api/v1/face-preview", { method: "POST", rate: "face_previews", handle: postFacePreview }],
   ["/api/v1/card-page", { method: "POST", rate: "card_pages", handle: postCardPage }],
-  ["/api/v1/account-owner-post", { method: "GET", rate: "public_reads", handle: async (_request, env) => ok({ url: ownerSettingsPostOf(env) }) }],
   ["/api/v1/account-display", { method: "POST", rate: "public_reads", handle: postAccountDisplay }],
   ["/api/v1/card-image", { method: "POST", rate: "face_previews", handle: postCardImage }],
 ]);

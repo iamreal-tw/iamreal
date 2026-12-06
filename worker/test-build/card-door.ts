@@ -62,7 +62,6 @@ export interface TestSettings {
   readonly CARD_PROOF_STARTS_PER_MINUTE?: string;
   /** How many feedback the site keeps in a day (src/feedback.ts). wrangler.jsonc sets "200". */
   readonly FEEDBACK_PER_DAY?: string;
-  readonly OWNER_SETTINGS_POST_URL?: string;
   /** The app domain and the apps it opens (src/app-domain.ts), in place of wrangler.jsonc's; null for none. */
   readonly APP_DOMAIN?: unknown;
   /** The admin's domain, team domain and AUD (src/admin/setting.ts), in place of wrangler.jsonc's; null for none. */

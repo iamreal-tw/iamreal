@@ -7,35 +7,6 @@ import { startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting } from "./pages.ts";
 import { freshProofLog, mustSubmit, publishG3, sub, tw } from "./records.ts";
 
-test("the account owner entry links to the configured official post or offers the feedback form", async (t) => {
-  const worker = await startWorker();
-  t.after(() => worker.close());
-  await worker.setVerifier("stand-in");
-  const name = await freshProofLog(worker);
-  const root = await publishG3(worker);
-  await mustSubmit(worker, await sub(worker, cardStarting(CARD_A), root, "threads:alice"), "threads first");
-  const post = "https://www.threads.com/@iamreal.tw/post/example-123";
-  const get = async (path: string) => (await worker.fetch(path)).text();
-  const getPost = async () => (await worker.fetch("/api/v1/account-owner-post")).json();
-  const paths = [`/p/${CARD_A}`, "/threads/@alice"];
-  const copy = copyLines(block("account-owner-settings.md", "島民證明頁與查詢頁的入口"));
-  for (const configured of [undefined, "https://www.threads.com/@alice/post/example-123", post]) {
-    await worker.setSettings({ PROOF_LOG_OBJECT_NAME: name, OWNER_SETTINGS_POST_URL: configured });
-    assert.deepEqual(await getPost(), { url: configured === post ? post : null });
-    for (const path of paths) {
-      const body = await get(path);
-      assert.match(body, /href="\/feedback">意見回饋表單/);
-      if (configured === post) {
-        assert.ok(body.includes(`href="${post}" rel="noreferrer">這則貼文</a>`));
-        wantLines(body, [copy[0]!]);
-      } else {
-        assert.ok(!body.includes("這則貼文"));
-        wantLines(body, [copy[1]!]);
-      }
-    }
-  }
-});
-
 test("a maintainer can stop and restore one card's declaration independently of the proof log", async (t) => {
   const worker = await startWorker({ visitorCache: true });
   t.after(() => worker.close());
@@ -214,7 +185,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: null });
   const words = "account-owner-settings.md";
   const lookupCopy = block(words, "查詢頁");
-  const entry = copyLines(block(words, "島民證明頁與查詢頁的入口")).slice(1);
+  const entry = copyLines(block(words, "島民證明頁與查詢頁的入口"));
   const before = await get(lookup);
   assert.ok(before.includes(`/p/${CARD_A}`));
   const adminCopy = block(words, "管理後台");
@@ -365,7 +336,7 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
     method: "POST", redirect: "manual", headers,
     body: new URLSearchParams({ reply_id: id, reply_username: "alice", reply_text: text, reply_time: time, verified_reply: "yes" }),
   });
-  const [, deny, choose, cancel] = block("account-owner-settings.md", "Threads 的設定用貼文").filter(Boolean) as [string, string, string, string];
+  const [, deny, choose, cancel] = block("account-owner-settings.md", "Threads 置頂貼文").filter(Boolean) as [string, string, string, string];
   const first = "2026-11-21T00:00:00Z";
   const second = "2026-11-21T01:00:00Z";
   const third = "2026-11-21T02:00:00Z";

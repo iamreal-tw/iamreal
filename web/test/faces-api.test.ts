@@ -3,7 +3,7 @@
 // and that the short ID is in a request's body, never in its address.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { type Fetch, ServerError, chooseFace, requestAccountDisplay, requestOwnerSettingsPost, requestCardPage, requestFacePreview, requestFaces } from "../src/api.ts";
+import { type Fetch, ServerError, chooseFace, requestAccountDisplay, requestCardPage, requestFacePreview, requestFaces } from "../src/api.ts";
 
 const SHORT = "7K2Q9FM4XD";
 
@@ -151,14 +151,4 @@ test("account display reads public settings with the account alone", async () =>
   assert.deepEqual(await requestAccountDisplay(s.fetch, "alice"), { selection: "only", visibleCard: null });
   assert.deepEqual(s.asked, [{ path: "/api/v1/account-display", method: "POST", body: JSON.stringify({ account: "alice" }) }]);
   await assert.rejects(requestAccountDisplay(server(() => json(200, { selection: "only", visible_card: "invalid" })).fetch, "alice"));
-});
-
-test("the public settings post lookup sends no account or proof and only accepts the official post URL", async () => {
-  const post = "https://www.threads.com/@iamreal.tw/post/example-123";
-  const s = server(() => json(200, { url: post }));
-  assert.equal(await requestOwnerSettingsPost(s.fetch), post);
-  assert.deepEqual(s.asked, [{ path: "/api/v1/account-owner-post", method: "GET", body: undefined }]);
-  for (const url of [null, "https://www.threads.com/@alice/post/example-123", "https://www.threads.com/@iamreal.tw", post + "\n"]) {
-    assert.equal(await requestOwnerSettingsPost(server(() => json(200, { url })).fetch), null);
-  }
 });

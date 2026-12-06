@@ -5,7 +5,7 @@
 // domain), the clock, the one storage key.
 // The screen (src/ui/) calls startEngine() once when the page opens, then
 // createCardProof() with that engine for each card proof (ADR-0013).
-import { type CardPage, type Config, type FaceList, type PauseReason, ServerError, chooseFace, dataOriginFetch, requestAccountDisplay, requestCardPage, requestConfig, requestFacePreview, requestOwnerSettingsPost, requestFaces, sameOriginFetch } from "./api.ts";
+import { type CardPage, type Config, type FaceList, type PauseReason, ServerError, chooseFace, dataOriginFetch, requestAccountDisplay, requestCardPage, requestConfig, requestFacePreview, requestFaces, sameOriginFetch } from "./api.ts";
 import { BASE } from "./base.ts";
 import type { Card } from "./card/card.ts";
 import { startTreeBuilder, treeWorkerCount } from "./crl/parallel.ts";
@@ -139,8 +139,6 @@ export const cardFaces = {
   preview: (shortId: string, face: string): Promise<Blob> => requestFacePreview(sameOriginFetch, shortId, face),
   choose: (d: Done, permit: string, face: string): Promise<string> => chooseFace(sameOriginFetch, { scopeString: d.record.scope_string, scopedId: d.scopedId, permit, face }),
 };
-
-export const ownerSettingsPost = () => requestOwnerSettingsPost(sameOriginFetch);
 
 export const accountDisplay = (account: string) => requestAccountDisplay(sameOriginFetch, account);
 
