@@ -352,3 +352,22 @@ jobs:
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build
+
+  android-cold-resolution-probe:
+    if: github.event_name == 'pull_request' && github.head_ref == 'ci/android-builds-without-cache'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve Android plugins from an empty Gradle home
+        working-directory: android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gradle-cold"
+          test ! -e "$GRADLE_USER_HOME"
+          for attempt in 1 2; do
+            ./gradlew --no-daemon --console=plain --info help && exit 0
+          done
+          exit 1
