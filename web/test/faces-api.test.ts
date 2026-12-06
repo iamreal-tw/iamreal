@@ -3,7 +3,7 @@
 // and that the short ID is in a request's body, never in its address.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { type Fetch, ServerError, chooseFace, requestCardPage, requestFacePreview, requestFaces } from "../src/api.ts";
+import { type Fetch, ServerError, chooseFace, requestAccountDisplay, requestCardPage, requestFacePreview, requestFaces } from "../src/api.ts";
 
 const SHORT = "7K2Q9FM4XD";
 
@@ -99,6 +99,12 @@ describe("the short ID goes in the body, never in the address (#736, 定了的, 
     assert.deepEqual(s.asked, [{ path: "/api/v1/card-page", method: "POST", body: JSON.stringify({ short_id: SHORT }) }]);
   });
 
+  test("card-page: the matching card supplies its own display stop", async () => {
+    const s = cards({ ...card(7, null, "aa"), display_stop: "other" }, { ...card(128, null, "bb"), display_stop: "account_owner" });
+    assert.equal((await requestCardPage(s.fetch, SHORT, 128)).displayStop, "account_owner");
+    assert.equal((await requestCardPage(s.fetch, SHORT, 7)).displayStop, "other");
+  });
+
   test("card-page: the face the server draws itself is null", async () => {
     assert.equal((await requestCardPage(cards(card(128, null, "0123456789ab")).fetch, SHORT, 128)).face, null);
   });
@@ -137,4 +143,12 @@ describe("the short ID goes in the body, never in the address (#736, 定了的, 
       await assert.rejects(chooseFace(server(() => json(400, { error: code })).fetch, { scopeString: "s", scopedId: "i", permit: "p", face: "f" }), (e) => e instanceof ServerError && e.code === code);
     }
   });
+});
+
+
+test("account display reads public settings with the account alone", async () => {
+  const s = server(() => json(200, { selection: "only", visible_card: null }));
+  assert.deepEqual(await requestAccountDisplay(s.fetch, "alice"), { selection: "only", visibleCard: null });
+  assert.deepEqual(s.asked, [{ path: "/api/v1/account-display", method: "POST", body: JSON.stringify({ account: "alice" }) }]);
+  await assert.rejects(requestAccountDisplay(server(() => json(200, { selection: "only", visible_card: "invalid" })).fetch, "alice"));
 });

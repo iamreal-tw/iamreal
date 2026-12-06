@@ -102,6 +102,7 @@ export interface ConfirmSeen {
 
 export async function waitConfirm(): Promise<ConfirmSeen> {
   await waitStep("confirm", "step 5");
+  await page.waitFor(`!!document.querySelector('[data-confirm-sign]:enabled') || null`, "step 5 can be confirmed");
   return {
     intro: await page.text("[data-intro]"),
     rows: await page.eval<ConfirmRowSeen[]>(`[...document.querySelectorAll('dt[data-confirm-row]')].map((dt) => {

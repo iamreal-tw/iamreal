@@ -25,6 +25,7 @@ import type { Account } from "iamreal-protocol/declaration-code.ts";
 import { type Day, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
 import { type CardState, type Kind, MAX_SWITCHES, type SlotState, possibleLastCardProof, possibleSlot } from "iamreal-protocol/record-rules.ts";
+import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { isAnyUsername, isPlatformId, parseUsernameFormat } from "iamreal-protocol/username-format.ts";
 
 /** The time limit of a request with a small JSON answer (see above). */
@@ -152,8 +153,8 @@ function unreadable(body: Record<string, unknown>, status: number): ServerError 
   return new ServerError("malformed_response", status, ids.get(body) ?? null);
 }
 
-async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "POST"; body?: string; keepalive?: boolean }, okStatus: number): Promise<Record<string, unknown>> {
-  const { res, body } = await withTimeout(API_TIMEOUT_MS, async (signal) => {
+async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "POST"; body?: string; keepalive?: boolean }, okStatus: number, timeout = API_TIMEOUT_MS): Promise<Record<string, unknown>> {
+  const { res, body } = await withTimeout(timeout, async (signal) => {
     let res: Response;
     try {
       res = await fetchFn(path, { ...init, signal });
@@ -578,6 +579,7 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
 export interface CardPage {
   face: CardFace | null;
   cardImageVersion: string | null;
+  displayStop?: "account_owner" | "other";
 }
 
 /**
@@ -592,7 +594,24 @@ export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: 
   const cards = (Array.isArray(b.cards) ? b.cards : []).filter(isObject).filter((c) => ordinal === null || c.ordinal === ordinal);
   const card = cards.length === 1 ? cards[0] : undefined;
   if (card === undefined) throw unreadable(b, 200);
-  return { face: readCardFace(card.face), cardImageVersion: imageVersionOf(card.card_image_version) };
+  const displayStop = card.display_stop;
+  return {
+    face: readCardFace(card.face), cardImageVersion: imageVersionOf(card.card_image_version),
+    ...(displayStop === "account_owner" || displayStop === "other" ? { displayStop } : {}),
+  };
+}
+
+export type AccountDisplay = { selection: null | "none" } | { selection: "only"; visibleCard: string | null };
+
+/** The account is the entire request. The device compares a publicly visible card locally. */
+export async function requestAccountDisplay(fetchFn: Fetch, account: string): Promise<AccountDisplay> {
+  const b = await request(fetchFn, "/api/v1/account-display", { method: "POST", body: JSON.stringify({ account }) }, 200, 3_000);
+  if (b.selection === null || b.selection === "none") return { selection: b.selection };
+  if (b.selection === "only" && (b.visible_card === null ||
+      (typeof b.visible_card === "string" && parseScopedId(b.visible_card) !== null))) {
+    return { selection: "only", visibleCard: b.visible_card };
+  }
+  throw unreadable(b, 200);
 }
 
 /**

@@ -225,6 +225,7 @@ export async function doneSeen(o: DoneOptions = {}): Promise<DoneSeen> {
     chooseBase = chosenInAll();
     const previewsBefore = tally.previewsAtSubmission;
     await facesLoaded(page, "your island proof: the faces and the card");
+    await page.waitFor(`!!document.querySelector('[data-display-ready]') || null`, "your island proof: the available sharing links");
     if (o.faces) await o.faces();
     yourCard = { ...(await yourCardNow()), chooseRequests: await chooseRequests() };
     record = await recordNow();

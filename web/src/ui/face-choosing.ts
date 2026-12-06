@@ -76,10 +76,11 @@ export class FaceChoosing {
   }
 
   /** The card's face now, asked of the server once, as the screen comes up. */
-  async load(): Promise<void> {
+  async load(): Promise<CardPage | null> {
     const page = await this.o.cardPage().catch(() => null);
     // A face chosen meanwhile is newer than this answer.
     if (this.current === undefined) this.current = page?.face ?? null;
+    return page;
   }
 
   /** The code of the face to show: the one pressed, or the card's; null for the one the server draws itself. */
