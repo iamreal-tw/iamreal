@@ -292,13 +292,44 @@ export const BROWSER_PATHS: readonly string[] = [
  * The paths whose change runs the iOS check (checks-ios.yml), exactly: the
  * app, the core it links, what the app carries (the circuits, the
  * verification keys) and what its tests read (the vectors, the copy, the
- * hashes of the page's CRS), cache.yml, which is hashed into the keys of
- * the caches the job restores, and the workflow itself. Issue #155: macOS
- * minutes count for more, so the check runs only for these.
+ * hashes of the page's CRS), the local Worker, the fake card and the Go
+ * proof log verifier, cache.yml and the workflow itself. Package manifests
+ * are included because pnpm checks them against the lockfile.
  * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
  * ios/check-app.sh name is under one of them.
  */
-export const IOS_PATHS: readonly string[] = ["ios/**", "device-core/**", "spec/vectors/**", "design/copy/**", "design/fonts/**", "design/motion/**", "design/tokens.json", "design/screens/proof-og-image.png", "docs/api/card-proof/**", "web/circuits/**", "verifier/vk/**", "web/scripts/fetch-crs.mjs", "web/test/fixtures/native-proof-randomness.mjs", "web/test/fixtures/proof-randomness.mjs", ".github/workflows/cache.yml", ".github/workflows/checks-ios.yml"];
+export const IOS_PATHS: readonly string[] = [
+  "ios/**",
+  "device-core/**",
+  "spec/vectors/**",
+  "design/copy/**",
+  "design/fonts/**",
+  "design/motion/**",
+  "design/tokens.json",
+  "design/screens/proof-og-image.png",
+  "docs/api/card-proof/**",
+  "web/circuits/**",
+  "web/scripts/fetch-crs.mjs",
+  "web/test/app-backend.ts",
+  "web/test/e2e/worker-site.ts",
+  "web/test/fixtures/**",
+  "web/package.json",
+  "worker/**",
+  "protocol/**",
+  "studio/package.json",
+  "circuits/package.json",
+  "verifier/**",
+  "prooflog/**",
+  "crl/**",
+  "cmd/**",
+  "go.mod",
+  "go.sum",
+  "pnpm-lock.yaml",
+  "pnpm-workspace.yaml",
+  ...ROOT_FILES_PATHS,
+  ".github/workflows/cache.yml",
+  ".github/workflows/checks-ios.yml",
+];
 /**
  * The paths whose change runs the circuits' check (checks-circuits.yml),
  * exactly (#247): the circuits' source, scripts and tests (circuits/, its
