@@ -135,7 +135,7 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "owner-settings",
         question: "有人在簽署島民證明時填了我的帳號，怎麼辦？",
-        answer: html`<p><strong>請用該 Threads 帳號私訊 <a href="${threadsProfileUrl("iamreal.tw")}">@iamreal.tw</a>，我們會確認訊息來自該帳號，再依你的要求設定本網站如何顯示島民證明。</strong></p>`,
+        answer: html`<p><strong>請用該 Threads 帳號私訊 <a href="${threadsProfileUrl("iamreal.tw")}">@iamreal.tw</a>，一則訊息寫完，例如：『我只允許我的帳號出現在這張島民證明上：（連結）』或『我不同意我的帳號出現在任何島民證明上』。</strong>我們會確認訊息來自該帳號，再依你的要求設定本網站如何顯示島民證明。</p>`,
       },
       {
         id: "lent-or-sold",

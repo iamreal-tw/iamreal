@@ -206,6 +206,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.doesNotMatch(card, /@alice/);
   const hiddenCardCopy = block(words, "島民證明頁").map((line) => line.replace("{N}", "1"));
   wantLines(card, [...hiddenCardCopy, ...entry]);
+  assert.ok(card.includes(`<h1 class="title">${hiddenCardCopy[1]!}</h1>`));
   wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[1]!]);
   assert.equal((await worker.fetch(`/p/${CARD_A}/card.png`, { redirect: "manual" })).status, 404);
   assert.equal((await worker.fetch(`/hang/${CARD_A}`, { redirect: "manual" })).headers.get("Location"), "/hang");

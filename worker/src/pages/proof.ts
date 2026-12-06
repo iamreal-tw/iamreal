@@ -68,7 +68,7 @@ export function visibleAccount(card: PageCard): string | null {
 }
 
 const STOPPED = "本網站已停止顯示這個帳號";
-const OWNER_STOPPED = "這個帳號的主人設定了不在本網站顯示";
+const OWNER_STOPPED = "這個帳號的主人不同意其帳號出現在這張島民證明上。";
 const NO_ACCOUNT = "這張島民證明現在沒有任何帳號";
 const TERMS = html`<a href="/terms#display">使用條款第四段</a>`;
 const stoppedWords = (stop: DisplayStop): string => stop === "account_owner" ? OWNER_STOPPED : STOPPED;
