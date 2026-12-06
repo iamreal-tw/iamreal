@@ -82,9 +82,8 @@ final class FacesTests: XCTestCase {
     }
 
     func testThePoliticsNoticeFollowsTheFaceAcrossCategories() throws {
-        let key = "faces.politics_notice"
-        let notice = copy(key)
-        try XCTSkipIf(notice == key, "Requires the shared copy from #1054")
+        let notice = copy("faces.politics_notice")
+        XCTAssertNotEqual(notice, "faces.politics_notice")
         var state = try state()
         state.list?.categories.append(FaceList.Category(code: "politics", name: "政治", faces: ["glass-night"]))
         state.category = "glass"

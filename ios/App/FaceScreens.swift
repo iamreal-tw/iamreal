@@ -47,8 +47,6 @@ extension Screens {
         let designerPage = listed?.designer.flatMap { URL(string: "https://\(host)/designers/\($0)") }
         let politics = state.list?.categories.first { $0.code == "politics" }
         let politicalFace = shownCode.map { politics?.faces.contains($0) == true } ?? false
-        let noticeKey = "faces.politics_notice"
-        let politicsNotice = politicalFace ? copy(noticeKey) : nil
         let caption = shownName.map { name in [name, shownCredit ?? ""].filter { !$0.isEmpty }.joined(separator: "\u{3000}") }
         let tiles: [FaceTile] = codes.compactMap { code in
             guard let face = state.list?.face(code) else { return nil }
@@ -69,7 +67,7 @@ extension Screens {
             creditURL: designerPage ?? creditURL,
             creditOpensInApp: designerPage != nil,
             designerNotice: listed?.designerSeesUse == true ? copy("faces.designer_notice") : nil,
-            politicsNotice: politicsNotice == noticeKey ? nil : politicsNotice,
+            politicsNotice: politicalFace ? copy("faces.politics_notice") : nil,
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
             categories: [],
             tiles: tiles,
