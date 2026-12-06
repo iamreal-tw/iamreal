@@ -35,11 +35,11 @@ export function studioSettingProblem(value: unknown): string | null {
 }
 
 /** The public addresses that go with a listed work, in its mail and on its page. */
-export function addressesOf(setting: StudioSetting, face: { readonly code: string; readonly picture: string }) {
+export function addressesOf(setting: StudioSetting, { code, picture }: { readonly code: string; readonly picture: string }) {
   return {
     site: `https://${setting.site}/`,
-    picture: `https://${setting.data}/${face.picture}`,
-    facePage: `https://${setting.site}/faces/${face.code}`,
+    picture: `https://${setting.data}/${picture}`,
+    facePage: `https://${setting.site}/faces/${code}`,
   };
 }
 
