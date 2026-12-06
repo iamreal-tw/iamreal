@@ -73,7 +73,7 @@ extension CardProofTests {
         try await until("the list and the card's records today") { model.screen.faces?.tiles.isEmpty == false && pagesAsked.count > asked }
         XCTAssertEqual(pagesAsked[asked], "card-page")
         let faces = try XCTUnwrap(model.screen.faces)
-        XCTAssertEqual(faces.caption, "測試卡面甲\u{3000}島民證明提供")
+        XCTAssertEqual(faces.caption, "測試卡面甲\u{3000}測試設計師")
         XCTAssertNil(faces.above, "the date's sentence is on the update's screens")
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明後換上"])
         XCTAssertEqual(model.screen.buttons.last?.enabled, false, "the card's own face: nothing to read the card for")

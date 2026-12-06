@@ -45,6 +45,7 @@ extension Screens {
     /// The parts both screens have: the card and its line, the faces with the one shown marked.
     private func picker(_ state: FaceState, codes: [String]) -> FacePicker {
         let shown = shownFace(state)
+        let designerSeesUse = shown.code.flatMap { state.list?.face($0)?.designerSeesUse } == true
         let caption = shown.name.map { name in [name, shown.credit ?? ""].filter { !$0.isEmpty }.joined(separator: "\u{3000}") }
         let tiles: [FaceTile] = codes.compactMap { code in
             guard let face = state.list?.face(code) else { return nil }
@@ -63,6 +64,7 @@ extension Screens {
             caption: caption,
             credit: shown.credit.flatMap { $0.isEmpty ? nil : $0 },
             creditURL: shown.creditURL,
+            designerNotice: designerSeesUse ? copy("faces.designer_notice") : nil,
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
             categories: [],
             tiles: tiles,
