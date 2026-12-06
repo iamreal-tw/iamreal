@@ -17,6 +17,7 @@ internal class FacesPageView(
     val credit: String?,
     val creditLinked: String?,
     val creditUrl: String?,
+    val designerNotice: String?,
     val categories: List<Category>,
     val marked: String?,
     val inUse: String?,
@@ -71,8 +72,7 @@ internal enum class CardPlace(val x: Int, val y: Int, val width: Int, val height
  */
 private class CreditLine(val text: String, val linked: String?, val url: String?)
 
-private fun creditLine(s: FacesState): CreditLine? {
-    val listed = (s.picked ?: s.face?.code)?.let { s.list?.face(it) }
+private fun creditLine(s: FacesState, listed: Face?): CreditLine? {
     val (name, credit) = when {
         s.picked != null && listed != null -> listed.name to listed.credit
         else -> s.face?.let { it.name to it.credit } ?: return null
@@ -132,14 +132,17 @@ internal fun facesPageView(c: Copy, s: FacesState, now: Long, pauseReason: Pause
 }
 
 private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button: String, chooses: Boolean, enabled: Boolean): FacesPageView {
-    val credit = creditLine(s)
+    val shown = s.picked ?: s.face?.code
+    val listed = shown?.let { s.list?.face(it) }
+    val credit = creditLine(s, listed)
     return FacesPageView(
         title = title,
         credit = credit?.text,
         creditLinked = credit?.linked,
         creditUrl = credit?.url,
+        designerNotice = if (listed?.designerSeesUse == true) c.say("faces.designer_notice") else null,
         categories = s.list?.categories ?: emptyList(),
-        marked = s.picked ?: s.face?.code,
+        marked = shown,
         inUse = s.face?.code,
         inUseLabel = c.say("faces.in_use"),
         unavailable = if (s.listFailed) c.say("faces.unavailable") else null,
