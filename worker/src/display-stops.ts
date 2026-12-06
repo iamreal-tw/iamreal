@@ -4,6 +4,7 @@ import { formatDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { appendLine } from "./append-line.ts";
 import { displayStop, type DisplayStop, type OwnerChoice, type StopCategory } from "./display-policy.ts";
+import { PROOF_LOG_PAGE_REVALIDATE } from "./headers.ts";
 
 export type Evidence =
   | { readonly category: "official_document"; readonly authority: string; readonly reference: string }
@@ -51,9 +52,11 @@ type Audit = { readonly date: string } & (
 );
 
 const KEY = "display-stops.jsonl";
+const OWNER_SETTINGS_KEY = "account-owner-settings.jsonl";
 const OWNER_COLUMNS = `username, only_scoped_id AS "only", source, set_at AS setAt, setting_id AS settingId,
   reply_id AS replyId, reply_username AS replyUsername, reply_text AS replyText, reply_time AS replyTime, note_date AS noteDate`;
 const RECENT_REPLY_MS = 24 * 60 * 60 * 1000;
+const OWNER_SETTINGS_RETRY_MS = 5_000;
 const dateOf = (at = now().getTime()) => formatDay(taiwanDay(at));
 
 export class DisplayStops extends DurableObject<Env> {
@@ -85,6 +88,9 @@ export class DisplayStops extends DurableObject<Env> {
     )`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_replies_seen (
       reply_id TEXT PRIMARY KEY NOT NULL, expires_at INTEGER NOT NULL
+    )`);
+    ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_settings_publication (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1)
     )`);
   }
 
@@ -156,6 +162,15 @@ export class DisplayStops extends DurableObject<Env> {
     return this.#serialize(() => this.#change(change));
   }
 
+  ensureOwnerSettingsPublished(): Promise<void> {
+    return this.#serialize(async () => {
+      if (!this.#ownerSettingsPending() && await this.bucket.head(OWNER_SETTINGS_KEY) !== null) return;
+      await this.#armAlarm(Date.now() + OWNER_SETTINGS_RETRY_MS);
+      this.#markOwnerSettingsPending();
+      await this.#publishOwnerSettings();
+    });
+  }
+
   #serialize<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.#changing.then(operation);
     this.#changing = result.catch(() => {});
@@ -170,6 +185,37 @@ export class DisplayStops extends DurableObject<Env> {
 
   protected get bucket(): R2Bucket {
     return this.env.DATA;
+  }
+
+  async #armAlarm(at: number): Promise<void> {
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm > at) await this.ctx.storage.setAlarm(at);
+  }
+
+  #ownerSettingsPending(): boolean {
+    return this.ctx.storage.sql.exec("SELECT 1 FROM owner_settings_publication").toArray().length !== 0;
+  }
+
+  #markOwnerSettingsPending(): void {
+    this.ctx.storage.sql.exec("INSERT OR IGNORE INTO owner_settings_publication (singleton) VALUES (1)");
+  }
+
+  async #publishOwnerSettings(): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const rows = sql.exec<Pick<OwnerRow, "username" | "only" | "setAt">>(
+      'SELECT username, only_scoped_id AS "only", set_at AS setAt FROM owner_settings ORDER BY username COLLATE BINARY',
+    );
+    const body = rows.toArray().map(({ username, only, setAt }) =>
+      JSON.stringify({ platform: "threads", username, only, date: dateOf(setAt) }) + "\n").join("");
+    try {
+      await this.bucket.put(OWNER_SETTINGS_KEY, body, {
+        httpMetadata: { cacheControl: PROOF_LOG_PAGE_REVALIDATE, contentType: "application/x-ndjson" },
+      });
+    } catch (error) {
+      console.error(JSON.stringify({ event: "owner_settings_not_published", error: error instanceof Error ? error.name : "unknown" }));
+      return;
+    }
+    sql.exec("DELETE FROM owner_settings_publication");
   }
 
   async #append({ date, action, category }: Audit): Promise<boolean> {
@@ -205,7 +251,13 @@ export class DisplayStops extends DurableObject<Env> {
   override alarm(): Promise<void> {
     return this.#serialize(async () => {
       this.#pruneReplies();
-      const { next } = this.ctx.storage.sql.exec<{ next: number | null }>("SELECT min(expires_at) AS next FROM owner_replies_seen").one();
+      if (this.#ownerSettingsPending()) await this.#publishOwnerSettings();
+      const { next: replyExpiry } = this.ctx.storage.sql.exec<{ next: number | null }>(
+        "SELECT min(expires_at) AS next FROM owner_replies_seen",
+      ).one();
+      const next = this.#ownerSettingsPending()
+        ? Math.min(replyExpiry ?? Infinity, Date.now() + OWNER_SETTINGS_RETRY_MS)
+        : replyExpiry;
       if (next !== null) await this.ctx.storage.setAlarm(next);
     });
   }
@@ -228,18 +280,19 @@ export class DisplayStops extends DurableObject<Env> {
       ? change.choice === "set" && (through === undefined || at > through)
       : at >= previous.setAt;
     const expiry = Date.now() + RECENT_REPLY_MS;
-    const alarm = await this.ctx.storage.getAlarm();
-    if (alarm === null || alarm > expiry) await this.ctx.storage.setAlarm(expiry);
     const action = change.choice === "clear" ? "clear" : "set";
+    await this.#armAlarm(changeSetting ? Date.now() + OWNER_SETTINGS_RETRY_MS : expiry);
     if (changeSetting && !(await this.#append({ date: dateOf(), action, category: "account_owner" }))) return "not_written";
     this.ctx.storage.transactionSync(() => {
       if (changeSetting) {
         if (change.choice === "clear") sql.exec("DELETE FROM owner_settings WHERE username = ?", reply.username);
         else this.#writeOwnerSetting({ username: reply.username, only: change.only, reply }, "reply", at);
+        this.#markOwnerSettingsPending();
       }
       this.#advanceReplyProgress(at);
       sql.exec("INSERT INTO owner_replies_seen (reply_id, expires_at) VALUES (?, ?)", reply.id, expiry);
     });
+    if (changeSetting) await this.#publishOwnerSettings();
     return changeSetting ? "changed" : "unchanged";
   }
 
@@ -272,16 +325,26 @@ export class DisplayStops extends DurableObject<Env> {
       if ((previous?.settingId ?? null) !== change.expected) return "unchanged";
       if (previous?.source === "manual" && previous.only === only && previous.noteDate === (noteDate ?? null) &&
           previous.replyId === null) return "unchanged";
+      // The pending marker and the setting commit together. An alarm is
+      // already waiting if this request stops before the R2 write.
+      await this.#armAlarm(Date.now() + OWNER_SETTINGS_RETRY_MS);
       if (!(await this.#append({ date, action: "set", category: "account_owner" }))) return "not_written";
-      this.#writeOwnerSetting(change.setting, "manual", at);
+      this.ctx.storage.transactionSync(() => {
+        this.#writeOwnerSetting(change.setting, "manual", at);
+        this.#markOwnerSettingsPending();
+      });
+      await this.#publishOwnerSettings();
     } else {
       const previous = sql.exec("SELECT 1 FROM owner_settings WHERE setting_id = ?", change.settingId).toArray()[0];
       if (previous === undefined) return "unchanged";
+      await this.#armAlarm(Date.now() + OWNER_SETTINGS_RETRY_MS);
       if (!(await this.#append({ date, action: "clear", category: "account_owner" }))) return "not_written";
       this.ctx.storage.transactionSync(() => {
         sql.exec("DELETE FROM owner_settings WHERE setting_id = ?", change.settingId);
         this.#advanceReplyProgress(at);
+        this.#markOwnerSettingsPending();
       });
+      await this.#publishOwnerSettings();
     }
     return "changed";
   }
