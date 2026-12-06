@@ -18,4 +18,10 @@ Google Maven 只負責 `com.android`、`androidx`、`com.google.android` 及各�
 
 [原始失敗](https://github.com/iamreal-tw/iamreal/actions/runs/47610742593/job/145959712283) 的摘要列出兩個來源，沒有 HTTP 狀態。控制實驗裡，Google Maven 對 Kotlin 外掛的標記 POM 回 503 時，Gradle 在該來源重試三次後就放棄解析，沒有查詢持有 POM 的 Central。限定來源後，Kotlin 外掛只向 Central 查詢。這能排除實驗中重現的路徑，原始執行的失敗來源仍待確認。[Gradle 的來源篩選規則](https://docs.gradle.org/current/userguide/filtering_repository_content.html)
 
-第一次連網建置用原有的日誌層級。第二次起加上 `--info --console=plain`，CI 保留工作進度、編譯和測試錯誤行，以及 Gradle 的失敗摘要。重試結束後，再列出失敗模組在兩個 Maven 來源的請求網址、Gradle 有記錄的 HTTP 狀態，以及只帶來源主機名稱的連線錯誤。摘要沒有模組座標時，只列網路錯誤。這段診斷每次最多顯示 30 條不同的紀錄。
+第一次連網建置用原有的日誌層級。第二次起加上 `--info --console=plain`，CI 保留工作進度、編譯和測試錯誤行，以及 Gradle 的失敗摘要。重試結束後，再列出失敗模組在 Google Maven、Maven Central 或其鏡像的請求網址、Gradle 有記錄的 HTTP 狀態，以及只帶來源主機名稱的連線錯誤。摘要沒有模組座標時，只列網路錯誤。這段診斷每次最多顯示 30 條不同的紀錄。
+
+### Maven Central 的備援（#1154）
+
+連網的第 1、3 次建置用 Maven Central，第 2、4 次改用 [Google Cloud 代管的 Central 鏡像](https://docs.cloud.google.com/docs/buildpacks/java#google_cloud_hosted_maven_central_mirror)。外掛與程式庫在同一次 Gradle 執行都用同一個 Central 端點，沿用相同的 SHA-256 驗證。要在本機直接用鏡像，可在 `android/` 執行 `./gradlew --no-daemon build -Piamreal.mavenCentralMirror=true`。
+
+[#1155 的過卡檢查](https://github.com/iamreal-tw/iamreal/actions/runs/47615236622/job/145973755749) 對 Kotlin 外掛標記 POM 的三次嘗試皆收到 Central 的 HTTP 429，橫跨 5 分 14 秒。控制實驗中，Gradle 9.9.1 預設遇到 429 不會查下一個來源。即使設定連線失敗後繼續查詢，Gradle 仍可能只向已解析出中繼資料的來源下載 JAR，因此在下一整次建置切換端點。[Gradle 的來源黏著說明](https://docs.gradle.org/current/userguide/dependency_caching.html#sec:repository_caches)

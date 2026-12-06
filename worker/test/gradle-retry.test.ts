@@ -155,7 +155,12 @@ test("gradle-retry.sh: the messages count only in Gradle's account of the failur
 test("gradle-retry.sh: four runs at most, waiting 60 seconds, then 120, then 180; the last failure ends it with Gradle's exit status", () => {
   const r = retry([{ stderr: PLUGIN_NOT_FOUND, status: 1 }, { stderr: COULD_NOT_RESOLVE, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 5 }]);
   assert.equal(r.status, 5);
-  assert.equal(r.args.length, 4);
+  assert.deepEqual(r.args, [
+    "2|--no-daemon|build",
+    "5|--no-daemon|build|-Piamreal.mavenCentralMirror=true|--info|--console=plain",
+    "4|--no-daemon|build|--info|--console=plain",
+    "5|--no-daemon|build|-Piamreal.mavenCentralMirror=true|--info|--console=plain",
+  ]);
   assert.deepEqual(r.slept, ["60", "120", "180"]);
   assert.match(r.stdout, /^::warning::gradle-retry: attempt 2 of 4 failed resolving a plugin or a library \(Gradle printed "Could not resolve"\); running it again in 120 seconds$/m);
   assert.match(r.stdout, /^::warning::gradle-retry: attempt 4 of 4 failed resolving a plugin or a library \(Gradle printed "was not found in any of the following sources"\); not running it again$/m);
@@ -192,7 +197,7 @@ test("gradle-retry.sh: what --offline did not find in the cache is fetched: Grad
   for (const missing of [NOT_IN_THE_CACHE, PLUGIN_NOT_FOUND]) {
     const r = retry([{ stderr: missing, status: 1 }, { stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], ["--no-daemon", "build"], RESTORED);
     assert.equal(r.status, 0);
-    assert.deepEqual(r.args, ["3|--no-daemon|build|--offline", "2|--no-daemon|build", "4|--no-daemon|build|--info|--console=plain"]);
+    assert.deepEqual(r.args, ["3|--no-daemon|build|--offline", "2|--no-daemon|build", "5|--no-daemon|build|-Piamreal.mavenCentralMirror=true|--info|--console=plain"]);
     // No wait between the offline run and the first one with the network.
     assert.deepEqual(r.slept, ["60"]);
     assert.match(r.stdout, /^::warning::gradle-retry: with --offline Gradle did not find a plugin or a library in the restored cache \(Gradle printed "[^"]+"\); running it with the network$/m);
@@ -226,11 +231,11 @@ test("gradle-retry.sh: a failed dependency verification is not retried, though G
   assert.deepEqual(r.slept, []);
 });
 
-test("gradle-retry.sh: Gradle keeps its build arguments and only the retry adds diagnostic flags", () => {
+test("gradle-retry.sh: Gradle keeps its build arguments when the retry adds the mirror and diagnostic flags", () => {
   const args = ["--no-daemon", "bundleRelease", "-Piamreal.versionName=2026.11.28", "-Piamreal.versionCode=7", "a b"];
   const r = retry([{ stderr: PLUGIN_NOT_FOUND, status: 1 }, ok], args);
   // The number of arguments, then each: "a b" stays one argument.
-  assert.deepEqual(r.args, ["5|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b", "7|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b|--info|--console=plain"]);
+  assert.deepEqual(r.args, ["5|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b", "8|--no-daemon|bundleRelease|-Piamreal.versionName=2026.11.28|-Piamreal.versionCode=7|a b|-Piamreal.mavenCentralMirror=true|--info|--console=plain"]);
   assert.ok(r.stdout.includes(`> Task :app:preBuild (run 1)\n${PLUGIN_NOT_FOUND}`));
   assert.ok(r.stdout.includes("> Task :app:preBuild (run 2)\n"));
   assert.equal(r.stderr, "");
@@ -240,7 +245,8 @@ test("gradle-retry.sh: retries report the failed module's repository URLs and HT
   const marker = "org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.4.21/org.jetbrains.kotlin.android.gradle.plugin-2.4.21.pom";
   const google = `https://dl.google.com/dl/android/maven2/${marker}`;
   const central = `https://repo.maven.apache.org/maven2/${marker}`;
-  const http = `Failed to get resource: GET. [HTTP 503: ${google})]`;
+  const mirror = `https://maven-central.storage-download.googleapis.com/maven2/${marker}`;
+  const http = `Failed to get resource: GET. [HTTP 503: ${mirror})]`;
   const connection = "I/O exception (java.net.SocketException) caught when processing request to {s}->https://repo.maven.apache.org:443: Connection reset by peer";
   const missing = `Resource missing. [HTTP GET: ${google}]`;
   const recovered = `Downloading ${central} to /tmp/gradle_download`;

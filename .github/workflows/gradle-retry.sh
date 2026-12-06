@@ -33,6 +33,9 @@
 # The first network run keeps Gradle's usual logging. Network retries use
 # --info for repository diagnostics and print selected output. Each retry
 # warning says which run failed and which of the messages Gradle printed.
+# Even-numbered network attempts use the Google Cloud Maven Central mirror
+# for the whole invocation: Gradle resolves an artifact from the repository
+# it used for that module's metadata.
 set -uo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -73,12 +76,12 @@ repository_diagnostics() {
       }
       next
     }
-    /^I\/O exception .* processing request to .*https:\/\/(dl[.]google[.]com|repo[.]maven[.]apache[.]org)(:[[:digit:]]+)?[ :\/]/ {
+    /^I\/O exception .* processing request to .*https:\/\/(dl[.]google[.]com|repo[.]maven[.]apache[.]org|maven-central[.]storage-download[.]googleapis[.]com)(:[[:digit:]]+)?[ :\/]/ {
       if (!seen[$0]++ && ++shown <= 30) print
       next
     }
     /^(Downloading |Resource missing[.] \[HTTP |Failed to get resource: |Could not (GET|HEAD) )/ {
-      if (!match($0, /https:\/\/(dl[.]google[.]com\/dl\/android\/maven2|repo[.]maven[.]apache[.]org\/maven2)\/[[:alnum:]_.+%\/-]+/)) next
+      if (!match($0, /https:\/\/(dl[.]google[.]com\/dl\/android\/maven2|repo[.]maven[.]apache[.]org\/maven2|maven-central[.]storage-download[.]googleapis[.]com\/maven2)\/[[:alnum:]_.+%\/-]+/)) next
       url = substr($0, RSTART, RLENGTH)
       relevant = 0
       for (path in paths) if (index(url, path)) relevant = 1
@@ -138,7 +141,12 @@ fi
 attempt=1
 mode=quiet
 while :; do
-  run "$mode" "$@"
+  if (( attempt % 2 == 0 )); then
+    echo "gradle-retry: using the Google Cloud Maven Central mirror for attempt $attempt of $ATTEMPTS"
+    run "$mode" "$@" -Piamreal.mavenCentralMirror=true
+  else
+    run "$mode" "$@"
+  fi
   [ "$status" -eq 0 ] && exit 0
   [ -n "$reason" ] || exit "$status"
   if [ "$attempt" -ge "$ATTEMPTS" ]; then
