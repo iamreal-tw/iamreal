@@ -8,8 +8,14 @@ import type { StudioSetting } from "./setting.ts";
 
 const [heading, ...lines] = GUIDELINES.split("\n");
 const title = heading!.slice(2);
-const rule = /^\d+\. \{#([a-z-]+)\} (.+)$/;
+const rule = /^\d+\. \{#([a-z-]+)\} ([^。]+)。(.*)$/;
 const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(png|svg))\)$/;
+
+/** The review form and returned works use the same order and anchors as the public page. */
+export const GUIDELINE_RULES = lines.flatMap((line) => {
+  const match = rule.exec(line);
+  return match === null ? [] : [{ id: match[1]!, title: match[2]!, detail: match[3]! }];
+}).map((entry, index) => ({ ...entry, number: index + 1 }));
 
 function paragraph(line: string): Html {
   const pieces: Html[] = [];
@@ -26,11 +32,8 @@ function render(): Html {
   return html`${lines.join("\n").trim().split(/\n\n+/).map((block) => {
     if (block.startsWith("## ")) return html`<h2>${block.slice(3)}</h2>`;
     if (rule.test(block.split("\n")[0]!)) {
-      return html`<ol class="guideline-rules">${block.split("\n").map((line) => {
-        const [, id, text] = rule.exec(line)!;
-        const stop = text!.indexOf("。") + 1;
-        return html`<li id="${id!}"><a class="rule-link" href="#${id!}">${text!.slice(0, stop)}</a>${text!.slice(stop)}</li>`;
-      })}</ol>`;
+      return html`<ol class="guideline-rules">${GUIDELINE_RULES.map(({ id, title, detail }) =>
+        html`<li id="${id}"><a class="rule-link" href="#${id}">${title}。</a>${detail}</li>`)}</ol>`;
     }
     if (figure.test(block.split("\n")[0]!)) {
       return html`<div class="guideline-examples">${block.split("\n").map((line) => {

@@ -15,3 +15,6 @@ node --experimental-strip-types --test --test-concurrency=1 test/studio.test.ts
 ## 搜尋引擎收錄
 
 只有正式網站（`studio.iamreal.tw`）成功回傳的 `GET /guidelines` 省略 `X-Robots-Tag: noindex` 和頁面的 `noindex` meta，測試網站仍送出兩種 `noindex`。
+
+
+退回作品時，後台保存條文代號和可選的補充說明。條號和名稱從目前的原稿取得，所以調整順序時，舊的退回理由仍然連到同一條。移除條文時，作品清單仍顯示保留的補充說明。`studio/test/works.test.ts` 從審核表單送出退回，核對設計師作品清單、規範連結和通知信。
