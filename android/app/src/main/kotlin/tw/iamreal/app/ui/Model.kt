@@ -1903,9 +1903,10 @@ internal class Model(
         facesPage = false
         val want = (purpose as? Purpose.Face)?.code
         if (want != null) return withFaces(c, busy = true, on = choosingWorker, run = { c.chooseNow(want).card?.let { told(c, it) } }, then = then)
-        val link = firstFaceLink.takeUnless { messages.hadAccount(d) }
-        if (link != null) firstFaceLink = null
         withFaces(c, run = { c.list() }) {
+            // A link lookup waiting on the same worker can have finished while the proof was being recorded.
+            val link = firstFaceLink.takeUnless { messages.hadAccount(d) }
+            if (link != null) firstFaceLink = null
             if ((step == Step.FACES || step == Step.RECORDED) && link != null && link.request == faceLinkRequest &&
                 c.state.list?.face(link.code) != null) {
                 revealFace(link)
