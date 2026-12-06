@@ -103,3 +103,9 @@ Durable Object 回 `overloaded`（錯誤帶著 `overloaded: true`，文件說不
 3. **Rate Limiting binding 的計數器存在哪裡、留多久**：每台機器各一份，一分鐘內各台之間看不出同步（上面「這個綁定的性質」，[#466](https://github.com/iamreal-tw/iamreal/issues/466)）。
 
 **上線後要看的**：各類被擋的量（Security → Events、Cloudflare 的分析），WAF 和 Worker 的起始值要不要調（[#52](https://github.com/iamreal-tw/iamreal/issues/52)）。
+
+### 檢查頁和 cookie
+
+預設網站不放 cookie。只有依 [ADR-0026](../../docs/adr/0026-rate-limiting-in-three-layers.md) 啟用緊急檢查頁時，Cloudflare 才放 `cf_clearance`，預設 30 分鐘。維護者啟用時應核對首頁、島民證明、查詢頁及「所有島民證明」頁會要求檢查，過卡與公開檔案下載照常，事後公告啟用期間。
+
+維持無 cookie 的設定時，Bot Fight Mode、Bot Management、Waiting Room、Load Balancer 的 session affinity 和 Sequence rules 都不開，限流規則不用會放 `_cfuvid` 的 `cf.unique_visitor_id`。要開其中一項，先核對 [Cloudflare 的 cookie 文件](https://developers.cloudflare.com/fundamentals/reference/policies-compliances/cloudflare-cookies/)及[隱私權說明](../../design/copy/privacy/07-cookies-and-counts.md)。

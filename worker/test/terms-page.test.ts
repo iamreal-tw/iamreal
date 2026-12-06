@@ -22,6 +22,7 @@ test("the terms page shows the complete terms and effective date from the copy",
   const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
   assert.equal(squash(visibleText(main)), squash(lines.join("")));
   assert.match(main, /<h2 id="display">四、停止顯示<\/h2>/);
+  assert.match(main, /<a href="\/privacy">隱私權說明<\/a>/);
   assert.match(page, /<title>使用條款｜島民證明<\/title>/);
 });
 
