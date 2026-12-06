@@ -1,6 +1,6 @@
 // Shared HTML responses behind the pages' per-IP limit (ADR-0026).
 import { now } from "#target";
-import { PROOF_LOG_PAGE_CACHE, PROOF_LOG_PAGE_CACHE_SECONDS } from "./headers.ts";
+import { PROOF_LOG_PAGE_CACHE, PROOF_LOG_PAGE_CACHE_SECONDS, PROOF_LOG_PAGE_REVALIDATE } from "./headers.ts";
 
 const STARTED_AT = "X-Visitor-Cache-Started-At";
 
@@ -40,7 +40,7 @@ export async function readVisitorCache(cache: Cache, key: Request): Promise<Resp
 /** Give browsers the remaining freshness, including when the edge cache was bypassed. */
 export async function finishVisitorPage(response: Response, startedAt: number, cache?: Cache, key?: Request): Promise<void> {
   if (response.headers.get("Cache-Control") !== PROOF_LOG_PAGE_CACHE) return;
-  response.headers.set("Cache-Control", `${PROOF_LOG_PAGE_CACHE}, must-revalidate`);
+  response.headers.set("Cache-Control", PROOF_LOG_PAGE_REVALIDATE);
   if (cache !== undefined && key !== undefined &&
       (response.status === 200 || response.status === 404 || response.status === 302) &&
       !response.headers.has("Set-Cookie") && !response.headers.has("Vary") &&

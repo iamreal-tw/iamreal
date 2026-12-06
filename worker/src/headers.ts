@@ -152,6 +152,7 @@ export const VISITOR_FILE_CACHE = "no-cache";
  */
 export const PROOF_LOG_PAGE_CACHE_SECONDS = 60;
 export const PROOF_LOG_PAGE_CACHE = `public, max-age=${PROOF_LOG_PAGE_CACHE_SECONDS}`;
+export const PROOF_LOG_PAGE_REVALIDATE = `${PROOF_LOG_PAGE_CACHE}, must-revalidate`;
 
 /**
  * The one answer of the admin that is kept, by the maintainer's own browser
