@@ -36,6 +36,7 @@ export const STUDIO_CSS = `:root {
   --radius: 4px;
   --button-height: 56px;
   --focus-ring: 3px;
+  --min-target: 44px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -80,6 +81,13 @@ p { margin: 0 0 16px; }
 .guideline-rules { padding-inline-start: 1.5em; }
 .guideline-rules li { margin-bottom: 16px; padding-inline-start: 4px; scroll-margin-top: 24px; }
 .guideline-rules li:target { background: var(--soft); }
+a[href="/guidelines"], .rule-link, .guideline-download {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--min-target);
+  min-inline-size: var(--min-target);
+  max-inline-size: 100%;
+}
 .rule-link { font-weight: var(--weight-heading); }
 .guideline-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin-bottom: 24px; }
 .guideline-examples figure { margin: 0; }

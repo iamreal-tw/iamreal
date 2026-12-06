@@ -15,7 +15,7 @@ function paragraph(line: string): Html {
   const pieces: Html[] = [];
   let start = 0;
   for (const match of line.matchAll(/\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+)\)/g)) {
-    pieces.push(html`${line.slice(start, match.index)}`, html`<a href="${match[2]!}">${match[1]!}</a>`);
+    pieces.push(html`${line.slice(start, match.index)}`, html`<a href="${match[2]!}" class="guideline-download">${match[1]!}</a>`);
     start = match.index + match[0].length;
   }
   pieces.push(html`${line.slice(start)}`);

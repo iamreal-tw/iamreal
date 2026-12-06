@@ -36,7 +36,7 @@
 
 ## 不符合標準的範例
 
-對比不足的作品要先修改才能送審。送審的卡面如果放了看起來像保證的圖案，會被退回。
+對比不足時，請先調整字的顏色、漸層或圖檔，再送審。送審的卡面如果放了看起來像保證的圖案，會被退回。
 
 ![示意：大面積的淺灰色塊讓白色字讀不清楚](/guidelines/low-contrast.svg)
 ![示意：畫在卡面中央的大盾牌看起來像認證標誌](/guidelines/assurance.svg)
@@ -45,4 +45,8 @@
 
 交稿的圖檔是一張寬 2022、高 1276 像素的 PNG，色彩空間用 sRGB，檔案最大 12 MB。請用 8 位元的 RGB 或 RGBA，關掉交錯掃描，並填滿透明區域。輸出前請關掉樣板裡的整組「示意」圖層。圖檔不含卡上的字和記號，也不切圓角。
 
-樣板標出了記號、字、漸層、圓角和沒有字的小卡的範圍。可以[下載分層的 PSD](https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd)，或到 [GitHub 下載 SVG 和 PNG 疊圖](https://github.com/iamreal-tw/iamreal/tree/main/design/face-template)。
+樣板標出了記號、字、漸層、圓角和沒有字的小卡的範圍。
+
+[下載分層的 PSD](https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd)
+
+[到 GitHub 下載 SVG 和 PNG 疊圖](https://github.com/iamreal-tw/iamreal/tree/main/design/face-template)

@@ -11,3 +11,7 @@ node --experimental-strip-types --test --test-concurrency=1 test/studio.test.ts
 ```
 
 測試拿 HTTP 回來的文字和原稿逐字比對，也拿原圖交給後端的卡片繪圖程式，比對四檔預覽圖和墨色字的範例。樣板直接連到 GitHub 上的原始檔，圖片和樣式表由設計師後台供應。
+
+## 搜尋引擎收錄
+
+規範頁供還沒註冊的人查找。只有成功回傳的 `GET /guidelines` 省略 `X-Robots-Tag: noindex` 和頁面的 `noindex` 設定。
