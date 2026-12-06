@@ -4,8 +4,9 @@
 // one that is missing fails it, that a pull request
 // that changes what starts the flow, or the copy the app carries, runs it, and android-flow.sh, run as the
 // workflow runs it with the flow replaced by a stand-in. The emulator
-// (android-emulator.sh) starts only on GitHub's Linux runner; here it is read
-// for what it downloads. The workflow's jobs are checked by test/workflows.test.ts.
+// (android-emulator.sh) starts only on GitHub's Linux runner; here its
+// downloads are checked and its ADB startup is driven with stand-ins.
+// The workflow's jobs are checked by test/workflows.test.ts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -179,6 +180,62 @@ test("android-emulator.sh: everything it downloads has a SHA-256, and the port i
   const port = /^port=(\d+)$/m.exec(script)![1]!;
   const steps = jobsIn(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8")).part!.steps as { env?: Record<string, Yaml> }[];
   assert.deepEqual(steps.flatMap((s) => (s.env?.ANDROID_SERIAL === undefined ? [] : [s.env.ANDROID_SERIAL])), [`emulator-${port}`]);
+});
+
+test("android-emulator.sh recovers when adbd loses the first root request", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-adbd-"));
+  const sdk = join(dir, "sdk");
+  const bin = join(dir, "bin");
+  const pidFile = join(dir, "emulator.pid");
+  t.after(() => {
+    if (existsSync(pidFile)) process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM");
+    rmSync(dir, { recursive: true, force: true });
+  });
+  for (const path of [bin, join(sdk, "emulator"), join(sdk, "platform-tools")]) mkdirSync(path, { recursive: true });
+  const executable = (path: string, source: string) => writeFileSync(path, `#!/bin/bash\n${source}\n`, { mode: 0o755 });
+  for (const command of ["sudo", "unzip", "sha256sum", "sleep"]) executable(join(bin, command), "exit 0");
+  executable(join(bin, "curl"), 'while [ "$1" != --output ]; do shift; done; touch "$2"');
+  executable(join(sdk, "emulator", "emulator"), `
+    if [ "$1" = -accel-check ]; then exit 0; fi
+    echo "$$" > "$STATE/emulator.pid"
+    exec /bin/sleep 30
+  `);
+  executable(join(sdk, "platform-tools", "adb"), `
+    [ "$1 $2" = "-s emulator-5554" ] || exit 2
+    shift 2
+    case "$*" in
+      "shell getprop sys.boot_completed") echo 1 ;;
+      "shell id -u")
+        if [ -f "$STATE/rooted" ]; then echo 0
+        elif [ -f "$STATE/root-attempted" ] && [ ! -f "$STATE/reconnected" ]; then
+          echo 'adb: device offline' >&2
+          exit 1
+        else echo 2000; fi ;;
+      root)
+        echo root >> "$STATE/calls"
+        if [ -f "$STATE/root-attempted" ]; then touch "$STATE/rooted"
+        else
+          touch "$STATE/root-attempted"
+          echo 'unable to connect for root: closed' >&2
+          exit 1
+        fi ;;
+      reconnect) touch "$STATE/reconnected" ;;
+      "logcat -d -s zygote64:I") echo '-Xmx512m' ;;
+      "logcat -c") ;;
+      "shell stop; setprop sys.boot_completed 0; start") test -f "$STATE/rooted" ;;
+      "shell getprop dalvik.vm.heapsize") echo 512m ;;
+      "shell getprop ro.build.fingerprint") echo fake-fingerprint ;;
+      *) exit 2 ;;
+    esac
+  `);
+  const result = spawnSync("bash", [join(WORKFLOWS_DIR, "android-emulator.sh"), dir, join(dir, "emulator.log")], {
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, STATE: dir },
+    timeout: 15_000,
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.equal(readFileSync(join(dir, "calls"), "utf8"), "root\nroot\n");
+  assert.match(result.stdout, /fake-fingerprint/);
 });
 
 test("android-flow.sh: ends with the flow's exit code, and the whole output is in the log and printed", (t) => {
