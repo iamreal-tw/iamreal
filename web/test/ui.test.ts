@@ -560,7 +560,8 @@ describe("confirm (step 5)", () => {
 
   test("one platform, a first account: the frame with what is made public, and nothing else; the two points; 公開島民證明", () => {
     const v = cv(consequence([crow({ kind: "first", username: "alice" })], { firstRecord: true }), "Threads");
-    assert.deepEqual([v.title, v.intro, v.agree], ["確認公開", "按下後，會公開下列資訊：", "公開即表示你接受{privacy_statement}。"]);
+    assert.match(v.agree, /\{terms_of_use\}.*\{privacy_statement\}/);
+    assert.deepEqual([v.title, v.intro, v.agree], ["確認公開", "按下後，會公開下列資訊：", COPY.app_sign.agree_publish]);
     assert.deepEqual(framedOf(v), { sentence: SENTENCE, account: "@alice", facts: FACTS });
     assert.deepEqual(v.rows, []);
     assert.deepEqual([v.listedTogether, v.withdrawStays], [false, false]);
@@ -617,7 +618,8 @@ describe("confirm (step 5)", () => {
       ["Threads", "threads", "@carol.tw", ["改成別的帳號，原本是 @alice。", "這次會用掉一次改帳號的機會，之後還可以改 1 次。"]],
     ]);
     const v = cv(cq);
-    assert.deepEqual([v.title, v.intro, v.agree], ["確認公開", "按下後，會公開這張卡片的帳號清單：", "公開即表示你接受{privacy_statement}。"]);
+    assert.match(v.agree, /\{terms_of_use\}.*\{privacy_statement\}/);
+    assert.deepEqual([v.title, v.intro, v.agree], ["確認公開", "按下後，會公開這張卡片的帳號清單：", COPY.app_sign.agree_publish]);
     assert.equal(v.framed, null);
     assert.equal(v.listedTogether, true);
     assert.equal(v.withdrawStays, false);

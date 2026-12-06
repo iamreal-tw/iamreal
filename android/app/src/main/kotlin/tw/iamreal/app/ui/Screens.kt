@@ -53,10 +53,13 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -447,11 +450,37 @@ private fun Pin(m: Model, outside: Outside) {
     if (m.pinEnded == null) Cancel(c.say("common.cancel"), enabled = !busy) { m.cancel() }
 }
 
-/** The line that leads to 隱私權說明, right above the buttons, in the browser; the card proof is still here on the way back. */
+/** The line above the buttons. The links open this build's site, and the card proof stays here. */
 @Composable
 private fun Agree(m: Model, sentence: String, outside: Outside) {
     val privacy = m.copy.say("confirm.privacy_statement")
-    LinkInSentence(sentence.replace("{privacy_statement}", privacy), privacy, "privacy", small = true) { outside.open("${m.site}/privacy") }
+    val (beforePrivacy, afterPrivacy) = sentence.split("{privacy_statement}", limit = 2)
+    if ("{terms_of_use}" !in beforePrivacy) {
+        LinkInSentence(beforePrivacy + privacy + afterPrivacy, privacy, "privacy", small = true) { outside.open("${m.site}/privacy") }
+        return
+    }
+    val (beforeTerms, between) = beforePrivacy.split("{terms_of_use}", limit = 2)
+    val style = TextLinkStyles(style = SpanStyle(
+        color = Colours.you,
+        fontWeight = Type.weightHeading,
+        textDecoration = TextDecoration.Underline,
+    ))
+    val words = buildAnnotatedString {
+        append(beforeTerms)
+        withLink(LinkAnnotation.Clickable("terms", style) { outside.open("${m.site}/terms") }) {
+            append(m.copy.say("confirm.terms_of_use"))
+        }
+        append(between)
+        withLink(LinkAnnotation.Clickable("privacy", style) { outside.open("${m.site}/privacy") }) {
+            append(privacy)
+        }
+        append(afterPrivacy)
+    }
+    BasicText(
+        words,
+        Modifier.defaultMinSize(minHeight = Type.minTarget).padding(vertical = 8.dp).testTag("agreement"),
+        style = TextStyle(color = Colours.mute, fontSize = Type.sizeSmall, lineHeight = Type.leadingSmall),
+    )
 }
 
 /** Step 4 (design/copy/card-proof.md, "4. 你的帳號"): the screen for what the card declares, and for what was pressed on it. Whichever, step 5 is next. */

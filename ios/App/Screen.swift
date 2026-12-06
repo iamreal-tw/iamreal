@@ -381,6 +381,8 @@ enum Block: Equatable {
     case demoLine([String])
     /// A sentence with a link in it: the words before, the link, the words after; `small`: in small words.
     case linked(String, Button, String, small: Bool = false)
+    /// The agreement line with two independently actionable links.
+    case agreement(String, terms: Button, between: String, privacy: Button, after: String)
     /// Points, each with a dot before it; `bold`: the words among them
     /// written in ink and bold.
     case points([String], bold: String? = nil)
@@ -423,6 +425,8 @@ enum Block: Equatable {
         case .signed(let sentence, let account, let facts): return [sentence, account] + facts.flatMap { [$0.label, $0.value] }
         case .notes(let notes, _): return notes
         case .linked(let before, let link, let after, _): return [before + link.label + after]
+        case .agreement(let before, let terms, let between, let privacy, let after):
+            return [before + terms.label + between + privacy.label + after]
         case .points(let points, _): return points
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
         case .items(let items): return items.flatMap { [$0.label] + ($0.status.isEmpty ? [] : [$0.status]) + $0.why + ($0.report.map { [$0.label] } ?? []) }
@@ -589,6 +593,7 @@ enum Action: Equatable {
     /// The site's 常見問題 and 隱私權說明, in the browser (the introduction; the second on step 5 too).
     case openFAQ
     case openPrivacy
+    case openTerms
     /// The confirmation, no card: the proof and the submission.
     case declare
     /// The same record to the server again.

@@ -355,6 +355,7 @@ final class CardProofModel: ObservableObject {
         case .howToApply: deps.open(Self.moica)
         case .openFAQ: deps.open(deps.site.appendingPathComponent("faq"))
         case .openPrivacy: deps.open(deps.site.appendingPathComponent("privacy"))
+        case .openTerms: deps.open(deps.site.appendingPathComponent("terms"))
         case .declare: declare()
         case .submitAgain: run { await self.submit() }
         case .restart: finish()

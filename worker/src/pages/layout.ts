@@ -211,6 +211,7 @@ const FOOT = html`<footer class="foot">
 <a href="/how">島民證明如何運作</a>
 <a href="/verify">如何驗證證明紀錄</a>
 <a href="/faq">常見問題</a>
+<a href="/terms">使用條款</a>
 <a href="/privacy">隱私權說明</a>
 <a href="/feedback">意見回饋</a>
 <a href="/developers">用島民證明開發服務</a>
