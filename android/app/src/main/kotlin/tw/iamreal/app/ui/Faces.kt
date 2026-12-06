@@ -136,7 +136,10 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
     var page by remember { mutableIntStateOf(0) }
     var card by remember { mutableIntStateOf(0) }
     var list by remember { mutableIntStateOf(0) }
-    val cardWidth = with(LocalDensity.current) { if (list == 0 && card == 0) PAGE_CARD else pageCard((card + list).toDp(), listHeight(page.toDp(), NAME.toDp())) }
+    val cardWidth = with(LocalDensity.current) {
+        if (list == 0 && card == 0) PAGE_CARD
+        else pageCard((card + list).toDp(), listHeight(page.toDp(), NAME.toDp()), keepPreviewLegible = first && fontScale > 1f)
+    }
     Column(Modifier.onSizeChanged { page = it.width }.fillMaxSize().padding(top = 12.dp, bottom = 12.dp).testTag("faces-page"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Type.gutter), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             top()
@@ -225,8 +228,19 @@ internal fun listHeight(width: Dp, name: Dp): Dp {
     return tile + 6.dp + name + 10.dp + tile / 2
 }
 
-/** How wide the card is when it and the list have [room] together, and the list needs [least] of it. */
-internal fun pageCard(room: Dp, least: Dp): Dp = ((room - least) * (CARD_IN_IMAGE.width / CARD_IN_IMAGE.height)).coerceIn(80.dp, PAGE_CARD)
+/**
+ * How wide the card is when it and the list share [room]. With enlarged text on the first picker,
+ * the preview can use some of the list's preferred [least] height, leaving a touch target to scroll.
+ */
+internal fun pageCard(room: Dp, least: Dp, keepPreviewLegible: Boolean = false): Dp {
+    val aspect = CARD_IN_IMAGE.width / CARD_IN_IMAGE.height
+    val minimum = if (keepPreviewLegible) {
+        ((room - Type.minTarget) * aspect).coerceIn(80.dp, 160.dp)
+    } else {
+        80.dp
+    }
+    return ((room - least) * aspect).coerceIn(minimum, PAGE_CARD)
+}
 
 /** The line of name and credit under the card; the credit, when it has a link, is the link, opened in the browser (proof-page.md, 署名). */
 @Composable

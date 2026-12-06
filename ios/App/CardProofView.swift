@@ -43,6 +43,8 @@ struct ScreenView: View {
     @Environment(\.sizeCategory) private var sizeCategory
     /// Which part the demonstration of hanging the link is at (design/motion/README.md, the `step` events): 0 the two buttons, 1 to 4 the steps, 5 the result.
     @State private var demoStep = 0
+    /// The height of the face picker's text, tabs and buttons.
+    @State private var faceControlsHeight: CGFloat = 0
     /// The sentence that VoiceOver is moved to: the reminder's note once its button is gone, the headline right after a card proof.
     @AccessibilityFocusState private var readOut: String?
     /// When the card of the home screen began to come down; nil when none does.
@@ -101,7 +103,7 @@ struct ScreenView: View {
             // place, how far it was scrolled) carries over to it.
             if let faces = screen.faces {
                 GeometryReader { viewport in
-                    facesPage(faces, width: viewport.size.width)
+                    facesPage(faces, size: viewport.size)
                 }
                 .id(screen.page)
             } else if unscrolled {
@@ -240,28 +242,44 @@ struct ScreenView: View {
     /// enough that the faces have most of the page; the categories in one
     /// line; and at the bottom one line of buttons, with only what stops
     /// them above it. The page has no title: the card says what it is.
-    private func facesPage(_ faces: FacePicker, width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func facesPage(_ faces: FacePicker, size: CGSize) -> some View {
+        let keepPreviewLegible = screen.place != nil && sizeCategory.isAccessibilityCategory
+        let minimumCardHeight = 160 / FacesView.cardAspect
+        let preferredListHeight = FacesView.listHeight(width: size.width)
+        // Keep the usual list height if it fits beside the preview's minimum. Leave room for the two rules.
+        let listHeight = keepPreviewLegible && faceControlsHeight > 0
+            ? min(preferredListHeight, max(Theme.minTarget.value, size.height - faceControlsHeight - minimumCardHeight - 2))
+            : preferredListHeight
+        return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
-                warningsAndNotice
-                // As a step of the card proof: which, and what to do.
-                if let place = screen.place {
-                    stepBars(place, title: faces.title)
-                        .padding(.top, 12)
-                        .padding(.bottom, faces.designerNotice == nil ? 18 : 6)
+                VStack(alignment: .leading, spacing: 0) {
+                    warningsAndNotice
+                    if let place = screen.place {
+                        stepBars(place, title: faces.title)
+                            .padding(.top, 12)
+                            .padding(.bottom, faces.designerNotice == nil ? 18 : 6)
+                    }
                 }
-                FacesView.Card(faces: faces).frame(maxWidth: FacesView.pageCard).frame(maxWidth: .infinity)
+                .padding(.top, 8)
+                .fixedSize(horizontal: false, vertical: keepPreviewLegible)
+                .background(faceControlsSpace(keepPreviewLegible))
+                FacesView.Card(faces: faces)
+                    .frame(maxWidth: FacesView.pageCard, minHeight: keepPreviewLegible ? minimumCardHeight : nil)
+                    .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(screen.place == nil ? .isHeader : [])
-                FacesView.Caption(faces: faces)
-                FacesView.Tabs(faces: faces, perform: perform).padding(.top, 6)
+                VStack(alignment: .leading, spacing: 0) {
+                    FacesView.Caption(faces: faces)
+                    FacesView.Tabs(faces: faces, perform: perform).padding(.top, 6)
+                }
+                .padding(.bottom, 4)
+                .fixedSize(horizontal: false, vertical: keepPreviewLegible)
+                .background(faceControlsSpace(keepPreviewLegible))
             }
             .padding(.horizontal, Theme.gutter.value)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
             // The card gets smaller only on a phone that would not leave the list its least height.
             .layoutPriority(1)
             Divider().overlay(Theme.line.color)
-            FacesView.Pages(faces: faces, perform: perform).frame(minHeight: FacesView.listHeight(width: width))
+            FacesView.Pages(faces: faces, perform: perform).frame(minHeight: listHeight)
             Divider().overlay(Theme.line.color)
             VStack(alignment: .leading, spacing: 0) {
                 if !faces.failed.isEmpty {
@@ -278,7 +296,24 @@ struct ScreenView: View {
             }
             .padding(.horizontal, Theme.gutter.value)
             .padding(.vertical, 8)
+            .fixedSize(horizontal: false, vertical: keepPreviewLegible)
+            .background(faceControlsSpace(keepPreviewLegible))
         }
+        .onPreferenceChange(FaceControlsSpace.self) { faceControlsHeight = $0.rounded(.up) }
+    }
+
+    @ViewBuilder
+    private func faceControlsSpace(_ enabled: Bool) -> some View {
+        if enabled {
+            GeometryReader { box in
+                Color.clear.preference(key: FaceControlsSpace.self, value: box.size.height)
+            }
+        }
+    }
+
+    private struct FaceControlsSpace: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value += nextValue() }
     }
 
     /// The buttons of the page of faces, in one line whatever their words: the way back as wide as its word, the way on the rest.
@@ -587,6 +622,7 @@ struct ScreenView: View {
                     .padding(.bottom, 12)
                 } label: {
                     Text(question).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                        .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, minHeight: Theme.buttonHeight.value, alignment: .leading)
                 }
                 .accentColor(Theme.ink.color)

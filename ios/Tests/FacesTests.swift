@@ -380,6 +380,17 @@ final class FacesTests: XCTestCase {
         return view.subviews.lazy.compactMap(slidden).first
     }
 
+    func testTheSmallPhonesPreviewIsLegibleAtAccessibilityLarge() async throws {
+        guard #available(iOS 17.0, *) else { throw XCTSkip("requires hosted Dynamic Type overrides") }
+        let screen = firstFace(try eightFaces(image: ScreensTests.onlyCard, permit: true))
+        var listHeight: CGFloat = 0
+        let drawn = await ScreensTests.draw(view(screen), width: 375, height: 647, settle: 300_000_000, textSize: .accessibilityLarge) { window in
+            listHeight = Self.slidden(in: window)?.bounds.height ?? 0
+        }
+        XCTAssertGreaterThanOrEqual(ScreensTests.cardWidth(in: try XCTUnwrap(drawn)), 159)
+        XCTAssertGreaterThan(listHeight, 0)
+    }
+
     /// A thumbnail of another shape than the card's does not stretch its tile: the columns stay where they are.
     @MainActor
     func testATileIsAsWideAsItsColumnWhateverThePicture() throws {

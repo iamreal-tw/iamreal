@@ -187,6 +187,7 @@ struct KeptCardPicture: View {
 /// Under them the question of the reminder, until it is answered, or the
 /// sentence of a certificate that ends before the reminder's day.
 struct HomeRowsView: View {
+    @Environment(\.sizeCategory) private var sizeCategory
     let rows: [HomeRow]
     var ask: HomeAsk?
     var expires: String?
@@ -198,14 +199,8 @@ struct HomeRowsView: View {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 Parts.row {
                     SwiftUI.Button { perform(row.button.action) } label: {
-                        HStack(spacing: 12) {
-                            Text(row.button.label).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 8)
-                            if let value = row.value { Text(value).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.mute.color) }
-                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.mute.color)
-                        }
-                        .contentShape(Rectangle())
+                        rowLabel(row)
+                            .contentShape(Rectangle())
                     }
                     .disabled(!row.button.enabled)
                 }
@@ -232,11 +227,106 @@ struct HomeRowsView: View {
         .padding(.top, 28)
     }
 
+    @ViewBuilder
+    private func rowLabel(_ row: HomeRow) -> some View {
+        let label = Text(row.button.label).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.ink.color)
+        let chevron = Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.mute.color)
+        if let value = row.value {
+            let detail = Text(value).font(Theme.body(Theme.sizeBody)).foregroundColor(Theme.mute.color)
+            if #available(iOS 16.0, *) {
+                HomeRowValueLayout {
+                    label.multilineTextAlignment(.leading)
+                    detail.multilineTextAlignment(.leading)
+                    chevron
+                }
+            } else if sizeCategory.isAccessibilityCategory {
+                stacked(label, detail, chevron)
+            } else {
+                inline(label.fixedSize(horizontal: false, vertical: true), detail.fixedSize(horizontal: false, vertical: true), chevron)
+            }
+        } else {
+            HStack(spacing: 12) {
+                label.fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                chevron
+            }
+        }
+    }
+
+    private func inline(_ label: some View, _ detail: some View, _ chevron: some View) -> some View {
+        HStack(spacing: 12) {
+            label
+            Spacer(minLength: 8)
+            detail
+            chevron
+        }
+    }
+
+    private func stacked(_ label: Text, _ detail: Text, _ chevron: some View) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                label
+                detail
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            chevron
+        }
+        .padding(.vertical, 6)
+    }
+
     private func small(_ text: String) -> some View {
         Text(text).font(Theme.body(Theme.sizeSmall))
             .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeSmall))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The value stays beside the label when both fit, and otherwise goes on its own line.
+@available(iOS 16.0, *)
+private struct HomeRowValueLayout: Layout {
+    private let spacing: CGFloat = 12
+    private let spacer: CGFloat = 8
+
+    private func frames(width proposedWidth: CGFloat?, subviews: Subviews) -> (CGSize, [CGRect]) {
+        let label = subviews[0].sizeThatFits(.unspecified)
+        let value = subviews[1].sizeThatFits(.unspecified)
+        let arrow = subviews[2].sizeThatFits(.unspecified)
+        let ideal = label.width + value.width + arrow.width + 3 * spacing + spacer
+        let width = proposedWidth.flatMap { $0.isFinite ? $0 : nil } ?? ideal
+        let arrowX = width - arrow.width
+        if width >= ideal {
+            let height = max(label.height, value.height, arrow.height)
+            return (CGSize(width: width, height: height), [
+                CGRect(origin: CGPoint(x: 0, y: (height - label.height) / 2), size: label),
+                CGRect(origin: CGPoint(x: arrowX - spacing - value.width, y: (height - value.height) / 2), size: value),
+                CGRect(origin: CGPoint(x: arrowX, y: (height - arrow.height) / 2), size: arrow),
+            ])
+        }
+        let textWidth = ProposedViewSize(width: max(0, arrowX - 2 * spacing - spacer), height: nil)
+        let wrappedLabel = subviews[0].sizeThatFits(textWidth)
+        let wrappedValue = subviews[1].sizeThatFits(textWidth)
+        let top: CGFloat = 6
+        let valueY = top + wrappedLabel.height + 4
+        let height = valueY + wrappedValue.height + top
+        return (CGSize(width: width, height: height), [
+            CGRect(origin: CGPoint(x: 0, y: top), size: wrappedLabel),
+            CGRect(origin: CGPoint(x: 0, y: valueY), size: wrappedValue),
+            CGRect(origin: CGPoint(x: arrowX, y: (height - arrow.height) / 2), size: arrow),
+        ])
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        frames(width: proposal.width, subviews: subviews).0
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews).1) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
     }
 }
 
