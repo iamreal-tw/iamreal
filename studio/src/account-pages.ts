@@ -1,0 +1,66 @@
+// The signed-in designer's account settings. See design/copy/studio.md.
+import { Html, html } from "../../worker/src/pages/html.ts";
+import type { Account } from "./account.ts";
+import { PROBLEMS, accountPart, page } from "./pages.ts";
+import type { StudioSetting } from "./setting.ts";
+
+export const ACCOUNT_PROBLEMS = {
+  email: PROBLEMS.email,
+  limited: PROBLEMS.limited,
+  not_sent: PROBLEMS.not_sent,
+  code: PROBLEMS.code,
+  email_taken: "這個 Email 無法使用，請改用其他 Email。",
+  notice_failed: "Email 已更換，但通知信未能寄到原本的 Email。",
+  confirm: "請先勾選「確定刪除帳號」。",
+} as const;
+type AccountProblem = keyof typeof ACCOUNT_PROBLEMS;
+
+const problemOf = (problem?: AccountProblem): Html =>
+  problem === undefined ? new Html("") : html`<p class="problem" role="alert">${ACCOUNT_PROBLEMS[problem]}</p>`;
+const back = html`<p><a href="/account">返回帳號頁</a></p>`;
+
+export function accountSettingsPage(setting: StudioSetting, account: Account, problem?: AccountProblem): string {
+  return page(setting, "帳號", html`${problemOf(problem)}
+${accountPart(account)}
+<p><a href="/account/email">更換登入的 Email</a></p>
+<p><a href="/account/delete">刪除帳號</a></p>
+<p><a href="/">返回後台</a></p>`);
+}
+
+export function emailChangePage(setting: StudioSetting, typed = "", problem?: AccountProblem): string {
+  return page(setting, "更換登入的 Email", html`${problemOf(problem)}
+<form method="post" action="/account/email">
+<label for="email">新的 Email</label>
+<input id="email" name="email" type="email" required autocomplete="email" value="${typed}">
+<p class="note">驗證碼會寄到新的 Email。更換完成後，原本的 Email 會收到通知。</p>
+<button type="submit">寄送驗證碼</button>
+</form>
+${back}`);
+}
+
+export function emailChangeCodePage(setting: StudioSetting, email: string, problem?: AccountProblem): string {
+  return page(setting, "輸入驗證碼", html`${problemOf(problem)}
+<p>信已寄到 ${email}。</p>
+<form method="post" action="/account/email/code">
+<input type="hidden" name="email" value="${email}">
+<label for="code">驗證碼</label>
+<input id="code" name="code" type="text" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
+<button type="submit">更換 Email</button>
+</form>
+<form method="post" action="/account/email">
+<input type="hidden" name="email" value="${email}">
+<p>沒收到信？<button type="submit" class="link">重新寄送驗證碼</button></p>
+</form>
+${back}`);
+}
+
+export function deleteAccountPage(setting: StudioSetting, problem?: AccountProblem): string {
+  return page(setting, "刪除帳號", html`${problemOf(problem)}
+<p>刪除後，你會登出。後台會刪除你的 Email、帳號內保存的 Threads 帳號，以及草稿和其他未上架的作品。這個 Email 之後無法再次註冊。</p>
+<p>已上架的卡面會留在公開清單上，署名照舊。要一併下架，請先到各件作品的頁面按「要求下架」。</p>
+<form method="post" action="/account/delete">
+<label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除帳號</label>
+<button type="submit">刪除帳號</button>
+</form>
+${back}`);
+}

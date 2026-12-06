@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
+import { ACCOUNT_PROBLEMS, accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "../src/account-pages.ts";
 import { mailOf } from "../src/mails.ts";
 import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
@@ -224,6 +225,33 @@ test("the mails are the copy file's, subject and text", () => {
   const blocks = codeBlocks(copySection(COPY, "信"));
   assert.equal(blocks.length, 12);
   const mails = [mailOf(SETTING, { kind: "code", code: "123456" }), mailOf(SETTING, { kind: "not_registered" }), mailOf(SETTING, { kind: "disabled" }), mailOf(SETTING, { kind: "returned" }), mailOf(SETTING, { kind: "new_works", count: 3 }), mailOf(SETTING, { kind: "listed", code: LISTED_WORK.listed.code, picture: LISTED_WORK.listed.picture })];
+  for (const [i, mail] of mails.entries()) {
+    assert.deepEqual([mail.subject], blocks[2 * i]);
+    assert.equal(mail.text, `${blocks[2 * i + 1]!.join("\n")}\n`);
+  }
+});
+
+test("the account pages and takedown controls use the copy file's words", () => {
+  const variants = [accountSettingsPage(SETTING, ALICE), emailChangePage(SETTING), emailChangeCodePage(SETTING, ALICE.email), deleteAccountPage(SETTING)];
+  for (const [i, variant] of variants.entries()) assert.equal(textOf(variant), bar() + shown(block(COPY, "帳號設定", i)));
+  assert.deepEqual(Object.values(ACCOUNT_PROBLEMS), block(COPY, "帳號設定", 4));
+  const [request, sent, unlisted] = block(COPY, "要求下架");
+  for (const [options, says] of [
+    [{ listedNow: true }, request],
+    [{ listedNow: true, takedownSent: true }, sent],
+    [{ listedNow: false }, unlisted],
+  ] as const) {
+    assert.ok(textOf(workPage(SETTING, work(LISTED_WORK), null, options)).includes(shown([says!])));
+  }
+});
+
+test("the account and takedown mails use the copy file's subject and text", () => {
+  const blocks = codeBlocks(copySection(COPY, "帳號與下架的信"));
+  const mails = [
+    mailOf(SETTING, { kind: "email_change_code", code: "123456" }),
+    mailOf(SETTING, { kind: "email_changed" }),
+    mailOf(SETTING, { kind: "takedown", code: "d-7k2q9fm4" }),
+  ];
   for (const [i, mail] of mails.entries()) {
     assert.deepEqual([mail.subject], blocks[2 * i]);
     assert.equal(mail.text, `${blocks[2 * i + 1]!.join("\n")}\n`);

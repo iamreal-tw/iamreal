@@ -71,9 +71,10 @@ const backEnd: AskedByStudio = {
     if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
     return true;
   },
-  async proofsUsingFace(code) {
+  async proofsUsingFace(code, withStatus) {
     if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
-    return code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
+    const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
+    return withStatus ? { listed: true, proofs } : proofs;
   },
   async list(work) {
     const sha256 = await hexOf(work.picture);
@@ -92,7 +93,7 @@ const backEnd: AskedByStudio = {
   },
 };
 
-const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept", "works", "series", "pictures", "unresolved_threads"] as const;
+const TABLES = ["accounts", "codes", "email_changes", "sessions", "sends", "disabled", "kept", "works", "series", "pictures", "unresolved_threads"] as const;
 
 const base64 = (bytes: ArrayBuffer): string => {
   let text = "";

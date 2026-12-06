@@ -35,6 +35,7 @@ import type { AskedByStudio, FaceProof } from "../../worker/src/studio-listing.t
 import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import type { Account, Signup } from "./account.ts";
+import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { lilyExample } from "./guidelines-picture.ts";
@@ -49,7 +50,7 @@ import { reportReviewCounts } from "./review-counts.ts";
 import { isReviewPath, review } from "./review/index.ts";
 import { measure, measureKept, previewOf, takePicture } from "./picture.ts";
 import { type RouteKey, routeOf } from "./routes.ts";
-import { type CodeLimits, type StudioSetting, codeLimitsOf, isStudioSetting } from "./setting.ts";
+import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
@@ -122,11 +123,13 @@ const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promi
   });
 
 /** Reads usage after the work's ownership has been checked. A failed read leaves the work page available. */
-async function listedProofs(env: Env, code: string): Promise<readonly FaceProof[] | null> {
+async function listedProofs(env: Env, code: string): Promise<{ listed: boolean | null; proofs: readonly FaceProof[] | null }> {
   try {
-    return await (env.BACK_END as unknown as AskedByStudio).proofsUsingFace(code);
+    const result = await (env.BACK_END as unknown as AskedByStudio).proofsUsingFace(code, true);
+    if (result !== null && "listed" in result) return result;
+    return { listed: null, proofs: result };
   } catch {
-    return null;
+    return { listed: null, proofs: null };
   }
 }
 
@@ -148,12 +151,13 @@ async function showWork(
 ): Promise<Response> {
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
-  const [works, series, proofs] = await Promise.all([
+  const [works, series, usage] = await Promise.all([
     accounts.works(token, time),
     mayChange(work) ? accounts.series(token, time) : [],
     work.listed === null ? undefined : listedProofs(asked.env, work.listed.code),
   ]);
-  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs });
+  const takedownSent = new URL(asked.request.url).searchParams.get("takedown") === "sent";
+  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, listedNow: usage?.listed, takedownSent });
   return mayChange(work) ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body) : page(status, body);
 }
 
@@ -161,7 +165,7 @@ async function showWork(
 const notChanged = (asked: Asked, token: string, now: Work | null): Response | Promise<Response> =>
   now === null ? text(404, "not found\n") : showWork(asked, token, now, { problem: "locked" });
 
-const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, missing: 409, changed: 409, save_changed: 409, studio_full: 503, uploads: 429, busy: 503 };
+const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, missing: 409, changed: 409, save_changed: 409, takedown_unavailable: 503, takedown_unlisted: 409, studio_full: 503, uploads: 429, busy: 503 };
 const statusOf = (problem: WorkProblem): number => WORK_STATUS[problem] ?? 400;
 
 const workAddress = (id: string): string => `/works/${id}`;
@@ -208,6 +212,49 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { token, account } = designer;
     return page(200, account.threads === null ? completeThreadsPage(setting) : deskPage(setting, account, await accountsOf(env).works(token, now().getTime())));
   },
+  "GET /account": forDesigner(async ({ setting }, { account }) => page(200, accountSettingsPage(setting, account))),
+  "GET /account/email": forDesigner(async ({ setting }) => page(200, emailChangePage(setting))),
+  "POST /account/email": forDesigner(async ({ request, env, setting, limits }, { token }) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    const typed = form.get("email") ?? "";
+    const email = emailOf(typed);
+    if (email === null) return page(400, emailChangePage(setting, typed, "email"));
+    const accounts = accountsOf(env);
+    const result = await accounts.askEmailChange(token, email, networkOfRequest(request), now().getTime(), limits);
+    if (result === "gone") return seeOther("/login");
+    if (result === "email_taken") return page(409, emailChangePage(setting, typed, result));
+    if (result === "limited") return page(429, emailChangePage(setting, typed, result));
+    if (!(await sendMail(env, setting, email, { kind: "email_change_code", code: result.code }))) {
+      await accounts.dropEmailChange(token, email, result.code, now().getTime());
+      return page(503, emailChangePage(setting, typed, "not_sent"));
+    }
+    return page(200, emailChangeCodePage(setting, email));
+  }),
+  "POST /account/email/code": forDesigner(async ({ request, env, setting }, { token, account }) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    const email = emailOf(form.get("email"));
+    if (email === null) return text(400, "bad request\n");
+    const code = (form.get("code") ?? "").trim();
+    if (!/^[0-9]{6}$/.test(code)) return page(400, emailChangeCodePage(setting, email, "code"));
+    const changed = await accountsOf(env).changeEmail(token, email, code, now().getTime());
+    if (changed === "gone") return seeOther("/login");
+    if (changed === "code") return page(400, emailChangeCodePage(setting, email, changed));
+    if (changed === "email_taken") return page(409, emailChangePage(setting, email, changed));
+    if (!(await sendMail(env, setting, changed.previousEmail, { kind: "email_changed" }))) {
+      return page(200, accountSettingsPage(setting, { ...account, email }, "notice_failed"));
+    }
+    return seeOther("/account");
+  }),
+  "GET /account/delete": forDesigner(async ({ setting }) => page(200, deleteAccountPage(setting))),
+  "POST /account/delete": forDesigner(async ({ request, setting, env, ctx }, { token }) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    if (form.get("confirm") !== "yes") return page(400, deleteAccountPage(setting, "confirm"));
+    if (await accountsOf(env).deleteAccount(token, now().getTime())) reportReviewCounts(env, ctx);
+    return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
+  }),
   "GET /signup": async ({ setting }) => page(200, signupPage(setting)),
   "POST /signup": async (asked) => {
     const { request, setting } = asked;
@@ -407,6 +454,17 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     }
     const is = await accounts.work(token, work.id, now().getTime());
     return is !== null && (came === "missing" || came === "changed") ? showWork(asked, token, is, { problem: came }) : notChanged(asked, token, is);
+  }),
+  "POST /works/:work/takedown": ofWork(async (asked, { token }, work) => {
+    if (work.listed === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
+    const { env, setting } = asked;
+    const usage = await listedProofs(env, work.listed.code);
+    if (usage.listed === false) return showWork(asked, token, work, { problem: "takedown_unlisted" });
+    if (usage.listed === null || !isReviewSetting(env.REVIEW)
+        || !(await sendMail(env, setting, env.REVIEW.notify_to, { kind: "takedown", code: work.listed.code }))) {
+      return showWork(asked, token, work, { problem: "takedown_unavailable" });
+    }
+    return seeOther(`${workAddress(work.id)}?takedown=sent`);
   }),
   "POST /works/:work/withdraw": ofWork(async (asked, { token }, work) => {
     const { request, env } = asked;

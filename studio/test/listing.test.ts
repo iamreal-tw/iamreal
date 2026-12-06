@@ -47,6 +47,8 @@ function pagesOf(studio: () => TestStudio) {
       await studio().mails();
       return { Cookie: login.headers.get("Set-Cookie")!.split(";")[0]! };
     },
+    requestTakedown: (id: string, cookie: Record<string, string>) => post(`/works/${id}/takedown`, {}, cookie),
+    deleteAccount: (cookie: Record<string, string>) => post("/account/delete", { confirm: "yes" }, cookie),
     changeThreads: (cookie: Record<string, string>, threads: string, revision = "0"): Promise<Response> => post("/threads/change", { threads, revision }, cookie),
     submit: (cookie: Record<string, string>, fields: Parameters<typeof workInReview>[3] = {}): Promise<string> => workInReview(studio(), dark, { ...SAME, ...cookie }, fields),
     page: async (path: string, cookie: Record<string, string>): Promise<string> => (await studio().fetch(path, { headers: cookie })).text(),
@@ -64,7 +66,7 @@ function pagesOf(studio: () => TestStudio) {
 describe("with the back end", () => {
   let studio: TestStudio;
   let backEnd: TestWorker;
-  const { start, designer, changeThreads, submit, page, approve, stored } = pagesOf(() => studio);
+  const { start, designer, changeThreads, submit, page, approve, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
   before(async () => {
     ({ studio, backEnd } = await startWithBackEnd(LIMITS));
     await backEnd.setVerifier("stand-in");
@@ -277,6 +279,37 @@ describe("with the back end", () => {
       }
     }
     assert.deepEqual(await everything(), was);
+  });
+
+  test("a designer can request takedown, and account deletion leaves the public listing", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    assert.equal((await approve(id, { code: "alice-down" })).status, 303);
+    const [notice] = await studio.mails();
+    const picture = /https:\/\/test-data.iamreal.tw\/faces\/[^\s]+/.exec(notice?.text ?? "")?.[0];
+    assert.ok(picture);
+    const other = await designer("bob@example.com");
+    assert.equal((await requestTakedown(id, other)).status, 404);
+    assert.deepEqual(await studio.mails(), []);
+    assert.equal((await requestTakedown(id, alice)).status, 303);
+    const [request] = await studio.mails();
+    assert.equal(request?.to, REVIEW.notify_to);
+    assert.match(request?.text ?? "", /alice-down/);
+    assert.ok((await page(`/works/${id}`, alice)).includes("要求下架"));
+    assert.equal(await backEnd.faces.unlist("alice-down"), "done");
+    assert.match(await page(`/works/${id}`, alice), /這件作品已下架/);
+    assert.equal((await requestTakedown(id, alice)).status, 409);
+    assert.ok((await backEnd.files(new URL(picture).pathname.slice(1))).length > 0);
+    assert.equal(await backEnd.faces.relist("alice-down"), "done");
+    const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
+    const draft = await submit(alice);
+    assert.equal((await deleteAccount(alice)).status, 303);
+    const after = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
+    assert.deepEqual(after, before);
+    const kept = await studio.stored();
+    assert.ok(!kept.accounts.some((account) => account.email === "alice@example.com"));
+    assert.ok(!kept.works.some((work) => work.id === draft || work.id === id));
+    assert.ok(!kept.pictures.some((part) => part.work === draft || part.work === id));
   });
 
   test("only the designer sees the current public proofs that chose a listed face", async () => {

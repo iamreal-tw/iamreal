@@ -45,6 +45,8 @@ export const WORK_PROBLEMS = {
   series_name: `請填寫新系列的名稱，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
   kept: "這件作品已通過審核，不能刪除。",
+  takedown_unavailable: "目前無法送出下架要求，請稍後再試。",
+  takedown_unlisted: "只有上架中的作品可以要求下架。",
 } as const satisfies Record<PngRefusal | UploadRefusal, string> & Record<string, string>;
 export type WorkProblem = keyof typeof WORK_PROBLEMS;
 
@@ -81,15 +83,17 @@ const stateOf = (work: Work): string => {
   return tooFaint(work.contrasts).length === 0 ? "草稿，字和記號都清楚" : "草稿，有字或記號不清楚";
 };
 
+const UNLISTED = "這件作品已下架。";
+
 const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
 
 /** The works and upload form shared by the desk and the editor. */
-function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string): Html {
+function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string, selectedListed?: boolean | null): Html {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
   const full = others.length >= WORKS_MOST;
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
-<p class="note work-state">${stateOf(w)}</p>
+<p class="note work-state">${w.id === selected && selectedListed === false ? UNLISTED : stateOf(w)}</p>
 ${w.state === "returned" ? html`<p class="reason">${w.reason ?? ""}</p>` : new Html("")}
 ${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
 </ul>`;
@@ -121,14 +125,15 @@ ${library}`
 ${library}
 <div class="desktop-only">${uploadProblem}
 <details class="work-upload"><summary>上傳卡面</summary>${upload}</details>
-</div>`;
+</div>
+<p><a href="/account">帳號</a></p>`;
 }
 
 /** The approved designer's home (design/copy/studio.md, "核准之後"). */
 export function deskPage(setting: StudioSetting, account: Account, works: readonly Work[], problem: WorkProblem | null = null): string {
   return page(setting, "設計師後台", html`${workList(setting, works, problem)}
 <section>
-<h2>帳號</h2>
+<h2><a href="/account">帳號</a></h2>
 ${accountPart(account)}
 </section>`);
 }
@@ -284,17 +289,20 @@ ${proofs.length === 0 ? "" : html`<ul>${proofs.map(({ shortId, username }) => ht
 }
 
 /** What the page of a work says of its state, above everything else of it; nothing of a draft. */
-function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProof[] | null | undefined): Html {
+function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProof[] | null | undefined, listedNow: boolean | null | undefined, takedownSent: boolean): Html {
   const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
   if (work.listed !== null) {
     const addresses = addressesOf(setting, work.listed);
-    return html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>
+    return html`${listedNow === false ? html`<p>${UNLISTED}</p>` : html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>`}
 <p>可以分享的連結：</p>
 <ul class="links">
 <li>島民證明的網站：${link(addresses.site)}</li>
 <li>這張卡面的圖檔：${link(addresses.picture)}</li>
 <li><a href="${addresses.facePage}">這張卡面的頁面</a></li>
-</ul>${proofs === undefined ? "" : proofUses(addresses.site, proofs)}`;
+</ul>${proofs === undefined ? "" : proofUses(addresses.site, proofs)}
+${listedNow === true ? takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown">
+<button type="submit" class="quiet">要求下架</button>
+</form>` : ""}`;
   }
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
   if (work.state === "approved") return html`<p>這件作品已通過審核，等待上架。</p>`;
@@ -312,18 +320,20 @@ export function workPage(
     series = [],
     typed = work,
     proofs,
+    listedNow,
+    takedownSent = false,
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
-  }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; seriesTyped?: SeriesTyped } = {},
+  }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; listedNow?: boolean | null; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
 ): string {
   const editable = mayChange(work);
   return page(
     setting,
     nameOf(work),
     html`<div class="workspace">
-<aside class="work-list">${workList(setting, works, null, work.id)}</aside>
+<aside class="work-list">${workList(setting, works, null, work.id, listedNow)}</aside>
 <div class="work-preview desktop-only">
 ${problemOf(setting, problem)}
-${statePart(setting, work, proofs)}
+${statePart(setting, work, proofs, listedNow, takedownSent)}
 <div id="work-contrast">${checked(work)}</div>
 ${previews(work, `/works/${work.id}`, true, editable)}
 </div>
