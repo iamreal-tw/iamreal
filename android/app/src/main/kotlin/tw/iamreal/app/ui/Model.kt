@@ -5,6 +5,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -12,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.TextRange
 import java.security.SecureRandom
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
@@ -214,6 +219,7 @@ internal class HeldWatch(
  * never a String of the app's. It is in memory only: not in the saved
  * state of the activity, not in any file.
  */
+@OptIn(ExperimentalFoundationApi::class)
 internal class PinField {
     private val chars = CharArray(MAX)
     var length by mutableIntStateOf(0)
@@ -222,60 +228,78 @@ internal class PinField {
     /** Another number after every change of the field ([TypedPin.typing]). */
     private var typing = 0
 
-    /**
-     * The field's text was changed to [text], where a [MARK] stands for each character that is here; a character that came since the
-     * field was drawn stands for itself. What is not a mark is taken as it is, also what no card takes: without it the rest would
-     * be another PIN, and the card would count it wrong. Where it cannot be told which characters are left, the PIN is one no card takes.
-     */
-    fun edit(text: String) = change(asMarks(text))
+    // Only marks are committed to the editor, including when an IME sends several edits before redraw.
+    val editor = TextFieldState()
+    var rejectedEdit by mutableStateOf(false)
+        private set
 
-    /** [text] with marks for the dots an accessibility service read off the screen, when it set them again with something after them, or fewer of them. */
-    private fun asMarks(text: String): String {
-        val dots = text.takeWhile { it == DOT }.length
-        val read = dots > 0 && MARK !in text && (dots == length || dots < length && dots == text.length)
-        return if (read) MARK.toString().repeat(dots) + text.drop(dots) else text
+    fun input(open: () -> Boolean) = InputTransformation {
+        if (!open()) {
+            revertAllChanges()
+            return@InputTransformation
+        }
+        if (changes.changeCount == 0) return@InputTransformation
+        val text = asCharSequence()
+        val dots = reusedDots(text)
+        val replacedAll = changes.changeCount == 1 && changes.getOriginalRange(0) == TextRange(0, this@PinField.length)
+        if (replacedAll && dots > 0 && text.getOrNull(dots) == ' ') {
+            rejectedEdit = true
+            revertAllChanges()
+            return@InputTransformation
+        }
+        val reentered = replacedAll && dots == 0 && text.isNotEmpty()
+        if (applyInput(this, dots) || reentered) rejectedEdit = false
+        val caret = TextRange(selection.start.coerceAtMost(this@PinField.length), selection.end.coerceAtMost(this@PinField.length))
+        val marks = MARK.toString().repeat(this@PinField.length)
+        if (!asCharSequence().contentEquals(marks)) replace(0, length, marks)
+        selection = caret
     }
 
-    private fun change(text: String) {
-        val marks = text.count { it == MARK }
-        // More marks than characters: the PIN was cleared, and the field not drawn since. As many new characters as were cleared would
-        // have to come before it is drawn, not to be told here.
-        val stale = marks > length
+    /** The dots a service read and set again, with text after them or fewer dots. */
+    private fun reusedDots(text: CharSequence): Int {
+        val dots = text.indexOfFirst { it != DOT }.let { if (it < 0) text.length else it }
+        return if (dots > 0 && MARK !in text && (dots == length || dots < length && dots == text.length)) dots else 0
+    }
+
+    private fun applyInput(buffer: TextFieldBuffer, dots: Int): Boolean {
+        val text = buffer.asCharSequence()
         val next = CharArray(MAX)
         var size = 0
         fun put(c: Char) {
             if (size < MAX) next[size++] = c
         }
-        val head: Int
-        val tail: Int
-        if (marks == text.length) {
-            // Nothing came: deleting takes from the end.
-            head = if (stale) length else marks
-            tail = 0
-            for (i in 0 until head) put(chars[i])
+        // A trailing line break is the Enter key or the end of a paste, neither is part of the PIN.
+        val end = text.indexOfLast { it != '\n' && it != '\r' } + 1
+        if (dots > 0) {
+            for (i in 0 until dots) put(chars[i])
+            for (i in dots until end) put(text[i])
         } else {
-            head = if (stale) 0 else text.indexOfFirst { it != MARK }
-            tail = if (stale) 0 else text.length - 1 - text.indexOfLast { it != MARK }
-            for (i in 0 until head) put(chars[i])
-            // The line break at the end of a paste, and the Enter key's, are no part of a PIN.
-            val last = text.indexOfLast { it != '\n' && it != '\r' }
-            for (i in head until text.length - tail) {
-                if (i <= last && !(stale && text[i] == MARK)) put(if (text[i] == MARK) UNKNOWN else text[i])
+            var original = 0
+            for (i in 0 until buffer.changes.changeCount) {
+                val replaced = buffer.changes.getOriginalRange(i)
+                val inserted = buffer.changes.getRange(i)
+                for (j in original until replaced.min) put(chars[j])
+                for (j in inserted.min until minOf(inserted.max, end)) put(if (text[j] == MARK) UNKNOWN else text[j])
+                original = replaced.max
             }
-            for (i in length - tail until length) put(chars[i])
+            for (i in original until length) put(chars[i])
         }
-        if (size != length || (0 until size).any { next[it] != chars[it] }) {
+        val changed = size != length || (0 until size).any { next[it] != chars[it] }
+        if (changed) {
             next.copyInto(chars)
             length = size
             typing++
         }
         next.fill(0.toChar())
+        return changed
     }
 
     fun clear() {
         chars.fill(0.toChar())
         length = 0
         typing++
+        rejectedEdit = false
+        editor.edit { replace(0, length, "") }
     }
 
     /**
@@ -283,7 +307,8 @@ internal class PinField {
      * given it overwrites it. Null while the field is empty.
      */
     fun typed(): TypedPin? =
-        if (length == 0) null else TypedPin(ByteArray(length) { i -> chars[i].code.let { c -> if (c in 0x20..0x7E) c.toByte() else 0 } }, typing)
+        if (length == 0 || rejectedEdit) null
+        else TypedPin(ByteArray(length) { i -> chars[i].code.let { c -> if (c in 0x20..0x7E) c.toByte() else 0 } }, typing)
 
     companion object {
         private const val MAX = 32
@@ -590,7 +615,9 @@ internal class Model(
         private set
 
     /** What is said under the PIN's field. "請輸入 PIN 碼。" and the sentence of the PIN's form only while the field is empty (design/copy/card-proof.md, "3. 輸入 PIN 碼", app). */
-    val pinNote: String? get() = pinMessage?.takeUnless { (it == copy.say("app_pin.need_pin") || it == copy.say("app_pin.pin_format")) && pin.length > 0 }
+    val pinNote: String? get() =
+        if (pin.rejectedEdit) copy.say("app_pin.edit_rejected")
+        else pinMessage?.takeUnless { (it == copy.say("app_pin.need_pin") || it == copy.say("app_pin.pin_format")) && pin.length > 0 }
 
     /**
      * Another tap did not get as far as a PIN the card refused, and the PIN is still the one to send: the card left, or was not the
@@ -1032,6 +1059,7 @@ internal class Model(
 
     /** The PIN for one tap, as a card takes it; null when there is none, or one no card takes: what to do about it is under the field, and no panel comes up. */
     private fun typedPin(): TypedPin? {
+        if (pin.rejectedEdit) return null
         val typed = pin.typed()
         if (typed == null) {
             // Never sent without a PIN: no panel.
