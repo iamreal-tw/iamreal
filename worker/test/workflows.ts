@@ -414,7 +414,7 @@ export const IOS_DEVELOPER_DIR = "/Applications/Xcode_27.2.app/Contents/Develope
 /**
  * The job that decides what a pull request's changed files call for, by that
  * name in two workflows: in checks.yml, which required checks run (#206); in
- * checks-ios.yml, whether ios-builds runs the tests of its checks (#1084).
+ * checks-ios.yml, whether the simulator and archive jobs run their reverse tests (#1084).
  */
 export const CHANGES_JOB = "changes";
 export const NODE_VERSION = "22.23.4";
@@ -588,20 +588,12 @@ const ANDROID_SETUP: readonly YamlMap[] = [
   { name: "Get the parameter files", "working-directory": "device-core", run: "./fetch-crs.sh" },
 ];
 /**
- * Three steps of ios-builds test the checks themselves, the "reverse tests"
- * of #1084 (each breaks what was built in one way and sees the check turn it
- * away): ios/check-app-test.sh, and ios/check-archive-test.sh on each archive. They
- * take about half the job's time and say whether a check still turns away
- * what it should, which most pull requests do not change. So on a pull
- * request they run only when it changes a file of IOS_REVERSE_TESTS_PATHS:
- * ios-builds waits for the changes job of checks-ios.yml, which is given
- * this list, and each of the three has an `if` on its output. They are
- * skipped only when that job wrote `false`; it writes `true` on every other
- * event, so on main they always run. What is skipped is those steps, not the
- * job: the builds, the archives, and check-app.sh and check-archive.sh on
- * what was built run every time. When the changes job does not succeed
- * ios-builds is skipped, and the check ios, which passes only when it
- * succeeded, fails.
+ * Three steps test the iOS build checks themselves (#1084): check-app-test.sh
+ * in ios-tests and check-archive-test.sh for both archives in ios-builds.
+ * Both jobs wait for changes. On a pull request, the steps are skipped only
+ * when changes writes `false` for IOS_REVERSE_TESTS. Builds and archives keep
+ * running, with their regular checks. On other events changes writes `true`.
+ * If changes fails, both jobs are skipped and the aggregate ios check fails.
  *
  * The list: the two checks, their tests and the script that archives; what
  * the checks read besides the app and the sources of App/ (Config/, the
