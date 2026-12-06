@@ -1,6 +1,5 @@
 // The server's table with Threads only.
 
-import { CLOSE_AGAIN_MS } from "../../../src/card/hipki.ts";
 import { fill } from "../../../src/ui/copy.ts";
 import { sleep } from "../cdp.ts";
 import { THREADS, check, THREADS_NAME } from "../tools/run.ts";
@@ -130,8 +129,7 @@ await tryStep("Threads only: step 5's button before midnight, the challenge afte
   }
   check((await messageText()) === C.confirm.new_day, `the challenge over midnight: "${await messageText()}"`);
   checkConfirm("the challenge over midnight, after", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
-  // Closed a few milliseconds after it opened: looked at again by the page, as at step 5 with too many people.
-  await sleep(Math.max(...CLOSE_AGAIN_MS) + 500);
+  // The new confirmation screen is available only after the unused window closes.
   check(windows.opened === opened + 1 && (await tabsOpen()) === tabs, `the challenge over midnight: the window opened was closed (${windows.opened - opened} opened; ${tabs} tabs before, ${await tabsOpen()} after)`);
   check(componentCount("MakeSignature") === signs && (await recordCount()) === records, "the challenge over midnight: no second signature, nothing recorded");
   await finish({ label: "one platform, the challenge over midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME });
