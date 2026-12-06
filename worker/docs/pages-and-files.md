@@ -21,7 +21,7 @@
 現在做的事在 [`src/pages/card-image.ts`](../src/pages/card-image.ts) 和 [`src/raster.ts`](../src/raster.ts)，測試在 [`test/card-image.test.ts`](../test/card-image.test.ts)。
 
 - **網址帶版本號**（`cardImageVersion`）：圖上畫的每一樣東西都算進版本號，所以任何一樣變了網址就變，平台下次讀這一頁時就會去抓新的圖；沒變的時候網址不變。改了畫法、會動到任何一個像素的，`DRAWING` 加一：`test/card-image.test.ts` 釘著三張卡的像素的 SHA-256，畫法變了它不過，訊息會提醒。
-- **這個資料中心的快取**（Cache API，`caches.default`）：快取省的是畫圖，不省問證明紀錄。Cloudflare 上 Worker 前面沒有快取（[維護者的說明](rate-limits.md#維護者的說明)「三」），這是 Worker 自己的快取，不是設定。
+- **這個資料中心的快取**（Cache API，`caches.default`）：快取省的是畫圖，不省問證明紀錄。瀏覽器可以保留預覽圖 60 秒。換用有顯示判斷的版本以前，送出的舊網址已設定一年快取，部署無法收回外部已保存的圖。Cloudflare 上 Worker 前面沒有快取（[維護者的說明](rate-limits.md#維護者的說明)「三」），這是 Worker 自己的快取，不是設定。
 - 字的外框在 [`src/pages/card-glyphs.ts`](../src/pages/card-glyphs.ts)，由 [`scripts/card-glyphs.ts`](../scripts/card-glyphs.ts) 寫出（改了圖上的字時手動跑，部署和建置都不跑）。腳本從 Google Fonts 的程式庫釘 commit 下載 Noto Sans TC、先核對 SHA-256 才讀，用釘版本的 fonttools（`uv run --with`）讀出外框。授權是 SIL OFL 1.1，附在 [`scripts/card-glyphs-OFL.txt`](../scripts/card-glyphs-OFL.txt)
 - 和頁面上的卡的差別：不做字距調整（kerning）；字和字之間加的間距（`letter-spacing`）和頁面相同。數字和頁面相同：第幾張和日期用 Noto Sans TC 的等寬數字（`tnum`）
 
