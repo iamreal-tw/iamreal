@@ -40,8 +40,8 @@ import { parseJson, readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
-import type { CardsOfShortId } from "./page-data.ts";
-import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory } from "./face-list.ts";
+import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
+import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory, isThreadsUsername } from "./face-list.ts";
 import { OFFICIAL } from "./generated-id.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
@@ -679,6 +679,17 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
   return ok({ cards: out, daily_limit: dailyLimit });
 }
 
+/** The public display setting of one Threads account, with no card details in the request. */
+async function postAccountDisplay(request: Request, env: Env): Promise<Reply> {
+  const text = await readBody(request);
+  const fields = text === null ? null : readStrings(text, ["account"]);
+  if (fields === null || !isThreadsUsername(fields.account)) return MALFORMED;
+  const { owner, cards } = await askProofLog(() => pageDataOfProofLog(env).account("threads", fields.account));
+  if (owner === undefined) return ok({ selection: null });
+  if (owner.only === null) return ok({ selection: "none" });
+  return ok({ selection: "only", visible_card: cards[0]?.scopedId ?? null });
+}
+
 /**
  * The body of `card-image`: exactly `short_id`, a short ID in its one
  * spelling, and `ordinal`, a whole number from 1. Null for anything else,
@@ -755,6 +766,7 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/faces", { method: "GET", rate: "public_reads", handle: getFaces }],
   ["/api/v1/face-preview", { method: "POST", rate: "face_previews", handle: postFacePreview }],
   ["/api/v1/card-page", { method: "POST", rate: "card_pages", handle: postCardPage }],
+  ["/api/v1/account-display", { method: "POST", rate: "public_reads", handle: postAccountDisplay }],
   ["/api/v1/card-image", { method: "POST", rate: "face_previews", handle: postCardImage }],
 ]);
 

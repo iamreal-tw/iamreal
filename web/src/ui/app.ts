@@ -50,7 +50,7 @@
 // formats from the server's table (the engine's CardStatus); each
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
-import { type CardFace, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type Stop, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
@@ -925,12 +925,22 @@ export function startApp(o: AppOptions): void {
 
   // Step 5: confirm, then in progress ---------------------------------------------------
 
+  function ownerDisplayNotice(text: string, shortId: string): HTMLElement[] {
+    return [
+      el("p", { class: "stop" }, text),
+      el("p", { class: "small" }, sentence(COPY.display_stop.replacement_card, { short_id: shortId })),
+    ];
+  }
+
   function confirmScreen(f: CardProofFlow, cq: Consequence, back: () => void, why: Message | null = null): void {
     const c = COPY.confirm;
     const status = f.cardStatus;
     const single = status === null ? null : onePlatform(status);
     const view = confirmView(cq, single, status?.shortId ?? "");
     const message = messageArea();
+    const display = el("div", { attrs: { "aria-live": "polite", "data-before-display-stop": "" } });
+    display.hidden = true;
+    const account = cq.accounts.find((a) => a.platform === "threads");
     const go = primary(view.button, () => {
       // The component's window for the second signature opens now, in the click. Not after midnight: the engine
       // then signs nothing, and this screen comes again with the new date.
@@ -942,6 +952,21 @@ export function startApp(o: AppOptions): void {
       }
       progress(f, cq, back, single);
     });
+    go.dataset.confirmSign = "";
+    if (account !== undefined && status !== null) {
+      go.disabled = true;
+      void accountDisplay(account.username).then((setting) => {
+        if (!display.isConnected) return;
+        if (setting.selection === "none") {
+          display.hidden = false;
+          replace(display, ...ownerDisplayNotice(COPY.display_stop.before_hidden, status.shortId));
+        } else if (setting.selection === "only" && setting.visibleCard !== status.scopedId) {
+          display.hidden = false;
+          const text = setting.visibleCard === null ? COPY.display_stop.before_selection_unknown : COPY.display_stop.before_hidden;
+          replace(display, ...ownerDisplayNotice(text, status.shortId));
+        }
+      }, () => undefined).finally(() => { go.disabled = false; });
+    }
     // The whole list to be signed, and each row's consequence, withdrawals included; the platform's ID under its name
     // (README.md, the platform table comes from the server).
     const pair = (dt: HTMLElement, dd: HTMLElement): HTMLElement => el("div", {}, dt, dd);
@@ -991,6 +1016,7 @@ export function startApp(o: AppOptions): void {
             return p.text;
           }),
         ),
+        display,
         message.node,
         actions(secondary(COPY.common.back, back), go),
         cancel(),
@@ -1143,6 +1169,7 @@ export function startApp(o: AppOptions): void {
     single: string | null;
     choosing: FaceChoosing;
     cardPage: Promise<void>;
+    displayStop: CardPage["displayStop"] | null;
     list: FaceList | "unavailable" | null;
     listed: Promise<void>;
     images: Map<string, Promise<ImageBitmap>>;
@@ -1163,7 +1190,12 @@ export function startApp(o: AppOptions): void {
     // Closed, reloaded, another tab or app in front: not waiting for more presses.
     document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && choosing.leaving());
     window.addEventListener("pagehide", () => choosing.leaving());
-    const st: Faces = { done: d, single, choosing, cardPage: choosing.load(), list: null, listed: Promise.resolve(), images: new Map(), drawn: new Map(), thumbnails: new Map() };
+    const st: Faces = {
+      done: d, single, choosing,
+      cardPage: choosing.load().then((page) => { st.displayStop = page === null ? undefined : page.displayStop ?? null; }),
+      displayStop: undefined,
+      list: null, listed: Promise.resolve(), images: new Map(), drawn: new Map(), thumbnails: new Map(),
+    };
     st.listed = cardFaces.list().then(
       (list) => void (st.list = list.faces.length > 0 ? list : "unavailable"),
       () => void (st.list = "unavailable"),
@@ -1409,7 +1441,7 @@ export function startApp(o: AppOptions): void {
    * in the tab it opened, so that the preview the platform fetches is the
    * card the cardholder sees; the face not chosen, that tab is closed.
    */
-  function shareButtons(st: Faces, message: MessageArea): { node: HTMLElement; draw: () => void } {
+  function shareButtons(st: Faces, message: MessageArea): { node: HTMLElement; draw: () => void; showAvailable: () => void } {
     const links = viewOf(st).shares.map((sh) => {
       // A secondary button: common.next is the screen's one main button (design/DESIGN.md, the buttons).
       const a = newTab(sh.url, { class: "btn ghost", "data-share": "" }, say(sh.button));
@@ -1434,11 +1466,18 @@ export function startApp(o: AppOptions): void {
       a.addEventListener("auxclick", (e) => e.button === 1 && pressed(e));
       return { platform: sh.platform, a };
     });
+    const node = el("div", { class: "share" });
+    const showAvailable = (): void => {
+      const available = links.filter(({ platform }) => platform !== "threads" || st.displayStop === null);
+      replace(node, ...available.map(({ a }) => a));
+      node.hidden = available.length === 0;
+    };
     const draw = (): void => {
       const shares = viewOf(st).shares;
       for (const { platform, a } of links) a.href = shares.find((sh) => sh.platform === platform)!.url;
     };
-    return { node: el("div", { class: "share" }, ...links.map((l) => l.a)), draw };
+    showAvailable();
+    return { node, draw, showAvailable };
   }
 
   /**
@@ -1461,7 +1500,23 @@ export function startApp(o: AppOptions): void {
     const view = viewOf(st);
     const { note, record } = recordParts(view);
     const facesPart = el("div", { class: "faces", attrs: { "data-faces": "" } });
+    const display = el("div", { attrs: { "aria-live": "polite", "data-display-stop": "" } });
+    display.hidden = true;
     const share = shareButtons(st, message);
+    const drawDisplay = (): void => {
+      share.showAvailable();
+      if (st.displayStop === "account_owner") {
+        display.hidden = false;
+        replace(display, ...ownerDisplayNotice(COPY.display_stop.owner_hidden, st.done.shortId));
+      } else if (st.displayStop === "other") {
+        display.hidden = false;
+        replace(display,
+          el("p", { class: "stop" }, COPY.display_stop.other_hidden),
+          el("p", { class: "small" }, newTab(`${TERMS_HREF}#display`, {}, COPY.display_stop.terms)),
+        );
+      }
+      display.dataset.displayReady = "";
+    };
     const redraw = (): void => {
       card.render();
       share.draw();
@@ -1503,6 +1558,7 @@ export function startApp(o: AppOptions): void {
         view.kindsUnreadable ? el("p", { class: "small", attrs: { "data-kinds-unreadable": "" } }, t.kinds_unreadable) : null,
         el("h1", {}, f.title),
         ...card.nodes,
+        display,
         facesPart,
         share.node,
         // The web has no reminder: when to come back, in words.
@@ -1517,6 +1573,7 @@ export function startApp(o: AppOptions): void {
     );
     drawFaces();
     redraw();
+    void st.cardPage.then(() => { if (display.isConnected) drawDisplay(); });
     Promise.all([st.cardPage, st.listed]).then(() => {
       if (!next.isConnected) return;
       drawFaces();

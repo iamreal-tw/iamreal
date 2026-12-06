@@ -1,11 +1,12 @@
 // The server's table with Threads only.
 
 import { fill } from "../../../src/ui/copy.ts";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../../../worker/test/access.ts";
 import { sleep } from "../cdp.ts";
 import { THREADS, check, THREADS_NAME } from "../tools/run.ts";
 import { A, C, at, K, count } from "../tools/copy.ts";
-import { makeCard, dayOf } from "../tools/cards.ts";
-import { component } from "../tools/server.ts";
+import { AHEAD, makeCard, dayOf } from "../tools/cards.ts";
+import { component, worker } from "../tools/server.ts";
 import { page, windows } from "../tools/browser.ts";
 import { day, nextPagesOn, setDay } from "../tools/days.ts";
 import { componentCount, recordCount, popupCount, challengeCount } from "../tools/counts.ts";
@@ -246,4 +247,50 @@ await tryStep("Threads only: 停用 @yui.tw 的島民證明; the next day, the f
   await screenshot("single-4-accounts-nothing");
   await page.clickButton(C.common.cancel);
   await waitStep("before", "step 1, after 取消");
+});
+
+await tryStep("a stopped Threads declaration shows how to set a replacement card before and after signing", async () => {
+  const next = await makeCard({ serial: "0b90567890abcdef1234567890abcdef" });
+  component.card = next.spec();
+  await toAccountsThreadsOnly();
+  const key = await signingKey("web-display-stop");
+  await worker.setAccessCerts(certsOf(key));
+  const origin = `https://${ADMIN.host}`;
+  const time = new Date(Date.now() + AHEAD + day * 86_400_000);
+  const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(time)) };
+  const admin = (action: string, fields: Record<string, string>) => worker.fetch(`${origin}/admin/display-stops/${action}`, {
+    method: "POST", redirect: "manual", headers, body: new URLSearchParams(fields),
+  });
+  const set = await admin("set", { username: "alice", choice: "none", verified_reply: "yes" });
+  if (set.status !== 303) throw new Error(`set display stop: ${set.status}`);
+  try {
+    const bodies: unknown[] = [];
+    const undo = await intercept("*/api/v1/account-display", async (p) => {
+      bodies.push(JSON.parse(p.request.postData));
+      await page.send("Fetch.continueRequest", { requestId: p.requestId });
+    });
+    let confirmation;
+    try {
+      await typeRows({ [THREADS]: "alice" });
+      confirmation = await waitConfirm();
+    } finally {
+      await undo();
+    }
+    check(JSON.stringify(bodies) === JSON.stringify([{ account: "alice" }]), "the display lookup sends only the account");
+    const shortId = confirmation.facts.find(([label]) => label === C.confirm.short_id_label)?.[1]?.split(" ")[0];
+    if (!shortId) throw new Error("could not read the short ID from the confirmation");
+    const replacement = fill(C.display_stop.replacement_card, { short_id: shortId });
+    const before = await page.text("[data-before-display-stop]");
+    check(before.includes(C.display_stop.before_hidden) && before.includes(replacement), "confirmation shows the restriction and the replacement instructions");
+    await page.clickButton(C.app_sign.button_publish_proof);
+    await waitStep("your-card", "your island proof with a stopped account", 120_000);
+    await page.waitFor(`!!document.querySelector('[data-display-ready]') || null`, "the stopped account's display decision");
+    const after = await page.text("[data-display-stop]");
+    check(after.includes(C.display_stop.owner_hidden) && after.includes(replacement), "your island proof shows the same restriction and the replacement instructions");
+    check(await page.eval<boolean>(`!document.querySelector('[data-share]')`), "a stopped account does not offer to share to Threads");
+  } finally {
+    const res = await worker.fetch(`${origin}/admin/display-stops`, { headers });
+    const id = /name="setting_id" value="([^"]+)"/.exec(await res.text())?.[1];
+    if (id === undefined || (await admin("clear", { setting_id: id, verified_reply: "yes" })).status !== 303) throw new Error("could not clear the test setting");
+  }
 });

@@ -39,7 +39,7 @@
   itself and an IPv6 address by its /64, and counts them apart in ten
   classes, so that being over one's limit does not stop the others
   (ADR-0026): `challenges`; `card-state`; `records`; `card-face`; the public reads `config`, `fingerprint`,
-  `rebuild` and `faces` together; `counts`; `feedback`
+  `rebuild`, `faces` and `account-display` together; `counts`; `feedback`
   ([`feedback.md`](../feedback.md)); `face-preview` and `card-image`
   together; `card-page`; and the visitors' pages.
   A request that is answered `429` was not read: it does not count towards
