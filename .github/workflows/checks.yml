@@ -357,6 +357,10 @@ jobs:
     if: github.event_name == 'pull_request' && github.head_ref == 'ci/android-builds-without-cache'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -369,5 +373,9 @@ jobs:
           test ! -e "$GRADLE_USER_HOME"
           for attempt in 1 2; do
             ./gradlew --no-daemon --console=plain --info help && exit 0
+            marker=org/jetbrains/kotlin/android/org.jetbrains.kotlin.android.gradle.plugin/2.4.21/org.jetbrains.kotlin.android.gradle.plugin-2.4.21.pom
+            for source in https://dl.google.com/dl/android/maven2 https://repo.maven.apache.org/maven2; do
+              curl --silent --show-error --location --max-time 15 --output /dev/null --write-out '%{http_code} %{url_effective}\n' "$source/$marker" || true
+            done
           done
           exit 1
