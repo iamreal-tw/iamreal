@@ -224,7 +224,9 @@ describe("with the back end", () => {
   test("retrying a change cannot publish after proof withdrawal or overwrite a later change", async () => {
     const root = await publishG3(backEnd);
     const card = newCard();
+    const otherCard = newCard();
     await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_retry"), "threads first");
+    await mustSubmit(backEnd, await sub(backEnd, otherCard, root, "threads:alice_alt"), "threads first");
     const alice = await designer();
     const before = await listFile();
     await backEnd.faces.failWrites("before");
@@ -242,11 +244,24 @@ describe("with the back end", () => {
       const form = await page("/threads/change", alice);
       assert.match(form, /name="revision" value="1"/);
       assert.doesNotMatch(form, /readonly/);
-      assert.equal((await changeThreads(alice, "bob", "1")).status, 303);
-      assert.equal((await changeThreads(alice, "carol", "2")).status, 303);
+      await backEnd.faces.failWrites("before");
+      try {
+        assert.equal((await changeThreads(alice, "alice_alt", "1")).status, 503);
+      } finally {
+        await backEnd.faces.failWrites(false);
+      }
+      await day(backEnd, 2);
+      await mustSubmit(backEnd, await sub(backEnd, otherCard, root), "threads withdraw");
+      assert.equal((await changeThreads(alice, "alice_alt", "1")).status, 400);
+      await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_retry"), "threads refresh");
+      assert.equal((await changeThreads(alice, "alice_retry", "2")).status, 409);
+      assert.equal(await listFile(), before);
+
+      assert.equal((await changeThreads(alice, "bob", "2")).status, 303);
+      assert.equal((await changeThreads(alice, "alice_retry", "3")).status, 303);
       const newer = await listFile();
-      assert.equal((await changeThreads(alice, "bob", "1")).status, 409);
-      assert.match(await page("/", alice), /<dd>@carol<\/dd>/);
+      assert.equal((await changeThreads(alice, "bob", "2")).status, 409);
+      assert.match(await page("/", alice), /<dd>@alice_retry<\/dd>/);
       assert.equal(await listFile(), newer);
     } finally {
       await backEnd.setClock(START);

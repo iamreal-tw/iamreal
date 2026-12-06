@@ -250,7 +250,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (result === "gone") return seeOther("/login");
     const current = await accounts.accountOf(token, now().getTime());
     if (current === null) return seeOther("/login");
-    const status = result === "proof_unavailable" || result === "change_unavailable" ? 503 : result === "threads_taken" || result === "change_pending" || result === "change_stale" ? 409 : 400;
+    const status = result === "proof_unavailable" || result === "change_unavailable" ? 503
+      : result === "no_proof" ? 400 : 409;
     return page(status, changeThreadsPage(setting, current, typed, result === "change_pending" ? "change_unavailable" : result));
   }),
   "GET /login": async ({ setting }) => page(200, loginPage(setting)),

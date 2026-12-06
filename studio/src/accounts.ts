@@ -177,7 +177,7 @@ export type Submitted = "submitted" | "locked" | "changed" | "missing";
  */
 export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
 
-type ThreadsChange = "saved" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_stale" | "change_unavailable";
+type ThreadsChange = "saved" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_choose_other" | "change_stale" | "change_unavailable";
 
 export class Accounts extends DurableObject<Env> {
   // Keep each designer’s updates in order across the service call and account disabling.
@@ -383,6 +383,14 @@ export class Accounts extends DurableObject<Env> {
         // The session may have ended and another account may have taken the name during the proof check.
         if (current() === undefined) return "gone";
         if (this.#threadsTaken(threads, account.designer)) return "threads_taken";
+        // A name already in the public file may be confirmed without writing. In that case
+        // the file’s ETag would still allow a late write of another unresolved name.
+        const competing = sql.exec(
+          `SELECT 1 FROM unresolved_threads WHERE designer = ?1 AND threads <> ?2
+           AND EXISTS (SELECT 1 FROM unresolved_threads WHERE designer = ?1 AND threads = ?2) LIMIT 1`,
+          account.designer, threads,
+        ).toArray().length !== 0;
+        if (competing) return "change_choose_other";
         sql.exec("UPDATE accounts SET pending_threads = ? WHERE email = ?", threads, account.email);
       }
       let result: DesignerThreadsChange;
