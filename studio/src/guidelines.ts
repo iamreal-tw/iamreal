@@ -16,6 +16,7 @@ export const GUIDELINE_RULES = lines.flatMap((line) => {
   const match = rule.exec(line);
   return match === null ? [] : [{ id: match[1]!, title: match[2]!, detail: match[3]! }];
 }).map((entry, index) => ({ ...entry, number: index + 1 }));
+const rulesById = new Map(GUIDELINE_RULES.map((entry) => [entry.id, entry]));
 
 function paragraph(line: string): Html {
   const pieces: Html[] = [];
@@ -32,7 +33,9 @@ function render(): Html {
   return html`${lines.join("\n").trim().split(/\n\n+/).map((block) => {
     if (block.startsWith("## ")) return html`<h2>${block.slice(3)}</h2>`;
     if (rule.test(block.split("\n")[0]!)) {
-      return html`<ol class="guideline-rules">${GUIDELINE_RULES.map(({ id, title, detail }) =>
+      const entries = block.split("\n").map((line) => rulesById.get(rule.exec(line)![1]!)!);
+      const start = entries[0]!.number;
+      return html`<ol class="guideline-rules"${start === 1 ? "" : html` start="${start}"`}>${entries.map(({ id, title, detail }) =>
         html`<li id="${id}"><a class="rule-link" href="#${id}">${title}。</a>${detail}</li>`)}</ol>`;
     }
     if (figure.test(block.split("\n")[0]!)) {

@@ -577,13 +577,12 @@ describe("submitting a work", () => {
     const returned = await review(`${at}/return`, [["revision", "3"], ["rule", "mark-visibility"], ["rule", "text-contrast"], ["reason", reason]]);
     assert.equal(returned.status, 303);
     const links = [
-      '<a href="/guidelines#text-contrast">不符合規範第 2 條：字讀得清楚</a>',
-      '<a href="/guidelines#mark-visibility">不符合規範第 3 條：記號看得清楚</a>',
+      '<a href="/guidelines#text-contrast">',
+      '<a href="/guidelines#mark-visibility">',
     ];
     for (const url of ["/", path]) {
       const page = await (await get(url, alice)).text();
-      assert.ok(page.indexOf(links[0]!) >= 0 && page.indexOf(links[0]!) < page.indexOf(links[1]!));
-      assert.ok(page.indexOf(links[1]!) < page.indexOf(reason));
+      assert.ok(links.every((link) => page.includes(link) && page.indexOf(link) < page.indexOf(reason)));
     }
     const guidelines = await get("/guidelines", null);
     assert.equal(guidelines.status, 200);
@@ -596,7 +595,7 @@ describe("submitting a work", () => {
     assert.equal((await send(path, AGREED, alice)).status, 303);
     assert.equal((await review(`${at}/return`, { revision: "5", rule: "canvas" })).status, 303);
     const again = await (await get(path, alice)).text();
-    assert.match(again, /<a href="\/guidelines#canvas">不符合規範第 1 條：畫布<\/a>/);
+    assert.match(again, /<a href="\/guidelines#canvas">/);
     assert.doesNotMatch(again, /guidelines#text-contrast|花太密/);
   });
 

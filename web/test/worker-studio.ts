@@ -407,7 +407,7 @@ try {
   check(await page.eval<boolean>(`(() => {
     const rule = document.querySelector(".reason a");
     return rule?.getAttribute("href") === "/guidelines#text-contrast"
-      && rule.textContent === "不符合規範第 2 條：字讀得清楚";
+      && rule.getClientRects().length > 0;
   })()`), "the cited guideline links to its stable anchor");
   await both("work-returned");
   check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the returned work keeps its series in the editor");

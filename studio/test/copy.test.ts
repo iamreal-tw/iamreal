@@ -17,6 +17,8 @@ import { REVIEW_PROBLEMS, designersPage, reviewProblemPage } from "../src/review
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
 const COPY = "studio.md";
+const GUIDELINES = readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8");
+const RULES = [...GUIDELINES.matchAll(/^\d+\. \{#([a-z-]+)\} ([^。]+)。/gm)].map(([, id, title], index) => ({ id, title, number: index + 1 }));
 /** The production studio, as the copy file's examples write it. */
 const SETTING = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw", mail_from: "no-reply@studio.iamreal.tw" };
 
@@ -132,7 +134,8 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.deepEqual([inReview, returned, approved].map((w) => /<ul class="works">[\s\S]*?<p class="note work-state">([^<]*)<\/p>/.exec(deskPage(SETTING, ALICE, [w]))![1]), states);
   const [citation] = block(COPY, "退回時引用的規範");
   const cited = work({ ...returned, reasonRules: ["retired-rule", "canvas"] });
-  const label = citation!.replace("N", "1").replace("規範名稱", "畫布");
+  const canvas = RULES.find(({ id }) => id === "canvas")!;
+  const label = citation!.replace("N", String(canvas.number)).replace("規範名稱", canvas.title!);
   const citedPage = workPage(SETTING, cited);
   assert.ok(citedPage.includes(`href="/guidelines#canvas">${label}</a>`));
   assert.ok(citedPage.includes(`<p class="reason">${returned.reason}</p>`));
@@ -267,8 +270,7 @@ test("the review pages of works are the copy file's, with one and with none, and
   assert.equal(textOf(reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 3)));
   assert.equal(textOf(reviewWorksPage(SETTING, [])), reviewBar() + block(COPY, REVIEW, 3)[0]! + block(COPY, REVIEW, 4)[0]!);
   assert.equal(textOf(reviewWorksPage(SETTING, [], [IN_REVIEW])), reviewBar() + block(COPY, REVIEW, 3)[0]! + block(COPY, REVIEW, 4)[0]! + shown(block(COPY, REVIEW, 5)));
-  const guidelines = readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8");
-  const reviewRules = [...guidelines.matchAll(/^\d+\. \{#[a-z-]+\} ([^。]+)。/gm)].map((rule, index) => `第 ${index + 1} 條　${rule[1]}`);
+  const reviewRules = RULES.map(({ title, number }) => `第 ${number} 條　${title}`);
   const workCopy = block(COPY, REVIEW, 6).flatMap((line) => line === "第 N 條　規範名稱" ? reviewRules : [line]);
   assert.ok(reviewRules.length > 0);
   assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW)), reviewBar() + shown(workCopy));
