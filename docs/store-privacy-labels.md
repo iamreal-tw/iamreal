@@ -94,7 +94,7 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 | PIN、姓名、自然人憑證的內容（序號、公鑰）、卡片的簽章 | 不離開手機 | `CLAUDE.md` 的硬限制；隱私權說明第 3 段。兩家：只在手機上處理的不算收集（上面的定義） |
 | app 存在手機上的：用過的廢止清冊的版本號、過卡提醒的設定和「問過要不要提醒」的記號 | 不送出 | 廢止清冊的版本號：ADR-0015；提醒的設定：ADR-0016「app 在手機上留下什麼」，哪幾項列在 `docs/api/card-proof/on-the-phone.md`；隱私權說明第 3 段 |
 | app 存在手機上的這張島民證明公開的內容（ADR-0016「app 在手機上留下什麼」；哪幾項列在 `docs/api/card-proof/on-the-phone.md`；[#731](https://github.com/iamreal-tw/iamreal/issues/731)、[#732](https://github.com/iamreal-tw/iamreal/issues/732) 做） | 存的不送出，也不隨使用統計送出。持卡人有動作時，請求帶短編號（哪幾個動作，見 `docs/api/card-proof.md`「`POST /api/v1/card-page`」），後端不記，Cloudflare 那一份記什麼見 ADR-0016 那一節和 `docs/api/card-proof/rules.md`。換卡面的請求（`card-face`）不同：它帶許可和選的卡面，剛送出的那一次還帶島民編號（app 把許可存在手機上，存的那一份不送給別人，也不隨使用統計和意見回饋送出，[#902](https://github.com/iamreal-tw/iamreal/issues/902)），不寫連線紀錄，但後端保存這張卡片選的卡面，這一項在第 15 列。許可不另外報：它是後端發的，後端設了簽許可的密鑰時不保存它，只用來核對那一次請求。預覽卡面的請求（`face-preview`）帶短編號和要預覽的卡面的代號，後端都不保存。短編號不另外加一列：它是島民編號的前 10 個字元，這一類反正因為第 1 列報了；請求的 IP 在第 3 列 | ADR-0016；#736「定了的」第 6、25 點；隱私權說明第 3 段由 #731、#732 改 |
-| 查卡片現況、拿題目、問設定的請求 | 查卡片現況的請求帶著島民編號，後端不記（ADR-0022：「看頁面、問設定、拿題目、查卡片現況……後端不寫紀錄」）。這一類資料反正因為第 1 列報了；請求的 IP 在 Cloudflare 的那一份，第 3 列 | ADR-0022；隱私權說明第 5 段 |
+| 查卡片現況、拿題目、問設定的請求 | 查卡片現況的請求帶著島民編號，後端不記（[後端的連線紀錄「記哪些請求和欄位」](../worker/docs/connection-log.md#記哪些請求和欄位)）。這一類資料反正因為第 1 列報了；請求的 IP 在 Cloudflare 的那一份，第 3 列 | ADR-0022；隱私權說明第 5 段 |
 | 送出回饋的請求的 IP 位址 | 後端只用來限流，不存，也不和回饋一起保存（ADR-0041「不和過卡連起來」）。Apple 的那一句同下一列。IP 這一類反正因為第 3 列報了 | ADR-0041；隱私權說明第 12 段 |
 | 回饋裡選的截圖原本的檔案、檔名、EXIF | 不送出：送出的是在手機上重新編碼的圖片，檔名也不送出（ADR-0041「回饋收什麼」） | `android/…/feedback/Screenshots.kt`；隱私權說明第 12 段 |
 | 使用統計的請求的 IP 位址 | 後端只用來限流，不存（ADR-0032）。Apple（Additional guidance）：「if an authentication token or IP address is sent on a server call and not retained … you do not need to disclose this」。IP 這一類反正因為第 3 列報了 | ADR-0032「存什麼、留多久」 |
@@ -187,7 +187,7 @@ Apple 有一段「optional to disclose」：使用者在 app 的介面裡自己�
 
 對的過程中看到的三處不一致（隱私權說明第 5、13 段和 ADR-0022 的每天統計、第 5 段的依據、ADR-0016 寫的 IP），各份文件都已經改好，標示怎麼填不變。
 
-2026-12-04 第 5、12 段改成寫到類別（#894）之後再對一次：第 5 段不再逐項列八個欄位（上表「第 5 段」那一列寫的八項是連線紀錄實際的欄位，現在列在 ADR-0022 和 `worker/README.md`「連線紀錄」），第 12 段不再寫截圖最多幾張和 build 號碼（`docs/api/feedback.md`）。上表每一列對到的類別都還在這兩段，標示怎麼填不變。
+2026-12-04 第 5、12 段改成寫到類別（#894）之後再對一次：第 5 段不再逐項列八個欄位（上表「第 5 段」那一列寫的八項是連線紀錄實際的欄位，見[後端的連線紀錄「記哪些請求和欄位」](../worker/docs/connection-log.md#記哪些請求和欄位)），第 12 段不再寫截圖最多幾張和 build 號碼（`docs/api/feedback.md`）。上表每一列對到的類別都還在這兩段，標示怎麼填不變。
 
 2026-12-04 第 3 段改成寫到類別（#893）之後再對一次：頁面不再逐項列 app 存的是哪幾項、哪個時機送短編號（清單在 `docs/api/card-proof/on-the-phone.md`、`docs/api/card-proof/card-page.md`），也不提「問過要不要提醒」的記號。「不報的」前三列對到的類別都還在第 3 段，標示怎麼填不變。
 

@@ -48,7 +48,7 @@ export interface Submission {
   readonly fields: RecordFields;
   /**
    * Not a field of the record: it goes to the connection log alone
-   * (ADR-0022, ADR-0039). Null if the body carried none, or one that is
+   * (worker/docs/connection-log.md, ADR-0039). Null if the body carried none, or one that is
    * not in its format.
    */
   readonly deviceId: string | null;
