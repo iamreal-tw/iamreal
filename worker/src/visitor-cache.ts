@@ -21,7 +21,7 @@ export function visitorCache(): Cache | undefined {
 
 /** A cache failure is a miss. Measure age from before reading the log so a
  * slow read and the browser's cache use the same 60 seconds as the edge. */
-export async function readVisitorCache(cache: Cache, key: Request): Promise<Response | undefined> {
+export async function readVisitorCache(cache: Pick<Cache, "match">, key: Request): Promise<Response | undefined> {
   try {
     const hit = await cache.match(key);
     const startedAt = hit?.headers.get(STARTED_AT);
@@ -30,6 +30,11 @@ export async function readVisitorCache(cache: Cache, key: Request): Promise<Resp
     if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= PROOF_LOG_PAGE_CACHE_SECONDS * 1_000) return undefined;
     const response = new Response(hit.body, hit);
     response.headers.delete(STARTED_AT);
+    // Cloudflare can raise max-age on a cache hit to the zone's Browser Cache TTL.
+    response.headers.set("Cache-Control", PROOF_LOG_PAGE_REVALIDATE);
+    for (const header of ["Expires", "CDN-Cache-Control", "Cloudflare-CDN-Cache-Control", "Surrogate-Control"]) {
+      response.headers.delete(header);
+    }
     response.headers.set("Age", String(Math.ceil(elapsed / 1_000)));
     return response;
   } catch {
