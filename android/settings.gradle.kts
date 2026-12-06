@@ -3,7 +3,16 @@
 // against gradle/verification-metadata.xml.
 pluginManagement {
     repositories {
-        google()
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupAndSubgroups("com.android")
+                includeGroupAndSubgroups("androidx")
+                includeGroupAndSubgroups("com.google.android")
+            }
+        }
+        // JetBrains' plugins and Google's Guava, Gson and other Central
+        // libraries resolve here without a request to Google Maven.
         mavenCentral()
     }
 }
@@ -11,7 +20,14 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
-        google()
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupAndSubgroups("com.android")
+                includeGroupAndSubgroups("androidx")
+                includeGroupAndSubgroups("com.google.android")
+            }
+        }
         mavenCentral()
     }
 }

@@ -30,10 +30,9 @@
 # (android/gradle/verification-metadata.xml), which is not a network's
 # failure and must not look like one.
 #
-# Gradle's output, stdout and stderr, goes to stdout as it comes and is kept
-# in a temporary file, to be looked through when Gradle fails. Each retry
-# prints one line, a GitHub warning, saying which run failed and which of
-# the messages Gradle printed.
+# The first network run keeps Gradle's usual logging. Network retries use
+# --info for repository diagnostics and print selected output. Each retry
+# warning says which run failed and which of the messages Gradle printed.
 set -uo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -57,16 +56,67 @@ NOT_RETRIED="Dependency verification failed"
 output="$(mktemp)"
 trap 'rm -f "$output"' EXIT
 
+# Show requests for the failed modules and connection errors that name only
+# a public Maven host. Without coordinates, show only network errors.
+repository_diagnostics() {
+  printf '%s\n' "$@" | awk '
+    FILENAME == "-" {
+      if (!/Could not resolve |could not resolve plugin artifact /) next
+      while (match($0, /[[:alnum:]_.-]+:[[:alnum:]_.-]+:[[:alnum:]][[:alnum:]_.+-]*/)) {
+        coordinate = substr($0, RSTART, RLENGTH)
+        $0 = substr($0, RSTART + RLENGTH)
+        split(coordinate, parts, ":")
+        gsub(/[.]/, "/", parts[1])
+        sub(/[.]$/, "", parts[3])
+        paths["/" parts[1] "/" parts[2] "/" parts[3] "/"] = 1
+        has_paths = 1
+      }
+      next
+    }
+    /^I\/O exception .* processing request to .*https:\/\/(dl[.]google[.]com|repo[.]maven[.]apache[.]org)(:[[:digit:]]+)?[ :\/]/ {
+      if (!seen[$0]++ && ++shown <= 30) print
+      next
+    }
+    /^(Downloading |Resource missing[.] \[HTTP |Failed to get resource: |Could not (GET|HEAD) )/ {
+      if (!match($0, /https:\/\/(dl[.]google[.]com\/dl\/android\/maven2|repo[.]maven[.]apache[.]org\/maven2)\/[[:alnum:]_.+%\/-]+/)) next
+      url = substr($0, RSTART, RLENGTH)
+      relevant = 0
+      for (path in paths) if (index(url, path)) relevant = 1
+      if (!relevant && (has_paths || !/^(Failed to get resource: |Could not (GET|HEAD) )/)) next
+      line = $0
+      sub(/ to \/.*$/, "", line)
+      if (!seen[line]++ && ++shown <= 30) print line
+    }
+  ' - "$output"
+}
+
 # Runs the command given. Sets status, Gradle's exit status, and reason: the
 # message of RESOLVING that Gradle's account of the failure holds, or nothing.
 run() {
-  "$@" 2>&1 | tee "$output"
-  status="${PIPESTATUS[0]}"
+  local mode="$1"
+  shift
+  local previous_summary="$summary" message
+  if [ "$mode" = diagnostic ]; then
+    "$@" --info --console=plain 2>&1 | tee "$output" | awk '
+      /^FAILURE: / { failure = 1 }
+      failure ||
+      /^(> Task |[ew]: |BUILD (FAILED|SUCCESSFUL))/ ||
+      /^([Ee]rror|[Ww]arning)(\[[^]]+\])?:/ ||
+      /:[0-9]+(:[0-9]+)?: (error|warning):/ ||
+      / > .* FAILED$/ { print; fflush() }
+      /^BUILD (FAILED|SUCCESSFUL)/ { failure = 0 }
+    '
+    status="${PIPESTATUS[0]}"
+  else
+    "$@" 2>&1 | tee "$output"
+    status="${PIPESTATUS[0]}"
+  fi
   reason=""
-  [ "$status" -eq 0 ] && return
-  # Gradle's account of the failure: from its first "* What went wrong:" to the end.
-  local summary message
   summary="$(sed -n '/^\* What went wrong:$/,$p' "$output")"
+  if [ "$mode" = diagnostic ]; then
+    repository_diagnostics "$previous_summary" "$summary"
+  fi
+  [ "$status" -eq 0 ] && return
   if [ -n "$summary" ] && ! grep -qF -- "$NOT_RETRIED" <<<"$summary"; then
     for message in "${RESOLVING[@]}"; do
       if grep -qF -- "$message" <<<"$summary"; then
@@ -77,16 +127,18 @@ run() {
   fi
 }
 
+summary=""
 if [ "${GRADLE_CACHE_RESTORED:-}" = true ]; then
-  run "$@" --offline
+  run quiet "$@" --offline
   [ "$status" -eq 0 ] && exit 0
   [ -n "$reason" ] || exit "$status"
   echo "::warning::gradle-retry: with --offline Gradle did not find a plugin or a library in the restored cache (Gradle printed \"$reason\"); running it with the network"
 fi
 
 attempt=1
+mode=quiet
 while :; do
-  run "$@"
+  run "$mode" "$@"
   [ "$status" -eq 0 ] && exit 0
   [ -n "$reason" ] || exit "$status"
   if [ "$attempt" -ge "$ATTEMPTS" ]; then
@@ -98,4 +150,5 @@ while :; do
   echo "::warning::gradle-retry: attempt $attempt of $ATTEMPTS failed resolving a plugin or a library (Gradle printed \"$reason\"); running it again in $wait_seconds seconds"
   sleep "$wait_seconds"
   attempt=$((attempt + 1))
+  mode=diagnostic
 done
