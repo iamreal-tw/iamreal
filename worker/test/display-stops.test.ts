@@ -13,8 +13,10 @@ test("a maintainer can stop and restore one card's declaration independently of 
   await worker.setVerifier("stand-in");
   await freshProofLog(worker);
   const root = await publishG3(worker);
-  await mustSubmit(worker, await sub(worker, cardStarting(CARD_A), root, "threads:alice"), "threads first");
-  await mustSubmit(worker, await sub(worker, cardStarting(CARD_B), root, "threads:alice"), "threads first");
+  const a = cardStarting(CARD_A);
+  const b = cardStarting(CARD_B);
+  await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
+  await mustSubmit(worker, await sub(worker, b, root, "threads:alice"), "threads first");
   const time = tw("2026-11-21", "00:00:00");
   await worker.setClock(time);
   await worker.proofLog.runAlarm();
@@ -23,10 +25,9 @@ test("a maintainer can stop and restore one card's declaration independently of 
     id: "1".padStart(32, "0"), code: null, name: "黑熊", threads: "bob", designer: "ds-7k2q9fm4",
     ink: "light", shade: true, series: null, categories: ["animals"], picture: await darkPicture(),
   });
-  assert.equal(face.came, "listed");
   assert.ok(face.came === "listed");
-  await worker.faces.choose(cardStarting(CARD_A), face.code);
-  await worker.faces.choose(cardStarting(CARD_B), face.code);
+  await worker.faces.choose(a, face.code);
+  await worker.faces.choose(b, face.code);
   const usage = async (): Promise<unknown> => (await worker.fetch("/__test/faces/proofs-using-face", { method: "POST", body: face.code })).json();
   const usingB = { shortId: CARD_B, username: "alice" };
   const usingA = { shortId: CARD_A, username: "alice" };
@@ -42,7 +43,10 @@ test("a maintainer can stop and restore one card's declaration independently of 
     method: "POST",
     redirect: "manual",
     headers: { "Cf-Access-Jwt-Assertion": jwt, Origin: origin },
-    body: new URLSearchParams({ short_id: CARD_A, username: "alice", category: "police_report", receiving_unit: "測試分局", received_on: "2026-11-20", profile_has_no_link: "yes", ...fields }),
+    body: new URLSearchParams(action === "resume" ? fields : { short_id: CARD_A, username: "alice", category: "police_report", receiving_unit: "測試分局", received_on: "2026-11-20", profile_has_no_link: "yes", ...fields }),
+  });
+  const resume = async (stopId?: string) => turn("resume", {
+    stop_id: stopId ?? /name="stop_id" value="([^"]+)"/.exec(await admin())?.[1] ?? "",
   });
   const failWrites = async (mode: "before" | "after" | "none") => {
     assert.equal((await worker.fetch("/__test/display-stops/fail-writes", { method: "PUT", body: mode })).status, 204);
@@ -75,7 +79,8 @@ test("a maintainer can stop and restore one card's declaration independently of 
   await worker.setClock(new Date(time.getTime() + 60_000));
   const stopped = await get(path);
   assert.doesNotMatch(stopped, /@alice/);
-  assert.ok(stopped.includes(block("display-stops.md", "島民證明頁")[0]!));
+  assert.ok(stopped.includes(`<title>${block("display-stops.md", "島民證明頁")[0]!}`));
+  assert.doesNotMatch(stopped, /這張島民證明現在沒有任何帳號/);
   assert.match(stopped, /href="\/terms#section-4"/);
   const lookup = await get(account);
   assert.ok(!lookup.includes(path));
@@ -89,8 +94,9 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.deepEqual(cards.map(({ account, display_stop }) => [account, display_stop]), [["alice", "other"]]);
   assert.deepEqual(await inputs(), original);
 
+  const oldStopId = /name="stop_id" value="([^"]+)"/.exec(await admin())![1]!;
   await failWrites("after");
-  assert.equal((await turn("resume")).status, 303, "the write was confirmed after its response failed");
+  assert.equal((await resume(oldStopId)).status, 303, "the write was confirmed after its response failed");
   await failWrites("none");
   await worker.setClock(new Date(time.getTime() + 120_000));
   assert.match(await get(path), /@alice/);
@@ -106,14 +112,27 @@ test("a maintainer can stop and restore one card's declaration independently of 
 
   assert.equal((await turn("stop", { category: "official_document", authority: "測試機關", reference: "測字第001號" })).status, 303);
   assert.match(await admin(), /測試機關.*測字第001號/);
+  assert.equal((await resume(oldStopId)).status, 409, "an earlier stop cannot resume this one");
   const freshPage = async () => (await worker.fetch(path, { headers: { "Cache-Control": "no-cache" } })).text();
-  await mustSubmit(worker, await sub(worker, cardStarting(CARD_A), root, "threads:alice"), "threads refresh");
+  await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads refresh");
   assert.doesNotMatch(await freshPage(), /@alice/);
-  await mustSubmit(worker, await sub(worker, cardStarting(CARD_A), root, "threads:bob"), "threads switch");
+  await mustSubmit(worker, await sub(worker, a, root, "threads:bob"), "threads switch");
   const switched = await freshPage();
   assert.match(switched, /@bob/);
   assert.doesNotMatch(switched, /@alice/);
   assert.equal((switched.match(/<li><time>/g) ?? []).length, 3, "display stops preserve the history's rows");
-  assert.equal((await turn("resume")).status, 303);
+  assert.equal((await resume()).status, 303);
   assert.match(await freshPage(), /@alice/, "resuming restores the historical account too");
+
+  const collision = cardStarting(CARD_B);
+  await mustSubmit(worker, await sub(worker, collision, root, "threads:alice"), "threads first");
+  await worker.faces.choose(collision, face.code);
+  const usingNewAccount = { shortId: CARD_A, username: "bob" };
+  assert.deepEqual(await usage(), [usingB, usingB, usingNewAccount]);
+  const other = { short_id: CARD_B };
+  assert.equal((await turn("stop", other)).status, 404, "the operator must disambiguate the two cards");
+  assert.equal((await turn("stop", { ...other, ordinal: "3" })).status, 303);
+  assert.match(await admin(), /第 3 張島民證明/);
+  assert.deepEqual(await usage(), [usingB, usingNewAccount]);
+  assert.equal((await resume()).status, 303);
 });

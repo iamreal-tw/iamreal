@@ -4,7 +4,7 @@ import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { displayStopsOf, type Evidence } from "../display-stops.ts";
 import { isThreadsUsername } from "../face-list.ts";
 import { proofLogOf } from "../proof-log.ts";
-import { html } from "../pages/html.ts";
+import { html, thousands } from "../pages/html.ts";
 import { layout, type Frame } from "./frame.ts";
 
 export const DISPLAY_STOPS_PATH = "/admin/display-stops";
@@ -19,6 +19,7 @@ export const DISPLAY_STOP_PROBLEMS = {
 const WORDS = {
   shortId: "島民編號",
   username: "Threads 帳號",
+  ordinal: "第幾張島民證明（同一島民編號和帳號對應多張時填寫）",
   stop: "停止顯示這一個帳號",
   stopButton: "停止顯示",
   resume: "恢復顯示",
@@ -44,6 +45,7 @@ export function displayStopsPage(frame: Frame, stops: Stops): string {
 <form method="post" action="${DISPLAY_STOPS_PATH}/stop">
 <label class="field"><span>${WORDS.shortId}</span><input type="text" name="short_id" required maxlength="10"></label>
 <label class="field"><span>${WORDS.username}</span><input type="text" name="username" required maxlength="31"></label>
+<label class="field"><span>${WORDS.ordinal}</span><input type="text" name="ordinal" inputmode="numeric" pattern="[0-9]+"></label>
 <fieldset>
 <legend>${WORDS.official_document}</legend>
 <label><input type="radio" name="category" value="official_document" required> ${WORDS.official_document}</label>
@@ -61,19 +63,17 @@ export function displayStopsPage(frame: Frame, stops: Stops): string {
 </form>
 <h2>${WORDS.current}</h2>
 ${stops.length === 0 ? html`<p>${WORDS.empty}</p>` : html`<ul>${stops.map((stop) => html`<li>
-<p><a href="https://${frame.host.startsWith("test-") ? "test.iamreal.tw" : "iamreal.tw"}/p/${stop.shortId}">${stop.shortId}</a> @${stop.username} · ${stop.date} · ${WORDS[stop.category]}</p>
+<p>${stop.shortId} · 第 ${thousands(stop.ordinal)} 張島民證明 · @${stop.username} · ${stop.date} · ${WORDS[stop.category]}</p>
 <p>${stop.category === "official_document"
     ? html`${WORDS.authority} ${stop.authority} · ${WORDS.reference} ${stop.reference}`
     : html`${WORDS.receivingUnit} ${stop.receivingUnit} · ${WORDS.receivedOn} ${stop.receivedOn}`}</p>
 <form method="post" action="${DISPLAY_STOPS_PATH}/resume">
-<input type="hidden" name="short_id" value="${stop.shortId}">
-<input type="hidden" name="username" value="${stop.username}">
-<input type="hidden" name="scoped_id" value="${stop.scopedId}">
+<input type="hidden" name="stop_id" value="${stop.stopId}">
 <button type="submit">${WORDS.resume}</button>
 </form></li>`)}</ul>`}`);
 }
 
-const fields = new Set(["short_id", "username", "category", "authority", "reference", "receiving_unit", "received_on", "profile_has_no_link", "scoped_id"]);
+const fields = new Set(["short_id", "username", "category", "authority", "reference", "receiving_unit", "received_on", "profile_has_no_link", "ordinal"]);
 
 function evidenceOf(form: URLSearchParams): Evidence | null {
   const field = (name: string): string | null => {
@@ -96,20 +96,23 @@ function evidenceOf(form: URLSearchParams): Evidence | null {
 }
 
 export async function changeDisplayStop(env: Env, form: URLSearchParams, action: "stop" | "resume") {
+  const store = displayStopsOf(env);
+  if (action === "resume") {
+    const stopId = form.get("stop_id");
+    if (stopId === null || [...form].length !== 1 || !/^[a-f0-9-]{36}$/.test(stopId)) return "invalid";
+    return store.change({ action, stopId });
+  }
   const shortId = readShortIdInUrl(form.get("short_id")?.trim() ?? "");
   const username = (form.get("username") ?? "").trim().replace(/^@/, "").toLowerCase();
   if (shortId === null || !isThreadsUsername(username) || [...form.keys()].some((name) => !fields.has(name) || form.getAll(name).length !== 1)) return "invalid";
-  const store = displayStopsOf(env);
-  if (action === "resume") {
-    const scopedId = form.get("scoped_id");
-    const matches = (await store.list()).filter((stop) => stop.shortId === shortId && stop.username === username && (scopedId === null || stop.scopedId === scopedId));
-    if (matches.length !== 1) return "unchanged";
-    return store.change({ action, declaration: matches[0]! });
-  }
+  const typedOrdinal = form.get("ordinal")?.trim() ?? "";
+  const ordinal = typedOrdinal === "" ? null : Number(typedOrdinal);
+  if (ordinal !== null && (!/^\d+$/.test(typedOrdinal) || !Number.isSafeInteger(ordinal) || ordinal <= 0)) return "invalid";
   const evidence = evidenceOf(form);
   if (evidence === null) return "invalid";
   const { cards } = await proofLogOf(env).pageCards(shortId);
-  const matches = cards.filter((card) => card.history.some((row) => row.platform === "threads" && (row.before === username || row.after === username)));
+  const matches = cards.filter((card) => (ordinal === null || card.ordinal === ordinal) && card.history.some((row) => row.platform === "threads" && (row.before === username || row.after === username)));
   if (matches.length !== 1) return "missing";
-  return store.change({ action, declaration: { scopedId: matches[0]!.scopedId, username }, evidence });
+  const card = matches[0]!;
+  return store.change({ action, declaration: { scopedId: card.scopedId, ordinal: card.ordinal, username }, evidence });
 }

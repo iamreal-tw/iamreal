@@ -76,7 +76,8 @@ const ordinalOf = (card: PageCard): string => `第 ${thousands(card.ordinal)} �
 function titleOf(cards: readonly PageCard[]): string {
   if (cards.length > 1) return `這個網址對到 ${cards.length} 張自然人憑證`;
   const account = visibleAccount(cards[0]!);
-  return account === null ? "這張島民證明現在沒有任何帳號" : claimSentence(account);
+  if (account !== null) return claimSentence(account);
+  return declaredAccount(cards[0]!) === null ? "這張島民證明現在沒有任何帳號" : STOPPED;
 }
 
 /** Whether the last card proof of a card is more than RECENT_DAYS before today: the amber line under the card, on the page and on its image. */
@@ -107,7 +108,7 @@ function lastCardProofAndRecord(card: PageCard, today: number): Html {
   const rows = card.history.filter((row) => row.platform === PLATFORM);
   const giving = visibleAccount(card) !== null;
   // The account of the latest withdrawal on Threads, if there is one.
-  const withdrawn = giving ? null : (rows.find((row) => row.kind === "withdraw")?.before ?? null);
+  const withdrawn = declaredAccount(card) === null ? (rows.find((row) => row.kind === "withdraw")?.before ?? null) : null;
   return html`<section class="last">
 <p class="when">上次用自然人憑證簽署：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
     giving

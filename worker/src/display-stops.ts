@@ -14,9 +14,9 @@ export interface Declaration {
   readonly username: string;
 }
 
-type Stop = Declaration & Evidence & { readonly date: string };
-type Change = { readonly action: "stop"; readonly declaration: Declaration; readonly evidence: Evidence }
-  | { readonly action: "resume"; readonly declaration: Declaration };
+type Stop = Evidence & { readonly shortId: string; readonly ordinal: number; readonly username: string; readonly date: string; readonly stopId: string };
+type Change = { readonly action: "stop"; readonly declaration: Declaration & { readonly ordinal: number }; readonly evidence: Evidence }
+  | { readonly action: "resume"; readonly stopId: string };
 type Audit = { readonly date: string } & (
   | { readonly action: "stop" | "resume"; readonly category: StopCategory }
   | { readonly action: "set" | "clear"; readonly category: "account_owner" }
@@ -32,6 +32,7 @@ export class DisplayStops extends DurableObject<Env> {
     super(ctx, env);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS display_stops (
       scoped_id TEXT NOT NULL, username TEXT NOT NULL, date TEXT NOT NULL,
+      stop_id TEXT NOT NULL UNIQUE, ordinal INTEGER NOT NULL,
       category TEXT NOT NULL CHECK (category IN ('official_document', 'police_report')),
       authority TEXT, reference TEXT, receiving_unit TEXT, received_on TEXT,
       PRIMARY KEY (scoped_id, username),
@@ -44,15 +45,15 @@ export class DisplayStops extends DurableObject<Env> {
     return declarations.map(({ scopedId, username }) => displayStop(this.#category(scopedId, username), undefined, scopedId));
   }
 
-  list(): (Stop & { readonly shortId: string })[] {
+  list(): Stop[] {
     const rows = this.ctx.storage.sql.exec<{
-      scopedId: string; username: string; date: string; category: StopCategory;
+      scopedId: string; ordinal: number; username: string; date: string; stopId: string; category: StopCategory;
       authority: string | null; reference: string | null; receivingUnit: string | null; receivedOn: string | null;
-    }>(`SELECT scoped_id AS scopedId, username, date, category, authority, reference,
+    }>(`SELECT scoped_id AS scopedId, ordinal, username, date, stop_id AS stopId, category, authority, reference,
       receiving_unit AS receivingUnit, received_on AS receivedOn
       FROM display_stops ORDER BY date DESC, scoped_id, username`);
-    return rows.toArray().map(({ scopedId, username, date, category, authority, reference, receivingUnit, receivedOn }) => ({
-      scopedId, username, date, shortId: shortId(scopedId),
+    return rows.toArray().map(({ scopedId, ordinal, username, date, stopId, category, authority, reference, receivingUnit, receivedOn }) => ({
+      stopId, ordinal, username, date, shortId: shortId(scopedId),
       ...(category === "official_document"
         ? { category, authority: authority!, reference: reference! }
         : { category, receivingUnit: receivingUnit!, receivedOn: receivedOn! }),
@@ -86,21 +87,22 @@ export class DisplayStops extends DurableObject<Env> {
   }
 
   async #change(change: Change): Promise<"changed" | "unchanged" | "not_written"> {
-    const { scopedId, username } = change.declaration;
-    const previous = this.#category(scopedId, username);
     const date = dateOf();
     const sql = this.ctx.storage.sql;
     if (change.action === "resume") {
+      // A form rendered for an earlier stop cannot resume a new one for the same declaration.
+      const previous = sql.exec<{ category: StopCategory }>("SELECT category FROM display_stops WHERE stop_id = ?", change.stopId).toArray()[0];
       if (previous === undefined) return "unchanged";
-      if (!(await this.#append({ date, action: "resume", category: previous }))) return "not_written";
-      sql.exec("DELETE FROM display_stops WHERE scoped_id = ? AND username = ?", scopedId, username);
+      if (!(await this.#append({ date, action: "resume", category: previous.category }))) return "not_written";
+      sql.exec("DELETE FROM display_stops WHERE stop_id = ?", change.stopId);
     } else {
-      if (previous !== undefined) return "unchanged";
+      const { scopedId, ordinal, username } = change.declaration;
+      if (this.#category(scopedId, username) !== undefined) return "unchanged";
       const { evidence } = change;
       if (!(await this.#append({ date, action: "stop", category: evidence.category }))) return "not_written";
       sql.exec(`INSERT INTO display_stops
-        (scoped_id, username, date, category, authority, reference, receiving_unit, received_on)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, scopedId, username, date, evidence.category,
+        (scoped_id, username, date, stop_id, ordinal, category, authority, reference, receiving_unit, received_on)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, scopedId, username, date, crypto.randomUUID(), ordinal, evidence.category,
       evidence.category === "official_document" ? evidence.authority : null,
       evidence.category === "official_document" ? evidence.reference : null,
       evidence.category === "police_report" ? evidence.receivingUnit : null,
