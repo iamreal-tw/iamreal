@@ -186,7 +186,7 @@
     "before_selection_unknown": "這個帳號的主人設定只顯示一張島民證明。只有帳號主人指定的島民證明，才可能顯示這個帳號。",
     "before_unavailable": "目前無法查詢這個帳號的顯示設定。公開後，這個帳號可能不會顯示在本網站。",
     "after_unavailable": "目前無法查詢這張島民證明的顯示狀態。",
-    "owner_hidden": "這個帳號的主人設定了不在本網站顯示",
+    "owner_hidden": "這個帳號的主人不同意其帳號出現在這張島民證明上。",
     "other_hidden": "本網站已停止顯示這個帳號",
     "replacement_card": "如果這是你的帳號、你換了新卡：請用這個帳號私訊 @iamreal.tw",
     "terms": "使用條款第四段"
