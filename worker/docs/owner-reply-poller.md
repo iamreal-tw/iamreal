@@ -9,10 +9,9 @@ node --experimental-strip-types --test --test-concurrency=1 test/owner-reply-pol
 
 ## 啟用
 
-在要啟用的 Worker 的「Variables and Secrets」把下列名稱設為 Secret。貼文編號、網址和隱藏模式是一般設定值，也用 Secret 類型保存，讓 Wrangler 重新部署時保留。 [Cloudflare 的部署設定](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth)
+在要啟用的 Worker 的「Variables and Secrets」把下列名稱設為 Secret。貼文編號和隱藏模式是一般設定值，也用 Secret 類型保存，讓 Wrangler 重新部署時保留。 [Cloudflare 的部署設定](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth)
 
 - `THREADS_OWNER_POST_IDS` 是官方帳號指定貼文的編號。多則用逗號分隔。
-- `THREADS_OWNER_POST_URL` 是官網入口要連到的置頂貼文網址，格式為 `https://www.threads.com/@iamreal.tw/post/<代碼>`。設定時確認網址與輪詢的貼文編號指向同一則。
 - `THREADS_OWNER_TOKEN` 是 Worker 的密鑰，內容為 JSON，包含 `access_token`（官方帳號的長期存取權杖）和 `expires_at`（到期的 ISO 8601 時間，含時區）。權杖至少需有 `threads_basic`、`threads_read_replies`。[Meta 的權杖文件](https://developers.facebook.com/documentation/threads/get-started/long-lived-tokens)
 - `THREADS_OWNER_HIDE_REPLIES` 可設為 `none`（不隱藏）、`applied`（只隱藏已套用的回覆）或 `all`（隱藏所有已讀取的回覆，預設）。隱藏功能需 `threads_manage_replies`。 [Meta 的隱藏回覆文件](https://www.postman.com/meta/threads/request/34203612-b819fb2c-8315-461f-8f30-365f7a32d1b1)
 - 貼文編號與權杖都設定後才會開始輪詢。測試網站省略這兩項。啟用前先核對官方貼文及權杖權限，並確認該環境的維護者通知信綁定已設定。

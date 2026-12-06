@@ -10,7 +10,6 @@ const CRON = "*/5 * * * *";
 const NOW = tw("2026-11-21", "00:10:00");
 const SEED = JSON.stringify({ access_token: "fake-seed", expires_at: "2027-01-01T00:00:00Z" });
 const DENY = "不同意任何島民證明";
-const PINNED_POST = "https://www.threads.com/@iamreal.tw/post/ExamplePost";
 
 function reply(id: string, username: string, text: string, seconds: string) {
   return { id, username, text, timestamp: `2026-11-20T16:00:${seconds}+0000` };
@@ -59,12 +58,10 @@ test("the reply schedule applies complete pages in time order using the API auth
   }
   assert.equal(requests.length, 0);
   await worker.setSettings({ PROOF_LOG_OBJECT_NAME: name, THREADS_OWNER_POST_IDS: "123, 456", THREADS_OWNER_TOKEN: SEED,
-    THREADS_OWNER_HIDE_REPLIES: "none", THREADS_OWNER_POST_URL: PINNED_POST });
+    THREADS_OWNER_HIDE_REPLIES: "none" });
   const account = async () => (await worker.fetch("/threads/@alice")).text();
   const log = async () => (await worker.files("display-stops.jsonl")).map(({ bytes }) => new TextDecoder().decode(bytes)).join("");
   assert.ok((await account()).includes(`/p/${CARD_B}`));
-  assert.ok((await account()).includes(`href="${PINNED_POST}"`));
-  assert.ok((await (await worker.fetch(`/p/${CARD_A}`)).text()).includes(`href="${PINNED_POST}"`));
   failPage = true;
   assert.equal((await worker.runSchedule(CRON)).outcome, "ok");
   assert.equal(await log(), "", "a failed later page leaves all settings alone");

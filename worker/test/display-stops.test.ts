@@ -199,7 +199,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   await mustSubmit(worker, await sub(worker, b, root, "threads:alice"), "threads first");
   const hidden = await get(lookup);
   assert.doesNotMatch(hidden, /1601|\/post\//);
-  wantLines(hidden, [lookupCopy[0]!, lookupCopy[2]!, ...entry]);
+  wantLines(hidden, [lookupCopy[0]!, lookupCopy[3]!, ...entry]);
   assert.ok(!hidden.includes(`/p/${CARD_A}`));
   assert.ok(!hidden.includes(`/p/${CARD_B}`));
   const card = await get(`/p/${CARD_A}`);
@@ -235,7 +235,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const chosen = await get(lookup);
   assert.ok(chosen.includes(`/p/${CARD_A}`));
   assert.ok(!chosen.includes(`/p/${CARD_B}`));
-  wantLines(chosen, [lookupCopy[1]!]);
+  wantLines(chosen, [lookupCopy[1]!.replace("7K2Q9FM4XD", CARD_A)]);
   assert.match(await get(`/p/${CARD_A}`), /@alice/);
   assert.ok(!(await get(`/p/${CARD_A}`)).includes(block(words, "島民證明頁")[1]!));
   const clear = async () => {
@@ -251,7 +251,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const blockedByDocument = await get(lookup);
   assert.ok(!blockedByDocument.includes(`/p/${CARD_B}`), "the owner's selection cannot override an official document");
   assert.ok(!blockedByDocument.includes(CARD_B), "the lookup must not print the suppressed card's short ID");
-  wantLines(blockedByDocument, [lookupCopy[1]!, lookupCopy[2]!]);
+  wantLines(blockedByDocument, [lookupCopy[2]!, lookupCopy[3]!]);
   await clear();
   await advance(360);
   assert.ok(!(await get(lookup)).includes("帳號主人於"));
@@ -329,8 +329,10 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
     method: "POST", redirect: "manual", headers,
     body: new URLSearchParams({ reply_id: id, reply_username: username, reply_text: text, reply_time: time, verified_reply: "yes" }),
   });
-  const [, example, deny, cancel] = block("account-owner-settings.md", "Threads 置頂貼文").filter(Boolean) as [string, string, string, string];
-  const choose = example.replace("://iamreal.tw/", "://test.iamreal.tw/");
+  const deny = "不同意任何島民證明";
+  const cancel = "取消設定";
+  const example = `https://iamreal.tw/p/${CARD_A}`;
+  const choose = `https://test.iamreal.tw/p/${CARD_A}`;
   const first = "2026-11-21T00:00:00Z";
   const second = "2026-11-21T01:00:00Z";
   const third = "2026-11-21T02:00:00Z";

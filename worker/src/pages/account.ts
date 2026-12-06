@@ -32,13 +32,14 @@ function accountName(account: string): Html {
  * once and only when there is a card to compare it with, then the list,
  * which only grows; on a desktop the list in the right column (pages.css).
  */
-export function accountPage(username: string, { today, cards, owner }: CardsOfAccount, ownerReplyPost?: string): Document {
+export function accountPage(username: string, { today, cards, owner }: CardsOfAccount): Document {
   if (!isThreadsUsername(username)) throw new Error("pages: the account is not in the Threads format");
   const heading = html`<h1 class="title"><span class="line">Threads 的</span>
 ${accountName(username)}</h1>`;
   const ownerStatement = owner === undefined ? html`` : html`<p>帳號主人於 <time>${owner.date}</time> ${owner.only === null
     ? "設定不顯示這個帳號的島民證明"
-    : "設定只顯示自己選定的島民證明"}。</p>`;
+    : cards.length === 0 ? "設定只顯示一張島民證明"
+    : html`設定只顯示島民編號為 ${owner.only} 的島民證明`}。</p>`;
   let content: Html;
   if (cards.length === 0) {
     content = html`<section class="lookup">
@@ -71,7 +72,7 @@ ${cards.map(
 </section>
 </div>`;
   }
-  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content: html`${content}<section class="bottom">${ownerSettingsEntry(ownerReplyPost)}</section>` };
+  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content: html`${content}<section class="bottom">${ownerSettingsEntry}</section>` };
 }
 
 /** A name that cannot be a Threads username (section 4). It does not write the name, and has no link preview. */
