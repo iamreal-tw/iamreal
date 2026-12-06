@@ -6,8 +6,22 @@ import { visible, waitNode, waitText } from "../tools/screen.ts";
 import { asked, failNext } from "../tools/server.ts";
 import { HOME_GET, atHome } from "../tools/steps.ts";
 
-/** Pulls the home screen down from its top. */
-const pull = (): void => emulator.scrollUp();
+/** Pulls the home screen down from its top with one continuous touch. */
+const pull = (): void => {
+  const { width, height } = emulator.size();
+  const x = width >> 1;
+  const from = Math.round(height * 0.3);
+  const middle = Math.round(height * 0.5);
+  const to = Math.round(height * 0.7);
+  // Android 10's input swipe stops sending MOVE when its duration elapses, even if it spent
+  // that time waiting for the app to handle earlier events. Send both moves before lifting (#983).
+  emulator.shell([
+    `input motionevent DOWN ${x} ${from}`,
+    `input motionevent MOVE ${x} ${middle}`,
+    `input motionevent MOVE ${x} ${to}`,
+    `input motionevent UP ${x} ${to}`,
+  ].join(" && "));
+};
 
 /**
  * Pulling down (design/copy/app.md, "主畫面"): card-page asked once, the card stays; the server having no such card any more,
@@ -20,8 +34,8 @@ export async function pullDown(shortId: string): Promise<void> {
   let before = pages();
   pull();
   for (let i = 0; i < 100 && pages() === before; i++) await sleep(100);
+  if (pages() !== before) await sleep(1_500);
   check(pages() === before + 1, `pulled down: card-page asked once (${pages() - before})`);
-  await sleep(1_500);
   check(visible().some((n) => n.id === "home-card"), "pulled down: the card stays");
   check(keptFiles().includes(KEPT_PREFS), "pulled down: what is kept stays");
 
