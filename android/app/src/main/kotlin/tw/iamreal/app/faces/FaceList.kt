@@ -5,15 +5,15 @@ import org.json.JSONObject
 
 /**
  * A face of the list (docs/api/card-proof.md, `GET /api/v1/faces`): its code, its name and credit as the card page
- * writes them, where the credit leads (an `https:` address, or null), and the path on the site of its thumbnail.
+ * writes them, the path on the site of its thumbnail, and the designer's public ID.
  */
 data class Face(
     val code: String,
     val name: String,
     val credit: String,
-    val creditUrl: String?,
     val thumbnail: String,
     val designerSeesUse: Boolean = false,
+    val designer: String? = "official",
 )
 
 /** A category of the page of faces: its name, and its faces in the order they are shown. */
@@ -29,7 +29,8 @@ class FaceList(val faces: List<Face>, val categories: List<Category>) {
 
     companion object {
         /** A face ID (spec/scope.md, "Face ID"). */
-        private val CODE = Regex("[a-z0-9](?:[a-z0-9-]{0,9}[a-z0-9])?")
+        internal val CODE = Regex("[a-z0-9](?:[a-z0-9-]{0,9}[a-z0-9])?")
+        private val DESIGNER = Regex("official|ds-[a-z0-9]{8}")
 
         /**
          * The answer of `GET /api/v1/faces`; null when it cannot be read. A face whose code or thumbnail is not in its format is
@@ -43,9 +44,12 @@ class FaceList(val faces: List<Face>, val categories: List<Category>) {
                 val f = list.getJSONObject(i)
                 val code = f.getString("code")
                 val thumbnail = f.getString("thumbnail")
-                val url = if (f.isNull("credit_url")) null else f.getString("credit_url").takeIf { it.startsWith("https://") }
                 if (!CODE.matches(code) || !thumbnail.startsWith("/face-img/") || ".." in thumbnail) null
-                else Face(code, f.getString("name"), f.getString("credit"), url, thumbnail, f.opt("designer_sees_use") == true)
+                else Face(
+                    code, f.getString("name"), f.getString("credit"), thumbnail,
+                    designerSeesUse = f.opt("designer_sees_use") == true,
+                    designer = if (f.isNull("designer")) "official" else (f.opt("designer") as? String)?.takeIf(DESIGNER::matches),
+                )
             }
             val byCode = faces.associateBy { it.code }
             val codes = { a: org.json.JSONArray -> (0 until a.length()).mapNotNull { byCode[a.getString(it)] } }

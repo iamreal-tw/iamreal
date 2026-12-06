@@ -30,6 +30,7 @@ import kotlinx.coroutines.delay
 import org.json.JSONObject
 import androidx.activity.result.PickVisualMediaRequest
 import tw.iamreal.app.backend.Backend
+import tw.iamreal.app.faces.linkedFace
 import tw.iamreal.app.feedback.Device
 import tw.iamreal.app.feedback.Feedback
 import tw.iamreal.app.feedback.Screenshots
@@ -140,6 +141,19 @@ class MainActivity : ComponentActivity() {
                 } catch (e: ActivityNotFoundException) {
                     // No app on the phone opens the address: the screen may have another to try.
                     false
+                }
+            },
+            openDesigner = { address ->
+                // A session extra, even null, asks the browser for a Custom Tab in this task.
+                // The browser owns any browsing storage. Request an isolated tab when it supports one.
+                val options = Bundle().apply {
+                    putBinder("android.support.customtabs.extra.SESSION", null)
+                    putBoolean("androidx.browser.customtabs.extra.ENABLE_EPHEMERAL_BROWSING", true)
+                }
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)).putExtras(options))
+                } catch (_: ActivityNotFoundException) {
+                    // There is no browser to show the designer's page.
                 }
             },
             copy = { text -> (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", text)) },
@@ -283,13 +297,18 @@ class MainActivity : ComponentActivity() {
      * Opened from the reminder's notification: the home screen says so. A card proof under way is left as it is; from
      * the screens after the submission, and from step 6 or the page of faces opened on the home screen, back to the home screen. Another app could open the app the same way: all it gets is that sentence.
      *
-     * Opened by an address of the app domain (README.md, "app 網域"): nothing. The address is not read, so
-     * it is the same as opened from the home screen; a card proof under way stays where it was (issue #92).
+     * An app-domain face link opens the picker at that face (#1058). Other paths open as from the home screen.
      */
     private fun handle(intent: Intent?) {
-        if (intent?.getBooleanExtra(Phone.FROM_REMINDER, false) != true) return
+        if (intent == null) return
         // Opened again from the list of recent apps: the system hands back the intent the task began with.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (!intent.getBooleanExtra(Phone.FROM_REMINDER, false)) {
+            if (reminder(applicationContext).screen == Screen.CARD_PROOF) {
+                linkedFace(intent)?.let { model(applicationContext).openLinkedFace(it) }
+            }
+            return
+        }
         intent.removeExtra(Phone.FROM_REMINDER)
         val model = model(applicationContext)
         reminder(applicationContext).openedFromNotification()

@@ -20,8 +20,8 @@ import java.io.File
 class FacesViewTest {
     private val card = Copy(File(File(System.getProperty("iamreal.copy")), "card-proof.json").readText())
     private val list = FaceList.read(
-        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"島民證明提供","credit_url":"https://example.com/black-bear","thumbnail":"/face-img/b.png","designer_sees_use":true},""" +
-            """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/m.png"},""" +
+        ("""{"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"@alice","credit_url":"https://www.threads.com/@alice","designer":"ds-7k2q9fm4","thumbnail":"/face-img/b.png","designer_sees_use":true},""" +
+            """{"code":"blue-magpie","name":"台灣藍鵲","credit":"島民證明提供","credit_url":null,"designer":"official","thumbnail":"/face-img/m.png"},""" +
             """{"code":"glass-white","name":"海棠花玻璃・白","credit":"島民證明提供","credit_url":null,"thumbnail":"/face-img/g.png","designer_sees_use":false}],""" +
             """"categories":[{"code":"glass","name":"海棠花玻璃","faces":["glass-white"]},{"code":"animals","name":"台灣的動物","faces":["black-bear","blue-magpie"]}],""" +
             """"row":["glass-white","black-bear"]}""").toByteArray(),
@@ -57,7 +57,7 @@ class FacesViewTest {
         assertEquals(listOf("海棠花玻璃", "台灣的動物"), v.categories.map { it.name })
         assertEquals("the card's face is the one marked", "glass-white", v.marked)
         assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
-        assertNull("no link for a credit without one", v.creditUrl)
+        assertEquals("/designers/official", v.designerPath)
         assertNull(v.stops)
         assertNull(v.unavailable)
     }
@@ -65,15 +65,20 @@ class FacesViewTest {
     @Test
     fun `a face picked is named under the card and marked`() {
         val v = firstFaceView(card, state(picked = "black-bear"))
-        assertEquals("台灣黑熊　島民證明提供", v.credit)
+        assertEquals("台灣黑熊　@alice", v.credit)
         assertEquals("black-bear", v.marked)
-        assertEquals("the credit with a link is the link (proof-page.md, 署名)", "島民證明提供", v.creditLinked)
-        assertEquals("https://example.com/black-bear", v.creditUrl)
+        assertEquals("@alice", v.creditLinked)
+        assertEquals("/designers/ds-7k2q9fm4", v.designerPath)
     }
 
     @Test
     fun `the face the server draws itself has no line of name and credit`() {
         assertNull(firstFaceView(card, state(face = null)).credit)
+    }
+
+    @Test
+    fun `the official credit opens the project's designer page`() {
+        assertEquals("/designers/official", page(state(picked = "blue-magpie")).designerPath)
     }
 
     @Test

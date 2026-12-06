@@ -79,6 +79,7 @@ import tw.iamreal.app.ui.demo.SenseDemo
  */
 internal class Outside(
     val open: (String) -> Boolean,
+    val openDesigner: (String) -> Unit,
     val copy: (String) -> Unit,
     val share: (String) -> Unit,
     val nfcSettings: () -> Unit,

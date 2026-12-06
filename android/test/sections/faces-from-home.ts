@@ -2,16 +2,68 @@
 import { sleep } from "../emulator.ts";
 import { toBackend, today } from "../tools/backend.ts";
 import { app, say } from "../tools/copy.ts";
-import { FACES, categoryTabs, faceLine, faceRequests, useButton } from "../tools/faces.ts";
+import { FACES, categoryTabs, faceLine, faceRequests, openAppAddress, openFaceLink, useButton } from "../tools/faces.ts";
 import { backHome } from "../tools/hang.ts";
 import { KEPT_PREFS, keptPermit, startAgain } from "../tools/kept.ts";
 import { emulatorNow, onTop } from "../tools/phone.ts";
 import { cardProof } from "../tools/proof.ts";
-import { APP, check, emulator, waitUntil } from "../tools/run.ts";
+import { APP, SITE, check, emulator, waitUntil } from "../tools/run.ts";
 import { find, press, shot, shows, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
 import { DESIGN_SCREENS, STATUS_BAR, designCapture, designSize, testSize } from "../tools/screenshots.ts";
-import { asked, faceChoices } from "../tools/server.ts";
+import { asked, faceChoices, server } from "../tools/server.ts";
 import { atHome, homeSaysDone } from "../tools/steps.ts";
+
+async function faceLinks(): Promise<void> {
+  const listing = "GET /api/v1/faces";
+  const before = asked.get(listing) ?? 0;
+  const sent = faceRequests().chosen;
+  server.faceLinks = true;
+  try {
+    emulator.shell(`am force-stop ${APP}`);
+    openFaceLink("gone");
+    check(await waitUntil(() => (asked.get(listing) ?? 0) > before, 20_000), "the cold-start link checked its code against the face list");
+    await atHome("an unknown or unlisted link leaves the home screen up", 10_000);
+    const beforeIgnored = faceRequests();
+    const pageRequests = asked.get("POST /api/v1/card-page") ?? 0;
+    for (const address of [
+      "https://test-app.iamreal.tw/?face=test-dark&account=alice",
+      "https://test-app.iamreal.tw/faces/test-dark?account=alice",
+      "https://test-app.iamreal.tw/faces/test-dark#test-light",
+      "https://test-app.iamreal.tw/threads/alice",
+      "https://test.iamreal.tw/faces/test-dark",
+      "https://test-app.iamreal.tw/faces/TEST-DARK",
+    ]) {
+      openAppAddress(address);
+      await atHome("an ignored app link leaves the home screen up", 10_000);
+    }
+    check(faceRequests().previews === beforeIgnored.previews, "ignored app links do not preview a face");
+    openFaceLink(FACES.light.code);
+    await waitText(faceLine(FACES.light.name), "the linked face when the app is already open", 20_000);
+    emulator.shell(`am force-stop ${APP}`);
+    openFaceLink(FACES.dark.code);
+    await waitText(faceLine(FACES.dark.name), "the linked face when the app starts cold", 20_000);
+    await waitNode((n) => n.id === `face-${FACES.dark.code}`, "the category containing the linked face");
+    const warning = say("faces.politics_notice");
+    await waitText(warning, "the warning for a face in the politics category");
+    check(faceRequests().previews === beforeIgnored.previews && (asked.get("POST /api/v1/card-page") ?? 0) === pageRequests, "incoming links reveal only the public thumbnail and ask nothing of the card");
+    shot("linked-political-face");
+    emulator.tap(await waitNode((n) => n.id === "faces-credit", "the linked credit"));
+    check(await waitUntil(() => onTop().includes(`dat=http://${SITE}/designers/ds-7k2q9fm4`), 20_000), "the credit opens the designer's public URL");
+    await waitText("@alice", "the designer page opened by the app", 20_000);
+    shot("linked-designer-page");
+    emulator.shell("input keyevent KEYCODE_BACK");
+    await waitText(warning, "back to the same face");
+    emulator.tap(await waitNode((n) => n.id === "faces-category-official", "the other category"));
+    emulator.tap(await waitNode((n) => n.id === `face-${FACES.light.code}`, "the ordinary face"));
+    await waitText(faceLine(FACES.light.name), "the ordinary face's preview");
+    check(!wholeScreen().includes(warning), "the ordinary face has no political notice");
+    shot("linked-face-other-selection");
+    check(faceRequests().chosen === sent, "opening a face link and following its credit only previews the face");
+  } finally {
+    server.faceLinks = false;
+    await startAgain();
+  }
+}
 
 /**
  * 換一張卡面 of the home screen (#736, 定了的, 21 to 23; #900, #902). The app started again, with the permit the phone kept:
@@ -43,6 +95,7 @@ export async function facesFromHome(shortId: string): Promise<void> {
   const earlier = keptPermit();
   check(earlier !== undefined, "the card proof before left its permit to choose a face on the phone");
   if (earlier === undefined) return;
+  await faceLinks();
   const recordsBefore = records();
   let first = true;
   for (const f of [FACES.light, FACES.dark]) {
@@ -87,11 +140,14 @@ export async function facesFromHome(shortId: string): Promise<void> {
     check((keptPermit()?.expires ?? Infinity) < emulatorNow(), "the test put the permit's moment in the past");
     await startAgain();
     const pagesBefore = pages();
-    press(app("home.faces"));
+    openFaceLink(FACES.light.code);
     await waitText(say("app_faces.use_after_check"), "the page of faces, the permit past its moment", 20_000);
+    await waitText(faceLine(FACES.light.name), "the link still preselects its face without a permit", 20_000);
     check(keptPermit() === undefined && emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${shortId}<`), "past its moment, the permit is deleted; the island proof stays");
-    // The day's records are asked for after the list of faces (the app just started has none): waited for here, so that
-    // the request is not counted as the next page's.
+    await sleep(1_000);
+    check(pages() === pagesBefore, "without a permit, a face link shows the thumbnail without asking for the day's records");
+    emulator.tap(await waitNode((n) => n.id === `face-${FACES.light.code}`, "the linked face in the picker"));
+    // A press in the picker may ask for the day's records. Wait so this request is not counted as the next page's.
     await waitUntil(() => pages() > pagesBefore, 20_000);
     await sleep(1_000);
     check(pages() === pagesBefore + 1, `without a permit any more, the page asked card-page once (${pages() - pagesBefore})`);

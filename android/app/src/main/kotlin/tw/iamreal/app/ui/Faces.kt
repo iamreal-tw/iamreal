@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,8 +154,9 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.width(cardWidth).onSizeChanged { card = it.height }) { FacesCard(m, s) }
-                Credit(v.credit, v.creditLinked, v.creditUrl, outside)
+                Credit(v.credit, v.creditLinked, v.designerPath) { path -> outside.openDesigner(m.site + path) }
                 v.designerNotice?.let { Small(it, Modifier.testTag("faces-designer-notice")) }
+                v.politicsNotice?.let { Small(it, Modifier.testTag("faces-politics-notice")) }
             }
             v.unavailable?.let { Body(it) }
         }
@@ -161,6 +164,17 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
         if (categories.isNotEmpty()) {
             val pages = rememberPagerState { categories.size }
             val tabs = rememberLazyListState()
+            val link = m.facesLink
+            val categoryOfLink = link?.let { target ->
+                categories.indexOfFirst { category -> category.faces.any { it.code == target.code } }
+            } ?: -1
+            var shownLink by rememberSaveable { mutableIntStateOf(0) }
+            LaunchedEffect(link, categoryOfLink) {
+                if (link != null && link.request != shownLink && categoryOfLink >= 0) {
+                    pages.scrollToPage(categoryOfLink)
+                    shownLink = link.request
+                }
+            }
             // Chosen by sliding the faces, it may be out of sight.
             LaunchedEffect(pages.currentPage) { tabs.animateScrollToItem(pages.currentPage) }
             LazyRow(Modifier.fillMaxWidth(), tabs, contentPadding = PaddingValues(horizontal = Type.gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -186,9 +200,18 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                 }
             }
             HorizontalPager(pages, Modifier.weight(1f).fillMaxWidth().onSizeChanged { list = it.height }, key = { categories[it].code }) { page ->
+                val grid = rememberLazyGridState()
+                var scrolledLink by rememberSaveable { mutableIntStateOf(0) }
+                LaunchedEffect(link, categoryOfLink, page) {
+                    if (link != null && link.request != scrolledLink && page == categoryOfLink) {
+                        grid.scrollToItem(categories[page].faces.indexOfFirst { it.code == link.code })
+                        scrolledLink = link.request
+                    }
+                }
                 LazyVerticalGrid(
                     GridCells.Fixed(2),
                     Modifier.fillMaxSize(),
+                    state = grid,
                     contentPadding = PaddingValues(start = Type.gutter, end = Type.gutter, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -242,11 +265,11 @@ internal fun pageCard(room: Dp, least: Dp, keepPreviewLegible: Boolean = false):
     return ((room - least) * aspect).coerceIn(minimum, PAGE_CARD)
 }
 
-/** The line of name and credit under the card; the credit, when it has a link, is the link, opened in the browser (proof-page.md, 署名). */
+/** The line of name and credit under the card; the credit itself opens its link. */
 @Composable
-private fun Credit(text: String?, linked: String?, url: String?, outside: Outside) {
+private fun Credit(text: String?, linked: String?, url: String?, open: (String) -> Unit) {
     text ?: return
-    if (linked != null && url != null) LinkInSentence(text, linked, "faces-credit", small = true) { outside.open(url) }
+    if (linked != null && url != null) LinkInSentence(text, linked, "faces-credit", small = true) { open(url) }
     else Small(text, Modifier.testTag("faces-credit"))
 }
 
