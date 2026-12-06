@@ -10,4 +10,4 @@ cd studio
 node --experimental-strip-types --test --test-concurrency=1 test/studio.test.ts
 ```
 
-測試拿 HTTP 回來的文字和原稿逐字比對，也拿原圖交給後端的卡片繪圖程式，比對四檔預覽圖。樣板直接連到 GitHub 上的原始檔，圖片和樣式表由設計師後台供應。
+測試拿 HTTP 回來的文字和原稿逐字比對，也拿原圖交給後端的卡片繪圖程式，比對四檔預覽圖和墨色字的範例。樣板直接連到 GitHub 上的原始檔，圖片和樣式表由設計師後台供應。

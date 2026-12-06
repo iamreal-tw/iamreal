@@ -403,7 +403,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 ## 頁面送的標頭
 
-每一個回應都帶同一組（[`src/headers.ts`](src/headers.ts) 的 `STUDIO_HEADERS`），理由和管理後台的相同：
+回應的標頭定義在 [`src/headers.ts`](src/headers.ts)。`GET /guidelines` 省略 `X-Robots-Tag`，其餘標頭的理由和管理後台相同：
 
 | 標頭 | 值 | 為什麼 |
 |---|---|---|

@@ -10,8 +10,7 @@ import { readFileSync } from "node:fs";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { checkWords, contrastsOf, tooFaint } from "../../worker/src/face-check.ts";
 import { readPng } from "../../worker/src/png-read.ts";
-import { png } from "../../worker/src/raster.ts";
-import { drawCardImage } from "../../worker/src/pages/card-image.ts";
+import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
@@ -202,7 +201,7 @@ test("the public examples match the backend card renderer byte for byte", async 
     assert.equal(response.status, 200, name);
     assert.equal(response.headers.get("Content-Type"), "image/png");
     const face = { name: "lily", sha256: "", listed: { name: "", credit: "", creditUrl: "" }, ink, shade };
-    const expected = await png(drawCardImage({ words: checkWords("alice"), face, over: "none", picture }));
+    const expected = await cardImagePng({ words: checkWords("alice"), face, over: "none", picture });
     assert.deepEqual(new Uint8Array(await response.arrayBuffer()), expected, name);
     if (name === "lily") assert.deepEqual(tooFaint(contrastsOf(face, picture)), []);
   }
