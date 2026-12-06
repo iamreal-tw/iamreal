@@ -263,12 +263,14 @@ extension CardProofTests {
         // Another card, and then the panel closed: shut, and shut it stays.
         card.nextTapsFail = [.otherCard]
         try await press("感應卡片，開始簽署", in: model)
-        XCTAssertTrue(model.screen.texts.contains("這不是一開始讀到的那張卡片，PIN 碼沒有送出。請換回那張卡片，再感應一次。"), "\(model.screen.texts)")
+        let otherCard = Copy.bundled()("app_stops.other_card_declare")
+        XCTAssertTrue(model.screen.texts.contains(otherCard), "\(model.screen.texts)")
         for again in [false, true] {
             if again {
                 card.nextTapsFail = [.cancelled]
                 try await press("再感應一次", in: model)
                 XCTAssertFalse(model.screen.texts.contains("已取消感應，沒有公開任何東西。"), "the panel closed is no reason to write")
+                XCTAssertFalse(model.screen.texts.contains(otherCard), "the previous stop is cleared as well")
             }
             XCTAssertFalse(model.screen.takesPIN)
             XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "再感應一次"])
@@ -299,6 +301,23 @@ extension CardProofTests {
         XCTAssertEqual(model.screen.step, .confirm)
         XCTAssertFalse(model.holdsPIN)
         XCTAssertEqual(card.signatures, signatures + 1)
+        XCTAssertEqual(asked.submitted, [])
+    }
+
+    func testAnUnknownAnswerAtAnotherTapEndsTheCardProof() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toConfirmation(model)
+        try await press("上一步", in: model)
+        model.type("carol.tw", on: "threads")
+        try await press("下一步", in: model)
+        card.nextSignsFail = [.failed(code: "apdu")]
+        try await signs(model)
+        XCTAssertEqual(model.screen.step, .pin)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertFalse(model.holdsSignatures)
+        XCTAssertFalse(model.screen.takesPIN)
+        XCTAssertEqual(model.screen.buttons.map(\.action), [.pinAgain])
         XCTAssertEqual(asked.submitted, [])
     }
 

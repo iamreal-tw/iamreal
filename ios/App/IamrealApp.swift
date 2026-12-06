@@ -110,7 +110,8 @@ extension CardProofModel {
             crlNumbers: StoredCRLNumbers(),
             openSession: { try DeviceCore.Session(AppEnvironment.proofLog) },
             proofFiles: BundledFile.proofFiles(for:),
-            counts: Counts.ofThisDevice(backend: backend))
+            counts: Counts.ofThisDevice(backend: backend),
+            beginCRLDownload: beginCRLDownload)
         return CardProofModel(CardProofModel.Dependencies(
             flow: flow,
             copy: copy,
@@ -129,6 +130,21 @@ extension CardProofModel {
             kept: kept,
             faces: backend,
             keepAwake: { UIApplication.shared.isIdleTimerDisabled = $0 }))
+    }
+
+    /// The system can give the request time to finish if the phone is locked. It can take that time
+    /// back, and either way the request and the signatures still have their own deadlines.
+    private static func beginCRLDownload() -> @MainActor () -> Void {
+        let app = UIApplication.shared
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end: @MainActor () -> Void = {
+            guard task != .invalid else { return }
+            let finished = task
+            task = .invalid
+            app.endBackgroundTask(finished)
+        }
+        task = app.beginBackgroundTask(withName: "CRL download", expirationHandler: end)
+        return end
     }
 
     /// The system's share sheet with `text`, over what the app shows.

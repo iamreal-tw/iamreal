@@ -160,7 +160,7 @@ final class CardProofModel: ObservableObject {
     /// How many items of 感應卡片's list are done.
     private var reached = 0
     /// When the confirmation came up, by the clock that only goes forward.
-    private var confirmShown: TimeInterval = 0
+    private var confirmShown: TimeInterval?
 
     /// The screens after the record was sent: for a card that had no account, 選一張卡面; then, unless the account is the one it
     /// had, 放到 Threads 個人檔案. Before them, what was recorded where it is not what the confirmation said. `going`: none of them yet,
@@ -716,7 +716,7 @@ final class CardProofModel: ObservableObject {
         work?.cancel()
         work = nil
         attempt?.stop("idle")
-        ended = screens.heldTooLongNote()
+        ended = screens.heldTooLongNote(hadConfirmation: confirmShown != nil)
         goHome()
         return true
     }
@@ -946,6 +946,7 @@ final class CardProofModel: ObservableObject {
     /// Drops the card proof under way, and the PIN with it. What it was for stays, for another from the PIN;
     /// the home screen drops that too.
     private func reset() {
+        confirmShown = nil
         dropPIN()
         route = route.map { Route($0.intent) }
         status = nil
@@ -1338,7 +1339,7 @@ final class CardProofModel: ObservableObject {
         if case .pinRefused(let triesLeft) = stop {
             ended = screens.pinRefusedNote(triesLeft: triesLeft, name: flow?.maskedName ?? "")
         } else {
-            ended = screens.heldTooLongNote()
+            ended = screens.heldTooLongNote(hadConfirmation: confirmShown != nil)
         }
         goHome()
     }
@@ -1506,7 +1507,7 @@ final class CardProofModel: ObservableObject {
             toPIN()
         case .card(.cancelled) where typedForThird:
             // The panel was closed: the screen as before the button, without a reason said of a PIN typed before it.
-            screen = pinBackInField(before) ? pinScreen(.waiting([])) : before ?? pinScreen(.waiting([]))
+            screen = pinBackInField(before) ? pinScreen(.waiting([])) : pinScreen(.tapAgain([]))
         case .card(.dropped(.sent)):
             // The flow dropped the PIN: it is typed again.
             screen = pinScreen(.waiting(why), stop: stop)
@@ -1656,7 +1657,7 @@ final class CardProofModel: ObservableObject {
 
     /// The button of step 5: the proof of the two signatures the card made, and the submission. No card.
     private func declare() {
-        guard screen.step == .confirm, consequence != nil, deps.flow.elapsed() - confirmShown >= Self.confirmSettles else { return }
+        guard screen.step == .confirm, consequence != nil, let confirmShown, deps.flow.elapsed() - confirmShown >= Self.confirmSettles else { return }
         run { await self.proveAndSubmit() }
     }
 
