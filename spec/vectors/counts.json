@@ -462,6 +462,12 @@
         "web"
       ]
     },
+    "app_actions": {
+      "done_share_sheet": [
+        "android",
+        "ios"
+      ]
+    },
     "taps": [
       "1",
       "2",
@@ -935,6 +941,24 @@
       "taken": true
     },
     {
+      "name": "android pressed the home share sheet button",
+      "count": {
+        "client": "android",
+        "event": "action",
+        "action": "done_share_sheet"
+      },
+      "taken": true
+    },
+    {
+      "name": "ios pressed the home share sheet button",
+      "count": {
+        "client": "ios",
+        "event": "action",
+        "action": "done_share_sheet"
+      },
+      "taken": true
+    },
+    {
       "name": "a page",
       "count": {
         "client": "web",
@@ -1317,6 +1341,85 @@
         "os": "windows",
         "event": "stop",
         "reason": "TypeError: Cannot read properties of undefined"
+      },
+      "taken": false
+    },
+    {
+      "name": "the app share sheet action from the web page",
+      "count": {
+        "client": "web",
+        "event": "action",
+        "action": "done_share_sheet"
+      },
+      "taken": false
+    },
+    {
+      "name": "the app share sheet action with a visit ID",
+      "count": {
+        "client": "android",
+        "event": "action",
+        "action": "done_share_sheet",
+        "visit_id": "00112233445566778899aabbccddeeff"
+      },
+      "taken": false
+    },
+    {
+      "name": "the app share sheet action with a card proof device ID",
+      "count": {
+        "client": "android",
+        "event": "action",
+        "action": "done_share_sheet",
+        "device_id": "0123456789abcdef0123456789abcdef"
+      },
+      "taken": false
+    },
+    {
+      "name": "the app share sheet action with an attempt ID",
+      "count": {
+        "client": "android",
+        "event": "action",
+        "action": "done_share_sheet",
+        "attempt_id": "fedcba9876543210fedcba9876543210"
+      },
+      "taken": false
+    },
+    {
+      "name": "the app share sheet action with a short ID",
+      "count": {
+        "client": "android",
+        "event": "action",
+        "action": "done_share_sheet",
+        "short_id": "7K2Q9FM4XD"
+      },
+      "taken": false
+    },
+    {
+      "name": "the app share sheet action with device details",
+      "count": {
+        "client": "android",
+        "event": "action",
+        "action": "done_share_sheet",
+        "model": "SM-S918B"
+      },
+      "taken": false
+    },
+    {
+      "name": "the app share sheet action with the choice of app",
+      "count": {
+        "client": "android",
+        "event": "action",
+        "action": "done_share_sheet",
+        "destination": "Threads"
+      },
+      "taken": false
+    },
+    {
+      "name": "an app card proof action without its device ID",
+      "count": {
+        "client": "ios",
+        "event": "action",
+        "action": "done_copy_link",
+        "attempt_id": "fedcba9876543210fedcba9876543210"
       },
       "taken": false
     },

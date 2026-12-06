@@ -4,7 +4,7 @@
 // written here by hand. Before writing, each case is read with
 // src/counts.ts; if one gives another result, nothing is written.
 import { writeFileSync } from "node:fs";
-import { BROWSERS, CARD_PROOF_ACTIONS, CLIENTS, DURATIONS, EVENTS, OSES, PAGES, REASONS, SOURCES, STEPS, TAPS, TIMED_STEPS, VISITOR_ACTIONS, deviceIdOn, readCount, tookOf } from "../../src/counts.ts";
+import { APP_ACTIONS, BROWSERS, CARD_PROOF_ACTIONS, CLIENTS, DURATIONS, EVENTS, OSES, PAGES, REASONS, SOURCES, STEPS, TAPS, TIMED_STEPS, VISITOR_ACTIONS, deviceIdOn, readCount, tookOf } from "../../src/counts.ts";
 import { taiwanDayOfSeconds } from "../../src/date.ts";
 
 const DEVICE = "0123456789abcdef0123456789abcdef";
@@ -12,6 +12,7 @@ const ATTEMPT = "fedcba9876543210fedcba9876543210";
 const VISIT = "00112233445566778899aabbccddeeff";
 const web = { client: "web", device_id: DEVICE, attempt_id: ATTEMPT, browser: "chrome", os: "windows" };
 const app = (client: "android" | "ios") => ({ client, device_id: DEVICE, attempt_id: ATTEMPT });
+const shareSheet = { client: "android", event: "action", action: "done_share_sheet" };
 const visitor = { client: "web", visit_id: VISIT, browser: "safari", os: "ios" };
 
 interface Case {
@@ -57,6 +58,8 @@ const cases: Case[] = [
   taken("a model with an underscore", { ...app("android"), event: "step", step: "read", model: "ASUS_AI2302" }),
   taken("a model of 32 characters", { ...app("android"), event: "step", step: "read", model: "A".repeat(32) }),
   taken("the members in another order", { step: "read", os: "macos", browser: "firefox", attempt_id: ATTEMPT, device_id: DEVICE, event: "step", client: "web" }),
+  taken("android pressed the home share sheet button", shareSheet),
+  taken("ios pressed the home share sheet button", { ...shareSheet, client: "ios" }),
   // Taken: a visitor.
   taken("a page", { ...visitor, event: "page", page: "home" }),
   taken("a proof page, with its short ID", { ...visitor, event: "page", page: "card", short_id: "7K2Q9FM4XD" }),
@@ -92,6 +95,14 @@ const cases: Case[] = [
   dropped("an app's reason from the web page", { ...web, event: "stop", reason: "nfc_off" }),
   dropped("the web page's reason from an app", { ...app("ios"), event: "stop", reason: "popup_blocked" }),
   dropped("a reason that is an error's text", { ...web, event: "stop", reason: "TypeError: Cannot read properties of undefined" }),
+  dropped("the app share sheet action from the web page", { ...shareSheet, client: "web" }),
+  dropped("the app share sheet action with a visit ID", { ...shareSheet, visit_id: VISIT }),
+  dropped("the app share sheet action with a card proof device ID", { ...shareSheet, device_id: DEVICE }),
+  dropped("the app share sheet action with an attempt ID", { ...shareSheet, attempt_id: ATTEMPT }),
+  dropped("the app share sheet action with a short ID", { ...shareSheet, short_id: "7K2Q9FM4XD" }),
+  dropped("the app share sheet action with device details", { ...shareSheet, model: "SM-S918B" }),
+  dropped("the app share sheet action with the choice of app", { ...shareSheet, destination: "Threads" }),
+  dropped("an app card proof action without its device ID", { client: "ios", event: "action", action: "done_copy_link", attempt_id: ATTEMPT }),
   dropped("an action the table has not", { ...web, event: "action", action: "share" }),
   dropped("an app's action from the web page", { ...web, event: "action", action: "tap_dropped", tap: "1" }),
   dropped("a tap that is no tap", { ...app("ios"), event: "action", action: "tap_dropped", tap: "4" }),
@@ -239,6 +250,7 @@ const file = {
     reasons: REASONS,
     card_proof_actions: CARD_PROOF_ACTIONS,
     visitor_actions: VISITOR_ACTIONS,
+    app_actions: APP_ACTIONS,
     taps: TAPS,
     timed_steps: TIMED_STEPS,
     durations: DURATIONS,

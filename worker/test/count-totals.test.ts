@@ -102,6 +102,21 @@ async function submitFrom(card: string, device: string | null): Promise<void> {
 }
 
 describe("a day's totals", () => {
+  test("home share sheet presses add daily app action counts, with no card proof attempts", async () => {
+    const share = (client: string) => ({ client, event: "action", action: "done_share_sheet" });
+    await putMinute(`${D}T10:00Z`, [share("android"), share("ios"), share("ios")]);
+    await runAt(AFTER_D);
+
+    const day = await dayFile();
+    assert.equal(day.actions.android.done_share_sheet, 1);
+    assert.equal(day.actions.ios.done_share_sheet, 2);
+    assert.equal(day.actions.web.done_share_sheet, undefined);
+    assert.deepEqual([day.attempts.web.started, day.attempts.android.started, day.attempts.ios.started], [0, 0, 0]);
+    const month = await monthFile();
+    assert.deepEqual(month.cards, {});
+    assert.doesNotMatch(JSON.stringify(month), /done_share_sheet/);
+  });
+
   test("the pages opened in a day, by kind; every kind of the table is there, with 0 for one nobody opened", async () => {
     await putMinute(`${D}T10:00Z`, [page("home"), page("home"), page("faq"), page("face")]);
     await runAt(AFTER_D);

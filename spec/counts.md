@@ -37,7 +37,7 @@ A count is a JSON object whose values are all strings. Its members:
 | `source` | A domain a visitor came from (see "Sources") | May be in a `page`; no other count |
 | `step` | A code of "Steps", or for `duration` of "Timed steps" | `step`, `duration` |
 | `reason` | A code of "Reasons" | `stop`, `retry` |
-| `action` | A code of "Actions of a card proof" or "Actions of a visitor" | `action` |
+| `action` | A code of "Actions of a card proof", "Actions of a visitor", or "App actions without IDs" | `action` |
 | `tap` | `1`, `2` or `3`: which tap of an app's card proof. `1`: the tap (issue #1004), which reads the certificate and signs the scope string and the declaration code. `3`: another tap, which signs the declaration code of another list. `2`: only from older apps, whose card signed at a second tap | `action`, when `action` is `tap_dropped`; no other count |
 | `took` | A code of "Durations" | `duration` |
 | `visit_id` | A visit ID | A visitor's count |
@@ -55,6 +55,10 @@ A count is a JSON object whose values are all strings. Its members:
   "Actions of a visitor". Its client is `web`.
 - **A card proof's count** is a `step`, a `stop`, a `retry`, a `duration`,
   or an `action` whose code is of "Actions of a card proof".
+- **An app action without IDs** is an `action` from `android` or `ios`
+  whose code is of "App actions without IDs". It has only `client`, `event`
+  and `action`. If any other member is present, including `visit_id`,
+  `device_id`, `attempt_id` or `short_id`, the server drops the whole count.
 - **An ID** (`visit_id`, `device_id`, `attempt_id`) is 16 random bytes
   written as 32 lowercase hexadecimal digits. The device makes it from its
   random source and from nothing else. See [The three IDs](#the-three-ids).
@@ -379,6 +383,16 @@ the attempt ID of that card proof. They count a button pressed, not a
 link pasted or a post made: the server reads nothing of Threads
 (ADR-0003). Opening a proof page is not joined to them: it is a
 visitor's `page` (ADR-0039).
+
+### App actions without IDs
+
+| Code | Clients | Meaning |
+|---|---|---|
+| `done_share_sheet` | android, ios | The cardholder pressed the app home screen's button to open the system share sheet. Which app they chose and whether they shared are not counted. |
+
+Each count taken adds to the daily action count for its client. It is
+not joined to a card proof or counted in monthly totals, including when the
+home screen is shown just after a card proof.
 
 ### Actions of a visitor
 
