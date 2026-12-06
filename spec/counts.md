@@ -98,13 +98,14 @@ neither setting.
 
 | ID | Where it is kept | When it is replaced | What it joins |
 |---|---|---|---|
-| `visit_id` | The tab's `sessionStorage` | It disappears when the tab closes. A visitor page opened after the card proof page gets a new ID | Pages in one visit, where the visitor left, and whether they pressed a button to start a card proof or download the app |
+| `visit_id` | The tab's `sessionStorage` or page memory when storage is unavailable | At the age limit below for stored IDs, or on a visitor page after the card proof page opens. Closing the tab discards the ID | Pages in one visit, where the visitor left, and whether they pressed a button to start a card proof or download the app |
 | `device_id` | The web client's `localStorage` or the app's own storage | 31 days after it was made | Card proofs on one device within 31 days, including retries on a later day and submissions for different cards |
 | `attempt_id` | Memory | At the next card proof (the app returns home or the web page reads the next card) or on closing the page or app | Steps and retries of one card proof, and the actions after it is done described in [Actions of a card proof](#actions-of-a-card-proof) |
 
-A visit ID has the same one-month upper limit. The current visitor
-script has no age check. [#1127](https://github.com/iamreal-tw/iamreal/issues/1127)
-tracks the change to enforce this limit.
+A visit ID lives in one tab. When kept in `sessionStorage`,
+it is replaced on the first count at least 31 days after it was made.
+The creation time stays in the tab. If storage is unavailable, the
+page uses one visit ID while it is open.
 
 ### The card proof device ID
 
