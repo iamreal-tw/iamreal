@@ -256,7 +256,8 @@ await tryStep("a stopped Threads declaration shows how to set a replacement card
   const key = await signingKey("web-display-stop");
   await worker.setAccessCerts(certsOf(key));
   const origin = `https://${ADMIN.host}`;
-  const time = new Date(Date.now() + AHEAD + day * 86_400_000);
+  // The Worker clock stays at the last proxied request while this test signs its Access JWT.
+  const time = new Date(Date.now() + AHEAD + day * 86_400_000 - 60_000);
   const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(time)) };
   const admin = (action: string, fields: Record<string, string>) => worker.fetch(`${origin}/admin/display-stops/${action}`, {
     method: "POST", redirect: "manual", headers, body: new URLSearchParams(fields),
