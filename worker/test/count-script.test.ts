@@ -80,7 +80,6 @@ function open(o: { script: Record<string, string> | null; referrer?: string; sto
   };
   return {
     sent,
-    storage,
     show: () => fire("pageshow"),
     press: (target: FakeElement) => fire("click", { target }),
   };
