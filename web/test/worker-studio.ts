@@ -283,6 +283,7 @@ try {
     return !document.documentElement.dataset.inlineRan;
   })()`), "the editor's CSP blocks inline script");
   check(await page.eval<boolean>("!Array.from(document.querySelectorAll('#work-editor button')).length"), "the editor has no Save button");
+  check(!await visible("#work-save-retry"), "the retry action is hidden until a request fails");
   check(await page.eval<boolean>('document.querySelectorAll(".preview-short .contrast-frames rect").length === 4'), "the initial preview has four faint blocks");
   check(await page.eval<boolean>(`(() => {
     const card = document.querySelector(".preview-short .proof-card");

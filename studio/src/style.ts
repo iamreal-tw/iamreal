@@ -232,6 +232,7 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .live-card .logo-island-body { fill: var(--ink); stroke: var(--bg); }
 .editor-fields { margin: 0; padding: 0; border: none; min-width: 0; }
 #work-submit[inert] { opacity: 0.65; }
+#work-save-retry[hidden] { display: none; }
 .workspace:has(.editor-fields:disabled) .live-card { display: none; }
 
 .proof-card {
