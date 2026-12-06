@@ -804,7 +804,7 @@ const UPLOAD_ANDROID_CHANGES: Record<string, { changes: Change[]; problem: RegEx
     changes: [replace(A, "      - name: Sign the bundle with the upload key\n", "      - name: Sign the bundle with the upload key\n        continue-on-error: true\n")],
     problem: UPLOAD_JOBS_PROBLEM,
   },
-  // upload-android-test.yml (#483): the same two jobs, for the test app (ADR-0040).
+  // upload-android-test.yml (#483): the same two jobs, for the test app (ADR-0036).
   "265 the test app's upload building the production app": {
     changes: [replace(T, "./gradlew --no-daemon bundleTrial ", "./gradlew --no-daemon bundleRelease ")],
     problem: UPLOAD_TEST_JOBS_PROBLEM,

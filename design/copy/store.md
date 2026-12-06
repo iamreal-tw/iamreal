@@ -8,7 +8,7 @@
 - 字數照 Google 的上限：簡短說明 80 字、完整說明 4,000 字，全形和半形一樣算一個字（[Add preview assets](https://support.google.com/googleplay/android-developer/answer/9859152)：「Character limits apply to both full-width and half-width characters.」）。程式碼區塊裡的字就是要貼的字，空一行是分段
 - 不寫排名和使用者的推薦，不重複關鍵字（[Metadata](https://support.google.com/googleplay/android-developer/answer/9898842)）
 - 主詞照原則「文字的寫法」的「主詞」：經營的人做的事寫「我們」，連經營的人也做不到的事寫「維護者」
-- `{site}` 是 app 連的網站：上線前是 `test.iamreal.tw`，上線起是 `iamreal.tw`（ADR-0040）。貼的時候換掉；上線那天和商店頁的網址一起改（#491）
+- `{site}` 是 app 連的網站：上線前是 `test.iamreal.tw`，上線起是 `iamreal.tw`（ADR-0036）。貼的時候換掉；上線那天和商店頁的網址一起改（#491）
 
 ## 1. 名稱
 
@@ -97,7 +97,7 @@ Google Play 的「完整說明」、App Store 的「描述」。
 
 ### 上線之前
 
-上線之前，正式 app 也連測試網站（ADR-0040），完整說明的最前面多這一段，上線那天拿掉，和 #491 同一天：
+上線之前，正式 app 也連測試網站（ADR-0036），完整說明的最前面多這一段，上線那天拿掉，和 #491 同一天：
 
 ```
 本 app 目前連線到測試網站 test.iamreal.tw。這段期間換到的島民證明，都寫入測試的證明紀錄，這份紀錄會不定期清空。

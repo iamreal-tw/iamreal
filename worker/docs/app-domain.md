@@ -1,6 +1,6 @@
 ## app 網域
 
-ADR-0040，`GLOSSARY.md`「app 網域」。測試網站的 app 網域 `test-app.iamreal.tw` 是 Worker `iamreal-test` 的第二個自訂網域（2026-11-28 在儀表板加的，[#528](https://github.com/iamreal-tw/iamreal/issues/528)），不另開 Worker：部署的權杖只能部署這一個。在手機上打開這個網域的任何網址，裝了 app 就打開 app（Android App Links、iOS Universal Links），沒裝就落在沒裝 app 時的那一頁（`design/copy/app-domain.md`）。app 不讀網址裡的任何東西（#92）。程式在 [`src/app-domain.ts`](../src/app-domain.ts)、[`src/app-domain-setting.ts`](../src/app-domain-setting.ts)、[`src/pages/no-app.ts`](../src/pages/no-app.ts)；測試在 [`test/app-domain.test.ts`](../test/app-domain.test.ts)。
+ADR-0036，`GLOSSARY.md`「app 網域」。測試網站的 app 網域 `test-app.iamreal.tw` 是 Worker `iamreal-test` 的第二個自訂網域（2026-11-28 在儀表板加的，[#528](https://github.com/iamreal-tw/iamreal/issues/528)），不另開 Worker：部署的權杖只能部署這一個。在手機上打開這個網域的任何網址，裝了 app 就打開 app（Android App Links、iOS Universal Links），沒裝就落在沒裝 app 時的那一頁（`design/copy/app-domain.md`）。app 不讀網址裡的任何東西（#92）。程式在 [`src/app-domain.ts`](../src/app-domain.ts)、[`src/app-domain-setting.ts`](../src/app-domain-setting.ts)、[`src/pages/no-app.ts`](../src/pages/no-app.ts)；測試在 [`test/app-domain.test.ts`](../test/app-domain.test.ts)。
 
 ### 照主機分流
 
@@ -13,7 +13,7 @@ ADR-0040，`GLOSSARY.md`「app 網域」。測試網站的 app 網域 `test-app.
 
 ### 設定和部署前的檢查
 
-`wrangler.jsonc` 的 `vars.APP_DOMAIN`：`host`、`apple_team_id`（Apple 開發者帳號的團隊代號，不是金鑰，每個簽過的 app 都看得到）、`apps`（每個 app 的識別碼和 `android_sha256`）。`android_sha256` 是 Google 產生的簽章金鑰的 SHA-256（ADR-0040），照 Play Console「應用程式簽署」頁的寫法：大寫十六進位、冒號隔開。
+`wrangler.jsonc` 的 `vars.APP_DOMAIN`：`host`、`apple_team_id`（Apple 開發者帳號的團隊代號，不是金鑰，每個簽過的 app 都看得到）、`apps`（每個 app 的識別碼和 `android_sha256`）。`android_sha256` 是 Google 產生的簽章金鑰的 SHA-256（ADR-0036），照 Play Console「應用程式簽署」頁的寫法：大寫十六進位、冒號隔開。
 
 部署前的檢查在 [`scripts/deploy-build-checks.ts`](../scripts/deploy-build-checks.ts) 的 `checkAppDomains`。
 
@@ -35,8 +35,10 @@ curl -s 'https://digitalassetlinks.googleapis.com/v1/assetlinks:check?source.web
 
 ### 上線那天
 
-ADR-0040「Consequences」：正式 app 改認 `app.iamreal.tw`，所以
+ADR-0036「Consequences」：正式 app 改認 `app.iamreal.tw`，所以
 
 1. `test-app.iamreal.tw` 的 `apps` 拿掉正式 app，`APP_DOMAINS.test.apps` 跟著拿掉；沒裝 app 時那一頁的商店連結換成測試 app 的（`design/copy/app-domain.md`）
 2. 正式環境的 `APP_DOMAIN` 寫 `app.iamreal.tw` 和正式 app，`APP_DOMAINS.production` 寫同樣的網域和 app；正式的那一頁照 #135 的第一版句子做
 3. 儀表板上把 `app.iamreal.tw` 加成正式 Worker 的自訂網域
+
+從測試的 app 網域拿掉正式 app 之後，裝著上線前正式 app 的手機要等系統再次驗證網域（Android 14 以下要等更新 app），測試網站的 QR code 才不會再打開舊的正式 app。在仍會打開舊 build 的那段期間，最低版本會擋在要 PIN 之前。手機上若裝了測試 app，由它開啟測試連結；沒裝能開啟連結的 app 時，就落在沒裝 app 的那一頁。

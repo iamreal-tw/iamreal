@@ -1,7 +1,7 @@
 package tw.iamreal.app
 
 /**
- * The test site and the test log (ADR-0028, ADR-0040): what the test app and the development build always
+ * The test site and the test log (ADR-0028, ADR-0036): what the test app and the development build always
  * talk to and sign for, and the production app until launch. Each build type's Environment.kt says which
  * site its app has; this is the one place the test site's are written.
  */

@@ -1,16 +1,16 @@
 #!/bin/sh
 # Checks a built IamrealApp.app, and the sources it was built from, against
-# what issue #168, ADR-0036 and ADR-0040 require of every build. The last build phase
+# what issue #168 and ADR-0036 require of every build. The last build phase
 # of the app target runs it, so a build that fails a check fails.
 #
 #   ./check-app.sh <path to IamrealApp.app>
 #
 # What it checks:
-# - the app is the one of ADR-0040 its configuration makes: Debug the
+# - the app is the one of ADR-0036 its configuration makes: Debug the
 #   development build, tw.iamreal.app.dev, Release the production app,
 #   tw.iamreal.app, TestApp the test app, tw.iamreal.app.test; the name
 #   under its icon is the one design/copy/app.md gives that app; its build
-#   number is in that app's range (ADR-0040, "測試網站的最低版本"; README.md):
+#   number is in that app's range (ADR-0036, "測試網站的最低版本"; README.md):
 #   the production app's below 1,000,000, the test app's from 1,000,000 to
 #   below 2,000,000, the development build's 2,000,000; the test app and the
 #   development build always talk to the test site, and the production app
@@ -68,7 +68,7 @@ sources=${IAMREAL_APP_SOURCES:-$here/App}
 tests=${IAMREAL_TEST_SOURCES:-$here/Tests}
 project=${IAMREAL_PROJECT_FILE:-$here/IamrealApp.xcodeproj/project.pbxproj}
 config=${IAMREAL_CONFIG_DIR:-$here/Config}
-# The test site's app domain (ADR-0040, #527).
+# The test site's app domain (ADR-0036, #527).
 app_domain=test-app.iamreal.tw
 problems=0
 tmp_entitlements=$(mktemp)
@@ -97,7 +97,7 @@ executable_has() {
   done | grep -q yes
 }
 
-# The build the configuration makes (ADR-0040). Xcode hands the
+# The build the configuration makes (ADR-0036). Xcode hands the
 # configuration to this script; run by hand, it goes by Debug, which is what
 # the tests run in.
 case ${CONFIGURATION-Debug} in
@@ -108,7 +108,7 @@ case ${CONFIGURATION-Debug} in
 esac
 identifier=$(plist CFBundleIdentifier)
 if [ -n "$want" ] && [ "$identifier" != "$want" ]; then
-  problem "the identifier is $identifier, not $want: a ${CONFIGURATION-Debug} build is the $build of ADR-0040"
+  problem "the identifier is $identifier, not $want: a ${CONFIGURATION-Debug} build is the $build of ADR-0036"
 fi
 # The build number in the app's range: the test site's lowest version
 # (ADR-0035) only tells Android from iOS, so on launch day it goes up to
@@ -118,7 +118,7 @@ number=$(plist CFBundleVersion)
 if [ -n "$lowest" ]; then
   if ! echo "$number" | grep -q -E '^[1-9][0-9]{0,8}$' || [ "$number" -lt "$lowest" ] || [ "$number" -gt "$highest" ]; then
     if [ "$lowest" = "$highest" ]; then range=$lowest; else range="from $lowest to $highest"; fi
-    problem "the build is $number, not $range, the build number of the $build (ADR-0040)"
+    problem "the build is $number, not $range, the build number of the $build (ADR-0036)"
   fi
 fi
 # The name under the icon: the first line in a code block under "### <build>"
@@ -138,7 +138,7 @@ if [ -n "$build" ]; then
   fi
 fi
 # The test app and the development build always talk to the test site, and
-# the production app does until launch (ADR-0040). On launch day the
+# the production app does until launch (ADR-0036). On launch day the
 # production app is given the production site's addresses here, and the
 # other two keep these.
 # Xcode hands the build settings to this script: the environment of Config/.
@@ -155,7 +155,7 @@ for address in https://iamreal.tw https://data.iamreal.tw; do
 done
 
 # The entitlements (#532): reading a card's TAG, and the app domain of the
-# site the app talks to (ADR-0040, "app 網域跟著連的網站"), so that a link
+# site the app talks to (ADR-0036, "app 網域跟著連的網站"), so that a link
 # to any address of it opens the production app or the test app; the
 # development build declares no domain. On launch day the production app
 # is given app.iamreal.tw here and an entitlements file of its own.
@@ -176,7 +176,7 @@ check_entitlements() {
   [ "$got" = '["TAG"]' ] || problem "$2: com.apple.developer.nfc.readersession.formats is ${got:-not there}, not [\"TAG\"]"
   got=$(plutil -extract 'com\.apple\.developer\.associated-domains' json -o - "$1" 2>/dev/null || true)
   if [ "$got" != "$(domains_json "$domains")" ]; then
-    problem "$2: the associated domains are ${got:-none}, not ${domains:-none}, the ones of the $build (ADR-0040)"
+    problem "$2: the associated domains are ${got:-none}, not ${domains:-none}, the ones of the $build (ADR-0036)"
   fi
 }
 if [ -n "$entitlements" ]; then

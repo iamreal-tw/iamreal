@@ -1,4 +1,4 @@
-// The app domain (ADR-0040; GLOSSARY.md, "app 網域"; README.md, "app 網域"):
+// The app domain (ADR-0036; GLOSSARY.md, "app 網域"; README.md, "app 網域"):
 // a second custom domain of the same Worker, whose every address opens the
 // phone apps. A phone's system reads two files from it to know which apps may
 // open it: Android's App Links /.well-known/assetlinks.json, iOS's Universal

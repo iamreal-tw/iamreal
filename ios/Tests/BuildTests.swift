@@ -3,7 +3,7 @@ import UIKit
 import XCTest
 @testable import IamrealApp
 
-/// What this build of the app is fixed to (ADR-0036, ADR-0040), and what it
+/// What this build of the app is fixed to (ADR-0036), and what it
 /// carries (ADR-0035). The tests run in the Debug configuration: the
 /// development build. check-app.sh holds the other two, Release (the
 /// production app) and TestApp (the test app), to their identifier, site

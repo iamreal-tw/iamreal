@@ -1,7 +1,7 @@
 package tw.iamreal.app
 
 /**
- * The environment of the development build, tw.iamreal.app.dev (ADR-0040): the test site and the test log,
+ * The environment of the development build, tw.iamreal.app.dev (ADR-0036): the test site and the test log,
  * always.
  * It is written here and nowhere else; nothing in the app or from the server changes it.
  */

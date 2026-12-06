@@ -11,7 +11,7 @@
 //                   other, and its scripts are the test site's target: MOICA's
 //                   issuer keys and component, the test log's data domain
 //                   and the link of its app domain, which the choice of a
-//                   way before step 1 gives (ADR-0040), and no other
+//                   way before step 1 gives (ADR-0036), and no other
 //                   address of the project or of this computer,
 //                   the mark with that date and with the test log's
 //                   scope string as the one the build's target signs, the

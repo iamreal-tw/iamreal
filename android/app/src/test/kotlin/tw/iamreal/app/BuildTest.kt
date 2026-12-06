@@ -9,7 +9,7 @@ import tw.iamreal.app.core.DeviceCore
 import java.io.File
 
 /**
- * What each app is built for (ADR-0040), in the unit tests of its own build type: `iamreal.app` is the
+ * What each app is built for (ADR-0036), in the unit tests of its own build type: `iamreal.app` is the
  * identifier of the build type under test and `iamreal.onTestSite` whether it is on the test site
  * (app/build.gradle.kts, onTestSite), so `testReleaseUnitTest` checks the production app, `testTrialUnitTest`
  * the test app, `testDebugUnitTest` the development build.

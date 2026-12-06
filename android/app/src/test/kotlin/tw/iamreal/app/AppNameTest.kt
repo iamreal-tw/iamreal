@@ -7,7 +7,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * The name under the icon of each app (ADR-0040) against design/copy/app.md: the two are the same text.
+ * The name under the icon of each app (ADR-0036) against design/copy/app.md: the two are the same text.
  * And app.json gives each app's name under that app's key (AppCopyTest checks the two files hold the same lines).
  */
 class AppNameTest {

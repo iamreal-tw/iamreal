@@ -1,6 +1,6 @@
 ## 怎麼用線裝到手機
 
-開發用 build（Debug，識別碼 `tw.iamreal.app.dev`），不經過商店（ADR-0040）。它和從 TestFlight、App Store 裝的正式 app、測試 app 識別碼不同，三個可以同時留在手機上。需要付費的 Apple 開發者帳號，Xcode 登入過；識別碼 `tw.iamreal.app.dev` 在帳號裡註冊過、開了 NFC Tag Reading（[#161](https://github.com/iamreal-tw/iamreal/issues/161)）。
+開發用 build（Debug，識別碼 `tw.iamreal.app.dev`），不經過商店（ADR-0036）。它和從 TestFlight、App Store 裝的正式 app、測試 app 識別碼不同，三個可以同時留在手機上。需要付費的 Apple 開發者帳號，Xcode 登入過；識別碼 `tw.iamreal.app.dev` 在帳號裡註冊過、開了 NFC Tag Reading（[#161](https://github.com/iamreal-tw/iamreal/issues/161)）。
 
 ```
 cd ios

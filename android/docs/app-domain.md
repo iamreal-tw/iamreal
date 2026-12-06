@@ -1,6 +1,6 @@
 ## app 網域
 
-ADR-0040，`GLOSSARY.md`「app 網域」，規格 [#527](https://github.com/iamreal-tw/iamreal/issues/527)。在手機上打開 app 網域的任何網址，裝了 app 就打開 app（Android App Links）；網址送什麼、沒裝 app 時落在哪一頁，見 [app 網域](../../worker/docs/app-domain.md#app-網域)。
+ADR-0036，`GLOSSARY.md`「app 網域」，規格 [#527](https://github.com/iamreal-tw/iamreal/issues/527)。在手機上打開 app 網域的任何網址，裝了 app 就打開 app（Android App Links）；網址送什麼、沒裝 app 時落在哪一頁，見 [app 網域](../../worker/docs/app-domain.md#app-網域)。
 
 - **誰認哪一個**：app 網域跟著 build 連的網站。正式 app 和測試 app 都連測試網站，所以都認 `test-app.iamreal.tw`；開發用 build（和模擬器測試的 `fake`）不認任何 app 網域，不用公開 debug 金鑰的指紋。網域只寫在 `app/build.gradle.kts` 的 `appDomains`；宣告是 `app/src/app-domain/AndroidManifest.xml` 一份，`release`、`trial` 兩個 build type 都用它，主機從 `appDomains` 填進去。`checkManifest` 照 `appDomains` 核對每一種 build 合併後的 manifest（[建置時的檢查](build-checks.md)）。
 - **怎麼宣告**：app 的那一個畫面（`MainActivity`）多一個 `intent-filter`：`VIEW`、`DEFAULT`、`BROWSABLE`，`https`，只有主機、不限路徑，`autoVerify="true"`，系統去抓主機的 `/.well-known/assetlinks.json` 驗證。不註冊自訂的網址前綴（#92）。`test.iamreal.tw` 上的連結（第 6 步的 `/hang/<短編號>`）照舊在瀏覽器裡打開。
