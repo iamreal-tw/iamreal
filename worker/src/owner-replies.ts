@@ -5,9 +5,10 @@ import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { displayStopsOf, type OwnerReply } from "./display-stops.ts";
 import { isThreadsUsername } from "./face-list.ts";
 import { proofLogOf } from "./proof-log.ts";
+import { proofLogSettingsOf } from "./settings.ts";
 
 const DENY = "不同意任何島民證明";
-const ONLY = /^只同意[ 　]+(.+)$/u;
+const PROOF_LINK = /^https:\/\/([a-z.]+)\/p\/([A-Za-z0-9]+)\/?$/;
 const CLEAR = "取消設定";
 
 export function readOwnerReply(username: string, text: string, id: string, time: string): OwnerReply | null {
@@ -40,8 +41,10 @@ export async function applyOwnerReply(env: Env, account: string, text: string, i
   const words = text.trim();
   if (words === CLEAR) return store.change({ action: "apply_reply", choice: "clear", reply });
   if (words === DENY) return store.change({ action: "apply_reply", choice: "set", reply, only: null });
-  const number = ONLY.exec(words)?.[1];
-  if (number === undefined || readShortIdInUrl(number) !== number) return "invalid";
+  const link = PROOF_LINK.exec(words);
+  if (link === null || link[1] !== proofLogSettingsOf(env).siteHost) return "invalid";
+  const number = readShortIdInUrl(link[2]!);
+  if (number === null) return "invalid";
   const only = await ownerCard(env, reply.username, number);
   if (only === null) return "missing";
   return store.change({ action: "apply_reply", choice: "set", reply, only });

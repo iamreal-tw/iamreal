@@ -419,7 +419,7 @@ async function threadsAccount(site: Site, parts: VisitorParts, pathname: string)
   if (!isThreadsUsername(name)) return page(site, 404, notAName());
   if (name !== typed) return redirect(301, `/threads/@${name}`);
   const cards = await ask(() => parts.pageData.account(PLATFORM, name));
-  return page(site, 200, accountPage(name, cards), { page: "account" });
+  return page(site, 200, accountPage(name, cards, site.ownerReplyPost), { page: "account" });
 }
 
 /**
@@ -504,7 +504,11 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
   try {
     try {
       const settings = proofLogSettingsOf(env);
-      site = { testProofLogClearedOn: settings.testProofLogClearedOn, host: settings.siteHost };
+      site = {
+        testProofLogClearedOn: settings.testProofLogClearedOn,
+        host: settings.siteHost,
+        ownerReplyPost: (env as { THREADS_OWNER_POST_URL?: string }).THREADS_OWNER_POST_URL,
+      };
       faqSite = { dailyLimit: settings.dailyLimit };
     } catch (e) {
       throw new Internal("settings", e);

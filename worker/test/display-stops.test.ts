@@ -174,7 +174,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   });
   const set = (only: string, id = "1601", author = "alice") => turn("set", {
     username: "@Alice", choice: only === "" ? "none" : "only", only, verified_reply: "yes",
-    reply_id: id, reply_username: author, reply_text: only === "" ? "不同意任何島民證明" : `只同意 ${only}`, reply_time: "2026-11-20T02:00:00Z",
+    reply_id: id, reply_username: author, reply_text: only === "" ? "不同意任何島民證明" : `https://test.iamreal.tw/p/${only}`, reply_time: "2026-11-20T02:00:00Z",
   });
   const get = async (path: string) => (await worker.fetch(path)).text();
   const advance = (seconds: number) => worker.setClock(new Date(time.getTime() + seconds * 1000));
@@ -199,7 +199,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   await mustSubmit(worker, await sub(worker, b, root, "threads:alice"), "threads first");
   const hidden = await get(lookup);
   assert.doesNotMatch(hidden, /1601|\/post\//);
-  wantLines(hidden, [lookupCopy[0]!, lookupCopy[3]!, ...entry]);
+  wantLines(hidden, [lookupCopy[0]!, lookupCopy[2]!, ...entry]);
   assert.ok(!hidden.includes(`/p/${CARD_A}`));
   assert.ok(!hidden.includes(`/p/${CARD_B}`));
   const card = await get(`/p/${CARD_A}`);
@@ -235,7 +235,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const chosen = await get(lookup);
   assert.ok(chosen.includes(`/p/${CARD_A}`));
   assert.ok(!chosen.includes(`/p/${CARD_B}`));
-  wantLines(chosen, [lookupCopy[1]!.replace("7K2Q9FM4XD", CARD_A)]);
+  wantLines(chosen, [lookupCopy[1]!]);
   assert.match(await get(`/p/${CARD_A}`), /@alice/);
   assert.ok(!(await get(`/p/${CARD_A}`)).includes(block(words, "島民證明頁")[1]!));
   const clear = async () => {
@@ -251,7 +251,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const blockedByDocument = await get(lookup);
   assert.ok(!blockedByDocument.includes(`/p/${CARD_B}`), "the owner's selection cannot override an official document");
   assert.ok(!blockedByDocument.includes(CARD_B), "the lookup must not print the suppressed card's short ID");
-  wantLines(blockedByDocument, [lookupCopy[2]!, lookupCopy[3]!]);
+  wantLines(blockedByDocument, [lookupCopy[1]!, lookupCopy[2]!]);
   await clear();
   await advance(360);
   assert.ok(!(await get(lookup)).includes("帳號主人於"));
@@ -325,11 +325,12 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   const origin = `https://${ADMIN.host}`;
   const jwt = await accessJwt(key, maintainerClaims(now));
   const headers = { "Cf-Access-Jwt-Assertion": jwt, Origin: origin };
-  const reply = (id: string, text: string, time: string) => worker.fetch(`${origin}/admin/display-stops/reply`, {
+  const reply = (id: string, text: string, time: string, username = "alice") => worker.fetch(`${origin}/admin/display-stops/reply`, {
     method: "POST", redirect: "manual", headers,
-    body: new URLSearchParams({ reply_id: id, reply_username: "alice", reply_text: text, reply_time: time, verified_reply: "yes" }),
+    body: new URLSearchParams({ reply_id: id, reply_username: username, reply_text: text, reply_time: time, verified_reply: "yes" }),
   });
-  const [, deny, choose, cancel] = block("account-owner-settings.md", "Threads 置頂貼文").filter(Boolean) as [string, string, string, string];
+  const [, example, deny, cancel] = block("account-owner-settings.md", "Threads 置頂貼文").filter(Boolean) as [string, string, string, string];
+  const choose = example.replace("://iamreal.tw/", "://test.iamreal.tw/");
   const first = "2026-11-21T00:00:00Z";
   const second = "2026-11-21T01:00:00Z";
   const third = "2026-11-21T02:00:00Z";
@@ -343,8 +344,12 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   const publicText = await lookup();
   assert.doesNotMatch(publicText, /1701|\/post\/|2026-11-21T00:00:00Z/);
   assert.ok(!publicText.includes(`/p/${CARD_A}`));
-  assert.equal((await reply("1702", choose.replace(" ", "\t"), second)).status, 400);
-  assert.equal((await reply("1702", choose.replace(" ", " 　 "), second)).status, 303);
+  for (const invalid of [example, `只同意 ${CARD_A}`, `${choose} extra`, `${choose}?q=test`, `${choose}#proof`,
+    choose.replace("https:", "http:"), choose.replace("test.iamreal.tw", "elsewhere.invalid"), `${choose}//`]) {
+    assert.equal((await reply("1702", invalid, second)).status, 400, invalid);
+  }
+  assert.equal((await reply("1702", choose, second, "bob")).status, 404, "the link must be tied to the API's author");
+  assert.equal((await reply("1702", `　${choose}/  \n`, second)).status, 303);
   assert.equal((await reply("1706", deny, first)).status, 409);
   assert.ok((await lookup()).includes(`/p/${CARD_A}`));
   assert.equal((await reply("1703", ` ${cancel}　\n`, third)).status, 303);

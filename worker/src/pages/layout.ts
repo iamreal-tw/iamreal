@@ -65,6 +65,7 @@ export interface Site {
    * (`OG_IMAGE_PATH`): each site's own.
    */
   readonly host: string;
+  readonly ownerReplyPost?: string;
 }
 
 /** What the layout reads of a page. */

@@ -365,7 +365,8 @@ const stepOf = (form: URLSearchParams): Step | null => {
 async function turnDisplayStop(asked: Asked, action: Parameters<typeof changeDisplayStop>[2]): Promise<Response> {
   const form = await formOf(asked.request);
   if (form === null) return notForm(asked, DISPLAY_STOPS_PATH);
-  const result = await changeDisplayStop(asked.env, form, action);
+  const outcome = await changeDisplayStop(asked.env, form, action);
+  const result = outcome === "already_applied" ? "unchanged" : outcome;
   if (result === "changed") return seeOther(DISPLAY_STOPS_PATH);
   const status = { invalid: 400, missing: 404, unchanged: 409, not_written: 503 }[result];
   return problem(asked, status, DISPLAY_STOP_PROBLEMS[result], DISPLAY_STOPS_PATH);

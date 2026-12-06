@@ -3,6 +3,7 @@ import { byBytes, sha256Hex } from "iamreal-protocol/bytes.ts";
 import type { OwnerReply } from "./display-stops.ts";
 import { type FeedbackNotice, feedbackNoticeProblem } from "./feedback-notice-setting.ts";
 import { applyOwnerReply, compareReplyIds, readOwnerReply } from "./owner-replies.ts";
+import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
 
 export const OWNER_REPLY_CRON = "*/5 * * * *";
 const POLL_OBJECT = "threads-owner-reply-poller";
@@ -25,7 +26,8 @@ export interface OwnerReplyPollSettings {
   readonly posts: readonly string[];
   readonly seed: Credential;
   readonly logName: string;
-  readonly hideReplies: boolean;
+  readonly logKind: ProofLogSettings["kind"];
+  readonly hideReplies: "none" | "applied" | "all";
 }
 
 const PROBLEMS = {
@@ -58,10 +60,12 @@ function readSeed(secret: string): Credential {
   return { token, expiresAt };
 }
 
-async function threadsRequest(url: URL, token: string, signal: AbortSignal, method = "GET"): Promise<Record<string, unknown>> {
+async function threadsRequest(url: URL, signal: AbortSignal, token?: string, method = "GET"): Promise<Record<string, unknown>> {
+  const headers = new Headers({ Accept: "application/json", "User-Agent": "Mozilla/5.0" });
+  if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(url, {
     method,
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "User-Agent": "Mozilla/5.0" },
+    headers,
     redirect: "manual",
     signal,
   });
@@ -73,7 +77,8 @@ async function threadsRequest(url: URL, token: string, signal: AbortSignal, meth
 async function refreshToken(token: string, time: number): Promise<Credential> {
   const url = new URL(THREADS_REFRESH_URL);
   url.searchParams.set("grant_type", "th_refresh_token");
-  const { access_token, expires_in } = await threadsRequest(url, token, AbortSignal.timeout(15_000));
+  url.searchParams.set("access_token", token);
+  const { access_token, expires_in } = await threadsRequest(url, AbortSignal.timeout(15_000));
   if (typeof access_token !== "string" || !TOKEN.test(access_token) ||
       typeof expires_in !== "number" || !Number.isSafeInteger(expires_in) || expires_in <= 0 ||
       !Number.isSafeInteger(time + expires_in * 1000)) throw new Error("Invalid refresh response");
@@ -90,10 +95,10 @@ async function readReplies(settings: OwnerReplyPollSettings, token: string, sign
   const replies = new Map<string, ReceivedReply>();
   for (const post of settings.posts) {
     const url = new URL(threadsRepliesUrl(post));
-    url.searchParams.set("fields", settings.hideReplies ? FIELDS + ",hide_status" : FIELDS);
+    url.searchParams.set("fields", settings.hideReplies === "none" ? FIELDS : FIELDS + ",hide_status");
     const cursors = new Set<string>();
     for (;;) {
-      const { data, paging } = await threadsRequest(url, token, signal);
+      const { data, paging } = await threadsRequest(url, signal, token);
       if (!Array.isArray(data)) throw new Error("Invalid replies response");
       for (const value of data) {
         const { id, username, text, timestamp, hide_status } = asObject(value) ?? {};
@@ -117,7 +122,7 @@ async function readReplies(settings: OwnerReplyPollSettings, token: string, sign
 async function hideReply(id: string, token: string, signal: AbortSignal): Promise<void> {
   const url = new URL(threadsManageReplyUrl(id));
   url.searchParams.set("hide", "true");
-  const { success } = await threadsRequest(url, token, AbortSignal.any([signal, AbortSignal.timeout(15_000)]), "POST");
+  const { success } = await threadsRequest(url, AbortSignal.any([signal, AbortSignal.timeout(15_000)]), token, "POST");
   if (success !== true) throw new Error("Reply was not hidden");
 }
 
@@ -159,18 +164,17 @@ export async function pollOwnerReplies(env: Env, storage: DurableObjectStorage, 
   }
   if (replies !== undefined) {
     // A failed page or write must not let a newer reply advance the progress.
-    const replyEnv = { ...env, PROOF_LOG_OBJECT_NAME: settings.logName };
+    const replyEnv = { ...env, PROOF_LOG_OBJECT_NAME: settings.logName, PROOF_LOG_KIND: settings.logKind };
     let hideFailures = 0;
     for (const { id, hidden, reply } of replies) {
-      let applied = true;
+      let result: Awaited<ReturnType<typeof applyOwnerReply>> = "invalid";
       try {
-        if (reply !== null) {
-          applied = await applyOwnerReply(replyEnv, reply.username, reply.text, reply.id, reply.time) !== "not_written";
-        }
+        if (reply !== null) result = await applyOwnerReply(replyEnv, reply.username, reply.text, reply.id, reply.time);
       } catch {
-        applied = false;
+        result = "not_written";
       }
-      if (settings.hideReplies && !hidden) {
+      const applied = result === "changed" || result === "already_applied";
+      if (!hidden && (settings.hideReplies === "all" || (settings.hideReplies === "applied" && applied))) {
         try {
           await hideReply(id, credential.token, signal);
         } catch {
@@ -178,7 +182,7 @@ export async function pollOwnerReplies(env: Env, storage: DurableObjectStorage, 
           hideFailures++;
         }
       }
-      if (!applied) {
+      if (result === "not_written") {
         problems.push("apply_failed");
         break;
       }
@@ -193,7 +197,7 @@ export async function pollOwnerReplies(env: Env, storage: DurableObjectStorage, 
 }
 
 export async function runOwnerReplySchedule(env: Env): Promise<void> {
-  const { THREADS_OWNER_POST_IDS: postIds, THREADS_OWNER_TOKEN: secret, THREADS_OWNER_HIDE_REPLIES: hide } = env as Env & {
+  const { THREADS_OWNER_POST_IDS: postIds, THREADS_OWNER_TOKEN: secret, THREADS_OWNER_HIDE_REPLIES: hide = "all" } = env as Env & {
     THREADS_OWNER_POST_IDS?: string;
     THREADS_OWNER_TOKEN?: string;
     THREADS_OWNER_HIDE_REPLIES?: string;
@@ -202,15 +206,18 @@ export async function runOwnerReplySchedule(env: Env): Promise<void> {
   try {
     const posts = [...new Set(postIds.split(",").map((post) => post.trim()))];
     if (!posts.every((post) => THREADS_ID.test(post))) throw new Error("Invalid post IDs");
-    if (hide !== undefined && hide !== "true" && hide !== "false") throw new Error("Invalid hide setting");
+    if (hide !== "none" && hide !== "applied" && hide !== "all") throw new Error("Invalid hide setting");
     const seed = readSeed(secret);
-    const settings = { posts, seed, logName: env.PROOF_LOG_OBJECT_NAME, hideReplies: hide !== "false" };
+    const { kind } = proofLogSettingsOf(env);
+    const settings: OwnerReplyPollSettings = {
+      posts, seed, logName: env.PROOF_LOG_OBJECT_NAME, logKind: kind, hideReplies: hide,
+    };
     const problems = await env.DISPLAY_STOPS.getByName(POLL_OBJECT).pollReplies(settings, now().getTime());
     if (problems.length === 0) return;
     console.error(JSON.stringify({ event: "threads_owner_reply_poll", problems }));
     if (feedbackNoticeProblem(env.FEEDBACK_NOTICE) === null && env.FEEDBACK_MAIL !== undefined) {
       const { to, from } = env.FEEDBACK_NOTICE as FeedbackNotice;
-      const site = env.PROOF_LOG_KIND === "production" ? "正式網站" : "測試網站";
+      const site = kind === "production" ? "正式網站" : "測試網站";
       await env.FEEDBACK_MAIL.send({ to, from, subject: `${site}的 Threads 回覆排程需要檢查`, text: problems.map((problem) => PROBLEMS[problem]).join("\n") });
     }
   } catch {

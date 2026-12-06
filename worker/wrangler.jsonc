@@ -134,7 +134,8 @@
       "vars": {
         // THREADS_OWNER_POST_IDS and THREADS_OWNER_TOKEN enable the owner reply poll.
         // Enabled Workers set these as secrets so deployments preserve them. The test site omits both.
-        // THREADS_OWNER_HIDE_REPLIES is optional and defaults to true (see docs/owner-reply-poller.md).
+        // THREADS_OWNER_POST_URL links to the pinned post on visitor pages.
+        // THREADS_OWNER_HIDE_REPLIES is optional and defaults to "all" (see docs/owner-reply-poller.md).
         // The name of the proof log's Durable Object: clearing the test log is giving it a new name.
         // The name of a test log's object always starts with "test-"; keep that when changing it.
         // The production log's never does.

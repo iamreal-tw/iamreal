@@ -10,6 +10,7 @@ const CRON = "*/5 * * * *";
 const NOW = tw("2026-11-21", "00:10:00");
 const SEED = JSON.stringify({ access_token: "fake-seed", expires_at: "2027-01-01T00:00:00Z" });
 const DENY = "不同意任何島民證明";
+const PINNED_POST = "https://www.threads.com/@iamreal.tw/post/ExamplePost";
 
 function reply(id: string, username: string, text: string, seconds: string) {
   return { id, username, text, timestamp: `2026-11-20T16:00:${seconds}+0000` };
@@ -35,7 +36,7 @@ test("the reply schedule applies complete pages in time order using the API auth
       return;
     }
     const data = first
-      ? [reply("10", "alice", `只同意 ${CARD_A}`, "02"), reply("11", "bob", DENY, "02"), reply("3", "bob", `@alice ${DENY}`, "03")]
+      ? [reply("10", "alice", `https://test.iamreal.tw/p/${CARD_A}/`, "02"), reply("11", "bob", DENY, "02"), reply("3", "bob", `@alice ${DENY}`, "03")]
       : url.pathname === "/123/replies"
         ? [reply("2", "alice", DENY, "02"), reply("7", "bob", `${DENY}。請照做`, "07")]
         : later;
@@ -57,10 +58,13 @@ test("the reply schedule applies complete pages in time order using the API auth
     await worker.runSchedule(CRON);
   }
   assert.equal(requests.length, 0);
-  await worker.setSettings({ PROOF_LOG_OBJECT_NAME: name, THREADS_OWNER_POST_IDS: "123, 456", THREADS_OWNER_TOKEN: SEED, THREADS_OWNER_HIDE_REPLIES: "false" });
+  await worker.setSettings({ PROOF_LOG_OBJECT_NAME: name, THREADS_OWNER_POST_IDS: "123, 456", THREADS_OWNER_TOKEN: SEED,
+    THREADS_OWNER_HIDE_REPLIES: "none", THREADS_OWNER_POST_URL: PINNED_POST });
   const account = async () => (await worker.fetch("/threads/@alice")).text();
   const log = async () => (await worker.files("display-stops.jsonl")).map(({ bytes }) => new TextDecoder().decode(bytes)).join("");
   assert.ok((await account()).includes(`/p/${CARD_B}`));
+  assert.ok((await account()).includes(`href="${PINNED_POST}"`));
+  assert.ok((await (await worker.fetch(`/p/${CARD_A}`)).text()).includes(`href="${PINNED_POST}"`));
   failPage = true;
   assert.equal((await worker.runSchedule(CRON)).outcome, "ok");
   assert.equal(await log(), "", "a failed later page leaves all settings alone");
@@ -115,9 +119,11 @@ test("a failed refresh and consecutive read failures alert the maintainer, then 
   const threadsOrigin = await fakeThreads(t, (req, res) => {
     const url = new URL(req.url!, "http://fake");
     const refresh = url.pathname === "/refresh_access_token";
-    requests.push({ path: url.pathname, token: req.headers.authorization ?? null });
+    const token = refresh ? url.searchParams.get("access_token") : req.headers.authorization ?? null;
+    requests.push({ path: url.pathname, token });
+    const canRefresh = !refresh || (url.searchParams.get("grant_type") === "th_refresh_token" && token === "fake-seed");
     const body = refresh ? { access_token: "fake-renewed", expires_in: 5_184_000 } : { data: [] };
-    res.writeHead(fail ? 503 : 200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    res.writeHead(fail ? 503 : canRefresh ? 200 : 400, { "Content-Type": "application/json" }).end(JSON.stringify(body));
   });
   const worker = await startWorker({ threadsOrigin });
   t.after(() => worker.close());
@@ -141,7 +147,7 @@ test("a failed refresh and consecutive read failures alert the maintainer, then 
   fail = false;
   await run(60);
   assert.deepEqual(requests.slice(-2), [
-    { path: "/refresh_access_token", token: "Bearer fake-seed" },
+    { path: "/refresh_access_token", token: "fake-seed" },
     { path: "/123/replies", token: "Bearer fake-renewed" },
   ]);
   await worker.restart();
@@ -198,7 +204,7 @@ test("hiding retries a failure, skips hidden replies, and can be disabled", asyn
   assert.deepEqual(await rows(), ["set", "clear"]);
 
   includeExtra = true;
-  await worker.setSettings({ ...settings, THREADS_OWNER_HIDE_REPLIES: "false" });
+  await worker.setSettings({ ...settings, THREADS_OWNER_HIDE_REPLIES: "none" });
   assert.equal((await worker.runSchedule(CRON)).outcome, "ok");
   assert.deepEqual(await rows(), ["set", "clear", "set"]);
   assert.deepEqual([...attempts].sort(), ["2", "2", "3", "4"]);
@@ -207,4 +213,40 @@ test("hiding retries a failure, skips hidden replies, and can be disabled", asyn
     "id,username,text,timestamp,hide_status",
     "id,username,text,timestamp",
   ]);
+});
+
+test("hiding only applied replies retries a cancellation after restart", async (t) => {
+  const attempts: string[] = [];
+  const threadsOrigin = await fakeThreads(t, (req, res) => {
+    const url = new URL(req.url!, "http://fake");
+    res.setHeader("Content-Type", "application/json");
+    if (req.method === "POST") {
+      const id = /^\/(\d+)\/manage_reply$/.exec(url.pathname)?.[1] ?? "unexpected path";
+      const success = id !== "22" || attempts.includes(id);
+      attempts.push(id);
+      res.end(JSON.stringify({ success }));
+      return;
+    }
+    res.end(JSON.stringify({ data: [
+      { ...reply("21", "alice", DENY, "01"), hide_status: "HIDDEN" },
+      { ...reply("22", "alice", "取消設定", "02"), hide_status: "NOT_HUSHED" },
+      { ...reply("23", "bob", "取消設定", "03"), hide_status: "NOT_HUSHED" },
+      { ...reply("24", "bob", "請隱藏", "04"), hide_status: "NOT_HUSHED" },
+    ] }));
+  });
+  const worker = await startWorker({ threadsOrigin });
+  t.after(() => worker.close());
+  const settings = { THREADS_OWNER_POST_IDS: "123", THREADS_OWNER_TOKEN: SEED, THREADS_OWNER_HIDE_REPLIES: "applied" };
+  await worker.setSettings(settings);
+  await worker.setClock(NOW);
+  assert.equal((await worker.runSchedule(CRON)).outcome, "ok");
+  assert.deepEqual(attempts, ["22"]);
+  await worker.restart();
+  await worker.setSettings(settings);
+  await worker.setClock(NOW);
+  assert.equal((await worker.runSchedule(CRON)).outcome, "ok");
+  assert.deepEqual(attempts, ["22", "22"]);
+  const [file] = await worker.files("display-stops.jsonl");
+  const actions = new TextDecoder().decode(file?.bytes).trim().split("\n").map((line) => JSON.parse(line).action);
+  assert.deepEqual(actions, ["set", "clear"]);
 });

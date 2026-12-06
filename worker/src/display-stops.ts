@@ -37,6 +37,8 @@ type OwnerRow = OwnerChoice & {
   readonly replyTime: string | null;
   readonly settingId: string;
 };
+type ChangeResult = "changed" | "unchanged" | "already_applied" | "not_written";
+
 type ReplyChange = { readonly action: "apply_reply"; readonly reply: OwnerReply } & (
   { readonly choice: "clear" } | { readonly choice: "set"; readonly only: string | null }
 );
@@ -84,8 +86,11 @@ export class DisplayStops extends DurableObject<Env> {
       ctx.storage.sql.exec("ALTER TABLE owner_reply_progress ADD COLUMN ties_until INTEGER");
     }
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_replies_seen (
-      reply_id TEXT PRIMARY KEY NOT NULL, expires_at INTEGER NOT NULL
+      reply_id TEXT PRIMARY KEY NOT NULL, expires_at INTEGER NOT NULL, applied INTEGER NOT NULL DEFAULT 0
     )`);
+    if (ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('owner_replies_seen') WHERE name = 'applied'").toArray().length === 0) {
+      ctx.storage.sql.exec("ALTER TABLE owner_replies_seen ADD COLUMN applied INTEGER NOT NULL DEFAULT 0");
+    }
   }
 
   decisions(declarations: readonly Declaration[]): (DisplayStop | null)[] {
@@ -154,7 +159,7 @@ export class DisplayStops extends DurableObject<Env> {
     }));
   }
 
-  change(change: Change): Promise<"changed" | "unchanged" | "not_written"> {
+  change(change: Change): Promise<ChangeResult> {
     return this.#serialize(() => this.#change(change));
   }
 
@@ -221,12 +226,16 @@ export class DisplayStops extends DurableObject<Env> {
     });
   }
 
-  async #applyReply(change: ReplyChange): Promise<"changed" | "unchanged" | "not_written"> {
+  async #applyReply(change: ReplyChange): Promise<ChangeResult> {
     const { reply } = change;
     const sql = this.ctx.storage.sql;
     const at = Date.parse(reply.time);
     const receivedAt = this.replyProgressTime();
     this.#pruneReplies(receivedAt);
+    const seen = sql.exec<{ applied: number }>("SELECT applied FROM owner_replies_seen WHERE reply_id = ?", reply.id).toArray()[0];
+    const previous = this.#ownerSetting(reply.username);
+    if (seen?.applied === 1 || previous?.replyId === reply.id) return "already_applied";
+    if (seen !== undefined) return "unchanged";
     const progress = sql.exec<{ through: number; tiesUntil: number | null }>(
       "SELECT through, ties_until AS tiesUntil FROM owner_reply_progress WHERE singleton = 1",
     ).toArray()[0];
@@ -238,10 +247,6 @@ export class DisplayStops extends DurableObject<Env> {
       // reply first seen after this window must be posted again.
       if (at === progress.through && receivedAt >= tiesUntil) return "unchanged";
     }
-    if (sql.exec("SELECT 1 FROM owner_replies_seen WHERE reply_id = ?", reply.id).toArray().length !== 0) return "unchanged";
-
-    const previous = this.#ownerSetting(reply.username);
-    if (previous?.replyId === reply.id) return "unchanged";
     if (previous === undefined && progress !== undefined && at < progress.through) return "unchanged";
     const changeSetting = previous === undefined
       ? change.choice === "set"
@@ -258,12 +263,12 @@ export class DisplayStops extends DurableObject<Env> {
         else this.#writeOwnerSetting({ username: reply.username, only: change.only, reply }, "reply", at);
       }
       this.#advanceReplyProgress(at, expiry);
-      sql.exec("INSERT INTO owner_replies_seen (reply_id, expires_at) VALUES (?, ?)", reply.id, expiry);
+      sql.exec("INSERT INTO owner_replies_seen (reply_id, expires_at, applied) VALUES (?, ?, ?)", reply.id, expiry, changeSetting ? 1 : 0);
     });
     return changeSetting ? "changed" : "unchanged";
   }
 
-  async #change(change: Change): Promise<"changed" | "unchanged" | "not_written"> {
+  async #change(change: Change): Promise<ChangeResult> {
     if (change.action === "apply_reply") return this.#applyReply(change);
     const at = now().getTime();
     const date = dateOf(at);

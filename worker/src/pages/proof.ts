@@ -173,19 +173,19 @@ function whatThisIs(account: string): Html {
  * desktop. A short ID of several cards has it without the button (section
  * 6), when one of them has an account.
  */
-function bottom(shortId: string, button: boolean): Html {
+function bottom(shortId: string, button: boolean, ownerReplyPost?: string): Html {
   return html`<section class="bottom">
 <p><a class="to-check" href="/check">完整的檢查方法</a></p>
 <p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>
-${ownerSettingsEntry}${button ? html`
+${ownerSettingsEntry(ownerReplyPost)}${button ? html`
 <p>${MINE_BUTTON}</p>` : new Html("")}
 </section>`;
 }
 
 /** proof-page.md section 4, block 3: the one line at the bottom of the other three cases (sections 5, 6 and 8), once on the page; no button. */
-const about = (entry: boolean) => html`<section class="about">
+const about = (entry: boolean, ownerReplyPost?: string) => html`<section class="about">
 <p>島民證明是有人用一張自然人憑證自願簽署的證明，不是 Threads 或政府發的認證。　<a href="/">認識島民證明</a></p>
-${entry ? ownerSettingsEntry : html``}
+${entry ? ownerSettingsEntry(ownerReplyPost) : html``}
 </section>`;
 
 /**
@@ -264,9 +264,9 @@ export function proofPage(site: Site, shortId: string, { today, cards }: CardsOf
   let content: Html;
   if (account !== null) {
     // The page as an entry: what this is under the card, the small links and the button at the bottom.
-    content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${whatThisIs(account)}\n`, faces)}\n${bottom(shortId, true)}`;
+    content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${whatThisIs(account)}\n`, faces)}\n${bottom(shortId, true, site.ownerReplyPost)}`;
   } else if (cards.length === 1) {
-    content = html`${cardSections(site, cards[0]!, shortId, today, false, new Html(""), faces)}\n${about(true)}`;
+    content = html`${cardSections(site, cards[0]!, shortId, today, false, new Html(""), faces)}\n${about(true, site.ownerReplyPost)}`;
   } else {
     const starts = prefixes(cards.map((c) => c.scopedId));
     const hasVisible = cards.some((card) => visibleAccount(card) !== null);
@@ -280,7 +280,7 @@ ${cards.map(
 ${cardSections(site, card, shortId, today, true, new Html(""), faces)}
 </article>`,
 )}
-${hasVisible ? html`${bottom(shortId, false)}\n` : new Html("")}${about(!hasVisible)}`;
+${hasVisible ? html`${bottom(shortId, false, site.ownerReplyPost)}\n` : new Html("")}${about(!hasVisible, site.ownerReplyPost)}`;
   }
   return {
     title: titleOf(cards),
