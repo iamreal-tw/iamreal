@@ -279,8 +279,12 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	// directory: each is checked against the records; every problem is
 	// reported.
 	var dirProblems []string
+	var records []*verifier.Record
+	if rep.Broken == nil {
+		records, _, _ = prooflog.ReadFile(proofLogFile, r) // valid: Check read it
+		warnRepeatedRandomness(stderr, records)
+	}
 	if pub != nil && rep.Broken == nil {
-		records, _, _ := prooflog.ReadFile(proofLogFile, r) // valid: Check read it
 		listProblems, lists, err := checkHashLists(dirSrc, pub, records)
 		if err != nil {
 			fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
