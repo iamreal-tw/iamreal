@@ -85,6 +85,7 @@ class InterruptionsViewTest {
     fun `a stop that ends the card proof where the PIN is typed - from the PIN again, unless that would stop at the same thing`() {
         // design/copy/card-proof.md, "5. 確認", app: 安全通道建立不起來時……按鈕只有「回到開頭」.
         assertEquals(PinEnd.HOME, pinEndAfter(card(CardException.Reason.CHANNEL)))
+        assertEquals(PinEnd.PIN_AGAIN, pinEndAfter(card(CardException.Reason.OTHER)))
         assertEquals(PinEnd.PIN_AGAIN, pinEndAfter(card(CardException.Reason.LOCKED)))
         assertEquals(PinEnd.PIN_AGAIN, pinEndAfter(Stop("date_mismatch")))
     }

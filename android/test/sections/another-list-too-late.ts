@@ -2,7 +2,7 @@
 import { cardTold, say } from "../tools/copy.ts";
 import { awayAndBack, clockFromHere } from "../tools/phone.ts";
 import { check, emulator, waitUntil } from "../tools/run.ts";
-import { field, find, hideKeyboard, press, waitText } from "../tools/screen.ts";
+import { field, find, hideKeyboard, press, shot, waitText } from "../tools/screen.ts";
 import { pinsHanded, server, waitingTaps } from "../tools/server.ts";
 import { PANEL, UPDATE_ACCOUNTS, atHome, atSign, pinAndTap, recordsSent, startFromHome } from "../tools/steps.ts";
 
@@ -41,7 +41,8 @@ export async function anotherListTooLate(account: string): Promise<void> {
     } else {
       later(5 * 60 + 5);
     }
-    await waitText(say("app_before.confirm_idle"), `${where}: the home screen with the sentence of the signatures' 5 minutes`, 20_000);
+    await waitText(say("app_before.before_confirm_idle"), `${where}: the home screen with the sentence of the signatures' 5 minutes`, 20_000);
+    if (where === "the accounts as the card has them") shot("expired-before-confirmation");
     await waitUntil(() => waitingTaps.length === 0);
     check(waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, `${where}, the signatures' 5 minutes over: no tap waits, no PIN handed over, nothing sent`);
     later(0);

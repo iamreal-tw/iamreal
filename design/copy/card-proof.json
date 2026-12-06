@@ -253,6 +253,7 @@
     "unlink_single": "你可以拿掉 {platform} 個人檔案上的證明連結。"
   },
   "app_before": {
+    "before_confirm_idle": "簽署後的等待時間已到。這次已經結束，沒有公開任何東西。請重新開始。",
     "confirm_idle": "超過 5 分鐘沒有按下確認，這次已經結束，沒有公開任何東西。請重新開始。",
     "whose_card": "這張卡片是 {name} 的。",
     "pin_restart": "請先確認 PIN 碼，再重新開始。",

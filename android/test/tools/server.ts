@@ -22,6 +22,8 @@ export const server = {
   configsBeforeStart: 0,
   /** Whether the next request for a challenge gets no answer ([challengesAsked]). */
   dropNextChallenge: false,
+  /** Whether to close the connection after reading the next submission. */
+  dropNextRecord: false,
   /** Whether the phone the app is on has NFC (src/fake/…/FakeCard.kt asks once, when the app opens). */
   phoneHasNfc: true,
   /** Whether its NFC is turned on (GET /__test/phone). */
@@ -227,6 +229,11 @@ export const front = createServer(async (req, res) => {
     askedAt.set(line, Date.now());
     asked.set(line, (asked.get(line) ?? 0) + 1);
     askedOfCard(line);
+    if (line === "POST /api/v1/records" && server.dropNextRecord) {
+      server.dropNextRecord = false;
+      for await (const _ of req) void _;
+      return void req.socket.destroy();
+    }
     const failed = failNext.get(line);
     if (failed !== undefined) {
       failNext.delete(line);

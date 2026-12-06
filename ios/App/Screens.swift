@@ -384,8 +384,9 @@ struct Screens {
     }
 
     /// On the home screen after the signatures waited for the confirmation too long (card-proof.md, app：每個畫面).
-    func heldTooLongNote() -> Notice {
-        Notice(text: copy("app_before.confirm_idle"), button: nil, stop: true)
+    func heldTooLongNote(hadConfirmation: Bool = true) -> Notice {
+        let text = hadConfirmation ? copy("app_before.confirm_idle") : copy("app_before.before_confirm_idle")
+        return Notice(text: text, button: nil, stop: true)
     }
 
     /// On the home screen after an update the app was left in the middle of: it was not sent.
