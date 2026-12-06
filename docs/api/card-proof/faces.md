@@ -68,7 +68,8 @@ new app.
   - Until #913 each face had a key `likes` and so had the answer, beside
     `faces`: the numbers of a feature that was removed. A client reads the
     answer without them.
-- The same for every device. Every response has `Cache-Control: no-store`.
+- The same for every device: `Cache-Control: public, max-age=300`, so a face
+  listed or unlisted shows within five minutes.
 - Errors: `429` `rate_limited`, counted with the public reads; `503` `busy`
   ("Rules for every endpoint").
 

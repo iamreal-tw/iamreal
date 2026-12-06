@@ -2,7 +2,8 @@
 
 - Same origin as the page. No cookies, no credentials, no CORS headers.
 - Requests and responses are JSON (`application/json`, UTF-8) unless stated.
-- API responses carry `Cache-Control: no-store`.
+- Responses carry `Cache-Control: no-store`, except the static files and
+  the list of faces (`faces`).
 - Every response carries `X-Content-Type-Options: nosniff`.
 - **A request that carries a scoped ID or a short ID is a `POST` with it in
   the body, never in the URL.** Of a short ID that is so for `face-preview`,
