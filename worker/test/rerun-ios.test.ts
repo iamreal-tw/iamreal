@@ -50,14 +50,16 @@ type Fields = Record<string, unknown>;
 const HTML_URL = `https://github.com/iamreal-tw/iamreal/actions/runs/${ID}`;
 /** The run whose job no runner took, with the fields the script reads, as GitHub gave them for run 46907508236, attempt 1. */
 const RUN: Fields = { id: Number(ID), path: ".github/workflows/checks-ios.yml", event: "pull_request", status: "completed", conclusion: "failure", run_attempt: 1, run_number: 405, head_branch: "chore/x", head_repository: { id: 1 }, html_url: HTML_URL };
-/** Its two jobs on a macOS machine: cancelled, on no runner. */
+/** Its jobs on macOS machines: cancelled, on no runner. */
 const JOB: Fields = { name: "ios-tests", status: "completed", conclusion: "cancelled", runner_id: 0, runner_name: "", steps: [] };
 const BUILDS: Fields = { ...JOB, name: "ios-builds" };
+const PROOF: Fields = { ...JOB, name: "ios-card-proof" };
+const PROOF_PASSED: Fields = { ...PROOF, conclusion: "success", runner_id: 1000006259 };
 /** The same job as a runner ended it. */
 const on = (job: Fields, conclusion: string | null): Fields => ({ ...job, conclusion, runner_id: 1000006258, runner_name: "GitHub Actions 1000006258" });
-/** The job that is the check of the two, on a Linux machine: failed, because they did not both pass. */
+/** The job that is the aggregate check, on a Linux machine: failed, because a job did not pass. */
 const CHECK: Fields = { ...on(JOB, "failure"), name: "ios" };
-/** The job that says whether ios-builds runs the tests of its checks (#1084), on a Linux machine: passed. ios-builds waits for it. */
+/** The job that selects the reverse tests by path (#1084), on a Linux machine: passed. */
 const CHANGES: Fields = { ...on(JOB, "success"), name: "changes" };
 /** The job that needs it (comment-ios), skipped, with the fields GitHub gave for the one of run 46963625747. */
 const SKIPPED: Fields = { name: "comment-ios", status: "completed", conclusion: "skipped", runner_id: null, runner_name: null, steps: [] };
@@ -74,7 +76,7 @@ function rerun(t: { after: (f: () => void) => void }, given: { run?: Fields; job
   const run = { ...RUN, ...given.run };
   const answers = {
     [`GET ${RUN_URL}`]: run,
-    [`GET ${JOBS_URL}`]: { jobs: given.jobs ?? [CHANGES, JOB, BUILDS, CHECK, SKIPPED] },
+    [`GET ${JOBS_URL}`]: { jobs: given.jobs ?? [CHANGES, JOB, BUILDS, PROOF, CHECK, SKIPPED] },
     [`GET ${RUNS_URL}`]: { workflow_runs: given.runs ?? [run] },
     [RERUN]: {},
     ...given.answers,
@@ -114,16 +116,24 @@ test("rerun-ios.sh: one job no runner took, the other passed: what did not pass 
   for (const jobs of [
     [on(JOB, "success"), BUILDS, CHECK, SKIPPED],
     [JOB, on(BUILDS, "success"), CHECK, SKIPPED],
-    // No runner took the check of the two either.
+    // No runner took the aggregate check either.
     [on(JOB, "success"), BUILDS, { ...JOB, name: "ios" }, SKIPPED],
   ]) {
-    const r = rerun(t, { jobs });
+    const r = rerun(t, { jobs: [...jobs, PROOF_PASSED] });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(r.calls.at(-1)!.call, RERUN, JSON.stringify(jobs));
   }
 });
 
-test("rerun-ios.sh: the jobs it does not look at are the check of the two and the one that comments, by name: with changes, they are the jobs on no macOS machine", () => {
+test("rerun-ios.sh: an untaken proof job can be retried, a missing or failed proof job cannot", (t) => {
+  const suitePassed = on(JOB, "success");
+  const buildsPassed = on(BUILDS, "success");
+  assert.equal(rerun(t, { jobs: [CHANGES, suitePassed, buildsPassed, PROOF, CHECK, SKIPPED] }).reran, true);
+  assert.equal(rerun(t, { jobs: [CHANGES, JOB, buildsPassed, CHECK, SKIPPED] }).reran, false);
+  assert.equal(rerun(t, { jobs: [CHANGES, JOB, buildsPassed, on(PROOF, "failure"), CHECK, SKIPPED] }).reran, false);
+});
+
+test("rerun-ios.sh: the jobs it does not look at are the aggregate check and the one that comments, by name: with changes, they are the jobs on no macOS machine", () => {
   assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["changes", "ios", "comment-ios"]);
   assert.match(readFileSync(SCRIPT, "utf8"), /map\(select\(\.name != "ios" and \.name != "comment-ios"\) \|/);
 });
@@ -141,21 +151,21 @@ test("rerun-ios.sh: any other run is left as it is", (t) => {
     passed: { run: { conclusion: "success" } },
     "another workflow, whatever its name": { run: { path: ".github/workflows/upload-ios.yml" } },
     "not a pull request's": { run: { event: "workflow_dispatch" } },
-    "the tests failed, the builds passed": { jobs: [on(JOB, "failure"), on(BUILDS, "success"), CHECK, SKIPPED] },
-    "both failed": { jobs: [on(JOB, "failure"), on(BUILDS, "failure"), CHECK, SKIPPED] },
-    "the tests failed, and no runner took the builds": { jobs: [on(JOB, "failure"), BUILDS, CHECK, SKIPPED] },
-    "the builds failed, and no runner took the tests": { jobs: [JOB, on(BUILDS, "failure"), CHECK, SKIPPED] },
-    "the tests ran out of time, and no runner took the builds": { jobs: [on(JOB, "timed_out"), BUILDS, CHECK, SKIPPED] },
-    "the tests were cancelled on a runner, and no runner took the builds": { jobs: [on(JOB, "cancelled"), BUILDS, CHECK, SKIPPED] },
-    "the tests have no result, and no runner took the builds": { jobs: [on(JOB, null), BUILDS, CHECK, SKIPPED] },
-    "the tests were skipped, and no runner took the builds": { jobs: [{ ...JOB, conclusion: "skipped" }, BUILDS, CHECK, SKIPPED] },
-    "no runner took the builds, and the tests are not there": { jobs: [BUILDS, CHECK, SKIPPED] },
-    "no runner took the tests, and the builds are not there, only a job with a longer name": { jobs: [JOB, { ...BUILDS, name: "ios-builds-2" }, CHECK, SKIPPED] },
-    "the changes job failed, so the builds were skipped, and no runner took the tests": { jobs: [on(CHANGES, "failure"), JOB, { ...BUILDS, conclusion: "skipped" }, CHECK, SKIPPED] },
+    "the tests failed, the builds passed": { jobs: [on(JOB, "failure"), on(BUILDS, "success"), CHECK, SKIPPED, PROOF_PASSED] },
+    "both failed": { jobs: [on(JOB, "failure"), on(BUILDS, "failure"), CHECK, SKIPPED, PROOF_PASSED] },
+    "the tests failed, and no runner took the builds": { jobs: [on(JOB, "failure"), BUILDS, CHECK, SKIPPED, PROOF_PASSED] },
+    "the builds failed, and no runner took the tests": { jobs: [JOB, on(BUILDS, "failure"), CHECK, SKIPPED, PROOF_PASSED] },
+    "the tests ran out of time, and no runner took the builds": { jobs: [on(JOB, "timed_out"), BUILDS, CHECK, SKIPPED, PROOF_PASSED] },
+    "the tests were cancelled on a runner, and no runner took the builds": { jobs: [on(JOB, "cancelled"), BUILDS, CHECK, SKIPPED, PROOF_PASSED] },
+    "the tests have no result, and no runner took the builds": { jobs: [on(JOB, null), BUILDS, CHECK, SKIPPED, PROOF_PASSED] },
+    "the tests were skipped, and no runner took the builds": { jobs: [{ ...JOB, conclusion: "skipped" }, BUILDS, CHECK, SKIPPED, PROOF_PASSED] },
+    "no runner took the builds, and the tests are not there": { jobs: [BUILDS, CHECK, SKIPPED, PROOF_PASSED] },
+    "no runner took the tests, and the builds are not there, only a job with a longer name": { jobs: [JOB, { ...BUILDS, name: "ios-builds-2" }, CHECK, SKIPPED, PROOF_PASSED] },
+    "the changes job failed, so the builds were skipped, and no runner took the tests": { jobs: [on(CHANGES, "failure"), JOB, { ...BUILDS, conclusion: "skipped" }, CHECK, SKIPPED, PROOF_PASSED] },
     "no job": { jobs: [] },
     "every job skipped": { jobs: [SKIPPED] },
-    "both passed and no runner took the check of the two": { jobs: [on(JOB, "success"), on(BUILDS, "success"), { ...JOB, name: "ios" }, SKIPPED] },
-    "all passed and no runner took the one that comments": { jobs: [on(JOB, "success"), on(BUILDS, "success"), on({ ...JOB, name: "ios" }, "success"), { ...JOB, name: "comment-ios" }] },
+    "both passed and no runner took the aggregate check": { jobs: [on(JOB, "success"), on(BUILDS, "success"), { ...JOB, name: "ios" }, SKIPPED, PROOF_PASSED] },
+    "all passed and no runner took the one that comments": { jobs: [on(JOB, "success"), on(BUILDS, "success"), on({ ...JOB, name: "ios" }, "success"), { ...JOB, name: "comment-ios" }, PROOF_PASSED] },
     "a newer run of the same branch, which the re-run would cancel": { runs: [{ ...RUN, id: 8, run_number: 406 }, RUN] },
   })) {
     const r = rerun(t, given);
