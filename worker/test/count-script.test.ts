@@ -102,7 +102,6 @@ test("a page sends which page it is once, as it opens, with the visit ID and the
   const visit = first!["visit_id"]!;
   assert.match(visit, ID);
   assert.deepEqual(first, { client: "web", event: "page", page: "faq", source: "l.threads.com", visit_id: visit, browser: "chrome", os: "windows" });
-  assert.equal(page.storage.kept.get(VISIT_ID_KEY), visit, "kept in the tab's sessionStorage");
   page.show();
   assert.equal(page.sent.length, 1);
 });
@@ -166,22 +165,60 @@ test("the visit ID lasts while the tab keeps it; once the card proof page took i
   const c = counts(second.sent)[1]!["visit_id"];
   assert.match(c!, ID);
   assert.notEqual(c, a);
-  assert.equal(storage.kept.get(VISIT_ID_KEY), c);
 });
 
-test("a stored value that is not a visit ID is replaced", () => {
+test("a malformed stored visit ID or one made in the future is replaced", (t) => {
+  const now = Date.UTC(2026, 10, 1);
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const id = "0123456789abcdef0123456789abcdef";
+  for (const [storedId, timestamp] of [[id.toUpperCase(), now], [id, ""], [id, "yesterday"], [id, now + 1]]) {
+    const storage = new Storage();
+    const kept = `${storedId}.${timestamp}`;
+    storage.kept.set(VISIT_ID_KEY, kept);
+    const page = open({ script: { page: "home" }, storage });
+    const visit = counts(page.sent)[0]!["visit_id"]!;
+    assert.match(visit, ID);
+    assert.notEqual(visit, storedId, kept);
+  }
+});
+
+test("a visit ID is reused until 31 days after it was made, then replaced even on a page left open", (t) => {
+  const made = Date.UTC(2026, 10, 1);
+  const expires = made + 31 * 24 * 60 * 60 * 1000;
+  t.mock.timers.enable({ apis: ["Date"], now: made });
   const storage = new Storage();
-  storage.kept.set(VISIT_ID_KEY, "0123456789abcdef0123456789abcdeX");
-  const page = open({ script: { page: "home" }, storage });
-  page.show();
-  const visit = counts(page.sent)[0]!["visit_id"]!;
-  assert.match(visit, ID);
-  assert.equal(storage.kept.get(VISIT_ID_KEY), visit);
+  const first = open({ script: { page: "home" }, storage });
+  const id = counts(first.sent)[0]!["visit_id"];
+  assert.equal(storage.kept.get(VISIT_ID_KEY), `${id}.${made}`);
+
+  t.mock.timers.setTime(expires - 1);
+  const second = open({ script: { page: "faq" }, storage });
+  assert.equal(counts(second.sent)[0]!["visit_id"], id);
+
+  t.mock.timers.setTime(expires);
+  second.press(new FakeElement({ count: "start_card_proof" }));
+  const replacement = counts(second.sent)[1]!;
+  assert.match(replacement["visit_id"]!, ID);
+  assert.notEqual(replacement["visit_id"], id);
+  assert.equal(storage.kept.get(VISIT_ID_KEY), `${replacement["visit_id"]}.${expires}`);
+  assert.deepEqual(replacement, { client: "web", event: "action", action: "start_card_proof", visit_id: replacement["visit_id"], browser: "chrome", os: "windows" });
 });
 
-test("a tab whose sessionStorage cannot be used: one visit ID while the page is open", () => {
+test("an old visit ID without its creation time is replaced", () => {
+  const old = "0123456789abcdef0123456789abcdef";
+  const storage = new Storage();
+  storage.kept.set(VISIT_ID_KEY, old);
+  const page = open({ script: { page: "home" }, storage });
+  const id = counts(page.sent)[0]!["visit_id"]!;
+  assert.match(id, ID);
+  assert.notEqual(id, old);
+});
+
+test("a tab whose sessionStorage cannot be used: one visit ID while the page is open", (t) => {
+  const now = Date.UTC(2026, 10, 1);
+  t.mock.timers.enable({ apis: ["Date"], now });
   const page = open({ script: { page: "home" }, storage: new Storage(true) });
-  page.show();
+  t.mock.timers.setTime(now + 32 * 24 * 60 * 60 * 1000);
   page.press(new FakeElement({ count: "start_card_proof" }));
   const [shown, pressed] = counts(page.sent);
   assert.match(shown!["visit_id"]!, ID);

@@ -51,7 +51,9 @@ A count is a JSON object whose values are all strings. Its members:
 - **An ID** (`visit_id`, `device_id`, `attempt_id`) is 16 random bytes
   written as 32 lowercase hexadecimal digits. The device makes it from its
   random source and from nothing else. When each is made and thrown away is
-  in ADR-0039: a visit ID lives in one tab; a card proof device ID is
+  in ADR-0039: a visit ID lives in one tab and is replaced on the first
+  count at least 31 days after it was made. The creation time stays in
+  the tab. A card proof device ID is
   replaced 31 days after it was made; an attempt ID is kept in memory, and
   replaced when the next card proof begins or the page or the app is
   closed; after a card proof is done, the two actions of the steps that
