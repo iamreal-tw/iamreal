@@ -356,7 +356,7 @@ describe("the proof log page", () => {
     ] as const) {
       const res = await worker.fetch(`/proof-log?q=${q}`, { redirect: "manual" });
       assert.deepEqual([res.status, res.headers.get("location")], [303, to], `q=${q}`);
-      checkVisitorHeaders(`q=${q}`, res, { cache: "public, max-age=60", more: ["location"] });
+      checkVisitorHeaders(`q=${q}`, res, { cache: "no-store", more: ["location"] });
     }
     const bad = block("proof-log-page.md", "查詢")[0]!;
     for (const q of ["", "%20%20", "%40", "%20%40%20"]) {
@@ -377,7 +377,7 @@ describe("the proof log page", () => {
     }
   });
 
-  test("a record shows on the next page opened after it is written, the numbers too: the Worker keeps no copy of them", async () => {
+  test("a request for a fresh page shows a record after it is written, along with the numbers", async () => {
     await freshProofLog(worker, { clearedOn: CLEARED_ON });
     const root = await publishG3(worker);
     const card = cardStarting(CARD_A);

@@ -434,7 +434,7 @@ describe("the page of a card", () => {
     await exampleCards(false);
     const unreadable = ["7K2Q9FM4X", "7K2Q9FM4XDD", "7K2Q9FM4XU", "7K2Q-FM4XD", "", "a/b"];
     for (const typed of ["7K2Q9FM4XE", ...unreadable]) {
-      const { status, page } = await getPage(worker, `/p/${typed}`);
+      const { status, page } = await getPage(worker, `/p/${typed}`, { cache: unreadable.includes(typed) ? "no-store" : undefined });
       assert.equal(status, 404, `/p/${typed}`);
       wantLines(page, [...copyLines(block("proof-page.md", "8. "), "7K2Q9FM4XD", typed), ...copyLines(otherCasesLine())]);
       assert.ok(page.includes(ABOUT_LINK) && !page.includes("我也要一張島民證明"), `/p/${typed}: 認識島民證明 to the home page, no button`);
@@ -457,7 +457,7 @@ describe("the page of a card", () => {
       // The one line about it names the page, never the short ID.
       assert.deepEqual(worker.logLines().slice(logged).map((l) => JSON.parse(l)), [{ event: "internal_error", page: "card", where: "schema", error: "Error" }]);
       assert.equal((await worker.fetch("/")).status, 500);
-      for (const typed of unreadable) assert.equal((await getPage(worker, `/p/${typed}`)).status, 404, `/p/${typed}`);
+      for (const typed of unreadable) assert.equal((await getPage(worker, `/p/${typed}`, { cache: "no-store" })).status, 404, `/p/${typed}`);
     } finally {
       await worker.proofLog.setStoredSchemaVersion("the build's");
       await worker.proofLog.restart();
@@ -482,7 +482,7 @@ describe("the page of a card", () => {
     assert.equal((await getPage(worker, `/p/${CARD_A}`)).status, 200);
   });
 
-  test("a record shows on the next page opened after it is written", async () => {
+  test("a request for a fresh page shows a record after it is written", async () => {
     await freshProofLog(worker, { clearedOn: CLEARED_ON });
     const root = await publishG3(worker);
     const card = cardStarting(CARD_A);
@@ -844,15 +844,15 @@ describe("every page", () => {
   test("what the address has is escaped", async () => {
     await exampleCards(false);
     for (const path of ["/p/%3Cb%3Ex%22%27&amp;", "/p/javascript:alert(1)", "/p/%3Cscript%3Ealert(1)%3C/script%3E", "/p/%E5%B3%B6", "/threads/@%3Cb%3Ex%22%27", "/threads/@javascript:alert(1)", "/proof-log?q=%3Cb%3Ex%22%27"]) {
-      const { status, page } = await getPage(worker, path);
+      const { status, page } = await getPage(worker, path, { cache: path.startsWith("/p/") ? "no-store" : undefined });
       assert.equal(status, path.startsWith("/proof-log") ? 200 : 404, path);
       assert.ok(!page.includes("<b>x") && !page.includes(`x"'`) && !page.includes('href="javascript') && !page.includes('src="javascript'), `${path}: escaped`);
     }
-    assert.ok((await getPage(worker, "/p/%3Cb%3Ex%22%27&amp;")).page.includes("test.iamreal.tw/p/&lt;b&gt;x&#34;&#39;&amp;amp;"));
+    assert.ok((await getPage(worker, "/p/%3Cb%3Ex%22%27&amp;", { cache: "no-store" })).page.includes("test.iamreal.tw/p/&lt;b&gt;x&#34;&#39;&amp;amp;"));
     assert.ok((await getPage(worker, "/proof-log?q=%3Cb%3Ex%22")).page.includes('value="&lt;b&gt;x&#34;"'), "the lookup box's value is escaped");
     // A NUL is written as U+FFFD, as the Go backend's html/template wrote it, in text and in a value.
     for (const [path, want] of [["/p/a%00b", "test.iamreal.tw/p/a\uFFFDb"], ["/proof-log?q=a%00b", 'value="a\uFFFDb"']] as const) {
-      const { page } = await getPage(worker, path);
+      const { page } = await getPage(worker, path, { cache: path.startsWith("/p/") ? "no-store" : undefined });
       assert.ok(page.includes(want) && !page.includes("\0"), `${path}: the NUL is U+FFFD`);
     }
     // The page for what is no page writes nothing of the address back.

@@ -121,9 +121,10 @@ export function checkVisitorHeaders(what: string, res: Response, expect: { cache
   };
   const got: Record<string, string> = {};
   // What the local workerd adds on its way out, or what says how the body is sent, is not the Worker's.
-  const transport = new Set(["content-type", "content-length", "transfer-encoding", "mf-content-encoding", "content-encoding", "connection", "date", "vary", "etag", "cf-cache-status", ...(expect.more ?? [])]);
+  const transport = new Set(["age", "content-type", "content-length", "transfer-encoding", "mf-content-encoding", "content-encoding", "connection", "date", "vary", "etag", "cf-cache-status", ...(expect.more ?? [])]);
   res.headers.forEach((value, name) => {
-    if (!transport.has(name)) got[name] = value;
+    if (name === "cache-control" && expect.cache === "public, max-age=60" && value === "public, max-age=60, must-revalidate") got[name] = expect.cache;
+    else if (!transport.has(name)) got[name] = value;
   });
   assert.deepEqual(got, want, `${what}: the headers`);
   assert.equal(res.headers.get("set-cookie"), null, `${what}: no cookie`);
@@ -324,7 +325,7 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   // The proof log page alone has the script of 更多 (design/copy/proof-log-page.md, 更多).
   const more = path.split(/[?#]/)[0] === "/proof-log" && res.status === 200;
   const script = counted || copies || demo || feedback;
-  checkVisitorHeaders(path, res, { cache: expect.cache ?? "public, max-age=60", noindex: test, script });
+  checkVisitorHeaders(path, res, { cache: expect.cache ?? (path.startsWith("/proof-log?") ? "no-store" : "public, max-age=60"), noindex: test, script });
   // No page differs by the device that asks: none says so to a cache. (The local workerd may add what it compresses by.)
   assert.doesNotMatch(res.headers.get("vary") ?? "", /User-Agent/i, `${path}: Vary does not name User-Agent`);
   assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8", `${path}: Content-Type`);

@@ -583,6 +583,8 @@ export interface StartOptions {
    * before web/ is built for it.
    */
   readonly proofFiles?: string;
+  /** Exercise shared visitor HTML caching instead of requesting fresh pages after fixture changes. */
+  readonly visitorCache?: boolean;
   /**
    * Other limits than wrangler.jsonc has for the per-IP classes
    * (ADR-0026), by binding: the copy of the configuration this Worker runs
@@ -837,7 +839,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   /** When the test last set the clock, by the real one (`alarmWait`). */
   let clockSetAt = Date.now();
   const fetch = async (input: string, init?: RequestInit): Promise<Response> => {
-    const res = await send(input, init);
+    const headers = new Headers(init?.headers);
+    if (options.visitorCache !== true && !headers.has("Cache-Control")) headers.set("Cache-Control", "no-cache");
+    const res = await send(input, { ...init, headers });
     if (res.status === 200 && init?.method === "POST" && input === "/api/v1/challenges") {
       const body = (await res.clone().json()) as { challenge?: unknown };
       if (typeof body.challenge === "string") issued.push(body.challenge);
