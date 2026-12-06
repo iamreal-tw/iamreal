@@ -887,48 +887,77 @@ describe("why a proof", () => {
   });
 });
 
+/** how.md's two pictures (示意圖): each its words (its title first, the sentence under it last if it has one) and what a screen reader is told. */
+function howPictures(): { picture: string[]; told: string }[] {
+  const pictures = copySection("how.md", "示意圖").split("\n### ").slice(1);
+  assert.deepEqual(pictures.map((p) => p.slice(0, p.indexOf("\n"))), ["圖 1", "圖 2"], "how.md has two pictures");
+  return pictures.map((p) => {
+    const blocks = codeBlocks(p);
+    assert.equal(blocks.length, 2, `how.md, ${p.slice(0, p.indexOf("\n"))}: two code blocks`);
+    return { picture: copyLines(blocks[0]!), told: copyLines(blocks[1]!).join("") };
+  });
+}
+
 describe("how it works", () => {
-  test("every sentence of how.md, in order, then the foot; its title the <h1> and each section's heading an <h2>; the two things anyone can verify a numbered list; the nine things it cannot guarantee, each led by its first sentence in bold; its five links, to the privacy statement, the government's certificate policy and the three ways on, and no button to get one; the preview; counted", async () => {
+  test("every sentence of how.md, in order, with its two pictures where it places them, then the foot; its title the <h1> and each section's heading an <h2>; the two things anyone can check a numbered list; the nine limits, each led by its first sentence in bold; its seven links, to the source and the proof log, the privacy statement, the government's certificate policy and the three ways on, and no button to get one; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/how");
     const page = await res.text();
     assert.equal(res.status, 200);
     checkVisitorHeaders("/how", res, { cache: "public, max-age=60", script: true });
-    const sections = ["1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. ", "8. "];
+    const sections = ["1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. "];
+    // A picture is read where its section places it (（圖 N，見「示意圖」）): its title, what a screen reader is
+    // told, its words and the sentence under it.
+    const pictures = howPictures();
+    const read = (raw: string): string[] => {
+      const n = /^（圖 (\d)，見「示意圖」）$/.exec(raw.trim());
+      if (n === null) return copyLines([raw]);
+      const p = pictures[Number(n[1]) - 1]!;
+      return [p.picture[0]!, p.told, ...p.picture.slice(1)];
+    };
     // A numbered item's number is the list's, not words of the page.
-    const want = sections.flatMap((heading) => copyLines(block("how.md", heading)).map((l) => l.replace(/^\d+\. /, "")));
+    const want = sections.flatMap((heading) => block("how.md", heading).flatMap(read).map((l) => l.replace(/^\d+\. /, "")));
+    assert.equal(want.filter((l) => l === pictures[0]!.picture[0] || l === pictures[1]!.picture[0]).length, 2, "each picture placed once");
     const foot = copyLines(block("home.md", "頁尾"));
     wantLines(page, [...want, ...foot]);
     assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + foot.map(squash).join("")), "nothing between the last sentence and the foot");
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    // The page's name is its <h1>; sections 2 to 8 each start with an <h2>, their first line.
+    // The page's name is its <h1>; sections 2 to 7 each start with an <h2>, their first line.
     assert.equal(firstMatch(/<h1[^>]*>([^<]*)<\/h1>/, main), block("how.md", "1. ")[0]);
     assert.deepEqual([...main.matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map((m) => m[1]), sections.slice(1).map((heading) => block("how.md", heading)[0]));
-    // Section 6: the two things, a numbered list.
-    const two = block("how.md", "6. ").filter((l) => /^\d+\. /.test(l));
+    // The pictures: what a screen reader is told is hidden from sight, the drawing hidden from a screen reader; no image, no inline style.
+    const figures = [...main.matchAll(/<figure class="sketch [^"]*">([\s\S]*?)<\/figure>/g)].map((m) => m[1]!);
+    assert.equal(figures.length, 2, "two pictures");
+    figures.forEach((f, i) => {
+      assert.equal(firstMatch(/<figcaption>([^<]*)<\/figcaption>/, f), pictures[i]!.picture[0]);
+      assert.equal(firstMatch(/<p class="sr">([^<]*)<\/p>/, f), pictures[i]!.told);
+      assert.match(f, /<div class="sketch-body" aria-hidden="true">/);
+    });
+    assert.equal(firstMatch(/<p class="sketch-note">([^<]*)<\/p>/, figures[1]!), pictures[1]!.picture[pictures[1]!.picture.length - 1], "picture 2's last line is the sentence under it");
+    assert.doesNotMatch(main, /<img|<svg/, "no image");
+    assert.doesNotMatch(page, /\sstyle=/, "no inline style");
+    // Section 5: the two things, a numbered list.
+    const two = block("how.md", "5. ").filter((l) => /^\d+\. /.test(l));
     assert.equal(two.length, 2);
     assert.deepEqual([...main.matchAll(/<ol[^>]*>([\s\S]*?)<\/ol>/g)].map((m) => [...m[1]!.matchAll(/<li>([^<]*)<\/li>/g)].map((li) => li[1])), [two.map((l) => l.replace(/^\d+\. /, ""))]);
-    // Section 7: nine things, each led by its first sentence in bold. A thing's words are how.md's; the page
+    // Section 6: nine limits, each led by its first sentence in bold. A limit's words are how.md's; the page
     // makes some of them a link, checked below.
-    const limits = block("how.md", "7. ").filter((l) => l.startsWith("· ")).map((l) => l.slice(2));
-    assert.equal(limits.length, 9, "how.md section 7 has nine things");
+    const limits = block("how.md", "6. ").filter((l) => l.startsWith("· ")).map((l) => l.slice(2));
+    assert.equal(limits.length, 9, "how.md section 6 has nine limits");
     const things = [...main.matchAll(/<li><strong>([^<]*)<\/strong>(.*?)<\/li>/g)].map((m) => m[1] + m[2]!.replace(/<a\s[^>]*>([^<]*)<\/a>/g, "$1"));
     for (const limit of limits) {
       const lead = limit.slice(0, limit.indexOf("。") + 1);
-      assert.ok(main.includes(`<li><strong>${lead}</strong>`) && things.includes(limit), `the thing ${lead}`);
+      assert.ok(main.includes(`<li><strong>${lead}</strong>`) && things.includes(limit), `the limit ${lead}`);
     }
-    // Section 4: each item's words before its colon in bold.
-    for (const item of block("how.md", "4. ").filter((l) => l.startsWith("· ") && l.includes("："))) {
-      const [name, rest] = item.slice(2).split("：");
-      assert.ok(main.includes(`<li><strong>${name}</strong>：${rest}</li>`), `the item ${name}`);
-    }
-    // The page's five links, where how.md says they go; nothing else in <main> is a link, so no button to get one.
+    // The page's seven links, where how.md says they go; nothing else in <main> is a link, so no button to get one.
     const linked: [string, string, string][] = [
+      ["1. ", "程式碼", "https://github.com/iamreal-tw/iamreal"],
+      ["1. ", "證明紀錄", "/proof-log"],
       ["4. ", "隱私權說明", "/privacy"],
-      ["7. ", "政府的憑證政策", "https://grca.nat.gov.tw/download/gpki_CP_v2.0.3.pdf"],
-      ["8. ", "如何驗證證明紀錄", "/verify"],
-      ["8. ", "用島民證明開發服務", "/developers"],
-      ["8. ", "GitHub 原始碼", "https://github.com/iamreal-tw/iamreal"],
+      ["6. ", "政府的憑證政策", "https://grca.nat.gov.tw/download/gpki_CP_v2.0.3.pdf"],
+      ["7. ", "如何驗證證明紀錄", "/verify"],
+      ["7. ", "用島民證明開發服務", "/developers"],
+      ["7. ", "GitHub 原始碼", "https://github.com/iamreal-tw/iamreal"],
     ];
     for (const [heading, words, href] of linked) {
       assert.ok(copySection("how.md", heading).includes(`「${words}」是連結，連到 \`${href}\``), `how.md ${heading} says where ${words} goes`);
@@ -937,7 +966,7 @@ describe("how it works", () => {
     assert.doesNotMatch(main, /<button|href="\/proof"/, "no button to get one");
     // What has to be true before the page is on the production site (#718).
     const before = copySection("how.md", "在正式網站上線的前提");
-    for (const words of ["資料網域", "正式的證明紀錄", "每天重算的正式工作"]) assert.ok(before.includes(words), `how.md's prerequisites name ${words}`);
+    for (const words of ["資料網域", "正式的證明紀錄"]) assert.ok(before.includes(words), `how.md's prerequisites name ${words}`);
     const { title, site, summary } = previewOf("how.md", "連結被貼出去時的預覽");
     wantPreview(page, title, site);
     assert.ok(copySection("how.md", "連結被貼出去時的預覽").includes(`\`${title}｜島民證明\``), "how.md gives the <title>");

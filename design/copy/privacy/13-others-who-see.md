@@ -18,4 +18,4 @@
 · 來信：你寄來的信、我們回覆你的回饋時往來的信件，以及你的電子郵件地址，都保存在我們的信箱（Gmail）中。
 ```
 
-讀卡元件那一條和「島民證明如何運作」（`how.md` 第 3 段、第 7 段「內政部讀卡元件的行為」）講的事實相同；常見問題的 `/faq#security` 原本也寫這件事，#720 縮短那一題時移到 `/how`。這一條照主詞表寫「也不經過伺服器」（系統的資料流）。Apple 和 Google 那一條照「app 的計數、當機回報和商店的隱私標示」（#94）的第 6 點；「Apple 的隱私權政策」連到 https://www.apple.com/legal/privacy/ ，「Google 的隱私權政策」連到 https://policies.google.com/privacy 。
+讀卡元件那一條和「島民證明如何運作」（`how.md` 第 3 段、第 6 段「用電腦和讀卡機時，你的資料會經過內政部的讀卡元件。」）講的事實相同；常見問題的 `/faq#security` 原本也寫這件事，#720 縮短那一題時移到 `/how`。這一條照主詞表寫「也不經過伺服器」（系統的資料流）。Apple 和 Google 那一條照「app 的計數、當機回報和商店的隱私標示」（#94）的第 6 點；「Apple 的隱私權政策」連到 https://www.apple.com/legal/privacy/ ，「Google 的隱私權政策」連到 https://policies.google.com/privacy 。
