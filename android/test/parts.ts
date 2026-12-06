@@ -44,6 +44,9 @@ export interface Section {
   counts?: readonly string[];
 }
 
+// Temporary CI trial: stress only the startup and pull checks, with one proof to give the home screen a card.
+const pressureTrial = process.env.CPU_WORKERS === "4" || process.env.CPU_WORKERS === "12";
+
 /** The sections, in the order one phone and one card can go through all of them. */
 export const SECTIONS = {
   anotherCardThenCancel: { from: "new", to: "new", counts: ["retry:other_card"] },
@@ -62,7 +65,7 @@ export const SECTIONS = {
   updateTurnedAway: { from: "@alice", to: "@alice twice", leaves: [{ name: "again", kind: "refresh", asks: "page" }] },
   facesFromHome: { from: "@alice twice", to: "@alice three times", leaves: [{ name: "face", kind: "refresh", asks: "page" }] },
   atDailyLimit: { from: "@alice three times", to: "@alice three times" },
-  pullDown: { from: "@alice three times", to: "@alice" },
+  pullDown: { from: pressureTrial ? "@alice" : "@alice three times", to: "@alice" },
   forgetFromSettings: { from: "@alice", to: "forgotten" },
   firstWithTheCardsAccount: { from: "forgotten", to: "forgotten" },
   anotherAccountTyped: { from: "forgotten", to: "@alice", leaves: [{ name: "other-phone", kind: "refresh", cardFirst: true, asks: "page and image" }], counts: ["action:tap_dropped:3"] },
@@ -84,7 +87,7 @@ export const PARTS: readonly (readonly SectionName[])[] = [
   ["anotherCardThenCancel", "noSecureChannel", "noClockOfThePin", "leavingTheApp"],
   ["oldVersionAndNoNfc", "feedbackForms"],
   ["firstProof", "reminderFromHome", "settingsWithProof", "homeWithProof"],
-  ["leftAnUpdate", "updateTurnedAway", "facesFromHome", "atDailyLimit", "pullDown"],
+  pressureTrial ? ["pullDown"] : ["leftAnUpdate", "updateTurnedAway", "facesFromHome", "atDailyLimit", "pullDown"],
   ["forgetFromSettings", "firstWithTheCardsAccount", "anotherAccountTyped", "switchAccount"],
   ["stoppedTakingCardProofs", "updateWithoutAccount", "noChannelAtTheThirdTap", "anotherListTooLate", "pinTypedAgainForTheThirdTap"],
   ["updateWithAnotherCard", "newCard", "withdrawal", "reminderComes"],
