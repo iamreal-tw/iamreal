@@ -5,16 +5,15 @@ import org.json.JSONObject
 
 /**
  * A face of the list (docs/api/card-proof.md, `GET /api/v1/faces`): its code, its name and credit as the card page
- * writes them, where the credit leads (an `https:` address, or null), and the path on the site of its thumbnail.
+ * writes them, the path on the site of its thumbnail, and the designer's public ID.
  */
 data class Face(
     val code: String,
     val name: String,
     val credit: String,
-    val creditUrl: String?,
     val thumbnail: String,
     val designerSeesUse: Boolean = false,
-    val designer: String? = null,
+    val designer: String = "official",
 )
 
 /** A category of the page of faces: its name, and its faces in the order they are shown. */
@@ -45,12 +44,11 @@ class FaceList(val faces: List<Face>, val categories: List<Category>) {
                 val f = list.getJSONObject(i)
                 val code = f.getString("code")
                 val thumbnail = f.getString("thumbnail")
-                val url = if (f.isNull("credit_url")) null else f.getString("credit_url").takeIf { it.startsWith("https://") }
                 if (!CODE.matches(code) || !thumbnail.startsWith("/face-img/") || ".." in thumbnail) null
                 else Face(
-                    code, f.getString("name"), f.getString("credit"), url, thumbnail,
+                    code, f.getString("name"), f.getString("credit"), thumbnail,
                     designerSeesUse = f.opt("designer_sees_use") == true,
-                    designer = (f.opt("designer") as? String)?.takeIf(DESIGNER::matches),
+                    designer = (f.opt("designer") as? String)?.takeIf(DESIGNER::matches) ?: "official",
                 )
             }
             val byCode = faces.associateBy { it.code }

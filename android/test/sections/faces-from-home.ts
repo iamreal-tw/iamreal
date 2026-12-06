@@ -2,7 +2,7 @@
 import { sleep } from "../emulator.ts";
 import { toBackend, today } from "../tools/backend.ts";
 import { app, say } from "../tools/copy.ts";
-import { FACES, categoryTabs, faceLine, faceRequests, useButton } from "../tools/faces.ts";
+import { FACES, categoryTabs, faceLine, faceRequests, openFaceLink, useButton } from "../tools/faces.ts";
 import { backHome } from "../tools/hang.ts";
 import { KEPT_PREFS, keptPermit, startAgain } from "../tools/kept.ts";
 import { emulatorNow, onTop } from "../tools/phone.ts";
@@ -14,20 +14,20 @@ import { asked, faceChoices, server } from "../tools/server.ts";
 import { atHome, homeSaysDone } from "../tools/steps.ts";
 
 async function faceLinks(): Promise<void> {
-  const open = (code: string): void => {
-    emulator.shell(`am start -a android.intent.action.VIEW -d https://test-app.iamreal.tw/faces/${code} -n ${APP}/tw.iamreal.app.MainActivity`);
-  };
   const listing = "GET /api/v1/faces";
   const before = asked.get(listing) ?? 0;
   const sent = faceRequests().chosen;
   server.faceLinks = true;
   try {
     emulator.shell(`am force-stop ${APP}`);
-    open("gone");
-    await waitUntil(() => (asked.get(listing) ?? 0) > before, 20_000);
+    openFaceLink("gone");
+    check(await waitUntil(() => (asked.get(listing) ?? 0) > before, 20_000), "the cold-start link checked its code against the face list");
     await atHome("an unknown or unlisted link leaves the home screen up", 10_000);
-    open(FACES.dark.code);
-    await waitText(faceLine(FACES.dark.name), "the linked face preview", 20_000);
+    openFaceLink(FACES.light.code);
+    await waitText(faceLine(FACES.light.name), "the linked face when the app is already open", 20_000);
+    emulator.shell(`am force-stop ${APP}`);
+    openFaceLink(FACES.dark.code);
+    await waitText(faceLine(FACES.dark.name), "the linked face when the app starts cold", 20_000);
     await waitNode((n) => n.id === `face-${FACES.dark.code}`, "the category containing the linked face");
     const warning = say("faces.politics_notice");
     await waitText(warning, "the warning for a face in the politics category");

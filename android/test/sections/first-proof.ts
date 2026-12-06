@@ -2,7 +2,7 @@
 import { sleep } from "../emulator.ts";
 import { today } from "../tools/backend.ts";
 import { app, say } from "../tools/copy.ts";
-import { FACES, firstFace } from "../tools/faces.ts";
+import { FACES, firstFace, openFaceLink } from "../tools/faces.ts";
 import { backToHang, hangStep } from "../tools/hang.ts";
 import { HANDLE, keeps } from "../tools/island.ts";
 import { onTop } from "../tools/phone.ts";
@@ -15,6 +15,8 @@ import { anyStep, atHome, homeSaysDone, step } from "../tools/steps.ts";
 
 /** A first declaration: @alice. Up to the home screen with the island proof kept. */
 export async function firstProof(): Promise<void> {
+  openFaceLink(FACES.light.code);
+  await atHome("a face link with no proof yet starts at the introduction", 10_000);
   server.slow = true;
   const shortId = await cardProof({
     what: "a first declaration: @alice",
@@ -26,7 +28,7 @@ export async function firstProof(): Promise<void> {
     newImage: true,
     date: today,
   });
-  await firstFace({ name: "first", pick: FACES.dark, design: "card-proof-app-6-faces-phone.png" });
+  await firstFace({ name: "first", linked: FACES.light, pick: FACES.dark, design: "card-proof-app-6-faces-phone.png" });
 
   // Step 6: the link on the profile.
   await hangStep({ name: "first", at: step(6), shortId, account: HANDLE.alice, buttons: true, design: "card-proof-app-6-hang-phone.png", record: true });

@@ -136,14 +136,12 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
     if (path != null) {
         DesignerPage(m.site, path, m.copy.say("common.back"), outside, m::closeDesignerPage)
     } else picker.SaveableStateProvider("faces") {
-        FacePicker(m, top) { url ->
-            if (url.startsWith("/designers/")) m.openDesignerPage(url) else outside.open(url)
-        }
+        FacePicker(m, top)
     }
 }
 
 @Composable
-private fun FacePicker(m: Model, top: @Composable () -> Unit, openCredit: (String) -> Unit) {
+private fun FacePicker(m: Model, top: @Composable () -> Unit) {
     val s = shown(m, m.faces ?: return)
     val first = m.step == Step.FACES
     val v = if (first) firstFaceView(m.copy, s) else facesPageView(m.copy, s, System.currentTimeMillis(), m.pauseReason)
@@ -168,7 +166,7 @@ private fun FacePicker(m: Model, top: @Composable () -> Unit, openCredit: (Strin
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Box(Modifier.width(cardWidth).onSizeChanged { card = it.height }) { FacesCard(m, s) }
-                Credit(v.credit, v.creditLinked, v.creditUrl, openCredit)
+                Credit(v.credit, v.creditLinked, v.designerPath, m::openDesignerPage)
                 v.designerNotice?.let { Small(it, Modifier.testTag("faces-designer-notice")) }
                 v.politicsNotice?.let { Small(it, Modifier.testTag("faces-politics-notice")) }
             }

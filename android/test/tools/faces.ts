@@ -1,7 +1,7 @@
 // 選一張卡面, for the card proof flow (../card-proof.ts): the faces, and the first one chosen after a card proof.
 import { type Node, sleep } from "../emulator.ts";
 import { say } from "./copy.ts";
-import { check, emulator, waitUntil } from "./run.ts";
+import { APP, check, emulator, waitUntil } from "./run.ts";
 import { shot, shows, textsOf, visible, waitNode, waitText } from "./screen.ts";
 import { designShot } from "./screenshots.ts";
 import { CARD_PAGE, FIRST_MS, SUBMISSION, asked, askedAt, askings, pictureLines, sentAt, server, tookMs } from "./server.ts";
@@ -22,6 +22,11 @@ export const categoryTabs = (): Node[] => visible().filter((n) => n.id.startsWit
 export const useButton = (): Promise<Node> => waitNode((n) => n.id === "faces-use", "the button of the page of faces");
 export const faceRequests = (): { previews: number; chosen: number } => ({ previews: asked.get("POST /api/v1/face-preview") ?? 0, chosen: asked.get("POST /api/v1/card-face") ?? 0 });
 
+/** The same VIEW intent as an app link. The fake build has no verified domain filter. */
+export function openFaceLink(code: string): void {
+  emulator.shell(`am start -a android.intent.action.VIEW -d https://test-app.iamreal.tw/faces/${code} -n ${APP}/tw.iamreal.app.MainActivity`);
+}
+
 /** The server answering as on an ordinary network, how long after the submission's answer the card and the thumbnails had all come (#880). */
 function soonAfterTheSubmission(): void {
   const submitted = sentAt.get(SUBMISSION)!;
@@ -41,10 +46,11 @@ function soonAfterTheSubmission(): void {
  * the page of faces, and 選這張卡面. A face pressed is only previewed; the button sends it, once, and goes on to 放到 Threads 個人檔案.
  * Nothing pressed, the button goes on at once and nothing is sent. `pick`: the face of the next category, by sliding to it.
  */
-export async function firstFace(o: { name: string; pick?: typeof FACES.dark; design?: string }): Promise<void> {
+export async function firstFace(o: { name: string; pick?: typeof FACES.dark; linked?: typeof FACES.light; design?: string }): Promise<void> {
   console.log(`\n選一張卡面 (${o.name})`);
   await waitNode((n) => n.id.startsWith("face-"), "the faces of the first category", 20_000);
   if (server.slow) soonAfterTheSubmission();
+  if (o.linked !== undefined) await waitText(faceLine(o.linked.name), "the first picker previews the linked face", 20_000);
   const before = faceRequests();
   shot(`first-face-${o.name}`);
   {

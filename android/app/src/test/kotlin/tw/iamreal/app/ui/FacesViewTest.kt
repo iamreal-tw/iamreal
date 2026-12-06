@@ -57,7 +57,7 @@ class FacesViewTest {
         assertEquals(listOf("海棠花玻璃", "台灣的動物"), v.categories.map { it.name })
         assertEquals("the card's face is the one marked", "glass-white", v.marked)
         assertEquals("海棠花玻璃・白　島民證明提供", v.credit)
-        assertNull("no link for a credit without one", v.creditUrl)
+        assertEquals("/designers/official", v.designerPath)
         assertNull(v.stops)
         assertNull(v.unavailable)
     }
@@ -68,7 +68,7 @@ class FacesViewTest {
         assertEquals("台灣黑熊　@alice", v.credit)
         assertEquals("black-bear", v.marked)
         assertEquals("@alice", v.creditLinked)
-        assertEquals("/designers/ds-7k2q9fm4", v.creditUrl)
+        assertEquals("/designers/ds-7k2q9fm4", v.designerPath)
     }
 
     @Test
@@ -78,7 +78,7 @@ class FacesViewTest {
 
     @Test
     fun `the official credit opens the project's designer page`() {
-        assertEquals("/designers/official", page(state(picked = "blue-magpie")).creditUrl)
+        assertEquals("/designers/official", page(state(picked = "blue-magpie")).designerPath)
     }
 
     @Test

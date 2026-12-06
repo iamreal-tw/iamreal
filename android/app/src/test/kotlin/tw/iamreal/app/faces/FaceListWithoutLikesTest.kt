@@ -25,7 +25,7 @@ class FaceListWithoutLikesTest {
     fun `without likes the list is read, and is the list read with them`() {
         val without = FaceList.read(answer(likes = false))!!
         assertEquals(listOf("black-bear", "glass-white"), without.faces.map { it.code })
-        assertEquals(Face("black-bear", "台灣黑熊", "島民證明提供", null, "/face-img/black-bear.360.png"), without.face("black-bear"))
+        assertEquals(Face("black-bear", "台灣黑熊", "島民證明提供", "/face-img/black-bear.360.png"), without.face("black-bear"))
         assertEquals(listOf("熱門", "台灣的動物"), without.categories.map { it.name })
 
         val with = FaceList.read(answer(likes = true))!!

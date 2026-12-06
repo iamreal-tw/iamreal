@@ -1914,10 +1914,11 @@ internal class Model(
         facesPage = false
         val want = (purpose as? Purpose.Face)?.code
         if (want != null) return withFaces(c, busy = true, on = choosingWorker, run = { c.chooseNow(want).card?.let { told(c, it) } }, then = then)
-        val link = firstFaceLink
-        firstFaceLink = null
+        val link = firstFaceLink.takeUnless { messages.hadAccount(d) }
+        if (link != null) firstFaceLink = null
         withFaces(c, run = { c.list() }) {
-            if (link != null && link.request == faceLinkRequest && !messages.hadAccount(d) && c.state.list?.face(link.code) != null) {
+            if ((step == Step.FACES || step == Step.RECORDED) && link != null && link.request == faceLinkRequest &&
+                c.state.list?.face(link.code) != null) {
                 revealFace(link)
             }
         }
@@ -2295,6 +2296,10 @@ internal class Model(
         // The face the card proof was for.
         if (c?.state?.failed == Failed.NotChanged) notice = copy.say("app_faces.not_changed")
         if (c?.settled == false) refreshKept()
+        // A card that had an account skipped the first picker; the home picker can now preview the linked face.
+        val link = firstFaceLink
+        firstFaceLink = null
+        if (link != null && d.accounts.isNotEmpty()) openLinkedFace(link.code)
     }
 
     /** 完成 of 放到 Threads was pressed, and waits for the card the home screen puts down. */

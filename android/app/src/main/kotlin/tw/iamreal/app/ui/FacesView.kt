@@ -16,7 +16,7 @@ internal class FacesPageView(
     val title: String?,
     val credit: String?,
     val creditLinked: String?,
-    val creditUrl: String?,
+    val designerPath: String?,
     val designerNotice: String?,
     val politicsNotice: String?,
     val categories: List<Category>,
@@ -69,9 +69,9 @@ internal enum class CardPlace(val x: Int, val y: Int, val width: Int, val height
 
 /**
  * The line of name and credit of the face shown, a full-width space between them (proof-page.md, 署名), and the credit's
- * link to the designer's page when the list identifies a designer. Older listings can still give a credit link.
+ * link to the designer's page of the listed face.
  */
-private class CreditLine(val text: String, val linked: String?, val url: String?)
+private class CreditLine(val text: String, val linked: String?, val designerPath: String?)
 
 private fun creditLine(s: FacesState, listed: Face?): CreditLine? {
     val (name, credit) = when {
@@ -80,8 +80,8 @@ private fun creditLine(s: FacesState, listed: Face?): CreditLine? {
     }
     if (name.isEmpty()) return null
     if (credit.isEmpty()) return CreditLine(name, null, null)
-    val url = listed?.designer?.let { "/designers/$it" } ?: listed?.creditUrl
-    return CreditLine("$name\u3000$credit", if (url != null) credit else null, url)
+    val path = listed?.let { "/designers/${it.designer}" }
+    return CreditLine("$name\u3000$credit", credit.takeIf { path != null }, path)
 }
 
 private fun failure(c: Copy, s: FacesState): String? = when (val f = s.failed) {
@@ -144,9 +144,9 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
         title = title,
         credit = credit?.text,
         creditLinked = credit?.linked,
-        creditUrl = credit?.url,
+        designerPath = credit?.designerPath,
         designerNotice = if (listed?.designerSeesUse == true) c.say("faces.designer_notice") else null,
-        politicsNotice = if (inPolitics && c.has("faces.politics_notice")) c.say("faces.politics_notice") else null,
+        politicsNotice = if (inPolitics) c.say("faces.politics_notice") else null,
         categories = categories,
         marked = shown,
         inUse = s.face?.code,
