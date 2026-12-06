@@ -251,6 +251,18 @@ class KeptProofsTest {
     }
 
     @Test
+    fun `choosing a face while the page is in flight still resolves the display status`() {
+        keepAlice()
+        val face = KeptFace("black-bear", "台灣黑熊", "島民證明提供")
+        server.page = cards(card().dropLast(1) + ""","display_stop":"account_owner"}""")
+        server.duringPage = { proofs.chose("7K2Q9FM4XD", 128, face, "fedcba987654", png) }
+        proofs.refresh()
+        assertEquals(ProofDisplay.ACCOUNT_OWNER, proofs.display)
+        assertEquals(face, proofs.kept?.face)
+        assertEquals("fedcba987654", proofs.kept?.cardImageVersion)
+    }
+
+    @Test
     fun `pulling down replaces what is kept with the server's card of the same ordinal`() {
         keepAlice()
         server.page = cards(

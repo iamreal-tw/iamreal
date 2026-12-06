@@ -148,7 +148,7 @@ async function displayNotices(): Promise<void> {
     await waitText(say("display_stop.before_unavailable"), "the account lookup failed at the signing screen", 20_000);
     check(find((n) => n.id === "sign", "the signing button remains available").enabled, "a lookup failure does not block signing");
     toTop();
-    emulator.tap(await waitNode((n) => n.id === "before-display-retry", "retry the public account lookup"));
+    emulator.tap(find((n) => n.id === "before-display-retry", "retry the public account lookup"));
     await waitText(say("display_stop.before_hidden"), "the shared notice before signing", 20_000);
     await waitText(say("display_stop.replacement_card"), "the replacement-card instructions before signing");
     check(JSON.stringify(ownerDisplayBodies.slice(previously)) === '[{"account":"alice"}]', "the retry sends only the account");

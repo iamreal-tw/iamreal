@@ -135,6 +135,10 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     /** Changed by every keep, face chosen and forget: an answer to a request sent before is not written over them. */
     private var generation = 0
 
+    /** A page can still say whether the same proof is shown after its face has changed. */
+    private var displayRequests = 0
+    private var answeredDisplay = 0
+
     /**
      * A card proof was done on this phone: what it got replaces what was kept, or, with no account left, deletes it. The
      * permit is the one it got, or none: the record it wrote ended the one before, the same card's too.
@@ -142,6 +146,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     @Synchronized
     fun keep(got: Got) {
         generation++
+        answeredDisplay = displayRequests
         val account = got.account
         val date = parseDate(got.date)
         if (account == null || date == null) return clear()
@@ -196,21 +201,24 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
 
     /** What [refresh] does, but for the image. */
     private fun readPage(): Refreshed {
-        val (p, at) = synchronized(this) { (kept ?: return Refreshed.GONE) to generation }
+        val (p, at, turn) = synchronized(this) {
+            val p = kept ?: return Refreshed.GONE
+            Triple(p, generation, ++displayRequests)
+        }
         val answer = try {
             pages.cardPage(p.shortId)
         } catch (e: ServerException) {
-            if (e.status == 404 && e.code == "proof_unknown") return gone(at)
-            return displayFailed(at)
+            if (e.status == 404 && e.code == "proof_unknown") return gone(at, turn)
+            return displayFailed(turn)
         }
-        val cards = readCards(answer) ?: return displayFailed(at)
+        val cards = readCards(answer) ?: return displayFailed(turn)
         // Without an ordinal kept (an answer that had none), one card is the card; several cannot be told apart.
-        val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return displayFailed(at) else cards.singleOrNull()
-        if (card == null) return gone(at)
-        val account = card.account ?: return gone(at)
+        val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return displayFailed(turn) else cards.singleOrNull()
+        if (card == null) return gone(at, turn)
+        val account = card.account ?: return gone(at, turn)
         synchronized(this) {
+            acceptDisplay(turn, card.display)
             if (generation != at) return Refreshed.FAILED
-            display = card.display
             write(KeptProof(p.shortId, account, card.ordinal, card.lastCardProof, card.face, card.cardImageVersion), imageVersion)
         }
         return Refreshed.KEPT
@@ -269,10 +277,12 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     }
 
     @Synchronized
-    private fun gone(at: Int): Refreshed {
-        if (generation == at) {
+    private fun gone(at: Int, turn: Int): Refreshed {
+        if (generation == at && turn > answeredDisplay) {
             generation++
             clear()
+        } else {
+            acceptDisplay(turn, ProofDisplay.UNAVAILABLE)
         }
         return Refreshed.GONE
     }
@@ -285,6 +295,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         }
         storage.write(emptyMap())
         kept = null
+        answeredDisplay = displayRequests
         display = null
         keptPermit = null
         imageBytes = null
@@ -293,9 +304,15 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     }
 
     @Synchronized
-    private fun displayFailed(at: Int): Refreshed {
-        if (generation == at) display = ProofDisplay.UNAVAILABLE
+    private fun displayFailed(turn: Int): Refreshed {
+        acceptDisplay(turn, ProofDisplay.UNAVAILABLE)
         return Refreshed.FAILED
+    }
+
+    private fun acceptDisplay(turn: Int, status: ProofDisplay?) {
+        if (turn <= answeredDisplay) return
+        answeredDisplay = turn
+        display = status
     }
 
     private fun write(p: KeptProof, imageVersion: String?) {
