@@ -292,9 +292,8 @@ class MainActivity : ComponentActivity() {
         // Opened again from the list of recent apps: the system hands back the intent the task began with.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (!intent.getBooleanExtra(Phone.FROM_REMINDER, false)) {
-            if (intent.action == Intent.ACTION_VIEW && reminder(applicationContext).screen == Screen.CARD_PROOF) {
-                val appDomain = if (Environment.SITE == TestSite.SITE) "test-app.iamreal.tw" else "app.iamreal.tw"
-                intent.dataString?.let { linkedFace(it, appDomain) }?.let { model(applicationContext).openLinkedFace(it) }
+            if (reminder(applicationContext).screen == Screen.CARD_PROOF) {
+                linkedFace(intent)?.let { model(applicationContext).openLinkedFace(it) }
             }
             return
         }

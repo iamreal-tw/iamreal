@@ -24,7 +24,12 @@ export const faceRequests = (): { previews: number; chosen: number } => ({ previ
 
 /** The same VIEW intent as an app link. The fake build has no verified domain filter. */
 export function openFaceLink(code: string): void {
-  emulator.shell(`am start -a android.intent.action.VIEW -d https://test-app.iamreal.tw/faces/${code} -n ${APP}/tw.iamreal.app.MainActivity`);
+  openAppAddress(`https://test-app.iamreal.tw/faces/${code}`);
+}
+
+export function openAppAddress(address: string): void {
+  const quoted = `'${address.replaceAll("'", "'\\''")}'`;
+  emulator.shell(`am start -W -a android.intent.action.VIEW -d ${quoted} -n ${APP}/tw.iamreal.app.MainActivity`);
 }
 
 /** The server answering as on an ordinary network, how long after the submission's answer the card and the thumbnails had all come (#880). */

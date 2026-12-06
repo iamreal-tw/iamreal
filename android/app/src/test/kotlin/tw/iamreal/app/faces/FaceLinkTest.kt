@@ -9,7 +9,11 @@ class FaceLinkTest {
 
     @Test
     fun `the face page carries its code regardless of query and fragment`() {
-        assertEquals("black-bear", linkedFace("https://$domain/faces/black-bear?from=link#preview", domain))
+        assertEquals(
+            linkedFace("https://$domain/faces/black-bear", domain),
+            linkedFace("https://$domain/faces/black-bear?account=alice&face=blue-magpie#account=alice", domain),
+        )
+        assertEquals("black-bear", linkedFace("https://$domain/faces/black-bear", domain))
     }
 
     @Test
@@ -23,6 +27,10 @@ class FaceLinkTest {
             "https://$domain/faces/%62lack-bear",
             "https://$domain/faces/Black-bear",
             "https://$domain/faces/-bear",
+            "https://$domain/faces/black-bearss",
+            "https://$domain/faces/@alice",
+            "https://$domain/threads/alice?face=black-bear",
+            "https://$domain/?face=black-bear&account=alice#faces/black-bear",
             "https://$domain/",
         )) assertNull(address, linkedFace(address, domain))
     }

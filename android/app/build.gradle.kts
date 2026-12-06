@@ -2,7 +2,13 @@
 // numbers, the one Android version the app is built for, how the native library and the bundled files get
 // into the installer, and the checks of what was built.
 import com.android.build.api.artifact.SingleArtifact
+import com.android.build.api.artifact.ScopedArtifact
+import com.android.build.api.variant.ScopedArtifacts
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -460,6 +466,39 @@ abstract class CheckManifest : DefaultTask() {
     }
 }
 
+/** The one exception to #92 and #527 is FaceLink.kt: #1050 lets it read an app-domain face code for the picker. */
+abstract class CheckIncomingLinks : DefaultTask() {
+    @get:InputFiles abstract val jars: ListProperty<RegularFile>
+    @get:InputFiles abstract val classes: ListProperty<Directory>
+
+    @TaskAction
+    fun check() {
+        for (dir in classes.get()) {
+            for (file in dir.asFile.walkTopDown().filter { it.extension == "class" }) checkClass(file.readBytes())
+        }
+        for (jar in jars.get()) ZipFile(jar.asFile).use { zip ->
+            for (entry in zip.entries().asSequence().filter { it.name.endsWith(".class") }) {
+                zip.getInputStream(entry).use { checkClass(it.readBytes()) }
+            }
+        }
+    }
+
+    private fun checkClass(bytes: ByteArray) {
+        val reader = ClassReader(bytes)
+        val reads = setOf("getData", "getDataString", "getScheme", "toUri", "toURI", "toString")
+        reader.accept(object : ClassVisitor(Opcodes.ASM9) {
+            override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?) =
+                object : MethodVisitor(Opcodes.ASM9) {
+                    override fun visitMethodInsn(opcode: Int, owner: String, method: String, descriptor: String, isInterface: Boolean) {
+                        if (owner != "android/content/Intent" || method !in reads) return
+                        if (reader.className == "tw/iamreal/app/faces/FaceLinkKt" && method == "getDataString") return
+                        throw GradleException("${reader.className}.$name reads an Intent address via $method; see FaceLink.kt (#1050)")
+                    }
+                }
+        }, ClassReader.SKIP_DEBUG or ClassReader.SKIP_FRAMES)
+    }
+}
+
 /** Fails when the app carries a library that is not on the list: an SDK of someone else, or anything that came with one. */
 abstract class CheckLibraries : DefaultTask() {
     @get:Input abstract val libraries: SetProperty<String>
@@ -670,7 +709,12 @@ androidComponents {
         }
         variant.sources.res!!.addGeneratedSourceDirectory(copyDesign, CopyDesign::out)
 
+        val checkIncomingLinks = tasks.register<CheckIncomingLinks>("checkIncomingLinks$name")
+        variant.artifacts.forScope(ScopedArtifacts.Scope.PROJECT).use(checkIncomingLinks)
+            .toGet(ScopedArtifact.CLASSES, CheckIncomingLinks::jars, CheckIncomingLinks::classes)
+
         val checkManifest = tasks.register<CheckManifest>("checkManifest$name") {
+            dependsOn(checkIncomingLinks)
             manifest = variant.artifacts.get(SingleArtifact.MERGED_MANIFEST)
             allowed = variantPermissions
             id = variantId
