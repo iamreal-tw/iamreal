@@ -6,7 +6,7 @@ import { isThreadsUsername } from "./face-list.ts";
 import { proofLogOf } from "./proof-log.ts";
 
 const DENY = "不同意任何島民證明";
-const ONLY = "只同意 ";
+const ONLY = /^只同意[ 　]+(.+)$/u;
 const CLEAR = "取消設定";
 
 export function readOwnerReply(username: string, text: string, id: string, time: string): OwnerReply | null {
@@ -29,10 +29,11 @@ export async function applyOwnerReply(env: Env, account: string, text: string, i
   const reply = readOwnerReply(account, text, id, time);
   if (reply === null) return "invalid";
   const store = displayStopsOf(env);
-  if (text === CLEAR) return store.change({ action: "apply_reply", choice: "clear", reply });
-  if (text === DENY) return store.change({ action: "apply_reply", choice: "set", reply, only: null });
-  const number = text.slice(ONLY.length);
-  if (!text.startsWith(ONLY) || readShortIdInUrl(number) !== number) return "invalid";
+  const words = text.trim();
+  if (words === CLEAR) return store.change({ action: "apply_reply", choice: "clear", reply });
+  if (words === DENY) return store.change({ action: "apply_reply", choice: "set", reply, only: null });
+  const number = ONLY.exec(words)?.[1];
+  if (number === undefined || readShortIdInUrl(number) !== number) return "invalid";
   const only = await ownerCard(env, reply.username, number);
   if (only === null) return "missing";
   return store.change({ action: "apply_reply", choice: "set", reply, only });

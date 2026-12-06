@@ -333,9 +333,9 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   const first = "2026-11-21T00:00:00Z";
   const second = "2026-11-21T01:00:00Z";
   const third = "2026-11-21T02:00:00Z";
-  assert.equal((await reply("1701", `${deny}\n`, first)).status, 400);
+  assert.equal((await reply("1701", `${deny}。\n`, first)).status, 400);
   assert.equal((await reply("1701", `只同意島民編號 ${CARD_A}`, first)).status, 400);
-  assert.equal((await reply("1701", deny, first)).status, 303);
+  assert.equal((await reply("1701", `　\n${deny} \n　`, first)).status, 303);
   const admin = async () => (await worker.fetch(`${origin}/admin/display-stops`, { headers })).text();
   const lookup = async () => (await worker.fetch("/threads/@alice")).text();
   assert.match(await admin(), /1701/);
@@ -343,10 +343,11 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   const publicText = await lookup();
   assert.doesNotMatch(publicText, /1701|\/post\/|2026-11-21T00:00:00Z/);
   assert.ok(!publicText.includes(`/p/${CARD_A}`));
-  assert.equal((await reply("1702", choose, second)).status, 303);
+  assert.equal((await reply("1702", choose.replace(" ", "\t"), second)).status, 400);
+  assert.equal((await reply("1702", choose.replace(" ", " 　 "), second)).status, 303);
   assert.equal((await reply("1706", deny, first)).status, 409);
   assert.ok((await lookup()).includes(`/p/${CARD_A}`));
-  assert.equal((await reply("1703", cancel, third)).status, 303);
+  assert.equal((await reply("1703", ` ${cancel}　\n`, third)).status, 303);
   assert.doesNotMatch(await admin(), /1701|1702|1703/);
   assert.equal((await reply("1701", deny, first)).status, 409);
   assert.equal((await reply("1703", cancel, third)).status, 409);
