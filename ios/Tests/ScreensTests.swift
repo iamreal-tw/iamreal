@@ -366,8 +366,15 @@ final class ScreensTests: XCTestCase {
 
     /// The line above the buttons, whose link is the privacy statement.
     private func agree(_ key: String) -> Block {
-        let (before, after) = Copy.around(copy(key), "privacy_statement")
-        return .linked(before, Button(label: copy("confirm.privacy_statement"), action: .openPrivacy), after, small: true)
+        let privacy = Button(label: copy("confirm.privacy_statement"), action: .openPrivacy)
+        if key == "app_sign.agree_withdraw" {
+            XCTAssertEqual(copy(key), "停用即表示你接受{privacy_statement}。")
+            return .linked("停用即表示你接受", privacy, "。", small: true)
+        }
+        let prefix = key == "app_sign.agree_sign" ? "簽署" : "公開"
+        XCTAssertEqual(copy(key), "\(prefix)即表示你同意{terms_of_use}，並接受{privacy_statement}。")
+        let terms = Button(label: copy("confirm.terms_of_use"), action: .openTerms)
+        return .agreement("\(prefix)即表示你同意", terms: terms, between: "，並接受", privacy: privacy, after: "。")
     }
 
     /// 取得 and 改帳號: what is signed in its frame, the PIN's field, and what is never sent. No date and no island ID, which only the
@@ -429,7 +436,7 @@ final class ScreensTests: XCTestCase {
             copy("confirm.short_id_label"), copy("confirm.short_id", ["short_id": "7K2Q9FM4XD"]),
             copy("app_sign.private"), copy("app_sign.cannot_delete"),
             copy("app_sign.pin_label"), copy("app_sign.stays"),
-            copy("app_sign.agree_sign", ["privacy_statement": copy("confirm.privacy_statement")]),
+            copy("app_sign.agree_sign", ["terms_of_use": copy("confirm.terms_of_use"), "privacy_statement": copy("confirm.privacy_statement")]),
             copy("app_sign.button_publish"),
             copy("common.cancel"),
         ])
@@ -738,7 +745,7 @@ final class ScreensTests: XCTestCase {
         // Under the frame, not in it.
         XCTAssertEqual(Array(screen.texts.suffix(6)), [
             copy("app_sign.private"), copy("app_sign.kept_forever", ["cannot_delete": copy("app_sign.cannot_delete")]),
-            copy("app_sign.agree_publish", ["privacy_statement": copy("confirm.privacy_statement")]),
+            copy("app_sign.agree_publish", ["terms_of_use": copy("confirm.terms_of_use"), "privacy_statement": copy("confirm.privacy_statement")]),
             copy("common.back"), copy("app_sign.button_publish_proof"), copy("common.cancel"),
         ])
         document.check(screen)
@@ -818,7 +825,7 @@ final class ScreensTests: XCTestCase {
             "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
             "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
             copy("app_sign.private"), keptForever,
-            copy("app_sign.agree_publish", ["privacy_statement": copy("confirm.privacy_statement")]),
+            copy("app_sign.agree_publish", ["terms_of_use": copy("confirm.terms_of_use"), "privacy_statement": copy("confirm.privacy_statement")]),
             "上一步", "送出這份帳號清單",
             "取消",
         ])

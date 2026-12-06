@@ -458,6 +458,35 @@ struct ScreenView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    private func agreement(_ before: String, terms: Button, between: String, privacy: Button, after: String) -> some View {
+        // These URLs identify local actions. The model opens the corresponding site for this build.
+        let termsAction = URL(string: "iamreal-agreement:terms")!
+        let privacyAction = URL(string: "iamreal-agreement:privacy")!
+        func linked(_ button: Button, to url: URL) -> AttributedString {
+            var text = AttributedString(button.label)
+            text.link = url
+            text.font = Theme.body(Theme.sizeSmall, Theme.weightHeading)
+            text.foregroundColor = Theme.you.color
+            text.underlineStyle = .single
+            return text
+        }
+        let text = AttributedString(before) + linked(terms, to: termsAction) + AttributedString(between)
+            + linked(privacy, to: privacyAction) + AttributedString(after)
+        return Text(text)
+            .font(Theme.body(Theme.sizeSmall))
+            .foregroundStyle(Theme.mute.color)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, minHeight: Theme.minTarget.value, alignment: .leading)
+            .environment(\.openURL, OpenURLAction { url in
+                if url == termsAction { perform(terms.action) }
+                else if url == privacyAction { perform(privacy.action) }
+                else { return .discarded }
+                return .handled
+            })
+            .padding(.top, 12)
+    }
+
     @ViewBuilder
     private func block(_ block: Block, first: Bool) -> some View {
         switch block {
@@ -558,6 +587,8 @@ struct ScreenView: View {
             // Its height to press is more than its words take: less room over them.
             Parts.linkedSentence(before, link.label, after, small: small) { perform(link.action) }
                 .padding(.top, 12)
+        case .agreement(let before, let terms, let between, let privacy, let after):
+            agreement(before, terms: terms, between: between, privacy: privacy, after: after)
         case .points(let points, let bold):
             VStack(alignment: .leading, spacing: Theme.spacing(Theme.leadingKicker, Theme.sizeBody) - 2.5 + 10) {
                 ForEach(Array(points.enumerated()), id: \.offset) { _, point in

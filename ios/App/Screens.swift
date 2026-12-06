@@ -215,10 +215,16 @@ struct Screens {
     private var sentence: String { copy("app_sign.sentence", ["platform": Platform.threads.name]) }
     private var withdraws: String { copy("app_sign.withdraw", ["platform": Platform.threads.name]) }
 
-    /// The line that leads to 隱私權說明.
+    /// The line above the buttons with links to the site's terms and privacy statement.
     private func agree(_ key: String) -> Block {
-        let (before, after) = Copy.around(copy(key), "privacy_statement")
-        return .linked(before, Button(label: copy("confirm.privacy_statement"), action: .openPrivacy), after, small: true)
+        let (beforePrivacy, after) = Copy.around(copy(key), "privacy_statement")
+        let privacy = Button(label: copy("confirm.privacy_statement"), action: .openPrivacy)
+        guard key != "app_sign.agree_withdraw" else {
+            return .linked(beforePrivacy, privacy, after, small: true)
+        }
+        let (before, between) = Copy.around(beforePrivacy, "terms_of_use")
+        let terms = Button(label: copy("confirm.terms_of_use"), action: .openTerms)
+        return .agreement(before, terms: terms, between: between, privacy: privacy, after: after)
     }
 
     // 感應卡片, the first screen of a first island proof --------------------------------------
