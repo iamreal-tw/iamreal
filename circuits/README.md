@@ -119,6 +119,8 @@ rebuild: the two circuits and the two verification keys are the committed ones
 
 `bb` 第一次執行時把通用參數下載到 `.crs/`。換 `nargo` 或 `bb` 的版本之後，這個指令說出電路檔和驗證金鑰有沒有變；變了就是名額重來（ADR-0012）。
 
+重建並比對後，改過電路的 PR 要重跑 `bb gates`，記下兩份電路的 `circuit_size`。見[電路大小和 Gemini 遮罩](docs/gemini-circuit-size.md)。
+
 ## 測試
 
 ```

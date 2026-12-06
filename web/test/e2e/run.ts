@@ -26,6 +26,7 @@
 // are the test's, the CRLs come from a fake MOICA through the Worker's own
 // mirror, and the page gets the CRL archive from a server in the place of
 // the data domain. No Go program is built or started.
+import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, normalize } from "node:path";
@@ -44,6 +45,8 @@ import { STORAGE_KEY_PREFIX } from "../../src/storage.ts";
 import { makeCrl } from "../fixtures/crls.ts";
 import { makeWorld, randomSerials, testIssuerKeys } from "../fixtures/world.ts";
 import { CONTENT_SECURITY_POLICY, ISOLATION_HEADERS } from "./headers.ts";
+import { assertProofRandomness } from "../fixtures/proof-randomness.mjs";
+import { checkCliRandomness, randomnessCases } from "./randomness.ts";
 import { startWorkerSite } from "./worker-site.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -145,7 +148,53 @@ const site = await startWorkerSite({
 });
 const { worker } = site;
 
+async function fromChrome(isolation: "dip" | "none", fixture: unknown, search = "") {
+  const unknown: string[] = [];
+  let resolve!: (report: any) => void;
+  const promise = new Promise<any>((done) => { resolve = done; });
+  current = { isolation, fixture, report: resolve, unknown };
+  const profile = mkdtempSync(join(out, "profile-"));
+  const chrome = spawn(CHROME, ["--headless=new", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `${site.origin}/${search}`], { stdio: "ignore" });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const failed = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("no report within 300 s")), 300_000);
+    chrome.once("error", reject);
+    chrome.once("exit", (code) => reject(new Error(`Chrome exited before reporting (${code})`)));
+  });
+  try {
+    return { report: await Promise.race([promise, failed]), unknown };
+  } finally {
+    clearTimeout(timer);
+    current = null;
+    chrome.kill();
+    await new Promise((r) => setTimeout(r, 500));
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+
 try {
+  for (const fixture of randomnessCases()) {
+    // Start a new page and WASM instance for every proof. A fixed-seed engine
+    // advances across proofs in the same instance and would pass this check.
+    for (const isolation of ["none", "dip"] as const) {
+      const make = async () => {
+        const { report, unknown } = await fromChrome(isolation, fixture, "?randomness");
+        assert.ok(!report.error, report.error);
+        assert.equal(report.mode.multithreaded, isolation === "dip");
+        assert.deepEqual(report.violations, []);
+        assert.deepEqual(unknown, []);
+        return report;
+      };
+      const first = await make();
+      const second = await make();
+      assert.deepEqual(first.publicInputs, second.publicInputs);
+      assertProofRandomness(Buffer.from(first.proof, "base64"), Buffer.from(second.proof, "base64"));
+      console.log(`ok     ${fixture.circuit} Chrome (${isolation}): proof masks changed in fresh WASM instances`);
+    }
+    await checkCliRandomness(BB, web, out, fixture);
+    console.log(`ok     ${fixture.circuit} bb CLI: proof masks changed in fresh processes`);
+  }
+
   // The Worker's hourly schedule mirrors the two CRLs from the fake MOICA into its bucket.
   worker.moica.serve("G2", crls.G2);
   worker.moica.serve("G3", crls.G3);
@@ -169,24 +218,9 @@ try {
       runs: RUNS,
       maxThreads: cfg.maxThreads,
     };
-    const unknown: string[] = [];
-    let resolveReport: (r: any) => void = () => undefined;
-    const reported = new Promise<any>((r) => (resolveReport = r));
-    current = { isolation: cfg.isolation, fixture, report: resolveReport, unknown };
     site.notFound.length = 0;
     const before = (await worker.proofLog.stored()).proofLog.count;
-
-    const profile = mkdtempSync(join(out, "profile-"));
-    const chrome = spawn(CHROME, ["--headless=new", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `${site.origin}/`], { stdio: "ignore" });
-    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error("no report within 300 s")), 300_000));
-    let report: any;
-    try {
-      report = await Promise.race([reported, timeout]);
-    } finally {
-      chrome.kill();
-      await new Promise((r) => setTimeout(r, 500));
-      rmSync(profile, { recursive: true, force: true });
-    }
+    const { report, unknown } = await fromChrome(cfg.isolation, fixture);
     unknown.push(...site.notFound.filter((r) => r !== "GET /favicon.ico"));
     writeFileSync(join(out, `e2e-${cfg.label}.json`), JSON.stringify(report, null, 2));
     if (report.error) {
