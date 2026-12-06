@@ -112,7 +112,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 如果最新的那一組也常被擠掉，就要減少快取的份數，照每 GB 省下的時間決定先停存哪一份：兩個 Android 架構每次 `gradlew build` 都會編（除錯版是兩個都編），沒有哪一份是用不到的。一組約 1.8 GB，現在不必減少。被擠掉的快取只會讓下一次檢查變慢，不會讓它失敗。
 
-`worker/test/workflows.ts` 擋下的改動：任何一個檔的 `cache-mode` 和上表不同或沒寫，新的工作流程不是 `none`，工作層級設了 `cache-mode`；`checks.yml`、`checks-ios.yml`、`android-flow.yml` 的工作用會存快取的 `actions/cache` 或 `actions/cache/save`；`deploy-test.yml`、`deploy-studio-test.yml`、`checks-browser.yml`、`checks-circuits.yml`、四個上傳 app 的工作流程或新的工作流程用任何一種快取的 action（測試對每一個 `upload-*.yml` 各試一次，之後新增的也算）；`cache.yml` 在推到 `main` 以外的事件上觸發、引用 secret、權限不是恰好 `contents: read`；工作還原的快取，鍵裡有不在那個工作的路徑清單裡的檔。規則不檢查的，由改它的人和審查的人逐行看：工作還原的是不是自己的快取，快取的 `path`、`key`、`restore-keys`，`cache.yml` 的工作跑什麼。
+`worker/test/workflows.ts` 擋下的改動：任何一個檔的 `cache-mode` 和上表不同或沒寫，新的工作流程不是 `none`，工作層級設了 `cache-mode`；`checks.yml`、`checks-ios.yml`、`android-flow.yml`、`checks-browser.yml` 的工作用會存快取的 `actions/cache` 或 `actions/cache/save`；`deploy-test.yml`、`deploy-studio-test.yml`、`checks-circuits.yml`、四個上傳 app 的工作流程或新的工作流程用任何一種快取的 action（測試對每一個 `upload-*.yml` 各試一次，之後新增的也算）；`cache.yml` 在推到 `main` 以外的事件上觸發、引用 secret、權限不是恰好 `contents: read`；工作還原的快取，鍵裡有不在那個工作的路徑清單裡的檔。規則不檢查的，由改它的人和審查的人逐行看：工作還原的是不是自己的快取，快取的 `path`、`key`、`restore-keys`，`cache.yml` 的工作跑什麼。
 
 怎麼部署、上傳那一步還信任什麼：[從 GitHub Actions 部署](../../worker/docs/deploy-test.md#從-github-actions-部署)。
 
