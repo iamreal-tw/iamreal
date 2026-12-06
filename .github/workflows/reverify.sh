@@ -10,6 +10,7 @@
 #   IAMREAL_BB      bb 6.0.0 (the workflow checked its SHA-256)
 #   RUNNER_TEMP     where the common reference string and the output go
 #   IAMREAL_VERIFY  iamreal-verify; $RUNNER_TEMP/iamreal-verify when not set
+#   GITHUB_OUTPUT   where to signal a passing verdict with repeated randomness
 #
 # iamreal-verify does the four things of ADR-0025 in one run: every record
 # (its spelling, its proof, the record rules) with the fingerprints and hash
@@ -49,13 +50,24 @@ mkdir -p "$crs"
 { head -c 31 /dev/zero; printf '\001'; head -c 31 /dev/zero; printf '\002'; } > "$crs/bn254_g1.dat"
 
 out=$RUNNER_TEMP/reverify-$proof_log.txt
+diagnostics=$RUNNER_TEMP/reverify-$proof_log.stderr.txt
 start=$(date +%s)
-"$verify" -bb "$IAMREAL_BB" -crs "$crs" -proof-log "$proof_log" -data "$data" > "$out"
-code=$?
+"$verify" -bb "$IAMREAL_BB" -crs "$crs" -proof-log "$proof_log" -data "$data" 2>&1 > "$out" | tee "$diagnostics" >&2
+status=( "${PIPESTATUS[@]}" )
+code=${status[0]}
+if [ "$code" -eq 0 ] && [ "${status[1]}" -ne 0 ]; then
+  code=2
+fi
 seconds=$(( $(date +%s) - start ))
 
 head -n 3 "$out"
 grep -E '^  [0-9]+ invalid ' "$out" || true
+
+# Keep the verifier's passing verdict and let a separate step notify the maintainer.
+if [ "$code" -eq 0 ] && [ -n "${GITHUB_OUTPUT:-}" ] &&
+   grep -q '^iamreal-verify: warning: repeated proof randomness: ' "$diagnostics"; then
+  printf 'repeated-randomness=true\n' >> "$GITHUB_OUTPUT" || code=2
+fi
 
 case $code in
   0) verdict="passed" ;;
