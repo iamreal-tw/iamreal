@@ -6,6 +6,7 @@
 import { layout } from "../../../worker/src/admin/frame.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { Listed, Listing } from "../account.ts";
+import { GUIDELINES_LINK } from "../pages.ts";
 import type { StudioSetting } from "../setting.ts";
 
 const TAIWAN_MS = 8 * 60 * 60 * 1000;
@@ -42,6 +43,7 @@ export function page(site: ReviewSite, title: string, body: Html, current: Revie
 <nav class="review-lists" aria-label="審核">
 ${link("/admin/works", "待審的作品")}
 ${link("/admin/designers", "設計師")}
+${GUIDELINES_LINK}
 </nav>
 <h1>${title}</h1>
 ${body}

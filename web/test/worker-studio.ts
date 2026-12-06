@@ -231,8 +231,19 @@ try {
   const pictures = (): Promise<number[]> => page.eval<number[]>("[...document.images].map((i) => (i.complete ? i.naturalWidth : 0))");
   const visible = (selector: string): Promise<boolean> =>
     page.eval<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((element) => element.getClientRects().length > 0)`);
-  const panel = (selector: string): Promise<{ left: number; top: number }> =>
-    page.eval(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().toJSON()`);
+  // Read all three positions from the same layout. The list can gain
+  // height as its thumbnails load, moving both panels to a new row top.
+  const panels = (): Promise<{
+    width: number;
+    list: { left: number; top: number };
+    preview: { left: number; top: number };
+    settings: { left: number; top: number };
+  }> => page.eval(`({
+    width: innerWidth,
+    list: document.querySelector(".work-list").getBoundingClientRect().toJSON(),
+    preview: document.querySelector(".work-preview").getBoundingClientRect().toJSON(),
+    settings: document.querySelector(".work-settings").getBoundingClientRect().toJSON(),
+  })`);
   const previewLoaded = (which: "short" | "long"): Promise<boolean> =>
     page.waitFor<boolean>(`document.querySelector('.preview-${which} img')?.naturalWidth === 1200`, `the ${which} account preview`);
   /** The page of the work, at both widths. */
@@ -273,17 +284,15 @@ try {
   must((await page.text("h1")) === "百合" && (await page.text("main")).includes("卡上的字和記號都清楚，"), "with ink words they can be read", await page.text("main"));
   await previewLoaded("short");
   check(await page.eval<boolean>("document.querySelector('input[name=shade]').matches(':disabled')"), "ink disables the shade levels");
-  const list = await panel(".work-list");
-  const preview = await panel(".work-preview");
-  const settings = await panel(".work-settings");
-  check(list.left < preview.left && preview.left < settings.left && list.top === preview.top && preview.top === settings.top, "desktop: list, preview, and settings are in three columns");
+  const desktop = await panels();
+  const { list, preview, settings } = desktop;
+  check(list.left < preview.left && preview.left < settings.left && list.top === preview.top && preview.top === settings.top, "desktop: list, preview, and settings are in three columns", JSON.stringify(desktop));
 
   await width(TWO_COLUMNS);
   await page.goto(await here());
-  const middleList = await panel(".work-list");
-  const middlePreview = await panel(".work-preview");
-  const middleSettings = await panel(".work-settings");
-  check(middleList.top < middlePreview.top && middlePreview.top === middleSettings.top && middlePreview.left < middleSettings.left, "narrow desktop: the list is above the two columns");
+  const narrow = await panels();
+  const { list: middleList, preview: middlePreview, settings: middleSettings } = narrow;
+  check(middleList.top < middlePreview.top && middlePreview.top === middleSettings.top && middlePreview.left < middleSettings.left, "narrow desktop: the list is above the two columns", JSON.stringify(narrow));
   check((await sideways()) === 0, "narrow desktop: the editor does not scroll sideways");
   await previewLoaded("short");
   await shot("studio-work-two-columns.png");

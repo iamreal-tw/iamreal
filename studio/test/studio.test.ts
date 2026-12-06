@@ -6,12 +6,16 @@
 // here, ROUTES; a route added to the table and not here fails the first
 // test.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { checkWords, contrastsOf, tooFaint } from "../../worker/src/face-check.ts";
+import { readPng } from "../../worker/src/png-read.ts";
+import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /signup", "POST /signup", "POST /threads", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/thumbnail.png", "GET /studio.css"];
+const ROUTES = ["GET /", "GET /signup", "POST /signup", "POST /threads", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css"];
 /** The routes that change something. */
 const CHANGING = ["POST /signup", "POST /threads", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/withdraw"];
 
@@ -165,6 +169,86 @@ describe("the routes", () => {
     }
     assert.deepEqual(await studio.mails(), []);
   });
+});
+
+test("the guidelines are public, with stable rule links and the source text", async () => {
+  const response = await get("/guidelines");
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Content-Security-Policy"), CSP);
+  const html = await response.text();
+  assert.doesNotMatch(html, /<script\b/);
+  assert.deepEqual([...html.matchAll(/<li id="([a-z-]+)">/g)].map((m) => m[1]), [
+    "canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks",
+  ]);
+  const source = readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8");
+  const visible = (html.match(/<main>([\s\S]+)<\/main>/)?.[1] ?? "")
+    .replace(/<\/(?:p|h[12]|li|figcaption)>/g, "\n").replace(/<[^>]+>/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const original = source.split("\n").map((line) => line
+    .replace(/^(?:#+ |- |\d+\. \{#[a-z-]+\} )/, "")
+    .replace(/^!\[([^\]]+)\]\([^)]+\)$/, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").trim()).filter(Boolean);
+  assert.deepEqual(visible, original);
+  assert.match(html, /href="https:\/\/github\.com\/iamreal-tw\/iamreal\/raw\/main\/design\/face-template\/face-template\.psd"/);
+  assert.match(html, /href="https:\/\/github\.com\/iamreal-tw\/iamreal\/tree\/main\/design\/face-template"/);
+  assert.deepEqual([...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]), [
+    "/guidelines/none.png", "/guidelines/light.png", "/guidelines/standard.png", "/guidelines/deep.png",
+    "/guidelines/lily.png", "/guidelines/low-contrast.svg", "/guidelines/assurance.svg",
+  ]);
+  for (const name of ["low-contrast", "assurance"]) {
+    const illustration = await get(`/guidelines/${name}.svg`);
+    assert.equal(illustration.status, 200);
+    assert.equal(illustration.headers.get("Content-Type"), "image/svg+xml");
+    const svg = await illustration.text();
+    assert.match(svg, /^<svg\b/);
+    assert.doesNotMatch(svg, /<(?:image|use|script|foreignObject)\b/);
+    assert.ok([...svg.matchAll(/#[a-fA-F0-9]+/g)].every(([colour]) =>
+      ["#E2E2E2", "#F6F7F7", "#FFF", "#1A1A1A"].includes(colour)));
+  }
+  assert.equal((await get("/guidelines/unknown.png")).status, 404);
+  for (const path of ["/signup", "/login"]) {
+    const res = await get(path);
+    assert.equal(res.headers.get("X-Robots-Tag"), "noindex");
+    const body = await res.text();
+    assert.match(body, /<meta name="robots" content="noindex">/);
+    assert.match(body, /<header[^>]*>[^\n]*href="\/guidelines"/);
+  }
+});
+
+test("the guidelines can only be indexed with the production settings", async () => {
+  const testPage = await get("/guidelines");
+  assert.equal(testPage.status, 200);
+  assert.equal(testPage.headers.get("X-Robots-Tag"), "noindex");
+  assert.match(await testPage.text(), /<meta name="robots" content="noindex">/);
+
+  const production = { ...VARS.STUDIO, host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw" };
+  await studio.setSettings({ STUDIO: production });
+  const host = `https://${production.host}`;
+  const productionPage = await get("/guidelines", { host });
+  assert.equal(productionPage.status, 200);
+  assert.equal(productionPage.headers.get("X-Robots-Tag"), null);
+  assert.doesNotMatch(await productionPage.text(), /<meta name="robots"/);
+});
+
+test("the public examples match the backend card renderer byte for byte", async () => {
+  const lily = readFileSync(new URL("../../design/faces/lily.png", import.meta.url));
+  const picture = await readPng(lily, 1200, 757);
+  const variants = [
+    ["none", "light", "none"],
+    ["light", "light", "light"],
+    ["standard", "light", "standard"],
+    ["deep", "light", "deep"],
+    ["lily", "dark", "none"],
+  ] as const;
+  for (const [name, ink, shade] of variants) {
+    const face = { name: "lily", sha256: "", listed: { name: "", credit: "", creditUrl: "" }, ink, shade };
+    // Render the reference first so Miniflare's response body can be read immediately.
+    const expected = await cardImagePng({ words: checkWords("alice"), face, over: "none", picture });
+    const response = await get(`/guidelines/${name}.png`);
+    assert.equal(response.status, 200, name);
+    assert.equal(response.headers.get("Content-Type"), "image/png");
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), expected, name);
+    if (name === "lily") assert.deepEqual(tooFaint(contrastsOf(face, picture)), []);
+  }
 });
 
 describe("signing up and logging in", () => {

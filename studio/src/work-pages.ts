@@ -10,7 +10,7 @@ import { Html, html } from "../../worker/src/pages/html.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof } from "../../worker/src/studio-listing.ts";
 import type { Account } from "./account.ts";
-import { accountPart, page } from "./pages.ts";
+import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
 import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
@@ -296,7 +296,7 @@ ${checked(work)}
 ${previews(work, `/works/${work.id}`, true)}
 </div>
 <div class="work-settings desktop-only">
-${mayChange(work) ? html`${changePart(work, typed, series, seriesTyped)}${guidelinesSummary}` : submittedPart(work)}
+${mayChange(work) ? html`${changePart(work, typed, series, seriesTyped)}<p>${GUIDELINES_LINK}</p>` : submittedPart(work)}
 ${mayDelete(work) ? html`<section>
 <h2>刪除</h2>
 <p>刪除之後無法恢復。</p>
@@ -308,7 +308,7 @@ ${mayDelete(work) ? html`<section>
 ` : new Html("")}<p><a href="/">回到設計師後台</a></p>
 </div>
 </div>`,
-    "studio-workspace",
+    { mainClass: "studio-workspace" },
   );
 }
 
@@ -332,16 +332,6 @@ ${choice("new", "新的系列")}
 <p class="note" id="series-name-note">選「新的系列」時填寫，最多 ${SERIES_NAME_MOST} 個字。</p>
 `;
 }
-
-const guidelinesSummary = html`<details class="guidelines-summary">
-<summary>卡面設計規範的重點</summary>
-<ul>
-<li>圖要鋪滿整張卡，圖上不放文字。</li>
-<li>卡上的字和記號要清楚，和後面的圖的對比至少要 3:1。</li>
-<li>卡面不能讓人誤以為帳號屬於特定真人或組織，也不能放盾牌、勾或鎖頭等看起來像保證的圖案。</li>
-<li>我們不收攻擊特定個人或團體的卡面。</li>
-</ul>
-</details>`;
 
 /** The terms and consent for the saved work; the checkbox is always blank. */
 export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null): string {
