@@ -67,9 +67,9 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 	}
 	fmt.Fprintf(log, "published %s: %d records, %d CRL files\n", latest.Date, latest.Count, len(seen))
 
-	current, err := store.list()
+	current, err := listCopy(store, log)
 	if err != nil {
-		return copyStatus(log, err)
+		return exitInvalid
 	}
 	dir, cleanup, err := tempDir()
 	if err != nil {
@@ -133,12 +133,15 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 		var date string
 		if object.partial {
 			date = latest.Date.String()
-			if exists && size == int64(len(data)) {
+			if exists {
 				copied, err := store.publication(key)
 				if err != nil {
 					return copyStatus(log, err)
 				}
-				if date == copied {
+				if copied > date || (copied == "" && size > int64(len(data))) {
+					return copyStatus(log, fmt.Errorf("%s: the source publication is older than the copy", key))
+				}
+				if date == copied && size == int64(len(data)) {
 					continue
 				}
 			}
@@ -163,9 +166,9 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 		}
 	}
 
-	final, err := store.list()
+	final, err := listCopy(store, log)
 	if err != nil {
-		return copyStatus(log, err)
+		return exitInvalid
 	}
 	for _, object := range objects {
 		size, exists := final[object.key]
@@ -198,6 +201,14 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 	}
 	fmt.Fprintf(log, "copy checked: %d uploaded\n", len(staged))
 	return exitAllValid
+}
+
+func listCopy(store copyStore, log io.Writer) (map[string]int64, error) {
+	files, err := store.list()
+	if err != nil {
+		fmt.Fprintf(log, "could not list the destination: %v\n", err)
+	}
+	return files, err
 }
 
 func wrongCopySize(key string, size, expected int64) error {

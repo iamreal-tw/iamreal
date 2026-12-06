@@ -26,13 +26,17 @@ func writeTestFile(t *testing.T, dir, name string, data []byte) {
 }
 
 type memoryCopy struct {
-	files map[string][]byte
-	dates map[string]string
-	puts  []string
-	reads []string
+	listError error
+	files     map[string][]byte
+	dates     map[string]string
+	puts      []string
+	reads     []string
 }
 
 func (m *memoryCopy) list() (map[string]int64, error) {
+	if m.listError != nil {
+		return nil, m.listError
+	}
 	sizes := make(map[string]int64)
 	for k, b := range m.files {
 		sizes[k] = int64(len(b))
@@ -122,6 +126,18 @@ func TestOffsiteCopy(t *testing.T) {
 			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 0 || len(m.puts) != 1 || m.puts[0] != fullKey {
 				t.Fatalf("repair: writes %v, exit %d; %s", m.puts, got, &log)
 			}
+			m.puts = nil
+			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-19", full+1)))
+			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 0 ||
+				len(m.puts) != 1 || m.puts[0] != partialKey {
+				t.Fatalf("new publication: writes %v, exit %d; %s", m.puts, got, &log)
+			}
+			m.puts = nil
+			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-18", full+1)))
+			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 2 || len(m.puts) != 0 {
+				t.Fatalf("older publication: writes %v, exit %d; %s", m.puts, got, &log)
+			}
+			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-19", full+1)))
 			m.files[fullKey] = bytes.Replace(m.files[fullKey], []byte("alice"), []byte("alicz"), 1)
 			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 1 {
 				t.Fatalf("same-size corrupt S3 sample: exit %d; %s", got, &log)
@@ -147,5 +163,17 @@ func TestOffsiteCopySealsPartial(t *testing.T) {
 	if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 0 ||
 		len(m.puts) != 1 || !bytes.Equal(m.files[key], part.ProofLogFile.Data) {
 		t.Fatalf("sealing a partial copy: writes %v, exit %d; %s", m.puts, got, &log)
+	}
+}
+
+func TestOffsiteCopyListingFailure(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-18", 0)))
+	writeTestFile(t, dir, "crl/index.jsonl", nil)
+	m := &memoryCopy{listError: fmt.Errorf("AccessDenied")}
+	var log bytes.Buffer
+	if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 1 ||
+		!strings.Contains(log.String(), "AccessDenied") {
+		t.Fatalf("listing: exit %d; %s", got, &log)
 	}
 }
