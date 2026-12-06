@@ -218,6 +218,8 @@ try {
   check(approved.length === 1 && approved[0]!.to === "alice@example.com" && approved[0]!.subject === "你的設計師帳號已經核准", "the designer is mailed that the account is approved", JSON.stringify(approved));
 
   // The designer logs in and waits no more.
+  // Chrome defers lazy images in background tabs. The reviewer was just in front.
+  await page.send("Page.bringToFront");
   await width(DESKTOP);
   await page.goto(`${ORIGIN}/login`);
   await page.type("#email", "alice@example.com");
