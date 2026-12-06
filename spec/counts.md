@@ -365,16 +365,17 @@ again, and the card proof goes on.
 | `done_copy_link` | web, android, ios | After the card proof was done, the cardholder pressed the button that copies their proof page's link, on the step that hangs it on a profile |
 | `done_share_threads` | web, android, ios | After the card proof was done, the cardholder pressed the button that opens Threads to post their proof page's link |
 
-The two `done_` actions are the only counts sent after the step `done`.
-They carry the attempt ID of the card proof that was done: the device
+After the step `done`, only `done_copy_link` and `done_share_threads`
+carry the attempt ID of the card proof that was done. The device
 keeps it in memory while the cardholder is on the steps that follow
 `done`, and drops it when the cardholder leaves them (back to the
 beginning, for the proof page that the web opens at the end, or by closing
 the page or the app) or a new card proof begins. In an app, the steps
 that follow `done` are the card with its faces and the one that hangs
 the link. The home screen comes after them: the attempt ID is dropped
-there, and "share to Threads", which is on the home screen, is not
-counted. Of the apps, only a version from before its card proof ended
+there. The home screen's "share to Threads" is not counted. Its system
+share sheet button is counted as an [app action without IDs](#app-actions-without-ids).
+Of the apps, only a version from before its card proof ended
 on the home screen sends `done_share_threads`; the web sends it from
 the screen of the card. Without them nothing says whether
 cardholders take the link anywhere; with the attempt ID, they say it
