@@ -3,6 +3,7 @@
 // page the ones design/copy/home.md (常見問題) lists. The markup is the Go backend's
 // (e159ab9:server/pages/templates/faq.html, faq-answers.html). A blank line in
 // faq.md is a new paragraph; its lines that start with · are a list.
+import { threadsProfileUrl } from "../face-list.ts";
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
 
@@ -130,6 +131,11 @@ export const CATEGORIES: readonly Category[] = [
         question: "可以替別人的帳號取得島民證明嗎？",
         answer: new Html(`<p><strong>不可以，只能填你自己的帳號。</strong>但本網站無法確認簽署的人就是帳號主人，所以無法事先阻止有人填上別人的帳號。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；用在別人的帳號上，就不能同時用在自己的帳號上。</p>
 <p>所以島民證明要和個人檔案一起看：帳號的個人檔案上有這張島民證明的連結，才代表帳號主人承認它。如果有人替你的帳號取得了一張，你仍然可以用自己的自然人憑證取得另一張，再把它的連結放到 Threads 個人檔案上。</p>`),
+      },
+      {
+        id: "owner-settings",
+        question: "有人在簽署島民證明時填了我的帳號，怎麼辦？",
+        answer: html`<p><strong>請用該 Threads 帳號私訊 <a href="${threadsProfileUrl("iamreal.tw")}">@iamreal.tw</a>，一則訊息寫完，例如：『我只允許我的帳號出現在這張島民證明上：（連結）』或『我不同意我的帳號出現在任何島民證明上』。</strong>我們會確認訊息來自該帳號，再依你的要求設定本網站如何顯示島民證明。</p>`,
       },
       {
         id: "lent-or-sold",

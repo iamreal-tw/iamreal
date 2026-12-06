@@ -100,7 +100,7 @@ const OWNER_WORDS = {
   replyAccount: "回覆帳號",
   replyText: "回覆內容",
   replyTime: "回覆時間（含時區）",
-  optionalReply: "回覆資料（可留空）",
+  optionalReply: "依據（可留空）",
   verified: "我已確認提出要求的人能控制該帳號，且這是最新的要求。",
   verifiedClear: "我已核對帳號主人最新的要求，確認他要取消設定。",
   applyReply: "套用回覆",

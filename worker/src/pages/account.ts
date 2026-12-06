@@ -38,8 +38,7 @@ export function accountPage(username: string, { today, cards, owner }: CardsOfAc
 ${accountName(username)}</h1>`;
   const ownerStatement = owner === undefined ? html`` : html`<p>帳號主人於 <time>${owner.date}</time> ${owner.only === null
     ? "設定不顯示這個帳號的島民證明"
-    : cards.length === 0 ? "設定只顯示一張島民證明"
-    : html`設定只顯示島民編號為 ${owner.only} 的島民證明`}。</p>`;
+    : "設定只顯示自己選定的島民證明"}。</p>`;
   let content: Html;
   if (cards.length === 0) {
     content = html`<section class="lookup">

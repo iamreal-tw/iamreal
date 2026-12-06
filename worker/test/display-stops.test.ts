@@ -204,13 +204,14 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "none" });
   const hidden = await get(lookup);
   assert.doesNotMatch(hidden, /1601|\/post\//);
-  wantLines(hidden, [lookupCopy[0]!, lookupCopy[3]!, ...entry]);
+  wantLines(hidden, [lookupCopy[0]!, lookupCopy[2]!, ...entry]);
   assert.ok(!hidden.includes(`/p/${CARD_A}`));
   assert.ok(!hidden.includes(`/p/${CARD_B}`));
   const card = await get(`/p/${CARD_A}`);
   assert.doesNotMatch(card, /@alice/);
   const hiddenCardCopy = block(words, "島民證明頁").map((line) => line.replace("{N}", "1"));
   wantLines(card, [...hiddenCardCopy, ...entry]);
+  assert.ok(card.includes(`<h1 class="title">${hiddenCardCopy[1]!}</h1>`));
   wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[1]!]);
   assert.equal((await worker.fetch(`/p/${CARD_A}/card.png`, { redirect: "manual" })).status, 404);
   assert.equal((await worker.fetch(`/hang/${CARD_A}`, { redirect: "manual" })).headers.get("Location"), "/hang");
@@ -241,7 +242,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const chosen = await get(lookup);
   assert.ok(chosen.includes(`/p/${CARD_A}`));
   assert.ok(!chosen.includes(`/p/${CARD_B}`));
-  wantLines(chosen, [lookupCopy[1]!.replace("7K2Q9FM4XD", CARD_A)]);
+  wantLines(chosen, [lookupCopy[1]!]);
   assert.match(await get(`/p/${CARD_A}`), /@alice/);
   assert.ok(!(await get(`/p/${CARD_A}`)).includes(block(words, "島民證明頁")[1]!));
   const clear = async () => {
@@ -258,7 +259,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const blockedByDocument = await get(lookup);
   assert.ok(!blockedByDocument.includes(`/p/${CARD_B}`), "the owner's selection cannot override an official document");
   assert.ok(!blockedByDocument.includes(CARD_B), "the lookup must not print the suppressed card's short ID");
-  wantLines(blockedByDocument, [lookupCopy[2]!, lookupCopy[3]!]);
+  wantLines(blockedByDocument, [lookupCopy[1]!, lookupCopy[2]!]);
   await clear();
   await advance(360);
   assert.ok(!(await get(lookup)).includes("帳號主人於"));
@@ -311,7 +312,8 @@ test("an owner can move the selection to a replacement card, and withdrawal does
   await set(CARD_A);
   await mustSubmit(worker, await sub(worker, a, root), "threads withdraw");
   const account = await get("/threads/@alice");
-  wantLines(account, [block(words, "查詢頁")[2]!.replace("2026-11-20", "2026-11-21")]);
+  const lookupCopy = block(words, "查詢頁");
+  wantLines(account, [lookupCopy[1]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!]);
   assert.match(await get("/admin/display-stops", true), /來源：人工/);
   assert.ok(!account.includes(`/p/${CARD_B}`));
   wantLines(await get(`/p/${CARD_B}`), [hidden]);
@@ -336,7 +338,9 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
     method: "POST", redirect: "manual", headers,
     body: new URLSearchParams({ reply_id: id, reply_username: "alice", reply_text: text, reply_time: time, verified_reply: "yes" }),
   });
-  const [, deny, choose, cancel] = block("account-owner-settings.md", "Threads 置頂貼文").filter(Boolean) as [string, string, string, string];
+  const deny = "不同意任何島民證明";
+  const choose = `只同意 ${CARD_A}`;
+  const cancel = "取消設定";
   const first = "2026-11-21T00:00:00Z";
   const second = "2026-11-21T01:00:00Z";
   const third = "2026-11-21T02:00:00Z";
