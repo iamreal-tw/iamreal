@@ -10,6 +10,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { keepReviewCounts } from "./admin/review-counts.ts";
 import { isFaceCode, isThreadsUsername } from "./face-list.ts";
+import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import type { AskedByStudio, FaceProof, ReviewCounts, StudioListing, StudioWork } from "./studio-listing.ts";
@@ -19,6 +20,12 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   async hasValidThreadsProof(username: string): Promise<boolean> {
     if (!isThreadsUsername(username)) return false;
     return proofLogOf(this.env).hasCurrentAccount("threads", username);
+  }
+
+  /** Writes the designer’s new attribution. Returns only whether it was saved. */
+  async changeDesignerThreads(designer: string, threads: string): Promise<boolean> {
+    if (!isDesigner(designer) || designer === OFFICIAL || !isThreadsUsername(threads)) return false;
+    return facesOf(this.env).changeDesignerThreads(designer, threads);
   }
 
   /** Lists a work a maintainer approved. Asked again for the same one, it gives the face that is there. */

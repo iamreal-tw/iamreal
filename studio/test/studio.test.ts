@@ -15,9 +15,9 @@ import { STUDIO_ROUTES } from "../src/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /signup", "POST /signup", "POST /threads", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css"];
+const ROUTES = ["GET /", "GET /signup", "POST /signup", "POST /threads", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css"];
 /** The routes that change something. */
-const CHANGING = ["POST /signup", "POST /threads", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/withdraw"];
+const CHANGING = ["POST /signup", "POST /threads", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/withdraw"];
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const COOKIE = "__Host-studio-session";
@@ -124,6 +124,7 @@ for (const pending of [true, false]) {
     const cookie = tokenOf(await post("/login/code", { email: ALICE.email, code: await askCode() }));
     const page = await get("/", { cookie });
     assert.match(await page.text(), /補填 Threads 帳號/);
+    assert.equal((await get("/threads/change", { cookie })).headers.get("Location"), "/");
     const unavailable = await post("/threads", { threads: "no_proof" }, { cookie });
     assert.equal(unavailable.status, 400);
     assert.equal((await post("/threads", { threads: " @ALICE " }, { cookie })).status, 303);
@@ -284,7 +285,7 @@ describe("signing up and logging in", () => {
     assert.match(page, /<dd>alice@example\.com<\/dd>/);
     assert.match(page, /<dd>@alice<\/dd>/);
     const [{ designer, ...account }] = (await studio.stored()).accounts as [Record<string, unknown>];
-    assert.deepEqual(account, { email: "alice@example.com", name: "", link: "", threads: "alice", state: "approved", created: time.getTime(), told: 0 });
+    assert.deepEqual(account, { email: "alice@example.com", name: "", link: "", threads: "alice", pending_threads: null, state: "approved", created: time.getTime(), told: 0 });
     // The designer number (#919): made at random with the account, and nothing of the email is in it.
     assert.match(String(designer), /^ds-[a-z0-9]{8}$/);
 
@@ -679,6 +680,7 @@ describe("a request another site sent", () => {
       assert.equal((await send("/login", { email: ALICE.email }, said)).status, 403, name);
       assert.equal((await send("/login/code", { email: ALICE.email, code }, said)).status, 403, name);
       assert.equal((await send("/threads", { threads: "bob" }, said, token)).status, 403, name);
+      assert.equal((await send("/threads/change", { threads: "bob" }, said, token)).status, 403, name);
       assert.equal((await send("/logout", {}, said, token)).status, 403, name);
     }
     assert.deepEqual(await studio.mails(), [], "no mail was sent");

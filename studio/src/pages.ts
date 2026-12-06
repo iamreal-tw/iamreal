@@ -16,6 +16,7 @@ export const PROBLEMS = {
   not_sent: "現在寄不出驗證碼，請稍後再試。",
   limited: "今天寄出的驗證碼已達上限，請明天再試。",
   code: "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。",
+  change_unavailable: "帳號更換尚未完成，請再次送出同一個 Threads 帳號。",
 } as const;
 export type Problem = keyof typeof PROBLEMS;
 
@@ -126,6 +127,7 @@ export const accountPart = (account: Account): Html => html`<dl>
 <dt>Threads 帳號</dt>
 <dd>@${account.threads ?? ""}</dd>
 </dl>
+<p><a href="/threads/change">更換 Threads 帳號</a></p>
 <form method="post" action="/logout">
 <button type="submit" class="quiet">登出</button>
 </form>`;
@@ -140,6 +142,20 @@ ${threadsField(typed)}
 <form method="post" action="/logout">
 <button type="submit" class="quiet">登出</button>
 </form>
+<p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`);
+}
+
+export function changeThreadsPage(setting: StudioSetting, account: Account, typed = "", problem: Problem | null = null): string {
+  const pending = account.pendingThreads;
+  return page(setting, "更換 Threads 帳號", html`<p>目前的 Threads 帳號：@${account.threads ?? ""}</p>
+${problemOf(pending === undefined ? problem : "change_unavailable")}
+<form method="post" action="/threads/change">
+<label for="threads">新的 Threads 帳號</label>
+<input id="threads" name="threads" type="text" required autocomplete="off" value="${pending === undefined ? typed : `@${pending}`}"${pending === undefined ? NOTHING : html` readonly`} aria-describedby="threads-note">
+<p class="note" id="threads-note">請填寫有效島民證明上列出的 Threads 帳號。更換時，新帳號會寫入公開的卡面清單，並成為你所有卡面的署名。清單上已公開的 Threads 帳號無法更改或刪除。任何人都能查到同一個設計師編號在清單上列過的帳號。</p>
+<button type="submit">儲存帳號</button>
+</form>
+<p><a href="/">返回後台</a></p>
 <p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`);
 }
 

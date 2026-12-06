@@ -327,6 +327,15 @@ export class Faces extends DurableObject<Env> {
   /** Write the public attribution once. Recover the line if a previous attempt lost its reply. */
   async #ensureDesigner(designer: string, threads: string): Promise<boolean> {
     if (this.#sql.exec("SELECT 1 FROM designers WHERE designer = ?", designer).toArray().length !== 0) return true;
+    return this.#writeDesigner(designer, threads, false);
+  }
+
+  /** Append a new attribution, keeping the public history and every face’s designer number. */
+  changeDesignerThreads(designer: string, threads: string): Promise<boolean> {
+    return this.#one(() => this.#writeDesigner(designer, threads, true));
+  }
+
+  async #writeDesigner(designer: string, threads: string, replace: boolean): Promise<boolean> {
     let written: string | undefined;
     try {
       const file = await inTime(this.bucket.get(FACES_KEY));
@@ -335,8 +344,10 @@ export class Faces extends DurableObject<Env> {
       console.error(JSON.stringify({ event: "face_file_not_read", error: e instanceof Error ? e.name : "unknown" }));
       return false;
     }
-    if (written === undefined && !(await this.#line({ time: thisSecond(), action: "designer", designer, threads }))) return false;
-    this.#sql.exec("INSERT INTO designers (designer, threads) VALUES (?, ?)", designer, written ?? threads);
+    // A retry can find the line even if the previous call never updated SQLite.
+    const latest = replace ? threads : written ?? threads;
+    if (written !== latest && !(await this.#line({ time: thisSecond(), action: "designer", designer, threads: latest }))) return false;
+    this.#sql.exec("INSERT INTO designers (designer, threads) VALUES (?, ?) ON CONFLICT(designer) DO UPDATE SET threads = excluded.threads", designer, latest);
     return true;
   }
 

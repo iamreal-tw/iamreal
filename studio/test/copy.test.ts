@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { mailOf } from "../src/mails.ts";
-import { PROBLEMS, codePage, loginPage, completeThreadsPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
+import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
@@ -57,6 +57,10 @@ test("the page of an account that waits is the copy file's", () => {
 });
 
 const ALICE = { email: "alice@example.com", threads: "alice" } as const;
+test("the Threads change form explains what will be public before saving, using the specified wording", () => {
+  assert.equal(textOf(changeThreadsPage(SETTING, ALICE)), bar() + shown(block(COPY, "更換 Threads 帳號")));
+});
+
 /** A work every block of which is at `contrast` on both cards, but the ones `faint` says. */
 const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> = {}): Work => ({
   id: "0123456789abcdef0123456789abcdef",
@@ -188,7 +192,7 @@ test("the page that takes a code after the sign-up form says the same, and carri
 });
 
 test("no page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing else", () => {
-  for (const page of [signupPage(SETTING), loginPage(SETTING), codePage(SETTING, "alice@example.com", { threads: "alice" }, "code"), completeThreadsPage(SETTING), tooManyRequestsPage(SETTING)]) {
+  for (const page of [signupPage(SETTING), loginPage(SETTING), codePage(SETTING, "alice@example.com", { threads: "alice" }, "code"), completeThreadsPage(SETTING), changeThreadsPage(SETTING, ALICE), tooManyRequestsPage(SETTING)]) {
     assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
     assert.deepEqual([...page.matchAll(/(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), page.includes("/privacy#designers") ? ["https://iamreal.tw/privacy#designers"] : []);

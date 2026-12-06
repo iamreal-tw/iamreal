@@ -63,6 +63,9 @@ const backEnd: AskedByStudio = {
   async hasValidThreadsProof(username) {
     return username !== "no_proof";
   },
+  async changeDesignerThreads() {
+    throw new Error("Use both Workers to change the designer’s Threads account");
+  },
   async reportReviewCounts(counts) {
     reviewCounts.push(counts);
     if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");

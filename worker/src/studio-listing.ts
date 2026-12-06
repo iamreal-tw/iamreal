@@ -59,6 +59,7 @@ export type FaceProof = {
 /** What the entrypoint of the back end has (for-studio.ts, `ForStudio`), and nothing more. */
 export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
+  changeDesignerThreads(designer: string, threads: string): Promise<boolean>;
   list(work: StudioWork): Promise<StudioListing>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
   /** The current public list, or null while it cannot be read. */
