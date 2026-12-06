@@ -5,12 +5,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { shortId } from "../../protocol/src/scoped-id.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { FACES_KEY, facePageCopyKey, facesOfLines } from "../../worker/src/face-list.ts";
 import type { StudioListing } from "../../worker/src/studio-listing.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
-import { START } from "../../worker/test/records.ts";
+import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { refusedSays } from "../src/review/work-pages.ts";
 import { SUBJECTS } from "../src/work.ts";
 import { ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
@@ -174,6 +175,59 @@ describe("with the back end", () => {
       }
     }
     assert.deepEqual(await everything(), was);
+  });
+
+  test("only the designer sees the current public proofs that chose a listed face", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    assert.equal((await approve(id, { code: "alice-usage" })).status, 303);
+    await studio.mails();
+    const other = await designer("bob@example.com");
+    const otherId = await submit(other);
+    assert.equal((await approve(otherId, { code: "other-usage" })).status, 303);
+
+    await backEnd.setVerifier("stand-in");
+    const root = await publishG3(backEnd);
+    await day(backEnd, 0);
+    const card = newCard();
+    const { face_permit } = await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice"), "threads first");
+    const choose = async (face: string): Promise<void> => {
+      const res = await backEnd.fetch("/api/v1/card-face", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: card, face_permit, face }) });
+      assert.equal(res.status, 200, await res.text());
+    };
+    const path = `/works/${id}`;
+    const link = `<a href="https://test.iamreal.tw/p/${shortId(card)}">@alice</a>`;
+    const sees = async (count: number): Promise<void> => {
+      const html = await page(path, alice);
+      assert.ok(html.includes(`${count} 張島民證明正在用這張卡面`), html.match(/<section class="proof-uses">[\s\S]*?<\/section>/)?.[0]);
+      assert.equal(html.includes(link), count === 1);
+    };
+
+    assert.equal(await backEnd.faces.setDefault("alice-usage"), "done");
+    await sees(0);
+    assert.equal(await backEnd.faces.setDefault(null), "done");
+    await choose("alice-usage");
+    await sees(1);
+    assert.ok((await (await backEnd.fetch(`/p/${shortId(card)}`)).text()).includes("@alice"));
+    assert.equal((await studio.fetch(path, { headers: other })).status, 404);
+    assert.equal((await studio.fetch(path)).headers.get("Location"), "/login");
+    assert.ok(!(await page(`/works/${otherId}`, other)).includes(link));
+    for (const host of ["test.iamreal.tw", "test-app.iamreal.tw", ADMIN.host]) {
+      const res = await backEnd.fetch(`https://${host}/api/v1/proofsUsingFace?face=alice-usage`, { redirect: "manual" });
+      assert.ok(res.status >= 400, `${host}: ${res.status}`);
+      assert.ok(!(await res.text()).includes(shortId(card)));
+    }
+    assert.equal(await backEnd.faces.unlist("alice-usage"), "done");
+    await sees(0);
+    assert.equal(await backEnd.faces.relist("alice-usage"), "done");
+    await sees(1);
+    await choose("other-usage");
+    await sees(0);
+    assert.ok((await page(`/works/${otherId}`, other)).includes(link));
+    await choose("alice-usage");
+    await day(backEnd, 1);
+    await mustSubmit(backEnd, await sub(backEnd, card, root), "threads withdraw");
+    await sees(0);
   });
 });
 

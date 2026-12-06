@@ -58,6 +58,10 @@ type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws
 let backEndDoes: BackEndDoes = null;
 const asked: unknown[] = [];
 const backEnd: AskedByStudio = {
+  async proofsUsingFace(code) {
+    if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
+    return code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
+  },
   async list(work) {
     const sha256 = await hexOf(work.picture);
     asked.push({ ...work, picture: sha256 });

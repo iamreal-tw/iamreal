@@ -29,8 +29,8 @@ const listFile = async (): Promise<string> => new TextDecoder().decode((await wo
 const state = async (): Promise<unknown> => [(await worker.files("faces/")).map((f) => f.key).sort(), await listFile(), await worker.faces.now()];
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-test("the entrypoint has one method of its own, `list`, and no `fetch`: no domain leads to it, and nothing of it unlists or changes a face", async () => {
-  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "list"]);
+test("the entrypoint lists a face and reads its public usage, with no fetch", async () => {
+  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "list", "proofsUsingFace"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "Faces", "ForStudio", "ProofLog", "Starts"]);

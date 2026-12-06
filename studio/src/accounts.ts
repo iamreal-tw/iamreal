@@ -154,6 +154,7 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   state: string;
   submitted: number | null;
   reason: string | null;
+  code: string | null;
   listed: number | null;
   picture: string | null;
   series: string | null;
@@ -171,10 +172,10 @@ const workOfRow = (r: WorkRow): Work => ({
   series: r.series === null || r.series_name === null ? null : { id: r.series, name: r.series_name },
   submitted: r.submitted,
   reason: r.reason,
-  listed: r.listed === null || r.picture === null ? null : { at: r.listed, picture: r.picture },
+  listed: r.listed === null || r.picture === null || r.code === null ? null : { at: r.listed, picture: r.picture, code: r.code },
 });
-/** What `workOfRow` reads, of WORK_TABLES. A work's `code` is the maintainer's and is never read for its designer. */
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.listed AS listed, w.picture AS picture, w.series AS series, s.name AS series_name";
+/** What `workOfRow` reads, of WORK_TABLES. The code of a listed work stays server-side. */
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.code AS code, w.listed AS listed, w.picture AS picture, w.series AS series, s.name AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`), `series` for a series that is not there. */
@@ -551,8 +552,8 @@ export class Accounts extends DurableObject<Env> {
    */
   async toList(id: string): Promise<{ readonly revision: number; readonly work: StudioWork } | null> {
     const row = this.ctx.storage.sql
-      .exec<WorkRow & { designer: string; credit: string; code: string | null; series_code: string | null }>(
-        `SELECT ${WORK_COLUMNS}, w.designer AS designer, w.code AS code, s.code AS series_code, a.name AS credit FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.id = ? AND w.state = 'approved'`,
+      .exec<WorkRow & { designer: string; credit: string; series_code: string | null }>(
+        `SELECT ${WORK_COLUMNS}, w.designer AS designer, s.code AS series_code, a.name AS credit FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.id = ? AND w.state = 'approved'`,
         id,
       )
       .toArray()[0];

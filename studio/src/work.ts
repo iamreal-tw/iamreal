@@ -78,7 +78,7 @@ export interface Work extends WorkFields {
   /** Why it was returned; null in any other state. */
   readonly reason: string | null;
   /** When the back end listed it, in milliseconds, and where its picture is in the public data; null before. */
-  readonly listed: { readonly at: number; readonly picture: string } | null;
+  readonly listed: { readonly at: number; readonly picture: string; readonly code: string } | null;
 }
 
 /** Whether its designer may change a work: not once it is submitted, until it is returned. */

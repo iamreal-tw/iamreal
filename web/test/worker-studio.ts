@@ -355,6 +355,11 @@ try {
   await both("works-listed");
   await page.goto(`${ORIGIN}${work}`);
   check((await page.text("main")).includes("可以分享的連結：") && (await page.eval<number>("document.querySelectorAll('.links a').length")) === 2 && !(await page.text("main")).includes("確定刪除"), "and its page has the two links, and no form", await page.text("main"));
+  check((await page.text(".proof-uses p")) === "1 張島民證明正在用這張卡面", "the designer sees the number of public proofs using the face", await page.text("main"));
+  check(await page.eval<boolean>(`(() => {
+    const a = document.querySelector('.proof-uses a');
+    return a?.textContent === '@alice' && a.href === 'https://test.iamreal.tw/p/7K2Q9FM4XD';
+  })()`), "the designer sees the account linked to its public proof", await page.text("main"));
   await both("work-listed");
   check((await page.eval<number>("document.scripts.length")) === 0, "the pages of works have no script");
 

@@ -71,7 +71,7 @@ const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> =
   ...more,
 });
 /** What a work of the copy file's example is once it is listed: on the 5th in Taiwan, which was the 4th in UTC. */
-const LISTED_WORK = { state: "listed", series: { id: "0123456789abcdef", name: "海棠花玻璃" }, subjects: ["taiwan", "plants"], submitted: 0, listed: { at: Date.UTC(2026, 11, 4, 17), picture: "faces/3f9a6c0e5b7d18249a0c4e6f7b8d1a2c5e3f4a6b7c8d9e0f1a2b3c4d5e6f7a8b.png" } } as const;
+const LISTED_WORK = { state: "listed", series: { id: "0123456789abcdef", name: "海棠花玻璃" }, subjects: ["taiwan", "plants"], submitted: 0, listed: { code: "d-standin0", at: Date.UTC(2026, 11, 4, 17), picture: "faces/3f9a6c0e5b7d18249a0c4e6f7b8d1a2c5e3f4a6b7c8d9e0f1a2b3c4d5e6f7a8b.png" } } as const;
 /** The copy file's lines of the check that did not pass. */
 const FAINT = "右上角的日期後面的圖太亮，白色的字讀不清楚（對比 2.41，要 3 以上）。";
 
@@ -124,7 +124,11 @@ test("what the list and the page of a work say of its state is the copy file's",
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
   assert.equal(textOf(workPage(SETTING, inReview)), top + said(4) + check + said(7) + end);
   assert.equal(textOf(workPage(SETTING, approved)), top + said(5) + check + said(7) + back, "nothing deletes it");
-  assert.equal(textOf(workPage(SETTING, work(LISTED_WORK))), top + said(8) + check + said(7) + back);
+  const listed = work(LISTED_WORK);
+  const uses = block(COPY, "誰選用了這張卡面");
+  assert.equal(textOf(workPage(SETTING, listed, null, listed, [{ shortId: "7K2Q9FM4XD", username: "alice" }])), top + said(8) + shown(uses) + check + said(7) + back);
+  assert.equal(textOf(workPage(SETTING, listed, null, listed, [])), top + said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")]) + check + said(7) + back);
+  assert.equal(textOf(workPage(SETTING, listed, null, listed, null)), top + said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)]) + check + said(7) + back);
   assert.equal(textOf(workPage(SETTING, returned)), top + said(6) + check + forms + end);
   assert.ok(textOf(workPage(SETTING, work({ ...submitted, series: null, state: "approved" }))).includes("系列不屬於任何系列"));
   // What a draft lacks before it is submitted.

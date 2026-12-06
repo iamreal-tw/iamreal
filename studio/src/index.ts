@@ -30,6 +30,7 @@
 // (notice.ts).
 import { now } from "#target";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
+import type { AskedByStudio, FaceProof } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import type { Account, Signup } from "./account.ts";
@@ -111,6 +112,15 @@ const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promi
     const work = await accountsOf(asked.env).work(designer.token, asked.work, now().getTime());
     return work === null ? text(404, "not found\n") : answers(asked, designer, work);
   });
+
+/** Reads usage after the work's ownership has been checked. A failed read leaves the work page available. */
+async function listedProofs(env: Env, code: string): Promise<readonly FaceProof[] | null> {
+  try {
+    return await (env.BACK_END as unknown as AskedByStudio).proofsUsingFace(code);
+  } catch {
+    return null;
+  }
+}
 
 /** A route that changes a work or submits it: for one its designer may change. The page of any other says why not. */
 const ofOpenWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
@@ -222,7 +232,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       return typeof added === "string" ? refused(added) : seeOther(workAddress(added.id));
     });
   }),
-  "GET /works/:work": ofWork(async ({ setting }, _designer, work) => page(200, workPage(setting, work))),
+  "GET /works/:work": ofWork(async ({ env, setting }, _designer, work) => {
+    const proofs = work.listed === null ? undefined : await listedProofs(env, work.listed.code);
+    return page(200, workPage(setting, work, null, work, proofs));
+  }),
   "POST /works/:work": ofOpenWork(async (asked, { token }, work) => {
     const { request, env, setting } = asked;
     const accounts = accountsOf(env);

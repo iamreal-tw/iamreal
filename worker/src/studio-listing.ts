@@ -1,6 +1,5 @@
 // What the designers' studio asks the back end (for-studio.ts) and what it
-// is answered (#771; ADR-0043, 「兩邊之間的兩條線」): the one thing there is,
-// listing a face. No code of the runtime and no binding is here: the studio
+// is answered (#771, #772; ADR-0043). No code of the runtime or binding is here: the studio
 // (studio/) reads its types from this file.
 import type { BlockContrast } from "./face-check.ts";
 import type { Ink, ListRefusal } from "./face-list.ts";
@@ -44,7 +43,15 @@ export type StudioListing =
   | { readonly came: "refused"; readonly why: StudioRefusal; readonly contrasts?: readonly BlockContrast[] }
   | { readonly came: "not_written" };
 
+/** The two public fields of a proof shown to the designer of its chosen face. */
+export type FaceProof = {
+  readonly username: string;
+  readonly shortId: string;
+};
+
 /** What the entrypoint of the back end has (for-studio.ts, `ForStudio`), and nothing more. */
 export interface AskedByStudio {
   list(work: StudioWork): Promise<StudioListing>;
+  /** The current public list, or null while it cannot be read. */
+  proofsUsingFace(code: string): Promise<readonly FaceProof[] | null>;
 }
