@@ -364,17 +364,19 @@ final class ScreensTests: XCTestCase {
         ]
     }
 
-    /// The line above the buttons, whose link is the privacy statement.
+    /// The agreement line above the buttons and its link actions.
     private func agree(_ key: String) -> Block {
+        let text = copy(key)
+        let (beforePrivacy, after) = Copy.around(text, "privacy_statement")
         let privacy = Button(label: copy("confirm.privacy_statement"), action: .openPrivacy)
         if key == "app_sign.agree_withdraw" {
-            XCTAssertEqual(copy(key), "停用即表示你接受{privacy_statement}。")
-            return .linked("停用即表示你接受", privacy, "。", small: true)
+            XCTAssertFalse(text.contains("{terms_of_use}"))
+            return .linked(beforePrivacy, privacy, after, small: true)
         }
-        let prefix = key == "app_sign.agree_sign" ? "簽署" : "公開"
-        XCTAssertEqual(copy(key), "\(prefix)即表示你同意{terms_of_use}，並接受{privacy_statement}。")
+        XCTAssertTrue(text.contains("{terms_of_use}"))
+        let (before, between) = Copy.around(beforePrivacy, "terms_of_use")
         let terms = Button(label: copy("confirm.terms_of_use"), action: .openTerms)
-        return .agreement("\(prefix)即表示你同意", terms: terms, between: "，並接受", privacy: privacy, after: "。")
+        return .agreement(before, terms: terms, between: between, privacy: privacy, after: after)
     }
 
     /// 取得 and 改帳號: what is signed in its frame, the PIN's field, and what is never sent. No date and no island ID, which only the

@@ -203,7 +203,7 @@ extension CardProofTests {
             "島民編號", "\(shortID) 開頭",
             say("app_sign.private"),
             say("app_sign.kept_forever", ["cannot_delete": say("app_sign.cannot_delete")]),
-            "公開即表示你同意使用條款，並接受隱私權說明。",
+            say("app_sign.agree_publish", ["terms_of_use": say("confirm.terms_of_use"), "privacy_statement": say("confirm.privacy_statement")]),
             "上一步",
             "公開島民證明",
             "取消",
@@ -212,7 +212,7 @@ extension CardProofTests {
         XCTAssertTrue(model.holdsSignatures, "the signatures wait for the confirmation")
         await Snapshot.save(model, as: "4-confirm")
         // Both links open this build's site; the card proof stays where it is.
-        try await press("使用條款", in: model)
+        try await press(say("confirm.terms_of_use"), in: model)
         XCTAssertEqual(opened.last?.path, "/terms")
         try await press("隱私權說明", in: model)
         XCTAssertEqual(opened.last?.path, "/privacy")
