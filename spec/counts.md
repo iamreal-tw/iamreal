@@ -13,13 +13,16 @@ What a count is used for, how long it is kept and who sees it are in
 ADR-0032 and ADR-0039. The request is in
 [`docs/api/card-proof.md`](../docs/api/card-proof.md), `POST /api/v1/counts`.
 
-The codes below are a first version, set when the counts were built.
-Changing a code, an action's reporting time, or an entry in the totals
-requires no change to [ADR-0039](../docs/adr/0039-counts-carry-ids-that-live-under-a-month.md)
-while its limits still hold. Change ADR-0039 and the privacy statement
-first if the kinds of IDs, their lifetimes, the retention periods, or
-another of its limits would change. ADR-0032 still governs the kinds of
-things counted.
+Changing a code, adding a page, step or action within an existing kind,
+changing when an action is reported, or changing a bucket within an
+existing dimension needs no ADR change while both decisions still hold.
+Change [ADR-0032](../docs/adr/0032-analytics-counts-events-not-people.md)
+first if the kinds of things counted or another of its limits would change.
+Change [ADR-0039](../docs/adr/0039-counts-carry-ids-that-live-under-a-month.md)
+first if the kinds of IDs, their uses, their lifetimes, or another of its
+limits would change. Update the privacy statement together with the
+applicable ADR when the kinds of data collected or retention periods
+change, and as required by ADR-0039.
 
 ## A count
 
@@ -124,7 +127,19 @@ connection log. The proof log never includes it (ADR-0022, ADR-0039).
 
 ## Totals kept indefinitely
 
-Keep the daily totals defined by ADR-0032 and these monthly totals:
+### Daily totals
+
+Keep the date and totals by page, step, action, source domain, error code
+and browser family. The decision includes in-app browser categories once
+they are defined in [Sources](#sources). Keep the
+number of proof pages opened 0 times, 1 to 9 times, 10 to 99 times, and
+100 times or more that day. Daily totals contain neither an IP address
+nor a short ID. To get a single proof page's count for a day, count its
+openings in the details available for the last 31 days.
+
+### Monthly totals
+
+Keep these monthly totals:
 
 - **One row per proof page per month** with separate totals for openings,
   app download button presses and card proof starts. All three come from visitor
@@ -166,6 +181,13 @@ dropped.
 
 A count that is taken is kept with its members in the order of the table
 above, whatever order they came in.
+
+### Keeping the details
+
+The [counts endpoint](../docs/api/card-proof/counts.md#post-apiv1counts)
+defines the private minute files, their cap and overflow count, and their
+deletion after 31 days. Counts have a separate rate limit, with its initial
+value in the server configuration (ADR-0032).
 
 ## The table
 
@@ -404,8 +426,10 @@ that went back) none either.
 
 ### Sources
 
-Where a visitor came from. Until a measurement shows what the built-in
-browsers of apps send (ADR-0032), sources are only told apart as below. A
+Where a visitor came from. Before defining the in-app browser categories,
+check on the test site what `Referer` and `User-Agent` Threads sends when
+opening a link in its in-app browser. Until that measurement has been
+made, sources are only told apart as below. A
 `page` without `source` is `none`; one with it is `domain`, and `source`
 is that domain.
 
