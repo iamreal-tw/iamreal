@@ -702,6 +702,32 @@ final class FacesTests: XCTestCase {
         XCTAssertTrue(pages.asked.isEmpty)
     }
 
+    func testTheLimitIsCheckedOnlyWhenTheHolderTriesToUseTheLinkedFace() async throws {
+        let faces = Faces()
+        let pages = Pages(proofsToday: 3)
+        let model = model(faces, pages)
+        let link = try XCTUnwrap(URL(string: "https://test-app.iamreal.tw/faces/glass-night"))
+        await FaceLink.deliver(link, to: model.openFaceLink)
+        XCTAssertTrue(pages.asked.isEmpty)
+        model.perform(.useFace)
+        try await until("the existing daily limit appears") { model.screen.faces?.aboveStops == true }
+        XCTAssertEqual(pages.asked, ["card-page 7K2Q9FM4XD"])
+        XCTAssertEqual(model.screen.step, .faces)
+        XCTAssertEqual(model.screen.buttons.last?.enabled, false)
+    }
+
+    func testAFaceLinkCannotInterruptAProofThatIsStarting() async throws {
+        let faces = Faces()
+        let pages = Pages(proofsToday: 1)
+        let model = model(faces, pages)
+        let link = try XCTUnwrap(URL(string: "https://test-app.iamreal.tw/faces/glass-night"))
+        model.perform(.start(.update))
+        XCTAssertNotNil(model.work)
+        await FaceLink.deliver(link, to: model.openFaceLink)
+        XCTAssertTrue(faces.asked.isEmpty)
+        XCTAssertNil(model.screen.faces)
+    }
+
     /// The card of the home screen is put down as it comes up.
     private func lands(_ model: CardProofModel) -> Bool {
         if case .kept(let kept) = model.screen.home { return kept.lands } else { return false }

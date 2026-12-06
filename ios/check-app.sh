@@ -20,8 +20,8 @@
 #   test site's app domain, test-app.iamreal.tw, for the production app and
 #   the test app and none for the development build: the file the
 #   configuration signs with, and what the app carries when it carries any;
-# - the app reads nothing of the address it was opened with and registers
-#   no URL scheme of its own (#92);
+# - only FaceLink.swift can receive an opening URL (#1050), and the app
+#   registers no URL scheme of its own (#92);
 # - iPhone only;
 # - the two circuits, the two verification keys, the two files of sentences
 #   and the typeface in the app are the files of this repository, and the

@@ -208,6 +208,8 @@ final class CardProofModel: ObservableObject {
     private var faceCategory: String?
     /// The card's records today and the limit of a day, asked for as the page of faces opened without a permit.
     private var faceToday: (proofs: Int, limit: Int)?
+    /// Link entry waits for a choice in the app before a daily-limit check.
+    private var faceTodayDeferred = false
     private enum FromReminder {
         case asked
         /// "一週後再提醒我" was pressed.
@@ -1815,10 +1817,11 @@ final class CardProofModel: ObservableObject {
 
     /// Resolve only against the public list. An incoming link never interrupts card work.
     func openFaceLink(_ code: String) async {
-        guard screen.home != nil || facesShown, !goingOn else { return }
+        guard screen.home != nil || facesShown, !goingOn, starting == nil, work == nil else { return }
         let step = screen.step
         await pictures.loadList()
-        guard screen.step == step, !goingOn, pictures.freshList?.face(code) != nil else { return }
+        guard screen.step == step, !goingOn, starting == nil, work == nil,
+              pictures.freshList?.face(code) != nil else { return }
         if facesShown {
             preselectLinkedFace(code)
         } else if screen.home != nil {
@@ -1942,6 +1945,7 @@ final class CardProofModel: ObservableObject {
         facesPage = true
         faceCategory = nil
         faceToday = nil
+        faceTodayDeferred = linkedFace != nil
         if let linkedFace {
             preselectLinkedFace(linkedFace)
             return
@@ -1960,6 +1964,7 @@ final class CardProofModel: ObservableObject {
     /// today, and the card proof's own screens stop at the limit.
     private func askToday() {
         guard let kept = deps.kept else { return }
+        faceTodayDeferred = false
         Task {
             let today = await kept.askToday()
             guard facesPage else { return }
@@ -2001,6 +2006,15 @@ final class CardProofModel: ObservableObject {
         guard facesPage, !goingOn else { return }
         if let today = faceToday, today.proofs >= today.limit { return }
         guard let face = previewed, deps.canReadCards(), !version.stops else { return }
+        if faceTodayDeferred {
+            // The link itself sends no short ID. This is an explicit choice in the picker.
+            faceTodayDeferred = false
+            settle({
+                self.faceToday = await self.deps.kept?.askToday()
+                return true
+            }, then: { self.useFace() })
+            return
+        }
         guard let choosing, !choosing.settled else { return begin(.face(face)) }
         // The server has not said which face the card has since the last one failed: asked before 你的島民證明 is left, as 下一步 does.
         settle(choosing.settle) { self.begin(.face(face)) }
@@ -2011,16 +2025,18 @@ final class CardProofModel: ObservableObject {
     private func afterRecorded() async {
         guard let done = finished?.done else { return }
         if !Screens.hadAccount(done) {
-            after = .yours
-            faceCategory = nil
             let linkedFace = faceLinkForFirstPicker
             faceLinkForFirstPicker = nil
+            if linkedFace != nil {
+                await pictures.loadList()
+                guard finished?.done.shortID == done.shortID else { return }
+            }
+            after = .yours
+            faceCategory = nil
+            if let linkedFace { preselectLinkedFace(linkedFace) }
             showFaces()
             Task {
                 await pictures.loadList()
-                if let linkedFace, finished?.done.shortID == done.shortID, after == .yours, !goingOn, previewed == nil {
-                    preselectLinkedFace(linkedFace)
-                }
                 showFaces()
             }
             return redraw()
