@@ -54,6 +54,7 @@
 // per-IP limit cannot be asked (rate-limit.ts); when the back end
 // itself fails, one line says which kind of page and where, never the short
 // ID, the account or anything else of the address.
+import { now } from "#target";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { CARD_IMAGE_CACHE, EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";
@@ -86,6 +87,7 @@ import { OTHER_SCHEMA } from "./proof-log.ts";
 import { busyPage, tooManyRequestsPage } from "./pages/too-many-requests.ts";
 import { RETRY_AFTER_SECONDS, isOverloaded, withinLimit } from "./rate-limit.ts";
 import { proofLogSettingsOf } from "./settings.ts";
+import { finishVisitorPage, readVisitorCache, visitorCache, visitorCacheRequest } from "./visitor-cache.ts";
 
 /** What the pages are given besides the environment: the piece that is behind an interface, so that it can be replaced by itself. */
 export interface VisitorParts {
@@ -210,12 +212,12 @@ function page(site: Site, status: number, document: Document, counted?: Document
  * the examples have the face this site draws itself, and one line of the
  * live log says so.
  */
-async function facesOfExamples(parts: VisitorParts, kind: Kind): Promise<ExampleFaces> {
+async function facesOfExamples(parts: VisitorParts, kind: Kind): Promise<ExampleFaces | null> {
   try {
     return exampleFaces(await parts.faces.now());
   } catch (e) {
     console.error(JSON.stringify({ event: "example_faces_not_read", page: kind, error: e instanceof Error ? e.name : "unknown" }));
-    return exampleFaces(null);
+    return null;
   }
 }
 
@@ -223,11 +225,14 @@ async function facesOfExamples(parts: VisitorParts, kind: Kind): Promise<Example
 async function home(site: Site, parts: VisitorParts): Promise<Answer> {
   const [numbers, faces] = await Promise.all([ask(() => parts.pageData.counts(PLATFORM)), facesOfExamples(parts, "home")]);
   try {
-    return page(site, 200, homePage(site, numbers, faces), { page: "home" });
+    const answer = page(site, 200, homePage(site, numbers, faces ?? exampleFaces(null)), { page: "home" });
+    return faces === null ? withoutCache(answer) : answer;
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
 }
+
+const withoutCache = (answer: Answer): Answer => ({ ...answer, headers: { ...answer.headers, "Cache-Control": "no-store" } });
 
 /** A redirect, kept by a cache as long as a page (ADR-0026). */
 const redirect = (status: 301 | 302 | 303, location: string): Answer => ({ status, headers: { Location: location, "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: null });
@@ -253,7 +258,7 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
   const typed = typedAfter(pathname, "/p/");
   const short = readShortIdInUrl(typed);
   if (short !== null && short !== typed) return redirect(301, `/p/${short}`);
-  if (short === null) return page(site, 404, proofMissing(site, typed));
+  if (short === null) return withoutCache(page(site, 404, proofMissing(site, typed)));
   const found = await ask(() => parts.pageData.cards(short));
   if (found.cards.length === 0) return page(site, 404, proofMissing(site, typed));
   const faces = await drawnFaces(parts, found.cards);
@@ -270,7 +275,7 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
  * `GET /p/<short ID>/card.png?v=<version>`: the link preview's image of the
  * card of a short ID that has one (pages/proof.ts, `cardImageOf`), a PNG
  * drawn when it is asked for (#694). The short ID must be in its one
- * spelling. The proof log is asked every time, as for the page: a short ID
+ * spelling. The proof log is asked every time: a short ID
  * that does not read, or that resolves to no such card now (withdrawn from
  * every account, two cards, none), is the 404 page, whatever any cache
  * holds. With another version than the card's now, or none, a redirect
@@ -310,8 +315,8 @@ async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAg
   const showStores = /\b(?:Android\b|iPhone\b(?! OS\b))/.test(userAgent);
   const answer = page(site, 200, facePage(face, now.faces, showStores), { page: "face" });
   if (face.unlistedAt !== null) return answer;
-  // A shared cache must not serve one device another device's links.
-  return { ...answer, headers: { ...answer.headers, "Cache-Control": "private, max-age=60", Vary: "User-Agent" } };
+  // The links vary by device, so this response is not cacheable.
+  return withoutCache({ ...answer, headers: { ...answer.headers, Vary: "User-Agent" } });
 }
 
 /**
@@ -452,6 +457,19 @@ async function hang(site: Site, parts: VisitorParts, pathname: string): Promise<
   return page(site, 200, hangPage(site, short, account), { page: "hang" });
 }
 
+/** Only URLs for pages backed by the proof log, in their canonical spelling.
+ * The log's lookup and pagination use the query; the other routes ignore it.
+ * Malformed URLs need no read and may echo a visitor's input. */
+function canSharePage(kind: Kind, { pathname, search }: URL): boolean {
+  if (kind === "home") return true;
+  if (kind === "proof_log") return search === "";
+  if (kind === "account") return pathname.startsWith("/threads/@") &&
+    pathname === lowerAscii(pathname) && isThreadsUsername(pathname.slice("/threads/@".length));
+  if (kind !== "card" && kind !== "hang") return false;
+  const short = pathname.slice(kind === "card" ? "/p/".length : "/hang/".length);
+  return short === readShortIdInUrl(short);
+}
+
 /**
  * Answers a request for anything that is not the API's: a page, or, for a
  * path that is none, the page that says so, with 404. That one has what
@@ -459,11 +477,15 @@ async function hang(site: Site, parts: VisitorParts, pathname: string): Promise<
  * kept by a cache as long as the others.
  */
 export async function visitor(request: Request, env: Env, parts: VisitorParts): Promise<Response> {
-  const { pathname, searchParams } = new URL(request.url);
+  const url = new URL(request.url);
+  const { pathname } = url;
   const kind = kindOf(pathname);
   let answer: Answer;
   let site: Site | null = null;
   let faqSite: FaqSite | null = null;
+  let cache: Cache | undefined;
+  let key: Request | null = null;
+  let startedAt: number | undefined;
   try {
     try {
       const settings = proofLogSettingsOf(env);
@@ -478,29 +500,20 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     else if (!(await withinLimit(env, "pages", request))) {
       const told = page(site, 429, tooManyRequestsPage());
       answer = { ...told, headers: { ...told.headers, "Cache-Control": "no-store", "Retry-After": String(RETRY_AFTER_SECONDS) } };
-    } else if (kind === "home") answer = await home(site, parts);
-    else if (kind === "card") answer = await card(site, parts, pathname);
-    else if (kind === "card_image") answer = await cardImage(site, parts, new URL(request.url));
-    else if (kind === "face") answer = await oneFace(site, parts, pathname, request.headers.get("User-Agent") ?? "");
-    else if (kind === "face_picture") answer = await facePicture(site, parts, pathname);
-    else if (kind === "face_thumbnail") answer = await drawnFromCopy(site, parts, new URL(request.url), FACE_THUMBNAIL, thumbnailOf);
-    else if (kind === "face_small") answer = await drawnFromCopy(site, parts, new URL(request.url), FACE_SMALL, smallOf);
-    else if (kind === "proof_log") answer = await proofLog(site, parts, searchParams);
-    else if (kind === "account") answer = await threadsAccount(site, parts, pathname);
-    else if (kind === "hang") answer = await hang(site, parts, pathname);
-    else if (kind === "faq") answer = page(site, 200, faqPage(faqSite), { page: kind });
-    else if (kind === "verify") answer = page(site, 200, verifyPage(), { page: kind });
-    else if (kind === "check") answer = page(site, 200, checkPage(site), { page: kind });
-    else if (kind === "prepare") answer = page(site, 200, preparePage(), { page: kind });
-    else if (kind === "privacy") answer = page(site, 200, privacyPage(), { page: kind });
-    else if (kind === "developers") answer = page(site, 200, developersPage(), { page: kind });
-    else if (kind === "why") answer = page(site, 200, whyPage(await facesOfExamples(parts, kind)), { page: kind });
-    else if (kind === "how") answer = page(site, 200, howPage(), { page: kind });
-    // Plain text, the same on every site; kept by a cache as long as a page.
-    else if (kind === "llms_txt") answer = { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: LLMS_TXT };
-    // Not counted: how often the feedback page is opened is not among the things counted (#608, "Out of Scope").
-    else if (kind === "feedback") answer = page(site, 200, feedbackPage());
-    else answer = page(site, 404, notFoundPage());
+    } else {
+      if (canSharePage(kind, url)) {
+        cache = visitorCache();
+        key = cache === undefined ? null : visitorCacheRequest(request, url, env.PROOF_LOG_OBJECT_NAME, site.testProofLogClearedOn);
+        if (cache !== undefined && key !== null) {
+          const hit = await readVisitorCache(cache, key);
+          if (hit !== undefined) return hit;
+        }
+      }
+      if (kind === "home" || kind === "card" || kind === "account" || kind === "proof_log" || kind === "hang") {
+        startedAt = now().getTime();
+      }
+      answer = await visitorPage(url, kind, site, faqSite, parts, request);
+    }
   } catch (e) {
     const cause = e instanceof Internal ? e.cause : e;
     if (site !== null && isOverloaded(cause)) {
@@ -520,5 +533,38 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     // With settings that cannot be read, nothing says this is not a test log's site.
     ...(site === null || site.testProofLogClearedOn !== null ? TEST_SITE_HEADERS : {}),
   });
-  return new Response(request.method === "HEAD" ? null : answer.body, { status: answer.status, headers });
+  const response = new Response(request.method === "HEAD" ? null : answer.body, { status: answer.status, headers });
+  if (startedAt !== undefined) await finishVisitorPage(response, startedAt, cache, key ?? undefined);
+  return response;
+}
+
+
+async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, parts: VisitorParts, request: Request): Promise<Answer> {
+  const { pathname } = url;
+  if (kind === "home") return home(site, parts);
+  if (kind === "card") return card(site, parts, pathname);
+  if (kind === "card_image") return cardImage(site, parts, url);
+  if (kind === "face") return oneFace(site, parts, pathname, request.headers.get("User-Agent") ?? "");
+  if (kind === "face_picture") return facePicture(site, parts, pathname);
+  if (kind === "face_thumbnail") return drawnFromCopy(site, parts, url, FACE_THUMBNAIL, thumbnailOf);
+  if (kind === "face_small") return drawnFromCopy(site, parts, url, FACE_SMALL, smallOf);
+  if (kind === "proof_log") {
+    const answer = await proofLog(site, parts, url.searchParams);
+    return url.search === "" ? answer : withoutCache(answer);
+  }
+  if (kind === "account") return threadsAccount(site, parts, pathname);
+  if (kind === "hang") return hang(site, parts, pathname);
+  if (kind === "faq") return page(site, 200, faqPage(faqSite), { page: kind });
+  if (kind === "verify") return page(site, 200, verifyPage(), { page: kind });
+  if (kind === "check") return page(site, 200, checkPage(site), { page: kind });
+  if (kind === "prepare") return page(site, 200, preparePage(), { page: kind });
+  if (kind === "privacy") return page(site, 200, privacyPage(), { page: kind });
+  if (kind === "developers") return page(site, 200, developersPage(), { page: kind });
+  if (kind === "why") return page(site, 200, whyPage(await facesOfExamples(parts, kind) ?? exampleFaces(null)), { page: kind });
+  if (kind === "how") return page(site, 200, howPage(), { page: kind });
+  // Plain text, the same on every site; kept by a cache as long as a page.
+  if (kind === "llms_txt") return { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: LLMS_TXT };
+  // Not counted: how often the feedback page is opened is not among the things counted (#608, "Out of Scope").
+  if (kind === "feedback") return page(site, 200, feedbackPage());
+  return page(site, 404, notFoundPage());
 }

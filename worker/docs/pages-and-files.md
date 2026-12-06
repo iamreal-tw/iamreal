@@ -10,7 +10,7 @@
 
 **圖的網址帶圖的雜湊**（[#631](https://github.com/iamreal-tw/iamreal/issues/631)）。Threads 這類平台照圖的網址快取預覽圖，網址沒變就不重抓；換了圖，網址跟著變，平台就會去抓新的。雜湊不是每次請求時算的：`scripts/site-files.ts` 拷貝圖的時候一起寫出 `src/pages/og-image-path.ts`（`OG_IMAGE_PATH`），頁面照它寫。查詢字串不影響 Static Assets：`/og-image.png?v=…` 送的是同一個檔，也不跑 Worker（`run_worker_first` 的 `!/og-image.png` 只比路徑）。換了 `design/screens/og-image.png` 卻沒重跑那支腳本的話，`test/pages.test.ts` 不過（它自己從圖算雜湊，不讀 Worker 的程式），部署前的檢查也不過（`checkOgImagePath`）。
 
-**單張卡面頁的快取**：上架中的頁面用私有快取和 `Vary: User-Agent`，避免共享快取把另一種裝置的使用入口送給訪客。連結預覽沿用帶圖片雜湊的卡面網址，分享服務可以直接使用快取裡的圖。
+**單張卡面頁的快取**：上架中的頁面會依 User-Agent 送出使用入口，帶 `Vary: User-Agent` 和 `Cache-Control: no-store`。連結預覽沿用帶圖片雜湊的卡面網址，分享服務可以直接使用快取裡的圖。
 
 **圖示**（`/favicon.ico`，[#356](https://github.com/iamreal-tw/iamreal/issues/356)）：每一頁的 `<head>` 都有 `<link rel="icon" href="/favicon.ico">`，瀏覽器和 Threads 這類連結預覽不看那一行、直接要 `/favicon.ico` 的，拿到的也是同一個檔（Threads 怎麼取圖示還不知道，兩種都放）。圖案由 `scripts/favicon.ts` 用這台電腦的 Chrome 畫（改了記號時手動跑；部署和建置都不跑）。
 
@@ -37,13 +37,31 @@
 
 這張表是 #715 之前量的；之後畫一張多了卡的兩層影子和記號，還沒有重量（同一台電腦忙的時候量到畫一張和寫成 PNG 差不多久）。本機的 workerd 不限 CPU，這些數字只說明量級。一張卡的一個版本，在一個資料中心的快取還留著時不重畫（同時進來的第一批請求各畫一次，快取也可能提早清掉）；Cloudflare 上的 CPU 時間合併後在儀表板的 Metrics 看。不夠時改成寫進紀錄時先畫好存起來（#694）。
 
+### 訪客頁面的快取
+
+[#472](https://github.com/iamreal-tw/iamreal/issues/472) 用本機 workerd 開同一張島民證明，每批 12 個並行 GET。測試分別從 HTTP 入口和證明紀錄的 `pageCards` 數次數。
+
+| 方案 | 第一批 Worker／證明紀錄 | 第二批 Worker／證明紀錄 |
+|---|---:|---:|
+| 修改前 | 12／12 | 12／12 |
+| Cache API | 12／1 | 12／0 |
+
+本機第一批的 1 次受請求排程影響。正式環境同時遇到冷快取時，可能每個請求都讀物件。各資料中心各有一份快取，也可能在期限前被清掉。用 `cd worker` 後的 `node --experimental-strip-types --test --test-concurrency=1 test/visitor-cache.test.ts` 可重做量測，以及檢查快取過期和限流。
+
+- **維持現狀**：每個訪客都讀一次物件，照 IP 的限流擋不住從不同 IP 同時打開同一頁。保留現狀能維持原本的讀取時效，但沒有減少這批讀取。
+- **Workers Cache**：命中時連 Worker 也省下，會略過 Worker 照 IP 的頁面限流。Cloudflare 的文件沒有寫清楚它和 WAF 誰先，快取命中仍算 Worker 請求。[Workers Cache](https://developers.cloudflare.com/workers/cache/) · [Workers 計價](https://developers.cloudflare.com/workers/platform/pricing/) · [WAF 的執行順序](https://developers.cloudflare.com/waf/feature-interoperability/)
+- **採用 Cache API**：保留逐請求限流，命中時省下物件的讀取和 HTML 產生。快取出錯就讀來源，沒有替換來源資料或更改部署設定。[Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/)
+
+**看見更新的時間**：從開始讀資料算 60 秒。回應的 `Age` 把已用掉的秒數交給瀏覽器或代理，避免再加一個 60 秒。`must-revalidate` 要求過期後重新讀取。停用、改帳號、換卡面，正常讀取的頁面會在變更後最多 60 秒內反映。原本沒有的島民證明也可能在這段時間內仍回 `404`。預覽圖仍照版本號送，更新後的頁面會指向新版本，第三方仍照自己的時程重抓。
+
+**網址和回應**：首頁、正規的島民證明、帳號查詢頁、證明紀錄首屏和帶正規短編號的示範可以共用。除證明紀錄頁外，這些路徑的查詢字串不影響回應，快取的鍵也不收它。帶查詢字串的證明紀錄頁可能回顯搜尋文字或依參數分頁，回 `no-store`。照主機名稱和證明紀錄分開存。帶憑證、Cookie、Range、要求重新向來源讀取的請求及 HEAD 不用這份快取。格式錯誤直接回答，回顯訪客輸入的島民證明錯誤頁用 `no-store`。過卡的四個介面（題目、卡片現況、送出、設定）回 `no-store`。卡面清單 `GET /api/v1/faces` 依 API 規格帶 `Cache-Control: public, max-age=300`。
+
 ### 讀證明紀錄經過一個介面
 
 頁面要的資料只從 [`src/page-data.ts`](../src/page-data.ts) 的 `PageData` 拿（ADR-0026）。之後讀取要搬出 Durable Object（ADR-0026 的 Consequences），換的是這一塊，頁面的程式不動。
 
 - **掛上去的示範**（`/hang`、`/hang/<短編號>`，`design/copy/hang.md`「示範」，[#371](https://github.com/iamreal-tw/iamreal/issues/371)、[#372](https://github.com/iamreal-tw/iamreal/issues/372)）：`/hang/<短編號>` 原本就准本站的程式（`script-src 'self'`）；`/hang` 原本完全不准程式，為了示範改成相同（[#369](https://github.com/iamreal-tw/iamreal/issues/369)，維護者 2026-11-26 同意）。
   - **示範有兩個版本**（回到「連結」那一頁後，iPhone 按右上角的「完成」，Android 按左上角的 ✕）：頁面同時帶著兩個版本要按的那一顆，由播放程式在瀏覽器裡看 `navigator.userAgent` 選（有 `Android` 的是 Android 的版本，其餘是 iPhone 的）。後端送給每一種裝置的頁面相同，不讀 `User-Agent`，回應不帶 `Vary`，頁面的快取不受影響。規格（[#369](https://github.com/iamreal-tw/iamreal/issues/369)）原本寫伺服器選；改成瀏覽器選的理由在那張票 2026-11-26 的最後一則留言
-- **快取**：Worker 產生的每一頁都帶 `Cache-Control: public, max-age=60`，查不到的 `404` 和轉址（`301`、`302`、`303`）也一樣（ADR-0026：Workers 的快取打開時，沒帶的話它會把 `404` 放更久；現在沒有打開，見這一點的最後）。**這個標頭現在只對瀏覽器和中間的代理有用：Cloudflare 上 Worker 前面沒有快取**，每一個跑到 Worker 的頁面請求都跑一次 Worker（量到的和文件：[維護者的說明](rate-limits.md#維護者的說明)「三」第 2 題；要不要打開在 [#472](https://github.com/iamreal-tw/iamreal/issues/472)）。
 
 ### 頁面用的衍生表
 
