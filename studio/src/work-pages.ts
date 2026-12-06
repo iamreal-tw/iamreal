@@ -212,7 +212,6 @@ const submittedPart = (work: Work): Html => html`<dl>
 <dd>${work.subjects.map((s) => SUBJECTS[s]).join("、")}</dd>
 </dl>`;
 
-/** What the page of a work says of its state, above everything else of it; nothing of a draft. */
 /** A fresh view of the public proofs for a listed work, using the studio's site in this environment. */
 function proofUses(site: string, proofs: readonly FaceProof[] | null): Html {
   return html`<section class="proof-uses">
@@ -222,6 +221,7 @@ ${proofs.length === 0 ? "" : html`<ul>${proofs.map(({ shortId, username }) => ht
 </section>`;
 }
 
+/** What the page of a work says of its state, above everything else of it; nothing of a draft. */
 function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProof[] | null | undefined): Html {
   const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
   if (work.listed !== null) {
