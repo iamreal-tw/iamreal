@@ -92,7 +92,7 @@ const backEnd: AskedByStudio = {
   },
 };
 
-const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept", "works", "series", "pictures"] as const;
+const TABLES = ["accounts", "codes", "sessions", "sends", "disabled", "kept", "works", "series", "pictures", "unresolved_threads"] as const;
 
 const base64 = (bytes: ArrayBuffer): string => {
   let text = "";

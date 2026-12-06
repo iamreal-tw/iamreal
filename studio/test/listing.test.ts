@@ -239,14 +239,14 @@ describe("with the back end", () => {
       assert.equal((await changeThreads(alice, "alice_retry")).status, 400);
       assert.equal(await listFile(), before);
 
-      await day(backEnd, 2);
-      await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_retry"), "threads refresh");
-      assert.equal((await changeThreads(alice, "alice_retry")).status, 303);
-      assert.match(await page("/threads/change", alice), /name="revision" value="1"/);
+      const form = await page("/threads/change", alice);
+      assert.match(form, /name="revision" value="1"/);
+      assert.doesNotMatch(form, /readonly/);
       assert.equal((await changeThreads(alice, "bob", "1")).status, 303);
+      assert.equal((await changeThreads(alice, "carol", "2")).status, 303);
       const newer = await listFile();
-      assert.equal((await changeThreads(alice, "alice_retry", "0")).status, 409);
-      assert.match(await page("/", alice), /<dd>@bob<\/dd>/);
+      assert.equal((await changeThreads(alice, "bob", "1")).status, 409);
+      assert.match(await page("/", alice), /<dd>@carol<\/dd>/);
       assert.equal(await listFile(), newer);
     } finally {
       await backEnd.setClock(START);

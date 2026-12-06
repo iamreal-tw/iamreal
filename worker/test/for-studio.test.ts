@@ -161,7 +161,8 @@ test("the studio changes public attribution by appending a designer record, and 
   const listed = await worker.faces.listForStudio(work());
   assert.ok(listed.came === "listed");
   const before = await listFile();
-  await freshProofLog(worker);
+  // The Faces object uses the deployed log binding. Switch the test back to that log.
+  await worker.switchProofLog({});
   await worker.setVerifier("stand-in");
   const change = async (designer: string, threads: string): Promise<unknown> => {
     const res = await worker.fetch("/__test/faces/change-designer-threads", { method: "POST", body: JSON.stringify([designer, threads]) });

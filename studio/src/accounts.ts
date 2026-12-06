@@ -55,7 +55,7 @@ import type { CodeLimits } from "./setting.ts";
 import { type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, mayChange, missingOf } from "./work.ts";
 import type { BlockContrast } from "../../worker/src/face-check.ts";
 import { confirmThreads } from "./threads.ts";
-import type { AskedByStudio, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 
 /** How long a code lasts: 10 minutes. */
 export const CODE_MS = 10 * 60 * 1000;
@@ -200,6 +200,7 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("CREATE TABLE IF NOT EXISTS codes (email TEXT PRIMARY KEY, hash TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL, name TEXT, link TEXT) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE INDEX IF NOT EXISTS sessions_email ON sessions (email)");
+    sql.exec("CREATE TABLE IF NOT EXISTS unresolved_threads (threads TEXT PRIMARY KEY, designer TEXT NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS sends (day TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, key)) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS disabled (hash TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS kept (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
@@ -326,8 +327,12 @@ export class Accounts extends DurableObject<Env> {
     return { token };
   }
 
-  #threadsTaken(threads: string): boolean {
-    return this.ctx.storage.sql.exec("SELECT 1 FROM accounts WHERE threads = ?1 OR pending_threads = ?1", threads).toArray().length !== 0;
+  #threadsTaken(threads: string, designer: string | null = null): boolean {
+    return this.ctx.storage.sql.exec(
+      `SELECT 1 FROM accounts WHERE threads = ?1 OR pending_threads = ?1
+       UNION ALL SELECT 1 FROM unresolved_threads WHERE threads = ?1 AND designer IS NOT ?2 LIMIT 1`,
+      threads, designer,
+    ).toArray().length !== 0;
   }
 
   /** The account a non-expired session logs in. */
@@ -377,17 +382,29 @@ export class Accounts extends DurableObject<Env> {
         if (problem !== null) return problem;
         // The session may have ended and another account may have taken the name during the proof check.
         if (current() === undefined) return "gone";
-        if (this.#threadsTaken(threads)) return "threads_taken";
+        if (this.#threadsTaken(threads, account.designer)) return "threads_taken";
         sql.exec("UPDATE accounts SET pending_threads = ? WHERE email = ?", threads, account.email);
       }
+      let result: DesignerThreadsChange;
       try {
-        const saved = await (this.env.BACK_END as unknown as AskedByStudio).changeDesignerThreads(account.designer, threads);
-        if (saved === "no_proof") return "no_proof";
-        if (saved !== "saved") return "change_unavailable";
+        result = await (this.env.BACK_END as unknown as AskedByStudio).changeDesignerThreads(account.designer, threads);
       } catch {
         return "change_unavailable";
       }
-      sql.exec("UPDATE accounts SET threads = ?, pending_threads = NULL, threads_revision = threads_revision + 1 WHERE email = ?", threads, account.email);
+      if (result === "not_written") return "change_unavailable";
+      this.ctx.storage.transactionSync(() => {
+        if (result === "no_proof") {
+          // An earlier bucket write could still arrive. Keep its name reserved until a later change is confirmed.
+          sql.exec("INSERT OR IGNORE INTO unresolved_threads (threads, designer) VALUES (?, ?)", threads, account.designer);
+        } else {
+          sql.exec("DELETE FROM unresolved_threads WHERE designer = ?", account.designer);
+        }
+        sql.exec(
+          "UPDATE accounts SET threads = ?, pending_threads = NULL, threads_revision = threads_revision + 1 WHERE email = ?",
+          result === "saved" ? threads : account.threads, account.email,
+        );
+      });
+      if (result === "no_proof") return "no_proof";
       return "saved";
     });
   }
@@ -686,6 +703,7 @@ export class Accounts extends DurableObject<Env> {
       sql.exec("DELETE FROM works WHERE designer = ?", account.designer);
       sql.exec("DELETE FROM series WHERE designer = ?", account.designer);
       sql.exec("DELETE FROM sends WHERE key = ?", uploadsOf(account.designer));
+      sql.exec("DELETE FROM unresolved_threads WHERE designer = ?", account.designer);
       sql.exec("DELETE FROM accounts WHERE email = ?", email);
       sql.exec("DELETE FROM sessions WHERE email = ?", email);
       sql.exec("DELETE FROM codes WHERE email = ?", email);
