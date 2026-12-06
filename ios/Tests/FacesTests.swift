@@ -81,6 +81,27 @@ final class FacesTests: XCTestCase {
         XCTAssertNil(screens.facesPage(state).faces?.designerNotice)
     }
 
+    func testThePoliticsNoticeFollowsTheFaceAcrossCategories() throws {
+        let key = "faces.politics_notice"
+        let sharedNotice = copy(key)
+        // The membership test can run before #1054 adds the shared entry.
+        let notice = sharedNotice == key ? "A public-use notice" : sharedNotice
+        let screenCopy = Copy(json: try JSONSerialization.data(withJSONObject: ["faces": ["politics_notice": notice]]))
+        let screens = Screens(copy: screenCopy, appCopy: appCopy, host: "iamreal.tw")
+        var state = try state()
+        state.list?.categories.append(FaceList.Category(code: "politics", name: "政治", faces: ["glass-night"]))
+        state.category = "glass"
+        state.picked = "glass-night"
+        for screen in [screens.firstFace(state), screens.facesPage(state)] {
+            XCTAssertTrue(screen.texts.contains(notice))
+        }
+        state.category = "politics"
+        state.picked = "glass-white"
+        for screen in [screens.firstFace(state), screens.facesPage(state)] {
+            XCTAssertFalse(screen.texts.contains(notice))
+        }
+    }
+
     /// The fifth step is the page of faces with a title and one button: the card and its face, the categories, the faces of the first.
     func testTheFirstFaceIsThePageOfFacesWithOneButton() throws {
         let screen = screens.firstFace(try state())
@@ -147,12 +168,31 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(faces.caption, "海棠花玻璃・白\u{3000}島民證明提供")
         XCTAssertEqual(faces.credit, "島民證明提供")
         XCTAssertEqual(faces.creditURL, URL(string: "https://example.com/glass"))
+        XCTAssertFalse(faces.creditOpensInApp)
         let line = FacesView.Caption.linked(try XCTUnwrap(faces.caption), faces.credit, faces.creditURL)
         let links = line.runs.compactMap { run in run.link.map { (String(line[run.range].characters), $0) } }
         XCTAssertEqual(links.map(\.0), ["島民證明提供"])
         XCTAssertEqual(links.map(\.1), [URL(string: "https://example.com/glass")!])
         // No address: no link.
         XCTAssertNil(try XCTUnwrap(screens.firstFace(try self.state()).faces).creditURL)
+    }
+
+    func testTheCreditOpensTheDesignersPageOnBothFaceScreens() throws {
+        let body = String(decoding: Self.listBody, as: UTF8.self)
+            .replacingOccurrences(of: #""code":"glass-white","#, with: #""code":"glass-white","designer":"ds-x3p8d0qa","#)
+            .replacingOccurrences(of: #""code":"black-bear","#, with: #""code":"black-bear","designer":"official","#)
+        var state = try state()
+        state.list = try XCTUnwrap(FaceList(Data(body.utf8)))
+        for (picked, designer) in [("glass-white", "ds-x3p8d0qa"), ("black-bear", "official")] {
+            state.picked = picked
+            let expected = try XCTUnwrap(URL(string: "https://iamreal.tw/designers/\(designer)"))
+            for screen in both(state) {
+                let faces = try XCTUnwrap(screen.faces)
+                XCTAssertTrue(faces.creditOpensInApp)
+                let line = FacesView.Caption.linked(try XCTUnwrap(faces.caption), faces.credit, faces.creditURL)
+                XCTAssertEqual(line.runs.compactMap(\.link), [expected])
+            }
+        }
     }
 
     /// Not chosen: it stays and says why, and goes on with the card's own when it is pressed again.

@@ -16,6 +16,8 @@ struct FaceList: Equatable {
         /// The path on the site of the face's thumbnail, `/face-img/<SHA-256>.360.png`.
         var thumbnail: String
         var designerSeesUse = false
+        /// The public designer number, or "official" for project-provided faces.
+        var designer: String?
     }
 
     struct Category: Equatable {
@@ -53,6 +55,15 @@ struct FaceList: Equatable {
         return url
     }
 
+    private static func designer(_ value: Any?) -> String? {
+        guard let code = value as? String else { return nil }
+        if code == "official" { return code }
+        guard code.hasPrefix("ds-"), code.utf8.count == 11,
+              code.utf8.dropFirst(3).allSatisfy({ (97...122).contains($0) || (48...57).contains($0) })
+        else { return nil }
+        return code
+    }
+
     /// The list in `body`; nil when it cannot be read. A face that is not
     /// one the app can show is left out, and with it its place in the
     /// categories, as a code that is in no face; a category
@@ -70,7 +81,7 @@ struct FaceList: Equatable {
             else { return nil }
             let flag = face["designer_sees_use"] as? NSNumber
             let designerSeesUse = flag.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
-            return Face(code: code, name: name, credit: credit, creditURL: Self.creditURL(face["credit_url"]), thumbnail: thumbnail, designerSeesUse: designerSeesUse)
+            return Face(code: code, name: name, credit: credit, creditURL: Self.creditURL(face["credit_url"]), thumbnail: thumbnail, designerSeesUse: designerSeesUse, designer: Self.designer(face["designer"]))
         }
         let known = Set(self.faces.map(\.code))
         categories = (answer["categories"] as? [[String: Any]] ?? []).compactMap { category in

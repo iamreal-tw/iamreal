@@ -45,7 +45,12 @@ extension Screens {
     /// The parts both screens have: the card and its line, the faces with the one shown marked.
     private func picker(_ state: FaceState, codes: [String]) -> FacePicker {
         let shown = shownFace(state)
-        let designerSeesUse = shown.code.flatMap { state.list?.face($0)?.designerSeesUse } == true
+        let listed = shown.code.flatMap { state.list?.face($0) }
+        let designerPage = listed?.designer.flatMap { URL(string: "https://\(host)/designers/\($0)") }
+        let politics = state.list?.categories.first { $0.code == "politics" }
+        let politicalFace = shown.code.map { politics?.faces.contains($0) == true } ?? false
+        let noticeKey = "faces.politics_notice"
+        let politicsNotice = politicalFace ? copy(noticeKey) : nil
         let caption = shown.name.map { name in [name, shown.credit ?? ""].filter { !$0.isEmpty }.joined(separator: "\u{3000}") }
         let tiles: [FaceTile] = codes.compactMap { code in
             guard let face = state.list?.face(code) else { return nil }
@@ -63,8 +68,10 @@ extension Screens {
             loading: state.picked != nil && state.preview == nil && !state.previewLost,
             caption: caption,
             credit: shown.credit.flatMap { $0.isEmpty ? nil : $0 },
-            creditURL: shown.creditURL,
-            designerNotice: designerSeesUse ? copy("faces.designer_notice") : nil,
+            creditURL: designerPage ?? shown.creditURL,
+            creditOpensInApp: designerPage != nil,
+            designerNotice: listed?.designerSeesUse == true ? copy("faces.designer_notice") : nil,
+            politicsNotice: politicsNotice == noticeKey ? nil : politicsNotice,
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
             categories: [],
             tiles: tiles,
