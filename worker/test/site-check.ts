@@ -53,7 +53,7 @@ import { FAVICON_FILE, FONT_FILES, FONT_STYLE_FILE, OG_IMAGE_FILE } from "../scr
 import { OG_IMAGE_PATH } from "../src/pages/og-image-path.ts";
 import { testProofLogLine } from "./copy.ts";
 import { newestCrls, readIndex } from "../src/crl-index.ts";
-import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS } from "../src/headers.ts";
+import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, PROOF_LOG_PAGE_REVALIDATE, SCRIPT_PAGE_HEADERS, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS } from "../src/headers.ts";
 
 /** Sends a GET for a path of the site or of the data domain, with these request headers if any; redirects are not followed. */
 export type Reader = (path: string, headers?: Readonly<Record<string, string>>) => Promise<Response>;
@@ -118,11 +118,11 @@ export async function checkSite(parts: { site: Reader; data: Reader; today: stri
 
   // The pages the Worker makes.
   const pageHeaders = { ...EVERY_RESPONSE, ...VISITOR_HEADERS, ...TEST_SITE_HEADERS, "Cache-Control": PROOF_LOG_PAGE_CACHE, "Content-Type": "text/html; charset=utf-8" };
-  const pages: readonly (readonly [path: string, status: number, script?: true])[] = [
-    ["/", 200, true],
-    [`/p/${NO_SUCH_CARD}`, 404],
-    ["/threads/@alice", 200, true],
-    ["/proof-log", 200, true],
+  const pages: readonly (readonly [path: string, status: number, script?: boolean, revalidate?: true])[] = [
+    ["/", 200, true, true],
+    [`/p/${NO_SUCH_CARD}`, 404, false, true],
+    ["/threads/@alice", 200, true, true],
+    ["/proof-log", 200, true, true],
     ["/faq", 200, true],
     ["/verify", 200, true],
     ["/check", 200, true],
@@ -131,10 +131,10 @@ export async function checkSite(parts: { site: Reader; data: Reader; today: stri
     ["/developers", 200, true],
     ["/why", 200, true],
     ["/how", 200, true],
-    ["/hang", 200, true],
+    ["/hang", 200, true, true],
     ["/no-such-page", 404],
   ];
-  for (const [path, status, script] of pages) {
+  for (const [path, status, script, revalidate] of pages) {
     await check(`GET ${path}`, async () => {
       const res = await html(path);
       const page = await res.text();
@@ -144,7 +144,11 @@ export async function checkSite(parts: { site: Reader; data: Reader; today: stri
       const mark = `<p class="test-proof-log">${testProofLogLine(parts.clearedOn).replace(parts.clearedOn, `<time>${parts.clearedOn}</time>`)}</p>`;
       if (!page.includes(mark)) return `the page does not have the mark of a test log with the date ${parts.clearedOn}`;
       if (!page.includes('<meta name="robots" content="noindex">')) return "the page does not say noindex";
-      return headersProblem(res, script === true ? { ...pageHeaders, ...SCRIPT_PAGE_HEADERS } : pageHeaders);
+      return headersProblem(res, {
+        ...pageHeaders,
+        ...(script === true && SCRIPT_PAGE_HEADERS),
+        ...(revalidate === true && { "Cache-Control": PROOF_LOG_PAGE_REVALIDATE }),
+      });
     });
   }
 
