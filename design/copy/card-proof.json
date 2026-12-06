@@ -182,11 +182,11 @@
     "button_withdraw": "停用 {account} 的島民證明"
   },
   "display_stop": {
-    "before_hidden": "這個帳號的主人已設定，這張島民證明不會在本網站顯示。",
-    "before_selection_unknown": "這個帳號的主人設定只顯示一張島民證明。這張島民證明須為指定的一張，才會在本網站顯示。",
+    "before_hidden": "依這個帳號主人的設定，這張島民證明不會在本網站顯示。",
+    "before_selection_unknown": "這個帳號的主人設定只顯示一張島民證明。這張必須是帳號主人指定的那一張，才可能在本網站顯示。",
     "owner_hidden": "這個帳號的主人設定了不在本網站顯示",
     "other_hidden": "本網站已停止顯示這個帳號",
-    "replacement_card": "如果這是你的帳號，而且你換了新卡，請用該帳號回覆 @iamreal.tw 的置頂貼文：「只同意 {short_id}」。",
+    "replacement_card": "如果這是你的帳號，而且你換了新卡，請用該帳號以「只同意 {short_id}」回覆 @iamreal.tw 的置頂貼文。",
     "terms": "使用條款第四段"
   },
   "progress": {
