@@ -14,6 +14,7 @@ class FaceLinkTest {
             linkedFace("https://$domain/faces/black-bear?account=alice&face=blue-magpie#account=alice", domain),
         )
         assertEquals("black-bear", linkedFace("https://$domain/faces/black-bear", domain))
+        assertEquals("black-bear", linkedFace("https://$domain/faces/black-bear?account=%#%", domain))
     }
 
     @Test

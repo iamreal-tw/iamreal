@@ -19,7 +19,7 @@ internal fun linkedFace(intent: Intent): String? {
 /** The one app-domain path that carries a face, using the same code as the public list. */
 internal fun linkedFace(address: String, appDomain: String): String? {
     val uri = try {
-        URI(address)
+        URI(address.substringBefore('#').substringBefore('?'))
     } catch (_: URISyntaxException) {
         return null
     }

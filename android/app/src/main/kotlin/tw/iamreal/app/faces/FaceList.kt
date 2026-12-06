@@ -13,7 +13,7 @@ data class Face(
     val credit: String,
     val thumbnail: String,
     val designerSeesUse: Boolean = false,
-    val designer: String = "official",
+    val designer: String? = "official",
 )
 
 /** A category of the page of faces: its name, and its faces in the order they are shown. */
@@ -48,7 +48,7 @@ class FaceList(val faces: List<Face>, val categories: List<Category>) {
                 else Face(
                     code, f.getString("name"), f.getString("credit"), thumbnail,
                     designerSeesUse = f.opt("designer_sees_use") == true,
-                    designer = (f.opt("designer") as? String)?.takeIf(DESIGNER::matches) ?: "official",
+                    designer = if (f.isNull("designer")) "official" else (f.opt("designer") as? String)?.takeIf(DESIGNER::matches),
                 )
             }
             val byCode = faces.associateBy { it.code }

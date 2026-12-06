@@ -80,7 +80,7 @@ private fun creditLine(s: FacesState, listed: Face?): CreditLine? {
     }
     if (name.isEmpty()) return null
     if (credit.isEmpty()) return CreditLine(name, null, null)
-    val path = listed?.let { "/designers/${it.designer}" }
+    val path = listed?.designer?.let { "/designers/$it" }
     return CreditLine("$name\u3000$credit", credit.takeIf { path != null }, path)
 }
 

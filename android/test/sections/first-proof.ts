@@ -2,7 +2,7 @@
 import { sleep } from "../emulator.ts";
 import { today } from "../tools/backend.ts";
 import { app, say } from "../tools/copy.ts";
-import { FACES, firstFace, openFaceLink } from "../tools/faces.ts";
+import { FACES, firstFace, openAppAddress, openFaceLink } from "../tools/faces.ts";
 import { backToHang, hangStep } from "../tools/hang.ts";
 import { HANDLE, keeps } from "../tools/island.ts";
 import { onTop } from "../tools/phone.ts";
@@ -15,8 +15,10 @@ import { anyStep, atHome, homeSaysDone, step } from "../tools/steps.ts";
 
 /** A first declaration: @alice. Up to the home screen with the island proof kept. */
 export async function firstProof(): Promise<void> {
-  openFaceLink(FACES.light.code);
+  openAppAddress("https://test-app.iamreal.tw/faces/test-light?account=alice&face=test-dark#account=alice");
   await atHome("a face link with no proof yet starts at the introduction", 10_000);
+  openFaceLink("gone");
+  await atHome("an unknown face leaves the earlier choice pending", 10_000);
   server.slow = true;
   const shortId = await cardProof({
     what: "a first declaration: @alice",

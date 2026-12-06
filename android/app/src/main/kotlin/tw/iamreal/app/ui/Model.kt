@@ -2026,20 +2026,21 @@ internal class Model(
         val currentStep = step
         if (currentStep != Step.FACES && currentStep != Step.HOME) return
         if (gate != null || starting || hangFromHome || facesBusy) return
-        val link = FaceLink(++faceLinkRequest, code)
-        if (currentStep == Step.HOME && kept == null) {
-            firstFaceLink = link
-            return
-        }
+        val first = currentStep == Step.HOME && kept == null
         val previous = faceChoice
         facesWorker.execute {
             val list = faceLists.get() ?: return@execute
             if (list.face(code) == null) return@execute
             main.post {
-                if (link.request != faceLinkRequest || step != currentStep || faceChoice !== previous ||
-                    gate != null || starting || hangFromHome || facesBusy) return@post
+                if (gate != null) return@post
+                if (first && kept == null) {
+                    firstFaceLink = FaceLink(++faceLinkRequest, code)
+                    return@post
+                }
+                if (step != currentStep || starting || hangFromHome || facesBusy) return@post
+                if (faceChoice !== previous && facesLink == null) return@post
                 if (step == Step.HOME && !facesPage) openFacesFromHome(list) else faceChoice?.list(list)
-                revealFace(link)
+                revealFace(FaceLink(++faceLinkRequest, code))
             }
         }
     }

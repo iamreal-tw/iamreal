@@ -52,10 +52,11 @@ class FaceListTest {
     fun `the designer page uses the public ID and older faces use the project page`() {
         val list = FaceList.read(
             """{"faces":[{"code":"a","name":"x","credit":"y","thumbnail":"/face-img/a.png"},
-                         {"code":"b","name":"x","credit":"@alice","designer":"ds-7k2q9fm4","thumbnail":"/face-img/b.png"}],
+                         {"code":"b","name":"x","credit":"@alice","designer":"ds-7k2q9fm4","thumbnail":"/face-img/b.png"},
+                         {"code":"c","name":"x","credit":"@alice","designer":"../bad","thumbnail":"/face-img/c.png"}],
                "categories":[]}""".toByteArray(),
         )!!
-        assertEquals(listOf("official", "ds-7k2q9fm4"), list.faces.map { it.designer })
+        assertEquals(listOf("official", "ds-7k2q9fm4", null), list.faces.map { it.designer })
     }
 
     @Test

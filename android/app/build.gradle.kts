@@ -7,6 +7,7 @@ import com.android.build.api.variant.ScopedArtifacts
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.Handle
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
 import java.nio.ByteBuffer
@@ -490,6 +491,18 @@ abstract class CheckIncomingLinks : DefaultTask() {
             override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?) =
                 object : MethodVisitor(Opcodes.ASM9) {
                     override fun visitMethodInsn(opcode: Int, owner: String, method: String, descriptor: String, isInterface: Boolean) {
+                        checkRead(owner, method)
+                    }
+
+                    override fun visitLdcInsn(value: Any?) {
+                        if (value is Handle) checkRead(value.owner, value.name)
+                    }
+
+                    override fun visitInvokeDynamicInsn(name: String, descriptor: String, bootstrapMethodHandle: Handle, vararg bootstrapMethodArguments: Any) {
+                        for (handle in bootstrapMethodArguments.filterIsInstance<Handle>()) checkRead(handle.owner, handle.name)
+                    }
+
+                    private fun checkRead(owner: String, method: String) {
                         if (owner != "android/content/Intent" || method !in reads) return
                         if (reader.className == "tw/iamreal/app/faces/FaceLinkKt" && method == "getDataString") return
                         throw GradleException("${reader.className}.$name reads an Intent address via $method; see FaceLink.kt (#1050)")
