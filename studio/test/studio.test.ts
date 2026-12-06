@@ -142,13 +142,12 @@ describe("the routes", () => {
   });
 });
 
-test("the guidelines are public and indexable, with stable rule links and the source text", async () => {
+test("the guidelines are public, with stable rule links and the source text", async () => {
   const response = await get("/guidelines");
   assert.equal(response.status, 200);
-  assert.equal(response.headers.get("X-Robots-Tag"), null);
   assert.equal(response.headers.get("Content-Security-Policy"), CSP);
   const html = await response.text();
-  assert.doesNotMatch(html, /name="robots"|<script\b/);
+  assert.doesNotMatch(html, /<script\b/);
   assert.deepEqual([...html.matchAll(/<li id="([a-z-]+)">/g)].map((m) => m[1]), [
     "canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks",
   ]);
@@ -184,6 +183,21 @@ test("the guidelines are public and indexable, with stable rule links and the so
     assert.match(body, /<meta name="robots" content="noindex">/);
     assert.match(body, /<header[^>]*>[^\n]*href="\/guidelines"/);
   }
+});
+
+test("the guidelines can only be indexed with the production settings", async () => {
+  const testPage = await get("/guidelines");
+  assert.equal(testPage.status, 200);
+  assert.equal(testPage.headers.get("X-Robots-Tag"), "noindex");
+  assert.match(await testPage.text(), /<meta name="robots" content="noindex">/);
+
+  const production = { ...VARS.STUDIO, host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw" };
+  await studio.setSettings({ STUDIO: production });
+  const host = `https://${production.host}`;
+  const productionPage = await get("/guidelines", { host });
+  assert.equal(productionPage.status, 200);
+  assert.equal(productionPage.headers.get("X-Robots-Tag"), null);
+  assert.doesNotMatch(await productionPage.text(), /<meta name="robots"/);
 });
 
 test("the public examples match the backend card renderer byte for byte", async () => {

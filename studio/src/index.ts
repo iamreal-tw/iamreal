@@ -345,7 +345,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
   "GET /works/:work/thumbnail.png": pictureOf("thumbnail"),
   "GET /guidelines": async ({ setting }) => {
-    return new Response(guidelinesPage(setting), { headers: { ...GUIDELINES_HEADERS, "Content-Type": "text/html; charset=utf-8" } });
+    const indexable = setting.host === "studio.iamreal.tw";
+    const body = guidelinesPage(setting, indexable);
+    if (!indexable) return page(200, body);
+    return new Response(body, { headers: { ...GUIDELINES_HEADERS, "Content-Type": "text/html; charset=utf-8" } });
   },
   "GET /guidelines/none.png": async () => image(await lilyExample("light", "none")),
   "GET /guidelines/light.png": async () => image(await lilyExample("light", "light")),

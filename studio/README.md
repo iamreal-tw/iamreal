@@ -412,7 +412,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | `Referrer-Policy` | `same-origin` | 見上面「從別的網站送來的請求」 |
 | `Cross-Origin-Opener-Policy` | `same-origin` | 打開這一頁的頁面、這一頁打開的頁面都碰不到它 |
 | `X-Content-Type-Options` | `nosniff` | 回應照它寫的型別讀 |
-| `X-Robots-Tag` | `noindex` | 兩個環境都只有公開的卡面設計規範可供搜尋引擎收錄 |
+| `X-Robots-Tag` | `noindex` | 只有正式網站的卡面設計規範可供搜尋引擎收錄 |
 
 頁面的字逐字照 `design/copy/studio.md`（`test/copy.test.ts`）。樣式表（[`src/style.ts`](src/style.ts)）用 `design/tokens.json` 的數值、系統的字體，不帶字型檔（[`test/style.test.ts`](test/style.test.ts)）。
 

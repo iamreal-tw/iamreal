@@ -16,7 +16,7 @@
  *     (index.ts, `fromThisSite`).
  *   - Cross-Origin-Opener-Policy: a page that opened this one, or that this
  *     one opens, has no hold on it.
- *   - X-Robots-Tag: only the public guidelines may be indexed.
+ *   - X-Robots-Tag: only the production guidelines may be indexed.
  */
 export const GUIDELINES_HEADERS: Readonly<Record<string, string>> = {
   "X-Content-Type-Options": "nosniff",

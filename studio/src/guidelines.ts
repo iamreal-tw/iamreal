@@ -45,7 +45,7 @@ function render(): Html {
 
 const body = render();
 
-export const guidelinesPage = (setting: StudioSetting): string => page(setting, title, body, { indexable: true });
+export const guidelinesPage = (setting: StudioSetting, indexable: boolean): string => page(setting, title, body, { indexable });
 
 const sketch = (shapes: string): string => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 540"><rect width="856" height="540" rx="36" fill="#E2E2E2"/>${shapes}</svg>`;
 

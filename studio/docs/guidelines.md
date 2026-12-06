@@ -14,4 +14,4 @@ node --experimental-strip-types --test --test-concurrency=1 test/studio.test.ts
 
 ## 搜尋引擎收錄
 
-規範頁供還沒註冊的人查找。只有成功回傳的 `GET /guidelines` 省略 `X-Robots-Tag: noindex` 和頁面的 `noindex` 設定。
+只有正式網站（`studio.iamreal.tw`）成功回傳的 `GET /guidelines` 省略 `X-Robots-Tag: noindex` 和頁面的 `noindex` meta，測試網站仍送出兩種 `noindex`。
