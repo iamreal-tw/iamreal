@@ -1053,16 +1053,16 @@ test("the browser jobs restore the same pinned font package that main caches (#9
   assert.deepEqual(saved.with, { path, key: "browser-fonts-ubuntu-24.04-${{ hashFiles('.github/workflows/browser-fonts.sh') }}" });
   assert.equal(commandOf("cache.yml", "cache-browser-fonts", "Download the verified Chinese typeface package"), `bash ${FONT_SCRIPT} download`);
   assert.ok(BROWSER_PATHS.includes(FONT_SCRIPT));
-  for (const [job, nextStep] of [
-    ["browser-tests", "The tests of this part, one after the other"],
-    ["browser", "The screens of design/screens/README.md, with the ones the tests above took"],
+  for (const [job, mode, nextStep] of [
+    ["browser-tests", "install", "The tests of this part, one after the other"],
+    ["browser", "install-for-screens", "The screens of design/screens/README.md, with the ones the tests above took"],
   ] as const) {
     const steps = jobsOf(B)[job]!.steps as Record<string, Yaml>[];
     const restore = steps.findIndex((step) => String(step.uses).startsWith("actions/cache/restore@"));
     const install = steps.findIndex((step) => step.name === FONT_STEP);
     assert.ok(restore >= 0 && restore < install && install < steps.findIndex((step) => step.name === nextStep), job);
     assert.deepEqual(steps[restore]!.with, saved.with, job);
-    assert.equal(steps[install]!.run, `bash ${FONT_SCRIPT} install`, job);
+    assert.equal(steps[install]!.run, `bash ${FONT_SCRIPT} ${mode}`, job);
     assert.equal(steps[install]!["continue-on-error"], undefined, job);
     assert.equal(steps[install]!.if, undefined, job);
   }
@@ -1115,6 +1115,10 @@ read -r hash file
   assert.notEqual(corrupt.status, 0);
   assert.deepEqual(commands(corrupt), ["verify"]);
   assert.match(corrupt.stdout, /SHA-256.*Browser tests did not start/);
+  const corruptForScreens = run(commandOf(B, "browser", FONT_STEP));
+  assert.notEqual(corruptForScreens.status, 0);
+  assert.deepEqual(commands(corruptForScreens), ["verify"]);
+  assert.match(corruptForScreens.stdout, /SHA-256.*Screenshot generation did not start/);
 
   rmSync(archive);
   const miss = run(install);

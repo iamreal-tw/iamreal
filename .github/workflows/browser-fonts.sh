@@ -4,8 +4,10 @@ set -euo pipefail
 
 mode=${1:-}
 case "$mode" in
-  download|install) ;;
-  *) echo "Usage: $0 download|install" >&2; exit 2 ;;
+  download) skipped='The font cache was not populated.' ;;
+  install) skipped='Browser tests did not start.' ;;
+  install-for-screens) skipped='Screenshot generation did not start.' ;;
+  *) echo "Usage: $0 download|install|install-for-screens" >&2; exit 2 ;;
 esac
 
 # https://packages.ubuntu.com/noble/all/fonts-noto-cjk/download
@@ -16,6 +18,11 @@ archive="$cache_dir/fonts-noto-cjk.deb"
 
 verify() {
   printf '%s  %s\n' "$sha256" "$1" | sha256sum --check --strict
+}
+
+fail() {
+  echo "::error::$1 $skipped"
+  exit 1
 }
 
 download() {
@@ -33,14 +40,12 @@ download() {
     echo "::warning::Chinese font download or verification failed (attempt $attempt of 4)."
     [ "$attempt" = 4 ] || sleep "$((attempt * 30))"
   done
-  echo "::error::Chinese font download failed. Browser tests did not start."
-  exit 1
+  fail 'Chinese font download failed.'
 }
 
 if [ -f "$archive" ]; then
   if ! verify "$archive"; then
-    echo "::error::Cached Chinese font package failed SHA-256 verification. Browser tests did not start."
-    exit 1
+    fail 'Cached Chinese font package failed SHA-256 verification.'
   fi
 else
   mkdir -p "$cache_dir"
@@ -49,9 +54,6 @@ else
   download
 fi
 
-if [ "$mode" = install ]; then
-  if ! sudo dpkg --install "$archive"; then
-    echo "::error::Chinese font installation failed. Browser tests did not start."
-    exit 1
-  fi
+if [ "$mode" != download ] && ! sudo dpkg --install "$archive"; then
+  fail 'Chinese font installation failed.'
 fi

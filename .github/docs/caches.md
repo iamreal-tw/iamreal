@@ -69,7 +69,7 @@ PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔�
 
 所以有快取的那一次檢查，信任的是 `main` 上那一次 `cache.yml` 留下的內容，就是上面那條還剩的風險。沒有快取的那一次，套件、程式庫和 Gradle 都是當場下載、核對的。
 
-鍵是名稱、runner 的作業系統和架構，加上一組檔的雜湊。三個工作都有 `.github/workflows/cache.yml`，和 `device-core/` 的 `Cargo.lock`、三個 `Cargo.toml`、`rust-toolchain.toml`、`.cargo/config.toml`、`barretenberg.sha256`、`fetch-barretenberg.sh`：決定編哪些套件、用什麼設定、用哪一版 Rust、連結哪一份 Barretenberg；`cache.yml` 裡是填快取的指令，改了指令或參數（連註解也算）就是新的鍵。`target/` 的五份快取，鍵裡再加上 `device-core/checks/**`、`device-core/prover/**`：cargo 的 registry 和 Gradle 的快取不從它們產生，所以鍵裡不列這些檔，改 `device-core/` 的程式時只換 `target/` 的鍵。`ios` 的快取，鍵裡再加上 `ios/build-core.sh`（cargo 的指令）和 `ios/Config/Shared.xcconfig`（最低的 iOS 版本，rustc 和 C 編譯器會讀）；用哪一個 Xcode 寫在 `cache.yml` 裡。`android` 的快取，鍵裡再加上 `android/` 的：
+鍵是名稱、runner 的作業系統和架構，加上一組檔的雜湊。原有三個建置快取工作的鍵都納入 `.github/workflows/cache.yml`，和 `device-core/` 的 `Cargo.lock`、三個 `Cargo.toml`、`rust-toolchain.toml`、`.cargo/config.toml`、`barretenberg.sha256`、`fetch-barretenberg.sh`：決定編哪些套件、用什麼設定、用哪一版 Rust、連結哪一份 Barretenberg；`cache.yml` 裡是填快取的指令，改了指令或參數（連註解也算）就是新的鍵。`target/` 的五份快取，鍵裡再加上 `device-core/checks/**`、`device-core/prover/**`：cargo 的 registry 和 Gradle 的快取不從它們產生，所以鍵裡不列這些檔，改 `device-core/` 的程式時只換 `target/` 的鍵。`ios` 的快取，鍵裡再加上 `ios/build-core.sh`（cargo 的指令）和 `ios/Config/Shared.xcconfig`（最低的 iOS 版本，rustc 和 C 編譯器會讀）；用哪一個 Xcode 寫在 `cache.yml` 裡。`android` 的快取，鍵裡再加上 `android/` 的：
 
 - `build-native.sh`：cargo 的指令和參數，交給 cc-rs 的 NDK 編譯器
 - `settings.gradle.kts`、`build.gradle.kts`、`app/build.gradle.kts`、`gradle.properties`：外掛、程式庫、SDK、NDK 的版本和 `minSdk`（NDK 編譯器的 API level）
@@ -120,4 +120,4 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 2026-12-04 有三次瀏覽器檢查在下載 61 MB 的 Ubuntu `fonts-noto-cjk` 時用完四次重試，測試沒有開始。瀏覽器工作現在先還原這個套件，由 `cache.yml` 在推到 `main` 時存下一份，三份測試和合併截圖的工作共用。鍵含 Ubuntu 版本和 `browser-fonts.sh` 的雜湊。更新字型時，在腳本裡一起換版本和 [Ubuntu 公布的 SHA-256](https://packages.ubuntu.com/noble/all/fonts-noto-cjk/download)。
 
-有快取時，先核對套件的 SHA-256，再用 `dpkg` 從本機安裝。Ubuntu 的字型和 fontconfig 設定都隨同一份套件安裝，還原這一步不用查 Ubuntu 鏡像。沒有快取時，用 `apt-get` 從 runner 的鏡像下載釘住的版本。每次更新套件清單和下載各限兩分鐘，最多試四次，中間等 30、60、90 秒。驗過 SHA-256 的套件才移進快取的目錄。四次都失敗時，工作記下字型下載失敗，測試沒有開始。
+有快取時，先核對套件的 SHA-256，再用 `dpkg` 從本機安裝。Ubuntu 的字型和 fontconfig 設定都隨同一份套件安裝，還原這一步不用查 Ubuntu 鏡像。沒有快取時，用 `apt-get` 從 runner 的鏡像下載釘住的版本。每次更新套件清單和下載各限兩分鐘，最多試四次，中間等 30、60、90 秒。驗過 SHA-256 的套件才移進快取的目錄。四次都失敗時，工作記下字型下載失敗，以及該工作停在測試或產生截圖之前。四次嘗試連同等待最多 19 分鐘，所以填字型快取和合併截圖的工作各有 25 分鐘。
