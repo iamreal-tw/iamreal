@@ -306,6 +306,36 @@ directory without one. The proof log is published at most once per Taiwan date:
 publishing again on the same date with the same fingerprint changes nothing,
 and with more records it is refused, so that a date's line never changes.
 
+### Timestamping a fingerprint line
+
+The public copy of the fingerprint file publishes an OpenTimestamps proof
+at `timestamps/DATE.jsonl.ots` in the
+[`iamreal-tw/fingerprints` repository](https://github.com/iamreal-tw/fingerprints).
+The timestamp commits to the exact bytes of that date's single line, including
+its final `LF`. The line already commits to the records and their order through
+its `count`. The job stamps the current Taiwan date's line and upgrades the
+previous day's proof, if present, with a path to a Bitcoin block header. A
+pending proof depends on a calendar server until it is upgraded. A missed
+stamp is left missing. A subsequent line still covers the preceding records.
+
+To check an upgraded timestamp, take the line from `fingerprints.jsonl`
+as `DATE.jsonl`, its `DATE.jsonl.ots` file, and the Bitcoin block header at
+the height named in the proof, from a validated Bitcoin mainnet chain.
+With a synced local Bitcoin Core node and the OpenTimestamps client, run
+`ots --no-cache --no-default-whitelist verify -f DATE.jsonl DATE.jsonl.ots`.
+The client hashes the exact line, follows the proof's commitment operations,
+and checks that the result equals the Merkle root in that block header.
+Verification uses no calendar server, project signing key, or Bitcoin wallet.
+
+A match shows the line existed by the time the block was mined. Use the
+header time as an approximate upper bound on the line's existence, on the
+scale of hours. Calendar batching and the block's own timestamp affect
+that estimate. The proof establishes neither who wrote the line nor whether
+a different line for the same date was also timestamped. To detect a
+different publication, compare copies of the public fingerprint file, whose
+dates are unique and whose lines are appended in order. Checking timestamps
+is optional for independent verification of the proof log.
+
 ### What is published when
 
 A full log file and its list are published when the file is full. At the
