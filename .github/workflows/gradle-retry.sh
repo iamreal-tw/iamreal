@@ -56,9 +56,8 @@ NOT_RETRIED="Dependency verification failed"
 output="$(mktemp)"
 trap 'rm -f "$output"' EXIT
 
-# Output the public repository requests for the modules named in the failure
-# summaries. When there is no coordinate, show only network errors. The
-# download destination is local to the runner and is left out.
+# Show requests for the failed modules and connection errors that name only
+# a public Maven host. Without coordinates, show only network errors.
 repository_diagnostics() {
   printf '%s\n' "$@" | awk '
     FILENAME == "-" {
@@ -74,12 +73,16 @@ repository_diagnostics() {
       }
       next
     }
-    /^(Downloading |Resource missing[.] \[HTTP |Failed to get resource: |I\/O exception .* processing request|Could not (GET|HEAD) )/ {
+    /^I\/O exception .* processing request to .*https:\/\/(dl[.]google[.]com|repo[.]maven[.]apache[.]org)(:[[:digit:]]+)?[ :\/]/ {
+      if (!seen[$0]++ && ++shown <= 30) print
+      next
+    }
+    /^(Downloading |Resource missing[.] \[HTTP |Failed to get resource: |Could not (GET|HEAD) )/ {
       if (!match($0, /https:\/\/(dl[.]google[.]com\/dl\/android\/maven2|repo[.]maven[.]apache[.]org\/maven2)\/[[:alnum:]_.+%\/-]+/)) next
       url = substr($0, RSTART, RLENGTH)
       relevant = 0
       for (path in paths) if (index(url, path)) relevant = 1
-      if (!relevant && (has_paths || !/^(Failed to get resource: |I\/O exception|Could not (GET|HEAD) )/)) next
+      if (!relevant && (has_paths || !/^(Failed to get resource: |Could not (GET|HEAD) )/)) next
       line = $0
       sub(/ to \/.*$/, "", line)
       if (!seen[line]++ && ++shown <= 30) print line
@@ -96,7 +99,11 @@ run() {
   if [ "$mode" = diagnostic ]; then
     "$@" --info --console=plain 2>&1 | tee "$output" | awk '
       /^FAILURE: / { failure = 1 }
-      failure || /^(> Task |[ew]: |BUILD (FAILED|SUCCESSFUL))/ { print; fflush() }
+      failure ||
+      /^(> Task |[ew]: |BUILD (FAILED|SUCCESSFUL))/ ||
+      /^([Ee]rror|[Ww]arning)(\[[^]]+\])?:/ ||
+      /:[0-9]+(:[0-9]+)?: (error|warning):/ ||
+      / > .* FAILED$/ { print; fflush() }
       /^BUILD (FAILED|SUCCESSFUL)/ { failure = 0 }
     '
     status="${PIPESTATUS[0]}"

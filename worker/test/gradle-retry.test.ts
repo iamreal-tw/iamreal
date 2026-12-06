@@ -241,19 +241,35 @@ test("gradle-retry.sh: retries report the failed module's repository URLs and HT
   const google = `https://dl.google.com/dl/android/maven2/${marker}`;
   const central = `https://repo.maven.apache.org/maven2/${marker}`;
   const http = `Failed to get resource: GET. [HTTP 503: ${google})]`;
+  const connection = "I/O exception (java.net.SocketException) caught when processing request to {s}->https://repo.maven.apache.org:443: Connection reset by peer";
   const missing = `Resource missing. [HTTP GET: ${google}]`;
   const recovered = `Downloading ${central} to /tmp/gradle_download`;
   const r = retry([
     { stderr: PLUGIN_NOT_FOUND, status: 1 },
-    { stderr: `Starting process 'Gradle build daemon'\n${http}\n${http}\n${PLUGIN_NOT_FOUND}`, status: 1 },
+    { stderr: `Starting process 'Gradle build daemon'\n${http}\n${http}\n${connection}\n${PLUGIN_NOT_FOUND}`, status: 1 },
     { stderr: `Resource missing. [HTTP GET: https://dl.google.com/dl/android/maven2/unrelated.pom]\n${missing}\n${recovered}\nBUILD SUCCESSFUL in 8s\n`, status: 0 },
   ]);
   assert.equal(r.status, 0);
   assert.equal(r.stdout.split(http).length, 2);
+  assert.ok(r.stdout.includes(connection));
   assert.ok(r.stdout.includes(missing));
   assert.ok(r.stdout.includes(`Downloading ${central}`));
   assert.ok(r.stdout.includes("BUILD SUCCESSFUL in 8s"));
   assert.doesNotMatch(r.stdout, /Starting process|unrelated\.pom|\/tmp\/gradle_download/);
+});
+
+test("gradle-retry.sh: a non-resolution failure after recovery retains the build error and exit status", () => {
+  const compilerError = "Example.java:42: error: cannot find symbol";
+  const testError = "CardTest > rejectsFakeCard FAILED";
+  const r = retry([
+    { stderr: PLUGIN_NOT_FOUND, status: 1 },
+    { stderr: `Transforming dependency with an artifact transform\n${compilerError}\n${testError}\n${COMPILE_ERROR}`, status: 7 },
+  ]);
+  assert.equal(r.status, 7);
+  assert.ok(r.stdout.includes(compilerError));
+  assert.ok(r.stdout.includes(testError));
+  assert.doesNotMatch(r.stdout, /Transforming dependency/);
+  assert.deepEqual(r.slept, ["60"]);
 });
 
 test("gradle-retry.sh: with no command it says how to use it and runs nothing", () => {
