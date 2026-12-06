@@ -138,11 +138,14 @@ export async function facesFromHome(shortId: string): Promise<void> {
     check((keptPermit()?.expires ?? Infinity) < emulatorNow(), "the test put the permit's moment in the past");
     await startAgain();
     const pagesBefore = pages();
-    press(app("home.faces"));
+    openFaceLink(FACES.light.code);
     await waitText(say("app_faces.use_after_check"), "the page of faces, the permit past its moment", 20_000);
+    await waitText(faceLine(FACES.light.name), "the link still preselects its face without a permit", 20_000);
     check(keptPermit() === undefined && emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${shortId}<`), "past its moment, the permit is deleted; the island proof stays");
-    // The day's records are asked for after the list of faces (the app just started has none): waited for here, so that
-    // the request is not counted as the next page's.
+    await sleep(1_000);
+    check(pages() === pagesBefore, "without a permit, a face link shows the thumbnail without asking for the day's records");
+    emulator.tap(await waitNode((n) => n.id === `face-${FACES.light.code}`, "the linked face in the picker"));
+    // A press in the picker may ask for the day's records. Wait so this request is not counted as the next page's.
     await waitUntil(() => pages() > pagesBefore, 20_000);
     await sleep(1_000);
     check(pages() === pagesBefore + 1, `without a permit any more, the page asked card-page once (${pages() - pagesBefore})`);
