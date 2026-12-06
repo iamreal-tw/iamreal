@@ -10,7 +10,7 @@
 # The same rules as checks.yml, but not on merge_group: these do not run in
 # the merge queue (#180). Triggered by pull_request, never
 # pull_request_target; read-only but for the comment at the end; no secret;
-# nothing cached; ASCII only.
+# the font package cache is read-only; ASCII only.
 #
 # The screens (#859). The tests take the screens of the web card proof and of
 # the designers' studio; `pnpm screens` takes the others and puts them all
@@ -59,6 +59,7 @@ on:
       - go.work.sum
       - .cargo/config.toml
       - .gitattributes
+      - .github/workflows/browser-fonts.sh
       - .github/workflows/checks-browser.yml
   push:
     branches:
@@ -86,15 +87,15 @@ on:
       - go.work.sum
       - .cargo/config.toml
       - .gitattributes
+      - .github/workflows/browser-fonts.sh
       - .github/workflows/checks-browser.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# No cache is restored or saved, by any step (GitHub's "Workflow syntax",
-# cache-mode; .github/docs/README.md).
-cache-mode: none
+# The font package can be restored, but only cache.yml can save it.
+cache-mode: read
 
 # Not the group of checks.yml: "concurrency group names must be unique across workflows to avoid
 # canceling in-progress jobs or runs from other workflows" (GitHub's workflow syntax,
@@ -148,8 +149,12 @@ jobs:
       - name: Chrome
         run: '"$CHROME" --version'
       # The runner has no typeface with Chinese, and without one the screens are boxes.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/browser-fonts
+          key: browser-fonts-ubuntu-24.04-${{ hashFiles('.github/workflows/browser-fonts.sh') }}
       - name: Install a typeface with Chinese, for the screens
-        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends fonts-noto-cjk && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
+        run: bash .github/workflows/browser-fonts.sh install
       # The common reference string the page proves with, checked against its SHA-256 (web/README.md).
       - name: web/ fetch-crs
         working-directory: web
@@ -174,7 +179,8 @@ jobs:
     needs: browser-tests
     if: always()
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # A cold font cache can use up to 19 minutes of download attempts and backoff.
+    timeout-minutes: 25
     env:
       # The runner image installs Google Chrome there (actions/runner-images,
       # images/ubuntu/scripts/build/install-google-chrome.sh, sets CHROME_BIN=/usr/bin/google-chrome).
@@ -197,8 +203,12 @@ jobs:
       - name: Chrome
         run: '"$CHROME" --version'
       # The runner has no typeface with Chinese, and without one the screens are boxes.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/browser-fonts
+          key: browser-fonts-ubuntu-24.04-${{ hashFiles('.github/workflows/browser-fonts.sh') }}
       - name: Install a typeface with Chinese, for the screens
-        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends fonts-noto-cjk && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
+        run: bash .github/workflows/browser-fonts.sh install-for-screens
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: screens-web-part-*

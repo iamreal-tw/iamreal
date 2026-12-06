@@ -64,7 +64,8 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 /** The script the changes job of checks.yml runs. */
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, ...ANDROID_FLOW_SCRIPTS];
+const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
+const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -614,9 +615,9 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     changes: [replace(D, AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache/restore", REGISTRY)}`)],
     problem: /^deploy-test\.yml: line \d+: uses actions\/cache\/restore: this workflow may use no cache/,
   },
-  "153 checks-browser.yml restoring a cache": {
-    changes: [replace(B, AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache/restore", REGISTRY)}`)],
-    problem: /^checks-browser\.yml: line \d+: uses actions\/cache\/restore: this workflow may use no cache/,
+  "153 checks-browser.yml with the action that also saves": {
+    changes: [replace(B, AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache", REGISTRY)}`)],
+    problem: /^checks-browser\.yml: line \d+: uses actions\/cache, which saves a cache: this workflow may only restore one/,
   },
   "154 checks-ios.yml with the action that also saves": {
     changes: [replace(I, AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache", IOS_TARGET)}`)],
@@ -673,7 +674,7 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   },
   "174 checks-browser.yml with no cache-mode": {
     changes: [(f) => void (f[B] = f[B]!.replace(/^cache-mode: .*\n\n/m, ""))],
-    problem: /^checks-browser\.yml: cache-mode is not none/,
+    problem: /^checks-browser\.yml: cache-mode is not read/,
   },
   "180 checks-circuits.yml with no cache-mode": {
     changes: [(f) => void (f[CIRCUITS_WORKFLOW] = f[CIRCUITS_WORKFLOW]!.replace(/^cache-mode: .*\n\n/m, ""))],
@@ -958,7 +959,7 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   assert.ok(caches.length > 0);
   for (const cache of caches) {
     const hashed = [...cache.key.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
-    assert.ok(hashed.length > 1, cache.key);
+    assert.ok(hashed.length > 0, cache.key);
     for (const f of hashed) {
       if (f.endsWith("/**")) assert.ok(readdirSync(join(REPO, f.slice(0, -3))).length > 0, `${f} matches nothing`);
       else assert.ok(existsSync(join(REPO, f)), `${f} is not in the repository`);
@@ -1039,6 +1040,101 @@ test("the reader reads the part of YAML the workflows are written in, values as 
   assert.deepEqual(browser.env, { CHROME: "/usr/bin/google-chrome" });
   assert.ok((browser.steps as Record<string, Yaml>[]).some((s) => s.run === '"$CHROME" --version'));
   assert.deepEqual(readYaml("a: 'it''s # not a comment' # a comment\nb:\n  - x\n  - y: z\n    w: v\n"), { a: "it's # not a comment", b: ["x", { y: "z", w: "v" }] });
+});
+
+const FONT_STEP = "Install a typeface with Chinese, for the screens";
+
+test("the browser jobs restore the same pinned font package that main caches (#998)", () => {
+  const path = "${{ runner.temp }}/browser-fonts";
+  const writer = jobsOf("cache.yml")["cache-browser-fonts"];
+  assert.ok(writer, "main has a job to cache the font package");
+  const [saved] = (writer.steps as Record<string, Yaml>[]).filter((step) => String(step.uses).startsWith("actions/cache@"));
+  assert.ok(saved);
+  assert.deepEqual(saved.with, { path, key: "browser-fonts-ubuntu-24.04-${{ hashFiles('.github/workflows/browser-fonts.sh') }}" });
+  assert.equal(commandOf("cache.yml", "cache-browser-fonts", "Download the verified Chinese typeface package"), `bash ${FONT_SCRIPT} download`);
+  assert.ok(BROWSER_PATHS.includes(FONT_SCRIPT));
+  for (const [job, mode, nextStep] of [
+    ["browser-tests", "install", "The tests of this part, one after the other"],
+    ["browser", "install-for-screens", "The screens of design/screens/README.md, with the ones the tests above took"],
+  ] as const) {
+    const steps = jobsOf(B)[job]!.steps as Record<string, Yaml>[];
+    const restore = steps.findIndex((step) => String(step.uses).startsWith("actions/cache/restore@"));
+    const install = steps.findIndex((step) => step.name === FONT_STEP);
+    assert.ok(restore >= 0 && restore < install && install < steps.findIndex((step) => step.name === nextStep), job);
+    assert.deepEqual(steps[restore]!.with, saved.with, job);
+    assert.equal(steps[install]!.run, `bash ${FONT_SCRIPT} ${mode}`, job);
+    assert.equal(steps[install]!["continue-on-error"], undefined, job);
+    assert.equal(steps[install]!.if, undefined, job);
+  }
+});
+
+test("browser fonts use the mirror only on a miss and are verified before install (#998)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-browser-fonts-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const cache = join(dir, "browser-fonts");
+  const archive = join(cache, "fonts-noto-cjk.deb");
+  const pin = "fonts-noto-cjk=1:20230817+repack1-3";
+  const checksum = "7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c";
+  for (const [name, body] of Object.entries({
+    sudo: 'exec "$@"',
+    timeout: '[ "$1" = 120 ] || exit 99\nshift\nexec "$@"',
+    sleep: 'echo "sleep $*"',
+    "apt-get": `echo "apt-get $*"
+[ "$1" = update ] && exit 0
+[ "$1" = download ] && [ "$2" = "${pin}" ] && [ "$DOWNLOAD" != fail ] || exit 1
+printf '%s' "$DOWNLOAD" > 'fonts-noto-cjk_1%3a20230817+repack1-3_all.deb'`,
+    sha256sum: `echo verify
+[ "$*" = "--check --strict" ] || exit 1
+read -r hash file
+[ "$hash" = "${checksum}" ] && [ "$(cat "$file")" = authentic ]`,
+    dpkg: 'echo "dpkg $1"\n[ "$#" = 2 ] && [ "$1" = --install ] && [ "$(cat "$2")" = authentic ]',
+  })) writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+
+  const install = commandOf(B, "browser-tests", FONT_STEP);
+  const download = commandOf("cache.yml", "cache-browser-fonts", "Download the verified Chinese typeface package");
+  const run = (cmd: string, result = "authentic") => spawnSync("bash", ["-e", "-c", cmd], {
+    cwd: REPO,
+    encoding: "utf8",
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RUNNER_TEMP: dir, DOWNLOAD: result },
+  });
+  const commands = (r: ReturnType<typeof run>) => r.stdout.trim().split("\n").filter((line) => !line.startsWith("::"));
+
+  const warm = run(download);
+  assert.equal(warm.status, 0, warm.stderr);
+  assert.deepEqual(commands(warm), ["apt-get update", `apt-get download ${pin}`, "verify"]);
+  assert.equal(readFileSync(archive, "utf8"), "authentic");
+
+  const hit = run(install, "fail");
+  assert.equal(hit.status, 0, hit.stderr);
+  assert.deepEqual(commands(hit), ["verify", "dpkg --install"]);
+
+  writeFileSync(archive, "corrupt");
+  const corrupt = run(install);
+  assert.notEqual(corrupt.status, 0);
+  assert.deepEqual(commands(corrupt), ["verify"]);
+  assert.match(corrupt.stdout, /SHA-256.*Browser tests did not start/);
+  const corruptForScreens = run(commandOf(B, "browser", FONT_STEP));
+  assert.notEqual(corruptForScreens.status, 0);
+  assert.deepEqual(commands(corruptForScreens), ["verify"]);
+  assert.match(corruptForScreens.stdout, /SHA-256.*Screenshot generation did not start/);
+
+  rmSync(archive);
+  const miss = run(install);
+  assert.equal(miss.status, 0, miss.stderr);
+  assert.deepEqual(commands(miss), ["apt-get update", `apt-get download ${pin}`, "verify", "dpkg --install"]);
+
+  rmSync(archive);
+  for (const result of ["fail", "corrupt"]) {
+    const failed = run(install, result);
+    assert.notEqual(failed.status, 0);
+    assert.deepEqual(commands(failed).filter((line) => line.startsWith("sleep ")), ["sleep 30", "sleep 60", "sleep 90"]);
+    assert.equal(commands(failed).filter((line) => line === `apt-get download ${pin}`).length, 4);
+    assert.doesNotMatch(failed.stdout, /^dpkg /m);
+    assert.match(failed.stdout, /Chinese font download failed\. Browser tests did not start\./);
+    assert.equal(existsSync(archive), false);
+  }
 });
 
 /** The parts of the browser tests, as the matrix of checks-browser.yml has them: the scripts of web/ each part runs. */
