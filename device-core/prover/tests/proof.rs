@@ -835,6 +835,90 @@ fn making_a_proof_prints_nothing() {
     assert!(!report.contains("mem:"), "{report}");
 }
 
+#[test]
+fn proof_masks_change_across_processes() {
+    const CASE: &str = "IAMREAL_TEST_RANDOMNESS_CIRCUIT";
+    const OUTPUT: &str = "IAMREAL_TEST_RANDOMNESS_PROOF";
+    let cards = cards();
+    if let Some(circuit) = std::env::var_os(CASE) {
+        let card = cards
+            .iter()
+            .find(|c| c.proof_log == ProofLog::Test && std::ffi::OsStr::new(&c.circuit) == circuit)
+            .unwrap();
+        let request = card
+            .passed()
+            .records_request(&card.files, &card.declaration())
+            .unwrap();
+        assert_eq!(text(&request, "smt_root"), card.smt_root);
+        let proof = base64::engine::general_purpose::STANDARD
+            .decode(text(&request, "proof"))
+            .unwrap();
+        std::fs::write(std::env::var_os(OUTPUT).unwrap(), proof).unwrap();
+        return;
+    }
+
+    let dir = scratch("test-output/proof-randomness");
+    let layout = vectors("proof-randomness.json");
+    for circuit in ["card_proof_rs2048", "card_proof_rs4096"] {
+        let make = |name: &str| {
+            let file = dir.join(name);
+            // A process-wide fixed seed advances if the same process makes
+            // another proof. Each proof must be the first in a fresh process.
+            let result = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "proof_masks_change_across_processes"])
+                .env(CASE, circuit)
+                .env(OUTPUT, &file)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{circuit}: {}{}",
+                String::from_utf8_lossy(&result.stdout),
+                String::from_utf8_lossy(&result.stderr)
+            );
+            std::fs::read(&file).unwrap()
+        };
+        assert_proof_randomness(
+            &layout,
+            &make("first.proof"),
+            &make("second.proof"),
+            circuit,
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn assert_proof_randomness(layout: &Value, first: &[u8], second: &[u8], circuit: &str) {
+    let width = layout["field_bytes"].as_u64().unwrap() as usize;
+    let fields = layout["field_count"].as_u64().unwrap() as usize;
+    assert_eq!(first.len(), width * fields, "{circuit}");
+    assert_eq!(second.len(), width * fields, "{circuit}");
+
+    let range = |v: &Value| v[0].as_u64().unwrap() as usize..v[1].as_u64().unwrap() as usize;
+    let mut separate = vec![true; fields];
+    for exception in layout["may_repeat"].as_array().unwrap() {
+        separate[range(exception)].fill(false);
+    }
+    for (name, group) in layout["must_change_as_group"].as_object().unwrap() {
+        let fields = range(group);
+        separate[fields.clone()].fill(false);
+        let bytes = fields.start * width..fields.end * width;
+        assert!(
+            first[bytes.clone()] != second[bytes],
+            "{circuit}: unchanged {name}"
+        );
+    }
+    for (field, check) in separate.into_iter().enumerate() {
+        if check {
+            let bytes = field * width..(field + 1) * width;
+            assert!(
+                first[bytes.clone()] != second[bytes],
+                "{circuit}: unchanged field {field}"
+            );
+        }
+    }
+}
+
 /// The challenge of `card` with another date.
 fn challenge_on(card: &Card, date: &str) -> String {
     format!("{date}{}", &card.challenge[10..])

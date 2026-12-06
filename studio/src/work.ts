@@ -3,6 +3,7 @@
 // code of the Worker's runtime, so that the pages and the tests read it on
 // their own.
 import { type BlockContrast, tooFaint } from "../../worker/src/face-check.ts";
+import type { Shade } from "../../worker/src/face-shade.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
 
 /** The most works that are not listed yet one account has at a time (#764, 定了的, 3). */
@@ -28,12 +29,12 @@ export const isSubject = (v: string): v is Subject => Object.hasOwn(SUBJECTS, v)
 export interface WordsOn {
   /** The colour of the words: `light` is white, `dark` is ink. */
   readonly ink: Ink;
-  /** Whether the shade is laid under them; under white words only (worker/src/pages/proof-card.ts, `shadeUnderWords`). */
-  readonly shade: boolean;
+  /** The saved level, drawn under white words only. */
+  readonly shade: Shade;
 }
 
 /** How a new work starts: white words with their shade, as faces do unless they say otherwise (design/DESIGN.md, 字後面的漸層). */
-export const FIRST_WORDS: WordsOn = { ink: "light", shade: true };
+export const FIRST_WORDS: WordsOn = { ink: "light", shade: "standard" };
 
 /** What its designer says of a work. */
 export interface WorkFields extends WordsOn {
@@ -52,14 +53,14 @@ export interface WorkFields extends WordsOn {
  */
 export type WorkState = "draft" | "in_review" | "returned" | "approved" | "listed";
 
-/** A series of a designer's (worker/README.md, 設計師和系列), as the studio has it: made when a work is submitted into it. */
+/** A series of a designer's (worker/README.md, 設計師和系列), as the studio has it: made when a work is saved into it. */
 export interface Series {
   /** 16 hexadecimal digits, made at random. Not the code the back end gives a series. */
   readonly id: string;
   readonly name: string;
 }
 
-/** The series a work is submitted into: one there is (`id`), a new one, or none. */
+/** The series selected for a work: one there is (`id`), a new one, or none. */
 export type SeriesChoice = { readonly kind: "none" } | { readonly kind: "one"; readonly id: string } | { readonly kind: "new"; readonly name: string };
 
 /** A work, its pictures apart, as its designer sees it. What a maintainer said when it was approved, its code above all, is not in it. */
@@ -71,7 +72,7 @@ export interface Work extends WorkFields {
   /** Raised with every change: a change that was made of an earlier one is not taken (accounts.ts). */
   readonly revision: number;
   readonly state: WorkState;
-  /** The series it was last submitted into; null for none, or before it was submitted. */
+  /** The series it was last saved into; null for none. */
   readonly series: Series | null;
   /** When it was last submitted, in milliseconds; null before. */
   readonly submitted: number | null;

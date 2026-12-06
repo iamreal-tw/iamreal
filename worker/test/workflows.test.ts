@@ -103,6 +103,14 @@ test("the workflows keep to the rules", () => {
   assert.deepEqual(workflowProblems(realFiles()), []);
 });
 
+test("workflows and their scripts use current ADR numbers (#1146)", () => {
+  const stale = readdirSync(WORKFLOWS_DIR).flatMap((file) => {
+    const source = readFileSync(join(WORKFLOWS_DIR, file), "utf8");
+    return /\bADR-00(?:01|37|40)\b/.test(source) ? [file] : [];
+  });
+  assert.deepEqual(stale, []);
+});
+
 const D = "deploy-test.yml";
 /** The studio's deploy workflow (#767), and the token only its upload step has. */
 const S = "deploy-studio-test.yml";
@@ -229,7 +237,7 @@ const CHANGES: Record<string, Change[]> = {
   "94 an action not in the list in checks-browser.yml": [replace(B, "      - name: Chrome\n", `      - uses: actions/github-script@${SHA} # v9.0.0\n      - name: Chrome\n`)],
   "97 a fourth workflow": [addFile("checks-other.yml", "name: other\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n")],
   "99 a job of checks.yml other than device-core without the check of bb": [replace(C, "\n  device-core:\n", "\n  device-core-2:\n")],
-  "105 the iOS check on every pull request": [replace(I, "    paths:\n      - ios/**\n      - device-core/**\n      - spec/vectors/**\n      - design/copy/**\n      - design/fonts/**\n      - design/motion/**\n      - design/tokens.json\n      - design/screens/proof-og-image.png\n      - docs/api/card-proof/**\n      - web/circuits/**\n      - verifier/vk/**\n      - web/scripts/fetch-crs.mjs\n      - .github/workflows/cache.yml\n      - .github/workflows/checks-ios.yml\n", "")],
+  "105 the iOS check on every pull request": [replace(I, "    paths:\n      - ios/**\n      - device-core/**\n      - spec/vectors/**\n      - design/copy/**\n      - design/fonts/**\n      - design/motion/**\n      - design/tokens.json\n      - design/screens/proof-og-image.png\n      - docs/api/card-proof/**\n      - web/circuits/**\n      - verifier/vk/**\n      - web/scripts/fetch-crs.mjs\n      - web/test/fixtures/native-proof-randomness.mjs\n      - web/test/fixtures/proof-randomness.mjs\n      - .github/workflows/cache.yml\n      - .github/workflows/checks-ios.yml\n", "")],
   "106 a path less in checks-ios.yml": [replace(I, "      - device-core/**\n", "")],
   "107 checks-ios.yml on pull_request_target": [replace(I, "  pull_request:\n", "  pull_request_target:\n")],
   "111 a secret in the env of checks-ios.yml": [replace(I, "env:\n", "env:\n  T: ${{ secrets.X }}\n")],

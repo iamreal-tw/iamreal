@@ -25,7 +25,7 @@ export type Problem = keyof typeof PROBLEMS;
 const NOTHING = new Html("");
 
 /** A whole page: the bar on top, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
-export function page(setting: StudioSetting, title: string, body: Html): string {
+export function page(setting: StudioSetting, title: string, body: Html, mainClass?: "studio-workspace"): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -37,7 +37,7 @@ export function page(setting: StudioSetting, title: string, body: Html): string 
 </head>
 <body>
 <header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span></div></header>
-<main>
+<main${mainClass === undefined ? NOTHING : html` class="${mainClass}"`}>
 <h1>${title}</h1>
 ${body}
 </main>

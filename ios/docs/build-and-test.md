@@ -128,3 +128,13 @@ gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.c
 ### 截圖
 
 `Tests/ScreensTests.swift` 拍的截圖，檔名就是 `design/screens/` 裡 app 共用的那幾張（主畫面的 `app-home-intro-phone.png`、`app-home-phone.png`、`app-home-ask-phone.png`、`app-home-finished-phone.png`、`app-home-stale-phone.png`；過卡的 `card-proof-app-3-pin-phone.png`、`-4-accounts`、`-5-confirm`、`-5-progress`、`-6-hang`、`app-splash-phone.png`；提醒的 `app-reminder-2-schedule-phone.png`、`app-reminder-2-schedule-on-phone.png`、`-4-from-notification`、`app-settings-phone.png`。`app-reminder-3-notification-phone.png` 是系統的通知的示意，不拍）。`design/screens/` 的每一張是哪一個 app 的，寫在那裡的 README「版本」。「實作版（iOS）」的不在版控裡：GitHub Actions 把 `web/test-output/app/screens-ios/` 整個放成 artifact `screens-ios`；在自己的電腦上，`pnpm screens ios`（在 `web/`）跑這個測試，再把那幾張複製過去。更新、改成別的帳號、停用、換卡面和換了新卡的畫面也拍，列在同一張表。簽署、確認、填帳號的畫面另外在 375 點寬各拍兩張（短的和 30 個字的帳號）到 `framed/`；把模擬器的字體調大再跑一次，看放大時的樣子（`xcrun simctl ui <識別碼> content_size accessibility-large`，跑完調回 `large`）。示範另外畫幾個時間點（按下「複製連結」、四個 Threads 的示意畫面各自被按的那一刻、貼上、最後一格，和帳號有 30 個字時的三張）到 `web/test-output/app/screens-ios/demo/`，感應位置的示範也畫（手機、卡片進來、貼好、紅圈、離開、停住）；`xcodebuild test` 前面加 `TEST_RUNNER_IAMREAL_DEMO_FRAMES=hang` 或 `=sense` 時那一段改成每十五分之一秒一格，可以接成影片。「感應卡片」的那一張只有 iPhone 的，檔名是 `card-proof-app-2-read-iphone-phone.png`，用的是這裡拍的（#174）。感應中的那一張（`card-proof-app-2-reading-iphone-phone.png`）蓋著系統的面板，這裡拍不到，留著定稿。
+
+## 證明的遮罩
+
+先在 `ios/` 用 `xcodebuild ... build-for-testing` 建置模擬器的測試，然後在程式庫根目錄執行：
+
+```sh
+node ios/test-proof-randomness.mjs 'platform=iOS Simulator,name=iPhone 17'
+```
+
+測試每份電路各重啟兩次測試用 app，使用同一份假憑證、簽章和清冊。它涵蓋模擬器連結的原生函式庫，實機的 `arm64-ios` 函式庫是另一份建置。

@@ -6,6 +6,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <instrumentation
+        android:name="tw.iamreal.app.fake.ProofRandomness"
+        android:targetPackage="tw.iamreal.app.dev.fake" />
+
     <application
         android:name=".fake.FakeApplication"
         android:usesCleartextTraffic="true"

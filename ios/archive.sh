@@ -1,5 +1,5 @@
 #!/bin/sh
-# Archives one of the two apps of ADR-0040 that go through a store,
+# Archives one of the two apps of ADR-0036 that go through a store,
 # unsigned, with the version and the build it is given, and checks the
 # archive (check-archive.sh): the production app (the Release
 # configuration, tw.iamreal.app), or with --test-app the test app (the
@@ -15,7 +15,7 @@
 #
 # <build> is the whole number App Store Connect tells builds apart by, higher
 # each upload (ADR-0036): the production app's workflow gives its run
-# number, the test app's its own run number and 1,000,000 (ADR-0040;
+# number, the test app's its own run number and 1,000,000 (ADR-0036;
 # README.md, "版本和 build"). <version>, the one people see, is the date in
 # Taiwan, as year.month.day with no zero in front (2026.11.5), unless it is
 # given. Every upload of the same day has the same version and its own

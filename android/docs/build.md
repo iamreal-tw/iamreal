@@ -105,3 +105,13 @@ gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.c
 ```
 
 它不測的：會讓過卡停下來的每一種情況（[#171](https://github.com/iamreal-tw/iamreal/issues/171)），和真卡片的指令（維護者用真卡片照[真卡片的測試清單](card-reading.md#真卡片的測試清單)測）。
+
+### 證明的遮罩
+
+在 `android/` 執行 `./gradlew :app:assembleFake` 之後，先設定 `ANDROID_HOME`，再從程式庫根目錄執行。將序號換成這次測試用的模擬器。
+
+```sh
+ANDROID_SERIAL=emulator-5554 node android/test/proof-randomness.mjs
+```
+
+每份電路各重啟兩次測試用 app，使用同一份假憑證、簽章和清冊。測試走模擬器的 Android JNI 函式庫。CI 在第一份過卡測試之前執行。

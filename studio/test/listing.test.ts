@@ -75,7 +75,7 @@ describe("with the back end", () => {
 
   test("approved, the face is in the list, its picture is in the public data and the public file has one line more; the designer sees it is listed and gets the mail; the code the back end made is the one that is kept", async () => {
     const alice = await designer();
-    const id = await submit(alice, { series: "new", series_name: "玻璃" });
+    const id = await submit(alice, { series: "new", series_name: "玻璃", shade: "deep" });
     const whole = Buffer.from(String((await studio.stored()).pictures.find((p) => p.kind === "whole" && p.part === 0)!.bytes), "base64");
     const done = await approve(id);
     assert.deepEqual([done.status, done.headers.get("Location")], [303, "/admin/works"]);
@@ -84,13 +84,15 @@ describe("with the back end", () => {
     assert.equal(now.faces.length, 1);
     const face = now.faces[0]!;
     const { designer: number } = (await studio.stored()).accounts[0]!;
-    assert.deepEqual([face.name, face.credit, face.creditUrl, face.shade, face.licence, face.designer, face.unlistedAt], ["海棠花玻璃・夜晚", "Alice", "", "standard", "face-terms", number, null]);
+    assert.deepEqual([face.name, face.credit, face.creditUrl, face.shade, face.licence, face.designer, face.unlistedAt], ["海棠花玻璃・夜晚", "Alice", "", "deep", "face-terms", number, null]);
     assert.match(face.code, /^d-[a-z0-9]{8}$/);
     assert.deepEqual(now.categories.find((c) => c.code === "plants")!.faces, [face.code]);
     assert.deepEqual(now.series, [{ code: face.series, designer: number, name: "玻璃" }]);
     assert.equal(face.sha256, createHash("sha256").update(whole).digest("hex"), "the picture the studio kept, byte for byte");
     assert.deepEqual((await backEnd.files("faces/")).map((f) => f.key).sort(), [`faces/${face.sha256}.png`, facePageCopyKey(face.sha256), FACES_KEY].sort());
-    assert.deepEqual(facesOfLines(await listFile()), now.faces);
+    const raw = await listFile();
+    assert.match(raw, /"shade":"deep"/, "the appended public record writes the actual level");
+    assert.deepEqual(facesOfLines(raw), now.faces);
     assert.ok(!(await listFile()).includes("alice@example.com"));
 
     const kept = await studio.stored();
@@ -221,7 +223,7 @@ describe("with a stand-in for the back end", () => {
     assert.deepEqual(asked[2], asked[0]);
     const { picture, designer: number, id: asId, ...rest } = asked[0]!;
     assert.equal(asId, id);
-    assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", credit: "Alice", ink: "light", shade: true, series: { name: "玻璃" }, categories: ["plants"] }, "and nothing else: no email, no link");
+    assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", credit: "Alice", ink: "light", shade: "standard", series: { name: "玻璃" }, categories: ["plants"] }, "and nothing else: no email, no link");
     assert.deepEqual([(await stored()).state, (await stored()).picture, number], ["listed", `faces/${picture}.png`, (await studio.stored()).accounts[0]!.designer]);
     assert.equal((await studio.mails()).length, 1);
     assert.ok(!(await review("/admin/works")).includes("還沒上架"));
