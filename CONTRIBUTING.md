@@ -57,7 +57,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 第一級，拿著部署、上傳金鑰的工作會執行到的東西，維護者自己看過才合併：
 
-- `.github/workflows/` 裡第二級沒有列的任何檔案：部署、上傳、每天獨立驗證、重跑 iOS 檢查的工作流程（`deploy-*.yml`、`upload-*.yml`、`reverify.yml`、`rerun-ios.yml`；後兩個拿不到金鑰，也在這一級），和暫時用來驗副本身分的 `offsite-access-check.yml`（#102，驗完拿掉）
+- `.github/workflows/` 裡第二級沒有列的任何檔案：部署、上傳、每天獨立驗證、重跑 iOS 檢查的工作流程（`deploy-*.yml`、`upload-*.yml`、`reverify.yml`、`rerun-ios.yml`；後兩個拿不到金鑰，也在這一級）
 - 這些工作流程呼叫的任何腳本，不論在哪個目錄；檢查也用的 `gradle-retry.sh` 在內
 - 檢查部署建置的程式：`worker/scripts/`、`studio/scripts/` 的 `deploy-build-checks.ts`
 - wrangler 的設定檔裡註解以外的部分，特別是 `build.command`：部署時會執行它（[custom builds](https://developers.cloudflare.com/workers/wrangler/custom-builds/)）

@@ -28,4 +28,12 @@ class PageCardTest {
 
     @Test
     fun `the card is never too small to see`() = assertEquals(80f, pageCard(100.dp, listHeight(360.dp, 32.dp)).value, 0f)
+
+    @Test
+    fun `the first picker keeps a legible preview when the list can give up part of a row`() {
+        val room = 245.dp
+        val preview = pageCard(room, listHeight(360.dp, 24.dp), keepPreviewLegible = true)
+        assertEquals(160f, preview.value, 0f)
+        assertTrue((room - preview * height).value >= 44f)
+    }
 }
