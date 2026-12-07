@@ -570,19 +570,25 @@ test("only the designer can withdraw the current submission, and only while it i
 describe("submitting a work", () => {
   test("a return can cite guidelines and show their links with the written reason", async () => {
     const alice = await designer();
-    const { path, at } = await submitted(alice);
+    const { path, at } = await submitted(alice, { series: "new", series_name: "海棠花玻璃" });
     const reviewPage = await (await review(at)).text();
-    assert.match(reviewPage, /name="rule" value="text-contrast"/);
-    assert.doesNotMatch(reviewPage, /name="rule" value="public-names"/);
+    assert.deepEqual([...reviewPage.matchAll(/name="rule" value="([^"]+)"/g)].map((match) => match[1]), [
+      "account-neutrality", "impersonation", "implied-assurance", "account-stance",
+      "targeted-attacks", "face-text", "public-names", "text-contrast", "mark-visibility", "artwork-only",
+    ]);
+    assert.match(reviewPage, /<h1>海棠花玻璃・夜晚<\/h1>\s*<dl>\s*<dt>系列<\/dt>\s*<dd>海棠花玻璃<\/dd>/);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: " " })).status, 400);
-    assert.equal((await review(`${at}/return`, { revision: "3", rule: "retired-rule" })).status, 400);
-    assert.equal((await review(`${at}/return`, { revision: "3", rule: "public-names" })).status, 400);
+    for (const rule of ["retired-rule", "canvas", "submission-rights", "subjects"]) {
+      assert.equal((await review(`${at}/return`, { revision: "3", rule })).status, 400, rule);
+    }
     assert.deepEqual(await studio.mails(), []);
 
     const reason = "帳號後面的花太密。\n請留出空間。";
-    const returned = await review(`${at}/return`, [["revision", "3"], ["rule", "mark-visibility"], ["rule", "text-contrast"], ["reason", reason]]);
+    const returned = await review(`${at}/return`, [["revision", "3"], ["rule", "mark-visibility"], ["rule", "text-contrast"], ["rule", "public-names"], ["rule", "account-stance"], ["reason", reason]]);
     assert.equal(returned.status, 303);
     const links = [
+      '<a href="/guidelines#account-stance">',
+      '<a href="/guidelines#public-names">',
       '<a href="/guidelines#text-contrast">',
       '<a href="/guidelines#mark-visibility">',
     ];
@@ -592,16 +598,19 @@ describe("submitting a work", () => {
     }
     const guidelines = await get("/guidelines", null);
     assert.equal(guidelines.status, 200);
-    assert.match(await guidelines.text(), /id="text-contrast"/);
+    const guidelinePage = await guidelines.text();
+    for (const id of ["account-stance", "public-names", "text-contrast", "mark-visibility", "canvas"]) {
+      assert.ok(guidelinePage.includes(`id="${id}"`), id);
+    }
     const [mail, ...more] = await studio.mails();
     assert.equal(more.length, 0);
     assert.equal(mail?.subject, "你送審的一件作品被退回");
     assert.doesNotMatch(mail?.text ?? "", /guidelines#|字讀得清楚|花太密/);
 
     assert.equal((await send(path, AGREED, alice)).status, 303);
-    assert.equal((await review(`${at}/return`, { revision: "5", rule: "canvas" })).status, 303);
+    assert.equal((await review(`${at}/return`, { revision: "5", rule: "public-names" })).status, 303);
     const again = await (await get(path, alice)).text();
-    assert.match(again, /<a href="\/guidelines#canvas">/);
+    assert.match(again, /<a href="\/guidelines#public-names">不符合規範第 \d+ 條：作品名稱和系列名稱<\/a>/);
     assert.doesNotMatch(again, /guidelines#text-contrast|花太密/);
   });
 
