@@ -382,6 +382,21 @@ describe("registration confirmation", () => {
   });
 });
 
+test("reviewers see the current collaboration choice for a designer and their work", async () => {
+  const token = await signUp();
+  await submit(token);
+  const paths = ["/admin/designers", "/admin/works", `/admin/works/${work}`];
+  const seeStatus = async (status: RegExp) => {
+    for (const path of paths) assert.match(await (await ask(path)).text(), status);
+  };
+  await seeStatus(/合作邀請：未同意/);
+  assert.equal((await post("/account/collaboration", { collaboration: "yes" }, token)).status, 303);
+  await seeStatus(/合作邀請：已同意/);
+  assert.equal((await post("/account/collaboration", {}, token)).status, 303);
+  await seeStatus(/合作邀請：未同意/);
+  assert.equal((await ask(`/admin/works/${work}/approve`, { method: "POST", body: BODIES["POST /admin/works/:work/approve"]! })).status, 303);
+});
+
 describe("disabling an account", () => {
   /** The designer number ALICE's account had before it was disabled. */
   let designer: string;

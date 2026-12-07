@@ -19,9 +19,9 @@ import { STUDIO_ROUTES } from "../src/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js"];
+const ROUTES = ["GET /", "GET /account", "POST /account/collaboration", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js"];
 /** The routes that change something. */
-const CHANGING = ["POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw"];
+const CHANGING = ["POST /account/collaboration", "POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw"];
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const COOKIE = "__Host-studio-session";
@@ -156,6 +156,31 @@ test("a designer present before the migration needs confirmation and retains the
   registrationCode(page);
   assert.equal((await studio.stored()).accounts[0]!.designer, before.designer);
   assert.equal((await post("/works", {}, { cookie })).headers.get("Location"), "/");
+});
+
+test("only a confirmed designer can opt in to collaboration invitations and withdraw", async () => {
+  const cookie = await signUp();
+  const path = "/account/collaboration";
+  const checkbox = /name="collaboration" value="yes" aria-describedby="collaboration-note">/;
+  assert.doesNotMatch(await (await get("/", { cookie })).text(), checkbox);
+  assert.equal((await get("/account", { cookie })).headers.get("Location"), "/");
+  assert.equal((await post(path, { collaboration: "yes" }, { cookie })).headers.get("Location"), "/");
+  await confirm(cookie);
+
+  const settings = async () => (await get("/account", { cookie })).text();
+  assert.match(await settings(), checkbox);
+  assert.equal((await post(path, { collaboration: "yes" }, { cookie, headers: { Origin: "https://example.com" } })).status, 403);
+  const consentedAt = time.getTime();
+  assert.equal((await post(path, { collaboration: "yes" }, { cookie })).headers.get("Location"), "/account");
+  assert.match(await settings(), /name="collaboration" value="yes" aria-describedby="collaboration-note" checked>/);
+  await later(1_000);
+  assert.equal((await post(path, { collaboration: "yes" }, { cookie })).headers.get("Location"), "/account");
+  assert.equal((await post(path, {}, { cookie })).headers.get("Location"), "/account");
+  assert.match(await settings(), checkbox);
+  const events = (await studio.stored()).collaboration_consents;
+  assert.deepEqual(events.sort((a, b) => Number(a.id) - Number(b.id)).map(({ consented, at }) => [consented, at]), [[1, consentedAt], [0, time.getTime()]]);
+  assert.equal((await post("/account/delete", { confirm: "yes" }, { cookie })).headers.get("Location"), "/login");
+  assert.deepEqual((await studio.stored()).collaboration_consents, []);
 });
 
 test("a waiting designer can delete their own account", async () => {
