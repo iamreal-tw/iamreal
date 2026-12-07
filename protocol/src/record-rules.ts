@@ -261,7 +261,8 @@ export function applyRecord(input: RecordInput): RecordOutcome {
   const { table, list } = readList(platforms, card, record.accounts);
   const invalid = (reason: Exclude<Reason, ListReason>): RecordOutcome => ({ result: { valid: false, reason }, card, latestValidDate });
   // Audit the asserted row even on a record that fails an earlier validity check.
-  const audited = record.redactionKinds?.size ? checkList(table, card, list, date, record.redactionKinds) : undefined;
+  const auditHistory = record.redactionKinds?.size || record.accounts.some(a => "commitment" in a);
+  const audited = auditHistory ? checkList(table, card, list, date, record.redactionKinds) : undefined;
   // 1. The record verifies.
   if (!record.verifies) return invalid("proof");
   // 2. Its challenge appears in no earlier record.

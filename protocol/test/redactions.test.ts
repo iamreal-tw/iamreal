@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { parseDay } from "../src/date.ts";
 import { platformsOf } from "../src/platforms.ts";
 import { RedactionLog } from "../src/redactions.ts";
-import { applyList, newCard } from "../src/record-rules.ts";
+import { applyList, applyRecord, newCard } from "../src/record-rules.ts";
 import type { PublishedAccount } from "../src/declaration-code.ts";
 import { vectors } from "./vectors.ts";
 
@@ -66,4 +66,12 @@ test("a tail line waits for its record, a fixed line must already have a publish
     if (s.code) await assert.rejects(checked, /^Error: redactions$/);
     else assert.equal(await checked, s.pending_redactions);
   }
+});
+
+test("a record that fails its proof still needs a redact entry for every hidden account", () => {
+  const record = { accounts: pair.redacted_lists[0], date, verifies: false };
+  const input = { record, platforms: table, card: newCard(table), latestValidDate: null, challengeUsed: false, crlDates: [] };
+  assert.throws(() => applyRecord(input), /^Error: redactions$/);
+  const redactionKinds = new RedactionLog(lines(pair.redactions)).kinds(1, record.accounts);
+  assert.deepEqual(applyRecord({ ...input, record: { ...record, redactionKinds } }).result, { valid: false, reason: "proof" });
 });

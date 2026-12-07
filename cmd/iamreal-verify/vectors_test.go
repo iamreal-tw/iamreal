@@ -5,6 +5,7 @@ package main
 // lines the vectors give, and the fingerprint files of "fingerprint_files".
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -183,5 +184,80 @@ func TestVectorsFingerprintFiles(t *testing.T) {
 				t.Errorf("line %s fails first, want %d:\n%s", m[1], f.Line, errOut)
 			}
 		})
+	}
+}
+
+func TestDirectoryWithRedactionTail(t *testing.T) {
+	data, err := os.ReadFile("../../spec/vectors/redactions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Pair struct {
+			Lists [][]struct{ Platform, Commitment string } `json:"redacted_lists"`
+		} `json:"pair_refresh"`
+		Publication struct {
+			Lines     []json.RawMessage
+			Snapshots []struct {
+				Count, Redactions int
+				Hash              string `json:"redactions_hash"`
+				Pending           int    `json:"pending_redactions"`
+				Code              string
+			}
+		}
+	}
+	if err := json.Unmarshal(data, &v); err != nil {
+		t.Fatal(err)
+	}
+	var history bytes.Buffer
+	for _, line := range v.Publication.Lines {
+		if err := json.Compact(&history, line); err != nil {
+			t.Fatal(err)
+		}
+		history.WriteByte('\n')
+	}
+	first, second := *longProofLog()[0], *longProofLog()[1]
+	second.ScopedID = first.ScopedID
+	records := []*verifier.Record{&first, &second}
+	for i, r := range records {
+		a := v.Pair.Lists[i][0]
+		r.Accounts = []verifier.Account{{Platform: a.Platform, HiddenCommitment: a.Commitment}}
+	}
+	files := map[string][]byte{"redactions.jsonl": history.Bytes()}
+	for _, f := range prooflog.DirectoryFiles(records) {
+		files[f.ProofLogFile.Name] = f.ProofLogFile.Data
+		files[f.HashList.Name] = f.HashList.Data
+	}
+	var previous string
+	for i, s := range v.Publication.Snapshots {
+		day := fmt.Sprintf("2026-12-%02d", 7+i)
+		fp := fmt.Sprintf(`{"date":"%s","count":%d,"fingerprint":"%s","redactions":%d,"redactions_hash":"%s"}`+"\n", day, s.Count, prooflog.Fingerprint(records[:s.Count]), s.Redactions, s.Hash)
+		d, _ := first.Date()
+		c := v.Pair.Lists[s.Count-1][0].Commitment
+		card := prooflog.CardRow{ScopeString: first.ScopeString, ScopedID: first.ScopedID, LastSeq: uint64(s.Count), State: prooflog.CardState{LastCardProof: &d, Slots: map[string]prooflog.Slot{"threads": {CurrentCommitment: c, LastCommitment: c}}}}
+		files["card-state/"+day+".jsonl"] = prooflog.CardStateFile([]prooflog.CardRow{card})
+		if s.Code != "" {
+			previous = ""
+		}
+		dir := writeDir(t, files, previous+fp)
+		code, out, diag := runDir(t, dir, "-json")
+		var result jsonReport
+		if err := json.Unmarshal([]byte(out), &result); err != nil {
+			t.Fatal(err)
+		}
+		if s.Code != "" {
+			if code != exitInvalid || result.Code != s.Code {
+				t.Fatalf("snapshot %d: exit %d, %s", i, code, out)
+			}
+			continue
+		}
+		if code != exitAllValid || !result.Valid || result.PendingRedactions == nil || *result.PendingRedactions != s.Pending {
+			t.Fatalf("snapshot %d: exit %d, %s %s", i, code, out, diag)
+		}
+		code, out, diag = runDir(t, dir)
+		if code != exitAllValid || !strings.Contains(out, fmt.Sprintf("pending redaction lines: %d\n", s.Pending)) {
+			t.Fatalf("%s %s", out, diag)
+		}
+		previous += fp
 	}
 }

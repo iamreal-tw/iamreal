@@ -118,6 +118,7 @@ func TestDataURL(t *testing.T) {
 		"GET proof-log/card-state/2026-11-20.jsonl",
 		"GET proof-log/fingerprints.jsonl",
 		"GET proof-log/hashes/0000000000000000.txt", "GET proof-log/hashes/0000000000001000.txt", "GET proof-log/hashes/0000000000002000.txt",
+		"GET proof-log/redactions.jsonl",
 		"GET summary/2026-11-20.jsonl",
 	}
 	if got := srv.paths(); !slices.Equal(got, want) {
