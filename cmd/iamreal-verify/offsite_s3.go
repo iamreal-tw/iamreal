@@ -28,7 +28,7 @@ func (s offsiteS3) aws(operation string, args ...string) ([]byte, error) {
 
 func (s offsiteS3) list() (map[string]int64, error) {
 	sizes := map[string]int64{}
-	for _, prefix := range []string{"proof-log/", "crl/"} {
+	for _, prefix := range []string{"proof-log/", "crl/", ownerSettingsPrefix} {
 		out, err := s.aws("list-objects-v2", "--prefix", prefix)
 		if err != nil {
 			return nil, err
@@ -87,7 +87,7 @@ var copyBucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 func runOffsiteCopy(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("iamreal-verify offsite-copy", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	data := fs.String("data", "", "public URL with proof-log/ and crl/ or a local directory")
+	data := fs.String("data", "", "public data URL or a local directory")
 	bucket := fs.String("bucket", "", "S3 bucket")
 	kind := fs.String("proof-log", "", "production or test")
 	if err := fs.Parse(args); err != nil {
@@ -105,5 +105,5 @@ func runOffsiteCopy(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return copyStatus(stderr, err)
 	}
-	return copyOffsite(src, r, offsiteS3{*bucket}, stdout)
+	return copyOffsite(src, r, offsiteS3{*bucket}, stdout, time.Now())
 }

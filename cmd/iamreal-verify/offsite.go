@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -10,11 +11,20 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/iamreal-tw/iamreal/crl"
 	"github.com/iamreal-tw/iamreal/prooflog"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
+
+const (
+	ownerSettingsFile   = "account-owner-settings.jsonl"
+	ownerSettingsPrefix = "account-owner-settings/"
+	maxOwnerSettings    = 64 << 20
+)
+
+var offsiteTaiwan = time.FixedZone("UTC+8", 8*60*60)
 
 type copyStore interface {
 	list() (map[string]int64, error)
@@ -30,13 +40,14 @@ type stagedCopy struct {
 }
 
 type copyObject struct {
-	key     string
-	before  uint64
-	partial bool
-	crlHash string
+	key           string
+	before        uint64
+	partial       bool
+	crlHash       string
+	ownerSettings bool
 }
 
-func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Writer) int {
+func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Writer, startedAt time.Time) int {
 	logSource := src.sub("proof-log")
 	entries, err := readPartFingerprints(logSource)
 	if err != nil {
@@ -77,7 +88,14 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 	}
 	defer cleanup()
 
+	var ownerSettingsSum [sha256.Size]byte
 	check := func(object copyObject, data []byte) ([]byte, error) {
+		if object.ownerSettings {
+			if got := sha256.Sum256(data); got != ownerSettingsSum {
+				return nil, invalidCopyf("SHA-256 is %x, want %x", got, ownerSettingsSum)
+			}
+			return data, nil
+		}
 		if object.crlHash != "" {
 			if got := fmt.Sprintf("%x", sha256.Sum256(data)); got != object.crlHash {
 				return nil, invalidCopyf("SHA-256 is %s, want %s", got, object.crlHash)
@@ -154,6 +172,32 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 		fmt.Fprintf(log, "verified for upload: %s (%d bytes)\n", key, len(data))
 	}
 
+	var samples []copyObject
+	summary := ""
+	settings, err := src.get(ownerSettingsFile, maxOwnerSettings)
+	switch {
+	case errors.Is(err, errNotFound):
+		samples = copySamples(objects, 3)
+		summary = "; no " + ownerSettingsFile + " at source"
+	case err != nil:
+		return copyStatus(log, fmt.Errorf("%s: %w", ownerSettingsFile, err))
+	default:
+		date := startedAt.In(offsiteTaiwan).Format(time.DateOnly)
+		key := ownerSettingsPrefix + date + ".jsonl"
+		path := filepath.Join(dir, ownerSettingsFile)
+		if err := os.WriteFile(path, settings, 0o600); err != nil {
+			return copyStatus(log, err)
+		}
+		ownerSettingsSum = sha256.Sum256(settings)
+		size := int64(len(settings))
+		staged = append(staged, stagedCopy{key: key, path: path, size: size, sum: ownerSettingsSum})
+		expectedSizes[key] = size
+		object := copyObject{key: key, ownerSettings: true}
+		samples = append([]copyObject{object}, copySamples(objects, 2)...)
+		objects = append(objects, object)
+		summary = "; verified " + key
+	}
+
 	for _, file := range staged {
 		if err := store.put(file); err != nil {
 			fmt.Fprintf(log, "upload failed: %v\n", err)
@@ -181,7 +225,7 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 	}
 	fmt.Fprintf(log, "listed and checked sizes: %d expected objects\n", len(objects))
 
-	for _, object := range copySamples(objects) {
+	for _, object := range samples {
 		path := filepath.Join(dir, "sample")
 		if err := store.get(object.key, path); err != nil {
 			return copyStatus(log, err)
@@ -199,7 +243,7 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 		}
 		fmt.Fprintf(log, "sample passed: %s (SHA-256 %x)\n", object.key, sha256.Sum256(raw))
 	}
-	fmt.Fprintf(log, "copy checked: %d uploaded\n", len(staged))
+	fmt.Fprintf(log, "copy checked: %d uploaded%s\n", len(staged), summary)
 	return exitAllValid
 }
 
@@ -215,10 +259,9 @@ func wrongCopySize(key string, size, expected int64) error {
 	return invalidCopyf("%s: copy has %d bytes, want %d", key, size, expected)
 }
 
-// Sample both kinds when both exist, then fill the remaining slot(s) from
-// the rest. With three or fewer objects, check them all.
-func copySamples(objects []copyObject) []copyObject {
-	if len(objects) <= 3 {
+// Sample both kinds when both exist, then fill any remaining slots.
+func copySamples(objects []copyObject, limit int) []copyObject {
+	if len(objects) <= limit {
 		return objects
 	}
 	shuffled := slices.Clone(objects)
@@ -230,7 +273,7 @@ func copySamples(objects []copyObject) []copyObject {
 			break
 		}
 	}
-	return shuffled[:3]
+	return shuffled[:limit]
 }
 
 // The immutable originals expose their byte sizes without a download.
