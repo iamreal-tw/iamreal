@@ -262,6 +262,7 @@ export async function requestConfig(fetchFn: Fetch, o: { start?: boolean } = {})
 }
 
 export interface CardStateResponse extends CardState {
+  slots: ReadonlyMap<string, SlotState<string>>;
   /**
    * The accounts of the card on platforms the device does not know (no row
    * of `config` it can read), as the server sent them, in ascending order of
@@ -327,8 +328,10 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
   if (!isObject(b.platforms)) bad();
   const entries = b.platforms as Record<string, unknown>;
 
+  // Both paths require an actual name for every current declaration. A
+  // commitment cannot be carried forward in the signed list.
   const known = new Set(table.map((r) => r.platform));
-  const slots = new Map<string, SlotState>();
+  const slots = new Map<string, SlotState<string>>();
   for (const row of table) {
     if (!Object.prototype.hasOwnProperty.call(entries, row.platform)) continue;
     const e = entries[row.platform];
@@ -338,7 +341,7 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
     if (!("current" in entry) || !("last_declared" in entry)) bad();
     const switchCount = entry.switch_count;
     if (typeof switchCount !== "number" || !Number.isSafeInteger(switchCount) || switchCount < 0 || switchCount > MAX_SWITCHES) bad();
-    const slot: SlotState = { current: user(entry.current), lastDeclared: user(entry.last_declared), switchCount: switchCount as number };
+    const slot: SlotState<string> = { current: user(entry.current), lastDeclared: user(entry.last_declared), switchCount: switchCount as number };
     if (!possibleSlot(slot, lastCardProof)) bad();
     slots.set(row.platform, slot);
   }

@@ -449,6 +449,8 @@ const readsState = (name: string, card_state: unknown, readable: boolean): Case 
 const bob = (o: Partial<Slot> | Record<string, unknown>) => ({ ...BOB, ...o });
 const without = (o: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
 const base = state({ threads: BOB });
+const hidden = { commitment: "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2" };
+const hiddenSlot = { current: hidden, last_declared: hidden, switch_count: 0 };
 cases.push(
   readsState("fields it does not know are ignored, in the answer and in an entry", { ...state({ threads: { ...BOB, next: 2 } }), head: "x" }, true),
   readsState("without last_card_proof", without(base, "last_card_proof"), false),
@@ -477,6 +479,8 @@ cases.push(
   readsState("switch_count 6", state({ threads: bob({ switch_count: 6 }) }), false),
   readsState("switch_count -1", state({ threads: bob({ switch_count: -1 }) }), false),
   readsState("switch_count missing", state({ threads: without(BOB, "switch_count") }), false),
+  readsState("a redacted current on a known platform prevents signing", state({ threads: hiddenSlot }), false),
+  readsState("a redacted current on an unknown platform prevents signing", state({ threads: BOB, example: hiddenSlot }), false),
   readsState("current missing", state({ threads: without(BOB, "current") }), false),
   readsState("last_declared missing", state({ threads: without(BOB, "last_declared") }), false),
   readsState("a correction_date, a field of an earlier version, is ignored", state({ threads: { ...BOB, correction_date: "2026-03-02" } }), true),

@@ -14,17 +14,32 @@ export interface SaltedAccount extends Account {
   readonly salt: string;
 }
 
+export interface RedactedAccount {
+  readonly platform: string;
+  readonly commitment: string;
+}
+
+export type PublishedAccount = SaltedAccount | RedactedAccount;
+
+export function validCommitment(value: unknown): value is string {
+  return typeof value === "string" && value.length === 64 && /^[0-9a-f]+$/.test(value);
+}
+
 export function validSalt(salt: unknown): salt is string {
   return typeof salt === "string" && decodeBase32Strict(salt, 16) !== null;
 }
 
-export async function accountCommitment(account: SaltedAccount): Promise<string> {
+export async function accountCommitment(account: PublishedAccount): Promise<string> {
+  if ("commitment" in account) {
+    if (!validCommitment(account.commitment)) throw new Error("invalid account commitment");
+    return account.commitment;
+  }
   if (!validSalt(account.salt)) throw new Error("invalid account salt");
   return sha256Hex(new TextEncoder().encode(`iamreal-account-v1\n${account.platform}:${account.username}\n${account.salt}`));
 }
 
-export async function declarationPreimage(scopeString: string, accounts: readonly SaltedAccount[], challenge: string): Promise<Uint8Array> {
-  for (const part of [scopeString, challenge, ...accounts.flatMap((a) => [a.platform, a.username])]) {
+export async function declarationPreimage(scopeString: string, accounts: readonly PublishedAccount[], challenge: string): Promise<Uint8Array> {
+  for (const part of [scopeString, challenge, ...accounts.flatMap((a) => ("username" in a ? [a.platform, a.username] : [a.platform]))]) {
     if (part.includes("\n")) throw new Error("a line of the preimage contains LF");
   }
   for (const [i, a] of accounts.entries()) {
@@ -37,7 +52,7 @@ export async function declarationPreimage(scopeString: string, accounts: readonl
 }
 
 /** "D" followed by the first 30 base32 characters of SHA-256(preimage): 31 ASCII bytes. */
-export async function declarationCode(scopeString: string, accounts: readonly SaltedAccount[], challenge: string): Promise<Uint8Array> {
+export async function declarationCode(scopeString: string, accounts: readonly PublishedAccount[], challenge: string): Promise<Uint8Array> {
   const digest = await sha256(await declarationPreimage(scopeString, accounts, challenge));
   return asciiBytes("D" + encodeBase32(digest).slice(0, 30));
 }

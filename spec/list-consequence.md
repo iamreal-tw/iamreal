@@ -60,6 +60,12 @@ ignored.
 
 ## Reading the card's state
 
+If any platform has a redacted current declaration, the device stops before
+signing or submitting and reports the usual unreadable card state. This
+applies even when the platform is unknown. Dropping that platform would
+withdraw the account. A new submission needs its full name and a fresh salt;
+the device never substitutes a locally remembered name.
+
 The answer **cannot be read** unless all of the following hold:
 
 - It is an object with `last_card_proof` (a date `YYYY-MM-DD` that exists,

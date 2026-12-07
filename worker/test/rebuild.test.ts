@@ -7,6 +7,7 @@
 // object that has nothing reads the proof log from the data bucket.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { accountCommitment } from "iamreal-protocol/declaration-code.ts";
 import { LINES_PER_FILE, proofLogFileName } from "iamreal-protocol/record.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { type Submission, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub, submit, tw, wantError } from "./records.ts";
@@ -215,6 +216,29 @@ describe("an object that has nothing", () => {
   /** The settings name another object, new and empty, and the bucket stays as it is: the object's storage is gone, or the proof log was moved (ADR-0033). */
   let objects = 0;
   const emptyObject = (): Promise<void> => worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: `test-rebuilt-${++objects}` });
+
+  test("a bucket with a declared redaction rebuilds its card state and publishes the next day", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    const [card] = await fillTo(root, 1);
+    await midnight("2026-11-21");
+    const files = await worker.files("proof-log/");
+    const key = "proof-log/" + proofLogFileName(0);
+    const record = JSON.parse(new TextDecoder().decode(files.find(f => f.key === key)!.bytes));
+    const commitment = await accountCommitment(record.accounts[0]);
+    record.accounts = [{ platform: "threads", commitment }];
+    await worker.putFile(key, JSON.stringify(record) + "\n");
+    const history = JSON.stringify({ date: "2026-11-21", action: "redact", seq: 1, platform: "threads", reason: "law", kind: "first" }) + "\n";
+    await worker.putFile("proof-log/redactions.jsonl", history);
+    await emptyObject();
+    assert.equal(await begin("redacted"), true);
+    assert.equal((await rebuildToItsEnd()).status, "swapped");
+    const state = await cardState(worker, card!);
+    assert.deepEqual(state.platforms, { "test-example": { current: null, last_declared: null, switch_count: 0 }, threads: { current: { commitment }, last_declared: { commitment }, switch_count: 0 } });
+    await midnight("2026-11-22");
+    const published = (await worker.files("proof-log/")).find(f => f.key === "proof-log/fingerprints.jsonl")!;
+    assert.equal(JSON.parse(new TextDecoder().decode(published.bytes).trimEnd().split("\n").at(-1)!).redactions, 1);
+  });
 
   test("rebuilt from the data bucket alone, it is the object that published it: the states, the views, the count and the fingerprint, the records of the last file, the full files, the published lines; it then takes records and publishes the next date", async () => {
     await freshProofLog(worker);

@@ -1365,7 +1365,7 @@ export function consequenceOfChoice(status: CardStatus, state: CardStateResponse
   // The record rules (check 5), on the slots the server reported. A
   // platform the device does not know has only its account: kept as it is,
   // it is the account declared there, whatever the rest of its slot says.
-  const before = new Map<string, { slot: SlotState; row: PlatformRow | null }>(
+  const before = new Map<string, { slot: SlotState<string>; row: PlatformRow | null }>(
     status.slots.map((s) => [s.platform, { row: s.row, slot: s.row === null ? { current: s.current, lastDeclared: s.current, switchCount: 0 } : (state.slots.get(s.platform) ?? EMPTY_SLOT) }]),
   );
   const card = { lastCardProof: state.lastCardProof, slots: new Map([...before].map(([p, b]) => [p, b.slot])) };

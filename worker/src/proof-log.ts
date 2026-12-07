@@ -74,7 +74,8 @@ import {
   writeAndReadBack,
   writeStreamAndReadBack,
 } from "./proof-log-files.ts";
-import { PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
+import { RedactionLog } from "iamreal-protocol/redactions.ts";
+import { PUBLISHED_REDACTIONS_TABLE, redactionFile, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
 import type { FaceProof } from "./studio-listing.ts";
 import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
@@ -236,6 +237,7 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * after the others, with SCHEMA_VERSION unchanged.
  */
 const TABLES: readonly string[] = [
+  PUBLISHED_REDACTIONS_TABLE,
   `CREATE TABLE IF NOT EXISTS challenges (
      challenge   TEXT    PRIMARY KEY,
      issued_ms   INTEGER NOT NULL,
@@ -980,8 +982,9 @@ export class ProofLog extends DurableObject<Env> {
 
     // The account of each kind: the one the list has for the platform, or for `withdraw` the one the slot had.
     const accounts = kinds.map(({ platform, kind: what }) => {
-      const username = (what === "withdraw" ? before.slots.get(platform)?.current : record.accounts.find((a) => a.platform === platform)?.username) ?? null;
-      if (username === null) throw new Error("a kind without an account");
+      const entry = record.accounts.find(a => a.platform === platform);
+      const username = what === "withdraw" ? before.slots.get(platform)?.current : entry && "username" in entry ? entry.username : null;
+      if (typeof username !== "string") throw new Error("a kind without an account");
       return { platform, kind: what, username };
     });
 
@@ -1521,7 +1524,9 @@ export class ProofLog extends DurableObject<Env> {
   #lineOf(row: { date: string; count: number; fingerprint: string }): FingerprintLine {
     const date = parseDay(row.date);
     if (date === null) throw new Error("published: a date is not a date");
-    return { date, count: row.count, fingerprint: row.fingerprint };
+    const history = this.ctx.storage.sql.exec<{ redactions: number; redactions_hash: string }>(
+      "SELECT redactions, redactions_hash FROM published_redactions WHERE date = ?", row.date).toArray()[0];
+    return { date, count: row.count, fingerprint: row.fingerprint, ...history };
   }
 
   /** The publication that is going on, if one is: a rebuild from the proof log does not begin inside it. */
@@ -1643,7 +1648,13 @@ export class ProofLog extends DurableObject<Env> {
         await this.#writeCardStateFile(moment.date);
         // A line is dated the day it is written: not this one, if the date changed while the bucket was written.
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the date changed while the proof log was being published");
-        sql.exec("INSERT INTO published (date, count, fingerprint, in_bucket) VALUES (?, ?, ?, 0)", formatDay(moment.date), moment.count, moment.fingerprint);
+        const history = new RedactionLog(await redactionFile(this.bucket()));
+        const digest = await history.prefixHash(history.count);
+        if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the publication date changed");
+        this.ctx.storage.transactionSync(() => {
+          if (history.count) sql.exec("INSERT INTO published_redactions VALUES (?, ?, ?)", formatDay(moment.date), history.count, digest);
+          sql.exec("INSERT INTO published (date, count, fingerprint, in_bucket) VALUES (?, ?, ?, 0)", formatDay(moment.date), moment.count, moment.fingerprint);
+        });
       }
     } finally {
       // Whether the line was written or the publication broke off: the next one makes a copy of its own.

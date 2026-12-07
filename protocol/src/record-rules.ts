@@ -6,6 +6,8 @@
 // to storage), a recomputation from the first record (rules-memory.ts) and
 // the device (applyList: what a list would do, from the facts the server
 // reports about one card, docs/api/card-proof.md) all run this code.
+import { validCommitment, type RedactedAccount } from "./declaration-code.ts";
+import type { RedactionKind } from "./redactions.ts";
 import { byBytes } from "./bytes.ts";
 import type { Day } from "./date.ts";
 import type { PlatformRow } from "./platforms.ts";
@@ -15,12 +17,17 @@ import type { PlatformRow } from "./platforms.ts";
  * number"). A stored card state was computed by one version; the Go
  * implementation has the same constant (prooflog.RulesVersion).
  */
-export const RULES_VERSION = 3;
+export const RULES_VERSION = 4;
 
 /** The state of one slot: one card on one platform (spec/record-rules.md, "State"). */
-export interface SlotState {
-  current: string | null;
-  lastDeclared: string | null;
+export type DeclaredValue = string | { commitment: string };
+export function isDeclaredValue(value: unknown): value is DeclaredValue {
+  return typeof value === "string" || (typeof value === "object" && value !== null &&
+    Object.keys(value).length === 1 && "commitment" in value && validCommitment(value.commitment));
+}
+export interface SlotState<T extends DeclaredValue = DeclaredValue> {
+  current: T | null;
+  lastDeclared: T | null;
   /** Valid switches of the slot, 0 to 5; it never decreases. */
   switchCount: number;
 }
@@ -31,7 +38,7 @@ export interface CardState {
   slots: ReadonlyMap<string, SlotState>;
 }
 
-export const EMPTY_SLOT: Readonly<SlotState> = Object.freeze({ current: null, lastDeclared: null, switchCount: 0 });
+export const EMPTY_SLOT: Readonly<SlotState<never>> = Object.freeze({ current: null, lastDeclared: null, switchCount: 0 });
 /**
  * A record's date is no earlier than this many days before the latest date
  * among the earlier valid records, of any card (check 4, `date_order`).
@@ -64,6 +71,7 @@ export interface Account {
 export interface PlatformKind {
   platform: string;
   kind: Kind;
+  redacted?: true;
 }
 
 /** The reason code of an invalid record (spec/record-rules.md, "Per record"). */
@@ -91,7 +99,8 @@ export interface RuleRecord {
    * or twice, a list in another order, or a username outside the format of
    * its platform is not a record: applyRecord throws before any check.
    */
-  accounts: readonly Account[];
+  accounts: readonly (Account | RedactedAccount)[];
+  redactionKinds?: ReadonlyMap<string, RedactionKind>;
   /** Its date: the date in its challenge. */
   date: Day;
   /** Whether it verifies (spec/record.md, "Verifying a record"): check 1. */
@@ -145,12 +154,17 @@ export function newCard(platforms: readonly PlatformRow[]): CardState {
  * first row that applies gives the kind and the slot after it; null is no
  * kind, "blocked" is blocked.
  */
-function applyEntry(slot: SlotState, entry: string | null): { kind: Kind; slot: SlotState } | "blocked" | null {
+function applyEntry(slot: SlotState, entry: DeclaredValue | null, recorded?: RedactionKind): { kind: Kind; slot: SlotState } | "blocked" | null {
   if (entry === null) return slot.current === null ? null : { kind: "withdraw", slot: { ...slot, current: null } };
-  if (slot.lastDeclared === null) return { kind: "first", slot: { current: entry, lastDeclared: entry, switchCount: slot.switchCount } };
-  if (slot.lastDeclared === entry) return { kind: "refresh", slot: { ...slot, current: entry } };
-  if (slot.switchCount < MAX_SWITCHES) return { kind: "switch", slot: { current: entry, lastDeclared: entry, switchCount: slot.switchCount + 1 } };
-  return "blocked";
+  const hidden = typeof entry !== "string";
+  if (hidden && !recorded) throw new Error("redactions");
+  let kind: RedactionKind;
+  if (slot.lastDeclared === null) kind = "first";
+  else if (hidden ? typeof slot.lastDeclared === "object" && recorded === "refresh" : slot.lastDeclared === entry) kind = "refresh";
+  else kind = slot.switchCount < MAX_SWITCHES ? "switch" : "blocked";
+  if (recorded && kind !== recorded) throw new Error("redactions");
+  if (kind === "blocked") return "blocked";
+  return { kind, slot: { current: entry, lastDeclared: entry, switchCount: slot.switchCount + (kind === "switch" ? 1 : 0) } };
 }
 
 /**
@@ -168,17 +182,22 @@ function applyEntry(slot: SlotState, entry: string | null): { kind: Kind; slot: 
  *
  * Returns the IDs of the table in ascending order and the list by platform.
  */
-function readList(platforms: readonly PlatformRow[], card: CardState, accounts: readonly Account[]): { table: string[]; list: Map<string, string> } {
+function readList(platforms: readonly PlatformRow[], card: CardState, accounts: readonly (Account | RedactedAccount)[]): { table: string[]; list: Map<string, DeclaredValue> } {
   const rows = new Map(platforms.map((p) => [p.platform, p]));
-  const list = new Map<string, string>();
+  const list = new Map<string, DeclaredValue>();
   let last: string | null = null;
   for (const a of accounts) {
     const row = rows.get(a.platform);
     if (row === undefined) throw new Error(`record rules: the list names ${JSON.stringify(a.platform)}, a platform outside the table`);
     if (last === a.platform) throw new Error(`record rules: the list names ${a.platform} twice`);
     if (last !== null && !(last < a.platform)) throw new Error("record rules: the list is not in ascending order of platform");
-    if (!row.format.accepts(a.username)) throw new Error(`record rules: a username not in the format of ${a.platform}`);
-    list.set(a.platform, a.username);
+    if ("commitment" in a) {
+      if (!validCommitment(a.commitment)) throw new Error("record rules: invalid account commitment");
+      list.set(a.platform, { commitment: a.commitment });
+    } else {
+      if (!row.format.accepts(a.username)) throw new Error(`record rules: a username not in the format of ${a.platform}`);
+      list.set(a.platform, a.username);
+    }
     last = a.platform;
   }
   for (const p of card.slots.keys()) {
@@ -188,17 +207,23 @@ function readList(platforms: readonly PlatformRow[], card: CardState, accounts: 
 }
 
 /** Check 5 and the effects of a valid record, for a list readList accepted. */
-function checkList(table: readonly string[], card: CardState, list: ReadonlyMap<string, string>, date: Day): ListOutcome<ListReason> {
+function checkList(table: readonly string[], card: CardState, list: ReadonlyMap<string, DeclaredValue>, date: Day, recorded?: ReadonlyMap<string, RedactionKind>): ListOutcome<ListReason> {
   // 5. The event rules, on a copy. One blocked platform blocks the record.
   const slots = new Map<string, SlotState>();
   const kinds: PlatformKind[] = [];
+  let blockedPlatform: string | undefined;
   for (const platform of table) {
     const before = card.slots.get(platform) ?? EMPTY_SLOT;
-    const o = applyEntry(before, list.get(platform) ?? null);
-    if (o === "blocked") return { result: { valid: false, reason: "switch_limit", blockedPlatform: platform }, card };
+    const entry = list.get(platform);
+    const o = applyEntry(before, entry ?? null, recorded?.get(platform));
+    if (o === "blocked") {
+      blockedPlatform ??= platform;
+      continue;
+    }
     slots.set(platform, o === null ? { ...before } : o.slot);
-    if (o !== null) kinds.push({ platform, kind: o.kind });
+    if (o !== null) kinds.push({ platform, kind: o.kind, ...(typeof entry === "object" ? { redacted: true } : {}) });
   }
+  if (blockedPlatform) return { result: { valid: false, reason: "switch_limit", blockedPlatform }, card };
   if (kinds.length === 0) return { result: { valid: false, reason: "empty" }, card };
   return { result: { valid: true, kinds }, card: { lastCardProof: date, slots } };
 }
@@ -214,9 +239,9 @@ function checkList(table: readonly string[], card: CardState, list: ReadonlyMap<
  * to 4 it could compute only the card's own half of check 4, and it leaves
  * that one to the server too (web/README.md).
  */
-export function applyList(platforms: readonly PlatformRow[], card: CardState, accounts: readonly Account[], date: Day): ListOutcome<ListReason> {
+export function applyList(platforms: readonly PlatformRow[], card: CardState, accounts: readonly (Account | RedactedAccount)[], date: Day, recorded?: ReadonlyMap<string, RedactionKind>): ListOutcome<ListReason> {
   const { table, list } = readList(platforms, card, accounts);
-  return checkList(table, card, list, date);
+  return checkList(table, card, list, date, recorded);
 }
 
 /**
@@ -235,6 +260,8 @@ export function applyRecord(input: RecordInput): RecordOutcome {
   const { date } = record;
   const { table, list } = readList(platforms, card, record.accounts);
   const invalid = (reason: Exclude<Reason, ListReason>): RecordOutcome => ({ result: { valid: false, reason }, card, latestValidDate });
+  // Audit the asserted row even on a record that fails an earlier validity check.
+  const audited = record.redactionKinds?.size ? checkList(table, card, list, date, record.redactionKinds) : undefined;
   // 1. The record verifies.
   if (!record.verifies) return invalid("proof");
   // 2. Its challenge appears in no earlier record.
@@ -246,7 +273,7 @@ export function applyRecord(input: RecordInput): RecordOutcome {
   if (latestValidDate !== null && date < latestValidDate - DATE_ORDER_DAYS) return invalid("date_order");
   if (card.lastCardProof !== null && date < card.lastCardProof) return invalid("date_order");
   // 5.
-  const o = checkList(table, card, list, date);
+  const o = audited ?? checkList(table, card, list, date, record.redactionKinds);
   return { ...o, latestValidDate: o.result.valid && (latestValidDate === null || date > latestValidDate) ? date : latestValidDate };
 }
 
@@ -266,7 +293,7 @@ export function applyRecord(input: RecordInput): RecordOutcome {
 export function possibleSlot(slot: SlotState, lastCardProof: Day | null): boolean {
   const { current, lastDeclared, switchCount } = slot;
   if (!Number.isSafeInteger(switchCount) || switchCount < 0 || switchCount > MAX_SWITCHES) return false;
-  if (current !== null && current !== lastDeclared) return false;
+  if (current !== null && !(typeof current === "object" && lastDeclared !== null && typeof lastDeclared === "object" ? current.commitment === lastDeclared.commitment : current === lastDeclared)) return false;
   if (lastDeclared === null && switchCount > 0) return false;
   if (lastDeclared !== null && lastCardProof === null) return false;
   return true;

@@ -5,7 +5,7 @@
 import { byBytes, sha256Hex } from "./bytes.ts";
 import { parseChallenge } from "./challenge.ts";
 import { type Day, formatDay } from "./date.ts";
-import { accountCommitment, type SaltedAccount, validSalt } from "./declaration-code.ts";
+import { accountCommitment, type PublishedAccount, validCommitment, validSalt } from "./declaration-code.ts";
 import { P } from "./field.ts";
 import { platformsOf } from "./platforms.ts";
 import { type ProofLog, lookupScope } from "./scope.ts";
@@ -27,7 +27,7 @@ export const PROOF_LENGTH = 14656;
 export const PROOF_TEXT_LENGTH = 19544;
 
 /** An account of a record's list. */
-export type RecordAccount = SaltedAccount;
+export type RecordAccount = PublishedAccount;
 
 /** The fields of a record except `seq`, each value written exactly as in the line: what a card proof submits. */
 export interface RecordFields {
@@ -77,15 +77,19 @@ export function decodeProof(text: string): Uint8Array | null {
  * username is in the format of its own platform. Account by account: its
  * platform, then its place after the account before, then its username.
  */
-export function accountsProblem(proofLog: ProofLog, accounts: readonly RecordAccount[]): "platform" | "order" | "username" | "salt" | null {
+export function accountsProblem(proofLog: ProofLog, accounts: readonly RecordAccount[]): "platform" | "order" | "username" | "salt" | "commitment" | null {
   const table = platformsOf(proofLog);
   let last: string | null = null;
   for (const a of accounts) {
     const row = table.find((p) => p.platform === a.platform);
     if (row === undefined) return "platform";
     if (last !== null && byBytes(last, a.platform) >= 0) return "order";
-    if (!row.format.accepts(a.username)) return "username";
-    if (!validSalt(a.salt)) return "salt";
+    if ("commitment" in a) {
+      if (!validCommitment(a.commitment)) return "commitment";
+    } else {
+      if (!row.format.accepts(a.username)) return "username";
+      if (!validSalt(a.salt)) return "salt";
+    }
     last = a.platform;
   }
   return null;
@@ -112,7 +116,9 @@ export function fieldsProblem(proofLog: ProofLog, fields: RecordFields): string 
 
 /** The account list written from its template, as it is in the line. It does not check the values. */
 export function accountsText(accounts: readonly RecordAccount[]): string {
-  return `[${accounts.map((a) => `{"platform":"${a.platform}","username":"${a.username}","salt":"${a.salt}"}`).join(",")}]`;
+  return JSON.stringify(accounts.map((a) => "commitment" in a
+    ? { platform: a.platform, commitment: a.commitment }
+    : { platform: a.platform, username: a.username, salt: a.salt }));
 }
 
 /** The record's line, written from the template and followed by LF. It does not check the values. */
@@ -175,6 +181,8 @@ export interface FingerprintLine {
   readonly count: number;
   /** `fingerprint(count)`: 64 lowercase hex digits, EMPTY_FINGERPRINT for a count of 0. */
   readonly fingerprint: string;
+  readonly redactions?: number;
+  readonly redactions_hash?: string;
 }
 
 /**
@@ -186,7 +194,11 @@ export interface FingerprintLine {
 export function fingerprintLine(line: FingerprintLine): string {
   if (!Number.isSafeInteger(line.count) || line.count < 0) throw new Error("not a number of records");
   if (!LOWER_HEX_64.test(line.fingerprint)) throw new Error("not 64 lowercase hex digits");
-  return `{"date":"${formatDay(line.date)}","count":${line.count},"fingerprint":"${line.fingerprint}","redactions":0,"redactions_hash":"${EMPTY_REDACTIONS.redactions_hash}"}\n`;
+  const count = line.redactions ?? 0;
+  const hash = line.redactions_hash ?? EMPTY_REDACTIONS.redactions_hash;
+  if (!Number.isSafeInteger(count) || count < 0 || !validCommitment(hash) ||
+      (count === 0 ? hash !== EMPTY_REDACTIONS.redactions_hash : line.redactions_hash === undefined)) throw new Error("redactions");
+  return `{"date":"${formatDay(line.date)}","count":${line.count},"fingerprint":"${line.fingerprint}","redactions":${count},"redactions_hash":"${hash}"}\n`;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -214,7 +226,13 @@ export function readRecordLine(proofLog: ProofLog, line: string): ProofLogRecord
   if (!Array.isArray(accounts)) return null;
   const list: RecordAccount[] = [];
   for (const a of accounts as unknown[]) {
-    if (!isObject(a) || typeof a.platform !== "string" || typeof a.username !== "string" || !validSalt(a.salt)) return null;
+    if (!isObject(a) || typeof a.platform !== "string") return null;
+    if ("commitment" in a) {
+      if (!validCommitment(a.commitment)) return null;
+      list.push({ platform: a.platform, commitment: a.commitment });
+      continue;
+    }
+    if (typeof a.username !== "string" || !validSalt(a.salt)) return null;
     list.push({ platform: a.platform, username: a.username, salt: a.salt });
   }
   const record: ProofLogRecord = {

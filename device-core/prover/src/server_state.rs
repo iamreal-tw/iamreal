@@ -81,6 +81,8 @@ pub fn read_card_state(
     if last_card_proof.is_none() != (proofs_on_last_date == 0) {
         return None;
     }
+    // Both known and unknown current accounts need a name for a new signed
+    // list. A commitment on either path returns the existing unreadable state.
     let entries = body.get("platforms")?.as_object()?;
 
     let mut slots = BTreeMap::new();

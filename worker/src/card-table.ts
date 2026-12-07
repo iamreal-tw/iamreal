@@ -30,7 +30,8 @@ import { byBytes } from "iamreal-protocol/bytes.ts";
 import type { CardRow } from "iamreal-protocol/card-state-file.ts";
 import { type Day, formatDay, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
-import { type CardState, type SlotState, possibleSlot } from "iamreal-protocol/record-rules.ts";
+import { type CardState, type SlotState, isDeclaredValue, possibleSlot } from "iamreal-protocol/record-rules.ts";
+import { validCommitment } from "iamreal-protocol/declaration-code.ts";
 import { type SlotJson, slotOfJson, slotToJson } from "./slot-json.ts";
 
 /** The columns of the card state table, and of its copy (`copyCards`). */
@@ -82,7 +83,7 @@ function corrupt(column: string): Error {
   return new Error(`card state table: ${column} is not a state the rules leave`);
 }
 
-const stringOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
+
 
 /** The columns of a row of the table, as SQLite gives them. */
 type Columns = Record<string, SqlStorageValue>;
@@ -115,7 +116,7 @@ function stateOf(row: Columns): StoredCard & { card: { lastCardProof: Day } } {
   for (const [platform, s] of Object.entries(parsed as Record<string, Partial<SlotJson> | null>)) {
     if (typeof s !== "object" || s === null) throw corrupt("slots");
     const { current, last_declared, switch_count } = s;
-    if (!stringOrNull(current) || !stringOrNull(last_declared) || typeof switch_count !== "number") throw corrupt("slots");
+    if ((current !== null && !isDeclaredValue(current)) || (last_declared !== null && !isDeclaredValue(last_declared)) || typeof switch_count !== "number") throw corrupt("slots");
     slots.set(platform, slotOfJson({ current, last_declared, switch_count }));
   }
   return { card: { lastCardProof, slots }, proofsOnLastDate: proofs_on_last_date, lastSeq: last_seq };
@@ -149,7 +150,7 @@ export function readCard(sql: SqlStorage, platforms: readonly PlatformRow[], sco
   for (const [platform, slot] of card.slots) {
     const tableRow = platforms.find((p) => p.platform === platform);
     if (tableRow === undefined || !possibleSlot(slot, card.lastCardProof)) throw corrupt("slots");
-    for (const username of [slot.current, slot.lastDeclared]) if (username !== null && !tableRow.format.accepts(username)) throw corrupt("slots");
+    for (const username of [slot.current, slot.lastDeclared]) if (username !== null && !(typeof username === "string" ? tableRow.format.accepts(username) : validCommitment(username.commitment))) throw corrupt("slots");
   }
   return stored;
 }

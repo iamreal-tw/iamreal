@@ -169,8 +169,8 @@ export function viewOf(record: { seq: number; scopeString: string; scopedId: str
       platform,
       kind,
       afterWithdrawal,
-      before: b.lastDeclared,
-      after: a.current,
+      before: typeof b.lastDeclared === "string" ? b.lastDeclared : null,
+      after: typeof a.current === "string" ? a.current : null,
       switchCount: a.switchCount,
       since: kind === "first" || kind === "switch" || (kind === "refresh" && afterWithdrawal),
     };
@@ -465,7 +465,7 @@ export function summaryRecords(sql: SqlStorage, scopeString: string, after: numb
       changes = [];
       records.push({ scopedId: row.scoped_id, date: row.date, changes });
     }
-    changes.push({ platform: row.platform, kind: row.kind as Kind, username: row.after_username });
+    changes.push({ platform: row.platform, kind: row.kind as Kind, username: row.after_username, ...(row.after_username === null && row.kind !== "withdraw" ? { redacted: true } : {}) });
   });
   return { last: rows.at(-1)!.ordinal, records };
 }

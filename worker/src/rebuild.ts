@@ -38,6 +38,7 @@ import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type Day, formatDay, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, fingerprintLine, nextFingerprint, proofLogFileName, readRecordLine, recordHash } from "iamreal-protocol/record.ts";
+import { RedactionLog } from "iamreal-protocol/redactions.ts";
 import { RULES_VERSION, applyList, newCard } from "iamreal-protocol/record-rules.ts";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { CARD_TABLE, readCard, recordsOnDate, writeCard } from "./card-table.ts";
@@ -124,7 +125,11 @@ export const REBUILD_STATE_TABLE = `CREATE TABLE IF NOT EXISTS rebuild_state (
  )`;
 
 /** The staged tables besides those of the cards and the views: the same columns as the object's own (proof-log.ts, `TABLES`), and the challenges of the last records. */
+export const PUBLISHED_REDACTIONS_TABLE = "CREATE TABLE IF NOT EXISTS published_redactions (date TEXT PRIMARY KEY, redactions INTEGER NOT NULL, redactions_hash TEXT NOT NULL) WITHOUT ROWID";
+
 const OTHER_STAGED_TABLES: readonly string[] = [
+  `CREATE TABLE ${STAGE}redactions (content TEXT NOT NULL)`,
+  `CREATE TABLE ${STAGE}published_redactions (date TEXT PRIMARY KEY, redactions INTEGER NOT NULL, redactions_hash TEXT NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS ${STAGE}records (seq INTEGER PRIMARY KEY, line TEXT NOT NULL, record_hash TEXT NOT NULL, fingerprint TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ${STAGE}full_files (records_before INTEGER PRIMARY KEY, fingerprint_after TEXT NOT NULL, file_sha256 TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ${STAGE}published (date TEXT PRIMARY KEY, count INTEGER NOT NULL, fingerprint TEXT NOT NULL) WITHOUT ROWID`,
@@ -132,7 +137,7 @@ const OTHER_STAGED_TABLES: readonly string[] = [
 ];
 
 /** Every staged table, by its name. */
-const STAGED_TABLE_NAMES: readonly string[] = [...VIEW_TABLE_NAMES.map((name) => STAGE + name), `${STAGE}cards`, `${STAGE}cards_at_published`, `${STAGE}records`, `${STAGE}full_files`, `${STAGE}published`, `${STAGE}challenges`];
+const STAGED_TABLE_NAMES: readonly string[] = [...VIEW_TABLE_NAMES.map((name) => STAGE + name), `${STAGE}redactions`, `${STAGE}published_redactions`, `${STAGE}cards`, `${STAGE}cards_at_published`, `${STAGE}records`, `${STAGE}full_files`, `${STAGE}published`, `${STAGE}challenges`];
 
 export type RebuildStatus = "running" | "swapped" | "refused";
 
@@ -180,7 +185,12 @@ function dropStaged(sql: SqlStorage): void {
 }
 
 /** The lines of the fingerprint file as the bucket has it, or none without a file. Throws `RebuildRefused` for a file that is not lines written from the template, in order of date. */
-async function fingerprintFileLines(bucket: FileBucket): Promise<FingerprintLine[]> {
+export async function redactionFile(bucket: FileBucket): Promise<string> {
+  const stored = await bucket.get(PROOF_LOG_DIRECTORY + "redactions.jsonl");
+  return stored === null ? "" : new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(await stored.arrayBuffer());
+}
+
+async function fingerprintFileLines(bucket: FileBucket, history: RedactionLog): Promise<FingerprintLine[]> {
   const stored = await bucket.get(FINGERPRINT_FILE);
   if (stored === null) return [];
   const text = new TextDecoder("utf-8", { fatal: false, ignoreBOM: true }).decode(await stored.arrayBuffer());
@@ -188,15 +198,17 @@ async function fingerprintFileLines(bucket: FileBucket): Promise<FingerprintLine
   for (const piece of text.split("\n").slice(0, -1)) {
     let line: FingerprintLine | null = null;
     try {
-      const v = JSON.parse(piece) as { date?: unknown; count?: unknown; fingerprint?: unknown };
+      const v = JSON.parse(piece) as { date?: unknown; count?: unknown; fingerprint?: unknown; redactions?: unknown; redactions_hash?: unknown };
       const date = typeof v.date === "string" ? parseDay(v.date) : null;
-      if (date !== null && typeof v.count === "number" && typeof v.fingerprint === "string") line = { date, count: v.count, fingerprint: v.fingerprint };
+      if (date !== null && typeof v.count === "number" && typeof v.fingerprint === "string" && typeof v.redactions === "number" && typeof v.redactions_hash === "string") line = { date, count: v.count, fingerprint: v.fingerprint, redactions: v.redactions, redactions_hash: v.redactions_hash };
       if (line !== null && fingerprintLine(line) !== `${piece}\n`) line = null;
     } catch {
       line = null;
     }
     const before = lines.at(-1);
     if (line === null || (before !== undefined && (line.date <= before.date || line.count < before.count))) throw new RebuildRefused("the fingerprint file in the data bucket is not lines of the fingerprint file in order");
+    if (line.redactions! < (before?.redactions ?? 0) || line.redactions! > history.count ||
+        await history.prefixHash(line.redactions!) !== line.redactions_hash) throw new RebuildRefused("redactions");
     lines.push(line);
   }
   if (!text.endsWith("\n") && text !== "") throw new RebuildRefused("the fingerprint file in the data bucket does not end with a line");
@@ -216,7 +228,10 @@ export async function beginRebuild(storage: RebuildStorage, bucket: FileBucket, 
   const sql = storage.sql;
   const own = sql.exec<{ count: number; kept: number; files: number; lines: number }>("SELECT (SELECT count FROM proof_log WHERE id = 1) AS count, (SELECT COUNT(*) FROM records) AS kept, (SELECT COUNT(*) FROM full_files) AS files, (SELECT COUNT(*) FROM published) AS lines").one();
   const fromBucket = own.count === 0 && own.kept === 0 && own.files === 0 && own.lines === 0;
-  const bucketLines = fromBucket ? await fingerprintFileLines(bucket) : [];
+  const content = await redactionFile(bucket);
+  let history;
+  try { history = new RedactionLog(content); } catch { throw new RebuildRefused("redactions"); }
+  const bucketLines = fromBucket || history.count ? await fingerprintFileLines(bucket, history) : [];
   const lastOwn = sql.exec<{ date: string; count: number; fingerprint: string }>("SELECT date, count, fingerprint FROM published ORDER BY date DESC LIMIT 1").toArray()[0];
   const last = fromBucket ? bucketLines.at(-1) : lastOwn === undefined ? undefined : { date: parseDay(lastOwn.date), count: lastOwn.count, fingerprint: lastOwn.fingerprint };
   if (last !== undefined && last.date === null) throw new Error("published: a date is not a date");
@@ -226,6 +241,10 @@ export async function beginRebuild(storage: RebuildStorage, bucket: FileBucket, 
     to.exec(CARD_TABLE);
     for (const statement of VIEW_TABLES) to.exec(statement);
     for (const statement of OTHER_STAGED_TABLES) sql.exec(statement);
+    sql.exec(`INSERT INTO ${STAGE}redactions VALUES (?)`, content);
+    for (const line of bucketLines) {
+      if (line.redactions) sql.exec(`INSERT INTO ${STAGE}published_redactions VALUES (?, ?, ?)`, formatDay(line.date), line.redactions, line.redactions_hash!);
+    }
     for (const line of bucketLines) sql.exec(`INSERT INTO ${STAGE}published (date, count, fingerprint) VALUES (?, ?, ?)`, formatDay(line.date), line.count, line.fingerprint);
     sql.exec("DELETE FROM rebuild_state");
     sql.exec(
@@ -325,6 +344,8 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
   const state = stateRow(sql);
   if (state === null || state.status !== "running") throw new Error("rebuild: no rebuild is running");
   try {
+    const content = sql.exec<{ content: string }>(`SELECT content FROM ${STAGE}redactions`).one().content;
+    const history = new RedactionLog(content);
     const run = await nextRun(sql, bucket, state.source, state.records);
     // The hashes first: they wait, and nothing is written while anything waits.
     let fingerprint = state.fingerprint;
@@ -351,7 +372,7 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
         if (date === null) throw new RebuildRefused(`record ${row.seq} has a challenge without a date`);
         const stored = readCard(to, parts.platforms, record.scopeString, record.scopedId);
         const before = stored?.card ?? newCard(parts.platforms);
-        const outcome = applyList(parts.platforms, before, record.accounts, date);
+        const outcome = applyList(parts.platforms, before, record.accounts, date, history.kinds(row.seq, record.accounts));
         if (!outcome.result.valid) throw new RebuildRefused(`record ${row.seq} is not one the record rules of this build take (${outcome.result.reason})`);
         // The back end's count of the card's records of the date, whatever its daily limit was when they were written.
         writeCard(to, record.scopeString, record.scopedId, outcome.card, recordsOnDate(before.lastCardProof, stored?.proofsOnLastDate ?? 0, date) + 1, row.seq);
@@ -366,6 +387,7 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
       if (run.fileSha256 !== null) sql.exec(`INSERT INTO ${STAGE}full_files (records_before, fingerprint_after, file_sha256) VALUES (?, ?, ?)`, state.records, fingerprint, run.fileSha256);
       sql.exec("UPDATE rebuild_state SET records = ?, fingerprint = ?, latest_date = ?, fingerprint_at_published = ? WHERE id = 1", count, fingerprint, latest === null ? null : formatDay(latest), atPublished);
       if (run.last) {
+        history.checkCount(count);
         // Read from the bucket alone, there is nothing but the fingerprint file to say that these files are the proof log.
         if (state.source === "bucket" && state.published_count === null && count > 0) throw new RebuildRefused("the data bucket has log files and no line of the fingerprint file to compare them with");
         if (state.published_count !== null) {
@@ -382,6 +404,7 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
       // tables do not take, a state that is none. The rebuild ends rather than hold card proofs back for good. Only
       // the kind of the error is kept, as in the object's log lines: a message can carry what a record holds.
       if (e instanceof RebuildRefused) throw e;
+      if (e instanceof Error && e.message === "redactions") throw new RebuildRefused("redactions");
       throw new RebuildRefused(`the records after record ${state.records} could not be applied (${e instanceof Error ? e.name : "unknown"})`);
     }
     return run.last ? "done" : "more";
@@ -425,6 +448,7 @@ function swap(sql: SqlStorage, source: string, count: number, fingerprint: strin
   if (source === "bucket") {
     sql.exec(`INSERT INTO records (seq, line, record_hash, fingerprint) SELECT seq, line, record_hash, fingerprint FROM ${STAGE}records`);
     sql.exec(`INSERT INTO full_files (records_before, fingerprint_after, file_sha256) SELECT records_before, fingerprint_after, file_sha256 FROM ${STAGE}full_files`);
+    sql.exec(`INSERT INTO published_redactions SELECT * FROM ${STAGE}published_redactions`);
     sql.exec(`INSERT INTO published (date, count, fingerprint, in_bucket) SELECT date, count, fingerprint, 1 FROM ${STAGE}published`);
   }
   sql.exec(`DROP TABLE IF EXISTS ${PUBLISHED_STATES}`);

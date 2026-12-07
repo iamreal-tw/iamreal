@@ -574,7 +574,7 @@ describe("the record rules", () => {
     const stored = await checkProofLog(worker);
     assert.equal(stored.length, 11);
     assert.ok(stored.every((r) => r.scopedId === card));
-    assert.deepEqual(stored.map((r) => r.accounts.map((a) => `${a.platform}:${a.username}`).join(",")), [
+    assert.deepEqual(stored.map((r) => r.accounts.map((a) => { assert.ok("username" in a); return `${a.platform}:${a.username}`; }).join(",")), [
       "threads:a", "threads:b", "threads:c", "threads:d", "threads:e", "threads:f",
       "test-example:a-b,threads:f", "test-example:c-d,threads:f", "test-example:c-d", "", "threads:f",
     ]);

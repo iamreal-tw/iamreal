@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseDay } from "../src/date.ts";
+import { platformsOf } from "../src/platforms.ts";
+import { RedactionLog } from "../src/redactions.ts";
+import { applyList, newCard } from "../src/record-rules.ts";
+import type { PublishedAccount } from "../src/declaration-code.ts";
+import { vectors } from "./vectors.ts";
+
+const v = vectors("redactions.json");
+const pair = v.pair_refresh;
+const table = platformsOf("production");
+const date = parseDay("2026-12-07")!;
+const lines = (entries: unknown[]) => entries.map(entry => JSON.stringify(entry) + "\n").join("");
+
+function replay(log: RedactionLog, lists: PublishedAccount[][]) {
+  let card = newCard(table);
+  return lists.map((accounts, i) => {
+    const out = applyList(table, card, accounts, date, log.kinds(i + 1, accounts));
+    assert.ok(out.result.valid);
+    card = out.card;
+    const slot = card.slots.get("threads")!;
+    return { current: slot.current, last_declared: slot.lastDeclared, switch_count: slot.switchCount };
+  });
+}
+
+test("a redacted refresh replaces both commitments and withdrawal preserves the latest", async () => {
+  const log = new RedactionLog(lines(pair.redactions));
+  assert.equal(await log.prefixHash(2), pair.redactions_hash);
+  assert.deepEqual(replay(log, pair.redacted_lists), pair.redacted_slots);
+  const restored = new RedactionLog(lines([...pair.redactions, ...pair.restorations]));
+  assert.equal(await restored.prefixHash(2), pair.redactions_hash);
+  const slots = replay(restored, pair.full_lists);
+  assert.deepEqual(slots[1], pair.restored_refresh_slot);
+  assert.deepEqual(slots[2], pair.restored_withdraw_slot);
+});
+
+for (const c of v.invalid_histories) {
+  test(c.name, () => assert.throws(() => {
+    const log = new RedactionLog(lines(c.lines));
+    log.checkCount(3);
+    replay(log, pair.redacted_lists);
+  }, /^Error: redactions$/));
+}
+
+for (const c of v.slot_cases) {
+  test(c.name, () => {
+    let card = newCard(table);
+    for (const [i, entry] of c.entries.entries()) {
+      const account = typeof entry === "string" ? { platform: "threads", username: entry } : { platform: "threads", ...entry };
+      const out = applyList(table, card, [account], date, typeof entry === "string" ? undefined : new Map([["threads", c.kinds[i]]]));
+      assert.ok(out.result.valid);
+      assert.equal(out.result.kinds[0]?.kind, c.kinds[i]);
+      card = out.card;
+    }
+    const slot = card.slots.get("threads")!;
+    assert.deepEqual({ current: slot.current, last_declared: slot.lastDeclared, switch_count: slot.switchCount }, c.final_slot);
+  });
+}
