@@ -21,6 +21,7 @@ export interface StudioRoute {
 export const STUDIO_ROUTES = [
   { method: "GET", path: "/", changes: false, code: false, what: "the designer's own page, by the session's cookie: the account, and once its Threads account is confirmed its works and the form that uploads one; without a session, to the login page (303)" },
   { method: "GET", path: "/account", changes: false, code: false, what: "the signed-in designer's account settings" },
+  { method: "POST", path: "/account/collaboration", changes: true, code: false, what: "saves the signed-in confirmed designer's choice to receive collaboration invitations; to the account settings (303)" },
   { method: "GET", path: "/account/email", changes: false, code: false, what: "the form for a new email" },
   { method: "POST", path: "/account/email", changes: true, code: true, what: "mails a code to the available new email" },
   { method: "POST", path: "/account/email/code", changes: true, code: true, what: "checks the new email's code, moves the account, and mails the previous email" },

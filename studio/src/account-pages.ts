@@ -21,6 +21,11 @@ const back = html`<p><a href="/account">返回帳號頁</a></p>`;
 export function accountSettingsPage(setting: StudioSetting, account: Account, problem?: AccountProblem): string {
   return page(setting, "帳號", html`${problemOf(problem)}
 ${accountPart(account)}
+<form method="post" action="/account/collaboration">
+<label class="check"><input type="checkbox" name="collaboration" value="yes" aria-describedby="collaboration-note"${account.collaborationConsent ? " checked" : ""}> 我願意透過 Threads 接收島民證明的創作及商業合作邀請</label>
+<p class="note" id="collaboration-note">你可以隨時取消勾選並儲存，撤回同意。這項選擇不影響投稿和上架。同意接收邀請不代表同意任何商業利用。</p>
+<button type="submit">儲存合作邀請設定</button>
+</form>
 <p><a href="/account/email">更換登入的 Email</a></p>
 <p><a href="/account/delete">刪除帳號</a></p>
 <p><a href="/">返回後台</a></p>`);

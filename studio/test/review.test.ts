@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "../../worker/test/access.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
-import { copySection } from "../../worker/test/copy.ts";
+import { block, copySection } from "../../worker/test/copy.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 import { confirmRegistration, registrationCode, registrationFields } from "./registration.ts";
@@ -380,6 +380,22 @@ describe("registration confirmation", () => {
     assert.match(await (await home(token)).text(), /action="\/works"/);
     assert.equal((await submitDecision(request)).status, 409);
   });
+});
+
+test("reviewers see the current collaboration choice for a designer and their work", async () => {
+  const token = await signUp();
+  await submit(token);
+  const paths = ["/admin/designers", "/admin/works", `/admin/works/${work}`];
+  const [consented, notConsented] = block("studio.md", "審核頁的合作邀請狀態");
+  const seeStatus = async (status: string) => {
+    for (const path of paths) assert.ok((await (await ask(path)).text()).includes(status), path);
+  };
+  await seeStatus(notConsented!);
+  assert.equal((await post("/account/collaboration", { collaboration: "yes" }, token)).status, 303);
+  await seeStatus(consented!);
+  assert.equal((await post("/account/collaboration", {}, token)).status, 303);
+  await seeStatus(notConsented!);
+  assert.equal((await ask(`/admin/works/${work}/approve`, { method: "POST", body: BODIES["POST /admin/works/:work/approve"]! })).status, 303);
 });
 
 describe("disabling an account", () => {

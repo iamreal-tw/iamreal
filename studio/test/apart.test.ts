@@ -44,10 +44,10 @@ const pathOf = (route: { readonly path: string }): string => route.path.replace(
 const PATHS = [...new Set(STUDIO_ROUTES.map(pathOf))].filter((p) => p !== "/");
 
 describe("the studio's paths", () => {
-  test("are /signup, the Threads forms, /login, /login/code, /logout, the ones of works, the public guidelines and /studio.css", () => {
+  test("are the account, sign-up, Threads, login, work and public guideline paths, and the studio assets", () => {
     const work = `/works/${"0".repeat(32)}`;
     assert.deepEqual(PATHS, [
-      "/account", "/account/email", "/account/email/code", "/account/delete",
+      "/account", "/account/collaboration", "/account/email", "/account/email/code", "/account/delete",
       "/signup", "/threads", "/threads/code", "/copy-registration.js", "/threads/change", "/login", "/login/code", "/logout",
       "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/takedown`, `${work}/withdraw`,
       `${work}/short.png`, `${work}/long.png`, `${work}/copy.png`, `${work}/thumbnail.png`,
