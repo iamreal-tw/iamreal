@@ -200,7 +200,8 @@ class MainActivity : ComponentActivity() {
                             Screen.SETTINGS -> SettingsScreen(
                                 reminder, outside, version, model.site,
                                 KeptSettings(
-                                    model.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) },
+                                    model.kept?.let { if (it.redacted) "" else Platforms.handle(Platforms.THREADS.platform, it.account) },
+                                    withdrawCard = model.copy.say("confirm.button_withdraw_all"),
                                     // The card proof from the home screen, for what was pressed.
                                     start = { purpose -> reminder.closeSettings(); model.start(purpose) },
                                     newCard = { reminder.closeSettings(); model.showNewCard() },

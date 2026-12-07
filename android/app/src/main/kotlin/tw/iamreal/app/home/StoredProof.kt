@@ -26,12 +26,13 @@ internal class StoredProof(private val context: Context) : KeptStorage {
     override fun readImage(): ByteArray? = if (file.isFile) file.readBytes() else null
 
     override fun writeImage(bytes: ByteArray?) {
+        val part = File(context.filesDir, "$IMAGE.part")
         if (bytes == null) {
+            part.delete()
             file.delete()
             return
         }
         // Written beside it and moved over it: an image cut short is never the one read.
-        val part = File(context.filesDir, "$IMAGE.part")
         part.writeBytes(bytes)
         if (!part.renameTo(file)) {
             part.delete()

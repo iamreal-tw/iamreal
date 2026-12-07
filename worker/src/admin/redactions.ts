@@ -42,12 +42,13 @@ export async function changeRedaction(env: Env, frame: Frame, form: URLSearchPar
     return answer(200, "已恢復帳號名稱。");
   }
   await log.resumeRedaction();
-  const rows = await log.redactionPreview(target);
+  const visible = await log.redactionPreview(target);
+  const rows = step === "confirm" && !visible.length ? await log.withheldRecords(target) : visible;
   if (!rows.length) return answer(404, "找不到這張卡片寫著這個帳號的紀錄。");
   const confirmation = await sha256Hex(new TextEncoder().encode(JSON.stringify([target, rows])));
   if (step === "confirm") {
     if (form.get("confirmation") !== confirmation) return answer(409, "受影響的紀錄已變更，請重新核對。");
-    await log.redactAccounts(target, rows.map(r => r.seq));
+    if (visible.length) await log.redactAccounts(target, rows.map(r => r.seq));
     return answer(200, "已遮蔽帳號名稱。");
   }
   return { status: 200, body: layout(title, frame, html`<h1>確認遮蔽帳號名稱</h1>

@@ -123,6 +123,25 @@ export async function homeAndPage(): Promise<void> {
   const text = `${say("done.share_text", { ordinal, platform: THREADS, account })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
   await homeWithProof({ shortId, account, shared: text, port: server.port });
   await displayNotices();
+  const saved = emulator.shell(`cat ${KEPT_PREFS}`);
+  const seq = /name="record_seq">(\d+)</.exec(saved);
+  if (!seq) throw new Error("missing kept record sequence");
+  server.redactedSeq = Number(seq[1]);
+  try {
+    toTop();
+    pull();
+    await waitText(say("display_stop.redacted"), "the redacted proof is kept", 20_000);
+    check(!wholeScreen().includes("@alice"), "the redacted card has no old name");
+    shot("account-redacted");
+    press(HOME_UPDATE);
+    await waitText(say("stops.account_redacted"), "the account cannot be declared again", 20_000);
+    shot("account-refused");
+  } finally {
+    server.redactedSeq = undefined;
+  }
+  toTop();
+  pull();
+  await waitText(app("home.share"), "the restored proof can be shared", 20_000);
 }
 
 async function displayNotices(): Promise<void> {

@@ -43,6 +43,7 @@ export const server = {
   faceLinks: false,
   ownerDisplayBlocked: false,
   cardDisplayBlocked: false,
+  redactedSeq: undefined as number | undefined,
   /** The card proof under way, before its submission: what the app is to ask after it. */
   toAsk: undefined as { proof: string; lines: string[] } | undefined,
 };
@@ -309,6 +310,10 @@ export const front = createServer(async (req, res) => {
       if (record.kinds.length !== 1 || record.kinds[0].kind !== "withdraw") throw new Error("expected a withdrawal");
       record.kinds = [{ platform: "threads", kind: "withdraw", commitment: "ab".repeat(32), account_cards: null }];
       body = Buffer.from(JSON.stringify(record));
+    }
+    if (server.redactedSeq !== undefined && line === "POST /api/v1/card-page" && answer.status === 200) {
+      const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };
+      body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map(card => ({ ...card, account: null, display_stop: "redacted", redacted_seq: server.redactedSeq })) }));
     }
     if (server.cardDisplayBlocked && line === "POST /api/v1/card-page" && answer.status === 200) {
       const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };

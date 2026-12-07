@@ -101,7 +101,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     val image: ByteArray?
         @Synchronized get() {
             if (!imageRead) {
-                imageBytes = if (kept == null) null else storage.readImage()
+                imageBytes = if (kept?.redacted == false) storage.readImage() else null
                 imageRead = true
             }
             return imageBytes
@@ -224,7 +224,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         if (card == null) return gone(at, turn)
         if (card.display == ProofDisplay.REDACTED) {
             synchronized(this) {
-                if (generation != at || turn <= answeredDisplay) return Refreshed.FAILED
+                if (turn <= answeredDisplay) return Refreshed.FAILED
                 redactedName = when {
                     card.redactedSeq == null || p.recordSeq != card.redactedSeq -> null
                     p.redacted -> redactedName
@@ -240,8 +240,9 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         }
         val account = card.account ?: return gone(at, turn)
         synchronized(this) {
-            if (generation != at || turn <= answeredDisplay) return Refreshed.FAILED
+            if (turn <= answeredDisplay) return Refreshed.FAILED
             acceptDisplay(turn, card.display)
+            if (generation != at) return Refreshed.FAILED
             redactedName = null
             write(KeptProof(p.shortId, account, card.ordinal, card.lastCardProof, card.face, card.cardImageVersion, p.recordSeq.takeIf { p.account == account }), imageVersion)
         }

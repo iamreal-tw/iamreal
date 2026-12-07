@@ -312,9 +312,10 @@ final class KeptProofs {
             if generation == at, turn > answered, turn > answeredDisplay { forget() } else { acceptDisplay(.unavailable) }
             return .gone
         }
+        guard turn > answeredDisplay else { return .failed }
         acceptDisplay(card.display)
         // Another card proof may have been done meanwhile, or another face chosen: that is what is kept.
-        guard generation == at, turn > answered else { return .failed }
+        guard (generation == at || card.display == .redacted), turn > answered else { return .failed }
         if card.display == .redacted {
             if card.redactedSeq == nil || card.redactedSeq != kept.recordSeq {
                 redactedName = nil

@@ -37,6 +37,13 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
     method: "POST", headers: { "Cf-Access-Jwt-Assertion": jwt, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ scoped_id: card, username: "alice", reason: "law", ...fields }).toString(),
   });
+  const path = "/p/" + card.slice(0, 10);
+  const publicPage = async () => (await worker.fetch(path)).text();
+  const oldPage = await publicPage();
+  const image = /card\.png\?v=[0-9a-f]+/.exec(oldPage);
+  assert.ok(image);
+  const lookup = "/threads/@alice";
+  assert.ok((await (await worker.fetch(lookup)).text()).includes(path));
   const before = await worker.files("proof-log/");
   const verify = async () => {
     const out = mkdtempSync(join(WORKER_DIR, "test-output", "redacted-"));
@@ -67,7 +74,10 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.deepEqual((await worker.files(recordKey))[0]!.bytes, before.find(f => f.key === recordKey)!.bytes);
   await worker.proofLog.setBucketFault(null);
   await worker.proofLog.restart();
+  assert.equal((await post("confirm", { confirmation })).status, 200);
   await worker.proofLog.runAlarm();
+  assert.equal((await post("confirm", { confirmation })).status, 200);
+  assert.equal((await post("confirm", { confirmation: "wrong" })).status, 409);
   assert.deepEqual((await worker.files("proof-log/redactions.jsonl"))[0]!.bytes, audit);
   for (const file of await worker.files()) {
     if (file.key.startsWith("proof-log/") || file.key.startsWith("summary/")) assert.ok(!new TextDecoder().decode(file.bytes).includes('"alice"'), file.key);
@@ -79,6 +89,11 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   const snapshot = await page.json() as { cards: { redacted_seq: number; account: string | null }[] };
   assert.equal(snapshot.cards[0]!.redacted_seq, entries.at(-1)!.seq);
   assert.equal(snapshot.cards[0]!.account, null);
+  const redactedPage = await publicPage();
+  assert.ok(redactedPage.includes("這個帳號名稱已停止公開。"));
+  assert.ok(!redactedPage.includes("alice"));
+  assert.ok(!(await (await worker.fetch(lookup)).text()).includes(path));
+  assert.equal((await worker.fetch(path + "/" + image[0], { redirect: "manual" })).status, 404);
   const hidden = await cardState(worker, card);
   await worker.proofLog.holdAlarm(true);
   assert.equal(await worker.proofLog.beginRebuild("after-redaction"), true);
@@ -126,6 +141,9 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   await verify();
   const again = await post("confirm", { confirmation });
   assert.equal(again.status, 200, await again.text());
+  await mustSubmit(worker, await sub(worker, newCard(), currentRoot, "threads:alice"), "threads first");
+  await mustSubmit(worker, await sub(worker, card, currentRoot, "threads:bob"), "threads switch");
+  await mustSubmit(worker, await sub(worker, card, currentRoot), "threads withdraw");
   await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: "test-redacted-copy" });
   await worker.proofLog.holdAlarm(true);
   assert.equal(await worker.proofLog.beginRebuild("from-redacted-bucket"), true);

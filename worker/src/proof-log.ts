@@ -1426,6 +1426,14 @@ export class ProofLog extends DurableObject<Env> {
     ).toArray();
   }
 
+  /** The confirmed records can still identify a retry after an alarm finished the rewrite. */
+  withheldRecords(target: RedactionTarget): { seq: number; kind: RedactionKind }[] {
+    return this.ctx.storage.sql.exec<{ seq: number; kind: RedactionKind }>(
+      "SELECT seq, kind FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND username = ? ORDER BY seq",
+      target.scopeString, target.scopedId, target.platform, target.username,
+    ).toArray();
+  }
+
   // Daily publication, moving files and administrative rewrites share the same R2 keys.
   #fileWork = Promise.resolve();
 
