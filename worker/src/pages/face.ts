@@ -23,7 +23,7 @@ ${appHost === null ? "" : html`<p><a class="button" href="https://${appHost}${fa
 }
 
 function relatedFaces(face: Face, faces: FacesNow["faces"]) {
-  const others = face.series === null ? [] : faces.filter((other) => other.series === face.series && other.unlistedAt === null && other.code !== face.code);
+  const others = face.series === null ? [] : faces.filter((other) => other.series === face.series && other.unlistedAt === null && other.code !== face.code && (face.unlistedAt === null || other.sha256 !== face.sha256));
   if (others.length === 0) return html``;
   return html`<section class="face-related">
 <h2>同系列的其他卡面</h2>

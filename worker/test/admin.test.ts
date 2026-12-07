@@ -1305,8 +1305,11 @@ describe("the pages of faces", () => {
   test("unlisting requires exactly one of the private reasons", async () => {
     const path = `/admin/faces/${FACE}/unlist`;
     const before = await listFile();
+    const [required] = block("admin.md", "卡面下架", 1);
     for (const body of ["", "reason=unknown", "reason=curation&reason=copyright"]) {
-      assert.equal((await post(path, body)).status, 400, body);
+      const refused = await post(path, body);
+      assert.equal(refused.status, 400, body);
+      assert.ok((await refused.text()).includes(required!));
     }
     assert.equal(await listFile(), before);
     assert.equal((await worker.faces.now()).faces.find((face) => face.code === FACE)?.unlistedAt, null);
@@ -1317,7 +1320,9 @@ describe("the pages of faces", () => {
     assert.equal((await post(`/admin/faces/${FACE}/unlist`, "reason=curation")).status, 303);
     const off = await facePage();
     assert.ok(off.includes(`<code>${FACE}</code> <span class="state state-new">已下架</span>`));
-    assert.ok(off.includes("下架原因：策展"));
+    const reason = block("admin.md", "卡面下架")[5]!;
+    const display = block("admin.md", "卡面下架", 1)[2]!;
+    assert.ok(off.includes(display.replace("<原因>", reason)));
     assert.deepEqual(JSON.parse((await listFile()).trim().split("\n").at(-1)!), { time: (await worker.faces.now()).faces.find((f) => f.code === FACE)?.unlistedAt, action: "unlist", code: FACE });
     const again = await post(`/admin/faces/${FACE}/unlist`, "reason=curation");
     assert.equal(again.status, 409);
@@ -1337,6 +1342,21 @@ describe("the pages of faces", () => {
     } finally {
       await worker.faces.failWrites(false);
     }
+  });
+
+  test("the admin reports a failed picture move and can retry it", async () => {
+    const path = "/admin/faces/ink-shade/unlist";
+    const [, failure] = block("admin.md", "卡面下架", 1);
+    await worker.faces.failWrites("delete");
+    try {
+      const response = await post(path, "reason=legal");
+      assert.equal(response.status, 503);
+      assert.ok((await response.text()).includes(failure!));
+    } finally {
+      await worker.faces.failWrites(false);
+    }
+    assert.equal((await post(path, "reason=legal")).status, 303);
+    assert.equal((await post("/admin/faces/ink-shade/relist")).status, 303);
   });
 
   test("a series is made and named with its form, a face is listed in it, and both are in the public list file; a series of another designer's takes no official face", async () => {

@@ -80,6 +80,7 @@ import { termsPage } from "./pages/terms.ts";
 import { privacyPage } from "./pages/privacy.ts";
 import { type CardFaces, facesOfCards, withPicture } from "./card-faces.ts";
 import { FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, isFaceCode } from "./face-list.ts";
+import { localCache, removeFromLocalCache } from "./local-cache.ts";
 import { smallOf, thumbnailOf } from "./face-copies.ts";
 import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { type CardFace, isPicture } from "./pages/proof-card.ts";
@@ -367,9 +368,13 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
 async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: RegExp, draw: (pageCopy: Pixels) => Promise<Uint8Array>): Promise<Answer> {
   const sha256 = path.exec(url.pathname)![1]!;
   const listed = await parts.faces.hasListedPicture(sha256).catch((e: unknown) => { throw new Internal("faces", e); });
-  if (!listed) return page(site, 404, notFoundPage());
   // Kept by the address with no query: another query is the same image.
-  const kept = await keptPng(`${url.origin}${url.pathname}`, { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, async () => {
+  const key = `${url.origin}${url.pathname}`;
+  if (!listed) {
+    await removeFromLocalCache(key);
+    return page(site, 404, notFoundPage());
+  }
+  const kept = await keptPng(key, { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, async () => {
     let copy;
     try {
       copy = await parts.faces.pageCopy(sha256);
@@ -394,7 +399,7 @@ async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: Re
  */
 async function keptPng(key: string, headers: Record<string, string>, draw: () => Promise<Uint8Array | null>): Promise<Answer | null> {
   const kept = new Request(key);
-  const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
+  const cache = localCache();
   const hit = cache === null ? undefined : await cache.match(kept);
   if (hit !== undefined) return { status: 200, headers, body: new Uint8Array(await hit.arrayBuffer()) };
   const png = await draw();

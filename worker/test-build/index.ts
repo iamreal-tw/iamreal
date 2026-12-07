@@ -54,7 +54,7 @@ import { DisplayStops as DeployedDisplayStops, displayStopsOf } from "../src/dis
 import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from "../src/card-proofs-switch.ts";
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
 import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
-import type { FaceFields, Setting } from "../src/face-list.ts";
+import { FACES_KEY, type FaceFields, type Setting } from "../src/face-list.ts";
 import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import { EngineError } from "../src/engine.ts";
@@ -250,15 +250,29 @@ const writtenThenFailingBucket = (real: R2Bucket): R2Bucket =>
  * switch's above. Kept in memory.
  */
 export class Faces extends DeployedFaces {
-  #failWrites: false | "before" | "after" | "delete" = false;
+  #failWrites: false | "before" | "after" | "delete" | "unconfirmed" = false;
+
+  #loseConfirmation = false;
 
   protected override get bucket(): R2Bucket {
     const real = super.bucket;
     if (this.#failWrites === "before") return failingBucket(real);
     if (this.#failWrites === "after") return writtenThenFailingBucket(real);
-    if (this.#failWrites === "delete") return new Proxy(real, {
+    if (this.#failWrites === "delete" || this.#failWrites === "unconfirmed") return new Proxy(real, {
       get: (target, name) => {
-        if (name === "delete") return async () => { throw new Error("the test makes this deletion fail"); };
+        if (this.#failWrites === "delete" && name === "delete") return async () => { throw new Error("the test makes this deletion fail"); };
+        if (this.#failWrites === "unconfirmed" && name === "put") {
+          return async (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
+            const result = await target.put(key, value, options);
+            if (key !== FACES_KEY) return result;
+            this.#loseConfirmation = true;
+            throw new Error("the public line was written but the reply was lost");
+          };
+        }
+        if (name === "get" && this.#loseConfirmation) {
+          this.#loseConfirmation = false;
+          return async () => { throw new Error("the confirming read also failed"); };
+        }
         const value = Reflect.get(target, name) as unknown;
         return typeof value === "function" ? value.bind(target) : value;
       },
@@ -266,7 +280,7 @@ export class Faces extends DeployedFaces {
     return real;
   }
 
-  testFailWrites(fails: false | "before" | "after" | "delete"): void {
+  testFailWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): void {
     this.#failWrites = fails;
   }
 
@@ -1002,7 +1016,7 @@ export default {
     }
     if (route === "PUT /__test/faces/fail-writes") {
       const fails = await request.text();
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testFailWrites(fails === "before" || fails === "after" || fails === "delete" ? fails : false);
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testFailWrites(fails === "before" || fails === "after" || fails === "delete" || fails === "unconfirmed" ? fails : false);
       return done();
     }
     if (route === "POST /__test/faces/list") {

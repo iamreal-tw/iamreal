@@ -33,9 +33,10 @@
 // the AI's.
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
-import { isPauseReason } from "../settings.ts";
+import { isPauseReason, proofLogSettingsOf } from "../settings.ts";
+import { removeFromLocalCache } from "../local-cache.ts";
 import { thumbnailOf } from "../face-copies.ts";
-import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, archivedFaceKey, facePageCopyKey, isCode } from "../face-list.ts";
+import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { facesOf, listFace } from "../faces.ts";
@@ -329,6 +330,17 @@ async function listFromForm(asked: Asked): Promise<Response> {
   return refused(status, listProblem(listing.why, listing.contrasts), filled);
 }
 
+async function clearUnlistedPictureCache(env: Env, code: string): Promise<void> {
+  const faces = facesOf(env);
+  const face = (await faces.now()).faces.find((item) => item.code === code);
+  if (face === undefined || await faces.hasListedPicture(face.sha256)) return;
+  const origin = `https://${proofLogSettingsOf(env).siteHost}`;
+  await Promise.all([
+    removeFromLocalCache(`${origin}${faceThumbnailPath(face.sha256)}`),
+    removeFromLocalCache(`${origin}${faceSmallPath(face.sha256)}`),
+  ]);
+}
+
 /** Unlists a face or lists it again, the second into the categories the form sent too, and says so if nothing changed. */
 async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promise<Response> {
   const { env, code } = asked;
@@ -336,6 +348,9 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
   if (form === null) return notForm(asked, FACES);
   const reasons = form.getAll("reason");
   const done = await (action === "unlist" ? facesOf(env).unlist(code, reasons.length === 1 ? reasons[0] : null) : facesOf(env).relist(code, form.getAll("category")));
+  if (action === "unlist" && (done === "done" || done === "picture_not_moved")) {
+    await orNull("face_cache_clear", () => clearUnlistedPictureCache(env, code));
+  }
   if (done === "unknown") return notFound(asked);
   if (done === "bad_reason") return problem(asked, 400, UNLIST_REASON_REQUIRED, `${FACES}/${code}/unlist`);
   if (done === "picture_not_moved") return problem(asked, 503, PICTURE_NOT_MOVED, FACES);

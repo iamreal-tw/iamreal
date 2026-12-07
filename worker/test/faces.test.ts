@@ -55,11 +55,14 @@ test("the last unlisting of a shared picture removes all of its public URLs; rel
     }
     assert.equal(await own.faces.unlist(codes[0]!), "done");
     assert.equal((await own.files(`faces/${sha}`)).length, 2);
+    await own.faces.failWrites("unconfirmed");
+    assert.equal(await own.faces.unlist(codes[1]!), "not_written");
+    const history = (await own.files(FACES_KEY))[0]!.bytes;
+    assert.match(new TextDecoder().decode(history), /"action":"unlist","code":"second"/);
     await own.faces.failWrites("delete");
-    assert.equal(await own.faces.unlist(codes[1]!), "picture_not_moved");
+    assert.equal(await own.faces.unlist(codes[1]!), "picture_not_moved", "the retry recovers the committed unlisting");
     for (const path of paths) assert.equal((await own.fetch(path)).status, 404, path);
     assert.equal((await own.files(`faces/${sha}`)).length, 2);
-    const history = (await own.files(FACES_KEY))[0]!.bytes;
     await own.faces.failWrites(false);
     assert.equal(await own.faces.unlist(codes[1]!), "done");
     assert.deepEqual((await own.files(FACES_KEY))[0]!.bytes, history, "a retry does not duplicate the unlist line");

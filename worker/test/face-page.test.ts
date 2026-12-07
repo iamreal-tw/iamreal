@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { block } from "./copy.ts";
-import { darkPicture } from "./face-pictures.ts";
+import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 
 const FACE = "black-bear";
@@ -21,7 +21,7 @@ const webEntry = `href="/proof#face=${FACE}" data-count="start_card_proof">${use
 let worker: TestWorker;
 before(async () => {
   worker = await startWorker();
-  const picture = await darkPicture();
+  const [picture, otherPicture] = await Promise.all([darkPicture(), lightPicture()]);
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
   const series = await worker.faces.makeSeries("official", "動物");
   assert.ok(series.made);
@@ -29,8 +29,8 @@ before(async () => {
     const listing = await worker.faces.list({
       code, name: title, credit: credit!.replace("繪：", ""), creditUrl: "https://example.com/bear",
       designer: "official", series: inSeries ? series.series.code : null,
-      ink: "light", shade: "standard", licence: "repository",
-    }, ["animals"], picture);
+      ink: code === "sika-deer" ? "dark" : "light", shade: "standard", licence: "repository",
+    }, ["animals"], code === "sika-deer" ? otherPicture : picture);
     assert.ok(listing.listed, JSON.stringify(listing));
   }
   assert.equal(await worker.faces.unlist("hare"), "done");
@@ -137,6 +137,7 @@ test("an unlisted face still has its page without a picture or preview, while a 
   assert.ok(page.includes("<h1>山兔</h1>"));
   assert.ok(page.includes(unlisted!));
   assert.ok(page.includes('href="/faces/sika-deer"'));
+  assert.ok(!page.includes('href="/faces/black-bear"'), "the withdrawn picture does not appear as a related thumbnail");
   assert.ok(page.includes('data-page="face"'));
   assert.doesNotMatch(page, /property="og:|class="face-picture|\/face-img\/[a-f0-9]{64}\.png/);
   assert.equal((await (await worker.fetch("/faces/hare", { headers: { "User-Agent": "Macintosh" } })).text()), page);
