@@ -122,10 +122,10 @@ pub struct Slot<T = String> {
 /// The state of one card: its own item, and its slots by platform ID.
 /// A card without a valid record has no date and empty slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Card {
+pub struct Card<T = String> {
     pub last_card_proof: Option<Date>,
     /// A platform of the table without a slot here has the empty slot.
-    pub slots: BTreeMap<String, Slot>,
+    pub slots: BTreeMap<String, Slot<T>>,
 }
 
 /// What a platform accepts as a `username`.
@@ -199,9 +199,9 @@ pub enum NotARecord {
 /// invalid record the state given, as it was; after a valid one a new
 /// state, with a slot for every platform of the table.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListOutcome {
+pub struct ListOutcome<T = String> {
     pub result: RecordResult,
-    pub card: Card,
+    pub card: Card<T>,
 }
 
 /// A record and the facts about the rest of the proof log that its checks read.
@@ -245,6 +245,21 @@ pub enum SlotOutcome<T = String> {
 pub enum PublishedValue {
     Username(String),
     Commitment(String),
+}
+
+impl From<String> for PublishedValue {
+    fn from(name: String) -> Self {
+        Self::Username(name)
+    }
+}
+
+impl PublishedValue {
+    pub fn username(&self) -> Option<&str> {
+        match self {
+            Self::Username(name) => Some(name),
+            Self::Commitment(_) => None,
+        }
+    }
 }
 
 /// The assertion in a redact line, retained for verification after restore.
@@ -330,9 +345,9 @@ fn event<T: Clone>(slot: &Slot<T>, entry: Option<&T>, same: bool) -> SlotOutcome
 /// place after the account before, its username. A list that fails is not
 /// a record ("What an invalid record changes"). Gives the table's IDs in
 /// ascending order and the list by platform.
-fn read_list<'a>(
+fn read_list<'a, T>(
     platforms: &[Platform],
-    card: &Card,
+    card: &Card<T>,
     accounts: &'a [Account],
 ) -> Result<(Vec<String>, BTreeMap<String, &'a str>), NotARecord> {
     let rows: BTreeMap<&str, &Platform> = platforms.iter().map(|p| (p.id(), p)).collect();
@@ -361,24 +376,28 @@ fn read_list<'a>(
 
 /// Check 5 and the effects of a valid record, for a list [`read_list`]
 /// accepted.
-fn check_list(
+fn check_list<T: Clone + PartialEq + From<String>>(
     table: &[String],
-    card: &Card,
+    card: &Card<T>,
     list: &BTreeMap<String, &str>,
     date: Date,
-) -> ListOutcome {
+) -> ListOutcome<T> {
     let invalid = |reason| ListOutcome {
         result: RecordResult::Invalid(reason),
         card: card.clone(),
     };
     // 5. The event rules, on a copy. One blocked platform blocks the record.
-    let empty = Slot::default();
+    let empty = Slot {
+        current: None,
+        last_declared: None,
+        switch_count: 0,
+    };
     let mut slots = BTreeMap::new();
     let mut kinds = Vec::new();
     for platform in table {
         let before = card.slots.get(platform).unwrap_or(&empty);
         let entry = list.get(platform);
-        let owned = entry.map(|u| (*u).to_owned());
+        let owned = entry.map(|u| T::from((*u).to_owned()));
         match event(
             before,
             owned.as_ref(),
@@ -420,12 +439,12 @@ fn check_list(
 /// The device calls it by itself for what a list would do today. Of checks
 /// 1 to 4 it could compute only the card's own half of check 4, and it
 /// leaves that one to the server (spec/list-consequence.md).
-pub fn apply_list(
+pub fn apply_list<T: Clone + PartialEq + From<String>>(
     platforms: &[Platform],
-    card: &Card,
+    card: &Card<T>,
     accounts: &[Account],
     date: Date,
-) -> Result<ListOutcome, NotARecord> {
+) -> Result<ListOutcome<T>, NotARecord> {
     let (table, list) = read_list(platforms, card, accounts)?;
     Ok(check_list(&table, card, &list, date))
 }
@@ -500,7 +519,7 @@ pub fn apply_record(input: &RecordInput<'_>) -> Result<RecordOutcome, NotARecord
 /// - `switch_count` is 0 to 5, and 0 without `last_declared`;
 /// - every item comes from a valid record of the card, so none is set
 ///   without `last_card_proof`.
-pub fn possible_slot(slot: &Slot, last_card_proof: Option<Date>) -> bool {
+pub fn possible_slot<T: PartialEq>(slot: &Slot<T>, last_card_proof: Option<Date>) -> bool {
     let Slot {
         current,
         last_declared,

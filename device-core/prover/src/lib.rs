@@ -588,12 +588,17 @@ pub unsafe extern "C" fn idc_card_status(
             .iter()
             .map(|row| {
                 // Every platform offered has a slot: that is what offers it.
-                let slot = card.slots.get(row.id()).cloned().unwrap_or_default();
+                let slot = &card.slots[row.id()];
+                use record_rules::PublishedValue;
+                let last = slot.last_declared.as_ref().map(|v| match v {
+                    PublishedValue::Username(name) => json!(name),
+                    PublishedValue::Commitment(c) => json!({"commitment": c}),
+                });
                 let value = json!({
                     "platform": row.id(),
                     "known": true,
-                    "current": slot.current,
-                    "last_declared": slot.last_declared,
+                    "current": slot.current.as_ref().and_then(PublishedValue::username),
+                    "last_declared": last,
                     "switch_count": slot.switch_count,
                     "switches_left": record_rules::MAX_SWITCHES - slot.switch_count,
                 });

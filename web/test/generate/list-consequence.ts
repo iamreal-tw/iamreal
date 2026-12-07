@@ -56,7 +56,32 @@ const valid = (accounts: { platform: string; username: string }[], rows: ResultR
 /** The card has `example`, a platform the table does not have; `zzz` has no account. */
 const KEPT = state({ threads: BOB, example: { current: "Bob Example", whatever: 1 }, zzz: { current: null } });
 
+const withdrawnHidden = { current: null, last_declared: { commitment: "ab".repeat(32) }, switch_count: 0 };
 const cases: Case[] = [
+  {
+    name: "redeclaration after withdrawing a redacted account uses one switch",
+    platforms: PRODUCTION,
+    card_state: state({ threads: withdrawnHidden }),
+    today: TODAY,
+    accounts: [acc("threads", "alice")],
+    result: valid([acc("threads", "alice")], [row("threads", "switch", "alice", null, null, 4)]),
+  },
+  {
+    name: "redeclaration after withdrawing a redacted account with no switches left",
+    platforms: PRODUCTION,
+    card_state: state({ threads: { ...withdrawnHidden, switch_count: 5 } }),
+    today: TODAY,
+    accounts: [acc("threads", "alice")],
+    result: { valid: false, reason: "switch_limit", platform: "threads" },
+  },
+  {
+    name: "leaving a withdrawn redacted account empty produces no event",
+    platforms: PRODUCTION,
+    card_state: state({ threads: withdrawnHidden }),
+    today: TODAY,
+    accounts: [],
+    result: { valid: false, reason: "empty" },
+  },
   // --- What a list does, row by row ---------------------------------------
   {
     name: "another account on a later date is a switch",

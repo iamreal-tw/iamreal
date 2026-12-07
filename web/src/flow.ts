@@ -80,7 +80,7 @@ import { encodeBase32 } from "iamreal-protocol/base32.ts";
 //                    ADR-0032) send one code of a fixed table, and nothing
 //                    else of it: no request carries its text, a path, a
 //                    date, an account or anything read from the card
-import { type AcceptedKind, type CardStateResponse, type Config, type Fetch, NOTHING_TOLD, type PlatformRow, ServerError, type Submission, requestCardState, requestChallenge, requestConfig, submitRecord } from "./api.ts";
+import { type AcceptedKind, type CardStateResponse, type ReadSlot, type Config, type Fetch, NOTHING_TOLD, type PlatformRow, ServerError, type Submission, requestCardState, requestChallenge, requestConfig, submitRecord } from "./api.ts";
 import { type Card, CardError, type CardErrorCode, type CardSignature } from "./card/card.ts";
 import { type CardCertificate, type CertificateProblem, cardKey, selectCertificate } from "./certificate.ts";
 import type { TreeBuilder } from "./crl/build.ts";
@@ -94,7 +94,7 @@ import { PROOF_BYTES } from "./prover/prover.ts";
 import { checkChallenge, currentTime } from "iamreal-protocol/challenge.ts";
 import { type Day, formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { type Account, type SaltedAccount, declarationCode } from "iamreal-protocol/declaration-code.ts";
-import { EMPTY_SLOT, type Kind, MAX_SWITCHES, type SlotState, applyList } from "iamreal-protocol/record-rules.ts";
+import { EMPTY_SLOT, type Kind, MAX_SWITCHES, applyList } from "iamreal-protocol/record-rules.ts";
 import { type ProofLog, scopeOf } from "iamreal-protocol/scope.ts";
 import { scopedId, scopedIdText, shortId } from "iamreal-protocol/scoped-id.ts";
 import { byPlatform, isAnyUsername } from "iamreal-protocol/username-format.ts";
@@ -301,7 +301,7 @@ export interface SlotStatus {
    */
   row: PlatformRow | null;
   current: string | null;
-  lastDeclared: string | null;
+  lastDeclared: ReadSlot["lastDeclared"];
   /** 0 to 5 (0 for a platform the device does not know). */
   switchCount: number;
   /** Switches left by the record rules: 5 minus the count. */
@@ -1365,7 +1365,7 @@ export function consequenceOfChoice(status: CardStatus, state: CardStateResponse
   // The record rules (check 5), on the slots the server reported. A
   // platform the device does not know has only its account: kept as it is,
   // it is the account declared there, whatever the rest of its slot says.
-  const before = new Map<string, { slot: SlotState<string>; row: PlatformRow | null }>(
+  const before = new Map<string, { slot: ReadSlot; row: PlatformRow | null }>(
     status.slots.map((s) => [s.platform, { row: s.row, slot: s.row === null ? { current: s.current, lastDeclared: s.current, switchCount: 0 } : (state.slots.get(s.platform) ?? EMPTY_SLOT) }]),
   );
   const card = { lastCardProof: state.lastCardProof, slots: new Map([...before].map(([p, b]) => [p, b.slot])) };
@@ -1386,7 +1386,7 @@ export function consequenceOfChoice(status: CardStatus, state: CardStateResponse
       username: kind === "withdraw" ? slot.current! : entry!,
       kind,
       current: slot.current,
-      previous: kind === "switch" ? (slot.current ?? slot.lastDeclared) : null,
+      previous: kind === "switch" && typeof slot.lastDeclared === "string" ? slot.lastDeclared : null,
       switchesLeftAfter: kind === "switch" ? MAX_SWITCHES - slot.switchCount - 1 : null,
     };
   });

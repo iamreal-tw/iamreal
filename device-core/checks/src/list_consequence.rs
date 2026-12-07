@@ -7,8 +7,8 @@
 
 use crate::date::Date;
 use crate::record_rules::{
-    Account, Card, Kind, MAX_SWITCHES, NotARecord, Platform, PlatformKind, Reason, RecordResult,
-    Slot, apply_list,
+    Account, Card, Kind, MAX_SWITCHES, NotARecord, Platform, PlatformKind, PublishedValue, Reason,
+    RecordResult, Slot, apply_list,
 };
 
 /// The state of a card as the device read it (spec/list-consequence.md,
@@ -16,7 +16,7 @@ use crate::record_rules::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadState {
     /// `last_card_proof`, and a slot for every platform offered.
-    pub card: Card,
+    pub card: Card<PublishedValue>,
     /// The kept accounts, on platforms the device does not know, in
     /// ascending order of platform.
     pub kept: Vec<Account>,
@@ -121,9 +121,9 @@ pub fn list_consequence(
         card.slots.insert(
             k.platform.clone(),
             Slot {
-                current: Some(k.username.clone()),
-                last_declared: Some(k.username.clone()),
-                ..Slot::default()
+                current: Some(PublishedValue::Username(k.username.clone())),
+                last_declared: Some(PublishedValue::Username(k.username.clone())),
+                switch_count: 0,
             },
         );
         accounts.push(k.clone());
@@ -151,13 +151,25 @@ pub fn list_consequence(
                 _ => after.current.clone(),
             };
             let previous = match kind {
-                Kind::Switch => before.current.clone().or(before.last_declared.clone()),
+                Kind::Switch => before
+                    .last_declared
+                    .as_ref()
+                    .and_then(PublishedValue::username)
+                    .map(str::to_owned),
                 _ => None,
             };
             Row {
                 known: !state.kept.iter().any(|k| k.platform == platform),
-                username: username.expect("a row has an account"),
-                current: before.current.clone(),
+                username: username
+                    .as_ref()
+                    .and_then(PublishedValue::username)
+                    .expect("a device row has a visible account")
+                    .to_owned(),
+                current: before
+                    .current
+                    .as_ref()
+                    .and_then(PublishedValue::username)
+                    .map(str::to_owned),
                 previous,
                 switches_left: (kind == Kind::Switch).then(|| MAX_SWITCHES - after.switch_count),
                 platform,

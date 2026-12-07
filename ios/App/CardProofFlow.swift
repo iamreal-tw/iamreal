@@ -99,6 +99,10 @@ final class CardProofFlow {
         /// Asks the system for time to finish the download and returns the operation that releases it.
         var beginCRLDownload: @MainActor () -> (@MainActor () -> Void) = { {} }
 
+        var recordsRequest: (DeviceCore.Session, DeviceCore.ProofFiles, Data, Data, Data, Data) throws -> Data = { session, files, accounts, challenge, scope, declaration in
+            try session.recordsRequest(files, accounts: accounts, challenge: challenge, scopeSignature: scope, declarationCodeSignature: declaration)
+        }
+
         var accountRandom: () throws -> [UInt8] = CardProofFlow.systemAccountRandom
 
         var moment: HeldSince { HeldSince(wall: clock(), elapsed: elapsed()) }
@@ -175,6 +179,7 @@ final class CardProofFlow {
         let lastDeclared: String?
         let switchCount: Int
         let switchesLeft: Int
+        var lastRedacted = false
     }
 
     struct CardStatus: Equatable {
@@ -1039,7 +1044,8 @@ final class CardProofFlow {
                 current: row["current"] as? String,
                 lastDeclared: row["last_declared"] as? String,
                 switchCount: row["switch_count"] as? Int ?? 0,
-                switchesLeft: row["switches_left"] as? Int ?? 0)
+                switchesLeft: row["switches_left"] as? Int ?? 0,
+                lastRedacted: row["last_declared"] is [String: Any])
         }
         return CardStatus(
             shortID: shortID,
@@ -1264,8 +1270,9 @@ final class CardProofFlow {
             guard let accounts = signedRecordAccounts else { throw Stop.state }
             let body: Data
             do {
+                let request = deps.recordsRequest
                 body = try await Self.background {
-                    try session.recordsRequest(files, accounts: accounts, challenge: Data(challenge.utf8), scopeSignature: scopeSignature.bytes, declarationCodeSignature: codeSignature.bytes)
+                    try request(session, files, accounts, Data(challenge.utf8), scopeSignature.bytes, codeSignature.bytes)
                 }
             } catch let failure as DeviceCore.Failure where failure.code == IDC_ERR_INPUT {
                 throw Stop.cardSignature

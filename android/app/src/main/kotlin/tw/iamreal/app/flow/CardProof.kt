@@ -116,6 +116,9 @@ class CardProof(
         /** Opens a session of the core: [DeviceCore.sessionOpen] in the app that goes out. */
         fun openSession(): Long
 
+        fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray =
+            DeviceCore.sessionRecordsRequest(session, files.circuit, files.verificationKey, files.crsG1, files.crsG2, accounts, challenge, scope, code)
+
         /** A file the installer carries (README.md, "內建的檔案"). */
         fun bundled(name: String): ByteArray
 
@@ -178,6 +181,7 @@ class CardProof(
         val lastDeclared: String?,
         val switchCount: Int,
         val switchesLeft: Int,
+        val lastRedacted: Boolean = false,
     )
 
     class Status(
@@ -670,7 +674,7 @@ class CardProof(
     }
 
     /** The four files of a proof for the certificate's issuer key, as the installer carries them (ADR-0035). */
-    private class ProofFiles(val circuit: ByteArray, val verificationKey: ByteArray, val crsG1: ByteArray, val crsG2: ByteArray)
+    class ProofFiles(val circuit: ByteArray, val verificationKey: ByteArray, val crsG1: ByteArray, val crsG2: ByteArray)
 
     private fun proofFiles(): ProofFiles {
         val circuit = if (issuer == "G2") "card_proof_rs2048" else "card_proof_rs4096"
@@ -1006,8 +1010,8 @@ class CardProof(
             if (row.getBoolean("known")) {
                 Slot(
                     row.getString("platform"), true, current,
-                    if (row.isNull("last_declared")) null else row.getString("last_declared"),
-                    row.getInt("switch_count"), row.getInt("switches_left"),
+                    row.opt("last_declared") as? String,
+                    row.getInt("switch_count"), row.getInt("switches_left"), row.optJSONObject("last_declared") != null,
                 )
             } else {
                 // An account on a platform the app does not know: kept as it is.
@@ -1245,8 +1249,8 @@ class CardProof(
         val provedFrom = deps.elapsed()
         val record = try {
             val files = proofFiles()
-            DeviceCore.sessionRecordsRequest(
-                session, files.circuit, files.verificationKey, files.crsG1, files.crsG2,
+            deps.recordsRequest(
+                session, files,
                 accounts, challenge.toByteArray(), scopeSignature ?: throw Stop("cancelled"), codeSignature ?: throw Stop("cancelled"),
             )
         } catch (e: DeviceCoreException) {
