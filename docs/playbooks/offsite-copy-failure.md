@@ -14,7 +14,7 @@
    gh run view "$run_id" --repo iamreal-tw/iamreal --log
    ```
 
-2. **coding agent** 看失敗步驟。`Build iamreal-verify` 或更早的步驟失敗時，先看建置、checkout 或 Go 的錯誤；這時還沒檢查正本或副本。測試抄副本的步驟叫 `Copy the test proof log, redactions, and CRL archive`；正式的是 `Copy the production proof log, redactions, and CRL archive`，由 [#111](https://github.com/iamreal-tw/iamreal/issues/111) 啟用。整次沒有執行時，先確認 `main` 上的排程是否延遲、停用或未到預定時間（UTC 16:45）。
+2. **coding agent** 看失敗步驟。`Build iamreal-verify` 或更早的步驟失敗時，先看建置、checkout 或 Go 的錯誤；這時還沒檢查正本或副本。測試抄副本的步驟叫 `Copy the test proof log and CRL archive`；正式的是 `Copy the production proof log and CRL archive`，由 [#111](https://github.com/iamreal-tw/iamreal/issues/111) 啟用。整次沒有執行時，先確認 `main` 上的排程是否延遲、停用或未到預定時間（UTC 16:45）。
 
 ## 步驟
 

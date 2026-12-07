@@ -34,7 +34,7 @@ jobs:
           cache: false
       - name: Build iamreal-verify
         run: go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
-      - name: Copy the test proof log, redactions, and CRL archive
+      - name: Copy the test proof log and CRL archive
         run: bash .github/workflows/offsite-copy.sh test https://test-data.iamreal.tw/ iamreal-offsite-test
   production:
     if: false
@@ -53,5 +53,5 @@ jobs:
           cache: false
       - name: Build iamreal-verify
         run: go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
-      - name: Copy the production proof log, redactions, and CRL archive
+      - name: Copy the production proof log and CRL archive
         run: bash .github/workflows/offsite-copy.sh production https://data.iamreal.tw/ iamreal-offsite-prod

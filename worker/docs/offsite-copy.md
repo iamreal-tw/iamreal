@@ -49,7 +49,7 @@ AWS 官方文件查閱於 2026-12-07。
 
 ### 執行抄副本
 
-`offsite-copy.yml` 每天台灣時間 00:45 抄到 `iamreal-offsite-test`。合併後可用 `gh workflow run offsite-copy.yml --ref main` 手動觸發。檢查執行摘要和 `Copy the test proof log, redactions, and CRL archive` 的紀錄。缺檔、補抄和抽檔結果會逐檔印出。下載不到時摘要顯示 `Could not check`，下一次從列檔接著查。執行步驟和驗收見[每天抄副本](../../.github/docs/offsite-copy.md)。
+`offsite-copy.yml` 每天台灣時間 00:45 抄到 `iamreal-offsite-test`。合併後可用 `gh workflow run offsite-copy.yml --ref main` 手動觸發。檢查執行摘要和 `Copy the test proof log and CRL archive` 的紀錄。缺檔、補抄和抽檔結果會逐檔印出。下載不到時摘要顯示 `Could not check`，下一次從列檔接著查。執行步驟和驗收見[每天抄副本](../../.github/docs/offsite-copy.md)。
 
 測試證明紀錄清空時，由維護者一起清掉測試副本目前的 `proof-log/` 鍵，避免同名紀錄檔沿用清空前的副本。清冊存檔照舊留著。正式的那份留到 #111，屆時先照[信任政策](#信任政策)核對 environment 的 OIDC 身分和規則，再啟用。
 
