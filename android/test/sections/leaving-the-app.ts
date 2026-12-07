@@ -4,9 +4,9 @@ import { PIN, leaving } from "../tools/backend.ts";
 import { say } from "../tools/copy.ts";
 import { awayAndBack, clockFromHere, shadeDownAndUp } from "../tools/phone.ts";
 import { APP, check, emulator, waitUntil } from "../tools/run.ts";
-import { field, hideKeyboard, press, textsOf, visible, waitNode, waitText } from "../tools/screen.ts";
+import { field, hideKeyboard, press, textsOf, visible, waitText } from "../tools/screen.ts";
 import { asked, holdAnswer, pinsHanded, server, waitingTaps } from "../tools/server.ts";
-import { PANEL, atHome, getToSign, pinAndTap, pressSign, recordsSent, typePin } from "../tools/steps.ts";
+import { PANEL, atHome, atSign, getToSign, pinAndTap, pressSign, recordsSent, typePin } from "../tools/steps.ts";
 
 /**
  * The app left or the phone locked with a PIN on it (issue #947): the PIN is gone when the app is back, and the card proof goes on with it
@@ -18,7 +18,7 @@ export async function leavingTheApp(): Promise<void> {
   const handed = pinsHanded;
   const front = `am start -n ${APP}/tw.iamreal.app.MainActivity`;
   const empty = async (where: string): Promise<void> => {
-    await waitNode((node) => node.id === "pin", `${where}: the PIN's field again`);
+    await atSign(`${where}: the PIN's field again`);
     hideKeyboard();
     const s = textsOf(visible());
     check(field("pin").text === "" && !s.some((t) => t.includes("PIN 碼還在")), `${where}: the PIN's field is empty, to be typed again, and nothing says it is still there`);
