@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { promisify } from "node:util";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { proofLogFileName } from "iamreal-protocol/record.ts";
@@ -83,8 +85,36 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   await wantError(worker, { ...await sub(worker, card, currentRoot, "threads:bob"), proof: BAD_PROOF }, 400, "proof");
   await wantError(worker, withheld, 400, "account_redacted");
   assert.deepEqual(await cardState(worker, card), hidden);
-  const restored = await post("restore", { reason: "error", openings: JSON.stringify(entries) });
-  assert.equal(restored.status, 200, await restored.text());
+  // Run the operator's exact shell command through a local stand-in for Access.
+  const gateway = createServer(async (request, reply) => {
+    if (request.headers.cookie !== "CF_Authorization=test-session" ||
+        request.headers.origin !== "http://" + request.headers.host ||
+        request.url !== "/admin/redactions/restore") {
+      reply.writeHead(403).end();
+      return;
+    }
+    const chunks = [];
+    for await (const bytes of request) chunks.push(bytes);
+    const restored = await worker.fetch(origin + request.url, { method: "POST",
+      headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+      body: Buffer.concat(chunks).toString(),
+    });
+    reply.writeHead(restored.status).end(await restored.text());
+  });
+  await new Promise<void>(resolve => gateway.listen(0, "127.0.0.1", resolve));
+  t.after(() => gateway.close());
+  const addr = gateway.address();
+  assert.ok(addr && typeof addr === "object");
+  const dir = mkdtempSync(join(WORKER_DIR, "test-output", "restore-playbook-"));
+  writeFileSync(join(dir, "access.cookies"), "# Netscape HTTP Cookie File\n127.0.0.1\tFALSE\t/\tFALSE\t0\tCF_Authorization\ttest-session\n");
+  writeFileSync(join(dir, "scoped-id.txt"), card);
+  writeFileSync(join(dir, "username.txt"), "alice");
+  writeFileSync(join(dir, "openings.json"), JSON.stringify(entries));
+  const playbook = readFileSync(join(WORKER_DIR, "../docs/playbooks/restore-redacted-account.md"), "utf8");
+  const command = /```sh\n([\s\S]*?)```/.exec(playbook)![1]!;
+  const result = await promisify(execFile)("sh", ["-ec", command], { cwd: dir,
+    env: { ...process.env, ADMIN_ORIGIN: "http://127.0.0.1:" + addr.port }, timeout: 20_000 });
+  assert.match(result.stdout, /已恢復帳號名稱/);
   for (const f of before) assert.deepEqual((await worker.files(f.key))[0]!.bytes, f.bytes, f.key);
   await verify();
   const again = await post("confirm", { confirmation });
@@ -104,4 +134,68 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.equal(refused.status, 409, refusal);
   assert.match(refusal, new RegExp("第 " + third.seq + " 筆"));
   assert.deepEqual(await worker.files("proof-log/"), beforeRefusal);
+});
+
+test("rollover publishes the matching prefix and a restarted job completes both shards and retained snapshots", { timeout: 180_000 }, async (t) => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await freshProofLog(worker);
+  await worker.proofLog.holdAlarm(true);
+  await worker.setVerifier("stand-in");
+  await worker.setClock(tw("2026-11-16", "12:00:00"));
+  const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
+  const card = newCard();
+  await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+  for (let remaining = 999; remaining > 0; remaining -= 20) {
+    const batch = [];
+    for (let i = 0; i < Math.min(20, remaining); i++) batch.push(sub(worker, newCard(), root, "threads:bob"));
+    await Promise.all((await Promise.all(batch)).map(s => mustSubmit(worker, s, "threads first")));
+  }
+  await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads refresh");
+  const firstDate = tw("2026-11-21", "00:00:10");
+  await worker.setClock(firstDate);
+  await worker.proofLog.runAlarm();
+  const key = await signingKey("rollover-redaction");
+  await worker.setAccessCerts(certsOf(key));
+  const origin = "https://" + ADMIN.host;
+  const jwt = await accessJwt(key, maintainerClaims(firstDate));
+  const post = (step: string, extra: Record<string, string> = {}) => worker.fetch(origin + "/admin/redactions/" + step, {
+    method: "POST", headers: { "Cf-Access-Jwt-Assertion": jwt, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ reason: "law", username: "alice", scoped_id: card, ...extra }).toString(),
+  });
+  const html = await (await post("preview")).text();
+  const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(html)![1]!;
+  const full = "proof-log/" + proofLogFileName(0);
+  const partial = "proof-log/" + proofLogFileName(1000);
+  await worker.proofLog.setBucketFault({ key: full, how: "put fails" });
+  assert.equal((await post("confirm", { confirmation })).status, 500);
+  const audit = (await worker.files("proof-log/redactions.jsonl"))[0]!.bytes;
+  const latest = async () => JSON.parse(new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes).trimEnd().split("\n").at(-1)!);
+  await worker.setClock(tw("2026-11-22", "00:00:10"));
+  await worker.proofLog.runAlarm();
+  assert.equal((await latest()).date, "2026-11-22");
+  assert.equal((await latest()).redactions, 0);
+  for (const failure of [partial, "summary/2026-11-21.jsonl", "summary/latest.jsonl", "proof-log/card-state/2026-11-21.jsonl"]) {
+    await worker.proofLog.restart();
+    await worker.proofLog.setBucketFault({ key: failure, how: "put fails" });
+    await worker.proofLog.runAlarm();
+    assert.deepEqual((await worker.files("proof-log/redactions.jsonl"))[0]!.bytes, audit);
+  }
+  await worker.proofLog.setBucketFault(null);
+  await worker.proofLog.runAlarm();
+  const hidden = await cardState(worker, card);
+  for (const f of await worker.files()) {
+    if (f.key.startsWith("summary/") || f.key.startsWith("proof-log/")) {
+      assert.ok(!new TextDecoder().decode(f.bytes).includes('"alice"'), f.key);
+    }
+  }
+  for (const source of ["original", "empty"]) {
+    if (source === "empty") await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: "test-after-both-shards" });
+    await worker.proofLog.holdAlarm(true);
+    assert.equal(await worker.proofLog.beginRebuild(source), true);
+    await worker.proofLog.runAlarm();
+    await worker.proofLog.runAlarm();
+    assert.equal((await worker.proofLog.rebuildStatus())?.status, "swapped");
+    assert.deepEqual(await cardState(worker, card), hidden);
+  }
 });

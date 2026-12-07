@@ -1426,7 +1426,14 @@ export class ProofLog extends DurableObject<Env> {
     ).toArray();
   }
 
-  #redactionWork: Promise<void> | null = null;
+  // Daily publication, moving files and administrative rewrites share the same R2 keys.
+  #fileWork = Promise.resolve();
+
+  #withFileWork<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.#fileWork.then(work);
+    this.#fileWork = result.then(() => undefined, () => undefined);
+    return result;
+  }
 
   /** Read only shards containing this card's records; verify moved shards against their saved digest. */
   async *#cardRecords(target: RedactionTarget) {
@@ -1506,10 +1513,14 @@ export class ProofLog extends DurableObject<Env> {
 
   /** Only the maintainer routes call this. Re-check the exact preview after asynchronous reads. */
   async redactAccounts(target: RedactionTarget, confirmed: number[], openings?: { seq: number; salt: string; username?: string }[]): Promise<{ conflict?: number; missing?: number }> {
+    return this.#withFileWork(() => this.#redactAccounts(target, confirmed, openings));
+  }
+
+  async #redactAccounts(target: RedactionTarget, confirmed: number[], openings?: { seq: number; salt: string; username?: string }[]): Promise<{ conflict?: number; missing?: number }> {
     const action = openings === undefined ? "redact" : "restore";
     const pending = this.#pendingRedaction();
     if (pending) {
-      await this.resumeRedaction();
+      await this.#resumeRedaction();
       if (pending.action === action && sameTarget(target, pending.target)) return {};
     }
     await this.viewsFilling;
@@ -1538,9 +1549,10 @@ export class ProofLog extends DurableObject<Env> {
       }
     }
     const job: RedactionJob = { target, entries, action, date: formatDay(taiwanDay(now().getTime())), previousCount: history.count, previousDigest: await history.prefixHash(history.count) };
+    await historyWithJob(await redactionFile(this.bucket()), job);
     if (until !== lastSeq() || savedHistory(sql).count !== history.count || this.#pendingRedaction() || this.#rebuilding()) throw new Error("redaction preview has changed");
     sql.exec("INSERT INTO redaction_job (id, job) VALUES (1, ?)", JSON.stringify(job));
-    await this.resumeRedaction();
+    await this.#resumeRedaction();
     return {};
   }
 
@@ -1550,18 +1562,17 @@ export class ProofLog extends DurableObject<Env> {
   }
 
   async resumeRedaction(): Promise<void> {
+    await this.#withFileWork(() => this.#resumeRedaction());
+  }
+
+  async #resumeRedaction(): Promise<void> {
     const job = this.#pendingRedaction();
-    if (!job) return;
-    this.#redactionWork ??= this.#finishRedaction(job).finally(() => { this.#redactionWork = null; });
-    await this.#redactionWork;
+    if (job) await this.#finishRedaction(job);
   }
 
   async #finishRedaction(job: RedactionJob): Promise<void> {
     const bucket = this.bucket();
     const sql = this.ctx.storage.sql;
-    await this.#moving;
-    await this.#publishing;
-    await this.#summarizing;
     const key = PROOF_LOG_DIRECTORY + "redactions.jsonl";
     const object = await bucket.get(key);
     const old = object ? await object.text() : "";
@@ -1712,7 +1723,11 @@ export class ProofLog extends DurableObject<Env> {
 
   /** The hourly migration visits at most eight full files, resuming at the last checked file. */
   async maintainFileCache(): Promise<void> {
-    await this.resumeRedaction();
+    await this.#withFileWork(() => this.#maintainFileCache());
+  }
+
+  async #maintainFileCache(): Promise<void> {
+    await this.#resumeRedaction();
     const cursorKey = "full-file-hour-cache";
     const after = await this.ctx.storage.get<number>(cursorKey) ?? -1;
     const files = this.ctx.storage.sql.exec<{ records_before: number; file_sha256: string }>(
@@ -1850,6 +1865,20 @@ export class ProofLog extends DurableObject<Env> {
     if (at !== file.length) throw new Error("the stored lines are shorter than they were counted");
     const bucket = this.bucket();
     const full = last - before === LINES_PER_FILE;
+    const key = PROOF_LOG_DIRECTORY + proofLogFileName(before);
+    const pending = this.#pendingRedaction();
+    if (pending && pending.entries.some(e => e.seq > before && e.seq <= last)) {
+      const old = await bucket.get(key);
+      if (old) {
+        const saved = new Uint8Array(await old.arrayBuffer());
+        if (saved.every((b, i) => b === file[i]) && saved.length === file.length) {
+          const listKey = PROOF_LOG_DIRECTORY + hashListName(before);
+          const list = await bucket.get(listKey);
+          if (list && await list.text() === hashList(fingerprintBefore, hashes)) return { sha256: await sha256Hex(saved), fingerprintAfter };
+        }
+        if (saved.length > file.length || !saved.every((b, i) => b === file[i])) throw new Error("publication waits for interrupted record rewrite");
+      }
+    }
     const sha256 = await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + proofLogFileName(before), file, { cacheControl: full ? CACHE_FULL_FILE : CACHE_DAILY, contentType: TYPE_JSON_LINES });
     await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + hashListName(before), encoder.encode(hashList(fingerprintBefore, hashes)), { cacheControl: full ? CACHE_FULL_HASH_LIST : CACHE_DAILY, contentType: TYPE_TEXT });
     return { sha256, fingerprintAfter };
@@ -2296,11 +2325,15 @@ export class ProofLog extends DurableObject<Env> {
    * name it has not made a rebuild for, and the test build.
    */
   protected async beginRebuild(token: string): Promise<boolean> {
+    return this.#withFileWork(() => this.#beginRebuild(token));
+  }
+
+  async #beginRebuild(token: string): Promise<boolean> {
     this.#checkTables();
     if (rebuildProgress(this.ctx.storage.sql)?.token === token) return false;
     // Not while the views are being filled, a full file moved, the proof log published or its summary written: they
     // read and write what a rebuild reads and replaces. (A publication or a summary that fails is its own piece's to say.)
-    await this.resumeRedaction();
+    await this.#resumeRedaction();
     await this.viewsFilling;
     await this.#moving;
     await this.#publishing?.catch(() => undefined);
@@ -2419,15 +2452,28 @@ export class ProofLog extends DurableObject<Env> {
 
   /** The alarm: each piece of timed work that is due runs once, and the alarm is set again. */
   override async alarm(): Promise<void> {
+    await this.#withFileWork(() => this.#runAlarm());
+  }
+
+  async #runAlarm(): Promise<void> {
     // With tables of another version the object does nothing, and asks for no further alarm. Nor does the object of a proof log that was cleared.
     if (!this.#tablesAreThisVersion || this.#replaced) return;
-    await this.resumeRedaction();
+    try {
+      await this.#resumeRedaction();
+    } catch (error) {
+      logFailure("redaction_not_finished", error);
+    }
     const time = now().getTime();
     for (const work of this.timedWork()) {
       const due = work.due();
       if (due !== null && due <= time) await work.run(time);
     }
     await this.setAlarmForTimedWork();
+    if (this.#pendingRedaction()) {
+      const retry = Date.now() + 60_000;
+      const scheduled = await this.ctx.storage.getAlarm();
+      if (scheduled === null || retry < scheduled) await this.ctx.storage.setAlarm(retry);
+    }
   }
 }
 

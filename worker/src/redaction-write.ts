@@ -65,6 +65,7 @@ export async function historyWithJob(content: string, job: RedactionJob): Promis
   }).join("");
   if (history.count === job.previousCount) {
     const next = content + suffix;
+    if (next.length > 64 * 1024 * 1024) throw new Error("redaction history exceeds the verification budget");
     new RedactionLog(next);
     return next;
   }
