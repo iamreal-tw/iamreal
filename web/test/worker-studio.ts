@@ -36,6 +36,7 @@ import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
 import { readPng } from "../../worker/src/png-read.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
+import { block } from "../../worker/test/copy.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -519,8 +520,12 @@ try {
   await reviewBoth(`/admin${work}`, "review-work");
   check(JSON.stringify(await reviewer.eval<number[]>("[...document.images].map((i) => (i.complete ? i.naturalWidth : 0))")) === "[1200,1200,2022]", "with the card of two accounts and the picture");
   await studio.mails();
+  const writtenReason = "右上角的「第 N 張」後面的花太密。";
+  const [, curation] = block("studio.md", "退回時引用的規範");
+  must(curation !== undefined && curation !== "", "the copy file gives the curation sentence");
   await reviewer.click('input[name="rule"][value="text-contrast"]');
-  await reviewer.type("#reason", "右上角的「第 N 張」後面的花太密。");
+  await reviewer.click('input[name="rule"][value="curation-direction"]');
+  await reviewer.type("#reason", writtenReason);
   await loads(reviewer, () => reviewer.clickButton("退回"));
   must((await reviewer.eval<string>("location.pathname")) === "/admin/works" && (await reviewer.text("main")).includes("現在沒有等待審核的作品。"), "退回: the browser's own form is taken, and no work waits", await reviewer.text("body"));
   const returned = await studio.mails();
@@ -528,7 +533,11 @@ try {
 
   // The designer reads why, and submits it again.
   await page.goto(`${ORIGIN}${work}`);
-  check((await page.text(".reason + .reason")) === "右上角的「第 N 張」後面的花太密。", "the designer reads the written reason", await page.text("main"));
+  const plainReasonShown = (sentence: string) => page.eval<boolean>(`
+    [...document.querySelectorAll(".work-return p.reason")].some((reason) =>
+      reason.textContent === ${JSON.stringify(sentence)} && !reason.childElementCount && reason.getClientRects().length > 0)`);
+  check(await plainReasonShown(writtenReason), "the designer reads the written reason");
+  check(await plainReasonShown(curation!), "the curation reason appears in the return box as plain text");
   check(await page.eval<boolean>(`(() => {
     const rule = document.querySelector(".reason a");
     return rule?.getAttribute("href") === "/guidelines#text-contrast"
@@ -539,7 +548,7 @@ try {
     && !document.querySelector(".work-preview").textContent.includes("修改之後，可以再次送審。")`), "the resubmission message closes the return box");
   await both("work-returned");
   await width(PHONE);
-  check(await visible(".work-return .reason") && !await visible(".work-guidelines, #work-editor"), "phone: the return reason stays visible with the editor hidden");
+  check(await plainReasonShown(curation!) && !await visible(".work-guidelines, #work-editor"), "phone: the curation reason stays visible with the editor hidden");
   await width(DESKTOP);
   check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the returned work keeps its series in the editor");
   await loads(page, () => page.clickButton("前往送審"));
