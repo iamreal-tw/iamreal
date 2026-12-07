@@ -27,7 +27,9 @@ Apache License 2.0，見 `LICENSE`。
 
 `design/fonts/` 裡的字型，以及 `worker/src/pages/card-glyphs.ts` 裡從字型取出的字的外框，不適用這個授權，而是適用它們各自的授權（見下面的致謝）。
 
-卡面的圖檔不在這個程式庫裡，只有例圖用的台灣百合例外（`design/faces/lily.png`，由我們提供）。由設計師投稿的卡面適用[卡面投稿及授權條款](design/face-terms.md)，不適用這個授權；公開的卡面清單檔會標明每一張卡面適用哪一種授權。署名「島民證明提供」的卡面由我們提供，以 AI 繪製；清單檔標 `iamreal-only` 的卡面只供島民證明使用，不適用這個授權；標 `repository` 的卡面適用這個授權，詳見[島民證明提供的卡面](design/face-terms.md#島民證明提供的卡面)。
+`design/faces/` 裡海報系列的縮圖（`p-turtle.png`、`p-temple.png`、`p-hsr.png`）只供島民證明使用，不適用這個授權。詳見[島民證明提供的卡面](design/face-terms.md#島民證明提供的卡面)。
+
+這個程式庫收錄供預覽使用的三張海報縮圖，以及適用 Apache-2.0 的台灣百合例圖（`design/faces/lily.png`）。由設計師投稿的卡面適用[卡面投稿及授權條款](design/face-terms.md)，不適用這個授權；公開的卡面清單檔會標明每一張卡面適用哪一種授權。署名「島民證明提供」的卡面由我們提供，以 AI 繪製；清單檔標 `iamreal-only` 的卡面只供島民證明使用，不適用這個授權；標 `repository` 的卡面適用這個授權，詳見[島民證明提供的卡面](design/face-terms.md#島民證明提供的卡面)。
 
 ## 致謝
 
