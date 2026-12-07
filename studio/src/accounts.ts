@@ -4,8 +4,9 @@
 //
 // - `accounts`: email, confirmed Threads username, creation time and
 //   designer number. Older accounts keep their previous registration data.
-// - `threads_confirmations`: registration codes and request times; the
-//   code is cleared when a request is decided or another claim wins.
+// - `threads_confirmations`: Threads confirmation codes and request times; the
+//   code is cleared when a request is decided or another claim wins. An
+//   approved change keeps its confirmation time until publication settles.
 // - `codes`: hash, expiry and failed tries for an email's one-time code,
 //   along with the Threads username from a new registration.
 // - `disabled`: the emails whose accounts a maintainer disabled, each as a
@@ -194,7 +195,10 @@ export type Submitted = "submitted" | "locked" | "changed" | "missing";
  */
 export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", reason_rules: "TEXT", takedown_for: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
 
-type ThreadsChange = "saved" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_choose_other" | "change_stale" | "change_unavailable";
+type ThreadsChange = { email: string } | "saved" | "confirmation_updated" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_choose_other" | "change_stale" | "change_unavailable";
+
+type ThreadsChangeForm = "request" | "renew" | "cancel";
+type ThreadsPublication = "changed" | "no_proof" | "change_unavailable";
 
 export class Accounts extends DurableObject<Env> {
   // Keep each designer’s updates in order across the service call and account disabling.
@@ -243,8 +247,11 @@ export class Accounts extends DurableObject<Env> {
   /** Existing Threads names become requests; designer numbers, sessions and works stay intact. */
   migrateThreadsConfirmation(): void {
     const sql = this.ctx.storage.sql;
-    sql.exec("CREATE TABLE IF NOT EXISTS threads_confirmations (designer TEXT NOT NULL, threads TEXT NOT NULL, code TEXT, requested INTEGER NOT NULL, outcome TEXT, PRIMARY KEY (designer, threads), UNIQUE (threads, code)) WITHOUT ROWID");
+    sql.exec("CREATE TABLE IF NOT EXISTS threads_confirmations (designer TEXT NOT NULL, threads TEXT NOT NULL, code TEXT, requested INTEGER NOT NULL, outcome TEXT, confirmed INTEGER, PRIMARY KEY (designer, threads), UNIQUE (threads, code)) WITHOUT ROWID");
     this.ctx.storage.transactionSync(() => {
+      if (sql.exec("SELECT 1 FROM pragma_table_info('threads_confirmations') WHERE name = 'confirmed'").toArray().length === 0) {
+        sql.exec("ALTER TABLE threads_confirmations ADD COLUMN confirmed INTEGER");
+      }
       if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'threads_confirmed'").toArray().length !== 0) return;
       sql.exec("ALTER TABLE accounts ADD COLUMN threads_confirmed INTEGER");
       sql.exec("DROP INDEX IF EXISTS accounts_threads");
@@ -264,19 +271,19 @@ export class Accounts extends DurableObject<Env> {
     } while (sql.exec("SELECT 1 FROM threads_confirmations WHERE threads = ? AND code = ?", threads, code).toArray().length !== 0);
     sql.exec(
       `INSERT INTO threads_confirmations (designer, threads, code, requested) VALUES (?, ?, ?, ?)
-       ON CONFLICT (designer, threads) DO UPDATE SET code = excluded.code, requested = excluded.requested, outcome = NULL`,
+       ON CONFLICT (designer, threads) DO UPDATE SET code = excluded.code, requested = excluded.requested, outcome = NULL, confirmed = NULL`,
       designer, threads, code, time,
     );
   }
 
-  #threadsRequest(designer: string, threads: string): { code: string | null; requested: number; outcome: string | null } | undefined {
-    return this.ctx.storage.sql.exec<{ code: string | null; requested: number; outcome: string | null }>(
-      "SELECT code, requested, outcome FROM threads_confirmations WHERE designer = ? AND threads = ?",
+  #threadsRequest(designer: string, threads: string): { code: string | null; requested: number; outcome: string | null; confirmed: number | null } | undefined {
+    return this.ctx.storage.sql.exec<{ code: string | null; requested: number; outcome: string | null; confirmed: number | null }>(
+      "SELECT code, requested, outcome, confirmed FROM threads_confirmations WHERE designer = ? AND threads = ?",
       designer, threads,
     ).toArray()[0];
   }
 
-  #threadsRegistration(designer: string, threads: string, time: number): ThreadsRegistration {
+  #threadsConfirmationStatus(designer: string, threads: string, time: number): ThreadsRegistration {
     const row = this.#threadsRequest(designer, threads);
     if (row?.outcome === "rejected") return { status: "rejected" };
     if (row?.outcome === "taken" || this.#threadsConfirmedByAnother(threads, designer)) return { status: "taken" };
@@ -307,39 +314,64 @@ export class Accounts extends DurableObject<Env> {
     ).toArray()[0];
     if (account === undefined) return false;
     const { designer, threads } = account;
-    const { status } = this.#threadsRegistration(designer, threads, time);
+    const { status } = this.#threadsConfirmationStatus(designer, threads, time);
     if (status !== "waiting" && status !== "expired") return false;
     this.#issueThreadsCode(designer, threads, time);
     return true;
   }
 
-  async registrations(time: number): Promise<ThreadsConfirmation[]> {
+  async threadsConfirmationRequests(time: number): Promise<ThreadsConfirmation[]> {
     return this.ctx.storage.sql.exec<ThreadsConfirmation & Record<string, SqlStorageValue>>(
       `SELECT c.designer, c.threads, c.code, c.requested FROM threads_confirmations c
-       JOIN accounts a ON a.designer = c.designer AND a.threads = c.threads AND a.threads_confirmed IS NULL
+       JOIN accounts a ON a.designer = c.designer
+       AND ((a.threads_confirmed IS NULL AND a.threads = c.threads) OR (a.threads_confirmed IS NOT NULL AND a.threads <> c.threads AND (a.pending_threads IS NULL OR a.pending_threads = c.threads)))
        WHERE c.code IS NOT NULL AND c.requested > ? ORDER BY c.requested, c.designer`, time - THREADS_CODE_MS,
     ).toArray().filter(({ designer, threads }) => !this.#threadsTaken(threads, designer));
   }
 
   /** Both decisions apply only to the request and code the maintainer saw. */
-  async decideRegistration(request: ThreadsConfirmation, time: number, confirmed: boolean): Promise<{ email: string } | null> {
+  async decideThreadsConfirmation(request: ThreadsConfirmation, confirmed: boolean): Promise<{ email: string } | null | Exclude<ThreadsPublication, "changed">> {
     const sql = this.ctx.storage.sql;
     const { designer, threads } = request;
-    return this.ctx.storage.transactionSync(() => {
-      const account = sql.exec<{ email: string }>(
-        "SELECT email FROM accounts WHERE designer = ? AND threads = ? AND threads_confirmed IS NULL", designer, threads,
-      ).toArray()[0];
-      if (account === undefined || this.#threadsTaken(threads, designer) || !this.#matchesThreadsRequest(request, time)) return null;
-      if (confirmed) {
-        sql.exec("UPDATE accounts SET threads_confirmed = ? WHERE designer = ?", time, designer);
-        this.#invalidateThreadsCode(designer, threads, null);
-        // Losing requests must stay invalid even when the winner later frees the name.
-        sql.exec("UPDATE threads_confirmations SET code = NULL, outcome = 'taken' WHERE threads = ? AND code IS NOT NULL", threads);
-      } else {
-        this.#invalidateThreadsCode(designer, threads, "rejected");
+    return this.#oneAccountChange(designer, async () => {
+      const time = now().getTime();
+      const account = this.ctx.storage.transactionSync(() => {
+        const account = sql.exec<{ email: string; threads: string; threads_confirmed: number | null; pending_threads: string | null }>(
+          "SELECT email, threads, threads_confirmed, pending_threads FROM accounts WHERE designer = ?", designer,
+        ).toArray()[0];
+        if (account === undefined || this.#threadsTaken(threads, designer) || !this.#matchesThreadsRequest(request, time)) return null;
+        const changing = account.threads_confirmed !== null;
+        if (changing) {
+          if (account.threads === threads || (account.pending_threads !== null && account.pending_threads !== threads)) return null;
+        } else if (account.threads !== threads) {
+          return null;
+        }
+        if (changing && this.#hasCompetingUnresolvedName(designer, threads)) return null;
+        if (!confirmed) {
+          this.#invalidateThreadsCode(designer, threads, "rejected");
+        } else if (changing) {
+          // Reserve only after the maintainer has confirmed the current code.
+          sql.exec("UPDATE accounts SET pending_threads = ? WHERE designer = ?", threads, designer);
+          sql.exec("UPDATE threads_confirmations SET code = NULL, confirmed = ? WHERE designer = ? AND threads = ?", time, designer, threads);
+        } else {
+          sql.exec("UPDATE accounts SET threads_confirmed = ? WHERE designer = ?", time, designer);
+          this.#threadsClaimed(designer, threads);
+        }
+        return { email: account.email, publish: confirmed && changing, alreadyPending: account.pending_threads !== null };
+      });
+      if (account === null) return null;
+      if (account.publish) {
+        const result = await this.#publishThreadsChange(designer, threads, time, account.alreadyPending);
+        if (result !== "changed") return result;
       }
-      return account;
+      return { email: account.email };
     });
+  }
+
+  #threadsClaimed(designer: string, threads: string): void {
+    this.#invalidateThreadsCode(designer, threads, null);
+    // Losing requests must stay invalid even when the winner later frees the name.
+    this.ctx.storage.sql.exec("UPDATE threads_confirmations SET code = NULL, outcome = 'taken' WHERE threads = ? AND code IS NOT NULL", threads);
   }
 
   /** An object made before works were submitted (#770), or listed (#771), has works without what is kept of that: each is a draft, or not listed. Public for the test build's door to it. */
@@ -547,8 +579,17 @@ export class Accounts extends DurableObject<Env> {
     ).toArray()[0];
     if (account === undefined) return null;
     const { email, threads, pending_threads, threads_revision } = account;
-    if (threads !== null && account.threads_confirmed === null) return { email, threads, registration: this.#threadsRegistration(account.designer, threads, time) };
-    return { email, threads, threadsRevision: threads_revision, ...(pending_threads === null ? {} : { pendingThreads: pending_threads }) };
+    if (threads !== null && account.threads_confirmed === null) return { email, threads, registration: this.#threadsConfirmationStatus(account.designer, threads, time) };
+    const pending = pending_threads === null ? undefined : {
+      threads: pending_threads,
+      confirmed: this.#threadsRequest(account.designer, pending_threads)?.confirmed != null,
+    };
+    const change = threads === null || pending?.confirmed ? undefined : this.#threadsChangeRequest(account.designer, threads);
+    return {
+      email, threads, threadsRevision: threads_revision,
+      ...(pending === undefined ? {} : { pendingThreads: pending }),
+      ...(change === undefined ? {} : { threadsChange: { threads: change, confirmation: this.#threadsConfirmationStatus(account.designer, change, time) } }),
+    };
   }
 
   /** Completes a legacy account once, preserving its designer number and works. */
@@ -567,8 +608,14 @@ export class Accounts extends DurableObject<Env> {
     return "saved";
   }
 
-  /** Reserve the new name before publishing. A lost reply can leave the line public, so only retry the same change. */
-  async changeThreads(token: string, threads: string, revision: number): Promise<ThreadsChange> {
+  #threadsChangeRequest(designer: string, current: string): string | undefined {
+    return this.ctx.storage.sql.exec<{ threads: string }>(
+      "SELECT threads FROM threads_confirmations WHERE designer = ? AND threads <> ?", designer, current,
+    ).toArray()[0]?.threads;
+  }
+
+  /** Request, replace or cancel a confirmation, or resume a write that already started. */
+  async changeThreads(token: string, threads: string, revision: number, action: ThreadsChangeForm): Promise<ThreadsChange> {
     const hash = await tokenHash(token);
     const sql = this.ctx.storage.sql;
     const current = () => sql.exec<{ email: string; designer: string; threads: string; pending_threads: string | null; threads_revision: number }>(
@@ -580,48 +627,81 @@ export class Accounts extends DurableObject<Env> {
     return this.#oneAccountChange(designer, async () => {
       const account = current();
       if (account === undefined) return "gone";
-      if (account.pending_threads === null && threads === account.threads) return "saved";
       if (revision !== account.threads_revision) return "change_stale";
       if (account.pending_threads !== null) {
         if (threads !== account.pending_threads) return "change_pending";
-      } else {
-        const problem = await confirmThreads(this.env, threads);
-        if (problem !== null) return problem;
-        // The session may have ended and another account may have taken the name during the proof check.
-        if (current() === undefined) return "gone";
-        if (this.#threadsTaken(threads, account.designer)) return "threads_taken";
-        // A name already in the public file may be confirmed without writing. In that case
-        // the file’s ETag would still allow a late write of another unresolved name.
-        const competing = sql.exec(
-          `SELECT 1 FROM unresolved_threads WHERE designer = ?1 AND threads <> ?2
-           AND EXISTS (SELECT 1 FROM unresolved_threads WHERE designer = ?1 AND threads = ?2) LIMIT 1`,
-          account.designer, threads,
-        ).toArray().length !== 0;
-        if (competing) return "change_choose_other";
-        sql.exec("UPDATE accounts SET pending_threads = ? WHERE email = ?", threads, account.email);
-      }
-      let result: DesignerThreadsChange;
-      try {
-        result = await (this.env.BACK_END as unknown as AskedByStudio).changeDesignerThreads(account.designer, threads);
-      } catch {
-        return "change_unavailable";
-      }
-      if (result === "not_written") return "change_unavailable";
-      this.ctx.storage.transactionSync(() => {
-        if (result === "no_proof") {
-          // An earlier bucket write could still arrive. Keep its name reserved until a later change is confirmed.
-          sql.exec("INSERT OR IGNORE INTO unresolved_threads (threads, designer) VALUES (?, ?)", threads, account.designer);
-        } else {
-          sql.exec("DELETE FROM unresolved_threads WHERE designer = ?", account.designer);
+        const confirmed = this.#threadsRequest(designer, threads)?.confirmed;
+        if (confirmed != null) {
+          if (action !== "request") return "change_pending";
+          const result = await this.#publishThreadsChange(designer, threads, confirmed, true);
+          return result === "changed" ? { email: account.email } : result;
         }
-        sql.exec(
-          "UPDATE accounts SET threads = ?, pending_threads = NULL, threads_revision = threads_revision + 1 WHERE email = ?",
-          result === "saved" ? threads : account.threads, account.email,
-        );
+        // A reservation from before DM confirmation still protects the uncertain write.
+        // Require a code for that same name before asking the back end to reconcile it.
+      }
+
+      const previous = this.#threadsChangeRequest(designer, account.threads);
+      if (action !== "request" && previous !== threads) return "change_stale";
+      if (action !== "cancel") {
+        if (threads === account.threads) return "saved";
+        if (action === "request" && account.pending_threads === null) {
+          const problem = await confirmThreads(this.env, threads);
+          if (problem !== null) return problem;
+          // The session may have ended and another account may have taken the name during the proof check.
+          if (current() === undefined) return "gone";
+        }
+        if (this.#threadsTaken(threads, designer)) return "threads_taken";
+        if (this.#hasCompetingUnresolvedName(designer, threads)) return "change_choose_other";
+        // A defeated request stays invalid. A new request may be made after cancellation.
+        if (action === "renew" && this.#threadsRequest(designer, threads)?.outcome !== null) return "change_stale";
+      }
+
+      this.ctx.storage.transactionSync(() => {
+        if (previous !== undefined && (action === "cancel" || previous !== threads)) {
+          this.#invalidateThreadsCode(designer, previous, null);
+        }
+        if (action !== "cancel") this.#issueThreadsCode(designer, threads, now().getTime());
+        sql.exec("UPDATE accounts SET threads_revision = threads_revision + 1 WHERE designer = ?", designer);
       });
-      if (result === "no_proof") return "no_proof";
-      return "saved";
+      return "confirmation_updated";
     });
+  }
+
+  #hasCompetingUnresolvedName(designer: string, threads: string): boolean {
+    // A name already in the public file can be confirmed without writing. The file's
+    // ETag would still allow a late write of another unresolved name in that case.
+    return this.ctx.storage.sql.exec(
+      `SELECT 1 FROM unresolved_threads WHERE designer = ?1 AND threads <> ?2
+       AND EXISTS (SELECT 1 FROM unresolved_threads WHERE designer = ?1 AND threads = ?2) LIMIT 1`,
+      designer, threads,
+    ).toArray().length !== 0;
+  }
+
+  /** The reservation survives an uncertain reply so a retry can only publish the same name. */
+  async #publishThreadsChange(designer: string, threads: string, confirmed: number, alreadyPending: boolean): Promise<ThreadsPublication> {
+    let result: DesignerThreadsChange;
+    try {
+      result = await (this.env.BACK_END as unknown as AskedByStudio).changeDesignerThreads(designer, threads);
+    } catch {
+      return "change_unavailable";
+    }
+    if (result === "not_written") return "change_unavailable";
+    const sql = this.ctx.storage.sql;
+    this.ctx.storage.transactionSync(() => {
+      if (result === "no_proof") {
+        // An earlier bucket write could still arrive. Keep its name reserved until a later change is confirmed.
+        if (alreadyPending) sql.exec("INSERT OR IGNORE INTO unresolved_threads (threads, designer) VALUES (?, ?)", threads, designer);
+        this.#invalidateThreadsCode(designer, threads, null);
+      } else {
+        sql.exec("DELETE FROM unresolved_threads WHERE designer = ?", designer);
+        this.#threadsClaimed(designer, threads);
+      }
+      sql.exec(
+        "UPDATE accounts SET threads = COALESCE(?, threads), threads_confirmed = COALESCE(?, threads_confirmed), pending_threads = NULL, threads_revision = threads_revision + 1 WHERE designer = ?",
+        result === "saved" ? threads : null, result === "saved" ? confirmed : null, designer,
+      );
+    });
+    return result === "no_proof" ? "no_proof" : "changed";
   }
 
   /** Ends the session of a token: the cookie logs in no more, wherever a copy of it is. */
@@ -970,7 +1050,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   async reviewCounts(): Promise<ReviewCounts> {
-    const registrations = (await this.registrations(now().getTime())).length;
+    const registrations = (await this.threadsConfirmationRequests(now().getTime())).length;
     const { works } = this.ctx.storage.sql.exec<{ works: number }>("SELECT COUNT(*) AS works FROM works WHERE state = 'in_review'").one();
     return { registrations, works };
   }

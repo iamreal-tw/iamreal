@@ -46,7 +46,7 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
     case "threads_confirmed":
       return {
         subject: "島民證明設計師帳號已確認",
-        text: `我們已確認你用來註冊的 Threads 帳號。你可以開始上傳卡面。\n\n登入設計師後台：${studio}/login\n`,
+        text: `我們已確認你的 Threads 帳號。\n\n登入設計師後台：${studio}/login\n`,
       };
     case "takedown":
       return {
