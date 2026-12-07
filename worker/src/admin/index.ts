@@ -33,7 +33,7 @@
 // the AI's.
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
-import { isPauseReason, proofLogSettingsOf } from "../settings.ts";
+import { isPauseReason, proofLogSettingsOf, publicSiteRoot } from "../settings.ts";
 import { removeFromLocalCache } from "../local-cache.ts";
 import { thumbnailOf } from "../face-copies.ts";
 import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
@@ -334,10 +334,10 @@ async function clearUnlistedPictureCache(env: Env, code: string): Promise<void> 
   const faces = facesOf(env);
   const face = (await faces.now()).faces.find((item) => item.code === code);
   if (face === undefined || await faces.hasListedPicture(face.sha256)) return;
-  const origin = `https://${proofLogSettingsOf(env).siteHost}`;
+  const root = publicSiteRoot({ host: proofLogSettingsOf(env).siteHost });
   await Promise.all([
-    removeFromLocalCache(`${origin}${faceThumbnailPath(face.sha256)}`),
-    removeFromLocalCache(`${origin}${faceSmallPath(face.sha256)}`),
+    removeFromLocalCache(new URL(faceThumbnailPath(face.sha256), root).href),
+    removeFromLocalCache(new URL(faceSmallPath(face.sha256), root).href),
   ]);
 }
 

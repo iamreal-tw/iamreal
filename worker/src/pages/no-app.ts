@@ -6,6 +6,7 @@
 // preview and no counts (#527). On a test log's site it has the mark of a
 // test log above everything else (design/copy/test-site.md), as every page
 // of the site has.
+import { publicSiteRoot } from "../settings.ts";
 import { facePagePath, findFaceInApp } from "./face-links.ts";
 import { html } from "./html.ts";
 import { CSS_PATH, FAVICON_PATH, type Site, testProofLogMark } from "./layout.ts";
@@ -45,7 +46,7 @@ ${testProofLogMark(site.testProofLogClearedOn)}
 ${face === null ? "" : html`<p class="small">${findFaceInApp(face.name)}</p>`}
 <p class="small">需要有 NFC 的手機：iPhone（iOS 15 以上）或 Android（10 以上）。</p>
 <p class="back">${facePath === null
-  ? html`<a href="https://${site.host}/">回到 ${site.host}</a>`
+  ? html`<a href="${publicSiteRoot(site)}">回到 ${site.host}</a>`
   : html`<a href="https://${site.host}${facePath}">查看卡面</a>`}</p>
 </main>
 </body>
