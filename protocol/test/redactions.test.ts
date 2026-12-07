@@ -75,3 +75,15 @@ test("a record that fails its proof still needs a redact entry for every hidden 
   const redactionKinds = new RedactionLog(lines(pair.redactions)).kinds(1, record.accounts);
   assert.deepEqual(applyRecord({ ...input, record: { ...record, redactionKinds } }).result, { valid: false, reason: "proof" });
 });
+
+test("recorded kinds must refer to accounts in the submitted list", () => {
+  const before = applyList(table, newCard(table), pair.full_lists[0], date).card;
+  for (const platform of ["threads", "not-in-table"]) {
+    const recorded = new Map([[platform, "refresh" as const]]);
+    assert.throws(() => applyList(table, before, [], date, recorded), /^Error: redactions$/);
+    assert.throws(() => applyRecord({
+      platforms: table, card: before, latestValidDate: date, challengeUsed: false, crlDates: [date],
+      record: { accounts: [], date, verifies: false, redactionKinds: recorded },
+    }), /^Error: redactions$/);
+  }
+});
