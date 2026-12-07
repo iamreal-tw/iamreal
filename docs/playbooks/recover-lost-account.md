@@ -53,7 +53,7 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
    if test -f "$manifest"; then mv "$restore_dir/proof-log/offsite-snapshot.json" "$work/staging-manifest.json"; fi
    ```
 
-   使用清單指定且已下載的設定檔。只有舊副本沒有清單時，才從最近一次[核對通過的副本執行](../../.github/docs/offsite-copy.md#手動執行與核對)取回 `account-owner-settings/YYYY-MM-DD.jsonl`，以執行紀錄的 `sample passed` 核對 SHA-256，留存日期和 S3 版本。有同日多個版本時，取雜湊對得上的版本。空檔表示當時沒有生效的設定。若摘要顯示來源無檔，交叉核對先前的副本和已知設定。取不回應有的檔、雜湊不符或無法判定設定狀態時，暫緩切換公開查詢。
+   清單的 `owner_settings` 是當次選用的鍵，使用 `objects` 對應的版本與雜湊。值為 `null` 表示當次來源無檔，跳過套用，核對新後端沒有生效的設定。其餘日期與版本只供歸檔。舊桶的第一份基準清單（`legacy_baseline: true`）只記下桶內現狀；遇到這種清單、缺少 `owner_settings` 欄位或沒有清單時，才從最近一次[核對通過的副本執行](../../.github/docs/offsite-copy.md#手動執行與核對)取回 `account-owner-settings/YYYY-MM-DD.jsonl`，以執行紀錄的 `sample passed` 核對 SHA-256，留存日期和 S3 版本。有同日多個版本時，取雜湊對得上的版本。空檔表示當時沒有生效的設定。若摘要顯示來源無檔，交叉核對先前的副本和已知設定。取不回應有的檔、雜湊不符或無法判定設定狀態時，暫緩切換公開查詢。
 2. **coding agent** 把獨立保存的指紋檔放入取回的 `proof-log/fingerprints.jsonl`。副本落後時，由**營運者**確認可恢復範圍；**coding agent**保留完整的獨立指紋檔，用截至可取得的最後一次公布的原始各行製作工作用指紋檔，之後的公布列入遺失範圍。獨立檔為空時，清單內 `publications_jsonl` 留有正本可配合已接受前綴的公布行，可用 `jq -jr .publications_jsonl "$manifest"` 取出。這部分只憑正本，維持停收並在交接時註明。若現行遮蔽紀錄指向超出復原筆數的紀錄，維持停收並交營運者確認如何取回對應紀錄。先確認復原範圍內含這些紀錄，避免復收後重用它們的序號。
 
    S3 副本只有清冊原檔，先重建索引。把 `restore_dir` 設為取回資料的絕對路徑，在程式庫根目錄用 [`iamreal-crl index`](../../crl/README.md#存檔索引)從取回的清冊原檔重建。先把輸出留在暫存目錄。

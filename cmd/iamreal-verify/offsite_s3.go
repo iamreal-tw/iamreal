@@ -56,6 +56,7 @@ func (s offsiteS3) head(key string) (copyHead, error) {
 		return copyHead{}, fmt.Errorf("%s: %w", key, err)
 	}
 	var head struct {
+		ETag           string
 		VersionId      string
 		Metadata       map[string]string
 		ChecksumSHA256 string
@@ -64,7 +65,7 @@ func (s offsiteS3) head(key string) (copyHead, error) {
 	if err := json.Unmarshal(out, &head); err != nil {
 		return copyHead{}, fmt.Errorf("%s metadata: %w", key, err)
 	}
-	result := copyHead{version: head.VersionId, date: head.Metadata["publication-date"]}
+	result := copyHead{etag: head.ETag, version: head.VersionId, date: head.Metadata["publication-date"]}
 	if head.ChecksumSHA256 != "" && head.ChecksumType != "COMPOSITE" {
 		sum, err := base64.StdEncoding.DecodeString(head.ChecksumSHA256)
 		if err != nil || len(sum) != sha256.Size {
@@ -79,6 +80,13 @@ func (s offsiteS3) put(file stagedCopy) error {
 	args := []string{
 		"--key", file.key, "--body", file.path, "--storage-class", "GLACIER_IR",
 		"--checksum-algorithm", "SHA256", "--checksum-sha256", base64.StdEncoding.EncodeToString(file.sum[:]),
+	}
+	if file.key == snapshotKey {
+		if file.ifMatch == "" {
+			args = append(args, "--if-none-match", "*")
+		} else {
+			args = append(args, "--if-match", file.ifMatch)
+		}
 	}
 	if file.date != "" {
 		args = append(args, "--metadata", "publication-date="+file.date)

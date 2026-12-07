@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/iamreal-tw/iamreal/prooflog"
 	"github.com/iamreal-tw/iamreal/verifier"
@@ -29,6 +30,12 @@ func parseSnapshot(raw []byte) (*copySnapshot, error) {
 		}
 		if _, err := hex.DecodeString(obj.SHA256); err != nil {
 			return nil, invalidCopyf("invalid snapshot checksum for %s", key)
+		}
+	}
+	if s.OwnerSettings != nil {
+		key := *s.OwnerSettings
+		if _, ok := s.Objects[key]; !ok || !strings.HasPrefix(key, ownerSettingsPrefix) {
+			return nil, invalidCopyf("invalid owner settings selection")
 		}
 	}
 	return &s, nil
@@ -84,7 +91,7 @@ func downloadSnapshot(store copyStore, dest string, log io.Writer) error {
 			err = store.getVersion(key, obj.Version, path)
 		}
 		if err != nil {
-			return fmt.Errorf("%s: %w", key, err)
+			return fmt.Errorf("%s version %s: %w", key, obj.Version, err)
 		}
 		if obj.Version != "" {
 			if err := checkSnapshotFile(path, obj); err != nil {
@@ -152,6 +159,9 @@ func verifyOfflineSnapshot(dir string, independent []byte, kind verifier.ProofLo
 	if fmt.Sprintf("%x", sha256.Sum256(independent)) != s.IndependentSHA256 {
 		return invalidCopyf("independent fingerprints differ from snapshot commit %s", s.Commit)
 	}
+	if s.IndependentLines != nil && *s.IndependentLines != len(splitLines(independent)) {
+		return invalidCopyf("independent line count differs")
+	}
 	if err := s.checkFiles(dir); err != nil {
 		return err
 	}
@@ -176,15 +186,22 @@ func verifyOfflineSnapshot(dir string, independent []byte, kind verifier.ProofLo
 		if err != nil {
 			return err
 		}
-		for _, e := range entries {
+		for i, e := range entries {
+			if s.LegacyBaseline && e.Count > s.Records {
+				entries = entries[:i]
+				break
+			}
+			if s.LegacyBaseline && e.Redactions > s.Accepted {
+				continue
+			}
 			if _, err := history.Publication(e.Count, e.Redactions, e.RedactionsHash); err != nil {
 				return err
 			}
+			fixed = e.Redactions
 		}
-		fixed = entries[len(entries)-1].Redactions
 	}
-	if _, tail := acceptedHistory(historyBytes, fixed); len(tail) > 0 {
-		return invalidCopyf("snapshot includes unfixed restore line %d", tail[0].line)
+	if line := firstUnfixedRestore(historyBytes, fixed); line > 0 {
+		return invalidCopyf("snapshot includes unfixed restore line %d", line)
 	}
 	fp := prooflog.EmptyFingerprint
 	idx := 0

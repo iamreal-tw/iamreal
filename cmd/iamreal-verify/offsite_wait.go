@@ -1,14 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
-	"fmt"
-	"io"
-	"slices"
 
 	"github.com/iamreal-tw/iamreal/prooflog"
-	"github.com/iamreal-tw/iamreal/verifier"
 )
 
 type historyChange struct {
@@ -16,7 +11,6 @@ type historyChange struct {
 	Seq      uint64
 	Platform string
 	line     int
-	Date     string
 }
 
 // The history has already passed ReadRedactions and Publication. Only the
@@ -48,62 +42,13 @@ func pendingRestores(data []byte, fixed, published uint64) map[uint64][]historyC
 	return parts
 }
 
-// The first unfixed restore stops the whole prefix, even if a later action
-// supersedes it. Keep the original JSONL bytes, including their line endings.
-func acceptedHistory(raw []byte, fixed uint64) ([]byte, []historyChange) {
-	lines := splitLines(raw)
-	var tail []historyChange
-	end := len(raw)
-	for i, line := range lines[fixed:] {
+func firstUnfixedRestore(raw []byte, fixed uint64) int {
+	for i, line := range splitLines(raw)[fixed:] {
 		var change historyChange
-		_ = json.Unmarshal(line, &change) // readPartRedactions already validated every line.
-		if len(tail) == 0 && change.Action != "restore" {
-			continue
-		}
-		change.line = int(fixed) + i + 1
-		tail = append(tail, change)
-		end -= len(line)
-	}
-	return raw[:end], tail
-}
-
-// Both endpoints supply whole JSONL rows. The caller verifies the source
-// before selection and the assembled bytes before any upload.
-func assemblePart(key string, before uint64, data, prior []byte, kind verifier.ProofLog, snapshotHistory *prooflog.Redactions, seqs map[uint64][]historyChange, firstRestore int, log io.Writer) ([]byte, bool, error) {
-	lines, old := splitLines(data), splitLines(prior)
-	held := false
-	for i, line := range lines {
-		seq := before + uint64(i) + 1
-		changes := seqs[seq]
-		if len(changes) == 0 {
-			continue
-		}
-		rec, _ := prooflog.ReadLine(line, kind, int(seq))
-		restore := slices.ContainsFunc(changes, func(change historyChange) bool { return change.Action == "restore" })
-		if restore || snapshotHistory.CheckRecord(rec) != nil {
-			if i >= len(old) {
-				return nil, false, invalidCopyf("%s: missing previously verified row %d for restore line %d", key, seq, firstRestore)
-			}
-			lines[i] = old[i]
-			var broken *prooflog.Broken
-			rec, broken = prooflog.ReadLine(old[i], kind, int(seq))
-			if broken != nil {
-				return nil, false, invalidCopyf("%s: %v", key, broken)
-			}
-			held = true
-			fmt.Fprintf(log, "waiting: assembled %s using copy row %d for restore line %d\n", key, seq, firstRestore)
-		}
-		for _, change := range changes {
-			if change.Action != "redact" {
-				continue
-			}
-			for _, account := range rec.Accounts {
-				if account.Platform == change.Platform && account.HiddenCommitment == "" {
-					fmt.Fprintf(log, "waiting: %s redact line %d seq %d platform %s: expiry not started\n", key, change.line, seq, change.Platform)
-				}
-			}
+		_ = json.Unmarshal(line, &change)
+		if change.Action == "restore" {
+			return int(fixed) + i + 1
 		}
 	}
-
-	return bytes.Join(lines, nil), held, nil
+	return 0
 }

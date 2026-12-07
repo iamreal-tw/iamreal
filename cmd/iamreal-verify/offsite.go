@@ -37,12 +37,14 @@ type copyStore interface {
 }
 
 type copyHead struct {
+	etag    string
 	version string
 	date    string
 	sum     *[sha256.Size]byte
 }
 
 type stagedCopy struct {
+	ifMatch         string
 	key, path, date string
 	size            int64
 	sum             [sha256.Size]byte
@@ -91,6 +93,20 @@ func currentChecksum(store copyStore, dir, key string, head copyHead) ([sha256.S
 }
 
 func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStore, log io.Writer, startedAt time.Time, commit string) int {
+	dir, cleanup, err := tempDir()
+	if err != nil {
+		return copyStatus(log, err)
+	}
+	defer cleanup()
+
+	current, err := listCopy(store, log)
+	if err != nil {
+		return exitInvalid
+	}
+	previous, priorBytes, err := readPreviousSnapshot(store, dir, current)
+	if err != nil {
+		return copyStatus(log, err)
+	}
 	logSource := src.sub("proof-log")
 	entries, err := readPartFingerprints(logSource)
 	if err != nil {
@@ -142,10 +158,6 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 	}
 	fmt.Fprintf(log, "published %s: %d records, %d CRL files\n", latest.Date, latest.Count, len(seen))
 
-	current, err := listCopy(store, log)
-	if err != nil {
-		return exitInvalid
-	}
 	for key := range current {
 		name, ok := strings.CutPrefix(key, "proof-log/")
 		if !ok {
@@ -164,42 +176,51 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 	if _, exists := current[historyKey]; exists || rawHistory != nil {
 		objects = append([]copyObject{{key: historyKey, redactions: true}}, objects...)
 	}
-	dir, cleanup, err := tempDir()
-	if err != nil {
-		return copyStatus(log, err)
+	firstRestore := firstUnfixedRestore(rawHistory, anchor.Redactions)
+	bootstrap := func() error {
+		previous, priorBytes, err = bootstrapSnapshot(store, dir, current, entries, rawFixed, rawHistory, kind, commit, log)
+		return err
 	}
-	defer cleanup()
-
-	accepted, tail := acceptedHistory(rawHistory, anchor.Redactions)
-	snapshotHistory, err := prooflog.ReadRedactions(accepted)
-	if err != nil {
-		return copyStatus(log, err)
+	if priorBytes == nil {
+		for key := range current {
+			if snapshotDataKey.MatchString(key) {
+				if err := bootstrap(); err != nil {
+					return copyStatus(log, invalidCopyf("legacy snapshot: maintainer review required: %v", err))
+				}
+				break
+			}
+		}
 	}
-	affected := map[uint64]map[uint64][]historyChange{}
+	lines := splitLines(rawHistory)
+	if previous.Accepted > uint64(len(lines)) {
+		return copyStatus(log, invalidCopyf("source redaction history shrank"))
+	}
+	if ref, ok := previous.Objects[historyKey]; ok {
+		h := sha256.New()
+		for _, line := range lines[:previous.Accepted] {
+			h.Write(line)
+		}
+		if fmt.Sprintf("%x", h.Sum(nil)) != ref.SHA256 {
+			return copyStatus(log, invalidCopyf("source redactions differ from previous snapshot"))
+		}
+	}
 	var deadline error
-	if len(tail) > 0 {
-		first := tail[0]
-		fmt.Fprintf(log, "waiting: stopped before restore line %d; %d later lines deferred\n", first.line, len(tail)-1)
-		for _, change := range tail {
-			before := (change.Seq - 1) / prooflog.LinesPerFile * prooflog.LinesPerFile
-			if affected[before] == nil {
-				affected[before] = map[uint64][]historyChange{}
-			}
-			affected[before][change.Seq] = append(affected[before][change.Seq], change)
-			fmt.Fprintf(log, "waiting: proof-log/%s %s line %d seq %d platform %s", prooflog.ProofLogFileName(before), change.Action, change.line, change.Seq, change.Platform)
-			if change.Action == "redact" {
-				fmt.Fprint(log, " deferred")
-			}
-			fmt.Fprintln(log)
+	if firstRestore > 0 {
+		objects = slices.DeleteFunc(objects, func(o copyObject) bool { return o.crlHash == "" })
+		fmt.Fprintf(log, "waiting: stopped before restore line %d; proof-log snapshot unchanged\n", firstRestore)
+		for i, line := range lines[previous.Accepted:] {
+			var change historyChange
+			_ = json.Unmarshal(line, &change)
+			fmt.Fprintf(log, "waiting: proof-log/%s %s line %d seq %d platform %s deferred\n", prooflog.ProofLogFileName((change.Seq-1)/prooflog.LinesPerFile*prooflog.LinesPerFile), change.Action, int(previous.Accepted)+i+1, change.Seq, change.Platform)
 		}
-		days := 0
-		for _, entry := range fixed {
-			if entry.Date.String() > first.Date {
-				days++
+		if priorBytes != nil {
+			base, err := previous.fixedLines(rawFixed)
+			if err != nil {
+				return copyStatus(log, err)
 			}
-		}
-		if days >= 3 {
-			deadline = invalidCopyf("restore line %d remains unfixed after %d publication days", first.line, days)
+			if len(fixed)-base >= 3 {
+				deadline = invalidCopyf("restore line %d remains unfixed after %d additional independent publications", firstRestore, len(fixed)-base)
+			}
 		}
 	}
 	var ownerSettingsSum [sha256.Size]byte
@@ -217,18 +238,17 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			return data, nil
 		}
 		if object.redactions {
-			if !bytes.Equal(data, accepted) {
+			if !bytes.Equal(data, rawHistory) {
 				return nil, invalidCopyf("redaction history differs from the source")
 			}
 			return data, nil
 		}
-		return verifyPart(logSource, entries, snapshotHistory, object.before, data, kind)
+		return verifyPart(logSource, entries, history, object.before, data, kind)
 	}
 
 	expectedSizes := make(map[string]int64, len(objects))
 	expectedSums := make(map[string][sha256.Size]byte)
 	var staged []stagedCopy
-	activeObjects := make([]copyObject, 0, len(objects))
 	for _, object := range objects {
 		key := object.key
 		size, exists := current[key]
@@ -248,13 +268,12 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
 			}
 			if fmt.Sprintf("%x", sum) == object.crlHash {
-				activeObjects = append(activeObjects, object)
 				expectedSizes[key] = size
 				expectedSums[key] = sum
 				continue
 			}
 		}
-		data := accepted
+		data := rawHistory
 		if !object.redactions {
 			limit := int64(maxProofLogFile)
 			if object.crlHash != "" {
@@ -276,28 +295,8 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			}
 			data = data[:length]
 		}
-		held := false
-		if seqs := affected[object.before]; len(seqs) > 0 && !object.redactions && object.crlHash == "" {
-			if _, err := verifyPart(logSource, entries, history, object.before, data, kind); err != nil {
-				return copyStatus(log, fmt.Errorf("%s source: %w", key, err))
-			}
-			var prior []byte
-			if exists {
-				prior, err = readCopy(store, dir, key)
-				if err != nil {
-					return copyStatus(log, fmt.Errorf("%s: %w", key, err))
-				}
-			}
-			data, held, err = assemblePart(key, object.before, data, prior, kind, snapshotHistory, seqs, tail[0].line, log)
-			if err != nil {
-				return copyStatus(log, err)
-			}
-		}
 		if _, err := check(object, data); err != nil {
 			return copyStatus(log, fmt.Errorf("%s: %w", key, err))
-		}
-		if !held {
-			activeObjects = append(activeObjects, object)
 		}
 		sum := sha256.Sum256(data)
 		expectedSizes[key] = int64(len(data))
@@ -360,8 +359,8 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 		fmt.Fprintf(log, "verified for upload: %s (%d bytes)\n", key, len(data))
 	}
 
-	objects = activeObjects
 	var samples []copyObject
+	var selectedSettings *string
 	summary := ""
 	settings, err := src.get(ownerSettingsFile, maxOwnerSettings)
 	switch {
@@ -373,6 +372,7 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 	default:
 		date := startedAt.In(offsiteTaiwan).Format(time.DateOnly)
 		key := ownerSettingsPrefix + date + ".jsonl"
+		selectedSettings = &key
 		path := filepath.Join(dir, ownerSettingsFile)
 		if err := os.WriteFile(path, settings, 0o600); err != nil {
 			return copyStatus(log, err)
@@ -418,9 +418,11 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 	if !slices.Equal(again, entries) || !bytes.Equal(nowHistory, rawHistory) {
 		return copyStatus(log, invalidCopyf("proof-log/fingerprints.jsonl or %s changed during verification", historyKey))
 	}
-	previous, priorBytes, err := readPreviousSnapshot(store, dir, current)
-	if err != nil {
-		return copyStatus(log, err)
+	// Even an empty destination needs a recovery point before its first data PUT.
+	if priorBytes == nil && firstRestore == 0 && len(staged) > 0 {
+		if err := bootstrap(); err != nil {
+			return copyStatus(log, err)
+		}
 	}
 	readBack := map[string]snapshotObject{}
 	for _, file := range staged {
@@ -466,18 +468,20 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 		readBack[object.key] = ref
 		fmt.Fprintf(log, "sample passed: %s (SHA-256 %x)\n", object.key, want)
 	}
+	if deadline != nil {
+		return copyStatus(log, deadline)
+	}
+	if firstRestore > 0 {
+		fmt.Fprintf(log, "waiting for independent fingerprints: %d uploaded%s\n", len(staged), summary)
+		return exitAllValid
+	}
 	snapshot := copySnapshot{
-		Commit: commit, IndependentSHA256: fmt.Sprintf("%x", sha256.Sum256(rawFixed)),
-		Records: latest.Count, Fingerprint: latest.Fingerprint, Accepted: uint64(bytes.Count(accepted, []byte{'\n'})),
+		IndependentLines: new(len(fixed)), OwnerSettings: selectedSettings, Commit: commit, IndependentSHA256: fmt.Sprintf("%x", sha256.Sum256(rawFixed)),
+		Records: latest.Count, Fingerprint: latest.Fingerprint, Accepted: uint64(bytes.Count(rawHistory, []byte{'\n'})),
 		Objects: map[string]snapshotObject{},
 	}
-	// Save actual source publication lines only while their fixed history fits
-	// the accepted prefix. Never publish a synthesized fingerprint line.
 	var publications strings.Builder
 	for _, entry := range entries {
-		if _, err := snapshotHistory.Publication(entry.Count, entry.Redactions, entry.RedactionsHash); err != nil {
-			break
-		}
 		publications.Write(entry.line())
 	}
 	snapshot.Publications = publications.String()
@@ -498,13 +502,6 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 	}
 	if err := publishSnapshot(store, dir, final, snapshot, previous, priorBytes, log); err != nil {
 		return copyStatus(log, err)
-	}
-	if deadline != nil {
-		return copyStatus(log, deadline)
-	}
-	if len(tail) > 0 {
-		fmt.Fprintf(log, "waiting for independent fingerprints: %d uploaded%s\n", len(staged), summary)
-		return exitAllValid
 	}
 	fmt.Fprintf(log, "copy checked: %d uploaded%s\n", len(staged), summary)
 	return exitAllValid

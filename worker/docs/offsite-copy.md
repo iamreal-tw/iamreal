@@ -26,7 +26,7 @@ AWS 官方文件查閱於 2026-12-07。
 
 #### 遮蔽後核對副本
 
-下一次排程成功後，確認受影響的分檔已換為遮蔽版。含名字的舊版從被取代時起算 30 天，到期後由 S3 排程刪除，實際刪除可能更晚。漏跑、抄寫失敗或分檔仍在等待時，仍為現行的含名版尚未開始計時。摘要列出因未固定恢復而延後的遮蔽。同檔在恢復行之前的遮蔽可先抄。晚於恢復日期的獨立公布日已達三個仍在等待，就依[排程故障手冊](../../docs/playbooks/offsite-copy-failure.md)處理。
+下一次排程成功後，確認受影響的分檔已換為遮蔽版。含名字的舊版從被取代時起算 30 天，到期後由 S3 排程刪除，實際刪除可能更晚。漏跑、抄寫失敗或分檔仍在等待時，仍為現行的含名版尚未開始計時。摘要列出因未固定恢復而延後的遮蔽。遮蔽通常在下一次抄副本時跟上；只要正本還有未固定的恢復，全部遮蔽都等到恢復固定。獨立指紋比最近一次清單增加三行仍在等待，就依[排程故障手冊](../../docs/playbooks/offsite-copy-failure.md)處理。
 
 以下由維護者用成員帳號的短期管理身分操作。先做測試桶，再做尚未收第一筆的正式桶。
 
@@ -60,6 +60,7 @@ AWS 官方文件查閱於 2026-12-07。
 - 上傳時指定儲存類別 `GLACIER_IR`，由上傳指令直接指定
 - 上傳時帶 SHA-256（`--checksum-algorithm SHA256` 加上算好的值），由 S3 核對。AWS 對設有 Object Lock 保留期限的物件要求上傳時帶 `Content-MD5` 或 checksum 的標頭。[AWS 上傳完整性要求](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html#object-lock-put-object)
 - 角色沒有 `s3:ListBucketVersions`：列檔只看得到每個檔名最新的版本
+- 寫入清單前，核對角色能對清單鍵執行 `s3:PutObject`、`s3:GetObject`，也能以 `s3:GetObjectVersion` 讀回指定版本。首次建立使用 `If-None-Match: *`，更新使用原清單的 ETag 作 `If-Match`。工作階段政策已有這些權限。[S3 條件式寫入](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)
 - 工作流程的工作階段政策只允許讀寫該桶的 `proof-log/`、`crl/` 和 `account-owner-settings/`。設定檔以台灣日期做鍵。同日重跑先逐行驗格式，只有位元組不同才新增版本，排程以 `s3:GetObjectVersion` 讀回指定版本
 - 正式儲存桶留給正式排程。用測試桶核對新版本與到期規則
 

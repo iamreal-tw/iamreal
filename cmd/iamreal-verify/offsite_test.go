@@ -28,6 +28,7 @@ func writeTestFile(t *testing.T, dir, name string, data []byte) {
 }
 
 type memoryCopy struct {
+	beforeSnapshot    func()
 	failKey           string
 	noChecksum        bool
 	listError         error
@@ -56,13 +57,24 @@ func (m *memoryCopy) list() (map[string]int64, error) {
 
 func (m *memoryCopy) head(key string) (copyHead, error) {
 	if m.noChecksum {
-		return copyHead{version: fmt.Sprint(len(m.versions[key])), date: m.dates[key]}, nil
+		return copyHead{etag: fmt.Sprintf("%x", sha256.Sum256(m.files[key])), version: fmt.Sprint(len(m.versions[key])), date: m.dates[key]}, nil
 	}
 	sum := sha256.Sum256(m.files[key])
-	return copyHead{version: fmt.Sprint(len(m.versions[key])), date: m.dates[key], sum: &sum}, nil
+	return copyHead{etag: fmt.Sprintf("%x", sha256.Sum256(m.files[key])), version: fmt.Sprint(len(m.versions[key])), date: m.dates[key], sum: &sum}, nil
 }
 
 func (m *memoryCopy) put(file stagedCopy) error {
+	if file.key == snapshotKey && m.beforeSnapshot != nil {
+		hook := m.beforeSnapshot
+		m.beforeSnapshot = nil
+		hook()
+	}
+	if file.key == snapshotKey {
+		old, ok := m.files[file.key]
+		if ok && file.ifMatch != fmt.Sprintf("%x", sha256.Sum256(old)) || !ok && file.ifMatch != "" {
+			return fmt.Errorf("precondition failed")
+		}
+	}
 	if file.key == m.failKey {
 		return fmt.Errorf("interrupted at %s", file.key)
 	}
@@ -145,17 +157,30 @@ func TestOffsiteCopy(t *testing.T) {
 				"proof-log/fingerprints.jsonl":        []byte(fingerprintEntry("2026-11-18", full+1)),
 				"crl/index.jsonl":                     index,
 			}
-			if tc.change != nil {
-				tc.change(files)
-			}
+
 			dir := t.TempDir()
 			for name, b := range files {
 				writeTestFile(t, dir, name, b)
 			}
 			m := &memoryCopy{files: map[string][]byte{}, dates: map[string]string{}}
 			if tc.want != 0 {
-				m.files[partialKey] = longProofLog()[full].Line()
-				m.dates[partialKey] = "2026-11-18"
+				if got := copyOffsite(dirSource(dir), dirSource(filepath.Join(dir, "proof-log")), verifier.Production, m, &bytes.Buffer{}, time.Time{}, testCommit); got != 0 {
+					t.Fatalf("initial copy: %d", got)
+				}
+				m.puts = nil
+				tc.change(files)
+				if _, ok := files[partialKey]; !ok {
+					if err := os.Remove(filepath.Join(dir, partialKey)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for name, data := range files {
+					writeTestFile(t, dir, name, data)
+				}
+				// Require a CRL source read even when an older copy exists.
+				if tc.name == "CRL tampered" {
+					delete(m.files, crlKey)
+				}
 			}
 			var log bytes.Buffer
 			if got := copyOffsite(dirSource(dir), dirSource(filepath.Join(dir, "proof-log")), verifier.Production, m, &log, time.Time{}, testCommit); got != tc.want || !strings.Contains(log.String(), tc.message) {
@@ -224,10 +249,14 @@ func TestOffsiteCopySealsPartial(t *testing.T) {
 	writeTestFile(t, dir, "proof-log/"+part.HashList.Name, part.HashList.Data)
 	writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-18", full)))
 	writeTestFile(t, dir, "crl/index.jsonl", nil)
-	m := &memoryCopy{
-		files: map[string][]byte{key: longProofLog()[0].Line()},
-		dates: map[string]string{key: "2026-11-17"},
+	m := &memoryCopy{files: map[string][]byte{}, dates: map[string]string{}}
+	old := []byte(fingerprintEntry("2026-11-17", 1))
+	writeTestFile(t, dir, "proof-log/"+fingerprintsFileName, old)
+	if got := copyOffsite(dirSource(dir), dirSource(filepath.Join(dir, "proof-log")), verifier.Production, m, &bytes.Buffer{}, time.Time{}, testCommit); got != 0 {
+		t.Fatalf("initial partial: %d", got)
 	}
+	m.puts = nil
+	writeTestFile(t, dir, "proof-log/"+fingerprintsFileName, append(old, []byte(fingerprintEntry("2026-11-18", full))...))
 	var log bytes.Buffer
 	if got := copyOffsite(dirSource(dir), dirSource(filepath.Join(dir, "proof-log")), verifier.Production, m, &log, time.Time{}, testCommit); got != 0 ||
 		len(m.puts) != 1 || !bytes.Equal(m.files[key], part.ProofLogFile.Data) {
@@ -277,6 +306,13 @@ func TestOffsiteCopyOwnerSettings(t *testing.T) {
 	before := len(store.puts)
 	if log := run(firstRun); len(store.puts) != before || !strings.Contains(log, "sample passed: "+firstKey) {
 		t.Fatalf("identical settings acquired a new version: %s", log)
+	}
+	if err := os.Remove(filepath.Join(dir, original)); err != nil {
+		t.Fatal(err)
+	}
+	run(firstRun)
+	if !bytes.Contains(store.files[snapshotKey], []byte(`"owner_settings":null`)) {
+		t.Fatal("missing explicit absent settings selection")
 	}
 	writeTestFile(t, dir, original, append(bytes.Clone(initial), []byte("{}\n")...))
 	var failed bytes.Buffer
@@ -384,6 +420,32 @@ func TestOffsiteCopyFollowsRedactions(t *testing.T) {
 	}
 	writeTestFile(t, dir, key, redacted)
 	run(1, original, 1) // No declared redaction can authorize the changed bytes.
+	// A has verified the named rows. B finishes the redaction before A commits.
+	store.beforeSnapshot = func() {
+		writeTestFile(t, dir, historyKey, history)
+		writeTestFile(t, dir, key, redacted)
+		run(0, redacted, 2)
+	}
+	writeTestFile(t, dir, key, original)
+	writeTestFile(t, dir, ownerSettingsFile, nil)
+	var stale bytes.Buffer
+	if code := copyOffsite(dirSource(dir), dirSource(anchor), verifier.Test, store, &stale, time.Time{}, testCommit); code == 0 {
+		t.Fatal("stale writer succeeded")
+	}
+	snapshot, err := parseSnapshot(store.files[snapshotKey])
+	if err != nil || snapshot.Accepted != 3 || snapshot.Objects[key].Version != "2" {
+		t.Fatalf("stale writer replaced redacted snapshot: %v", err)
+	}
+	recovered := filepath.Join(t.TempDir(), "recovered")
+	if err := downloadSnapshot(store, recovered, &stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyOfflineSnapshot(recovered, previous.line(), verifier.Test); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(recovered, key)); err != nil || !bytes.Equal(data, redacted) {
+		t.Fatal("recovery after stale commit did not retrieve redacted records")
+	}
 	writeTestFile(t, dir, historyKey, history)
 	run(0, redacted, 2) // Before the next fingerprint fixes the new history.
 	if !bytes.Equal(store.files[historyKey], history) {
@@ -475,7 +537,7 @@ func testMixedRestore(t *testing.T, days []int) {
 		return log.String()
 	}
 	run(24, 0)
-	restore := []byte("{\"date\":\"2026-11-24\",\"action\":\"restore\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"error\"}\n")
+	restore := []byte("{\"date\":\"2049-12-31\",\"action\":\"restore\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"error\"}\n")
 	if len(days) == 1 {
 		// Redact the other, multi-platform record before restoring the first.
 		// Only its Threads slot changes. A second restore then waits in this part.
@@ -485,28 +547,14 @@ func testMixedRestore(t *testing.T, days []int) {
 		writeTestFile(t, dir, "proof-log/"+redactionsFile, pending)
 		writeTestFile(t, dir, part, changed)
 		log := run(25, 0)
-		mixed := bytes.Join([][]byte{hidden[0], hidden[1], public[2]}, nil)
-		if !bytes.Equal(m.files[part], mixed) || !bytes.Equal(m.files["proof-log/"+redactionsFile], accepted) || !strings.Contains(log, "copy row 1 for restore line 3") {
-			t.Fatalf("mixed snapshot: %s", log)
+		if !bytes.Equal(m.files[part], initial) || !bytes.Equal(m.files["proof-log/"+redactionsFile], redacts[0]) || !strings.Contains(log, "redact line 2") || len(m.versions[snapshotKey]) != 2 {
+			t.Fatalf("waiting changed proof snapshot: %s", log)
 		}
 		pending = append(pending, second...)
-		writeTestFile(t, dir, "proof-log/"+redactionsFile, pending)
-		writeTestFile(t, dir, part, bytes.Join(public, nil))
-		log = run(26, 0)
-		if !strings.Contains(log, "copy row 2 for restore line 3") || !bytes.Equal(m.files[part], mixed) {
-			t.Fatalf("two restores: %s", log)
-		}
-		// A second redact of the first slot cannot advance past the first restore.
-		pending = append(pending, redacts[0]...)
-		final := bytes.Join([][]byte{hidden[0], public[1], public[2]}, nil)
+		pending = append(pending, bytes.ReplaceAll(redacts[0], []byte("2026-11-24"), []byte("2049-12-31"))...)
+		final := initial
 		writeTestFile(t, dir, "proof-log/"+redactionsFile, pending)
 		writeTestFile(t, dir, part, final)
-		if log := run(27, 0); strings.Contains(log, "expiry not started") || !strings.Contains(log, "copy row 1 for restore line 3") {
-			t.Fatalf("already hidden slot: %s", log)
-		}
-		if !bytes.Equal(m.files["proof-log/"+redactionsFile], accepted) || !bytes.Equal(m.files[part], mixed) {
-			t.Fatal("repeated slot changed snapshot")
-		}
 		fixed := fp
 		fixed.Date, _ = verifier.ParseDate("2026-11-28")
 		fixed.Redactions = 5
@@ -518,23 +566,49 @@ func testMixedRestore(t *testing.T, days []int) {
 		}
 		return
 	}
-	history := bytes.Join([][]byte{redacts[0], restore, redacts[1]}, nil)
+	history := bytes.Join([][]byte{redacts[0], restore, bytes.ReplaceAll(redacts[1], []byte("2026-11-24"), []byte("2049-12-31"))}, nil)
 	writeTestFile(t, dir, "proof-log/"+redactionsFile, history)
 	writeTestFile(t, dir, part, changed)
+	// Upgrade a legacy copy while the very first run is waiting.
+	delete(m.files, snapshotKey)
+	delete(m.versions, snapshotKey)
+	crlData := []byte("archived CRL")
+	sum := fmt.Sprintf("%x", sha256.Sum256(crlData))
+	crlKey := "crl/" + sum + ".crl"
+	writeTestFile(t, dir, crlKey, crlData)
+	writeTestFile(t, dir, "crl/index.jsonl", crl.IndexLine{Issuer: "-", CRLNumber: "-", ThisUpdate: "-", NextUpdate: "-", CRLDate: "-", SHA256: sum, Root: "-parse"}.Line())
+	corrupted := bytes.Join(public, nil)
+	m.versions[part][0] = corrupted
+	m.files[part] = corrupted
+	before := len(m.puts)
+	if log := run(25, 1); !strings.Contains(log, "maintainer review") || len(m.puts) != before || len(m.versions[snapshotKey]) != 0 {
+		t.Fatal(log)
+	}
+	m.versions[part][0] = initial
+	m.files[part] = initial
 	for _, day := range days {
 		status := 0
-		if day == 27 {
+		if day >= 26 {
 			var advanced []byte
-			for d := 24; d <= 27; d++ {
+			for d := 24; d <= day; d++ {
 				e := fp
 				e.Date, _ = verifier.ParseDate(fmt.Sprintf("2026-11-%d", d))
 				advanced = append(advanced, e.line()...)
 			}
 			publish(advanced)
 			writeTestFile(t, dir, ownerSettingsFile, nil)
-			status = 1
+			if day == 27 {
+				status = 1
+			}
 		}
 		log := run(day, status)
+		baseline, err := parseSnapshot(m.files[snapshotKey])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !baseline.LegacyBaseline || len(m.versions[snapshotKey]) != 1 || baseline.Objects[part].Version != "1" || baseline.Objects[crlKey].Version != "" || !bytes.Equal(m.files[crlKey], crlData) {
+			t.Fatal("waiting did not preserve first manifest and copy the CRL independently")
+		}
 		if day == 27 {
 			if _, ok := m.files["account-owner-settings/2026-11-27.jsonl"]; !ok {
 				t.Fatal("overdue restore blocked an unrelated verified upload")
@@ -605,6 +679,10 @@ func TestOffsiteInterruption(t *testing.T) {
 		for _, part := range next {
 			writeTestFile(t, dir, "proof-log/"+part.ProofLogFile.Name, part.ProofLogFile.Data)
 		}
+		if fail == 0 {
+			delete(m.files, snapshotKey)
+			delete(m.versions, snapshotKey)
+		}
 		partIndex := min(fail, 1)
 		key := "proof-log/" + next[partIndex].ProofLogFile.Name
 		m.failKey = key
@@ -623,7 +701,11 @@ func TestOffsiteInterruption(t *testing.T) {
 		} else {
 			run(exitInvalid)
 		}
-		if len(m.files["proof-log/offsite-snapshot.json"]) == 0 || len(m.versions["proof-log/offsite-snapshot.json"]) != 1 {
+		wantManifests := 2
+		if fail == 0 {
+			wantManifests = 1
+		}
+		if len(m.files[snapshotKey]) == 0 || len(m.versions[snapshotKey]) != wantManifests {
 			t.Fatal("interruption lost the previously committed snapshot")
 		}
 		if fail < 2 && (!bytes.Equal(m.files[key], previous[partIndex].ProofLogFile.Data) || len(m.versions[key]) != 1) {
@@ -634,9 +716,14 @@ func TestOffsiteInterruption(t *testing.T) {
 		if err := downloadSnapshot(m, dest, &report); err != nil {
 			t.Fatal(err)
 		}
-		if err := verifyOfflineSnapshot(dest, fp, verifier.Production); err != nil {
+		pinned := fp
+		if fail == 0 {
+			pinned = latest
+		}
+		if err := verifyOfflineSnapshot(dest, pinned, verifier.Production); err != nil {
 			t.Fatal(err)
 		}
+		writeTestFile(t, string(anchor), fingerprintsFileName, latest)
 		logDir := filepath.Join(dest, "proof-log")
 		writeTestFile(t, logDir, fingerprintsFileName, fp)
 		if status, _, msg := runDir(t, logDir, "-recovery-fingerprints", filepath.Join(string(anchor), fingerprintsFileName)); status == 0 || !strings.Contains(msg, "independent redaction prefix") {
@@ -747,7 +834,7 @@ func TestOffsitePublicationChangesWhileStaging(t *testing.T) {
 	writeTestFile(t, dir, "crl/index.jsonl", nil)
 	key := ownerSettingsPrefix + "2026-11-18.jsonl"
 	initial := []byte("{\"platform\":\"threads\",\"username\":\"alice\",\"only\":null,\"date\":\"2026-11-18\"}\n")
-	m := &memoryCopy{files: map[string][]byte{key: initial}, dates: map[string]string{}}
+	m := &memoryCopy{files: map[string][]byte{key: initial}, versions: map[string][][]byte{key: {initial}}, dates: map[string]string{}}
 	writeTestFile(t, dir, ownerSettingsFile, nil)
 	source := changingPublication{dirSource(dir), func() {
 		writeTestFile(t, dir, "proof-log/"+fingerprintsFileName, append(bytes.Clone(fp), []byte(fingerprintEntry("2026-11-19", 0))...))
