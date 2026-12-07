@@ -377,7 +377,8 @@ test("the review pages of works are the copy file's, with one and with none, and
     const outcome = reviewWorksPage(SETTING, [], [], { name: IN_REVIEW.work.name, state, code });
     assert.ok(textOf(outcome).includes(shown([line])));
   }
-  const reviewRules = RULES.map(({ title, number }) => `第 ${number} 條　${title}`);
+  const returnIds = ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"];
+  const reviewRules = RULES.filter(({ id }) => returnIds.includes(id!)).map(({ title, number }) => `第 ${number} 條　${title}`);
   const workCopy = block(COPY, REVIEW, 6).flatMap((line) => line === "第 N 條　規範名稱" ? reviewRules : [line]);
   assert.ok(reviewRules.length > 0);
   assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW)), reviewBar() + shown(workCopy));

@@ -256,10 +256,25 @@ test("the guidelines are public, with stable rule links and the source text", as
   const html = await response.text();
   assert.doesNotMatch(html, /<script\b/);
   assert.deepEqual([...html.matchAll(/<li id="([a-z-]+)" data-rule-type="([a-z-]+)">/g)].map((m) => [m[1], m[2]]), Object.entries(contract.rules));
+  assert.deepEqual([...html.matchAll(/<h2>([^<]+)<\/h2>\s*<ol class="guideline-rules"(?: start="(\d+)")?>/g)]
+    .map(([, heading, start]) => [heading, Number(start ?? 1)]), [
+    ["內容和信任", 1],
+    ["呈現和可讀性", 9],
+    ["圖檔規格", 13],
+    ["創作建議", 16],
+  ]);
+  assert.match(html, /<strong>帳號中立<\/strong>是卡面審查的最高原則/);
+  assert.match(html, /<a href="https:\/\/github\.com\/iamreal-tw\/iamreal\/blob\/main\/design\/face-terms\.md"[^>]*>卡面投稿及授權條款<\/a>/);
+  for (const id of ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"]) {
+    assert.ok(html.includes(`id="${id}"`) && html.includes(`href="#${id}"`), id);
+  }
+  const ruleLabels: Record<string, string> = { automatic: "自動檢查", manual: "人工審查", declaration: "投稿者聲明", recommendation: "建議" };
+  assert.deepEqual([...html.matchAll(/data-rule-type="[a-z-]+"><a[^>]+>[^<]+<\/a>〔([^〕]+)〕/g)].map(([, label]) => label),
+    Object.values(contract.rules).map((type) => ruleLabels[type]));
   const { submission, contrastMinimumRatio } = contract;
   assert.ok(html.includes(`寬 ${submission.widthPx}、高 ${submission.heightPx} 像素`));
-  assert.ok(html.includes(`檔案最大 ${submission.maxBytes / (1024 * 1024)} MB`));
-  assert.ok(html.includes(`請用 ${submission.png.bitDepth} 位元`));
+  assert.ok(html.includes(`檔案最大 ${submission.maxBytes / (1024 * 1024)} MiB`));
+  assert.ok(html.includes(`使用 ${submission.png.bitDepth} 位元`));
   assert.ok(html.includes(`對比至少要 ${contrastMinimumRatio}:1`));
   const source = substituteFaceContract(readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8"));
   const visible = (html.match(/<main>([\s\S]+)<\/main>/)?.[1] ?? "")
@@ -267,6 +282,7 @@ test("the guidelines are public, with stable rule links and the source text", as
   const original = source.split("\n").map((line) => line
     .replace(/^(?:#+ |- |\d+\. \{#[a-z-]+\} )/, "")
     .replace(/^!\[([^\]]+)\]\([^)]+\)$/, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").trim()).filter(Boolean);
   assert.deepEqual(visible, original);
   assert.match(html, /href="https:\/\/github\.com\/iamreal-tw\/iamreal\/raw\/main\/design\/face-template\/face-template\.psd"/);

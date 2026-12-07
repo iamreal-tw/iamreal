@@ -7,7 +7,7 @@ import { FACE_HEIGHT, FACE_WIDTH, MAX_FACE_ID_LENGTH } from "../../../worker/src
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
 import { facePageAddress } from "../setting.ts";
-import { GUIDELINE_RULES } from "../guidelines.ts";
+import { RETURN_RULES } from "../guidelines.ts";
 import { type InReview, REASON_MOST, type Subject } from "../work.ts";
 import { checked, previews, subjectBoxes } from "../work-pages.ts";
 import { type ReviewSite, collaborationStatus, minuteOf, page } from "./pages.ts";
@@ -149,7 +149,7 @@ ${seen}
 <fieldset>
 <legend>不符合的規範</legend>
 <p class="note">請勾選至少一條規範，或填寫補充說明。</p>
-${GUIDELINE_RULES.map(({ id, title, number }) => html`<label class="check"><input type="checkbox" name="rule" value="${id}"${new Html(typed.rules?.includes(id) ? " checked" : "")}> 第 ${number} 條　${title}</label>`)}
+${RETURN_RULES.map(({ id, title, number }) => html`<label class="check"><input type="checkbox" name="rule" value="${id}"${new Html(typed.rules?.includes(id) ? " checked" : "")}> 第 ${number} 條　${title}</label>`)}
 </fieldset>
 <label for="reason">補充說明</label>
 <textarea id="reason" name="reason" rows="6" aria-describedby="reason-note">
