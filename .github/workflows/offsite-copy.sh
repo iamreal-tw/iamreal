@@ -27,7 +27,7 @@ jq -n --arg bucket "arn:aws:s3:::$bucket" '{
   Statement: [
     {Effect: "Allow", Action: "s3:ListBucket", Resource: $bucket},
     {Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject"],
-     Resource: [($bucket + "/proof-log/*"), ($bucket + "/crl/*")]}
+     Resource: [($bucket + "/proof-log/*"), ($bucket + "/crl/*"), ($bucket + "/account-owner-settings/*")]}
   ]
 }' >"$work/policy"
 
