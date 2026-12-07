@@ -52,7 +52,7 @@ export async function changeRedaction(env: Env, frame: Frame, form: URLSearchPar
     return answer(200, "已遮蔽帳號名稱。");
   }
   return { status: 200, body: layout(title, frame, html`<h1>確認遮蔽帳號名稱</h1>
-<p>這張卡片宣告 @${username} 的以下紀錄會一起遮蔽。遮蔽原因是依法必須停止提供，每一筆都會留下公開的遮蔽紀錄。</p>
+<p>以下是這張卡片列有 @${username} 的紀錄。確認後，本網站會遮蔽每筆紀錄中的這個帳號名稱。遮蔽原因是依法必須停止提供，每一筆都會留下公開的遮蔽紀錄。</p>
 <ul>${rows.map(row => html`<li>第 ${row.seq} 筆（${kindNames[row.kind]}）</li>`)}</ul>
 <form method="post" action="${REDACTIONS_PATH}/confirm">
 <input type="hidden" name="scoped_id" value="${scopedId}"><input type="hidden" name="username" value="${username}">

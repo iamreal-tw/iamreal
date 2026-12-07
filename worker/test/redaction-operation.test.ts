@@ -137,6 +137,10 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   const result = await promisify(execFile)("sh", ["-ec", command], { cwd: dir,
     env: { ...process.env, ADMIN_ORIGIN: "http://127.0.0.1:" + addr.port }, timeout: 20_000 });
   assert.match(result.stdout, /已恢復帳號名稱/);
+  const restoredHistory = (await worker.files("proof-log/redactions.jsonl"))[0]!.bytes;
+  const repeated = await post("restore", { reason: "error", openings: JSON.stringify(entries) });
+  assert.equal(repeated.status, 200, await repeated.text());
+  assert.deepEqual((await worker.files("proof-log/redactions.jsonl"))[0]!.bytes, restoredHistory);
   for (const f of before) assert.deepEqual((await worker.files(f.key))[0]!.bytes, f.bytes, f.key);
   await verify();
   const again = await post("confirm", { confirmation });

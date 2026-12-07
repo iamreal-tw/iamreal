@@ -1476,6 +1476,7 @@ export class ProofLog extends DurableObject<Env> {
       target.scopeString, target.scopedId, target.platform,
     ).toArray().map(r => [r.seq, r.username]));
     const entries: PlannedAccount[] = [];
+    let alreadyRestored = false;
     let current = newCard(platforms);
     let proposed = newCard(platforms);
     for await (const { record, line } of this.#cardRecords(target)) {
@@ -1483,8 +1484,14 @@ export class ProofLog extends DurableObject<Env> {
       const kinds = history.kinds(seq, accounts);
       const account = accounts.find(a => a.platform === target.platform);
       let changed = accounts;
+      const opening = supplied.get(seq);
+      if (opening && account && "username" in account && kinds.has(target.platform)
+          && account.username === target.username && (opening.username ?? target.username) === account.username
+          && opening.salt === account.salt) {
+        alreadyRestored = true;
+        supplied.delete(seq);
+      }
       if (account && "commitment" in account) {
-        const opening = supplied.get(seq);
         if (!opening && (!known.has(seq) || known.get(seq) === target.username)) return { missing: seq };
         if (opening) {
           const username = opening.username ?? target.username;
@@ -1515,7 +1522,7 @@ export class ProofLog extends DurableObject<Env> {
         throw error;
       }
     }
-    if (!entries.length || supplied.size) throw new Error("openings do not identify redacted records");
+    if ((!entries.length && !alreadyRestored) || supplied.size) throw new Error("openings do not identify redacted records");
     return { entries };
   }
 
@@ -1543,6 +1550,7 @@ export class ProofLog extends DurableObject<Env> {
       const plan = await this.#restorationPlan(target, openings, history);
       if (!plan.entries) return plan;
       entries = plan.entries;
+      if (!entries.length) return {};
     } else {
       const rows = this.redactionPreview(target);
       if (!rows.length || JSON.stringify(confirmed) !== JSON.stringify(rows.map(r => r.seq))) throw new Error("redaction preview has changed");
