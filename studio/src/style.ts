@@ -1,3 +1,4 @@
+import { CARD_CSS } from "./card-css.ts";
 import tokens from "../../design/tokens.json" with { type: "json" };
 
 // The studio's style sheet (`GET /studio.css`): the site's tokens
@@ -195,12 +196,8 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 /* The same card rules as worker/site/pages.css, checked in test/style.test.ts. */
 .live-card {
   position: relative;
-  --card-ratio: ${tokens["--card-ratio"]};
-  --radius-card: ${tokens["--radius-card"]};
+${CARD_CSS}
   --shadow-card: ${tokens["--shadow-card"]};
-  --card-shade: ${tokens["--card-shade"]};
-  --card-shade-light: ${tokens["--card-shade-light"]};
-  --card-shade-deep: ${tokens["--card-shade-deep"]};
   --mark-light-card: ${tokens["--mark-light-card"]};
   --mark-light-chip: ${tokens["--mark-light-chip"]};
   --mark-light-island: ${tokens["--mark-light-island"]};

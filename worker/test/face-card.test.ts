@@ -3,6 +3,7 @@
 // the check of the words' contrast on the picture (src/face-check.ts). The
 // pictures are drawn here. What the Worker sends, and the list of faces, is
 // test/faces.test.ts.
+import contract from "../../design/face-contract.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -12,9 +13,9 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, contrastShown, contrastsOf, faceContrast, leastOf, tooFaint } from "../src/face-check.ts";
 import { type CardImage, DRAWING, REVERSED_MARK, TOKENS, type WordBlock, drawCardImage, layCardWords } from "../src/pages/card-image.ts";
 import { smallOf } from "../src/face-copies.ts";
-import { SMALL_PART, faceSmallPath } from "../src/face-list.ts";
+import { faceSmallPath } from "../src/face-list.ts";
 import { CARD_VIEW, ISLAND_FACE, type PictureFace, cardFace, facePicturePath, islandDots, proofCard } from "../src/pages/proof-card.ts";
-import { SHADE, SHADE_SHAPE, type Shade } from "../src/face-shade.ts";
+import type { Shade } from "../src/face-shade.ts";
 import { faceCredit } from "../src/pages/face-credit.ts";
 import { block } from "./copy.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
@@ -67,7 +68,7 @@ test("a small card with no words shows the part of the face where its subject is
   assert.equal(cardFace(face("light", "standard")).text, `<div class="proof-card face-picture ink-light face-only" aria-hidden="true">\n<img class="face" loading="lazy" src="/face-img/${SHA}.small.png" alt="">\n</div>`);
   assert.equal(faceSmallPath(SHA), `/face-img/${SHA}.small.png`);
   // The part is in the card's proportions, inside the card, right of its middle, between the words at the top right and the line of a long account.
-  const { x, y, width, height } = SMALL_PART;
+  const { x, y, width, height } = contract.smallCard.cropUnits;
   assert.ok(Math.abs(width / height - CARD_VIEW.width / CARD_VIEW.height) < 0.002);
   assert.equal(x + width, CARD_VIEW.width, "to the card's right edge");
   const { lines } = layCardWords({ ...WORDS, account: CHECK_ACCOUNTS[1]! }, 0, 0, CARD_VIEW.width);
@@ -81,7 +82,7 @@ test("a small card with no words shows the part of the face where its subject is
   const red: Colour = [200, 30, 30];
   const marked = picture(DARK_FIELD, (c) => c.fill([roundedRect(x, y, width, height, 0)], red));
   const small = readPng(await smallOf(marked));
-  assert.deepEqual([small.width, small.height], [440, 278]);
+  assert.deepEqual([small.width, small.height], [contract.smallCard.widthPx, Math.round(contract.smallCard.widthPx * height / width)]);
   for (const [px, py] of [[2, 2], [437, 2], [2, 275], [437, 275], [220, 139]] as const) assert.equal(hexOf([small.rgb[(py * 440 + px) * 3]!, small.rgb[(py * 440 + px) * 3 + 1]!, small.rgb[(py * 440 + px) * 3 + 2]!]), hexOf(red), `${px}, ${py}`);
   // A spot at the middle of its right edge is at the middle of the small picture's.
   const spotted = readPng(await smallOf(picture(DARK_FIELD, (c) => c.fill([roundedRect(846, y + height / 2 - 5, 10, 10, 0)], red))));
@@ -212,17 +213,19 @@ test("the least contrast is 3: a block at 2.99 is too faint and one at 3 is not,
   assert.ok(fails.every((c) => c.contrast < 3 && c.contrast > 2.99 && (CHECK_ACCOUNTS as readonly string[]).includes(c.account)), `one step lighter: ${fails.map((c) => c.contrast.toFixed(3)).join(" ")}`);
 });
 
-test("the shade and the mark of a face of white words are design/tokens.json's, and the style sheet uses those tokens", () => {
+test("the stylesheet draws the face contract shade and the light mark from the design tokens", () => {
   const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
   const rgb = (hex: string, alpha: number): string => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ")} / ${alpha})`;
-  const { colour, radiusX, radiusY, stops, topEnds } = SHADE_SHAPE;
-  for (const [level, { low, top }] of Object.entries(SHADE)) {
+  const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8").replace(/\s+/g, " ");
+  const { colour, radiusX, radiusY, midStop, endStop, topEnds } = contract.shade.shape;
+  for (const [level, preset] of Object.entries(contract.shade.levels)) {
+    if (!("low" in preset)) continue;
     const token = level === "standard" ? "--card-shade" : `--card-shade-${level}`;
-    assert.equal(tokens[token], `radial-gradient(${radiusX * 100}% ${radiusY * 100}% at 0% 100%, ${rgb(colour, low[0])}, ${rgb(colour, low[1])} ${stops[0] * 100}%, ${rgb(colour, 0)} ${stops[1] * 100}%), linear-gradient(180deg, ${rgb(colour, top)}, ${rgb(colour, 0)} ${topEnds * 100}%)`);
+    const { low, top } = preset;
+    assert.ok(css.includes(`${token}: radial-gradient(${radiusX * 100}% ${radiusY * 100}% at 0% 100%, ${rgb(colour, low.first)}, ${rgb(colour, low.middle)} ${midStop * 100}%, ${rgb(colour, 0)} ${endStop * 100}%), linear-gradient(180deg, ${rgb(colour, top)}, ${rgb(colour, 0)} ${topEnds * 100}%);`), token);
   }
   assert.deepEqual([tokens["--mark-light-card"], tokens["--mark-light-chip"], tokens["--mark-light-island"]], [REVERSED_MARK.card, REVERSED_MARK.chip, REVERSED_MARK.island]);
   assert.equal(REVERSED_MARK.around, REVERSED_MARK.chip, "the line around the island is the chip's colour");
-  const css = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8").replace(/\s+/g, " ");
   for (const rule of [
     ".proof-card .shade { position: absolute; inset: 0; background: var(--card-shade); }",
     ".proof-card .shade-light { background: var(--card-shade-light); }",

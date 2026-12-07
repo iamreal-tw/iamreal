@@ -1,5 +1,6 @@
 // The public guidelines (design/face-guidelines.md). The source uses headings,
 // paragraphs, numbered rules with stable IDs, figures, and links.
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH } from "../../worker/src/pages/card-image.ts";
 import { GUIDELINES } from "./guidelines-assets.ts";
@@ -14,9 +15,15 @@ const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(png|svg))\)$/;
 /** The review form and returned works use the same order and anchors as the public page. */
 export const GUIDELINE_RULES = lines.flatMap((line) => {
   const match = rule.exec(line);
-  return match === null ? [] : [{ id: match[1]!, title: match[2]!, detail: match[3]! }];
+  if (match === null) return [];
+  const id = match[1]!;
+  if (!Object.hasOwn(contract.rules, id)) throw new Error(`Unknown guideline: ${id}`);
+  return [{ id, type: contract.rules[id as keyof typeof contract.rules], title: match[2]!, detail: match[3]! }];
 }).map((entry, index) => ({ ...entry, number: index + 1 }));
 const rulesById = new Map(GUIDELINE_RULES.map((entry) => [entry.id, entry]));
+if (rulesById.size !== GUIDELINE_RULES.length || rulesById.size !== Object.keys(contract.rules).length) {
+  throw new Error("Guideline anchors must match the face contract");
+}
 
 function paragraph(line: string): Html {
   const pieces: Html[] = [];
@@ -35,13 +42,13 @@ function render(): Html {
     if (rule.test(block.split("\n")[0]!)) {
       const entries = block.split("\n").map((line) => rulesById.get(rule.exec(line)![1]!)!);
       const start = entries[0]!.number;
-      return html`<ol class="guideline-rules"${start === 1 ? "" : html` start="${start}"`}>${entries.map(({ id, title, detail }) =>
-        html`<li id="${id}"><a class="rule-link" href="#${id}">${title}。</a>${detail}</li>`)}</ol>`;
+      return html`<ol class="guideline-rules"${start === 1 ? "" : html` start="${start}"`}>${entries.map(({ id, type, title, detail }) =>
+        html`<li id="${id}" data-rule-type="${type}"><a class="rule-link" href="#${id}">${title}。</a>${detail}</li>`)}</ol>`;
     }
     if (figure.test(block.split("\n")[0]!)) {
       return html`<div class="guideline-examples">${block.split("\n").map((line) => {
         const [, caption, path, extension] = figure.exec(line)!;
-        const [width, height] = extension === "png" ? [IMAGE_WIDTH, IMAGE_HEIGHT] : [856, 540];
+        const [width, height] = extension === "png" ? [IMAGE_WIDTH, IMAGE_HEIGHT] : [contract.card.widthUnits, contract.card.heightUnits];
         return html`<figure><img src="${path!}" alt="" width="${width}" height="${height}" loading="lazy"><figcaption>${caption!}</figcaption></figure>`;
       })}</div>`;
     }

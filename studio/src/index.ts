@@ -29,7 +29,7 @@
 // a mail about new works to review, if there are any
 // (notice.ts).
 import { now } from "#target";
-import { isShade } from "../../worker/src/face-shade.ts";
+import { isShade, readShade } from "../../worker/src/face-shade.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import type { AskedByStudio, FaceProof } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
@@ -390,7 +390,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (shade !== null && shade !== "yes" && !isShade(shade)) return text(400, "bad request\n");
     // Autosave sends the remembered level even if it was chosen just before
     // switching to dark ink. Older form posts omit or ignore it with dark ink.
-    const selected = ink === "dark" && !autosave ? null : shade === "yes" ? "standard" : shade;
+    const selected = ink === "dark" && !autosave ? null : shade === "yes" ? readShade(true)! : shade;
     const subjects = [...new Set(form.getAll("subject").filter(isSubject))];
     const chosen = form.get("series");
     const series = { series: chosen ?? work.series?.id ?? "none", name: (form.get("series_name") ?? "").trim() };

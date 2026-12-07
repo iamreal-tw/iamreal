@@ -47,6 +47,7 @@
 // The time is the caller's (`time`, milliseconds), from the Worker's clock.
 // Only the alarm goes by the object's own: it is set for the next midnight
 // in Taiwan by the real time (an alarm rings by no other), and sweeps then.
+import { SHADE_LEVELS, storedShade } from "../../worker/src/face-shade.ts";
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { sendMail } from "./mail.ts";
@@ -147,14 +148,12 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   series: string | null;
   series_name: string | null;
 }
-// Preserve the original SQLite values: 0 for no shade and 1 for standard.
-const STORED_SHADES = ["none", "standard", "light", "deep"] as const;
 
 const workOfRow = (r: WorkRow): Work => ({
   id: r.id,
   name: r.name,
   ink: r.ink as Work["ink"],
-  shade: STORED_SHADES[r.shade] ?? "none",
+  shade: storedShade(r.shade) ?? "none",
   subjects: JSON.parse(r.subjects) as Work["subjects"],
   contrasts: JSON.parse(r.contrasts) as Work["contrasts"],
   revision: r.revision,
@@ -584,7 +583,7 @@ export class Accounts extends DurableObject<Env> {
       const designer = this.#confirmed(session, time);
       const full = designer === null ? "works" : this.#noRoom(designer);
       if (full !== null) return full;
-      this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, STORED_SHADES.indexOf(fields.shade), JSON.stringify(fields.subjects), JSON.stringify(contrasts));
+      this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, SHADE_LEVELS[fields.shade].storedCode, JSON.stringify(fields.subjects), JSON.stringify(contrasts));
       this.#keepPictures(id, pictures);
       return { id };
     });
@@ -610,7 +609,7 @@ export class Accounts extends DurableObject<Env> {
         "UPDATE works SET name = ?, ink = ?, shade = ?, subjects = ?, contrasts = ?, series = ?, revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state IN ('draft', 'returned')",
         fields.name,
         fields.ink,
-        STORED_SHADES.indexOf(fields.shade),
+        SHADE_LEVELS[fields.shade].storedCode,
         JSON.stringify(fields.subjects),
         JSON.stringify(contrasts),
         series,

@@ -5,6 +5,8 @@
 // Every route of the studio's table (src/routes.ts, STUDIO_ROUTES) is listed
 // here, ROUTES; a route added to the table and not here fails the first
 // test.
+import contract from "../../design/face-contract.json" with { type: "json" };
+import { substituteFaceContract } from "../scripts/face-contract-copy.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, beforeEach, describe, test } from "node:test";
@@ -178,10 +180,13 @@ test("the guidelines are public, with stable rule links and the source text", as
   assert.equal(response.headers.get("Content-Security-Policy"), CSP);
   const html = await response.text();
   assert.doesNotMatch(html, /<script\b/);
-  assert.deepEqual([...html.matchAll(/<li id="([a-z-]+)">/g)].map((m) => m[1]), [
-    "canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks",
-  ]);
-  const source = readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8");
+  assert.deepEqual([...html.matchAll(/<li id="([a-z-]+)" data-rule-type="([a-z-]+)">/g)].map((m) => [m[1], m[2]]), Object.entries(contract.rules));
+  const { submission, contrastMinimumRatio } = contract;
+  assert.ok(html.includes(`寬 ${submission.widthPx}、高 ${submission.heightPx} 像素`));
+  assert.ok(html.includes(`檔案最大 ${submission.maxBytes / (1024 * 1024)} MB`));
+  assert.ok(html.includes(`請用 ${submission.png.bitDepth} 位元`));
+  assert.ok(html.includes(`對比至少要 ${contrastMinimumRatio}:1`));
+  const source = substituteFaceContract(readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8"));
   const visible = (html.match(/<main>([\s\S]+)<\/main>/)?.[1] ?? "")
     .replace(/<\/(?:p|h[12]|li|figcaption)>/g, "\n").replace(/<[^>]+>/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
   const original = source.split("\n").map((line) => line

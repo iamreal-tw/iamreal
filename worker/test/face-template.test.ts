@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { inflateSync } from "node:zlib";
 import { type CardImage, TOKENS, cardBox, drawCardImage, layCardWords } from "../src/pages/card-image.ts";
 import { CARD_VIEW, ISLAND_FACE } from "../src/pages/proof-card.ts";
-import { ACCOUNTS, CHECKED_ON, DPI, HEIGHT, NAMES, ORDINAL, OVERLAYS, PHYSICAL, SMALL_BOX, TEMPLATE_DIR, WIDTH, faceTemplateFiles } from "../scripts/face-template.ts";
+import { ACCOUNTS, CHECKED_ON, DPI, HEIGHT, NAMES, ORDINAL, OVERLAYS, SMALL_BOX, TEMPLATE_DIR, WIDTH, faceTemplateFiles } from "../scripts/face-template.ts";
 import { packBits } from "../scripts/psd.ts";
 
 const files = await faceTemplateFiles();
@@ -115,17 +115,16 @@ test("the template's files are what scripts/face-template.ts writes: run it afte
   for (const file of Object.keys(OVERLAYS)) assert.ok(readRgbaPng(committed(file)).rgba.equals(readRgbaPng(files[file]!).rgba), file);
 });
 
-test("every file is 2022 by 1276 pixels: the card, 85.6 mm wide, at 600 dpi", () => {
-  assert.equal(WIDTH, 2022);
-  assert.equal(HEIGHT, 1276);
-  assert.equal(Math.round((PHYSICAL.width / 25.4) * DPI), WIDTH);
+test("each template has the dimensions required of a submission", () => {
+  const { submission } = JSON.parse(readFileSync(new URL("../../design/face-contract.json", import.meta.url), "utf8"));
+  const { widthPx, heightPx } = submission;
   const psd = readPsd(files["face-template.psd"]!);
-  assert.deepEqual([psd.width, psd.height, psd.dpi], [WIDTH, HEIGHT, DPI]);
+  assert.deepEqual([psd.width, psd.height, psd.dpi], [widthPx, heightPx, DPI]);
   const svg = new TextDecoder().decode(files["face-template.svg"]);
-  assert.match(svg, new RegExp(`<svg [^>]*width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}"`));
+  assert.match(svg, new RegExp(`<svg [^>]*width="${widthPx}" height="${heightPx}" viewBox="0 0 ${widthPx} ${heightPx}"`));
   for (const file of Object.keys(OVERLAYS)) {
     const png = readRgbaPng(files[file]!);
-    assert.deepEqual([png.width, png.height, png.perMetre], [WIDTH, HEIGHT, Math.round(DPI / 0.0254)], file);
+    assert.deepEqual([png.width, png.height, png.perMetre], [widthPx, heightPx, Math.round(DPI / 0.0254)], file);
   }
 });
 

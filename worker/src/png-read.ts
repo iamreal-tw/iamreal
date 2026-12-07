@@ -12,6 +12,7 @@
 // that size takes (inflate.ts), and what is kept of the file is one copy of
 // its data, in however many chunks it comes: so a file cannot make the
 // Worker fill its memory.
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { InflateError, inflate } from "./inflate.ts";
 import type { Pixels } from "./raster.ts";
 
@@ -22,7 +23,7 @@ import type { Pixels } from "./raster.ts";
  * is interlaced; `transparent`, a pixel is not opaque; `damaged`, its data
  * does not inflate to a picture of its size, or a chunk's check does not fit.
  */
-export type PngRefusal = "not_png" | "size" | "format" | "transparent" | "damaged";
+export type PngRefusal = keyof typeof contract.pngRefusals;
 
 /** A file that is not read, and why. */
 export class PngRefused extends Error {
@@ -70,8 +71,9 @@ export async function readPng(file: Uint8Array, width: number, height: number): 
   if (size.width !== width || size.height !== height) throw new PngRefused("size");
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
   const [depth, colourType, compression, filterMethod, interlace] = file.subarray(24, 29);
-  if (depth !== 8 || (colourType !== 2 && colourType !== 6) || compression !== 0 || filterMethod !== 0 || interlace !== 0) throw new PngRefused("format");
-  const channels = colourType === 6 ? 4 : 3;
+  const { bitDepth, colourTypes, interlaceMethod, opaqueAlpha } = contract.submission.png;
+  if (depth !== bitDepth || (colourType !== colourTypes.RGB && colourType !== colourTypes.RGBA) || compression !== 0 || filterMethod !== 0 || interlace !== interlaceMethod) throw new PngRefused("format");
+  const channels = colourType === colourTypes.RGBA ? 4 : 3;
   // What the IDAT chunks hold, one after another: `held` bytes of it.
   const data = new Uint8Array(file.length);
   let held = 0;
@@ -127,7 +129,7 @@ export async function readPng(file: Uint8Array, width: number, height: number): 
     if (channels === 3) rgb.set(row, y * width * 3);
     else {
       for (let x = 0; x < width; x++) {
-        if (row[x * 4 + 3] !== 255) throw new PngRefused("transparent");
+        if (row[x * 4 + 3] !== opaqueAlpha) throw new PngRefused("transparent");
         rgb[(y * width + x) * 3] = row[x * 4]!;
         rgb[(y * width + x) * 3 + 1] = row[x * 4 + 1]!;
         rgb[(y * width + x) * 3 + 2] = row[x * 4 + 2]!;
