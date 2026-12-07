@@ -3,15 +3,14 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/iamreal-tw/iamreal/crl"
@@ -54,17 +53,59 @@ type copyObject struct {
 	redactions    bool
 }
 
-func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Writer, startedAt time.Time) int {
+func validateOwnerSettings(data []byte) error {
+	platform, _ := verifier.LookupPlatform(verifier.Production, "threads")
+	var previous string
+	for i, line := range splitLines(data) {
+		var row struct {
+			Platform string  `json:"platform"`
+			Username string  `json:"username"`
+			Only     *string `json:"only"`
+			Date     string  `json:"date"`
+		}
+		err := json.Unmarshal(line, &row)
+		canonical, _ := json.Marshal(row)
+		_, dateErr := verifier.ParseDate(row.Date)
+		var idErr error
+		if row.Only != nil {
+			_, idErr = verifier.ParseScopedID(*row.Only)
+		}
+		if err != nil || !bytes.Equal(line, append(canonical, '\n')) || row.Platform != platform.ID || !platform.ValidUsername(row.Username) || row.Username <= previous || dateErr != nil || idErr != nil {
+			return invalidCopyf("%s line %d: invalid setting", ownerSettingsFile, i+1)
+		}
+		previous = row.Username
+	}
+	return nil
+}
+
+func currentChecksum(store copyStore, dir, key string, head copyHead) ([sha256.Size]byte, error) {
+	if head.sum != nil {
+		return *head.sum, nil
+	}
+	data, err := readCopy(store, dir, key)
+	return sha256.Sum256(data), err
+}
+
+func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStore, log io.Writer, startedAt time.Time, scheduled bool) int {
 	logSource := src.sub("proof-log")
 	entries, err := readPartFingerprints(logSource)
 	if err != nil {
 		return copyStatus(log, err)
 	}
+	fixed, err := readPartFingerprints(independent)
+	if err != nil {
+		return copyStatus(log, fmt.Errorf("independent fingerprints: %w", err))
+	}
+	if len(entries) < len(fixed) || !slices.Equal(entries[:len(fixed)], fixed) {
+		return copyStatus(log, invalidCopyf("proof-log/fingerprints.jsonl differs from the independent history"))
+	}
+	anchor := fixed[len(fixed)-1]
 	rawHistory, history, err := readPartRedactions(logSource, entries)
 	if err != nil {
 		return copyStatus(log, err)
 	}
 	latest := entries[len(entries)-1]
+	fmt.Fprintf(log, "independent fingerprints cover %d records; source alone covers the next %d published records\n", anchor.Count, latest.Count-anchor.Count)
 	index, err := src.get("crl/"+crl.IndexFileName, maxIndex)
 	if err != nil {
 		return copyStatus(log, fmt.Errorf("crl/%s: %w", crl.IndexFileName, err))
@@ -129,7 +170,9 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 	expectedSizes := make(map[string]int64, len(objects))
 	expectedSums := make(map[string][sha256.Size]byte)
 	var staged []stagedCopy
-	historyChanged := false
+	waits := pendingRestores(rawHistory, anchor.Redactions, latest.Count)
+	var waiting []string
+	activeObjects := make([]copyObject, 0, len(objects))
 	for _, object := range objects {
 		key := object.key
 		size, exists := current[key]
@@ -137,16 +180,23 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 			fmt.Fprintf(log, "missing from copy: %s\n", key)
 		}
 
+		// A CRL's key authenticates its whole-object checksum. Fetch the
+		// source bytes only to add or repair a version.
 		if exists && object.crlHash != "" {
-			length, err := copySourceSize(src, key)
+			head, err := store.head(key)
 			if err != nil {
 				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
 			}
-			if size != length {
-				return copyStatus(log, wrongCopySize(key, size, length))
+			sum, err := currentChecksum(store, dir, key, head)
+			if err != nil {
+				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
 			}
-			expectedSizes[key] = length
-			continue
+			if fmt.Sprintf("%x", sum) == object.crlHash {
+				activeObjects = append(activeObjects, object)
+				expectedSizes[key] = size
+				expectedSums[key] = sum
+				continue
+			}
 		}
 		data := rawHistory
 		if !object.redactions {
@@ -170,6 +220,26 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 			}
 			data = data[:length]
 		}
+		if _, err := check(object, data); err != nil {
+			return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+		}
+		if pending := waits[object.before]; !object.redactions && object.crlHash == "" && len(pending) != 0 {
+			var prior []byte
+			if exists {
+				prior, err = readCopy(store, dir, key)
+				if err != nil {
+					return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+				}
+			}
+			report, err := waitingPart(key, object.before, kind, data, prior, pending)
+			if err != nil {
+				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+			}
+			waiting = append(waiting, report...)
+
+			continue
+		}
+		activeObjects = append(activeObjects, object)
 		sum := sha256.Sum256(data)
 		expectedSizes[key] = int64(len(data))
 		expectedSums[key] = sum
@@ -179,7 +249,7 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 				return copyStatus(log, err)
 			}
 			if object.crlHash == "" && !object.redactions && head.date > latest.Date.String() {
-				return copyStatus(log, fmt.Errorf("%s: the source publication is older than the copy", key))
+				return copyStatus(log, invalidCopyf("%s: the source publication is older than the copy", key))
 			}
 			var copied []byte
 			if head.sum == nil {
@@ -191,16 +261,10 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 				head.sum = &saved
 			}
 			if *head.sum == sum && size == int64(len(data)) {
-				// A history update must match even record files whose bytes did not change.
-				if historyChanged && !object.redactions {
-					if _, err := check(object, data); err != nil {
-						return copyStatus(log, fmt.Errorf("%s: %w", key, err))
-					}
-				}
 				continue
 			}
 			if object.partial && head.date == "" {
-				return copyStatus(log, fmt.Errorf("%s: the source publication is older than the copy", key))
+				return copyStatus(log, invalidCopyf("%s: the source publication is older than the copy", key))
 			}
 			if object.redactions {
 				if copied == nil {
@@ -214,10 +278,6 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 				}
 			}
 		}
-		if _, err := check(object, data); err != nil {
-			return copyStatus(log, fmt.Errorf("%s: %w", key, err))
-		}
-		historyChanged = historyChanged || object.redactions
 		path := filepath.Join(dir, filepath.Base(key))
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			return copyStatus(log, err)
@@ -230,6 +290,7 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 		fmt.Fprintf(log, "verified for upload: %s (%d bytes)\n", key, len(data))
 	}
 
+	objects = activeObjects
 	var samples []copyObject
 	summary := ""
 	settings, err := src.get(ownerSettingsFile, maxOwnerSettings)
@@ -248,7 +309,24 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 		}
 		ownerSettingsSum = sha256.Sum256(settings)
 		size := int64(len(settings))
-		staged = append(staged, stagedCopy{key: key, path: path, size: size, sum: ownerSettingsSum})
+		if err := validateOwnerSettings(settings); err != nil {
+			return copyStatus(log, err)
+		}
+		same := false
+		if n, ok := current[key]; ok && n == size {
+			head, err := store.head(key)
+			if err != nil {
+				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+			}
+			sum, err := currentChecksum(store, dir, key, head)
+			if err != nil {
+				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+			}
+			same = sum == ownerSettingsSum
+		}
+		if !same {
+			staged = append(staged, stagedCopy{key: key, path: path, size: size, sum: ownerSettingsSum})
+		}
 		expectedSizes[key] = size
 		object := copyObject{key: key, ownerSettings: true}
 		samples = append([]copyObject{object}, copySamples(objects, 2)...)
@@ -256,9 +334,30 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 		summary = "; verified " + key
 	}
 
+	// Hold the verified bytes locally. If publication or redaction history
+	// changed while staging, restart with one coherent view.
+	again, err := readPartFingerprints(logSource)
+	if err != nil {
+		return copyStatus(log, err)
+	}
+	nowHistory, err := logSource.get(redactionsFile, maxRedactionHistory)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return copyStatus(log, fmt.Errorf("%s: %w", historyKey, err))
+	}
+	if !slices.Equal(again, entries) || !bytes.Equal(nowHistory, rawHistory) {
+		return copyStatus(log, invalidCopyf("proof-log/fingerprints.jsonl or %s changed during verification", historyKey))
+	}
+	if len(waiting) > 0 {
+		for _, line := range waiting {
+			fmt.Fprintln(log, line)
+		}
+		if err := recordRestoreWaits(store, dir, current, waits, startedAt, scheduled); err != nil {
+			return copyStatus(log, err)
+		}
+	}
 	for _, file := range staged {
 		if err := store.put(file); err != nil {
-			fmt.Fprintf(log, "upload failed: %v\n", err)
+			fmt.Fprintf(log, "upload failed: %s: %v\n", file.key, err)
 			return exitInvalid
 		}
 		fmt.Fprintf(log, "uploaded: %s (%d bytes, SHA-256 %x)\n", file.key, file.size, file.sum)
@@ -300,6 +399,10 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 			return copyStatus(log, invalidCopyf("sample %s: SHA-256 is %x, want %x", object.key, sum, want))
 		}
 		fmt.Fprintf(log, "sample passed: %s (SHA-256 %x)\n", object.key, sum)
+	}
+	if len(waiting) > 0 {
+		fmt.Fprintf(log, "waiting for independent fingerprints: %d uploaded%s\n", len(staged), summary)
+		return exitAllValid
 	}
 	fmt.Fprintf(log, "copy checked: %d uploaded%s\n", len(staged), summary)
 	return exitAllValid
@@ -345,36 +448,4 @@ func copySamples(objects []copyObject, limit int) []copyObject {
 		}
 	}
 	return shuffled[:limit]
-}
-
-// Immutable CRLs expose their byte sizes without a download.
-func copySourceSize(src source, key string) (int64, error) {
-	switch s := src.(type) {
-	case dirSource:
-		info, err := os.Stat(s.path(key))
-		if err != nil {
-			return 0, err
-		}
-		return info.Size(), nil
-	case urlSource:
-		req, err := http.NewRequest(http.MethodHead, s.url(key), nil)
-		if err != nil {
-			return 0, err
-		}
-		req.Header.Set("Accept-Encoding", "identity")
-		res, err := s.client.Do(req)
-		if err != nil {
-			return 0, err
-		}
-		defer res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			return 0, fmt.Errorf("%s: %s", s.url(key), res.Status)
-		}
-		if res.ContentLength < 0 || !strings.EqualFold(res.Header.Get("Content-Encoding"), "identity") && res.Header.Get("Content-Encoding") != "" {
-			return 0, fmt.Errorf("%s: no unencoded content length", s.url(key))
-		}
-		return res.ContentLength, nil
-	default:
-		return 0, fmt.Errorf("cannot read the source size")
-	}
 }

@@ -15,6 +15,18 @@ work=$(mktemp -d "$RUNNER_TEMP/offsite-copy.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 
+case "$kind" in
+  test) branch=ots-trial ;;
+  production) branch=main ;;
+  *) exit 1 ;;
+esac
+repo=https://github.com/iamreal-tw/fingerprints.git
+git init -q "$work/independent"
+git -C "$work/independent" fetch --quiet --no-tags --depth=1 "$repo" "refs/heads/$branch"
+commit=$(git -C "$work/independent" rev-parse FETCH_HEAD)
+git -C "$work/independent" show "$commit:fingerprints.jsonl" >"$work/independent/fingerprints.jsonl"
+printf 'Independent fingerprints: %s at %s\n' "$branch" "$commit" | tee -a "$GITHUB_STEP_SUMMARY"
+
 curl -fsS --max-time 30 \
   --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
   "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" |
@@ -46,17 +58,11 @@ export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 rm -f -- "$work/token" "$work/credentials"
 
 status=0
-"$RUNNER_TEMP/iamreal-verify" offsite-copy -proof-log "$kind" -data "$data" -bucket "$bucket" |
+"$RUNNER_TEMP/iamreal-verify" offsite-copy -proof-log "$kind" -data "$data" -bucket "$bucket" \
+  -independent-directory "$work/independent" -scheduled="$([[ $GITHUB_EVENT_NAME == schedule ]] && echo true || echo false)" |
   tee "$work/copy.log" || status=$?
-case $status in
-  0) result="Copy checked" ;;
-  2) result="Could not check. The next run starts from the bucket listing." ;;
-  *) result="Copy failed" ;;
-esac
-last_line=$(tail -n 1 "$work/copy.log")
-printf '### %s\n\n%s\n' "$result" "$last_line" >>"$GITHUB_STEP_SUMMARY"
-if [[ $status == 2 ]]; then
-  echo "::warning::$result"
-  exit 0
-fi
+{
+  grep '^waiting: ' "$work/copy.log" || true
+  tail -n 1 "$work/copy.log"
+} >>"$GITHUB_STEP_SUMMARY"
 exit "$status"

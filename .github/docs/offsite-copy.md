@@ -12,12 +12,14 @@ gh run list --workflow offsite-copy.yml --limit 5
 gh run view <執行編號> --log
 ```
 
+- 先看摘要的獨立指紋提交。每次從 `iamreal-tw/fingerprints` 取該分支當時的 HEAD（測試用 `ots-trial`，正式用 `main`），從同一個 commit 讀根目錄的 `fingerprints.jsonl`。正本的指紋檔必須以這份檔案起頭。獨立指紋涵蓋的紀錄逐筆重算雜湊；之後到最新公布筆數之間只靠正本。取不到獨立指紋時整批失敗。
+- `waiting:` 列出等待的分檔和 restore 行號；同檔尚未開始到期計時的 redact 會逐項列出序號與平台。前兩次每日排程等待可成功結束，第三次仍等待即失敗。相同台灣日期只算一次，手動執行不增加次數。等待次數以私有桶的 `proof-log/offsite-restore-waits.json` 跨執行保存，復原公開資料時略過這個工作用檔。
 - 看 `published` 那一行的日期和筆數，再看 `listed and checked sizes`。後者的檔案數包括公布筆數涵蓋的紀錄檔、遮蔽紀錄（來源有檔時）、索引裡的清冊檔和當天的設定檔（來源有檔時）。
 - `missing from copy` 是上傳前列出來的缺檔。比對兩次執行的 `uploaded`。紀錄檔和遮蔽紀錄的 SHA-256 若和 S3 現行版本相同，即沿用該版。未滿檔只抄到公布的筆數，並記下上傳時的指紋公布日。遮蔽或恢復改寫的紀錄檔驗過後會多一個版本。非現行版本按 [S3 設定](../../worker/docs/offsite-copy.md#開張前調整兩個儲存桶)到期。
 - `sample passed` 每行列出一個從 S3 讀回核對過的檔和它的 SHA-256。最多讀回三個，有設定檔時一定核對它，有紀錄檔和清冊檔時各抽一個。
-- 設定檔按執行開始時的台灣日期存到 `account-owner-settings/YYYY-MM-DD.jsonl`。同一天重跑會新增同鍵的 S3 版本，之前的日期仍可直接列出。同一天以最近一次核對通過的版本為準。有檔但內容為空時照抄。來源回 404 時，成功摘要會寫 `no account-owner-settings.jsonl at source`。
+- 設定檔按執行開始時的台灣日期存到 `account-owner-settings/YYYY-MM-DD.jsonl`。逐行核對設定格式。同一天重跑只有位元組改變才新增同鍵的 S3 版本，之前的日期仍可直接列出。同一天以最近一次核對通過的版本為準。有檔但內容為空時照抄。來源回 404 時，成功摘要會寫 `no account-owner-settings.jsonl at source`。
 - 驗證失敗時，步驟會印出檔名。待上傳的檔都驗過才開始上傳，所以 runner 的暫存空間要放得下這次待補的檔。列不出副本、第二次列檔發現缺檔或大小不符，以及抽檔內容不符，都會讓工作失敗。
-- `Could not check` 表示有檔案或檢查所需的資料讀不到。看摘要和錯誤那一行，下次會重新列出副本的檔案並接著抄。這次執行的工作可能顯示成功，核對結果以摘要為準。
+- `could not check` 表示有檔案或檢查所需的資料讀不到。看摘要和錯誤那一行，下次會重新列出副本的檔案並接著抄。工作以非零結束。
 
 上線前照 [#110](https://github.com/iamreal-tw/iamreal/issues/110) 查排程執行摘要和缺檔補抄、待抄檔驗不過的自動測試。正式的儲存桶在開放收件前由 [#111](https://github.com/iamreal-tw/iamreal/issues/111) 啟用，先核對零筆紀錄時的首次公布和清冊副本。
 

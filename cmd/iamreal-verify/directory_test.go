@@ -366,3 +366,18 @@ func TestRedactionsLargerThanOneProofLogFile(t *testing.T) {
 		t.Fatalf("broken %v, pending %d, want %d", log.broken, log.pending, 2*pairs)
 	}
 }
+
+func TestDirectoryRecoveryRedactions(t *testing.T) {
+	dir := writePublished(t, nil, fingerprintEntry("2026-11-16", 0))
+	full := t.TempDir()
+	fp, err := os.ReadFile("testdata/redacted/fingerprints.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(full, fingerprintsFileName)
+	writeTestFile(t, full, fingerprintsFileName, append([]byte(fingerprintEntry("2026-11-16", 0)), fp...))
+	status, _, message := runDir(t, dir, "-recovery-fingerprints", path)
+	if status != 1 || !strings.Contains(message, "independent redaction prefix") {
+		t.Fatalf("exit %d: %s", status, message)
+	}
+}

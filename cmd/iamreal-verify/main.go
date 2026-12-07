@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -13,6 +14,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -136,6 +138,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	data := fs.String("data", defaultData, "`URL or directory` of the published files, without a log file: the log directory under proof-log/, the CRL archive under crl/")
 	archiveDir := fs.String("crl-archive", "", "`directory` of the CRL archive, with its index "+crl.IndexFileName+", for a log file or directory; without it no root is recognized")
 	trustIndex := fs.Bool("crl-trust-index", false, "read only the archive's index, without checking it against the CRL files")
+	recovery := fs.String("recovery-fingerprints", "", "complete independently saved fingerprint file for recovery")
 	cardState := fs.String("card-state", "", "`date` (YYYY-MM-DD) of the card state file to compare, for a log directory; by default that of the fingerprint file's last line")
 	summaryDate := fs.String("summary", "", "`date` (YYYY-MM-DD) of the declaration summary to compare, with -data; by default that of the fingerprint file's last line")
 	fs.Usage = func() {
@@ -255,6 +258,27 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 		return exitError
+	}
+	if given["recovery-fingerprints"] {
+		if pub == nil || pub.history == nil || pub.published == nil || pub.fingerprints == nil {
+			return copyStatus(stderr, invalidCopyf("recovery requires a published directory with a readable redaction history"))
+		}
+		raw, err := dirSource(filepath.Dir(*recovery)).get(filepath.Base(*recovery), maxFingerprintFile)
+		if err != nil {
+			return copyStatus(stderr, err)
+		}
+		all, err := parsePartFingerprints(raw)
+		if err != nil {
+			return copyStatus(stderr, err)
+		}
+		if len(pub.fingerprints.data) == 0 || !bytes.HasPrefix(raw, pub.fingerprints.data) {
+			return copyStatus(stderr, invalidCopyf("recovery publication is not an independent fingerprint prefix"))
+		}
+		latest := all[len(all)-1]
+		if pending, err := pub.history.Publication(*pub.published, latest.Redactions, latest.RedactionsHash); err != nil || pending != 0 {
+			return copyStatus(stderr, invalidCopyf("independent redaction prefix differs or references records beyond recovery count"))
+		}
+		fmt.Fprintf(stderr, "independent redaction prefix checked: %d lines\n", latest.Redactions)
 	}
 	files := crlFiles{dir: *archiveDir} // the CRL archive: the directory given, or what -data has
 	if crlSrc != nil {

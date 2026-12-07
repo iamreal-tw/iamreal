@@ -7,7 +7,7 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
 ## 動手前先確認什麼
 
 1. **營運者** 確認新環境有部署好的後端、空的資料儲存桶、空的 Durable Object 和可供核對的資料網域，且新後端停止收過卡。演練用隔離的測試環境和實際的測試 S3 副本，保留現行測試桶、物件及網域。選有紀錄的公布點，先留至少一個有宣告的島民證明頁及其內容供比對。部署與儲存設定見[營運者的設定說明](../../worker/docs/maintainer-setup.md)。
-2. **coding agent** 從 [iamreal-tw/fingerprints](https://github.com/iamreal-tw/fingerprints) 取回同一環境的指紋檔（測試用 `ots-trial`，正式用 `main`），記下 commit、選定的公布日期、筆數與指紋。用那個筆數列出應有的紀錄檔範圍，交給營運者核對副本涵蓋的日期。
+2. **coding agent** 從 [iamreal-tw/fingerprints](https://github.com/iamreal-tw/fingerprints) 取回同一環境的指紋檔（測試用 `ots-trial`，正式用 `main`），把該 commit 的完整 `fingerprints.jsonl` 另存在取回目錄之外，將 `independent` 設為這個檔案的絕對路徑。記下 commit、選定的公布日期、筆數與指紋。用那個筆數列出應有的紀錄檔範圍，交給營運者核對副本涵蓋的日期。
 
 ## 步驟
 
@@ -38,10 +38,10 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
    work=$(mktemp -d)
    go build -o "$work/iamreal-verify" ./cmd/iamreal-verify
    "$work/iamreal-verify" -bb "$bb" -crs "$crs" -proof-log production \
-     -data "$restore_dir"
+     -recovery-fingerprints "$independent" -data "$restore_dir"
    ```
 
-   測試演練用 `-proof-log test` 與測試環境的指紋檔。確認每筆紀錄的結果、`every fingerprint is the proof log's`，以及輸出的筆數與指紋。交接給新桶的紀錄檔須剛好包含已核對的筆數；獨立驗證會略過該筆數之後的紀錄，空物件重建會讀取放進桶裡的紀錄。需要較早的公布點時，保留現行檔案經核對的前綴，以免取回舊版時把已遮蔽的名稱帶回。雜湊清單和卡片狀態檔未抄到副本，首次核對可能因此以 1 結束；逐項確認錯誤只有預期缺少的衍生檔。核對不到這次選定的公布指紋、檔案有缺或有無效紀錄時，記下範圍和輸出，交給營運者，先維持停收。
+   測試演練用 `-proof-log test` 與測試環境的指紋檔。確認每筆紀錄的結果、`every fingerprint is the proof log's`，以及輸出的筆數與指紋。交接給新桶的紀錄檔須剛好包含已核對的筆數；獨立驗證會略過該筆數之後的紀錄，空物件重建會讀取放進桶裡的紀錄。需要較早的公布點時，保留現行檔案經核對的前綴，以免取回舊版時把已遮蔽的名稱帶回。雜湊清單和卡片狀態檔未抄到副本，首次核對可能因此以 1 結束；逐項確認錯誤只有預期缺少的衍生檔。必須看到 `independent redaction prefix checked`；它核對完整獨立檔最後一行的遮蔽行數和雜湊。遮蔽紀錄落後、前綴不同或可能還有未固定且未抄到的遮蔽時，維持停收與停止公開，向營運者核對處置紀錄。核對不到這次選定的公布指紋、檔案有缺或有無效紀錄時，記下範圍和輸出，交給營運者，先維持停收。
 4. **coding agent** 用上一步建置的工具，從驗過的紀錄檔補回雜湊清單。工具逐行核對第 2 步放入的獨立指紋檔，全部相符後才寫出 `proof-log/hashes/*.txt`。
 
    ```sh

@@ -46,6 +46,10 @@ func readPartFingerprints(src source) ([]fingerprintLine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", fingerprintsFileName, err)
 	}
+	return parsePartFingerprints(raw)
+}
+
+func parsePartFingerprints(raw []byte) ([]fingerprintLine, error) {
 	var entries []fingerprintLine
 	for i, line := range splitLines(raw) {
 		entry, err := parseFingerprintLine(line)
@@ -57,7 +61,7 @@ func readPartFingerprints(src source) ([]fingerprintLine, error) {
 		}
 		if i > 0 {
 			prev := entries[i-1]
-			if entry.Date <= prev.Date || entry.Count < prev.Count ||
+			if entry.Date <= prev.Date || entry.Count < prev.Count || entry.Redactions < prev.Redactions ||
 				(entry.Count == prev.Count && entry.Fingerprint != prev.Fingerprint) {
 				return nil, invalidCopyf("%s line %d: inconsistent with the previous line", fingerprintsFileName, i+1)
 			}
@@ -155,7 +159,7 @@ func publishedPartLines(data []byte, count uint64) ([][]byte, error) {
 }
 
 func readPartRedactions(src source, entries []fingerprintLine) ([]byte, *prooflog.Redactions, error) {
-	raw, err := src.get(redactionsFile, maxProofLogFile)
+	raw, err := src.get(redactionsFile, maxRedactionHistory)
 	if err != nil && !errors.Is(err, errNotFound) {
 		return nil, nil, fmt.Errorf("%s: %w", redactionsFile, err)
 	}
