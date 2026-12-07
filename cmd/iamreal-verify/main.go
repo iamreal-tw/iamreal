@@ -281,11 +281,18 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		return exitError
 	}
 	var rep *prooflog.Report
+	var history *prooflog.Redactions
+	if pub != nil {
+		history = pub.history
+	}
 	if pub != nil && pub.broken != nil {
 		rep = &prooflog.Report{Broken: pub.broken}
-	} else if rep, err = prooflog.Check(proofLogFile, r, v, crls); err != nil {
+	} else if rep, err = prooflog.CheckRedactions(proofLogFile, r, v, crls, history); err != nil {
 		fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 		return exitError
+	}
+	if pub != nil {
+		rep.PendingRedactions = pub.pending
 	}
 	// The record hash lists and the fingerprint file of a valid proof log
 	// directory: each is checked against the records; every problem is
@@ -426,7 +433,11 @@ func writeText(w io.Writer, rep *prooflog.Report) error {
 		if res.Valid {
 			var kinds []string
 			for _, k := range res.Kinds {
-				kinds = append(kinds, k.Platform+" "+k.Kind)
+				label := k.Platform + " " + k.Kind
+				if k.Redacted {
+					label = k.Platform + " redacted " + k.Kind
+				}
+				kinds = append(kinds, label)
 			}
 			p.f("  %d valid %s\n", res.Seq, strings.Join(kinds, ", "))
 		} else if res.Detail != "" {
@@ -435,6 +446,7 @@ func writeText(w io.Writer, rep *prooflog.Report) error {
 			p.f("  %d invalid %s\n", res.Seq, res.Reason)
 		}
 	}
+	redacted := 0
 	for _, s := range rep.State.Scopes {
 		p.f("\nscope %s\n  cards:\n", s.ScopeString)
 		for _, c := range s.Cards {
@@ -443,7 +455,12 @@ func writeText(w io.Writer, rep *prooflog.Report) error {
 				p.f("      no account\n")
 			}
 			for _, a := range c.Accounts {
-				p.f("      %s %s\n", a.Platform, a.Username)
+				if a.HiddenCommitment != "" {
+					redacted++
+					p.f("      %s redacted\n", a.Platform)
+				} else {
+					p.f("      %s %s\n", a.Platform, a.Username)
+				}
 			}
 		}
 		p.f("  accounts:\n")
@@ -454,6 +471,7 @@ func writeText(w io.Writer, rep *prooflog.Report) error {
 			}
 		}
 	}
+	p.f("redacted declarations: %d\npending redaction lines: %d\n", redacted, rep.PendingRedactions)
 	return p.err
 }
 
@@ -473,13 +491,15 @@ func (p *printer) f(format string, args ...any) {
 // the items of a card's state that the output does not list
 // (slots).
 type jsonReport struct {
-	Valid       bool           `json:"valid"`
-	Line        int            `json:"line,omitempty"`
-	Code        string         `json:"code,omitempty"`
-	Fingerprint string         `json:"fingerprint,omitempty"`
-	Results     []jsonResult   `json:"results,omitempty"`
-	State       *[]jsonScope   `json:"state,omitempty"`
-	Ordinals    *[]jsonOrdinal `json:"ordinals,omitempty"`
+	RedactedDeclarations *int           `json:"redacted_declarations,omitempty"`
+	PendingRedactions    *int           `json:"pending_redactions,omitempty"`
+	Valid                bool           `json:"valid"`
+	Line                 int            `json:"line,omitempty"`
+	Code                 string         `json:"code,omitempty"`
+	Fingerprint          string         `json:"fingerprint,omitempty"`
+	Results              []jsonResult   `json:"results,omitempty"`
+	State                *[]jsonScope   `json:"state,omitempty"`
+	Ordinals             *[]jsonOrdinal `json:"ordinals,omitempty"`
 }
 
 // jsonOrdinal is a card of the output with its ordinal; the list is in
@@ -498,13 +518,15 @@ type jsonResult struct {
 }
 
 type jsonKind struct {
+	Redacted bool   `json:"redacted,omitempty"`
 	Platform string `json:"platform"`
 	Kind     string `json:"kind"`
 }
 
 type jsonListAccount struct {
-	Platform string `json:"platform"`
-	Username string `json:"username"`
+	Redacted bool    `json:"redacted,omitempty"`
+	Platform string  `json:"platform"`
+	Username *string `json:"username"`
 }
 
 type jsonCard struct {
@@ -536,11 +558,14 @@ func writeJSON(w io.Writer, rep *prooflog.Report) error {
 		out.Line, out.Code = rep.Broken.Line, rep.Broken.Code
 	} else {
 		out.Valid, out.Fingerprint = true, rep.Fingerprint
+		redacted := 0
+		out.RedactedDeclarations = &redacted
+		out.PendingRedactions = &rep.PendingRedactions
 		out.Results = []jsonResult{}
 		for _, res := range rep.State.Records {
 			jr := jsonResult{Seq: res.Seq, Valid: res.Valid, Reason: res.Reason}
 			for _, k := range res.Kinds {
-				jr.Kinds = append(jr.Kinds, jsonKind{k.Platform, k.Kind})
+				jr.Kinds = append(jr.Kinds, jsonKind{Platform: k.Platform, Kind: k.Kind, Redacted: k.Redacted})
 			}
 			out.Results = append(out.Results, jr)
 		}
@@ -551,7 +576,14 @@ func writeJSON(w io.Writer, rep *prooflog.Report) error {
 			for _, c := range s.Cards {
 				jc := jsonCard{ScopedID: c.ScopedID, LastCardProof: c.LastCardProof.String(), Accounts: []jsonListAccount{}}
 				for _, a := range c.Accounts {
-					jc.Accounts = append(jc.Accounts, jsonListAccount{a.Platform, a.Username})
+					ja := jsonListAccount{Platform: a.Platform}
+					if a.HiddenCommitment != "" {
+						redacted++
+						ja.Redacted = true
+					} else {
+						ja.Username = &a.Username
+					}
+					jc.Accounts = append(jc.Accounts, ja)
 				}
 				js.Cards = append(js.Cards, jc)
 				ordinals = append(ordinals, jsonOrdinal{s.ScopeString, c.ScopedID, c.Ordinal})

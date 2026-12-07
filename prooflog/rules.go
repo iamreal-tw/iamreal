@@ -17,7 +17,7 @@ import (
 // this package, so correcting an error here alone does not change the
 // number; a new version of the re-verification command starts the
 // re-verification from the first record (ADR-0025).
-const RulesVersion = 3
+const RulesVersion = 4
 
 // Reason codes of an invalid record (spec/record-rules.md, "Per record").
 const (
@@ -75,6 +75,7 @@ type CRLArchive interface {
 
 // PlatformKind is what a valid record did on one platform.
 type PlatformKind struct {
+	Redacted bool
 	Platform string
 	Kind     string
 	// Username is the account: the one the list has for the platform, or
@@ -155,6 +156,7 @@ type cardKey struct{ scope, scopedID string }
 type accountKey struct{ scope, platform, username string }
 
 type slotState struct {
+	hidden       bool
 	current      *string
 	lastDeclared *string
 	switchCount  int
@@ -192,6 +194,7 @@ func (cs *cardState) clone() *cardState {
 // Rules does not check the file as a whole (well-formed lines, seq);
 // ReadFile and ReadLine do.
 type Rules struct {
+	history   *Redactions
 	proofLog  verifier.ProofLog
 	platforms []verifier.Platform // the proof log's table, in ascending order of ID
 	proofs    ProofVerifier
@@ -277,7 +280,7 @@ func (x *Rules) countAccounts(key cardKey, cs *cardState, n int) {
 		return
 	}
 	for p, s := range cs.slots {
-		if s.current == nil {
+		if s.current == nil || s.hidden {
 			continue
 		}
 		k := accountKey{key.scope, p, *s.current}
@@ -308,6 +311,48 @@ func (x *Rules) check(r *verifier.Record) (RecordResult, *cardState, error) {
 		return res, nil, nil
 	}
 
+	cs := x.cards[cardKey{r.ScopeString, r.ScopedID}]
+	next := x.newCard()
+	if cs != nil {
+		next = cs.clone()
+	}
+	var history map[string]redactionLine
+	if x.history != nil {
+		history = x.history.byRecord[r.Seq]
+	}
+	entries := make(map[string]verifier.Account, len(r.Accounts))
+	for _, a := range r.Accounts {
+		entries[a.Platform] = a
+	}
+	for platform := range history {
+		if _, ok := entries[platform]; !ok {
+			return res, nil, errRedactions
+		}
+	}
+	var kinds []PlatformKind
+	blocked := ""
+	for _, p := range x.platforms {
+		a, listed := entries[p.ID]
+		line := history[p.ID]
+		hidden := a.HiddenCommitment != ""
+		if line.inconsistentKind || hidden != (line.Action == "redact") {
+			return res, nil, errRedactions
+		}
+		slot := next.slots[p.ID]
+		kind, account, isBlocked := applyEntry(slot, listed, a, line.Kind)
+		if isBlocked {
+			kind = "blocked"
+			if blocked == "" {
+				blocked = p.ID
+			}
+		}
+		if line.Kind != "" && kind != line.Kind {
+			return res, nil, errRedactions
+		}
+		if kind != "" && !isBlocked {
+			kinds = append(kinds, PlatformKind{Platform: p.ID, Kind: kind, Username: account, Redacted: hidden})
+		}
+	}
 	// 1. The record verifies.
 	if err := x.proofs.VerifyRecord(r); err != nil {
 		var rej *verifier.Rejection
@@ -333,26 +378,12 @@ func (x *Rules) check(r *verifier.Record) (RecordResult, *cardState, error) {
 	if x.latestValid != nil && d < x.latestValid.AddDays(-DateOrderDays) {
 		return invalid(CodeDateOrder, fmt.Sprintf("latest earlier valid date %s", x.latestValid))
 	}
-	cs := x.cards[cardKey{r.ScopeString, r.ScopedID}]
 	if cs != nil && cs.lastCardProof != nil && d < *cs.lastCardProof {
 		return invalid(CodeDateOrder, fmt.Sprintf("last card proof %s", cs.lastCardProof))
 	}
-	// 5. The event rules, on every platform of the table, on a copy of the
-	// card's state. One blocked platform blocks the record.
-	next := x.newCard()
-	if cs != nil {
-		next = cs.clone()
-	}
-	var kinds []PlatformKind
-	for _, p := range x.platforms {
-		u, listed := verifier.AccountOn(r.Accounts, p.ID)
-		kind, account, blocked := applyEntry(next.slots[p.ID], listed, u)
-		if blocked {
-			return invalid(CodeSwitchLimit, "platform "+p.ID)
-		}
-		if kind != "" {
-			kinds = append(kinds, PlatformKind{Platform: p.ID, Kind: kind, Username: account})
-		}
+	// 5. Apply the event rows only when all preceding checks passed.
+	if blocked != "" {
+		return invalid(CodeSwitchLimit, "platform "+blocked)
 	}
 	if len(kinds) == 0 {
 		return invalid(CodeEmpty, "")
@@ -369,7 +400,7 @@ func (x *Rules) check(r *verifier.Record) (RecordResult, *cardState, error) {
 // applies gives the kind: first, refresh, switch, or blocked. No row reads a
 // date. It returns the kind and its account, no kind, or blocked. When
 // blocked, the slot is left in some state; the caller drops the whole copy.
-func applyEntry(s *slotState, listed bool, u string) (kind, account string, blocked bool) {
+func applyEntry(s *slotState, listed bool, entry verifier.Account, recorded string) (kind, account string, blocked bool) {
 	if !listed {
 		if s.current == nil {
 			return "", "", false
@@ -378,19 +409,26 @@ func applyEntry(s *slotState, listed bool, u string) (kind, account string, bloc
 		s.current = nil
 		return KindWithdraw, old, false
 	}
+	u := entry.Username
+	hidden := entry.HiddenCommitment != ""
+	if hidden {
+		u = entry.HiddenCommitment
+	}
 	switch {
 	case s.lastDeclared == nil:
-		s.current, s.lastDeclared = &u, &u
-		return KindFirst, u, false
-	case *s.lastDeclared == u:
-		s.current = &u
-		return KindRefresh, u, false
+		kind = KindFirst
+	case hidden && s.hidden && recorded == KindRefresh:
+		kind = KindRefresh
+	case !hidden && !s.hidden && *s.lastDeclared == u:
+		kind = KindRefresh
 	case s.switchCount < MaxSwitches:
-		s.current, s.lastDeclared = &u, &u
+		kind = KindSwitch
 		s.switchCount++
-		return KindSwitch, u, false
+	default:
+		return "", "", true
 	}
-	return "", "", true
+	s.current, s.lastDeclared, s.hidden = &u, &u, hidden
+	return kind, entry.Username, false
 }
 
 // Count returns the number of records applied.
@@ -404,8 +442,9 @@ func (x *Rules) State() *State {
 // Slot is the state of a card's slot on one platform (spec/record-rules.md,
 // "State"). A slot never used has every pointer nil and SwitchCount 0.
 type Slot struct {
-	Current      *string
-	LastDeclared *string
+	CurrentCommitment, LastCommitment string
+	Current                           *string
+	LastDeclared                      *string
 	// SwitchCount is the number of valid switches, 0 to MaxSwitches. It
 	// never decreases.
 	SwitchCount int
@@ -438,11 +477,19 @@ func cardStateOf(cs *cardState) CardState {
 		slot := Slot{SwitchCount: s.switchCount}
 		if s.current != nil {
 			u := *s.current
-			slot.Current = &u
+			if s.hidden {
+				slot.CurrentCommitment = u
+			} else {
+				slot.Current = &u
+			}
 		}
 		if s.lastDeclared != nil {
 			u := *s.lastDeclared
-			slot.LastDeclared = &u
+			if s.hidden {
+				slot.LastCommitment = u
+			} else {
+				slot.LastDeclared = &u
+			}
 		}
 		out.Slots[p] = slot
 	}
@@ -535,6 +582,10 @@ func (x *Rules) output() []ScopeState {
 		card := Card{ScopedID: k.scopedID, LastCardProof: *cs.lastCardProof, Ordinal: x.ordinals[k], Accounts: []verifier.Account{}}
 		for _, p := range x.platforms {
 			if cur := cs.slots[p.ID].current; cur != nil {
+				if cs.slots[p.ID].hidden {
+					card.Accounts = append(card.Accounts, verifier.Account{Platform: p.ID, HiddenCommitment: *cur})
+					continue
+				}
 				card.Accounts = append(card.Accounts, verifier.Account{Platform: p.ID, Username: *cur})
 				a := acct{p.ID, *cur}
 				accounts[k.scope][a] = append(accounts[k.scope][a], AccountCard{k.scopedID, *cs.lastCardProof})
@@ -564,10 +615,11 @@ func (x *Rules) output() []ScopeState {
 
 // Report is the result of re-verifying a log file.
 type Report struct {
-	Broken      *Broken // nil if the file is valid
-	Fingerprint string  // the proof log fingerprint of a valid file
-	Records     int     // the number of records of a valid file
-	State       *State  // the rules applied to a valid file
+	PendingRedactions int
+	Broken            *Broken // nil if the file is valid
+	Fingerprint       string  // the proof log fingerprint of a valid file
+	Records           int     // the number of records of a valid file
+	State             *State  // the rules applied to a valid file
 	// Cards is every card with a valid record in a valid file, as
 	// Rules.CardRows returns them.
 	Cards []CardRow
@@ -576,13 +628,23 @@ type Report struct {
 // Check reads a log file of proof log r and, if it is valid, applies the
 // rules to it.
 func Check(data []byte, r verifier.ProofLog, proofs ProofVerifier, crls CRLArchive) (*Report, error) {
+	return CheckRedactions(data, r, proofs, crls, nil)
+}
+
+func CheckRedactions(data []byte, r verifier.ProofLog, proofs ProofVerifier, crls CRLArchive, history *Redactions) (*Report, error) {
 	records, fingerprint, broken := ReadFile(data, r)
 	if broken != nil {
 		return &Report{Broken: broken}, nil
 	}
-	x, err := applyAll(records, r, proofs, crls)
-	if err != nil {
-		return nil, err
+	x := NewRules(r, proofs, crls)
+	x.history = history
+	for _, rec := range records {
+		if _, err := x.Apply(rec); err != nil {
+			if errors.Is(err, errRedactions) {
+				return &Report{Broken: &Broken{Line: int(rec.Seq), Code: CodeRedactions, Err: err}}, nil
+			}
+			return nil, err
+		}
 	}
 	return &Report{Fingerprint: fingerprint, Records: len(records), State: x.State(), Cards: x.CardRows()}, nil
 }

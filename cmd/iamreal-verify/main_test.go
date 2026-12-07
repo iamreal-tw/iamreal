@@ -143,8 +143,8 @@ func TestNoDailyCount(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Results) != 4 || !reflect.DeepEqual(got.Results[3], jsonResult{Seq: 4, Valid: true, Kinds: []jsonKind{{"threads", "refresh"}}}) ||
-		!reflect.DeepEqual(got.Results[0], jsonResult{Seq: 1, Valid: true, Kinds: []jsonKind{{"threads", "first"}}}) {
+	if len(got.Results) != 4 || !reflect.DeepEqual(got.Results[3], jsonResult{Seq: 4, Valid: true, Kinds: []jsonKind{{Platform: "threads", Kind: "refresh"}}}) ||
+		!reflect.DeepEqual(got.Results[0], jsonResult{Seq: 1, Valid: true, Kinds: []jsonKind{{Platform: "threads", Kind: "first"}}}) {
 		t.Errorf("%s", out)
 	}
 }
@@ -182,7 +182,7 @@ func TestSameDaySwitch(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Results) != 3 || !reflect.DeepEqual(got.Results[1], jsonResult{Seq: 2, Valid: true, Kinds: []jsonKind{{"threads", "switch"}}}) {
+	if len(got.Results) != 3 || !reflect.DeepEqual(got.Results[1], jsonResult{Seq: 2, Valid: true, Kinds: []jsonKind{{Platform: "threads", Kind: "switch"}}}) {
 		t.Errorf("%s", out)
 	}
 }

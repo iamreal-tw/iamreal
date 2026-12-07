@@ -263,6 +263,8 @@ func accountsFromList(v jsonValue) ([]Account, error) {
 			seen[m.key] = true
 			var p *string
 			switch m.key {
+			case "commitment":
+				p = &a.HiddenCommitment
 			case "platform":
 				p = &a.Platform
 			case "username":
@@ -277,7 +279,11 @@ func accountsFromList(v jsonValue) ([]Account, error) {
 			}
 			*p = m.value.text
 		}
-		if !seen["platform"] || !seen["username"] || !seen["salt"] {
+		if seen["commitment"] {
+			if !seen["platform"] || len(seen) != 2 || !isLowerHex(a.HiddenCommitment, 64) {
+				return nil, errors.New("accounts: invalid redacted form")
+			}
+		} else if !seen["platform"] || !seen["username"] || !seen["salt"] {
 			return nil, errors.New("accounts: an account without platform, username or salt")
 		}
 		accounts = append(accounts, a)

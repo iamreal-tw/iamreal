@@ -11,6 +11,9 @@ const DeclarationVersion = "iamreal-declaration-v1"
 
 // Commitment returns the account commitment in its canonical lowercase hex spelling.
 func (a Account) Commitment() string {
+	if a.HiddenCommitment != "" {
+		return a.HiddenCommitment
+	}
 	sum := sha256.Sum256([]byte("iamreal-account-v1\n" + a.Platform + ":" + a.Username + "\n" + a.Salt))
 	return hex.EncodeToString(sum[:])
 }

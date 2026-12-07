@@ -203,6 +203,10 @@ scope iamreal-test:public:0__________
 - 每張卡片列出上次過卡日（`last card proof`，也就是提示詞裡的「上次用自然人憑證簽署」）、順序號碼（`ordinal`：這張卡片第一筆有效的紀錄，在證明紀錄裡是第幾張卡片的第一筆有效紀錄，`spec/record-rules.md`「The ordinal」；島民證明的頁面上「第 N 張島民證明」就是這個數字）和現在的清單（每個平台一行，照平台排）；收回了全部帳號的卡片仍然列出，寫 `no account`。
 - 每個帳號是（平台、帳號名稱），照平台再照帳號名稱排，底下是現在在那個平台宣告它的卡片。同一個帳號名稱在兩個平台是兩個帳號。
 
+帳號名稱遭到遮蔽時，逐帳號的索引不列出該帳號。逐卡片的清單仍保留平台，遮蔽項目寫成 `{"platform":"threads","username":null,"redacted":true}`。文字輸出的 `redacted declarations` 和 JSON 的 `redacted_declarations` 都表示各張卡片目前共有幾個帳號名稱遭到遮蔽。同一個帳號名稱出現在兩張卡片上時，分別計算。
+
+指令也會核對 `redactions.jsonl`。如果一行參照的紀錄尚未公布，指令先核對這一行的格式、日期和遮蔽與恢復的先後順序。文字輸出的 `pending redaction lines` 和 JSON 的 `pending_redactions` 都是這類行的數量。紀錄公布後，再執行指令就能核對該帳號和事件種類。如果指紋檔當天所涵蓋的遮蔽紀錄有一行指向當天尚未公布的證明紀錄，指令會回報 `redactions`。已公布的紀錄裡若有帳號名稱遭到遮蔽，該筆紀錄和平台在遮蔽紀錄裡的最後一行就必須是 `redact`，否則也會回報 `redactions`。
+
 壞掉的檔案只印一行：`log file: broken at line 3: line (…)`，不算現況。
 
 `-json` 的形狀和 `spec/vectors/` 相同：有效的檔案是 `{"valid": true, "fingerprint": …, "results": [...], "state": [...], "ordinals": [...]}`，`results`、`state` 和 `ordinals` 同 `record-rules.json`（有效的結果是 `kinds`，每一項 `platform`、`kind`；每張卡片是 `scoped_id`、`last_card_proof`、`accounts`；每個帳號是 `platform`、`username`、`cards`；`ordinals` 每一項是 `scope_string`、`scoped_id`、`ordinal`，照順序號碼排），只是卡片沒有 `slots`：那一項是卡片的狀態，不是規則的輸出；壞掉的是 `{"valid": false, "line": 3, "code": "line"}`，同 `record.json` 的 `files`。

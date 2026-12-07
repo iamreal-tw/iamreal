@@ -9,10 +9,13 @@ import (
 // Account is one account of a record's list (spec/record.md, "The account
 // list"): the platform ID, username and salt.
 type Account struct {
-	Platform string
-	Username string
-	Salt     string
+	Platform         string
+	Username         string
+	Salt             string
+	HiddenCommitment string
 }
+
+func ValidCommitment(s string) bool { return isLowerHex(s, 64) }
 
 // AccountsText writes the full account entries in a published record's canonical
 // spelling. The record hash uses the commitment of each entry instead.
@@ -25,6 +28,10 @@ func AccountsText(accounts []Account) string {
 		}
 		b.WriteString(`{"platform":"`)
 		b.WriteString(a.Platform)
+		if a.HiddenCommitment != "" {
+			b.WriteString(`","commitment":"` + a.HiddenCommitment + `"}`)
+			continue
+		}
 		b.WriteString(`","username":"`)
 		b.WriteString(a.Username)
 		b.WriteString(`","salt":"`)
@@ -52,6 +59,12 @@ func CheckAccounts(r ProofLog, accounts []Account) error {
 				return fmt.Errorf("accounts: platform %s twice", a.Platform)
 			}
 			return errors.New("accounts: not in ascending order of platform")
+		}
+		if a.HiddenCommitment != "" {
+			if !isLowerHex(a.HiddenCommitment, 64) || a.Username != "" || a.Salt != "" {
+				return errors.New("accounts: invalid redacted form")
+			}
+			continue
 		}
 		if _, err := decodeBase32(a.Salt, 16); err != nil {
 			return fmt.Errorf("accounts: salt: %w", err)

@@ -53,6 +53,7 @@ type recordVectors struct {
 	} `json:"generated_proof_log"`
 	FingerprintFiles []struct {
 		Name      string `json:"name"`
+		Code      string `json:"code"`
 		RecordsOf string `json:"records_of"`
 		Content   string `json:"content"`
 		Valid     bool   `json:"valid"`
@@ -162,7 +163,13 @@ func TestVectorsFingerprintFiles(t *testing.T) {
 	}
 	for _, f := range v.FingerprintFiles {
 		t.Run(f.Name, func(t *testing.T) {
-			_, out, errOut := runDir(t, writeDir(t, dirs[f.RecordsOf], f.Content), "-proof-log", f.RecordsOf)
+			exit, out, errOut := runDir(t, writeDir(t, dirs[f.RecordsOf], f.Content), "-proof-log", f.RecordsOf)
+			if f.Code == prooflog.CodeRedactions {
+				if exit != 1 || !strings.Contains(out, fmt.Sprintf("broken at line %d: %s", f.Line, f.Code)) {
+					t.Fatalf("%s\n%s", out, errOut)
+				}
+				return
+			}
 			if !strings.Contains(out, "log file: valid") || !strings.Contains(errOut, "every list is the proof log's") {
 				t.Fatalf("%s\n%s", out, errOut)
 			}

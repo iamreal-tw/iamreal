@@ -1102,6 +1102,7 @@
     },
     {
       "name": "nonempty redactions",
+      "code": "redactions",
       "records_of": "production",
       "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":1,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
       "valid": false,
@@ -1109,6 +1110,7 @@
     },
     {
       "name": "wrong empty redactions hash",
+      "code": "redactions",
       "records_of": "production",
       "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n",
       "valid": false,
