@@ -176,11 +176,19 @@ test("what the list and the page of a work say of its state is the copy file's",
 
 test("the page that submits a work is the copy file's, with the terms of design/face-terms.md word for word", () => {
   const copy = block(COPY, "送審");
-  assert.equal(textOf(submitPage(SETTING, work())), bar() + copy[0] + phoneNote() + shown(copy.slice(1)));
-  const terms = /^## 條款\n\n([^\n]+)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!;
-  assert.equal(TERMS.join(""), terms);
-  assert.equal(TERMS_SHA256, createHash("sha256").update(terms).digest("hex"));
-  assert.ok(textOf(submitPage(SETTING, work(), "agree")).includes(`送審：海棠花玻璃・夜晚${phoneNote()}${WORK_PROBLEMS.agree}投稿的條款`));
+  const page = submitPage(SETTING, work());
+  assert.deepEqual([...page.matchAll(/<input type="checkbox"[^>]*>/g)].map(([input]) => input), [
+    '<input type="checkbox" name="rights" value="yes" required>',
+    '<input type="checkbox" name="agree" value="yes" required>',
+  ]);
+  assert.equal(textOf(page), bar() + copy[0] + phoneNote() + shown(copy.slice(1)));
+  assert.equal([...page.matchAll(/<li>/g)].length, 7);
+  const terms = /^## 條款\n\n([\s\S]+?)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!.split("\n\n");
+  assert.deepEqual(TERMS, terms);
+  assert.equal(TERMS_SHA256, createHash("sha256").update(terms.join("")).digest("hex"));
+  for (const problem of ["rights", "agree", "terms"] as const) {
+    assert.ok(textOf(submitPage(SETTING, work(), problem)).includes(`送審：海棠花玻璃・夜晚${phoneNote()}${WORK_PROBLEMS[problem]}${copy[1]}`));
+  }
 });
 
 test("what is wrong with an upload is the copy file's list, each line once", () => {

@@ -18,6 +18,18 @@ import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
 
+const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
+const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
+const RIGHTS_SUMMARY = [
+  "作品的權利仍屬於你或原權利人。",
+  "島民證明可以在提供服務、分享及推廣島民證明時使用卡面。",
+  "卡面上架時，你的 Threads 帳號會公開作為署名。",
+  "他人選用你的卡面，不代表你為對方的帳號背書。",
+  "製作實體商品、販售卡面等條款排除的用途，須另外取得權利人的同意。",
+  "卡面是否上架，由島民證明決定。",
+  "你可以隨時要求下架。下架前已合法分享的內容，仍可能留在他人手中或其他平台上。",
+];
+
 const MEGABYTES = FACE_MOST_BYTES / 1024 / 1024;
 
 /** Why a work was not added or changed, as the page says it. */
@@ -40,8 +52,9 @@ export const WORK_PROBLEMS = {
   changed: "請重新確認已儲存的作品內容，再送審。",
   save_changed: "這件作品已變更，請重新整理頁面後再編輯。",
   save_failed: "無法儲存變更，請稍後再試。",
-  agree: "請先閱讀投稿的條款，再勾選「我讀過並同意投稿的條款」。",
-  terms: "投稿的條款已經更新，請重新閱讀之後再勾選同意。",
+  rights: `請先勾選「${CONFIRM_RIGHTS}」。`,
+  agree: `請先閱讀卡面投稿及授權條款，再勾選「${AGREE_TO_TERMS}」。`,
+  terms: "卡面投稿及授權條款已更新，請重新閱讀後再勾選同意。",
   series: "你選的系列已經不存在，請重新選擇。",
   series_name: `請填寫新系列的名稱，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
@@ -226,7 +239,7 @@ function submitPart(work: Work, revision = false): Html {
   const missing = missingOf(work);
   return html`<section>
 <h2>送審</h2>
-${missing.length === 0 ? html`<p>送審的是已經儲存的內容。下一頁可以閱讀投稿的條款。</p>
+${missing.length === 0 ? html`<p>送審的是已儲存的內容。下一頁可以閱讀卡面投稿及授權條款。</p>
 <form method="get" action="/works/${work.id}/submit">
 ${revision ? html`<input type="hidden" name="revision" value="${work.revision}">` : ""}
 <button type="submit">前往送審</button>
@@ -405,7 +418,7 @@ ${choice("new", "新的系列")}
 `;
 }
 
-/** The terms and consent for the saved work; the checkbox is always blank. */
+/** The terms and consent for the saved work; both checkboxes are always blank. */
 export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null): string {
   return page(
     setting,
@@ -414,13 +427,18 @@ export function submitPage(setting: StudioSetting, work: Work, problem: WorkProb
 <div class="desktop-only">
 ${problemOf(setting, problem)}
 <form method="post" action="/works/${work.id}/submit">
-<h2>投稿的條款</h2>
+<h2>權利摘要</h2>
+<ul>
+${RIGHTS_SUMMARY.map((point) => html`<li>${point}</li>`)}
+</ul>
+<h2>卡面投稿及授權條款</h2>
 <div class="terms">
 ${TERMS.map((p) => html`<p>${p}</p>`)}
 </div>
 <input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="terms" value="${TERMS_SHA256}">
-<label class="check"><input type="checkbox" name="agree" value="yes" required> 我讀過並同意投稿的條款。</label>
+<label class="check"><input type="checkbox" name="rights" value="yes" required> ${CONFIRM_RIGHTS}</label>
+<label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>
 <button type="submit">送審</button>
 <p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；作品上架或被退回時，會寄信通知你。</p>
 </form>
