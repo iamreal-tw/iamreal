@@ -30,6 +30,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { confirmRegistration } from "../../studio/test/registration.ts";
 import { VARS, startStudio } from "../../studio/test/harness.ts";
 import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
@@ -347,6 +348,62 @@ try {
   await width(DESKTOP, 1050);
   await shot("studio-custom-account.png");
   await width(DESKTOP);
+  const contextChoice = (context: string) => `input[name="preview-context"][value="${context}"]`;
+  check(await visible(contextChoice("standard")), "the workbench offers a standard-card view");
+  if (await visible(contextChoice("standard"))) {
+    await width(1440, 1050);
+    await page.click("#preview-zoom");
+    check(await page.eval<number>('document.querySelector(".preview-short .proof-card").getBoundingClientRect().width') === contract.pageCopyWidthPx,
+      "the standard card zoom reaches the artwork's page-copy width");
+    await page.click("#preview-zoom");
+    for (const context of ["standard", "desktop", "phone", "link", "small"]) {
+      await page.click(contextChoice(context));
+      check(await visible(`[data-preview-part="${context}"]`), `the ${context} preview is visible`);
+      check(await page.eval<number>('[...document.querySelectorAll("[data-preview-part]")].filter((part) => part.getClientRects().length).length') === 1,
+        "only the selected context occupies the large preview");
+      check(await visible("#work-appearance") && await visible(customInput) && measured === await comparisonMeasurements(),
+        `the ${context} preview preserves the comparison and account controls`);
+      if (context !== "small") check(await showsAccount(account), `the ${context} card uses the custom account`);
+      if (context === "desktop" || context === "phone") {
+        const cardWidth = await page.eval<number>('document.querySelector(".preview-short .proof-card").getBoundingClientRect().width');
+        check(cardWidth === (context === "desktop" ? 600 : 335) && await visible(".preview-face-credit"),
+          `the ${context} card uses the proof-page width and credit line`);
+      }
+      if (context === "link") {
+        check((await page.text('[data-preview-part="link"]')).includes(block("studio.md", "情境預覽", 1)[0]!),
+          "the link preview is labeled as an illustration");
+        const [frameWidth, frameHeight, inset] = await page.eval<[number, number, number]>(`(() => {
+          const frame = document.querySelector(".preview-card-window").getBoundingClientRect();
+          const card = document.querySelector(".preview-short .proof-card").getBoundingClientRect();
+          return [frame.width, frame.height, card.y - frame.y];
+        })()`);
+        const scale = frameWidth / contract.linkPreview.widthPx;
+        check(Math.abs(frameHeight - scale * contract.linkPreview.heightPx) < 1
+          && Math.abs(inset - scale * contract.linkPreview.verticalInsetPx) < 1,
+          "the link preview preserves the actual image ratio and vertical inset");
+      }
+      if (context === "small") {
+        await page.waitFor<boolean>(`Array.from(document.querySelectorAll('[data-preview-part="small"] img')).every((img) => img.naturalWidth > 0)`, "all small cards load");
+        check(await page.eval<boolean>(`(() => {
+          const images = [...document.querySelectorAll(".preview-thumbnails img")];
+          return images.length === 5 && images.slice(0, 3).every((img) => img.naturalWidth === ${contract.thumbnailWidthPx})
+            && images.at(-1).matches(".current-face");
+        })()`), "the three bundled posters, lily and the work appear side by side");
+        check(!(await visible(".preview-short .proof-card")), "the artwork thumbnails replace the large card");
+      }
+      await page.eval('document.querySelector(".work-preview").scrollTop = 0');
+      await shot(`studio-context-${context}.png`);
+    }
+    await width(TWO_COLUMNS);
+    await page.click(contextChoice("desktop"));
+    check(await sideways() === 0 && await page.eval<boolean>(`(() => {
+      const frame = document.querySelector(".preview-card-window");
+      return frame.scrollWidth > frame.clientWidth
+        && document.querySelector(".preview-short .proof-card").getBoundingClientRect().width === 600;
+    })()`), "a narrow workbench scrolls the desktop frame without shrinking its card");
+    await page.click(contextChoice("standard"));
+    await width(DESKTOP);
+  }
   await page.type(customInput, "a");
   check(await showsAccount(account) && (await page.text("#preview-account-count")) === "31 / 30"
     && await visible("#preview-account-error"), "an overlong account gives a reason and keeps the last valid preview");
@@ -422,6 +479,11 @@ try {
     && document.querySelector(".check-total").textContent === "4 項自動檢查通過，共 4 項"
     && document.querySelector("[data-current-shade]").textContent === "不加"
     && !document.querySelector("#work-submit button").disabled`, "the settings and contrast autosave");
+  check(await page.eval<boolean>(`(() => {
+    const previews = [...document.querySelectorAll(".preview-thumbnails .current-face, .preview-comment-face img")];
+    return previews.length === 2 && previews.every((img) => img.alt === "百合")
+      && document.querySelector("#preview-face-name").textContent === "百合";
+  })()`), "the saved name updates the preview credit and both small cards' alternatives");
   check(await page.eval<boolean>("document.querySelector('.preview-short .contrast-frames rect') === null"), "the saved contrast removes the frames when the words can be read");
   await previewLoaded("short");
   const workUrl = await here();
@@ -444,6 +506,88 @@ try {
     name.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   await page.waitFor<boolean>('document.querySelector("h1").textContent === "百合"', "the original name is restored");
+
+  const [dropHint, uploading, replaced, restored, , , comparePictures] = block("studio.md", "作品預覽裡的換圖");
+  const sizeProblem = block("studio.md", "作品的錯誤訊息")[3];
+  const darkPicture = join(out, "replacement.png");
+  writeFileSync(darkPicture, await png(new Canvas(FACE_WIDTH, FACE_HEIGHT, [24, 46, 54])));
+  const pictureUrl = () => page.eval<string>('document.querySelector(".preview-short img.face").src');
+  const replacementSettings = async () => {
+    const fields = new URLSearchParams(await workFields());
+    fields.delete("revision");
+    return fields.toString();
+  };
+  const savedFields = await replacementSettings();
+  const savedPicture = await pictureUrl();
+  const savedMeasurements = await comparisonMeasurements();
+  const stateBeforeReplacement = await page.text("#current-work-state");
+  const drag = async (selector: string, file: string, beforeDrop?: () => Promise<void>): Promise<void> => {
+    const point = await page.eval<{ x: number; y: number }>(`(() => {
+      const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      return { x: (rect.left + rect.right) / 2, y: rect.top + Math.min(100, rect.height / 2) };
+    })()`);
+    const dispatch = (type: string) => page.send("Input.dispatchDragEvent", {
+      type, ...point, data: { items: [], files: [file], dragOperationsMask: 1 },
+    });
+    await dispatch("dragEnter");
+    await dispatch("dragOver");
+    await beforeDrop?.();
+    await dispatch("drop");
+  };
+  const dropZone = ".work-preview";
+  const waitForCopy = (selector: string, copy: string | undefined): Promise<boolean> =>
+    page.waitFor<boolean>(`document.querySelector(${JSON.stringify(selector)}).textContent === ${JSON.stringify(copy)}`, copy ?? selector);
+  await drag(".work-toolbar", darkPicture);
+  check(await here() === workUrl && await pictureUrl() === savedPicture, "a file dropped outside the preview neither navigates nor replaces the picture");
+  await page.click('input[name="preview"][value="custom"]');
+  await page.type(customInput, "alice.studio");
+  await drag(dropZone, darkPicture, async () => {
+    check(await visible("#picture-drop-hint") && await page.text("#picture-drop-hint") === dropHint
+      && await page.eval<boolean>('getComputedStyle(document.querySelector(".work-preview")).outlineStyle === "dashed"'), "the preview has a visible drop hint and outline");
+  });
+  await waitForCopy("#picture-status", uploading);
+  await waitForCopy("#picture-status", replaced);
+  await previewLoaded("short");
+  check(await replacementSettings() === savedFields && await pictureUrl() !== savedPicture
+    && await comparisonMeasurements() !== savedMeasurements
+    && await page.text("#current-work-state") !== stateBeforeReplacement, "drop replaces the picture and updates its checks while keeping the saved settings");
+  await shot("studio-replace-drop-success.png");
+
+  check(await page.text("#picture-compare") === comparePictures?.slice(2, -2), "the comparison control uses the copy file");
+  await page.click("#picture-compare");
+  await page.waitFor<boolean>(`["#picture-before img.face", "#picture-after img.face"].every((selector) => document.querySelector(selector)?.naturalWidth > 0)`, "both pictures load");
+  check(await page.eval<boolean>(`(() => {
+    const before = document.querySelector("#picture-before .proof-card");
+    const after = document.querySelector("#picture-after .proof-card");
+    return before.querySelector("img.face").src.startsWith("blob:")
+      && before.querySelector(".card-account").textContent === "@alice.studio"
+      && before.querySelector(".card-account").textContent === after.querySelector(".card-account").textContent
+      && before.className === after.className
+      && before.getBoundingClientRect().right < after.getBoundingClientRect().left
+      && before.getBoundingClientRect().top === after.getBoundingClientRect().top;
+  })()`), "comparison renders side by side with the same test account and appearance");
+  await shot("studio-replace-comparison.png");
+  await page.click("#picture-compare");
+  const replacement = await pictureUrl();
+  const measurements = await comparisonMeasurements();
+  await drag(dropZone, files.small);
+  await waitForCopy("#picture-error", sizeProblem);
+  check(await pictureUrl() === replacement && await replacementSettings() === savedFields
+    && await comparisonMeasurements() === measurements, "a refused drop keeps the picture, settings, and checks");
+  await shot("studio-replace-drop-failure.png");
+
+  await page.click("#picture-restore");
+  await waitForCopy("#picture-status", restored);
+  await previewLoaded("short");
+  check(!await visible("#picture-comparison") && !await visible("#picture-restore")
+    && await replacementSettings() === savedFields && await comparisonMeasurements() === savedMeasurements, "restore writes the original picture and brings back its checks");
+  await shot("studio-replace-restore.png");
+  await choose("#replacement-picture", files.face);
+  await page.clickButton("換圖");
+  await waitForCopy("#picture-status", replaced);
+  check(await visible("#picture-restore") && await replacementSettings() === savedFields, "the file form uses the same replacement flow");
+  await page.goto(workUrl);
+  check(!await visible("#picture-restore") && !await visible("#picture-comparison"), "the replacement history is gone after leaving the page");
 
   const keyPress = async (key: "Tab" | "Enter", code: number): Promise<void> => {
     for (const type of ["keyDown", "keyUp"]) {
@@ -542,6 +686,9 @@ try {
   await previewLoaded("short");
   check(!(await visible(customChoice)) && !(await visible(customInput)) && await showsAccount("alice"),
     "without JavaScript the custom controls stay hidden and the short account is shown");
+  check(!(await visible(contextChoice("standard"))) && await visible('[data-preview-part="standard"]')
+    && !(await visible('[data-preview-part="small"], #preview-zoom')),
+    "without JavaScript the standard card is the only preview context");
   await page.click('input[name="preview"][value="long"]');
   check(await showsAccount("the.longest_threads.username30"), "both fixed account previews switch without JavaScript");
   const saveWithoutScript = block("studio.md", "一件作品").find((line) => line === "[ 儲存作品 ]")!.slice(2, -2);
@@ -550,6 +697,11 @@ try {
   check(await page.eval<boolean>('document.querySelector("input[name=appearance]:checked").value === "standard"'), "the appearance form saves with JavaScript disabled");
   await page.click('.appearance-option:has(input[value="ink"]) label');
   await loads(page, () => page.clickButton(saveWithoutScript));
+  const beforePlainReplacement = await pictureUrl();
+  await choose("#replacement-picture", files.face);
+  await loads(page, () => page.clickButton("換圖"));
+  check(await pictureUrl() !== beforePlainReplacement && !await visible("#picture-restore, #picture-drop-hint"),
+    "without JavaScript the right-hand form replaces the picture");
   await loads(page, () => page.clickButton("前往送審"));
   must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
   await both("submit");
@@ -564,6 +716,7 @@ try {
   await loads(page, () => page.clickButton("送審"));
   must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("花的系列"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
   await both("work-in-review");
+  check(!await visible("#picture-form") && !await visible("#picture-feedback"), "a submitted work has no replacement controls");
 
   // The designer can withdraw on a phone and then submit the same work again.
   await width(PHONE);
@@ -691,7 +844,7 @@ try {
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();
