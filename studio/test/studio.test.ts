@@ -19,9 +19,9 @@ import { STUDIO_ROUTES } from "../src/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js"];
+const ROUTES = ["GET /", "GET /account", "POST /account/collaboration", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js"];
 /** The routes that change something. */
-const CHANGING = ["POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw"];
+const CHANGING = ["POST /account/collaboration", "POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/takedown", "POST /works/:work/withdraw"];
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const COOKIE = "__Host-studio-session";
@@ -158,6 +158,31 @@ test("a designer present before the migration needs confirmation and retains the
   assert.equal((await post("/works", {}, { cookie })).headers.get("Location"), "/");
 });
 
+test("only a confirmed designer can opt in to collaboration invitations and withdraw", async () => {
+  const cookie = await signUp();
+  const path = "/account/collaboration";
+  const checkbox = /name="collaboration" value="yes" aria-describedby="collaboration-note">/;
+  assert.doesNotMatch(await (await get("/", { cookie })).text(), checkbox);
+  assert.equal((await get("/account", { cookie })).headers.get("Location"), "/");
+  assert.equal((await post(path, { collaboration: "yes" }, { cookie })).headers.get("Location"), "/");
+  await confirm(cookie);
+
+  const settings = async () => (await get("/account", { cookie })).text();
+  assert.match(await settings(), checkbox);
+  assert.equal((await post(path, { collaboration: "yes" }, { cookie, headers: { Origin: "https://example.com" } })).status, 403);
+  const consentedAt = time.getTime();
+  assert.equal((await post(path, { collaboration: "yes" }, { cookie })).headers.get("Location"), "/account");
+  assert.match(await settings(), /name="collaboration" value="yes" aria-describedby="collaboration-note" checked>/);
+  await later(1_000);
+  assert.equal((await post(path, { collaboration: "yes" }, { cookie })).headers.get("Location"), "/account");
+  assert.equal((await post(path, {}, { cookie })).headers.get("Location"), "/account");
+  assert.match(await settings(), checkbox);
+  const events = (await studio.stored()).collaboration_consents;
+  assert.deepEqual(events.sort((a, b) => Number(a.id) - Number(b.id)).map(({ consented, at }) => [consented, at]), [[1, consentedAt], [0, time.getTime()]]);
+  assert.equal((await post("/account/delete", { confirm: "yes" }, { cookie })).headers.get("Location"), "/login");
+  assert.deepEqual((await studio.stored()).collaboration_consents, []);
+});
+
 test("a waiting designer can delete their own account", async () => {
   const cookie = await signUp();
   assert.equal((await get("/account/delete", { cookie })).status, 200);
@@ -231,10 +256,25 @@ test("the guidelines are public, with stable rule links and the source text", as
   const html = await response.text();
   assert.doesNotMatch(html, /<script\b/);
   assert.deepEqual([...html.matchAll(/<li id="([a-z-]+)" data-rule-type="([a-z-]+)">/g)].map((m) => [m[1], m[2]]), Object.entries(contract.rules));
+  assert.deepEqual([...html.matchAll(/<h2>([^<]+)<\/h2>\s*<ol class="guideline-rules"(?: start="(\d+)")?>/g)]
+    .map(([, heading, start]) => [heading, Number(start ?? 1)]), [
+    ["內容和信任", 1],
+    ["呈現和可讀性", 9],
+    ["圖檔規格", 13],
+    ["創作建議", 16],
+  ]);
+  assert.match(html, /<strong>帳號中立<\/strong>是卡面審查的最高原則/);
+  assert.match(html, /<a href="https:\/\/github\.com\/iamreal-tw\/iamreal\/blob\/main\/design\/face-terms\.md"[^>]*>卡面投稿及授權條款<\/a>/);
+  for (const id of ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"]) {
+    assert.ok(html.includes(`id="${id}"`) && html.includes(`href="#${id}"`), id);
+  }
+  const ruleLabels: Record<string, string> = { automatic: "自動檢查", manual: "人工審查", declaration: "投稿者聲明", recommendation: "建議" };
+  assert.deepEqual([...html.matchAll(/data-rule-type="[a-z-]+"><a[^>]+>[^<]+<\/a>〔([^〕]+)〕/g)].map(([, label]) => label),
+    Object.values(contract.rules).map((type) => ruleLabels[type]));
   const { submission, contrastMinimumRatio } = contract;
   assert.ok(html.includes(`寬 ${submission.widthPx}、高 ${submission.heightPx} 像素`));
-  assert.ok(html.includes(`檔案最大 ${submission.maxBytes / (1024 * 1024)} MB`));
-  assert.ok(html.includes(`請用 ${submission.png.bitDepth} 位元`));
+  assert.ok(html.includes(`檔案最大 ${submission.maxBytes / (1024 * 1024)} MiB`));
+  assert.ok(html.includes(`使用 ${submission.png.bitDepth} 位元`));
   assert.ok(html.includes(`對比至少要 ${contrastMinimumRatio}:1`));
   const source = substituteFaceContract(readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8"));
   const visible = (html.match(/<main>([\s\S]+)<\/main>/)?.[1] ?? "")
@@ -242,6 +282,7 @@ test("the guidelines are public, with stable rule links and the source text", as
   const original = source.split("\n").map((line) => line
     .replace(/^(?:#+ |- |\d+\. \{#[a-z-]+\} )/, "")
     .replace(/^!\[([^\]]+)\]\([^)]+\)$/, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").trim()).filter(Boolean);
   assert.deepEqual(visible, original);
   assert.match(html, /href="https:\/\/github\.com\/iamreal-tw\/iamreal\/raw\/main\/design\/face-template\/face-template\.psd"/);

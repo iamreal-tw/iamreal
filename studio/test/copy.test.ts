@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { ACCOUNT_PROBLEMS, accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "../src/account-pages.ts";
 import { mailOf } from "../src/mails.ts";
@@ -160,17 +161,23 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   assert.ok(editor.indexOf('id="work-picture"') < editor.indexOf('id="work-submit-note"'));
   assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes("還沒有名稱的作品"));
 
-  const [heading, total, pass, fail, canvas, contrast, manual] = block(COPY, "工作台的規範檢查");
+  const [heading, total, pass, fail, canvas, contrast, manual, , , shade, png] = block(COPY, "工作台的規範檢查");
   const inspector = workPage(SETTING, work({}, { signed: 2.16 }));
-  assert.ok(textOf(inspector).includes(shown([heading!, total!.replace("N", "2").replace("M", "3")])));
-  const checks = [...inspector.matchAll(/<li><a href="\/guidelines#([^"]+)">([^<]+)<\/a>\s*<p class="note"[^>]*>([^\n]+)<\/p><\/li>/g)];
-  assert.deepEqual(checks.map(([, id, name]) => [id, name]), RULES.map(({ id, number, title }) => [id, `${number}. ${title}`]));
-  assert.deepEqual(checks.map(([, , , outcome]) => textOf(outcome!)), [
-    `${pass}· ${canvas}`,
-    `${fail}· ${contrast}`,
-    `${pass}· ${contrast!.replace("2.16", "9.00")}`,
-    manual, manual, manual,
+  assert.ok(textOf(inspector).includes(shown([heading!, total!.replace("N", "3").replace("M", "4")])));
+  const checks = [...inspector.matchAll(/<li[^>]*><a href="\/guidelines#([^"]+)">([^<]+)<\/a>\s*<p class="note"[^>]*>([^\n]+)<\/p><\/li>/g)];
+  const inspected = RULES.filter(({ id }) => {
+    const type = contract.rules[id as keyof typeof contract.rules];
+    return type === "automatic" || type === "manual";
+  });
+  assert.deepEqual(checks.map(([, id, name]) => [id, name]), inspected.map(({ id, number, title }) => [id, `${number}. ${title}`]));
+  const outcomes = new Map([
+    ["canvas", `${pass}· ${canvas}`],
+    ["text-contrast", `${fail}· ${contrast}`],
+    ["mark-visibility", `${pass}· ${contrast!.replace("2.16", "9.00")}`],
+    ["text-shade", shade],
+    ["png-file", `${pass}· ${png}`],
   ]);
+  assert.deepEqual(checks.map(([, , , outcome]) => textOf(outcome!)), inspected.map(({ id }) => outcomes.get(id!) ?? manual));
   const [intro, line] = block(COPY, "一件作品", 1);
   assert.equal(line, FAINT);
   const faint = textOf(workPage(SETTING, work({ shade: "none" }, { signed: 2.4199 })));
@@ -367,11 +374,11 @@ const reviewBar = (): string => {
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
-const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4" };
+const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4", collaborationConsent: false };
 
 test("the review page of the designers is the copy file's, with one and with none", () => {
   assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)));
-  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
+  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^合作邀請|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
   assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
@@ -382,7 +389,7 @@ test("the registration review list uses the copy file, with a request or empty",
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
-const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null };
+const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null, collaborationConsent: false };
 
 test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", () => {
   assert.equal(textOf(reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 3)));
@@ -393,7 +400,8 @@ test("the review pages of works are the copy file's, with one and with none, and
     const outcome = reviewWorksPage(SETTING, [], [], { name: IN_REVIEW.work.name, state, code });
     assert.ok(textOf(outcome).includes(shown([line])));
   }
-  const reviewRules = RULES.map(({ title, number }) => `第 ${number} 條　${title}`);
+  const returnIds = ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"];
+  const reviewRules = RULES.filter(({ id }) => returnIds.includes(id!)).map(({ title, number }) => `第 ${number} 條　${title}`);
   const workCopy = block(COPY, REVIEW, 6).flatMap((line) => line === "第 N 條　規範名稱" ? reviewRules : [line]);
   assert.ok(reviewRules.length > 0);
   assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW)), reviewBar() + shown(workCopy));

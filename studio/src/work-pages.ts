@@ -31,7 +31,7 @@ const RIGHTS_SUMMARY = [
   "你可以隨時要求下架。下架前已合法分享的內容通常不受影響。因侵權、個人資料相關問題或法律要求而下架時，我們會依實際情況處理。",
 ];
 
-const MEGABYTES = FACE_MOST_BYTES / 1024 / 1024;
+const MAX_MIB = FACE_MOST_BYTES / (1024 * 1024);
 const pictureRefusalRules: Readonly<Partial<Record<WorkProblem, readonly string[]>>> = {
   ...contract.pngRefusals,
   ...contract.uploadRefusals,
@@ -41,7 +41,7 @@ const contrastRules = contract.listingRefusals.contrast;
 /** Why a work was not added or changed, as the page says it. */
 export const WORK_PROBLEMS = {
   no_file: "請選擇圖檔。",
-  too_large: `圖檔超過 ${MEGABYTES} MB，請縮小檔案之後再上傳。`,
+  too_large: `圖檔超過 ${MAX_MIB} MiB，請縮小檔案之後再上傳。`,
   not_png: "這個檔案不是完整的 PNG，請重新輸出成 PNG。",
   size: `圖的尺寸不是寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，請改成這個尺寸之後再輸出。`,
   format: `無法讀取這種 PNG，請輸出成 ${contract.submission.png.bitDepth} 位元的 RGB 或 RGBA，不要選交錯（interlaced）。`,
@@ -87,7 +87,7 @@ export const TEMPLATE = {
 /** The field that takes a picture. `id` tells two of a page apart. */
 const pictureField = (id: string): Html => html`<label for="${id}">圖檔</label>
 <input id="${id}" name="picture" type="file" accept="image/png" required aria-describedby="${id}-note">
-<p class="note" id="${id}-note">PNG，sRGB，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MEGABYTES} MB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
+<p class="note" id="${id}-note">PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MAX_MIB} MiB，建議使用 sRGB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
 
 /** A day as the pages write it: Taiwan's (UTC+8, no summer time). */
 const dayOf = (time: number): string => new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -208,29 +208,32 @@ ${details}
 </details>` : details;
 }
 
-/** Only the rules with measured results contribute to the automatic total. */
+/** Only automatic rules with a pass or fail result contribute to the total. */
 function guidelineChecks(work: Work): Html {
   const contrasts = leastOf(work.contrasts);
   const result = (ratio: number) => ({
     passed: ratio >= CONTRAST_LEAST,
     value: `最低對比 ${contrastShown(ratio)}:1（門檻 ${CONTRAST_LEAST}:1）`,
   });
-  const automatic = new Map([
-    ["canvas", { passed: true, value: `PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素` }],
+  const shade = SHADE_LEVELS[work.ink === "light" ? work.shade : "none"].label;
+  const automatic = new Map<string, { passed?: boolean; value: string | Html }>([
+    ["canvas", { passed: true, value: `寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素` }],
     [contrastRules.text, result(Math.min(...contrasts.filter(({ block }) => block !== "mark").map(({ contrast }) => contrast)))],
     [contrastRules.mark, result(contrasts.find(({ block }) => block === "mark")!.contrast)],
+    ["text-shade", { value: html`目前檔位：<span data-current-shade>${shade}</span>` }],
+    ["png-file", { passed: true, value: `PNG，${contract.submission.png.bitDepth} 位元，最大 ${MAX_MIB} MiB` }],
   ]);
-  const rules = GUIDELINE_RULES.map((rule) => {
+  const rules = GUIDELINE_RULES.filter(({ type }) => type === "automatic" || type === "manual").map((rule) => {
     const check = rule.type === "automatic" ? automatic.get(rule.id) : undefined;
     if (rule.type === "automatic" && check === undefined) throw new Error(`Missing automatic check for ${rule.id}`);
     return { ...rule, check };
   });
-  const measured = rules.filter(({ check }) => check !== undefined);
+  const measured = rules.filter(({ check }) => check?.passed !== undefined);
   const passed = measured.filter(({ check }) => check?.passed).length;
   return html`<p class="check-total">${passed} 項自動檢查通過，共 ${measured.length} 項</p>
 <ol class="work-rules">
-${rules.map(({ id, number, title, check }) => html`<li><a href="/guidelines#${id}">${number}. ${title}</a>
-<p class="note"${id === contrastRules.text || id === contrastRules.mark ? html` data-measured-contrast` : ""}>${check === undefined ? "送審後由人審查" : html`<strong>${check.passed ? "通過" : "未通過"}</strong> · ${check.value}`}</p></li>`)}
+${rules.map(({ id, number, title, type, check }) => html`<li data-rule-type="${type}"><a href="/guidelines#${id}">${number}. ${title}</a>
+<p class="note"${id === contrastRules.text || id === contrastRules.mark ? html` data-measured-contrast` : ""}>${check === undefined ? "送審後由人審查" : html`${check.passed === undefined ? "" : html`<strong>${check.passed ? "通過" : "未通過"}</strong> · `}${check.value}`}</p></li>`)}
 </ol>
 ${checked(work, true)}`;
 }

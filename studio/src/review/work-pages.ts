@@ -7,10 +7,10 @@ import { FACE_HEIGHT, FACE_WIDTH, MAX_FACE_ID_LENGTH } from "../../../worker/src
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
 import { facePageAddress } from "../setting.ts";
-import { GUIDELINE_RULES } from "../guidelines.ts";
+import { RETURN_RULES } from "../guidelines.ts";
 import { type InReview, REASON_MOST, type Subject } from "../work.ts";
 import { checked, previews, subjectBoxes } from "../work-pages.ts";
-import { type ReviewSite, minuteOf, page } from "./pages.ts";
+import { type ReviewSite, collaborationStatus, minuteOf, page } from "./pages.ts";
 
 /** Why a work was not approved or returned, as its page says it. */
 export const REVIEW_WORK_PROBLEMS = {
@@ -76,6 +76,7 @@ ${outcome?.state === "listed" && outcome.code !== null ? html`<p role="status">�
 ${works.length === 0 ? html`` : html`<ul class="works">
 ${works.map((w) => html`<li><a href="/admin/works/${w.work.id}"><img src="/admin/works/${w.work.id}/thumbnail.png" alt="" width="180" height="114"><span>${w.work.name}</span></a>
 <p class="note">署名：${w.credit}</p>
+<p class="note">${collaborationStatus(w.collaborationConsent)}</p>
 <p class="note">${submittedAt(w)} 送審</p></li>`)}
 </ul>`}
 ${approved.length === 0 ? html`` : html`<section>
@@ -85,6 +86,7 @@ ${approved.length === 0 ? html`` : html`<section>
 ${approved.map((w) => html`<li>
 <h3>${w.work.name}</h3>
 <p>署名：${w.credit}</p>
+<p>${collaborationStatus(w.collaborationConsent)}</p>
 <form method="post" action="/admin/works/${w.work.id}/list">
 <button type="submit">上架</button>
 </form>
@@ -106,7 +108,7 @@ export function reviewWorkPage(site: ReviewSite, found: InReview, problem: Revie
     html`${problem === null ? html`` : html`<p class="problem" role="alert">${typeof problem === "string" ? REVIEW_WORK_PROBLEMS[problem] : refusedSays(problem.refused)}</p>`}
 <dl>
 <dt>設計師</dt>
-<dd>${found.email}</dd>
+<dd>${found.email}<br>${collaborationStatus(found.collaborationConsent)}</dd>
 <dt>署名</dt>
 <dd>${found.credit}</dd>
 ${found.link === null ? html`` : html`<dt>署名的連結</dt>
@@ -147,7 +149,7 @@ ${seen}
 <fieldset>
 <legend>不符合的規範</legend>
 <p class="note">請勾選至少一條規範，或填寫補充說明。</p>
-${GUIDELINE_RULES.map(({ id, title, number }) => html`<label class="check"><input type="checkbox" name="rule" value="${id}"${new Html(typed.rules?.includes(id) ? " checked" : "")}> 第 ${number} 條　${title}</label>`)}
+${RETURN_RULES.map(({ id, title, number }) => html`<label class="check"><input type="checkbox" name="rule" value="${id}"${new Html(typed.rules?.includes(id) ? " checked" : "")}> 第 ${number} 條　${title}</label>`)}
 </fieldset>
 <label for="reason">補充說明</label>
 <textarea id="reason" name="reason" rows="6" aria-describedby="reason-note">

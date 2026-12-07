@@ -82,7 +82,7 @@ p { margin: 0 0 16px; }
 .guideline-rules { padding-inline-start: 1.5em; }
 .guideline-rules li { margin-bottom: 16px; padding-inline-start: 4px; scroll-margin-top: 24px; }
 .guideline-rules li:target { background: var(--soft); }
-a[href="/guidelines"], .rule-link, .guideline-download {
+a[href="/guidelines"], .rule-link, .guideline-link {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--min-target);
@@ -250,8 +250,16 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .work-return { padding: 10px; background: var(--soft); border-inline-start: 3px solid var(--ink); }
 .work-return .reason { white-space: pre-line; }
 .work-rules { list-style: none; padding: 0; margin: 0 0 12px; }
-.work-rules li { padding: 6px 0; border-bottom: 1px solid var(--line); }
-.work-rules li > p { margin: 2px 0 0; }
+.work-rules li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.work-rules li > p { margin: 0; }
 .work-settings :is(h2, #work-appearance) { scroll-margin: 12px; }
 .work-settings #work-editor h2 { margin-top: 12px; }
 .works [aria-current="page"] { color: var(--ink); }

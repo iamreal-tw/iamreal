@@ -100,7 +100,7 @@ function chunksOf(file: Uint8Array): string[] {
 const rounded = (contrasts: readonly BlockContrast[]): unknown[] => contrasts.map((c) => [c.block, c.account, c.contrast.toFixed(6)]);
 const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到 3 以上。";
 const NOT_READ = "下列的字或記號不清楚";
-const ALL_CHECKS_PASSED = "3 項自動檢查通過，共 3 項";
+const ALL_CHECKS_PASSED = "4 項自動檢查通過，共 4 項";
 
 describe("a work", () => {
   test("autosave returns the saved contrast, frames, and revision and rejects an older editor", async () => {
@@ -121,8 +121,8 @@ describe("a work", () => {
     const faint = await first.json() as { revision: number; contrast: string; frames: { short: string; long: string } };
     assert.equal(faint.revision, 2);
     assert.ok(faint.contrast.includes(NOT_READ));
-    assert.match(faint.contrast, /1 項自動檢查通過，共 3 項/);
-    assert.equal(faint.contrast.match(/送審後由人審查/g)?.length, 3);
+    assert.match(faint.contrast, /2 項自動檢查通過，共 4 項/);
+    assert.equal(faint.contrast.match(/送審後由人審查/g)?.length, 8);
     assert.match(faint.frames.short, /<rect x="[^"]+" y="[^"]+" width="[^"]+" height="[^"]+"/);
     assert.match(faint.frames.long, /<rect /);
     const stale = await save(1, { name: "舊分頁", ink: "dark" });
@@ -585,8 +585,10 @@ describe("submitting a work", () => {
     const { path, at } = await submitted(alice);
     const reviewPage = await (await review(at)).text();
     assert.match(reviewPage, /name="rule" value="text-contrast"/);
+    assert.doesNotMatch(reviewPage, /name="rule" value="public-names"/);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: " " })).status, 400);
     assert.equal((await review(`${at}/return`, { revision: "3", rule: "retired-rule" })).status, 400);
+    assert.equal((await review(`${at}/return`, { revision: "3", rule: "public-names" })).status, 400);
     assert.deepEqual(await studio.mails(), []);
 
     const reason = "帳號後面的花太密。\n請留出空間。";

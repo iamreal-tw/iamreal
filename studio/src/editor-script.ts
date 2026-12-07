@@ -36,6 +36,11 @@ export const EDITOR_SCRIPT = String.raw`
     const white = value("ink") === "light";
     const shade = white ? value("shade") : "none";
     shades.disabled = !white;
+    const shadeLabel = contrast.querySelector("[data-current-shade]");
+    if (shadeLabel) {
+      const option = shades.querySelector('[value="' + shade + '"]');
+      shadeLabel.textContent = option.labels[0].textContent.trim();
+    }
     for (const card of cards) {
       card.classList.toggle("ink-light", white);
       card.classList.toggle("ink-dark", !white);

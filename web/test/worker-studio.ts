@@ -287,11 +287,16 @@ try {
   check(await page.eval<boolean>(`(() => {
     const rules = [...document.querySelectorAll(".work-rules li")];
     const manual = rules.filter((rule) => rule.textContent.includes("送審後由人審查"));
-    return rules.length === 6 && manual.length === 3
+    const names = rules.map((rule) => rule.querySelector("a").textContent);
+    const shade = rules.find((rule) => rule.querySelector("a").hash === "#text-shade");
+    return rules.length === 13 && manual.length === 8
       && manual.every((rule) => !rule.textContent.includes("通過"))
       && rules.every((rule) => rule.querySelector("a").getAttribute("href").startsWith("/guidelines#"))
-      && document.querySelector(".check-total").textContent.endsWith("共 3 項");
-  })()`), "the inspector links to each rule and counts only automatic checks");
+      && names.includes("9. 畫布") && names.includes("13. PNG 格式、尺寸和容量")
+      && names.includes("15. 圖檔只包含卡面") && !names.some((name) => name.startsWith("8. ") || name.startsWith("14. "))
+      && shade.textContent.includes("目前檔位：標準") && !shade.textContent.includes("通過")
+      && document.querySelector(".check-total").textContent.endsWith("共 4 項");
+  })()`), "the inspector shows only automatic and manual rules, with guideline numbers and measured results");
   check(await page.eval<boolean>(`(() => {
     const shade = document.querySelector('input[name="shade"][value="standard"]').getBoundingClientRect();
     const inspector = document.querySelector(".work-settings");
@@ -331,6 +336,7 @@ try {
     return card.querySelector(".shade-deep") !== null
       && getComputedStyle(card.querySelector(".shade")).backgroundImage !== previous
       && card.getBoundingClientRect().top + window.scrollY === top
+      && document.querySelector("[data-current-shade]").textContent === "深"
       && getComputedStyle(document.querySelector("#work-checking")).visibility === "visible";
   })()`), "shade changes the HTML card before the save");
   await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "已儲存"', "the shade saves");
@@ -358,7 +364,8 @@ try {
   check(await page.eval<boolean>('document.activeElement.id === "series-name" && document.activeElement.value === "花的"'), "autosave keeps focus and the draft series name");
   await page.send("Input.insertText", { text: "系列" });
   await page.waitFor<boolean>(`document.querySelector("h1").textContent === "百合"
-    && document.querySelector(".check-total").textContent === "3 項自動檢查通過，共 3 項"
+    && document.querySelector(".check-total").textContent === "4 項自動檢查通過，共 4 項"
+    && document.querySelector("[data-current-shade]").textContent === "不加"
     && !document.querySelector("#work-submit button").disabled`, "the settings and contrast autosave");
   check(await page.eval<boolean>("document.querySelector('.preview-short .contrast-frames rect') === null"), "the saved contrast removes the frames when the words can be read");
   await previewLoaded("short");

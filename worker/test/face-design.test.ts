@@ -36,5 +36,5 @@ test("the numbers written in DESIGN.md agree with the face contract", () => {
     [card.widthUnits, card.heightUnits, x, y, width, height]);
   assert.deepEqual(captures(/連結預覽圖\*\*：(\d+) × (\d+) 的白底，只有卡，在中間，上下留 (\d+) 像素/).map(Number),
     [linkPreview.widthPx, linkPreview.heightPx, linkPreview.verticalInsetPx]);
-  assert.deepEqual(captures(/島民證明卡上的字是例外：字和它後面的圖，對比至少 ([\d.]+):1/).map(Number), [contrastMinimumRatio]);
+  assert.deepEqual(captures(/島民證明卡上的字是例外：[^\n]+對比至少 ([\d.]+):1/).map(Number), [contrastMinimumRatio]);
 });

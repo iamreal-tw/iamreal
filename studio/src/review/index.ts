@@ -29,7 +29,7 @@ import { accountsOf } from "../accounts.ts";
 import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
 import { isFaceCode } from "../../../worker/src/face-list.ts";
 import { emailOf, formOf, linesOf } from "../forms.ts";
-import { GUIDELINE_RULES } from "../guidelines.ts";
+import { RETURN_RULES } from "../guidelines.ts";
 import { STUDIO_HEADERS } from "../headers.ts";
 import { type Came, listWork } from "../listing.ts";
 import { sendMail } from "../mail.ts";
@@ -216,7 +216,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     const typedReason = form.get("reason") ?? "";
     const reason = linesOf(typedReason, REASON_MOST);
     const selected = new Set(form.getAll("rule"));
-    const rules = GUIDELINE_RULES.filter(({ id }) => selected.has(id)).map(({ id }) => id);
+    const rules = RETURN_RULES.filter(({ id }) => selected.has(id)).map(({ id }) => id);
     if (rules.length !== selected.size || (reason === null && (rules.length === 0 || typedReason.trim() !== ""))) {
       return page(400, reviewWorkPage(setting, found, "reason", { subjects: found.work.subjects, code: "", reason: typedReason, rules }));
     }
