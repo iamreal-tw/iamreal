@@ -130,6 +130,13 @@ export class Accounts extends DeployedAccounts {
     this.migrateThreadsConfirmation();
   }
 
+  beforeThreadsChangesRequiredConfirmation(email: string, threads: string): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec("UPDATE accounts SET pending_threads = ? WHERE email = ?", threads, email);
+    sql.exec("ALTER TABLE threads_confirmations DROP COLUMN confirmed");
+    this.migrateThreadsConfirmation();
+  }
+
   beforeDesigners(): void {
     this.ctx.storage.sql.exec("DROP INDEX accounts_designer");
     this.ctx.storage.sql.exec("ALTER TABLE accounts DROP COLUMN designer");
@@ -202,6 +209,11 @@ export default {
       }
       if (route === "POST /__test/before-threads-confirmation") {
         await accounts.beforeThreadsConfirmation();
+        return done();
+      }
+      if (route === "POST /__test/before-threads-changes-required-confirmation") {
+        const { email, threads } = await request.json<{ email: string; threads: string }>();
+        await accounts.beforeThreadsChangesRequiredConfirmation(email, threads);
         return done();
       }
       if (route === "POST /__test/before-designers") {

@@ -7,7 +7,8 @@ export interface Account {
   readonly email: string;
   readonly threads: string | null;
   readonly registration?: ThreadsRegistration;
-  readonly pendingThreads?: string;
+  readonly pendingThreads?: { readonly threads: string; readonly confirmed: boolean };
+  readonly threadsChange?: { readonly threads: string; readonly confirmation: ThreadsRegistration };
   readonly threadsRevision?: number;
 }
 

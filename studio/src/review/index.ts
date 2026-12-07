@@ -131,7 +131,7 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
   }
 }
 
-const decideRegistration = (confirmed: boolean) => async ({ request, env, setting, ctx }: Asked): Promise<Response> => {
+const decideThreadsConfirmation = (confirmed: boolean) => async ({ request, env, setting, ctx }: Asked): Promise<Response> => {
   const form = await formOf(request);
   if (form === null) return text(400, "bad request\n");
   const designer = form.get("designer") ?? "";
@@ -142,9 +142,11 @@ const decideRegistration = (confirmed: boolean) => async ({ request, env, settin
   if (!/^ds-[a-z0-9]{8}$/.test(designer) || threads === null || !/^[A-HJ-NP-Z2-9]{6}$/.test(code) || !/^\d+$/.test(rawTime) || !Number.isSafeInteger(requested)) {
     return text(400, "bad request\n");
   }
-  const account = await accountsOf(env).decideRegistration({ designer, threads, code, requested }, now().getTime(), confirmed);
+  const account = await accountsOf(env).decideThreadsConfirmation({ designer, threads, code, requested }, confirmed);
   if (account === null) return problem(setting, 409, "registration_changed", REGISTRATIONS);
   reportReviewCounts(env, ctx);
+  if (account === "change_unavailable") return problem(setting, 503, account, REGISTRATIONS);
+  if (account === "no_proof") return problem(setting, 409, "change_no_proof", REGISTRATIONS);
   if (confirmed && !(await sendMail(env, setting, account.email, { kind: "threads_confirmed" }))) {
     return problem(setting, 502, "registration_not_mailed", REGISTRATIONS);
   }
@@ -164,9 +166,9 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     reportReviewCounts(env, ctx);
     return seeOther(DESIGNERS);
   },
-  "GET /admin/registrations": async ({ env, setting }) => page(200, registrationsPage(setting, await accountsOf(env).registrations(now().getTime()))),
-  "POST /admin/registrations/confirm": decideRegistration(true),
-  "POST /admin/registrations/reject": decideRegistration(false),
+  "GET /admin/registrations": async ({ env, setting }) => page(200, registrationsPage(setting, await accountsOf(env).threadsConfirmationRequests(now().getTime()))),
+  "POST /admin/registrations/confirm": decideThreadsConfirmation(true),
+  "POST /admin/registrations/reject": decideThreadsConfirmation(false),
   "GET /admin/works": async ({ env, setting, request }) => {
     const accounts = accountsOf(env);
     const query = new URL(request.url).searchParams;
