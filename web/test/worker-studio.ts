@@ -286,17 +286,22 @@ try {
     && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "the toolbar shows that the draft is saved and cannot yet be submitted");
   check(await page.eval<boolean>(`(() => {
     const rules = [...document.querySelectorAll(".work-rules li")];
-    const manual = rules.filter((rule) => rule.textContent.includes("送審後由人審查"));
+    const manual = [...document.querySelectorAll("#work-manual-rules li")];
+    const automatic = [...document.querySelectorAll("#work-automatic-rules li")];
+    const manualHeading = document.querySelector("#work-manual-heading");
     const names = rules.map((rule) => rule.querySelector("a").textContent);
     const shade = rules.find((rule) => rule.querySelector("a").hash === "#text-shade");
-    return rules.length === 13 && manual.length === 8
-      && manual.every((rule) => !rule.textContent.includes("通過"))
+    return rules.length === 13 && manual.length === 8 && automatic.length === 5
+      && manualHeading.textContent === "送審後由人審查"
+      && automatic.at(-1).getBoundingClientRect().bottom <= manualHeading.getBoundingClientRect().top
+      && manualHeading.getBoundingClientRect().bottom <= manual[0].getBoundingClientRect().top
+      && manual.every((rule) => rule.textContent === rule.querySelector("a").textContent)
       && rules.every((rule) => rule.querySelector("a").getAttribute("href").startsWith("/guidelines#"))
       && names.includes("9. 畫布") && names.includes("13. PNG 格式、尺寸和容量")
       && names.includes("15. 圖檔只包含卡面") && !names.some((name) => name.startsWith("8. ") || name.startsWith("14. "))
       && shade.textContent.includes("目前檔位：標準") && !shade.textContent.includes("通過")
       && document.querySelector(".check-total").textContent.endsWith("共 4 項");
-  })()`), "the inspector shows only automatic and manual rules, with guideline numbers and measured results");
+  })()`), "the inspector shows five automatic rules first and eight linked manual rules under one heading");
   check(await page.eval<boolean>(`(() => {
     const shade = document.querySelector('input[name="shade"][value="standard"]').getBoundingClientRect();
     const inspector = document.querySelector(".work-settings");

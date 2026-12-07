@@ -250,6 +250,8 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .work-return { padding: 10px; background: var(--soft); border-inline-start: 3px solid var(--ink); }
 .work-return .reason { white-space: pre-line; }
 .work-rules { list-style: none; padding: 0; margin: 0 0 12px; }
+#work-automatic-rules { margin-bottom: 0; }
+#work-manual-heading { margin: 10px 0 4px; font-size: 13px; }
 .work-rules li {
   display: flex;
   flex-wrap: wrap;
@@ -302,6 +304,7 @@ ${CARD_CSS}
 #work-checking { position: absolute; visibility: hidden; }
 .work-check[data-checking] #work-checking { position: static; visibility: visible; }
 .work-check[data-checking] :is(.check-total, [data-measured-contrast], #work-contrast > details) { display: none; }
+.work-check details { margin: 6px 0 0; }
 .work-check summary { cursor: pointer; }
 .preview-switch figure .proof-card img { border: none; }
 .live-card .logo-card-body { fill: var(--you); }

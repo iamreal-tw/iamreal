@@ -223,19 +223,29 @@ function guidelineChecks(work: Work): Html {
     ["text-shade", { value: html`目前檔位：<span data-current-shade>${shade}</span>` }],
     ["png-file", { passed: true, value: `PNG，${contract.submission.png.bitDepth} 位元，最大 ${MAX_MIB} MiB` }],
   ]);
-  const rules = GUIDELINE_RULES.filter(({ type }) => type === "automatic" || type === "manual").map((rule) => {
-    const check = rule.type === "automatic" ? automatic.get(rule.id) : undefined;
-    if (rule.type === "automatic" && check === undefined) throw new Error(`Missing automatic check for ${rule.id}`);
+  const automaticRules = GUIDELINE_RULES.filter(({ type }) => type === "automatic").map((rule) => {
+    const check = automatic.get(rule.id);
+    if (check === undefined) throw new Error(`Missing automatic check for ${rule.id}`);
     return { ...rule, check };
   });
-  const measured = rules.filter(({ check }) => check?.passed !== undefined);
-  const passed = measured.filter(({ check }) => check?.passed).length;
+  const manualRules = GUIDELINE_RULES.filter(({ type }) => type === "manual");
+  const ruleLink = ({ id, number, title }: (typeof GUIDELINE_RULES)[number]): Html =>
+    html`<a href="/guidelines#${id}">${number}. ${title}</a>`;
+  const measured = automaticRules.filter(({ check }) => check.passed !== undefined);
+  const passed = measured.filter(({ check }) => check.passed).length;
   return html`<p class="check-total">${passed} 項自動檢查通過，共 ${measured.length} 項</p>
-<ol class="work-rules">
-${rules.map(({ id, number, title, type, check }) => html`<li data-rule-type="${type}"><a href="/guidelines#${id}">${number}. ${title}</a>
-<p class="note"${id === contrastRules.text || id === contrastRules.mark ? html` data-measured-contrast` : ""}>${check === undefined ? "送審後由人審查" : html`${check.passed === undefined ? "" : html`<strong>${check.passed ? "通過" : "未通過"}</strong> · `}${check.value}`}</p></li>`)}
+<ol class="work-rules" id="work-automatic-rules">
+${automaticRules.map((rule) => {
+    const { id, check } = rule;
+    return html`<li>${ruleLink(rule)}
+<p class="note"${id === contrastRules.text || id === contrastRules.mark ? html` data-measured-contrast` : ""}>${check.passed === undefined ? "" : html`<strong>${check.passed ? "通過" : "未通過"}</strong> · `}${check.value}</p></li>`;
+  })}
 </ol>
-${checked(work, true)}`;
+${checked(work, true)}
+<h3 id="work-manual-heading">送審後由人審查</h3>
+<ol class="work-rules" id="work-manual-rules" aria-labelledby="work-manual-heading">
+${manualRules.map((rule) => html`<li>${ruleLink(rule)}</li>`)}
+</ol>`;
 }
 
 /** The cards of the two accounts on a work, whose pictures are at `at`. */
@@ -378,7 +388,7 @@ function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProo
 <li><a href="${addresses.facePage}">這張卡面的頁面</a></li>
 </ul>${proofs === undefined ? "" : proofUses(addresses.site, proofs)}
 ${listedNow === true ? takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown">
-<p>你送出下架要求後，後台會通知我們處理。卡面下架後，已公開的圖檔仍會保留。</p>
+<p>你送出下架要求後，後台會通知我們處理。下架後，公開清單仍會保留紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
 <button type="submit" class="quiet">送出下架要求</button>
 </form>` : ""}`;
   }

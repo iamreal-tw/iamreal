@@ -231,8 +231,8 @@ export interface TestWorker {
     choose(scopedId: string, code: string | null): Promise<void>;
     /** From now on every call to the object is turned away as overloaded, or, with false, none is. */
     overload(overloaded: boolean): Promise<void>;
-    /** From now on every write of the object to the data bucket fails without being done (`before`), fails after it is done (`after`), or, with false, none does. */
-    failWrites(fails: false | "before" | "after"): Promise<void>;
+    /** Inject failures before or after a data bucket put, during confirmation, or during deletion. */
+    failWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): Promise<void>;
     /** Makes the table of faces what an object made before designers were written down has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
     beforeDesigners(): Promise<void>;
     /** Sets the old classification on an existing face row. */

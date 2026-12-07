@@ -9,25 +9,27 @@ import type { StudioSetting } from "./setting.ts";
 
 const [heading, ...lines] = GUIDELINES.split("\n");
 const title = heading!.slice(2);
-const rule = /^\d+\. \{#([a-z-]+)\} ([^。]+)。(.*)$/;
+const rule = /^(\d+)\. \{#([a-z-]+)\} ([^。]+)。(.*)$/;
 const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(png|svg))\)$/;
 
 /** Returned works use the same order and anchors as the public page. */
 export const GUIDELINE_RULES = lines.flatMap((line) => {
   const match = rule.exec(line);
   if (match === null) return [];
-  const id = match[1]!;
+  const id = match[2]!;
   if (!Object.hasOwn(contract.rules, id)) throw new Error(`Unknown guideline: ${id}`);
-  return [{ id, type: contract.rules[id as keyof typeof contract.rules], title: match[2]!, detail: match[3]! }];
-}).map((entry, index) => ({ ...entry, number: index + 1 }));
+  return [{ id, type: contract.rules[id as keyof typeof contract.rules], title: match[3]!, detail: match[4]!, number: Number(match[1]) }];
+});
 const rulesById = new Map(GUIDELINE_RULES.map((entry) => [entry.id, entry]));
 if (rulesById.size !== GUIDELINE_RULES.length || rulesById.size !== Object.keys(contract.rules).length) {
   throw new Error("Guideline anchors must match the face contract");
 }
 
-// Keep the existing return choices until #1236 defines the new choices.
-const returnRuleIds = new Set(["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"]);
-export const RETURN_RULES = GUIDELINE_RULES.filter(({ id }) => returnRuleIds.has(id));
+// Maintainers can also judge the two contrast rules by eye.
+const contrastRuleIds = new Set<string>(Object.values(contract.listingRefusals.contrast));
+export const RETURN_RULES = GUIDELINE_RULES.filter(({ id, type }) =>
+  type === "manual" || (type === "automatic" && contrastRuleIds.has(id)),
+);
 
 function inlineCopy(line: string): Html {
   const pieces: Html[] = [];
@@ -50,7 +52,7 @@ function render(): Html {
   return html`${lines.join("\n").trim().split(/\n\n+/).map((block) => {
     if (block.startsWith("## ")) return html`<h2>${block.slice(3)}</h2>`;
     if (rule.test(block.split("\n")[0]!)) {
-      const entries = block.split("\n").map((line) => rulesById.get(rule.exec(line)![1]!)!);
+      const entries = block.split("\n").map((line) => rulesById.get(rule.exec(line)![2]!)!);
       const start = entries[0]!.number;
       return html`<ol class="guideline-rules"${start === 1 ? "" : html` start="${start}"`}>${entries.map(({ id, type, title, detail }) =>
         html`<li id="${id}" data-rule-type="${type}"><a class="rule-link" href="#${id}">${title}。</a>${inlineCopy(detail)}</li>`)}</ol>`;

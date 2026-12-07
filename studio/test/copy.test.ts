@@ -20,7 +20,7 @@ import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } fr
 
 const COPY = "studio.md";
 const GUIDELINES = readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8");
-const RULES = [...GUIDELINES.matchAll(/^\d+\. \{#([a-z-]+)\} ([^。]+)。/gm)].map(([, id, title], index) => ({ id, title, number: index + 1 }));
+const RULES = [...GUIDELINES.matchAll(/^(\d+)\. \{#([a-z-]+)\} ([^。]+)。〔([^〕]+)〕/gm)].map(([, number, id, title, kind]) => ({ id, title, kind, number }));
 /** The production studio, as the copy file's examples write it. */
 const SETTING = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw", mail_from: "no-reply@studio.iamreal.tw" };
 
@@ -164,12 +164,17 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const [heading, total, pass, fail, canvas, contrast, manual, , , shade, png] = block(COPY, "工作台的規範檢查");
   const inspector = workPage(SETTING, work({}, { signed: 2.16 }));
   assert.ok(textOf(inspector).includes(shown([heading!, total!.replace("N", "3").replace("M", "4")])));
-  const checks = [...inspector.matchAll(/<li[^>]*><a href="\/guidelines#([^"]+)">([^<]+)<\/a>\s*<p class="note"[^>]*>([^\n]+)<\/p><\/li>/g)];
-  const inspected = RULES.filter(({ id }) => {
-    const type = contract.rules[id as keyof typeof contract.rules];
-    return type === "automatic" || type === "manual";
-  });
-  assert.deepEqual(checks.map(([, id, name]) => [id, name]), inspected.map(({ id, number, title }) => [id, `${number}. ${title}`]));
+  const automaticList = /<ol[^>]* id="work-automatic-rules"[^>]*>([\s\S]*?)<\/ol>/.exec(inspector)?.[1];
+  const manualList = /<ol[^>]* id="work-manual-rules"[^>]*>([\s\S]*?)<\/ol>/.exec(inspector)?.[1];
+  assert.ok(automaticList && manualList, "automatic and manual rules have separate lists");
+  assert.ok(inspector.indexOf('id="work-automatic-rules"') < inspector.indexOf('id="work-manual-rules"'));
+  assert.ok(inspector.includes(`<h3 id="work-manual-heading">${manual}</h3>`));
+  assert.ok(!textOf(manualList).includes(manual!));
+  const ruleLinks = (list: string) => [...list.matchAll(/<a href="\/guidelines#([^"]+)">([^<]+)<\/a>/g)].map(([, id, name]) => [id, name]);
+  const ruleNames = (type: string) => RULES.filter(({ id }) => contract.rules[id as keyof typeof contract.rules] === type)
+    .map(({ id, number, title }) => [id, `${number}. ${title}`]);
+  assert.deepEqual(ruleLinks(automaticList), ruleNames("automatic"));
+  assert.deepEqual(ruleLinks(manualList), ruleNames("manual"));
   const outcomes = new Map([
     ["canvas", `${pass}· ${canvas}`],
     ["text-contrast", `${fail}· ${contrast}`],
@@ -177,7 +182,8 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
     ["text-shade", shade],
     ["png-file", `${pass}· ${png}`],
   ]);
-  assert.deepEqual(checks.map(([, , , outcome]) => textOf(outcome!)), inspected.map(({ id }) => outcomes.get(id!) ?? manual));
+  const results = [...automaticList.matchAll(/<p class="note"[^>]*>([^\n]+)<\/p>/g)].map(([, outcome]) => textOf(outcome!));
+  assert.deepEqual(results, ruleLinks(automaticList).map(([id]) => outcomes.get(id!)));
   const [intro, line] = block(COPY, "一件作品", 1);
   assert.equal(line, FAINT);
   const faint = textOf(workPage(SETTING, work({ shade: "none" }, { signed: 2.4199 })));
@@ -198,11 +204,15 @@ test("what the list and the page of a work say of its state is the copy file's",
   const approved = work({ ...submitted, state: "approved" });
   assert.deepEqual([inReview, returned, approved].map((w) => /<ul class="works">[\s\S]*?<p class="note work-state">([^<]*)<\/p>/.exec(deskPage(SETTING, ALICE, [w]))![1]), states);
   const [citation] = block(COPY, "退回時引用的規範");
-  const cited = work({ ...returned, reasonRules: ["retired-rule", "canvas", "text-contrast"] });
-  const canvas = RULES.find(({ id }) => id === "canvas")!;
-  const label = citation!.replace("N", String(canvas.number)).replace("規範名稱", canvas.title!);
+  const legacyIds = ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"];
+  const citedIds = [...legacyIds, "public-names"];
+  const cited = work({ ...returned, reasonRules: ["retired-rule", ...citedIds] });
   const citedPage = workPage(SETTING, cited);
-  assert.ok(citedPage.includes(`href="/guidelines#canvas">${label}</a>`));
+  for (const id of citedIds) {
+    const rule = RULES.find((rule) => rule.id === id)!;
+    const label = citation!.replace("N", rule.number!).replace("規範名稱", rule.title!);
+    assert.ok(citedPage.includes(`href="/guidelines#${id}">${label}</a>`), id);
+  }
   assert.ok(citedPage.includes(`<p class="reason">${returned.reason}</p>`));
   const [, , , , , , , reasonHeading, appearanceLink] = block(COPY, "工作台的規範檢查");
   assert.ok(citedPage.includes(`<h2>${reasonHeading}</h2>`));
@@ -400,15 +410,15 @@ test("the review pages of works are the copy file's, with one and with none, and
     const outcome = reviewWorksPage(SETTING, [], [], { name: IN_REVIEW.work.name, state, code });
     assert.ok(textOf(outcome).includes(shown([line])));
   }
-  const returnIds = ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"];
-  const reviewRules = RULES.filter(({ id }) => returnIds.includes(id!)).map(({ title, number }) => `第 ${number} 條　${title}`);
+  const reviewRules = RULES.filter(({ id, kind }) => kind === "人工審查" || id === "text-contrast" || id === "mark-visibility")
+    .map(({ title, number }) => `第 ${number} 條　${title}`);
   const workCopy = block(COPY, REVIEW, 6).flatMap((line) => line === "第 N 條　規範名稱" ? reviewRules : [line]);
   assert.ok(reviewRules.length > 0);
   assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW)), reviewBar() + shown(workCopy));
   assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 7));
   assert.deepEqual((["code_taken", "unlisted", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 8));
-  assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}設計師`));
-  assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}設計師`));
+  assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}系列`));
+  assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}系列`));
 });
 
 test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
