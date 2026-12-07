@@ -73,8 +73,8 @@ pnpm typecheck   # 型別檢查
 | `POST /works/:work` | 改名稱、字色、漸層、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
 | `POST /works/:work/delete` | 刪除，`confirm` 要是 `yes`。`303` 到 `/` | 是 |
-| `GET /works/:work/submit` | 送審的那一頁列出條款和同意的方塊。現在不能送審的作品回作品頁 | |
-| `POST /works/:work/submit` | 送審的 `agree` 要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
+| `GET /works/:work/submit` | 送審頁。現在不能送審的作品回作品頁 | |
+| `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
 | `GET /works/:work/copy.png` | HTML 卡片用的縮小卡面 | |
@@ -199,7 +199,7 @@ pnpm typecheck   # 型別檢查
 
 - **能送審的作品**有名稱、至少一個分類、每一塊字都清楚（`src/work.ts` 的 `missingOf`）。伺服器在寫入的那一筆交易裡檢查已經保存的作品，不採用頁面送來的內容
 - **送審之後不能改。** 改作品的每一次寫入都只對草稿和被退回的作品有效，所以維護者看到的就是他通過的那一份。審核頁和送審頁的表單另外帶著頁面上那一版作品（`revision`）；作品已經不是這一版時，伺服器不會通過、退回或送審，請對方重新查看
-- **條款**是 `design/face-terms.md`「條款」的全文，直接寫在送審的那一頁（[`src/terms.ts`](src/terms.ts)，`test/copy.test.ts` 比對），勾選的方塊在它下面，每次送審都要重新勾
+- **條款原稿**見[卡面投稿及授權條款](../design/face-terms.md)的「條款」。送審頁的文字和條款雜湊由 `test/copy.test.ts` 比對
 - **撤回**只接受送審中的同一版作品。撤回後保留圖檔、名稱、字的顏色、漸層、分類及系列，並更新 `revision`。撤回時不寄信。維護者送出通過或退回時，作品如果已經撤回成草稿，審核頁會顯示「設計師已經撤回這件作品」
 - **同意的是哪一版**：和送審的時間一起存的，是那一版條款全文的 SHA-256。頁面的表單帶著這個雜湊；它和現行條款的雜湊不同時，伺服器不接受這次送審，請設計師重新閱讀。要從雜湊找回是哪一版的文字，對 `git log design/face-terms.md` 的每一版算一次：
 
