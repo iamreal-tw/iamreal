@@ -483,6 +483,7 @@ export function rowLines(slot: SlotStatus): Sentence[] {
         ? say(a.row_switches, { switches_used: used, switches_left: slot.switchesLeft })
         : say(a.row_used_up, { switches_used: used });
   const lines: Sentence[] = [];
+  if (typeof slot.lastDeclared !== "string") return [count];
   const last = handle(slot.platform, slot.lastDeclared);
   if (slot.current === null) lines.push(say(a.row_withdrawn, { last_declared: last }));
   lines.push(count);
@@ -622,7 +623,7 @@ export function kindSentence(r: { kind: ConsequenceRow["kind"]; username: string
       // The account it declares now: unchanged; declared again after a withdrawal: not a switch.
       return r.current === r.username ? say(k.unchanged) : say(k.again);
     case "switch":
-      return say(k.switch, { previous: handle(r.platform, r.previous ?? "") });
+      return r.previous === null ? say(COPY.accounts.switch) : say(k.switch, { previous: handle(r.platform, r.previous) });
     case "withdraw":
       return say(k.withdraw);
   }
@@ -705,7 +706,7 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
     const does = empty
       ? [say(a.withdraw_search, { account })]
       : sw !== null
-        ? [say(c.linked + sw.template, { previous: handle(only.platform, only.previous ?? ""), account, ...sw.values })]
+        ? [only.previous === null ? sw : say(c.linked + sw.template, { previous: handle(only.platform, only.previous), account, ...sw.values })]
         : [];
     return {
       title,

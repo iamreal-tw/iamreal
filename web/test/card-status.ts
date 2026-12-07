@@ -6,7 +6,7 @@
 // and the test (card-status.test.ts) both use it.
 import { parseDay } from "iamreal-protocol/date.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
-import { type CardStateResponse, type Config, requestCardState, requestConfig } from "../src/api.ts";
+import { type CardStateResponse, type Config, type ReadSlot, requestCardState, requestConfig } from "../src/api.ts";
 import { statusOf } from "../src/flow.ts";
 import { daysBetween } from "../src/ui/messages.ts";
 
@@ -19,7 +19,7 @@ export interface CardStatusCase {
 }
 
 export type StatusRow =
-  | { platform: string; known: true; current: string | null; last_declared: string | null; switch_count: number; switches_left: number }
+  | { platform: string; known: true; current: string | null; last_declared: ReadSlot["lastDeclared"]; switch_count: number; switches_left: number }
   | { platform: string; known: false; current: string };
 
 /** The result of a case, in the vectors' spelling. */

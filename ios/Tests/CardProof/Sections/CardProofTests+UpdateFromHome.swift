@@ -10,7 +10,7 @@ extension CardProofTests {
         // The app already signed the remembered name when it learns that a slot is redacted.
         values["malformed_response"] = "`X`"
         for platform in ["threads", "elsewhere"] {
-            let updating = makeModel(keeping: true)
+            let updating = makeModel(keeping: true, expectNoProof: true)
             while let work = updating.work { await work.value }
             try await start(.update, in: updating)
             let signatures = card.signatures

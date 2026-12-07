@@ -433,9 +433,12 @@ export function signatureOfReply(text: string): CardSignature {
   const r = parseReply(text);
   if (!isSuccess(r)) throw replyError(r);
   const signature = base64Bytes(r.signature, "signature_format");
-  if (signature.length !== 256) throw new CardError("card_error", "signature_format");
-  // The reply names the certificate that signed; without it the flow could
-  // not check that the chosen one did.
-  const certificate = base64Bytes(r.certb64, "no_certificate_in_reply");
-  return { signature, certificate };
+  try {
+    if (signature.length !== 256) throw new CardError("card_error", "signature_format");
+    const certificate = base64Bytes(r.certb64, "no_certificate_in_reply");
+    return { signature, certificate };
+  } catch (error) {
+    signature.fill(0);
+    throw error;
+  }
 }

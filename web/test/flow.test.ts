@@ -648,6 +648,16 @@ describe("the flow, with a server that gives values the device must not accept",
 });
 
 describe("the card's list: what the device makes of the card's state", () => {
+  test("redeclaration after a redacted withdrawal signs and submits the new account", async () => {
+    const state = cardState({ last_card_proof: "2026-11-04", platforms: { threads: { current: null, last_declared: { commitment: "ab".repeat(32) }, switch_count: 0 } } });
+    const s = await setup({ echoPublicInputs: true, backend: { cardState: state } });
+    await toStatus(s);
+    const choice = pick(s, { threads: "alice" });
+    assert.deepEqual(rowsOf(choice), [["threads", "switch", "alice", null, null, 4]]);
+    await s.flow.proceed(choice.accounts);
+    assert.equal(s.backend.submissions.length, 1);
+  });
+
   test("never declared: one slot per platform of the table, nothing in the list", async () => {
     const s = await setup();
     const st = await toStatus(s);

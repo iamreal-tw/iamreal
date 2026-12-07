@@ -81,7 +81,8 @@ The answer **cannot be read** unless all of the following hold:
   otherwise.
 - **Every platform the device knows that has an entry in `platforms`**:
   the entry is an object with `current` and `last_declared` (null, or a
-  `username` in the row's format) and `switch_count` (a count from 0 to 5),
+  `username` in the row's format, or for `last_declared` the one-key
+  object `{"commitment":"C"}` with 64 lowercase hex digits) and `switch_count` (a count from 0 to 5),
   and the slot is possible ([`record-rules.md`](record-rules.md), "State"):
   `current`, when not null, equals `last_declared`; `switch_count` is 0
   when `last_declared` is null; and nothing is set when `last_card_proof`
@@ -136,6 +137,10 @@ A row has:
 | `current` | The slot's `current` before the record |
 | `previous` | For `switch`: the account replaced, `current` or, after a withdrawal, `last_declared`. Otherwise null |
 | `switches_left` | For `switch`: 5 minus the slot's `switch_count` after it. Otherwise null |
+
+After a withdrawal with a redacted last declaration, any visible name is a
+switch (blocked if no switch remains). Omitting the platform has no event.
+The previous username of such a switch is unknown and the row gives null.
 
 A kept account is always a `refresh` with `known` false: the list keeps
 it as it is.

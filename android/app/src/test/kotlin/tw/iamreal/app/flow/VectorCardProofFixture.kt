@@ -202,6 +202,10 @@ abstract class VectorCardProofFixture {
      */
     protected fun flow(server: Server, card: Card, started: ByteArray? = null, clock: () -> Long = { now }, forward: () -> Long = clock) = CardProof(
         object : CardProof.Deps {
+            override fun recordsRequest(session: Long, files: CardProof.ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray {
+                proofRequests++
+                return super.recordsRequest(session, files, accounts, challenge, scope, code)
+            }
             override fun accountRandom(bytes: ByteArray) = randomForCard(bytes)
             override val backend = Backend(server.site, server.site)
             override val card = card
@@ -223,6 +227,8 @@ abstract class VectorCardProofFixture {
         },
         started,
     ).also { serverOf[it] = server }
+
+    protected var proofRequests = 0
 
     private val serverOf = mutableMapOf<CardProof, Server>()
 
