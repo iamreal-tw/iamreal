@@ -14,6 +14,7 @@ const VERSION_TAG: &[u8] = b"iamreal-declaration-v1";
 pub struct Account<'a> {
     pub platform: &'a str,
     pub username: &'a str,
+    pub salt: &'a str,
 }
 
 /// Why a preimage is not built: two different inputs would give one text.
@@ -25,6 +26,27 @@ pub enum PreimageError {
     ColonInPlatform,
     /// The list is not in ascending order of platform, or names one twice.
     NotAscending,
+    InvalidSalt,
+}
+
+/// Canonical account commitment from spec/declaration-code.md.
+pub fn account_commitment(
+    a: &Account<'_>,
+    hash: &mut impl Sha256,
+) -> Result<String, PreimageError> {
+    if base32::decode_strict(a.salt.as_bytes(), 16).is_none() {
+        return Err(PreimageError::InvalidSalt);
+    }
+    let preimage = format!(
+        "iamreal-account-v1\n{}:{}\n{}",
+        a.platform, a.username, a.salt
+    );
+    use std::fmt::Write;
+    let mut commitment = String::with_capacity(64);
+    for byte in hash.sha256(preimage.as_bytes()) {
+        write!(commitment, "{byte:02x}").unwrap();
+    }
+    Ok(commitment)
 }
 
 /// The text hashed: the tag, the scope string, one line per account, the
@@ -33,6 +55,7 @@ pub fn declaration_preimage(
     scope_string: &[u8],
     accounts: &[Account<'_>],
     challenge: &[u8],
+    hash: &mut impl Sha256,
 ) -> Result<Vec<u8>, PreimageError> {
     let has_lf = |part: &[u8]| part.contains(&b'\n');
     if has_lf(scope_string) || has_lf(challenge) {
@@ -60,7 +83,7 @@ pub fn declaration_preimage(
     for a in accounts {
         text.extend_from_slice(a.platform.as_bytes());
         text.push(b':');
-        text.extend_from_slice(a.username.as_bytes());
+        text.extend_from_slice(account_commitment(a, hash)?.as_bytes());
         text.push(b'\n');
     }
     text.extend_from_slice(challenge);
@@ -74,7 +97,8 @@ pub fn declaration_code(
     challenge: &[u8],
     hash: &mut impl Sha256,
 ) -> Result<[u8; DECLARATION_CODE_LENGTH], PreimageError> {
-    let digest = hash.sha256(&declaration_preimage(scope_string, accounts, challenge)?);
+    let preimage = declaration_preimage(scope_string, accounts, challenge, hash)?;
+    let digest = hash.sha256(&preimage);
     let mut code = [b'D'; DECLARATION_CODE_LENGTH];
     code[1..].copy_from_slice(&base32::encode(&digest).as_bytes()[..30]);
     Ok(code)

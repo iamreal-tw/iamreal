@@ -47,7 +47,7 @@ use crate::server_state::{read_card_state, read_platforms};
 
 /// The version of the C functions: the number the header gives as
 /// `IDC_ABI_VERSION`. It goes up when a function changes or goes away.
-pub const IDC_ABI_VERSION: u32 = 5;
+pub const IDC_ABI_VERSION: u32 = 6;
 
 /// The function did what it is for.
 pub const IDC_OK: i32 = 0;
@@ -60,6 +60,8 @@ pub const IDC_ERR_INPUT: i32 = 2;
 pub const IDC_ERR_INTERNAL: i32 = 3;
 /// The session has not passed the checks this function needs first.
 pub const IDC_ERR_REFUSED: i32 = 4;
+/// Device account randomness was missing, all zero or repeated within a list.
+pub const IDC_ERR_SALT: i32 = 5;
 
 /// The production log.
 pub const IDC_PROOF_LOG_PRODUCTION: u32 = 0;
@@ -285,25 +287,73 @@ fn read_answers(
     })
 }
 
-/// The list a card signs: [`accounts_of`], each username 1 or more
-/// printable ASCII characters without `"` and `\` (what every format
-/// allows at most, spec/scope.md).
-fn signed_accounts_of(json: &[u8]) -> Result<Vec<record_rules::Account>, i32> {
-    let list = accounts_of(json)?;
-    if list.iter().all(|a| is_any_username(a.username.as_bytes())) {
-        Ok(list)
-    } else {
-        Err(IDC_ERR_INPUT)
-    }
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct SignedAccount {
+    platform: String,
+    username: String,
+    salt: String,
 }
 
-fn accounts(list: &[record_rules::Account]) -> Vec<Account<'_>> {
+fn signed_accounts_of(json: &[u8]) -> Result<Vec<SignedAccount>, i32> {
+    let accounts: Vec<SignedAccount> = serde_json::from_slice(json).map_err(|_| IDC_ERR_INPUT)?;
+    let mut seen = std::collections::BTreeSet::new();
+    for account in &accounts {
+        if !is_platform_id(account.platform.as_bytes())
+            || !is_any_username(account.username.as_bytes())
+        {
+            return Err(IDC_ERR_INPUT);
+        }
+        let bytes = iamreal_device_checks::base32::decode_strict(account.salt.as_bytes(), 16)
+            .ok_or(IDC_ERR_SALT)?;
+        if bytes.iter().all(|b| *b == 0) || !seen.insert(&account.salt) {
+            return Err(IDC_ERR_SALT);
+        }
+    }
+    Ok(accounts)
+}
+
+fn accounts(list: &[SignedAccount]) -> Vec<Account<'_>> {
     list.iter()
         .map(|a| Account {
             platform: &a.platform,
             username: &a.username,
+            salt: &a.salt,
         })
         .collect()
+}
+
+/// Attaches caller-supplied system randomness to each account before signing.
+///
+/// # Safety
+/// The input points to the specified number of readable bytes and out to a writable buffer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn idc_salt_accounts(json: *const u8, len: usize, out: *mut IdcBuf) -> i32 {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input {
+        platform: String,
+        username: String,
+        random: Vec<u8>,
+    }
+    output(out, || {
+        let entries: Vec<Input> =
+            serde_json::from_slice(unsafe { input(json, len)? }).map_err(|_| IDC_ERR_INPUT)?;
+        let mut accounts = Vec::with_capacity(entries.len());
+        let mut seen = std::collections::BTreeSet::new();
+        for e in entries {
+            let random: [u8; 16] = e.random.try_into().map_err(|_| IDC_ERR_SALT)?;
+            if random == [0; 16] || !seen.insert(random) {
+                return Err(IDC_ERR_SALT);
+            }
+            accounts.push(SignedAccount {
+                platform: e.platform,
+                username: e.username,
+                salt: iamreal_device_checks::base32::encode(&random),
+            });
+        }
+        serde_json::to_vec(&accounts).map_err(|_| IDC_ERR_INTERNAL)
+    })
 }
 
 /// The declaration code (spec/declaration-code.md) of a list of accounts

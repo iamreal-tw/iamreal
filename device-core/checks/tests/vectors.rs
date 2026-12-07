@@ -335,8 +335,37 @@ fn accounts(c: &Value) -> Vec<Account<'_>> {
         .map(|a| Account {
             platform: text(a, "platform"),
             username: text(a, "username"),
+            salt: text(a, "salt"),
         })
         .collect()
+}
+
+#[test]
+fn account_commitment_json() {
+    use iamreal_device_checks::declaration_code::account_commitment;
+    let v = vectors("account-commitment.json");
+    for a in cases(&v, "cases") {
+        let account = Account {
+            platform: text(a, "platform"),
+            username: text(a, "username"),
+            salt: text(a, "salt"),
+        };
+        assert_eq!(
+            account_commitment(&account, &mut TestSha256).unwrap(),
+            text(a, "commitment")
+        );
+    }
+    for bad in v["invalid_salts"].as_array().unwrap() {
+        let account = Account {
+            platform: "threads",
+            username: "alice",
+            salt: bad.as_str().unwrap(),
+        };
+        assert_eq!(
+            account_commitment(&account, &mut TestSha256),
+            Err(PreimageError::InvalidSalt)
+        );
+    }
 }
 
 #[test]
@@ -348,7 +377,8 @@ fn declaration_code_json() {
             text(c, "scope_string").as_bytes(),
             text(c, "challenge").as_bytes(),
         );
-        let preimage = declaration_preimage(scope, &accounts(c), challenge).expect(label);
+        let preimage =
+            declaration_preimage(scope, &accounts(c), challenge, &mut TestSha256).expect(label);
         assert_eq!(
             String::from_utf8(preimage.clone()).unwrap(),
             text(c, "preimage"),
@@ -377,8 +407,13 @@ fn declaration_code_json() {
 fn a_list_with_two_readings_is_not_computed() {
     let scope = scope_string(ProofLog::Test);
     let challenge = b"2026-11-16.000G40R40M30E209185GR38E1W";
-    let account = |platform, username| Account { platform, username };
-    let preimage = |list: &[Account<'_>]| declaration_preimage(scope, list, challenge);
+    let account = |platform, username| Account {
+        platform,
+        username,
+        salt: "000G40R40M30E209185GR38E1W",
+    };
+    let preimage =
+        |list: &[Account<'_>]| declaration_preimage(scope, list, challenge, &mut TestSha256);
     assert_eq!(
         preimage(&[account("threads", "a"), account("test-example", "a")]),
         Err(PreimageError::NotAscending)
@@ -400,7 +435,12 @@ fn a_list_with_two_readings_is_not_computed() {
         Err(PreimageError::LineFeed)
     );
     assert_eq!(
-        declaration_preimage(scope, &[], b"2026-11-16.000G40R40M30E209185GR38E1W\n"),
+        declaration_preimage(
+            scope,
+            &[],
+            b"2026-11-16.000G40R40M30E209185GR38E1W\n",
+            &mut TestSha256
+        ),
         Err(PreimageError::LineFeed)
     );
     assert!(preimage(&[account("test-example", "a"), account("threads", "a")]).is_ok());

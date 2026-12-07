@@ -107,6 +107,38 @@ fn the_scope_string_of_each_proof_log() {
 }
 
 #[test]
+fn caller_randomness_is_checked_and_encoded() {
+    use iamreal_device_core::{IDC_ERR_SALT, idc_salt_accounts};
+    let encode = |rows: serde_json::Value| {
+        let input = rows.to_string();
+        let mut out = empty();
+        match unsafe { idc_salt_accounts(input.as_ptr(), input.len(), &mut out) } {
+            IDC_OK => Ok(serde_json::from_slice::<serde_json::Value>(&take(out)).unwrap()),
+            code => Err(code),
+        }
+    };
+    let row = |platform: &str, bytes: Vec<u8>| serde_json::json!({"platform":platform,"username":"alice","random":bytes});
+    let bytes = (0..16).collect::<Vec<_>>();
+    assert_eq!(
+        encode(serde_json::json!([row("threads", bytes.clone())])).unwrap()[0]["salt"],
+        "000G40R40M30E209185GR38E1W"
+    );
+    for bad in [vec![0; 16], vec![1; 15], vec![1; 17]] {
+        assert_eq!(
+            encode(serde_json::json!([row("threads", bad)])),
+            Err(IDC_ERR_SALT)
+        );
+    }
+    assert_eq!(
+        encode(serde_json::json!([
+            row("test-example", bytes.clone()),
+            row("threads", bytes)
+        ])),
+        Err(IDC_ERR_SALT)
+    );
+}
+
+#[test]
 fn the_declaration_code_of_every_case() {
     let v = vectors("declaration-code.json");
     let scopes = [
@@ -142,7 +174,7 @@ fn the_declaration_code_of_every_case() {
 
 #[test]
 fn a_declaration_code_is_not_computed_from_what_is_not_a_list_or_a_challenge() {
-    let one = br#"[{"platform":"threads","username":"alice"}]"#;
+    let one = br#"[{"platform":"threads","username":"alice","salt":"000G40R40M30E209185GR38E1W"}]"#;
     assert!(declaration_code(IDC_PROOF_LOG_TEST, one, CHALLENGE).is_ok());
     for (why, accounts) in [
         ("not JSON", &b"threads:alice"[..]),
@@ -178,7 +210,7 @@ fn a_declaration_code_is_not_computed_from_what_is_not_a_list_or_a_challenge() {
 
 #[test]
 fn null_pointers_are_refused() {
-    let one = br#"[{"platform":"threads","username":"alice"}]"#;
+    let one = br#"[{"platform":"threads","username":"alice","salt":"000G40R40M30E209185GR38E1W"}]"#;
     let mut out = empty();
     let null = std::ptr::null();
     unsafe {

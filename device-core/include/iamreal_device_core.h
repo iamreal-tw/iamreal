@@ -31,7 +31,7 @@ extern "C" {
 #endif
 
 /* The version of these functions. It goes up when one changes or goes away. */
-#define IDC_ABI_VERSION 5
+#define IDC_ABI_VERSION 6
 
 /* The function did what it is for. */
 #define IDC_OK 0
@@ -40,6 +40,7 @@ extern "C" {
 #define IDC_ERR_ARGUMENT 1
 /* The bytes passed in are not what the function reads. */
 #define IDC_ERR_INPUT 2
+#define IDC_ERR_SALT 5
 /* The core failed: a panic, or Barretenberg did not answer. */
 #define IDC_ERR_INTERNAL 3
 /* The session has not passed the checks this function needs first. */
@@ -75,11 +76,16 @@ int32_t idc_self_check(void);
  * *out. */
 int32_t idc_scope_string(uint32_t proof_log, idc_buf *out);
 
+/* Takes a JSON list of {platform,username,random}, with 16 fresh system
+ * random bytes per account. Returns the list with salt in its wire spelling.
+ * IDC_ERR_SALT for a wrong length, all zero or duplicate bytes. */
+int32_t idc_salt_accounts(const uint8_t *json, size_t len, idc_buf *out);
+
 /* The declaration code (spec/declaration-code.md) of a list of accounts and
  * a challenge, in the scope of `proof_log`: 31 bytes in *out, the second
  * message the card signs.
  *
- * accounts_json: a JSON array of {"platform":"...","username":"..."}, in
+ * accounts_json: a JSON array of {"platform":"...","username":"...","salt":"..."}, in
  * ascending order of platform, each platform at most once, each username 1
  * or more printable ASCII characters without '"' and '\'.
  * challenge: the challenge as the server issued it.
