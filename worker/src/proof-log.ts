@@ -1944,11 +1944,13 @@ export class ProofLog extends DurableObject<Env> {
    * bucket, the earliest first. One move at a time: whoever asks while one
    * is going on waits for that one.
    */
-  #moveFullFiles(): Promise<void> {
+  #moveFullFiles(through = Infinity): Promise<void> {
     this.#moving ??= (async () => {
       // Not while the views are being filled from the files and the records as they are now.
       await this.viewsFilling;
-      for (let before = this.#firstFullFile(); before !== null; before = this.#firstFullFile()) await this.#moveFile(before);
+      for (let before = this.#firstFullFile(); before !== null && before + LINES_PER_FILE <= through; before = this.#firstFullFile()) {
+        await this.#moveFile(before);
+      }
       // Whichever piece of timed work moved them (this one, or the daily publication first of all): the next failure is
       // a first one, and the next file that fills is moved at once.
       this.#moveRetries.succeeded();
@@ -2220,9 +2222,7 @@ export class ProofLog extends DurableObject<Env> {
     if (moment) {
       const date = formatDay(moment.date);
       if (!sql.exec("SELECT 1 FROM published WHERE date = ?", date).toArray().length) {
-        for (let before = this.#firstFullFile(); before !== null && before + LINES_PER_FILE <= moment.count; before = this.#firstFullFile()) {
-          await this.#moveFile(before);
-        }
+        await this.#moveFullFiles(moment.count);
         await this.#writeLastFile(moment.count);
         if (pending && pending.count === this.#proofLogRow().count) {
           // A maintainer may have repaired an unreadable card at the same log position.
