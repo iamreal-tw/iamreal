@@ -235,6 +235,10 @@ describe("an object that has nothing", () => {
     assert.equal((await rebuildToItsEnd()).status, "swapped");
     const state = await cardState(worker, card!);
     assert.deepEqual(state.platforms, { "test-example": { current: null, last_declared: null, switch_count: 0 }, threads: { current: { commitment }, last_declared: { commitment }, switch_count: 0 } });
+    const views = await worker.proofLog.views();
+    await worker.proofLog.clearViews();
+    await worker.proofLog.restart();
+    assert.deepEqual(await worker.proofLog.views(), views);
     await midnight("2026-11-22");
     const published = (await worker.files("proof-log/")).find(f => f.key === "proof-log/fingerprints.jsonl")!;
     assert.equal(JSON.parse(new TextDecoder().decode(published.bytes).trimEnd().split("\n").at(-1)!).redactions, 1);

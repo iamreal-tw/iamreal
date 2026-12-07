@@ -36,6 +36,7 @@
 //
 // The rules' own state of a card is not here (card-table.ts): that one
 // cannot be thrown away, and a page never reads it.
+import type { RedactionLog } from "iamreal-protocol/redactions.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import type { Day } from "iamreal-protocol/date.ts";
 import type { SummaryChange, SummaryRecord } from "iamreal-protocol/declaration-summary.ts";
@@ -290,14 +291,14 @@ export type CardsSoFar = Map<string, CardState>;
  * that is not well formed, or a record the rules do not take, throws: the
  * transaction then leaves the views as they were before this run.
  */
-export function writeViewsOf(sql: SqlStorage, kind: ProofLogKind, platforms: readonly PlatformRow[], cards: CardsSoFar, lines: Iterable<NumberedLine>): void {
+export function writeViewsOf(sql: SqlStorage, kind: ProofLogKind, platforms: readonly PlatformRow[], cards: CardsSoFar, lines: Iterable<NumberedLine>, history: RedactionLog): void {
   for (const row of lines) {
     const record: ProofLogRecord | null = readRecordLine(kind, row.line);
     const date = record === null ? null : parseChallenge(record.challenge);
     if (record === null || date === null || record.seq !== row.seq) throw new Error("views: a stored record is not a well-formed line");
     const key = `${record.scopeString}\n${record.scopedId}`;
     const before = cards.get(key) ?? newCard(platforms);
-    const outcome = applyList(platforms, before, record.accounts, date);
+    const outcome = applyList(platforms, before, record.accounts, date, history.kinds(record.seq, record.accounts));
     if (!outcome.result.valid) throw new Error("views: a stored record is not one the record rules take");
     cards.set(key, outcome.card);
     writeView(sql, viewOf(record, date, outcome.result.kinds, before, outcome.card));

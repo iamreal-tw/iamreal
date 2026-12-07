@@ -97,6 +97,8 @@ scope iamreal:public:0_______________
     QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880  last card proof 2027-01-01  ordinal 1
       no account
   accounts:
+redacted declarations: 0
+pending redaction lines: 0
 `
 	if out != want {
 		t.Errorf("output\n%s\nwant\n%s", out, want)

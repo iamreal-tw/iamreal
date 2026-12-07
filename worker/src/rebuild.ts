@@ -127,8 +127,16 @@ export const REBUILD_STATE_TABLE = `CREATE TABLE IF NOT EXISTS rebuild_state (
 /** The staged tables besides those of the cards and the views: the same columns as the object's own (proof-log.ts, `TABLES`), and the challenges of the last records. */
 export const PUBLISHED_REDACTIONS_TABLE = "CREATE TABLE IF NOT EXISTS published_redactions (date TEXT PRIMARY KEY, redactions INTEGER NOT NULL, redactions_hash TEXT NOT NULL) WITHOUT ROWID";
 
+export const REDACTION_LINES_TABLE = "CREATE TABLE IF NOT EXISTS redaction_lines (line_number INTEGER PRIMARY KEY, line TEXT NOT NULL)";
+
+export function savedHistory(sql: SqlStorage, staged = false): RedactionLog {
+  const table = staged ? STAGE + "redactions" : "redaction_lines";
+  const lines = sql.exec<{ line: string }>(`SELECT line FROM ${table} ORDER BY line_number`).toArray();
+  return new RedactionLog(lines.map(row => row.line + "\n").join(""));
+}
+
 const OTHER_STAGED_TABLES: readonly string[] = [
-  `CREATE TABLE ${STAGE}redactions (content TEXT NOT NULL)`,
+  `CREATE TABLE ${STAGE}redactions (line_number INTEGER PRIMARY KEY, line TEXT NOT NULL)`,
   `CREATE TABLE ${STAGE}published_redactions (date TEXT PRIMARY KEY, redactions INTEGER NOT NULL, redactions_hash TEXT NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS ${STAGE}records (seq INTEGER PRIMARY KEY, line TEXT NOT NULL, record_hash TEXT NOT NULL, fingerprint TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS ${STAGE}full_files (records_before INTEGER PRIMARY KEY, fingerprint_after TEXT NOT NULL, file_sha256 TEXT NOT NULL)`,
@@ -235,7 +243,16 @@ export async function beginRebuild(storage: RebuildStorage, bucket: FileBucket, 
   const content = await redactionFile(bucket);
   let history;
   try { history = new RedactionLog(content); } catch { throw new RebuildRefused("redactions"); }
-  const bucketLines = fromBucket || history.count ? await fingerprintFileLines(bucket, history) : [];
+  const bucketLines = fromBucket ? await fingerprintFileLines(bucket, history) : [];
+  if (!fromBucket) {
+    const fixed = sql.exec<{ count: number; redactions: number; redactions_hash: string }>(
+      "SELECT count, redactions, redactions_hash FROM published JOIN published_redactions USING (date) ORDER BY date"
+    );
+    for (const row of fixed) {
+      try { await history.checkPublication(row.count, row.redactions, row.redactions_hash); }
+      catch { throw new RebuildRefused("redactions"); }
+    }
+  }
   const lastOwn = sql.exec<{ date: string; count: number; fingerprint: string }>("SELECT date, count, fingerprint FROM published ORDER BY date DESC LIMIT 1").toArray()[0];
   const last = fromBucket ? bucketLines.at(-1) : lastOwn === undefined ? undefined : { date: parseDay(lastOwn.date), count: lastOwn.count, fingerprint: lastOwn.fingerprint };
   if (last !== undefined && last.date === null) throw new Error("published: a date is not a date");
@@ -245,7 +262,7 @@ export async function beginRebuild(storage: RebuildStorage, bucket: FileBucket, 
     to.exec(CARD_TABLE);
     for (const statement of VIEW_TABLES) to.exec(statement);
     for (const statement of OTHER_STAGED_TABLES) sql.exec(statement);
-    sql.exec(`INSERT INTO ${STAGE}redactions VALUES (?)`, content);
+    for (const [i, line] of content.split("\n").slice(0, -1).entries()) sql.exec(`INSERT INTO ${STAGE}redactions VALUES (?, ?)`, i + 1, line);
     for (const line of bucketLines) {
       if (line.redactions) sql.exec(`INSERT INTO ${STAGE}published_redactions VALUES (?, ?, ?)`, formatDay(line.date), line.redactions, line.redactions_hash!);
     }
@@ -348,8 +365,7 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
   const state = stateRow(sql);
   if (state === null || state.status !== "running") throw new Error("rebuild: no rebuild is running");
   try {
-    const content = sql.exec<{ content: string }>(`SELECT content FROM ${STAGE}redactions`).one().content;
-    const history = new RedactionLog(content);
+    const history = savedHistory(sql, true);
     const run = await nextRun(sql, bucket, state.source, state.records);
     // The hashes first: they wait, and nothing is written while anything waits.
     let fingerprint = state.fingerprint;
@@ -449,6 +465,8 @@ function swap(sql: SqlStorage, source: string, count: number, fingerprint: strin
   // Every challenge issued before is gone (ADR-0033: a holder asks for another); the used ones of the last records are refused as used until they expire.
   sql.exec("DELETE FROM challenges");
   sql.exec(`INSERT INTO challenges (challenge, issued_ms, submissions, accepted) SELECT challenge, ?, 1, 1 FROM ${STAGE}challenges`, time);
+  sql.exec("DELETE FROM redaction_lines");
+  sql.exec(`INSERT INTO redaction_lines SELECT * FROM ${STAGE}redactions`);
   if (source === "bucket") {
     sql.exec(`INSERT INTO records (seq, line, record_hash, fingerprint) SELECT seq, line, record_hash, fingerprint FROM ${STAGE}records`);
     sql.exec(`INSERT INTO full_files (records_before, fingerprint_after, file_sha256) SELECT records_before, fingerprint_after, file_sha256 FROM ${STAGE}full_files`);

@@ -147,8 +147,9 @@ type ScopeState struct {
 // State is the output of the rules (spec/record-rules.md, "Output"). Every
 // list is sorted by the byte values of its key; Records is in seq order.
 type State struct {
-	Records []RecordResult
-	Scopes  []ScopeState
+	RedactedDeclarations int
+	Records              []RecordResult
+	Scopes               []ScopeState
 }
 
 type cardKey struct{ scope, scopedID string }
@@ -436,7 +437,8 @@ func (x *Rules) Count() int { return len(x.results) }
 
 // State returns the output of the rules for the records applied so far.
 func (x *Rules) State() *State {
-	return &State{Records: append([]RecordResult(nil), x.results...), Scopes: x.output()}
+	scopes, redacted := x.output()
+	return &State{Records: append([]RecordResult(nil), x.results...), Scopes: scopes, RedactedDeclarations: redacted}
 }
 
 // Slot is the state of a card's slot on one platform (spec/record-rules.md,
@@ -565,7 +567,8 @@ func rootRecognized(crls CRLArchive, issuer, root string, d verifier.Date) (bool
 // platform, then username, each with its cards by scoped_id. Every sort is
 // by byte value. Cards with no valid record, accounts with no card and
 // scopes with no card are not listed.
-func (x *Rules) output() []ScopeState {
+func (x *Rules) output() ([]ScopeState, int) {
+	redacted := 0
 	byScope := map[string]*ScopeState{}
 	type acct struct{ platform, username string }
 	accounts := map[string]map[acct][]AccountCard{}
@@ -583,6 +586,7 @@ func (x *Rules) output() []ScopeState {
 		for _, p := range x.platforms {
 			if cur := cs.slots[p.ID].current; cur != nil {
 				if cs.slots[p.ID].hidden {
+					redacted++
 					card.Accounts = append(card.Accounts, verifier.Account{Platform: p.ID, HiddenCommitment: *cur})
 					continue
 				}
@@ -610,7 +614,7 @@ func (x *Rules) output() []ScopeState {
 		out = append(out, *s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ScopeString < out[j].ScopeString })
-	return out
+	return out, redacted
 }
 
 // Report is the result of re-verifying a log file.

@@ -446,7 +446,6 @@ func writeText(w io.Writer, rep *prooflog.Report) error {
 			p.f("  %d invalid %s\n", res.Seq, res.Reason)
 		}
 	}
-	redacted := 0
 	for _, s := range rep.State.Scopes {
 		p.f("\nscope %s\n  cards:\n", s.ScopeString)
 		for _, c := range s.Cards {
@@ -456,7 +455,6 @@ func writeText(w io.Writer, rep *prooflog.Report) error {
 			}
 			for _, a := range c.Accounts {
 				if a.HiddenCommitment != "" {
-					redacted++
 					p.f("      %s redacted\n", a.Platform)
 				} else {
 					p.f("      %s %s\n", a.Platform, a.Username)
@@ -471,7 +469,7 @@ func writeText(w io.Writer, rep *prooflog.Report) error {
 			}
 		}
 	}
-	p.f("redacted declarations: %d\npending redaction lines: %d\n", redacted, rep.PendingRedactions)
+	p.f("redacted declarations: %d\npending redaction lines: %d\n", rep.State.RedactedDeclarations, rep.PendingRedactions)
 	return p.err
 }
 
@@ -558,8 +556,7 @@ func writeJSON(w io.Writer, rep *prooflog.Report) error {
 		out.Line, out.Code = rep.Broken.Line, rep.Broken.Code
 	} else {
 		out.Valid, out.Fingerprint = true, rep.Fingerprint
-		redacted := 0
-		out.RedactedDeclarations = &redacted
+		out.RedactedDeclarations = &rep.State.RedactedDeclarations
 		out.PendingRedactions = &rep.PendingRedactions
 		out.Results = []jsonResult{}
 		for _, res := range rep.State.Records {
@@ -578,7 +575,6 @@ func writeJSON(w io.Writer, rep *prooflog.Report) error {
 				for _, a := range c.Accounts {
 					ja := jsonListAccount{Platform: a.Platform}
 					if a.HiddenCommitment != "" {
-						redacted++
 						ja.Redacted = true
 					} else {
 						ja.Username = &a.Username

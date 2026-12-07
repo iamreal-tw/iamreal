@@ -75,7 +75,7 @@ import {
   writeStreamAndReadBack,
 } from "./proof-log-files.ts";
 import { RedactionLog } from "iamreal-protocol/redactions.ts";
-import { PUBLISHED_REDACTIONS_TABLE, redactionFile, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
+import { REDACTION_LINES_TABLE, savedHistory, PUBLISHED_REDACTIONS_TABLE, redactionFile, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
 import type { FaceProof } from "./studio-listing.ts";
 import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
@@ -237,6 +237,7 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * after the others, with SCHEMA_VERSION unchanged.
  */
 const TABLES: readonly string[] = [
+  REDACTION_LINES_TABLE,
   PUBLISHED_REDACTIONS_TABLE,
   `CREATE TABLE IF NOT EXISTS challenges (
      challenge   TEXT    PRIMARY KEY,
@@ -740,10 +741,11 @@ export class ProofLog extends DurableObject<Env> {
     this.#filling = true;
     try {
       const files = sql.exec<{ records_before: number; file_sha256: string }>("SELECT records_before, file_sha256 FROM full_files ORDER BY records_before").toArray();
+      const history = savedHistory(sql);
       if (files.length === 0) {
         this.ctx.storage.transactionSync(() => {
           clearViews(sql);
-          writeViewsOf(sql, kind, platforms, cards, storedLines(sql));
+          writeViewsOf(sql, kind, platforms, cards, storedLines(sql), history);
         });
       } else {
         this.ctx.storage.transactionSync(() => clearViews(sql));
@@ -753,10 +755,10 @@ export class ProofLog extends DurableObject<Env> {
         for (const [i, file] of files.entries()) {
           if (file.records_before !== i * LINES_PER_FILE) throw new Error("the full files are not one after the other");
           const lines = await readFullFile(this.bucket(), file.records_before, file.file_sha256);
-          this.ctx.storage.transactionSync(() => writeViewsOf(sql, kind, platforms, cards, lines.map((line, n) => ({ seq: file.records_before + n + 1, line }))));
+          this.ctx.storage.transactionSync(() => writeViewsOf(sql, kind, platforms, cards, lines.map((line, n) => ({ seq: file.records_before + n + 1, line })), history));
         }
         // Nothing waits from here on: the records this object keeps are the ones after the last file read.
-        this.ctx.storage.transactionSync(() => writeViewsOf(sql, kind, platforms, cards, storedLines(sql)));
+        this.ctx.storage.transactionSync(() => writeViewsOf(sql, kind, platforms, cards, storedLines(sql), history));
       }
       if (viewSeq(sql) !== this.#proofLogRow().count) throw new Error("the views are not at the last record after they were filled");
       this.#viewsAtLastRecord = true;
@@ -1649,6 +1651,9 @@ export class ProofLog extends DurableObject<Env> {
         // A line is dated the day it is written: not this one, if the date changed while the bucket was written.
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the date changed while the proof log was being published");
         const history = new RedactionLog(await redactionFile(this.bucket()));
+        history.checkCount(moment.count);
+        const previous = sql.exec<{ redactions: number; redactions_hash: string }>("SELECT redactions, redactions_hash FROM published_redactions ORDER BY date DESC LIMIT 1").toArray()[0];
+        if (previous) await history.checkPublication(moment.count, previous.redactions, previous.redactions_hash);
         const digest = await history.prefixHash(history.count);
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the publication date changed");
         this.ctx.storage.transactionSync(() => {
