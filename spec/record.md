@@ -293,7 +293,10 @@ is missing, or has no log file is a problem it reports.
 
 **Redaction log.** `proof-log/redactions.jsonl` is append-only. Each line
 uses one of these templates followed by LF, with the same byte-for-byte
-check as a record. An empty log has zero bytes.
+check as a record. An empty log has zero bytes. The Go directory verifier reads up to 64 MiB
+of history to bound the memory used for a download. This budget holds over
+300,000 redact/restore pairs of the initial Threads templates at seq 1
+and can grow independently of the 1,000-record file size.
 
 ```
 {"date":"DATE","action":"redact","seq":SEQ,"platform":"PLATFORM","reason":"REASON","kind":"KIND"}

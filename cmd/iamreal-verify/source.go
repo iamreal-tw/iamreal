@@ -44,6 +44,8 @@ const (
 	maxLine = (verifier.ProofLength+2)/3*4 + 4<<10
 	// maxProofLogFile is a full log file of maxLine lines.
 	maxProofLogFile = prooflog.LinesPerFile * maxLine
+	// The append-only redaction history has its own read budget (spec/record.md).
+	maxRedactionHistory = 64 << 20
 	// maxHashList is a full record hash list: 1,001 lines of 64 hex
 	// digits and LF (spec/record.md, "Record hash lists").
 	maxHashList = (prooflog.LinesPerFile + 1) * 65
