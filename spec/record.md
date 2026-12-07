@@ -66,20 +66,21 @@ list without the account ([`record-rules.md`](record-rules.md)).
 ```
 ACCOUNTS = "[" "]"
          | "[" ACCOUNT { "," ACCOUNT } "]"
-ACCOUNT  = {"platform":"PLATFORM","username":"USERNAME"}
+ACCOUNT  = {"platform":"PLATFORM","username":"USERNAME","salt":"SALT"}
 ```
 
 | Part | Format |
 |---|---|
 | `platform` | One of the platform IDs of this proof log, exactly as in the platform table ([`scope.md`](scope.md)) |
 | `username` | The `username` format of that account's `platform` ([`scope.md`](scope.md)) |
+| `salt` | The one 26-character spelling specified in [Account commitment](declaration-code.md#account-commitment) |
 
 - **Order**: the accounts are in ascending order of `platform`, compared by
   byte values, and each `platform` is strictly greater than the one before
   it. So no platform appears twice, a set of accounts has one spelling, and
   the list has at most as many accounts as the proof log has platforms.
 - The empty list is `[]`. It is not left out and it is not `null`.
-- Inside an account the keys are `platform`, then `username`. No
+- Inside an account the keys are `platform`, then `username`, then `salt`. No
   whitespace, no escape sequence, no other key.
 - Checking a `username` needs its `platform` first, because the format
   depends on it; a `username` that fits another platform's format but not
@@ -106,7 +107,7 @@ the field values, `ACCOUNTS` by the list written from its own template
 there is no whitespace and no escape sequence. This is valid JSON, but
 parsing it as JSON is not enough to check it.
 
-For example, with one account: `…,"accounts":[{"platform":"threads","username":"alice"}],"challenge":…`;
+For example, with one account: `…,"accounts":[{"platform":"threads","username":"alice","salt":"000G40R40M30E209185GR38E1W"}],"challenge":…`;
 with none: `…,"accounts":[],"challenge":…`.
 
 **Check a line** by parsing it in any way, checking every value against the
@@ -137,10 +138,13 @@ preimage    = "iamreal-record-v1" LF
 record_hash = SHA-256(preimage), written as 64 lowercase hex digits
 ```
 
-- `LF` is the byte `0x0A`; there is no trailing `LF`. Every field is written
-  exactly as in the line.
+- `LF` is the byte `0x0A`; there is no trailing `LF`. The eight fields other than `accounts` are written exactly as in the line.
 - The fields are in the order of the line, all nine of them. `accounts` is
-  written as in the line: the list from `[` to `]`, on one line.
+  written in the same order and with the same punctuation, replacing every
+  account with `{"platform":"PLATFORM","commitment":"C"}`. Compute `C` from
+  its platform, username and salt as in [Account commitment](declaration-code.md#account-commitment).
+  The empty list is still `[]`. This representation gives the same hash when
+  only the platform and commitment are available.
 - No field contains `LF`, so the preimage splits back into the fields in only
   one way.
 
@@ -287,7 +291,7 @@ line per day on which the proof log was published, in the same one-spelling
 form as a proof log line: this template, followed by one `LF`.
 
 ```
-{"date":"DATE","count":COUNT,"fingerprint":"FINGERPRINT"}
+{"date":"DATE","count":COUNT,"fingerprint":"FINGERPRINT","redactions":N,"redactions_hash":"HASH"}
 ```
 
 | Field | Format |
@@ -295,6 +299,8 @@ form as a proof log line: this template, followed by one `LF`.
 | `date` | The date in Taiwan on which the line was written, `YYYY-MM-DD` |
 | `count` | The number of records at that moment: `0`, or a decimal integer without leading zeros |
 | `fingerprint` | `fingerprint(count)`, 64 lowercase hex digits; 64 zeros for `count` `0` |
+| `redactions` | Number of redaction lines at publication. Currently always `0` |
+| `redactions_hash` | SHA-256 of the first N lines including their LF bytes, in lowercase hex. At zero, the digest of empty input, `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 
 Lines are in order of `date`, each date at most once, and `count` never
 decreases. Anyone holding the proof log can check every line. The file is short
