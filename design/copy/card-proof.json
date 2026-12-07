@@ -165,6 +165,7 @@
   "confirm": {
     "intro": "按下後，會公開這張卡片的帳號清單：",
     "intro_withdraw_all": "按下後，這張島民證明不再寫著任何帳號：",
+    "linked_redacted": "遮蔽前下載過證明紀錄的人，看得出原本的帳號和 {account} 用的是同一張自然人憑證。",
     "linked": "改了之後，任何人都看得出 {previous} 和 {account} 用的是同一張自然人憑證。",
     "date": "日期",
     "short_id_label": "島民編號",

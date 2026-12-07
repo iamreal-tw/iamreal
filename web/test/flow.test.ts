@@ -648,6 +648,16 @@ describe("the flow, with a server that gives values the device must not accept",
 });
 
 describe("the card's list: what the device makes of the card's state", () => {
+  test("redeclaration after a redacted withdrawal signs and submits the new account", async () => {
+    const state = cardState({ last_card_proof: "2026-11-04", platforms: { threads: { current: null, last_declared: { commitment: "ab".repeat(32) }, switch_count: 0 } } });
+    const s = await setup({ echoPublicInputs: true, backend: { cardState: state } });
+    await toStatus(s);
+    const choice = pick(s, { threads: "alice" });
+    assert.deepEqual(rowsOf(choice), [["threads", "switch", "alice", null, null, 4]]);
+    await s.flow.proceed(choice.accounts);
+    assert.equal(s.backend.submissions.length, 1);
+  });
+
   test("never declared: one slot per platform of the table, nothing in the list", async () => {
     const s = await setup();
     const st = await toStatus(s);
@@ -1869,6 +1879,20 @@ describe("a card-state answer the device cannot read, or the record rules cannot
       assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), MALFORMED);
       assert.equal(s.flow.phase, "stopped");
       assertNothingHeld(s.flow, name);
+    });
+  }
+
+  for (const platform of ["threads", "x-new"]) {
+    test(`redacted current on ${platform} stops after the scope signature`, async () => {
+      const hidden = { commitment: "ab".repeat(32) };
+      const state = cardState({ last_card_proof: D, platforms: { [platform]: { current: hidden, last_declared: hidden, switch_count: 0 } } });
+      const s = await setup({ backend: { cardState: state } });
+      await s.flow.readCard();
+      assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), MALFORMED);
+      assert.deepEqual(s.card.signed.map(bytes => new TextDecoder().decode(bytes)), [SCOPE]);
+      assert.equal(s.proveCalls.length, 0);
+      assert.equal(s.backend.submissions.length, 0);
+      assertNothingHeld(s.flow, platform);
     });
   }
 

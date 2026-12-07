@@ -37,6 +37,7 @@ export const server = {
   minApp: undefined as { value: unknown } | "unanswered" | undefined,
   /** Whether the next card's state is answered with the first one ([firstCardState]). */
   cardStateFromBefore: false,
+  withdrawnRedacted: false,
   /** Whether the server takes as long as an ordinary network to answer ([ANSWERS_IN]). */
   slow: false,
   /** The face picker fixture for #1058, while that screen is under test. */
@@ -335,6 +336,12 @@ export const front = createServer(async (req, res) => {
       firstCardState ??= body;
       if (server.cardStateFromBefore) body = firstCardState;
       server.cardStateFromBefore = false;
+      if (server.withdrawnRedacted) {
+        const state = JSON.parse(body.toString("utf8"));
+        state.platforms.threads = { current: null, last_declared: { commitment: "ab".repeat(32) }, switch_count: 0 };
+        body = Buffer.from(JSON.stringify(state));
+        server.withdrawnRedacted = false;
+      }
     }
     answered.set(line, answer.status);
     tookMs.set(line, Date.now() - askedAt.get(line)!);

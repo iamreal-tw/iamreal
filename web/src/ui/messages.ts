@@ -87,13 +87,13 @@ function reportable(stop: Stop): boolean {
  * "submit_failed" (the submission did not get through and can be sent
  * again as it is).
  */
-export function stopMessage(stop: Stop, submitFailed = false): Message {
-  const m = messageOf(stop, submitFailed);
+export function stopMessage(stop: Stop, submitFailed = false, slot?: SlotStatus): Message {
+  const m = messageOf(stop, submitFailed, slot);
   return reportable(stop) ? { ...m, report: true } : m;
 }
 
 /** The message for a stop, before `reportable` adds stops.report. */
-function messageOf(stop: Stop, submitFailed: boolean): Message {
+function messageOf(stop: Stop, submitFailed: boolean, slot?: SlotStatus): Message {
   switch (stop.code) {
     case "card":
       switch (stop.card) {
@@ -192,6 +192,7 @@ function messageOf(stop: Stop, submitFailed: boolean): Message {
       // The screen offers no change on a day the card is at the server's limit; the engine refuses one too.
       if (stop.reason === "daily_limit") return dailyLimitMessage(stop.recordsPerDay);
       // Another account typed on a row whose 5 switches are used up (switch_limit).
+      if (slot && typeof slot.lastDeclared === "object" && slot.lastDeclared !== null) return say(COPY.accounts.row_used_up, { switches_used: slot.switchCount });
       return say(COPY.accounts.row_cannot_switch);
     // The wait for the second signature ran out: the screen is back at step 1.
     case "idle":
@@ -484,6 +485,7 @@ export function rowLines(slot: SlotStatus): Sentence[] {
         ? say(a.row_switches, { switches_used: used, switches_left: slot.switchesLeft })
         : say(a.row_used_up, { switches_used: used });
   const lines: Sentence[] = [];
+  if (typeof slot.lastDeclared !== "string") return [count];
   const last = handle(slot.platform, slot.lastDeclared);
   if (slot.current === null) lines.push(say(a.row_withdrawn, { last_declared: last }));
   lines.push(count);
@@ -623,7 +625,7 @@ export function kindSentence(r: { kind: ConsequenceRow["kind"]; username: string
       // The account it declares now: unchanged; declared again after a withdrawal: not a switch.
       return r.current === r.username ? say(k.unchanged) : say(k.again);
     case "switch":
-      return say(k.switch, { previous: handle(r.platform, r.previous ?? "") });
+      return r.previous === null && r.username !== null ? say(COPY.confirm.linked_redacted, { account: handle(r.platform, r.username) }) : say(k.switch, { previous: handle(r.platform, r.previous ?? "") });
     case "withdraw":
       return say(k.withdraw);
   }
@@ -706,7 +708,7 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
     const does = empty
       ? [say(a.withdraw_search, { account })]
       : sw !== null
-        ? [say(c.linked + sw.template, { previous: handle(only.platform, only.previous ?? ""), account, ...sw.values })]
+        ? [say((only.previous === null ? c.linked_redacted : c.linked) + sw.template, { previous: only.previous === null ? "" : handle(only.platform, only.previous), account, ...sw.values })]
         : [];
     return {
       title,

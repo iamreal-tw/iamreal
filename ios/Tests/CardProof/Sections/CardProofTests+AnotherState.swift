@@ -78,6 +78,32 @@ extension CardProofTests {
         XCTAssertEqual(keptStore.proof?.lastCardProof, "2026-11-06")
     }
 
+    func testRedeclarationAfterWithdrawingARedactedAccountUsesASwitch() async throws {
+        try await onTheLastDay()
+        let deps = flowDependencies()
+        let flow = try CardProofFlow(deps, config: try await asked.config(start: false))
+        let prior = cardHas(nil)
+        asked.cardStateAnswer = { answer in
+            var state = try XCTUnwrap(JSONSerialization.jsonObject(with: try prior(answer)) as? [String: Any])
+            var platforms = try XCTUnwrap(state["platforms"] as? [String: Any])
+            platforms["threads"] = ["current": NSNull(), "last_declared": ["commitment": String(repeating: "ab", count: 32)], "switch_count": 0] as [String: Any]
+            state["platforms"] = platforms
+            return try JSONSerialization.data(withJSONObject: state)
+        }
+        flow.connect()
+        let signed = try await flow.signBoth(pin: PIN(backend.pin), entries: ["threads": "alice"]) { _ in }
+        let row = try XCTUnwrap(signed.consequence?.rows.first)
+        XCTAssertEqual(row.kind, "switch")
+        XCTAssertNil(row.previous)
+        XCTAssertEqual(row.switchesLeft, 4)
+        XCTAssertTrue(signed.sameList)
+        asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kinds":[{"platform":"threads","kind":"switch","username":"alice","account_cards":1}]}"#.utf8)
+        try await flow.prove()
+        let done = try await flow.submit()
+        XCTAssertEqual(done.accounts.first?.username, "alice")
+        XCTAssertEqual(asked.submitted.count, 1)
+    }
+
     /// 取得 with the account the card has: the confirmation, which says it is an update; no other tap.
     func testGettingTheAccountTheCardHasGoesToTheConfirmation() async throws {
         try await onTheLastDay()

@@ -24,7 +24,7 @@
 import { type Account, type SaltedAccount, validCommitment } from "iamreal-protocol/declaration-code.ts";
 import { type Day, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
-import { type CardState, type Kind, MAX_SWITCHES, type SlotState, possibleLastCardProof, possibleSlot } from "iamreal-protocol/record-rules.ts";
+import { type CardState, type Kind, MAX_SWITCHES, type SlotState, isDeclaredValue, possibleLastCardProof, possibleSlot } from "iamreal-protocol/record-rules.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { isAnyUsername, isPlatformId, parseUsernameFormat } from "iamreal-protocol/username-format.ts";
 
@@ -261,8 +261,10 @@ export async function requestConfig(fetchFn: Fetch, o: { start?: boolean } = {})
   return { paused, pauseReason, crlMaxAgeDays: n, platforms: Object.freeze(rows) };
 }
 
+export type ReadSlot = SlotState & { current: string | null };
+
 export interface CardStateResponse extends CardState {
-  slots: ReadonlyMap<string, SlotState<string>>;
+  slots: ReadonlyMap<string, ReadSlot>;
   /**
    * The accounts of the card on platforms the device does not know (no row
    * of `config` it can read), as the server sent them, in ascending order of
@@ -331,7 +333,7 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
   // Both paths require an actual name for every current declaration. A
   // commitment cannot be carried forward in the signed list.
   const known = new Set(table.map((r) => r.platform));
-  const slots = new Map<string, SlotState<string>>();
+  const slots = new Map<string, ReadSlot>();
   for (const row of table) {
     if (!Object.prototype.hasOwnProperty.call(entries, row.platform)) continue;
     const e = entries[row.platform];
@@ -341,7 +343,9 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
     if (!("current" in entry) || !("last_declared" in entry)) bad();
     const switchCount = entry.switch_count;
     if (typeof switchCount !== "number" || !Number.isSafeInteger(switchCount) || switchCount < 0 || switchCount > MAX_SWITCHES) bad();
-    const slot: SlotState<string> = { current: user(entry.current), lastDeclared: user(entry.last_declared), switchCount: switchCount as number };
+    const last = entry.last_declared;
+    const lastDeclared = isObject(last) && isDeclaredValue(last) ? last : user(last);
+    const slot: ReadSlot = { current: user(entry.current), lastDeclared, switchCount: switchCount as number };
     if (!possibleSlot(slot, lastCardProof)) bad();
     slots.set(row.platform, slot);
   }

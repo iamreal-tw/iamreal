@@ -345,7 +345,13 @@ describe("an object that has nothing", () => {
     const withdrawn = await submit(worker, await sub(worker, card!, renewedRoot));
     assert.equal(withdrawn.status, 201, JSON.stringify(withdrawn.body));
     assert.deepEqual(withdrawn.body.kinds, [{ platform: "threads", kind: "withdraw", commitment, account_cards: null }]);
-    assert.equal((await cardState(worker, card!)).count, 2);
+    const afterWithdrawal = await cardState(worker, card!);
+    assert.equal(afterWithdrawal.count, 2);
+    assert.deepEqual((afterWithdrawal.platforms as Record<string, unknown>).threads, { current: null, last_declared: { commitment }, switch_count: 0 });
+    await mustSubmit(worker, await sub(worker, card!, renewedRoot, "threads:bob"), "threads switch");
+    const afterSwitch = await cardState(worker, card!);
+    assert.equal(afterSwitch.count, 3);
+    assert.deepEqual((afterSwitch.platforms as Record<string, unknown>).threads, { current: "bob", last_declared: "bob", switch_count: 1 });
 
   });
 

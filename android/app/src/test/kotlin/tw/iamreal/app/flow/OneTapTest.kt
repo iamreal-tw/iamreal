@@ -1,5 +1,6 @@
 package tw.iamreal.app.flow
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -68,9 +69,29 @@ class OneTapTest : VectorCardProofFixture() {
             assertTrue(f.over && !f.signed && !f.pinKept)
             val (scope, declaration) = requireNotNull(card.signedBytes)
             assertTrue(listOf(scope, declaration, pin.bytes).all { bytes -> bytes.all { it == 0.toByte() } })
+            assertEquals(0, proofRequests)
             assertFalse(recorded.events().contains("step:proved"))
             assertFalse(server.lines.contains(records))
         }
+    }
+
+    @Test
+    fun `a new declaration after withdrawing a redacted account uses a switch`() {
+        val server = server()
+        val slot = JSONObject().put("current", JSONObject.NULL)
+            .put("last_declared", JSONObject().put("commitment", "ab".repeat(32))).put("switch_count", 0)
+        val state = JSONObject(stateWith("alice")).apply { getJSONObject("platforms").put("threads", slot) }
+        server.answers = { request, _ -> if (request == states) Answer(200, state.toString()) else null }
+        val flow = flow(server, VectorCard())
+        flow.connected()
+        val signed = flow.signBoth(typed(), alice, events)
+        val row = requireNotNull(signed.consequence).rows.single()
+        assertEquals("switch", row.kind)
+        assertNull(row.previous)
+        assertEquals(4, row.switchesLeft)
+        flow.declare(events)
+        assertEquals(1, proofRequests)
+        assertEquals(1, server.lines.count { it == records })
     }
 
     @Test

@@ -1711,7 +1711,10 @@ internal class Model(
         } catch (e: Blocked) {
             when (e.reason) {
                 "username" -> rowMessages[e.platform!!] = messages.formatHint(e.platform)
-                "switch_limit" -> rowMessages[e.platform!!] = copy.say("accounts.row_cannot_switch")
+                "switch_limit" -> {
+                    val slot = status?.slots?.find { it.platform == e.platform }
+                    rowMessages[e.platform!!] = if (slot?.lastRedacted == true) copy.say("accounts.row_used_up", "switches_used" to slot.switchCount) else copy.say("accounts.row_cannot_switch")
+                }
                 "daily_limit" -> listMessage = status?.let(messages::dailyLimit)
                 else -> listMessage = copy.say("accounts.need_one")
             }

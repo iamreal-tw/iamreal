@@ -371,7 +371,7 @@ struct Screens {
     /// The lines under one row (step 4, the table of the line under each row).
     func rowLines(_ row: Flow.StatusRow) -> [String] {
         guard row.known else { return [copy("accounts.row_unknown_platform")] }
-        guard let lastDeclared = row.lastDeclared else { return [copy("accounts.row_unused")] }
+        guard row.lastRedacted || row.lastDeclared != nil else { return [copy("accounts.row_unused")] }
         let used = String(row.switchCount)
         let left = String(row.switchesLeft)
         let count = row.switchCount == 0
@@ -379,7 +379,8 @@ struct Screens {
             : row.switchesLeft > 0
                 ? copy("accounts.row_switches", ["switches_used": used, "switches_left": left])
                 : copy("accounts.row_used_up", ["switches_used": used])
-        let last = Platform.handle(row.platform, lastDeclared)
+        guard let name = row.lastDeclared else { return [count] }
+        let last = Platform.handle(row.platform, name)
         var lines: [String] = []
         if row.current == nil { lines.append(copy("accounts.row_withdrawn", ["last_declared": last])) }
         lines.append(count)
@@ -696,7 +697,7 @@ struct Screens {
         case "first": lines = [copy("kinds.first")]
         case "refresh": lines = [row.current == row.username ? copy("kinds.unchanged") : copy("kinds.again")]
         case "withdraw": lines = [copy("kinds.withdraw")]
-        default: lines = [copy("kinds.switch", ["previous": Platform.handle(row.platform, row.previous ?? "")])]
+        default: lines = [row.previous.map { copy("kinds.switch", ["previous": Platform.handle(row.platform, $0)]) } ?? copy("confirm.linked_redacted", ["account": Platform.handle(row.platform, row.username)])]
         }
         if row.kind == "switch" { lines.append(switchUse(row)) }
         return lines
@@ -744,7 +745,7 @@ struct Screens {
             var does: [String] = []
             if empty { does = [copy("app_sign.withdraw_search", ["account": account])] }
             if only.kind == "switch" {
-                let linked = copy("confirm.linked", ["previous": Platform.handle(only.platform, only.previous ?? ""), "account": account])
+                let linked = only.previous.map { copy("confirm.linked", ["previous": Platform.handle(only.platform, $0), "account": account]) } ?? copy("confirm.linked_redacted", ["account": account])
                 does = [linked + switchUse(only)]
             }
             blocks.append(.notes(does + points, bold: cannotDelete))

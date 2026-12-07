@@ -10,7 +10,7 @@ extension CardProofTests {
     /// it do when it is first drawn.
     /// `keeping`: the model keeps the island proof of a card proof done (KeptProofs, in `keptStore`); the others' home
     /// screen is the introduction whatever was done before.
-    func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false) -> CardProofModel {
+    func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false, expectNoProof: Bool = false) -> CardProofModel {
         let backend = self.backend!
         let asked = CountingBackend(HTTPBackend(site: backend.origin, publicFiles: backend.origin))
         // Until the app asked for the card, the server sends no other answer (Asking).
@@ -27,7 +27,13 @@ extension CardProofTests {
         notifier = FakeNotifier()
         reminderStore = MemoryReminderStore()
         reminders = Reminders(store: reminderStore, notifier: notifier, clock: { [unowned self] in self.now })
-        let flow = flowDependencies(card: card)
+        var flow = flowDependencies(card: card)
+        if expectNoProof {
+            flow.recordsRequest = { _, _, _, _, _, _ in
+                XCTFail("proof generation was called for a redacted current declaration")
+                throw CardProofFlow.Stop.state
+            }
+        }
         let kept = keeping ? KeptProofs(store: keptStore, backend: RecordingPages(
                 backend: HTTPBackend(site: backend.origin, publicFiles: backend.origin),
                 recorder: Recorder(asked: { [unowned self] in

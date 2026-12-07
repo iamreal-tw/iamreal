@@ -1739,6 +1739,8 @@ final class CardProofModel: ObservableObject {
     private func show(_ stop: CardProofFlow.Stop, in status: CardProofFlow.CardStatus) {
         let why = screens.message(stop, tap: 1, recordsPerDay: status.recordsPerDay).first ?? ""
         switch stop {
+        case .blocked("switch_limit", let platform?) where status.rows.contains(where: { $0.platform == platform && $0.lastRedacted }):
+            screen = accounts(status, errors: [platform: screens.copy("accounts.row_used_up", ["switches_used": "5"])])
         case .username(let platform), .blocked(_, let platform?):
             screen = accounts(status, errors: [platform: why])
         default:

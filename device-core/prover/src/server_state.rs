@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use iamreal_device_checks::date::Date;
 use iamreal_device_checks::list_consequence::ReadState;
 use iamreal_device_checks::record_rules::{
-    Account, Card, MAX_SWITCHES, Platform, Slot, possible_last_card_proof, possible_slot,
+    Account, Card, MAX_SWITCHES, Platform, PublishedValue, Slot, possible_last_card_proof,
+    possible_slot,
 };
 use iamreal_device_checks::username_format::{UsernameFormat, is_any_username, is_platform_id};
 
@@ -92,10 +93,17 @@ pub fn read_card_state(
             continue;
         };
         let entry = entry.as_object()?;
-        let user = |key: &str| -> Option<Option<String>> {
+        let user = |key: &str| -> Option<Option<PublishedValue>> {
             match entry.get(key)? {
                 Json::Null => Some(None),
-                Json::String(u) if row.accepts(u) => Some(Some(u.clone())),
+                Json::String(u) if row.accepts(u) => {
+                    Some(Some(PublishedValue::Username(u.clone())))
+                }
+                Json::Object(fields) if key == "last_declared" && fields.len() == 1 => {
+                    let c = fields.get("commitment")?.as_str()?;
+                    iamreal_device_checks::declaration_code::valid_commitment(c)
+                        .then(|| Some(PublishedValue::Commitment(c.to_owned())))
+                }
                 _ => None,
             }
         };

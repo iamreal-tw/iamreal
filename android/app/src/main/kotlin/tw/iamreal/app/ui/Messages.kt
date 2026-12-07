@@ -349,16 +349,16 @@ internal class Messages(private val c: Copy) {
     /** The lines under one row of step 4 (card-proof.md, "每一列下面的那一行"). None for a platform the app does not know: that sentence is not written yet. */
     fun rowLines(slot: CardProof.Slot): List<String> {
         if (!slot.known) return emptyList()
-        val lastDeclared = slot.lastDeclared ?: return listOf(c.say("accounts.row_unused"))
-        val last = Platforms.handle(slot.platform, lastDeclared)
+        if (slot.lastDeclared == null && !slot.lastRedacted) return listOf(c.say("accounts.row_unused"))
+        val last = slot.lastDeclared?.let { Platforms.handle(slot.platform, it) }
         val lines = mutableListOf<String>()
-        if (slot.current == null) lines += c.say("accounts.row_withdrawn", "last_declared" to last)
+        if (slot.current == null && last != null) lines += c.say("accounts.row_withdrawn", "last_declared" to last)
         lines += when {
             slot.switchCount == 0 -> c.say("accounts.row_no_switches_yet", "switches_left" to slot.switchesLeft)
             slot.switchesLeft > 0 -> c.say("accounts.row_switches", "switches_used" to slot.switchCount, "switches_left" to slot.switchesLeft)
             else -> c.say("accounts.row_used_up", "switches_used" to slot.switchCount)
         }
-        if (slot.switchesLeft == 0) {
+        if (slot.switchesLeft == 0 && last != null) {
             lines += if (slot.current != null) c.say("accounts.row_can_clear") else c.say("accounts.row_only_back", "last_declared" to last)
         }
         return lines
@@ -369,7 +369,7 @@ internal class Messages(private val c: Copy) {
         "first" -> c.say("kinds.first")
         "refresh" -> if (current == username) c.say("kinds.unchanged") else c.say("kinds.again")
         "withdraw" -> c.say("kinds.withdraw")
-        else -> c.say("kinds.switch", "previous" to Platforms.handle(platform, previous ?: ""))
+        else -> previous?.let { c.say("kinds.switch", "previous" to Platforms.handle(platform, it)) } ?: c.say("confirm.linked_redacted", "account" to Platforms.handle(platform, requireNotNull(username)))
     }
 
     /** What step 5 writes under a row: what it does, and for a switch what it uses up. */
@@ -462,6 +462,7 @@ internal class Messages(private val c: Copy) {
             // A switch: what anyone can tell afterwards, and what it uses up. A withdrawal: the account's search finds the card no more.
             val does = when {
                 empty -> listOf(Note(c.say("app_sign.withdraw_search", "account" to account)))
+                only.kind == "switch" && only.previous == null -> listOf(Note(c.say("confirm.linked_redacted", "account" to account) + switchSentence(only)))
                 only.kind == "switch" -> listOf(Note(c.say("confirm.linked", "previous" to Platforms.handle(only.platform, only.previous ?: ""), "account" to account) + switchSentence(only)))
                 else -> emptyList()
             }

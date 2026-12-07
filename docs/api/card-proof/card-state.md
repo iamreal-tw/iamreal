@@ -30,8 +30,10 @@ for all of them (ADR-0017).
     whether or not the card declares an account there. The order of the
     entries means nothing.
   - Each entry is the state of the card's slot on that platform:
-    - `current` and `last_declared`: the account, or `null` when the rules
-      have none.
+    - `current` and `last_declared`: the username, `{"commitment":"C"}` for a redacted
+      account (C is 64 lowercase hexadecimal digits), or `null` when the
+      rules have none. After withdrawal, `current` is null and
+      `last_declared` retains the previous declaration in either form.
     - `switch_count`: the number of switches the slot has used, 0 to 5.
 
     A slot the card never used has `null`, `null` and 0.
@@ -75,7 +77,9 @@ not know" is one that has no row it can read in the platform table of
 (`config`, below).
 
 If any platform has a redacted current declaration, the device stops before
-signing or submitting and reports the usual unreadable card state. This
+generating a proof or submitting and reports the usual unreadable card state.
+The web client reads the state before signing the declaration code. The apps
+immediately discard both signatures already made during the tap. This
 applies even when the platform is unknown. Dropping that platform would
 withdraw the account. A new submission needs its full name and a fresh salt;
 the device never substitutes a locally remembered name.
