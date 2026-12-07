@@ -118,6 +118,8 @@ func (noArchive) CRLDates(string, string) ([]verifier.Date, error) { return nil,
 func run(args []string, stdout, stderr io.Writer, d deps) int {
 	if len(args) > 0 {
 		switch args[0] {
+		case "rebuild-hash-lists":
+			return runRebuildHashLists(args[1:], stdout, stderr)
 		case "verify-part":
 			return runVerifyPart(args[1:], stdout, stderr)
 		case "offsite-copy":
@@ -139,6 +141,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: iamreal-verify -bb <bb> -crs <dir> [flags] [log file | log directory | -]")
 		fmt.Fprintln(stderr, "       iamreal-verify verify-part -directory <URL or directory> [-proof-log test] <record file>")
+		fmt.Fprintln(stderr, "      ", rebuildHashListsUsage)
 		fs.PrintDefaults()
 	}
 	var applyTestOptions func(*deps) error

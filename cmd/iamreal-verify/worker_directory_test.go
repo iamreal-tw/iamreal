@@ -50,11 +50,11 @@ func TestWorkerDirectory(t *testing.T) {
 
 // TestWorkerData runs the command as it runs by default, on everything the
 // back end published (worker/test/publication-verify.test.ts): the directory
-// named by IAMREAL_WORKER_DATA holds data/, a copy of the data bucket with
-// the log directory under proof-log/ (log files, record hash lists,
-// fingerprint file, card state files) and the CRL archive under crl/ (with
-// the mirror's CRL patches in crl/patches/), and
-// issuers/, the two issuer keys the archive's CRLs are signed by
+// named by IAMREAL_WORKER_DATA holds data/ with the record and CRL files
+// and a saved fingerprint file. The command rebuilds the hash lists, then
+// the test adds the other derived files from derived/ (including the
+// rebuilt card states, the CRL index and patches) for full re-verification.
+// The directory also holds issuers/ with the two issuer keys the archive's CRLs are signed by
 // (issuer-G2.der, issuer-G3.der, SubjectPublicKeyInfo). The command is given
 // `-proof-log test -data <the URL of data/>` and nothing else: it reads the fingerprint
 // file, the log files up to the last line's count, their lists, the card
@@ -77,6 +77,14 @@ func TestWorkerData(t *testing.T) {
 	dir := os.Getenv("IAMREAL_WORKER_DATA")
 	if dir == "" {
 		t.Skip("IAMREAL_WORKER_DATA is not set: worker/test/publication-verify.test.ts sets it")
+	}
+	data := filepath.Join(dir, "data")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"rebuild-hash-lists", "-proof-log", "test", filepath.Join(data, "proof-log")}, &out, &errOut, deps{}); code != exitAllValid {
+		t.Fatalf("rebuilding hash lists: exit %d: %s", code, errOut.String())
+	}
+	if err := os.CopyFS(data, os.DirFS(filepath.Join(dir, "derived"))); err != nil {
+		t.Fatal(err)
 	}
 	runOnWorkerData(t, dir, func(url string) []string { return []string{"-data", url} })
 }
