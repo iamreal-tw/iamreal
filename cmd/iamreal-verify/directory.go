@@ -84,7 +84,7 @@ func readPublished(src source, without withoutCount) (*publishedProofLog, error)
 		p.fingerprints = &fingerprintFile{fp}
 		p.published = publishedCount(fp)
 	}
-	rawHistory, err := src.get("redactions.jsonl", maxProofLogFile)
+	rawHistory, err := src.get(redactionsFile, maxProofLogFile)
 	if err != nil && !errors.Is(err, errNotFound) {
 		return nil, err
 	}
@@ -320,6 +320,8 @@ type fingerprintLine struct {
 }
 
 const emptyRedactionsHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+const redactionsFile = "redactions.jsonl"
+
 const emptyRedactionsFields = `,"redactions":0,"redactions_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"`
 
 func (fl fingerprintLine) line() []byte {

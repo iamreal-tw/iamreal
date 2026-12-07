@@ -154,8 +154,6 @@ func publishedPartLines(data []byte, count uint64) ([][]byte, error) {
 	return lines[:count], nil
 }
 
-const redactionsFile = "redactions.jsonl"
-
 func readPartRedactions(src source, entries []fingerprintLine) ([]byte, *prooflog.Redactions, error) {
 	raw, err := src.get(redactionsFile, maxProofLogFile)
 	if err != nil && !errors.Is(err, errNotFound) {
