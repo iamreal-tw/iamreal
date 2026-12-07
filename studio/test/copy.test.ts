@@ -351,11 +351,11 @@ const reviewBar = (): string => {
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
-const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4" };
+const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4", collaborationConsent: false };
 
 test("the review page of the designers is the copy file's, with one and with none", () => {
   assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)));
-  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
+  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^合作邀請|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
   assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
@@ -366,7 +366,7 @@ test("the registration review list uses the copy file, with a request or empty",
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
-const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null };
+const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null, collaborationConsent: false };
 
 test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", () => {
   assert.equal(textOf(reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 3)));

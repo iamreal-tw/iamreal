@@ -55,6 +55,9 @@ ${body}
 </div>`);
 }
 
+export const collaborationStatus = (consented: boolean): string =>
+  consented ? "合作邀請：已同意" : "合作邀請：未同意";
+
 const account = (a: Listed): Html => html`<h2>${a.email}</h2>
 <p>Threads 帳號：${a.threads === null ? "尚未確認" : `@${a.threads}`}</p>`;
 
@@ -64,6 +67,7 @@ export function designersPage(site: ReviewSite, accounts: Listing): string {
     (a) => html`<li>
 ${account(a)}
 <p>設計師編號：${a.designer}</p>
+<p>${collaborationStatus(a.collaborationConsent)}</p>
 <form method="post" action="/admin/designers/disable">
 <input type="hidden" name="email" value="${a.email}">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定停用這個帳號</label>

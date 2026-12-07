@@ -263,6 +263,14 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return answer(200, { ...(registration.status === "waiting" ? COPY_HEADERS : STUDIO_HEADERS), "Content-Type": "text/html; charset=utf-8" }, registrationPage(setting, threads, registration));
   },
   "GET /account": forDesigner(async ({ setting }, { account }) => page(200, accountSettingsPage(setting, account))),
+  "POST /account/collaboration": forDesigner(async ({ request, env }, { token }) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    const choice = form.getAll("collaboration");
+    if (choice.length > 1 || (choice.length === 1 && choice[0] !== "yes")) return text(400, "bad request\n");
+    const saved = await accountsOf(env).setCollaborationConsent(token, choice.length === 1, now().getTime());
+    return seeOther(saved ? "/account" : "/");
+  }),
   "GET /account/email": forDesigner(async ({ setting }) => page(200, emailChangePage(setting))),
   "POST /account/email": forDesigner(async ({ request, env, setting, limits, ctx }, { token }) => {
     const form = await formOf(request);
