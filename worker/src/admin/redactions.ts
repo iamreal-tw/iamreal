@@ -47,7 +47,7 @@ export async function changeRedaction(change: Change, kind: LogKind, frame: Fram
   if (step !== "preview") {
     const done = step === "restore" ? "已恢復帳號名稱。" : "已遮蔽帳號名稱。";
     const counts = result.published === undefined ? "" : `已寫入公開的遮蔽紀錄：${result.published} 筆。下一次公布時寫入：${result.deferred} 筆。`;
-    return answer(200, done + counts + (result.skipped ? `已略過首次公布日期之前的檔案：${result.skipped} 份。` : ""));
+    return answer(200, done + counts + (result.skipped ? `已略過上一代證明紀錄留下的日期檔：${result.skipped} 份。` : ""));
   }
   if (result.withheld) return { status: 200, body: layout(title, frame, html`<h1>${title}</h1>
 <p>匿名編號：${scopedId}</p><ul>${result.withheld.map(row => html`<li>第 ${row.seq} 筆的遮蔽與恢復紀錄共 ${row.history} 行（含待公布的行）。</li>`)}</ul>`) };

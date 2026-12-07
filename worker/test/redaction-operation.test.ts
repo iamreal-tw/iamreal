@@ -298,8 +298,11 @@ for (const scenario of ["restore", "mixed", "loss"] as const) test("unpublished 
   let root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
   const card = newCard();
   let first = 0;
+  let firstSalt = "";
   if (scenario !== "restore") {
-    first = (await mustSubmit(worker, await sub(worker, scenario === "mixed" ? card : newCard(), root, "threads:alice"), "threads first")).seq;
+    const firstSubmission = await sub(worker, scenario === "mixed" ? card : newCard(), root, "threads:alice");
+    firstSalt = firstSubmission.accounts[0]!.salt;
+    first = (await mustSubmit(worker, firstSubmission, "threads first")).seq;
     await worker.setClock(tw("2027-01-01", "00:00:10"));
     await worker.proofLog.runAlarm();
     root = await publishCrl(worker, { issuer: "G3", number: 2, thisUpdate: tw("2027-01-01", "00:00:00") });
@@ -325,8 +328,16 @@ for (const scenario of ["restore", "mixed", "loss"] as const) test("unpublished 
     assert.equal(new TextDecoder().decode((await worker.files(shard))[0]!.bytes).trimEnd().split("\n").length, 1);
     await worker.proofLog.setBucketFault(null);
   }
+  const oldKeys = ["summary/2026-11-15.jsonl", "proof-log/card-state/2026-11-15.jsonl"];
+  if (scenario === "restore") for (const key of oldKeys) await worker.putFile(key, "previous generation\n");
   const confirmed = await post("confirm", { confirmation });
-  assert.equal(confirmed.status, 200, await confirmed.text());
+  const resultPage = await confirmed.text();
+  assert.equal(confirmed.status, 200, resultPage);
+  if (scenario === "restore") {
+    const template = readFileSync(join(WORKER_DIR, "../design/copy/admin.md"), "utf8").split("\n").find(line => line.includes("{skipped}"))!;
+    assert.ok(resultPage.includes(template.replace("{skipped}", String(oldKeys.length))));
+    for (const key of oldKeys) assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "previous generation\n");
+  }
   const auditRows = async () => new TextDecoder().decode((await worker.files("proof-log/redactions.jsonl"))[0]?.bytes).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
   assert.deepEqual((await auditRows()).map(r => r.seq), scenario === "mixed" ? [first] : []);
   const page = await (await worker.fetch("/p/" + card.slice(0, 10))).text();
@@ -362,6 +373,25 @@ for (const scenario of ["restore", "mixed", "loss"] as const) test("unpublished 
     if (scenario === "mixed") assert.ok(line.accounts[0].commitment);
     else assert.equal(line.accounts[0].username, "bob");
     await verifyDirectory(worker);
+    if (scenario === "mixed") {
+      // A dated PUT succeeds while the replacement of latest fails.
+      const earlier = new TextDecoder().decode((await worker.files("summary/2027-01-01.jsonl"))[0]!.bytes);
+      assert.equal(JSON.parse(earlier).last_card_proof, "2026-11-16");
+      await worker.proofLog.setBucketFault({ key: "summary/latest.jsonl", how: "put fails" });
+      await worker.setClock(tw("2027-01-04", "00:01:00"));
+      await worker.proofLog.runAlarm();
+      const dated = (await worker.files("summary/2027-01-04.jsonl"))[0];
+      assert.ok(dated, worker.logLines().filter(l => l.includes("event")).slice(-10).join("\n"));
+      assert.equal(JSON.parse(new TextDecoder().decode(dated.bytes)).last_card_proof, "2027-01-01");
+      assert.equal(new TextDecoder().decode((await worker.files("summary/latest.jsonl"))[0]!.bytes), earlier);
+      await worker.proofLog.setBucketFault(null);
+      const openings = [{ seq: first, salt: firstSalt, history: 1 }, { seq, salt: submission.accounts[0]!.salt, history: 1 }];
+      const restored = await post("restore", { reason: "error", openings: JSON.stringify(openings) });
+      assert.equal(restored.status, 200, await restored.text());
+      const latest = new TextDecoder().decode((await worker.files("summary/latest.jsonl"))[0]!.bytes);
+      assert.equal(latest, earlier.replace('"username":null', '"username":"alice"'));
+      await verifyDirectory(worker);
+    }
     return;
   }
   const [audit] = await worker.files("proof-log/redactions.jsonl");

@@ -1768,9 +1768,26 @@ export class ProofLog extends DurableObject<Env> {
       const ordinal = ordinalOf(sql, scopeString, scopedId);
       const batch = summaryRecords(sql, scopeString, ordinal - 1, 1, count);
       if (!batch || batch.last !== ordinal) throw new Error("missing summary records for redaction target");
-      const card = summaryCards(batch.records)[0]!;
-      const line = declarationSummaryWriter(this.settings.kind)(card).trimEnd();
-      await rewriteIfChanged(key, () => this.#rewriteSnapshotRows(key, job, () => line));
+      const { platform, username } = job.target;
+      const spans = summaryCards(batch.records)[0]!.accounts.get(platform) ?? [];
+      const fromName = job.action === "redact" ? username : null;
+      const toName = job.action === "redact" ? null : username;
+      await rewriteIfChanged(key, () => this.#rewriteSnapshotRows(key, job, line => {
+        // A failed daily PUT can leave latest at an older prefix. Each stored
+        // span has the same position and start, but may still be open there.
+        const row = JSON.parse(line);
+        const stored: { from: string; username: string | null }[] = row.accounts[platform] ?? [];
+        let changed = false;
+        for (const [i, span] of stored.entries()) {
+          const expected = spans[i];
+          if (!expected || formatDay(expected.from) !== span.from) throw new Error("summary span differs from the record history");
+          if (span.username === fromName && expected.username === toName) {
+            span.username = toName;
+            changed = true;
+          }
+        }
+        return changed ? JSON.stringify(row) : line;
+      }));
     };
     // Retention is by file: a failed daily job can leave gaps, or an older latest summary.
     let cursor: string | undefined;
