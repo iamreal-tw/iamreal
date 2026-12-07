@@ -89,7 +89,7 @@ try {
   const PHONE = 375;
   const TWO_COLUMNS = 960;
   const DESKTOP = 1280;
-  const width = (w: number): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 600 });
+  const width = (w: number, height = 900): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height, deviceScaleFactor: 1, mobile: w < 600 });
   const shot = async (file: string): Promise<void> => {
     const m = await page.send("Page.getLayoutMetrics");
     const w = Math.ceil(m.cssLayoutViewport?.clientWidth ?? m.layoutViewport.clientWidth);
@@ -316,7 +316,8 @@ try {
   check((await page.text("#work-contrast .problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "expanding the contrast shows which words cannot be read", await page.text("main"));
   await previewLoaded("short");
   check((await visible(".preview-short")) && !(await visible(".preview-long")), "the short account is shown first");
-  const measured = await page.eval<string>('document.querySelector("#work-appearance").textContent');
+  const comparisonMeasurements = () => page.eval<string>('Array.from(document.querySelectorAll(".appearance-result"), (item) => item.textContent).join("\\n")');
+  const measured = await comparisonMeasurements();
   await page.click('input[name="preview"][value="long"]');
   await previewLoaded("long");
   check(!(await visible(".preview-short")) && (await visible(".preview-long")), "the long account replaces the short preview");
@@ -324,7 +325,45 @@ try {
     const visibleCards = [...document.querySelectorAll(".appearance-option .live-card")].filter((card) => card.getClientRects().length);
     return visibleCards.length === 5 && visibleCards.every((card) =>
       card.querySelector(".card-account").textContent === "@the.longest_threads.username30");
-  })()`) && measured === await page.eval<string>('document.querySelector("#work-appearance").textContent'), "all comparison cards use the long preview account without changing their measurements");
+  })()`) && measured === await comparisonMeasurements(), "all comparison cards use the long preview account without changing their measurements");
+  const customChoice = 'input[name="preview"][value="custom"]';
+  const customInput = "#preview-account";
+  const account = "m".repeat(26) + "_a.1";
+  const showsAccount = (username: string) => page.eval<boolean>(`(() => {
+    const visible = [...document.querySelectorAll(".work-preview .card-account")].filter((node) => node.getClientRects().length);
+    return visible.length === 6 && visible.every((node) => node.textContent === ${JSON.stringify("@" + username)});
+  })()`);
+  const previewRequests = browser.requests.length;
+  must(await visible(customChoice), "the editable work offers a custom preview account");
+  await page.click(customChoice);
+  check(await showsAccount("the.longest_threads.username30"), "an empty custom field keeps the last displayed account");
+  await page.type(customInput, account);
+  check(await showsAccount(account) && (await page.text("#preview-account-count")) === "30 / 30"
+    && await page.eval<boolean>('document.querySelector(".preview-short .card-account").classList.contains("size-6")'), "typing a wide 30-character account updates all six cards at the fitted size");
+  await previewLoaded("short");
+  await page.waitFor<boolean>('document.querySelector(".appearance-short img").naturalWidth > 0', "the comparison images load");
+  await width(DESKTOP, 1050);
+  await shot("studio-custom-account.png");
+  await width(DESKTOP);
+  await page.type(customInput, "a");
+  check(await showsAccount(account) && (await page.text("#preview-account-count")) === "31 / 30"
+    && await visible("#preview-account-error"), "an overlong account gives a reason and keeps the last valid preview");
+  await page.eval(`(() => {
+    const input = document.querySelector(${JSON.stringify(customInput)});
+    input.value = "alice!";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  check(await showsAccount(account) && await visible("#preview-account-error")
+    && (await page.text("#preview-account-count")) === "6 / 30", "an invalid character gives a reason and keeps the last valid preview");
+  check(measured === await comparisonMeasurements()
+    && (await page.text("#work-save-status")) === "已儲存"
+    && await page.eval<boolean>('!new FormData(document.querySelector("#work-editor")).has("preview")'), "changing the preview leaves measurements and work settings alone");
+  const workPath = await here();
+  check(!browser.requests.slice(previewRequests).some((request) => request.method === "POST" || request.url.includes(account)),
+    "the browser sends no save or custom account request");
+  await page.goto(workPath);
+  check(await showsAccount("alice") && !(await visible(customInput)), "reloading restores the short account and hides the custom field");
+  await page.click('input[name="preview"][value="long"]');
   await page.click(".work-upload summary");
   check(await visible(".work-list form[action='/works']"), "the editor can upload another work");
   await page.click(".work-upload summary");
@@ -499,6 +538,10 @@ try {
     && document.querySelector('input[name=subject][value=plants]').checked
     && document.querySelector("#name").value === "百合"`), "the saved appearance, subject and name survive a reload");
   await previewLoaded("short");
+  check(!(await visible(customChoice)) && !(await visible(customInput)) && await showsAccount("alice"),
+    "without JavaScript the custom controls stay hidden and the short account is shown");
+  await page.click('input[name="preview"][value="long"]');
+  check(await showsAccount("the.longest_threads.username30"), "both fixed account previews switch without JavaScript");
   const saveWithoutScript = block("studio.md", "一件作品").find((line) => line === "[ 儲存作品 ]")!.slice(2, -2);
   await page.click('.appearance-option:has(input[value="standard"]) label');
   await loads(page, () => page.clickButton(saveWithoutScript));

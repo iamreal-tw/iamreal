@@ -266,9 +266,16 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .works [aria-current="page"] { color: var(--ink); }
 .works form { margin: 8px 0 0; }
 .works form button { width: auto; margin: 0; }
-.preview-switch:has(input[value="short"]:checked) .preview-long,
+.preview-switch:not(:has(input[value="long"]:checked)) .preview-long,
 .preview-switch:has(input[value="long"]:checked) .preview-short { display: none; }
 .preview-switch fieldset { margin: 0 0 12px; }
+#preview-custom-choice[hidden], #preview-custom-field[hidden], #preview-account-error:empty,
+.preview-switch:has(input[value="custom"]:checked) .contrast-frames { display: none; }
+#preview-custom-field label { margin: 0 0 4px; }
+.preview-account-row { display: flex; align-items: center; gap: 8px; }
+.preview-account-row #preview-account { width: auto; flex: 1; min-width: 0; }
+#preview-account-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#preview-account-error { margin: 4px 0 0; }
 #work-appearance { max-width: 760px; margin: 16px auto 0; scroll-margin: 12px; }
 .appearance-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
 .studio-workspace .appearance-option {

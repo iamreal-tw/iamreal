@@ -161,10 +161,24 @@ export const ACCOUNT_TRACKING = 0.005;
  * whole em).
  */
 export function accountWidth(account: string): number {
-  const { glyphs, unitsPerEm } = GLYPHS.display;
   let width = 0;
-  for (const ch of `@${account}`) width += (glyphs[ch]?.advance ?? unitsPerEm) / unitsPerEm + ACCOUNT_TRACKING;
+  for (const ch of `@${account}`) width += accountCharacterWidth(ch);
   return width;
+}
+
+/** One character's contribution to the account's width, including tracking. */
+export function accountCharacterWidth(ch: string): number {
+  const { glyphs, unitsPerEm } = GLYPHS.display;
+  return (glyphs[ch]?.advance ?? unitsPerEm) / unitsPerEm + ACCOUNT_TRACKING;
+}
+
+const ACCOUNT_SIZE_NAMES = Object.keys(ACCOUNT_SIZES) as AccountSize[];
+
+/** The sizes to try, largest first, for a given length without the @. */
+export function accountSizesForLength(length: number): readonly AccountSize[] {
+  const n = length + 1;
+  const first = n <= 10 ? 0 : n <= 16 ? 1 : n <= 24 ? 2 : 3;
+  return ACCOUNT_SIZE_NAMES.slice(first);
 }
 
 /**
@@ -175,12 +189,9 @@ export function accountWidth(account: string): number {
  * size that it fits in: thirty of the widest letter fit in the smallest.
  */
 export function accountSize(account: string): AccountSize {
-  const n = [...account].length + 1;
-  const sizes = Object.keys(ACCOUNT_SIZES) as AccountSize[];
-  let at = n <= 10 ? 0 : n <= 16 ? 1 : n <= 24 ? 2 : 3;
+  const sizes = accountSizesForLength([...account].length);
   const width = accountWidth(account);
-  while (at < sizes.length - 1 && width * ACCOUNT_SIZES[sizes[at]!] > ACCOUNT_LINE) at++;
-  return sizes[at]!;
+  return sizes.find((size) => width * ACCOUNT_SIZES[size] <= ACCOUNT_LINE) ?? sizes.at(-1)!;
 }
 
 /** The whole sentence of a card with its account (GLOSSARY.md, 有自然人憑證持卡人宣告): the tab's title, the link preview's title, the heading a screen reader reads. */
