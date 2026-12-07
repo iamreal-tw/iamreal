@@ -82,7 +82,7 @@ p { margin: 0 0 16px; }
 .guideline-rules { padding-inline-start: 1.5em; }
 .guideline-rules li { margin-bottom: 16px; padding-inline-start: 4px; scroll-margin-top: 24px; }
 .guideline-rules li:target { background: var(--soft); }
-a[href="/guidelines"], .rule-link, .guideline-download {
+a[href="/guidelines"], .rule-link, .guideline-link {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--min-target);

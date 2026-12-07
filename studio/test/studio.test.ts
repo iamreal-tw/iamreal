@@ -239,7 +239,7 @@ test("the guidelines are public, with stable rule links and the source text", as
     ["創作建議", 16],
   ]);
   assert.match(html, /<strong>帳號中立<\/strong>是卡面審查的最高原則/);
-  assert.match(html, /<a href="https:\/\/github\.com\/iamreal-tw\/iamreal\/blob\/main\/design\/face-terms\.md">卡面投稿及授權條款<\/a>/);
+  assert.match(html, /<a href="https:\/\/github\.com\/iamreal-tw\/iamreal\/blob\/main\/design\/face-terms\.md"[^>]*>卡面投稿及授權條款<\/a>/);
   for (const id of ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"]) {
     assert.ok(html.includes(`id="${id}"`) && html.includes(`href="#${id}"`), id);
   }

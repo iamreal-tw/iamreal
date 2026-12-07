@@ -38,8 +38,7 @@ function inlineCopy(line: string): Html {
     if (emphasis !== undefined) {
       pieces.push(html`<strong>${emphasis}</strong>`);
     } else {
-      const style = markup === line ? html` class="guideline-download"` : "";
-      pieces.push(html`<a href="${url!}"${style}>${label!}</a>`);
+      pieces.push(html`<a href="${url!}" class="guideline-link">${label!}</a>`);
     }
     start = match.index + markup.length;
   }
