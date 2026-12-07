@@ -333,6 +333,8 @@ try {
     const visible = [...document.querySelectorAll(".work-preview .card-account")].filter((node) => node.getClientRects().length);
     return visible.length === 6 && visible.every((node) => node.textContent === ${JSON.stringify("@" + username)});
   })()`);
+  const workFields = () => page.eval<string>('new URLSearchParams(new FormData(document.querySelector("#work-editor"))).toString()');
+  const originalFields = await workFields();
   const previewRequests = browser.requests.length;
   must(await visible(customChoice), "the editable work offers a custom preview account");
   await page.click(customChoice);
@@ -357,7 +359,7 @@ try {
     && (await page.text("#preview-account-count")) === "6 / 30", "an invalid character gives a reason and keeps the last valid preview");
   check(measured === await comparisonMeasurements()
     && (await page.text("#work-save-status")) === "已儲存"
-    && await page.eval<boolean>('!new FormData(document.querySelector("#work-editor")).has("preview")'), "changing the preview leaves measurements and work settings alone");
+    && await workFields() === originalFields, "changing the preview leaves measurements and work settings alone");
   const workPath = await here();
   check(!browser.requests.slice(previewRequests).some((request) => request.method === "POST" || request.url.includes(account)),
     "the browser sends no save or custom account request");

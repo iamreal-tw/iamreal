@@ -3,10 +3,9 @@
 // it. Their words are design/copy/studio.md's ("核准之後", "一件作品", "送審",
 // "作品的錯誤訊息"), line for line (test/copy.test.ts).
 import contract from "../../design/face-contract.json" with { type: "json" };
-import { platformsOf } from "../../protocol/src/platforms.ts";
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
-import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST } from "../../worker/src/face-list.ts";
+import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST, threadsFormat } from "../../worker/src/face-list.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
@@ -247,8 +246,6 @@ ${checked(work, true)}
 ${manualRules.map((rule) => html`<li>${ruleLink(rule)}</li>`)}
 </ol>`;
 }
-
-const threadsFormat = platformsOf("production").find(({ platform }) => platform === "threads")!.format;
 
 /** The fixed preview cards, with an optional browser-only account for the editor. */
 export function previews(work: Work, at: string, switchable = false, live = false): Html {

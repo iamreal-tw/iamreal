@@ -1,12 +1,11 @@
-import { platformsOf } from "../../protocol/src/platforms.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
+import { threadsFormat } from "../../worker/src/face-list.ts";
 import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLength } from "../../worker/src/pages/proof-card.ts";
 
-const format = platformsOf("production").find(({ platform }) => platform === "threads")!.format;
 const accountWidths = Object.fromEntries(Array.from({ length: 95 }, (_, i) => String.fromCharCode(i + 32))
-  .filter((ch) => ch === "@" || format.accepts(ch))
+  .filter((ch) => ch === "@" || threadsFormat.accepts(ch))
   .map((ch) => [ch, accountCharacterWidth(ch)]));
-const sizesByLength = Array.from({ length: format.max + 1 }, (_, length) => accountSizesForLength(length));
+const sizesByLength = Array.from({ length: threadsFormat.max + 1 }, (_, length) => accountSizesForLength(length));
 
 // Served as /editor.js by the Worker and loaded only by the editable work page.
 // This source is bundled as text, so it runs in the browser only.
@@ -76,9 +75,9 @@ export const EDITOR_SCRIPT = String.raw`
     }
     const account = customInput.value;
     const length = [...account].length;
-    customCount.textContent = length + " / ${format.max}";
-    const problem = length < ${format.min} ? customError.dataset.empty
-      : length > ${format.max} ? customError.dataset.long
+    customCount.textContent = length + " / ${threadsFormat.max}";
+    const problem = length < ${threadsFormat.min} ? customError.dataset.empty
+      : length > ${threadsFormat.max} ? customError.dataset.long
       : customInput.validity.patternMismatch ? customError.dataset.format : "";
     customError.textContent = problem;
     customInput.setAttribute("aria-invalid", String(Boolean(problem)));
