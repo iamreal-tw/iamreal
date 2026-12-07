@@ -57,7 +57,5 @@ test("the Studio CSS and guideline assets are regenerated from the face contract
   for (const [name, generate] of [["card-css.ts", cardCssModule], ["guidelines-assets.ts", guidelinesAssets]] as const) {
     assert.ok(readFileSync(join(STUDIO_DIR, "src", name), "utf8") === generate(), name);
   }
-  const design = readFileSync(join(STUDIO_DIR, "..", "design", "DESIGN.md"), "utf8");
-  assert.doesNotMatch(substituteFaceContract(design), /\{\{/);
   assert.throws(() => substituteFaceContract("{{unknownValue}}"), /Unknown face contract placeholder: unknownValue/);
 });

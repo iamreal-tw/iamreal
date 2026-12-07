@@ -1,6 +1,6 @@
 # 卡面設計規範
 
-[原稿](../../design/face-guidelines.md)是規範頁全文。每一條的 `{#英文代號}` 會成為連結的錨點。退回理由會引用這個代號。換順序時請保留代號。卡面的數值和條文類型以 [共同定義](../../design/face-contract.json) 為準。原稿和 `design/DESIGN.md` 裡的 `{{名稱}}` 由 `scripts/face-contract-copy.ts` 代入。
+[原稿](../../design/face-guidelines.md)是規範頁全文。每一條的 `{#英文代號}` 會成為連結的錨點。退回理由會引用這個代號。換順序時請保留代號。卡面的數值和條文類型以 [共同定義](../../design/face-contract.json) 為準。原稿裡的 `{{名稱}}` 由 `scripts/face-contract-copy.ts` 代入。
 
 改原稿後更新最後更新的日期，再在程式庫根目錄產生 Worker 使用的資料。共同定義或台灣百合圖檔換了也用同一個指令。
 
