@@ -293,7 +293,7 @@ ${CARD_CSS}
 .live-card .contrast-frames.outdated { visibility: hidden; }
 #work-checking { position: absolute; visibility: hidden; }
 .work-check[data-checking] #work-checking { position: static; visibility: visible; }
-.work-check[data-checking] :is(.check-total, [data-measured-contrast], #work-contrast > details, #work-contrast > p[data-guideline-rules]) { display: none; }
+.work-check[data-checking] :is(.check-total, [data-measured-contrast], #work-contrast > details) { display: none; }
 .work-check summary { cursor: pointer; }
 .preview-switch figure .proof-card img { border: none; }
 .live-card .logo-card-body { fill: var(--you); }

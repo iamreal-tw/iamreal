@@ -292,6 +292,13 @@ try {
       && rules.every((rule) => rule.querySelector("a").getAttribute("href").startsWith("/guidelines#"))
       && document.querySelector(".check-total").textContent.endsWith("共 3 項");
   })()`), "the inspector links to each rule and counts only automatic checks");
+  check(await page.eval<boolean>(`(() => {
+    const shade = document.querySelector('input[name="shade"][value="standard"]').getBoundingClientRect();
+    const inspector = document.querySelector(".work-settings");
+    return shade.height > 0 && shade.bottom <= innerHeight && inspector.scrollTop === 0
+      && Boolean(document.querySelector("#work-picture").compareDocumentPosition(
+        document.querySelector("#work-submit-note")) & Node.DOCUMENT_POSITION_FOLLOWING);
+  })()`), "1280×900: the shade options are visible without scrolling and the submission note follows picture replacement");
   check((await page.text("#work-contrast summary")) === "有 5 處對比未達 3:1。"
     && !(await page.eval<boolean>('document.querySelector("#work-contrast details").open')), "the initial contrast shows a summary with details collapsed");
   await page.click("#work-contrast summary");
@@ -351,7 +358,7 @@ try {
   check(await page.eval<boolean>('document.activeElement.id === "series-name" && document.activeElement.value === "花的"'), "autosave keeps focus and the draft series name");
   await page.send("Input.insertText", { text: "系列" });
   await page.waitFor<boolean>(`document.querySelector("h1").textContent === "百合"
-    && document.querySelector("#work-contrast").textContent.includes("卡上的字和記號都清楚，")
+    && document.querySelector(".check-total").textContent === "3 項自動檢查通過，共 3 項"
     && !document.querySelector("#work-submit button").disabled`, "the settings and contrast autosave");
   check(await page.eval<boolean>("document.querySelector('.preview-short .contrast-frames rect') === null"), "the saved contrast removes the frames when the words can be read");
   await previewLoaded("short");
@@ -513,6 +520,8 @@ try {
       && rule.getClientRects().length > 0;
   })()`), "the cited guideline links to its stable anchor");
   check(!await visible(".work-list .reason") && await visible(".work-settings .work-return .reason"), "the return is above the inspector rather than in the list");
+  check(await page.eval<boolean>(`document.querySelector(".work-return").lastElementChild.textContent === "修改之後，可以再次送審。"
+    && !document.querySelector(".work-preview").textContent.includes("修改之後，可以再次送審。")`), "the resubmission message closes the return box");
   await both("work-returned");
   await width(PHONE);
   check(await visible(".work-return .reason") && !await visible(".work-guidelines, #work-editor"), "phone: the return reason stays visible with the editor hidden");

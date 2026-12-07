@@ -175,17 +175,19 @@ const withdrawForm = (work: Work): Html => html`<form method="post" action="/wor
 
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
-/** How well the words can be read on a work: one sentence, or each block that cannot be, how far it is from CONTRAST_LEAST and what can be done. */
+/** Contrast details in the workbench, or the full check on the review page. */
 export function checked(work: Work, expandable = false): Html {
   const faint = tooFaint(leastOf(work.contrasts));
-  if (faint.length === 0) return html`<p data-guideline-rules="${contrastRules.text} ${contrastRules.mark}">卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
+  if (faint.length === 0) {
+    return expandable ? new Html("") : html`<p data-guideline-rules="${contrastRules.text} ${contrastRules.mark}">卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
+  }
   const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
   const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
 <p>下列的字或記號不清楚，位置在預覽上用紅框標示：</p>
 <ul>
 ${faint.map((c) => html`<li data-guideline-rule="${c.block === "mark" ? contrastRules.mark : contrastRules.text}">${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
 </ul>
-<p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>
+${expandable ? "" : html`<p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>`}
 </div>`;
   return expandable ? html`<details>
 <summary>有 ${faint.length} 處對比未達 ${CONTRAST_LEAST}:1。</summary>
@@ -366,7 +368,6 @@ ${listedNow === true ? takedownSent ? html`<p role="status">已送出下架要�
   }
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
   if (work.state === "approved") return html`<p>這件作品已通過審核，等待上架。</p>`;
-  if (work.state === "returned") return html`<p>修改之後，可以再次送審。</p>`;
   return new Html("");
 }
 
@@ -426,6 +427,7 @@ ${returnedReason(work)}
 ${work.reasonRules.some((id) => id === contrastRules.text || id === contrastRules.mark) ? html`<a href="#work-appearance">調整字的顏色和漸層</a> · ` : ""}
 <a href="#work-picture">換圖</a>
 </p>
+<p>修改之後，可以再次送審。</p>
 </section>` : ""}
 <div class="desktop-only">
 ${problemOf(setting, unsaved ? null : problem)}
@@ -436,9 +438,9 @@ ${editable ? html`<p id="work-checking" role="status" data-pending="正在檢查
 <div id="work-contrast">${guidelineChecks(work)}</div>
 </div>
 </section>
-${editable ? html`<div id="work-submit-note">${submitNote(work)}</div>
-${changePart(work, typed ?? work, series, seriesTyped)}
-${replacePart(work)}` : submittedPart(work)}
+${editable ? html`${changePart(work, typed ?? work, series, seriesTyped)}
+${replacePart(work)}
+<div id="work-submit-note">${submitNote(work)}</div>` : submittedPart(work)}
 </div>
 </div>
 </div>`,

@@ -128,6 +128,10 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const words = block(COPY, "一件作品");
   const text = textOf(editor);
   for (const line of words) assert.ok(text.includes(shown([line])), line);
+  const reviewChecks = codeBlocks(copySection(COPY, "審核頁")).flat();
+  const passingSummary = reviewChecks.find((line) => line.startsWith("卡上的字和記號都清楚"))!;
+  assert.ok(!text.includes(passingSummary));
+  assert.ok(editor.indexOf('id="work-picture"') < editor.indexOf('id="work-submit-note"'));
   assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes("還沒有名稱的作品"));
 
   const [heading, total, pass, fail, canvas, contrast, manual] = block(COPY, "工作台的規範檢查");
@@ -141,11 +145,11 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
     `${pass}· ${contrast!.replace("2.16", "9.00")}`,
     manual, manual, manual,
   ]);
-  const [intro, line, what] = block(COPY, "一件作品", 1);
+  const [intro, line] = block(COPY, "一件作品", 1);
   assert.equal(line, FAINT);
-  assert.ok(textOf(workPage(SETTING, work({ shade: "none" }, { signed: 2.4199 }))).includes(intro! + line! + what!));
-  // The shade is named only where it can still be laid.
-  assert.ok(textOf(workPage(SETTING, work({}, { signed: 2.4199 }))).includes(intro! + line! + what!.replace("、加上漸層", "")));
+  const faint = textOf(workPage(SETTING, work({ shade: "none" }, { signed: 2.4199 })));
+  assert.ok(faint.includes(intro! + line!));
+  assert.ok(!faint.includes("你可以換字的顏色"));
   // The other blocks' names, in the order they are listed; and of ink words the other way round.
   const others = block(COPY, "一件作品", 2).map((name) => shown([name]));
   const all = textOf(workPage(SETTING, work({ ink: "dark" }, Object.fromEntries(WORD_BLOCKS.map((b) => [b, 1.5])))));
@@ -191,7 +195,10 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.ok(textOf(workPage(SETTING, listed, null, { proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
   assert.ok(textOf(workPage(SETTING, listed, null, { proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
   assert.ok(textOf(workPage(SETTING, listed, null, { proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
-  assert.ok(textOf(workPage(SETTING, returned)).includes(said(6)));
+  const returnBox = /<section class="work-return">([\s\S]*?)<\/section>/.exec(citedPage)![1]!;
+  assert.ok(textOf(returnBox).endsWith(said(6)));
+  const preview = /<div class="work-preview desktop-only">([\s\S]*?)<div class="previews/.exec(citedPage)![1]!;
+  assert.ok(!textOf(preview).includes(said(6)));
   assert.ok(textOf(workPage(SETTING, work({ ...submitted, series: null, state: "approved" }))).includes("系列不屬於任何系列"));
   // What a draft lacks before it is submitted.
   assert.ok(textOf(workPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }))).includes(said(3)));

@@ -100,6 +100,7 @@ function chunksOf(file: Uint8Array): string[] {
 const rounded = (contrasts: readonly BlockContrast[]): unknown[] => contrasts.map((c) => [c.block, c.account, c.contrast.toFixed(6)]);
 const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到 3 以上。";
 const NOT_READ = "下列的字或記號不清楚";
+const ALL_CHECKS_PASSED = "3 項自動檢查通過，共 3 項";
 
 describe("a work", () => {
   test("autosave returns the saved contrast, frames, and revision and rejects an older editor", async () => {
@@ -130,8 +131,7 @@ describe("a work", () => {
     assert.equal(next.status, 200);
     const clear = await next.json() as typeof faint;
     assert.equal(clear.revision, 3);
-    assert.ok(clear.contrast.includes(READ));
-    assert.match(clear.contrast, /3 項自動檢查通過，共 3 項/);
+    assert.ok(clear.contrast.includes(ALL_CHECKS_PASSED) && !clear.contrast.includes(READ));
     assert.deepEqual(clear.frames, { short: "", long: "" });
     const editor = await (await get(path, alice)).text();
     assert.match(editor, /value="百合"/);
@@ -152,7 +152,7 @@ describe("a work", () => {
     assert.match(await (await get("/", alice)).text(), /還沒上架的作品：0 件/);
     const path = await add(alice, dark);
     const page = await (await get(path, alice)).text();
-    assert.ok(page.includes(READ) && !page.includes(NOT_READ), page);
+    assert.ok(page.includes(ALL_CHECKS_PASSED) && !page.includes(NOT_READ), page);
 
     const pixels = await readPng(dark, FACE_WIDTH, FACE_HEIGHT);
     const copy = await readPng(await pageCopyOf(pixels), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
@@ -217,7 +217,7 @@ describe("a work", () => {
     const before = Buffer.from(await bytesOf(await get(`${path}/short.png`, alice)));
     assert.equal((await post(path, [["name", "  海棠花玻璃・夜晚 "], ["ink", "dark"], ["shade", "yes"], ["subject", "plants"], ["subject", "taiwan"], ["subject", "official"], ["subject", "plants"]], alice)).status, 303);
     const page = await (await get(path, alice)).text();
-    assert.ok(page.includes(READ), "ink words can be read on a light picture");
+    assert.ok(page.includes(ALL_CHECKS_PASSED), "ink words can be read on a light picture");
     assert.ok(page.includes("<h1>海棠花玻璃・夜晚</h1>") && page.includes('value="dark" checked') && page.includes('value="plants" checked') && page.includes('value="taiwan" checked') && !page.includes('value="food" checked'));
     assert.ok(!Buffer.from(await bytesOf(await get(`${path}/short.png`, alice))).equals(before));
     assert.equal((await studio.stored()).works[0]!.subjects, '["plants","taiwan"]', "each once, and none that is not a designer's to choose");
@@ -251,13 +251,13 @@ describe("a work", () => {
     assert.ok((await (await get(path, alice)).text()).includes(NOT_READ));
     assert.equal((await upload(`${path}/picture`, dark, alice)).status, 303);
     const page = await (await get(path, alice)).text();
-    assert.ok(page.includes(READ) && page.includes("<h1>換圖</h1>") && page.includes('value="food" checked') && page.includes('src="' + path + '/short.png?v=3"'));
+    assert.ok(page.includes(ALL_CHECKS_PASSED) && page.includes("<h1>換圖</h1>") && page.includes('value="food" checked') && page.includes('src="' + path + '/short.png?v=3"'));
     assert.deepEqual((await studio.stored()).pictures.map((p) => p.work).filter((w) => w !== path.slice(7)), []);
     // One that is not taken leaves the work as it was.
     const small = await upload(`${path}/picture`, await smallPicture(), alice);
     assert.equal(small.status, 400);
     assert.ok((await small.text()).includes(WORK_PROBLEMS.size));
-    assert.ok((await (await get(path, alice)).text()).includes(READ));
+    assert.ok((await (await get(path, alice)).text()).includes(ALL_CHECKS_PASSED));
   });
 
   test("changed several times at once: what is kept of the contrast is of the picture and the words that are kept", async () => {
