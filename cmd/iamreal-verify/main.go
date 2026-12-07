@@ -278,6 +278,10 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		if pending, err := pub.history.Publication(*pub.published, latest.Redactions, latest.RedactionsHash); err != nil || pending != 0 {
 			return copyStatus(stderr, invalidCopyf("independent redaction prefix differs or references records beyond recovery count"))
 		}
+		for _, changes := range pendingRestores(pub.rawHistory, latest.Redactions, *pub.published) {
+			c := changes[0]
+			return copyStatus(stderr, invalidCopyf("unfixed restore line %d seq %d platform %s", c.line, c.Seq, c.Platform))
+		}
 		fmt.Fprintf(stderr, "independent redaction prefix checked: %d lines\n", latest.Redactions)
 	}
 	files := crlFiles{dir: *archiveDir} // the CRL archive: the directory given, or what -data has

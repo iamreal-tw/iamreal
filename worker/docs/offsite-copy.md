@@ -58,7 +58,7 @@ AWS 官方文件查閱於 2026-12-07。
 
 - 區域 `us-east-1`；角色和儲存桶的名稱照上面的表，是設定
 - 上傳時指定儲存類別 `GLACIER_IR`，由上傳指令直接指定
-- 上傳時帶 SHA-256（`--checksum-algorithm SHA256` 加上算好的值），由 S3 核對。AWS 對設有 Object Lock 保留期限的物件要求上傳時帶 `Content-MD5` 或 checksum 的標頭
+- 上傳時帶 SHA-256（`--checksum-algorithm SHA256` 加上算好的值），由 S3 核對。AWS 對設有 Object Lock 保留期限的物件要求上傳時帶 `Content-MD5` 或 checksum 的標頭。[AWS 上傳完整性要求](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html#object-lock-put-object)
 - 角色沒有 `s3:ListBucketVersions`：列檔只看得到每個檔名最新的版本
 - 工作流程的工作階段政策只允許讀寫該桶的 `proof-log/`、`crl/` 和 `account-owner-settings/`。設定檔以台灣日期做鍵。同日重跑先逐行驗格式，只有位元組不同才新增版本，取回特定版本由維護者操作
 - 正式儲存桶留給正式排程。用測試桶核對新版本與到期規則
@@ -93,12 +93,15 @@ AWS 官方文件查閱於 2026-12-07。
 3. **帳號的封鎖公開存取**（成員帳號）：`aws s3control put-public-access-block --account-id "$member_id" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true`
 4. **儲存桶**（成員帳號，`us-east-1`），兩個桶各做一次。
    ```sh
+   (
+   set -e
    for bucket in iamreal-offsite-test iamreal-offsite-prod; do
-     aws s3api create-bucket --bucket "$bucket" || break
-     aws s3api put-bucket-versioning --bucket "$bucket" --versioning-configuration Status=Enabled || break
+     aws s3api create-bucket --bucket "$bucket"
+     aws s3api put-bucket-versioning --bucket "$bucket" --versioning-configuration Status=Enabled
      policy=$(jq -nc --arg arn "arn:aws:s3:::$bucket" '{Version:"2012-10-17",Statement:[{Sid:"DenyInsecureTransport",Effect:"Deny",Principal:"*",Action:"s3:*",Resource:[$arn,($arn+"/*")],Condition:{Bool:{"aws:SecureTransport":"false"}}}]}')
-     aws s3api put-bucket-policy --bucket "$bucket" --policy "$policy" || break
+     aws s3api put-bucket-policy --bucket "$bucket" --policy "$policy"
    done
+   )
    ```
 5. **OIDC 提供者**：`aws iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com --client-id-list sts.amazonaws.com`。不填 thumbprint：AWS 用自己信任的根憑證驗 GitHub（[OIDC provider](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html)）
 6. **角色**：`aws iam create-role --role-name iamreal-offsite-copy --assume-role-policy-document file://trust.json --max-session-duration 3600`，再 `aws iam put-role-policy --role-name iamreal-offsite-copy --policy-name offsite-copy-add-read-list --policy-document file://perm.json`

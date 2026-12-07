@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/iamreal-tw/iamreal/crl"
@@ -133,6 +135,20 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 	current, err := listCopy(store, log)
 	if err != nil {
 		return exitInvalid
+	}
+	for key := range current {
+		name, ok := strings.CutPrefix(key, "proof-log/")
+		if !ok {
+			continue
+		}
+		match := partNamePattern.FindStringSubmatch(name)
+		if match == nil {
+			continue
+		}
+		before, _ := strconv.ParseUint(match[1], 10, 64)
+		if before >= latest.Count {
+			return copyStatus(log, invalidCopyf("%s: source publication no longer covers the copied part", key))
+		}
 	}
 	historyKey := "proof-log/" + redactionsFile
 	if _, exists := current[historyKey]; exists || rawHistory != nil {
@@ -266,6 +282,17 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			if object.partial && head.date == "" {
 				return copyStatus(log, invalidCopyf("%s: the source publication is older than the copy", key))
 			}
+			if object.partial {
+				if copied == nil {
+					copied, err = readCopy(store, dir, key)
+					if err != nil {
+						return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+					}
+				}
+				if uint64(len(splitLines(copied))) > latest.Count-object.before {
+					return copyStatus(log, invalidCopyf("%s: source publication has fewer records than the copy", key))
+				}
+			}
 			if object.redactions {
 				if copied == nil {
 					copied, err = readCopy(store, dir, key)
@@ -347,11 +374,12 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 	if !slices.Equal(again, entries) || !bytes.Equal(nowHistory, rawHistory) {
 		return copyStatus(log, invalidCopyf("proof-log/fingerprints.jsonl or %s changed during verification", historyKey))
 	}
+	var deadline error
 	if len(waiting) > 0 {
 		for _, line := range waiting {
 			fmt.Fprintln(log, line)
 		}
-		if err := recordRestoreWaits(store, dir, current, waits, startedAt, scheduled); err != nil {
+		if deadline, err = recordRestoreWaits(store, dir, current, waits, startedAt, scheduled); err != nil {
 			return copyStatus(log, err)
 		}
 	}
@@ -399,6 +427,9 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			return copyStatus(log, invalidCopyf("sample %s: SHA-256 is %x, want %x", object.key, sum, want))
 		}
 		fmt.Fprintf(log, "sample passed: %s (SHA-256 %x)\n", object.key, sum)
+	}
+	if deadline != nil {
+		return copyStatus(log, deadline)
 	}
 	if len(waiting) > 0 {
 		fmt.Fprintf(log, "waiting for independent fingerprints: %d uploaded%s\n", len(staged), summary)

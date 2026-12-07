@@ -88,17 +88,17 @@ type restoreWait struct {
 
 const waitKey = "proof-log/offsite-restore-waits.json"
 
-func recordRestoreWaits(store copyStore, dir string, current map[string]int64, parts map[uint64][]historyChange, now time.Time, scheduled bool) error {
+func recordRestoreWaits(store copyStore, dir string, current map[string]int64, parts map[uint64][]historyChange, now time.Time, scheduled bool) (deadline, errorDuringCheck error) {
 	previous := map[string]restoreWait{}
 	var old []byte
 	if _, ok := current[waitKey]; ok {
 		var err error
 		old, err = readCopy(store, dir, waitKey)
 		if err != nil {
-			return fmt.Errorf("%s: %w", waitKey, err)
+			return nil, fmt.Errorf("%s: %w", waitKey, err)
 		}
 		if err := json.Unmarshal(old, &previous); err != nil || previous == nil {
-			return invalidCopyf("%s: invalid wait counters", waitKey)
+			return nil, invalidCopyf("%s: invalid wait counters", waitKey)
 		}
 	}
 	next := map[string]restoreWait{}
@@ -119,16 +119,16 @@ func recordRestoreWaits(store copyStore, dir string, current map[string]int64, p
 	}
 	data, err := json.Marshal(next)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !bytes.Equal(data, old) {
 		path := filepath.Join(dir, "waits.json")
 		if err := os.WriteFile(path, data, 0600); err != nil {
-			return err
+			return nil, err
 		}
 		if err := store.put(stagedCopy{key: waitKey, path: path, size: int64(len(data)), sum: sha256.Sum256(data)}); err != nil {
-			return fmt.Errorf("%s: %w", waitKey, err)
+			return nil, fmt.Errorf("%s: %w", waitKey, err)
 		}
 	}
-	return expired
+	return expired, nil
 }

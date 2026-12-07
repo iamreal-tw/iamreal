@@ -380,4 +380,30 @@ func TestDirectoryRecoveryRedactions(t *testing.T) {
 	if status != 1 || !strings.Contains(message, "independent redaction prefix") {
 		t.Fatalf("exit %d: %s", status, message)
 	}
+	writeTestFile(t, full, fingerprintsFileName, []byte(fingerprintEntry("2026-11-16", 0)+fingerprintEntry("2026-11-17", 1)))
+	if status, _, message := runDir(t, dir, "-recovery-fingerprints", path); status != 0 || !strings.Contains(message, "independent redaction prefix checked") {
+		t.Fatalf("older count with current redactions: exit %d: %s", status, message)
+	}
+
+}
+
+func TestDirectoryRecoveryUnfixedRestore(t *testing.T) {
+	dir := t.TempDir()
+	anchor := t.TempDir()
+	fp, err := os.ReadFile("testdata/redacted/fingerprints.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := os.ReadFile("testdata/redacted/redactions.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, anchor, fingerprintsFileName, fp)
+	writeTestFile(t, dir, fingerprintsFileName, fp)
+	history = append(history, []byte("{\"date\":\"2026-11-25\",\"action\":\"restore\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"error\"}\n")...)
+	writeTestFile(t, dir, redactionsFile, history)
+	status, _, message := runDir(t, dir, "-recovery-fingerprints", filepath.Join(anchor, fingerprintsFileName))
+	if status != 1 || !strings.Contains(message, "unfixed restore") {
+		t.Fatalf("exit %d: %s", status, message)
+	}
 }
