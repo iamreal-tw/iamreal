@@ -109,7 +109,9 @@ describe("a work", () => {
     const csp = editorResponse.headers.get("Content-Security-Policy") ?? "";
     assert.match(csp, /; script-src 'self'; connect-src 'self'$/);
     assert.doesNotMatch(csp, /unsafe-/);
-    await editorResponse.text();
+    const initial = await editorResponse.text();
+    assert.match(initial, /id="work-save-status"[^>]*>已儲存<\/p>/);
+    assert.match(initial, /<button type="submit" disabled>前往送審<\/button>/);
     const save = (revision: number, fields: Record<string, string>) =>
       post(path, { revision: String(revision), ...fields }, alice, { ...SAME, Accept: "application/json" });
     const first = await save(1, { name: "百合", ink: "light", shade: "none" });
@@ -118,6 +120,8 @@ describe("a work", () => {
     const faint = await first.json() as { revision: number; contrast: string; frames: { short: string; long: string } };
     assert.equal(faint.revision, 2);
     assert.ok(faint.contrast.includes(NOT_READ));
+    assert.match(faint.contrast, /1 項自動檢查通過，共 3 項/);
+    assert.equal(faint.contrast.match(/送審後由人審查/g)?.length, 3);
     assert.match(faint.frames.short, /<rect x="[^"]+" y="[^"]+" width="[^"]+" height="[^"]+"/);
     assert.match(faint.frames.long, /<rect /);
     const stale = await save(1, { name: "舊分頁", ink: "dark" });
@@ -127,12 +131,20 @@ describe("a work", () => {
     const clear = await next.json() as typeof faint;
     assert.equal(clear.revision, 3);
     assert.ok(clear.contrast.includes(READ));
+    assert.match(clear.contrast, /3 項自動檢查通過，共 3 項/);
     assert.deepEqual(clear.frames, { short: "", long: "" });
     const editor = await (await get(path, alice)).text();
     assert.match(editor, /value="百合"/);
     assert.match(editor, /name="ink" value="dark" checked/);
     assert.match(editor, /name="shade" value="light" checked/);
     assert.doesNotMatch(editor, />儲存<|舊分頁/);
+    const tooLong = "花".repeat(41);
+    const refused = await post(path, { name: tooLong, ink: "dark", subject: "plants" }, alice, SAME);
+    assert.equal(refused.status, 400);
+    const uncommitted = await refused.text();
+    assert.ok(uncommitted.includes(`value="${tooLong}"`));
+    assert.match(uncommitted, /id="work-save-status"[^>]*>儲存失敗<\/p>/);
+    assert.match(uncommitted, /<button type="submit" disabled>前往送審<\/button>/);
   });
 
   test("uploaded by an approved account: its page says its words can be read and shows the two cards, each the one the back end draws", async () => {
@@ -600,7 +612,7 @@ describe("submitting a work", () => {
     assert.equal((await review(`${at}/return`, { revision: "5", rule: "canvas" })).status, 303);
     const again = await (await get(path, alice)).text();
     assert.match(again, /<a href="\/guidelines#canvas">/);
-    assert.doesNotMatch(again, /guidelines#text-contrast|花太密/);
+    assert.doesNotMatch(again, /class="reason"><a href="\/guidelines#text-contrast"|花太密/);
   });
 
   test("submitted, returned with why and a mail, changed, submitted again and approved: what the designer and the maintainer see at each step", async () => {

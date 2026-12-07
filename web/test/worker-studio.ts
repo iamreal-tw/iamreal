@@ -282,6 +282,16 @@ try {
   await choose("#picture", files.face);
   await loads(page, () => page.clickButton("上傳"));
   must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a face is uploaded by the browser's own form, and its page opens", `${await here()}: ${await page.text("body")}`);
+  check((await page.text("#work-save-status")) === "已儲存"
+    && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "the toolbar shows that the draft is saved and cannot yet be submitted");
+  check(await page.eval<boolean>(`(() => {
+    const rules = [...document.querySelectorAll(".work-rules li")];
+    const manual = rules.filter((rule) => rule.textContent.includes("送審後由人審查"));
+    return rules.length === 6 && manual.length === 3
+      && manual.every((rule) => !rule.textContent.includes("通過"))
+      && rules.every((rule) => rule.querySelector("a").getAttribute("href").startsWith("/guidelines#"))
+      && document.querySelector(".check-total").textContent.endsWith("共 3 項");
+  })()`), "the inspector links to each rule and counts only automatic checks");
   check((await page.text("#work-contrast summary")) === "有 5 處對比未達 3:1。"
     && !(await page.eval<boolean>('document.querySelector("#work-contrast details").open')), "the initial contrast shows a summary with details collapsed");
   await page.click("#work-contrast summary");
@@ -316,7 +326,7 @@ try {
       && card.getBoundingClientRect().top + window.scrollY === top
       && getComputedStyle(document.querySelector("#work-checking")).visibility === "visible";
   })()`), "shade changes the HTML card before the save");
-  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "變更已儲存。"', "the shade saves");
+  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "已儲存"', "the shade saves");
   check(await page.eval<boolean>(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     const contrast = document.querySelector("#work-contrast");
@@ -337,15 +347,52 @@ try {
   await page.click('input[name="subject"][value="plants"]');
   await page.click('input[name="series"][value="new"]');
   await page.type("#series-name", "花的");
-  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "變更已儲存。"', "a pause while typing saves the settings");
+  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "已儲存"', "a pause while typing saves the settings");
   check(await page.eval<boolean>('document.activeElement.id === "series-name" && document.activeElement.value === "花的"'), "autosave keeps focus and the draft series name");
   await page.send("Input.insertText", { text: "系列" });
   await page.waitFor<boolean>(`document.querySelector("h1").textContent === "百合"
     && document.querySelector("#work-contrast").textContent.includes("卡上的字和記號都清楚，")
-    && !document.querySelector("#work-submit").inert`, "the settings and contrast autosave");
+    && !document.querySelector("#work-submit button").disabled`, "the settings and contrast autosave");
   check(await page.eval<boolean>("document.querySelector('.preview-short .contrast-frames rect') === null"), "the saved contrast removes the frames when the words can be read");
   await previewLoaded("short");
   check(await page.eval<boolean>("document.querySelector('input[name=shade]').matches(':disabled')"), "ink disables the shade levels");
+  const workUrl = await here();
+  await page.send("Network.setBlockedURLs", { urls: [workUrl] });
+  await page.type("#name", "花");
+  check(await page.eval<boolean>(`document.querySelector("#work-save-status").textContent === "儲存中"
+    && document.querySelector("#work-submit button").disabled
+    && !dispatchEvent(new Event("beforeunload", { cancelable: true }))`), "an unsaved change disables submission and warns before leaving");
+  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "儲存失敗"', "a failed request appears in the toolbar");
+  check(await visible("#work-save-retry") && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "a failed save can be retried and submission stays disabled");
+  await page.send("Network.setBlockedURLs", { urls: [] });
+  await page.click("#work-save-retry");
+  await page.waitFor<boolean>(`document.querySelector("#work-save-status").textContent === "已儲存"
+    && document.querySelector("h1").textContent === document.querySelector("#name").value
+    && !document.querySelector("#work-submit button").disabled`, "retry saves the original edit and enables submission");
+  check(await page.eval<boolean>('dispatchEvent(new Event("beforeunload", { cancelable: true }))'), "a saved work can be left without a warning");
+  await page.eval(`(() => {
+    const name = document.querySelector("#name");
+    name.value = "百合";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await page.waitFor<boolean>('document.querySelector("h1").textContent === "百合"', "the original name is restored");
+
+  const scrollsIndependently = () => page.eval<boolean>(`(() => {
+    const inspector = document.querySelector(".work-settings");
+    const card = document.querySelector(".work-preview").getBoundingClientRect();
+    const bar = document.querySelector(".work-toolbar").getBoundingClientRect();
+    const start = inspector.scrollTop;
+    inspector.scrollTop = start === 0 ? 100 : 0;
+    const scrolled = inspector.scrollTop !== start;
+    inspector.scrollTop = 0;
+    return scrolled && document.documentElement.scrollHeight === innerHeight
+      && document.querySelector(".work-preview").getBoundingClientRect().top === card.top
+      && document.querySelector(".work-toolbar").getBoundingClientRect().top === bar.top;
+  })()`);
+  check(await scrollsIndependently(), "1280×900: the inspector scrolls without moving the preview or toolbar");
+  await width(1440);
+  check(await scrollsIndependently(), "1440×900: the inspector scrolls without moving the preview or toolbar");
+  await width(DESKTOP);
   const desktop = await panels();
   const { list, preview, settings } = desktop;
   check(list.left < preview.left && preview.left < settings.left && list.top === preview.top && preview.top === settings.top, "desktop: list, preview, and settings are in three columns", JSON.stringify(desktop));
@@ -356,13 +403,14 @@ try {
   const { list: middleList, preview: middlePreview, settings: middleSettings } = narrow;
   check(middleList.top < middlePreview.top && middlePreview.top === middleSettings.top && middlePreview.left < middleSettings.left, "narrow desktop: the list is above the two columns", JSON.stringify(narrow));
   check((await sideways()) === 0, "narrow desktop: the editor does not scroll sideways");
+  check(await scrollsIndependently(), "narrow desktop: the inspector scrolls independently");
   await previewLoaded("short");
   await shot("studio-work-two-columns.png");
 
   await both("work");
   await width(PHONE);
   await page.goto(await here());
-  check(await visible(".phone-only") && await visible(".works") && !await visible("input[type=file], .work-preview, .work-settings"), "phone: the list and desktop notice are visible, with no upload or editor");
+  check(await visible(".phone-only") && await visible(".works") && !await visible("input[type=file], .work-preview, .work-settings, #work-submit, #work-save-status"), "phone: the list and desktop notice are visible, with no upload or editor");
   await width(DESKTOP);
   await loads(page, () => page.click('main a[href="/"]'));
   check((await page.text("main")).includes("還沒上架的作品：1 件，最多 10 件。") && JSON.stringify(await pictures()) === "[360]", "the designer's page lists the work", await page.text("main"));
@@ -440,7 +488,11 @@ try {
     return rule?.getAttribute("href") === "/guidelines#text-contrast"
       && rule.getClientRects().length > 0;
   })()`), "the cited guideline links to its stable anchor");
+  check(!await visible(".work-list .reason") && await visible(".work-settings .work-return .reason"), "the return is above the inspector rather than in the list");
   await both("work-returned");
+  await width(PHONE);
+  check(await visible(".work-return .reason") && !await visible(".work-guidelines, #work-editor"), "phone: the return reason stays visible with the editor hidden");
+  await width(DESKTOP);
   check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the returned work keeps its series in the editor");
   await loads(page, () => page.clickButton("前往送審"));
   check(await page.eval<boolean>("!document.querySelector('input[name=agree]').checked"), "the consent box is to be ticked again");

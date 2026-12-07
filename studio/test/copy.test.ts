@@ -25,7 +25,7 @@ const SETTING = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iam
 
 /** A page as its reader sees it: the text between the tags of <body>, its lines joined. */
 function textOf(page: string): string {
-  const body = page.slice(page.indexOf("<body>"))
+  const body = page.slice(Math.max(0, page.search(/<body[ >]/)))
     .replace(/<noscript><p class="note">[^<]*<\/p><\/noscript>/g, "")
     .replace(/<p id="work-checking"[^>]*>[^<]*<\/p>/g, "");
   const unescaped = body.replace(/<[^>]*>/g, "\n").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#34;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
@@ -103,7 +103,6 @@ const LISTED_WORK = { state: "listed", series: { id: "0123456789abcdef", name: "
 const FAINT = "右上角的日期後面的圖太亮，白色的字讀不清楚（對比 2.41，要 3 以上）。";
 
 const phoneNote = (): string => shown(block(COPY, "手機版作品清單"));
-const editorText = (page: string): string => textOf(page.replace(/<button[^>]+id="work-save-retry"[^>]*>[^<]*<\/button>/, "").replace(/<aside class="work-list">[\s\S]*?<\/aside>/, "").replace(/<div class="live-card">[\s\S]*?<\/svg>\s*<\/div><noscript>/g, "<noscript>"));
 
 
 test("the page of an account that is approved is the copy file's, with its works; with as many as it may have, no form and why", () => {
@@ -122,14 +121,26 @@ test("the page of an account that is approved is the copy file's, with its works
 
 test("the page of a work is the copy file's, and what is wrong with it is the copy file's line for each block", () => {
   const editor = workPage(SETTING, work());
-  assert.match(editor, /<div class="work-settings desktop-only">[\s\S]+<a href="\/guidelines">/);
-  assert.doesNotMatch(editor, /class="guidelines-summary"/);
-  const status = block(COPY, "自動儲存的狀態");
-  assert.ok(editor.includes(`data-pending="${status[0]}" data-saved="${status[1]}"`));
-  assert.ok(editor.includes(`id="work-save-retry" hidden>${shown([status[2]!])}</button>`));
+  const [pending, saved, failed, retry] = block(COPY, "自動儲存的狀態");
+  const toolbar = /<header class="work-toolbar">([\s\S]*?)<\/header>/.exec(editor)![1]!;
+  assert.ok(toolbar.includes(`data-failed="${failed}" data-pending="${pending}" data-saved="${saved}">${saved}</p>`));
+  assert.ok(toolbar.includes(`id="work-save-retry" hidden>${shown([retry!])}</button>`));
+  const words = block(COPY, "一件作品");
+  const text = textOf(editor);
+  for (const line of words) assert.ok(text.includes(shown([line])), line);
+  assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes("還沒有名稱的作品"));
 
-  assert.equal(editorText(editor), bar() + shown(block(COPY, "一件作品")));
-  assert.ok(editorText(workPage(SETTING, work({ name: "" }))).includes(`${bar()}還沒有名稱的作品預覽用的帳號`));
+  const [heading, total, pass, fail, canvas, contrast, manual] = block(COPY, "工作台的規範檢查");
+  const inspector = workPage(SETTING, work({}, { signed: 2.16 }));
+  assert.ok(textOf(inspector).includes(shown([heading!, total!.replace("N", "2").replace("M", "3")])));
+  const checks = [...inspector.matchAll(/<li><a href="\/guidelines#([^"]+)">([^<]+)<\/a>\s*<p class="note"[^>]*>([^\n]+)<\/p><\/li>/g)];
+  assert.deepEqual(checks.map(([, id, name]) => [id, name]), RULES.map(({ id, number, title }) => [id, `${number}. ${title}`]));
+  assert.deepEqual(checks.map(([, , , outcome]) => textOf(outcome!)), [
+    `${pass}· ${canvas}`,
+    `${fail}· ${contrast}`,
+    `${pass}· ${contrast!.replace("2.16", "9.00")}`,
+    manual, manual, manual,
+  ]);
   const [intro, line, what] = block(COPY, "一件作品", 1);
   assert.equal(line, FAINT);
   assert.ok(textOf(workPage(SETTING, work({ shade: "none" }, { signed: 2.4199 }))).includes(intro! + line! + what!));
@@ -159,33 +170,28 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.doesNotMatch(citedPage, /retired-rule/);
 
   const aside = (page: string): string => /<aside class="work-list">([\s\S]*?)<\/aside>/.exec(page)![1]!;
-  assert.ok(aside(workPage(SETTING, returned)).includes(`<p class="reason">${returned.reason}</p>`));
+  assert.doesNotMatch(aside(workPage(SETTING, returned)), /class="reason"/);
+  assert.match(citedPage, /class="work-return"[\s\S]+class="reason"[\s\S]+class="work-guidelines"/);
   assert.ok(aside(workPage(SETTING, inReview)).includes(`>${shown(block(COPY, "手機版作品清單", 1))}</button>`));
   for (const page of [aside(workPage(SETTING, work())), deskPage(SETTING, ALICE, [work()]), submitPage(SETTING, work())]) {
     assert.ok(page.includes(`<p class="phone-only">${phoneNote()}</p>`));
   }
 
-  // The page of a draft, cut where the states differ: what is said under the heading, then the check, then the forms or what was submitted.
-  const whole = bar() + shown(block(COPY, "一件作品"));
-  const [heading, checkedOn] = ["海棠花玻璃・夜晚", "卡上的字和記號都清楚，"];
-  const top = bar() + heading;
-  const check = whole.slice(top.length, whole.indexOf("名稱作品上架時"));
-  assert.ok(check.endsWith("以上。") && check.includes(checkedOn));
-  const forms = whole.slice(whole.indexOf("名稱作品上架時"), whole.indexOf("刪除刪除之後"));
-  const end = whole.slice(whole.indexOf("刪除刪除之後"));
-  const back = end.slice(end.indexOf("回到設計師後台"));
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
-  assert.equal(editorText(workPage(SETTING, inReview)), top + said(4) + check + said(7) + end);
-  assert.equal(editorText(workPage(SETTING, approved)), top + said(5) + check + said(7) + back, "nothing deletes it");
+  const inReviewPage = workPage(SETTING, inReview);
+  const approvedPage = workPage(SETTING, approved);
+  assert.ok(textOf(inReviewPage).includes(said(4)) && textOf(inReviewPage).includes(said(7)));
+  assert.ok(textOf(approvedPage).includes(said(5)) && textOf(approvedPage).includes(said(7)));
+  assert.doesNotMatch(approvedPage, /class="work-menu"/);
   const listed = work(LISTED_WORK);
   const uses = block(COPY, "誰選用了這張卡面");
-  assert.equal(editorText(workPage(SETTING, listed, null, { proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })), top + said(8) + shown(uses) + check + said(7) + back);
-  assert.equal(editorText(workPage(SETTING, listed, null, { proofs: [] })), top + said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")]) + check + said(7) + back);
-  assert.equal(editorText(workPage(SETTING, listed, null, { proofs: null })), top + said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)]) + check + said(7) + back);
-  assert.equal(editorText(workPage(SETTING, returned)), top + said(6) + check + forms + end);
+  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
+  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
+  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
+  assert.ok(textOf(workPage(SETTING, returned)).includes(said(6)));
   assert.ok(textOf(workPage(SETTING, work({ ...submitted, series: null, state: "approved" }))).includes("系列不屬於任何系列"));
   // What a draft lacks before it is submitted.
-  assert.ok(textOf(workPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }))).includes(`送審${said(3)}`));
+  assert.ok(textOf(workPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }))).includes(said(3)));
 });
 
 test("the page that submits a work is the copy file's, with the terms of design/face-terms.md word for word", () => {
@@ -209,7 +215,7 @@ test("only editable work pages load the local editor script; work pages have no 
     assert.deepEqual(scripts, page.includes('id="work-editor"') ? ['<script src="/editor.js" defer>'] : []);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.ok([...page.matchAll(/src="([^"]*)"/g)].every((m) => m[1] === "/editor.js" || m[1]!.startsWith("/works/")));
-    const others = [...page.matchAll(/(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/"));
+    const others = [...page.matchAll(/(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
       ...(page.includes(`href="${TEMPLATE.psd}"`) ? [TEMPLATE.psd, TEMPLATE.all] : []),
       ...(page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`, "https://iamreal.tw/faces/d-7k2q9fm4"] : []),
@@ -383,7 +389,7 @@ test("before uploading or editing, a designer without JavaScript is told how to 
   }
 });
 
-test("contrast details are expandable below the card, with a slot for the pending check", () => {
+test("contrast details are expandable in the inspector, with a slot for the pending check", () => {
   const html = workPage(SETTING, work({}, { signed: 2.4, mark: 2.7 }));
   const [summary, pending, failed] = block(COPY, "對比的摘要");
   assert.ok(html.indexOf('class="previews preview-switch"') >= 0 && html.indexOf('class="previews preview-switch"') < html.indexOf('id="work-contrast"'));

@@ -95,6 +95,11 @@ const UNLISTED = "這件作品已下架。";
 const STATUS_UNAVAILABLE = "目前無法確認作品是否仍在上架。";
 const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
+function listingState(work: Work, current: boolean | null | undefined): string {
+  if (work.listed === null || current === true || current === undefined) return stateOf(work);
+  return `${current === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(work.listed.at)}`;
+}
+
 const EDITOR_NOTE = html`<noscript><p class="note">編輯作品需要 JavaScript。啟用後，請重新整理這一頁，就能接著編輯。</p></noscript>`;
 
 const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
@@ -110,15 +115,10 @@ ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string, statuses: ReadonlyMap<string, boolean | null> = new Map()): Html {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
   const full = others.length >= WORKS_MOST;
-  const listedState = (w: Work): string => {
-    const current = statuses.get(w.id);
-    if (w.listed === null || current === true || current === undefined) return stateOf(w);
-    return `${current === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(w.listed.at)}`;
-  };
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
-<p class="note work-state">${listedState(w)}</p>
-${w.state === "returned" ? returnedReason(w) : new Html("")}
+<p class="note work-state">${listingState(w, statuses.get(w.id))}</p>
+${selected === undefined && w.state === "returned" ? returnedReason(w) : ""}
 ${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
 </ul>`;
   const upload = html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
@@ -155,7 +155,7 @@ ${library}
 <div class="desktop-only">${uploadProblem}
 <details class="work-upload"><summary>上傳卡面</summary>${upload}</details>
 </div>
-<p><a href="/account">帳號</a></p>`;
+<p>${GUIDELINES_LINK} · <a href="/account">帳號</a></p>`;
 }
 
 /** The approved designer's home (design/copy/studio.md, "核准之後"). */
@@ -193,6 +193,33 @@ ${details}
 </details>` : details;
 }
 
+/** Only the rules with measured results contribute to the automatic total. */
+function guidelineChecks(work: Work): Html {
+  const contrasts = leastOf(work.contrasts);
+  const result = (ratio: number) => ({
+    passed: ratio >= CONTRAST_LEAST,
+    value: `最低對比 ${contrastShown(ratio)}:1（門檻 ${CONTRAST_LEAST}:1）`,
+  });
+  const automatic = new Map([
+    ["canvas", { passed: true, value: `PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素` }],
+    [contrastRules.text, result(Math.min(...contrasts.filter(({ block }) => block !== "mark").map(({ contrast }) => contrast)))],
+    [contrastRules.mark, result(contrasts.find(({ block }) => block === "mark")!.contrast)],
+  ]);
+  const rules = GUIDELINE_RULES.map((rule) => {
+    const check = rule.type === "automatic" ? automatic.get(rule.id) : undefined;
+    if (rule.type === "automatic" && check === undefined) throw new Error(`Missing automatic check for ${rule.id}`);
+    return { ...rule, check };
+  });
+  const measured = rules.filter(({ check }) => check !== undefined);
+  const passed = measured.filter(({ check }) => check?.passed).length;
+  return html`<p class="check-total">${passed} 項自動檢查通過，共 ${measured.length} 項</p>
+<ol class="work-rules">
+${rules.map(({ id, number, title, check }) => html`<li><a href="/guidelines#${id}">${number}. ${title}</a>
+<p class="note"${id === contrastRules.text || id === contrastRules.mark ? html` data-measured-contrast` : ""}>${check === undefined ? "送審後由人審查" : html`<strong>${check.passed ? "通過" : "未通過"}</strong> · ${check.value}`}</p></li>`)}
+</ol>
+${checked(work, true)}`;
+}
+
 /** The cards of the two accounts on a work, whose pictures are at `at`. */
 export function previews(work: Work, at: string, switchable = false, live = false): Html {
   const [short, long] = CHECK_ACCOUNTS;
@@ -226,22 +253,22 @@ export const subjectBoxes = (ticked: readonly Subject[]): readonly Html[] =>
   Object.entries(SUBJECTS).map(([code, says]) => html`<label class="check"><input type="checkbox" name="subject" value="${code}"${new Html((ticked as readonly string[]).includes(code) ? " checked" : "")}> ${says}</label>`);
 
 /** What is to be done before a work can be submitted, as its page says it. */
-const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（要改哪裡，見預覽下方的檢查結果）" };
+const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（見規範檢查）" };
 
-/** The part of a work's page that submits it, or that says what it lacks. */
-function submitPart(work: Work, revision = false): Html {
+/** The toolbar sends only the saved revision, including without JavaScript. */
+function submitAction(work: Work, unsaved = false): Html {
+  return html`<form method="get" action="/works/${work.id}/submit">
+<input type="hidden" name="revision" value="${work.revision}">
+<button type="submit"${unsaved || missingOf(work).length > 0 ? html` disabled` : ""}>前往送審</button>
+</form>`;
+}
+
+function submitNote(work: Work): Html {
   const missing = missingOf(work);
-  return html`<section>
-<h2>送審</h2>
-${missing.length === 0 ? html`<p>送審的是已經儲存的內容。下一頁可以閱讀投稿的條款。</p>
-<form method="get" action="/works/${work.id}/submit">
-${revision ? html`<input type="hidden" name="revision" value="${work.revision}">` : ""}
-<button type="submit">前往送審</button>
-</form>` : html`<p>送審之前，還需要：</p>
+  return missing.length === 0 ? html`<p class="note">送審的是已經儲存的內容。下一頁可以閱讀投稿的條款。</p>` : html`<p>送審之前，還需要：</p>
 <ul>
 ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
-</ul>`}
-</section>`;
+</ul>`;
 }
 
 /** The forms that change a work: while its designer may. `typed` is what a form sent that is not taken, to show again. */
@@ -250,10 +277,7 @@ function changePart(work: Work, typed: WorkFields, series: readonly Series[], se
   return html`<form id="work-editor" method="post" action="/works/${work.id}" data-ink="${work.ink}" data-shade="${work.shade}">
 <input type="hidden" name="revision" value="${work.revision}">
 <fieldset class="editor-fields" disabled>
-<label for="name">名稱</label>
-<input id="name" name="name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="name-note">
-<p class="note" id="name-note">作品上架時顯示的名稱，最多 ${NAME_MOST} 個字。</p>
-<fieldset>
+<fieldset id="work-appearance">
 <legend>字的顏色</legend>
 ${ink("light", "白色")}
 ${ink("dark", "墨色（接近黑色）")}
@@ -263,26 +287,30 @@ ${ink("dark", "墨色（接近黑色）")}
 ${SHADE_ORDER.map((value) => html`<label class="check"><input type="radio" name="shade" value="${value}"${new Html(typed.shade === value ? " checked" : "")}> ${SHADE_LEVELS[value].label}</label>`)}
 <p class="note">畫卡片時，漸層加在圖和字的中間，不會改動你的圖檔。墨色的字後面沒有漸層。</p>
 </fieldset>
+<h2>作品資料</h2>
+<label for="name">名稱</label>
+<input id="name" name="name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="name-note">
+<p class="note" id="name-note">作品上架時顯示的名稱，最多 ${NAME_MOST} 個字。</p>
+<div id="work-series">${seriesFields(series, seriesTyped)}</div>
 <fieldset>
 <legend>分類</legend>
 <p class="note">這張圖畫的是什麼？可複選。</p>
 ${subjectBoxes(typed.subjects)}
 </fieldset>
-<div id="work-series">${seriesFields(series, seriesTyped)}</div>
 </fieldset>
-<p class="note autosave-note">變更會自動儲存。</p>
-<p id="work-save-status" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}" data-pending="正在儲存變更。" data-saved="變更已儲存。"></p>
-</form>
-<button type="button" class="quiet" id="work-save-retry" hidden>再試一次</button>
-<section>
+</form>`;
+}
+
+function replacePart(work: Work): Html {
+  return html`<section id="work-picture">
 <h2>換圖</h2>
+<p class="note">原圖：PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素</p>
 <p>換一張圖之後，名稱、字的顏色、漸層、分類和系列都不變。</p>
 <form method="post" action="/works/${work.id}/picture" enctype="multipart/form-data">
 ${pictureField("replacement-picture")}
 <button type="submit" class="quiet">換圖</button>
 </form>
-</section>
-<div id="work-submit">${submitPart(work, true)}</div>`;
+</section>`;
 }
 
 /** An autosave's data and fragments describe the same committed revision. */
@@ -291,12 +319,13 @@ export function savedSettings(work: Work, series: readonly Series[]) {
     revision: work.revision,
     name: nameOf(work),
     state: stateOf(work),
-    contrast: checked(work, true).text,
+    contrast: guidelineChecks(work).text,
     frames: {
       short: previewFrames(work.contrasts, CHECK_ACCOUNTS[0]).map((frame) => frame.text).join(""),
       long: previewFrames(work.contrasts, CHECK_ACCOUNTS[1]).map((frame) => frame.text).join(""),
     },
-    submit: submitPart(work, true).text,
+    submit: submitAction(work).text,
+    submitNote: submitNote(work).text,
     series: seriesFields(series, { series: work.series?.id ?? "none", name: "" }).text,
   };
 }
@@ -349,7 +378,7 @@ export function workPage(
   {
     works = [work],
     series = [],
-    typed = work,
+    typed,
     proofs,
     statuses,
     takedownSent = false,
@@ -357,32 +386,60 @@ export function workPage(
   }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
 ): string {
   const editable = mayChange(work);
+  const unsaved = typed !== undefined;
   return page(
     setting,
     nameOf(work),
-    html`<div class="workspace">
-<aside class="work-list">${workList(setting, works, null, work.id, statuses)}</aside>
-<div class="work-preview desktop-only">
-${problemOf(setting, problem)}
-${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent)}
-${editable ? EDITOR_NOTE : ""}
-${previews(work, `/works/${work.id}`, true, editable)}
-<div class="work-check">
-<div id="work-contrast">${checked(work, true)}</div>
-${editable ? html`<p id="work-checking" role="status" data-pending="正在檢查對比。" data-failed="對比未能更新。">正在檢查對比。</p>` : ""}
+    html`<header class="work-toolbar">
+<div class="work-identity">
+<a href="/">回到設計師後台</a>
+<h1>${nameOf(work)}</h1>
+<p class="note" id="current-work-state">${listingState(work, statuses?.get(work.id))}</p>
 </div>
+${editable ? html`<div class="work-saving desktop-only">
+<p id="work-save-status" role="status" data-failed="儲存失敗" data-pending="儲存中" data-saved="已儲存">${unsaved ? "儲存失敗" : "已儲存"}</p>
+<button type="button" class="quiet" id="work-save-retry" hidden>重試</button>
+<p id="work-save-error" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}"${unsaved ? "" : html` hidden`}>${unsaved ? WORK_PROBLEMS[problem ?? "save_failed"] : ""}</p>
 </div>
-<div class="work-settings desktop-only">
-${editable ? html`${changePart(work, typed, series, seriesTyped)}<p>${GUIDELINES_LINK}</p>` : submittedPart(work)}
-${mayDelete(work) ? html`<section>
-<h2>刪除</h2>
+<div class="desktop-only" id="work-submit">${submitAction(work, unsaved)}</div>` : ""}
+${mayDelete(work) ? html`<details class="work-menu desktop-only">
+<summary>刪除</summary>
 <p>刪除之後無法恢復。</p>
 <form method="post" action="/works/${work.id}/delete">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除這件作品</label>
 <button type="submit" class="quiet">刪除</button>
 </form>
+</details>` : ""}
+</header>
+<div class="workspace">
+<aside class="work-list">${workList(setting, works, null, work.id, statuses)}</aside>
+<div class="work-preview desktop-only">
+${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent)}
+${editable ? EDITOR_NOTE : ""}
+${previews(work, `/works/${work.id}`, true, editable)}
+</div>
+<div class="work-settings${work.state === "returned" ? "" : " desktop-only"}">
+${work.state === "returned" ? html`<section class="work-return">
+<h2>退回理由</h2>
+${returnedReason(work)}
+<p class="desktop-only">
+${work.reasonRules.some((id) => id === contrastRules.text || id === contrastRules.mark) ? html`<a href="#work-appearance">調整字的顏色和漸層</a> · ` : ""}
+<a href="#work-picture">換圖</a>
+</p>
+</section>` : ""}
+<div class="desktop-only">
+${problemOf(setting, unsaved ? null : problem)}
+<section class="work-guidelines">
+<h2>規範檢查</h2>
+<div class="work-check">
+${editable ? html`<p id="work-checking" role="status" data-pending="正在檢查對比。" data-failed="對比未能更新。">正在檢查對比。</p>` : ""}
+<div id="work-contrast">${guidelineChecks(work)}</div>
+</div>
 </section>
-` : new Html("")}<p><a href="/">回到設計師後台</a></p>
+${editable ? html`<div id="work-submit-note">${submitNote(work)}</div>
+${changePart(work, typed ?? work, series, seriesTyped)}
+${replacePart(work)}` : submittedPart(work)}
+</div>
 </div>
 </div>`,
     { mainClass: "studio-workspace", editor: editable },

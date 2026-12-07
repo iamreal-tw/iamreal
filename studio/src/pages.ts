@@ -39,10 +39,10 @@ ${indexable ? NOTHING : html`<meta name="robots" content="noindex">`}
 ${editor ? html`<script src="/editor.js" defer></script>` : NOTHING}
 ${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` : NOTHING}
 </head>
-<body>
+<body${mainClass === undefined ? NOTHING : html` class="work-page"`}>
 <header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}</nav></div></header>
 <main${mainClass === undefined ? NOTHING : html` class="${mainClass}"`}>
-<h1>${title}</h1>
+${mainClass === undefined ? html`<h1>${title}</h1>` : NOTHING}
 ${body}
 </main>
 </body>
