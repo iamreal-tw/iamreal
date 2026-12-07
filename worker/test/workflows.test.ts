@@ -457,6 +457,14 @@ Object.assign(CHANGES, {
 });
 
 const OC = OFFSITE_COPY_WORKFLOW;
+test("offsite-copy.sh requires an explicit override outside the serialized workflow", () => {
+  const result = spawnSync("bash", [join(WORKFLOWS_DIR, OFFSITE_COPY_SCRIPT), "test", ".", "example"], {
+    encoding: "utf8", env: { PATH: process.env.PATH },
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /-allow-outside-workflow/);
+});
+
 const COPY_TEST_RUN = "        run: bash .github/workflows/offsite-copy.sh test https://test-data.iamreal.tw/ iamreal-offsite-test\n";
 Object.assign(CHANGES, {
   "off-site copy triggered by a pull request": [replace(OC, "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n")],

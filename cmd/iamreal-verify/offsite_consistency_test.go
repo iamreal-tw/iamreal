@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -368,16 +367,6 @@ func TestOffsiteWorkflowGuard(t *testing.T) {
 	runOffsiteCopy(append(args, "-allow-outside-workflow"), &report, &report)
 	if !strings.Contains(report.String(), "warning:") {
 		t.Fatal(report.String())
-	}
-}
-
-func TestOffsiteScriptChecksWorkflowBeforeSetup(t *testing.T) {
-	t.Setenv("GITHUB_WORKFLOW", "")
-	script := "../../.github/workflows/offsite-copy.sh"
-	cmd := exec.Command("bash", script, "test", ".", "example")
-	out, err := cmd.CombinedOutput()
-	if err == nil || !bytes.Contains(out, []byte("-allow-outside-workflow")) {
-		t.Fatalf("unguarded setup: %v %s", err, out)
 	}
 }
 
