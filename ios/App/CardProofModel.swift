@@ -1269,8 +1269,19 @@ final class CardProofModel: ObservableObject {
 
     // The PIN ------------------------------------------------------------------------
 
+    private func stopsRememberedAccount(_ entries: [String: String]) -> Bool {
+        guard route?.intent != .get, route?.intent != .newCard,
+              deps.kept?.display == .redacted, let kept = deps.kept?.proof,
+              let name = entries[kept.platform], Platform.threads.tidy(name) == kept.account
+        else { return false }
+        ended = Notice(text: copy("stops.account_redacted"), button: nil, stop: true)
+        goHome()
+        return true
+    }
+
     /// 輸入 PIN 碼, its field empty.
     private func toPIN() {
+        if stopsRememberedAccount(status == nil ? listBefore() : typed) { return }
         dropField()
         typedForThird = status != nil
         screen = pinScreen(.waiting([]))
@@ -1346,6 +1357,7 @@ final class CardProofModel: ObservableObject {
     /// before; then what needs the network, the card gone. On by itself.
     private func readCard() async {
         guard screen.step == .read || screen.step == .pin, let flow else { return }
+        if stopsRememberedAccount(listBefore()) { return }
         guard let pin = keptPIN else { return toPIN() }
         // The lowest version may start on a day that came since the start.
         version = deps.minApp(flow.config, deps.flow.clock())
@@ -1484,6 +1496,7 @@ final class CardProofModel: ObservableObject {
     /// The card signs the list chosen on the accounts, which is not the one
     /// it signed. `pin`: typed again, and `before` the screen its button was pressed on; nil for the one the flow kept.
     private func signAgain(_ pin: PIN?, before: Screen? = nil) async {
+        if stopsRememberedAccount(typed) { return }
         guard let flow else { return }
         if screen.step == .pin { screen = pinScreen(.tapping) }
         do {

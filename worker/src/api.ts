@@ -45,7 +45,7 @@ import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServer
 import { OFFICIAL } from "./generated-id.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
-import { cardImageOf } from "./pages/proof.ts";
+import { cardImageOf, currentRedacted } from "./pages/proof.ts";
 import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
@@ -109,6 +109,7 @@ const REFUSAL_STATUS: Readonly<Record<SubmissionRefusal | RecordRefusal, number>
   empty: 400,
   switch_limit: 400,
   daily_limit: 400,
+  account_redacted: 400,
 };
 
 const refuse = (code: SubmissionRefusal | RecordRefusal): Reply => fail(REFUSAL_STATUS[code], code);
@@ -630,7 +631,7 @@ async function postFacePreview(request: Request, env: Env): Promise<Reply> {
  * drawn with now; and the date of today. A card withdrawn from every
  * account is left out: there is no card to draw.
  */
-async function drawnCardsOf(env: Env, faces: CardFaces, short: string): Promise<{ cards: { image: CardImage; scopedId: string }[]; today: Day }> {
+async function drawnCardsOf(env: Env, faces: CardFaces, short: string): Promise<{ cards: { image: CardImage; scopedId: string }[]; redacted: { scopedId: string; ordinal: number; lastCardProof: Day }[]; today: Day }> {
   const found = await askProofLog(() => proofLogOf(env).pageCards(short));
   const cards: { image: CardImage; scopedId: string }[] = [];
   for (const card of found.cards) {
@@ -638,7 +639,7 @@ async function drawnCardsOf(env: Env, faces: CardFaces, short: string): Promise<
     const image = cardImageOf({ ...found, cards: [card] }, new Map([[card.scopedId, face]]));
     if (image !== null) cards.push({ image, scopedId: card.scopedId });
   }
-  return { cards, today: found.today };
+  return { cards, redacted: found.cards.filter(currentRedacted).map(({ scopedId, ordinal, lastCardProof }) => ({ scopedId, ordinal, lastCardProof })), today: found.today };
 }
 
 /**
@@ -657,8 +658,8 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
   const fields = await readShortIdBody(request, ["short_id"]);
   if (fields === null) return MALFORMED;
   const faces = cardFacesOf(env);
-  const { cards, today } = await drawnCardsOf(env, faces, fields.short_id);
-  if (cards.length === 0) return fail(404, "proof_unknown");
+  const { cards, redacted, today } = await drawnCardsOf(env, faces, fields.short_id);
+  if (!cards.length && !redacted.length) return fail(404, "proof_unknown");
   const list = cards.some((c) => isPicture(c.image.face)) ? (await askFaces(() => faces.now())).faces : [];
   const stops = await displayStopsOf(env).decisions(cards.map(({ image, scopedId }) => ({ scopedId, username: image.words.account })));
   const out = [];
@@ -675,6 +676,15 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
       proofs_today: words.checkedOn === today ? proofsOnLastDate : 0,
       ...(stops[index] === null ? {} : { display_stop: stops[index] }),
     });
+  }
+  for (const card of redacted) {
+    const { proofsOnLastDate } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), card.scopedId));
+    out.push({ account: null, ordinal: card.ordinal, last_card_proof: formatDay(card.lastCardProof), face: null,
+      card_image_version: null, proofs_today: card.lastCardProof === today ? proofsOnLastDate : 0, display_stop: "redacted" });
+  }
+  if (redacted.length) {
+    const ids = new Map([...cards.map(c => [c.image.words.ordinal, c.scopedId] as const), ...redacted.map(c => [c.ordinal, c.scopedId] as const)]);
+    out.sort((a, b) => ids.get(a.ordinal)! < ids.get(b.ordinal)! ? -1 : 1);
   }
   return ok({ cards: out, daily_limit: dailyLimit });
 }

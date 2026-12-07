@@ -68,7 +68,7 @@ interface CardPages {
 enum class Refreshed { KEPT, GONE, FAILED }
 
 /** A public card-page notice, kept only in memory. */
-enum class ProofDisplay { PENDING, ACCOUNT_OWNER, OTHER, UNAVAILABLE }
+enum class ProofDisplay { PENDING, ACCOUNT_OWNER, OTHER, REDACTED, UNAVAILABLE }
 
 /**
  * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, and
@@ -215,6 +215,13 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         // Without an ordinal kept (an answer that had none), one card is the card; several cannot be told apart.
         val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return displayFailed(turn) else cards.singleOrNull()
         if (card == null) return gone(at, turn)
+        if (card.display == ProofDisplay.REDACTED) {
+            synchronized(this) {
+                if (generation != at) return Refreshed.FAILED
+                acceptDisplay(turn, card.display)
+            }
+            return Refreshed.KEPT
+        }
         val account = card.account ?: return gone(at, turn)
         synchronized(this) {
             acceptDisplay(turn, card.display)
@@ -353,6 +360,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             val display = when {
                 c.isNull("display_stop") -> null
                 c.opt("display_stop") == "account_owner" -> ProofDisplay.ACCOUNT_OWNER
+                c.opt("display_stop") == "redacted" -> ProofDisplay.REDACTED
                 c.opt("display_stop") == "other" -> ProofDisplay.OTHER
                 else -> ProofDisplay.UNAVAILABLE
             }

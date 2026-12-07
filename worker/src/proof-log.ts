@@ -43,7 +43,7 @@ import { now } from "#target";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
-import { type CardRow, cardStateFileWriter } from "iamreal-protocol/card-state-file.ts";
+import { type CardRow, cardStateFileWriter, readCardStateFile } from "iamreal-protocol/card-state-file.ts";
 import { declarationSummaryWriter, summaryCards } from "iamreal-protocol/declaration-summary.ts";
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
@@ -76,7 +76,9 @@ import {
   writeAndReadBack,
   writeStreamAndReadBack,
 } from "./proof-log-files.ts";
-import { RedactionLog } from "iamreal-protocol/redactions.ts";
+import { accountCommitment } from "iamreal-protocol/declaration-code.ts";
+import { type AccountRewrite, type PlannedAccount, type RedactionTarget, type RedactionJob, historyWithJob, editOf, rewriteAccount, rewriteState, sameTarget } from "./redaction-write.ts";
+import { RedactionLog, type RedactionKind } from "iamreal-protocol/redactions.ts";
 import { REDACTION_LINES_TABLE, savedHistory, PUBLISHED_REDACTIONS_TABLE, redactionFile, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
 import type { FaceProof } from "./studio-listing.ts";
@@ -238,7 +240,15 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * default face until it is listed again (faces.ts, `shown`). The table came
  * after the others, with SCHEMA_VERSION unchanged.
  */
+const encoder = new TextEncoder();
 const TABLES: readonly string[] = [
+  "CREATE TABLE IF NOT EXISTS redaction_job (id INTEGER PRIMARY KEY CHECK (id = 1), job TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS redaction_file_digest (records_before INTEGER PRIMARY KEY, sha TEXT NOT NULL)",
+  `CREATE TABLE IF NOT EXISTS withheld_accounts (
+    scope_string TEXT NOT NULL, scoped_id TEXT NOT NULL, platform TEXT NOT NULL, username TEXT NOT NULL,
+    seq INTEGER NOT NULL, kind TEXT NOT NULL, commitment TEXT NOT NULL,
+    PRIMARY KEY(scope_string, scoped_id, platform, username, seq)
+  ) WITHOUT ROWID`,
   REDACTION_LINES_TABLE,
   PUBLISHED_REDACTIONS_TABLE,
   `CREATE TABLE IF NOT EXISTS challenges (
@@ -366,7 +376,7 @@ export const VIEWS_BEHIND = "the object's views are not at its last record";
 export type SubmissionRefusal = "paused" | "challenge_unknown" | "challenge_used" | "challenge_attempts";
 
 /** Why the object does not write a record whose proof verified, in the order of docs/api/card-proof.md. */
-export type RecordRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "date_order" | "empty" | "switch_limit" | "daily_limit";
+export type RecordRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "date_order" | "empty" | "switch_limit" | "daily_limit" | "account_redacted";
 
 /** What a record that was written did on one platform (docs/api/card-proof.md, `kinds`). */
 export type AcceptedKind =
@@ -962,6 +972,16 @@ export class ProofLog extends DurableObject<Env> {
     const crlDates = this.#crlDatesOf(record.issuer, record.smtRoot, challenge.issuedMs);
     if (typeof crlDates === "string") return refused(crlDates);
 
+    const pending = this.#pendingRedaction();
+    for (const account of record.accounts) {
+      if (!("username" in account)) continue;
+      const target = { scopeString: record.scopeString, scopedId: record.scopedId, platform: account.platform, username: account.username };
+      if ((pending && sameTarget(pending.target, target)) || sql.exec(
+        "SELECT 1 FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND username = ? LIMIT 1",
+        target.scopeString, target.scopedId, target.platform, target.username,
+      ).toArray().length) return refused("account_redacted");
+    }
+
     // The record rules, on the state this object keeps.
     const { card: before, proofsOnLastDate, latestValidDate } = this.ruleState(record.scopeString, record.scopedId);
     const outcome = applyRecord({ platforms, record: { accounts: record.accounts, date, verifies: true }, card: before, latestValidDate, challengeUsed: challenge.accepted, crlDates });
@@ -1393,8 +1413,232 @@ export class ProofLog extends DurableObject<Env> {
     return this.env.DATA;
   }
 
+  /** Every accepted declaration by this card of this name, including refreshes after a withdrawal. */
+  redactionPreview(target: RedactionTarget): { seq: number; kind: RedactionKind }[] {
+    this.#checkTables();
+    this.#checkViews();
+    return this.ctx.storage.sql.exec<{ seq: number; kind: RedactionKind }>(
+      "SELECT seq, kind FROM view_history WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND after_username = ? ORDER BY seq",
+      target.scopeString, target.scopedId, target.platform, target.username,
+    ).toArray();
+  }
+
+  #redactionWork: Promise<void> | null = null;
+
+  #redactionRows(target: RedactionTarget): PlannedAccount[] {
+    return this.ctx.storage.sql.exec<{ seq: number; kind: RedactionKind; commitment: string }>(
+      "SELECT seq, kind, commitment FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND username = ? ORDER BY seq",
+      target.scopeString, target.scopedId, target.platform, target.username,
+    ).toArray();
+  }
+
+  /** Only the maintainer routes call this. Re-check the exact preview after asynchronous reads. */
+  async redactAccounts(target: RedactionTarget, confirmed: number[], openings?: { seq: number; salt: string }[]): Promise<void> {
+    if (this.#redactionWork) await this.#redactionWork;
+    const action = openings === undefined ? "redact" : "restore";
+    const pending = this.#pendingRedaction();
+    if (pending) {
+      await this.resumeRedaction();
+      if (pending.action === action && sameTarget(target, pending.target)) return;
+    }
+    await this.viewsFilling;
+    this.#checkViews();
+    if (this.#paused || this.#rebuilding() || this.#replaced) throw new Error("proof log unavailable");
+    const sql = this.ctx.storage.sql;
+    const preview = () => action === "redact" ? this.redactionPreview(target) : this.#redactionRows(target);
+    const rows = preview();
+    const matches = () => JSON.stringify(confirmed) === JSON.stringify(preview().map(r => r.seq));
+    if (!rows.length || !matches()) throw new Error("redaction preview has changed");
+    const salts = new Map(openings?.map(r => [r.seq, r.salt]));
+    if (openings && (salts.size !== rows.length || openings.length !== rows.length)) throw new Error("a salt is required for every record");
+    const entries: PlannedAccount[] = [];
+    let loaded = -1;
+    let full: string[] = [];
+    for (const row of rows) {
+      const before = Math.floor((row.seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
+      if (before !== loaded) {
+        loaded = before;
+        const moved = sql.exec<{ file_sha256: string }>("SELECT file_sha256 FROM full_files WHERE records_before = ?", before).toArray()[0];
+        full = moved ? await readFullFile(this.bucket(), before, moved.file_sha256) : [];
+      }
+      const line = full[row.seq - before - 1] ?? sql.exec<{ line: string }>("SELECT line FROM records WHERE seq = ?", row.seq).one().line;
+      const record = readRecordLine(this.settings.kind, line);
+      const account = record?.accounts.find(a => a.platform === target.platform);
+      if (!account) throw new Error("missing account in record");
+      const commitment = await accountCommitment(account);
+      const salt = salts.get(row.seq);
+      if (action === "restore" && !salt) throw new Error("missing restoration salt");
+      const entry = { ...row, commitment, ...(salt ? { salt } : {}) };
+      const edit: AccountRewrite = salt ? { ...entry, action: "restore", salt } : { ...entry, action: "redact" };
+      await rewriteAccount(this.settings.kind, line, target, edit);
+      entries.push(entry);
+    }
+    const history = new RedactionLog(await redactionFile(this.bucket()));
+    const job: RedactionJob = { target, entries, action, date: formatDay(taiwanDay(now().getTime())), previousCount: history.count, previousDigest: await history.prefixHash(history.count) };
+    if (!matches() || this.#pendingRedaction() || this.#rebuilding()) throw new Error("redaction preview has changed");
+    sql.exec("INSERT INTO redaction_job (id, job) VALUES (1, ?)", JSON.stringify(job));
+    await this.resumeRedaction();
+  }
+
+  #pendingRedaction(): RedactionJob | null {
+    const row = this.ctx.storage.sql.exec<{ job: string }>("SELECT job FROM redaction_job WHERE id = 1").toArray()[0];
+    return row ? JSON.parse(row.job) as RedactionJob : null;
+  }
+
+  async resumeRedaction(): Promise<void> {
+    const job = this.#pendingRedaction();
+    if (!job) return;
+    this.#redactionWork ??= this.#finishRedaction(job).finally(() => { this.#redactionWork = null; });
+    await this.#redactionWork;
+  }
+
+  async #finishRedaction(job: RedactionJob): Promise<void> {
+    const bucket = this.bucket();
+    const sql = this.ctx.storage.sql;
+    await this.#moving;
+    await this.#publishing;
+    await this.#summarizing;
+    const key = PROOF_LOG_DIRECTORY + "redactions.jsonl";
+    const object = await bucket.get(key);
+    const old = object ? await object.text() : "";
+    const history = await historyWithJob(old, job);
+    if (history !== old) await writeAndReadBack(bucket, key, encoder.encode(history), DAILY_JSON_LINES, { etag: object?.etag ?? null });
+    const byFile = new Map<number, PlannedAccount[]>();
+    for (const entry of job.entries) {
+      const before = Math.floor((entry.seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
+      const entries = byFile.get(before) ?? [];
+      entries.push(entry);
+      byFile.set(before, entries);
+    }
+    for (const [before, entries] of byFile) {
+      await this.#rewriteRedactedFile(before, job, entries);
+    }
+    const { target } = job;
+    const args = [target.scopeString, target.scopedId, target.platform, target.username];
+    this.ctx.storage.transactionSync(() => {
+      for (const [i, line] of history.trimEnd().split("\n").entries()) {
+        if (i >= job.previousCount) sql.exec("INSERT OR REPLACE INTO redaction_lines VALUES (?, ?)", i + 1, line);
+      }
+      if (job.action === "redact") {
+        for (const entry of job.entries) sql.exec("INSERT OR IGNORE INTO withheld_accounts VALUES (?, ?, ?, ?, ?, ?, ?)", ...args, entry.seq, entry.kind, entry.commitment);
+      }
+      this.#updateRedactionViews(job);
+    });
+    await this.#rewriteRedactionSnapshots(job);
+    this.ctx.storage.transactionSync(() => {
+      if (job.action === "restore") sql.exec("DELETE FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND username = ?", ...args);
+      sql.exec("DELETE FROM redaction_file_digest");
+      sql.exec("DELETE FROM redaction_job");
+    });
+  }
+
+  async #rewriteRedactedFile(before: number, job: RedactionJob, entries: PlannedAccount[]): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const bucket = this.bucket();
+    const key = PROOF_LOG_DIRECTORY + proofLogFileName(before);
+    const full = sql.exec<{ file_sha256: string }>("SELECT file_sha256 FROM full_files WHERE records_before = ?", before).toArray()[0];
+    const object = await bucket.get(key);
+    if (!object && full) throw new Error("missing full file");
+    if (object) {
+      const bytes = new Uint8Array(await object.arrayBuffer());
+      const digest = await sha256Hex(bytes);
+      const planned = sql.exec<{ sha: string }>("SELECT sha FROM redaction_file_digest WHERE records_before = ?", before).toArray()[0];
+      if (full && digest !== full.file_sha256 && digest !== planned?.sha) throw new Error("full file digest changed");
+      const lines = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes).split("\n");
+      if (lines.pop() !== "" || (full && lines.length !== LINES_PER_FILE)) throw new Error("unexpected record file length");
+      for (const entry of entries) {
+        const i = entry.seq - before - 1;
+        if (i >= lines.length) continue; // This record has not yet been published.
+        lines[i] = (await rewriteAccount(this.settings.kind, lines[i]! + "\n", job.target, editOf(job, entry))).slice(0, -1);
+      }
+      const changed = encoder.encode(lines.join("\n") + "\n");
+      const next = await sha256Hex(changed);
+      if (digest !== next) {
+        if (full) sql.exec("INSERT OR REPLACE INTO redaction_file_digest VALUES (?, ?)", before, next);
+        await writeAndReadBack(bucket, key, changed, full ? { cacheControl: CACHE_FULL_FILE, contentType: TYPE_JSON_LINES } : DAILY_JSON_LINES, { etag: object.etag });
+      }
+      if (full) sql.exec("UPDATE full_files SET file_sha256 = ? WHERE records_before = ?", next, before);
+    }
+    if (!full) for (const entry of entries) {
+      const { line } = sql.exec<{ line: string }>("SELECT line FROM records WHERE seq = ?", entry.seq).one();
+      const changed = await rewriteAccount(this.settings.kind, line, job.target, editOf(job, entry));
+      sql.exec("UPDATE records SET line = ? WHERE seq = ?", changed, entry.seq);
+    }
+  }
+
+  #updateRedactionViews(job: RedactionJob): void {
+    const sql = this.ctx.storage.sql;
+    const { scopeString, scopedId, platform, username } = job.target;
+    const card = readCard(sql, this.settings.platforms, scopeString, scopedId);
+    if (!card) throw new Error("missing redaction target card");
+    const changed = rewriteState(card.card, card.lastSeq, job);
+    writeCard(sql, scopeString, scopedId, changed, card.proofsOnLastDate, card.lastSeq);
+    const current = changed.slots.get(platform)?.current;
+    sql.exec("UPDATE view_slots SET current = ? WHERE scope_string = ? AND scoped_id = ? AND platform = ?",
+      typeof current === "string" ? current : current ? "" : null, scopeString, scopedId, platform);
+    const edits = new Set(job.entries.map(e => e.seq));
+    const rows = sql.exec<{ seq: number; kind: Kind; after_username: string | null }>(
+      "SELECT seq, kind, after_username FROM view_history WHERE scope_string = ? AND scoped_id = ? AND platform = ? ORDER BY seq", scopeString, scopedId, platform,
+    ).toArray();
+    let last: string | null = null;
+    for (const row of rows) {
+      const after = edits.has(row.seq) ? (job.action === "redact" ? null : username) : row.after_username;
+      sql.exec("UPDATE view_history SET before_username = ?, after_username = ? WHERE seq = ? AND platform = ?", last, after, row.seq, platform);
+      if (row.kind !== "withdraw") last = after;
+    }
+  }
+
+  async #rewriteRedactionSnapshots(job: RedactionJob): Promise<void> {
+    const bucket = this.bucket();
+    // Retention is by file: a failed daily job can leave gaps, or an older latest summary.
+    const dates = this.ctx.storage.sql.exec<{ date: string; count: number }>("SELECT date, count FROM published ORDER BY date").toArray();
+    let newestSummary: number | undefined;
+    for (const row of dates) {
+      const day = parseDay(row.date)!;
+      const dated = await this.env.DATA.head(summaryKey(day));
+      if (dated) {
+        await this.#writeStreamed(summaryKey(day), () => this.#summaryChunks(row.count));
+        newestSummary = row.count;
+      }
+    }
+    if (newestSummary !== undefined) {
+      const count = newestSummary;
+      await this.#writeStreamed(SUMMARY_LATEST, () => this.#summaryChunks(count));
+    }
+    let cursor: string | undefined;
+    do {
+      const files = await bucket.list({ prefix: PROOF_LOG_DIRECTORY + "card-state/", cursor });
+      for (const { key } of files.objects) {
+        await this.#writeStreamed(key, () => this.#redactedStateChunks(key, job));
+      }
+      cursor = files.truncated ? files.cursor : undefined;
+    } while (cursor);
+  }
+
+  async *#redactedStateChunks(key: string, job: RedactionJob): AsyncGenerator<Uint8Array> {
+    const file = await this.bucket().get(key);
+    if (!file) throw new Error("missing dated card state");
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    let tail = "";
+    for await (const chunk of file.body) {
+      const lines = (tail + decoder.decode(chunk, { stream: true })).split("\n");
+      tail = lines.pop()!;
+      for (const [i, line] of lines.entries()) {
+        const value = JSON.parse(line);
+        if (value.scope_string !== job.target.scopeString || value.scoped_id !== job.target.scopedId) continue;
+        const read = readCardStateFile(this.settings.kind, encoder.encode(line + "\n"));
+        if (!read.valid || read.rows.length !== 1) throw new Error("invalid card state row");
+        const row = read.rows[0]!;
+        lines[i] = cardStateFileWriter(this.settings.kind)({ ...row, card: rewriteState(row.card, row.lastSeq, job) }).trimEnd();
+      }
+      if (lines.length) yield encoder.encode(lines.join("\n") + "\n");
+    }
+    if (tail + decoder.decode() !== "") throw new Error("incomplete card state file");
+  }
+
   /** The hourly migration visits at most eight full files, resuming at the last checked file. */
   async maintainFileCache(): Promise<void> {
+    await this.resumeRedaction();
     const cursorKey = "full-file-hour-cache";
     const after = await this.ctx.storage.get<number>(cursorKey) ?? -1;
     const files = this.ctx.storage.sql.exec<{ records_before: number; file_sha256: string }>(
@@ -1982,6 +2226,7 @@ export class ProofLog extends DurableObject<Env> {
     if (rebuildProgress(this.ctx.storage.sql)?.token === token) return false;
     // Not while the views are being filled, a full file moved, the proof log published or its summary written: they
     // read and write what a rebuild reads and replaces. (A publication or a summary that fails is its own piece's to say.)
+    await this.resumeRedaction();
     await this.viewsFilling;
     await this.#moving;
     await this.#publishing?.catch(() => undefined);
@@ -2102,6 +2347,7 @@ export class ProofLog extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     // With tables of another version the object does nothing, and asks for no further alarm. Nor does the object of a proof log that was cleared.
     if (!this.#tablesAreThisVersion || this.#replaced) return;
+    await this.resumeRedaction();
     const time = now().getTime();
     for (const work of this.timedWork()) {
       const due = work.due();

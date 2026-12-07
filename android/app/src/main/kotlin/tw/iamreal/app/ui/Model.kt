@@ -1059,7 +1059,16 @@ internal class Model(
     // The PIN --------------------------------------------------------------------------
 
     /** The PIN's step, its field empty. */
+    private fun stopsRememberedAccount(account: String?): Boolean {
+        if (purpose == Purpose.Get || purpose == Purpose.NewCard || keptDisplay != ProofDisplay.REDACTED) return false
+        if (account.isNullOrEmpty() || account != kept?.account) return false
+        cancel()
+        notice = copy.say("stops.account_redacted")
+        return true
+    }
+
     private fun toPin() {
+        if (stopsRememberedAccount(if (thirdTap) typed(Platforms.THREADS.platform) else listBefore()[Platforms.THREADS.platform])) return
         pin.clear()
         pinBusy = false
         pinMessage = null
@@ -1231,6 +1240,7 @@ internal class Model(
         val f = flow ?: return
         // Pressed twice before the button was shut: one tap.
         if (readBusy || (step != Step.READ && step != Step.PIN)) return
+        if (stopsRememberedAccount(listBefore()[Platforms.THREADS.platform])) return
         pinLeft = false
         val typed = typedPin()
         if (typed == null) {
@@ -1319,6 +1329,7 @@ internal class Model(
         val f = flow ?: return
         // Pressed twice before the button was shut: one tap.
         if (pinBusy || !thirdTap) return
+        if (stopsRememberedAccount(typed(Platforms.THREADS.platform))) return
         pinLeft = false
         if (CardProof.over(heldFor(), waits = true)) return stopped(Stop("idle"))
         // The PIN the flow kept since the card signed, when the field holds none.

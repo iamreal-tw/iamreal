@@ -77,13 +77,13 @@ const currentStop = (card: PageCard): DisplayStop | undefined => {
   const account = declaredAccount(card);
   return account === null ? undefined : card.displayStops?.get(account);
 };
-function currentRedacted(card: PageCard): boolean {
+export function currentRedacted(card: PageCard): boolean {
   const latest = card.history.find(row => row.platform === PLATFORM);
   return latest?.redacted === true && latest.kind !== "withdraw" && latest.after === null;
 }
 
 function hiddenTitle(card: PageCard): string {
-  if (currentRedacted(card)) return STOPPED;
+  if (currentRedacted(card)) return "這個帳號名稱已停止公開。";
   const stop = currentStop(card);
   return stop === undefined ? NO_ACCOUNT : stoppedWords(stop);
 }

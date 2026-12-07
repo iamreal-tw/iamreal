@@ -173,6 +173,7 @@ function messageOf(stop: Stop, submitFailed: boolean): Message {
       if (stop.server === "paused") return { ...say(stop.proofUntrusted ? s.paused_proof_untrusted : s.paused), ...id };
       // Too many people (429, or 503 `busy`; ADR-0026): the same request can be sent again, the card not read again.
       if (stop.server === "rate_limited" || stop.server === "busy") return { ...say(s.too_many), retry: true, ...id };
+      if (stop.server === "account_redacted") return { ...say(s.account_redacted), ...id };
       if (submitFailed) return { ...say(s.submit_failed), retry: true, ...id };
       if (stop.server === "challenge_unknown") return { ...say(s.challenge_expired), ...id };
       // The server's newest CRL is more than 3 days old (docs/api/card-proof.md).

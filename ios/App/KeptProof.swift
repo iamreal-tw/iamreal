@@ -309,6 +309,10 @@ final class KeptProofs {
         acceptDisplay(card.display)
         // Another card proof may have been done meanwhile, or another face chosen: that is what is kept.
         guard generation == at, turn > answered else { return .failed }
+        if card.display == .redacted {
+            answered = turn
+            return .kept
+        }
         var image: Data?
         if card.cardImageVersion == kept.cardImageVersion, let early {
             await early.value
@@ -316,7 +320,7 @@ final class KeptProofs {
             image = try? await backend.cardImage(shortID: kept.shortID, ordinal: card.ordinal)
         }
         guard generation == at, turn > answered, var now = proof else { return .failed }
-        now.account = card.account
+        now.account = card.account ?? kept.account
         now.ordinal = card.ordinal
         now.lastCardProof = card.lastCardProof
         now.face = card.face
@@ -353,7 +357,7 @@ final class KeptProofs {
 
     /// One card of `card-page`'s answer.
     struct Card: Equatable {
-        var account: String
+        var account: String?
         var ordinal: Int
         var lastCardProof: String
         var face: KeptProof.Face?
@@ -377,7 +381,9 @@ final class KeptProofs {
         else { return nil }
         var out: [Card] = []
         for card in cards {
-            guard let account = card["account"] as? String, Self.isAccount(account),
+            let account = card["account"] as? String
+            let hidden = card["display_stop"] as? String == "redacted" && card["account"] is NSNull
+            guard hidden || account.map(Self.isAccount) == true,
                   let ordinal = card["ordinal"] as? Int, ordinal > 0,
                   let last = card["last_card_proof"] as? String, Day(iso: last) != nil
             else { return nil }

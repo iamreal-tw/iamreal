@@ -66,6 +66,7 @@ internal fun BeforeDisplayNotice(m: Model, lookup: OwnerDisplayLookup) {
 internal fun KeptDisplayNotice(m: Model, outside: Outside) {
     val key = when (m.keptDisplay) {
         ProofDisplay.ACCOUNT_OWNER -> "display_stop.owner_hidden"
+        ProofDisplay.REDACTED -> "display_stop.redacted"
         ProofDisplay.OTHER -> "display_stop.other_hidden"
         ProofDisplay.UNAVAILABLE -> "display_stop.after_unavailable"
         null, ProofDisplay.PENDING -> return
@@ -78,7 +79,7 @@ internal fun KeptDisplayNotice(m: Model, outside: Outside) {
             LinkInSentence(terms, terms, "display-terms", small = true) { outside.open("${m.site}/terms#display") }
         }
         ProofDisplay.UNAVAILABLE -> Button(m.copy.say("progress.retry"), Modifier.testTag("kept-display-retry"), enabled = !m.refreshing) { m.refreshKept() }
-        null, ProofDisplay.PENDING -> {}
+        null, ProofDisplay.PENDING, ProofDisplay.REDACTED -> {}
     }
 }
 

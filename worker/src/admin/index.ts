@@ -52,6 +52,7 @@ import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
+import { changeRedaction, REDACTIONS_PATH, redactionsPage } from "./redactions.ts";
 import { changeDisplayStop, DISPLAY_STOP_PROBLEMS, DISPLAY_STOPS_PATH, displayStopsPage, singleChoiceStopCount } from "./display-stops.ts";
 import { type OwnerForm, changeFromReply, ownerSettingAction } from "./owner-settings.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
@@ -407,6 +408,13 @@ async function turnOwnerSetting(asked: Asked, action: "set" | "clear"): Promise<
   return result.status === 303 ? seeOther(`${DISPLAY_STOPS_PATH}?owner_changed=1#owner-settings`) : showDisplayStops(asked, result.status, result.form);
 }
 
+async function redact(asked: Asked, step: "preview" | "confirm" | "restore"): Promise<Response> {
+  const form = await formOf(asked.request);
+  if (!form) return notForm(asked, REDACTIONS_PATH);
+  const result = await changeRedaction(asked.env, await frameOf(asked), form, step);
+  return page(result.status, result.body);
+}
+
 /** What each route of ADMIN_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /": async () => seeOther("/admin/"),
@@ -521,6 +529,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
   "POST /admin/card-proofs/change-reason": (asked) => turnSwitch(asked, "change_reason"),
+  "GET /admin/redactions": async asked => page(200, redactionsPage(await frameOf(asked))),
+  "POST /admin/redactions/preview": asked => redact(asked, "preview"),
+  "POST /admin/redactions/confirm": asked => redact(asked, "confirm"),
+  "POST /admin/redactions/restore": asked => redact(asked, "restore"),
   "GET /admin/display-stops": (asked) => showDisplayStops(asked, 200, { saved: asked.url.searchParams.get("owner_changed") === "1" }),
   "POST /admin/display-stops/stop": (asked) => turnDisplayStop(asked, "stop"),
   "POST /admin/display-stops/resume": (asked) => turnDisplayStop(asked, "resume"),

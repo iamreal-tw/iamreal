@@ -69,6 +69,7 @@
     "pin_check": "請先確認 PIN 碼，再讀一次卡片。"
   },
   "stops": {
+    "account_redacted": "這個帳號不能再填在這張卡片上，請改填別的帳號或停用。",
     "component_unreachable": "連不上內政部的元件。請確認元件已經安裝並啟動。",
     "no_reader": "找不到讀卡機。請確認讀卡機已經接上電腦。",
     "no_card": "讀卡機裡沒有卡片。",
@@ -182,6 +183,7 @@
     "button_withdraw": "停用 {account} 的島民證明"
   },
   "display_stop": {
+    "redacted": "這個帳號名稱已停止公開。",
     "before_hidden": "依這個帳號主人的設定，本網站不會在這張島民證明上顯示這個帳號。",
     "before_selection_unknown": "這個帳號的主人設定只顯示一張島民證明。只有帳號主人指定的島民證明，才可能顯示這個帳號。",
     "before_unavailable": "目前無法查詢這個帳號的顯示設定。公開後，這個帳號可能不會顯示在本網站。",
