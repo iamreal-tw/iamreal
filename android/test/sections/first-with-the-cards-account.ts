@@ -5,7 +5,7 @@ import { island } from "../tools/island.ts";
 import { check } from "../tools/run.ts";
 import { find, press, shot, shows, toTop, waitText, wholeScreen } from "../tools/screen.ts";
 import { server, waitingTaps } from "../tools/server.ts";
-import { atHome, framed, framedAs, getToSign, pinAndTap, recordsSent, step } from "../tools/steps.ts";
+import { accountToSign, atHome, framed, framedAs, getToSign, pinAndTap, recordsSent, step } from "../tools/steps.ts";
 
 /**
  * 取得我的島民證明 on a phone that keeps none, and the account typed before the PIN is the one the card has: the account as
@@ -46,9 +46,18 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
       await waitText(say(used ? "accounts.redacted_exhausted" : "accounts.redacted_current"), "stopped before generating a proof", 120_000);
       check(wholeScreen().includes(say("accounts.switch")) === !used, "a switch is offered only when available");
       shot(used ? "redacted-exhausted" : "redacted-current");
-      press(say("confirm.button_withdraw_all"));
+      if (used === 0) {
+        press(say("accounts.switch"));
+        await accountToSign("bob");
+      } else {
+        press(say("confirm.button_withdraw_all"));
+      }
       await pinAndTap();
-      await waitText(say("app_sign.confirm_title_withdraw"), "a fresh tap leads to explicit withdrawal confirmation", 120_000);
+      await waitText(say(used ? "app_sign.confirm_title_withdraw" : "app_sign.confirm_title"), "a fresh tap leads to confirmation", 120_000);
+      if (!used) {
+        const warning = say("confirm.linked_redacted", { account: "@bob" }) + say("confirm.uses_switch", { switches_left: 4 });
+        find(node => node.text === warning, "the new name is linked to the old records and consumes a switch");
+      }
       check(recordsSent() === sent, "nothing submitted before confirmation");
       press(say("common.cancel"));
       await atHome("cancelled withdrawal", 20_000);

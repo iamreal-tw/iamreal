@@ -36,10 +36,21 @@ extension CardProofTests {
                 let copy = Copy.bundled()
                 XCTAssertEqual(updating.screen.buttons.contains { $0.label == copy("accounts.switch") }, used == 0)
                 await Snapshot.save(updating, as: used == 0 ? "redacted-current" : "redacted-exhausted")
-                try await press(copy("confirm.button_withdraw_all"), in: updating)
+                if used == 0 {
+                    try await press(copy("accounts.switch"), in: updating)
+                    updating.type("bob", on: "threads")
+                    try await press(copy("common.next"), in: updating)
+                } else {
+                    try await press(copy("confirm.button_withdraw_all"), in: updating)
+                }
                 try await signs(updating)
                 XCTAssertEqual(updating.screen.step, .confirm)
-                XCTAssertTrue(updating.screen.texts.contains(copy("app_sign.confirm_title_withdraw")))
+                if used == 0 {
+                    let warning = copy("confirm.linked_redacted", ["account": "@bob"])
+                    XCTAssertTrue(updating.screen.texts.contains { $0.contains(warning) })
+                } else {
+                    XCTAssertTrue(updating.screen.texts.contains(copy("app_sign.confirm_title_withdraw")))
+                }
                 XCTAssertEqual(asked.submitted, [])
                 try await press(copy("common.cancel"), in: updating)
             }

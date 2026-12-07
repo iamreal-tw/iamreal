@@ -170,10 +170,10 @@ export class FakeBackend {
         return { ...k, commitment: current.commitment, account_cards: null };
       }
       return {
-      platform: k.platform,
-      kind: k.kind,
-      username: k.kind === "withdraw" ? card.slots.get(k.platform)!.current! : list.get(k.platform)!,
-      account_cards: k.kind === "withdraw" ? 0 : 1,
+        platform: k.platform,
+        kind: k.kind,
+        username: k.kind === "withdraw" ? current : list.get(k.platform)!,
+        account_cards: k.kind === "withdraw" ? 0 : 1,
       };
     });
     if (own) this.card = { ...o.card, proofsOnLastDate: onDate + 1 };

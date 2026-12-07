@@ -1544,6 +1544,7 @@ final class CardProofModel: ObservableObject {
         // The card has had its card proofs of today: nothing of this one is sent, so the PIN and the signatures the flow keeps
         // go now, not when 回到開頭 is pressed (card-proof.md, 今天已經到了一天的上限).
         if status.dailyLimit { dropPIN() }
+        let signedThreads = listBefore()[Platform.threads.id] ?? ""
         self.status = status
         route?.had = status.rows.contains { $0.current != nil }
         openAccounts(status)
@@ -1558,7 +1559,7 @@ final class CardProofModel: ObservableObject {
         }
         if !status.dailyLimit, status.rows.contains(where: { $0.currentRedacted }), let flow {
             var entries = Screens.listNow(status)
-            entries[Platform.threads.id] = listBefore()[Platform.threads.id] ?? ""
+            entries[Platform.threads.id] = signedThreads
             published = nil
             do {
                 consequence = try flow.choose(entries)
