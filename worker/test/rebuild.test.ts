@@ -243,10 +243,11 @@ describe("an object that has nothing", () => {
     record.accounts = [{ platform: "threads", commitment }];
     const history = JSON.stringify({ date: "2026-11-21", action: "redact", seq: 1, platform: "threads", reason: "law", kind: "first" }) + "\n";
     await worker.putFile("proof-log/redactions.jsonl", history);
-    async function checkDirectory(fixed: number, code?: string) {
+    async function checkDirectory(date: string, fixed: number, code?: string) {
       const files = await worker.files("proof-log/");
       const fp = files.find(f => f.key === "proof-log/fingerprints.jsonl")!;
-      assert.equal(JSON.parse(new TextDecoder().decode(fp.bytes).trimEnd().split("\n").at(-1)!).redactions, fixed);
+      const latest = JSON.parse(new TextDecoder().decode(fp.bytes).trimEnd().split("\n").at(-1)!);
+      assert.deepEqual([latest.date, latest.redactions], [date, fixed]);
       const parent = join(WORKER_DIR, "test-output");
       mkdirSync(parent, { recursive: true });
       const out = mkdtempSync(join(parent, "redactions-"));
@@ -267,9 +268,9 @@ describe("an object that has nothing", () => {
       }
     }
     await midnight("2026-11-22");
-    await checkDirectory(0, "redactions");
+    await checkDirectory("2026-11-22", 0, "redactions");
     await worker.putFile(key, JSON.stringify(record) + "\n");
-    await checkDirectory(0);
+    await checkDirectory("2026-11-22", 0);
     await emptyObject();
     assert.equal(await begin("redacted"), true);
     assert.equal((await rebuildToItsEnd()).status, "swapped");
@@ -287,7 +288,12 @@ describe("an object that has nothing", () => {
     assert.ok(!body.includes(commitment));
     assert.ok(!body.includes("@alice"));
     await midnight("2026-11-23");
-    await checkDirectory(1);
+    await checkDirectory("2026-11-23", 1);
+    const renewedRoot = await publishCrl(worker, { issuer: "G3", number: 2, thisUpdate: tw("2026-11-23", "00:00:00") });
+    const withdrawn = await submit(worker, await sub(worker, card!, renewedRoot));
+    assert.equal(withdrawn.status, 201, JSON.stringify(withdrawn.body));
+    assert.deepEqual(withdrawn.body.kinds, [{ platform: "threads", kind: "withdraw", commitment, account_cards: null }]);
+    assert.equal((await cardState(worker, card!)).count, 2);
 
   });
 

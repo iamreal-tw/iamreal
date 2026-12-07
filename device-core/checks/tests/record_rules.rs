@@ -269,6 +269,30 @@ fn redacted_slot_events() {
             }
         }
     }
+    // The Rust published-entry interface checks one slot at a time.
+    let mixed = &v["blocked_with_contradiction"];
+    let mut prior = empty();
+    for name in mixed["prior_names"].as_array().unwrap() {
+        let SlotOutcome::Kind(_, next) =
+            apply_published_entry(&prior, Some(&value(name)), None).unwrap()
+        else {
+            panic!("expected the setup declaration to succeed")
+        };
+        prior = next;
+    }
+    let hidden = value(&mixed["entry"]);
+    assert_eq!(
+        apply_published_entry(&prior, Some(&hidden), Some(RedactionKind::Blocked)).unwrap(),
+        SlotOutcome::Blocked
+    );
+    assert!(
+        apply_published_entry(
+            &empty(),
+            Some(&hidden),
+            Some(assertion(text(mixed, "other_kind")))
+        )
+        .is_err()
+    );
     for c in v["slot_cases"].as_array().unwrap() {
         let mut slot = empty();
         for (entry, k) in c["entries"]
@@ -278,9 +302,13 @@ fn redacted_slot_events() {
             .zip(c["kinds"].as_array().unwrap())
         {
             let kind = k.as_str().unwrap();
-            let SlotOutcome::Kind(actual, next) =
-                apply_published_entry(&slot, Some(&value(entry)), Some(assertion(kind))).unwrap()
-            else {
+            let outcome =
+                apply_published_entry(&slot, Some(&value(entry)), Some(assertion(kind))).unwrap();
+            if kind == "blocked" {
+                assert_eq!(outcome, SlotOutcome::Blocked);
+                continue;
+            }
+            let SlotOutcome::Kind(actual, next) = outcome else {
                 panic!("expected an event")
             };
             assert_eq!(actual.name(), kind);

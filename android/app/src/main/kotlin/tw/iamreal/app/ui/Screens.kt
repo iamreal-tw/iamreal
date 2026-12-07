@@ -866,7 +866,7 @@ internal fun Recorded(c: Copy, d: CardProof.Done, view: Messages.DoneView) {
         for (row in view.rows) {
             SummaryRow(
                 rowName(row.platform, row.known),
-                { SummaryValue(rowAccount(row.platform, row.known, row.username), strong = true) },
+                { row.username?.let { SummaryValue(rowAccount(row.platform, row.known, it), strong = true) } },
                 listOfNotNull(row.kind, row.expected, row.switchUsed),
                 "recorded-${row.platform}",
             )

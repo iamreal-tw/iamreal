@@ -367,14 +367,9 @@ export type SubmissionRefusal = "paused" | "challenge_unknown" | "challenge_used
 export type RecordRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "date_order" | "empty" | "switch_limit" | "daily_limit";
 
 /** What a record that was written did on one platform (docs/api/card-proof.md, `kinds`). */
-export interface AcceptedKind {
-  readonly platform: string;
-  readonly kind: Kind;
-  /** The account: the one the list has for the platform, or for `withdraw` the one that was withdrawn. */
-  readonly username: string;
-  /** The number of cards whose `current` on the platform is that username, in the record's scope, once the record is applied. */
-  readonly accountCards: number;
-}
+export type AcceptedKind =
+  | { platform: string; kind: Kind; username: string; accountCards: number }
+  | { platform: string; kind: "withdraw"; commitment: string; accountCards: null };
 
 /** A record that was written. */
 export interface Accepted {
@@ -989,8 +984,9 @@ export class ProofLog extends DurableObject<Env> {
     const accounts = kinds.map(({ platform, kind: what }) => {
       const entry = record.accounts.find(a => a.platform === platform);
       const username = what === "withdraw" ? before.slots.get(platform)?.current : entry && "username" in entry ? entry.username : null;
-      if (typeof username !== "string") throw new Error("a kind without an account");
-      return { platform, kind: what, username };
+      if (typeof username === "string") return { platform, kind: what, username };
+      if (what === "withdraw" && username) return { platform, kind: what, commitment: username.commitment } as const;
+      throw new Error("a kind without an account");
     });
 
     // What the record changes in the views, from the states the rules read and left.
@@ -1019,7 +1015,9 @@ export class ProofLog extends DurableObject<Env> {
         seq: record.seq,
         recordHash: hash,
         ordinal: ordinalOf(sql, record.scopeString, record.scopedId),
-        kinds: accounts.map((a) => ({ ...a, accountCards: this.accountCards(record.scopeString, a.platform, a.username) })),
+        kinds: accounts.map((a): AcceptedKind => typeof a.username === "string"
+          ? { platform: a.platform, kind: a.kind, username: a.username, accountCards: this.accountCards(record.scopeString, a.platform, a.username) }
+          : { platform: a.platform, kind: a.kind, commitment: a.commitment, accountCards: null }),
         // As pageCards reads it, in the views the record leaves.
         page: inPagesScope ? this.#cardsOfShortId(shortId(record.scopedId)) : null,
         facePermit: givesPermit ? permit.permit : null,

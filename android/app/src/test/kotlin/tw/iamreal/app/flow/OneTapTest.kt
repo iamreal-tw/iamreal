@@ -52,6 +52,28 @@ class OneTapTest : VectorCardProofFixture() {
     }
 
     @Test
+    fun `a redacted current discards both signatures before proving or submitting the remembered account`() {
+        val commitment = """{"commitment":"${"ab".repeat(32)}"}"""
+        for (platform in listOf("threads", "elsewhere")) {
+            val server = server()
+            val state = if (platform == "threads") stateWith("alice").replace("\"alice\"", commitment)
+                else stateWith("alice", ""","elsewhere":{"current":$commitment,"last_declared":$commitment,"switch_count":0}""")
+            server.answers = { request, _ -> if (request == states) Answer(200, state) else null }
+            val card = VectorCard()
+            val f = flow(server, card)
+            f.connected()
+            val pin = typed()
+            stopOf { f.signBoth(pin, alice, events) }
+            assertEquals(1, server.lines.count { it == states })
+            assertTrue(f.over && !f.signed && !f.pinKept)
+            val (scope, declaration) = requireNotNull(card.signedBytes)
+            assertTrue(listOf(scope, declaration, pin.bytes).all { bytes -> bytes.all { it == 0.toByte() } })
+            assertFalse(recorded.events().contains("step:proved"))
+            assertFalse(server.lines.contains(records))
+        }
+    }
+
+    @Test
     fun `each account of each card proof gets fresh randomness`() {
         val accounts = """[{"platform":"test-example","username":"alice"},{"platform":"threads","username":"alice"}]""".toByteArray()
         val salts = mutableSetOf<String>()

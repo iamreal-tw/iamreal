@@ -60,8 +60,12 @@ ignored.
 
 ## Reading the card's state
 
-If any platform has a redacted current declaration, the device stops before
-signing or submitting and reports the usual unreadable card state. This
+If any platform has a redacted current declaration, the device reports the usual
+unreadable card state and stops before generating a proof or submitting.
+The web client learns the state before signing the declaration code. The
+apps sign the scope string and declaration code in one tap before reading
+the state. They immediately discard both signatures on this path. Neither
+signature leaves the device or is retained. This
 applies even when the platform is unknown. Dropping that platform would
 withdraw the account. A new submission needs its full name and a fresh salt;
 the device never substitutes a locally remembered name.

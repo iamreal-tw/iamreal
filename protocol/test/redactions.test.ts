@@ -49,6 +49,11 @@ for (const c of v.slot_cases) {
     for (const [i, entry] of c.entries.entries()) {
       const account = typeof entry === "string" ? { platform: "threads", username: entry } : { platform: "threads", ...entry };
       const out = applyList(table, card, [account], date, typeof entry === "string" ? undefined : new Map([["threads", c.kinds[i]]]));
+      if (c.kinds[i] === "blocked") {
+        assert.deepEqual(out.result, { valid: false, reason: "switch_limit", blockedPlatform: "threads" });
+        assert.deepEqual(out.card, card);
+        continue;
+      }
       assert.ok(out.result.valid);
       assert.equal(out.result.kinds[0]?.kind, c.kinds[i]);
       card = out.card;
@@ -98,3 +103,19 @@ for (const c of v.publication_prefixes) {
     assert.equal(await history.publicationPrefix(accounts, c.previous), c.expected);
   });
 }
+
+
+test("the redaction log checks the exact bytes of each history line", () => {
+  for (const text of v.invalid_history_text) assert.throws(() => new RedactionLog(text), /^Error: redactions$/);
+});
+
+test("a blocked platform still checks another platform's recorded kind", () => {
+  const c = v.blocked_with_contradiction;
+  const platforms = platformsOf("test");
+  let card = newCard(platforms);
+  for (const username of c.prior_names) {
+    card = applyList(platforms, card, [{ platform: c.blocked_platform, username }], date).card;
+  }
+  const accounts = [c.blocked_platform, c.other_platform].map(platform => ({ platform, ...c.entry }));
+  assert.throws(() => applyList(platforms, card, accounts, date, new Map([[c.blocked_platform, "blocked"], [c.other_platform, c.other_kind]])), /^Error: redactions$/);
+});

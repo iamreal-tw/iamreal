@@ -75,6 +75,15 @@ func TestRedactedSlotsAndHistories(t *testing.T) {
 			Name, Code string
 			Lines      []json.RawMessage
 		} `json:"invalid_histories"`
+		InvalidText []string `json:"invalid_history_text"`
+		Mixed       struct {
+			Prior   []string `json:"prior_names"`
+			Blocked string   `json:"blocked_platform"`
+			Other   string   `json:"other_platform"`
+			Entry   vectorAccount
+			Kind    string `json:"other_kind"`
+			Code    string
+		} `json:"blocked_with_contradiction"`
 		Cases []struct {
 			Name    string
 			Entries []json.RawMessage
@@ -83,7 +92,7 @@ func TestRedactedSlotsAndHistories(t *testing.T) {
 		} `json:"slot_cases"`
 	}
 	load(t, "redactions.json", &v)
-	replay := func(lists [][]vectorAccount, actions []json.RawMessage, expect []json.RawMessage) string {
+	replay := func(lists [][]vectorAccount, actions []json.RawMessage, expect []json.RawMessage, kinds []string) string {
 		t.Helper()
 		var lines bytes.Buffer
 		for _, action := range actions {
@@ -105,21 +114,23 @@ func TestRedactedSlotsAndHistories(t *testing.T) {
 		for i, list := range lists {
 			seq := uint64(i + 1)
 			day := fmt.Sprintf("2026-12-%02d", seq)
-			r := verifier.Record{Seq: seq, ScopeString: "iamreal:public:0_______________", ScopedID: "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880", Challenge: day + ".000G40R40M30E209185GR38E1W", Issuer: "G3", SMTRoot: rootOf(seq), Circuit: strings.Repeat("0", 64), Proof: base64.StdEncoding.EncodeToString(make([]byte, verifier.ProofLength))}
+			r := verifier.Record{Seq: seq, ScopeString: "iamreal-test:public:0__________", ScopedID: "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880", Challenge: day + ".000G40R40M30E209185GR38E1W", Issuer: "G3", SMTRoot: rootOf(seq), Circuit: strings.Repeat("0", 64), Proof: base64.StdEncoding.EncodeToString(make([]byte, verifier.ProofLength))}
 			for _, a := range list {
 				r.Accounts = append(r.Accounts, verifier.Account{Platform: a.Platform, Username: a.Username, Salt: a.Salt, HiddenCommitment: a.Commitment})
 			}
 			data = append(data, r.Line()...)
 			proofs[seq] = true
 			archive[r.SMTRoot] = []verifier.Date{date(t, day)}
-			rep, err := prooflog.CheckRedactions(data, verifier.Production, proofs, archive, h)
+			rep, err := prooflog.CheckRedactions(data, verifier.Test, proofs, archive, h)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if rep.Broken != nil {
 				return rep.Broken.Code
 			}
-			if len(rep.Cards) != 1 || !rep.State.Records[i].Valid {
+			result := rep.State.Records[i]
+			blocked := kinds != nil && kinds[i] == "blocked"
+			if len(rep.Cards) != 1 || result.Valid == blocked || (blocked && result.Reason != prooflog.CodeSwitchLimit) {
 				t.Fatalf("seq %d: %+v", seq, rep.State.Records)
 			}
 			if expect != nil && expect[i] != nil {
@@ -143,15 +154,35 @@ func TestRedactedSlotsAndHistories(t *testing.T) {
 		return ""
 	}
 	p := v.Pair
-	if code := replay(p.Hidden, p.Redactions, p.Slots); code != "" {
+	if code := replay(p.Hidden, p.Redactions, p.Slots, nil); code != "" {
 		t.Fatal(code)
 	}
-	if code := replay(p.Full, append(p.Redactions, p.Restorations...), []json.RawMessage{nil, p.RestoredRefresh, p.RestoredWithdraw}); code != "" {
+	if code := replay(p.Full, append(p.Redactions, p.Restorations...), []json.RawMessage{nil, p.RestoredRefresh, p.RestoredWithdraw}, nil); code != "" {
 		t.Fatal(code)
 	}
+	for _, raw := range v.InvalidText {
+		if _, err := prooflog.ReadRedactions([]byte(raw)); err == nil {
+			t.Errorf("read malformed redaction %q", raw)
+		}
+	}
+	t.Run("a blocked platform still checks the other recorded kind", func(t *testing.T) {
+		c := v.Mixed
+		var lists [][]vectorAccount
+		for _, name := range c.Prior {
+			lists = append(lists, []vectorAccount{{Platform: c.Blocked, Username: name, Salt: p.Full[0][0].Salt}})
+		}
+		lists = append(lists, []vectorAccount{{Platform: c.Blocked, Commitment: c.Entry.Commitment}, {Platform: c.Other, Commitment: c.Entry.Commitment}})
+		var actions []json.RawMessage
+		for _, item := range []struct{ platform, kind string }{{c.Blocked, "blocked"}, {c.Other, c.Kind}} {
+			actions = append(actions, json.RawMessage(fmt.Sprintf(`{"date":"2026-12-07","action":"redact","seq":%d,"platform":"%s","reason":"law","kind":"%s"}`, len(lists), item.platform, item.kind)))
+		}
+		if code := replay(lists, actions, nil, nil); code != c.Code {
+			t.Fatalf("got %q, want %q", code, c.Code)
+		}
+	})
 	for _, c := range v.Invalid {
 		t.Run(c.Name, func(t *testing.T) {
-			if code := replay(p.Hidden, c.Lines, nil); code != c.Code {
+			if code := replay(p.Hidden, c.Lines, nil, nil); code != c.Code {
 				t.Fatalf("got %q, want %q", code, c.Code)
 			}
 		})
@@ -177,7 +208,7 @@ func TestRedactedSlotsAndHistories(t *testing.T) {
 			}
 			want := make([]json.RawMessage, len(lists))
 			want[len(want)-1] = c.Final
-			if code := replay(lists, actions, want); code != "" {
+			if code := replay(lists, actions, want, c.Kinds); code != "" {
 				t.Fatal(code)
 			}
 		})

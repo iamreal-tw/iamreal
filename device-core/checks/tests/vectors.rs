@@ -495,6 +495,19 @@ fn field_elements_are_below_the_modulus() {
 fn published_accounts_preserve_the_signed_preimage() {
     use iamreal_device_checks::declaration_code::{PublishedAccount, published_preimage};
     let v = vectors("redactions.json");
+    for commitment in cases(&vectors("record.json"), "malformed_lines")
+        .iter()
+        .filter_map(|case| case["invalid_commitment"].as_str())
+    {
+        let account = PublishedAccount::Redacted {
+            platform: "threads",
+            commitment,
+        };
+        assert_eq!(
+            published_preimage(b"scope", &[account], b"challenge", &mut TestSha256),
+            Err(PreimageError::InvalidCommitment)
+        );
+    }
     for form in cases(&v, "record_forms") {
         let read = |key| {
             let r: Value = serde_json::from_str(text(form, key)).unwrap();

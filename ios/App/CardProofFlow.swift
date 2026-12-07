@@ -230,7 +230,7 @@ final class CardProofFlow {
         let kind: String
         /// The account: the list's for that platform, or for `withdraw`
         /// the one withdrawn.
-        let username: String
+        let username: String?
         /// The cards that declare this account once the record is applied;
         /// nil when the answer has no such count.
         let accountCards: Int?
@@ -282,7 +282,7 @@ final class CardProofFlow {
                 Recorded(
                     platform: kind["platform"] as? String ?? "",
                     kind: kind["kind"] as? String ?? "",
-                    username: kind["username"] as? String ?? "",
+                    username: kind["username"] as? String,
                     accountCards: kind["account_cards"] as? Int)
             }
             return Answer(

@@ -5,6 +5,36 @@
   "generated_by": "web/test/generate/records-response.ts",
   "cases": [
     {
+      "name": "a withdrawal whose account has since been redacted",
+      "body": "{\"seq\":138,\"record_hash\":\"3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f\",\"ordinal\":42,\"card_image_version\":\"5e3d92c8bbb9\",\"kinds\":[{\"platform\":\"threads\",\"kind\":\"withdraw\",\"commitment\":\"abababababababababababababababababababababababababababababababab\",\"account_cards\":null}],\"face_permit\":\"1795321800.6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a\",\"face_permit_expires\":1795321800}",
+      "rows": [
+        {
+          "platform": "threads",
+          "kind": "withdraw",
+          "username": "alice"
+        }
+      ],
+      "result": {
+        "seq": 138,
+        "record_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+        "ordinal": 42,
+        "card_image_version": "5e3d92c8bbb9",
+        "face_permit": "1795321800.6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a",
+        "face_permit_expires": 1795321800,
+        "kinds": [
+          {
+            "platform": "threads",
+            "kind": "withdraw",
+            "username": null,
+            "account_cards": null
+          }
+        ],
+        "mismatches": [
+          "threads"
+        ]
+      }
+    },
+    {
       "name": "the example of docs/api/card-proof.md: a first declaration",
       "body": "{\"seq\":138,\"record_hash\":\"3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f\",\"ordinal\":42,\"card_image_version\":\"5e3d92c8bbb9\",\"kinds\":[{\"platform\":\"threads\",\"kind\":\"first\",\"username\":\"alice\",\"account_cards\":1}],\"face_permit\":\"1795321800.6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a6a\",\"face_permit_expires\":1795321800}",
       "rows": [

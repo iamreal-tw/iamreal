@@ -97,7 +97,8 @@ Submits one card proof: the card's whole list of accounts.
   of `platform`; there is at least one. `kind` is `first`, `refresh`,
   `switch` or `withdraw`. `username` is the account: the one
   the list has for that platform, or for `withdraw` the one that was
-  withdrawn. `account_cards` is the number of cards whose `current` on that
+  withdrawn. For a withdrawn redacted account the row gives `commitment`
+  in place of `username` and `account_cards` is null. For a visible name, `account_cards` is the number of cards whose `current` on that
   platform is that `username`, in the record's scope, once the record is
   applied (after a withdrawal, the cards that still declare it). The same
   `username` on another platform is another account and is not counted.
