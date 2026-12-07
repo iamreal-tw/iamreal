@@ -93,6 +93,11 @@ async function mailCode({ request, env, setting, limits }: Asked, email: string,
   return page(200, codePage(setting, email, signup));
 }
 
+function threadsChangeResponse(status: number, setting: StudioSetting, account: Account, typed?: string, problem?: Parameters<typeof changeThreadsPage>[3]): Response {
+  const headers = account.threadsChange?.confirmation.status === "waiting" ? COPY_HEADERS : STUDIO_HEADERS;
+  return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, changeThreadsPage(setting, account, typed, problem));
+}
+
 /** Who asks for something of works: an account with confirmed Threads, and the token of its session, which the accounts' object goes by (accounts.ts). */
 interface Designer {
   readonly token: string;
@@ -339,25 +344,35 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return seeOther("/");
   }),
   "GET /copy-registration.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, COPY_REGISTRATION_SCRIPT),
-  "GET /threads/change": forDesigner(async ({ setting }, { account }) => page(200, changeThreadsPage(setting, account))),
-  "POST /threads/change": forDesigner(async ({ request, setting, env }, { account, token }) => {
+  "GET /threads/change": forDesigner(async ({ setting }, { account }) => threadsChangeResponse(200, setting, account)),
+  "POST /threads/change": forDesigner(async ({ request, setting, env, ctx }, { account, token }) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     const rawRevision = form.get("revision") ?? "";
     const revision = Number(rawRevision);
-    if (!/^\d+$/.test(rawRevision) || !Number.isSafeInteger(revision)) return text(400, "bad request\n");
+    const action = form.get("action") ?? "request";
+    if (!/^\d+$/.test(rawRevision) || !Number.isSafeInteger(revision) || (action !== "request" && action !== "renew" && action !== "cancel")) return text(400, "bad request\n");
     const typed = form.get("threads") ?? "";
     const threads = threadsOf(typed);
-    if (threads === null) return page(400, changeThreadsPage(setting, account, typed, "threads"));
+    if (threads === null) return threadsChangeResponse(400, setting, account, typed, "threads");
     const accounts = accountsOf(env);
-    const result = await accounts.changeThreads(token, threads, revision);
+    const result = await accounts.changeThreads(token, threads, revision, action);
+    if (result === "confirmation_updated") {
+      reportReviewCounts(env, ctx);
+      return seeOther("/threads/change");
+    }
+    if (result === "changed") {
+      reportReviewCounts(env, ctx);
+      await sendMail(env, setting, account.email, { kind: "threads_confirmed" });
+      return seeOther("/");
+    }
     if (result === "saved") return seeOther("/");
     if (result === "gone") return seeOther("/login");
     const current = await accounts.accountOf(token, now().getTime());
     if (current === null) return seeOther("/login");
     const status = result === "proof_unavailable" || result === "change_unavailable" ? 503
       : result === "no_proof" ? 400 : 409;
-    return page(status, changeThreadsPage(setting, current, typed, result === "change_pending" ? "change_unavailable" : result));
+    return threadsChangeResponse(status, setting, current, typed, result === "change_pending" ? "change_unavailable" : result);
   }),
   "GET /login": async ({ setting }) => page(200, loginPage(setting)),
   "POST /login": async (asked) => {

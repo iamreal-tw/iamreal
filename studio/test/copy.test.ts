@@ -80,6 +80,28 @@ test("the Threads change form explains what will be public before saving, using 
   assert.equal(textOf(changeThreadsPage(SETTING, ALICE)), bar() + shown(block(COPY, "更換 Threads 帳號")));
 });
 
+test("the Threads change request and retry use the copy file", () => {
+  const section = "更換 Threads 帳號";
+  const waiting = block(COPY, section, 1);
+  const requested = { threads: "bob", confirmation: { status: "waiting", code: "7K2Q9F" } } as const;
+  assert.equal(textOf(changeThreadsPage(SETTING, { ...ALICE, threadsChange: requested })), bar() + shown(waiting));
+  for (const [offset, status] of (["expired", "taken", "reserved", "rejected"] as const).entries()) {
+    const notice = block(COPY, section, 2)[offset]!;
+    const expected = waiting.flatMap((line) =>
+      line.startsWith("請用 Threads") ? [notice]
+        : /^(私訊內容|我申請更換|\[ 複製私訊內容|\[ 取得新代碼)/.test(line) && !(status === "expired" && line === "[ 取得新代碼 ]") ? [] : [line],
+    );
+    const account = { ...ALICE, threadsChange: { threads: "bob", confirmation: { status } } };
+    assert.equal(textOf(changeThreadsPage(SETTING, account)), bar() + shown(expected));
+  }
+  const retry = block(COPY, section).map((line) => line === "[ 取得代碼 ]" ? block(COPY, section, 3)[0]! : line);
+  retry.splice(3, 0, PROBLEMS.change_unavailable);
+  assert.equal(textOf(changeThreadsPage(SETTING, { ...ALICE, pendingThreads: { threads: "bob", confirmed: true } })), bar() + shown(retry));
+  const legacy = block(COPY, section).slice();
+  legacy.splice(3, 0, block(COPY, section, 4)[0]!);
+  assert.equal(textOf(changeThreadsPage(SETTING, { ...ALICE, pendingThreads: { threads: "bob", confirmed: false } })), bar() + shown(legacy));
+});
+
 /** A work every block of which is at `contrast` on both cards, but the ones `faint` says. */
 const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> = {}): Work => ({
   id: "0123456789abcdef0123456789abcdef",
@@ -326,9 +348,9 @@ test("the review page of the designers is the copy file's, with one and with non
 });
 
 test("the registration review list uses the copy file, with a request or empty", () => {
-  const expected = block(COPY, "註冊審核清單");
+  const expected = block(COPY, "Threads 帳號確認清單");
   assert.equal(textOf(registrationsPage(SETTING, [{ designer: LISTED.designer, threads: "alice", code: "7K2Q9F", requested: SIGNED_UP }])), reviewBar() + shown(expected));
-  assert.equal(textOf(registrationsPage(SETTING, [])), reviewBar() + expected[0]! + shown(block(COPY, "註冊審核清單", 1)));
+  assert.equal(textOf(registrationsPage(SETTING, [])), reviewBar() + expected[0]! + shown(block(COPY, "Threads 帳號確認清單", 1)));
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
@@ -354,10 +376,10 @@ test("the review pages of works are the copy file's, with one and with none, and
 });
 
 test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
-  assert.deepEqual(Object.values(REVIEW_PROBLEMS), [...block(COPY, "註冊審核清單", 2), ...block(COPY, REVIEW, 11)]);
+  assert.deepEqual(Object.values(REVIEW_PROBLEMS), [...block(COPY, "Threads 帳號確認清單", 2), ...block(COPY, REVIEW, 11)]);
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
     const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 10 : 9).filter((l) => l !== "");
-    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
+    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "change_unavailable" ? block(COPY, "Threads 帳號確認清單", 3)[0]! : problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
   }
 });
 

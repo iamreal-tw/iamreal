@@ -32,7 +32,7 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/threads/code", changes: true, code: false, what: "replaces the signed-in designer's pending Threads code" },
   { method: "GET", path: "/copy-registration.js", changes: false, code: false, what: "the script that copies the registration message" },
   { method: "GET", path: "/threads/change", changes: false, code: false, what: "the form for a designer to change their confirmed Threads username" },
-  { method: "POST", path: "/threads/change", changes: true, code: false, what: "takes `revision`, confirms `threads`, publishes the new attribution and saves it; 303 to the designer's page" },
+  { method: "POST", path: "/threads/change", changes: true, code: false, what: "takes `revision` and `threads` to request, renew or cancel a confirmation, or retry publication after confirmation" },
   { method: "GET", path: "/login", changes: false, code: false, what: "the login form" },
   { method: "POST", path: "/login", changes: true, code: true, what: "asks for a code: `email`; mails one, or to an email with no account the mail that says so, and answers the page that takes a code, the same for both" },
   { method: "POST", path: "/login/code", changes: true, code: true, what: "tries a code: `email`, `code` (and `threads` when the page came of the sign-up form, to show again); sets the session's cookie and goes to the designer's page (303), or answers the page again" },

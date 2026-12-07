@@ -142,9 +142,11 @@ const decideRegistration = (confirmed: boolean) => async ({ request, env, settin
   if (!/^ds-[a-z0-9]{8}$/.test(designer) || threads === null || !/^[A-HJ-NP-Z2-9]{6}$/.test(code) || !/^\d+$/.test(rawTime) || !Number.isSafeInteger(requested)) {
     return text(400, "bad request\n");
   }
-  const account = await accountsOf(env).decideRegistration({ designer, threads, code, requested }, now().getTime(), confirmed);
+  const account = await accountsOf(env).decideRegistration({ designer, threads, code, requested }, confirmed);
   if (account === null) return problem(setting, 409, "registration_changed", REGISTRATIONS);
   reportReviewCounts(env, ctx);
+  if (account === "change_unavailable") return problem(setting, 503, account, REGISTRATIONS);
+  if (account === "no_proof") return problem(setting, 409, "change_no_proof", REGISTRATIONS);
   if (confirmed && !(await sendMail(env, setting, account.email, { kind: "threads_confirmed" }))) {
     return problem(setting, 502, "registration_not_mailed", REGISTRATIONS);
   }
