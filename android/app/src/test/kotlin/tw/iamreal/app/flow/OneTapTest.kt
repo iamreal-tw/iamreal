@@ -51,6 +51,30 @@ class OneTapTest : VectorCardProofFixture() {
     }
 
     @Test
+    fun `each account of each card proof gets fresh randomness`() {
+        val accounts = """[{"platform":"test-example","username":"alice"},{"platform":"threads","username":"alice"}]""".toByteArray()
+        val salts = mutableSetOf<String>()
+        repeat(2) {
+            val rows = org.json.JSONArray(String(saltedAccounts(accounts, ::systemAccountRandom)))
+            for (i in 0 until rows.length()) assertTrue(salts.add(rows.getJSONObject(i).getString("salt")))
+        }
+        assertEquals(4, salts.size)
+    }
+
+    @Test
+    fun `a random source failure ends the flow before signing or sending`() {
+        randomForCard = { throw java.security.ProviderException() }
+        val server = server()
+        val card = VectorCard()
+        val f = flow(server, card)
+        f.connected()
+        assertEquals("engine", stopOf { f.signBoth(typed(), alice, events) }.code)
+        assertFalse(f.pinKept)
+        assertEquals(0, card.pinsHanded)
+        assertFalse(server.lines.contains(records))
+    }
+
+    @Test
     fun `the list the card signed is what is sent - one tap, one request for the card's state, one record, and no card after the confirmation`() {
         val server = server()
         val card = VectorCard()

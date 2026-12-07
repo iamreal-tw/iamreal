@@ -102,6 +102,8 @@ class CardProof(
     started: ByteArray? = null,
 ) {
     interface Deps {
+        fun accountRandom(bytes: ByteArray) = systemAccountRandom(bytes)
+
         val backend: Backend
         val card: Card
 
@@ -331,6 +333,7 @@ class CardProof(
     /** The card's signature of the declaration code of [signedAccountsJson] with [signedChallenge]. */
     private var codeSignature: ByteArray? = null
     private var signedAccountsJson: ByteArray? = null
+    private var signedRecordAccounts: ByteArray? = null
     private var signedChallenge: String? = null
 
     /** The list [signBoth] was given: what the card's state is read against, at [retryCardState] too. */
@@ -860,6 +863,7 @@ class CardProof(
         val accounts = accountsJson(entries.filterValues { it.isNotEmpty() })
         val challenge: String
         val code: ByteArray
+        val salted: ByteArray
         takeAsked()
         live()
         try {
@@ -876,7 +880,8 @@ class CardProof(
             }
             live()
             checkChallenge(challenge, null)
-            code = DeviceCore.declarationCode(accounts, challenge.toByteArray())
+            salted = saltAccounts(accounts)
+            code = DeviceCore.declarationCode(salted, challenge.toByteArray())
         } catch (e: DeviceCoreException) {
             fail(Stop.core(e))
         }
@@ -896,6 +901,7 @@ class CardProof(
                 scopeSignature = signatures.first
                 codeSignature = signatures.second
                 signedAccountsJson = accounts
+                signedRecordAccounts = salted
                 intended = entries
                 // The wait for the confirmation starts now.
                 firstSignedAt = moment()
@@ -1118,6 +1124,12 @@ class CardProof(
         )
     }
 
+    private fun saltAccounts(accounts: ByteArray): ByteArray = try {
+        saltedAccounts(accounts, deps::accountRandom)
+    } catch (e: RuntimeException) {
+        fail(Stop("engine"))
+    }
+
     /** The cardholder's list as the core takes it: in ascending order of platform. */
     private fun accountsJson(list: Map<String, String>): ByteArray =
         JSONArray(list.toSortedMap().map { (platform, username) -> JSONObject().put("platform", platform).put("username", username) }).toString().toByteArray()
@@ -1149,10 +1161,12 @@ class CardProof(
         config?.let(::checkMinApp)
         val accounts = chosenAccountsJson ?: throw Stop("cancelled")
         val challenge = signedChallenge ?: throw Stop("cancelled")
+        val salted: ByteArray
         val code = try {
             checkDate()
             checkChallenge(challenge, session)
-            DeviceCore.declarationCode(accounts, challenge.toByteArray())
+            salted = saltAccounts(accounts)
+            DeviceCore.declarationCode(salted, challenge.toByteArray())
         } catch (e: DeviceCoreException) {
             fail(Stop.core(e))
         }
@@ -1173,6 +1187,7 @@ class CardProof(
                 codeSignature?.fill(0)
                 codeSignature = signature
                 signedAccountsJson = accounts
+                signedRecordAccounts = salted
             }
         } catch (e: Stop) {
             signature.fill(0)
@@ -1217,7 +1232,7 @@ class CardProof(
         firstSignedAt = null
         // What the list does is not worked out again after midnight: since version 3 of the record rules (ADR-0018)
         // no event rule reads the date, and a new day only lifts the day's limit.
-        val accounts = chosenAccountsJson ?: throw Stop("cancelled")
+        val accounts = signedRecordAccounts ?: throw Stop("cancelled")
         val challenge = signedChallenge ?: throw Stop("cancelled")
         try {
             // The certificate, the CRL and the challenge again, on today's date: the card may have signed before midnight.
@@ -1330,6 +1345,7 @@ class CardProof(
         codeSignature?.fill(0)
         codeSignature = null
         signedAccountsJson = null
+        signedRecordAccounts = null
         signedChallenge = null
         intended = null
         certificate?.fill(0)
@@ -1541,3 +1557,15 @@ sealed interface MinApp {
 
 /** A list that cannot be signed (spec/list-consequence.md): `username`, `empty`, `switch_limit`, `daily_limit`. The cardholder changes the list. */
 class Blocked(val reason: String, val platform: String?) : Exception(reason)
+
+
+internal fun systemAccountRandom(bytes: ByteArray) = java.security.SecureRandom().nextBytes(bytes)
+
+internal fun saltedAccounts(accounts: ByteArray, random: (ByteArray) -> Unit): ByteArray {
+    val rows = JSONArray(String(accounts, Charsets.UTF_8))
+    for (i in 0 until rows.length()) {
+        val bytes = ByteArray(16).also(random)
+        rows.getJSONObject(i).put("random", JSONArray(bytes.map { it.toInt() and 255 }))
+    }
+    return DeviceCore.saltAccounts(rows.toString().toByteArray())
+}

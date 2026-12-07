@@ -22,7 +22,7 @@ func oneRecord(challenge string) []*verifier.Record {
 	return []*verifier.Record{{
 		Seq: 1, ScopeString: "iamreal:public:0_______________",
 		ScopedID: "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
-		Accounts: []verifier.Account{{Platform: "threads", Username: "alice"}}, Challenge: challenge, Issuer: "G3", SMTRoot: rootOf(1),
+		Accounts: []verifier.Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}, Challenge: challenge, Issuer: "G3", SMTRoot: rootOf(1),
 	}}
 }
 

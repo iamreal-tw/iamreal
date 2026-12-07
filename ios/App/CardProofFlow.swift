@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// One card proof, as a state machine without a screen: the PIN first, then
 /// the card held to the phone once (issue #1004), as on Android
@@ -97,6 +98,8 @@ final class CardProofFlow {
         var elapsed: () -> TimeInterval = HeldSince.sinceStart
         /// Asks the system for time to finish the download and returns the operation that releases it.
         var beginCRLDownload: @MainActor () -> (@MainActor () -> Void) = { {} }
+
+        var accountRandom: () throws -> [UInt8] = CardProofFlow.systemAccountRandom
 
         var moment: HeldSince { HeldSince(wall: clock(), elapsed: elapsed()) }
     }
@@ -380,6 +383,7 @@ final class CardProofFlow {
     /// The list whose declaration code the card signed (`codeSignature`),
     /// with this challenge.
     private var signedAccounts: [Account]?
+    private var signedRecordAccounts: Data?
     private var challenge: String?
     /// The list signBoth() was given: what the card's state is read against, at retryCardState() too.
     private var intended: [String: String]?
@@ -689,7 +693,7 @@ final class CardProofFlow {
         let list = Self.list(of: entries)
         await takeAsked()
         try live()
-        let (scope, code, challenge): (Data, Data, String)
+        let (scope, code, challenge, salted): (Data, Data, String, Data)
         do {
             if let kept = usableHeld() {
                 challenge = kept
@@ -702,7 +706,8 @@ final class CardProofFlow {
             // Before the PIN goes to a card; the session, which no card has yet, takes it after the checks.
             try Self.taken(try DeviceCore.checkChallenge(now: deps.clock(), challenge: Data(challenge.utf8)))
             scope = try DeviceCore.scopeString(deps.proofLog)
-            code = try DeviceCore.declarationCode(deps.proofLog, accounts: try Self.json(list), challenge: Data(challenge.utf8))
+            salted = try Self.saltAccounts(list, random: deps.accountRandom)
+            code = try DeviceCore.declarationCode(deps.proofLog, accounts: salted, challenge: Data(challenge.utf8))
         } catch let failure as BackendFailure where failure.tooMany {
             // Too many people: nothing was signed and the PIN was not sent. Called again, this asks for a challenge again.
             try live()
@@ -722,6 +727,7 @@ final class CardProofFlow {
         scopeSignature = Secret(signatures.0)
         codeSignature = Secret(signatures.1)
         signedAccounts = list
+        signedRecordAccounts = salted
         intended = entries
         // The wait for the confirmation starts now, the checks that follow in it.
         firstSignedAt = deps.moment
@@ -1123,6 +1129,21 @@ final class CardProofFlow {
         }
     }
 
+    nonisolated static func systemAccountRandom() throws -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: 16)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            throw Stop.core(Int32(IDC_ERR_SALT))
+        }
+        return bytes
+    }
+
+    static func saltAccounts(_ list: [Account], random: () throws -> [UInt8]) throws -> Data {
+        let rows: [[String: Any]] = try list.map { account in
+            ["platform": account.platform, "username": account.username, "random": try random()]
+        }
+        return try DeviceCore.saltAccounts(JSONSerialization.data(withJSONObject: rows))
+    }
+
     /// A list as the core takes it.
     private static func json(_ list: [Account]) throws -> Data {
         try JSONSerialization.data(withJSONObject: list.map { ["platform": $0.platform, "username": $0.username] }, options: [.sortedKeys])
@@ -1192,10 +1213,12 @@ final class CardProofFlow {
         try checkHeld()
         guard let pin, !pin.isEmpty else { throw Stop.state }
         let code: Data
+        let salted: Data
         do {
             try stillValid(at: deps.clock())
             try checkChallenge(challenge)
-            code = try DeviceCore.declarationCode(deps.proofLog, accounts: chosen.accounts, challenge: Data(challenge.utf8))
+            salted = try Self.saltAccounts(chosen.consequence.accounts, random: deps.accountRandom)
+            code = try DeviceCore.declarationCode(deps.proofLog, accounts: salted, challenge: Data(challenge.utf8))
         } catch {
             throw fail(error)
         }
@@ -1210,6 +1233,7 @@ final class CardProofFlow {
         codeSignature?.wipe()
         codeSignature = Secret(signature)
         signedAccounts = chosen.consequence.accounts
+        signedRecordAccounts = salted
     }
 
     /// The confirmation: the proof of the two signatures the card made, and
@@ -1237,7 +1261,7 @@ final class CardProofFlow {
             // The certificate, the CRL and the challenge again, on today's date: the card may have signed before midnight.
             try stillValid(at: deps.clock())
             try checkChallenge(challenge)
-            let accounts = chosen.accounts
+            guard let accounts = signedRecordAccounts else { throw Stop.state }
             let body: Data
             do {
                 body = try await Self.background {
@@ -1381,6 +1405,7 @@ final class CardProofFlow {
         pinDone()
         firstSignedAt = nil
         signedAccounts = nil
+        signedRecordAccounts = nil
         intended = nil
         keptUnknown = []
         certificate?.wipe()

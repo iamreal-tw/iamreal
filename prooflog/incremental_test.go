@@ -141,8 +141,8 @@ func TestCard(t *testing.T) {
 		accounts  []verifier.Account
 		challenge string
 	}{
-		{[]verifier.Account{{Platform: "test-example", Username: "a-b"}, {Platform: "threads", Username: "alice"}}, "2026-03-01.G9PYF6T6FCEQ2GH6DG2XHGFV74"},
-		{[]verifier.Account{{Platform: "threads", Username: "bob"}}, "2026-03-02.G9PYF6T6FCEQ2GH6DG2XHGFV74"},
+		{[]verifier.Account{{Platform: "test-example", Username: "a-b", Salt: "000G40R40M30E209185GR38E1W"}, {Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}, "2026-03-01.G9PYF6T6FCEQ2GH6DG2XHGFV74"},
+		{[]verifier.Account{{Platform: "threads", Username: "bob", Salt: "000G40R40M30E209185GR38E1W"}}, "2026-03-02.G9PYF6T6FCEQ2GH6DG2XHGFV74"},
 		{nil, "2026-03-03.G9PYF6T6FCEQ2GH6DG2XHGFV74"},
 	} {
 		r := &verifier.Record{

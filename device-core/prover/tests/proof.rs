@@ -711,7 +711,7 @@ fn what_the_card_did_not_sign_gives_no_proof() {
         "",
         "{}",
         r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"},{"platform":"test-example","salt":"041061050R3GG28A1C60T3GF20","username":"a-b"}]"#,
-        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"},{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"}]"#,
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"},{"platform":"threads","salt":"041061050R3GG28A1C60T3GF20","username":"alice"}]"#,
         r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice","extra":1}]"#,
     ] {
         refused(

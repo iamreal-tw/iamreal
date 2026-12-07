@@ -183,6 +183,9 @@ abstract class VectorCardProofFixture {
     /** [typing]: which PIN of the card proof it is. */
     protected fun typed(pin: String = "123456", typing: Int = 1) = TypedPin(pin.toByteArray(), typing)
 
+    // This fake card replays the signatures of circuit-inputs.json.
+    protected var randomForCard: (ByteArray) -> Unit = { bytes -> bytes.indices.forEach { bytes[it] = it.toByte() } }
+
     protected val servers = mutableListOf<Server>()
 
     @After
@@ -196,6 +199,7 @@ abstract class VectorCardProofFixture {
      */
     protected fun flow(server: Server, card: Card, started: ByteArray? = null, clock: () -> Long = { now }, forward: () -> Long = clock) = CardProof(
         object : CardProof.Deps {
+            override fun accountRandom(bytes: ByteArray) = randomForCard(bytes)
             override val backend = Backend(server.site, server.site)
             override val card = card
             override fun config() = backend.config()

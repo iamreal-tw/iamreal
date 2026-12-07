@@ -516,7 +516,7 @@ func TestRealProofProofLog(t *testing.T) {
 		t.Errorf("results %v, want %s", got, want)
 	}
 	if s := rep.State.Scopes; len(s) != 1 || len(s[0].Cards) != 1 ||
-		verifier.AccountsText(s[0].Cards[0].Accounts) != `[{"platform":"threads","username":"alice"}]` ||
+		len(s[0].Cards[0].Accounts) != 1 || s[0].Cards[0].Accounts[0].Platform != "threads" || s[0].Cards[0].Accounts[0].Username != "alice" ||
 		s[0].Cards[0].LastCardProof.String() != "2027-01-01" || len(s[0].Accounts) != 1 ||
 		s[0].Accounts[0].Platform != "threads" || s[0].Accounts[0].Username != "alice" {
 		t.Errorf("state %+v", rep.State.Scopes)

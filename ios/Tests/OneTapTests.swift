@@ -86,7 +86,7 @@ final class OneTapTests: XCTestCase {
     private func onSign(
         _ certificate: [String: Any], mirror: [String: Any] = [:],
         beginCRLDownload: (@MainActor () -> (@MainActor () -> Void))? = nil,
-        kept: KeptProofs? = nil, accountDisplay: ((String) async -> OwnerDisplay)? = nil
+        accountRandom: (() throws -> [UInt8])? = nil, kept: KeptProofs? = nil, accountDisplay: ((String) async -> OwnerDisplay)? = nil
     ) async throws -> CardProofModel {
         let today = try XCTUnwrap(certificate["today"] as? String)
         let noon = try XCTUnwrap(ISO8601DateFormatter().date(from: "\(today)T12:00:00+08:00"))
@@ -118,6 +118,7 @@ final class OneTapTests: XCTestCase {
             },
             proofFiles: BundledFile.proofFiles(for:),
             elapsed: { [unowned self] in self.elapsed })
+        if let accountRandom { flow.accountRandom = accountRandom }
         if let beginCRLDownload { flow.beginCRLDownload = beginCRLDownload }
         let model = CardProofModel(CardProofModel.Dependencies(
             flow: flow, copy: Copy.bundled(), appCopy: Copy.bundled("app"),
@@ -132,6 +133,30 @@ final class OneTapTests: XCTestCase {
         XCTAssertEqual(backend.asked, ["config", "challenges"])
         model.pinText = Self.pin
         return model
+    }
+
+    func testFreshRandomnessForEachAccountOfEachProof() throws {
+        let list = [Flow.Account(platform: "test-example", username: "alice"), Flow.Account(platform: "threads", username: "alice")]
+        var salts = Set<String>()
+        for _ in 0..<2 {
+            let data = try Flow.saltAccounts(list, random: Flow.systemAccountRandom)
+            let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: String]])
+            for row in rows { XCTAssertTrue(salts.insert(try XCTUnwrap(row["salt"])).inserted) }
+        }
+        XCTAssertEqual(salts.count, 4)
+    }
+
+    func testRandomFailureStopsBeforeSigningOrSending() async throws {
+        let certificate = try certificateCase("a citizen's primary-card signing certificate, issued with G3")
+        let proof = KeptProof(shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128,
+                              lastCardProof: "2026-11-16", face: nil)
+        let model = try await onSign(certificate, accountRandom: { throw Flow.Stop.core(Int32(IDC_ERR_SALT)) },
+                                     kept: KeptProofs(store: MemoryKeptProofStore(proof), backend: nil))
+        await tap(model)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertFalse(model.holdsSignatures)
+        XCTAssertFalse(backend.asked.contains("records"))
+        XCTAssertTrue(items(model.screen).contains { $0.state == .halted })
     }
 
     func testTheSigningScreenShowsTheOwnerSettingAndAllowsSigningAfterALookupFails() async throws {
