@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { rewriteAccount } from "../src/redaction-write.ts";
+import { accountCommitment } from "iamreal-protocol/declaration-code.ts";
 import type { ProofLog } from "iamreal-protocol/scope.ts";
 import { readRecordLine, recordHash } from "iamreal-protocol/record.ts";
 
@@ -29,3 +30,23 @@ for (const form of forms) {
     await assert.rejects(rewriteAccount(form.proof_log, full, target, { ...redact, seq: 2 }));
   });
 }
+
+test("interleaved restorations of two platforms preserve the other opening and record hash", async () => {
+  const form = forms.find(f => f.proof_log === "test")!;
+  const full = form.full.replace("@PROOF1@", proof);
+  const record = readRecordLine("test", full)!;
+  let line = full;
+  for (const [index, action] of [[0, "redact"], [1, "redact"], [0, "restore"], [1, "restore"]] as const) {
+    const account = record.accounts[index]!;
+    assert.ok("salt" in account);
+    const other = 1 - index;
+    const before = readRecordLine("test", line)!.accounts[other];
+    const target = { scopeString: record.scopeString, scopedId: record.scopedId, platform: account.platform, username: account.username };
+    const edit = { seq: record.seq, commitment: await accountCommitment(account), action, salt: account.salt };
+    line = await rewriteAccount("test", line, target, edit);
+    const changed = readRecordLine("test", line)!;
+    assert.deepEqual(changed.accounts[other], before);
+    assert.equal(await recordHash(changed), form.record_hash);
+  }
+  assert.equal(line, full);
+});

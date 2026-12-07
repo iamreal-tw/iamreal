@@ -52,6 +52,7 @@ import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
+import { proofLogOf } from "../proof-log.ts";
 import { changeRedaction, REDACTIONS_PATH, redactionsPage } from "./redactions.ts";
 import { changeDisplayStop, DISPLAY_STOP_PROBLEMS, DISPLAY_STOPS_PATH, displayStopsPage, singleChoiceStopCount } from "./display-stops.ts";
 import { type OwnerForm, changeFromReply, ownerSettingAction } from "./owner-settings.ts";
@@ -411,7 +412,8 @@ async function turnOwnerSetting(asked: Asked, action: "set" | "clear"): Promise<
 async function redact(asked: Asked, step: "preview" | "confirm" | "restore"): Promise<Response> {
   const form = await formOf(asked.request, step === "restore" ? 64 * 1024 * 1024 : MAX_FORM_BYTES);
   if (!form) return notForm(asked, REDACTIONS_PATH);
-  const result = await changeRedaction(asked.env, await frameOf(asked), form, step);
+  const log = proofLogOf(asked.env);
+  const result = await changeRedaction((...args) => log.changeAccountRedaction(...args), proofLogSettingsOf(asked.env).kind, await frameOf(asked), form, step);
   return page(result.status, result.body);
 }
 
@@ -529,7 +531,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
   "POST /admin/card-proofs/change-reason": (asked) => turnSwitch(asked, "change_reason"),
-  "GET /admin/redactions": async asked => page(200, await redactionsPage(asked.env, await frameOf(asked))),
+  "GET /admin/redactions": async asked => page(200, redactionsPage(await frameOf(asked), await proofLogOf(asked.env).missingRedactionRecords())),
   "POST /admin/redactions/preview": asked => redact(asked, "preview"),
   "POST /admin/redactions/confirm": asked => redact(asked, "confirm"),
   "POST /admin/redactions/restore": asked => redact(asked, "restore"),

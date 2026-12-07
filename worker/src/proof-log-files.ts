@@ -168,11 +168,12 @@ export interface StreamToWrite {
  * Writing the same bytes again leaves the same object, so a caller that
  * does not know how far an earlier try came simply calls this again.
  */
-export async function writeStreamAndReadBack(bucket: FileBucket, key: string, body: StreamToWrite, headers: FileHeaders): Promise<void> {
+export async function writeStreamAndReadBack(bucket: FileBucket, key: string, body: StreamToWrite, headers: FileHeaders, etag?: string): Promise<void> {
   // The bucket takes a stream only of a known length.
   const sized = body.stream.pipeThrough(new FixedLengthStream(body.length));
   try {
-    await bucket.put(key, sized, { httpMetadata: { cacheControl: headers.cacheControl, contentType: headers.contentType }, sha256: body.sha256 });
+    const written = await bucket.put(key, sized, { httpMetadata: { cacheControl: headers.cacheControl, contentType: headers.contentType }, sha256: body.sha256, ...(etag !== undefined && { onlyIf: { etagMatches: etag } }) });
+    if (written === null) throw new Error("dated snapshot changed before it could be rewritten");
   } catch (e) {
     // A write that failed without reading the stream to its end: the rest is not read.
     await sized.cancel().catch(() => undefined);

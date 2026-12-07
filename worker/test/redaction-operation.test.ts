@@ -29,7 +29,7 @@ async function verifyDirectory(worker: Awaited<ReturnType<typeof startWorker>>) 
 test("a maintainer redacts and restores exactly the confirmed records", async (t) => {
   const worker = await startWorker();
   t.after(() => worker.close());
-  await freshProofLog(worker);
+  await freshProofLog(worker, { dailyLimit: "2" });
   await worker.setVerifier("stand-in");
   const today = tw("2026-11-16", "12:00:00");
   await worker.setClock(today);
@@ -75,6 +75,7 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   await worker.proofLog.runAlarm();
   const waiting = await post("confirm", { confirmation });
   assert.equal(waiting.status, 409, await waiting.text());
+  assert.equal((await post("restore", { reason: "error", openings: JSON.stringify(entries) })).status, 409);
   assert.deepEqual(await worker.files("proof-log/redactions.jsonl"), []);
   await worker.proofLog.setBucketFault(null);
   await worker.setClock(new Date(date.getTime() + 61_000));
@@ -137,6 +138,13 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
     for (const entry of entries) assert.ok(!body.includes(entry.salt));
     assert.ok(!body.includes("alice"));
   }
+  const auditKey = "proof-log/redactions.jsonl";
+  const different = new TextDecoder().decode(audit).replace("2026-11-21", "2026-11-20");
+  assert.equal(different.length, audit.length);
+  await worker.putFile(auditKey, different);
+  assert.equal((await post("restore", { reason: "error", openings: JSON.stringify(entries) })).status, 500);
+  assert.equal(new TextDecoder().decode((await worker.files(auditKey))[0]!.bytes), different);
+  await worker.putFile(auditKey, new TextDecoder().decode(audit));
   // Run the operator's exact shell command through a local stand-in for Access.
   const gateway = createServer(async (request, reply) => {
     if (request.headers.cookie !== "CF_Authorization=test-session" ||
@@ -183,7 +191,8 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   await mustSubmit(worker, await sub(worker, newCard(), currentRoot, "threads:alice"), "threads first");
   await mustSubmit(worker, await sub(worker, card, currentRoot, "threads:bob"), "threads switch");
   await mustSubmit(worker, await sub(worker, card, currentRoot), "threads withdraw");
-  await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: "test-redacted-copy" });
+  await wantError(worker, await sub(worker, card, currentRoot, "threads:bob"), 400, "daily_limit");
+  await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: "test-redacted-copy", TEST_DAILY_LIMIT: "2" });
   await worker.proofLog.holdAlarm(true);
   assert.equal(await worker.proofLog.beginRebuild("from-redacted-bucket"), true);
   await worker.proofLog.runAlarm();
@@ -264,7 +273,7 @@ test("rollover publishes the matching prefix and a restarted job completes both 
   }
 });
 
-test("an unpublished redaction is visible on the card before its audit line is published", async t => {
+for (const scenario of ["restore", "mixed", "loss"] as const) test("unpublished redaction at rollover: " + scenario, async t => {
   const worker = await startWorker();
   t.after(() => worker.close());
   await freshProofLog(worker);
@@ -272,13 +281,20 @@ test("an unpublished redaction is visible on the card before its audit line is p
   await worker.setVerifier("stand-in");
   const today = tw("2026-11-16", "12:00:00");
   await worker.setClock(today);
-  const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
+  let root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
   const card = newCard();
+  let first = 0;
+  if (scenario !== "restore") {
+    first = (await mustSubmit(worker, await sub(worker, scenario === "mixed" ? card : newCard(), root, "threads:alice"), "threads first")).seq;
+    await worker.setClock(tw("2027-01-01", "00:00:10"));
+    await worker.proofLog.runAlarm();
+    root = await publishCrl(worker, { issuer: "G3", number: 2, thisUpdate: tw("2027-01-01", "00:00:00") });
+  }
   const submission = await sub(worker, card, root, "threads:alice");
-  const { seq } = await mustSubmit(worker, submission, "threads first");
+  const { seq } = await mustSubmit(worker, submission, scenario === "mixed" ? "threads refresh" : "threads first");
   const key = await signingKey("pending-redaction");
   await worker.setAccessCerts(certsOf(key));
-  const jwt = await accessJwt(key, maintainerClaims(today));
+  const jwt = await accessJwt(key, maintainerClaims(scenario === "restore" ? today : tw("2027-01-01", "00:00:10")));
   const origin = "https://" + ADMIN.host;
   const post = (step: string, extra: Record<string, string>) => worker.fetch(origin + "/admin/redactions/" + step, {
     method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
@@ -288,15 +304,43 @@ test("an unpublished redaction is visible on the card before its audit line is p
   const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(await preview.text())![1]!;
   const confirmed = await post("confirm", { confirmation });
   assert.equal(confirmed.status, 200, await confirmed.text());
-  assert.deepEqual(await worker.files("proof-log/redactions.jsonl"), []);
+  const auditRows = async () => new TextDecoder().decode((await worker.files("proof-log/redactions.jsonl"))[0]?.bytes).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+  assert.deepEqual((await auditRows()).map(r => r.seq), scenario === "mixed" ? [first] : []);
   const page = await (await worker.fetch("/p/" + card.slice(0, 10))).text();
   assert.ok(page.includes("這個帳號名稱已停止公開。"));
   assert.ok(!page.includes("alice"));
-  const restored = await post("restore", { reason: "error", openings: JSON.stringify([{ seq, history: 1, salt: submission.accounts[0]!.salt }]) });
-  assert.equal(restored.status, 200, await restored.text());
-  assert.deepEqual(await worker.files("proof-log/redactions.jsonl"), []);
-  await worker.setClock(tw("2026-11-21", "00:00:10"));
+  if (scenario === "loss") {
+    await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: "test-lost-before-publication" });
+    await worker.proofLog.holdAlarm(true);
+    assert.equal(await worker.proofLog.beginRebuild("lost"), true);
+    await worker.proofLog.runAlarm();
+    assert.equal((await worker.proofLog.rebuildStatus())?.status, "swapped");
+    await worker.runSchedule();
+    const replacement = await mustSubmit(worker, await sub(worker, newCard(), root, "threads:bob"), "threads first");
+    assert.equal(replacement.seq, seq);
+  } else if (scenario === "restore") {
+    const restored = await post("restore", { reason: "error", openings: JSON.stringify([{ seq, history: 1, salt: submission.accounts[0]!.salt }]) });
+    assert.equal(restored.status, 200, await restored.text());
+    assert.deepEqual(await worker.files("proof-log/redactions.jsonl"), []);
+  }
+  await worker.setClock(tw(scenario === "restore" ? "2026-11-22" : "2027-01-02", "00:00:10"));
+  if (scenario === "mixed") {
+    await worker.proofLog.setBucketFault({ key: "proof-log/" + proofLogFileName(0), how: "put fails" });
+    await worker.proofLog.runAlarm();
+    await worker.proofLog.restart();
+    await worker.proofLog.setBucketFault(null);
+    await worker.setClock(tw("2027-01-02", "00:02:00"));
+  }
   await worker.proofLog.runAlarm();
+  if (scenario !== "restore") {
+    assert.deepEqual((await auditRows()).map(r => [r.seq, r.action]), scenario === "loss" ? [] : [[first, "redact"], [seq, "redact"]]);
+    const line = JSON.parse(new TextDecoder().decode((await worker.files("proof-log/" + proofLogFileName(0)))[0]!.bytes).trim().split("\n").at(-1)!);
+    assert.equal(line.seq, seq);
+    if (scenario === "mixed") assert.ok(line.accounts[0].commitment);
+    else assert.equal(line.accounts[0].username, "bob");
+    await verifyDirectory(worker);
+    return;
+  }
   const [audit] = await worker.files("proof-log/redactions.jsonl");
   assert.ok(audit, worker.logLines().filter(line => line.includes("event")).slice(-12).join("\n"));
   assert.deepEqual(new TextDecoder().decode(audit.bytes).trimEnd().split("\n").map(line => JSON.parse(line)), [

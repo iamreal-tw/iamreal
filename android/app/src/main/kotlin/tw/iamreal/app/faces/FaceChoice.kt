@@ -109,6 +109,7 @@ class FaceChoice(
     image: ByteArray?,
     permit: Permit?,
     private val lists: FaceLists,
+    private val page: () -> ByteArray = { server.cardPage(shortId) },
 ) {
     private var permit: Permit? = permit
 
@@ -330,7 +331,7 @@ class FaceChoice(
 
     /** The card as the server has it (`card-page`); null when it does not say, or has no such card ([gone]). */
     private fun cardNow(): CardNow? = try {
-        val c = card(JSONObject(String(server.cardPage(shortId), Charsets.UTF_8)))
+        val c = card(JSONObject(String(page(), Charsets.UTF_8)))
         gone = c == null
         c?.let {
             CardNow(if (c.isNull("face")) null else c.getJSONObject("face").let { KeptFace(it.getString("code"), it.getString("name"), it.getString("credit")) }, version(c), null)
@@ -354,7 +355,7 @@ class FaceChoice(
      * Whether the card is at the day's limit, asked of the server once before a card is read (`card-page`): its card of
      * the ordinal kept. An answer that does not come, or cannot be read, is no limit: the card proof goes on.
      */
-    fun askLimit(page: () -> ByteArray = { server.cardPage(shortId) }) {
+    fun askLimit() {
         val limit = try {
             val answer = JSONObject(String(page(), Charsets.UTF_8))
             val card = card(answer)

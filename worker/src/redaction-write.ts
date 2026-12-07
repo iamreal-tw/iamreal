@@ -39,6 +39,14 @@ export async function rewriteAccount(log: ProofLog, line: string, target: Redact
   return rewritten;
 }
 
+export type Opening = { seq: number; salt: string; history: number; username?: string };
+export type RedactionResult = {
+  waiting?: boolean; stale?: boolean; conflict?: number; missing?: number; invalid?: number;
+  withheld?: { seq: number; history: number }[];
+  rows?: { seq: number; kind: RedactionKind }[]; confirmation?: string;
+  published?: number; deferred?: number; skipped?: number;
+};
+
 export interface PlannedAccount {
   seq: number;
   kind: RedactionKind;
@@ -57,15 +65,17 @@ export interface RedactionJob {
   previousDigest: string;
 }
 
+export function auditLine(job: RedactionJob, entry: PlannedAccount): string {
+  const row = { date: job.date, action: job.action, seq: entry.seq, platform: job.target.platform, reason: job.action === "redact" ? "law" : "error" };
+  return JSON.stringify(job.action === "redact" ? { ...row, kind: entry.kind } : row);
+}
+
 /** A retry can encounter either the untouched history or exactly the suffix this job wrote. */
 export async function historyWithJob(content: string, job: RedactionJob): Promise<string> {
   const history = new RedactionLog(content);
   if (await history.prefixHash(job.previousCount) !== job.previousDigest) throw new Error("redaction history prefix changed");
   const publicEntries = job.entries.filter(entry => !entry.deferred);
-  const suffix = publicEntries.map(({ seq, kind }) => {
-    const row = { date: job.date, action: job.action, seq, platform: job.target.platform, reason: job.action === "redact" ? "law" : "error" };
-    return JSON.stringify(job.action === "redact" ? { ...row, kind } : row) + "\n";
-  }).join("");
+  const suffix = publicEntries.map(entry => auditLine(job, entry) + "\n").join("");
   if (history.count === job.previousCount) {
     const next = content + suffix;
     if (next.length > 64 * 1024 * 1024) throw new Error("redaction history exceeds the verification budget");

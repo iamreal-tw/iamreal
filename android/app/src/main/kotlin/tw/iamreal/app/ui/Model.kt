@@ -1937,7 +1937,7 @@ internal class Model(
         val card = d.card
         val keptPermit = keptPermitOf(d)
         val permit = d.answer.facePermit?.let { if (card == null) null else Permit(it, card, keptPermit?.let { k -> k.expires * 1000 } ?: (System.currentTimeMillis() + PERMIT_MS), keptPermit) }
-        val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit, faceLists)
+        val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit, faceLists) { keptProofs.facePage(d.shortId, d.answer.ordinal) }
         show(c)
         facesPage = false
         val want = (purpose as? Purpose.Face)?.code
@@ -2020,7 +2020,7 @@ internal class Model(
     private fun askLimitOnce(c: FaceChoice, then: (() -> Unit)? = null) {
         if (!facesPage || limitAsked || c.state.permitted(System.currentTimeMillis())) return
         limitAsked = true
-        withFaces(c, busy = then != null, run = { c.askLimit { keptProofs.facePage(c.shortId, c.ordinal) } }, then = then ?: {})
+        withFaces(c, busy = then != null, run = { c.askLimit() }, then = then ?: {})
     }
 
     private var limitAsked = false
@@ -2040,7 +2040,7 @@ internal class Model(
         val now = System.currentTimeMillis()
         // Sent alone: the phone keeps no scoped ID to name the card with.
         val permit = keptProofs.permit(now)?.let { Permit(it.text, null, it.expires * 1000, it) }
-        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, permit, faceLists)
+        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, permit, faceLists) { keptProofs.facePage(k.shortId, k.ordinal) }
         if (list != null) c.list(list)
         show(c)
         facesPage = true

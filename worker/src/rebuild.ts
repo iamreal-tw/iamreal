@@ -137,7 +137,7 @@ export function savedHistoryText(sql: SqlStorage, staged = false): string {
 
 // Keep private actions in operation order. If another shard has since published a later
 // date, use the publication date so the append-only file stays in date order.
-export function deferredLines(sql: SqlStorage, content: string, before: number, last: number, publishDate: string): string[] {
+export function deferredLines(sql: SqlStorage, content: string, before: number, last: number, publishDate?: string): string[] {
   const rows = sql.exec<{ line: string }>(
     "SELECT line FROM deferred_redactions WHERE seq > ? AND seq <= ? ORDER BY id", before, last,
   );
@@ -145,7 +145,7 @@ export function deferredLines(sql: SqlStorage, content: string, before: number, 
   let previousDate = content ? JSON.parse(content.slice(end + 1)).date as string : "";
   return Array.from(rows, ({ line }) => {
     const event = JSON.parse(line);
-    if (event.date < previousDate) event.date = publishDate;
+    if (event.date < previousDate) event.date = publishDate ?? previousDate;
     previousDate = event.date;
     return JSON.stringify(event);
   });
@@ -153,7 +153,7 @@ export function deferredLines(sql: SqlStorage, content: string, before: number, 
 
 export function localHistory(sql: SqlStorage, staged = false): RedactionLog {
   const content = savedHistoryText(sql, staged);
-  const lines = deferredLines(sql, content, 0, Number.MAX_SAFE_INTEGER, "2049-12-31");
+  const lines = deferredLines(sql, content, 0, Number.MAX_SAFE_INTEGER);
   return new RedactionLog(content + lines.map(line => line + "\n").join(""));
 }
 
@@ -183,6 +183,14 @@ export interface RebuildProgress {
 
 /** Why a rebuild ends without putting anything in place. The message is the reason, as the maintainer reads it. */
 export class RebuildRefused extends Error {}
+
+class MissingRedactionRecords extends RebuildRefused {
+  readonly sequences: number[];
+  constructor(sequences: number[]) {
+    super("missing records referenced by redactions: " + sequences.join(", "));
+    this.sequences = sequences;
+  }
+}
 
 interface StateRow extends Record<string, SqlStorageValue> {
   token: string;
@@ -433,7 +441,7 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
           const missing = sql.exec<{ seq: number }>(
             `SELECT DISTINCT json_extract(line, '$.seq') AS seq FROM ${STAGE}redactions WHERE json_extract(line, '$.seq') > ? ORDER BY seq`, count,
           ).toArray();
-          if (missing.length) throw new RebuildRefused("missing records referenced by redactions: " + missing.map(row => row.seq).join(", "));
+          if (missing.length) throw new MissingRedactionRecords(missing.map(row => row.seq));
         }
         history.checkCount(count);
         // Read from the bucket alone, there is nothing but the fingerprint file to say that these files are the proof log.
@@ -460,8 +468,9 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
   } catch (e) {
     if (e instanceof RebuildRefused) {
       storage.transactionSync(() => {
-        if (e.message.startsWith("missing records referenced by redactions: ")) {
-          sql.exec("INSERT OR REPLACE INTO missing_redaction_records VALUES (1, ?)", e.message);
+        if (e instanceof MissingRedactionRecords) {
+          sql.exec("DELETE FROM missing_redaction_records");
+          for (const seq of e.sequences) sql.exec("INSERT INTO missing_redaction_records VALUES (?)", seq);
         }
         dropStaged(sql);
         sql.exec("UPDATE rebuild_state SET status = 'refused', reason = ?, ended_ms = ? WHERE id = 1", e.message, parts.time);

@@ -344,6 +344,7 @@ final class KeptProofs {
     }
 
     private func hide(_ kept: KeptProof, _ card: Card, _ turn: Int) -> Bool {
+        guard proof?.shortID == kept.shortID, proof?.ordinal == kept.ordinal else { return false }
         if card.redactedSeq == nil || card.redactedSeq != kept.recordSeq {
             redactedName = nil
         } else if kept.redacted != true {

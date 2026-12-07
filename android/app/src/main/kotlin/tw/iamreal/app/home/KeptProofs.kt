@@ -238,7 +238,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
 
     @Synchronized
     private fun hide(p: KeptProof, card: Card, turn: Int): Refreshed {
-        if (turn <= answeredDisplay) return Refreshed.FAILED
+        if (turn <= answeredDisplay || kept?.shortId != p.shortId || kept?.ordinal != p.ordinal) return Refreshed.FAILED
         redactedName = when {
             card.redactedSeq == null || p.recordSeq != card.redactedSeq -> null
             p.redacted -> redactedName
