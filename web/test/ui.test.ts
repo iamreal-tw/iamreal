@@ -682,7 +682,7 @@ describe("after the submission: your island proof (step 6), hang it (step 7)", (
       scopedId: ID,
       shortId: "7K2Q9FM4XD",
       accounts,
-      record: { scope_string: scopeOf("test"), scoped_id: ID, accounts, challenge: `${TODAY}.x`, issuer: "G3", smt_root: "", circuit: "", proof: "" },
+      record: { scope_string: scopeOf("test"), scoped_id: ID, accounts: accounts.map((a) => ({ ...a, salt: "000G40R40M30E209185GR38E1W" })), challenge: `${TODAY}.x`, issuer: "G3", smt_root: "", circuit: "", proof: "" },
       ...o,
     };
   }

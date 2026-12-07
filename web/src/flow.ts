@@ -1,3 +1,4 @@
+import { encodeBase32 } from "iamreal-protocol/base32.ts";
 // One card proof, as a state machine without a screen. First the card is
 // confirmed, then the cardholder edits the card's whole list of accounts,
 // then the list is declared (design/copy/card-proof.md; ADR-0017: one
@@ -92,7 +93,7 @@ import type { Prover, ThreadMode } from "./prover/prover.ts";
 import { PROOF_BYTES } from "./prover/prover.ts";
 import { checkChallenge, currentTime } from "iamreal-protocol/challenge.ts";
 import { type Day, formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
-import { type Account, declarationCode } from "iamreal-protocol/declaration-code.ts";
+import { type Account, type SaltedAccount, declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { EMPTY_SLOT, type Kind, MAX_SWITCHES, type SlotState, applyList } from "iamreal-protocol/record-rules.ts";
 import { type ProofLog, scopeOf } from "iamreal-protocol/scope.ts";
 import { scopedId, scopedIdText, shortId } from "iamreal-protocol/scoped-id.ts";
@@ -1127,7 +1128,20 @@ export class CardProofFlow {
     }
     this.progress("challenge");
     const challengeText = challenge as string;
-    const code = await declarationCode(this.scopeStringValue, accounts, challengeText);
+    let signedAccounts: SaltedAccount[];
+    try {
+      const salts = new Set<string>();
+      signedAccounts = accounts.map(({ platform, username }) => {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        const salt = encodeBase32(bytes);
+        if (!bytes.some((byte) => byte !== 0) || salts.has(salt)) throw new Error("invalid account randomness");
+        salts.add(salt);
+        return { platform, username, salt };
+      });
+    } catch {
+      this.fail({ code: "engine", detail: "account randomness" });
+    }
+    const code = await declarationCode(this.scopeStringValue, signedAccounts, challengeText);
     this.live();
     // The clock again, right before the card is asked: the server may have
     // held the challenge, and the timer may not have run (a background tab).
@@ -1208,7 +1222,7 @@ export class CardProofFlow {
     this.submission = {
       scope_string: this.scopeStringValue,
       scoped_id: this.status!.scopedId,
-      accounts: accounts.map((a) => ({ platform: a.platform, username: a.username })),
+      accounts: signedAccounts,
       challenge: challengeText,
       issuer: cert.issuer.name,
       smt_root: bytesToHex(bytesOfBigint(bg.tree.root, 32)),
@@ -1268,7 +1282,7 @@ export class CardProofFlow {
       date: s.challenge.slice(0, 10),
       scopedId: s.scoped_id,
       shortId: shortId(s.scoped_id),
-      accounts: s.accounts,
+      accounts: s.accounts.map(({ platform, username }) => ({ platform, username })),
       record: s,
     };
   }

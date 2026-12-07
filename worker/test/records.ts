@@ -3,6 +3,7 @@
 // through the Worker's HTTP (test/harness.ts).
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { EMPTY_FINGERPRINT, LINES_PER_FILE, type ProofLogRecord, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
 import { CIRCUITS } from "../src/circuits.ts";
@@ -15,6 +16,7 @@ export const TEST_SCOPE = "iamreal-test:public:0__________";
 export interface SubmittedAccount {
   readonly platform: string;
   readonly username: string;
+  readonly salt: string;
 }
 
 /** The body of `POST /api/v1/records` (docs/api/card-proof.md). */
@@ -59,7 +61,7 @@ export function kindsOf(body: { kinds?: { platform: string; kind: string }[] }):
 export function list(...accounts: string[]): SubmittedAccount[] {
   return accounts.map((a) => {
     const at = a.indexOf(":");
-    return { platform: a.slice(0, at), username: a.slice(at + 1) };
+    return { platform: a.slice(0, at), username: a.slice(at + 1), salt: encodeBase32(randomBytes(16)) };
   });
 }
 

@@ -732,8 +732,8 @@ describe("the card's list: what the device makes of the card's state", () => {
     assert.deepEqual(pick(s, { threads: "" }).accounts.map((a) => a.platform), ["aaa-new", "x-new"]);
     const done = await s.flow.proceed(pick(s, { "test-example": "a-b" }).accounts);
     const sub = s.backend.submissions[0]!;
-    assert.deepEqual(sub.accounts, list);
-    const code = await declarationCode(SCOPE, list, sub.challenge as string);
+    assert.deepEqual(done.accounts, list);
+    const code = await declarationCode(SCOPE, done.record.accounts, sub.challenge as string);
     assert.deepEqual(s.card.signed[1], code, "the card signed the code of the whole list");
     assert.equal(done.kinds, null, "kinds [] cannot be read");
   });
@@ -755,8 +755,8 @@ describe("the card's list: what the device makes of the card's state", () => {
       { platform: "test-example", username: "a-b" },
       { platform: "threads", username: "alice" },
     ]);
-    await s.flow.proceed(cq.accounts);
-    assert.deepEqual(s.backend.submissions[0]!.accounts, cq.accounts);
+    const done = await s.flow.proceed(cq.accounts);
+    assert.deepEqual(done.accounts, cq.accounts);
   });
 
   test("the kinds of each platform: first, refresh, switch, withdraw", async () => {
@@ -936,9 +936,8 @@ describe("the card's list: what the device makes of the card's state", () => {
     assert.equal(s.card.signed.length, 1, "one signature so far");
     assert.equal(s.backend.log.length, requests, "no request while picking");
     // The record is the last list.
-    await s.flow.proceed(last.accounts);
-    const sub = s.backend.submissions[0]!;
-    assert.deepEqual(sub.accounts, [
+    const done = await s.flow.proceed(last.accounts);
+    assert.deepEqual(done.accounts, [
       { platform: "test-example", username: "a-b" },
       { platform: "threads", username: "alice" },
     ]);
@@ -948,6 +947,32 @@ describe("the card's list: what the device makes of the card's state", () => {
 });
 
 describe("the submission and what the server says it recorded", () => {
+  test("each account and each proof gets fresh randomness", async () => {
+    const salts = new Set<string>();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const s = await setup({ echoPublicInputs: true });
+      await toStatus(s);
+      const done = await s.flow.proceed(pick(s, { threads: "alice", "test-example": "a-b" }).accounts);
+      for (const account of done.record.accounts) salts.add(account.salt);
+    }
+    assert.equal(salts.size, 4);
+  });
+
+  for (const failure of ["unavailable", "zero", "duplicate"]) {
+    test(`randomness ${failure} stops before the card signs the declaration`, async (t) => {
+      const s = await setup({ echoPublicInputs: true });
+      await toStatus(s);
+      const accounts = pick(s, { threads: "alice", "test-example": "a-b" }).accounts;
+      t.mock.method(crypto, "getRandomValues", (bytes: Uint8Array) => {
+        if (failure === "unavailable") throw new Error("test random source unavailable");
+        return bytes.fill(failure === "zero" ? 0 : 1);
+      });
+      assert.deepEqual(await stopOf(s.flow.proceed(accounts)), { code: "engine", detail: "account randomness" });
+      assert.equal(s.card.signed.length, 1);
+      assert.equal(s.backend.submissions.length, 0);
+    });
+  }
+
   test("the request: the record's fields in their order, the whole list in byte order, no action or account of its own", async () => {
     const s = await setup({ echoPublicInputs: true });
     await toStatus(s);
@@ -959,8 +984,9 @@ describe("the submission and what the server says it recorded", () => {
     assert.deepEqual(Object.keys(sub), ["scope_string", "scoped_id", "accounts", "challenge", "issuer", "smt_root", "circuit", "proof", "device_id"]);
     assert.equal(sub.device_id, s.counts.deviceId());
     assert.equal(sub.scope_string, SCOPE);
-    assert.ok(raw.includes('"accounts":[{"platform":"test-example","username":"a-b"},{"platform":"threads","username":"alice"}]'), raw.slice(0, 300));
-    const code = await declarationCode(SCOPE, cq.accounts, sub.challenge as string);
+    assert.deepEqual(sub.accounts, done.record.accounts);
+    assert.equal(new Set(done.record.accounts.map((a) => a.salt)).size, 2);
+    const code = await declarationCode(SCOPE, done.record.accounts, sub.challenge as string);
     assert.deepEqual(s.card.signed[1], code);
     // The fake server's own proof log answers as the rules do: what step 5 showed.
     assert.deepEqual(done.kinds, [
@@ -1575,7 +1601,7 @@ describe("the challenge, asked for before the CRL", () => {
       assert.equal(done.seq, 1, `${after}`);
       assert.equal(requestsOn(s, "/api/v1/challenges"), requests, `${after}`);
       assert.equal(s.backend.submissions[0]!.challenge, issued.at(-1), `${after}`);
-      const code = await declarationCode(SCOPE, cq.accounts, issued.at(-1)!);
+      const code = await declarationCode(SCOPE, done.record.accounts, issued.at(-1)!);
       assert.deepEqual(s.card.signed[1], code, `${after}: the card signed the challenge sent`);
     }
   });
@@ -2293,7 +2319,7 @@ describe("a platform of the server's table the page has no definition of", () =>
       ["threads", "switch", false],
     ]);
     const done = await s.flow.proceed(cq.accounts);
-    assert.deepEqual(done.record.accounts, cq.accounts);
+    assert.deepEqual(done.accounts, cq.accounts);
   });
 
   test("without an account there: not shown, not in the list", async () => {

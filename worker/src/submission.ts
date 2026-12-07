@@ -24,18 +24,19 @@ const STRINGS = [
 /**
  * The accounts of a submitted list, in the order they came, if the value is
  * a list whose every element is an object with exactly the keys `platform`
- * and `username`, each once, both strings; null otherwise. Only such a list
+ * `username` and `salt`, each once, all strings; null otherwise. Only such a list
  * can be `platform`. Nothing is sorted or filled in.
  */
 function readAccounts(value: Json | undefined): RecordAccount[] | null {
   if (!Array.isArray(value)) return null;
   const accounts: RecordAccount[] = [];
   for (const element of value) {
-    if (!(element instanceof Map) || element.size !== 2) return null;
+    if (!(element instanceof Map) || element.size !== 3) return null;
     const platform = element.get("platform");
     const username = element.get("username");
-    if (typeof platform !== "string" || typeof username !== "string") return null;
-    accounts.push({ platform, username });
+    const salt = element.get("salt");
+    if (typeof platform !== "string" || typeof username !== "string" || typeof salt !== "string") return null;
+    accounts.push({ platform, username, salt });
   }
   return accounts;
 }

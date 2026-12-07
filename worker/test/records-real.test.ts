@@ -120,7 +120,7 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
     // it to ring: there is then a line and a card state file for that date too. The last line is today's either way.
     const names = files.map((f) => f.key);
     for (const name of ["proof-log/0000000000000000.jsonl", "proof-log/card-state/2026-11-25.jsonl", "proof-log/fingerprints.jsonl", "proof-log/hashes/0000000000000000.txt"]) assert.ok(names.includes(name), name);
-    assert.match(new TextDecoder().decode(files.find((f) => f.key === "proof-log/fingerprints.jsonl")!.bytes), /\{"date":"2026-11-25","count":11,"fingerprint":"[0-9a-f]{64}"\}\n$/);
+    assert.match(new TextDecoder().decode(files.find((f) => f.key === "proof-log/fingerprints.jsonl")!.bytes), /\{"date":"2026-11-25","count":11,"fingerprint":"[0-9a-f]{64}","redactions":0,"redactions_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"\}\n$/);
 
     mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
     const out = mkdtempSync(join(WORKER_DIR, "test-output", "published-real-"));

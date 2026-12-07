@@ -6,7 +6,7 @@ Submits one card proof: the card's whole list of accounts.
   ([`spec/record.md`](../../../spec/record.md)):
 
   ```
-  {"scope_string":"…","scoped_id":"…","accounts":[{"platform":"threads","username":"alice"}],"challenge":"…","issuer":"G3","smt_root":"…","circuit":"…","proof":"…"}
+  {"scope_string":"…","scoped_id":"…","accounts":[{"platform":"threads","username":"alice","salt":"000G40R40M30E209185GR38E1W"}],"challenge":"…","issuer":"G3","smt_root":"…","circuit":"…","proof":"…"}
   ```
 
   `accounts` is required and is the whole list: the same accounts in the
@@ -175,7 +175,7 @@ Submits one card proof: the card's whole list of accounts.
      because without it there is no scope to look at.
   2. `scope_string` is not a scope of this proof log: `scope`.
   3. `accounts` is a list, every element of it is an object with exactly
-     the two keys `platform` and `username`, each once, both strings, and
+     the three keys `platform`, `username` and `salt`, each once, all strings, and
      at least one `platform` is not a platform ID of this proof log:
      `platform`.
   4. Anything else that is not in its format: `malformed`. For the list:

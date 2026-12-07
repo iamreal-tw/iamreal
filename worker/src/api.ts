@@ -23,7 +23,7 @@
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
+import { EMPTY_REDACTIONS, EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
 import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
@@ -395,7 +395,7 @@ async function getConfig(_request: Request, env: Env): Promise<Reply> {
 async function getFingerprint(_request: Request, env: Env): Promise<Reply> {
   settings(env);
   const line = await askProofLog(() => proofLogOf(env).lastPublished());
-  return ok(line === null ? { date: null, count: 0, fingerprint: EMPTY_FINGERPRINT } : { date: formatDay(line.date), count: line.count, fingerprint: line.fingerprint });
+  return ok(line === null ? { date: null, count: 0, fingerprint: EMPTY_FINGERPRINT } : { date: formatDay(line.date), count: line.count, fingerprint: line.fingerprint, ...EMPTY_REDACTIONS });
 }
 
 /**

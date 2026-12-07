@@ -1,3 +1,4 @@
+import { EMPTY_REDACTIONS } from "iamreal-protocol/record.ts";
 // The proof log is published once a day (ADR-0027; spec/record.md, "The
 // published proof log"), seen through the Worker's HTTP and the files of the
 // simulated R2 bucket (test/harness.ts): at the first alarm after the date
@@ -64,7 +65,7 @@ describe("a proof log without a record", () => {
     assert.equal(first.get("card-state/2026-11-21.jsonl")!.bytes.length, 0);
     assert.equal(text(first.get(FINGERPRINTS)!), line("2026-11-21", 0, EMPTY_FINGERPRINT));
     for (const file of first.values()) assert.deepEqual([file.cacheControl, file.contentType], [MINUTE, PROOF_LOG_FILE_TYPE], file.key);
-    assert.deepEqual(await published(), { date: "2026-11-21", count: 0, fingerprint: EMPTY_FINGERPRINT });
+    assert.deepEqual(await published(), { date: "2026-11-21", count: 0, fingerprint: EMPTY_FINGERPRINT, ...EMPTY_REDACTIONS });
 
     // The same date again: nothing is written.
     await alarmAt("2026-11-21", "13:00:00");
@@ -76,7 +77,7 @@ describe("a proof log without a record", () => {
     assert.deepEqual([...second.keys()], ["card-state/2026-11-21.jsonl", "card-state/2026-11-22.jsonl", FINGERPRINTS]);
     assert.deepEqual(second.get("card-state/2026-11-21.jsonl"), first.get("card-state/2026-11-21.jsonl"));
     assert.equal(text(second.get(FINGERPRINTS)!), line("2026-11-21", 0, EMPTY_FINGERPRINT) + line("2026-11-22", 0, EMPTY_FINGERPRINT));
-    assert.deepEqual(await published(), { date: "2026-11-22", count: 0, fingerprint: EMPTY_FINGERPRINT });
+    assert.deepEqual(await published(), { date: "2026-11-22", count: 0, fingerprint: EMPTY_FINGERPRINT, ...EMPTY_REDACTIONS });
   });
 });
 
@@ -120,7 +121,7 @@ describe("a proof log with records", () => {
     assert.equal(text(files.get(FINGERPRINTS)!), line("2026-11-21", 3, day1.proofLog.fingerprint));
     assert.deepEqual(rowsOf(files.get("card-state/2026-11-21.jsonl")!), await Promise.all(byScopedId([a, b]).map((card) => rowOf(card, card === a ? 3 : 2))));
     for (const file of files.values()) assert.deepEqual([file.cacheControl, file.contentType], [MINUTE, file.key.endsWith(".txt") ? HASH_LIST_TYPE : PROOF_LOG_FILE_TYPE], file.key);
-    assert.deepEqual(await published(), { date: "2026-11-21", count: 3, fingerprint: day1.proofLog.fingerprint });
+    assert.deepEqual(await published(), { date: "2026-11-21", count: 3, fingerprint: day1.proofLog.fingerprint, ...EMPTY_REDACTIONS });
 
     // Records of the new date are in the proof log, and in nothing that is published, until the date changes again.
     await day(worker, 1);
@@ -129,7 +130,7 @@ describe("a proof log with records", () => {
     await mustSubmit(worker, await sub(worker, b, root, "test-example:bob-example"), "test-example refresh, threads withdraw");
     await worker.proofLog.runAlarm();
     assert.deepEqual(await directory(), files);
-    assert.deepEqual(await published(), { date: "2026-11-21", count: 3, fingerprint: day1.proofLog.fingerprint });
+    assert.deepEqual(await published(), { date: "2026-11-21", count: 3, fingerprint: day1.proofLog.fingerprint, ...EMPTY_REDACTIONS });
     const day2 = await worker.proofLog.stored();
 
     await alarmAt("2026-11-22", "00:00:05");
@@ -153,7 +154,7 @@ describe("a proof log with records", () => {
     // A date on which the alarm did not ring gets no line afterwards: the next line is dated the day it is written.
     await alarmAt("2026-11-26", "03:00:00");
     assert.equal(text((await directory()).get(FINGERPRINTS)!), text(still.get(FINGERPRINTS)!) + line("2026-11-26", 6, day2.proofLog.fingerprint));
-    assert.deepEqual(await published(), { date: "2026-11-26", count: 6, fingerprint: day2.proofLog.fingerprint });
+    assert.deepEqual(await published(), { date: "2026-11-26", count: 6, fingerprint: day2.proofLog.fingerprint, ...EMPTY_REDACTIONS });
     assert.equal((await checkProofLog(worker)).length, 6);
     assert.equal(notPublished(), 0);
   });
@@ -298,7 +299,7 @@ describe("a publication that cannot be finished", () => {
     assert.equal(text(files.get(hashListName(0))!), hashList(EMPTY_FINGERPRINT, moment.records.map((row) => row.record_hash)));
     assert.equal(rowsOf(files.get("card-state/2026-11-21.jsonl")!).length, 2);
     assert.equal(text(files.get(FINGERPRINTS)!), line("2026-11-21", 2, moment.proofLog.fingerprint));
-    assert.deepEqual(await published(), { date: "2026-11-21", count: 2, fingerprint: moment.proofLog.fingerprint });
+    assert.deepEqual(await published(), { date: "2026-11-21", count: 2, fingerprint: moment.proofLog.fingerprint, ...EMPTY_REDACTIONS });
     assert.equal(notPublished(), failures + 3);
   });
 
@@ -494,7 +495,7 @@ describe("a publication that cannot be finished", () => {
     const files = await directory();
     assert.equal(text(files.get(FINGERPRINTS)!), line("2026-11-21", 1, moment.proofLog.fingerprint));
     for (const name of before.keys()) assert.deepEqual(files.get(name), before.get(name), `${name} is not written again`);
-    assert.deepEqual(await published(), { date: "2026-11-21", count: 1, fingerprint: moment.proofLog.fingerprint });
+    assert.deepEqual(await published(), { date: "2026-11-21", count: 1, fingerprint: moment.proofLog.fingerprint, ...EMPTY_REDACTIONS });
   });
 
   test("the bucket's fingerprint file is never made shorter or changed: lines that are missing are written again, and a file with a line the object does not have stops the publication", async () => {

@@ -21,7 +21,7 @@
 //                    is read: about 26 MB, which 5 minutes allow down to
 //                    about 0.7 Mbit/s. They are all fetched before the first
 //                    signature, so nothing secret waits on them.
-import type { Account } from "iamreal-protocol/declaration-code.ts";
+import type { Account, SaltedAccount } from "iamreal-protocol/declaration-code.ts";
 import { type Day, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
 import { type CardState, type Kind, MAX_SWITCHES, type SlotState, possibleLastCardProof, possibleSlot } from "iamreal-protocol/record-rules.ts";
@@ -362,7 +362,7 @@ export interface Submission {
   scope_string: string;
   scoped_id: string;
   /** The whole list, in ascending order of platform, each platform at most once. */
-  accounts: Account[];
+  accounts: SaltedAccount[];
   challenge: string;
   issuer: "G2" | "G3";
   smt_root: string;
@@ -460,7 +460,7 @@ export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: stri
   const body = JSON.stringify({
     scope_string: s.scope_string,
     scoped_id: s.scoped_id,
-    accounts: s.accounts.map((a) => ({ platform: a.platform, username: a.username })),
+    accounts: s.accounts.map(({ platform, username, salt }) => ({ platform, username, salt })),
     challenge: s.challenge,
     issuer: s.issuer,
     smt_root: s.smt_root,
