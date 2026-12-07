@@ -246,7 +246,7 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .work-list .works > li > a { gap: 8px; }
 .work-list .works img { width: 52px; height: auto; }
 .work-list .works [aria-current="page"] { background: var(--soft); }
-.work-list a[href="/guidelines"] { min-block-size: 32px; }
+.work-list a[href="/guidelines"] { min-block-size: var(--button-height); }
 .work-return { padding: 10px; background: var(--soft); border-inline-start: 3px solid var(--ink); }
 .work-return .reason { white-space: pre-line; }
 .work-rules { list-style: none; padding: 0; margin: 0 0 12px; }
@@ -483,7 +483,8 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   h1 { font-size: var(--size-h3-phone); }
   .desktop-only { display: none; }
   .phone-only { display: block; }
-  .studio-workspace { padding: 0; }
+  .studio-workspace { --button-height: var(--min-target); padding: 0; }
+  .studio-workspace a { display: inline-flex; align-items: center; min-height: var(--min-target); min-width: var(--min-target); }
   .work-toolbar { padding: 12px 16px; }
   .work-settings:has(.work-return) { grid-row: 1; padding-bottom: 0; }
   .accounts h2, .accounts h3 { font-size: var(--size-body-phone); }

@@ -442,7 +442,7 @@ ${replacePart(work)}` : submittedPart(work)}
 </div>
 </div>
 </div>`,
-    { mainClass: "studio-workspace", editor: editable },
+    { workspace: true, editor: editable },
   );
 }
 

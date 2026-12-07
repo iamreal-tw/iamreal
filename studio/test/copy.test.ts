@@ -161,12 +161,15 @@ test("what the list and the page of a work say of its state is the copy file's",
   const approved = work({ ...submitted, state: "approved" });
   assert.deepEqual([inReview, returned, approved].map((w) => /<ul class="works">[\s\S]*?<p class="note work-state">([^<]*)<\/p>/.exec(deskPage(SETTING, ALICE, [w]))![1]), states);
   const [citation] = block(COPY, "退回時引用的規範");
-  const cited = work({ ...returned, reasonRules: ["retired-rule", "canvas"] });
+  const cited = work({ ...returned, reasonRules: ["retired-rule", "canvas", "text-contrast"] });
   const canvas = RULES.find(({ id }) => id === "canvas")!;
   const label = citation!.replace("N", String(canvas.number)).replace("規範名稱", canvas.title!);
   const citedPage = workPage(SETTING, cited);
   assert.ok(citedPage.includes(`href="/guidelines#canvas">${label}</a>`));
   assert.ok(citedPage.includes(`<p class="reason">${returned.reason}</p>`));
+  const [, , , , , , , reasonHeading, appearanceLink] = block(COPY, "工作台的規範檢查");
+  assert.ok(citedPage.includes(`<h2>${reasonHeading}</h2>`));
+  assert.ok(citedPage.includes(`<a href="#work-appearance">${appearanceLink}</a>`));
   assert.doesNotMatch(citedPage, /retired-rule/);
 
   const aside = (page: string): string => /<aside class="work-list">([\s\S]*?)<\/aside>/.exec(page)![1]!;

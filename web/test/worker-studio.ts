@@ -377,6 +377,30 @@ try {
   })()`);
   await page.waitFor<boolean>('document.querySelector("h1").textContent === "百合"', "the original name is restored");
 
+  const keyPress = async (key: "Tab" | "Enter", code: number): Promise<void> => {
+    for (const type of ["keyDown", "keyUp"]) {
+      await page.send("Input.dispatchKeyEvent", {
+        type, key, code: key, windowsVirtualKeyCode: code,
+        ...(type === "keyDown" && key === "Enter" && { text: "\r" }),
+      });
+    }
+  };
+  await page.eval('document.querySelector("#work-submit button").focus()');
+  await keyPress("Tab", 9);
+  check(await page.eval<boolean>(`document.activeElement === document.querySelector(".work-menu summary")
+    && document.activeElement.matches(":focus-visible")
+    && getComputedStyle(document.activeElement).outlineStyle === "solid"`), "keyboard focus on the delete menu is visible");
+  await keyPress("Enter", 13);
+  must(await page.eval<boolean>('document.querySelector(".work-menu").open'), "Enter opens the delete menu");
+  await keyPress("Tab", 9);
+  await keyPress("Tab", 9);
+  check(await page.eval<boolean>('document.activeElement === document.querySelector(".work-menu button")'), "the delete button is reachable with Tab");
+  const deleteRequests = browser.requests.length;
+  await keyPress("Enter", 13);
+  check(await page.eval<boolean>('document.querySelector(".work-menu input").validity.valueMissing')
+    && !browser.requests.slice(deleteRequests).some((request) => request.method === "POST"), "the menu cannot delete the work without confirmation");
+  await page.click(".work-menu summary");
+
   const scrollsIndependently = () => page.eval<boolean>(`(() => {
     const inspector = document.querySelector(".work-settings");
     const card = document.querySelector(".work-preview").getBoundingClientRect();
