@@ -57,15 +57,19 @@ them and from today's date in Taiwan by its own clock:
 | What a list would do on a platform | Its entry against the slot: `first`, `refresh`, `switch`, `withdraw`, or blocked ([`spec/record-rules.md`](../../../spec/record-rules.md), "Event rules") |
 
 What the device does with it: shows the card's whole list, and lets the
-cardholder change it. Before the card signs, the device shows the whole list
-that will be signed and what it does on every platform, including the
-accounts it withdraws by leaving them out and the switches it uses up; a
-list that the rules would refuse (`switch_limit`, `empty`), or that the
+cardholder change it. On the web, the cardholder reviews the whole list and
+its consequences before the card signs the declaration code. On Android and
+iOS, the card signs the scope string and the declaration code in one tap.
+The app then reads the card's state and shows the list and its consequences
+for confirmation before generating the proof. On every platform, the
+confirmation shows which accounts the list withdraws by leaving them out
+and which switches it uses up. A list that the rules would refuse
+(`switch_limit`, `empty`), or that the
 server would not write today (`daily_limit`), is not offered. The device cannot check the answer without the whole
 proof log. A wrong answer cannot identify the cardholder. It can mislead them:
 a state that hides an account would lead to a list without it, which
 withdraws it; a wrong `switch_count` would hide how many switches are left. The
-cardholder sees the list before signing, and the proof log would show what the
+cardholder sees the list before submitting, and the proof log would show what the
 server answered wrongly.
 [`spec/list-consequence.md`](../../../spec/list-consequence.md) defines how the
 device reads this answer and the platform table of `config`, and what it
@@ -84,7 +88,7 @@ applies even when the platform is unknown. Dropping that platform would
 withdraw the account. A new submission needs its full name and a fresh salt;
 the device never substitutes a locally remembered name.
 
-- **`current` is not `null` on a platform the device does not know**: the
+- **`current` is a readable account name on a platform the device does not know**: the
   device keeps that account in the list exactly as it is, in its place in
   the order of the list (ascending by platform ID, compared by byte
   values), and shows it as a row that cannot be changed or removed. A list
