@@ -226,6 +226,9 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.equal(obsolete.status, 409, await obsolete.text());
   await mustSubmit(worker, await sub(worker, newCard(), currentRoot, "threads:alice"), "threads first");
   await mustSubmit(worker, await sub(worker, card, currentRoot, "threads:bob"), "threads switch");
+  const visible = await cardState(worker, card);
+  assert.deepEqual((visible.platforms as Record<string, unknown>).threads,
+    { current: "bob", last_declared: "bob", switch_count: 1 });
   await mustSubmit(worker, await sub(worker, card, currentRoot), "threads withdraw");
   await wantError(worker, await sub(worker, card, currentRoot, "threads:bob"), 400, "daily_limit");
   await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: "test-redacted-copy", TEST_DAILY_LIMIT: "2" });

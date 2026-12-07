@@ -1902,6 +1902,18 @@ describe("a card-state answer the device cannot read, or the record rules cannot
     });
   }
 
+  test("a visible current account after a redacted declaration takes the ordinary refresh path", async () => {
+    // card-state exposes the current slot after the switch, including its count. Earlier names stay in the log.
+    const backend = { cardState: withThreads({ current: "bob", last_declared: "bob", switch_count: 1 }) };
+    const s = await setup({ backend, echoPublicInputs: true });
+    const status = await toStatus(s);
+    const q = s.flow.choose(listOf(status, { threads: "bob" }));
+    assert.equal(q.rows.find(row => row.platform === "threads")?.kind, "refresh");
+    await s.flow.proceed(q.accounts);
+    assert.equal(s.card.signed.length, 2);
+    assert.equal(s.backend.submissions.length, 1);
+  });
+
   test("recovering a redacted Threads account requires the chosen action and a fresh confirmation", async () => {
     const world = await makeWorld();
     const hidden = { commitment: "ab".repeat(32) };
