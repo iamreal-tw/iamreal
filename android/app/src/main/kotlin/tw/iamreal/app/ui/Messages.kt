@@ -364,7 +364,7 @@ internal class Messages(private val c: Copy) {
     }
 
     /** What a row does (step 5, "每一列下面寫會發生什麼"; step 6 uses the same). */
-    fun kind(platform: String, kind: String, username: String, current: String?, previous: String?): String = when (kind) {
+    fun kind(platform: String, kind: String, username: String?, current: String?, previous: String?): String = when (kind) {
         "first" -> c.say("kinds.first")
         "refresh" -> if (current == username) c.say("kinds.unchanged") else c.say("kinds.again")
         "withdraw" -> c.say("kinds.withdraw")
@@ -381,7 +381,7 @@ internal class Messages(private val c: Copy) {
         else -> c.say("confirm.uses_switch", "switches_left" to row.switchesLeft!!)
     }
 
-    private fun allUnchanged(rows: List<Triple<String, String, String?>>): Boolean = rows.all { (kind, username, current) -> kind == "refresh" && current == username }
+    private fun allUnchanged(rows: List<Triple<String, String?, String?>>): Boolean = rows.all { (kind, username, current) -> kind == "refresh" && current == username }
 
     /** One of the notes under what is signed or made public; `strong`: the words of it in bold ink (app_sign.cannot_delete). */
     class Note(val text: String, val strong: String? = null)
@@ -502,7 +502,7 @@ internal class Messages(private val c: Copy) {
     // After the submission: 你的島民證明, then hang it --------------------------------------
 
     /** Where a card proof ends: the link goes on a profile only when an account is new or changed (a withdrawal too). The same rule as web/src/ui/messages.ts's. */
-    private fun ending(accounts: List<Pair<String, String>>, rows: List<Triple<String, String, String?>>): Ending = when {
+    private fun ending(accounts: List<Pair<String, String>>, rows: List<Triple<String, String?, String?>>): Ending = when {
         accounts.isEmpty() -> Ending.WITHDRAWN
         allUnchanged(rows) -> Ending.UNCHANGED
         else -> Ending.CHANGED
@@ -554,7 +554,7 @@ internal class Messages(private val c: Copy) {
         val platform: String,
         /** False for a platform the app does not know: its account is shown as it is. */
         val known: Boolean,
-        val username: String,
+        val username: String?,
         /** What was recorded there; null where the server has nothing for a platform step 5 showed, or the sentence would name an account the app does not have. */
         val kind: String?,
         /** Where the answer differs from step 5: what step 5 said (done.mismatch_expected). */
@@ -682,7 +682,7 @@ internal class Messages(private val c: Copy) {
             }
             rows.sortBy { it.platform }
         }
-        val others = (kinds ?: emptyList()).filter { it.kind != "withdraw" && (it.accountCards ?: 0) > 1 }.map { c.say("done.other_cards", "account" to account(it.platform, it.username)) }
+        val others = (kinds ?: emptyList()).filter { it.kind != "withdraw" && (it.accountCards ?: 0) > 1 }.mapNotNull { k -> k.username?.let { c.say("done.other_cards", "account" to account(k.platform, it)) } }
         val withdrew = kinds?.any { it.kind == "withdraw" } ?: d.expected.any { it.kind == "withdraw" }
         return DoneView(
             hangTitle = hangTitle(single),

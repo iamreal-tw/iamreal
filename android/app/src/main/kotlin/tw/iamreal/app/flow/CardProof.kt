@@ -215,7 +215,7 @@ class CardProof(
         val platform: String,
         val kind: String,
         /** The account: the list's for that platform, or for `withdraw` the one withdrawn. */
-        val username: String,
+        val username: String?,
         /** The cards that declare this account once the record is applied; null when the answer has no such count. */
         val accountCards: Long?,
     )
@@ -278,7 +278,7 @@ class CardProof(
                     kinds?.let {
                         (0 until it.length()).map { i ->
                             val k = it.getJSONObject(i)
-                            Recorded(k.getString("platform"), k.getString("kind"), k.getString("username"), if (k.isNull("account_cards")) null else k.getLong("account_cards"))
+                            Recorded(k.getString("platform"), k.getString("kind"), if (k.isNull("username")) null else k.getString("username"), if (k.isNull("account_cards")) null else k.getLong("account_cards"))
                         }
                     },
                     (0 until mismatches.length()).map { mismatches.getString(it) },

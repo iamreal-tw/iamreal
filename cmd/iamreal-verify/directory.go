@@ -84,7 +84,7 @@ func readPublished(src source, without withoutCount) (*publishedProofLog, error)
 		p.fingerprints = &fingerprintFile{fp}
 		p.published = publishedCount(fp)
 	}
-	rawHistory, err := src.get(redactionsFile, maxProofLogFile)
+	rawHistory, err := src.get(redactionsFile, maxRedactionHistory)
 	if err != nil && !errors.Is(err, errNotFound) {
 		return nil, err
 	}

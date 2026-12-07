@@ -208,6 +208,9 @@ function readList(platforms: readonly PlatformRow[], card: CardState, accounts: 
 
 /** Check 5 and the effects of a valid record, for a list readList accepted. */
 function checkList(table: readonly string[], card: CardState, list: ReadonlyMap<string, DeclaredValue>, date: Day, recorded?: ReadonlyMap<string, RedactionKind>): ListOutcome<ListReason> {
+  for (const platform of recorded?.keys() ?? []) {
+    if (!list.has(platform)) throw new Error("redactions");
+  }
   // 5. The event rules, on a copy. One blocked platform blocks the record.
   const slots = new Map<string, SlotState>();
   const kinds: PlatformKind[] = [];

@@ -7,6 +7,31 @@ extension CardProofTests {
     /// on the way, whatever it was, nothing is sent: the app left before the record was handed over, a PIN the card refuses, a card
     /// that may have had the PIN, another account than the screen said, another card.
     func updatesFromTheHomeScreen() async throws {
+        // The app already signed the remembered name when it learns that a slot is redacted.
+        values["malformed_response"] = "`X`"
+        for platform in ["threads", "elsewhere"] {
+            let updating = makeModel(keeping: true)
+            while let work = updating.work { await work.value }
+            try await start(.update, in: updating)
+            let signatures = card.signatures
+            let firstCount = countsSent.count
+            asked.cardStateAnswer = { answer in
+                var state = try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
+                var slots = try XCTUnwrap(state["platforms"] as? [String: Any])
+                let hidden = ["commitment": String(repeating: "ab", count: 32)]
+                slots[platform] = ["current": hidden, "last_declared": hidden, "switch_count": 0] as [String: Any]
+                state["platforms"] = slots
+                return try JSONSerialization.data(withJSONObject: state)
+            }
+            try await signs(updating)
+            XCTAssertEqual(card.signatures, signatures + 2)
+            XCTAssertEqual(asked.asked["card-state"], 1)
+            XCTAssertFalse(updating.holdsSignatures)
+            XCTAssertFalse(updating.holdsPIN)
+            XCTAssertFalse(countsSent.dropFirst(firstCount).contains { $0["step"] == "proved" })
+            XCTAssertEqual(asked.submitted, [])
+        }
+        values["malformed_response"] = nil
         let model = makeModel(keeping: true)
         while let work = model.work { await work.value }
         let say = Copy.bundled()

@@ -295,7 +295,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   }
   return {
     status: 201,
-    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map((k) => ({ platform: k.platform, kind: k.kind, username: k.username, account_cards: k.accountCards })), face_permit: facePermit, face_permit_expires: facePermitExpires },
+    body: { seq, record_hash: recordHash, ordinal, card_image_version: version, kinds: kinds.map(({ accountCards, ...row }) => ({ ...row, account_cards: accountCards })), face_permit: facePermit, face_permit_expires: facePermitExpires },
   };
 }
 

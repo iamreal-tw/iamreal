@@ -4946,7 +4946,7 @@
       }
     },
     {
-      "name": "the state: a redacted current on a known platform prevents signing",
+      "name": "the state: a redacted current on a known platform stops proof generation and submission",
       "platforms": [
         {
           "platform": "threads",
@@ -4982,7 +4982,7 @@
       }
     },
     {
-      "name": "the state: a redacted current on an unknown platform prevents signing",
+      "name": "the state: a redacted current on an unknown platform stops proof generation and submission",
       "platforms": [
         {
           "platform": "threads",

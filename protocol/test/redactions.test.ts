@@ -49,6 +49,11 @@ for (const c of v.slot_cases) {
     for (const [i, entry] of c.entries.entries()) {
       const account = typeof entry === "string" ? { platform: "threads", username: entry } : { platform: "threads", ...entry };
       const out = applyList(table, card, [account], date, typeof entry === "string" ? undefined : new Map([["threads", c.kinds[i]]]));
+      if (c.kinds[i] === "blocked") {
+        assert.deepEqual(out.result, { valid: false, reason: "switch_limit", blockedPlatform: "threads" });
+        assert.deepEqual(out.card, card);
+        continue;
+      }
       assert.ok(out.result.valid);
       assert.equal(out.result.kinds[0]?.kind, c.kinds[i]);
       card = out.card;
@@ -74,4 +79,43 @@ test("a record that fails its proof still needs a redact entry for every hidden 
   assert.throws(() => applyRecord(input), /^Error: redactions$/);
   const redactionKinds = new RedactionLog(lines(pair.redactions)).kinds(1, record.accounts);
   assert.deepEqual(applyRecord({ ...input, record: { ...record, redactionKinds } }).result, { valid: false, reason: "proof" });
+});
+
+test("recorded kinds must refer to accounts in the submitted list", () => {
+  const before = applyList(table, newCard(table), pair.full_lists[0], date).card;
+  for (const platform of ["threads", "not-in-table"]) {
+    const recorded = new Map([[platform, "refresh" as const]]);
+    assert.throws(() => applyList(table, before, [], date, recorded), /^Error: redactions$/);
+    assert.throws(() => applyRecord({
+      platforms: table, card: before, latestValidDate: date, challengeUsed: false, crlDates: [date],
+      record: { accounts: [], date, verifies: false, redactionKinds: recorded },
+    }), /^Error: redactions$/);
+  }
+});
+
+for (const c of v.publication_prefixes) {
+  test(c.name, async () => {
+    const history = new RedactionLog(lines(c.actions.map((item: string) => {
+      const [action, seq] = item.split(":");
+      return { date: "2026-12-07", action, seq: Number(seq), platform: "threads", reason: "law", ...(action === "redact" ? { kind: "first" } : {}) };
+    })));
+    const accounts = new Map([1, 2, 3].map(seq => [seq, c.redacted.includes(seq) ? pair.redacted_lists[0] : pair.full_lists[0]]));
+    assert.equal(await history.publicationPrefix(accounts, c.previous, (_seq, _platform, kind) => kind === "first"), c.expected);
+  });
+}
+
+
+test("the redaction log checks the exact bytes of each history line", () => {
+  for (const text of v.invalid_history_text) assert.throws(() => new RedactionLog(text), /^Error: redactions$/);
+});
+
+test("a blocked platform still checks another platform's recorded kind", () => {
+  const c = v.blocked_with_contradiction;
+  const platforms = platformsOf("test");
+  let card = newCard(platforms);
+  for (const username of c.prior_names) {
+    card = applyList(platforms, card, [{ platform: c.blocked_platform, username }], date).card;
+  }
+  const accounts = [c.blocked_platform, c.other_platform].map(platform => ({ platform, ...c.entry }));
+  assert.throws(() => applyList(platforms, card, accounts, date, new Map([[c.blocked_platform, "blocked"], [c.other_platform, c.other_kind]])), /^Error: redactions$/);
 });

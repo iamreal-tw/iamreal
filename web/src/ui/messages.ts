@@ -613,7 +613,7 @@ export function switchView(st: CardStatus): SwitchView {
 // Step 5: the list to be signed ------------------------------------------------------
 
 /** The sentence of what a row does (step 5, the table of what each row does; your island proof uses the same, when what was recorded differs). */
-export function kindSentence(r: { kind: ConsequenceRow["kind"]; username: string; current: string | null; previous: string | null; platform: string }): Sentence {
+export function kindSentence(r: { kind: ConsequenceRow["kind"]; username: string | null; current: string | null; previous: string | null; platform: string }): Sentence {
   const k = COPY.kinds;
   switch (r.kind) {
     case "first":
@@ -680,7 +680,7 @@ export interface ConfirmView {
 }
 
 /** Every row of the list unchanged: card proof again. */
-function allUnchanged(rows: readonly { kind: string; username: string; current: string | null }[]): boolean {
+function allUnchanged(rows: readonly { kind: string; username: string | null; current: string | null }[]): boolean {
   return rows.every((r) => r.kind === "refresh" && r.current === r.username);
 }
 
@@ -899,7 +899,7 @@ export function doneView(d: Done, single: string | null = null): DoneView {
   const rowOf = (platform: string): { platform: string; row: unknown } => expected.get(platform) ?? { platform, row: presentationOf(platform) };
   const nameOf = (platform: string): string => platformName(rowOf(platform));
   const rawOf = (platform: string): boolean => rowOf(platform).row === null;
-  const accountOf = (platform: string, username: string): string => (rawOf(platform) ? username : handle(platform, username));
+  const accountOf = (platform: string, username: string | null): string => username === null ? "" : rawOf(platform) ? username : handle(platform, username);
   // done.mismatch_expected: step 5's sentences of the row, or that it had no such row.
   const expectedOf = (platform: string): Sentence => {
     const e = expected.get(platform);

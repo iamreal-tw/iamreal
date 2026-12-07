@@ -838,11 +838,13 @@ struct Screens {
             // kinds.switch names the account the screen knew was replaced.
             let previous = shown?.previous ?? shown?.current
             var lines: [String] = []
-            if !(kind.kind == "switch" && previous == nil) {
+            if let username = kind.username, !(kind.kind == "switch" && previous == nil) {
                 let recorded = Flow.ConsequenceRow(
-                    platform: kind.platform, known: known(kind.platform), kind: kind.kind, username: kind.username,
+                    platform: kind.platform, known: known(kind.platform), kind: kind.kind, username: username,
                     current: shown?.current, previous: previous, switchesLeft: nil)
                 lines.append(rowSentences(recorded)[0])
+            } else if kind.kind == "withdraw" {
+                lines.append(copy("kinds.withdraw"))
             }
             if done.answer.mismatches.contains(kind.platform) {
                 lines.append(expectedLine(kind.platform))
@@ -850,7 +852,7 @@ struct Screens {
             }
             return (kind.platform, .row(
                 name: known(kind.platform) ? Platform.of(kind.platform)?.name ?? kind.platform : kind.platform,
-                account: known(kind.platform) ? Platform.handle(kind.platform, kind.username) : kind.username,
+                account: kind.username.map { known(kind.platform) ? Platform.handle(kind.platform, $0) : $0 } ?? "",
                 lines: lines))
         }
         for shown in done.expected where !kinds.contains(where: { $0.platform == shown.platform }) {
@@ -915,9 +917,10 @@ struct Screens {
 
     /// A sentence for each account that another card declares too.
     private func otherCards(_ done: Flow.Done) -> [Block] {
-        (done.answer.kinds ?? []).filter { $0.kind != "withdraw" && ($0.accountCards ?? 0) > 1 }.map { kind in
+        (done.answer.kinds ?? []).filter { $0.kind != "withdraw" && ($0.accountCards ?? 0) > 1 }.compactMap { kind in
+            guard let username = kind.username else { return nil }
             let account = (done.expected.first { $0.platform == kind.platform }?.known ?? (Platform.of(kind.platform) != nil))
-                ? Platform.handle(kind.platform, kind.username) : kind.username
+                ? Platform.handle(kind.platform, username) : username
             return Block.small(copy("done.other_cards", ["account": account]))
         }
     }

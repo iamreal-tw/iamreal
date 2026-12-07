@@ -349,3 +349,20 @@ func TestHashLists(t *testing.T) {
 		})
 	}
 }
+
+func TestRedactionsLargerThanOneProofLogFile(t *testing.T) {
+	const pair = "{\"date\":\"2026-12-07\",\"action\":\"redact\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"law\",\"kind\":\"first\"}\n" +
+		"{\"date\":\"2026-12-07\",\"action\":\"restore\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"error\"}\n"
+	pairs := maxProofLogFile/len(pair) + 1
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "redactions.jsonl"), bytes.Repeat([]byte(pair), pairs), 0600); err != nil {
+		t.Fatal(err)
+	}
+	log, err := readPublished(dirSource(dir), noneWithoutCount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log.broken != nil || log.pending != 2*pairs {
+		t.Fatalf("broken %v, pending %d, want %d", log.broken, log.pending, 2*pairs)
+	}
+}

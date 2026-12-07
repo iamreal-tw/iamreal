@@ -232,8 +232,11 @@ export function writeView(sql: SqlStorage, v: View): void {
     const kept = sql
       .exec<{ since_date: number | null; since_seq: number | null }>("SELECT since_date, since_seq FROM view_slots WHERE scope_string = ? AND scoped_id = ? AND platform = ?", v.scopeString, v.scopedId, c.platform)
       .toArray()[0];
-    const starts = c.since && c.after !== null;
-    const keeps = !c.since && c.after !== null;
+    // SQL NULL is a withdrawn slot. The empty string cannot be a username
+    // and keeps a redacted declaration in the recency index.
+    const current = c.kind === "withdraw" ? null : c.after ?? "";
+    const starts = c.since && current !== null;
+    const keeps = !c.since && current !== null;
     const sinceDate = starts ? v.date : keeps ? (kept?.since_date ?? null) : null;
     const sinceSeq = starts ? v.seq : keeps ? (kept?.since_seq ?? null) : null;
     sql.exec(
@@ -241,7 +244,7 @@ export function writeView(sql: SqlStorage, v: View): void {
       v.scopeString,
       v.scopedId,
       c.platform,
-      c.after,
+      current,
       sinceDate,
       sinceSeq,
       c.switchCount,
@@ -406,7 +409,7 @@ export function cardsOfShortId(sql: SqlStorage, scopeString: string, short: stri
   return cards.map((card): PageCard => {
     const ordinal = ordinalOf(sql, scopeString, card.scoped_id);
     const slots = sql
-      .exec<{ platform: string; current: string | null }>("SELECT platform, current FROM view_slots WHERE scope_string = ? AND scoped_id = ? ORDER BY platform", scopeString, card.scoped_id)
+      .exec<{ platform: string; current: string | null }>("SELECT platform, NULLIF(current, '') AS current FROM view_slots WHERE scope_string = ? AND scoped_id = ? ORDER BY platform", scopeString, card.scoped_id)
       .toArray();
     const history = sql
       .exec<{ date: number; platform: string; kind: string; after_withdrawal: number; before_username: string | null; after_username: string | null }>(

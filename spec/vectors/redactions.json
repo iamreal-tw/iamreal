@@ -314,6 +314,126 @@
         "last_declared": "bob",
         "switch_count": 1
       }
+    },
+    {
+      "name": "at the cap a different redacted account is blocked",
+      "entries": [
+        "bob",
+        "carol",
+        "dave",
+        "erin",
+        "frank",
+        "alice",
+        {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        }
+      ],
+      "kinds": [
+        "first",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "blocked"
+      ],
+      "final_slot": {
+        "current": "alice",
+        "last_declared": "alice",
+        "switch_count": 5
+      }
+    },
+    {
+      "name": "at the cap the original visible pair refreshes",
+      "entries": [
+        "bob",
+        "carol",
+        "dave",
+        "erin",
+        "frank",
+        "alice",
+        "alice"
+      ],
+      "kinds": [
+        "first",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "refresh"
+      ],
+      "final_slot": {
+        "current": "alice",
+        "last_declared": "alice",
+        "switch_count": 5
+      }
+    },
+    {
+      "name": "at the cap the fully redacted pair refreshes",
+      "entries": [
+        "bob",
+        "carol",
+        "dave",
+        "erin",
+        "frank",
+        {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        {
+          "commitment": "3c3c3824aec20a3e2a1a6fbe0868aac5ac6d6b03b0e2dabf6e3812b8a599dd59"
+        }
+      ],
+      "kinds": [
+        "first",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "refresh"
+      ],
+      "final_slot": {
+        "current": {
+          "commitment": "3c3c3824aec20a3e2a1a6fbe0868aac5ac6d6b03b0e2dabf6e3812b8a599dd59"
+        },
+        "last_declared": {
+          "commitment": "3c3c3824aec20a3e2a1a6fbe0868aac5ac6d6b03b0e2dabf6e3812b8a599dd59"
+        },
+        "switch_count": 5
+      }
+    },
+    {
+      "name": "at the cap leaving the refresh visible after redacting the preceding name blocks the record",
+      "entries": [
+        "bob",
+        "carol",
+        "dave",
+        "erin",
+        "frank",
+        {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        "alice"
+      ],
+      "kinds": [
+        "first",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "blocked"
+      ],
+      "final_slot": {
+        "current": {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        "last_declared": {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        "switch_count": 5
+      }
     }
   ],
   "two_current_redactions": {
@@ -376,5 +496,108 @@
         "code": "redactions"
       }
     ]
+  },
+  "publication_prefixes": [
+    {
+      "name": "a completed third rewrite waits behind the unfinished second",
+      "actions": ["redact:1", "redact:2", "redact:3"],
+      "redacted": [1, 3],
+      "previous": 0,
+      "expected": 1
+    },
+    {
+      "name": "restored before publication",
+      "actions": [
+        "redact:1",
+        "restore:1"
+      ],
+      "redacted": [],
+      "previous": 0,
+      "expected": 2
+    },
+    {
+      "name": "only the first rewrite finished",
+      "actions": [
+        "redact:1",
+        "redact:2"
+      ],
+      "redacted": [
+        1
+      ],
+      "previous": 0,
+      "expected": 1
+    },
+    {
+      "name": "both rewrites finished",
+      "actions": [
+        "redact:1",
+        "redact:2"
+      ],
+      "redacted": [
+        1,
+        2
+      ],
+      "previous": 1,
+      "expected": 2
+    },
+    {
+      "name": "second action restored before publication",
+      "actions": [
+        "redact:1",
+        "redact:2",
+        "restore:2"
+      ],
+      "redacted": [
+        1
+      ],
+      "previous": 1,
+      "expected": 3
+    },
+    {
+      "name": "second rewrite finished first",
+      "actions": [
+        "redact:1",
+        "redact:2"
+      ],
+      "redacted": [
+        2
+      ],
+      "previous": 0,
+      "expected": 0
+    },
+    {
+      "name": "restored previously fixed account with another rewrite unfinished",
+      "actions": [
+        "redact:1",
+        "redact:2",
+        "restore:1"
+      ],
+      "redacted": [],
+      "previous": 1,
+      "expected": 1
+    }
+  ],
+  "invalid_history_text": [
+    "{\"date\":\"2026-12-07\",\"action\":\"redact\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"law\",\"kind\":\"first\",\"extra\":0}\n",
+    "{\"date\":\"2026-12-07\",\"action\":\"redact\",\"seq\":1,\"reason\":\"law\",\"platform\":\"threads\",\"kind\":\"first\"}\n",
+    "{\"date\":\"2026-12-07\",\"action\":\"redact\",\"seq\":1,\"seq\":1,\"platform\":\"threads\",\"reason\":\"law\",\"kind\":\"first\"}\n",
+    " {\"date\":\"2026-12-07\",\"action\":\"redact\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"law\",\"kind\":\"first\"}\n"
+  ],
+  "blocked_with_contradiction": {
+    "prior_names": [
+      "bob",
+      "carol",
+      "dave",
+      "erin",
+      "frank",
+      "alice"
+    ],
+    "blocked_platform": "test-example",
+    "other_platform": "threads",
+    "entry": {
+      "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+    },
+    "other_kind": "refresh",
+    "code": "redactions"
   }
 }

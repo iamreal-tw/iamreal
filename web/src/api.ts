@@ -21,7 +21,7 @@
 //                    is read: about 26 MB, which 5 minutes allow down to
 //                    about 0.7 Mbit/s. They are all fetched before the first
 //                    signature, so nothing secret waits on them.
-import type { Account, SaltedAccount } from "iamreal-protocol/declaration-code.ts";
+import { type Account, type SaltedAccount, validCommitment } from "iamreal-protocol/declaration-code.ts";
 import { type Day, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
 import { type CardState, type Kind, MAX_SWITCHES, type SlotState, possibleLastCardProof, possibleSlot } from "iamreal-protocol/record-rules.ts";
@@ -377,8 +377,8 @@ export interface Submission {
 export interface AcceptedKind {
   platform: string;
   kind: Kind;
-  /** The account: the list's for that platform, or for `withdraw` the one withdrawn. */
-  username: string;
+  /** The account: the list's for that platform, or for `withdraw` the one withdrawn. null when the name was redacted. */
+  username: string | null;
   /**
    * `account_cards`: the cards whose `current` on that platform is this
    * account once the record is applied. Only says whether other cards
@@ -445,10 +445,12 @@ function readKinds(x: unknown): AcceptedKind[] | null {
   if (!Array.isArray(x) || x.length === 0) return null;
   const out: AcceptedKind[] = [];
   for (const e of x as unknown[]) {
-    if (!isObject(e) || !isPlatformId(e.platform) || typeof e.kind !== "string" || !KINDS.includes(e.kind) || !isAnyUsername(e.username)) return null;
+    if (!isObject(e) || !isPlatformId(e.platform) || typeof e.kind !== "string" || !KINDS.includes(e.kind)) return null;
+    const hidden = e.kind === "withdraw" && !("username" in e) && validCommitment(e.commitment);
+    if (!hidden && ("commitment" in e || !isAnyUsername(e.username))) return null;
     if (out.length > 0 && !(out[out.length - 1]!.platform < e.platform)) return null;
     const n = e.account_cards;
-    out.push({ platform: e.platform, kind: e.kind as Kind, username: e.username, accountCards: Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null });
+    out.push({ platform: e.platform, kind: e.kind as Kind, username: typeof e.username === "string" ? e.username : null, accountCards: !hidden && Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null });
   }
   return out;
 }

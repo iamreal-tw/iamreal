@@ -367,14 +367,9 @@ export type SubmissionRefusal = "paused" | "challenge_unknown" | "challenge_used
 export type RecordRefusal = "paused" | "challenge_unknown" | "challenge_used" | "crl_stale" | "root" | "date_order" | "empty" | "switch_limit" | "daily_limit";
 
 /** What a record that was written did on one platform (docs/api/card-proof.md, `kinds`). */
-export interface AcceptedKind {
-  readonly platform: string;
-  readonly kind: Kind;
-  /** The account: the one the list has for the platform, or for `withdraw` the one that was withdrawn. */
-  readonly username: string;
-  /** The number of cards whose `current` on the platform is that username, in the record's scope, once the record is applied. */
-  readonly accountCards: number;
-}
+export type AcceptedKind =
+  | { platform: string; kind: Kind; username: string; accountCards: number }
+  | { platform: string; kind: "withdraw"; commitment: string; accountCards: null };
 
 /** A record that was written. */
 export interface Accepted {
@@ -989,8 +984,9 @@ export class ProofLog extends DurableObject<Env> {
     const accounts = kinds.map(({ platform, kind: what }) => {
       const entry = record.accounts.find(a => a.platform === platform);
       const username = what === "withdraw" ? before.slots.get(platform)?.current : entry && "username" in entry ? entry.username : null;
-      if (typeof username !== "string") throw new Error("a kind without an account");
-      return { platform, kind: what, username };
+      if (typeof username === "string") return { platform, kind: what, username };
+      if (what === "withdraw" && username) return { platform, kind: what, commitment: username.commitment } as const;
+      throw new Error("a kind without an account");
     });
 
     // What the record changes in the views, from the states the rules read and left.
@@ -1019,7 +1015,9 @@ export class ProofLog extends DurableObject<Env> {
         seq: record.seq,
         recordHash: hash,
         ordinal: ordinalOf(sql, record.scopeString, record.scopedId),
-        kinds: accounts.map((a) => ({ ...a, accountCards: this.accountCards(record.scopeString, a.platform, a.username) })),
+        kinds: accounts.map((a): AcceptedKind => typeof a.username === "string"
+          ? { platform: a.platform, kind: a.kind, username: a.username, accountCards: this.accountCards(record.scopeString, a.platform, a.username) }
+          : { platform: a.platform, kind: a.kind, commitment: a.commitment, accountCards: null }),
         // As pageCards reads it, in the views the record leaves.
         page: inPagesScope ? this.#cardsOfShortId(shortId(record.scopedId)) : null,
         facePermit: givesPermit ? permit.permit : null,
@@ -1289,7 +1287,7 @@ export class ProofLog extends DurableObject<Env> {
       `SELECT c.scoped_id AS scopedId, c.short_id AS shortId, s.current AS username FROM card_faces f
        JOIN view_cards c USING (scope_string, scoped_id)
        JOIN view_slots s USING (scope_string, scoped_id)
-       WHERE f.scope_string = ? AND f.face = ? AND s.platform = ? AND s.current IS NOT NULL
+       WHERE f.scope_string = ? AND f.face = ? AND s.platform = ? AND s.current <> ''
        ORDER BY s.current, c.short_id`,
       scopeOf(this.settings.kind), face, PAGES_PLATFORM,
     ).toArray();
@@ -1654,13 +1652,17 @@ export class ProofLog extends DurableObject<Env> {
         // A line is dated the day it is written: not this one, if the date changed while the bucket was written.
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the date changed while the proof log was being published");
         const history = new RedactionLog(await redactionFile(this.bucket()));
-        history.checkCount(moment.count);
         const previous = sql.exec<{ redactions: number; redactions_hash: string }>("SELECT redactions, redactions_hash FROM published_redactions ORDER BY date DESC LIMIT 1").toArray()[0];
         if (previous) await history.checkPublication(moment.count, previous.redactions, previous.redactions_hash);
-        const digest = await history.prefixHash(history.count);
+        const fixed = await history.publicationPrefix(this.#publishedAccounts(moment.count), previous?.redactions ?? 0,
+          (seq, platform, kind) => sql.exec<{ kind: string }>(
+            "SELECT kind FROM view_history WHERE seq = ? AND platform = ?", seq, platform,
+          ).toArray()[0]?.kind === kind,
+        );
+        const digest = await history.prefixHash(fixed);
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the publication date changed");
         this.ctx.storage.transactionSync(() => {
-          if (history.count) sql.exec("INSERT INTO published_redactions VALUES (?, ?, ?)", formatDay(moment.date), history.count, digest);
+          if (fixed) sql.exec("INSERT INTO published_redactions VALUES (?, ?, ?)", formatDay(moment.date), fixed, digest);
           sql.exec("INSERT INTO published (date, count, fingerprint, in_bucket) VALUES (?, ?, ?, 0)", formatDay(moment.date), moment.count, moment.fingerprint);
         });
       }
@@ -1669,6 +1671,21 @@ export class ProofLog extends DurableObject<Env> {
       dropCardsCopy(sql);
     }
     await this.#writeFingerprintFile();
+  }
+
+  async *#publishedAccounts(count: number) {
+    for (let before = 0; before < count; before += LINES_PER_FILE) {
+      const key = PROOF_LOG_DIRECTORY + proofLogFileName(before);
+      const file = await this.bucket().get(key);
+      if (!file) throw new Error(`missing published record file: ${key}`);
+      const lines = (await file.text()).split("\n");
+      if (lines.pop() !== "" || lines.length !== Math.min(count - before, LINES_PER_FILE)) throw new Error(`invalid published record file: ${key}`);
+      for (const [i, line] of lines.entries()) {
+        const record = readRecordLine(this.settings.kind, line + "\n");
+        if (!record || record.seq !== before + i + 1) throw new Error(`invalid record in ${key}`);
+        yield [record.seq, record.accounts] as const;
+      }
+    }
   }
 
   /**

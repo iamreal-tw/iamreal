@@ -21,7 +21,7 @@ interface Case {
 }
 
 const HASH = "3f".repeat(32);
-type Kind = { platform: string; kind: string; username: string; account_cards: number | null };
+type Kind = { platform: string; kind: string; username: string | null; account_cards: number | null };
 const kind = (platform: string, k: string, username: string, accountCards: number | null = 1): Kind => ({ platform, kind: k, username, account_cards: accountCards });
 const shown = (platform: string, k: ShownRow["kind"], username: string): ShownRow => ({ platform, kind: k, username });
 
@@ -62,6 +62,12 @@ const SHOWN_TWO = [shown("test-example", "refresh", "a-b"), shown("threads", "sw
 const TWO = [kind("test-example", "refresh", "a-b"), kind("threads", "switch", "bob")];
 
 const CASES: Case[] = [
+  {
+    name: "a withdrawal whose account has since been redacted",
+    body: answer([{ platform: "threads", kind: "withdraw", commitment: "ab".repeat(32), account_cards: null }]),
+    rows: [shown("threads", "withdraw", "alice")],
+    result: read([{ platform: "threads", kind: "withdraw", username: null, account_cards: null }], ["threads"]),
+  },
   // --- An answer that is read, the same as the screen said ----------------
   { name: "the example of docs/api/card-proof.md: a first declaration", body: answer(FIRST), result: read(FIRST) },
   { name: "two platforms, in ascending order", body: answer(TWO), rows: SHOWN_TWO, result: read(TWO) },
