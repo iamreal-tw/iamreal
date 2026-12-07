@@ -9,10 +9,13 @@ export const EDITOR_SCRIPT = String.raw`
   const revision = editor.elements.namedItem("revision");
   const series = document.querySelector("#work-series");
   const status = document.querySelector("#work-save-status");
+  const error = document.querySelector("#work-save-error");
   const retry = document.querySelector("#work-save-retry");
   const contrast = document.querySelector("#work-contrast");
   const checking = document.querySelector("#work-checking");
   const submit = document.querySelector("#work-submit");
+  const submitNote = document.querySelector("#work-submit-note");
+  const currentState = document.querySelector("#current-work-state");
   const cards = document.querySelectorAll(".live-card .proof-card");
   const frames = {
     short: document.querySelector(".preview-short .contrast-frames"),
@@ -24,7 +27,7 @@ export const EDITOR_SCRIPT = String.raw`
   const appearanceOf = (ink, shade) => ink + ":" + (ink === "dark" ? "none" : shade);
   const appearance = () => appearanceOf(value("ink"), value("shade"));
   let savedAppearance = appearanceOf(editor.dataset.ink, editor.dataset.shade);
-  let edit = 0;
+  let edit = error.hidden ? 0 : 1;
   let savedEdit = 0;
   let saving = false;
   let timer;
@@ -33,6 +36,11 @@ export const EDITOR_SCRIPT = String.raw`
     const white = value("ink") === "light";
     const shade = white ? value("shade") : "none";
     shades.disabled = !white;
+    const shadeLabel = contrast.querySelector("[data-current-shade]");
+    if (shadeLabel) {
+      const option = shades.querySelector('[value="' + shade + '"]');
+      shadeLabel.textContent = option.labels[0].textContent.trim();
+    }
     for (const card of cards) {
       card.classList.toggle("ink-light", white);
       card.classList.toggle("ink-dark", !white);
@@ -65,6 +73,21 @@ export const EDITOR_SCRIPT = String.raw`
     timer = setTimeout(save, 400);
   }
 
+  function pending() {
+    submit.querySelector("button").disabled = true;
+    retry.hidden = true;
+    error.hidden = true;
+    status.textContent = status.dataset.pending;
+  }
+
+  function failed(message) {
+    status.textContent = status.dataset.failed;
+    error.textContent = message;
+    error.hidden = false;
+    retry.hidden = false;
+    showCheck(true);
+  }
+
   async function save() {
     if (saving || savedEdit === edit) return;
     saving = true;
@@ -83,8 +106,7 @@ export const EDITOR_SCRIPT = String.raw`
       });
       const result = await response.json();
       if (!response.ok) {
-        status.textContent = result.message;
-        showCheck(true);
+        failed(result.message);
         return;
       }
 
@@ -95,12 +117,14 @@ export const EDITOR_SCRIPT = String.raw`
       document.title = result.name + document.title.slice(document.title.lastIndexOf("｜"));
       selectedWork.querySelector("span").textContent = result.name;
       selectedWork.closest("li").querySelector(".work-state").textContent = result.state;
+      currentState.textContent = result.state;
       const detailsOpen = contrast.querySelector("details")?.open;
       contrast.innerHTML = result.contrast;
       const details = contrast.querySelector("details");
       if (details && detailsOpen) details.open = true;
       for (const [which, frame] of Object.entries(frames)) frame.innerHTML = result.frames[which];
       submit.innerHTML = result.submit;
+      submitNote.innerHTML = result.submitNote;
       // A pause while typing may save a partial name. Keep the active input
       // and its caret so the designer can finish the name.
       if (!series.contains(document.activeElement)
@@ -110,20 +134,15 @@ export const EDITOR_SCRIPT = String.raw`
       }
       draw();
       if (edit === savedEdit) {
-        submit.inert = false;
         status.textContent = status.dataset.saved;
         removeEventListener("beforeunload", warnOfChanges);
       }
     } catch {
-      status.textContent = status.dataset.failed;
-      showCheck(true);
-      retry.hidden = false;
+      failed(error.dataset.failed);
     } finally {
       saving = false;
       if (edit !== sentEdit) {
-        retry.hidden = true;
-        submit.inert = true;
-        status.textContent = status.dataset.pending;
+        pending();
         showCheck();
         schedule();
       }
@@ -132,12 +151,15 @@ export const EDITOR_SCRIPT = String.raw`
 
   fields.disabled = false;
   draw();
+  if (edit !== savedEdit) {
+    retry.hidden = false;
+    showCheck(true);
+    addEventListener("beforeunload", warnOfChanges);
+  }
   editor.addEventListener("input", () => {
     edit++;
     draw();
-    submit.inert = true;
-    retry.hidden = true;
-    status.textContent = status.dataset.pending;
+    pending();
     addEventListener("beforeunload", warnOfChanges);
     schedule();
   });
@@ -147,7 +169,7 @@ export const EDITOR_SCRIPT = String.raw`
   });
   retry.addEventListener("click", () => {
     showCheck();
-    status.textContent = status.dataset.pending;
+    pending();
     void save();
   });
 }
