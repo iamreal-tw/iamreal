@@ -26,6 +26,8 @@ export const SOURCE_IMAGE_COPY = {
   alphaDepth: "這張 16 位元 PNG 有透明度通道。請匯出為 8 位元 PNG 後再試。",
 } as const;
 
+// The profile fingerprints below come from macOS ColorSync and the profiles
+// published at https://registry.color.org/rgb-registry/srgbprofiles.
 export const SOURCE_IMAGE_SCRIPT = String.raw`
 const sourceImage = ${JSON.stringify(sourceImage)};
 const submission = ${JSON.stringify(submission)};
@@ -238,8 +240,6 @@ function imageHeader(buffer) {
   throw new SourceImageError(imageWords.type);
 }
 
-// Recognize the installed ColorSync sRGB profile and the standard ICC v2
-// and v4 profiles from https://registry.color.org/rgb-registry/srgbprofiles.
 // A profile's name is arbitrary; compare the complete decompressed bytes.
 const srgbProfileHashes = new Set([
   "2b3aa1645779a9e634744faf9b01e9102b0c9b88fd6deced7934df86b949af7e",
