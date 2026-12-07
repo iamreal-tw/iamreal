@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -19,11 +20,14 @@ type offsiteS3 struct{ bucket string }
 func (s offsiteS3) aws(operation string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "aws", append([]string{
+	cmd := exec.CommandContext(ctx, "aws", append([]string{
 		"s3api", operation, "--bucket", s.bucket, "--output", "json", "--no-cli-pager",
-	}, args...)...).CombinedOutput()
+	}, args...)...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("%s: %v: %s", operation, err, out)
+		return nil, fmt.Errorf("%s: %v: %s%s", operation, err, out, stderr.Bytes())
 	}
 	return out, nil
 }
