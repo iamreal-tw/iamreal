@@ -33,7 +33,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { crc32 } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { confirmRegistration } from "../../studio/test/registration.ts";
 import { VARS, startStudio } from "../../studio/test/harness.ts";
@@ -697,6 +697,23 @@ try {
   const noReplacement = () => page.browser.requests.filter(({ method, url }) =>
     method === "POST" && new URL(url).pathname === new URL(workUrl + "/picture").pathname).length;
   const beforeConversions = noReplacement();
+  await page.eval(`(() => {
+    const decode = window.createImageBitmap;
+    window.createImageBitmap = async (...args) => {
+      window.createImageBitmap = decode;
+      await new Promise((resolve) => { window.releaseFirstPicture = resolve; });
+      return decode(...args);
+    };
+  })()`);
+  await drag(dropZone, jpeg);
+  await page.waitFor<boolean>('typeof window.releaseFirstPicture === "function"', "the JPEG decode is held");
+  await drag(dropZone, webp);
+  await page.eval("window.releaseFirstPicture()");
+  const latest = await sourcePreview("#replacement-picture-preview");
+  check(latest.left[0]! < 60 && latest.left[1]! > 100 && latest.left[2]! > 140,
+    "a WebP dropped during JPEG conversion replaces the pending preview");
+  await page.click("#replacement-picture-preview [data-picture-cancel]");
+
   const cases = [
     { label: "Exif JPEG", pick: () => drag(dropZone, jpeg) },
     { label: "Display P3 PNG", pick: async () => { await choose("#replacement-picture", wide); await page.clickButton("換圖"); } },
@@ -786,12 +803,24 @@ try {
     pngChunk("fcTL", frame), pngBytes.subarray(33, -12), pngChunk("fcTL", second),
     pngChunk("fdAT", Buffer.concat([Buffer.from([0, 0, 0, 2]), ...chunks])), pngBytes.subarray(-12),
   ]));
+  const highAlpha = join(out, "source-16bit-alpha.png");
+  const ihdr = pngBytes.subarray(16, 29);
+  const highAlphaHeader = Buffer.from(ihdr);
+  highAlphaHeader[8] = 16;
+  highAlphaHeader[9] = 6;
+  const row = 1 + FACE_WIDTH * 8;
+  const samples = Buffer.alloc(row * FACE_HEIGHT, 255);
+  for (let y = 0; y < FACE_HEIGHT; y++) samples[y * row] = 0;
+  samples[8] = 254; // The first alpha is 65534, which an 8-bit readback could round to 255.
+  writeFileSync(highAlpha, Buffer.concat([pngBytes.subarray(0, 8), pngChunk("IHDR", highAlphaHeader),
+    pngChunk("IDAT", deflateSync(samples)), pngChunk("IEND", Buffer.alloc(0))]));
   const cmyk = join(out, "source-cmyk.jpg");
   // ImageMagick: magick -size 8x8 xc:'#e01020' -colorspace CMYK -strip -quality 90 cmyk.jpg
   writeFileSync(cmyk, Buffer.from(
-    "/9j/7gAOQWRvYmUAZAAAAAAC/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAWEBETFBUVFQwPFxgWFBgSFBUU"
-    + "/9sAQwEDBAQFBAUJBQUJFA0LDRQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU/8AAFAgACAAIBAERAAIRAQMR"
-    + "AQQRAP/EABUAAQEAAAAAAAAAAAAAAAAAAAcJ/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/EABUBAQEAAAAAAAAAAAAAAAAAAAcJ/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAA4EAQACEQMRBAAAPwBgKaY6gD//2Q==", "base64"));
+    "/9j/7gAOQWRvYmUAZAAAAAAC/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAWEBETFBUV"
+    + "FQwPFxgWFBgSFBUU/9sAQwEDBAQFBAUJBQUJFA0LDRQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU"
+    + "FBQUFBQU/8AAFAgACAAIBAERAAIRAQMRAQQRAP/EABUAAQEAAAAAAAAAAAAAAAAAAAcJ/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/E"
+    + "ABUBAQEAAAAAAAAAAAAAAAAAAAcJ/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAA4EAQACEQMRBAAAPwBgKaY6gD//2Q==", "base64"));
   const beforeRefusals = noReplacement();
   const stillStored = await pictureUrl();
   for (const [file, problem] of [
@@ -802,16 +831,34 @@ try {
     [animation, conversionCopy[11]],
     [transparent, conversionCopy[12]],
     [cmyk, conversionCopy[13]],
+    [highAlpha, conversionCopy[17]],
   ] as const) {
     await drag(dropZone, file);
     await waitForCopy("#picture-error", problem);
     check(noReplacement() === beforeRefusals && await pictureUrl() === stillStored,
       `${file.slice(out.length + 1)} is refused before upload and keeps the prior picture`);
   }
-  await choose("#replacement-picture", files.face);
+  const srgb = join(out, "source-srgb-cicp.png");
+  const standard = readFileSync(files.face);
+  const tagged = Buffer.concat([standard.subarray(0, 33), pngChunk("cICP", Buffer.from([1, 13, 0, 1])), standard.subarray(33)]);
+  writeFileSync(srgb, tagged);
+  await page.eval(`(() => {
+    const set = FormData.prototype.set;
+    FormData.prototype.set = function (name, value, ...rest) {
+      if (name === "picture" && value instanceof Blob) window.sentPicture = value;
+      return set.call(this, name, value, ...rest);
+    };
+  })()`);
+  await choose("#replacement-picture", srgb);
   await page.clickButton("換圖");
   await waitForCopy("#picture-status", replaced);
   check(await visible("#picture-restore") && await replacementSettings() === savedFields, "the file form uses the same replacement flow");
+  const sentHash = await page.eval<string>(`(async () => {
+    const digest = await crypto.subtle.digest("SHA-256", await window.sentPicture.arrayBuffer());
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  })()`);
+  check(sentHash === createHash("sha256").update(tagged).digest("hex"),
+    "a PNG with standard sRGB cICP is sent byte for byte without asking for conversion");
   const noBitmap = await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.createImageBitmap = undefined" });
   await page.goto(workUrl);
   check(await visible("#replacement-picture-fallback")

@@ -43,12 +43,12 @@ const contrastRules = contract.listingRefusals.contrast;
 /** Why a work was not added or changed, as the page says it. */
 export const WORK_PROBLEMS = {
   no_file: "請選擇圖檔。",
-  too_large: `圖檔超過 ${MAX_MIB} MiB，請縮小檔案之後再上傳。`,
+  too_large: SOURCE_IMAGE_COPY.pngBytes,
   not_png: "這個檔案不是完整的 PNG，請重新輸出成 PNG。",
   size: `圖的尺寸不是寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，請改成這個尺寸之後再輸出。`,
   format: `無法讀取這種 PNG，請輸出成 ${contract.submission.png.bitDepth} 位元的 RGB 或 RGBA，不要選交錯（interlaced）。`,
-  transparent: "圖上有透明的地方。卡面要鋪滿整張卡，請填滿之後再輸出。",
-  damaged: "無法讀取這個圖檔，檔案可能已經損壞，請重新輸出。",
+  transparent: SOURCE_IMAGE_COPY.transparent,
+  damaged: SOURCE_IMAGE_COPY.damaged,
   works: `還沒上架的作品已經有 ${WORKS_MOST} 件。請先刪除一件，才能再上傳新的作品。`,
   studio_full: "設計師後台存放作品的空間已經滿了，目前無法上傳新的作品。請寫信到隱私權說明上的聯絡信箱告訴我們。",
   uploads: `今天已經上傳 ${UPLOADS_PER_DAY} 次，達到每天的上限，請明天再上傳。`,
@@ -139,7 +139,7 @@ ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 /** The works and upload form shared by the desk and the editor. */
 function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string, statuses: ReadonlyMap<string, boolean | null> = new Map()): Html {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
-  const full = others.length >= WORKS_MOST;
+  const full = !hasNewPictureForm(works);
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
 <p class="note work-state">${listingState(w, statuses.get(w.id))}</p>

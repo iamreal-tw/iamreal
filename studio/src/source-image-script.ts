@@ -23,6 +23,7 @@ export const SOURCE_IMAGE_COPY = {
   output: `轉換後的圖檔超過 ${submission.maxBytes / 1048576} MiB，請調整原圖後再試。`,
   pngBytes: `圖檔超過 ${submission.maxBytes / 1048576} MiB，請縮小檔案之後再上傳。`,
   damaged: "無法讀取這個圖檔，檔案可能已經損壞，請重新輸出。",
+  alphaDepth: "這張 16 位元 PNG 有透明度通道。請匯出為 8 位元 PNG 後再試。",
 } as const;
 
 export const SOURCE_IMAGE_SCRIPT = String.raw`
@@ -34,19 +35,15 @@ class SourceImageError extends Error {}
 
 const imageSize = (width, height) => width + "×" + height;
 
-function checkImageDimensions(width, height, orientation = 1) {
+function checkCardDimensions(width, height) {
   if (!width || !height) throw new SourceImageError(imageWords.damaged);
-  const size = orientation >= 5 ? imageSize(height, width) : imageSize(width, height);
+  const size = imageSize(width, height);
   if (width > sourceImage.maxSidePx || height > sourceImage.maxSidePx || width * height > sourceImage.maxPixels) {
     throw new SourceImageError(imageWords.pixels.replace("{size}", size));
   }
-}
-
-function checkCardDimensions(width, height) {
-  checkImageDimensions(width, height);
   if (width < submission.widthPx || height < submission.heightPx ||
       width * submission.heightPx !== height * submission.widthPx) {
-    throw new SourceImageError(imageWords.dimensions.replace("{size}", imageSize(width, height)));
+    throw new SourceImageError(imageWords.dimensions.replace("{size}", size));
   }
 }
 
@@ -83,16 +80,20 @@ function pngHeader(view) {
   if (view.getUint32(8) !== 13 || fourCC(view, 12) !== "IHDR") throw new SourceImageError(imageWords.damaged);
   const width = view.getUint32(16);
   const height = view.getUint32(20);
-  let validPng = view.getUint8(24) === submission.png.bitDepth &&
-    Object.values(submission.png.colourTypes).includes(view.getUint8(25)) &&
+  const depth = view.getUint8(24);
+  const colour = view.getUint8(25);
+  let validPng = depth === submission.png.bitDepth &&
+    Object.values(submission.png.colourTypes).includes(colour) &&
     view.getUint16(26) === 0 &&
     view.getUint8(28) === submission.png.interlaceMethod;
   let orientation = 1;
   let exif;
   let srgb = false;
   let otherColour = false;
+  let profile;
   let unmarkedColour = false;
-  let alpha = view.getUint8(25) !== submission.png.colourTypes.RGB;
+  let alpha = colour !== submission.png.colourTypes.RGB;
+  const highPrecisionAlpha = depth === 16 && (colour === 4 || colour === submission.png.colourTypes.RGBA);
   for (let at = 33; at + 12 <= view.byteLength;) {
     const size = view.getUint32(at);
     const name = fourCC(view, at + 4);
@@ -107,7 +108,15 @@ function pngHeader(view) {
       orientation = exifOrientation(segment(view, data, size));
     }
     if (name === "sRGB") srgb = true;
-    if (name === "iCCP" || name === "cICP") otherColour = true;
+    if (name === "iCCP") {
+      if (profile) throw new SourceImageError(imageWords.damaged);
+      profile = new Uint8Array(view.buffer, data, size);
+    }
+    if (name === "cICP") {
+      // BT.709 primaries, sRGB transfer, RGB matrix, full range (PNG Third Edition, cICP).
+      if (size === 4 && view.getUint32(data) === 0x010d0001) srgb = true;
+      else otherColour = true;
+    }
     if (name === "gAMA") unmarkedColour ||= size !== 4 || view.getUint32(data) !== 45455;
     if (name === "cHRM") {
       // PNG's canonical sRGB chromaticities, scaled by 100,000.
@@ -120,7 +129,7 @@ function pngHeader(view) {
     }
     if (name === "IEND" && size === 0) {
       if (end !== view.byteLength) throw new SourceImageError(imageWords.damaged);
-      return { width, height, orientation, exif, validPng, alpha, srgb: !otherColour && (!unmarkedColour || srgb) };
+      return { width, height, orientation, exif, validPng, alpha, highPrecisionAlpha, profile, srgb: !otherColour && (!unmarkedColour || srgb) };
     }
     at = end;
   }
@@ -229,6 +238,44 @@ function imageHeader(buffer) {
   throw new SourceImageError(imageWords.type);
 }
 
+// Recognize the installed ColorSync sRGB profile and the standard ICC v2
+// and v4 profiles from https://registry.color.org/rgb-registry/srgbprofiles.
+// A profile's name is arbitrary; compare the complete decompressed bytes.
+const srgbProfileHashes = new Set([
+  "2b3aa1645779a9e634744faf9b01e9102b0c9b88fd6deced7934df86b949af7e",
+  "384b832de3412066743b52a75ee906b6fb9fb8d9e09e936fc2c43223815c6e0a",
+  "83174717332326ddc198d9df188a4daec27b8979ba152cebbfc470c793d0bb11",
+  "f54b145a18e4b12112750e672f1c79cac9347dc8403da3955e7f74a352816a21",
+]);
+
+async function isSrgbProfile(profile) {
+  if (typeof DecompressionStream !== "function" || !globalThis.crypto?.subtle) return false;
+  const limit = 65536;
+  if (profile.length > limit) return false;
+  const nameEnd = profile.indexOf(0);
+  if (nameEnd < 1 || nameEnd > 79 || profile[nameEnd + 1] !== 0) return false;
+  const reader = new Blob([profile.subarray(nameEnd + 2)]).stream()
+    .pipeThrough(new DecompressionStream("deflate")).getReader();
+  const bytes = new Uint8Array(limit);
+  let length = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (length + value.length > limit) return false;
+      bytes.set(value, length);
+      length += value.length;
+    }
+    const digest = await crypto.subtle.digest("SHA-256", bytes.subarray(0, length));
+    const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    return srgbProfileHashes.has(hash);
+  } catch {
+    return false;
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
 function imageCanvas(options) {
   const canvas = document.createElement("canvas");
   return canvas.getContext("2d", { colorSpace: "srgb", ...options });
@@ -289,7 +336,7 @@ async function preparePicture(file, canConvert) {
     return { file };
   }
   const buffer = await file.arrayBuffer();
-  const { format, width, height, orientation, exif, validPng, srgb, alpha } = imageHeader(buffer);
+  const { format, width, height, orientation, exif, validPng, srgb, alpha, highPrecisionAlpha, profile } = imageHeader(buffer);
   const typed = file.slice(0, file.size, sourceImage.formats[format]);
   if (!canConvert) {
     if (!validPng || width !== submission.widthPx || height !== submission.heightPx) {
@@ -298,11 +345,12 @@ async function preparePicture(file, canConvert) {
     if (file.size > submission.maxBytes) throw new SourceImageError(imageWords.pngBytes);
     return { file: typed };
   }
-  checkImageDimensions(width, height, orientation);
   const [uprightWidth, uprightHeight] = orientation >= 5 ? [height, width] : [width, height];
   checkCardDimensions(uprightWidth, uprightHeight);
-  const unchanged = validPng && srgb && orientation === 1 &&
-    width === submission.widthPx && height === submission.heightPx;
+  // Browser decoders may round a nearly opaque 16-bit alpha sample to 255.
+  if (highPrecisionAlpha) throw new SourceImageError(imageWords.alphaDepth);
+  const unchanged = validPng && orientation === 1 && width === submission.widthPx && height === submission.heightPx &&
+    srgb && (!profile || await isSrgbProfile(profile));
   if (unchanged && file.size > submission.maxBytes) throw new SourceImageError(imageWords.pngBytes);
   let bitmap;
   try {
@@ -355,10 +403,12 @@ function picturePicker(input, preview, send, report, supported = canConvertPictu
   let candidate;
   let url;
   let busy = false;
+  let queuedFile;
   let generation = 0;
   function clear() {
     generation++;
     candidate = undefined;
+    queuedFile = undefined;
     preview.hidden = true;
     image.removeAttribute("src");
     if (url) URL.revokeObjectURL(url);
@@ -386,11 +436,8 @@ function picturePicker(input, preview, send, report, supported = canConvertPictu
   });
   addEventListener("pagehide", clear);
 
-  return async (file) => {
-    if (busy || !file) return;
-    clear();
+  async function prepare(file) {
     const started = generation;
-    busy = true;
     report(imageWords.processing, "");
     try {
       const prepared = await preparePicture(file, supported);
@@ -414,6 +461,21 @@ function picturePicker(input, preview, send, report, supported = canConvertPictu
       if (started === generation) {
         clear();
         report("", error instanceof SourceImageError ? error.message : imageWords.damaged);
+      }
+    }
+  }
+
+  return async (file) => {
+    if (!file) return;
+    clear();
+    queuedFile = file;
+    if (busy) return;
+    busy = true;
+    try {
+      while (queuedFile) {
+        const next = queuedFile;
+        queuedFile = undefined;
+        await prepare(next);
       }
     } finally {
       busy = false;
