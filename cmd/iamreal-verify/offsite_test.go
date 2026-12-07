@@ -97,7 +97,7 @@ func (m *memoryCopy) put(file stagedCopy) error {
 	return nil
 }
 
-func (m *memoryCopy) get(key, path string) error {
+func (m *memoryCopy) get(key, path string) (string, error) {
 	if key != snapshotKey {
 		m.reads = append(m.reads, key)
 	}
@@ -105,7 +105,13 @@ func (m *memoryCopy) get(key, path string) error {
 	if key == m.corruptRead {
 		data = bytes.Replace(data, []byte("alice"), []byte("alicz"), 1)
 	}
-	return os.WriteFile(path, data, 0o600)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return "", err
+	}
+	if versions := len(m.versions[key]); versions > 0 {
+		return fmt.Sprint(versions), nil
+	}
+	return "", nil
 }
 
 func (m *memoryCopy) getVersion(key, version, path string) error {

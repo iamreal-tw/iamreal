@@ -74,7 +74,7 @@ status=0
   -independent-directory "$work/independent" -independent-commit "$commit" "${@:4}" |
   tee "$work/copy.log" || status=$?
 {
-  grep -E '^(waiting: |independent fingerprints cover )' "$work/copy.log" || true
+  grep -E '^(waiting: |independent fingerprints cover |sample passed: )' "$work/copy.log" || true
   tail -n 1 "$work/copy.log"
 } >>"$GITHUB_STEP_SUMMARY"
 exit "$status"

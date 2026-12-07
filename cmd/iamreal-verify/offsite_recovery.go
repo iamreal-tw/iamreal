@@ -93,20 +93,22 @@ func downloadSnapshot(store copyStore, dest string, log io.Writer) error {
 	if latestSettings != "" {
 		objects[latestSettings] = snapshotObject{}
 	}
+	var settingsVersion string
 	for key, obj := range objects {
 		path := filepath.Join(stage, key)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
 		}
+		var downloadedVersion string
 		if obj.Version == "" {
-			err = store.get(key, path)
+			downloadedVersion, err = store.get(key, path)
 		} else {
 			err = store.getVersion(key, obj.Version, path)
 		}
 		if err != nil {
 			return fmt.Errorf("%s version %s: %w", key, obj.Version, err)
 		}
-		if strings.HasPrefix(key, ownerSettingsPrefix) {
+		if key == latestSettings {
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return err
@@ -114,6 +116,7 @@ func downloadSnapshot(store copyStore, dest string, log io.Writer) error {
 			if err := validateOwnerSettings(data); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
 			}
+			settingsVersion = downloadedVersion
 		} else if strings.HasPrefix(key, "crl/") {
 			sum := strings.TrimSuffix(filepath.Base(key), ".crl")
 			if err := checkSnapshotFile(path, snapshotObject{SHA256: sum}); err != nil {
@@ -125,7 +128,16 @@ func downloadSnapshot(store copyStore, dest string, log io.Writer) error {
 			}
 		}
 	}
-	return os.Rename(stage, dest)
+	if err := os.Rename(stage, dest); err != nil {
+		return err
+	}
+	if latestSettings != "" {
+		if settingsVersion == "" {
+			settingsVersion = "unavailable"
+		}
+		fmt.Fprintf(log, "downloaded current settings: %s (version ID %s)\n", latestSettings, settingsVersion)
+	}
+	return nil
 }
 
 // A private download still carrying its manifest must contain the specified

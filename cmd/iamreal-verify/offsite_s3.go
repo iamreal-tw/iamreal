@@ -98,11 +98,16 @@ func (s offsiteS3) put(file stagedCopy) error {
 	return nil
 }
 
-func (s offsiteS3) get(key, path string) error {
-	if _, err := s.aws("get-object", "--key", key, path); err != nil {
-		return fmt.Errorf("%s: %w", key, err)
+func (s offsiteS3) get(key, path string) (string, error) {
+	out, err := s.aws("get-object", "--key", key, path)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", key, err)
 	}
-	return nil
+	var object struct{ VersionId string }
+	if err := json.Unmarshal(out, &object); err != nil {
+		return "", fmt.Errorf("%s metadata: %w", key, err)
+	}
+	return object.VersionId, nil
 }
 
 func (s offsiteS3) getVersion(key, version, path string) error {

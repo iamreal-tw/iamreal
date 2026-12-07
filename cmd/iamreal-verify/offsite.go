@@ -32,7 +32,7 @@ type copyStore interface {
 	list() (map[string]int64, error)
 	head(key string) (copyHead, error)
 	put(stagedCopy) error
-	get(key, path string) error
+	get(key, path string) (version string, err error)
 	getVersion(key, version, path string) error
 }
 
@@ -267,12 +267,13 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			}
 		}
 		if object.partial {
-			lines, err := publishedPartLines(data, latest.Count-object.before)
+			published := latest.Count - object.before
+			lines, err := partLines(data, published)
 			if err != nil {
 				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
 			}
 			length := 0
-			for _, line := range lines {
+			for _, line := range lines[:published] {
 				length += len(line)
 			}
 			data = data[:length]
@@ -283,7 +284,7 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 				return copyStatus(log, invalidCopyf("%s: SHA-256 is %s, want %s", key, got, object.crlHash))
 			}
 		} else if !object.redactions {
-			if _, err := verifyPart(logSource, entries, history, object.before, data, kind); err != nil {
+			if _, err := verifyPart(logSource, entries, history, object.before, data, kind, false); err != nil {
 				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
 			}
 		}
@@ -495,7 +496,7 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 
 func readCopy(store copyStore, dir, key string) ([]byte, error) {
 	path := filepath.Join(dir, "readback")
-	if err := store.get(key, path); err != nil {
+	if _, err := store.get(key, path); err != nil {
 		return nil, err
 	}
 	defer os.Remove(path)

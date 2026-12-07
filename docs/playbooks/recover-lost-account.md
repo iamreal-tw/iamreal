@@ -37,6 +37,8 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
    ```sh
    restore_dir="$work/recovered"
    "$work/iamreal-verify" download-snapshot -bucket "$bucket" "$restore_dir"
+   git -C "$work/fingerprints" fetch --no-tags origin "refs/heads/$branch"
+   git -C "$work/fingerprints" show FETCH_HEAD:fingerprints.jsonl > "$independent"
    manifest="$restore_dir/proof-log/offsite-snapshot.json"
    if test -f "$manifest"; then
      commit=$(jq -er .independent_commit "$manifest")
@@ -47,7 +49,7 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
    fi
    ```
 
-   以清單提交完成離線重驗後，保留原樣供查核。另複製到隔離的工作目錄進行後續步驟。上一份清單指到的非現行版本在 30 天後可能已經不在，中斷之後要盡快重跑。
+   取件後重新抓同一個獨立分支，讓離線重驗也能找到取件期間新公布的清單提交。以清單提交完成離線重驗後，保留原樣供查核。另複製到隔離的工作目錄進行後續步驟。上一份清單指到的非現行版本在 30 天後可能已經不在，中斷之後要盡快重跑。
 
    ```sh
    cp -R "$restore_dir" "$work/staging"
@@ -55,7 +57,7 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
    if test -f "$manifest"; then mv "$restore_dir/proof-log/offsite-snapshot.json" "$work/staging-manifest.json"; fi
    ```
 
-   帳號主人的設定取 `account-owner-settings/YYYY-MM-DD.jsonl` 中日期最新的鍵及其現行版本。依最近一次成功抄錄的摘要和該鍵的 `sample passed` 核對日期、SHA-256，記下版本 ID。空檔表示沒有生效的設定；摘要顯示來源無檔時，先與先前副本和已知設定交叉核對。應有的檔案缺失、雜湊不符或無法確認設定狀態時，維持停止公開。
+   帳號主人的設定取 `account-owner-settings/YYYY-MM-DD.jsonl` 中日期最新的鍵及其現行版本。依最近一次成功抄錄的步驟摘要中該鍵的 `sample passed` 核對日期和 SHA-256，再記下取件工具報出的版本 ID。空檔表示沒有生效的設定；摘要顯示來源無檔時，先與先前副本和已知設定交叉核對。應有的檔案缺失、雜湊不符或無法確認設定狀態時，維持停止公開。
 2. **coding agent** 把獨立保存的指紋檔放入取回的 `proof-log/fingerprints.jsonl`。副本落後時，由**營運者**確認可恢復範圍；**coding agent**保留完整的獨立指紋檔，用截至可取得的最後一次公布的原始各行製作工作用指紋檔，之後的公布列入遺失範圍。獨立檔為空時，清單內 `publications_jsonl` 留有正本可配合已接受前綴的公布行，可用 `jq -jr .publications_jsonl "$manifest"` 取出。這部分只憑正本，維持停收並在交接時註明。若現行遮蔽紀錄指向超出復原筆數的紀錄，維持停收並交營運者確認如何取回對應紀錄。先確認復原範圍內含這些紀錄，避免復收後重用它們的序號。
 
    S3 副本只有清冊原檔，先重建索引。把 `restore_dir` 設為取回資料的絕對路徑，在程式庫根目錄用 [`iamreal-crl index`](../../crl/README.md#存檔索引)從取回的清冊原檔重建。先把輸出留在暫存目錄。
@@ -92,7 +94,7 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
 
    測試演練用 `-proof-log test`。結束碼非 0 時維持停收。若指紋不符，依輸出列出的雜湊清單及對應的紀錄檔，核對公布筆數與指紋檔版本。
 
-   結束碼為 0 後，**營運者** 把驗過的紀錄檔、雜湊清單、指紋檔、遮蔽紀錄、清冊原檔及索引放到尚未公開的新桶。清單和舊的等待計數檔只供副本使用，公開時略過。公開前重新取同一分支的最新提交，再帶 `-recovery-fingerprints` 重驗。
+   結束碼為 0 後，**營運者** 把驗過的紀錄檔、雜湊清單、指紋檔、遮蔽紀錄、清冊原檔及索引放到尚未公開的新桶。公開前重新取同一分支的最新提交，再帶 `-recovery-fingerprints` 重驗。
 
    ```sh
    git -C "$work/fingerprints" fetch --no-tags origin "refs/heads/$branch"

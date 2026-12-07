@@ -80,13 +80,14 @@ var partHashPattern = regexp.MustCompile(`^[0-9a-f]{64}\n$`)
 // verifyPart authenticates the requested record hashes against a published
 // fingerprint at or after the end of the part. If no fingerprint falls on
 // its boundary, only the hash lists are needed to reach the next one.
-func verifyPart(src source, entries []fingerprintLine, history *prooflog.Redactions, before uint64, data []byte, kind verifier.ProofLog) ([]byte, error) {
+// A replacement must also cover the written range in its part's hash list.
+func verifyPart(src source, entries []fingerprintLine, history *prooflog.Redactions, before uint64, data []byte, kind verifier.ProofLog, replacement bool) ([]byte, error) {
 	latest := entries[len(entries)-1].Count
 	if before >= latest || before%prooflog.LinesPerFile != 0 {
 		return nil, invalidCopyf("not a published record file")
 	}
 	end := min(before+prooflog.LinesPerFile, latest)
-	lines, err := publishedPartLines(data, end-before)
+	lines, err := partLines(data, end-before)
 	if err != nil {
 		return nil, err
 	}
@@ -107,6 +108,9 @@ func verifyPart(src source, entries []fingerprintLine, history *prooflog.Redacti
 		count := int(min(uint64(prooflog.LinesPerFile), latest-start))
 		if len(hashes) < count+1 || len(hashes) > prooflog.LinesPerFile+1 {
 			return nil, invalidCopyf("%s: wrong number of hashes", name)
+		}
+		if replacement && start == before && len(lines) < len(hashes)-1 {
+			return nil, invalidCopyf("got %d records, but %s lists %d records", len(lines), name, len(hashes)-1)
 		}
 		for i, hash := range hashes[:count+1] {
 			if !partHashPattern.Match(hash) {
@@ -150,12 +154,12 @@ func verifyPart(src source, entries []fingerprintLine, history *prooflog.Redacti
 	return nil, invalidCopyf("no fingerprint covers the file")
 }
 
-func publishedPartLines(data []byte, count uint64) ([][]byte, error) {
+func partLines(data []byte, published uint64) ([][]byte, error) {
 	lines := splitLines(data)
-	if uint64(len(lines)) < count || len(lines) > prooflog.LinesPerFile {
-		return nil, invalidCopyf("got %d records, expected %d published records", len(lines), count)
+	if uint64(len(lines)) < published || len(lines) > prooflog.LinesPerFile {
+		return nil, invalidCopyf("got %d records, expected %d published records", len(lines), published)
 	}
-	return lines[:count], nil
+	return lines, nil
 }
 
 func readPartRedactions(src source, entries []fingerprintLine) ([]byte, *prooflog.Redactions, error) {
@@ -218,7 +222,7 @@ func runVerifyPart(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return copyStatus(stderr, fmt.Errorf("%s: %w", path, err))
 	}
-	prefix, err := verifyPart(src, entries, history, before, data, r)
+	prefix, err := verifyPart(src, entries, history, before, data, r, true)
 	if err != nil {
 		return copyStatus(stderr, fmt.Errorf("%s: %w", path, err))
 	}

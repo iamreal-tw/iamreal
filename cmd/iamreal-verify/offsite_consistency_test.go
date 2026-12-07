@@ -128,8 +128,12 @@ func TestOffsiteHistoricalSettingsExpiry(t *testing.T) {
 		t.Fatal("wait did not preserve snapshot while updating current settings")
 	}
 	oldDest := filepath.Join(t.TempDir(), "old")
-	if err := downloadSnapshot(s, oldDest, io.Discard); err != nil {
+	var downloadLog bytes.Buffer
+	if err := downloadSnapshot(s, oldDest, &downloadLog); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(downloadLog.String(), oldKey+" (version ID 2)") {
+		t.Fatalf("download did not report the current settings version: %s", &downloadLog)
 	}
 	got, err := os.ReadFile(filepath.Join(oldDest, oldKey))
 	if err != nil || len(got) != 0 {
