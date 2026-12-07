@@ -5,7 +5,7 @@ import type { CardsOfAccount } from "../page-data.ts";
 import { noAccountCards } from "./account.ts";
 import { OFFICIAL_THREADS_ACCOUNT, PUBLIC_SETTINGS_NOTICE } from "./display-stops.ts";
 import { Html, html } from "./html.ts";
-import type { Document, Site } from "./layout.ts";
+import { publicSiteRoot, type Document, type Site } from "./layout.ts";
 import { type Faces, prefixes } from "./proof.ts";
 import { proofCard } from "./proof-card.ts";
 
@@ -15,9 +15,10 @@ const DENY = "我不同意我的 Threads 帳號出現在任何島民證明上";
 /** Prepare a message using only cards returned by the public account lookup. */
 export function accountOwnerSettingsPage(site: Site, account: string, { cards, owner }: CardsOfAccount, faces: Faces): Document {
   const ids = prefixes(cards.map(({ scopedId }) => scopedId));
+  const root = publicSiteRoot(site);
   const candidates = cards.map((card, i) => {
     const path = `/p/${shortId(card.scopedId)}`;
-    return { card, labelId: ids[i]!, path, message: `我只允許我的 Threads 帳號出現在這張島民證明上：https://${site.host}${path}` };
+    return { card, labelId: ids[i]!, path, message: `我只允許我的 Threads 帳號出現在這張島民證明上：${new URL(path, root).href}` };
   });
 
   const content = html`<h1 class="title" id="owner-settings-title">${TITLE}</h1>
