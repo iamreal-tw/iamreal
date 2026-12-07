@@ -2,10 +2,11 @@
 // the account is approved, the page of one work, and the page that submits
 // it. Their words are design/copy/studio.md's ("核准之後", "一件作品", "送審",
 // "作品的錯誤訊息"), line for line (test/copy.test.ts).
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
-import type { Shade } from "../../worker/src/face-shade.ts";
+import { SHADE_LEVELS, SHADE_ORDER } from "../../worker/src/face-shade.ts";
 import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST } from "../../worker/src/face-list.ts";
-import type { WordBlock } from "../../worker/src/pages/card-image.ts";
+import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
@@ -18,15 +19,32 @@ import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
 
-const MEGABYTES = FACE_MOST_BYTES / 1024 / 1024;
+const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
+const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
+const RIGHTS_SUMMARY = [
+  "作品的權利仍屬於你或原權利人。",
+  "島民證明可以在提供服務、分享及推廣島民證明時使用卡面。",
+  "卡面上架時，你的 Threads 帳號會公開作為署名。",
+  "他人選用你的卡面，不代表你為對方的帳號背書。",
+  "販售卡面、製作實體收藏卡等條款排除的用途，須另行取得授權。",
+  "卡面是否上架，由島民證明決定。",
+  "你可以隨時要求下架。下架前已合法分享的內容通常不受影響。因侵權、個人資料相關問題或法律要求而下架時，我們會依實際情況處理。",
+];
+
+const MAX_MIB = FACE_MOST_BYTES / (1024 * 1024);
+const pictureRefusalRules: Readonly<Partial<Record<WorkProblem, readonly string[]>>> = {
+  ...contract.pngRefusals,
+  ...contract.uploadRefusals,
+};
+const contrastRules = contract.listingRefusals.contrast;
 
 /** Why a work was not added or changed, as the page says it. */
 export const WORK_PROBLEMS = {
   no_file: "請選擇圖檔。",
-  too_large: `圖檔超過 ${MEGABYTES} MB，請縮小檔案之後再上傳。`,
+  too_large: `圖檔超過 ${MAX_MIB} MiB，請縮小檔案之後再上傳。`,
   not_png: "這個檔案不是完整的 PNG，請重新輸出成 PNG。",
   size: `圖的尺寸不是寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，請改成這個尺寸之後再輸出。`,
-  format: "無法讀取這種 PNG，請輸出成 8 位元的 RGB 或 RGBA，不要選交錯（interlaced）。",
+  format: `無法讀取這種 PNG，請輸出成 ${contract.submission.png.bitDepth} 位元的 RGB 或 RGBA，不要選交錯（interlaced）。`,
   transparent: "圖上有透明的地方。卡面要鋪滿整張卡，請填滿之後再輸出。",
   damaged: "無法讀取這個圖檔，檔案可能已經損壞，請重新輸出。",
   works: `還沒上架的作品已經有 ${WORKS_MOST} 件。請先刪除一件，才能再上傳新的作品。`,
@@ -40,8 +58,9 @@ export const WORK_PROBLEMS = {
   changed: "請重新確認已儲存的作品內容，再送審。",
   save_changed: "這件作品已變更，請重新整理頁面後再編輯。",
   save_failed: "無法儲存變更，請稍後再試。",
-  agree: "請先閱讀投稿的條款，再勾選「我讀過並同意投稿的條款」。",
-  terms: "投稿的條款已經更新，請重新閱讀之後再勾選同意。",
+  rights: `請先勾選「${CONFIRM_RIGHTS}」。`,
+  agree: `請先閱讀卡面投稿及授權條款，再勾選「${AGREE_TO_TERMS}」。`,
+  terms: "卡面投稿及授權條款已更新，請重新閱讀後再勾選同意。",
   series: "你選的系列已經不存在，請重新選擇。",
   series_name: `請填寫新系列的名稱，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
@@ -55,7 +74,8 @@ export type WorkProblem = keyof typeof WORK_PROBLEMS;
 function problemOf(setting: StudioSetting, problem: WorkProblem | null): Html {
   if (problem === null) return new Html("");
   const [before = "", after] = WORK_PROBLEMS[problem].split("隱私權說明");
-  return html`<p class="problem" role="alert">${before}${after === undefined ? "" : html`<a href="https://${setting.site}/privacy">隱私權說明</a>${after}`}</p>`;
+  const rules = pictureRefusalRules[problem] ?? [];
+  return html`<p class="problem" role="alert"${rules.length === 0 ? "" : html` data-guideline-rules="${rules.join(" ")}"`}>${before}${after === undefined ? "" : html`<a href="https://${setting.site}/privacy">隱私權說明</a>${after}`}</p>`;
 }
 
 /** Where the template for a face's artist is (design/face-template/, #724): the PSD to be downloaded, and the directory with the other files and what they are. */
@@ -67,7 +87,7 @@ export const TEMPLATE = {
 /** The field that takes a picture. `id` tells two of a page apart. */
 const pictureField = (id: string): Html => html`<label for="${id}">圖檔</label>
 <input id="${id}" name="picture" type="file" accept="image/png" required aria-describedby="${id}-note">
-<p class="note" id="${id}-note">PNG，sRGB，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MEGABYTES} MB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
+<p class="note" id="${id}-note">PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MAX_MIB} MiB，建議使用 sRGB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
 
 /** A day as the pages write it: Taiwan's (UTC+8, no summer time). */
 const dayOf = (time: number): string => new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -85,6 +105,10 @@ const stateOf = (work: Work): string => {
 };
 
 const UNLISTED = "這件作品已下架。";
+const STATUS_UNAVAILABLE = "目前無法確認作品是否仍在上架。";
+const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
+
+const EDITOR_NOTE = html`<noscript><p class="note">編輯作品需要 JavaScript。啟用後，請重新整理這一頁，就能接著編輯。</p></noscript>`;
 
 const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
 
@@ -96,17 +120,23 @@ ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
 /** The works and upload form shared by the desk and the editor. */
-function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string, selectedListed?: boolean | null): Html {
+function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string, statuses: ReadonlyMap<string, boolean | null> = new Map()): Html {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
   const full = others.length >= WORKS_MOST;
+  const listedState = (w: Work): string => {
+    const current = statuses.get(w.id);
+    if (w.listed === null || current === true || current === undefined) return stateOf(w);
+    return `${current === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(w.listed.at)}`;
+  };
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
-<p class="note work-state">${w.id === selected && selectedListed === false ? UNLISTED : stateOf(w)}</p>
+<p class="note work-state">${listedState(w)}</p>
 ${w.state === "returned" ? returnedReason(w) : new Html("")}
 ${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
 </ul>`;
   const upload = html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
-${full ? new Html("") : html`<form method="post" action="/works" enctype="multipart/form-data">
+${full ? new Html("") : html`${EDITOR_NOTE}
+<form method="post" action="/works" enctype="multipart/form-data">
 ${pictureField("picture")}
 <button type="submit">上傳</button>
 </form>`}
@@ -114,15 +144,19 @@ ${pictureField("picture")}
 `;
   const uploadProblem = problemOf(setting, full ? "works" : problem);
   const library = html`
-<section>
+<section id="works">
 <h2>你的作品</h2>
 <p>還沒上架的作品：${others.length} 件，最多 ${WORKS_MOST} 件。</p>
 ${others.length === 0 ? new Html("") : list(others)}
 </section>
-${listed.length === 0 ? new Html("") : html`<section>
-<h2>已上架的作品</h2>
-${list(listed)}
-</section>`}`;
+${([
+  ["已上架的作品", listed.filter((w) => statuses.get(w.id) !== false && statuses.get(w.id) !== null)],
+  ["已下架的作品", listed.filter((w) => statuses.get(w.id) === false)],
+  ["曾上架的作品", listed.filter((w) => statuses.get(w.id) === null)],
+] as const).map(([title, works]) => works.length === 0 ? html`` : html`<section>
+<h2>${title}</h2>
+${list(works)}
+</section>`)}`;
   return selected === undefined
     ? html`${PHONE_NOTE}
 <div class="desktop-only">${uploadProblem}</div>
@@ -138,8 +172,8 @@ ${library}
 }
 
 /** The approved designer's home (design/copy/studio.md, "核准之後"). */
-export function deskPage(setting: StudioSetting, account: Account, works: readonly Work[], problem: WorkProblem | null = null): string {
-  return page(setting, "設計師後台", html`${workList(setting, works, problem)}
+export function deskPage(setting: StudioSetting, account: Account, works: readonly Work[], problem: WorkProblem | null = null, statuses?: ReadonlyMap<string, boolean | null>): string {
+  return page(setting, "設計師後台", html`${workList(setting, works, problem, undefined, statuses)}
 <section>
 <h2><a href="/account">帳號</a></h2>
 ${accountPart(account)}
@@ -155,17 +189,21 @@ const withdrawForm = (work: Work): Html => html`<form method="post" action="/wor
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
 /** How well the words can be read on a work: one sentence, or each block that cannot be, how far it is from CONTRAST_LEAST and what can be done. */
-export function checked(work: Work): Html {
+export function checked(work: Work, expandable = false): Html {
   const faint = tooFaint(leastOf(work.contrasts));
-  if (faint.length === 0) return html`<p>卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
+  if (faint.length === 0) return html`<p data-guideline-rules="${contrastRules.text} ${contrastRules.mark}">卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
   const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
-  return html`<div class="problem" role="status">
+  const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
 <p>下列的字或記號不清楚，位置在預覽上用紅框標示：</p>
 <ul>
-${faint.map((c) => html`<li>${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
+${faint.map((c) => html`<li data-guideline-rule="${c.block === "mark" ? contrastRules.mark : contrastRules.text}">${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
 </ul>
 <p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>
 </div>`;
+  return expandable ? html`<details>
+<summary>有 ${faint.length} 處對比未達 ${CONTRAST_LEAST}:1。</summary>
+${details}
+</details>` : details;
 }
 
 /** The cards of the two accounts on a work, whose pictures are at `at`. */
@@ -175,7 +213,7 @@ export function previews(work: Work, at: string, switchable = false, live = fals
   const shortLabel = "短的帳號";
   const longLabel = `${long.length} 個字元的帳號（Threads 帳號的長度上限）`;
   const preview = (which: "short" | "long", account: string, label: string): Html => {
-    const png = html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="1200" height="630"${new Html(switchable ? ' loading="lazy"' : "")}>`;
+    const png = html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="${IMAGE_WIDTH}" height="${IMAGE_HEIGHT}"${new Html(switchable ? ' loading="lazy"' : "")}>`;
     return html`<figure class="preview-${which}">
 ${live ? html`<div class="live-card">
 ${proofCard(checkWords(account), { face: faceOf(work), picturePath: `${at}/copy.png?v=${work.revision}`, heading: "h2", lazy: true })}
@@ -201,14 +239,14 @@ export const subjectBoxes = (ticked: readonly Subject[]): readonly Html[] =>
   Object.entries(SUBJECTS).map(([code, says]) => html`<label class="check"><input type="checkbox" name="subject" value="${code}"${new Html((ticked as readonly string[]).includes(code) ? " checked" : "")}> ${says}</label>`);
 
 /** What is to be done before a work can be submitted, as its page says it. */
-const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（要改哪裡，見預覽上方的檢查結果）" };
+const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（要改哪裡，見預覽下方的檢查結果）" };
 
 /** The part of a work's page that submits it, or that says what it lacks. */
 function submitPart(work: Work, revision = false): Html {
   const missing = missingOf(work);
   return html`<section>
 <h2>送審</h2>
-${missing.length === 0 ? html`<p>送審的是已經儲存的內容。下一頁可以閱讀投稿的條款。</p>
+${missing.length === 0 ? html`<p>送審的是已儲存的內容。下一頁可以閱讀卡面投稿及授權條款。</p>
 <form method="get" action="/works/${work.id}/submit">
 ${revision ? html`<input type="hidden" name="revision" value="${work.revision}">` : ""}
 <button type="submit">前往送審</button>
@@ -218,8 +256,6 @@ ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
 </ul>`}
 </section>`;
 }
-
-const SHADE_LABELS = { none: "不加", light: "淡", standard: "標準", deep: "深" } as const satisfies Record<Shade, string>;
 
 /** The forms that change a work: while its designer may. `typed` is what a form sent that is not taken, to show again. */
 function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped): Html {
@@ -237,7 +273,7 @@ ${ink("dark", "墨色（接近黑色）")}
 </fieldset>
 <fieldset${new Html(typed.ink === "dark" ? " disabled" : "")}>
 <legend>漸層</legend>
-${Object.entries(SHADE_LABELS).map(([value, label]) => html`<label class="check"><input type="radio" name="shade" value="${value}"${new Html(typed.shade === value ? " checked" : "")}> ${label}</label>`)}
+${SHADE_ORDER.map((value) => html`<label class="check"><input type="radio" name="shade" value="${value}"${new Html(typed.shade === value ? " checked" : "")}> ${SHADE_LEVELS[value].label}</label>`)}
 <p class="note">畫卡片時，漸層加在圖和字的中間，不會改動你的圖檔。墨色的字後面沒有漸層。</p>
 </fieldset>
 <fieldset>
@@ -248,7 +284,6 @@ ${subjectBoxes(typed.subjects)}
 <div id="work-series">${seriesFields(series, seriesTyped)}</div>
 </fieldset>
 <p class="note autosave-note">變更會自動儲存。</p>
-<noscript><p class="note">請啟用 JavaScript，才能修改作品設定。</p></noscript>
 <p id="work-save-status" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}" data-pending="正在儲存變更。" data-saved="變更已儲存。"></p>
 </form>
 <button type="button" class="quiet" id="work-save-retry" hidden>再試一次</button>
@@ -269,7 +304,7 @@ export function savedSettings(work: Work, series: readonly Series[]) {
     revision: work.revision,
     name: nameOf(work),
     state: stateOf(work),
-    contrast: checked(work).text,
+    contrast: checked(work, true).text,
     frames: {
       short: previewFrames(work.contrasts, CHECK_ACCOUNTS[0]).map((frame) => frame.text).join(""),
       long: previewFrames(work.contrasts, CHECK_ACCOUNTS[1]).map((frame) => frame.text).join(""),
@@ -301,7 +336,7 @@ function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProo
   const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
   if (work.listed !== null) {
     const addresses = addressesOf(setting, work.listed);
-    return html`${listedNow === false ? html`<p>${UNLISTED}</p>` : html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>`}
+    return html`${listedNow === false || listedNow === null ? html`<p>${listedNow === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(work.listed.at)}</p>` : html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>`}
 <p>可以分享的連結：</p>
 <ul class="links">
 <li>島民證明的網站：${link(addresses.site)}</li>
@@ -309,7 +344,8 @@ function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProo
 <li><a href="${addresses.facePage}">這張卡面的頁面</a></li>
 </ul>${proofs === undefined ? "" : proofUses(addresses.site, proofs)}
 ${listedNow === true ? takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown">
-<button type="submit" class="quiet">要求下架</button>
+<p>你送出下架要求後，後台會通知我們處理。卡面下架後，已公開的圖檔仍會保留。</p>
+<button type="submit" class="quiet">送出下架要求</button>
 </form>` : ""}`;
   }
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
@@ -328,22 +364,26 @@ export function workPage(
     series = [],
     typed = work,
     proofs,
-    listedNow,
+    statuses,
     takedownSent = false,
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
-  }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; listedNow?: boolean | null; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
+  }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
 ): string {
   const editable = mayChange(work);
   return page(
     setting,
     nameOf(work),
     html`<div class="workspace">
-<aside class="work-list">${workList(setting, works, null, work.id, listedNow)}</aside>
+<aside class="work-list">${workList(setting, works, null, work.id, statuses)}</aside>
 <div class="work-preview desktop-only">
 ${problemOf(setting, problem)}
-${statePart(setting, work, proofs, listedNow, takedownSent)}
-<div id="work-contrast">${checked(work)}</div>
+${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent)}
+${editable ? EDITOR_NOTE : ""}
 ${previews(work, `/works/${work.id}`, true, editable)}
+<div class="work-check">
+<div id="work-contrast">${checked(work, true)}</div>
+${editable ? html`<p id="work-checking" role="status" data-pending="正在檢查對比。" data-failed="對比未能更新。">正在檢查對比。</p>` : ""}
+</div>
 </div>
 <div class="work-settings desktop-only">
 ${editable ? html`${changePart(work, typed, series, seriesTyped)}<p>${GUIDELINES_LINK}</p>` : submittedPart(work)}
@@ -383,7 +423,7 @@ ${choice("new", "新的系列")}
 `;
 }
 
-/** The terms and consent for the saved work; the checkbox is always blank. */
+/** The terms and consent for the saved work; both checkboxes are always blank. */
 export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null): string {
   return page(
     setting,
@@ -392,13 +432,18 @@ export function submitPage(setting: StudioSetting, work: Work, problem: WorkProb
 <div class="desktop-only">
 ${problemOf(setting, problem)}
 <form method="post" action="/works/${work.id}/submit">
-<h2>投稿的條款</h2>
+<h2>權利摘要</h2>
+<ul>
+${RIGHTS_SUMMARY.map((point) => html`<li>${point}</li>`)}
+</ul>
+<h2>卡面投稿及授權條款</h2>
 <div class="terms">
 ${TERMS.map((p) => html`<p>${p}</p>`)}
 </div>
 <input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="terms" value="${TERMS_SHA256}">
-<label class="check"><input type="checkbox" name="agree" value="yes" required> 我讀過並同意投稿的條款。</label>
+<label class="check"><input type="checkbox" name="rights" value="yes" required> ${CONFIRM_RIGHTS}</label>
+<label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>
 <button type="submit">送審</button>
 <p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；作品上架或被退回時，會寄信通知你。</p>
 </form>

@@ -6,10 +6,11 @@
 import { FACE_HEIGHT, FACE_WIDTH, MAX_FACE_ID_LENGTH } from "../../../worker/src/face-list.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
-import { GUIDELINE_RULES } from "../guidelines.ts";
+import { facePageAddress } from "../setting.ts";
+import { RETURN_RULES } from "../guidelines.ts";
 import { type InReview, REASON_MOST, type Subject } from "../work.ts";
 import { checked, previews, subjectBoxes } from "../work-pages.ts";
-import { type ReviewSite, minuteOf, page } from "./pages.ts";
+import { type ReviewSite, collaborationStatus, minuteOf, page } from "./pages.ts";
 
 /** Why a work was not approved or returned, as its page says it. */
 export const REVIEW_WORK_PROBLEMS = {
@@ -60,14 +61,22 @@ export interface ReviewTyped {
 const submittedAt = ({ work }: InReview): string => minuteOf(work.submitted ?? 0);
 
 /** The works in review, and the approved ones the back end has not listed (`GET /admin/works`). */
-export function reviewWorksPage(site: ReviewSite, works: readonly InReview[], approved: readonly InReview[] = []): string {
+export function reviewWorksPage(
+  site: ReviewSite,
+  works: readonly InReview[],
+  approved: readonly InReview[] = [],
+  outcome: { name: string; state: "listed" | "returned"; code: string | null } | null = null,
+): string {
   return page(
     site,
     "待審的作品",
-    html`<p>${works.length === 0 ? "現在沒有等待審核的作品。" : `${works.length} 件作品等待審核。`}</p>
+    html`${outcome?.state === "returned" ? html`<p role="status">「${outcome.name}」已退回。</p>` : ""}
+${outcome?.state === "listed" && outcome.code !== null ? html`<p role="status">「${outcome.name}」已上架。<a href="${facePageAddress(site, outcome.code)}">查看公開卡面</a></p>` : ""}
+<p>${works.length === 0 ? "現在沒有等待審核的作品。" : `${works.length} 件作品等待審核。`}</p>
 ${works.length === 0 ? html`` : html`<ul class="works">
 ${works.map((w) => html`<li><a href="/admin/works/${w.work.id}"><img src="/admin/works/${w.work.id}/thumbnail.png" alt="" width="180" height="114"><span>${w.work.name}</span></a>
 <p class="note">署名：${w.credit}</p>
+<p class="note">${collaborationStatus(w.collaborationConsent)}</p>
 <p class="note">${submittedAt(w)} 送審</p></li>`)}
 </ul>`}
 ${approved.length === 0 ? html`` : html`<section>
@@ -77,6 +86,7 @@ ${approved.length === 0 ? html`` : html`<section>
 ${approved.map((w) => html`<li>
 <h3>${w.work.name}</h3>
 <p>署名：${w.credit}</p>
+<p>${collaborationStatus(w.collaborationConsent)}</p>
 <form method="post" action="/admin/works/${w.work.id}/list">
 <button type="submit">上架</button>
 </form>
@@ -98,7 +108,7 @@ export function reviewWorkPage(site: ReviewSite, found: InReview, problem: Revie
     html`${problem === null ? html`` : html`<p class="problem" role="alert">${typeof problem === "string" ? REVIEW_WORK_PROBLEMS[problem] : refusedSays(problem.refused)}</p>`}
 <dl>
 <dt>設計師</dt>
-<dd>${found.email}</dd>
+<dd>${found.email}<br>${collaborationStatus(found.collaborationConsent)}</dd>
 <dt>署名</dt>
 <dd>${found.credit}</dd>
 ${found.link === null ? html`` : html`<dt>署名的連結</dt>
@@ -139,7 +149,7 @@ ${seen}
 <fieldset>
 <legend>不符合的規範</legend>
 <p class="note">請勾選至少一條規範，或填寫補充說明。</p>
-${GUIDELINE_RULES.map(({ id, title, number }) => html`<label class="check"><input type="checkbox" name="rule" value="${id}"${new Html(typed.rules?.includes(id) ? " checked" : "")}> 第 ${number} 條　${title}</label>`)}
+${RETURN_RULES.map(({ id, title, number }) => html`<label class="check"><input type="checkbox" name="rule" value="${id}"${new Html(typed.rules?.includes(id) ? " checked" : "")}> 第 ${number} 條　${title}</label>`)}
 </fieldset>
 <label for="reason">補充說明</label>
 <textarea id="reason" name="reason" rows="6" aria-describedby="reason-note">

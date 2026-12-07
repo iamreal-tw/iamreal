@@ -306,6 +306,7 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "design/fonts/**",
   "design/motion/**",
   "design/tokens.json",
+  "design/face-contract.json",
   "design/screens/proof-og-image.png",
   "docs/api/card-proof/**",
   "web/circuits/**",
@@ -1325,7 +1326,8 @@ export const GO_PATHS: readonly string[] = [
  * .github/docs/ (the workflows' README and the files it lists), which
  * test/docs-index.test.ts reads. That is every directory of the repository
  * but docs/, of which the tests read docs/api/card-proof.md and the files of
- * docs/api/card-proof/ (test/docs-index.test.ts; where the card is on its image).
+ * docs/api/card-proof/ (test/docs-index.test.ts; where the card is on its image)
+ * and the example in docs/developers.md (test/display-stops.test.ts).
  */
 export const TYPESCRIPT_PATHS: readonly string[] = [
   ...EVERY_CHECK_PATHS,
@@ -1334,7 +1336,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   "studio/**",
   "web/**",
   "design/**",
-  "docs/api/card-proof.md", "docs/api/card-proof/**",
+  "docs/api/card-proof.md", "docs/api/card-proof/**", "docs/developers.md",
   "spec/**",
   "cmd/**",
   "crl/**",

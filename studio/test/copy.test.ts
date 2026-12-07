@@ -9,12 +9,12 @@ import { test } from "node:test";
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { ACCOUNT_PROBLEMS, accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "../src/account-pages.ts";
 import { mailOf } from "../src/mails.ts";
-import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
+import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "../src/pages.ts";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { TEMPLATE, WORK_PROBLEMS, deskPage, submitPage, workPage } from "../src/work-pages.ts";
-import { REVIEW_PROBLEMS, designersPage, reviewProblemPage } from "../src/review/pages.ts";
+import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
 const COPY = "studio.md";
@@ -25,7 +25,9 @@ const SETTING = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iam
 
 /** A page as its reader sees it: the text between the tags of <body>, its lines joined. */
 function textOf(page: string): string {
-  const body = page.slice(page.indexOf("<body>"));
+  const body = page.slice(page.indexOf("<body>"))
+    .replace(/<noscript><p class="note">[^<]*<\/p><\/noscript>/g, "")
+    .replace(/<p id="work-checking"[^>]*>[^<]*<\/p>/g, "");
   const unescaped = body.replace(/<[^>]*>/g, "\n").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#34;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
   return unescaped.split("\n").map((l) => l.trim()).filter((l) => l !== "").join("");
 }
@@ -59,9 +61,49 @@ test("the page of an account that waits is the copy file's", () => {
   assert.equal(textOf(completeThreadsPage(SETTING)), bar() + shown(block(COPY, "補填 Threads 帳號")));
 });
 
+test("the pending registration and its other states use the copy file", () => {
+  const [title, instructions, label, message, button, ...rest] = block(COPY, "等待確認").filter(Boolean);
+  const page = registrationPage(SETTING, "alice", { status: "waiting", code: "7K2Q9F" });
+  assert.ok(page.includes(`readonly>${message}</textarea>`));
+  const [copied, failed] = block(COPY, "等待確認", 1);
+  assert.ok(page.includes(`data-copied="${copied}" data-failed="${failed}"`));
+  assert.equal(textOf(page), bar() + shown([title!, instructions!, label!, message!, button!, ...rest]));
+  for (const [status, copy] of [["expired", 2], ["taken", 3], ["rejected", 4], ["reserved", 5]] as const) {
+    const lines = block(COPY, "等待確認", copy);
+    const tail = status === "expired" ? ["[ 取得新代碼 ]", "[ 登出 ]", "[刪除帳號](網址)"] : ["[ 登出 ]", "[刪除帳號](網址)"];
+    assert.equal(textOf(registrationPage(SETTING, "alice", { status })), bar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
+  }
+});
+
 const ALICE = { email: "alice@example.com", threads: "alice" } as const;
 test("the Threads change form explains what will be public before saving, using the specified wording", () => {
   assert.equal(textOf(changeThreadsPage(SETTING, ALICE)), bar() + shown(block(COPY, "更換 Threads 帳號")));
+});
+
+test("the Threads change request and retry use the copy file", () => {
+  const section = "更換 Threads 帳號";
+  const waiting = block(COPY, section, 1);
+  const requested = { threads: "bob", confirmation: { status: "waiting", code: "7K2Q9F" } } as const;
+  assert.equal(textOf(changeThreadsPage(SETTING, { ...ALICE, threadsChange: requested })), bar() + shown(waiting));
+  for (const [offset, status] of (["expired", "taken", "reserved", "rejected"] as const).entries()) {
+    const notice = block(COPY, section, 2)[offset]!;
+    const expected = waiting.flatMap((line) =>
+      line.startsWith("請用 Threads") ? [notice]
+        : /^(私訊內容|我申請更換|\[ 複製私訊內容|\[ 取得新代碼)/.test(line) && !(status === "expired" && line === "[ 取得新代碼 ]") ? [] : [line],
+    );
+    const account = { ...ALICE, threadsChange: { threads: "bob", confirmation: { status } } };
+    assert.equal(textOf(changeThreadsPage(SETTING, account)), bar() + shown(expected));
+  }
+  const retry = block(COPY, section).map((line) => line === "[ 取得代碼 ]" ? block(COPY, section, 3)[0]! : line);
+  retry.splice(3, 0, PROBLEMS.change_unavailable);
+  assert.equal(textOf(changeThreadsPage(SETTING, { ...ALICE, pendingThreads: { threads: "bob", confirmed: true } })), bar() + shown(retry));
+  const legacy = block(COPY, section).slice();
+  legacy.splice(3, 0, block(COPY, section, 4)[0]!);
+  assert.equal(textOf(changeThreadsPage(SETTING, { ...ALICE, pendingThreads: { threads: "bob", confirmed: false } })), bar() + shown(legacy));
+  const legacyWaiting = waiting.map((line) => line.startsWith("確認前") ? block(COPY, section, 5)[0]! : line);
+  const pending = { threads: "bob", confirmed: false } as const;
+  assert.equal(textOf(changeThreadsPage(SETTING, { ...ALICE, pendingThreads: pending, threadsChange: requested })), bar() + shown(legacyWaiting));
+  assert.equal(textOf(threadsChangeMailProblemPage(SETTING)), bar() + shown(block(COPY, section, 6)));
 });
 
 /** A work every block of which is at `contrast` on both cards, but the ones `faint` says. */
@@ -111,9 +153,9 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const status = block(COPY, "自動儲存的狀態");
   assert.ok(editor.includes(`data-pending="${status[0]}" data-saved="${status[1]}"`));
   assert.ok(editor.includes(`id="work-save-retry" hidden>${shown([status[2]!])}</button>`));
-  assert.match(editor, /<noscript><p class="note">請啟用 JavaScript，才能修改作品設定。<\/p><\/noscript>/);
+
   assert.equal(editorText(editor), bar() + shown(block(COPY, "一件作品")));
-  assert.ok(editorText(workPage(SETTING, work({ name: "" }))).includes(`${bar()}還沒有名稱的作品卡上的字和記號都清楚`));
+  assert.ok(editorText(workPage(SETTING, work({ name: "" }))).includes(`${bar()}還沒有名稱的作品預覽用的帳號`));
   const [intro, line, what] = block(COPY, "一件作品", 1);
   assert.equal(line, FAINT);
   assert.ok(textOf(workPage(SETTING, work({ shade: "none" }, { signed: 2.4199 }))).includes(intro! + line! + what!));
@@ -154,7 +196,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   const [heading, checkedOn] = ["海棠花玻璃・夜晚", "卡上的字和記號都清楚，"];
   const top = bar() + heading;
   const check = whole.slice(top.length, whole.indexOf("名稱作品上架時"));
-  assert.ok(check.startsWith(checkedOn));
+  assert.ok(check.endsWith("以上。") && check.includes(checkedOn));
   const forms = whole.slice(whole.indexOf("名稱作品上架時"), whole.indexOf("刪除刪除之後"));
   const end = whole.slice(whole.indexOf("刪除刪除之後"));
   const back = end.slice(end.indexOf("回到設計師後台"));
@@ -174,11 +216,19 @@ test("what the list and the page of a work say of its state is the copy file's",
 
 test("the page that submits a work is the copy file's, with the terms of design/face-terms.md word for word", () => {
   const copy = block(COPY, "送審");
-  assert.equal(textOf(submitPage(SETTING, work())), bar() + copy[0] + phoneNote() + shown(copy.slice(1)));
-  const terms = /^## 條款\n\n([^\n]+)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!;
-  assert.equal(TERMS.join(""), terms);
-  assert.equal(TERMS_SHA256, createHash("sha256").update(terms).digest("hex"));
-  assert.ok(textOf(submitPage(SETTING, work(), "agree")).includes(`送審：海棠花玻璃・夜晚${phoneNote()}${WORK_PROBLEMS.agree}投稿的條款`));
+  const page = submitPage(SETTING, work());
+  assert.deepEqual([...page.matchAll(/<input type="checkbox"[^>]*>/g)].map(([input]) => input), [
+    '<input type="checkbox" name="rights" value="yes" required>',
+    '<input type="checkbox" name="agree" value="yes" required>',
+  ]);
+  assert.equal(textOf(page), bar() + copy[0] + phoneNote() + shown(copy.slice(1)));
+  assert.equal([...page.matchAll(/<li>/g)].length, 7);
+  const terms = /^## 條款\n\n([\s\S]+?)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!.split("\n\n");
+  assert.deepEqual(TERMS, terms);
+  assert.equal(TERMS_SHA256, createHash("sha256").update(terms.join("")).digest("hex"));
+  for (const problem of ["rights", "agree", "terms"] as const) {
+    assert.ok(textOf(submitPage(SETTING, work(), problem)).includes(`送審：海棠花玻璃・夜晚${phoneNote()}${WORK_PROBLEMS[problem]}${copy[1]}`));
+  }
 });
 
 test("what is wrong with an upload is the copy file's list, each line once", () => {
@@ -246,13 +296,30 @@ test("the account pages and takedown controls use the copy file's words", () => 
   const variants = [accountSettingsPage(SETTING, ALICE), emailChangePage(SETTING), emailChangeCodePage(SETTING, ALICE.email), deleteAccountPage(SETTING)];
   for (const [i, variant] of variants.entries()) assert.equal(textOf(variant), bar() + shown(block(COPY, "帳號設定", i)));
   assert.deepEqual(Object.values(ACCOUNT_PROBLEMS), block(COPY, "帳號設定", 4));
-  const [request, sent, unlisted] = block(COPY, "要求下架");
+  assert.match(variants[3]!, /href="\/#works">作品清單<\/a>/);
+  const [advice, request, sent, unlisted] = block(COPY, "要求下架");
+  const listed = work(LISTED_WORK);
+  const statuses = (active: boolean): ReadonlyMap<string, boolean> => new Map([[listed.id, active]]);
+  const html = workPage(SETTING, listed, null, { statuses: statuses(true) });
+  assert.ok(textOf(html).includes(shown([advice!, request!])));
+  assert.ok(html.includes(`>${shown([request!])}</button>`));
   for (const [options, says] of [
-    [{ listedNow: true }, request],
-    [{ listedNow: true, takedownSent: true }, sent],
-    [{ listedNow: false }, unlisted],
+    [{ statuses: statuses(true) }, request],
+    [{ statuses: statuses(true), takedownSent: true }, sent],
+    [{ statuses: statuses(false) }, unlisted],
   ] as const) {
     assert.ok(textOf(workPage(SETTING, work(LISTED_WORK), null, options)).includes(shown([says!])));
+  }
+});
+
+test("public status and past listing dates use the copy file's words", () => {
+  const [unlisted, past, unavailable, date] = block(COPY, "作品的公開狀態");
+  const listed = work(LISTED_WORK);
+  for (const [active, title, state] of [[false, unlisted, block(COPY, "要求下架")[3]], [null, past, unavailable]] as const) {
+    const statuses = new Map([[listed.id, active]]);
+    assert.ok(textOf(deskPage(SETTING, ALICE, [listed], null, statuses)).includes(shown([title!])));
+    const detail = textOf(workPage(SETTING, listed, null, { statuses }));
+    assert.ok(detail.includes(shown([state!])) && detail.includes(date!.replace("2026-11-20", "2026-12-05")));
   }
 });
 
@@ -262,6 +329,7 @@ test("the account and takedown mails use the copy file's subject and text", () =
     mailOf(SETTING, { kind: "email_change_code", code: "123456" }),
     mailOf(SETTING, { kind: "email_changed" }),
     mailOf(SETTING, { kind: "takedown", code: "d-7k2q9fm4" }),
+    mailOf(SETTING, { kind: "threads_confirmed" }),
   ];
   for (const [i, mail] of mails.entries()) {
     assert.deepEqual([mail.subject], blocks[2 * i]);
@@ -283,22 +351,34 @@ const reviewBar = (): string => {
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
-const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4" };
+const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4", collaborationConsent: false };
 
 test("the review page of the designers is the copy file's, with one and with none", () => {
   assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)));
-  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
+  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^合作邀請|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
   assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
+test("the registration review list uses the copy file, with a request or empty", () => {
+  const expected = block(COPY, "Threads 帳號確認清單");
+  assert.equal(textOf(registrationsPage(SETTING, [{ designer: LISTED.designer, threads: "alice", code: "7K2Q9F", requested: SIGNED_UP }])), reviewBar() + shown(expected));
+  assert.equal(textOf(registrationsPage(SETTING, [])), reviewBar() + expected[0]! + shown(block(COPY, "Threads 帳號確認清單", 1)));
+});
+
 /** The work of the copy file's example, in review since the sign-up's time. */
-const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null };
+const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null, collaborationConsent: false };
 
 test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", () => {
   assert.equal(textOf(reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 3)));
   assert.equal(textOf(reviewWorksPage(SETTING, [])), reviewBar() + block(COPY, REVIEW, 3)[0]! + block(COPY, REVIEW, 4)[0]!);
   assert.equal(textOf(reviewWorksPage(SETTING, [], [IN_REVIEW])), reviewBar() + block(COPY, REVIEW, 3)[0]! + block(COPY, REVIEW, 4)[0]! + shown(block(COPY, REVIEW, 5)));
-  const reviewRules = RULES.map(({ title, number }) => `第 ${number} 條　${title}`);
+  const [listed, returned] = block(COPY, "審核結果");
+  for (const [state, code, line] of [["listed", "d-7k2q9fm4", listed!], ["returned", null, returned!]] as const) {
+    const outcome = reviewWorksPage(SETTING, [], [], { name: IN_REVIEW.work.name, state, code });
+    assert.ok(textOf(outcome).includes(shown([line])));
+  }
+  const returnIds = ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"];
+  const reviewRules = RULES.filter(({ id }) => returnIds.includes(id!)).map(({ title, number }) => `第 ${number} 條　${title}`);
   const workCopy = block(COPY, REVIEW, 6).flatMap((line) => line === "第 N 條　規範名稱" ? reviewRules : [line]);
   assert.ok(reviewRules.length > 0);
   assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW)), reviewBar() + shown(workCopy));
@@ -309,10 +389,10 @@ test("the review pages of works are the copy file's, with one and with none, and
 });
 
 test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
-  assert.deepEqual(Object.values(REVIEW_PROBLEMS), block(COPY, REVIEW, 11));
+  assert.deepEqual(Object.values(REVIEW_PROBLEMS), [...block(COPY, "Threads 帳號確認清單", 2), ...block(COPY, REVIEW, 11)]);
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
     const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 10 : 9).filter((l) => l !== "");
-    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
+    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "change_unavailable" ? block(COPY, "Threads 帳號確認清單", 3)[0]! : problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
   }
 });
 
@@ -327,4 +407,21 @@ test("no review page has a script, an inline style or a handler, and each loads 
       ["/admin/", "/admin/feedback", "/admin/faces", "/admin/face-settings", "/admin/card-proofs"].map((path) => `https://admin.iamreal.tw${path}`),
     );
   }
+});
+
+test("before uploading or editing, a designer without JavaScript is told how to continue", () => {
+  const advice = shown(block(COPY, "編輯需要 JavaScript"));
+  for (const [html, form] of [[deskPage(SETTING, ALICE, []), 'action="/works"'], [workPage(SETTING, work()), 'id="work-editor"']] as const) {
+    const i = html.indexOf(advice);
+    assert.ok(i >= 0 && i < html.indexOf(form));
+    assert.ok(html.includes(`<noscript><p class="note">${advice}</p></noscript>`));
+  }
+});
+
+test("contrast details are expandable below the card, with a slot for the pending check", () => {
+  const html = workPage(SETTING, work({}, { signed: 2.4, mark: 2.7 }));
+  const [summary, pending, failed] = block(COPY, "對比的摘要");
+  assert.ok(html.indexOf('class="previews preview-switch"') >= 0 && html.indexOf('class="previews preview-switch"') < html.indexOf('id="work-contrast"'));
+  assert.ok(html.includes(`<details>\n<summary>${summary!.replace("N", "2")}</summary>`));
+  assert.ok(html.includes(`data-pending="${pending}" data-failed="${failed}">${pending}</p>`));
 });

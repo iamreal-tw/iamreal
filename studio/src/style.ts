@@ -1,3 +1,4 @@
+import { CARD_CSS } from "./card-css.ts";
 import tokens from "../../design/tokens.json" with { type: "json" };
 
 // The studio's style sheet (`GET /studio.css`): the site's tokens
@@ -81,7 +82,7 @@ p { margin: 0 0 16px; }
 .guideline-rules { padding-inline-start: 1.5em; }
 .guideline-rules li { margin-bottom: 16px; padding-inline-start: 4px; scroll-margin-top: 24px; }
 .guideline-rules li:target { background: var(--soft); }
-a[href="/guidelines"], .rule-link, .guideline-download {
+a[href="/guidelines"], .rule-link, .guideline-link {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--min-target);
@@ -195,12 +196,8 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 /* The same card rules as worker/site/pages.css, checked in test/style.test.ts. */
 .live-card {
   position: relative;
-  --card-ratio: ${tokens["--card-ratio"]};
-  --radius-card: ${tokens["--radius-card"]};
+${CARD_CSS}
   --shadow-card: ${tokens["--shadow-card"]};
-  --card-shade: ${tokens["--card-shade"]};
-  --card-shade-light: ${tokens["--card-shade-light"]};
-  --card-shade-deep: ${tokens["--card-shade-deep"]};
   --mark-light-card: ${tokens["--mark-light-card"]};
   --mark-light-chip: ${tokens["--mark-light-chip"]};
   --mark-light-island: ${tokens["--mark-light-island"]};
@@ -226,13 +223,18 @@ label.check { margin: 0 0 12px; font-weight: normal; }
   filter: drop-shadow(0 0 1px var(--bg));
 }
 .live-card .contrast-frames.outdated { visibility: hidden; }
+.work-check { display: grid; }
+.work-check > * { grid-area: 1 / 1; }
+#work-checking, .work-check[data-checking] #work-contrast { visibility: hidden; }
+.work-check[data-checking] #work-checking { visibility: visible; }
+.work-check summary { cursor: pointer; }
 .preview-switch figure .proof-card img { border: none; }
 .live-card .logo-card-body { fill: var(--you); }
 .live-card .logo-chip { fill: var(--bg); }
 .live-card .logo-island-body { fill: var(--ink); stroke: var(--bg); }
 .editor-fields { margin: 0; padding: 0; border: none; min-width: 0; }
 #work-submit[inert] { opacity: 0.65; }
-#work-save-retry[hidden] { display: none; }
+#copy-registration[hidden], #work-save-retry[hidden] { display: none; }
 .workspace:has(.editor-fields:disabled) :is(.live-card, .autosave-note) { display: none; }
 
 .proof-card {

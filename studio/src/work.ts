@@ -2,6 +2,8 @@
 // listed yet. accounts.ts keeps them, work-pages.ts shows them. This file holds no
 // code of the Worker's runtime, so that the pages and the tests read it on
 // their own.
+import { DEFAULT_SHADE } from "../../worker/src/face-shade.ts";
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { type BlockContrast, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
@@ -34,7 +36,7 @@ export interface WordsOn {
 }
 
 /** How a new work starts: white words with their shade, as faces do unless they say otherwise (design/DESIGN.md, 字後面的漸層). */
-export const FIRST_WORDS: WordsOn = { ink: "light", shade: "standard" };
+export const FIRST_WORDS: WordsOn = { ink: "light", shade: DEFAULT_SHADE };
 
 /** What its designer says of a work. */
 export interface WorkFields extends WordsOn {
@@ -109,6 +111,7 @@ export interface InReview {
   readonly email: string;
   readonly credit: string;
   readonly link: string | null;
+  readonly collaborationConsent: boolean;
 }
 
 /** What a maintainer says of a work that is approved. The back end is asked to list it with this, and with the same again if it did not answer. */
@@ -130,4 +133,4 @@ export interface Pictures {
 export type PictureKind = keyof Pictures;
 
 /** Why a picture may not be uploaded now: the account has WORKS_MOST works, the studio has WORKS_MOST_ALL, or the account uploaded UPLOADS_PER_DAY today. */
-export type UploadRefusal = "works" | "studio_full" | "uploads";
+export type UploadRefusal = Exclude<keyof typeof contract.uploadRefusals, "no_file" | "too_large" | "busy">;

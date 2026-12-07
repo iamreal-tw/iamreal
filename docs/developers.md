@@ -31,6 +31,7 @@
 | `crl/index.jsonl`、`crl/<SHA-256>.crl` | 清冊存檔：清冊鏡像從內政部下載到的每一份廢止清冊的原始檔（包括簽章不對、不能用的），和它們的索引 | [`spec/revocation-tree.md`](../spec/revocation-tree.md#archive-index)「Archive index」 |
 | `summary/latest.jsonl` | 最新的一份宣告總覽 | [`spec/declaration-summary.md`](../spec/declaration-summary.md) |
 | `summary/<日期>.jsonl`，例如 `summary/2026-11-30.jsonl` | 每一天的宣告總覽。保存最新一份往前 7 天內的日期；未能產生的日子沒有檔案 | 同上 |
+| `account-owner-settings.jsonl` | 帳號主人的現行顯示設定 | [帳號主人的設定](#帳號主人的設定) |
 
 紀錄檔、雜湊清單和指紋檔怎麼核對，寫在 [`spec/record.md`](../spec/record.md#the-published-proof-log)；從紀錄算出每張卡片現況的規則，寫在 [`spec/record-rules.md`](../spec/record-rules.md)。
 
@@ -54,6 +55,25 @@
 - 每一份宣告總覽，是從證明紀錄算到同一天指紋檔那一行的筆數為止的結果（[`spec/declaration-summary.md`](../spec/declaration-summary.md#the-summary-of-a-date)「The summary of a date」）。
 - 偶爾會缺某一天：伺服器在隔天指紋檔的那一行寫好之前，都未能產生當天的宣告總覽時，指紋檔照樣多一行，那一天沒有 `summary/<日期>.jsonl`，`summary/latest.jsonl` 維持前一份。要最新的一份，請讀 `summary/latest.jsonl`。
 
+### 帳號主人的設定
+
+`account-owner-settings.jsonl` 列出目前生效的設定，每個平台帳號各占一行。每次變更設定時整份重寫，取消設定時移除該帳號的那一行。資料網域只提供目前生效的設定。設定在網站生效時會更新檔案，快取最多保留 60 秒。儲存服務寫入失敗時會重試，資料網域的更新可能比查詢頁晚。請重新下載檔案以取得最新版本。
+
+```json
+{"platform":"threads","username":"alice","only":"7K2Q9FM4XDM9S346Q3D25VT4F5V37E3S3E28JT97KB6CQ643D820","date":"2026-12-06"}
+```
+
+| 欄位 | 內容 |
+|---|---|
+| `platform` | 平台代號，與宣告總覽的 `accounts` 鍵相同 |
+| `username` | 帳號名稱，寫法與宣告總覽相同。Threads 帳號以小寫、不含 `@` 的名稱表示 |
+| `only` | `null` 表示不顯示任何一張。指定一張時，是與宣告總覽 `scoped_id` 相同格式的完整匿名編號（52 個字元）。短編號可能重複 |
+| `date` | 查詢頁公布的設定日期，台灣時間的 `YYYY-MM-DD` |
+
+檔案以 UTF-8 編碼，依 `platform` 再依 `username` 按 ASCII 字元排序。每行依上表的順序寫四個欄位，使用緊湊的 JSON，標點之間不加空白，每行以 LF 結尾。沒有生效的設定時，檔案是空的。
+
+這份檔案來自本網站的顯示設定，獨立驗證不使用它。宣告總覽仍依證明紀錄計算。你可以搭配兩份檔案，在自己的程式中篩選要顯示的島民證明。
+
 ## 承諾
 
 <!-- 維護者：清單只在這裡。原有承諾和界線都還成立時，補清單不用改 ADR-0027。改一個項目的分級時，先改 ADR-0027，同一個 PR 更新這份文件。 -->
@@ -65,7 +85,7 @@
 | 不會變 | 島民證明的網址 `iamreal.tw/p/<短編號>`（ADR-0020） |
 | 不會變 | 紀錄的格式和唯一的寫法；紀錄的雜湊和指紋的算法（`iamreal-record-v1`、`iamreal-fingerprint-v1`）；場合字串、匿名編號的算法、短編號、平台代號 |
 | 不會變 | 證明紀錄、雜湊清單、指紋檔、清冊存檔的內容永久保存；寫滿的紀錄檔和它的雜湊清單、每一份清冊不再改變（ADR-0027） |
-| 改了會轉址，或新舊並存至少 6 個月 | 查詢頁的網址 `iamreal.tw/threads/@<帳號名稱>`：改了由伺服器轉址。資料網域的路徑 `proof-log/`、`crl/`、`summary/`：要搬移時，新舊兩處都保留至少 6 個月 |
+| 改了會轉址，或新舊並存至少 6 個月 | 查詢頁的網址 `iamreal.tw/threads/@<帳號名稱>`：改了由伺服器轉址。資料網域的路徑 `proof-log/`、`crl/`、`summary/`：要搬移時，新舊兩處都保留至少 6 個月。帳號主人的設定檔 `account-owner-settings.jsonl`：更改路徑時會轉址或保留舊路徑至少 6 個月。若格式有不相容的改動，舊格式會繼續提供至少 6 個月 |
 | 只增加 | 平台表；紀錄規則（已經寫入的紀錄算出的結果不變；結果會不同的新規則從生效日起適用，ADR-0031）；宣告總覽的欄位 |
 | 不承諾 | 所有頁面的 HTML 和文字；`/api/v1/*`（我們自己的網頁和 app 用的介面）；卡片狀態檔（`proof-log/card-state/`）；資料網域上 `connection-log/`、`count-events/`、`count-totals/`、`feedback/` 底下的檔案、`card-proof-pauses.jsonl` 和 `display-stops.jsonl`；測試網站和測試的證明紀錄 |
 
@@ -106,7 +126,7 @@
 
 ## 怎麼下載
 
-- **更新的時間。** 每天台灣時間午夜過後，伺服器公布到那一刻為止的證明紀錄：還沒寫滿的最後一個紀錄檔、它的雜湊清單、指紋檔的新一行，接著寫當天的宣告總覽。寫滿 1,000 筆的紀錄檔不等到午夜，寫滿就公布。一天下載一次就夠了，不需要反覆下載。
+- **更新的時間。** 每天台灣時間午夜過後，伺服器公布到那一刻為止的證明紀錄：還沒寫滿的最後一個紀錄檔、它的雜湊清單、指紋檔的新一行，接著寫當天的宣告總覽。寫滿 1,000 筆的紀錄檔不等到午夜，寫滿就公布。證明紀錄和宣告總覽一天下載一次就夠了，不需要反覆下載。
 - **用 ETag。** 每個檔案都帶 `ETag`。再次下載時帶上 `If-None-Match`，內容沒有變時會收到 `304`，不必重新下載。用 curl 的話：
 
   ```sh
@@ -119,6 +139,7 @@
 - **只下載新的紀錄。** 寫滿的紀錄檔不會再變。第一次下載之後，只需要下載本機還沒有的紀錄檔和最後一個紀錄檔；要下載哪幾個，從指紋檔最後一行的 `count` 算得出來（[`spec/record.md`](../spec/record.md#the-published-proof-log)「The published proof log」）。
 - **請求太多時。** 同一個網路送出的請求太多時，本網站的頁面（島民證明、查詢頁）會回 `429`。收到 `429` 時，請等 `Retry-After` 標頭寫的秒數再送；沒有這個標頭時，至少等 10 秒。資料網域的 `proof-log/`、`crl/`、`summary/` 目前不在這個上限裡。
 - **不用留聯絡方式。** 讀這些公開的檔案不需要登入或註冊，也不要求在 `User-Agent` 寫你的聯絡方式。
+- **重新下載帳號主人的設定。** `account-owner-settings.jsonl` 隨設定變更而更新，快取 60 秒。需要最新設定時，請重新下載。
 - **開發時用測試網站。** 測試網站的資料網域是 `https://test-data.iamreal.tw/`，檔案的路徑和正式網站相同；它的島民證明和查詢頁在 `https://test.iamreal.tw/`。測試的證明紀錄隨時可能整份清空，不要把測試網站的資料當成正式的資料。清空之後，`summary/latest.jsonl` 到下一個台灣午夜之前還是清空前的內容。
 
 ## 可以做什麼
@@ -127,26 +148,33 @@
 
 最簡單的做法不必下載任何資料：在 Threads 的帳號旁邊放一個連結，連到查詢頁，例如 `https://iamreal.tw/threads/@alice`。
 
-要在帳號旁邊直接顯示上次過卡日，可以每天下載一次宣告總覽，在本機查。查的是哪個帳號只在你的程式裡，伺服器不會知道。下面的例子找出現在宣告了 Threads 的 `@alice` 的卡片，印出短編號和上次過卡日：
+若要在帳號旁顯示上次過卡日，可以每天下載一次宣告總覽，再搭配最新的帳號主人設定，在自己的程式裡比對。查的是哪個帳號只在你的程式裡，伺服器不會知道。下面以測試網站為例，找出宣告 Threads 的 `@alice` 且符合帳號主人設定的島民證明，印出證明網址和上次過卡日。
 
 ```js
-const response = await fetch("https://test-data.iamreal.tw/summary/latest.jsonl");
-const summary = await response.text();
+const data = "https://test-data.iamreal.tw";
+async function download(path) {
+  const response = await fetch(`${data}/${path}`);
+  if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
+  return response.text();
+}
+const [summary, ownerSettings] = await Promise.all([
+  download("summary/latest.jsonl"),
+  download("account-owner-settings.jsonl"),
+]);
 
-function cardsDeclaring(summary, platform, username) {
-  const cards = [];
-  for (const line of summary.split("\n")) {
-    if (line === "") continue;
-    const card = JSON.parse(line);
-    const spans = card.accounts[platform] ?? [];
-    if (spans.some((span) => span.username === username && span.to === null)) {
-      cards.push(card);
-    }
-  }
-  return cards;
+function cardsToDisplay(summary, ownerSettings, platform, username) {
+  const owner = ownerSettings.split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    .find((row) => row.platform === platform && row.username === username);
+  if (owner?.only === null) return [];
+
+  return summary.split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    .filter((card) =>
+      (owner === undefined || card.scoped_id === owner.only) &&
+      (card.accounts[platform] ?? []).some((span) => span.username === username && span.to === null)
+    );
 }
 
-for (const card of cardsDeclaring(summary, "threads", "alice")) {
+for (const card of cardsToDisplay(summary, ownerSettings, "threads", "alice")) {
   const shortId = card.scoped_id.slice(0, 10);
   console.log(`https://test.iamreal.tw/p/${shortId}`, card.last_card_proof);
 }
@@ -154,7 +182,7 @@ for (const card of cardsDeclaring(summary, "threads", "alice")) {
 
 - 帳號名稱不含 `@`。宣告總覽裡 Threads 的帳號名稱一律是小寫，查之前先轉成小寫（[`spec/scope.md`](../spec/scope.md#the-username-format)「The `username` format」）。
 - 用完整的 `scoped_id` 分辨卡片。短編號可能重複，只用在網址裡：短編號對到兩張以上的卡片時，島民證明的網址會列出全部。
-- 一個帳號可能被兩張以上的卡片宣告。請照實顯示每一張，不要只挑一張。
+- 帳號主人未設定時，可能有兩張以上的島民證明符合條件。請照實顯示每一張。
 
 ### 統計頁
 
@@ -170,7 +198,7 @@ for (const card of cardsDeclaring(summary, "threads", "alice")) {
 
 下面是建議，不是使用條款。照著做，你的程式就不會說得比證明紀錄多。
 
-- **個別島民證明的顯示。** 本網站可能停止顯示個別島民證明上的帳號，支援停止顯示的 App 版本也會套用同樣的規則。宣告總覽依證明紀錄重算，仍會列出這些帳號。如果你的服務收到停止顯示的請求，請自行處理。
+- **個別島民證明的顯示。** 請套用[帳號主人的設定](#帳號主人的設定)。依公文或報案證明停止顯示的個別宣告只影響本網站及支援這項功能的 app。這些個別處置不列入設定檔，其他服務可能顯示較多島民證明。帳號主人也可以從自己的 Threads 帳號私訊 `@iamreal.tw`，請求只顯示自己簽署的那張。若你的服務收到停止顯示的請求，請自行處理。
 - **顯示上次過卡日。** 上次過卡是 12 天前還是 400 天前，差別很大。證明紀錄只有日期，看不出那張自然人憑證現在還有沒有效。
 - **連到島民證明或查詢頁。** 讓看的人自己看事實和日期，也能檢查帳號主人的個人檔案上有沒有這張島民證明的連結。
 - **不寫「已驗證」「真人」。** 證明紀錄說的是一張台灣國民的自然人憑證宣告了這個帳號，不是這個帳號背後是真人，也不是帳號主人就是持卡人。可以照實寫，例如「有自然人憑證持卡人宣告了 Threads 的 @alice」。

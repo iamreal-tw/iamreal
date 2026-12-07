@@ -16,16 +16,17 @@
 // everything drawn on it. Whatever changes on the image changes the
 // address, so a platform that keeps link previews by the image's address
 // fetches the new one; nothing changed, the same address.
+import contract from "../../../design/face-contract.json" with { type: "json" };
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { GLYPHS, type Typeface } from "./card-glyphs.ts";
 import { LOGO_DRAWING } from "./layout.ts";
-import { SHADE, SHADE_SHAPE } from "../face-shade.ts";
+import { SHADE_LEVELS, SHADE_SHAPE } from "../face-shade.ts";
 import { ACCOUNT_LINE, ACCOUNT_SIZES, ACCOUNT_TRACKING, CARD_NAME, CARD_SAY, CARD_SIGNED, CARD_VIEW, type CardFace, type CardWords, ISLAND_FACE, accountSize, claimSentence, isPicture, islandDots, islandOutline, ordinalWords, shadeUnderWords, signedWords } from "./proof-card.ts";
 import { Canvas, type Colour, type Outline, type Pixels, type Point, circle, colour, outward, pathOutlines, png, roundLine, roundedRect } from "../raster.ts";
 
 /** The size of every link preview's image (og:image:width, og:image:height). */
-export const IMAGE_WIDTH = 1200;
-export const IMAGE_HEIGHT = 630;
+export const IMAGE_WIDTH = contract.linkPreview.widthPx;
+export const IMAGE_HEIGHT = contract.linkPreview.heightPx;
 
 /**
  * The revision of the drawing: part of the version, so that a change of how
@@ -150,7 +151,7 @@ function textOutlines(face: Typeface, text: string, x: number, y: number, size: 
 }
 
 /** The top and bottom margin around what is drawn, in pixels. */
-const MARGIN = 36;
+const MARGIN = contract.linkPreview.verticalInsetPx;
 
 /**
  * The card's lengths, in hundredths of its width (pages.css, .proof-card):
@@ -159,7 +160,7 @@ const MARGIN = 36;
  * right; the sentence; the account's line height and the space above it.
  */
 export const CARD = {
-  radius: 4.2,
+  radius: contract.card.cornerRadiusWidthPercent,
   side: 5.6,
   edge: 5,
   name: { size: 3.7, lineHeight: 1.5, tracking: 0.04, logo: 5.4, gap: 1.5 },
@@ -332,12 +333,12 @@ export function drawCardImage({ words, face, over, picture }: CardImage, { words
     layer.picture(picture, x0, y0, W, H);
     const shade = shadeUnderWords(face);
     if (shade !== "none") {
-      const { low, top } = SHADE[shade];
-      const { colour: hex, radiusX, radiusY, stops, topEnds } = SHADE_SHAPE;
+      const { low: { first, middle }, top } = SHADE_LEVELS[shade];
+      const { colour: hex, radiusX, radiusY, midStop: mid, endStop: end, topEnds } = SHADE_SHAPE;
       // The ellipse about the card's bottom left corner: the first stop at its centre, the second part of the way out, none from the third on.
       layer.shade(x0, y0, W, H, colour(hex), (across, down) => {
         const t = Math.hypot(across / radiusX, (1 - down) / radiusY);
-        return t < stops[0] ? low[0] + ((low[1] - low[0]) * t) / stops[0] : t < stops[1] ? (low[1] * (stops[1] - t)) / (stops[1] - stops[0]) : 0;
+        return t < mid ? first + ((middle - first) * t) / mid : t < end ? (middle * (end - t)) / (end - mid) : 0;
       });
       // From the card's top edge down.
       layer.shade(x0, y0, W, H, colour(hex), (_, down) => (down < topEnds ? top * (1 - down / topEnds) : 0));

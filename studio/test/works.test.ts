@@ -17,6 +17,7 @@ import { UPLOADS_AT_ONCE, UPLOAD_LONGEST, Uploads } from "../src/uploads.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
 import { REASON_MOST, WORKS_MOST, WORKS_MOST_ALL, UPLOADS_PER_DAY } from "../src/work.ts";
 import { WORK_PROBLEMS } from "../src/work-pages.ts";
+import { confirmRegistration } from "./registration.ts";
 import { ORIGIN, type TestStudio, startStudio } from "./harness.ts";
 import { AGREED, type WorkSettings, uploadFile, workInReview } from "./work-forms.ts";
 
@@ -63,7 +64,10 @@ async function signUp(email: string): Promise<string> {
   const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
   const res = await post("/login/code", { ...who, code }, null);
   assert.equal(res.status, 303);
-  return /=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie")!)![1]!;
+  const token = /=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie")!)![1]!;
+  await confirmRegistration(studio, `${COOKIE}=${token}`, await jwt());
+  await studio.mails();
+  return token;
 }
 
 const designer = (email = "alice@example.com"): Promise<string> => signUp(email);
@@ -569,8 +573,10 @@ describe("submitting a work", () => {
     const { path, at } = await submitted(alice);
     const reviewPage = await (await review(at)).text();
     assert.match(reviewPage, /name="rule" value="text-contrast"/);
+    assert.doesNotMatch(reviewPage, /name="rule" value="public-names"/);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: " " })).status, 400);
     assert.equal((await review(`${at}/return`, { revision: "3", rule: "retired-rule" })).status, 400);
+    assert.equal((await review(`${at}/return`, { revision: "3", rule: "public-names" })).status, 400);
     assert.deepEqual(await studio.mails(), []);
 
     const reason = "帳號後面的花太密。\n請留出空間。";
@@ -606,7 +612,7 @@ describe("submitting a work", () => {
     assert.equal((await post(path, { name: "百合", ink: "light", shade: "yes", subject: "plants" }, alice)).status, 303);
     assert.ok((await (await get(path, alice)).text()).includes(`action="${path}/submit"`));
     const form = await (await get(`${path}/submit`, alice)).text();
-    assert.ok(form.includes("<h1>送審：百合</h1>") && form.includes("設計師保證這是自己的作品") && form.includes(`value="${TERMS_SHA256}"`) && !/name="agree"[^>]* checked/.test(form));
+    assert.ok(form.includes("<h1>送審：百合</h1>") && form.includes(`value="${TERMS_SHA256}"`) && !/name="(?:agree|rights)"[^>]* checked/.test(form));
     const sent = await send(path, AGREED, alice);
     assert.deepEqual([sent.status, sent.headers.get("Location")], [303, path]);
     const kept = await stored();
@@ -625,7 +631,10 @@ describe("submitting a work", () => {
 
     const why = "右上角的花太密。\n請讓「第 N 張」後面乾淨一點 <b>。";
     const returned = await review(`${at}/return`, { revision: "3", reason: `  ${why.replace("\n", "\r\n")}\r\n` });
-    assert.deepEqual([returned.status, returned.headers.get("Location")], [303, "/admin/works"]);
+    assert.equal(returned.status, 303);
+    const returnedList = await (await review(returned.headers.get("Location")!)).text();
+    assert.match(returnedList, /「百合」已退回。/);
+    assert.doesNotMatch(list, /「百合」已退回。/);
     const [mail, ...more] = await studio.mails();
     assert.deepEqual([mail!.to, mail!.subject, more.length], ["alice@example.com", "你送審的一件作品被退回", 0]);
     assert.ok(!mail!.text.includes("百合") && !mail!.text.includes("右上角"), "the mail has neither the work nor why");
@@ -644,14 +653,18 @@ describe("submitting a work", () => {
     assert.deepEqual([again.state, again.submitted, again.reason], ["in_review", START.getTime() + 3_600_000, null]);
 
     const approved = await review(`${at}/approve`, [["revision", String(again.revision)], ["subject", "plants"], ["subject", "taiwan"], ["code", ""]]);
-    assert.deepEqual([approved.status, approved.headers.get("Location")], [303, "/admin/works"]);
+    assert.equal(approved.status, 303);
+    const listedList = await (await review(approved.headers.get("Location")!)).text();
+    assert.match(listedList, /「百合二」已上架。/);
+    assert.match(listedList, /href="https:\/\/test.iamreal.tw\/faces\/d-standin0">查看公開卡面<\/a>/);
+    assert.doesNotMatch(await (await review(returned.headers.get("Location")!)).text(), /已退回。/);
     const last = await stored();
     assert.deepEqual([last.state, last.subjects, last.code], ["listed", '["plants","taiwan"]', "d-standin0"]);
     assert.ok((await (await get("/", alice)).text()).includes("已上架的作品"));
     assert.ok((await (await get(path, alice)).text()).includes("<dd>植物、台灣</dd>"), "the subjects the maintainer chose");
   });
 
-  test("not without the box, not of other terms than these, and not a work that lacks a name, a subject or words that can be read", async () => {
+  test("not without both boxes, not of other terms than these, and not a work that lacks a name, a subject or words that can be read", async () => {
     const alice = await designer();
     const path = await add(alice, dark);
     const lacks = async (): Promise<string> => /送審之前，還需要：<\/p>([\s\S]*?)<\/ul>/.exec(await (await get(path, alice)).text())?.[1]?.replace(/<[^>]*>|\s/g, "") ?? "";
@@ -668,7 +681,9 @@ describe("submitting a work", () => {
     await post(path, { name: "百合", ink: "light", shade: "yes", subject: "plants" }, alice);
     assert.equal(await lacks(), "");
     for (const [fields, says] of [
-      [{ ...AGREED, agree: "" }, WORK_PROBLEMS.agree],
+      [{ terms: TERMS_SHA256, agree: "yes" }, WORK_PROBLEMS.rights],
+      [{ ...AGREED, rights: "no" }, WORK_PROBLEMS.rights],
+      [{ terms: TERMS_SHA256, rights: "yes" }, WORK_PROBLEMS.agree],
       [{ ...AGREED, agree: "no" }, WORK_PROBLEMS.agree],
       [{ ...AGREED, terms: "0".repeat(64) }, WORK_PROBLEMS.terms],
       [{ ...AGREED, terms: "" }, WORK_PROBLEMS.terms],
@@ -676,7 +691,7 @@ describe("submitting a work", () => {
       const res = await send(path, fields, alice);
       assert.equal(res.status, 400);
       const page = await res.text();
-      assert.ok(page.includes(says) && !/name="agree"[^>]* checked/.test(page), says);
+      assert.ok(page.includes(says) && !/name="(?:agree|rights)"[^>]* checked/.test(page), says);
     }
     assert.equal((await send(path, { ...AGREED, series: "none" }, alice)).status, 409, "an old submit form must be reopened");
     assert.deepEqual([(await stored()).state, (await stored()).terms], ["draft", null]);
@@ -757,7 +772,7 @@ describe("a series", () => {
     assert.match(await (await get(path, alice)).text(), /required checked> 夜晚/);
     const reviewForm = await (await get(`${path}/submit`, alice)).text();
     assert.doesNotMatch(reviewForm, /name="series(_name)?"/);
-    assert.equal((await send(path, { agree: "yes", terms: TERMS_SHA256 }, alice)).status, 303);
+    assert.equal((await send(path, AGREED, alice)).status, 303);
     assert.match(await (await get(path, alice)).text(), /<dd>夜晚<\/dd>/);
   });
 
@@ -889,7 +904,10 @@ describe("a maintainer", () => {
     try {
       const res = await review(`${at}/return`, { revision: "3", reason: "花太密。" });
       assert.equal(res.status, 502);
-      assert.ok((await res.text()).includes("作品已經退回，但通知信沒有寄出。"));
+      const warning = await res.text();
+      assert.ok(warning.includes("作品已經退回，但通知信沒有寄出。"));
+      const back = /<a href="([^"]+)">回到清單<\/a>/.exec(warning)![1]!;
+      assert.match(await (await review(back)).text(), /「海棠花玻璃・夜晚」已退回。/);
     } finally {
       await studio.failMail(false);
     }

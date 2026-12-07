@@ -93,7 +93,7 @@ const backEnd: AskedByStudio = {
   },
 };
 
-const TABLES = ["accounts", "codes", "email_changes", "sessions", "sends", "disabled", "kept", "works", "series", "pictures", "unresolved_threads"] as const;
+const TABLES = ["accounts", "codes", "email_changes", "sessions", "sends", "disabled", "kept", "works", "series", "pictures", "unresolved_threads", "threads_confirmations", "collaboration_consents"] as const;
 
 const base64 = (bytes: ArrayBuffer): string => {
   let text = "";
@@ -118,7 +118,23 @@ export class Accounts extends DeployedAccounts {
   }
 
   asLegacyAccount(email: string, pending: boolean): void {
-    this.ctx.storage.sql.exec("UPDATE accounts SET threads = NULL, name = 'Alice', link = '@alice', state = ? WHERE email = ?", pending ? "pending" : "approved", email);
+    this.ctx.storage.sql.exec("UPDATE accounts SET threads = NULL, threads_confirmed = NULL, name = 'Alice', link = '@alice', state = ? WHERE email = ?", pending ? "pending" : "approved", email);
+  }
+
+  beforeThreadsConfirmation(): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec("DELETE FROM threads_confirmations");
+    sql.exec("DROP INDEX accounts_confirmed_threads");
+    sql.exec("ALTER TABLE accounts DROP COLUMN threads_confirmed");
+    sql.exec("CREATE UNIQUE INDEX accounts_threads ON accounts (threads)");
+    this.migrateThreadsConfirmation();
+  }
+
+  beforeThreadsChangesRequiredConfirmation(email: string, threads: string): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec("UPDATE accounts SET pending_threads = ? WHERE email = ?", threads, email);
+    sql.exec("ALTER TABLE threads_confirmations DROP COLUMN confirmed");
+    this.migrateThreadsConfirmation();
   }
 
   beforeDesigners(): void {
@@ -178,7 +194,7 @@ export default {
       }
       if (route === "GET /__test/access-certs") return Response.json(takeAccessCertsAsked());
       if (route === "POST /__test/scheduled") {
-        await worker.scheduled(undefined as never, laid);
+        await worker.scheduled(undefined as never, laid, ctx);
         return done();
       }
       if (route === "POST /__test/sweep") {
@@ -189,6 +205,15 @@ export default {
       if (route === "POST /__test/legacy-account") {
         const { email, pending } = await request.json<{ email: string; pending: boolean }>();
         await accounts.asLegacyAccount(email, pending);
+        return done();
+      }
+      if (route === "POST /__test/before-threads-confirmation") {
+        await accounts.beforeThreadsConfirmation();
+        return done();
+      }
+      if (route === "POST /__test/before-threads-changes-required-confirmation") {
+        const { email, threads } = await request.json<{ email: string; threads: string }>();
+        await accounts.beforeThreadsChangesRequiredConfirmation(email, threads);
         return done();
       }
       if (route === "POST /__test/before-designers") {

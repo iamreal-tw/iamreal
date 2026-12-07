@@ -29,17 +29,18 @@ import { accountsOf } from "../accounts.ts";
 import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
 import { isFaceCode } from "../../../worker/src/face-list.ts";
 import { emailOf, formOf, linesOf } from "../forms.ts";
-import { GUIDELINE_RULES } from "../guidelines.ts";
+import { RETURN_RULES } from "../guidelines.ts";
 import { STUDIO_HEADERS } from "../headers.ts";
 import { type Came, listWork } from "../listing.ts";
 import { sendMail } from "../mail.ts";
 import { previewOf } from "../picture.ts";
 import { reportReviewCounts } from "../review-counts.ts";
+import { threadsOf } from "../threads.ts";
 import { workOf } from "../routes.ts";
 import { type StudioSetting, isReviewSetting } from "../setting.ts";
 import { type InReview, type PictureKind, REASON_MOST, type Work, isSubject } from "../work.ts";
 import { identityOf } from "./access.ts";
-import { type ReviewList, type ReviewProblem, designersPage, reviewProblemPage } from "./pages.ts";
+import { type ReviewList, type ReviewProblem, designersPage, registrationsPage, reviewProblemPage } from "./pages.ts";
 import { REVIEW_ROUTES, type ReviewRoute, type ReviewRouteKey } from "./routes.ts";
 import { type ReviewTyped, type ReviewWorkProblem, reviewWorkPage, reviewWorksPage } from "./work-pages.ts";
 
@@ -61,7 +62,9 @@ const page = (status: number, body: string): Response => answer(status, { "Conte
 const seeOther = (location: string): Response => answer(303, { Location: location }, null);
 
 const DESIGNERS = "/admin/designers";
+const REGISTRATIONS = "/admin/registrations";
 const WORKS = "/admin/works";
+const reviewedPath = (state: "listed" | "returned", id: string): string => `${WORKS}?${state}=${id}`;
 
 /** The largest form that returns a work, in bytes: several times what REASON_MOST characters take, so that a reason that is too long comes back on the page to be cut. */
 const RETURN_FORM_BYTES = 64 * 1024;
@@ -73,7 +76,7 @@ async function emailSent(request: Request): Promise<{ email: string; form: URLSe
   return form === null || email === null ? null : { email, form };
 }
 
-const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: ReviewList): Response => page(status, reviewProblemPage(setting, what, back));
+const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: ReviewList, href?: string): Response => page(status, reviewProblemPage(setting, what, back, href));
 
 /** A route of one work: of one in review only. Review forms can explain why a work left the queue. */
 const ofWork =
@@ -107,14 +110,14 @@ const preview = (account: string): ((asked: Asked) => Promise<Response>) => pict
 async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "work">, came: Came, typed?: ReviewTyped): Promise<Response> {
   switch (came.came) {
     case "listed":
-      return seeOther(WORKS);
+      return seeOther(reviewedPath("listed", work));
     case "not_mailed":
-      return problem(setting, 502, "list_not_mailed", WORKS);
+      return problem(setting, 502, "list_not_mailed", WORKS, reviewedPath("listed", work));
     case "not_answered":
       return problem(setting, 502, "not_answered", WORKS);
     // By another press of the button: what was asked for is done.
     case "already":
-      return typed !== undefined ? seeOther(WORKS) : problem(setting, 409, "not_approved", WORKS);
+      return typed !== undefined ? seeOther(reviewedPath("listed", work)) : problem(setting, 409, "not_approved", WORKS);
     case "threads_missing":
       return problem(setting, 409, "threads_missing", WORKS);
     case "gone":
@@ -128,19 +131,56 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
   }
 }
 
+const decideThreadsConfirmation = (confirmed: boolean) => async ({ request, env, setting, ctx }: Asked): Promise<Response> => {
+  const form = await formOf(request);
+  if (form === null) return text(400, "bad request\n");
+  const designer = form.get("designer") ?? "";
+  const threads = threadsOf(form.get("threads"));
+  const code = form.get("code") ?? "";
+  const rawTime = form.get("requested") ?? "";
+  const requested = Number(rawTime);
+  if (!/^ds-[a-z0-9]{8}$/.test(designer) || threads === null || !/^[A-HJ-NP-Z2-9]{6}$/.test(code) || !/^\d+$/.test(rawTime) || !Number.isSafeInteger(requested)) {
+    return text(400, "bad request\n");
+  }
+  const account = await accountsOf(env).decideThreadsConfirmation({ designer, threads, code, requested }, confirmed);
+  if (account === null) return problem(setting, 409, "registration_changed", REGISTRATIONS);
+  reportReviewCounts(env, ctx);
+  if (account === "change_unavailable") return problem(setting, 503, account, REGISTRATIONS);
+  if (account === "no_proof") return problem(setting, 409, "change_no_proof", REGISTRATIONS);
+  if (confirmed && !(await sendMail(env, setting, account.email, { kind: "threads_confirmed" }))) {
+    return problem(setting, 502, "registration_not_mailed", REGISTRATIONS);
+  }
+  return seeOther(REGISTRATIONS);
+};
+
 /** What each route of REVIEW_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /admin/": async () => seeOther(WORKS),
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
   "GET /admin/designers": async ({ env, setting }) => page(200, designersPage(setting, await accountsOf(env).listed())),
-  "POST /admin/designers/disable": async ({ request, env, setting }) => {
+  "POST /admin/designers/disable": async ({ request, env, setting, ctx }) => {
     const sent = await emailSent(request);
     if (sent === null) return text(400, "bad request\n");
     if (sent.form.get("confirm") !== "yes") return problem(setting, 400, "not_confirmed", DESIGNERS);
     if (!(await accountsOf(env).disable(sent.email, now().getTime()))) return problem(setting, 409, "not_listed", DESIGNERS);
+    reportReviewCounts(env, ctx);
     return seeOther(DESIGNERS);
   },
-  "GET /admin/works": async ({ env, setting }) => page(200, reviewWorksPage(setting, await accountsOf(env).inReview(), await accountsOf(env).inReview(null, "approved"))),
+  "GET /admin/registrations": async ({ env, setting }) => page(200, registrationsPage(setting, await accountsOf(env).threadsConfirmationRequests(now().getTime()))),
+  "POST /admin/registrations/confirm": decideThreadsConfirmation(true),
+  "POST /admin/registrations/reject": decideThreadsConfirmation(false),
+  "GET /admin/works": async ({ env, setting, request }) => {
+    const accounts = accountsOf(env);
+    const query = new URL(request.url).searchParams;
+    const state = query.has("listed") ? "listed" : "returned";
+    const id = workOf(":work", query.get(state) ?? "");
+    const [works, approved, outcome] = await Promise.all([
+      accounts.inReview(),
+      accounts.inReview(null, "approved"),
+      id === null ? null : accounts.reviewOutcome(id, state),
+    ]);
+    return page(200, reviewWorksPage(setting, works, approved, outcome === null ? null : { ...outcome, state }));
+  },
   "GET /admin/works/:work": ofWork(async ({ setting }, found) => page(200, reviewWorkPage(setting, found))),
   "GET /admin/works/:work/picture.png": pictureOf("whole"),
   "GET /admin/works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
@@ -176,7 +216,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     const typedReason = form.get("reason") ?? "";
     const reason = linesOf(typedReason, REASON_MOST);
     const selected = new Set(form.getAll("rule"));
-    const rules = GUIDELINE_RULES.filter(({ id }) => selected.has(id)).map(({ id }) => id);
+    const rules = RETURN_RULES.filter(({ id }) => selected.has(id)).map(({ id }) => id);
     if (rules.length !== selected.size || (reason === null && (rules.length === 0 || typedReason.trim() !== ""))) {
       return page(400, reviewWorkPage(setting, found, "reason", { subjects: found.work.subjects, code: "", reason: typedReason, rules }));
     }
@@ -184,8 +224,8 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (email === null) return reviewConflict(asked);
     reportReviewCounts(env, ctx);
     // The work is returned whether the mail goes or not: its page says so.
-    if (!(await sendMail(env, setting, email, { kind: "returned" }))) return problem(setting, 502, "return_not_mailed", WORKS);
-    return seeOther(WORKS);
+    if (!(await sendMail(env, setting, email, { kind: "returned" }))) return problem(setting, 502, "return_not_mailed", WORKS, reviewedPath("returned", work));
+    return seeOther(reviewedPath("returned", work));
   }, noSubmission),
 };
 

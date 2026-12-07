@@ -3,7 +3,7 @@
 // (worker/src/pages/html.ts), which escapes it. No page has a script or an
 // inline style (headers.ts).
 import { Html, html } from "../../worker/src/pages/html.ts";
-import type { Account, Signup } from "./account.ts";
+import type { Account, Signup, ThreadsRegistration } from "./account.ts";
 import type { StudioSetting } from "./setting.ts";
 
 /** What a form may say above itself (design/copy/studio.md, "錯誤訊息"). */
@@ -27,7 +27,7 @@ const NOTHING = new Html("");
 export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>`;
 
 /** A whole page: the bar on top, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
-export function page(setting: StudioSetting, title: string, body: Html, { indexable = false, mainClass, editor = false }: { indexable?: boolean; mainClass?: "studio-workspace"; editor?: boolean } = {}): string {
+export function page(setting: StudioSetting, title: string, body: Html, { indexable = false, mainClass, editor = false, copyRegistration = false }: { indexable?: boolean; mainClass?: "studio-workspace"; editor?: boolean; copyRegistration?: boolean } = {}): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -37,6 +37,7 @@ ${indexable ? NOTHING : html`<meta name="robots" content="noindex">`}
 <title>${title}｜島民證明設計師後台</title>
 <link rel="stylesheet" href="/studio.css">
 ${editor ? html`<script src="/editor.js" defer></script>` : NOTHING}
+${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` : NOTHING}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}</nav></div></header>
@@ -145,23 +146,81 @@ ${threadsField(typed)}
 <form method="post" action="/logout">
 <button type="submit" class="quiet">登出</button>
 </form>
+<p><a href="/account/delete">刪除帳號</a></p>
 <p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`);
+}
+
+function threadsMessage(threads: string, code: string, message: string): Html {
+  return html`<p>請用 Threads 帳號 @${threads} 把下面這句話私訊給 @iamreal.tw。代碼在 7 天內有效。</p>
+<label for="registration-message">私訊內容</label>
+<textarea id="registration-message" rows="2" readonly>${message}，代碼：${code}</textarea>
+<button id="copy-registration" type="button" hidden data-copied="已複製。" data-failed="無法自動複製，請手動複製。">複製私訊內容</button>
+<span id="registration-copy-status" role="status"></span>`;
+}
+
+export function registrationPage(setting: StudioSetting, threads: string, registration: ThreadsRegistration): string {
+  const { status } = registration;
+  const notices = {
+    taken: { title: "Threads 帳號已由其他設計師確認", text: `@${threads} 已由另一個設計師帳號確認。` },
+    rejected: { title: "註冊未通過", text: "我們已拒絕這筆註冊。" },
+    reserved: { title: "等待確認", text: "目前無法確認這個 Threads 帳號，請稍後再查看。" },
+    expired: { title: "等待確認", text: "這組代碼已過期。請取得新代碼，再從 Threads 私訊。" },
+  };
+  return page(setting, status === "waiting" ? "等待確認" : notices[status].title, html`
+${status !== "waiting" ? html`<p>${notices[status].text}</p>` : html`
+${threadsMessage(threads, registration.code, "我申請成為島民證明設計師")}
+<p>我們會核對私訊的傳訊帳號和代碼，避免別人冒用你的署名。確認後，我們會寄信通知你。你就可以開始上傳卡面。</p>`}
+${status === "waiting" || status === "expired" ? html`<form method="post" action="/threads/code">
+<button type="submit">取得新代碼</button>
+</form>` : NOTHING}
+<form method="post" action="/logout">
+<button type="submit" class="quiet">登出</button>
+</form>
+<p><a href="/account/delete">刪除帳號</a></p>`, { copyRegistration: status === "waiting" });
 }
 
 export function changeThreadsPage(setting: StudioSetting, account: Account, typed = "", problem: Problem | null = null): string {
   const pending = account.pendingThreads;
+  const change = account.threadsChange;
+  const revision = html`<input type="hidden" name="revision" value="${account.threadsRevision ?? 0}">`;
   return page(setting, "更換 Threads 帳號", html`<p>目前的 Threads 帳號：@${account.threads ?? ""}</p>
-${problemOf(problem ?? (pending === undefined ? null : "change_unavailable"))}
-<form method="post" action="/threads/change">
-<input type="hidden" name="revision" value="${account.threadsRevision ?? 0}">
+${problemOf(problem ?? (pending?.confirmed ? "change_unavailable" : null))}
+${pending !== undefined && !pending.confirmed && change === undefined ? html`<p>先前更換的結果尚未確認。請用同一個 Threads 帳號取得代碼。</p>` : NOTHING}
+${change === undefined ? html`<form method="post" action="/threads/change">
+${revision}
 <label for="threads">新的 Threads 帳號</label>
-<input id="threads" name="threads" type="text" required autocomplete="off" value="${pending === undefined ? typed : `@${pending}`}"${pending === undefined ? NOTHING : html` readonly`} aria-describedby="threads-note">
-<p class="note" id="threads-note">請填寫有效島民證明上列出的 Threads 帳號。更換時，新帳號會寫入公開的卡面清單，並成為你所有卡面的署名。清單上已公開的 Threads 帳號無法更改或刪除。任何人都能查到同一個設計師編號在清單上列過的帳號。</p>
-<button type="submit">儲存帳號</button>
-</form>
+<input id="threads" name="threads" type="text" required autocomplete="off" value="${pending === undefined ? typed : `@${pending.threads}`}"${pending === undefined ? NOTHING : html` readonly`} aria-describedby="threads-note">
+<p class="note" id="threads-note">請填寫有效島民證明上列出的 Threads 帳號。我們會先核對私訊的傳訊帳號和代碼。確認後，新帳號會寫入公開的卡面清單，並成為你所有卡面的署名。清單上已公開的 Threads 帳號無法更改或刪除。任何人都能查到同一個設計師編號在清單上列過的帳號。</p>
+<button type="submit">${pending?.confirmed ? "重試更換" : "取得代碼"}</button>
+</form>` : html`
+<p>新的 Threads 帳號：@${change.threads}</p>
+${change.confirmation.status === "waiting"
+    ? threadsMessage(change.threads, change.confirmation.code, "我申請更換島民證明設計師的 Threads 帳號")
+    : html`<p>${changeNotices[change.confirmation.status]}</p>`}
+<p>${pending === undefined
+    ? "確認前，你的卡面仍以目前的 Threads 帳號署名。"
+    : "先前的更換可能已寫入公開清單。取消只會作廢這次的代碼。"}</p>
+<form method="post" action="/threads/change">
+${revision}
+<input type="hidden" name="threads" value="${change.threads}">
+${change.confirmation.status === "waiting" || change.confirmation.status === "expired" ? html`<button type="submit" name="action" value="renew">取得新代碼</button>` : NOTHING}
+<button type="submit" name="action" value="cancel" class="quiet">取消這次更換</button>
+</form>`}
 <p><a href="/">返回後台</a></p>
-<p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`);
+<p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`, { copyRegistration: change?.confirmation.status === "waiting" });
 }
+
+export function threadsChangeMailProblemPage(setting: StudioSetting): string {
+  return page(setting, "Threads 帳號已更換", html`<p>確認通知信沒有寄出。</p>
+<p><a href="/">返回後台</a></p>`);
+}
+
+const changeNotices = {
+  expired: "這組代碼已過期。請取得新代碼，再從 Threads 私訊。",
+  taken: "這個 Threads 帳號已由另一個設計師帳號確認。",
+  reserved: "目前無法確認這個 Threads 帳號，請稍後再查看。",
+  rejected: "我們已拒絕這次更換。",
+} as const;
 
 /** The page of too many requests (design/copy/studio.md, "請求太多"). */
 export function tooManyRequestsPage(setting: StudioSetting): string {

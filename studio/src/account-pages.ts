@@ -21,6 +21,11 @@ const back = html`<p><a href="/account">返回帳號頁</a></p>`;
 export function accountSettingsPage(setting: StudioSetting, account: Account, problem?: AccountProblem): string {
   return page(setting, "帳號", html`${problemOf(problem)}
 ${accountPart(account)}
+<form method="post" action="/account/collaboration">
+<label class="check"><input type="checkbox" name="collaboration" value="yes" aria-describedby="collaboration-note"${account.collaborationConsent ? " checked" : ""}> 我願意透過 Threads 接收島民證明的創作及商業合作邀請</label>
+<p class="note" id="collaboration-note">你可以隨時取消勾選並儲存，撤回同意。這項選擇不影響投稿和上架。同意接收邀請不代表同意任何商業利用。</p>
+<button type="submit">儲存合作邀請設定</button>
+</form>
 <p><a href="/account/email">更換登入的 Email</a></p>
 <p><a href="/account/delete">刪除帳號</a></p>
 <p><a href="/">返回後台</a></p>`);
@@ -55,8 +60,8 @@ ${back}`);
 
 export function deleteAccountPage(setting: StudioSetting, problem?: AccountProblem): string {
   return page(setting, "刪除帳號", html`${problemOf(problem)}
-<p>刪除後，你會登出。後台會刪除你的 Email、Threads 帳號資料和保存在後台的作品，包括草稿和其他未上架的作品。這個 Email 之後無法再次註冊。</p>
-<p>已上架的卡面會維持上架，署名照舊。要請我們下架，請在刪除帳號之前，到各件作品的頁面按「要求下架」。下架後，公開清單上的紀錄和已公開的圖檔仍會保留。</p>
+<p>刪除後，你會登出。後台會刪除你的 Email、Threads 帳號資料和保存在後台的作品，包括草稿和其他未上架的作品。後台會保留停用時間，並保留 Email 的雜湊以拒絕用同一個 Email 再次註冊或登入。</p>
+<p>已上架的卡面會維持上架，署名照舊。要請我們下架，請在刪除帳號之前，從<a href="/#works">作品清單</a>開啟你想下架的作品，按「送出下架要求」。下架後，公開清單上的紀錄和已公開的圖檔仍會保留。</p>
 <form method="post" action="/account/delete">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除帳號</label>
 <button type="submit">刪除帳號</button>

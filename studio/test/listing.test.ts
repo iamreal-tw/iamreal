@@ -15,6 +15,7 @@ import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../
 import { refusedSays } from "../src/review/work-pages.ts";
 import { SUBJECTS } from "../src/work.ts";
 import { ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
+import { confirmRegistration, registrationFields } from "./registration.ts";
 import { workInReview } from "./work-forms.ts";
 
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
@@ -25,14 +26,24 @@ const dark = await darkPicture();
 
 /** What the tests do with one studio. */
 function pagesOf(studio: () => TestStudio) {
-  const jwt = async (): Promise<Record<string, string>> => ({ "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(START), aud: [REVIEW.aud] }) });
+  let time = START;
+  const jwt = async (): Promise<Record<string, string>> => ({ "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(time), aud: [REVIEW.aud] }) });
   const post = (path: string, fields: Record<string, string> | [string, string][], headers: Record<string, string>): Promise<Response> =>
     studio().fetch(path, { method: "POST", headers: { ...SAME, ...headers, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
   return {
+    confirmRequest: async (cookie: Record<string, string>) => {
+      await confirmRegistration(studio(), cookie.Cookie!, await jwt());
+      await studio().mails();
+    },
+    async setStudioClock(at: Date): Promise<void> {
+      await studio().setClock(at);
+      time = at;
+    },
     async start(): Promise<void> {
       await studio().setAccessCerts(certsOf(key));
       await studio().setSettings({ REVIEW, CODES_PER_DAY: "1000" });
-      await studio().setClock(START);
+      time = START;
+      await studio().setClock(time);
       await studio().empty();
       await studio().mails();
       await studio().failMail(false);
@@ -44,12 +55,29 @@ function pagesOf(studio: () => TestStudio) {
       const code = /驗證碼是 ([0-9]{6})，/.exec((await studio().mails())[0]!.text)![1]!;
       const login = await post("/login/code", { ...who, code }, {});
       assert.equal(login.status, 303, await login.text());
+      const Cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
+      await confirmRegistration(studio(), Cookie, await jwt());
       await studio().mails();
-      return { Cookie: login.headers.get("Set-Cookie")!.split(";")[0]! };
+      return { Cookie };
     },
     requestTakedown: (id: string, cookie: Record<string, string>) => post(`/works/${id}/takedown`, {}, cookie),
     deleteAccount: (cookie: Record<string, string>) => post("/account/delete", { confirm: "yes" }, cookie),
-    changeThreads: (cookie: Record<string, string>, threads: string, revision = "0"): Promise<Response> => post("/threads/change", { threads, revision }, cookie),
+    async changeThreads(cookie: Record<string, string>, threads: string, revision?: string, action = "request"): Promise<Response> {
+      if (revision === undefined) {
+        const form = await studio().fetch("/threads/change", { headers: cookie });
+        revision = /name="revision" value="([0-9]+)"/.exec(await form.text())?.[1] ?? "0";
+      }
+      return post("/threads/change", { threads, revision, action }, cookie);
+    },
+    async changeRequest(cookie: Record<string, string>): Promise<Record<string, string>> {
+      const page = await studio().fetch("/threads/change", { headers: cookie });
+      const code = /我申請更換島民證明設計師的 Threads 帳號，代碼：([A-HJ-NP-Z2-9]{6})/.exec(await page.text())?.[1];
+      assert.ok(code, "the designer's page has a Threads change code");
+      assert.match(page.headers.get("Content-Security-Policy") ?? "", /script-src 'self'/);
+      const list = await studio().fetch("/admin/registrations", { headers: await jwt() });
+      return registrationFields(await list.text(), code);
+    },
+    decideChange: async (fields: Record<string, string>, action = "confirm") => post(`/admin/registrations/${action}`, fields, await jwt()),
     submit: (cookie: Record<string, string>, fields: Parameters<typeof workInReview>[3] = {}): Promise<string> => workInReview(studio(), dark, { ...SAME, ...cookie }, fields),
     page: async (path: string, cookie: Record<string, string>): Promise<string> => (await studio().fetch(path, { headers: cookie })).text(),
     review: async (path: string): Promise<string> => (await studio().fetch(path, { headers: await jwt() })).text(),
@@ -66,7 +94,7 @@ function pagesOf(studio: () => TestStudio) {
 describe("with the back end", () => {
   let studio: TestStudio;
   let backEnd: TestWorker;
-  const { start, designer, changeThreads, submit, page, approve, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
+  const { start, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
   before(async () => {
     ({ studio, backEnd } = await startWithBackEnd(LIMITS));
     await backEnd.setVerifier("stand-in");
@@ -87,7 +115,7 @@ describe("with the back end", () => {
     const id = await submit(alice, { series: "new", series_name: "玻璃", shade: "deep" });
     const whole = Buffer.from(String((await studio.stored()).pictures.find((p) => p.kind === "whole" && p.part === 0)!.bytes), "base64");
     const done = await approve(id);
-    assert.deepEqual([done.status, done.headers.get("Location")], [303, "/admin/works"]);
+    assert.deepEqual([done.status, done.headers.get("Location")], [303, `/admin/works?listed=${id}`]);
 
     const now = await backEnd.faces.now();
     assert.equal(now.faces.length, 1);
@@ -198,9 +226,18 @@ describe("with the back end", () => {
     assert.equal((await changeThreads(alice, "@BOB")).status, 409);
     assert.equal(await listFile(), before);
 
+    const requested = await changeThreads(alice, " @CAROL ");
+    assert.deepEqual([requested.status, requested.headers.get("Location")], [303, "/threads/change"]);
+    assert.match(await page("/threads/change", alice), /我申請更換島民證明設計師的 Threads 帳號，代碼：[A-HJ-NP-Z2-9]{6}/);
+    assert.match(await page("/", alice), /<dd>@alice<\/dd>/);
+    assert.match(await (await backEnd.fetch(url)).text(), />@alice<\/a>/);
+    assert.equal(await listFile(), before);
+
+    const request = await changeRequest(alice);
     await backEnd.faces.failWrites("before");
     try {
-      assert.equal((await changeThreads(alice, " @CAROL ")).status, 503);
+      assert.equal((await decideChange(request)).status, 503);
+      assert.equal((await decideChange(request)).status, 409, "the approval code has been used");
       assert.equal(await listFile(), before);
       assert.match(await page("/", alice), /<dd>@alice<\/dd>/);
       assert.match(await page("/threads/change", alice), /value="@carol"[^>]*readonly/);
@@ -217,10 +254,14 @@ describe("with the back end", () => {
     assert.equal(rendered.status, 200);
     assert.ok((await rendered.text()).includes(`<a href="/designers/${designerNumber}">@carol</a>`));
     assert.ok((await listFile()).startsWith(before));
+    assert.equal((await studio.mails()).at(-1)?.to, "alice@example.com");
     await designer("alice@other.example");
 
     const beforeFirstListing = await listFile();
     assert.equal((await changeThreads(bob, "dora")).status, 303);
+    assert.equal(await listFile(), beforeFirstListing);
+    assert.equal((await decideChange(await changeRequest(bob))).status, 303);
+    assert.equal((await studio.mails()).at(-1)?.to, "bob@example.com");
     const bobRecord = JSON.parse((await listFile()).slice(beforeFirstListing.length));
     assert.equal(bobRecord.action, "designer");
     assert.equal(bobRecord.threads, "dora");
@@ -234,9 +275,11 @@ describe("with the back end", () => {
     await mustSubmit(backEnd, await sub(backEnd, otherCard, root, "threads:alice_alt"), "threads first");
     const alice = await designer();
     const before = await listFile();
+    assert.equal((await changeThreads(alice, "alice_retry")).status, 303);
+    const first = await changeRequest(alice);
     await backEnd.faces.failWrites("before");
     try {
-      assert.equal((await changeThreads(alice, "alice_retry")).status, 503);
+      assert.equal((await decideChange(first)).status, 503);
     } finally {
       await backEnd.faces.failWrites(false);
     }
@@ -247,23 +290,27 @@ describe("with the back end", () => {
       assert.equal(await listFile(), before);
 
       const form = await page("/threads/change", alice);
-      assert.match(form, /name="revision" value="1"/);
+      assert.match(form, /name="revision" value="2"/);
       assert.doesNotMatch(form, /readonly/);
+      assert.equal((await changeThreads(alice, "alice_alt")).status, 303);
+      const second = await changeRequest(alice);
       await backEnd.faces.failWrites("before");
       try {
-        assert.equal((await changeThreads(alice, "alice_alt", "1")).status, 503);
+        assert.equal((await decideChange(second)).status, 503);
       } finally {
         await backEnd.faces.failWrites(false);
       }
       await day(backEnd, 2);
       await mustSubmit(backEnd, await sub(backEnd, otherCard, root), "threads withdraw");
-      assert.equal((await changeThreads(alice, "alice_alt", "1")).status, 400);
+      assert.equal((await changeThreads(alice, "alice_alt")).status, 400);
       await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_retry"), "threads refresh");
-      assert.equal((await changeThreads(alice, "alice_retry", "2")).status, 409);
+      assert.equal((await changeThreads(alice, "alice_retry")).status, 409);
       assert.equal(await listFile(), before);
 
-      assert.equal((await changeThreads(alice, "bob", "2")).status, 303);
-      assert.equal((await changeThreads(alice, "alice_retry", "3")).status, 303);
+      assert.equal((await changeThreads(alice, "bob")).status, 303);
+      assert.equal((await decideChange(await changeRequest(alice))).status, 303);
+      assert.equal((await changeThreads(alice, "alice_retry")).status, 303);
+      assert.equal((await decideChange(await changeRequest(alice))).status, 303);
       const newer = await listFile();
       assert.equal((await changeThreads(alice, "bob", "2")).status, 409);
       assert.match(await page("/", alice), /<dd>@alice_retry<\/dd>/);
@@ -271,6 +318,100 @@ describe("with the back end", () => {
     } finally {
       await backEnd.setClock(START);
     }
+  });
+
+  test("requesting a change does not claim the name, and only a current confirmation can change attribution", async () => {
+    const alice = await designer();
+    const bob = await designer("bob@example.com");
+    const before = await listFile();
+    assert.equal((await changeThreads(alice, "carol")).status, 303);
+    const original = await changeRequest(alice);
+    assert.equal((await changeThreads(alice, "carol", undefined, "renew")).status, 303);
+    const renewed = await changeRequest(alice);
+    assert.notEqual(renewed.code, original.code);
+    assert.equal((await decideChange(original)).status, 409);
+
+    assert.equal((await changeThreads(alice, "carol", undefined, "cancel")).status, 303);
+    assert.equal((await decideChange(renewed)).status, 409);
+    assert.doesNotMatch(await page("/threads/change", alice), /id="registration-message"/);
+
+    assert.equal((await changeThreads(alice, "carol")).status, 303);
+    const rejected = await changeRequest(alice);
+    assert.equal((await decideChange(rejected, "reject")).status, 303);
+    assert.equal((await decideChange(rejected)).status, 409);
+    assert.match(await page("/threads/change", alice), /我們已拒絕這次更換/);
+    assert.equal((await changeThreads(alice, "carol", undefined, "cancel")).status, 303);
+
+    try {
+      assert.equal((await changeThreads(alice, "carol")).status, 303);
+      const expiring = await changeRequest(alice);
+      await setStudioClock(new Date(START.getTime() + 7 * 86_400_000));
+      assert.equal((await decideChange(expiring)).status, 409);
+      assert.match(await page("/threads/change", alice), /這組代碼已過期/);
+      assert.equal((await changeThreads(alice, "carol", undefined, "renew")).status, 303);
+      const competing = await changeRequest(alice);
+      assert.equal((await changeThreads(bob, "carol")).status, 303);
+      const winner = await changeRequest(bob);
+      assert.equal(await listFile(), before);
+      assert.equal((await decideChange(winner)).status, 303);
+      assert.equal((await decideChange(competing)).status, 409);
+      assert.match(await page("/", alice), /<dd>@alice<\/dd>/);
+      assert.match(await page("/threads/change", alice), /已由另一個設計師帳號確認/);
+      const added = JSON.parse((await listFile()).slice(before.length));
+      assert.equal(added.threads, "carol");
+    } finally {
+      await setStudioClock(START);
+    }
+  });
+
+  test("proof withdrawn before the first confirmation does not reserve the new name", async () => {
+    const root = await publishG3(backEnd);
+    const card = newCard();
+    await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_lapsed"), "threads first");
+    const alice = await designer();
+    const bob = await designer("bob@example.com");
+    try {
+      assert.equal((await changeThreads(alice, "alice_lapsed")).status, 303);
+      const requested = await changeRequest(alice);
+      const before = await listFile();
+      await day(backEnd, 1);
+      await mustSubmit(backEnd, await sub(backEnd, card, root), "threads withdraw");
+      const declined = await decideChange(requested);
+      assert.equal(declined.status, 409);
+      assert.match(await declined.text(), /新帳號沒有有效的島民證明/);
+      assert.equal(await listFile(), before);
+      await day(backEnd, 2);
+      await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_lapsed"), "threads refresh");
+      assert.equal((await changeThreads(bob, "alice_lapsed")).status, 303);
+      assert.equal((await decideChange(await changeRequest(bob))).status, 303);
+    } finally {
+      await backEnd.setClock(START);
+    }
+  });
+
+  test("a write left pending by the old flow requires a code before retrying", async () => {
+    const alice = await designer();
+    const before = await listFile();
+    await studio.beforeThreadsChangesRequiredConfirmation("alice@example.com", "carol");
+    assert.match(await page("/threads/change", alice), /value="@carol"[^>]*readonly/);
+    assert.equal((await changeThreads(alice, "dora")).status, 409);
+    assert.equal((await changeThreads(alice, "carol")).headers.get("Location"), "/threads/change");
+    const request = await changeRequest(alice);
+    assert.equal(await listFile(), before);
+    await backEnd.faces.failWrites("before");
+    try {
+      const confirmation = await decideChange(request);
+      assert.equal(confirmation.status, 503);
+      assert.match(await confirmation.text(), /更換結果尚未確認/);
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    await studio.failMail(true);
+    const retry = await changeThreads(alice, "carol");
+    assert.equal(retry.status, 502);
+    assert.match(await retry.text(), /Threads 帳號已更換/);
+    assert.match(await page("/", alice), /<dd>@carol<\/dd>/);
+    assert.equal(JSON.parse((await listFile()).slice(before.length)).threads, "carol");
   });
 
   test("no domain of the back end leads to the entrypoint", async () => {
@@ -294,7 +435,7 @@ describe("with the back end", () => {
     const other = await designer("bob@example.com");
     assert.equal((await requestTakedown(id, other)).status, 404);
     assert.deepEqual(await studio.mails(), []);
-    assert.match(await page(`/works/${id}`, alice), /要求下架/);
+    assert.match(await page(`/works/${id}`, alice), /送出下架要求/);
     await studio.failMail(true);
     assert.equal((await requestTakedown(id, alice)).status, 503);
     await studio.failMail(false);
@@ -307,6 +448,11 @@ describe("with the back end", () => {
     assert.match(await page(`/works/${id}`, alice), /已送出下架要求/);
     assert.equal(await backEnd.faces.unlist("alice-down"), "done");
     assert.match(await page(`/works/${id}`, alice), /這件作品已下架/);
+    const otherWork = await submit(alice);
+    for (const path of ["/", `/works/${id}`, `/works/${otherWork}`]) {
+      const html = await page(path, alice);
+      assert.match(html, new RegExp(`已下架的作品</h2>[\\s\\S]*?href="/works/${id}"[\\s\\S]*?曾於 2026-11-20 上架`), path);
+    }
     assert.equal((await requestTakedown(id, alice)).status, 409);
     const pictureKey = new URL(picture).pathname.slice(1);
     const checksum = pictureKey.slice("faces/".length, -".png".length);
@@ -315,7 +461,7 @@ describe("with the back end", () => {
     }
     await backEnd.setClock(new Date(START.getTime() + 1_000));
     assert.equal(await backEnd.faces.relist("alice-down"), "done");
-    assert.match(await page(`/works/${id}`, alice), /<button[^>]*>要求下架<\/button>/);
+    assert.match(await page(`/works/${id}`, alice), /<button[^>]*>送出下架要求<\/button>/);
     const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
     const draft = await submit(alice);
     assert.equal((await deleteAccount(alice)).status, 303);
@@ -373,6 +519,7 @@ describe("with the back end", () => {
       body: "threads=%40alice",
     });
     assert.deepEqual([confirmed.status, confirmed.headers.get("Location")], [303, "/"]);
+    await confirmRequest(alice);
     await sees(1);
     assert.ok((await (await backEnd.fetch(`/p/${CARD_A}`)).text()).includes("@alice"));
     assert.equal((await studio.fetch(path, { headers: other })).status, 404);
@@ -399,7 +546,7 @@ describe("with the back end", () => {
 
 describe("with a stand-in for the back end", () => {
   let studio: TestStudio;
-  const { start, designer, submit, page, review, approve, list, disable, remove, stored } = pagesOf(() => studio);
+  const { start, designer, confirmRequest, submit, page, review, approve, list, disable, remove, stored } = pagesOf(() => studio);
   before(async () => void (studio = await startStudio(LIMITS)));
   after(() => studio?.close());
   beforeEach(async () => {
@@ -422,7 +569,7 @@ describe("with a stand-in for the back end", () => {
     await studio.asLegacyAccount("alice@example.com", false);
     const blocked = await approve(id);
     assert.equal(blocked.status, 409);
-    assert.match(await blocked.text(), /作品已通過審核。設計師補填 Threads 帳號後，就可以上架。/);
+    assert.match(await blocked.text(), /作品已通過審核。設計師的 Threads 帳號確認後，就可以上架。/);
     assert.equal((await stored()).state, "approved");
     assert.deepEqual(await studio.askedOfBackEnd(), []);
     const completed = await studio.fetch("/threads", {
@@ -430,6 +577,7 @@ describe("with a stand-in for the back end", () => {
       body: "threads=%40alice",
     });
     assert.equal(completed.status, 303);
+    await confirmRequest(alice);
     assert.equal((await list(id)).status, 303);
     assert.equal((await stored()).state, "listed");
   });
@@ -506,7 +654,12 @@ describe("with a stand-in for the back end", () => {
     await studio.failMail(true);
     const res = await approve(id);
     assert.equal(res.status, 502);
-    assert.ok((await res.text()).includes("作品已經上架，但通知信沒有寄出。"));
+    const warning = await res.text();
+    assert.ok(warning.includes("作品已經上架，但通知信沒有寄出。"));
+    const back = /<a href="([^"]+)">回到清單<\/a>/.exec(warning)![1]!;
+    const list = await review(back);
+    assert.match(list, /「海棠花玻璃・夜晚」已上架。/);
+    assert.match(list, /href="https:\/\/test.iamreal.tw\/faces\/d-standin0">查看公開卡面<\/a>/);
     assert.equal((await stored()).state, "listed");
   });
 

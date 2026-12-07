@@ -75,15 +75,18 @@ let testSettings: TestSettings = {};
 /** What fails of the connection log's bucket, as the test chose (`PUT /__test/connection-log-fault`): nothing, every write, a screenshot's only (a type of `image/`), or every listing. */
 let connectionLogFails: false | "all" | "images" | "list" = false;
 
-/** A bucket with every `put` failing, a bucket that cannot be written to, with a screenshot's failing only, or with every `list` failing. */
-const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" = "all"): R2Bucket =>
+/** A bucket with failures on all writes, just image or owner settings writes, or all listings. */
+const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" | "owner-settings" = "all"): R2Bucket =>
   new Proxy(real, {
     get: (target, name) => {
       if (name === "list" && which === "list") return () => Promise.reject(new Error("the test makes this listing fail"));
       if (name === "put" && which !== "list")
         return (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
           const type = options?.httpMetadata instanceof Headers ? options.httpMetadata.get("Content-Type") : options?.httpMetadata?.contentType;
-          if (which === "all" || type?.startsWith("image/")) return Promise.reject(new Error("the test makes this write fail"));
+          if (which === "all" || (which === "images" && type?.startsWith("image/")) ||
+              (which === "owner-settings" && key === "account-owner-settings.jsonl")) {
+            return Promise.reject(new Error("the test makes this write fail"));
+          }
           return target.put(key, value, options);
         };
       const value = Reflect.get(target, name) as unknown;
@@ -213,15 +216,16 @@ export class CardProofsSwitch extends DeployedCardProofsSwitch {
 }
 
 export class DisplayStops extends DeployedDisplayStops {
-  #failWrites: false | "before" | "after" = false;
+  #failWrites: false | "before" | "after" | "owner-settings" = false;
 
   protected override get bucket(): R2Bucket {
     if (this.#failWrites === "before") return failingBucket(super.bucket);
     if (this.#failWrites === "after") return writtenThenFailingBucket(super.bucket);
+    if (this.#failWrites === "owner-settings") return failingBucket(super.bucket, "owner-settings");
     return super.bucket;
   }
 
-  testFailWrites(failure: false | "before" | "after"): void {
+  testFailWrites(failure: false | "before" | "after" | "owner-settings"): void {
     this.#failWrites = failure;
   }
 }
@@ -1011,7 +1015,8 @@ export default {
     if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
     if (route === "PUT /__test/display-stops/fail-writes") {
       const fault = await request.text();
-      await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>).testFailWrites(fault === "before" || fault === "after" ? fault : false);
+      await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>)
+        .testFailWrites(fault === "before" || fault === "after" || fault === "owner-settings" ? fault : false);
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/studio/review-counts") {

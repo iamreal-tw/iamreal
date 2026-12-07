@@ -26,13 +26,14 @@
 // a picture has grain, and one pixel in a stroke does not make a character
 // unreadable; a character half of which is on something as light as itself
 // comes out near the middle and fails.
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { parseDay } from "iamreal-protocol/date.ts";
 import { REVERSED_MARK, TOKENS, type WordBlock, drawCardImage } from "./pages/card-image.ts";
 import type { CardWords, PictureFace } from "./pages/proof-card.ts";
 import { type Outline, type Pixels, colour } from "./raster.ts";
 
 /** The least contrast between the card's words and the face: 3, under the 4.5 that WCAG's level AA asks of small text (above). */
-export const CONTRAST_LEAST = 3;
+export const CONTRAST_LEAST = contract.contrastMinimumRatio;
 
 /** The two accounts the words are measured with: the examples' short one, and one of 30 characters. */
 export const CHECK_ACCOUNTS = ["alice", "the.longest_threads.username30"] as const;

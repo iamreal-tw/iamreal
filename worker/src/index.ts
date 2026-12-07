@@ -16,6 +16,7 @@ import { checkIssuerTable } from "./issuers.ts";
 import { CONNECTION_LOG_PREFIX, OLDEST_KEY, isOverdue, oldestDay, oldestFile } from "./connection-log.ts";
 import { COUNT_TOTALS_OLDEST_KEY, DAY_TOTALS_PREFIX, type TotalsProofLog, countTotals } from "./count-totals.ts";
 import { COUNT_EVENTS_OLDEST_KEY, COUNT_EVENTS_PREFIX } from "./counts.ts";
+import { displayStopsOf } from "./display-stops.ts";
 import { FEEDBACK_OLDEST_KEY, FEEDBACK_OVERDUE_DAYS, FEEDBACK_PREFIX } from "./feedback.ts";
 import { noticeNewFeedback } from "./feedback-notice.ts";
 import { type CrlMirror, crlMirrorInWorker } from "./mirror.ts";
@@ -46,7 +47,7 @@ export default {
     if (isAdminHost(env, url.hostname)) return admin(request, env);
     if (isAdminPath(url.pathname)) return notOnThisDomain();
     // Then the app domain (src/app-domain.ts): on it there is no API and no page of the site.
-    if (isAppDomainHost(env, url.hostname)) return appDomain(request, env);
+    if (isAppDomainHost(env, url.hostname)) return appDomain(request, env, cardFacesOf(env));
     if (isApiPath(url.pathname)) return api(request, env, API_PARTS, (work) => ctx.waitUntil(work));
     // The only place that says where the pages read the proof log from (src/page-data.ts, `PageData`): its Durable Object;
     // and the faces of cards (src/card-faces.ts, `CardFaces`): the object of the list of faces and the data bucket.
@@ -78,6 +79,12 @@ export default {
         if (timer !== undefined) clearTimeout(timer);
       }
     };
+    // Seed the current file on the first hourly run, even when no owner has set a preference.
+    try {
+      await inTime(displayStopsOf(env).ensureOwnerSettingsPublished());
+    } catch (e) {
+      console.error(JSON.stringify({ event: "owner_settings_not_published", error: e instanceof Error ? e.name : "unknown" }));
+    }
     /**
      * Publishes the date of the oldest object under one prefix of the bucket that is not public, as the file
      * `key` of the public data. With `overdue`, a date older than any should be (the bucket's lifecycle rule

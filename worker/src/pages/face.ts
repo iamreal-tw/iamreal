@@ -1,6 +1,6 @@
 // The page of one card face, with the words of design/copy/face-page.md.
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Face, type FacesNow } from "../face-list.ts";
-import { designerCredit, faceThumbnails } from "./face-links.ts";
+import { designerCredit, facePagePath, faceThumbnails, findFaceInApp } from "./face-links.ts";
 import { html } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { facePicturePath, fullCardFace, pictureFaceOf } from "./proof-card.ts";
@@ -8,14 +8,16 @@ import { facePicturePath, fullCardFace, pictureFaceOf } from "./proof-card.ts";
 export const GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=tw.iamreal.app";
 export const APP_STORE = "https://apps.apple.com/app/id6837606453";
 
-function useFace(face: Face, showStores: boolean) {
+function useFace(face: Face, showStores: boolean, appHost: string | null) {
   if (face.unlistedAt !== null) return html`<p class="face-status">這張卡面已下架。</p>`;
   if (showStores) {
+    const facePath = facePagePath(face.code);
     return html`<section class="face-use">
 <h2>我也要用這張</h2>
+${appHost === null ? "" : html`<p><a class="button" href="https://${appHost}${facePath}">在 app 中開啟</a></p>`}
 <p class="face-stores"><a class="button" href="${GOOGLE_PLAY}" data-count="download_app_android">前往 Google Play</a>
 <a class="button" href="${APP_STORE}" data-count="download_app_ios">前往 App Store</a></p>
-<p class="small">在 app 選卡面時找「${face.name}」</p>
+<p class="small">${findFaceInApp(face.name)}</p>
 </section>`;
   }
   return html`<p class="face-use"><a class="button" href="/proof#face=${face.code}" data-count="start_card_proof">我也要用這張</a></p>`;
@@ -30,7 +32,7 @@ ${faceThumbnails(others)}
 </section>`;
 }
 
-export function facePage(face: Face, faces: FacesNow["faces"], showStores: boolean): Document {
+export function facePage(face: Face, faces: FacesNow["faces"], showStores: boolean, appHost: string | null): Document {
   return {
     title: face.name,
     kind: "face-page",
@@ -40,7 +42,7 @@ export function facePage(face: Face, faces: FacesNow["faces"], showStores: boole
 <h1>${face.name}</h1>
 ${fullCardFace(pictureFaceOf(face))}
 <p class="face-credit small">繪：${designerCredit(face)}</p>
-${useFace(face, showStores)}
+${useFace(face, showStores, appHost)}
 </section>
 ${relatedFaces(face, faces)}
 </div>`,

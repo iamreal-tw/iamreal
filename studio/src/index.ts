@@ -29,7 +29,7 @@
 // a mail about new works to review, if there are any
 // (notice.ts).
 import { now } from "#target";
-import { isShade } from "../../worker/src/face-shade.ts";
+import { isShade, readShade } from "../../worker/src/face-shade.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import type { AskedByStudio, FaceProof } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
@@ -39,11 +39,11 @@ import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChang
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { lilyExample } from "./guidelines-picture.ts";
-import { EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
-import { changeThreadsPage, codePage, completeThreadsPage, loginPage, signupPage, tooManyRequestsPage } from "./pages.ts";
+import { changeThreadsPage, codePage, completeThreadsPage, loginPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "./pages.ts";
 import { confirmThreads, threadsOf } from "./threads.ts";
 import { noticeNew } from "./notice.ts";
 import { reportReviewCounts } from "./review-counts.ts";
@@ -93,6 +93,11 @@ async function mailCode({ request, env, setting, limits }: Asked, email: string,
   return page(200, codePage(setting, email, signup));
 }
 
+function threadsChangeResponse(status: number, setting: StudioSetting, account: Account, typed?: string, problem?: Parameters<typeof changeThreadsPage>[3]): Response {
+  const headers = account.threadsChange?.confirmation.status === "waiting" ? COPY_HEADERS : STUDIO_HEADERS;
+  return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, changeThreadsPage(setting, account, typed, problem));
+}
+
 /** Who asks for something of works: an account with confirmed Threads, and the token of its session, which the accounts' object goes by (accounts.ts). */
 interface Designer {
   readonly token: string;
@@ -106,14 +111,20 @@ async function loggedIn({ request, env }: Asked): Promise<Designer | null> {
   return token === null || account === null ? null : { token, account };
 }
 
-/** A route of works: for an account with confirmed Threads. Without a session to login, and without Threads to the completion form. */
-const forDesigner =
+/** A route available to an account with any current session. */
+const forAccount =
   (answers: (asked: Asked, designer: Designer) => Promise<Response>) =>
   async (asked: Asked): Promise<Response> => {
     const designer = await loggedIn(asked);
     if (designer === null) return seeOther("/login");
-    return designer.account.threads === null ? seeOther("/") : answers(asked, designer);
+    return answers(asked, designer);
   };
+
+/** Work and settings routes require a confirmed Threads account. */
+const forDesigner = (answers: (asked: Asked, designer: Designer) => Promise<Response>) =>
+  forAccount((asked, designer) => designer.account.threads === null || designer.account.registration !== undefined
+    ? Promise.resolve(seeOther("/"))
+    : answers(asked, designer));
 
 /** A route of one work: of the designer's own only. Another's, and one that is not there, are the same 404. */
 const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
@@ -131,6 +142,25 @@ async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string
   } catch {
     return { proofs: null };
   }
+}
+
+/** Public status for the designer's own works, using the existing face usage binding.
+ * Read in batches so a long portfolio does not open all its RPCs at once. */
+async function listingStatuses(env: Env, works: readonly Work[], selected?: { id: string; listedAt?: string | null }): Promise<Map<string, boolean | null>> {
+  const listed = works.flatMap(({ id, listed }) => listed === null ? [] : [{ id, code: listed.code }]);
+  const statuses = new Map<string, boolean | null>();
+  for (let i = 0; i < listed.length; i += 4) {
+    await Promise.all(listed.slice(i, i + 4).map(async ({ id, code }) => {
+      const listedAt = id === selected?.id ? selected.listedAt : (await listedProofs(env, code)).listedAt;
+      statuses.set(id, listedAt === undefined ? null : listedAt !== null);
+    }));
+  }
+  return statuses;
+}
+
+async function showDesk({ env, setting }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
+  const works = await accountsOf(env).works(token, now().getTime());
+  return page(problem === null ? 200 : statusOf(problem), deskPage(setting, account, works, problem, await listingStatuses(env, works)));
 }
 
 /** A route that changes a work or submits it: for one its designer may change. The page of any other says why not. */
@@ -157,9 +187,9 @@ async function showWork(
     work.listed === null ? undefined : listedProofs(asked.env, work.listed.code),
   ]);
   const listedAt = usage?.listedAt;
-  const listedNow = listedAt === undefined ? null : listedAt !== null;
-  const takedownSent = listedNow === true && work.takedownFor === listedAt;
-  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, listedNow, takedownSent });
+  const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
+  const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
+  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, statuses, takedownSent });
   return mayChange(work) ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body) : page(status, body);
 }
 
@@ -205,16 +235,42 @@ async function upload({ request, env }: Asked, { token }: Designer, another: boo
   }
 }
 
+const COPY_REGISTRATION_SCRIPT = `
+const message = document.getElementById("registration-message");
+const button = document.getElementById("copy-registration");
+const status = document.getElementById("registration-copy-status");
+button.hidden = false;
+button.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(message.value);
+    status.textContent = button.dataset.copied;
+  } catch {
+    message.select();
+    status.textContent = button.dataset.failed;
+  }
+});
+`;
+
 /** What each route of STUDIO_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /": async (asked) => {
-    const { env, setting } = asked;
+    const { setting } = asked;
     const designer = await loggedIn(asked);
     if (designer === null) return seeOther("/login");
-    const { token, account } = designer;
-    return page(200, account.threads === null ? completeThreadsPage(setting) : deskPage(setting, account, await accountsOf(env).works(token, now().getTime())));
+    const { threads, registration } = designer.account;
+    if (threads === null) return page(200, completeThreadsPage(setting));
+    if (registration === undefined) return showDesk(asked, designer);
+    return answer(200, { ...(registration.status === "waiting" ? COPY_HEADERS : STUDIO_HEADERS), "Content-Type": "text/html; charset=utf-8" }, registrationPage(setting, threads, registration));
   },
   "GET /account": forDesigner(async ({ setting }, { account }) => page(200, accountSettingsPage(setting, account))),
+  "POST /account/collaboration": forDesigner(async ({ request, env }, { token }) => {
+    const form = await formOf(request);
+    if (form === null) return text(400, "bad request\n");
+    const choice = form.getAll("collaboration");
+    if (choice.length > 1 || (choice.length === 1 && choice[0] !== "yes")) return text(400, "bad request\n");
+    const saved = await accountsOf(env).setCollaborationConsent(token, choice.length === 1, now().getTime());
+    return seeOther(saved ? "/account" : "/");
+  }),
   "GET /account/email": forDesigner(async ({ setting }) => page(200, emailChangePage(setting))),
   "POST /account/email": forDesigner(async ({ request, env, setting, limits, ctx }, { token }) => {
     const form = await formOf(request);
@@ -253,8 +309,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     }
     return seeOther("/account");
   }),
-  "GET /account/delete": forDesigner(async ({ setting }) => page(200, deleteAccountPage(setting))),
-  "POST /account/delete": forDesigner(async ({ request, setting, env, ctx }, { token }) => {
+  "GET /account/delete": forAccount(async ({ setting }) => page(200, deleteAccountPage(setting))),
+  "POST /account/delete": forAccount(async ({ request, setting, env, ctx }, { token }) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     if (form.get("confirm") !== "yes") return page(400, deleteAccountPage(setting, "confirm"));
@@ -287,28 +343,45 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (threads === null) return page(400, completeThreadsPage(setting, typed ?? "", "threads"));
     const problem = await confirmThreads(env, threads);
     const result = problem ?? await accountsOf(env).completeThreads(designer.token, threads);
+    if (result === "saved") reportReviewCounts(env, asked.ctx);
     if (result === "saved" || result === "gone") return seeOther("/");
-    return page(result === "proof_unavailable" ? 503 : result === "threads_taken" ? 409 : 400, completeThreadsPage(setting, typed ?? "", result));
+    return page(result === "proof_unavailable" ? 503 : 400, completeThreadsPage(setting, typed ?? "", result));
   },
-  "GET /threads/change": forDesigner(async ({ setting }, { account }) => page(200, changeThreadsPage(setting, account))),
-  "POST /threads/change": forDesigner(async ({ request, setting, env }, { account, token }) => {
+  "POST /threads/code": forAccount(async ({ env, ctx }, { token }) => {
+    if (await accountsOf(env).renewThreadsCode(token, now().getTime())) reportReviewCounts(env, ctx);
+    return seeOther("/");
+  }),
+  "GET /copy-registration.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, COPY_REGISTRATION_SCRIPT),
+  "GET /threads/change": forDesigner(async ({ setting }, { account }) => threadsChangeResponse(200, setting, account)),
+  "POST /threads/change": forDesigner(async ({ request, setting, env, ctx }, { account, token }) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     const rawRevision = form.get("revision") ?? "";
     const revision = Number(rawRevision);
-    if (!/^\d+$/.test(rawRevision) || !Number.isSafeInteger(revision)) return text(400, "bad request\n");
+    const action = form.get("action") ?? "request";
+    if (!/^\d+$/.test(rawRevision) || !Number.isSafeInteger(revision) || (action !== "request" && action !== "renew" && action !== "cancel")) return text(400, "bad request\n");
     const typed = form.get("threads") ?? "";
     const threads = threadsOf(typed);
-    if (threads === null) return page(400, changeThreadsPage(setting, account, typed, "threads"));
+    if (threads === null) return threadsChangeResponse(400, setting, account, typed, "threads");
     const accounts = accountsOf(env);
-    const result = await accounts.changeThreads(token, threads, revision);
+    const result = await accounts.changeThreads(token, threads, revision, action);
+    if (result === "confirmation_updated") {
+      reportReviewCounts(env, ctx);
+      return seeOther("/threads/change");
+    }
+    if (typeof result === "object") {
+      reportReviewCounts(env, ctx);
+      return await sendMail(env, setting, result.email, { kind: "threads_confirmed" })
+        ? seeOther("/")
+        : page(502, threadsChangeMailProblemPage(setting));
+    }
     if (result === "saved") return seeOther("/");
     if (result === "gone") return seeOther("/login");
     const current = await accounts.accountOf(token, now().getTime());
     if (current === null) return seeOther("/login");
     const status = result === "proof_unavailable" || result === "change_unavailable" ? 503
       : result === "no_proof" ? 400 : 409;
-    return page(status, changeThreadsPage(setting, current, typed, result === "change_pending" ? "change_unavailable" : result));
+    return threadsChangeResponse(status, setting, current, typed, result === "change_pending" ? "change_unavailable" : result);
   }),
   "GET /login": async ({ setting }) => page(200, loginPage(setting)),
   "POST /login": async (asked) => {
@@ -320,7 +393,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (email === null) return page(400, loginPage(setting, typed, "email"));
     return mailCode(asked, email, null, (problem) => loginPage(setting, typed, problem));
   },
-  "POST /login/code": async ({ request, env, setting }) => {
+  "POST /login/code": async ({ request, env, setting, ctx }) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     const email = emailOf(form.get("email"));
@@ -338,7 +411,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     }
     const login = await accountsOf(env).tryCode(email, code, signup, now().getTime());
     if (login === null) return page(400, codePage(setting, email, signup, "code"));
-    if (login === "threads_taken") return page(409, signupPage(setting, { email, threads: threads ?? "" }, login));
+    if (login.registered) reportReviewCounts(env, ctx);
     return seeOther("/", { "Set-Cookie": sessionCookie(login.token, SESSION_MS / 1000) });
   },
   "POST /logout": async ({ request, env }) => {
@@ -347,9 +420,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
   },
   "POST /works": forDesigner(async (asked, designer) => {
-    const { env, setting } = asked;
-    const accounts = accountsOf(env);
-    const refused = async (problem: WorkProblem): Promise<Response> => page(statusOf(problem), deskPage(setting, designer.account, await accounts.works(designer.token, now().getTime()), problem));
+    const accounts = accountsOf(asked.env);
+    const refused = (problem: WorkProblem): Promise<Response> => showDesk(asked, designer, problem);
     return upload(asked, designer, true, refused, async (file) => {
       const taken = await takePicture(file, FIRST_WORDS);
       if (typeof taken === "string") return refused(taken);
@@ -373,7 +445,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (shade !== null && shade !== "yes" && !isShade(shade)) return text(400, "bad request\n");
     // Autosave sends the remembered level even if it was chosen just before
     // switching to dark ink. Older form posts omit or ignore it with dark ink.
-    const selected = ink === "dark" && !autosave ? null : shade === "yes" ? "standard" : shade;
+    const selected = ink === "dark" && !autosave ? null : shade === "yes" ? readShade(true)! : shade;
     const subjects = [...new Set(form.getAll("subject").filter(isSubject))];
     const chosen = form.get("series");
     const series = { series: chosen ?? work.series?.id ?? "none", name: (form.get("series_name") ?? "").trim() };
@@ -452,6 +524,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // the series was saved on the editor. Ask the designer to review it again.
     if (form.get("revision") !== String(work.revision) || form.has("series")) return showWork(asked, token, work, { problem: "changed" });
     if (form.get("terms") !== TERMS_SHA256) return page(400, submitPage(setting, work, "terms"));
+    if (form.get("rights") !== "yes") return page(400, submitPage(setting, work, "rights"));
     if (form.get("agree") !== "yes") return page(400, submitPage(setting, work, "agree"));
     const came = await accounts.submitWork(token, work, TERMS_SHA256, now().getTime());
     if (came === "submitted") {
@@ -545,12 +618,13 @@ export default {
     }
   },
 
-  async scheduled(_controller, env): Promise<void> {
+  async scheduled(_controller, env, ctx): Promise<void> {
     const setting: unknown = (env as { STUDIO?: unknown }).STUDIO;
     if (!isStudioSetting(setting)) {
       console.error(JSON.stringify({ event: "internal_error", where: "settings" }));
       return;
     }
+    reportReviewCounts(env, ctx);
     await noticeNew(env, setting, now());
   },
 } satisfies ExportedHandler<Env>;

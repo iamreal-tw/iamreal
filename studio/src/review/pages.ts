@@ -5,7 +5,7 @@
 // inline style (../headers.ts).
 import { layout } from "../../../worker/src/admin/frame.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
-import type { Listed, Listing } from "../account.ts";
+import type { Listed, Listing, ThreadsConfirmation } from "../account.ts";
 import { GUIDELINES_LINK } from "../pages.ts";
 import type { StudioSetting } from "../setting.ts";
 
@@ -16,6 +16,10 @@ export const minuteOf = (time: number): string => new Date(time + TAIWAN_MS).toI
 
 /** What a page of 沒有改動 says (design/copy/studio.md, "審核頁：沒有改動"). */
 export const REVIEW_PROBLEMS = {
+  registration_changed: "這筆申請已處理、代碼已更換或過期，或 Threads 帳號已由另一個設計師帳號確認。請回到清單重新查看。",
+  registration_not_mailed: "Threads 帳號已確認，但通知信沒有寄出。",
+  change_unavailable: "設計師後台目前無法確認新帳號是否已寫入公開清單。設計師可在後台重試同一個 Threads 帳號。",
+  change_no_proof: "新帳號沒有有效的島民證明，本次更換未完成。",
   not_listed: "這個帳號已經不在設計師的清單裡。",
   not_confirmed: "請先勾選「確定停用這個帳號」。",
   not_in_review: "這件作品已經不在待審的清單裡。",
@@ -25,13 +29,13 @@ export const REVIEW_PROBLEMS = {
   not_approved: "這件作品已經不在「已通過、還沒上架的作品」的清單裡。",
   not_answered: "作品已通過，但島民證明的伺服器沒有回應或寫入失敗，所以還沒有上架。請回到清單，在「已通過、還沒上架的作品」按「上架」再試一次。",
   list_not_mailed: "作品已經上架，但通知信沒有寄出。設計師登入後，可以在作品的頁面看到可以分享的連結。",
-  threads_missing: "作品已通過審核。設計師補填 Threads 帳號後，就可以上架。",
+  threads_missing: "作品已通過審核。設計師的 Threads 帳號確認後，就可以上架。",
   not_kept: "作品已經上架，但設計師的帳號在上架的同時停用了，所以設計師後台沒有這件作品的紀錄，也沒有寄信。要下架這張卡面，請到管理後台。",
 } as const;
 export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;
 
 /** The review pages' lists, each the first page of its kind. */
-export type ReviewList = "/admin/works" | "/admin/designers";
+export type ReviewList = "/admin/works" | "/admin/designers" | "/admin/registrations";
 
 export type ReviewSite = Pick<StudioSetting, "host" | "site">;
 
@@ -43,12 +47,16 @@ export function page(site: ReviewSite, title: string, body: Html, current: Revie
 <nav class="review-lists" aria-label="審核">
 ${link("/admin/works", "待審的作品")}
 ${link("/admin/designers", "設計師")}
+${link("/admin/registrations", "待確認的 Threads 帳號")}
 ${GUIDELINES_LINK}
 </nav>
 <h1>${title}</h1>
 ${body}
 </div>`);
 }
+
+export const collaborationStatus = (consented: boolean): string =>
+  consented ? "合作邀請：已同意" : "合作邀請：未同意";
 
 const account = (a: Listed): Html => html`<h2>${a.email}</h2>
 <p>Threads 帳號：${a.threads === null ? "尚未確認" : `@${a.threads}`}</p>`;
@@ -59,6 +67,7 @@ export function designersPage(site: ReviewSite, accounts: Listing): string {
     (a) => html`<li>
 ${account(a)}
 <p>設計師編號：${a.designer}</p>
+<p>${collaborationStatus(a.collaborationConsent)}</p>
 <form method="post" action="/admin/designers/disable">
 <input type="hidden" name="email" value="${a.email}">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定停用這個帳號</label>
@@ -78,8 +87,28 @@ ${items}
   );
 }
 
+export function registrationsPage(site: ReviewSite, registrations: readonly ThreadsConfirmation[]): string {
+  return page(site, "待確認的 Threads 帳號", registrations.length === 0 ? html`<p>目前沒有待確認的 Threads 帳號。</p>` : html`
+<p>請先核對私訊的 Threads 帳號和代碼，再按「確認」。申請時間是台灣時間。</p>
+<ul class="accounts">
+${registrations.map(({ designer, threads, code, requested }) => html`<li>
+<h2>@${threads}</h2>
+<p>代碼：${code}</p>
+<p>申請時間：${minuteOf(requested)}</p>
+<form method="post">
+<input type="hidden" name="designer" value="${designer}">
+<input type="hidden" name="threads" value="${threads}">
+<input type="hidden" name="code" value="${code}">
+<input type="hidden" name="requested" value="${requested}">
+<button type="submit" formaction="/admin/registrations/confirm">確認</button>
+<button type="submit" class="quiet" formaction="/admin/registrations/reject">拒絕</button>
+</form>
+</li>`)}
+</ul>`, "/admin/registrations");
+}
+
 /** The page that says what was not changed, or what went wrong after it was, with the way back to `back`. */
-export function reviewProblemPage(site: ReviewSite, problem: ReviewProblem, back: ReviewList): string {
-  return page(site, problem === "not_answered" ? "還沒有上架" : problem === "list_not_mailed" || problem === "not_kept" || problem === "return_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
-<p><a href="${back}">回到清單</a></p>`, back);
+export function reviewProblemPage(site: ReviewSite, problem: ReviewProblem, back: ReviewList, href: string = back): string {
+  return page(site, problem === "change_unavailable" ? "更換結果尚未確認" : problem === "not_answered" ? "還沒有上架" : problem === "list_not_mailed" || problem === "not_kept" || problem === "return_not_mailed" || problem === "registration_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
+<p><a href="${href}">回到清單</a></p>`, back);
 }

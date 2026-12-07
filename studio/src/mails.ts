@@ -11,6 +11,7 @@ export type Mail =
   | { readonly kind: "code"; readonly code: string }
   | { readonly kind: "email_change_code"; readonly code: string }
   | { readonly kind: "email_changed" }
+  | { readonly kind: "threads_confirmed" }
   | { readonly kind: "takedown"; readonly code: string }
   /** Someone asked to log in with an email that has no account. */
   | { readonly kind: "not_registered" }
@@ -41,6 +42,11 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
       return {
         subject: "島民證明設計師後台的登入 Email 已更換",
         text: `你的設計師帳號已改用新的 Email 登入。\n\n如果你沒有更換 Email，請寫信到隱私權說明上的聯絡信箱：https://${setting.site}/privacy\n`,
+      };
+    case "threads_confirmed":
+      return {
+        subject: "島民證明設計師帳號已確認",
+        text: `我們已確認你的 Threads 帳號。\n\n登入設計師後台：${studio}/login\n`,
       };
     case "takedown":
       return {

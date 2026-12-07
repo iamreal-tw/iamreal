@@ -30,6 +30,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { confirmRegistration } from "../../studio/test/registration.ts";
 import { VARS, startStudio } from "../../studio/test/harness.ts";
 import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
 import { readPng } from "../../worker/src/png-read.ts";
@@ -143,10 +144,25 @@ try {
     check((await sessionCookies()).length === 0, `${which}: no session's cookie after a wrong code`);
     if (which === "phone") await shot("studio-code-wrong-phone.png");
 
-    // The code of the mail opens the workspace.
+    // The email code logs in; a maintainer must confirm Threads before the workspace opens.
     await page.type("#code", code);
     await loads(page, () => page.clickButton("登入"));
-    must((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "設計師後台", `${which}: with the mail's code, the workspace opens`, `${await here()}: ${await page.text("body")}`);
+    must((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "等待確認", `${which}: the email code opens the confirmation page`, await page.text("body"));
+    check((await page.text("main")).includes(who.threads), `${which}: instructions identify the Threads account`);
+    check((await sideways()) === 0, `${which}: the confirmation page does not scroll sideways`);
+    check(await page.eval<boolean>('document.querySelector("#copy-registration")?.getBoundingClientRect().height === 0'), `${which}: the copy button stays hidden with script disabled`);
+    await page.send("Emulation.setScriptExecutionDisabled", { value: false });
+    await page.goto(`${ORIGIN}/`);
+    check(await page.eval<boolean>('document.querySelector("#copy-registration")?.getBoundingClientRect().height > 0'), `${which}: the copy script enables the copy button`);
+    await page.send("Emulation.setScriptExecutionDisabled", { value: true });
+    const [pendingSession] = await sessionCookies();
+    must(typeof pendingSession?.value === "string", `${which}: the pending designer has a session`);
+    await confirmRegistration(studio, `__Host-studio-session=${pendingSession!.value}`, {
+      "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(new Date()), aud: [REVIEW.aud] }),
+    }, ORIGIN);
+    await studio.mails();
+    await page.goto(`${ORIGIN}/`);
+    must((await page.text("h1")) === "設計師後台", `${which}: the workspace opens after review`, await page.text("body"));
     const main = await page.text("main");
     check(main.includes(who.email) && main.includes(who.threads), `${which}: it shows the account as it was signed up`, main);
     const workspace = which === "desktop" ? "上傳卡面" : "請用電腦上傳和編輯";
@@ -213,7 +229,7 @@ try {
   await loads(page, () => page.clickButton("寄送驗證碼"));
   await page.type("#code", /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]?.text ?? "")?.[1] ?? "");
   await loads(page, () => page.clickButton("登入"));
-  must((await page.text("h1")) === "設計師後台", "the designer can upload without a registration review", await page.text("body"));
+  must((await page.text("h1")) === "設計師後台", "the confirmed designer can upload after signing in", await page.text("body"));
 
   // The designer uploads a face (#769): this project's own lily, at a face's size. Its ground is light, so that the white words a new work has cannot be read on it, and ink ones can.
   const lily = await readPng(readFileSync(join(web, "..", "design", "faces", "lily.png")), 1200, 757);
@@ -266,7 +282,10 @@ try {
   await choose("#picture", files.face);
   await loads(page, () => page.clickButton("上傳"));
   must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a face is uploaded by the browser's own form, and its page opens", `${await here()}: ${await page.text("body")}`);
-  check((await page.text(".problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "the page says which words cannot be read", await page.text("main"));
+  check((await page.text("#work-contrast summary")) === "有 5 處對比未達 3:1。"
+    && !(await page.eval<boolean>('document.querySelector("#work-contrast details").open')), "the initial contrast shows a summary with details collapsed");
+  await page.click("#work-contrast summary");
+  check((await page.text("#work-contrast .problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "expanding the contrast shows which words cannot be read", await page.text("main"));
   await previewLoaded("short");
   check((await visible(".preview-short")) && !(await visible(".preview-long")), "the short account is shown first");
   await page.click('input[name="preview"][value="long"]');
@@ -288,13 +307,25 @@ try {
   check(await page.eval<boolean>(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     const previous = getComputedStyle(card.querySelector(".shade")).backgroundImage;
+    document.querySelector("#work-contrast details").open = true;
+    const top = card.getBoundingClientRect().top + window.scrollY;
+    card.dataset.testTop = String(top);
     document.querySelector('input[name="shade"][value="deep"]').click();
     return card.querySelector(".shade-deep") !== null
       && getComputedStyle(card.querySelector(".shade")).backgroundImage !== previous
-      && document.querySelector("#work-contrast").hidden;
+      && card.getBoundingClientRect().top + window.scrollY === top
+      && getComputedStyle(document.querySelector("#work-checking")).visibility === "visible";
   })()`), "shade changes the HTML card before the save");
   await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "變更已儲存。"', "the shade saves");
-  check(await page.eval<boolean>('document.querySelectorAll(".preview-short .contrast-frames rect").length === 1 && document.querySelector("#work-contrast").textContent.includes("對比 2.16")'), "the deeper shade saves with one frame and the updated contrast");
+  check(await page.eval<boolean>(`(() => {
+    const card = document.querySelector(".preview-short .proof-card");
+    const contrast = document.querySelector("#work-contrast");
+    return card.getBoundingClientRect().top + window.scrollY === Number(card.dataset.testTop)
+      && document.querySelectorAll(".preview-short .contrast-frames rect").length === 1
+      && contrast.querySelector("details").open
+      && contrast.textContent.includes("對比 2.16")
+      && getComputedStyle(document.querySelector("#work-checking")).visibility === "hidden";
+  })()`), "the saved contrast updates without moving the card or closing the details");
   check(await page.eval<boolean>(`(() => {
     document.querySelector('input[name="shade"][value="light"]').click();
     document.querySelector('input[name="ink"][value="dark"]').click();
@@ -347,14 +378,16 @@ try {
     && document.querySelector("#name").value === "百合"`), "the saved ink, shade, subject and name survive a reload");
   await previewLoaded("short");
   await loads(page, () => page.clickButton("前往送審"));
-  must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).includes("設計師保證這是自己的作品，沒有侵害他人的權利。"), "the page that submits a work opens, with the terms on it", await page.text("body"));
+  must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
   await both("submit");
-  // The box is one the browser itself wants ticked; without it the form is not sent.
+  // Both boxes are required by the browser as well as the server.
+  check(await page.eval<boolean>("!document.querySelector('input[name=rights]:checked, input[name=agree]:checked')"), "both boxes start unchecked");
+  await page.click('input[name="agree"]');
   const asked0 = browser.requests.length;
   await page.clickButton("送審");
-  check(!browser.requests.slice(asked0).some((r) => r.method === "POST"), "without the box ticked the browser does not send it");
+  check(!browser.requests.slice(asked0).some((r) => r.method === "POST"), "agreeing to the terms alone does not send the form");
   check(await page.eval<boolean>("document.querySelector('input[name=series], #series-name') === null"), "the submit form has no series controls");
-  await page.click('input[name="agree"]');
+  await page.click('input[name="rights"]');
   await loads(page, () => page.clickButton("送審"));
   must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("花的系列"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
   await both("work-in-review");
@@ -371,6 +404,7 @@ try {
   await width(DESKTOP);
   check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the series is still chosen");
   await loads(page, () => page.clickButton("前往送審"));
+  await page.click('input[name="rights"]');
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
 
@@ -412,7 +446,8 @@ try {
   await both("work-returned");
   check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the returned work keeps its series in the editor");
   await loads(page, () => page.clickButton("前往送審"));
-  check(await page.eval<boolean>("!document.querySelector('input[name=agree]').checked"), "the consent box is to be ticked again");
+  check(await page.eval<boolean>("!document.querySelector('input[name=rights]:checked, input[name=agree]:checked')"), "both boxes are to be ticked again");
+  await page.click('input[name="rights"]');
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
   await reviewer.goto(`${ORIGIN}/admin${work}`);
@@ -469,7 +504,7 @@ try {
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /editor.js", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();

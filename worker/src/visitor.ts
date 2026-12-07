@@ -59,6 +59,7 @@
 // ID, the account or anything else of the address.
 import { now } from "#target";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
+import { configuredAppDomainHost } from "./app-domain.ts";
 import { isDesigner } from "./generated-id.ts";
 import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";
@@ -312,7 +313,7 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
 }
 
 /** The page of a face, including a face that has been unlisted. */
-async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAgent: string): Promise<Answer> {
+async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAgent: string, env: Env): Promise<Answer> {
   const code = pathname.slice("/faces/".length);
   if (!isFaceCode(code)) return page(site, 404, notFoundPage());
   const now = await parts.faces.now().catch((e: unknown) => { throw new Internal("faces", e); });
@@ -320,7 +321,8 @@ async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAg
   if (face === undefined) return page(site, 404, notFoundPage());
   // An iPod can mention "iPhone OS" without being an iPhone.
   const showStores = /\b(?:Android\b|iPhone\b(?! OS\b))/.test(userAgent);
-  const answer = page(site, 200, facePage(face, now.faces, showStores), { page: "face" });
+  const appHost = showStores ? configuredAppDomainHost(env) : null;
+  const answer = page(site, 200, facePage(face, now.faces, showStores, appHost), { page: "face" });
   if (face.unlistedAt !== null) return answer;
   // The links vary by device, so this response is not cacheable.
   return withoutCache({ ...answer, headers: { ...answer.headers, Vary: "User-Agent" } });
@@ -527,7 +529,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
       if (kind === "home" || kind === "card" || kind === "card_image" || kind === "account" || kind === "proof_log" || kind === "hang") {
         startedAt = now().getTime();
       }
-      answer = await visitorPage(url, kind, site, faqSite, parts, request);
+      answer = await visitorPage(url, kind, site, faqSite, parts, request, env);
     }
   } catch (e) {
     const cause = e instanceof Internal ? e.cause : e;
@@ -554,12 +556,12 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
 }
 
 
-async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, parts: VisitorParts, request: Request): Promise<Answer> {
+async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, parts: VisitorParts, request: Request, env: Env): Promise<Answer> {
   const { pathname } = url;
   if (kind === "home") return home(site, parts);
   if (kind === "card") return card(site, parts, pathname);
   if (kind === "card_image") return cardImage(site, parts, url);
-  if (kind === "face") return oneFace(site, parts, pathname, request.headers.get("User-Agent") ?? "");
+  if (kind === "face") return oneFace(site, parts, pathname, request.headers.get("User-Agent") ?? "", env);
   if (kind === "designer") return oneDesigner(site, parts, pathname);
   if (kind === "face_picture") return facePicture(site, parts, pathname);
   if (kind === "face_thumbnail") return drawnFromCopy(site, parts, url, FACE_THUMBNAIL, thumbnailOf);

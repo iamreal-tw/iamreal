@@ -2,12 +2,15 @@
 // This file holds no code of the Worker's runtime, so that the pages and
 // the tests read it on their own.
 
-/** An account without Threads predates account confirmation. */
+/** Accounts with a Threads name can still be waiting for confirmation. */
 export interface Account {
   readonly email: string;
   readonly threads: string | null;
-  readonly pendingThreads?: string;
+  readonly registration?: ThreadsRegistration;
+  readonly pendingThreads?: { readonly threads: string; readonly confirmed: boolean };
+  readonly threadsChange?: { readonly threads: string; readonly confirmation: ThreadsRegistration };
   readonly threadsRevision?: number;
+  readonly collaborationConsent?: boolean;
 }
 
 export interface Signup {
@@ -15,6 +18,7 @@ export interface Signup {
 }
 
 export interface Listed extends Account {
+  readonly collaborationConsent: boolean;
   readonly designer: string;
 }
 
@@ -27,4 +31,16 @@ export interface Listing {
 export interface NewOnes {
   readonly count: number;
   readonly through: number;
+}
+
+
+export type ThreadsRegistration =
+  | { readonly status: "waiting"; readonly code: string }
+  | { readonly status: "expired" | "taken" | "rejected" | "reserved" };
+
+export interface ThreadsConfirmation {
+  readonly designer: string;
+  readonly threads: string;
+  readonly code: string;
+  readonly requested: number;
 }

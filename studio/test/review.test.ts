@@ -14,13 +14,14 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "../../worker/test/access.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
-import { copySection } from "../../worker/test/copy.ts";
+import { block, copySection } from "../../worker/test/copy.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
+import { confirmRegistration, registrationCode, registrationFields } from "./registration.ts";
 import { workInReview } from "./work-forms.ts";
 
 /** Every route of the review pages, as `<method> <path>`: the table of src/review/routes.ts, written out again. */
-const ROUTES = ["GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "POST /admin/designers/disable", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
+const ROUTES = ["GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "POST /admin/designers/disable", "GET /admin/registrations", "POST /admin/registrations/confirm", "POST /admin/registrations/reject", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
 /** What each answers a maintainer, when what it is asked for is there. */
 const ANSWERED: Readonly<Record<string, number>> = Object.fromEntries(ROUTES.map((route) => [route, route.startsWith("POST") || route === "GET /admin/" ? 303 : 200]));
 
@@ -102,11 +103,16 @@ const home = (cookie: string): Promise<Response> => studio.fetch(`${ORIGIN}/`, {
 const codeIn = (mail: Mail | undefined): string => /驗證碼是 ([0-9]{6})，/.exec(mail?.text ?? "")?.[1] ?? "";
 
 /** Signs up `who` and logs in with the mailed code; the session's token. */
-async function signUp(who = ALICE): Promise<string> {
+async function signUp(who = ALICE, confirmed = true): Promise<string> {
   assert.equal((await post("/signup", who)).status, 200);
   const res = await post("/login/code", { ...who, code: codeIn((await studio.mails())[0]) });
   assert.equal(res.status, 303, await res.text());
-  return /^__Host-studio-session=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie") ?? "")![1]!;
+  const token = /^__Host-studio-session=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie") ?? "")![1]!;
+  if (confirmed) {
+    await confirmRegistration(studio, `${COOKIE}=${token}`, { "Cf-Access-Jwt-Assertion": await maintainer() });
+    await studio.mails();
+  }
+  return token;
 }
 
 const form = (fields: Record<string, string>): string => new URLSearchParams(fields).toString();
@@ -115,8 +121,10 @@ const disable = (email: string): Promise<Response> => ask("/admin/designers/disa
 const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
 const pathOf = (route: string): string => route.slice(route.indexOf(" ") + 1).replace(":work", work);
 /** The body a route that changes something is sent, to do what it does to ALICE. */
-const BODIES: Readonly<Record<string, string>> = {
+const BODIES: Record<string, string> = {
   "POST /admin/designers/disable": form({ email: ALICE.email, confirm: "yes" }),
+  "POST /admin/registrations/confirm": "",
+  "POST /admin/registrations/reject": "",
   // A work that was uploaded, saved and submitted is at its third revision.
   "POST /admin/works/:work/approve": form({ revision: "3", subject: "plants", code: "" }),
   "POST /admin/works/:work/list": "",
@@ -130,7 +138,11 @@ async function submit(token: string): Promise<void> {
 async function readyFor(route: string): Promise<void> {
   await studio.empty();
   await studio.mails();
-  const token = await signUp();
+  const registration = route.includes("/registrations");
+  const token = await signUp(ALICE, !registration);
+  if (registration && methodOf(route) === "POST") {
+    BODIES[route] = form(registrationFields(await (await ask("/admin/registrations")).text(), registrationCode(await (await home(token)).text())));
+  }
   if (route.includes("/works")) await submit(token);
   // The route that asks the back end again: of a work it did not answer for.
   if (route === "POST /admin/works/:work/list") {
@@ -305,19 +317,85 @@ describe("the review pages are on the studio's own domain only, and only where t
   });
 });
 
-describe("registered accounts", () => {
-  test("new registrations go straight to the designers list, and the old decisions are gone", async () => {
-    await signUp();
-    const review = await ask("/admin/");
-    assert.deepEqual([review.status, review.headers.get("Location")], [303, "/admin/works"]);
-    assert.match(await (await ask("/admin/designers")).text(), /Threads 帳號：@alice/);
-    for (const action of ["approve", "reject"]) {
-      assert.equal((await ask(`/admin/signups/${action}`, { method: "POST", body: form({ email: ALICE.email }) })).status, 404);
-    }
-    await later(31 * DAY);
-    await studio.sweep();
-    assert.equal((await studio.stored()).accounts.length, 1);
+describe("registration confirmation", () => {
+  const list = async (): Promise<string> => (await ask("/admin/registrations")).text();
+  const submitDecision = (fields: Record<string, string>, action = "confirm") =>
+    ask(`/admin/registrations/${action}`, { method: "POST", body: form(fields) });
+
+  test("only one account can confirm the same Threads name, and only the winner receives mail", async () => {
+    const first = await signUp(ALICE, false);
+    const second = await signUp({ ...BOB, threads: "alice" }, false);
+    const firstCode = registrationCode(await (await home(first)).text());
+    const secondCode = registrationCode(await (await home(second)).text());
+    assert.notEqual(firstCode, secondCode);
+    const queue = await list();
+    assert.match(queue, /申請時間：/);
+    const firstRequest = registrationFields(queue, firstCode);
+    const secondRequest = registrationFields(queue, secondCode);
+    assert.deepEqual(await studio.mails(), []);
+    assert.equal((await submitDecision({ ...firstRequest, code: secondCode })).status, 409, "the code belongs to a different registration");
+    const results = await Promise.all([submitDecision(firstRequest), submitDecision(secondRequest)]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [303, 409]);
+    const firstWon = results[0]!.status === 303;
+    const winner = firstWon ? first : second;
+    const loser = firstWon ? second : first;
+    assert.match(await (await home(winner)).text(), /action="\/works"/);
+    assert.match(await (await home(loser)).text(), /@alice 已由另一個設計師帳號確認/);
+    assert.equal((await submitDecision(firstWon ? firstRequest : secondRequest)).status, 409, "a consumed request cannot be replayed");
+    assert.equal((await submitDecision(firstWon ? secondRequest : firstRequest)).status, 409);
+    assert.doesNotMatch(await list(), /<h2>@alice/);
+    const mails = await studio.mails();
+    assert.deepEqual(mails.map(({ to, subject }) => [to, subject]), [[firstWon ? ALICE.email : BOB.email, "島民證明設計師帳號已確認"]]);
+    assert.equal((await post("/account/delete", { confirm: "yes" }, winner)).status, 303);
+    assert.equal((await submitDecision(firstWon ? secondRequest : firstRequest)).status, 409, "freeing the name does not revive the old code");
   });
+
+  test("replacement and expiry invalidate the old code; rejection removes the current request", async () => {
+    const token = await signUp(ALICE, false);
+    const original = registrationFields(await list(), registrationCode(await (await home(token)).text()));
+    assert.equal((await post("/threads/code", {}, token)).status, 303);
+    const next = registrationFields(await list(), registrationCode(await (await home(token)).text()));
+    assert.notEqual(next.code, original.code);
+    assert.equal((await submitDecision(original)).status, 409);
+    await later(7 * DAY);
+    assert.match(await (await home(token)).text(), /這組代碼已過期/);
+    assert.doesNotMatch(await list(), /<h2>@alice/);
+    assert.equal((await submitDecision(next)).status, 409);
+    assert.equal((await post("/threads/code", {}, token)).status, 303);
+    const current = registrationFields(await list(), registrationCode(await (await home(token)).text()));
+    assert.equal((await submitDecision(current, "reject")).status, 303);
+    assert.equal((await submitDecision(current)).status, 409);
+    assert.match(await (await home(token)).text(), /我們已拒絕這筆註冊/);
+    assert.doesNotMatch(await list(), /<h2>@alice/);
+    assert.deepEqual(await studio.mails(), []);
+  });
+
+  test("a failed confirmation email leaves the account usable", async () => {
+    const token = await signUp(ALICE, false);
+    const request = registrationFields(await list(), registrationCode(await (await home(token)).text()));
+    await studio.failMail(true);
+    const response = await submitDecision(request);
+    assert.equal(response.status, 502);
+    assert.match(await response.text(), /Threads 帳號已確認，但通知信沒有寄出/);
+    assert.match(await (await home(token)).text(), /action="\/works"/);
+    assert.equal((await submitDecision(request)).status, 409);
+  });
+});
+
+test("reviewers see the current collaboration choice for a designer and their work", async () => {
+  const token = await signUp();
+  await submit(token);
+  const paths = ["/admin/designers", "/admin/works", `/admin/works/${work}`];
+  const [consented, notConsented] = block("studio.md", "審核頁的合作邀請狀態");
+  const seeStatus = async (status: string) => {
+    for (const path of paths) assert.ok((await (await ask(path)).text()).includes(status), path);
+  };
+  await seeStatus(notConsented!);
+  assert.equal((await post("/account/collaboration", { collaboration: "yes" }, token)).status, 303);
+  await seeStatus(consented!);
+  assert.equal((await post("/account/collaboration", {}, token)).status, 303);
+  await seeStatus(notConsented!);
+  assert.equal((await ask(`/admin/works/${work}/approve`, { method: "POST", body: BODIES["POST /admin/works/:work/approve"]! })).status, 303);
 });
 
 describe("disabling an account", () => {
@@ -414,14 +492,14 @@ describe("disabling an account", () => {
 });
 
 test("registrations do not send review notices", async () => {
-  await signUp();
-  await signUp(BOB);
+  await signUp(ALICE, false);
+  await signUp(BOB, false);
   await studio.scheduled();
   assert.deepEqual(await studio.mails(), []);
 });
 
 test("review lists share the admin sidebar, stylesheet and current section", async () => {
-  for (const path of ["/admin/designers", "/admin/works"]) {
+  for (const path of ["/admin/designers", "/admin/works", "/admin/registrations"]) {
     const body = await (await ask(path)).text();
     assert.match(body, /href="\/admin\/admin\.css"/);
     assert.match(body, /class="side"/);
@@ -439,10 +517,12 @@ test("review navigation uses the site's environment on a local studio origin", a
   assert.match(await res.text(), /href="https:\/\/test-admin\.iamreal\.tw\/admin\/card-proofs"/);
 });
 
-test("review counts always show zero registrations and follow work submissions and decisions", async () => {
+test("review counts follow pending registrations, work submissions and decisions", async () => {
   await studio.reviewCountsAsked();
-  const token = await signUp();
-  assert.deepEqual(await studio.reviewCountsAsked(), []);
+  const token = await signUp(ALICE, false);
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 1, works: 0 }]);
+  await confirmRegistration(studio, `${COOKIE}=${token}`, { "Cf-Access-Jwt-Assertion": await maintainer() });
+  assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 0 }]);
 
   await submit(token);
   assert.deepEqual(await studio.reviewCountsAsked(), [{ registrations: 0, works: 1 }]);
