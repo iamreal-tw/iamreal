@@ -2,8 +2,11 @@
 
 Status: **Draft**.
 
-Before the card signs a list of accounts, the device shows the cardholder
-the whole list that will be signed and what it does on every platform
+The device shows the cardholder the whole list of accounts and what it does
+on every platform. The web client shows this before the card signs the
+declaration code. On Android and iOS, the card signs the scope string and
+the declaration code in one tap. The app then reads the card's state and
+shows the confirmation before generating the proof
 ([`docs/api/card-proof.md`](../docs/api/card-proof.md), `card-state`, "What
 the device does with it"). The device computes it itself, by the record
 rules ([`record-rules.md`](record-rules.md)), from two answers of the
