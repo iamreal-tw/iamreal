@@ -73,15 +73,12 @@ extension CardProofTests {
         keptStore.proof = past
         model = try startedAgain()
         while let work = model.work { await work.value }
+        pageRedacted = true
+        asked = pagesAsked.filter { $0 == "card-page" }.count
         try await press("換一張卡面", in: model)
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明後換上"])
         XCTAssertNil(keptStore.proof?.facePermit, "past its moment: not kept")
         XCTAssertEqual(keptStore.proof?.shortID, shortID)
-        try await press("上一步", in: model)
-
-        pageRedacted = true
-        asked = pagesAsked.filter { $0 == "card-page" }.count
-        try await press("換一張卡面", in: model)
         try await until("the face page clears the kept card") { keptStore.proof?.redacted == true }
         try await press("上一步", in: model)
         guard case .kept(let hidden) = model.screen.home else { return XCTFail("expected the kept card") }
