@@ -226,6 +226,14 @@ describe("an object that has nothing", () => {
     const files = await worker.files("proof-log/");
     const key = "proof-log/" + proofLogFileName(0);
     const record = JSON.parse(new TextDecoder().decode(files.find(f => f.key === key)!.bytes));
+    async function homeCounts() {
+      const response = await worker.fetch("/");
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      return [/<b class="number">([0-9,]+)<\/b>/.exec(html)?.[1], /<p class="recent">其中 ([0-9,]+) 張/.exec(html)?.[1]];
+    }
+    const visibleCounts = await homeCounts();
+    assert.deepEqual(visibleCounts, ["1", "1"]);
     const commitment = await accountCommitment(record.accounts[0]);
     record.accounts = [{ platform: "threads", commitment }];
     await worker.putFile(key, JSON.stringify(record) + "\n");
@@ -236,6 +244,7 @@ describe("an object that has nothing", () => {
     assert.equal((await rebuildToItsEnd()).status, "swapped");
     const state = await cardState(worker, card!);
     assert.deepEqual(state.platforms, { "test-example": { current: null, last_declared: null, switch_count: 0 }, threads: { current: { commitment }, last_declared: { commitment }, switch_count: 0 } });
+    assert.deepEqual(await homeCounts(), visibleCounts);
     const views = await worker.proofLog.views();
     await worker.proofLog.clearViews();
     await worker.proofLog.restart();
