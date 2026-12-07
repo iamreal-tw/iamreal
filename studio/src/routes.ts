@@ -56,7 +56,7 @@ export const STUDIO_ROUTES = [
   { method: "GET", path: "/guidelines/light.png", changes: false, code: false, what: "the official example card with the light shade" },
   { method: "GET", path: "/guidelines/standard.png", changes: false, code: false, what: "the official example card with the standard shade" },
   { method: "GET", path: "/guidelines/deep.png", changes: false, code: false, what: "the official example card with the deep shade" },
-  { method: "GET", path: "/guidelines/lily.png", changes: false, code: false, what: "the official example card with dark ink" },
+  { method: "GET", path: "/guidelines/lily.png", changes: false, code: false, what: "the official example card with dark ink, or a bundled comparison picture named by artwork" },
   { method: "GET", path: "/guidelines/low-contrast.svg", changes: false, code: false, what: "the low-contrast illustration" },
   { method: "GET", path: "/guidelines/assurance.svg", changes: false, code: false, what: "the implied-assurance illustration" },
   { method: "GET", path: "/studio.css", changes: false, code: false, what: "the studio's style sheet" },

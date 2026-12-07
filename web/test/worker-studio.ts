@@ -30,6 +30,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { confirmRegistration } from "../../studio/test/registration.ts";
 import { VARS, startStudio } from "../../studio/test/harness.ts";
 import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
@@ -347,6 +348,55 @@ try {
   await width(DESKTOP, 1050);
   await shot("studio-custom-account.png");
   await width(DESKTOP);
+  const contextChoice = (context: string) => `input[name="preview-context"][value="${context}"]`;
+  check(await visible(contextChoice("standard")), "the workbench offers a standard-card view");
+  if (await visible(contextChoice("standard"))) {
+    await width(1440, 1050);
+    await page.click("#preview-zoom");
+    check(await page.eval<number>('document.querySelector(".preview-short .proof-card").getBoundingClientRect().width') === contract.pageCopyWidthPx,
+      "the standard card zoom reaches the artwork's page-copy width");
+    await page.click("#preview-zoom");
+    for (const context of ["standard", "desktop", "phone", "link", "small"]) {
+      await page.click(contextChoice(context));
+      check(await visible(`[data-preview-part="${context}"]`), `the ${context} preview is visible`);
+      check(await page.eval<number>('[...document.querySelectorAll("[data-preview-part]")].filter((part) => part.getClientRects().length).length') === 1,
+        "only the selected context occupies the large preview");
+      check(await visible("#work-appearance") && await visible(customInput) && measured === await comparisonMeasurements(),
+        `the ${context} preview preserves the comparison and account controls`);
+      if (context !== "small") check(await showsAccount(account), `the ${context} card uses the custom account`);
+      if (context === "desktop" || context === "phone") {
+        const cardWidth = await page.eval<number>('document.querySelector(".preview-short .proof-card").getBoundingClientRect().width');
+        check(cardWidth === (context === "desktop" ? 600 : 335) && await visible(".preview-face-credit"),
+          `the ${context} card uses the proof-page width and credit line`);
+      }
+      if (context === "link") {
+        check((await page.text('[data-preview-part="link"]')).includes(block("studio.md", "情境預覽", 1)[0]!),
+          "the link preview is labeled as an illustration");
+        const [frameWidth, frameHeight, inset] = await page.eval<[number, number, number]>(`(() => {
+          const frame = document.querySelector(".preview-card-window").getBoundingClientRect();
+          const card = document.querySelector(".preview-short .proof-card").getBoundingClientRect();
+          return [frame.width, frame.height, card.y - frame.y];
+        })()`);
+        const scale = frameWidth / contract.linkPreview.widthPx;
+        check(Math.abs(frameHeight - scale * contract.linkPreview.heightPx) < 1
+          && Math.abs(inset - scale * contract.linkPreview.verticalInsetPx) < 1,
+          "the link preview preserves the actual image ratio and vertical inset");
+      }
+      if (context === "small") {
+        await page.waitFor<boolean>(`Array.from(document.querySelectorAll('[data-preview-part="small"] img')).every((img) => img.naturalWidth > 0)`, "all small cards load");
+        check(await page.eval<boolean>(`(() => {
+          const images = [...document.querySelectorAll(".preview-thumbnails img")];
+          return images.length === 5 && images.slice(0, 3).every((img) => img.naturalWidth === ${contract.thumbnailWidthPx})
+            && images.at(-1).matches(".current-face");
+        })()`), "the three bundled posters, lily and the work appear side by side");
+        check(!(await visible(".preview-short .proof-card")), "the artwork thumbnails replace the large card");
+      }
+      await page.eval('document.querySelector(".work-preview").scrollTop = 0');
+      await shot(`studio-context-${context}.png`);
+    }
+    await page.click(contextChoice("standard"));
+    await width(DESKTOP);
+  }
   await page.type(customInput, "a");
   check(await showsAccount(account) && (await page.text("#preview-account-count")) === "31 / 30"
     && await visible("#preview-account-error"), "an overlong account gives a reason and keeps the last valid preview");
@@ -542,6 +592,9 @@ try {
   await previewLoaded("short");
   check(!(await visible(customChoice)) && !(await visible(customInput)) && await showsAccount("alice"),
     "without JavaScript the custom controls stay hidden and the short account is shown");
+  check(!(await visible(contextChoice("standard"))) && await visible('[data-preview-part="standard"]')
+    && !(await visible('[data-preview-part="small"], #preview-zoom')),
+    "without JavaScript the standard card is the only preview context");
   await page.click('input[name="preview"][value="long"]');
   check(await showsAccount("the.longest_threads.username30"), "both fixed account previews switch without JavaScript");
   const saveWithoutScript = block("studio.md", "一件作品").find((line) => line === "[ 儲存作品 ]")!.slice(2, -2);
@@ -691,7 +744,7 @@ try {
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();

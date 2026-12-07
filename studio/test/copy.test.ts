@@ -159,6 +159,12 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const [custom, name, count, ...reasons] = block(COPY, "自訂預覽帳號");
   for (const line of [custom!, name!, count!.replace("N", "0")]) assert.ok(text.includes(shown([line])), line);
   for (const reason of reasons) assert.ok(editor.includes(`="${reason}"`), reason);
+  const [controls, link, small] = codeBlocks(copySection(COPY, "情境預覽"));
+  assert.ok(controls && link && small);
+  const [picker, ...artwork] = small;
+  const crop = artwork.pop();
+  for (const line of [...controls, ...link, picker!, crop!]) assert.ok(text.includes(shown([line]).replace("　", "")), line);
+  assert.deepEqual([...editor.matchAll(/src="\/guidelines\/lily\.png\?artwork=[^"]+" alt="([^"]+)"/g)].map((match) => match[1]), artwork);
   const reviewChecks = codeBlocks(copySection(COPY, "審核頁")).flat();
   const passingSummary = reviewChecks.find((line) => line.startsWith("卡上的字和記號都清楚"))!;
   assert.ok(!text.includes(passingSummary));
@@ -279,7 +285,8 @@ test("only editable work pages load the local editor script; work pages have no 
     const scripts = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
     assert.deepEqual(scripts, page.includes('id="work-editor"') ? ['<script src="/editor.js" defer>'] : []);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
-    assert.ok([...page.matchAll(/src="([^"]*)"/g)].every((m) => m[1] === "/editor.js" || m[1]!.startsWith("/works/")));
+    assert.ok([...page.matchAll(/src="([^"]*)"/g)].every(([, src]) =>
+      src === "/editor.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-paddy|p-hsr|p-taroko|lily)$/.test(src!)));
     const others = [...page.matchAll(/(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
       ...(page.includes(`href="${TEMPLATE.psd}"`) ? [TEMPLATE.psd, TEMPLATE.all] : []),
