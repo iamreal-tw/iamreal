@@ -27,7 +27,7 @@
 
 ### 授權
 
-每一張卡面上架時，後端記錄圖檔適用哪一種授權（`licence`），並寫入公開的清單檔；上架後不能改（[#943](https://github.com/iamreal-tw/iamreal/issues/943)）。條件寫在 [`design/face-terms.md`](../../design/face-terms.md)：
+每一張卡面上架時，後端記錄圖檔適用哪一種授權（`licence`），並寫入公開的清單檔；上架後不能改（[#943](https://github.com/iamreal-tw/iamreal/issues/943)）。條件寫在 [卡面投稿及授權條款](../../design/face-terms.md)：
 
 | `licence` | 管理後台顯示的文字 | 適用的卡面 |
 |---|---|---|

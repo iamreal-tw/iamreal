@@ -376,7 +376,7 @@ describe("registration confirmation", () => {
     await studio.failMail(true);
     const response = await submitDecision(request);
     assert.equal(response.status, 502);
-    assert.match(await response.text(), /註冊已確認，但通知信沒有寄出/);
+    assert.match(await response.text(), /Threads 帳號已確認，但通知信沒有寄出/);
     assert.match(await (await home(token)).text(), /action="\/works"/);
     assert.equal((await submitDecision(request)).status, 409);
   });

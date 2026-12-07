@@ -622,7 +622,7 @@ describe("submitting a work", () => {
     assert.equal((await post(path, { name: "百合", ink: "light", shade: "yes", subject: "plants" }, alice)).status, 303);
     assert.ok((await (await get(path, alice)).text()).includes(`action="${path}/submit"`));
     const form = await (await get(`${path}/submit`, alice)).text();
-    assert.ok(form.includes("<h1>送審：百合</h1>") && form.includes("設計師保證這是自己的作品") && form.includes(`value="${TERMS_SHA256}"`) && !/name="agree"[^>]* checked/.test(form));
+    assert.ok(form.includes("<h1>送審：百合</h1>") && form.includes(`value="${TERMS_SHA256}"`) && !/name="(?:agree|rights)"[^>]* checked/.test(form));
     const sent = await send(path, AGREED, alice);
     assert.deepEqual([sent.status, sent.headers.get("Location")], [303, path]);
     const kept = await stored();
@@ -674,7 +674,7 @@ describe("submitting a work", () => {
     assert.ok((await (await get(path, alice)).text()).includes("<dd>植物、台灣</dd>"), "the subjects the maintainer chose");
   });
 
-  test("not without the box, not of other terms than these, and not a work that lacks a name, a subject or words that can be read", async () => {
+  test("not without both boxes, not of other terms than these, and not a work that lacks a name, a subject or words that can be read", async () => {
     const alice = await designer();
     const path = await add(alice, dark);
     const lacks = async (): Promise<string> => /送審之前，還需要：<\/p>([\s\S]*?)<\/ul>/.exec(await (await get(path, alice)).text())?.[1]?.replace(/<[^>]*>|\s/g, "") ?? "";
@@ -691,7 +691,9 @@ describe("submitting a work", () => {
     await post(path, { name: "百合", ink: "light", shade: "yes", subject: "plants" }, alice);
     assert.equal(await lacks(), "");
     for (const [fields, says] of [
-      [{ ...AGREED, agree: "" }, WORK_PROBLEMS.agree],
+      [{ terms: TERMS_SHA256, agree: "yes" }, WORK_PROBLEMS.rights],
+      [{ ...AGREED, rights: "no" }, WORK_PROBLEMS.rights],
+      [{ terms: TERMS_SHA256, rights: "yes" }, WORK_PROBLEMS.agree],
       [{ ...AGREED, agree: "no" }, WORK_PROBLEMS.agree],
       [{ ...AGREED, terms: "0".repeat(64) }, WORK_PROBLEMS.terms],
       [{ ...AGREED, terms: "" }, WORK_PROBLEMS.terms],
@@ -699,7 +701,7 @@ describe("submitting a work", () => {
       const res = await send(path, fields, alice);
       assert.equal(res.status, 400);
       const page = await res.text();
-      assert.ok(page.includes(says) && !/name="agree"[^>]* checked/.test(page), says);
+      assert.ok(page.includes(says) && !/name="(?:agree|rights)"[^>]* checked/.test(page), says);
     }
     assert.equal((await send(path, { ...AGREED, series: "none" }, alice)).status, 409, "an old submit form must be reopened");
     assert.deepEqual([(await stored()).state, (await stored()).terms], ["draft", null]);
@@ -780,7 +782,7 @@ describe("a series", () => {
     assert.match(await (await get(path, alice)).text(), /required checked> 夜晚/);
     const reviewForm = await (await get(`${path}/submit`, alice)).text();
     assert.doesNotMatch(reviewForm, /name="series(_name)?"/);
-    assert.equal((await send(path, { agree: "yes", terms: TERMS_SHA256 }, alice)).status, 303);
+    assert.equal((await send(path, AGREED, alice)).status, 303);
     assert.match(await (await get(path, alice)).text(), /<dd>夜晚<\/dd>/);
   });
 

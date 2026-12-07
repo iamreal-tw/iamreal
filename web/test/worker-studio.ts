@@ -457,14 +457,16 @@ try {
     && document.querySelector("#name").value === "百合"`), "the saved ink, shade, subject and name survive a reload");
   await previewLoaded("short");
   await loads(page, () => page.clickButton("前往送審"));
-  must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).includes("設計師保證這是自己的作品，沒有侵害他人的權利。"), "the page that submits a work opens, with the terms on it", await page.text("body"));
+  must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
   await both("submit");
-  // The box is one the browser itself wants ticked; without it the form is not sent.
+  // Both boxes are required by the browser as well as the server.
+  check(await page.eval<boolean>("!document.querySelector('input[name=rights]:checked, input[name=agree]:checked')"), "both boxes start unchecked");
+  await page.click('input[name="agree"]');
   const asked0 = browser.requests.length;
   await page.clickButton("送審");
-  check(!browser.requests.slice(asked0).some((r) => r.method === "POST"), "without the box ticked the browser does not send it");
+  check(!browser.requests.slice(asked0).some((r) => r.method === "POST"), "agreeing to the terms alone does not send the form");
   check(await page.eval<boolean>("document.querySelector('input[name=series], #series-name') === null"), "the submit form has no series controls");
-  await page.click('input[name="agree"]');
+  await page.click('input[name="rights"]');
   await loads(page, () => page.clickButton("送審"));
   must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("花的系列"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
   await both("work-in-review");
@@ -481,6 +483,7 @@ try {
   await width(DESKTOP);
   check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the series is still chosen");
   await loads(page, () => page.clickButton("前往送審"));
+  await page.click('input[name="rights"]');
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
 
@@ -528,7 +531,8 @@ try {
   await width(DESKTOP);
   check(await page.eval<boolean>("document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === '花的系列'"), "the returned work keeps its series in the editor");
   await loads(page, () => page.clickButton("前往送審"));
-  check(await page.eval<boolean>("!document.querySelector('input[name=agree]').checked"), "the consent box is to be ticked again");
+  check(await page.eval<boolean>("!document.querySelector('input[name=rights]:checked, input[name=agree]:checked')"), "both boxes are to be ticked again");
+  await page.click('input[name="rights"]');
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
   await reviewer.goto(`${ORIGIN}/admin${work}`);
