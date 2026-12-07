@@ -19,7 +19,8 @@ import type { Pixels } from "./raster.ts";
  * Why a file is not read: `not_png`, it does not begin as a PNG does or its
  * chunks do not follow one another to the end; `size`, its width and height
  * are not the ones asked for; `format`, it is not 8-bit RGB or RGBA, or it
- * is interlaced; `transparent`, a pixel is not opaque; `damaged`, its data
+ * is interlaced; `transparent`, RGB declares a transparent colour or an
+ * RGBA pixel is not opaque; `damaged`, its data
  * does not inflate to a picture of its size, or a chunk's check does not fit.
  */
 export type PngRefusal = "not_png" | "size" | "format" | "transparent" | "damaged";
@@ -61,8 +62,8 @@ export function pngSize(file: Uint8Array): { width: number; height: number } | n
 
 /**
  * The pixels of a PNG that is `width` by `height`, or throws PngRefused.
- * Chunks other than IHDR, IDAT and IEND are passed over: what they say
- * (a colour profile, a gamma, text) changes no byte of the pixels read.
+ * RGB with a tRNS chunk is refused. Other ancillary chunks (a colour
+ * profile, a gamma, text) change no byte of the pixels read.
  */
 export async function readPng(file: Uint8Array, width: number, height: number): Promise<Pixels> {
   const size = pngSize(file);
@@ -81,6 +82,7 @@ export async function readPng(file: Uint8Array, width: number, height: number): 
     const length = view.getUint32(at);
     if (at + 12 + length > file.length) throw new PngRefused("not_png");
     const type = String.fromCharCode(...file.subarray(at + 4, at + 8));
+    if (colourType === 2 && type === "tRNS") throw new PngRefused("transparent");
     if (type === "IDAT" || type === "IHDR" || type === "IEND") {
       if (crc32(file.subarray(at + 4, at + 8 + length)) !== view.getUint32(at + 8 + length)) throw new PngRefused("damaged");
     }
