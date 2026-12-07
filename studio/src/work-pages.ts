@@ -5,7 +5,7 @@
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
-import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST } from "../../worker/src/face-list.ts";
+import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, threadsFormat } from "../../worker/src/face-list.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
@@ -13,8 +13,10 @@ import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof } from "../../worker/src/studio-listing.ts";
 import type { Account } from "./account.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
+import { PREVIEW_FACES } from "./guidelines-picture.ts";
 import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
+import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
@@ -41,12 +43,12 @@ const contrastRules = contract.listingRefusals.contrast;
 /** Why a work was not added or changed, as the page says it. */
 export const WORK_PROBLEMS = {
   no_file: "請選擇圖檔。",
-  too_large: `圖檔超過 ${MAX_MIB} MiB，請縮小檔案之後再上傳。`,
+  too_large: SOURCE_IMAGE_COPY.pngBytes,
   not_png: "這個檔案不是完整的 PNG，請重新輸出成 PNG。",
   size: `圖的尺寸不是寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，請改成這個尺寸之後再輸出。`,
   format: `無法讀取這種 PNG，請輸出成 ${contract.submission.png.bitDepth} 位元的 RGB 或 RGBA，不要選交錯（interlaced）。`,
-  transparent: "圖上有透明的地方。卡面要鋪滿整張卡，請填滿之後再輸出。",
-  damaged: "無法讀取這個圖檔，檔案可能已經損壞，請重新輸出。",
+  transparent: SOURCE_IMAGE_COPY.transparent,
+  damaged: SOURCE_IMAGE_COPY.damaged,
   works: `還沒上架的作品已經有 ${WORKS_MOST} 件。請先刪除一件，才能再上傳新的作品。`,
   studio_full: "設計師後台存放作品的空間已經滿了，目前無法上傳新的作品。請寫信到隱私權說明上的聯絡信箱告訴我們。",
   uploads: `今天已經上傳 ${UPLOADS_PER_DAY} 次，達到每天的上限，請明天再上傳。`,
@@ -87,7 +89,17 @@ export const TEMPLATE = {
 /** The field that takes a picture. `id` tells two of a page apart. */
 const pictureField = (id: string): Html => html`<label for="${id}">圖檔</label>
 <input id="${id}" name="picture" type="file" accept="image/png" required aria-describedby="${id}-note">
+<p class="note" id="${id}-fallback" hidden>${SOURCE_IMAGE_COPY.unsupported}</p>
 <p class="note" id="${id}-note">PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MAX_MIB} MiB，建議使用 sRGB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
+
+const convertedPicture = (id: string, confirm: string): Html => html`<div id="${id}" class="converted-picture" hidden>
+<figure>
+<img alt="" width="${FACE_WIDTH}" height="${FACE_HEIGHT}">
+<figcaption role="status"></figcaption>
+</figure>
+<button type="button" data-picture-confirm>${confirm}</button>
+<button type="button" class="quiet" data-picture-cancel>${SOURCE_IMAGE_COPY.cancel}</button>
+</div>`;
 
 /** A day as the pages write it: Taiwan's (UTC+8, no summer time). */
 const dayOf = (time: number): string => new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -127,7 +139,7 @@ ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 /** The works and upload form shared by the desk and the editor. */
 function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string, statuses: ReadonlyMap<string, boolean | null> = new Map()): Html {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
-  const full = others.length >= WORKS_MOST;
+  const full = !hasNewPictureForm(works);
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
 <p class="note work-state">${listingState(w, statuses.get(w.id))}</p>
@@ -135,9 +147,12 @@ ${selected === undefined && w.state === "returned" ? returnedReason(w) : ""}
 ${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
 </ul>`;
   const upload = html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
-${full ? new Html("") : html`<form method="post" action="/works" enctype="multipart/form-data">
+${full ? new Html("") : html`<form id="new-picture-form" method="post" action="/works" enctype="multipart/form-data">
 ${pictureField("picture")}
 <button type="submit">上傳</button>
+<p class="note picture-message" id="new-picture-status" role="status"></p>
+<p class="problem picture-message" id="new-picture-error" role="alert"></p>
+${convertedPicture("new-picture-preview", SOURCE_IMAGE_COPY.upload)}
 </form>`}
 <p>還沒開始畫？請下載樣板：<a href="${TEMPLATE.psd}">分層的 PSD</a>、<a href="${TEMPLATE.all}">其他格式和說明</a></p>
 `;
@@ -176,8 +191,11 @@ export function deskPage(setting: StudioSetting, account: Account, works: readon
 <section>
 <h2><a href="/account">帳號</a></h2>
 ${accountPart(account)}
-</section>`);
+</section>`, { editor: hasNewPictureForm(works) });
 }
+
+export const hasNewPictureForm = (works: readonly Work[]): boolean =>
+  works.filter((work) => work.state !== "listed").length < WORKS_MOST;
 
 /** A submission can be withdrawn even at phone widths. */
 const withdrawForm = (work: Work): Html => html`<form method="post" action="/works/${work.id}/withdraw">
@@ -195,7 +213,7 @@ export function checked(work: Work, expandable = false): Html {
   }
   const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
   const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
-<p>下列的字或記號不清楚，位置在預覽上用紅框標示：</p>
+<p>下列的字或記號不清楚，在固定帳號的預覽上用紅框標示：</p>
 <ul>
 ${faint.map((c) => html`<li data-guideline-rule="${c.block === "mark" ? contrastRules.mark : contrastRules.text}">${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
 </ul>
@@ -247,11 +265,35 @@ ${manualRules.map((rule) => html`<li>${ruleLink(rule)}</li>`)}
 </ol>`;
 }
 
-/** The cards of the two accounts on a work, whose pictures are at `at`. */
+const PREVIEW_CONTEXTS = [
+  ["standard", "標準卡"],
+  ["desktop", "網頁桌機"],
+  ["phone", "網頁手機"],
+  ["link", "連結預覽圖"],
+  ["small", "選卡面的小卡"],
+] as const;
+
+function smallCardPreview(work: Work, at: string): Html {
+  const thumb = (path: string, name: string, current = false): Html =>
+    html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`;
+  return html`<div data-preview-part="small" hidden>
+<p class="note">選卡面的清單裡，你的卡面會和其他卡面並排，大約這麼大</p>
+<div class="preview-thumbnails">
+${PREVIEW_FACES.map(({ code, name }) => thumb(`/guidelines/lily.png?artwork=${code}`, name))}
+${thumb(`${at}/thumbnail.png?picture=${work.pictureVersion}`, nameOf(work), true)}
+</div>
+<p class="note">網頁的留言旁會顯示這種裁切後的小卡。</p>
+<div class="preview-comment-face">
+<img src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">
+</div>
+</div>`;
+}
+
+/** The fixed preview cards, with browser-only contexts and account input for the editor. */
 export function previews(work: Work, at: string, switchable = false, live = false): Html {
   const [short, long] = CHECK_ACCOUNTS;
   // The address of a preview changes with the work, so that a browser never shows the one before.
-  const shortLabel = "短的帳號";
+  const shortLabel = switchable ? `短的帳號（@${short}）` : "短的帳號";
   const longLabel = `${long.length} 個字元的帳號（Threads 帳號的長度上限）`;
   const preview = (which: "short" | "long", account: string, label: string): Html => {
     const png = html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="${IMAGE_WIDTH}" height="${IMAGE_HEIGHT}"${new Html(switchable ? ' loading="lazy"' : "")}>`;
@@ -264,15 +306,53 @@ ${switchable ? new Html("") : html`<figcaption class="note">${label}</figcaption
 </figure>`;
   };
   return html`<div class="previews${switchable ? " preview-switch" : ""}">
-${switchable ? html`<fieldset>
+${switchable ? html`<fieldset id="preview-account-choice">
 <legend>預覽用的帳號</legend>
-<label class="check"><input name="preview" type="radio" value="short" checked> ${shortLabel}</label>
-<label class="check"><input name="preview" type="radio" value="long"> ${longLabel}</label>
+<label class="check"><input name="preview" type="radio" value="short" autocomplete="off" checked> ${shortLabel}</label>
+<label class="check"><input name="preview" type="radio" value="long" autocomplete="off"> ${longLabel}</label>
+${live ? html`<label class="check" id="preview-custom-choice" hidden><input name="preview" type="radio" value="custom" autocomplete="off"> 自己輸入</label>
+<div id="preview-custom-field" hidden>
+<label for="preview-account">Threads 帳號</label>
+<div class="preview-account-row">
+<span aria-hidden="true">@</span>
+<input id="preview-account" type="text" pattern="${threadsFormat.text}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="preview-account-count preview-account-error">
+<span class="note" id="preview-account-count">0 / ${threadsFormat.max}</span>
+</div>
+<p class="note" id="preview-account-error" role="status" data-empty="請輸入帳號。" data-long="帳號最多 ${threadsFormat.max} 個字元。" data-format="帳號只能用小寫英文字母、數字、句點和底線。"></p>
+</div>` : ""}
 </fieldset>` : new Html("")}
+${live ? html`<div id="picture-history" hidden>
+<button type="button" id="picture-compare" class="quiet" aria-controls="picture-comparison" aria-expanded="false">比較換圖前後</button>
+<button type="button" id="picture-restore" class="quiet">還原成換圖前</button>
+</div>
+<div id="picture-comparison" hidden>
+<figure><figcaption>換圖前</figcaption><div class="live-card" id="picture-before"></div></figure>
+<figure><figcaption>換圖後</figcaption><div class="live-card" id="picture-after"></div></figure>
+</div>
+<fieldset id="preview-contexts" hidden>
+<legend class="sr">預覽情境</legend>
+<div class="preview-context-options">
+${PREVIEW_CONTEXTS.map(([context, title]) => html`<label><input name="preview-context" type="radio" value="${context}" autocomplete="off"${context === "standard" ? html` checked` : ""}> ${title}</label>`)}
+</div>
+</fieldset>
+<div id="preview-card-context" data-preview-part="standard">
+<label id="preview-zoom-choice" class="check" hidden><input id="preview-zoom" type="checkbox" autocomplete="off"> 放大檢視</label>
+<div class="preview-card-window">
+<div class="preview-card-stage">
 ${preview("short", short, shortLabel)}
 ${preview("long", long, longLabel)}
+<p class="preview-face-credit">卡面：<span id="preview-face-name">${nameOf(work)}</span>　繪：@${short}</p>
 </div>
-<p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>`;
+</div>
+<div class="preview-link-caption">
+<p class="note">示意</p>
+<p class="note">上次簽署距今未超過 90 天時，伺服器會依這個版面產生 ${IMAGE_WIDTH}×${IMAGE_HEIGHT} 像素的 PNG。</p>
+</div>
+</div>
+${smallCardPreview(work, at)}` : html`${preview("short", short, shortLabel)}${preview("long", long, longLabel)}`}
+</div>
+<p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
+${live ? html`<p class="note">你輸入的帳號只用於預覽。送審的對比檢查固定使用 @${short} 和 @${long}。</p>` : ""}`;
 }
 
 /** The subjects as boxes to tick; `ticked` are those that are. */
@@ -299,6 +379,12 @@ ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
 }
 
 /** Native radios belong to the settings form across the two columns. */
+function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): string {
+  const results = work.appearanceContrasts?.[appearance] ?? (appearance === appearanceOf(work) ? work.contrasts : undefined);
+  const minimum = results === undefined ? undefined : Math.min(...results.map(({ contrast }) => contrast));
+  return minimum === undefined ? "尚無結果" : `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
+}
+
 function appearanceChoices(work: Work, typed: WorkFields): Html {
   const picturePath = `/works/${work.id}/copy.png?picture=${work.pictureVersion}`;
   return html`<fieldset id="work-appearance">
@@ -307,8 +393,6 @@ function appearanceChoices(work: Work, typed: WorkFields): Html {
 ${APPEARANCES.map((appearance) => {
     const words = wordsForAppearance(appearance);
     const name = appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
-    const results = work.appearanceContrasts?.[appearance] ?? (appearance === appearanceOf(work) ? work.contrasts : undefined);
-    const minimum = results === undefined ? undefined : Math.min(...results.map(({ contrast }) => contrast));
     return html`<div class="appearance-option">
 <div class="appearance-art" aria-hidden="true">
 ${CHECK_ACCOUNTS.map((account, i) => html`<div class="live-card appearance-${i === 0 ? "short" : "long"}">${proofCard(checkWords(account), { face: faceOf(words), picturePath, lazy: true })}</div>`)}
@@ -316,7 +400,7 @@ ${CHECK_ACCOUNTS.map((account, i) => html`<div class="live-card appearance-${i =
 <label>
 <input type="radio" name="appearance" value="${appearance}" form="work-editor"${appearance === appearanceOf(typed) ? html` checked` : ""} required>
 <span class="appearance-name" data-shade="${SHADE_LEVELS[words.shade].label}">${name}</span>
-<span class="appearance-result">${minimum === undefined ? "尚無結果" : `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`}</span>
+<span class="appearance-result">${appearanceResult(work, appearance)}</span>
 <span class="appearance-selected" aria-hidden="true">已選用</span>
 </label>
 </div>`;
@@ -348,15 +432,15 @@ function replacePart(work: Work): Html {
 <h2>換圖</h2>
 <p class="note">原圖：PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素</p>
 <p>換一張圖之後，名稱、字的顏色、漸層、分類和系列都不變。</p>
-<form method="post" action="/works/${work.id}/picture" enctype="multipart/form-data">
+<form id="picture-form" method="post" action="/works/${work.id}/picture" enctype="multipart/form-data" data-picture="${work.pictureVersion}">
 ${pictureField("replacement-picture")}
 <button type="submit" class="quiet">換圖</button>
 </form>
 </section>`;
 }
 
-/** An autosave's data and fragments describe the same committed revision. */
-export function savedSettings(work: Work, series: readonly Series[]) {
+/** The workbench fragments from one committed revision. */
+function savedPreview(work: Work) {
   return {
     revision: work.revision,
     name: nameOf(work),
@@ -368,7 +452,22 @@ export function savedSettings(work: Work, series: readonly Series[]) {
     },
     submit: submitAction(work).text,
     submitNote: submitNote(work).text,
+  };
+}
+
+export function savedSettings(work: Work, series: readonly Series[]) {
+  return {
+    ...savedPreview(work),
     series: seriesFields(series, { series: work.series?.id ?? "none", name: "" }).text,
+  };
+}
+
+/** Checks and addresses for the replacement that was committed. */
+export function savedPicture(work: Work) {
+  return {
+    ...savedPreview(work),
+    pictureVersion: work.pictureVersion,
+    appearances: Object.fromEntries(APPEARANCES.map((choice) => [choice, appearanceResult(work, choice)])),
   };
 }
 
@@ -455,6 +554,12 @@ ${mayDelete(work) ? html`<details class="work-menu desktop-only">
 <div class="workspace">
 <aside class="work-list">${workList(setting, works, null, work.id, statuses)}</aside>
 <div class="work-preview desktop-only">
+${editable ? html`<div id="picture-feedback">
+<p class="note" id="picture-drop-hint" hidden>放開即可換圖。</p>
+<p id="picture-status" role="status" data-pending="正在處理換圖。" data-saved="已換圖。" data-restored="已還原成換圖前的圖。"></p>
+<p class="problem" id="picture-error" role="alert" data-single="請一次拖放一張圖。" data-changed="${WORK_PROBLEMS.save_changed}" data-failed="無法換圖，請稍後再試。"></p>
+</div>` : ""}
+${editable ? convertedPicture("replacement-picture-preview", SOURCE_IMAGE_COPY.replace) : ""}
 ${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent)}
 ${previews(work, `/works/${work.id}`, true, editable)}
 ${editable ? appearanceChoices(work, typed ?? work) : ""}
@@ -484,7 +589,7 @@ ${replacePart(work)}
 </div>
 </div>
 </div>`,
-    { workspace: true, editor: editable },
+    { workspace: true, editor: editable || hasNewPictureForm(works) },
   );
 }
 

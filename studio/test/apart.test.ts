@@ -50,7 +50,7 @@ describe("the studio's paths", () => {
       "/account", "/account/collaboration", "/account/email", "/account/email/code", "/account/delete",
       "/signup", "/threads", "/threads/code", "/copy-registration.js", "/threads/change", "/login", "/login/code", "/logout",
       "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/takedown`, `${work}/withdraw`,
-      `${work}/short.png`, `${work}/long.png`, `${work}/copy.png`, `${work}/thumbnail.png`,
+      `${work}/short.png`, `${work}/long.png`, `${work}/copy.png`, `${work}/original.png`, `${work}/thumbnail.png`,
       "/guidelines", "/guidelines/none.png", "/guidelines/light.png", "/guidelines/standard.png", "/guidelines/deep.png",
       "/guidelines/lily.png", "/guidelines/low-contrast.svg", "/guidelines/assurance.svg", "/studio.css", "/editor.js",
     ]);

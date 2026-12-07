@@ -6,11 +6,22 @@ import type { PictureFace } from "../../worker/src/pages/proof-card.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
 import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import { readPng } from "../../worker/src/png-read.ts";
-import { LILY_PNG } from "./guidelines-assets.ts";
+import { LILY_PNG, POSTER_THUMBNAILS } from "./guidelines-assets.ts";
+
+/** Artwork used side by side in the editor, in the order it appears. */
+const bundledFaces = [...POSTER_THUMBNAILS, { code: "lily", name: "台灣百合", png: LILY_PNG }];
+export const PREVIEW_FACES = bundledFaces.map(({ code, name }) => ({ code, name }));
+
+const decodePicture = (png: string): Uint8Array =>
+  Uint8Array.from(atob(png), (character) => character.charCodeAt(0));
+
+export function bundledArtwork(code: string): Uint8Array | null {
+  const face = bundledFaces.find((face) => face.code === code);
+  return face === undefined ? null : decodePicture(face.png);
+}
 
 export async function lilyExample(ink: PictureFace["ink"], shade: Shade): Promise<Uint8Array> {
-  const bytes = Uint8Array.from(atob(LILY_PNG), (character) => character.charCodeAt(0));
-  const picture = await readPng(bytes, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
+  const picture = await readPng(decodePicture(LILY_PNG), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
   const face = { name: "lily", ink, shade, sha256: "", listed: { name: "", credit: "", designer: null } };
   return cardImagePng({ words: checkWords(CHECK_ACCOUNTS[0]), face, over: "none", picture });
 }

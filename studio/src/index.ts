@@ -38,8 +38,8 @@ import type { Account, Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
-import { lilyExample } from "./guidelines-picture.ts";
-import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
+import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
@@ -55,7 +55,7 @@ import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
 import { FIRST_WORDS, type PictureKind, type SeriesChoice, type Work, type WorkFields, isAppearance, isSubject, mayChange, missingOf } from "./work.ts";
-import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, savedSettings, submitPage, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -160,7 +160,11 @@ async function listingStatuses(env: Env, works: readonly Work[], selected?: { id
 
 async function showDesk({ env, setting }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
   const works = await accountsOf(env).works(token, now().getTime());
-  return page(problem === null ? 200 : statusOf(problem), deskPage(setting, account, works, problem, await listingStatuses(env, works)));
+  const status = problem === null ? 200 : statusOf(problem);
+  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works));
+  return hasNewPictureForm(works)
+    ? answer(status, { ...PICTURE_FORM_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
+    : page(status, body);
 }
 
 /** A route that changes a work or submits it: for one its designer may change. The page of any other says why not. */
@@ -198,7 +202,8 @@ async function showWork(
   const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
   const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, statuses, takedownSent });
-  return mayChange(work) ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body) : page(status, body);
+  const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
+  return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */
@@ -216,7 +221,8 @@ const pictureOf = (kind: PictureKind, made: (bytes: Uint8Array, work: Work) => P
   forDesigner(async ({ request, env, work: id }, { token }) => {
     const kept = await accountsOf(env).picture(token, id, kind, now().getTime());
     const pictureVersion = new URL(request.url).searchParams.get("picture");
-    if (kept === null || (pictureVersion !== null && pictureVersion !== String(kept.work.pictureVersion))) {
+    if (kept === null || (pictureVersion !== null && pictureVersion !== String(kept.work.pictureVersion))
+        || (kind === "whole" && (pictureVersion === null || !mayChange(kept.work)))) {
       return text(404, "not found\n");
     }
     return image(await made(kept.bytes, kept.work));
@@ -504,17 +510,27 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     }
     return notChanged(asked, token, of);
   }),
-  "POST /works/:work/picture": ofOpenWork(async (asked, designer, work) => {
-    const { env } = asked;
+  "POST /works/:work/picture": ofWork(async (asked, designer, work) => {
+    const { env, request } = asked;
     const accounts = accountsOf(env);
-    const refused = (problem: WorkProblem): Promise<Response> => showWork(asked, designer.token, work, { problem });
+    const interactive = request.headers.get("Accept") === "application/json";
+    const refused = (problem: WorkProblem): Response | Promise<Response> => interactive
+      ? json(statusOf(problem), { message: WORK_PROBLEMS[problem] })
+      : showWork(asked, designer.token, work, { problem });
+    if (!mayChange(work)) return refused("locked");
+    if (interactive && new URL(request.url).searchParams.get("revision") !== String(work.revision)) return refused("save_changed");
     return upload(asked, designer, false, refused, async (file) => {
       const taken = await takePicture(file);
       if (typeof taken === "string") return refused(taken);
-      // If settings changed during the upload, keep those settings with the new measurements.
+      // The interactive editor must compare with the revision it actually saw.
+      // A plain form post instead keeps the latest settings, as before.
       let of: Work | null = work;
       for (; of !== null && mayChange(of); of = await accounts.work(designer.token, work.id, now().getTime())) {
-        if (typeof (await accounts.changeWork(designer.token, of, of, taken.contrasts, taken.pictures, now().getTime())) !== "string") return seeOther(workAddress(work.id));
+        const saved = await accounts.changeWork(designer.token, of, of, taken.contrasts, taken.pictures, now().getTime());
+        if (typeof saved !== "string") {
+          return interactive ? json(200, savedPicture(saved)) : seeOther(workAddress(work.id));
+        }
+        if (interactive) return refused("save_changed");
       }
       return notChanged(asked, designer.token, of);
     });
@@ -577,6 +593,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
   "GET /works/:work/copy.png": pictureOf("copy"),
+  "GET /works/:work/original.png": pictureOf("whole"),
   "GET /works/:work/thumbnail.png": pictureOf("thumbnail"),
   "GET /guidelines": async ({ setting }) => {
     const indexable = setting.host === "studio.iamreal.tw";
@@ -588,7 +605,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /guidelines/light.png": async () => image(await lilyExample("light", "light")),
   "GET /guidelines/standard.png": async () => image(await lilyExample("light", "standard")),
   "GET /guidelines/deep.png": async () => image(await lilyExample("light", "deep")),
-  "GET /guidelines/lily.png": async () => image(await lilyExample("dark", "none")),
+  "GET /guidelines/lily.png": async ({ request }) => {
+    const code = new URL(request.url).searchParams.get("artwork");
+    if (code === null) return image(await lilyExample("dark", "none"));
+    const artwork = bundledArtwork(code);
+    return artwork === null ? text(404, "not found\n") : image(artwork);
+  },
   "GET /guidelines/low-contrast.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LOW_CONTRAST),
   "GET /guidelines/assurance.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, ASSURANCE),
   "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS),
