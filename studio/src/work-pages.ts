@@ -304,7 +304,15 @@ ${live ? html`<label class="check" id="preview-custom-choice" hidden><input name
 <p class="note" id="preview-account-error" role="status" data-empty="請輸入帳號。" data-long="帳號最多 ${threadsFormat.max} 個字元。" data-format="帳號只能用小寫英文字母、數字、句點和底線。"></p>
 </div>` : ""}
 </fieldset>` : new Html("")}
-${live ? html`<fieldset id="preview-contexts" hidden>
+${live ? html`<div id="picture-history" hidden>
+<button type="button" id="picture-compare" class="quiet" aria-controls="picture-comparison" aria-expanded="false">比較換圖前後</button>
+<button type="button" id="picture-restore" class="quiet">還原成換圖前</button>
+</div>
+<div id="picture-comparison" hidden>
+<figure><figcaption>換圖前</figcaption><div class="live-card" id="picture-before"></div></figure>
+<figure><figcaption>換圖後</figcaption><div class="live-card" id="picture-after"></div></figure>
+</div>
+<fieldset id="preview-contexts" hidden>
 <legend class="sr">預覽情境</legend>
 <div class="preview-context-options">
 ${PREVIEW_CONTEXTS.map(([context, title]) => html`<label><input name="preview-context" type="radio" value="${context}" autocomplete="off"${context === "standard" ? html` checked` : ""}> ${title}</label>`)}
@@ -354,6 +362,12 @@ ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
 }
 
 /** Native radios belong to the settings form across the two columns. */
+function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): string {
+  const results = work.appearanceContrasts?.[appearance] ?? (appearance === appearanceOf(work) ? work.contrasts : undefined);
+  const minimum = results === undefined ? undefined : Math.min(...results.map(({ contrast }) => contrast));
+  return minimum === undefined ? "尚無結果" : `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
+}
+
 function appearanceChoices(work: Work, typed: WorkFields): Html {
   const picturePath = `/works/${work.id}/copy.png?picture=${work.pictureVersion}`;
   return html`<fieldset id="work-appearance">
@@ -362,8 +376,6 @@ function appearanceChoices(work: Work, typed: WorkFields): Html {
 ${APPEARANCES.map((appearance) => {
     const words = wordsForAppearance(appearance);
     const name = appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
-    const results = work.appearanceContrasts?.[appearance] ?? (appearance === appearanceOf(work) ? work.contrasts : undefined);
-    const minimum = results === undefined ? undefined : Math.min(...results.map(({ contrast }) => contrast));
     return html`<div class="appearance-option">
 <div class="appearance-art" aria-hidden="true">
 ${CHECK_ACCOUNTS.map((account, i) => html`<div class="live-card appearance-${i === 0 ? "short" : "long"}">${proofCard(checkWords(account), { face: faceOf(words), picturePath, lazy: true })}</div>`)}
@@ -371,7 +383,7 @@ ${CHECK_ACCOUNTS.map((account, i) => html`<div class="live-card appearance-${i =
 <label>
 <input type="radio" name="appearance" value="${appearance}" form="work-editor"${appearance === appearanceOf(typed) ? html` checked` : ""} required>
 <span class="appearance-name" data-shade="${SHADE_LEVELS[words.shade].label}">${name}</span>
-<span class="appearance-result">${minimum === undefined ? "尚無結果" : `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`}</span>
+<span class="appearance-result">${appearanceResult(work, appearance)}</span>
 <span class="appearance-selected" aria-hidden="true">已選用</span>
 </label>
 </div>`;
@@ -403,7 +415,7 @@ function replacePart(work: Work): Html {
 <h2>換圖</h2>
 <p class="note">原圖：PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素</p>
 <p>換一張圖之後，名稱、字的顏色、漸層、分類和系列都不變。</p>
-<form method="post" action="/works/${work.id}/picture" enctype="multipart/form-data">
+<form id="picture-form" method="post" action="/works/${work.id}/picture" enctype="multipart/form-data" data-picture="${work.pictureVersion}">
 ${pictureField("replacement-picture")}
 <button type="submit" class="quiet">換圖</button>
 </form>
@@ -424,6 +436,15 @@ export function savedSettings(work: Work, series: readonly Series[]) {
     submit: submitAction(work).text,
     submitNote: submitNote(work).text,
     series: seriesFields(series, { series: work.series?.id ?? "none", name: "" }).text,
+  };
+}
+
+/** Checks and addresses for the replacement that was committed. */
+export function savedPicture(work: Work, series: readonly Series[]) {
+  return {
+    ...savedSettings(work, series),
+    pictureVersion: work.pictureVersion,
+    appearances: Object.fromEntries(APPEARANCES.map((choice) => [choice, appearanceResult(work, choice)])),
   };
 }
 
@@ -510,6 +531,11 @@ ${mayDelete(work) ? html`<details class="work-menu desktop-only">
 <div class="workspace">
 <aside class="work-list">${workList(setting, works, null, work.id, statuses)}</aside>
 <div class="work-preview desktop-only">
+${editable ? html`<div id="picture-feedback">
+<p class="note" id="picture-drop-hint" hidden>放開即可換圖。</p>
+<p id="picture-status" role="status" data-pending="正在處理換圖。" data-saved="已換圖。" data-restored="已還原成換圖前的圖。"></p>
+<p class="problem" id="picture-error" role="alert" data-single="請一次拖放一張圖。" data-changed="${WORK_PROBLEMS.save_changed}" data-failed="無法換圖，請稍後再試。"></p>
+</div>` : ""}
 ${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent)}
 ${previews(work, `/works/${work.id}`, true, editable)}
 ${editable ? appearanceChoices(work, typed ?? work) : ""}

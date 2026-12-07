@@ -288,6 +288,42 @@ describe("a work", () => {
     assert.ok((await (await get(path, alice)).text()).includes(ALL_CHECKS_PASSED));
   });
 
+  test("interactive replacement refuses invalid files and stale revisions without changing the saved picture or settings", async () => {
+    const alice = await designer();
+    const path = await add(alice, light);
+    const fields = { name: "百合", appearance: "deep", subject: "food", series: "new", series_name: "花", revision: "1" };
+    assert.equal((await post(path, fields, alice)).status, 303);
+    const original = `${path}/original.png?picture=1`;
+    const before = await bytesOf(await get(original, alice));
+    const headers = { ...SAME, Accept: "application/json" };
+    for (const [revision, file, status, message] of [
+      [2, await smallPicture(), 400, WORK_PROBLEMS.size],
+      [2, Uint8Array.of(255, 216, 255, 224), 400, WORK_PROBLEMS.not_png],
+      [2, new Uint8Array(FACE_MOST_BYTES + 1), 413, WORK_PROBLEMS.too_large],
+      [1, dark, 409, WORK_PROBLEMS.save_changed],
+    ] as const) {
+      const refused = await upload(`${path}/picture?revision=${revision}`, file, alice, headers);
+      assert.equal(refused.status, status);
+      assert.deepEqual(await refused.json(), { message });
+      assert.deepEqual(await bytesOf(await get(original, alice)), before);
+    }
+    const replaced = await upload(`${path}/picture?revision=2`, dark, alice, headers);
+    assert.equal(replaced.status, 200);
+    const result = await replaced.json() as { revision: number; pictureVersion: number; appearances: Record<string, string> };
+    assert.equal(result.revision, 3);
+    assert.equal(Object.keys(result.appearances).length, 5);
+    assert.equal((await get(original, alice)).status, 404);
+    const page = await (await get(path, alice)).text();
+    assert.match(page, /value="deep" form="work-editor" checked/);
+    assert.match(page, /value="food" checked/);
+    assert.match(page, /<h1>百合<\/h1>/);
+    assert.match(page, /name="series" value="[^"]+" required checked> 花<\/label>/);
+    const restored = await upload(`${path}/picture?revision=3`, before, alice, headers);
+    assert.equal(restored.status, 200);
+    const restoredVersion = (await restored.json() as typeof result).pictureVersion;
+    assert.deepEqual(await bytesOf(await get(`${path}/original.png?picture=${restoredVersion}`, alice)), before);
+  });
+
   test("changed several times at once: what is kept of the contrast is of the picture and the words that are kept", async () => {
     const alice = await designer();
     const path = await add(alice, light);
@@ -393,7 +429,7 @@ describe("who can", () => {
   test("nobody but its designer reads or changes a work: not without a login, not after one, not another designer", async () => {
     const [alice, bob] = [await designer(), await designer("bob@example.com")];
     const path = await add(alice, dark);
-    const reads = [path, `${path}/short.png`, `${path}/long.png`, `${path}/copy.png`, `${path}/thumbnail.png`];
+    const reads = [path, `${path}/original.png?picture=1`, `${path}/short.png`, `${path}/long.png`, `${path}/copy.png`, `${path}/thumbnail.png`];
     const tries = async (token: string | null): Promise<Response[]> => [
       ...(await Promise.all(reads.map((p) => get(p, token)))),
       await post(path, { name: "x", ink: "dark" }, token),
