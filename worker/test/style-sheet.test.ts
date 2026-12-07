@@ -10,13 +10,23 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { FONT_STYLE_FILE } from "../scripts/site-files.ts";
+import { faceCss } from "../scripts/face-css.ts";
+import { FONT_STYLE_FILE, siteCardCss } from "../scripts/site-files.ts";
 import { ADMIN_CSS } from "../src/admin/style.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
 const withoutComments = (sheet: string): string => sheet.replace(/\/\*[\s\S]*?\*\//g, "");
-const css = withoutComments(readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8"));
+const site = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8");
+const css = withoutComments(site);
+const cardValues = new Map(faceCss().trim().split("\n").map((line) => {
+  const [, name, value] = /^\s*(--[a-z0-9-]+): (.*);$/.exec(line)!;
+  return [name!, value!] as const;
+}));
+
+test("the site card properties are regenerated from the face contract", () => {
+  assert.equal(siteCardCss(site), site);
+});
 /** Each sheet, by what it is, and the names of the values it may set that are no token: the checks of the tokens are the same for both. */
 const SHEETS: readonly (readonly [string, string, RegExp | null])[] = [
   ["site/pages.css", css, null],
@@ -49,6 +59,10 @@ for (const [which, sheet, own] of SHEETS) {
     const root = rootValues(sheet);
     assert.ok(root.size > 10, "the check read :root");
     for (const [name, value] of root) {
+      if (sheet === css && cardValues.has(name)) {
+        assert.equal(value, cardValues.get(name), name);
+        continue;
+      }
       if (own?.test(name)) {
         assert.ok(!(name in tokens), `${name} is a token`);
         assert.match(value, /^[0-9.]+(px)?$/, `${name} is a size: a colour is a token's`);

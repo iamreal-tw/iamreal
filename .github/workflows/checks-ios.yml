@@ -70,6 +70,7 @@ on:
       - design/fonts/**
       - design/motion/**
       - design/tokens.json
+      - design/face-contract.json
       - design/screens/proof-og-image.png
       - docs/api/card-proof/**
       - web/circuits/**
@@ -136,6 +137,7 @@ on:
       - design/fonts/**
       - design/motion/**
       - design/tokens.json
+      - design/face-contract.json
       - design/screens/proof-og-image.png
       - docs/api/card-proof/**
       - web/circuits/**

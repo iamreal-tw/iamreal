@@ -26,6 +26,8 @@
 // a radio that is chosen is drawn by `:has(:checked)`.
 
 /** The style sheet of the admin. */
+import { CARD_RADIUS_CSS, CARD_RATIO_CSS } from "../face-geometry.ts";
+
 export const ADMIN_CSS = `:root {
   --bg: #FFFFFF;
   --ink: #1A1A1A;
@@ -227,7 +229,7 @@ table.device th { width: 9em; padding-right: 12px; color: var(--mute); font-weig
 /* The pages of faces: each face its picture, in the card's proportions and corners, and what was said of it. */
 ul.faces { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 14px; }
 .face { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 14px; align-items: start; }
-.face img { display: block; width: 100%; height: auto; aspect-ratio: 85.6 / 54; border-radius: 4.2% / 6.66%; border: 1px solid var(--line); }
+.face img { display: block; width: 100%; height: auto; aspect-ratio: ${CARD_RATIO_CSS}; border-radius: ${CARD_RADIUS_CSS}; border: 1px solid var(--line); }
 .face.unlisted img { opacity: 0.45; }
 .face form { margin-top: 6px; }
 .face.asked { margin-bottom: 24px; }
@@ -243,7 +245,7 @@ h3 { margin: 0; color: var(--ink); font-size: var(--tool-size); font-weight: var
 ol.arranged { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 ol.arranged > li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 40vh; }
 ol.arranged > li:target { background: var(--soft); }
-ol.arranged img, .pick img, .now img { display: block; flex: none; width: 72px; height: auto; aspect-ratio: 85.6 / 54; border: 1px solid var(--line); border-radius: 4.2% / 6.66%; }
+ol.arranged img, .pick img, .now img { display: block; flex: none; width: 72px; height: auto; aspect-ratio: ${CARD_RATIO_CSS}; border: 1px solid var(--line); border-radius: ${CARD_RADIUS_CSS}; }
 .arranged .what { flex: 1; min-width: 0; color: var(--ink); }
 .arranged .mark:last-child { justify-content: flex-end; min-width: 6rem; }
 .now { display: flex; align-items: center; gap: 12px; }

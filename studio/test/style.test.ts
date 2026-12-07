@@ -6,6 +6,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { cardCssModule, guidelinesAssets } from "../scripts/guidelines-assets.ts";
+import { substituteFaceContract } from "../scripts/face-contract-copy.ts";
+import { CARD_CSS } from "../src/card-css.ts";
 import { STUDIO_CSS } from "../src/style.ts";
 import { STUDIO_DIR } from "./build.ts";
 
@@ -27,7 +30,7 @@ test("every colour written in the sheet is a token's", () => {
   const colours = new Set(Object.values(TOKENS).filter((v) => /^#[0-9A-F]{6}$/.test(v)));
   for (const [c] of STUDIO_CSS.matchAll(/#[0-9A-Fa-f]{3,8}\b/g)) assert.ok(colours.has(c), c);
   for (const [colour] of STUDIO_CSS.matchAll(/(?:rgb|hsl)\([^)]+\)/g)) {
-    assert.ok(Object.values(TOKENS).some((value) => value.includes(colour)), colour);
+    assert.ok(Object.values(TOKENS).some((value) => value.includes(colour)) || CARD_CSS.includes(colour), colour);
   }
 });
 
@@ -48,4 +51,11 @@ test("the live preview uses the same card rules as the public card", () => {
   const rules = [...STUDIO_CSS.matchAll(/^\.proof-card[^{}]*\{[^{}]*\}/gm)].map(([rule]) => rule);
   assert.ok(rules.length > 15);
   for (const rule of rules) assert.ok(site.includes(rule), rule);
+});
+
+test("the Studio CSS and guideline assets are regenerated from the face contract", () => {
+  for (const [name, generate] of [["card-css.ts", cardCssModule], ["guidelines-assets.ts", guidelinesAssets]] as const) {
+    assert.ok(readFileSync(join(STUDIO_DIR, "src", name), "utf8") === generate(), name);
+  }
+  assert.throws(() => substituteFaceContract("{{unknownValue}}"), /Unknown face contract placeholder: unknownValue/);
 });
