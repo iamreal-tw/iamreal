@@ -272,10 +272,10 @@ pub fn apply_published_entry(
         (Some(Commitment(_)), Some(Commitment(_))) => recorded == Some(RedactionKind::Refresh),
         _ => false,
     };
-    if let Some(Commitment(c)) = entry {
-        if !crate::declaration_code::valid_commitment(c) || recorded.is_none() {
-            return Err(RedactionsMismatch);
-        }
+    if let Some(Commitment(c)) = entry
+        && (!crate::declaration_code::valid_commitment(c) || recorded.is_none())
+    {
+        return Err(RedactionsMismatch);
     }
     let outcome = event(slot, entry, same);
     if let Some(asserted) = recorded {
