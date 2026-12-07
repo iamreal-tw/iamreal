@@ -158,7 +158,7 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
       const target = cardProofs[0]!.body.scoped_id;
       const openings = cardProofs.filter(p => p.status === 201).flatMap((p, i) => {
         const account = p.body.accounts.find(a => a.platform === "threads" && a.username === "alice");
-        return p.body.scoped_id === target && account ? [{ seq: i + 1, salt: account.salt }] : [];
+        return p.body.scoped_id === target && account ? [{ seq: i + 1, history: 1, salt: account.salt }] : [];
       });
       const post = async (step: string, fields: Record<string, string>) => {
         const response = await worker.fetch(origin + "/admin/redactions/" + step, {

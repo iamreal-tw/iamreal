@@ -223,6 +223,20 @@ describe("an object that has nothing", () => {
   let objects = 0;
   const emptyObject = (): Promise<void> => worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: `test-rebuilt-${++objects}` });
 
+  test("a missing record referenced by the bucket keeps intake stopped across restart", async () => {
+    await smallProofLog();
+    const audit = [11, 15].map(seq => JSON.stringify({ date: "2026-11-21", action: "redact", seq, platform: "threads", reason: "law", kind: "first" }) + "\n").join("");
+    await worker.putFile("proof-log/redactions.jsonl", audit);
+    await emptyObject();
+    await begin("missing-originals");
+    const status = await rebuildToItsEnd();
+    assert.equal(status.status, "refused");
+    assert.match(status.reason ?? "", /11, 15/);
+    await worker.proofLog.restart();
+    assert.equal((await worker.fetch("/api/v1/challenges", { method: "POST" })).status, 503);
+  });
+
+
   test("publication leaves a redaction with the wrong event kind outside the fingerprint", async () => {
     await freshProofLog(worker);
     const root = await publishG3(worker);

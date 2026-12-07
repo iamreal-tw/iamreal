@@ -11,6 +11,21 @@ import { WORKER_DIR } from "./build.ts";
 import { startWorker } from "./harness.ts";
 import { BAD_PROOF, wantError, cardState, freshProofLog, mustSubmit, newCard, publishCrl, sub, tw } from "./records.ts";
 
+async function verifyDirectory(worker: Awaited<ReturnType<typeof startWorker>>) {
+  const out = mkdtempSync(join(WORKER_DIR, "test-output", "redacted-"));
+  for (const f of await worker.files()) {
+    mkdirSync(dirname(join(out, f.key)), { recursive: true });
+    writeFileSync(join(out, f.key), f.bytes);
+  }
+  const cmd = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
+    cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8", timeout: 120000,
+  });
+  assert.equal(cmd.status, 0, cmd.stdout + cmd.stderr);
+  const result = JSON.parse(readFileSync(join(out, "verify.json"), "utf8"));
+  assert.equal(result.valid, true, JSON.stringify(result));
+  assert.equal(readFileSync(join(out, "verify.code"), "utf8").trim(), "0", "Go must accept the entire directory");
+}
+
 test("a maintainer redacts and restores exactly the confirmed records", async (t) => {
   const worker = await startWorker();
   t.after(() => worker.close());
@@ -24,7 +39,7 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   for (const kind of ["first", "refresh"]) {
     const s = await sub(worker, card, root, "threads:alice");
     const { seq } = await mustSubmit(worker, s, "threads " + kind);
-    entries.push({ seq, salt: s.accounts[0]!.salt });
+    entries.push({ seq, history: 1, salt: s.accounts[0]!.salt });
   }
   const date = tw("2026-11-21", "00:00:10");
   await worker.setClock(date);
@@ -45,26 +60,27 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   const lookup = "/threads/@alice";
   assert.ok((await (await worker.fetch(lookup)).text()).includes(path));
   const before = await worker.files("proof-log/");
-  const verify = async () => {
-    const out = mkdtempSync(join(WORKER_DIR, "test-output", "redacted-"));
-    for (const f of await worker.files()) {
-      mkdirSync(dirname(join(out, f.key)), { recursive: true });
-      writeFileSync(join(out, f.key), f.bytes);
-    }
-    const cmd = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
-      cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8", timeout: 120000,
-    });
-    assert.equal(cmd.status, 0, cmd.stdout + cmd.stderr);
-    const result = JSON.parse(readFileSync(join(out, "verify.json"), "utf8"));
-    assert.equal(result.valid, true, JSON.stringify(result));
-  };
   const preview = await post("preview", {});
   const html = await preview.text();
   assert.equal(preview.status, 200, html);
   const copy = readFileSync(join(WORKER_DIR, "../design/copy/admin.md"), "utf8");
   const template = copy.split("\n").find(line => line.includes("{seq}") && line.includes("{kind}"))!;
   for (const [i, entry] of entries.entries()) assert.ok(html.includes(template.replace("{seq}", String(entry.seq)).replace("{kind}", i === 0 ? "新宣告" : "再次過卡")));
+  assert.ok(html.includes("<p>匿名編號：" + card + "</p>"));
   const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(html)![1]!;
+  const stateKey = "proof-log/card-state/2026-11-21.jsonl";
+  await worker.proofLog.holdAlarm(true);
+  await worker.proofLog.setBucketFault({ key: stateKey, how: "put fails" });
+  await worker.proofLog.beginRebuild("paused-output");
+  await worker.proofLog.runAlarm();
+  const waiting = await post("confirm", { confirmation });
+  assert.equal(waiting.status, 409, await waiting.text());
+  assert.deepEqual(await worker.files("proof-log/redactions.jsonl"), []);
+  await worker.proofLog.setBucketFault(null);
+  await worker.setClock(new Date(date.getTime() + 61_000));
+  await worker.proofLog.runAlarm();
+  const older = ["summary/2026-11-15.jsonl", "proof-log/card-state/2026-11-15.jsonl"];
+  for (const key of older) await worker.putFile(key, "previous generation\n");
   const recordKey = "proof-log/" + proofLogFileName(0);
   await worker.proofLog.setBucketFault({ key: recordKey, how: "put fails" });
   const interrupted = await post("confirm", { confirmation });
@@ -74,7 +90,9 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.deepEqual((await worker.files(recordKey))[0]!.bytes, before.find(f => f.key === recordKey)!.bytes);
   await worker.proofLog.setBucketFault(null);
   await worker.proofLog.restart();
-  assert.equal((await post("confirm", { confirmation })).status, 200);
+  const resumed = await post("confirm", { confirmation });
+  assert.equal(resumed.status, 200, await resumed.text());
+  for (const key of older) assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "previous generation\n");
   await worker.proofLog.runAlarm();
   assert.equal((await post("confirm", { confirmation })).status, 200);
   assert.equal((await post("confirm", { confirmation: "wrong" })).status, 409);
@@ -83,7 +101,7 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
     if (file.key.startsWith("proof-log/") || file.key.startsWith("summary/")) assert.ok(!new TextDecoder().decode(file.bytes).includes('"alice"'), file.key);
     if (file.key.includes("/hashes/") || file.key.endsWith("/fingerprints.jsonl")) assert.deepEqual(file.bytes, before.find(f => f.key === file.key)!.bytes);
   }
-  await verify();
+  await verifyDirectory(worker);
   const page = await worker.fetch("/api/v1/card-page", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ short_id: card.slice(0, 10) }) });
   const snapshot = await page.json() as { cards: { redacted_seq: number; account: string | null }[] };
@@ -107,6 +125,18 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   await wantError(worker, { ...await sub(worker, card, currentRoot, "threads:bob"), proof: BAD_PROOF }, 400, "proof");
   await wantError(worker, withheld, 400, "account_redacted");
   assert.deepEqual(await cardState(worker, card), hidden);
+  for (const [openings, badSeq] of [
+    [[{ ...entries[0]!, salt: entries[1]!.salt }, entries[1]!], entries[0]!.seq],
+    [[entries[0]!, entries[0]!], entries[0]!.seq],
+    [[...entries, { ...entries[0]!, seq: 991 }], 991],
+  ] as const) {
+    const invalid = await post("restore", { reason: "error", openings: JSON.stringify(openings) });
+    const body = await invalid.text();
+    assert.equal(invalid.status, 400, body);
+    assert.ok(body.includes(`請核對第 ${badSeq} 筆的序號和隨機數。`));
+    for (const entry of entries) assert.ok(!body.includes(entry.salt));
+    assert.ok(!body.includes("alice"));
+  }
   // Run the operator's exact shell command through a local stand-in for Access.
   const gateway = createServer(async (request, reply) => {
     if (request.headers.cookie !== "CF_Authorization=test-session" ||
@@ -142,9 +172,14 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.equal(repeated.status, 200, await repeated.text());
   assert.deepEqual((await worker.files("proof-log/redactions.jsonl"))[0]!.bytes, restoredHistory);
   for (const f of before) assert.deepEqual((await worker.files(f.key))[0]!.bytes, f.bytes, f.key);
-  await verify();
+  await verifyDirectory(worker);
   const again = await post("confirm", { confirmation });
-  assert.equal(again.status, 200, await again.text());
+  assert.equal(again.status, 409, await again.text());
+  const renewed = /name="confirmation" value="([a-f0-9]{64})"/.exec(await (await post("preview", {})).text())![1]!;
+  const results = await Promise.all([post("confirm", { confirmation: renewed }), post("confirm", { confirmation: renewed })]);
+  for (const result of results) assert.equal(result.status, 200, await result.text());
+  const obsolete = await post("restore", { reason: "error", openings: JSON.stringify(entries) });
+  assert.equal(obsolete.status, 409, await obsolete.text());
   await mustSubmit(worker, await sub(worker, newCard(), currentRoot, "threads:alice"), "threads first");
   await mustSubmit(worker, await sub(worker, card, currentRoot, "threads:bob"), "threads switch");
   await mustSubmit(worker, await sub(worker, card, currentRoot), "threads withdraw");
@@ -158,7 +193,7 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   const refill = await sub(worker, card, currentRoot, "threads:alice");
   const third = await mustSubmit(worker, refill, "threads switch");
   const beforeRefusal = await worker.files("proof-log/");
-  const refused = await post("restore", { reason: "error", openings: JSON.stringify(entries) });
+  const refused = await post("restore", { reason: "error", openings: JSON.stringify(entries.map(e => ({ ...e, history: 3 }))) });
   const refusal = await refused.text();
   assert.equal(refused.status, 409, refusal);
   assert.match(refusal, new RegExp("第 " + third.seq + " 筆"));
@@ -227,4 +262,48 @@ test("rollover publishes the matching prefix and a restarted job completes both 
     assert.equal((await worker.proofLog.rebuildStatus())?.status, "swapped");
     assert.deepEqual(await cardState(worker, card), hidden);
   }
+});
+
+test("an unpublished redaction is visible on the card before its audit line is published", async t => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await freshProofLog(worker);
+  await worker.proofLog.holdAlarm(true);
+  await worker.setVerifier("stand-in");
+  const today = tw("2026-11-16", "12:00:00");
+  await worker.setClock(today);
+  const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
+  const card = newCard();
+  const submission = await sub(worker, card, root, "threads:alice");
+  const { seq } = await mustSubmit(worker, submission, "threads first");
+  const key = await signingKey("pending-redaction");
+  await worker.setAccessCerts(certsOf(key));
+  const jwt = await accessJwt(key, maintainerClaims(today));
+  const origin = "https://" + ADMIN.host;
+  const post = (step: string, extra: Record<string, string>) => worker.fetch(origin + "/admin/redactions/" + step, {
+    method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ scoped_id: card, username: "alice", reason: "law", ...extra }).toString(),
+  });
+  const preview = await post("preview", {});
+  const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(await preview.text())![1]!;
+  const confirmed = await post("confirm", { confirmation });
+  assert.equal(confirmed.status, 200, await confirmed.text());
+  assert.deepEqual(await worker.files("proof-log/redactions.jsonl"), []);
+  const page = await (await worker.fetch("/p/" + card.slice(0, 10))).text();
+  assert.ok(page.includes("這個帳號名稱已停止公開。"));
+  assert.ok(!page.includes("alice"));
+  const restored = await post("restore", { reason: "error", openings: JSON.stringify([{ seq, history: 1, salt: submission.accounts[0]!.salt }]) });
+  assert.equal(restored.status, 200, await restored.text());
+  assert.deepEqual(await worker.files("proof-log/redactions.jsonl"), []);
+  await worker.setClock(tw("2026-11-21", "00:00:10"));
+  await worker.proofLog.runAlarm();
+  const [audit] = await worker.files("proof-log/redactions.jsonl");
+  assert.ok(audit, worker.logLines().filter(line => line.includes("event")).slice(-12).join("\n"));
+  assert.deepEqual(new TextDecoder().decode(audit.bytes).trimEnd().split("\n").map(line => JSON.parse(line)), [
+    { date: "2026-11-16", action: "redact", seq, platform: "threads", reason: "law", kind: "first" },
+    { date: "2026-11-16", action: "restore", seq, platform: "threads", reason: "error" },
+  ]);
+  const [shard] = await worker.files("proof-log/" + proofLogFileName(0));
+  assert.ok(new TextDecoder().decode(shard!.bytes).includes('"alice"'));
+  await verifyDirectory(worker);
 });

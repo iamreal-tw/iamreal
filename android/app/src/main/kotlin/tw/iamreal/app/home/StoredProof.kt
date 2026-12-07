@@ -18,7 +18,7 @@ internal class StoredProof(private val context: Context) : KeptStorage {
     override fun write(values: Map<String, String>) {
         val edit = preferences.edit().clear()
         for ((k, v) in values) edit.putString(k, v)
-        edit.commit()
+        if (!edit.commit()) throw java.io.IOException("the kept proof could not be saved")
         // Nothing kept: not even the empty file of the preferences.
         if (values.isEmpty()) context.deleteSharedPreferences(NAME)
     }
@@ -28,8 +28,9 @@ internal class StoredProof(private val context: Context) : KeptStorage {
     override fun writeImage(bytes: ByteArray?) {
         val part = File(context.filesDir, "$IMAGE.part")
         if (bytes == null) {
-            part.delete()
-            file.delete()
+            for (old in listOf(part, file)) {
+                if (old.exists() && !old.delete()) throw java.io.IOException("the kept image could not be removed")
+            }
             return
         }
         // Written beside it and moved over it: an image cut short is never the one read.

@@ -354,9 +354,9 @@ class FaceChoice(
      * Whether the card is at the day's limit, asked of the server once before a card is read (`card-page`): its card of
      * the ordinal kept. An answer that does not come, or cannot be read, is no limit: the card proof goes on.
      */
-    fun askLimit() {
+    fun askLimit(page: () -> ByteArray = { server.cardPage(shortId) }) {
         val limit = try {
-            val answer = JSONObject(String(server.cardPage(shortId), Charsets.UTF_8))
+            val answer = JSONObject(String(page(), Charsets.UTF_8))
             val card = card(answer)
             val most = answer.getInt("daily_limit")
             if (card != null && card.getInt("proofs_today") >= most) most else null

@@ -317,23 +317,7 @@ final class KeptProofs {
         // Another card proof may have been done meanwhile, or another face chosen: that is what is kept.
         guard (generation == at || card.display == .redacted), turn > answered else { return .failed }
         if card.display == .redacted {
-            if card.redactedSeq == nil || card.redactedSeq != kept.recordSeq {
-                redactedName = nil
-            } else if kept.redacted != true {
-                redactedName = kept.account
-            }
-            var hidden = kept
-            hidden.account = ""
-            hidden.redacted = true
-            hidden.recordSeq = card.redactedSeq
-            hidden.lastCardProof = card.lastCardProof
-            hidden.cardImage = nil
-            hidden.cardImageOf = nil
-            hidden.cardImageVersion = nil
-            hidden.face = nil
-            keep(hidden)
-            answered = turn
-            return .kept
+            return hide(kept, card, turn) ? .kept : .failed
         }
         var image: Data?
         if card.cardImageVersion == kept.cardImageVersion, let early {
@@ -359,13 +343,47 @@ final class KeptProofs {
         return .kept
     }
 
-    /// The kept card's records dated today and the limit of a day, asked
-    /// of `card-page` (the page of faces tells them before a card is read,
-    /// #736, 定了的, 23). Nothing kept changes: the island proof kept is
-    /// updated only at the three times of #736, 定了的, 6. Nil when they
-    /// could not be had.
+    private func hide(_ kept: KeptProof, _ card: Card, _ turn: Int) -> Bool {
+        if card.redactedSeq == nil || card.redactedSeq != kept.recordSeq {
+            redactedName = nil
+        } else if kept.redacted != true {
+            redactedName = kept.account
+        }
+        var hidden = kept
+        hidden.account = ""
+        hidden.redacted = true
+        hidden.recordSeq = card.redactedSeq
+        hidden.lastCardProof = card.lastCardProof
+        hidden.cardImage = nil
+        hidden.cardImageOf = nil
+        hidden.cardImageVersion = nil
+        hidden.face = nil
+        answered = turn
+        answeredDisplay = turn
+        setDisplay(.redacted)
+        // A failed atomic replacement may have left the old file. A retry must
+        // write it even when the in-memory value already hides the name.
+        if proof == hidden {
+            store.save(hidden)
+        } else {
+            keep(hidden)
+        }
+        return store.load() == hidden
+    }
+
+    /// Reuse the face page's limit lookup to clear a redacted card.
     func askToday() async -> (proofs: Int, limit: Int)? {
-        guard let kept = proof, let backend, let body = try? await backend.cardPage(shortID: kept.shortID) else { return nil }
+        guard let kept = proof, let backend else { return nil }
+        asked += 1
+        let turn = asked
+        guard let body = try? await backend.cardPage(shortID: kept.shortID),
+              turn > answeredDisplay, proof?.shortID == kept.shortID, proof?.ordinal == kept.ordinal else { return nil }
+        if let raw = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+           let rows = raw["cards"] as? [[String: Any]], rows.contains(where: { $0["display_stop"] as? String == "redacted" }) {
+            guard let cards = Self.cards(body) else { return nil }
+            let card = kept.ordinal.flatMap { id in cards.first { $0.ordinal == id } } ?? (kept.ordinal == nil && cards.count == 1 ? cards.first : nil)
+            if let card, card.display == .redacted, !hide(kept, card, turn) { return nil }
+        }
         return Self.today(body, ordinal: kept.ordinal)
     }
 
@@ -408,7 +426,8 @@ final class KeptProofs {
         var out: [Card] = []
         for card in cards {
             let account = card["account"] as? String
-            let hidden = card["display_stop"] as? String == "redacted" && card["account"] is NSNull
+            let hidden = card["display_stop"] as? String == "redacted"
+            if hidden && !(card["account"] is NSNull) { return nil }
             guard hidden || account.map(Self.isAccount) == true,
                   let ordinal = card["ordinal"] as? Int, ordinal > 0,
                   let last = card["last_card_proof"] as? String, Day(iso: last) != nil

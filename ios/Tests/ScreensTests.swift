@@ -101,6 +101,7 @@ final class ScreensTests: XCTestCase {
             ("card-proof-app-3-signing-phone", screens.read(.running(reached: 0), list: .signs)),
             ("card-proof-app-5-confirm-phone", screens.confirm(newCard, consequence)),
             ("card-proof-app-5-progress-phone", screens.progress(reached: 0, stop: nil)),
+            ("card-proof-app-account-refused-phone", screens.progress(reached: 1, stop: .server(BackendFailure(code: "account_redacted", requestID: nil, status: 400)))),
             ("card-proof-app-6-hang-phone", screens.hang(done, single: "Threads", copied: false)),
         ].map { ($0, placed($1, route(.get, nil, .changed))) }
     }
@@ -602,6 +603,13 @@ final class ScreensTests: XCTestCase {
 
     /// The number in the sentence is the server's limit of a day (card-state's `daily_limit`), not 3: on step 4, under
     /// the list when it is refused, and under 送出 when the server refuses the record (card-proof.md, 今天已經到了一天的上限).
+    func testRefusedAccountStartsOver() {
+        let stop = Flow.Stop.server(BackendFailure(code: "account_redacted", requestID: nil, status: 400))
+        let screen = screens.progress(reached: 1, stop: stop)
+        XCTAssertEqual(screen.buttons, [Button(label: copy("accounts.restart"), action: .restart)])
+        XCTAssertTrue(screen.texts.contains(copy("stops.account_redacted")))
+    }
+
     func testTheDailyLimitSaysTheServersNumber() {
         for limit in [1, 3, 20] {
             let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再取得或更新島民證明。"

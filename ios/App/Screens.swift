@@ -795,7 +795,7 @@ struct Screens {
                 cancel: cancel)
         }
         // The server takes no card proof for now (docs/api/card-proof.md, `paused`): the same record would be refused again.
-        if Self.isPaused(stop) {
+        if case .server(let failure) = stop, ["paused", "account_redacted"].contains(failure.code) {
             return Screen(step: .confirm, blocks: blocks, buttons: [Button(label: copy("accounts.restart"), action: .restart)])
         }
         var buttons = [pinAgain]

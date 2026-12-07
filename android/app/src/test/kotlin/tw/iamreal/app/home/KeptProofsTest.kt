@@ -49,6 +49,24 @@ class KeptProofsTest {
     }
 
     @Test
+    fun `redaction rejects a visible account and retries a failed image deletion`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        server.page = cards(card().dropLast(1) + ""","display_stop":"redacted"}""")
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertEquals("alice", storage.values["account"])
+        server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted"}""")
+        storage.failDelete = true
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertArrayEquals(png, storage.image)
+        storage.failDelete = false
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertNull(storage.image)
+        assertFalse(storage.values.containsKey("account"))
+    }
+
+    @Test
     fun `a card proof done keeps the island proof's public content`() {
         keepAlice()
         assertEquals(KeptProof("7K2Q9FM4XD", "alice", 128, LocalDate.parse("2026-11-06"), null, "0123456789ab"), proofs.kept)
@@ -453,10 +471,11 @@ internal class MemoryKept : KeptStorage {
     override fun readImage(): ByteArray? = image
 
     /** The phone's storage refuses to write the image. */
+    var failDelete = false
     var failImage = false
 
     override fun writeImage(bytes: ByteArray?) {
-        if (failImage && bytes != null) throw java.io.IOException("no room")
+        if (failDelete && bytes == null || failImage && bytes != null) throw java.io.IOException("no room")
         image = bytes
     }
 }

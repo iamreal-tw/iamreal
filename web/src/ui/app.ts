@@ -1472,7 +1472,7 @@ export function startApp(o: AppOptions): void {
     });
     const node = el("div", { class: "share" });
     const showAvailable = (): void => {
-      const available = links.filter(({ platform }) => platform !== "threads" || st.displayStop === null);
+      const available = st.displayStop === "redacted" ? [] : links.filter(({ platform }) => platform !== "threads" || st.displayStop === null);
       replace(node, ...available.map(({ a }) => a));
       node.hidden = available.length === 0;
     };
@@ -1507,7 +1507,7 @@ export function startApp(o: AppOptions): void {
     const display = el("div", { attrs: { "aria-live": "polite", "data-display-stop": "" } });
     display.hidden = true;
     const share = shareButtons(st, message);
-    const hangs = () => view.hangs && st.displayStop !== "account_owner" && st.displayStop !== "other";
+    const hangs = () => view.hangs && st.displayStop !== "account_owner" && st.displayStop !== "other" && st.displayStop !== "redacted";
     const retryDisplay = secondary(COPY.progress.retry, () => {
       retryDisplay.disabled = true;
       void loadCardDisplay(st).then(() => {
@@ -1539,6 +1539,8 @@ export function startApp(o: AppOptions): void {
           copy,
           feedback,
         );
+      } else if (st.displayStop === "redacted") {
+        replace(display, el("p", { class: "stop" }, COPY.display_stop.redacted));
       } else if (st.displayStop === "other") {
         display.hidden = false;
         replace(display,

@@ -111,6 +111,37 @@ final class HomeTests: XCTestCase {
         }
     }
 
+    func testFacesPageRedactionRetriesFailedStorage() async {
+        final class Store: KeptProofStore {
+            var proof: KeptProof?
+            var fails = true
+            func load() -> KeptProof? { proof }
+            func save(_ proof: KeptProof) { if !fails { self.proof = proof } }
+            func forget() { proof = nil }
+        }
+        let store = Store()
+        store.proof = Self.alice
+        var card = Self.card("alice", 128)
+        card["display_stop"] = "redacted"
+        let pages = Pages(.success(Pages.cards([card])))
+        let kept = KeptProofs(store: store, backend: pages)
+        let malformed = await kept.askToday()
+        XCTAssertNil(malformed)
+        XCTAssertEqual(store.proof, Self.alice)
+        card["account"] = NSNull()
+        card["card_image_version"] = NSNull()
+        pages.page = .success(Pages.cards([card]))
+        let failed = await kept.askToday()
+        XCTAssertNil(failed)
+        XCTAssertEqual(store.proof, Self.alice)
+        store.fails = false
+        let done = await kept.askToday()
+        XCTAssertEqual(done?.proofs, 0)
+        XCTAssertEqual(store.proof?.account, "")
+        XCTAssertNil(store.proof?.cardImage)
+        XCTAssertEqual(pages.asked.count, 3)
+    }
+
     func testOpeningKeepsWhatWasKeptAndAsksNothing() {
         let pages = Pages(.success(Pages.cards([])))
         let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: pages)

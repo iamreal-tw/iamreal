@@ -2020,7 +2020,7 @@ internal class Model(
     private fun askLimitOnce(c: FaceChoice, then: (() -> Unit)? = null) {
         if (!facesPage || limitAsked || c.state.permitted(System.currentTimeMillis())) return
         limitAsked = true
-        withFaces(c, busy = then != null, run = { c.askLimit() }, then = then ?: {})
+        withFaces(c, busy = then != null, run = { c.askLimit { keptProofs.facePage(c.shortId, c.ordinal) } }, then = then ?: {})
     }
 
     private var limitAsked = false

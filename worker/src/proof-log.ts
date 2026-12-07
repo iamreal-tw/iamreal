@@ -48,8 +48,7 @@ import { declarationSummaryWriter, summaryCards } from "iamreal-protocol/declara
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
-import { removeFromLocalCache } from "./local-cache.ts";
-import { visitorCacheRequest } from "./visitor-cache.ts";
+import { invalidateVisitorPages, visitorCache } from "./visitor-cache.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type CardState, type Kind, RULES_VERSION, applyList, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
@@ -79,10 +78,10 @@ import {
   writeAndReadBack,
   writeStreamAndReadBack,
 } from "./proof-log-files.ts";
-import { accountCommitment } from "iamreal-protocol/declaration-code.ts";
+import { accountCommitment, validSalt } from "iamreal-protocol/declaration-code.ts";
 import { type PlannedAccount, type RedactionTarget, type RedactionJob, historyWithJob, editOf, rewriteAccount, rewriteState, sameTarget } from "./redaction-write.ts";
 import { RedactionLog, type RedactionKind } from "iamreal-protocol/redactions.ts";
-import { REDACTION_LINES_TABLE, savedHistory, PUBLISHED_REDACTIONS_TABLE, redactionFile, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
+import { REDACTION_LINES_TABLE, deferredLines, localHistory, savedHistoryText, PUBLISHED_REDACTIONS_TABLE, redactionFile, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
 import type { FaceProof } from "./studio-listing.ts";
 import { type CardsSoFar, VIEW_TABLES, accountCards, cardsOfAccount, cardsOfShortId, clearViews, counts, logRows, ordinalOf, ordinalsOwed, storedLines, summaryRecords, viewOf, viewSeq, writeView, writeViewsOf } from "./views.ts";
@@ -243,6 +242,14 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * default face until it is listed again (faces.ts, `shown`). The table came
  * after the others, with SCHEMA_VERSION unchanged.
  */
+type Opening = { seq: number; salt: string; history: number; username?: string };
+type RedactionResult = {
+  waiting?: boolean; stale?: boolean; conflict?: number; missing?: number; invalid?: number;
+  withheld?: { seq: number; history: number }[];
+  rows?: { seq: number; kind: RedactionKind }[]; confirmation?: string;
+  published?: number; deferred?: number; skipped?: number;
+};
+
 const encoder = new TextEncoder();
 const TABLES: readonly string[] = [
   "CREATE TABLE IF NOT EXISTS redaction_job (id INTEGER PRIMARY KEY CHECK (id = 1), job TEXT NOT NULL)",
@@ -252,6 +259,9 @@ const TABLES: readonly string[] = [
     seq INTEGER NOT NULL, kind TEXT NOT NULL, commitment TEXT NOT NULL,
     PRIMARY KEY(scope_string, scoped_id, platform, username, seq)
   ) WITHOUT ROWID`,
+  "CREATE TABLE IF NOT EXISTS deferred_file_work (id INTEGER PRIMARY KEY CHECK (id = 1), start INTEGER NOT NULL, last INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS missing_redaction_records (id INTEGER PRIMARY KEY CHECK (id = 1), reason TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS deferred_redactions (id INTEGER PRIMARY KEY, job TEXT NOT NULL, seq INTEGER NOT NULL, line TEXT NOT NULL, UNIQUE(job, seq))",
   REDACTION_LINES_TABLE,
   PUBLISHED_REDACTIONS_TABLE,
   `CREATE TABLE IF NOT EXISTS challenges (
@@ -679,7 +689,7 @@ export class ProofLog extends DurableObject<Env> {
     // What an object of an earlier build kept and this one does not (retired-tables.ts). Not on an object whose
     // tables are of another version: nothing of it is read or written.
     if (this.#tablesAreThisVersion) dropRetiredTables(sql);
-    this.#paused = rules_version !== RULES_VERSION;
+    this.#paused = rules_version !== RULES_VERSION || sql.exec("SELECT 1 FROM missing_redaction_records").toArray().length > 0;
     // Views that are not at the last record are written again from the records: an object that has records
     // from before it had the views, or whose views were cleared. Not while the proof log is paused: the stored
     // records were then taken by other rules than the ones this build would compute their kinds by.
@@ -754,7 +764,7 @@ export class ProofLog extends DurableObject<Env> {
     this.#filling = true;
     try {
       const files = sql.exec<{ records_before: number; file_sha256: string }>("SELECT records_before, file_sha256 FROM full_files ORDER BY records_before").toArray();
-      const history = savedHistory(sql);
+      const history = localHistory(sql);
       if (files.length === 0) {
         this.ctx.storage.transactionSync(() => {
           clearViews(sql);
@@ -958,7 +968,7 @@ export class ProofLog extends DurableObject<Env> {
   #acceptAt(record: ProofLogRecord, hash: string, fingerprint: string, permit: FacePermit): AcceptTry {
     const sql = this.ctx.storage.sql;
     // A rebuild may have begun while the record was hashed: it reads the records as they are, and none is added under it.
-    if (this.#rebuilding()) return refused("paused");
+    if (this.#paused || this.#rebuilding()) return refused("paused");
     if (this.#proofLogRow().count !== record.seq - 1) return { outcome: "the count moved" };
     const { kind, platforms } = this.settings;
     const date = parseChallenge(record.challenge);
@@ -1416,6 +1426,11 @@ export class ProofLog extends DurableObject<Env> {
     return this.env.DATA;
   }
 
+  missingRedactionRecords(): number[] {
+    const row = this.ctx.storage.sql.exec<{ reason: string }>("SELECT reason FROM missing_redaction_records").toArray()[0];
+    return row ? (row.reason.match(/\d+/g) ?? []).map(Number) : [];
+  }
+
   /** Every accepted declaration by this card of this name, including refreshes after a withdrawal. */
   redactionPreview(target: RedactionTarget): { seq: number; kind: RedactionKind }[] {
     this.#checkTables();
@@ -1466,9 +1481,13 @@ export class ProofLog extends DurableObject<Env> {
     }
   }
 
-  async #restorationPlan(target: RedactionTarget, openings: { seq: number; salt: string; username?: string }[], history: RedactionLog) {
+  async #restorationPlan(target: RedactionTarget, openings: Opening[], history: RedactionLog, versions: Map<number, number>) {
     const supplied = new Map(openings.map(o => [o.seq, o]));
-    if (supplied.size !== openings.length) throw new Error("duplicate restoration opening");
+    const seen = new Set<number>();
+    for (const opening of openings) {
+      if (seen.has(opening.seq) || !validSalt(opening.salt)) return { invalid: opening.seq };
+      seen.add(opening.seq);
+    }
     const sql = this.ctx.storage.sql;
     const { platforms, kind } = this.settings;
     const known = new Map(sql.exec<{ seq: number; username: string }>(
@@ -1488,6 +1507,7 @@ export class ProofLog extends DurableObject<Env> {
       if (opening && account && "username" in account && kinds.has(target.platform)
           && account.username === target.username && (opening.username ?? target.username) === account.username
           && opening.salt === account.salt) {
+        if (opening.history + 1 !== versions.get(seq)) return { stale: true };
         alreadyRestored = true;
         supplied.delete(seq);
       }
@@ -1496,6 +1516,8 @@ export class ProofLog extends DurableObject<Env> {
         if (opening) {
           const username = opening.username ?? target.username;
           const edit = { action: "restore" as const, seq, salt: opening.salt, commitment: account.commitment };
+          if (opening.history !== versions.get(seq)) return { stale: true };
+          if (await accountCommitment({ platform: target.platform, username, salt: opening.salt }) !== account.commitment) return { invalid: seq };
           const restored = await rewriteAccount(kind, line, { ...target, username }, edit);
           if (username === target.username) {
             entries.push({ seq, kind: kinds.get(target.platform)!, commitment: account.commitment, salt: opening.salt });
@@ -1522,38 +1544,57 @@ export class ProofLog extends DurableObject<Env> {
         throw error;
       }
     }
-    if ((!entries.length && !alreadyRestored) || supplied.size) throw new Error("openings do not identify redacted records");
+    if (supplied.size || (!entries.length && !alreadyRestored)) return { invalid: supplied.keys().next().value ?? openings[0]!.seq };
     return { entries };
   }
 
-  /** Only the maintainer routes call this. Re-check the exact preview after asynchronous reads. */
-  async redactAccounts(target: RedactionTarget, confirmed: number[], openings?: { seq: number; salt: string; username?: string }[]): Promise<{ conflict?: number; missing?: number }> {
-    return this.#withFileWork(() => this.#redactAccounts(target, confirmed, openings));
+  async changeAccountRedaction(target: RedactionTarget, step: "preview" | "confirm" | "restore", confirmation: string | null, openings?: Opening[]): Promise<RedactionResult> {
+    return this.#withFileWork(() => this.#changeAccountRedaction(target, step, confirmation, openings));
   }
 
-  async #redactAccounts(target: RedactionTarget, confirmed: number[], openings?: { seq: number; salt: string; username?: string }[]): Promise<{ conflict?: number; missing?: number }> {
-    const action = openings === undefined ? "redact" : "restore";
-    const pending = this.#pendingRedaction();
-    if (pending) {
-      await this.#resumeRedaction();
-      if (pending.action === action && sameTarget(target, pending.target)) return {};
-    }
+  async #changeAccountRedaction(target: RedactionTarget, step: "preview" | "confirm" | "restore", confirmation: string | null, openings?: Opening[]): Promise<RedactionResult> {
+    if (this.#rebuilding() || publishedStatesDate(this.ctx.storage.sql) !== null) return { waiting: true };
+    const resumedSkipped = await this.#resumeRedaction();
+    const action = step === "restore" ? "restore" : "redact";
     await this.viewsFilling;
     this.#checkViews();
     if (this.#paused || this.#rebuilding() || this.#replaced) throw new Error("proof log unavailable");
     const sql = this.ctx.storage.sql;
     const lastSeq = () => sql.exec<{ n: number | null }>("SELECT MAX(seq) AS n FROM view_history WHERE scope_string = ? AND scoped_id = ?", target.scopeString, target.scopedId).one().n;
     const until = lastSeq();
-    const history = new RedactionLog(await redactionFile(this.bucket()));
+    const content = await redactionFile(this.bucket());
+    if (content !== savedHistoryText(sql)) throw new Error("redaction history differs from the object");
+    const history = new RedactionLog(content);
+    const versions = new Map<number, number>();
+    const deferred = new Set<number>();
+    const countLine = (line: string) => {
+      const row = JSON.parse(line);
+      if (row.platform === target.platform) versions.set(row.seq, (versions.get(row.seq) ?? 0) + 1);
+    };
+    for (const line of content.split("\n")) if (line) countLine(line);
+    for (const row of sql.exec<{ seq: number; line: string }>("SELECT seq, line FROM deferred_redactions ORDER BY id")) {
+      countLine(row.line);
+      if (JSON.parse(row.line).platform === target.platform) deferred.add(row.seq);
+    }
     let entries: PlannedAccount[] = [];
     if (openings) {
-      const plan = await this.#restorationPlan(target, openings, history);
+      const plan = await this.#restorationPlan(target, openings, localHistory(sql), versions);
       if (!plan.entries) return plan;
       entries = plan.entries;
       if (!entries.length) return {};
     } else {
-      const rows = this.redactionPreview(target);
-      if (!rows.length || JSON.stringify(confirmed) !== JSON.stringify(rows.map(r => r.seq))) throw new Error("redaction preview has changed");
+      const visible = this.redactionPreview(target);
+      const rows = visible.length ? visible : this.withheldRecords(target);
+      if (!rows.length) return step === "preview" ? { rows } : { stale: true };
+      const version = rows.map(({ seq, kind }) => [seq, kind, (versions.get(seq) ?? 0) - (visible.length ? 0 : 1)]);
+      const token = await sha256Hex(encoder.encode(JSON.stringify([target, version])));
+      if (step === "preview") return visible.length ? { rows: visible, confirmation: token } :
+        { withheld: rows.map(({ seq }) => ({ seq, history: versions.get(seq)! })) };
+      if (confirmation !== token) return { stale: true };
+      if (!visible.length) {
+        const pendingCount = rows.filter(row => deferred.has(row.seq)).length;
+        return { published: rows.length - pendingCount, deferred: pendingCount, skipped: resumedSkipped };
+      }
       const kinds = new Map(rows.map(r => [r.seq, r.kind]));
       for await (const { record, line } of this.#cardRecords(target)) {
         const kind = kinds.get(record.seq);
@@ -1564,12 +1605,30 @@ export class ProofLog extends DurableObject<Env> {
         entries.push({ seq: record.seq, commitment, kind });
       }
     }
-    const job: RedactionJob = { target, entries, action, date: formatDay(taiwanDay(now().getTime())), previousCount: history.count, previousDigest: await history.prefixHash(history.count) };
+    // Moved full files are already public. For a partially written shard use its
+    // actual length, including a PUT that succeeded before a publication failed.
+    let beforeRead = -1;
+    let publicThrough = 0;
+    for (const entry of entries) {
+      const before = Math.floor((entry.seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
+      if (before !== beforeRead) {
+        beforeRead = before;
+        const full = sql.exec("SELECT 1 FROM full_files WHERE records_before = ?", before).toArray().length;
+        if (full) publicThrough = before + LINES_PER_FILE;
+        else {
+          const shard = await this.bucket().get(PROOF_LOG_DIRECTORY + proofLogFileName(before));
+          publicThrough = before + (shard ? (await shard.text()).split("\n").length - 1 : 0);
+        }
+      }
+      if (entry.seq > publicThrough) entry.deferred = true;
+    }
+    const job: RedactionJob = { id: crypto.randomUUID(), target, entries, action, date: formatDay(taiwanDay(now().getTime())), previousCount: history.count, previousDigest: await history.prefixHash(history.count) };
     await historyWithJob(await redactionFile(this.bucket()), job);
-    if (until !== lastSeq() || savedHistory(sql).count !== history.count || this.#pendingRedaction() || this.#rebuilding()) throw new Error("redaction preview has changed");
+    if (until !== lastSeq() || savedHistoryText(sql) !== content || this.#pendingRedaction() || this.#rebuilding()) return { stale: true };
     sql.exec("INSERT INTO redaction_job (id, job) VALUES (1, ?)", JSON.stringify(job));
-    await this.#resumeRedaction();
-    return {};
+    const skipped = await this.#resumeRedaction();
+    const pendingCount = entries.filter(entry => entry.deferred).length;
+    return { published: entries.length - pendingCount, deferred: pendingCount, skipped };
   }
 
   #pendingRedaction(): RedactionJob | null {
@@ -1581,12 +1640,14 @@ export class ProofLog extends DurableObject<Env> {
     await this.#withFileWork(() => this.#resumeRedaction());
   }
 
-  async #resumeRedaction(): Promise<void> {
+  async #resumeRedaction(): Promise<number> {
+    const file = this.ctx.storage.sql.exec<{ start: number; last: number }>("SELECT start, last FROM deferred_file_work").toArray()[0];
+    if (file) await this.#writeProofLogFile(file.start, file.last);
     const job = this.#pendingRedaction();
-    if (job) await this.#finishRedaction(job);
+    return job ? this.#finishRedaction(job) : 0;
   }
 
-  async #finishRedaction(job: RedactionJob): Promise<void> {
+  async #finishRedaction(job: RedactionJob): Promise<number> {
     const bucket = this.bucket();
     const sql = this.ctx.storage.sql;
     const key = PROOF_LOG_DIRECTORY + "redactions.jsonl";
@@ -1607,26 +1668,28 @@ export class ProofLog extends DurableObject<Env> {
     const { target } = job;
     const args = [target.scopeString, target.scopedId, target.platform, target.username];
     this.ctx.storage.transactionSync(() => {
-      for (const [i, line] of history.trimEnd().split("\n").entries()) {
+      for (const [i, line] of history.split("\n").slice(0, -1).entries()) {
         if (i >= job.previousCount) sql.exec("INSERT OR REPLACE INTO redaction_lines VALUES (?, ?)", i + 1, line);
+      }
+      for (const entry of job.entries) {
+        if (!entry.deferred) continue;
+        const base = { date: job.date, action: job.action, seq: entry.seq, platform: target.platform };
+        const line = job.action === "redact" ? { ...base, reason: "law", kind: entry.kind } : { ...base, reason: "error" };
+        sql.exec("INSERT OR IGNORE INTO deferred_redactions (job, seq, line) VALUES (?, ?, ?)", job.id!, entry.seq, JSON.stringify(line));
       }
       if (job.action === "redact") {
         for (const entry of job.entries) sql.exec("INSERT OR IGNORE INTO withheld_accounts VALUES (?, ?, ?, ?, ?, ?, ?)", ...args, entry.seq, entry.kind, entry.commitment);
       }
       this.#updateRedactionViews(job);
     });
-    await this.#rewriteRedactionSnapshots(job);
-    const short = shortId(target.scopedId);
-    for (const path of ["/", "/proof-log", "/p/" + short, "/hang/" + short, "/threads/@" + target.username]) {
-      const url = new URL(path, "https://" + this.settings.siteHost);
-      const key = visitorCacheRequest(new Request(url), url, this.env.PROOF_LOG_OBJECT_NAME, this.settings.testProofLogClearedOn);
-      if (key) await removeFromLocalCache(key.url);
-    }
+    const skipped = await this.#rewriteRedactionSnapshots(job);
+    await invalidateVisitorPages(visitorCache(), new URL("https://" + this.settings.siteHost), this.env.PROOF_LOG_OBJECT_NAME, this.settings.testProofLogClearedOn);
     this.ctx.storage.transactionSync(() => {
       if (job.action === "restore") sql.exec("DELETE FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND username = ?", ...args);
       sql.exec("DELETE FROM redaction_file_digest");
       sql.exec("DELETE FROM redaction_job");
     });
+    return skipped;
   }
 
   async #rewriteRedactedFile(before: number, job: RedactionJob, entries: PlannedAccount[]): Promise<void> {
@@ -1685,8 +1748,27 @@ export class ProofLog extends DurableObject<Env> {
     }
   }
 
-  async #rewriteRedactionSnapshots(job: RedactionJob): Promise<void> {
+  async #rewriteRedactionSnapshots(job: RedactionJob): Promise<number> {
     const bucket = this.bucket();
+    const sql = this.ctx.storage.sql;
+    const first = sql.exec<{ first: string | null }>("SELECT MIN(date) AS first FROM published").one().first;
+    let skipped = 0;
+    const publishedCount = (date: string) => {
+      if (first === null || date < first) {
+        skipped++;
+        return null;
+      }
+      return sql.exec<{ count: number }>("SELECT count FROM published WHERE date = ?", date).one().count;
+    };
+    const rewriteIfChanged = async (key: string, chunks: () => AsyncGenerator<Uint8Array>) => {
+      const old = await bucket.get(key);
+      if (!old) return;
+      const original = await lengthAndSha256(old.body);
+      const next = await lengthAndSha256(chunks());
+      if (next.sha256 !== original.sha256) {
+        await writeStreamAndReadBack(bucket, key, { ...next, stream: streamOf(chunks()) }, DAILY_JSON_LINES);
+      }
+    };
     // Retention is by file: a failed daily job can leave gaps, or an older latest summary.
     let cursor: string | undefined;
     let newestSummary: number | undefined;
@@ -1697,23 +1779,29 @@ export class ProofLog extends DurableObject<Env> {
         const date = key.slice(SUMMARY_DIRECTORY.length, -".jsonl".length);
         const day = parseDay(date);
         if (day === null || key !== summaryKey(day)) continue;
-        const { count } = this.ctx.storage.sql.exec<{ count: number }>("SELECT count FROM published WHERE date = ?", date).one();
-        await this.#writeStreamed(key, () => this.#summaryChunks(count));
+        const count = publishedCount(date);
+        if (count === null) continue;
+        if (job.entries[0]!.seq <= count) await rewriteIfChanged(key, () => this.#summaryChunks(count));
         newestSummary = Math.max(newestSummary ?? 0, count);
       }
       cursor = files.truncated ? files.cursor : undefined;
     } while (cursor);
     if (newestSummary !== undefined) {
       const count = newestSummary;
-      await this.#writeStreamed(SUMMARY_LATEST, () => this.#summaryChunks(count));
+      if (job.entries[0]!.seq <= count) await rewriteIfChanged(SUMMARY_LATEST, () => this.#summaryChunks(count));
     }
     do {
       const files = await bucket.list({ prefix: PROOF_LOG_DIRECTORY + "card-state/", cursor });
       for (const { key } of files.objects) {
-        await this.#writeStreamed(key, () => this.#redactedStateChunks(key, job));
+        const date = key.slice((PROOF_LOG_DIRECTORY + "card-state/").length, -".jsonl".length);
+        const day = parseDay(date);
+        if (day === null || key !== cardStateFileKey(day)) continue;
+        const count = publishedCount(date);
+        if (count !== null && job.entries[0]!.seq <= count) await rewriteIfChanged(key, () => this.#redactedStateChunks(key, job));
       }
       cursor = files.truncated ? files.cursor : undefined;
     } while (cursor);
+    return skipped;
   }
 
   async *#redactedStateChunks(key: string, job: RedactionJob): AsyncGenerator<Uint8Array> {
@@ -1849,6 +1937,31 @@ export class ProofLog extends DurableObject<Env> {
     });
   }
 
+  async #publishDeferred(before: number, last: number): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    if (!sql.exec("SELECT 1 FROM deferred_redactions WHERE seq > ? AND seq <= ? LIMIT 1", before, last).toArray().length) return;
+    if (this.#pendingRedaction()) throw new Error("deferred publication waits for the redaction job");
+    sql.exec("INSERT OR IGNORE INTO deferred_file_work VALUES (1, ?, ?)", before, last);
+    const key = PROOF_LOG_DIRECTORY + "redactions.jsonl";
+    const object = await this.bucket().get(key);
+    const content = object ? await object.text() : "";
+    const previous = savedHistoryText(sql);
+    if (!content.startsWith(previous)) throw new Error("redaction history differs from the object");
+    const suffix = content.slice(previous.length);
+    const date = suffix ? JSON.parse(suffix.trimEnd().split("\n").at(-1)!).date : formatDay(taiwanDay(now().getTime()));
+    const lines = deferredLines(sql, previous, before, last, date);
+    const append = lines.join("\n") + "\n";
+    if (suffix && suffix !== append) throw new Error("unexpected deferred redaction history");
+    const next = previous + append;
+    if (next.length > 64 * 1024 * 1024) throw new Error("redaction history exceeds the verification budget");
+    new RedactionLog(next);
+    if (!suffix) await writeAndReadBack(this.bucket(), key, encoder.encode(next), DAILY_JSON_LINES, { etag: object?.etag ?? null });
+    this.ctx.storage.transactionSync(() => {
+      for (const line of lines) sql.exec("INSERT INTO redaction_lines (line) VALUES (?)", line);
+      sql.exec("DELETE FROM deferred_redactions WHERE seq > ? AND seq <= ?", before, last);
+    });
+  }
+
   /**
    * Writes the log file of the stored records after the first `before`
    * up to `last`, both counts of records, and then its record hash list,
@@ -1862,6 +1975,8 @@ export class ProofLog extends DurableObject<Env> {
   async #writeProofLogFile(before: number, last: number): Promise<{ sha256: string; fingerprintAfter: string }> {
     const sql = this.ctx.storage.sql;
     // The first line of the list: the proof log fingerprint at the end of the file before, which is no longer in `records`.
+    const interrupted = sql.exec<{ start: number; last: number }>("SELECT start, last FROM deferred_file_work").toArray()[0];
+    if (interrupted && (interrupted.start !== before || interrupted.last !== last)) throw new Error("another shard publication is incomplete");
     const fingerprintBefore = before === 0 ? EMPTY_FINGERPRINT : sql.exec<{ fingerprint_after: string }>("SELECT fingerprint_after FROM full_files WHERE records_before = ?", before - LINES_PER_FILE).toArray()[0]?.fingerprint_after;
     if (fingerprintBefore === undefined) throw new Error("the file before the log file is not among the full files");
     const { lines, length } = sql.exec<{ lines: number; length: number | null }>("SELECT COUNT(*) AS lines, SUM(LENGTH(CAST(line AS BLOB))) AS length FROM records WHERE seq > ? AND seq <= ?", before, last).one();
@@ -1895,8 +2010,10 @@ export class ProofLog extends DurableObject<Env> {
         if (saved.length > file.length || !saved.every((b, i) => b === file[i])) throw new Error("publication waits for interrupted record rewrite");
       }
     }
+    await this.#publishDeferred(before, last);
     const sha256 = await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + proofLogFileName(before), file, { cacheControl: full ? CACHE_FULL_FILE : CACHE_DAILY, contentType: TYPE_JSON_LINES });
     await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + hashListName(before), encoder.encode(hashList(fingerprintBefore, hashes)), { cacheControl: full ? CACHE_FULL_HASH_LIST : CACHE_DAILY, contentType: TYPE_TEXT });
+    sql.exec("DELETE FROM deferred_file_work WHERE start = ? AND last = ?", before, last);
     return { sha256, fingerprintAfter };
   }
 
@@ -2407,6 +2524,7 @@ export class ProofLog extends DurableObject<Env> {
           this.#fillRetries.succeeded();
         } catch (e) {
           if (e instanceof RebuildRefused) {
+            if (sql.exec("SELECT 1 FROM missing_redaction_records").toArray().length) this.#paused = true;
             const progress = rebuildProgress(sql)!;
             console.log(JSON.stringify({ event: "rebuild_refused", token: progress.token, records: progress.records, reason: progress.reason }));
           } else {

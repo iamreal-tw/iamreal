@@ -154,3 +154,20 @@ test("lookups and pagination do not read or fill the shared HTML cache", async (
   assert.equal((await worker.fetch("/proof-log?after=1")).status, 503);
   assert.equal(await (await worker.fetch("/proof-log")).text(), await list.text());
 });
+
+test("a page read before a purge cannot populate the new generation", async () => {
+  const cache = new Map<string, Response>();
+  const local = {
+    match: async (key: Request) => cache.get(key.url)?.clone(),
+    put: async (key: Request, response: Response) => { cache.set(key.url, response); },
+    delete: async (key: Request) => cache.delete(key.url),
+  };
+  const { visitorPageKey, invalidateVisitorPages } = await import(new URL("../src/visitor-cache.ts", import.meta.url).href);
+  const page = new Request("https://example.test/p/7K2Q9FM4XD");
+  const old = await visitorPageKey(local, page, "test", null);
+  await invalidateVisitorPages(local, new URL(page.url), "test", null);
+  await local.put(old, new Response("old name"));
+  const current = await visitorPageKey(local, page, "test", null);
+  assert.notEqual(old.url, current.url);
+  assert.equal(await local.match(current), undefined);
+});

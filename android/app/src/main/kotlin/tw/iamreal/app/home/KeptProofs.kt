@@ -223,20 +223,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return displayFailed(turn) else cards.singleOrNull()
         if (card == null) return gone(at, turn)
         if (card.display == ProofDisplay.REDACTED) {
-            synchronized(this) {
-                if (turn <= answeredDisplay) return Refreshed.FAILED
-                redactedName = when {
-                    card.redactedSeq == null || p.recordSeq != card.redactedSeq -> null
-                    p.redacted -> redactedName
-                    else -> p.account
-                }
-                storage.writeImage(null)
-                imageRead = true
-                imageBytes = null
-                write(p.copy(account = "", recordSeq = card.redactedSeq, redacted = true, lastCardProof = card.lastCardProof, face = null, cardImageVersion = null), null)
-                acceptDisplay(turn, card.display)
-            }
-            return Refreshed.KEPT
+            return hide(p, card, turn)
         }
         val account = card.account ?: return gone(at, turn)
         synchronized(this) {
@@ -247,6 +234,39 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             write(KeptProof(p.shortId, account, card.ordinal, card.lastCardProof, card.face, card.cardImageVersion, p.recordSeq.takeIf { p.account == account }), imageVersion)
         }
         return Refreshed.KEPT
+    }
+
+    @Synchronized
+    private fun hide(p: KeptProof, card: Card, turn: Int): Refreshed {
+        if (turn <= answeredDisplay) return Refreshed.FAILED
+        redactedName = when {
+            card.redactedSeq == null || p.recordSeq != card.redactedSeq -> null
+            p.redacted -> redactedName
+            else -> p.account
+        }
+        val hidden = p.copy(account = "", recordSeq = card.redactedSeq, redacted = true, lastCardProof = card.lastCardProof, face = null, cardImageVersion = null)
+        imageRead = true
+        imageBytes = null
+        kept = hidden
+        acceptDisplay(turn, ProofDisplay.REDACTED)
+        return try {
+            storage.writeImage(null)
+            write(hidden, null)
+            Refreshed.KEPT
+        } catch (e: java.io.IOException) {
+            Refreshed.FAILED
+        }
+    }
+
+    /** The face page asks for today's count. Apply any redaction from the very same response. */
+    fun facePage(shortId: String, ordinal: Long?): ByteArray {
+        val (p, turn) = synchronized(this) { kept to ++displayRequests }
+        val body = pages.cardPage(shortId)
+        if (p == null || p.shortId != shortId || p.ordinal != ordinal) return body
+        val cards = readCards(body) ?: throw JSONException("invalid card page")
+        val card = if (ordinal == null) cards.singleOrNull() else cards.firstOrNull { it.ordinal == ordinal }
+        if (card?.display == ProofDisplay.REDACTED && hide(p, card, turn) == Refreshed.FAILED) throw JSONException("redaction incomplete")
+        return body
     }
 
     /**
@@ -384,6 +404,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
                 c.opt("display_stop") == "other" -> ProofDisplay.OTHER
                 else -> ProofDisplay.UNAVAILABLE
             }
+            if (display == ProofDisplay.REDACTED && (account != null || !c.has("account"))) return null
             Card(account, c.getLong("ordinal"), parseDate(c.getString("last_card_proof")) ?: return null, face, version, display, c.optLong("redacted_seq", 0).takeIf { it > 0 })
         }
     } catch (e: JSONException) {

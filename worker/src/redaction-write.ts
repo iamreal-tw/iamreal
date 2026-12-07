@@ -44,9 +44,11 @@ export interface PlannedAccount {
   kind: RedactionKind;
   commitment: string;
   salt?: string;
+  deferred?: boolean;
 }
 
 export interface RedactionJob {
+  id?: string;
   target: RedactionTarget;
   action: "redact" | "restore";
   entries: PlannedAccount[];
@@ -59,7 +61,8 @@ export interface RedactionJob {
 export async function historyWithJob(content: string, job: RedactionJob): Promise<string> {
   const history = new RedactionLog(content);
   if (await history.prefixHash(job.previousCount) !== job.previousDigest) throw new Error("redaction history prefix changed");
-  const suffix = job.entries.map(({ seq, kind }) => {
+  const publicEntries = job.entries.filter(entry => !entry.deferred);
+  const suffix = publicEntries.map(({ seq, kind }) => {
     const row = { date: job.date, action: job.action, seq, platform: job.target.platform, reason: job.action === "redact" ? "law" : "error" };
     return JSON.stringify(job.action === "redact" ? { ...row, kind } : row) + "\n";
   }).join("");
@@ -69,7 +72,7 @@ export async function historyWithJob(content: string, job: RedactionJob): Promis
     new RedactionLog(next);
     return next;
   }
-  if (history.count !== job.previousCount + job.entries.length || !content.endsWith(suffix)) throw new Error("unexpected redaction history suffix");
+  if (history.count !== job.previousCount + publicEntries.length || !content.endsWith(suffix)) throw new Error("unexpected redaction history suffix");
   return content;
 }
 

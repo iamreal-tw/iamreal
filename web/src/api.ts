@@ -589,7 +589,7 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
 export interface CardPage {
   face: CardFace | null;
   cardImageVersion: string | null;
-  displayStop?: "account_owner" | "other";
+  displayStop?: "account_owner" | "other" | "redacted";
 }
 
 /**
@@ -607,7 +607,7 @@ export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: 
   const displayStop = card.display_stop;
   return {
     face: readCardFace(card.face), cardImageVersion: imageVersionOf(card.card_image_version),
-    ...(displayStop === "account_owner" || displayStop === "other" ? { displayStop } : {}),
+    ...(displayStop === "account_owner" || displayStop === "other" || displayStop === "redacted" ? { displayStop } : {}),
   };
 }
 

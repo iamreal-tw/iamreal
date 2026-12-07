@@ -129,10 +129,32 @@ export const PUBLISHED_REDACTIONS_TABLE = "CREATE TABLE IF NOT EXISTS published_
 
 export const REDACTION_LINES_TABLE = "CREATE TABLE IF NOT EXISTS redaction_lines (line_number INTEGER PRIMARY KEY, line TEXT NOT NULL)";
 
-export function savedHistory(sql: SqlStorage, staged = false): RedactionLog {
+export function savedHistoryText(sql: SqlStorage, staged = false): string {
   const table = staged ? STAGE + "redactions" : "redaction_lines";
   const lines = sql.exec<{ line: string }>(`SELECT line FROM ${table} ORDER BY line_number`).toArray();
-  return new RedactionLog(lines.map(row => row.line + "\n").join(""));
+  return lines.map(row => row.line + "\n").join("");
+}
+
+// Keep private actions in operation order. If another shard has since published a later
+// date, use the publication date so the append-only file stays in date order.
+export function deferredLines(sql: SqlStorage, content: string, before: number, last: number, publishDate: string): string[] {
+  const rows = sql.exec<{ line: string }>(
+    "SELECT line FROM deferred_redactions WHERE seq > ? AND seq <= ? ORDER BY id", before, last,
+  );
+  const end = content.lastIndexOf("\n", content.length - 2);
+  let previousDate = content ? JSON.parse(content.slice(end + 1)).date as string : "";
+  return Array.from(rows, ({ line }) => {
+    const event = JSON.parse(line);
+    if (event.date < previousDate) event.date = publishDate;
+    previousDate = event.date;
+    return JSON.stringify(event);
+  });
+}
+
+export function localHistory(sql: SqlStorage, staged = false): RedactionLog {
+  const content = savedHistoryText(sql, staged);
+  const lines = deferredLines(sql, content, 0, Number.MAX_SAFE_INTEGER, "2049-12-31");
+  return new RedactionLog(content + lines.map(line => line + "\n").join(""));
 }
 
 const OTHER_STAGED_TABLES: readonly string[] = [
@@ -365,7 +387,7 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
   const state = stateRow(sql);
   if (state === null || state.status !== "running") throw new Error("rebuild: no rebuild is running");
   try {
-    const history = savedHistory(sql, true);
+    const history = localHistory(sql, true);
     const run = await nextRun(sql, bucket, state.source, state.records);
     // The hashes first: they wait, and nothing is written while anything waits.
     let fingerprint = state.fingerprint;
@@ -407,13 +429,20 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
       if (run.fileSha256 !== null) sql.exec(`INSERT INTO ${STAGE}full_files (records_before, fingerprint_after, file_sha256) VALUES (?, ?, ?)`, state.records, fingerprint, run.fileSha256);
       sql.exec("UPDATE rebuild_state SET records = ?, fingerprint = ?, latest_date = ?, fingerprint_at_published = ? WHERE id = 1", count, fingerprint, latest === null ? null : formatDay(latest), atPublished);
       if (run.last) {
-        if (state.source === "object") history.checkCount(count);
+        if (state.source === "bucket") {
+          const missing = sql.exec<{ seq: number }>(
+            `SELECT DISTINCT json_extract(line, '$.seq') AS seq FROM ${STAGE}redactions WHERE json_extract(line, '$.seq') > ? ORDER BY seq`, count,
+          ).toArray();
+          if (missing.length) throw new RebuildRefused("missing records referenced by redactions: " + missing.map(row => row.seq).join(", "));
+        }
+        history.checkCount(count);
         // Read from the bucket alone, there is nothing but the fingerprint file to say that these files are the proof log.
         if (state.source === "bucket" && state.published_count === null && count > 0) throw new RebuildRefused("the data bucket has log files and no line of the fingerprint file to compare them with");
         if (state.published_count !== null) {
           if (count < state.published_count) throw new RebuildRefused(`the proof log has ${count} records, fewer than the ${state.published_count} of the last line of the fingerprint file`);
           if (atPublished !== state.published_fingerprint) throw new RebuildRefused(`the proof log fingerprint after ${state.published_count} records is not the one of the last line of the fingerprint file`);
         }
+        sql.exec("DELETE FROM missing_redaction_records");
         swap(sql, state.source, count, fingerprint, latest, parts.time);
       }
     };
@@ -431,6 +460,9 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
   } catch (e) {
     if (e instanceof RebuildRefused) {
       storage.transactionSync(() => {
+        if (e.message.startsWith("missing records referenced by redactions: ")) {
+          sql.exec("INSERT OR REPLACE INTO missing_redaction_records VALUES (1, ?)", e.message);
+        }
         dropStaged(sql);
         sql.exec("UPDATE rebuild_state SET status = 'refused', reason = ?, ended_ms = ? WHERE id = 1", e.message, parts.time);
       });

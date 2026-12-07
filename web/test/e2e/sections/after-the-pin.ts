@@ -138,3 +138,25 @@ await tryStep("the challenge expired when sent (challenge_unknown): 再讀一次
   await waitStep("pin", "step 3");
   check(await pinGone(), "step 3 again: the PIN field is empty (the PIN is typed again)");
 });
+
+await tryStep("a refused account shows the reason after submission", async () => {
+  await toPin(fresh.spec());
+  await confirmPin(PIN);
+  await waitAccounts();
+  await typeRows({ [THREADS]: "alice" });
+  await waitConfirm();
+  const before = await recordCount();
+  const undo = await intercept("*/api/v1/records", (p) =>
+    page.send("Fetch.fulfillRequest", {
+      requestId: p.requestId,
+      responseCode: 400,
+      responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+      body: Buffer.from(JSON.stringify({ error: "account_redacted" })).toString("base64"),
+    }),
+  );
+  await page.clickButton(C.confirm.button_declare);
+  const d = await waitDoneOrMessage();
+  await undo();
+  check(!d.done && d.item === "submit" && d.message === C.stops.account_redacted, `the account was refused, under 送出: "${d.message}" (${d.item})`);
+  await screenshot("account-redacted-5-progress");
+});
