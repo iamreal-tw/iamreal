@@ -500,7 +500,7 @@ private fun Agree(m: Model, sentence: String, outside: Outside) {
 /** Step 4 (design/copy/card-proof.md, "4. 你的帳號"): the screen for what the card declares, and for what was pressed on it. Whichever, step 5 is next. */
 @Composable
 private fun Accounts(m: Model, outside: Outside) {
-    if (m.accountsMode == AccountsMode.BEFORE) return BeforeAccounts(m, m.messages.beforeView(m.switching, m.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) }), outside)
+    if (m.accountsMode == AccountsMode.BEFORE) return BeforeAccounts(m, m.messages.beforeView(m.switching, m.kept?.takeUnless { it.redacted }?.let { Platforms.handle(Platforms.THREADS.platform, it.account) }), outside)
     val status = m.status ?: return
     when (m.accountsMode) {
         AccountsMode.BEFORE -> {}

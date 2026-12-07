@@ -279,13 +279,11 @@ fn read_answers(
         .filter(|row| known.iter().any(|id| id == row.id()))
         .collect();
     let json = Json::parse(card_state_json).ok_or(IDC_ERR_INPUT)?;
-    let (state, offered) = read_card_state(&json, &table, today).ok_or_else(|| {
-        if server_state::has_unknown_redacted_slot(&json, &table) {
-            IDC_ERR_UNKNOWN_REDACTED_PLATFORM
-        } else {
-            IDC_ERR_INPUT
-        }
-    })?;
+    let (state, offered, unknown_redacted) =
+        read_card_state(&json, &table, today).ok_or(IDC_ERR_INPUT)?;
+    if unknown_redacted {
+        return Err(IDC_ERR_UNKNOWN_REDACTED_PLATFORM);
+    }
     Ok(Answers {
         today,
         table,

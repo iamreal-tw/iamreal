@@ -771,7 +771,7 @@ struct Screens {
                 .pair(copy("confirm.short_id_label"), copy("confirm.short_id", ["short_id": status.shortID])),
             ]
             if !empty {
-                if consequence.rows.contains(where: { $0.kind == "withdraw" }) { blocks.append(.text(copy("confirm.withdraw_stays"))) }
+                if consequence.rows.contains(where: { $0.kind == "withdraw" && !$0.username.isEmpty }) { blocks.append(.text(copy("confirm.withdraw_stays"))) }
                 blocks.append(.lead(copy("confirm.listed_together")))
             }
             blocks.append(.notes(points, bold: cannotDelete))

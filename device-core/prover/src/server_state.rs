@@ -69,7 +69,7 @@ pub fn read_card_state(
     json: &Json,
     table: &[Platform],
     today: Date,
-) -> Option<(ReadState, Vec<Platform>)> {
+) -> Option<(ReadState, Vec<Platform>, bool)> {
     let body = json.as_object()?;
     let last_card_proof = date(body.get("last_card_proof")?)?;
     let proofs_on_last_date = body.get("proofs_on_last_date")?.as_count()?;
@@ -121,12 +121,24 @@ pub fn read_card_state(
     }
 
     let mut kept = Vec::new();
+    let mut unknown_redacted = false;
     for (platform, entry) in entries {
         if table.iter().any(|row| row.id() == platform) {
             continue;
         }
         match entry.as_object()?.get("current")? {
             Json::Null => {}
+            Json::Object(fields)
+                if is_platform_id(platform.as_bytes())
+                    && last_card_proof.is_some()
+                    && fields.len() == 1
+                    && fields
+                        .get("commitment")
+                        .and_then(Json::as_str)
+                        .is_some_and(iamreal_device_checks::declaration_code::valid_commitment) =>
+            {
+                unknown_redacted = true;
+            }
             Json::String(username)
                 if is_platform_id(platform.as_bytes())
                     && is_any_username(username.as_bytes())
@@ -154,30 +166,6 @@ pub fn read_card_state(
             daily_limit,
         },
         offered,
+        unknown_redacted,
     ))
-}
-
-pub fn has_unknown_redacted_slot(state: &Json, table: &[Platform]) -> bool {
-    let Some(slots) = state
-        .as_object()
-        .and_then(|s| s.get("platforms"))
-        .and_then(Json::as_object)
-    else {
-        return false;
-    };
-    slots.iter().any(|(platform, slot)| {
-        is_platform_id(platform.as_bytes())
-            && !table.iter().any(|row| row.id() == platform)
-            && slot
-                .as_object()
-                .and_then(|s| s.get("current"))
-                .and_then(Json::as_object)
-                .is_some_and(|fields| {
-                    fields.len() == 1
-                        && fields
-                            .get("commitment")
-                            .and_then(Json::as_str)
-                            .is_some_and(iamreal_device_checks::declaration_code::valid_commitment)
-                })
-    })
 }

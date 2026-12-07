@@ -994,8 +994,9 @@ class CardProof(
             if (e.code == DeviceCoreException.UNKNOWN_REDACTED_PLATFORM) fail(Stop("unknown_redacted_platform"))
             fail(Stop("server", mapOf("code" to "malformed_response")))
         }
+        if (status.slots.any { it.currentRedacted && it.platform != Platforms.THREADS.platform }) fail(Stop("unknown_redacted_platform"))
         val hidden = status.slots.firstOrNull { it.currentRedacted }
-        if (hidden != null && (recoveringCard != status.card?.scopedId || hidden.switchesLeft == 0 && !intended?.get(hidden.platform).isNullOrEmpty())) {
+        if (hidden != null && ((recoveringCard == null || recoveringCard != status.card?.scopedId && recoveringCard != status.shortId) || hidden.switchesLeft == 0 && !intended?.get(hidden.platform).isNullOrEmpty())) {
             fail(Stop("redacted_current", mapOf("card" to cardOf(request).scopedId, "left" to hidden.switchesLeft.toString())))
         }
         keep {
@@ -1048,6 +1049,8 @@ class CardProof(
      */
     fun choose(entries: Map<String, String>): Consequence {
         if (status == null || ended) throw Stop("state")
+        val hidden = status?.slots?.firstOrNull { it.currentRedacted }
+        if (hidden != null && entries[hidden.platform].orEmpty() != intended?.get(hidden.platform).orEmpty()) throw Stop("state")
         val consequence = counting {
             checkIdle()
             try {

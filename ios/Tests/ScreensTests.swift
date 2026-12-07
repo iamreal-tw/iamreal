@@ -606,7 +606,7 @@ final class ScreensTests: XCTestCase {
     func testRefusedAccountStartsOver() {
         let stop = Flow.Stop.server(BackendFailure(code: "account_redacted", requestID: nil, status: 400))
         let screen = screens.progress(reached: 1, stop: stop)
-        XCTAssertEqual(screen.buttons, [Button(label: copy("accounts.restart"), action: .restart)])
+        XCTAssertEqual(screen.buttons, [Button(label: copy("accounts.switch"), action: .start(.switchAccount))])
         XCTAssertTrue(screen.texts.contains(copy("stops.account_redacted")))
     }
 

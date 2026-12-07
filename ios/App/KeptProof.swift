@@ -345,6 +345,14 @@ final class KeptProofs {
         return .kept
     }
 
+    func hideAfterCardState(shortID: String, switchesLeft: Int) {
+        guard let kept = proof, kept.shortID == shortID, kept.redacted != true else { return }
+        asked += 1
+        let card = Card(account: nil, ordinal: kept.ordinal ?? 0, lastCardProof: kept.lastCardProof,
+                        face: nil, cardImageVersion: nil, display: .redacted, switchesLeft: switchesLeft)
+        _ = hide(kept, card, asked)
+    }
+
     private func hide(_ kept: KeptProof, _ card: Card, _ turn: Int) -> Bool {
         guard proof?.shortID == kept.shortID, proof?.ordinal == kept.ordinal else { return false }
         if card.redactedSeq == nil || card.redactedSeq != kept.recordSeq {

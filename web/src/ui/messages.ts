@@ -755,7 +755,7 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
     framed: null,
     rows,
     date: cq.today,
-    withdrawStays: !empty && single === null && cq.rows.some((r) => r.kind === "withdraw"),
+    withdrawStays: !empty && single === null && cq.rows.some((r) => r.kind === "withdraw" && r.username !== ""),
     listedTogether: !empty && single === null,
     points,
     agree,

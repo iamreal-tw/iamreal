@@ -495,7 +495,7 @@ internal class Messages(private val c: Copy) {
             title = title,
             intro = if (empty) c.say("confirm.intro_withdraw_all") else c.say("confirm.intro"),
             framed = null,
-            withdrawStays = if (!empty && q.rows.any { it.kind == "withdraw" }) c.say("confirm.withdraw_stays") else null,
+            withdrawStays = if (!empty && q.rows.any { it.kind == "withdraw" && it.username.isNotEmpty() }) c.say("confirm.withdraw_stays") else null,
             listedTogether = if (!empty) c.say("confirm.listed_together") else null,
             notes = notes,
             agree = agree,

@@ -331,8 +331,8 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
   if (!isObject(b.platforms)) bad();
   const entries = b.platforms as Record<string, unknown>;
 
-  // Both paths require an actual name for every current declaration. A
-  // commitment cannot be carried forward in the signed list.
+  // A known commitment can be shown as a choice when the caller handles redaction.
+  // An unknown platform needs a visible name to carry forward in the signed list.
   const known = new Set(table.map((r) => r.platform));
   const slots = new Map<string, ReadSlot>();
   for (const row of table) {

@@ -379,6 +379,7 @@ final class CardProofFlow {
     private var pin: PIN?
     private var scopeSignature: Secret?
     private var codeSignature: Secret?
+    private var recoveringPlatform: String?
     var recoveringCard: String?
     private var cardState: Data?
     private var shortID = ""
@@ -878,10 +879,12 @@ final class CardProofFlow {
         try live()
         try checkHeld()
         let status = try status(of: state)
+        if status.rows.contains(where: { $0.currentRedacted && $0.platform != Platform.threads.id }) { throw Stop.unknownRedactedPlatform }
         if let hidden = status.rows.first(where: { $0.currentRedacted }),
-           recoveringCard != scopedID || (hidden.switchesLeft == 0 && !(intended?[hidden.platform] ?? "").isEmpty) {
+           (recoveringCard != scopedID && recoveringCard != status.shortID) || (hidden.switchesLeft == 0 && !(intended?[hidden.platform] ?? "").isEmpty) {
             throw Stop.redactedCurrent(card: scopedID, switchesLeft: hidden.switchesLeft)
         }
+        recoveringPlatform = status.rows.first(where: { $0.currentRedacted })?.platform
         cardState = state
         keptUnknown = status.rows.compactMap { row in row.known ? nil : row.current.map { Account(platform: row.platform, username: $0) } }
         phase = .statusKnown
@@ -1076,6 +1079,7 @@ final class CardProofFlow {
     /// the flow: the cardholder changes the list again.
     func choose(_ entries: [String: String]) throws -> Consequence {
         guard phase == .statusKnown || phase == .chosen else { throw Stop.state }
+        if let platform = recoveringPlatform, (entries[platform] ?? "") != (intended?[platform] ?? "") { throw Stop.state }
         do {
             try checkHeld()
             let found = try consequence(of: entries)

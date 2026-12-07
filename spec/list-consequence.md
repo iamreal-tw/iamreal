@@ -83,7 +83,7 @@ The answer **cannot be read** unless all of the following hold:
   otherwise.
 - **Every platform the device knows that has an entry in `platforms`**:
   the entry is an object with `current` and `last_declared` (null, or a
-  `username` in the row's format, or for `last_declared` the one-key
+  `username` in the row's format, or the one-key
   object `{"commitment":"C"}` with 64 lowercase hex digits) and `switch_count` (a count from 0 to 5),
   and the slot is possible ([`record-rules.md`](record-rules.md), "State"):
   `current`, when not null, equals `last_declared`; `switch_count` is 0

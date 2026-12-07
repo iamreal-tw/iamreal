@@ -139,7 +139,8 @@ int32_t idc_list_consequence(const uint8_t *platforms_json, size_t platforms_jso
  * state, as shown"): JSON in *out.
  *
  * platforms_json, card_state_json, known_platforms_json and now are those
- * of idc_list_consequence, and are read the same way.
+ * of idc_list_consequence, and are read the same way. A redacted current
+ * declaration on an unknown platform returns IDC_ERR_UNKNOWN_REDACTED_PLATFORM.
  *
  * *out is:
  *   {"last_card_proof":"2026-11-04","days_since":12,"daily_limit":false,

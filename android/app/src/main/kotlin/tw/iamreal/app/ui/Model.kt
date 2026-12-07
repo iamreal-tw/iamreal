@@ -863,7 +863,7 @@ internal class Model(
     fun start(purpose: Purpose) {
         val left = kept?.switchesLeft
         if (kept?.redacted == true && isUpdate(purpose) && left != null) {
-            showRedacted(null, left)
+            showRedacted(kept?.shortId, left)
             return
         }
         val recovering = redactedCard.takeIf { step == Step.REDACTED && (purpose == Purpose.Switch || purpose == Purpose.Withdraw) }
@@ -1306,7 +1306,11 @@ internal class Model(
     private fun readStopped(stop: Stop, doneCount: Int) {
         readBusy = false
         if (stop.code == "redacted_current") {
-            showRedacted(stop.values.getValue("card"), stop.values.getValue("left").toInt())
+            val card = stop.values.getValue("card")
+            val left = stop.values.getValue("left").toInt()
+            keptProofs.hideAfterCardState(card.take(10), left)
+            keptChanged()
+            showRedacted(card, left)
             refreshKept()
             return
         }
@@ -1470,10 +1474,19 @@ internal class Model(
             step = Step.ANOTHER_CARD
             return
         }
+        if (!signed.status.dailyLimit && signed.status.slots.any { it.currentRedacted }) {
+            val entries = listNow(signed.status) + (threads to listBefore()[threads].orEmpty())
+            published = null
+            status = signed.status
+            single = messages.onePlatform(signed.status)
+            throughAccounts = false
+            choose(entries)
+            return
+        }
         val q = signed.consequence
         val ending = q?.let(messages::ending)
         val pressed = q != null && ending != null && asPressed(purpose, ending, q.rows, kept?.account)
-        if (q == null || ending == null || (!pressed && signed.status.slots.none { it.currentRedacted }) || !signed.sameList || signed.status.dailyLimit) return showAccounts(signed.status)
+        if (q == null || ending == null || !pressed || !signed.sameList || signed.status.dailyLimit) return showAccounts(signed.status)
         val said = published
         // Another island proof than the one the screen said, though its account is the same: what the card has, nothing sent.
         if (said != null && !asPublished(said, signed.status, ending, q)) return showAccounts(signed.status)

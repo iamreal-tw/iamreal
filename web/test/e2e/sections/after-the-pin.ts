@@ -4,7 +4,7 @@ import { fill } from "../../../src/ui/copy.ts";
 import { sleep } from "../cdp.ts";
 import { run, check, PIN, THREADS } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
-import { lockable, main, fresh } from "../tools/cards.ts";
+import { dayOf, lockable, main, fresh } from "../tools/cards.ts";
 import { page } from "../tools/browser.ts";
 import { setDay } from "../tools/days.ts";
 import { componentCount, cardStateCount, popupCount, recordCount } from "../tools/counts.ts";
@@ -73,7 +73,7 @@ await tryStep("the cardholder chooses what to do with a redacted Threads account
     await toPin(fresh.spec());
     const hidden = { commitment: "ab".repeat(32) };
     const undo = await rewrite("*/api/v1/card-state", body => {
-      body.last_card_proof = "2026-11-04";
+      body.last_card_proof = dayOf(8);
       body.proofs_on_last_date = 1;
       body.platforms.threads = { current: hidden, last_declared: hidden, switch_count: used };
     });

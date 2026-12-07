@@ -243,6 +243,14 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     }
 
     @Synchronized
+    fun hideAfterCardState(shortId: String, switchesLeft: Int) {
+        val p = kept ?: return
+        if (p.shortId != shortId || p.redacted) return
+        val card = Card(null, p.ordinal ?: 0, p.lastCardProof, null, null, ProofDisplay.REDACTED, null, switchesLeft)
+        hide(p, card, ++displayRequests)
+    }
+
+    @Synchronized
     private fun hide(p: KeptProof, card: Card, turn: Int): Refreshed {
         if (turn <= answeredDisplay || kept?.shortId != p.shortId || kept?.ordinal != p.ordinal) return Refreshed.FAILED
         redactedName = when {

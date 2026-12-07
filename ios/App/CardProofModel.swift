@@ -620,7 +620,7 @@ final class CardProofModel: ObservableObject {
     private func begin(_ intent: Intent) {
         if let kept = deps.kept?.proof, kept.redacted == true, let left = kept.switchesLeft {
             switch intent {
-            case .update, .face: showRedacted(nil, left: left); return
+            case .update, .face: showRedacted(kept.shortID, left: left); return
             default: break
             }
         }
@@ -1257,7 +1257,7 @@ final class CardProofModel: ObservableObject {
     private var beforePIN: Bool { status == nil && (mode == .firstBefore || mode == .switchBefore) }
 
     private func accountsBefore(errors: [String: String] = [:]) -> Screen {
-        screens.accountsBefore(switching: mode == .switchBefore, now: deps.kept?.proof.map { Platform.handle($0.platform, $0.account) }, typed: typed, errors: errors)
+        screens.accountsBefore(switching: mode == .switchBefore, now: deps.kept?.proof.flatMap { $0.redacted == true ? nil : Platform.handle($0.platform, $0.account) }, typed: typed, errors: errors)
     }
 
     /// 下一步 of the account typed before the PIN: on to the PIN, or under
@@ -1437,6 +1437,7 @@ final class CardProofModel: ObservableObject {
         let why = screens.message(stop, tap: 1)
         switch stop {
         case .redactedCurrent(let card, let left):
+            deps.kept?.hideAfterCardState(shortID: String(card.prefix(10)), switchesLeft: left)
             showRedacted(card, left: left)
             Task { await refreshKept() }
         case .pinRefused, .heldTooLong:
@@ -1555,8 +1556,20 @@ final class CardProofModel: ObservableObject {
             screen = screens.anotherCard()
             return
         }
+        if !status.dailyLimit, status.rows.contains(where: { $0.currentRedacted }), let flow {
+            var entries = Screens.listNow(status)
+            entries[Platform.threads.id] = listBefore()[Platform.threads.id] ?? ""
+            published = nil
+            do {
+                consequence = try flow.choose(entries)
+                if !flow.needsTap { toConfirmation() }
+                else if flow.holdsPIN { await signAgain(nil) }
+                else { toPIN() }
+            } catch { pinStopped(error as? CardProofFlow.Stop ?? .state) }
+            return
+        }
         guard let consequence = signed.consequence, signed.sameList, !status.dailyLimit,
-              (status.rows.contains { $0.currentRedacted } || route?.intent.isWhatWasPressed(consequence, kept: deps.kept?.proof?.account) == true)
+              route?.intent.isWhatWasPressed(consequence, kept: deps.kept?.proof?.account) == true
         else {
             // Nothing the screen said is to be sent any more: another list is chosen, and confirmed.
             published = nil
