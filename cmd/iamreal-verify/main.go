@@ -124,6 +124,8 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 			return runRebuildHashLists(args[1:], stdout, stderr)
 		case "verify-part":
 			return runVerifyPart(args[1:], stdout, stderr)
+		case "download-snapshot", "verify-snapshot":
+			return runOffsiteRecovery(args[0], args[1:], stdout, stderr)
 		case "offsite-copy":
 			return runOffsiteCopy(args[1:], stdout, stderr)
 		}
@@ -267,14 +269,19 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		if err != nil {
 			return copyStatus(stderr, err)
 		}
-		all, err := parsePartFingerprints(raw)
-		if err != nil {
-			return copyStatus(stderr, err)
+		latest := fingerprintLine{RedactionsHash: emptyRedactionsHash}
+		if len(raw) == 0 {
+			fmt.Fprintln(stderr, "independent fingerprints cover 0 records; recovery publication relies on the source alone")
+		} else {
+			all, err := parsePartFingerprints(raw)
+			if err != nil {
+				return copyStatus(stderr, err)
+			}
+			if len(pub.fingerprints.data) == 0 || !bytes.HasPrefix(raw, pub.fingerprints.data) {
+				return copyStatus(stderr, invalidCopyf("recovery publication is not an independent fingerprint prefix"))
+			}
+			latest = all[len(all)-1]
 		}
-		if len(pub.fingerprints.data) == 0 || !bytes.HasPrefix(raw, pub.fingerprints.data) {
-			return copyStatus(stderr, invalidCopyf("recovery publication is not an independent fingerprint prefix"))
-		}
-		latest := all[len(all)-1]
 		if pending, err := pub.history.Publication(*pub.published, latest.Redactions, latest.RedactionsHash); err != nil || pending != 0 {
 			return copyStatus(stderr, invalidCopyf("independent redaction prefix differs or references records beyond recovery count"))
 		}

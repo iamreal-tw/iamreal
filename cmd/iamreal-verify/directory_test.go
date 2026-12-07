@@ -375,6 +375,10 @@ func TestDirectoryRecoveryRedactions(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(full, fingerprintsFileName)
+	writeTestFile(t, full, fingerprintsFileName, nil)
+	if status, _, msg := runDir(t, dir, "-recovery-fingerprints", path); status != 0 || !strings.Contains(msg, "source alone") {
+		t.Fatalf("empty independent history: exit %d: %s", status, msg)
+	}
 	writeTestFile(t, full, fingerprintsFileName, append([]byte(fingerprintEntry("2026-11-16", 0)), fp...))
 	status, _, message := runDir(t, dir, "-recovery-fingerprints", path)
 	if status != 1 || !strings.Contains(message, "independent redaction prefix") {
@@ -405,5 +409,33 @@ func TestDirectoryRecoveryUnfixedRestore(t *testing.T) {
 	status, _, message := runDir(t, dir, "-recovery-fingerprints", filepath.Join(anchor, fingerprintsFileName))
 	if status != 1 || !strings.Contains(message, "unfixed restore") {
 		t.Fatalf("exit %d: %s", status, message)
+	}
+}
+
+func TestRecoveryEarlierPublicationWithRedactions(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("testdata/redacted")); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, fingerprintsFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	later, err := parseFingerprintLine(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later.Count++
+	later.Date, _ = verifier.ParseDate("2026-11-25")
+	later.Fingerprint = prooflog.NextFingerprint(later.Fingerprint, longProofLog()[3].Hash())
+	independent := t.TempDir()
+	writeTestFile(t, independent, fingerprintsFileName, append(bytes.Clone(raw), later.line()...))
+	var out, diagnostics bytes.Buffer
+	d := fakeDeps(allVerify{}, everyRoot{})
+	d.archive = openArchive(testIssuerKeys)
+	status := run([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-crl-archive", "testdata/archive", "-recovery-fingerprints", filepath.Join(independent, fingerprintsFileName), dir}, &out, &diagnostics, d)
+	msg := diagnostics.String()
+	if status != 0 || !strings.Contains(msg, "independent redaction prefix checked: 3 lines") {
+		t.Fatalf("exit %d: %s %s", status, msg, out.String())
 	}
 }

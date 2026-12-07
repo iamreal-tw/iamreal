@@ -16,8 +16,8 @@ trap 'rm -rf -- "$work"' EXIT
 export TMPDIR="$work"
 
 case "$kind" in
-  test) branch=ots-trial ;;
-  production) branch=main ;;
+  test) branch=$TEST_FINGERPRINT_BRANCH ;;
+  production) branch=$PRODUCTION_FINGERPRINT_BRANCH ;;
   *) exit 1 ;;
 esac
 repo=https://github.com/iamreal-tw/fingerprints.git
@@ -38,7 +38,7 @@ jq -n --arg bucket "arn:aws:s3:::$bucket" '{
   Version: "2012-10-17",
   Statement: [
     {Effect: "Allow", Action: "s3:ListBucket", Resource: $bucket},
-    {Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject"],
+    {Effect: "Allow", Action: ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"],
      Resource: [($bucket + "/proof-log/*"), ($bucket + "/crl/*"), ($bucket + "/account-owner-settings/*")]}
   ]
 }' >"$work/policy"
@@ -59,10 +59,10 @@ rm -f -- "$work/token" "$work/credentials"
 
 status=0
 "$RUNNER_TEMP/iamreal-verify" offsite-copy -proof-log "$kind" -data "$data" -bucket "$bucket" \
-  -independent-directory "$work/independent" -scheduled="$([[ $GITHUB_EVENT_NAME == schedule ]] && echo true || echo false)" |
+  -independent-directory "$work/independent" -independent-commit "$commit" |
   tee "$work/copy.log" || status=$?
 {
-  grep '^waiting: ' "$work/copy.log" || true
+  grep -E '^(waiting: |independent fingerprints cover )' "$work/copy.log" || true
   tail -n 1 "$work/copy.log"
 } >>"$GITHUB_STEP_SUMMARY"
 exit "$status"

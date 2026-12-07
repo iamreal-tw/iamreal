@@ -26,7 +26,7 @@ AWS 官方文件查閱於 2026-12-07。
 
 #### 遮蔽後核對副本
 
-下一次排程成功後，確認受影響的分檔已換為遮蔽版。含名字的舊版從被取代時起算 30 天，到期後由 S3 排程刪除，實際刪除可能更晚。漏跑、抄寫失敗或分檔仍在等待時，仍為現行的含名版尚未開始計時。同一分檔同時有新遮蔽和未固定的恢復時，等獨立指紋固定恢復行才抄整檔；摘要列出延後的遮蔽。第三次每日排程仍在等待就依[排程故障手冊](../../docs/playbooks/offsite-copy-failure.md)處理。
+下一次排程成功後，確認受影響的分檔已換為遮蔽版。含名字的舊版從被取代時起算 30 天，到期後由 S3 排程刪除，實際刪除可能更晚。漏跑、抄寫失敗或分檔仍在等待時，仍為現行的含名版尚未開始計時。摘要列出因未固定恢復而延後的遮蔽。同檔在恢復行之前的遮蔽可先抄。晚於恢復日期的獨立公布日已達三個仍在等待，就依[排程故障手冊](../../docs/playbooks/offsite-copy-failure.md)處理。
 
 以下由維護者用成員帳號的短期管理身分操作。先做測試桶，再做尚未收第一筆的正式桶。
 
@@ -60,7 +60,7 @@ AWS 官方文件查閱於 2026-12-07。
 - 上傳時指定儲存類別 `GLACIER_IR`，由上傳指令直接指定
 - 上傳時帶 SHA-256（`--checksum-algorithm SHA256` 加上算好的值），由 S3 核對。AWS 對設有 Object Lock 保留期限的物件要求上傳時帶 `Content-MD5` 或 checksum 的標頭。[AWS 上傳完整性要求](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html#object-lock-put-object)
 - 角色沒有 `s3:ListBucketVersions`：列檔只看得到每個檔名最新的版本
-- 工作流程的工作階段政策只允許讀寫該桶的 `proof-log/`、`crl/` 和 `account-owner-settings/`。設定檔以台灣日期做鍵。同日重跑先逐行驗格式，只有位元組不同才新增版本，取回特定版本由維護者操作
+- 工作流程的工作階段政策只允許讀寫該桶的 `proof-log/`、`crl/` 和 `account-owner-settings/`。設定檔以台灣日期做鍵。同日重跑先逐行驗格式，只有位元組不同才新增版本，排程以 `s3:GetObjectVersion` 讀回指定版本
 - 正式儲存桶留給正式排程。用測試桶核對新版本與到期規則
 
 ### 執行抄副本
@@ -68,6 +68,10 @@ AWS 官方文件查閱於 2026-12-07。
 `offsite-copy.yml` 每天台灣時間 00:45 抄到 `iamreal-offsite-test`。合併後可用 `gh workflow run offsite-copy.yml --ref main` 手動觸發。檢查執行摘要和 `Copy the test proof log and CRL archive` 的紀錄。缺檔、補抄和抽檔結果會逐檔印出。下載不到時工作失敗，下一次從列檔接著查。執行步驟和驗收見[每天抄副本](../../.github/docs/offsite-copy.md)。
 
 測試證明紀錄清空時，由維護者一起清掉測試副本目前的 `proof-log/` 鍵，避免同名紀錄檔沿用清空前的副本。清冊存檔照舊留著。正式的那份留到 #111，屆時先照[信任政策](#信任政策)核對 environment 的 OIDC 身分和規則，再啟用。
+
+### 測試指紋換代
+
+兩庫維護者先約定清空日期，暫停測試副本及獨立指紋的試跑，等在途工作結束。指紋庫維護者封存舊的三欄資料，從五欄檢查器與空指紋檔的提交建立 `ots-trial-redactions`，再把試跑接到新分支。島民證明維護者依清空手冊切換測試正本與測試副本，確認副本工作流程的測試分支設定和指紋庫相同。兩邊核對首個實際公布日、筆數和遮蔽前綴後恢復排程，留下首次成功的提交及副本清單。正式分支使用 `main`。分支上的空檔代表獨立尚未涵蓋任何一筆，無法取得分支或檔案時先修正接線。[指紋庫交接手冊](https://github.com/iamreal-tw/fingerprints/blob/fingerprint-redactions/docs/trial-cutover.md) · [清空測試紀錄](clear-test-proof-log.md)
 
 ### 照著重建
 
@@ -104,7 +108,7 @@ AWS 官方文件查閱於 2026-12-07。
    )
    ```
 5. **OIDC 提供者**：`aws iam create-open-id-connect-provider --url https://token.actions.githubusercontent.com --client-id-list sts.amazonaws.com`。不填 thumbprint：AWS 用自己信任的根憑證驗 GitHub（[OIDC provider](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html)）
-6. **角色**：`aws iam create-role --role-name iamreal-offsite-copy --assume-role-policy-document file://trust.json --max-session-duration 3600`，再 `aws iam put-role-policy --role-name iamreal-offsite-copy --policy-name offsite-copy-add-read-list --policy-document file://perm.json`
+6. **角色**。先依下方兩節產生 `trust.json` 及 `perm.json`，再執行 `aws iam create-role --role-name iamreal-offsite-copy --assume-role-policy-document file://trust.json --max-session-duration 3600`，再 `aws iam put-role-policy --role-name iamreal-offsite-copy --policy-name offsite-copy-add-read-list --policy-document file://perm.json`
 7. **預算**（管理帳號，後台）：Billing and Cost Management → Budgets → 範本 Monthly cost budget。2026-09-30 之後新加的收件地址要先點驗證信，沒點就收不到通知
 8. **正式桶的 Object Lock 功能**，建立空桶後啟用，預設保留保持停用：
    ```sh
@@ -115,7 +119,8 @@ AWS 官方文件查閱於 2026-12-07。
 
 #### 信任政策
 
-```json
+```sh
+jq --arg account "${member_id:?}" '.Statement[0].Principal.Federated = ("arn:aws:iam::" + $account + ":oidc-provider/token.actions.githubusercontent.com")' > trust.json <<'JSON'
 {
   "Version": "2012-10-17",
   "Statement": [{
@@ -128,6 +133,7 @@ AWS 官方文件查閱於 2026-12-07。
     }}
   }]
 }
+JSON
 ```
 
 `sub` 裡的數字是組織和程式庫的 ID：2026-07-15 之後建的程式庫，GitHub 預設的 `sub` 帶這兩個 ID，程式庫改名或有人建同名的程式庫都換不到（[OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)「Immutable subject claims」）。這個程式庫是 2026-11-13 建的，#102 的驗證印出的就是這個格式。
@@ -136,13 +142,14 @@ AWS 官方文件查閱於 2026-12-07。
 
 #### 權限政策
 
-```json
+```sh
+cat > perm.json <<'JSON'
 {
   "Version": "2012-10-17",
   "Statement": [
     {"Sid": "List", "Effect": "Allow", "Action": "s3:ListBucket",
      "Resource": ["arn:aws:s3:::iamreal-offsite-test", "arn:aws:s3:::iamreal-offsite-prod"]},
-    {"Sid": "ReadAndAdd", "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"],
+    {"Sid": "ReadAndAdd", "Effect": "Allow", "Action": ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"],
      "Resource": ["arn:aws:s3:::iamreal-offsite-test/*", "arn:aws:s3:::iamreal-offsite-prod/*"]},
     {"Sid": "NeverDestroyOrReconfigure", "Effect": "Deny",
      "Action": ["s3:DeleteObject", "s3:DeleteObjectVersion", "s3:DeleteBucket*",
@@ -152,6 +159,7 @@ AWS 官方文件查閱於 2026-12-07。
      "Resource": "*"}
   ]
 }
+JSON
 ```
 
 做不到的是前兩段沒給的；第三段明確拒絕，是之後有人多給了權限時的保險。`PutObject` 碰到同名的檔是多一個版本，蓋不掉舊的。
@@ -172,8 +180,8 @@ aws s3api get-bucket-policy-status --bucket "$bucket"          # IsPublic false
 aws s3api get-object-lock-configuration --bucket iamreal-offsite-prod   # Enabled, no DefaultRetention
 aws s3api get-bucket-lifecycle-configuration --bucket "$bucket"              # NoncurrentDays: 30
 aws iam simulate-principal-policy --policy-source-arn "$role_arn" \
-  --action-names s3:PutObject s3:GetObject s3:DeleteObject s3:DeleteObjectVersion \
-  --resource-arns "arn:aws:s3:::$bucket/proof-log/0000000000000000.jsonl"                      # allowed, allowed, explicitDeny, explicitDeny
+  --action-names s3:PutObject s3:GetObject s3:GetObjectVersion s3:DeleteObject s3:DeleteObjectVersion \
+  --resource-arns "arn:aws:s3:::$bucket/proof-log/0000000000000000.jsonl"                      # allowed, allowed, allowed, explicitDeny, explicitDeny
 aws iam simulate-principal-policy --policy-source-arn "$role_arn" \
   --action-names s3:PutLifecycleConfiguration --resource-arns "arn:aws:s3:::$bucket" # explicitDeny
 ```

@@ -56,6 +56,7 @@ func (s offsiteS3) head(key string) (copyHead, error) {
 		return copyHead{}, fmt.Errorf("%s: %w", key, err)
 	}
 	var head struct {
+		VersionId      string
 		Metadata       map[string]string
 		ChecksumSHA256 string
 		ChecksumType   string
@@ -63,7 +64,7 @@ func (s offsiteS3) head(key string) (copyHead, error) {
 	if err := json.Unmarshal(out, &head); err != nil {
 		return copyHead{}, fmt.Errorf("%s metadata: %w", key, err)
 	}
-	result := copyHead{date: head.Metadata["publication-date"]}
+	result := copyHead{version: head.VersionId, date: head.Metadata["publication-date"]}
 	if head.ChecksumSHA256 != "" && head.ChecksumType != "COMPOSITE" {
 		sum, err := base64.StdEncoding.DecodeString(head.ChecksumSHA256)
 		if err != nil || len(sum) != sha256.Size {
@@ -95,20 +96,25 @@ func (s offsiteS3) get(key, path string) error {
 	return nil
 }
 
+func (s offsiteS3) getVersion(key, version, path string) error {
+	_, err := s.aws("get-object", "--key", key, "--version-id", version, path)
+	return err
+}
+
 var copyBucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 
 func runOffsiteCopy(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("iamreal-verify offsite-copy", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	data := fs.String("data", "", "public data URL or a local directory")
-	scheduled := fs.Bool("scheduled", false, "count this daily scheduled run when waiting for a restore")
+	commit := fs.String("independent-commit", "", "commit containing the independent fingerprint file")
 	independent := fs.String("independent-directory", "", "directory containing independently saved fingerprints.jsonl")
 	bucket := fs.String("bucket", "", "S3 bucket")
 	kind := fs.String("proof-log", "", "production or test")
 	if err := fs.Parse(args); err != nil {
 		return exitError
 	}
-	if fs.NArg() != 0 || *independent == "" || *data == "" || !copyBucketPattern.MatchString(*bucket) {
+	if fs.NArg() != 0 || !commitPattern.MatchString(*commit) || *independent == "" || *data == "" || !copyBucketPattern.MatchString(*bucket) {
 		fmt.Fprintln(stderr, "usage: iamreal-verify offsite-copy -independent-directory <directory> -data <URL or directory> -bucket <bucket> -proof-log <production or test>")
 		return exitError
 	}
@@ -120,5 +126,5 @@ func runOffsiteCopy(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return copyStatus(stderr, err)
 	}
-	return copyOffsite(src, dirSource(*independent), r, offsiteS3{*bucket}, stdout, time.Now(), *scheduled)
+	return copyOffsite(src, dirSource(*independent), r, offsiteS3{*bucket}, stdout, time.Now(), *commit)
 }

@@ -7,19 +7,57 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
 ## 動手前先確認什麼
 
 1. **營運者** 確認新環境有部署好的後端、空的資料儲存桶、空的 Durable Object 和可供核對的資料網域，且新後端停止收過卡。演練用隔離的測試環境和實際的測試 S3 副本，保留現行測試桶、物件及網域。選有紀錄的公布點，先留至少一個有宣告的島民證明頁及其內容供比對。部署與儲存設定見[營運者的設定說明](../../worker/docs/maintainer-setup.md)。
-2. **coding agent** 從 [iamreal-tw/fingerprints](https://github.com/iamreal-tw/fingerprints) 取回同一環境的指紋檔（測試用 `ots-trial`，正式用 `main`），把該 commit 的完整 `fingerprints.jsonl` 另存在取回目錄之外，將 `independent` 設為這個檔案的絕對路徑。記下 commit、選定的公布日期、筆數與指紋。用那個筆數列出應有的紀錄檔範圍，交給營運者核對副本涵蓋的日期。
+2. **coding agent** 在程式庫根目錄執行以下命令。先輸入環境（`test` 或 `production`），從副本工作流程讀取對應的指紋分支設定。以下命令使用同一個 shell，遇到失敗即停止。準備好具備列桶、讀現行及讀指定版本權限的 AWS profile。
+
+   ```sh
+   set -e
+   read -r kind
+   case "$kind" in
+     test) bucket=iamreal-offsite-test ;;
+     production) bucket=iamreal-offsite-prod ;;
+     *) exit 1 ;;
+   esac
+   branch=$(ruby -ryaml -e 'puts YAML.load_file(ARGV[0]).fetch("env").fetch(ARGV[1].upcase + "_FINGERPRINT_BRANCH")' .github/workflows/offsite-copy.yml "$kind")
+   work=$(mktemp -d)
+   export AWS_REGION=us-east-1
+   go build -o "$work/iamreal-verify" ./cmd/iamreal-verify
+   git init -q "$work/fingerprints"
+   git -C "$work/fingerprints" remote add origin https://github.com/iamreal-tw/fingerprints.git
+   git -C "$work/fingerprints" fetch --no-tags origin "refs/heads/$branch"
+   independent="$work/latest.jsonl"
+   git -C "$work/fingerprints" show FETCH_HEAD:fingerprints.jsonl > "$independent"
+   ```
 
 ## 步驟
 
-1. **營運者** 從副本取回現行的紀錄檔、遮蔽紀錄和清冊存檔，保留路徑與原檔名，並交回本機目錄、版本和最後一次可取得的公布日期。列歷史版本需 `s3:ListBucketVersions`，下載指定版本需 `s3:GetObjectVersion`，下載目前版本需 `s3:GetObject`。排程角色缺少列歷史版本的權限，由營運者以有相應讀取權限的身分取件。記下選用的版本 ID。最後一個未滿檔須用實際筆數核對所選公布點，並以 `publication-date` 辨識上傳時的公布日。選定的公布點若早於現行檔案尾端，只保留經獨立指紋確認的前綴。
+1. **營運者** 以最新清單指定的版本取件。清單缺少時，工具會標明這是舊副本，並取現行版本。清單存在但有版本缺失或核對失敗時，先處理錯誤。工具只在全部取回後才交出目錄。
+
+   ```sh
+   restore_dir="$work/recovered"
+   "$work/iamreal-verify" download-snapshot -bucket "$bucket" "$restore_dir"
+   manifest="$restore_dir/proof-log/offsite-snapshot.json"
+   if test -f "$manifest"; then
+     commit=$(jq -er .independent_commit "$manifest")
+     git -C "$work/fingerprints" merge-base --is-ancestor "$commit" FETCH_HEAD
+     git -C "$work/fingerprints" show "$commit:fingerprints.jsonl" > "$work/pinned.jsonl"
+     "$work/iamreal-verify" verify-snapshot -proof-log "$kind" \
+       -independent-fingerprints "$work/pinned.jsonl" "$restore_dir"
+   fi
+   ```
+
+   以清單提交完成離線重驗後，保留原樣供查核。另複製到隔離的工作目錄進行後續步驟。上一份清單指到的非現行版本在 30 天後可能已經不在，中斷之後要盡快重跑。
+
+   ```sh
+   cp -R "$restore_dir" "$work/staging"
+   restore_dir="$work/staging"
+   ```
 
    另從最近一次[核對通過的副本執行](../../.github/docs/offsite-copy.md#手動執行與核對)取回 `account-owner-settings/YYYY-MM-DD.jsonl`，以執行紀錄的 `sample passed` 核對 SHA-256，留存日期和 S3 版本。有同日多個版本時，取雜湊對得上的版本。空檔表示當時沒有生效的設定。若摘要顯示來源無檔，交叉核對先前的副本和已知設定。取不回應有的檔、雜湊不符或無法判定設定狀態時，暫緩切換公開查詢。
-2. **coding agent** 把獨立保存的指紋檔放入取回的 `proof-log/fingerprints.jsonl`。副本落後時，由**營運者**確認可恢復範圍；**coding agent**保留完整的獨立指紋檔，用截至可取得的最後一次公布的原始各行製作工作用指紋檔，之後的公布列入遺失範圍。沒有可獨立核對的公布指紋時維持停收。若現行遮蔽紀錄指向超出復原筆數的紀錄，維持停收並交營運者確認如何取回對應紀錄。先確認復原範圍內含這些紀錄，避免復收後重用它們的序號。
+2. **coding agent** 把獨立保存的指紋檔放入取回的 `proof-log/fingerprints.jsonl`。副本落後時，由**營運者**確認可恢復範圍；**coding agent**保留完整的獨立指紋檔，用截至可取得的最後一次公布的原始各行製作工作用指紋檔，之後的公布列入遺失範圍。獨立檔為空時，清單內 `publications_jsonl` 留有正本可配合已接受前綴的公布行，可用 `jq -jr .publications_jsonl "$manifest"` 取出。這部分只憑正本，維持停收並在交接時註明。若現行遮蔽紀錄指向超出復原筆數的紀錄，維持停收並交營運者確認如何取回對應紀錄。先確認復原範圍內含這些紀錄，避免復收後重用它們的序號。
 
    S3 副本只有清冊原檔，先重建索引。把 `restore_dir` 設為取回資料的絕對路徑，在程式庫根目錄用 [`iamreal-crl index`](../../crl/README.md#存檔索引)從取回的清冊原檔重建。先把輸出留在暫存目錄。
 
    ```sh
-   work=$(mktemp -d)
    go build -o "$work/iamreal-crl" ./cmd/iamreal-crl
    status=0
    "$work/iamreal-crl" index "$restore_dir/crl" > "$work/crl-index.jsonl" || status=$?
@@ -35,7 +73,6 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
 3. **coding agent** 照[驗證工具的準備方式](../../verifier/README.md)設定 `bb` 和 `crs` 為已核對的 `bb` 執行檔及通用參數目錄的絕對路徑。在程式庫根目錄建置驗證工具，把 `restore_dir` 設為取回資料的絕對路徑，從第 1 筆完整驗證。
 
    ```sh
-   work=$(mktemp -d)
    go build -o "$work/iamreal-verify" ./cmd/iamreal-verify
    "$work/iamreal-verify" -bb "$bb" -crs "$crs" -proof-log production \
      -recovery-fingerprints "$independent" -data "$restore_dir"
@@ -50,7 +87,14 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
 
    測試演練用 `-proof-log test`。結束碼非 0 時維持停收。若指紋不符，依輸出列出的雜湊清單及對應的紀錄檔，核對公布筆數與指紋檔版本。
 
-   結束碼為 0 後，**營運者** 把驗過的紀錄檔、雜湊清單、指紋檔、遮蔽紀錄、清冊原檔及索引放到尚未公開的新桶。略過私有的等待計數檔 `proof-log/offsite-restore-waits.json`。公開前再次取得最新獨立指紋檔並帶 `-recovery-fingerprints` 重驗。
+   結束碼為 0 後，**營運者** 把驗過的紀錄檔、雜湊清單、指紋檔、遮蔽紀錄、清冊原檔及索引放到尚未公開的新桶。清單和舊的等待計數檔只供副本使用，公開時略過。公開前重新取同一分支的最新提交，再帶 `-recovery-fingerprints` 重驗。
+
+   ```sh
+   git -C "$work/fingerprints" fetch --no-tags origin "refs/heads/$branch"
+   git -C "$work/fingerprints" show FETCH_HEAD:fingerprints.jsonl > "$independent"
+   ```
+
+   若最新提交已固定新的遮蔽，離線快照仍可能含有帳號名稱。維護者先保持停收和停止公開，取回已固定的遮蔽紀錄原始行，以最新指紋的行數和雜湊核對。逐筆對照序號及平台，在隔離的工作資料上依 [#1278](https://github.com/iamreal-tw/iamreal/issues/1278) 的遮蔽程序補齊兩邊：從完整帳號的名稱和 salt 算出承諾，將該欄位換成遮蔽寫法，並補齊對應的原始遮蔽紀錄。保留原來的日期、行序及位元組，重新核對前綴和各分檔。仍缺原始行、必要紀錄或重驗未通過時，維持停止公開。修正後再次取得最新獨立指紋，帶 `-recovery-fingerprints` 完成重驗才可切換。
 
    第 5 步的新後端完成重建和重驗後，**營運者**用第 1 步取回的檔案[放回帳號主人的設定](migrate-provider.md#放回帳號主人的設定)。確認新後端套用並發布設定後，才恢復公開查詢。
 5. **營運者** 照[從證明紀錄重建](rebuild-from-proof-log.md#步驟)第 1 到 4 步，用新後端供核對的網址確認 `swapped`，再照第 5 到 6 步對新環境重驗。**coding agent** 確認同一公布點的完整重驗以 0 結束，卡片狀態零跳過，並核對既有島民證明頁的宣告、紀錄和顯示設定與留存的內容相符。**營運者** 完成核對才切換正式網域。演練只在隔離環境確認可復收。

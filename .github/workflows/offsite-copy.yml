@@ -7,6 +7,10 @@ on:
     - cron: "45 16 * * *"
   workflow_dispatch:
 
+env:
+  TEST_FINGERPRINT_BRANCH: ots-trial-redactions
+  PRODUCTION_FINGERPRINT_BRANCH: main
+
 permissions:
   contents: read
 

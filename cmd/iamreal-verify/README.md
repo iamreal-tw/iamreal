@@ -58,11 +58,13 @@ https://data.iamreal.tw/
 
 格式見 `spec/record.md`「The published proof log」、`spec/declaration-summary.md` 和 `spec/revocation-tree.md`「Archive index」「CRL patches」。
 
-**指令自己下載。** 不給紀錄檔案時，指令讀 `-data` 的網址（預設 `https://data.iamreal.tw/`），不需要先把檔案抓下來：
+**指令自己下載。** 如果沒有指定紀錄檔案，指令會從 `-data` 指定的網址下載資料（預設為 `https://data.iamreal.tw/`）。執行範例時，請依序輸入 bb 執行檔和通用參數目錄的路徑。
 
 ```
-iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄>
-iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -proof-log test -data https://test-data.iamreal.tw/
+read -r bb
+read -r crs
+iamreal-verify -bb "$bb" -crs "$crs"
+iamreal-verify -bb "$bb" -crs "$crs" -proof-log test -data https://test-data.iamreal.tw/
 ```
 
 - 先下載 `proof-log/fingerprints.jsonl`，從它說的公布筆數（最後一行的筆數；指紋檔有問題時見「紀錄目錄」）算出有哪些紀錄檔：筆數 n 時是檔名 0、1000、2000……小於 n 的每一個，再下載每一檔的雜湊清單。不需要列出目錄。指紋檔沒說公布了幾筆時（沒有這個檔、0 位元組、沒有一行照樣板寫），當成公布了 0 筆，不下載任何紀錄檔；指紋檔的問題照樣報出。
@@ -83,9 +85,21 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -proof-log test -dat
 
 ## 用法
 
+從資料網域或本機目錄讀取時，請依序輸入 `bb` 執行檔的路徑、通用參數目錄的路徑，以及公布資料的網址或本機目錄路徑。
+
+```sh
+read -r bb
+read -r crs
+read -r data
+iamreal-verify -bb "$bb" -crs "$crs" -data "$data"
 ```
-iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> [-data <網址或目錄>] [選項]
-iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -crl-archive <清冊存檔目錄> [選項] <紀錄檔案或紀錄目錄>
+
+若已設定上述 `bb` 和 `crs`，也可以另外輸入清冊存檔目錄和紀錄檔案的路徑。
+
+```sh
+read -r archive
+read -r records
+iamreal-verify -bb "$bb" -crs "$crs" -crl-archive "$archive" "$records"
 ```
 
 第一種讀 `-data` 底下的 `proof-log/` 和 `crl/`（見「下載」）。第二種讀本機的紀錄檔案（寫 `-` 時從標準輸入讀）或紀錄目錄（照下面「紀錄目錄」讀），清冊存檔另外給。兩種不能混用：給了紀錄檔案就不能給 `-data`，沒給紀錄檔案就不能給 `-crl-archive`。
@@ -96,7 +110,7 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -crl-archive <清冊
 | `-crs` | （必填） | 放 `bn254_g1.dat` 的目錄。SHA-256 不對就不執行 |
 | `-data` | `https://data.iamreal.tw/` | 公布的檔案的網址（`http://` 或 `https://`）或本機目錄，沒給紀錄檔案時讀它 |
 | `-proof-log` | `production` | 照哪一份證明紀錄的表（接受的場合和平台）：`production`（正式的證明紀錄）或 `test`（測試的證明紀錄） |
-| `-recovery-fingerprints` | （無） | 復原時，指定獨立保存的完整指紋檔。即使只復原到較早的公布日期，工具也會用完整指紋檔最後一行所載的遮蔽紀錄行數與雜湊核對遮蔽紀錄。如果某筆紀錄中某個平台的最後一項操作是恢復公開帳號名稱，且這項操作超出獨立指紋涵蓋的行數，核對就會失敗。見[帳號拿不回來](../../docs/playbooks/recover-lost-account.md)。 |
+| `-recovery-fingerprints` | （無） | 復原時，指定獨立保存的完整指紋檔。 |
 | `-timeout` | `30s` | 一次 `bb verify` 最多跑多久，超過算證明不通過 |
 | `-json` | 關 | 用 JSON 輸出 |
 | `-crl-archive` | （無） | 給紀錄檔案時，清冊存檔的目錄，裡面有清冊檔案和索引 `index.jsonl`。沒給時沒有任何樹根被承認（見下面） |
@@ -133,9 +147,13 @@ iamreal-verify -bb <bb 的路徑> -crs <通用參數目錄> -crl-archive <清冊
 iamreal-verify verify-part -directory https://data.iamreal.tw/proof-log/ ./0000000000000000.jsonl
 ```
 
-如果檔案來自測試證明紀錄，請加上 `-proof-log test`，並使用測試證明紀錄的目錄。指令會重算檔內已公布紀錄的雜湊，從檔案起點的指紋往後重算，並與指紋檔中涵蓋該檔的指紋比對。如果用於比對的指紋也涵蓋後續紀錄，指令會從雜湊清單取得這些紀錄的雜湊。指令也會依照指紋檔記載的行數，重算遮蔽紀錄開頭這些行的雜湊，並與指紋檔記載的雜湊比對。接著檢查檔內的帳號名稱是否依遮蔽紀錄遮蔽或公開。最後一檔只核對到指紋檔最後一行的筆數。若要從副本還原受損的紀錄檔，請使用副本的現行版本和正本最新的遮蔽紀錄。
+如果檔案來自測試證明紀錄，請加上 `-proof-log test`，並使用測試證明紀錄的目錄。指令會重算檔內已公布紀錄的雜湊，從檔案起點的指紋往後重算，並與指紋檔中涵蓋該檔的指紋比對。如果用於比對的指紋也涵蓋後續紀錄，指令會從雜湊清單取得這些紀錄的雜湊。指令會從遮蔽紀錄的第一行起，讀取指紋檔記載的行數，重新計算雜湊，並與指紋檔記載的雜湊比對。指令也會依照遮蔽紀錄，檢查待核對的紀錄檔是否已遮蔽或公開相應的帳號名稱。最後一檔只核對到指紋檔最後一行的筆數。若要從副本還原受損的紀錄檔，請使用副本的現行版本和正本最新的遮蔽紀錄。
 
 資料相符時，指令會印出已核對的位元組數，結束碼為 0。資料不符時，結束碼為 1。無法讀取檔案或缺少已公布的指紋時，結束碼為 2。若要驗證檔內的證明或依卡片狀態核對遮蔽紀錄中的宣告種類，請執行前述完整驗證。
+
+### 從異地副本復原
+
+即使只復原到較早的公布日期，工具也會用完整指紋檔最後一行所載的遮蔽紀錄行數與雜湊核對遮蔽紀錄。如果某筆紀錄中某個平台的最後一項操作是恢復公開帳號名稱，且這項操作超出獨立指紋涵蓋的行數，核對就會失敗。獨立指紋檔為空時，工具會標明公布筆數與指紋只由正本提供。從異地副本復原時，請先依最新快照清單下載指定版本，再分別核對快照當時及重新公開前的獨立指紋。舊副本沒有清單時，工具會提示並下載現行版本，重新公開前仍須核對最新的獨立指紋。見[帳號拿不回來](../../docs/playbooks/recover-lost-account.md)。
 
 ### 卡片狀態檔
 

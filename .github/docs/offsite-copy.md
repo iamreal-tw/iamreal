@@ -9,12 +9,15 @@
 ```sh
 gh workflow run offsite-copy.yml --ref main
 gh run list --workflow offsite-copy.yml --limit 5
-gh run view <執行編號> --log
+read -r run_id
+gh run view "$run_id" --log
 ```
 
-- 先看摘要的獨立指紋提交。每次從 `iamreal-tw/fingerprints` 取該分支當時的 HEAD（測試用 `ots-trial`，正式用 `main`），從同一個 commit 讀根目錄的 `fingerprints.jsonl`。正本的指紋檔必須以這份檔案起頭。獨立指紋涵蓋的紀錄逐筆重算雜湊；之後到最新公布筆數之間只靠正本。取不到獨立指紋時整批失敗。
-- `waiting:` 列出等待的分檔和 restore 行號；同檔尚未開始到期計時的 redact 會逐項列出序號與平台。前兩次每日排程等待可成功結束，第三次仍等待即失敗。相同台灣日期只算一次，手動執行不增加次數。等待次數以私有桶的 `proof-log/offsite-restore-waits.json` 跨執行保存，復原公開資料時略過這個工作用檔。
-- 看 `published` 那一行的日期和筆數，再看 `listed and checked sizes`。後者的檔案數包括公布筆數涵蓋的紀錄檔、遮蔽紀錄（來源有檔時）、索引裡的清冊檔和當天的設定檔（來源有檔時）。
+- 先看摘要的獨立指紋提交。每次從 `iamreal-tw/fingerprints` 取該分支當時的 HEAD（測試用 `ots-trial-redactions`，正式用 `main`），從同一個 commit 讀根目錄的 `fingerprints.jsonl`。正本的指紋檔必須以這份檔案起頭。獨立指紋涵蓋的紀錄逐筆重算雜湊；之後到最新公布筆數之間只靠正本。分支或檔案讀不到時整批失敗。讀到空檔時，摘要標明獨立涵蓋零筆。
+- `waiting:` 列出第一行未固定的 restore、後面暫緩的行數，以及因此尚未開始計時的遮蔽。若同檔有較早的遮蔽，摘要列出組成分檔時取自副本的序號。獨立指紋檔已有三個公布日晚於該 restore 的日期仍未固定它時，工作失敗。同一份資料重跑會得到相同的期限判定。
+- `listed and checked sizes` 和抽樣的範圍包括本次可抄的紀錄檔、遮蔽紀錄、清冊和當天的設定。等待而沿用副本資料行的分檔排除在這兩項統計之外，組好的內容仍須先通過雜湊鏈及遮蔽核對。
+- 資料上傳並讀回通過後，最後才寫 `proof-log/offsite-snapshot.json` 並讀回。整桶復原取最新清單列的鍵與版本，清單記下獨立庫的提交及已接受的遮蔽行數。
+
 - `missing from copy` 是上傳前列出來的缺檔。比對兩次執行的 `uploaded`。紀錄檔和遮蔽紀錄的 SHA-256 若和 S3 現行版本相同，即沿用該版。未滿檔只抄到公布的筆數，並記下上傳時的指紋公布日。遮蔽或恢復改寫的紀錄檔驗過後會多一個版本。非現行版本按 [S3 設定](../../worker/docs/offsite-copy.md#開張前調整兩個儲存桶)到期。
 - `sample passed` 每行列出一個從 S3 讀回核對過的檔和它的 SHA-256。最多讀回三個，有設定檔時一定核對它，有紀錄檔和清冊檔時各抽一個。
 - 設定檔按執行開始時的台灣日期存到 `account-owner-settings/YYYY-MM-DD.jsonl`。逐行核對設定格式。同一天重跑只有位元組改變才新增同鍵的 S3 版本，之前的日期仍可直接列出。同一天以最近一次核對通過的版本為準。有檔但內容為空時照抄。來源回 404 時，成功摘要會寫 `no account-owner-settings.jsonl at source`。
