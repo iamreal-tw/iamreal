@@ -1,5 +1,5 @@
-// worker/ refers to protocol/ and to nothing else of this repository
-// (CLAUDE.md, the table of directories), and its packages are pinned. The
+// worker/ refers to protocol/ and the shared face contract
+// (CLAUDE.md, the table of directories and #1233), and its packages are pinned. The
 // proof verifier adds one package, msgpackr (#59), and the files a build
 // writes into generated/ (scripts/engine-files.ts).
 import assert from "node:assert/strict";
@@ -29,7 +29,7 @@ const ENGINE = ["in-worker.ts", "barretenberg.ts", "circuits.ts", "engine.ts", "
 /** What a build writes into generated/: the module, and a key per circuit of src/circuits.ts. */
 const GENERATED = [WASM_FILE, ...CIRCUIT_NAMES.map(vkFile)].map((file) => `../generated/${file}`);
 
-test("the code that runs in the Worker imports its own files, protocol/ and the runtime, nothing else; the proof verifier also msgpackr and its generated files", () => {
+test("the code that runs in the Worker imports its own files, protocol/, the face contract and the runtime; the proof verifier also msgpackr and its generated files", () => {
   const seen: string[] = [];
   // src/pages/ and src/admin/ are the directories under src/: the files of each import each other and the files of src/
   // above them; the admin's import the pages' escaping too. src/pages/privacy/ is the words of the privacy statement's
@@ -53,7 +53,8 @@ test("the code that runs in the Worker imports its own files, protocol/ and the 
                   ? /^(\.\.?|\.\.\/pages)\/[a-z0-9-]+\.ts$/
                   : /^\.\/[a-z0-9-]+\.ts$|^\.\.\/src\/[a-z0-9-]+\.ts$/;
         const engines = dir === "src" && ((file === "barretenberg.ts" && specifier === "msgpackr") || (file === "in-worker.ts" && GENERATED.includes(specifier)));
-        assert.ok(engines || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
+        const faceContract = specifier.startsWith("../") && join(dir, specifier) === "../design/face-contract.json";
+        assert.ok(engines || faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
       }
     }
   }
