@@ -99,6 +99,31 @@ await tryStep("the cardholder chooses what to do with a redacted Threads account
   }
 });
 
+await tryStep("a redacted replacement stops at the daily limit after the fresh card read", async () => {
+  await toPin(fresh.spec());
+  const hidden = { commitment: "ab".repeat(32) };
+  const undo = await rewrite("*/api/v1/card-state", body => {
+    body.last_card_proof = dayOf(8);
+    body.proofs_on_last_date = body.daily_limit;
+    body.platforms.threads = { current: hidden, last_declared: hidden, switch_count: 1 };
+  });
+  try {
+    const records = await recordCount();
+    await confirmPin(PIN);
+    await waitStep("accounts", "the redacted account choices");
+    await page.clickButton(C.accounts.switch);
+    await page.waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent === ${JSON.stringify(C.common.next)} && !b.disabled)`, "fresh card read");
+    await page.clickButton(C.common.next);
+    await waitStep("pin", "new PIN for replacement");
+    await confirmPin(PIN);
+    await page.waitFor('document.querySelector("[data-daily-limit]")', "the daily limit");
+    check(!await page.eval<boolean>('!!document.querySelector("input:not(:disabled)")'), "no editable name at the daily limit");
+    check(await recordCount() === records, "nothing submitted at the daily limit");
+  } finally {
+    await undo();
+  }
+});
+
 await tryStep("a challenge dated another day: stopped under 連線", async () => {
   // From the reading on: the page asks for the challenge before the CRL's index (#553), and signs it at step 5.
   const undo = await intercept("*/api/v1/challenges", (p) =>

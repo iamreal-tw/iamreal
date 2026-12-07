@@ -1007,7 +1007,9 @@ export class CardProofFlow {
     this.status = statusOf(state, this.background!.done!.platforms, idText, today);
     this.phaseValue = "status_known";
     this.reached("state");
-    return this.status;
+    const status = this.status;
+    if (status.dailyLimit && status.slots.some(slot => slot.currentRedacted)) this.cancel();
+    return status;
   }
 
   /** The card's state from confirmCard(), while the flow waits for a choice or its confirmation; null otherwise. */

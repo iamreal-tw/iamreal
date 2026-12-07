@@ -1914,6 +1914,24 @@ describe("a card-state answer the device cannot read, or the record rules cannot
     assert.equal(s.backend.submissions.length, 1);
   });
 
+  test("a redacted replacement at today's limit releases the PIN and signatures", async () => {
+    const world = await makeWorld();
+    const hidden = { commitment: "ab".repeat(32) };
+    const slot = { current: hidden, last_declared: hidden, switch_count: 1 };
+    const first = await setup({ world, backend: { cardState: withThreads(slot) } });
+    const stop = await stopOf(toStatus(first));
+    assert.ok(stop.code === "redacted_current");
+    const retry = await setup({
+      world,
+      redactedChoice: { scopedId: stop.scopedId, action: "switch" },
+      backend: { cardState: withThreads(slot, "2026-11-16", { proofs_on_last_date: 3 }) },
+    });
+    const status = await toStatus(retry);
+    assert.equal(status.dailyLimit, true);
+    assertNothingHeld(retry.flow, "no further signature is possible today");
+    assert.equal(retry.backend.submissions.length, 0);
+  });
+
   test("recovering a redacted Threads account requires the chosen action and a fresh confirmation", async () => {
     const world = await makeWorld();
     const hidden = { commitment: "ab".repeat(32) };

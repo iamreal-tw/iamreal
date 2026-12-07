@@ -564,6 +564,7 @@ export function startApp(o: AppOptions): void {
     const back = secondary(COPY.common.back, () => read());
 
     function afterState(status: CardStatus): void {
+      if (status.dailyLimit) return accounts(f, status);
       const slot = status.slots.find(s => s.currentRedacted);
       if (!slot || !choice) return accounts(f, status);
       const back = () => redactedCurrent(status.scopedId, slot.switchesLeft);
