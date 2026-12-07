@@ -22,6 +22,9 @@ export const WORKS_MOST_ALL = 500;
 /** The most pictures one account uploads in a day (Taiwan's), the ones that are not taken too. */
 export const UPLOADS_PER_DAY = 30;
 
+/** A saved return reason independent of the guideline IDs. */
+export const CURATION_DIRECTION = "curation-direction";
+
 /** What a face shows (#764): the codes of the back end's categories (worker/README.md) and their names, but the one of the faces this project provides, which no designer's face is in. */
 export const SUBJECTS = { taiwan: "台灣", plants: "植物", animals: "動物", food: "食物", nature: "自然風景", culture: "人文", other: "其他" } as const;
 export type Subject = keyof typeof SUBJECTS;
@@ -80,7 +83,7 @@ export interface Work extends WorkFields {
   readonly submitted: number | null;
   /** Why it was returned; null in any other state. */
   readonly reason: string | null;
-  /** Stable guideline IDs cited on return. Empty for earlier, text-only returns. */
+  /** Stable IDs selected on return, including the curation reason. Empty for text-only returns. */
   readonly reasonRules: readonly string[];
   /** Public listing time for which the maintainer was notified of a takedown request. */
   readonly takedownFor?: string;
