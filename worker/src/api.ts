@@ -631,7 +631,7 @@ async function postFacePreview(request: Request, env: Env): Promise<Reply> {
  * drawn with now; and the date of today. A card withdrawn from every
  * account is left out: there is no card to draw.
  */
-async function drawnCardsOf(env: Env, faces: CardFaces, short: string): Promise<{ cards: { image: CardImage; scopedId: string }[]; redacted: { scopedId: string; ordinal: number; lastCardProof: Day }[]; today: Day }> {
+async function drawnCardsOf(env: Env, faces: CardFaces, short: string): Promise<{ cards: { image: CardImage; scopedId: string }[]; redacted: { scopedId: string; ordinal: number; lastCardProof: Day; redactedSeq?: number }[]; today: Day }> {
   const found = await askProofLog(() => proofLogOf(env).pageCards(short));
   const cards: { image: CardImage; scopedId: string }[] = [];
   for (const card of found.cards) {
@@ -639,7 +639,7 @@ async function drawnCardsOf(env: Env, faces: CardFaces, short: string): Promise<
     const image = cardImageOf({ ...found, cards: [card] }, new Map([[card.scopedId, face]]));
     if (image !== null) cards.push({ image, scopedId: card.scopedId });
   }
-  return { cards, redacted: found.cards.filter(currentRedacted).map(({ scopedId, ordinal, lastCardProof }) => ({ scopedId, ordinal, lastCardProof })), today: found.today };
+  return { cards, redacted: found.cards.filter(currentRedacted).map(({ scopedId, ordinal, lastCardProof, redactedSeq }) => ({ scopedId, ordinal, lastCardProof, redactedSeq })), today: found.today };
 }
 
 /**
@@ -680,7 +680,7 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
   for (const card of redacted) {
     const { proofsOnLastDate } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), card.scopedId));
     out.push({ account: null, ordinal: card.ordinal, last_card_proof: formatDay(card.lastCardProof), face: null,
-      card_image_version: null, proofs_today: card.lastCardProof === today ? proofsOnLastDate : 0, display_stop: "redacted" });
+      card_image_version: null, redacted_seq: card.redactedSeq, proofs_today: card.lastCardProof === today ? proofsOnLastDate : 0, display_stop: "redacted" });
   }
   if (redacted.length) {
     const ids = new Map([...cards.map(c => [c.image.words.ordinal, c.scopedId] as const), ...redacted.map(c => [c.ordinal, c.scopedId] as const)]);

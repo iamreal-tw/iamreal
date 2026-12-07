@@ -54,7 +54,9 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   const preview = await post("preview", {});
   const html = await preview.text();
   assert.equal(preview.status, 200, html);
-  for (const entry of entries) assert.match(html, new RegExp("第 " + entry.seq + " 筆"));
+  const copy = readFileSync(join(WORKER_DIR, "../design/copy/admin.md"), "utf8");
+  const template = copy.split("\n").find(line => line.includes("{seq}") && line.includes("{kind}"))!;
+  for (const [i, entry] of entries.entries()) assert.ok(html.includes(template.replace("{seq}", String(entry.seq)).replace("{kind}", i === 0 ? "新宣告" : "再次過卡")));
   const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(html)![1]!;
   const recordKey = "proof-log/" + proofLogFileName(0);
   await worker.proofLog.setBucketFault({ key: recordKey, how: "put fails" });
@@ -72,6 +74,11 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
     if (file.key.includes("/hashes/") || file.key.endsWith("/fingerprints.jsonl")) assert.deepEqual(file.bytes, before.find(f => f.key === file.key)!.bytes);
   }
   await verify();
+  const page = await worker.fetch("/api/v1/card-page", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ short_id: card.slice(0, 10) }) });
+  const snapshot = await page.json() as { cards: { redacted_seq: number; account: string | null }[] };
+  assert.equal(snapshot.cards[0]!.redacted_seq, entries.at(-1)!.seq);
+  assert.equal(snapshot.cards[0]!.account, null);
   const hidden = await cardState(worker, card);
   await worker.proofLog.holdAlarm(true);
   assert.equal(await worker.proofLog.beginRebuild("after-redaction"), true);

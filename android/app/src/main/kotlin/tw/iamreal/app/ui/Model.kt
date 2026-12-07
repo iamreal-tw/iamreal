@@ -850,6 +850,10 @@ internal class Model(
      * button; a version that is too old replaces it; anything else is said above it.
      */
     fun start(purpose: Purpose) {
+        if (kept?.redacted == true && keptProofs.redactedName == null && (purpose == Purpose.Update || purpose is Purpose.Face)) {
+            start(Purpose.Switch)
+            return
+        }
         // Nothing of a card proof from a screen that stands in the place of the home screen.
         if (gate != null) return
         // Pressed again from the settings before the server answered: the same start, for what was pressed last.
@@ -1061,7 +1065,7 @@ internal class Model(
     /** The PIN's step, its field empty. */
     private fun stopsRememberedAccount(account: String?): Boolean {
         if (purpose == Purpose.Get || purpose == Purpose.NewCard || keptDisplay != ProofDisplay.REDACTED) return false
-        if (account.isNullOrEmpty() || account != kept?.account) return false
+        if (account.isNullOrEmpty() || account != keptProofs.redactedName) return false
         cancel()
         notice = copy.say("stops.account_redacted")
         return true
@@ -1227,7 +1231,7 @@ internal class Model(
             Purpose.Get, Purpose.NewCard, Purpose.Switch -> none + (threads to typed(threads))
             Purpose.Withdraw -> none
             // The account the phone remembers.
-            Purpose.Update, is Purpose.Face -> none + (threads to (kept?.account ?: ""))
+            Purpose.Update, is Purpose.Face -> none + (threads to (keptProofs.redactedName ?: kept?.account ?: ""))
         }
     }
 
@@ -2220,7 +2224,7 @@ internal class Model(
         }
         // What was drawn before this card proof is not put down.
         keptPicture = null
-        val got = Got(d.shortId, d.accounts.firstOrNull { it.first == Platforms.THREADS.platform }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion, keptPermitOf(d))
+        val got = Got(d.shortId, d.accounts.firstOrNull { it.first == Platforms.THREADS.platform }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion, keptPermitOf(d), d.answer.seq)
         keeping = keeper.submit {
             keptProofs.keep(got)
             keptChanged()

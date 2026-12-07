@@ -9,6 +9,7 @@ import { html } from "../pages/html.ts";
 import { type Frame, layout } from "./frame.ts";
 
 export const REDACTIONS_PATH = "/admin/redactions";
+const kindNames = { first: "新宣告", refresh: "再次過卡", switch: "更換帳號", blocked: "達更換上限" };
 const title = "遮蔽帳號名稱";
 
 export function redactionsPage(frame: Frame): string {
@@ -51,7 +52,7 @@ export async function changeRedaction(env: Env, frame: Frame, form: URLSearchPar
   }
   return { status: 200, body: layout(title, frame, html`<h1>確認遮蔽帳號名稱</h1>
 <p>這張卡片宣告 @${username} 的以下紀錄會一起遮蔽。遮蔽原因是依法必須停止提供，每一筆都會留下公開的遮蔽紀錄。</p>
-<ul>${rows.map(row => html`<li>第 ${row.seq} 筆（${row.kind}）</li>`)}</ul>
+<ul>${rows.map(row => html`<li>第 ${row.seq} 筆（${kindNames[row.kind]}）</li>`)}</ul>
 <form method="post" action="${REDACTIONS_PATH}/confirm">
 <input type="hidden" name="scoped_id" value="${scopedId}"><input type="hidden" name="username" value="${username}">
 <input type="hidden" name="reason" value="law"><input type="hidden" name="confirmation" value="${confirmation}">

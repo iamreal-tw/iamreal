@@ -609,6 +609,12 @@ final class CardProofModel: ObservableObject {
     /// A card proof for `intent`. Pressed again before the server answered (a row of the settings, opened from the
     /// home screen meanwhile), what was pressed last is what it is for.
     private func begin(_ intent: Intent) {
+        if deps.kept?.proof?.redacted == true, deps.kept?.redactedName == nil {
+            switch intent {
+            case .update, .face: begin(.switchAccount); return
+            default: break
+            }
+        }
         let waiting = starting != nil
         guard waiting || work == nil else { return }
         starting = intent
@@ -1272,7 +1278,7 @@ final class CardProofModel: ObservableObject {
     private func stopsRememberedAccount(_ entries: [String: String]) -> Bool {
         guard route?.intent != .get, route?.intent != .newCard,
               deps.kept?.display == .redacted, let kept = deps.kept?.proof,
-              let name = entries[kept.platform], Platform.threads.tidy(name) == kept.account
+              let name = entries[kept.platform], Platform.threads.tidy(name) == deps.kept?.redactedName
         else { return false }
         ended = Notice(text: copy("stops.account_redacted"), button: nil, stop: true)
         goHome()
@@ -1458,7 +1464,7 @@ final class CardProofModel: ObservableObject {
     private func listBefore() -> [String: String] {
         switch route?.intent {
         case .get, .newCard, .switchAccount: return typed
-        case .update, .face: return deps.kept?.proof.map { [$0.platform: $0.account] } ?? [:]
+        case .update, .face: return deps.kept?.proof.map { [$0.platform: deps.kept?.redactedName ?? $0.account] } ?? [:]
         case .withdraw, nil: return [:]
         }
     }

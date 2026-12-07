@@ -37,6 +37,7 @@ export interface HistoryRow {
 
 /** One card, as a page shows it. */
 export interface PageCard {
+  readonly redactedSeq?: number;
   readonly scopedId: string;
   /**
    * Its ordinal: the place of its first valid record among the first valid

@@ -16,7 +16,10 @@ read (#736, 定了的, 23).
   - `account`: the account on Threads the card gives its place to, without
     the @. A redacted slot has `account: null`, `face: null`,
     `card_image_version: null`, and `display_stop: "redacted"`. The app retains
-    the card and shows the redaction notice in place of the name.
+    the card and shows the redaction notice in place of the name. `redacted_seq`
+    identifies the public record of this currently redacted declaration. A device
+    matches it against its own receipt before using the old name for an in-memory
+    warning. An absent or different sequence gives no such match.
   - `ordinal`: the card's ordinal ([`spec/record-rules.md`](../../../spec/record-rules.md),
     "The ordinal").
   - `last_card_proof`: the date of the card's last card proof.

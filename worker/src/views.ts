@@ -412,14 +412,16 @@ export function cardsOfShortId(sql: SqlStorage, scopeString: string, short: stri
       .exec<{ platform: string; current: string | null }>("SELECT platform, NULLIF(current, '') AS current FROM view_slots WHERE scope_string = ? AND scoped_id = ? ORDER BY platform", scopeString, card.scoped_id)
       .toArray();
     const history = sql
-      .exec<{ date: number; platform: string; kind: string; after_withdrawal: number; before_username: string | null; after_username: string | null }>(
-        `SELECT date, platform, kind, after_withdrawal, before_username, after_username FROM view_history INDEXED BY view_history_card
+      .exec<{ seq: number; date: number; platform: string; kind: string; after_withdrawal: number; before_username: string | null; after_username: string | null }>(
+        `SELECT seq, date, platform, kind, after_withdrawal, before_username, after_username FROM view_history INDEXED BY view_history_card
          WHERE scope_string = ? AND scoped_id = ? ORDER BY date DESC, seq DESC, platform DESC`,
         scopeString,
         card.scoped_id,
       )
       .toArray();
+    const threads = history.find(row => row.platform === "threads");
     return {
+      ...(threads && threads.kind !== "withdraw" && threads.after_username === null && { redactedSeq: threads.seq }),
       scopedId: card.scoped_id,
       ordinal,
       lastCardProof: card.last_card_proof,

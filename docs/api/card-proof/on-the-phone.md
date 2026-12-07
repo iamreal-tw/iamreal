@@ -52,6 +52,11 @@ the faces (#736, 定了的, 6 and 7).
   it keeps. What it keeps changes only after the cardholder did something
   and the server answered (`card-page`). The line that says more than three
   months have passed is computed by the phone, from the date it keeps.
+- A receipt may include its public record sequence. After a card-page refresh reports
+  redaction, the device removes the saved name and old card image, keeping the
+  proof and its public display state. Only a matching record sequence permits a
+  warning based on the remembered name, in memory until the app exits. Reopening
+  the app uses the server's refusal after proof verification.
 - One island proof only: when a card proof is done the app keeps the newest
   one, without asking. When it becomes another one, everything of the old
   one is deleted. A card proof done for someone else on the same phone

@@ -31,6 +31,24 @@ class KeptProofsTest {
     private fun cards(vararg cards: String) = """{"cards":[${cards.joinToString(",")}],"daily_limit":3}"""
 
     @Test
+    fun `only the exact redacted receipt identifies the old name and no name or image survives restart`() {
+        for (seq in listOf(17L, 18L)) {
+            proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", "0123456789ab", recordSeq = 17))
+            server.image = png
+            proofs.fillImage()
+            server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted","redacted_seq":$seq}""")
+            assertEquals(Refreshed.KEPT, proofs.refresh())
+            assertEquals(if (seq == 17L) "alice" else null, proofs.redactedName)
+            assertFalse(storage.values.containsKey("account"))
+            assertNull(storage.image)
+            val reopened = KeptProofs(storage, server)
+            assertEquals("7K2Q9FM4XD", reopened.kept?.shortId)
+            assertEquals(ProofDisplay.REDACTED, reopened.display)
+            assertNull(reopened.redactedName)
+        }
+    }
+
+    @Test
     fun `a card proof done keeps the island proof's public content`() {
         keepAlice()
         assertEquals(KeptProof("7K2Q9FM4XD", "alice", 128, LocalDate.parse("2026-11-06"), null, "0123456789ab"), proofs.kept)

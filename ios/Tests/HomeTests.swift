@@ -88,6 +88,29 @@ final class HomeTests: XCTestCase {
         ["account": account, "ordinal": ordinal, "last_card_proof": last, "face": NSNull(), "card_image_version": version, "proofs_today": 0]
     }
 
+    func testRedactionOnlyRecognizesTheExactReceiptAndForgetsTheNameOnRestart() async {
+        for seq in [17, 18] {
+            var original = Self.alice
+            original.recordSeq = 17
+            let store = MemoryKeptProofStore(original)
+            var card = Self.card("alice", 128)
+            card["account"] = NSNull()
+            card["display_stop"] = "redacted"
+            card["redacted_seq"] = seq
+            let pages = Pages(.success(Pages.cards([card])))
+            let kept = KeptProofs(store: store, backend: pages)
+            let result = await kept.refresh()
+            XCTAssertEqual(result, .kept)
+            XCTAssertEqual(kept.redactedName, seq == 17 ? "alice" : nil)
+            XCTAssertEqual(store.proof?.account, "")
+            XCTAssertNil(store.proof?.cardImage)
+            let reopened = KeptProofs(store: store, backend: pages)
+            XCTAssertEqual(reopened.proof?.shortID, original.shortID)
+            XCTAssertEqual(reopened.display, .redacted)
+            XCTAssertNil(reopened.redactedName)
+        }
+    }
+
     func testOpeningKeepsWhatWasKeptAndAsksNothing() {
         let pages = Pages(.success(Pages.cards([])))
         let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: pages)
