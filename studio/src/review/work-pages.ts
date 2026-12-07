@@ -107,14 +107,14 @@ export function reviewWorkPage(site: ReviewSite, found: InReview, problem: Revie
     work.name,
     html`${problem === null ? html`` : html`<p class="problem" role="alert">${typeof problem === "string" ? REVIEW_WORK_PROBLEMS[problem] : refusedSays(problem.refused)}</p>`}
 <dl>
+<dt>系列</dt>
+<dd>${work.series?.name ?? "不屬於任何系列"}</dd>
 <dt>設計師</dt>
 <dd>${found.email}<br>${collaborationStatus(found.collaborationConsent)}</dd>
 <dt>署名</dt>
 <dd>${found.credit}</dd>
 ${found.link === null ? html`` : html`<dt>署名的連結</dt>
 <dd>${found.link}</dd>`}
-<dt>系列</dt>
-<dd>${work.series?.name ?? "不屬於任何系列"}</dd>
 <dt>送審的時間</dt>
 <dd>${submittedAt(found)}</dd>
 </dl>
