@@ -277,6 +277,8 @@ const OTHER_MEANINGS: Record<string, string[]> = {
   "nfc.usage": ["簽章"],
   "app_sign.stays": ["簽章"],
   "app_new_card.old_stays": ["證明紀錄"],
+  // A copy downloaded before redaction can link the original and new accounts (#1277).
+  "confirm.linked_redacted": ["證明紀錄"],
   // The stopped-account confirmation names the public record to distinguish it from the island proof page (#1219).
   "display_stop.record_public": ["證明紀錄"],
   "display_stop.record_intro": ["證明紀錄"],

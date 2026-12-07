@@ -294,7 +294,8 @@ export interface CardStateResponse extends CardState {
  *     read. `proofs_on_last_date` is 0 exactly when `last_card_proof` is
  *     null.
  *   - The entry of every platform of `table` that has one must be read:
- *     `current` and `last_declared` null or in the platform's format,
+ *     `current` and `last_declared` null or in the platform's format.
+ *     Only `last_declared` may be a commitment when planning a new list.
  *     `switch_count` an integer from 0 to 5. A platform of the table
  *     without an entry is not offered (it is not in `slots`).
  *   - An entry of a platform the device does not know: with `current` null,
