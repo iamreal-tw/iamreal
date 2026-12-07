@@ -1022,7 +1022,7 @@ test("the iOS check runs the card proof tests against the same checkout's Worker
   assert.ok(tests, "the card proof flow has a simulator test step");
   assert.equal(tests.if, undefined);
   assert.equal(tests["working-directory"], "web");
-  assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test-without-building /);
+  assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
   assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
   assert.doesNotMatch(tests.run!, /-skip-testing/);
   assert.ok(steps.some((step) => step.run?.endsWith("build build-for-testing")), "the flow builds its own test bundle");

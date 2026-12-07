@@ -55,7 +55,9 @@ tomorrow.
 This is the list the other documents point
 to (ADR-0016, ADR-0039, the privacy statement). A moment added to a
 client is added here. Each follows something the cardholder did: an app does not ask when it
-is opened, it shows what it keeps.
+is opened, it shows what it keeps. After a tap returns a redacted slot, the apps
+use the card-state response for the remaining switches and update the matching
+local receipt without sending a short ID.
 
 | When | Request | Who |
 |---|---|---|

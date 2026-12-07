@@ -1060,6 +1060,7 @@ export function startApp(o: AppOptions): void {
 
   /** `single`: the one platform's name when the screens speak of one platform (onePlatform, as step 5 decided it); null otherwise. */
   function progress(f: CardProofFlow, cq: Consequence, back: () => void, single: string | null): void {
+    const scopedId = f.cardStatus?.scopedId;
     const c = COPY.progress;
     const list = taskList("progress", PROGRESS_ITEMS);
     const buttons = el("div", { class: "actions", attrs: { "data-progress-actions": "" } });
@@ -1100,8 +1101,8 @@ export function startApp(o: AppOptions): void {
           // The PIN still in the engine (a blocked window: nothing reached the card):
           // back to step 5, the same button again. Otherwise the engine dropped the
           // PIN: the card proof starts again, reading the card in this click.
-          if (stop.code === "server" && stop.server === "account_redacted") {
-            replace(buttons, primary(COPY.read.read_again, () => read({ now: true })));
+          if (stop.code === "server" && stop.server === "account_redacted" && scopedId) {
+            replace(buttons, primary(COPY.read.read_again, () => read({ now: true, redactedChoice: { scopedId, action: "switch" } })));
             return;
           }
           const kinds = progressButtons(f.phase, stop);

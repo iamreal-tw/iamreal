@@ -2,7 +2,7 @@
 // holds back and notes, and the cards it holds to the phone.
 import { type ServerResponse, createServer, request as httpRequest } from "node:http";
 import { sleep } from "../emulator.ts";
-import { backend } from "./backend.ts";
+import { backend, toBackend } from "./backend.ts";
 import { PLAN, check, noted, waitUntil } from "./run.ts";
 
 // 2. The server between the app and the back end -----------------------------------
@@ -26,6 +26,7 @@ export const server = {
   dropNextRecord: false,
   /** A withdrawal whose account was redacted after the phone read the card state. */
   redactedWithdrawal: false,
+  redactBeforeSubmit: null as string | null,
   currentRedactedSwitchCount: null as number | null,
   /** Whether the phone the app is on has NFC (src/fake/…/FakeCard.kt asks once, when the app opens). */
   phoneHasNfc: true,
@@ -242,6 +243,12 @@ export const front = createServer(async (req, res) => {
     if (server.faceLinks && line === "GET /designers/ds-7k2q9fm4") {
       return void res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<h1>@alice</h1>");
     }
+    if (line === SUBMISSION && server.redactBeforeSubmit !== null) {
+      const shortId = server.redactBeforeSubmit;
+      server.redactBeforeSubmit = null;
+      const result = await toBackend("PUT", "/__app-test/redact-threads", shortId);
+      check(result.status === 204, "the visible account was redacted before submission");
+    }
     if (line === "POST /api/v1/records" && server.dropNextRecord) {
       server.dropNextRecord = false;
       for await (const _ of req) void _;
@@ -340,6 +347,8 @@ export const front = createServer(async (req, res) => {
       if (server.currentRedactedSwitchCount !== null) {
         const state = JSON.parse(body.toString("utf8"));
         const hidden = { commitment: "ab".repeat(32) };
+        state.last_card_proof ??= "2026-11-06";
+        state.proofs_on_last_date ||= 1;
         state.platforms.threads = { current: hidden, last_declared: hidden, switch_count: server.currentRedactedSwitchCount };
         body = Buffer.from(JSON.stringify(state));
       }

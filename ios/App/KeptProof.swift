@@ -345,12 +345,16 @@ final class KeptProofs {
         return .kept
     }
 
-    func hideAfterCardState(shortID: String, switchesLeft: Int) {
-        guard let kept = proof, kept.shortID == shortID, kept.redacted != true else { return }
+    private var cleanupPending = false
+
+    func hideAfterCardState(shortID: String, switchesLeft: Int) -> Bool {
+        guard let kept = proof, kept.shortID == shortID, kept.redacted != true || cleanupPending else { return true }
         asked += 1
         let card = Card(account: nil, ordinal: kept.ordinal ?? 0, lastCardProof: kept.lastCardProof,
                         face: nil, cardImageVersion: nil, display: .redacted, switchesLeft: switchesLeft)
-        _ = hide(kept, card, asked)
+        cleanupPending = !hide(kept, card, asked)
+        if cleanupPending { store.forget() }
+        return !cleanupPending
     }
 
     private func hide(_ kept: KeptProof, _ card: Card, _ turn: Int) -> Bool {

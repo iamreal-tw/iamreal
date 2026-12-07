@@ -111,6 +111,27 @@ class KeptProofsTest {
     }
 
     @Test
+    fun `card state cleanup survives an offline restart and retries either failed write`() {
+        for (failImage in listOf(true, false)) {
+            keepAlice()
+            server.image = png
+            proofs.fillImage()
+            storage.failDelete = failImage
+            storage.failReceiptReplacement = !failImage
+            assertEquals(false, proofs.hideAfterCardState("7K2Q9FM4XD", 4))
+            val offline = KeptProofs(storage, server)
+            assertTrue(offline.kept?.account.isNullOrEmpty())
+            assertNull(offline.image)
+            storage.failDelete = false
+            storage.failReceiptReplacement = false
+            val retry = if (failImage) offline else proofs
+            assertEquals(true, retry.hideAfterCardState("7K2Q9FM4XD", 4))
+            assertNull(storage.image)
+            assertEquals(true, KeptProofs(storage, server).kept?.redacted)
+        }
+    }
+
+    @Test
     fun `the face page retries a failed replacement of the saved account`() {
         keepAlice()
         server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted"}""")
@@ -522,8 +543,9 @@ internal class MemoryKept : KeptStorage {
     override fun read(): Map<String, String> = values.toMap()
 
     var failSave = false
+    var failReceiptReplacement = false
     override fun write(values: Map<String, String>) {
-        if (failSave) throw java.io.IOException("no room")
+        if (failSave || failReceiptReplacement && values.isNotEmpty()) throw java.io.IOException("no room")
         this.values.clear()
         this.values.putAll(values)
     }

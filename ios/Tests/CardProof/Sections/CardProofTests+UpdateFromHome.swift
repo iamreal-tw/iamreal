@@ -3,13 +3,46 @@ import XCTest
 
 // The section updatesFromTheHomeScreen of the test of the four kinds.
 extension CardProofTests {
+    func recoversRedactedAccounts(receipt: KeptProof) async throws {
+        keptStore = MemoryKeptProofStore(receipt)
+        let copy = Copy.bundled()
+        for withdraw in [false, true] {
+            try await backend.redactThreads(receipt.shortID)
+            let model = makeModel(card: newCard, keeping: true)
+            while let work = model.work { await work.value }
+            try await start(.update, in: model)
+            try await signs(model)
+            XCTAssertEqual(model.screen.step, .redacted)
+            XCTAssertTrue(model.screen.texts.contains(copy("accounts.redacted_original")))
+            try await press(copy(withdraw ? "confirm.button_withdraw_all" : "accounts.switch"), in: model)
+            if !withdraw {
+                model.type("bob", on: "threads")
+                try await press(copy("common.next"), in: model)
+            }
+            try await signs(model)
+            XCTAssertEqual(model.screen.step, .confirm)
+            if withdraw {
+                XCTAssertTrue(model.screen.texts.contains(copy("accounts.redacted_withdraw_kept", ["cannot_delete": copy("app_sign.cannot_delete")])))
+            } else {
+                let warning = copy("confirm.linked_redacted", ["account": "@bob"]) + copy("confirm.uses_switch", ["switches_left": "4"])
+                XCTAssertTrue(model.screen.texts.contains(warning))
+            }
+            XCTAssertEqual(asked.submitted.count, 0)
+            try await press(copy(withdraw ? "confirm.button_withdraw_all" : "confirm.button_switch", ["account": "@bob"]), in: model)
+            XCTAssertEqual(asked.submitted.count, 1)
+            try await backend.checkThreads(receipt.shortID, current: withdraw ? nil : "bob", kind: withdraw ? "withdraw" : "switch", switches: 1)
+        }
+    }
+
     /// 更新島民證明 of the home screen: one screen, made public as the card signs when the card is as the screen said (#1014). Given up
     /// on the way, whatever it was, nothing is sent: the app left before the record was handed over, a PIN the card refuses, a card
     /// that may have had the PIN, another account than the screen said, another card.
     func updatesFromTheHomeScreen() async throws {
         // The app already signed the remembered name when it learns that a slot is redacted.
         values["malformed_response"] = "`X`"
+        let receipt = try XCTUnwrap(keptStore.proof)
         for (platform, used) in [("threads", 0), ("threads", 5), ("elsewhere", 0)] {
+            keptStore.proof = receipt
             let updating = makeModel(keeping: true, expectNoProof: true)
             while let work = updating.work { await work.value }
             try await start(.update, in: updating)
@@ -34,6 +67,7 @@ extension CardProofTests {
             XCTAssertEqual(asked.submitted, [])
             if platform == "threads" {
                 let copy = Copy.bundled()
+                XCTAssertTrue(updating.screen.texts.contains(copy("accounts.redacted_original")))
                 XCTAssertEqual(updating.screen.buttons.contains { $0.label == copy("accounts.switch") }, used == 0)
                 await Snapshot.save(updating, as: used == 0 ? "redacted-current" : "redacted-exhausted")
                 if used == 0 {
@@ -47,7 +81,7 @@ extension CardProofTests {
                 XCTAssertEqual(updating.screen.step, .confirm)
                 if used == 0 {
                     let warning = copy("confirm.linked_redacted", ["account": "@bob"])
-                    XCTAssertTrue(updating.screen.texts.contains { $0.contains(warning) })
+                    XCTAssertTrue(updating.screen.texts.contains(warning + copy("confirm.uses_switch", ["switches_left": "4"])))
                 } else {
                     XCTAssertTrue(updating.screen.texts.contains(copy("app_sign.confirm_title_withdraw")))
                 }
@@ -56,6 +90,47 @@ extension CardProofTests {
             }
         }
         values["malformed_response"] = nil
+        keptStore.proof = receipt
+        let other = makeModel(card: newCard, keeping: true, expectNoProof: true)
+        while let work = other.work { await work.value }
+        try await start(.update, in: other)
+        let pageRequests = pagesAsked.count
+        asked.cardStateAnswer = { answer in
+            var state = try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
+            let hidden = ["commitment": String(repeating: "ab", count: 32)]
+            state["last_card_proof"] = "2026-11-06"
+            state["proofs_on_last_date"] = 1
+            state["platforms"] = ["threads": ["current": hidden, "last_declared": hidden, "switch_count": 0] as [String: Any]]
+            return try JSONSerialization.data(withJSONObject: state)
+        }
+        try await signs(other)
+        XCTAssertEqual(other.screen.step, .redacted)
+        await Task.yield()
+        XCTAssertEqual(pagesAsked.count, pageRequests)
+        XCTAssertEqual(keptStore.proof, receipt)
+
+        let refused = makeModel(keeping: true)
+        while let work = refused.work { await work.value }
+        try await start(.update, in: refused)
+        asked.turnAway["records"] = [BackendFailure(code: "account_redacted", requestID: "3f9c2a7e5b1d4c80", status: 400)]
+        try await signs(refused)
+        XCTAssertTrue(refused.screen.texts.contains(Copy.bundled()("stops.account_redacted")))
+        XCTAssertEqual(keptStore.proof?.account, "")
+        XCTAssertNil(keptStore.proof?.cardImage)
+        await Snapshot.save(refused, as: "account-refused")
+        try await press(Copy.bundled()("accounts.switch"), in: refused)
+        XCTAssertEqual(refused.screen.step, .accounts)
+        XCTAssertFalse(refused.screen.texts.contains { $0.contains("@alice") })
+        for block in refused.screen.blocks {
+            if case .account(let row) = block {
+                XCTAssertEqual(row.text, "")
+                XCTAssertEqual(row.name, Platform.threads.name)
+                XCTAssertFalse((row.preview?.spoken ?? "").contains("alice"))
+            }
+        }
+        XCTAssertFalse(refused.screen.buttons.contains { ($0.spoken ?? $0.label).contains("alice") })
+        await Snapshot.save(refused, as: "account-refused-retry")
+        keptStore.proof = receipt
         let model = makeModel(keeping: true)
         while let work = model.work { await work.value }
         let say = Copy.bundled()

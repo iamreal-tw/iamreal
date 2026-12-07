@@ -111,6 +111,26 @@ final class HomeTests: XCTestCase {
         }
     }
 
+    func testCardStateCleanupCanRetryAFailedSaveWithoutShowingTheOldReceiptOffline() {
+        final class Store: KeptProofStore {
+            var proof: KeptProof?
+            var fails = true
+            func load() -> KeptProof? { proof }
+            func save(_ proof: KeptProof) { if !fails { self.proof = proof } }
+            func forget() { proof = nil }
+        }
+        let store = Store()
+        store.proof = Self.alice
+        let kept = KeptProofs(store: store, backend: nil)
+        XCTAssertFalse(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 4))
+        let offline = KeptProofs(store: store, backend: nil)
+        XCTAssertNotEqual(offline.proof?.account, Self.alice.account)
+        XCTAssertNil(offline.proof?.cardImage)
+        store.fails = false
+        XCTAssertTrue(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 4))
+        XCTAssertEqual(KeptProofs(store: store, backend: nil).proof?.redacted, true)
+    }
+
     func testFacesPageRedactionRetriesFailedStorage() async {
         final class Store: KeptProofStore {
             var proof: KeptProof?

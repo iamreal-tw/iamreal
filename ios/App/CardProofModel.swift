@@ -624,7 +624,13 @@ final class CardProofModel: ObservableObject {
             default: break
             }
         }
-        recoveringCard = screen.step == .redacted ? redactedCard : nil
+        if screen.step == .redacted {
+            recoveringCard = redactedCard
+        } else if intent == .switchAccount && screen.step == .confirm && screen.buttons.contains(where: { $0.action == .start(.switchAccount) }) {
+            recoveringCard = flow?.displayScopedID
+        } else {
+            recoveringCard = nil
+        }
         let waiting = starting != nil
         guard waiting || work == nil else { return }
         starting = intent
@@ -1430,6 +1436,15 @@ final class CardProofModel: ObservableObject {
         }
     }
 
+    private func hideKept(shortID: String, left: Int) -> Bool {
+        guard deps.kept?.hideAfterCardState(shortID: shortID, switchesLeft: left) != false else {
+            ended = Notice(text: copy("common.halted"), button: nil, stop: true)
+            goHome()
+            return false
+        }
+        return true
+    }
+
     /// The tap of 感應卡片, or what comes before and after it, stopped: where that is said, and the way on
     /// (card-proof.md, app：每個畫面).
     private func readStopped(_ stop: CardProofFlow.Stop) {
@@ -1437,9 +1452,8 @@ final class CardProofModel: ObservableObject {
         let why = screens.message(stop, tap: 1)
         switch stop {
         case .redactedCurrent(let card, let left):
-            deps.kept?.hideAfterCardState(shortID: String(card.prefix(10)), switchesLeft: left)
+            guard hideKept(shortID: String(card.prefix(10)), left: left) else { return }
             showRedacted(card, left: left)
-            Task { await refreshKept() }
         case .pinRefused, .heldTooLong:
             endOnHome(stop)
         case _ where stop.tooMany && flow?.signed == true:
@@ -1544,6 +1558,8 @@ final class CardProofModel: ObservableObject {
         // The card has had its card proofs of today: nothing of this one is sent, so the PIN and the signatures the flow keeps
         // go now, not when 回到開頭 is pressed (card-proof.md, 今天已經到了一天的上限).
         if status.dailyLimit { dropPIN() }
+        if let hidden = status.rows.first(where: { $0.currentRedacted && $0.platform == Platform.threads.id }),
+           !hideKept(shortID: status.shortID, left: hidden.switchesLeft) { return }
         let signedThreads = listBefore()[Platform.threads.id] ?? ""
         self.status = status
         route?.had = status.rows.contains { $0.current != nil }
@@ -1884,7 +1900,13 @@ final class CardProofModel: ObservableObject {
             await afterRecorded()
         } catch {
             guard self.flow === flow else { return }
-            screen = screens.progress(reached: 1, stop: error as? CardProofFlow.Stop ?? .state, submitFailed: flow.phase == .submitFailed, recordsPerDay: status.recordsPerDay)
+            let stop = error as? CardProofFlow.Stop ?? .state
+            if case .server(let failure) = stop, failure.code == "account_redacted",
+               let row = status.rows.first(where: { $0.platform == Platform.threads.id }),
+               let accounts = consequence?.accounts, accounts.count == 1, accounts[0].platform == row.platform,
+               accounts[0].username == deps.kept?.proof?.account,
+               !hideKept(shortID: status.shortID, left: row.switchesLeft) { return }
+            screen = screens.progress(reached: 1, stop: stop, submitFailed: flow.phase == .submitFailed, recordsPerDay: status.recordsPerDay)
         }
     }
 

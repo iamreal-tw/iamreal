@@ -45,6 +45,7 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
       await getToSign("alice");
       await pinAndTap();
       await waitText(say(used ? "accounts.redacted_exhausted" : "accounts.redacted_current"), "stopped before generating a proof", 120_000);
+      check(wholeScreen().includes(say("accounts.redacted_original")), "the old account cannot be entered again");
       check(wholeScreen().includes(say("accounts.switch")) === !used, "a switch is offered only when available");
       shot(used ? "redacted-exhausted" : "redacted-current");
       if (used === 0) {

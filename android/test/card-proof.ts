@@ -140,6 +140,7 @@ import { feedbackForms } from "./sections/feedback-forms.ts";
 import { firstProof } from "./sections/first-proof.ts";
 import { nextDayWithTheCardsAccount } from "./sections/first-with-the-cards-account.ts";
 import { forgetFromSettings } from "./sections/forget-from-settings.ts";
+import { recoverRedacted } from "./sections/recover-redacted.ts";
 import { homeAndPage } from "./sections/home-with-proof.ts";
 import { interruptions } from "./sections/interruptions.ts";
 import { leavingTheApp } from "./sections/leaving-the-app.ts";
@@ -186,6 +187,7 @@ const RUN: Record<SectionName, () => Promise<void>> = {
   reminderFromHome: () => reminderFromHome(island.shortId),
   settingsWithProof,
   homeWithProof: homeAndPage,
+  recoverRedacted,
   leftAnUpdate: () => leftAnUpdate(HANDLE.alice),
   updateTurnedAway,
   facesFromHome: () => facesFromHome(island.shortId),

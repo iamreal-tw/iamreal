@@ -242,12 +242,24 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         return Refreshed.KEPT
     }
 
+    // A redacted receipt on disk may have survived a failed image deletion.
+    private var cleanupPending = kept?.redacted == true
+
     @Synchronized
-    fun hideAfterCardState(shortId: String, switchesLeft: Int) {
-        val p = kept ?: return
-        if (p.shortId != shortId || p.redacted) return
+    fun hideAfterCardState(shortId: String, switchesLeft: Int): Boolean {
+        val p = kept ?: return true
+        if (p.shortId != shortId || p.redacted && !cleanupPending) return true
         val card = Card(null, p.ordinal ?: 0, p.lastCardProof, null, null, ProofDisplay.REDACTED, null, switchesLeft)
-        hide(p, card, ++displayRequests)
+        cleanupPending = hide(p, card, ++displayRequests) == Refreshed.FAILED
+        if (cleanupPending && storage.read().containsKey(ACCOUNT)) {
+            // If atomic replacement failed, unlink the old receipt before an offline restart.
+            try {
+                storage.write(emptyMap())
+            } catch (_: java.io.IOException) {
+                return false
+            }
+        }
+        return !cleanupPending
     }
 
     @Synchronized
@@ -263,9 +275,10 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         imageBytes = null
         kept = hidden
         acceptDisplay(turn, ProofDisplay.REDACTED)
+        val saved = write(hidden, null)
         return try {
             storage.writeImage(null)
-            if (write(hidden, null)) Refreshed.KEPT else Refreshed.FAILED
+            if (saved) Refreshed.KEPT else Refreshed.FAILED
         } catch (e: java.io.IOException) {
             Refreshed.FAILED
         }

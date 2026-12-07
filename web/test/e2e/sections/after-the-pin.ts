@@ -4,7 +4,9 @@ import { fill } from "../../../src/ui/copy.ts";
 import { sleep } from "../cdp.ts";
 import { run, check, PIN, THREADS } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
-import { dayOf, lockable, main, fresh } from "../tools/cards.ts";
+import { AHEAD, makeCard, dayOf, lockable, main, fresh } from "../tools/cards.ts";
+import { worker } from "../tools/server.ts";
+import { redactThreads, threadsState } from "../redacted-slot.ts";
 import { page } from "../tools/browser.ts";
 import { setDay } from "../tools/days.ts";
 import { componentCount, cardStateCount, popupCount, recordCount } from "../tools/counts.ts";
@@ -83,6 +85,7 @@ await tryStep("the cardholder chooses what to do with a redacted Threads account
       await waitStep("accounts", "the redacted account choices");
       const text = await page.text();
       check(text.includes(used ? C.accounts.redacted_exhausted : C.accounts.redacted_current), "the current account stopped being public");
+      check(text.includes(C.accounts.redacted_original), "the original account cannot be entered again");
       check((await buttonTexts()).includes(C.accounts.switch) === !used, "replacement is available only with a switch remaining");
       await screenshot(used ? "redacted-exhausted" : "redacted-current");
       await page.clickButton(C.confirm.button_withdraw_all);
@@ -218,4 +221,55 @@ await tryStep("a refused account shows the reason after submission", async () =>
   await screenshot("account-redacted-5-progress");
   await page.clickButton(C.read.read_again);
   await waitStep("read", "a new attempt starts without leaving the flow");
+});
+
+await tryStep("a redacted current account is replaced and withdrawn in the proof log", async () => {
+  const card = await makeCard({ serial: "1990567890abcdef1234567890abcdef" });
+  const before = (await worker.proofLog.views()).view_cards!;
+  await toPin(card.spec());
+  await confirmPin(PIN);
+  await waitAccounts();
+  await typeRows({ [THREADS]: "alice" });
+  await waitConfirm();
+  await page.click("[data-confirm-sign]");
+  check((await waitDoneOrMessage()).done, "the card declared its first account");
+  const created = (await worker.proofLog.views()).view_cards!.filter(row => !before.some(old => old.scoped_id === row.scoped_id));
+  if (created.length !== 1) throw new Error("expected one newly declared card");
+  const id = String(created[0]!.short_id);
+  for (const action of ["switch", "withdraw"]) {
+    await redactThreads(worker, id, new Date(Date.now() + AHEAD + 8 * 86_400_000 - 60_000));
+    await toPin(card.spec());
+    await confirmPin(PIN);
+    await waitStep("accounts", "the choices after reading the redacted current account");
+    await page.clickButton(action === "switch" ? C.accounts.switch : C.confirm.button_withdraw_all);
+    await page.waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent === ${JSON.stringify(C.common.next)} && !b.disabled)`, "the card was read again");
+    await page.clickButton(C.common.next);
+    await waitStep("pin", "a fresh PIN");
+    await confirmPin(PIN);
+    if (action === "switch") {
+      await waitAccounts();
+      await typeRows({ [THREADS]: "alice" });
+      await waitConfirm();
+      await page.click("[data-confirm-sign]");
+      const refusal = await waitDoneOrMessage();
+      check(refusal.message === C.stops.account_redacted, "the original account was refused");
+      await page.clickButton(C.read.read_again);
+      await page.waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent === ${JSON.stringify(C.common.next)} && !b.disabled)`, "the retry read the card");
+      await page.clickButton(C.common.next);
+      await waitStep("pin", "the retry requires a fresh PIN");
+      await confirmPin(PIN);
+      check((await waitAccounts()).mode === "switch", "the retry opens the replacement field directly");
+      await typeRows({ [THREADS]: "bob" });
+    }
+    const confirm = await waitConfirm();
+    if (action === "withdraw") {
+      check(confirm.main.includes(fill(C.accounts.redacted_withdraw_kept, { cannot_delete: C.app_sign.cannot_delete })), "withdrawal leaves the old records public");
+    } else {
+      check(confirm.main.includes(fill(C.confirm.linked_redacted, { account: "@bob" })) && confirm.main.includes(fill(C.confirm.uses_switch, { switches_left: 4 })), "the confirmation explains the link and count");
+    }
+    await page.click("[data-confirm-sign]");
+    check((await waitDoneOrMessage()).done, "the confirmed choice was accepted");
+    const state = await threadsState(worker, id);
+    check(state.kind === action && state.current === (action === "switch" ? "bob" : null) && state.switch_count === 1, `the recorded ${action} leaves one switch used`);
+  }
 });

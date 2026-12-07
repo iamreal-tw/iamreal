@@ -46,6 +46,22 @@ struct TestBackend {
                 privateKey: try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(second["private_key"] as? String)))))
     }
 
+    func redactThreads(_ shortID: String) async throws {
+        var request = URLRequest(url: origin.appendingPathComponent("__app-test/redact-threads"))
+        request.httpMethod = "PUT"
+        request.httpBody = Data(shortID.utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, String(decoding: data, as: UTF8.self))
+    }
+
+    func checkThreads(_ shortID: String, current: String?, kind: String, switches: Int) async throws {
+        var request = URLRequest(url: origin.appendingPathComponent("__app-test/check-threads"))
+        request.httpMethod = "PUT"
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["shortId": shortID, "current": current ?? NSNull(), "kind": kind, "switches": switches] as [String: Any])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, String(decoding: data, as: UTF8.self))
+    }
+
     /// From now on the Worker's clock shows `time`.
     func setClock(_ time: Date) async throws {
         var request = URLRequest(url: origin.appendingPathComponent("__app-test/clock"))

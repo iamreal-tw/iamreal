@@ -99,13 +99,14 @@ final class CardProofTests: XCTestCase {
         try await backend.setClock(now)
         try await updatesFromTheHomeScreen()
         try await switchesWithAnotherCardInTheWay()
-        try await aNewCard()
+        let secondReceipt = try await aNewCard()
         // What the phone keeps of the card before it withdraws.
         let before = keptStore.proof
         try await withdraws()
         try await updatesACardThatDeclaresNothing(keeping: before)
         ownTimeChecked()
         countsChecked()
+        try await recoversRedactedAccounts(receipt: secondReceipt)
     }
 
     /// The cardholder's other card, of the same PIN, which the proof log has nothing of until `aNewCard`.

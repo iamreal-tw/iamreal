@@ -866,7 +866,11 @@ internal class Model(
             showRedacted(kept?.shortId, left)
             return
         }
-        val recovering = redactedCard.takeIf { step == Step.REDACTED && (purpose == Purpose.Switch || purpose == Purpose.Withdraw) }
+        val recovering = when {
+            step == Step.REDACTED && (purpose == Purpose.Switch || purpose == Purpose.Withdraw) -> redactedCard
+            step == Step.PROGRESS && progressButton == ProgressButton.CHANGE_ACCOUNT && purpose == Purpose.Switch -> status?.card?.scopedId
+            else -> null
+        }
         // Nothing of a card proof from a screen that stands in the place of the home screen.
         if (gate != null) return
         // Pressed again from the settings before the server answered: the same start, for what was pressed last.
@@ -1302,16 +1306,24 @@ internal class Model(
         ) { readStopped(it, doneCount) }
     }
 
+    private fun hideKept(shortId: String, left: Int): Boolean {
+        val saved = keptProofs.hideAfterCardState(shortId, left)
+        keptChanged()
+        if (!saved) {
+            cancel()
+            notice = copy.say("common.halted")
+        }
+        return saved
+    }
+
     /** The tap stopped, or what follows it, [doneCount] items of its list done: what it says, and the way on. */
     private fun readStopped(stop: Stop, doneCount: Int) {
         readBusy = false
         if (stop.code == "redacted_current") {
             val card = stop.values.getValue("card")
             val left = stop.values.getValue("left").toInt()
-            keptProofs.hideAfterCardState(card.take(10), left)
-            keptChanged()
+            if (!hideKept(card.take(10), left)) return
             showRedacted(card, left)
-            refreshKept()
             return
         }
         if (pinRefused(stop)) return
@@ -1462,6 +1474,8 @@ internal class Model(
     private fun cardStateKnown(signed: CardProof.Signed) {
         // What was typed before the PIN, for the field of the accounts as the card has them.
         val threads = Platforms.THREADS.platform
+        val hidden = signed.status.slots.firstOrNull { it.currentRedacted && it.platform == threads }
+        if (hidden != null && !hideKept(signed.status.shortId, hidden.switchesLeft)) return
         val before = if (fillsFirst(purpose)) typed(threads) else null
         pin.clear()
         readBusy = false
@@ -1841,7 +1855,15 @@ internal class Model(
                 progressItems = items(2, doneCount, false, halted = true)
                 progressMessage = messages.stop(stop, Messages.At.DECLARE)
                 progressStop = PastStop(stop.requestId, Messages.reportable(stop))
-                progressButton = if (stop.values["code"] == "account_redacted") ProgressButton.CHANGE_ACCOUNT else progressButtonAfter(stop)
+                if (stop.values["code"] == "account_redacted") {
+                    val state = status
+                    val threads = state?.slots?.find { it.platform == Platforms.THREADS.platform }
+                    val submitted = consequence?.accounts?.singleOrNull()
+                    if (state != null && threads != null && submitted?.first == threads.platform && submitted.second == kept?.account) {
+                        if (!hideKept(state.shortId, threads.switchesLeft)) return@step
+                    }
+                    progressButton = ProgressButton.CHANGE_ACCOUNT
+                } else progressButton = progressButtonAfter(stop)
             },
         )
     }
