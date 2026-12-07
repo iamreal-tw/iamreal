@@ -177,9 +177,10 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.deepEqual([inReview, returned, approved].map((w) => /<ul class="works">[\s\S]*?<p class="note work-state">([^<]*)<\/p>/.exec(deskPage(SETTING, ALICE, [w]))![1]), states);
   const [citation] = block(COPY, "退回時引用的規範");
   const legacyIds = ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"];
-  const cited = work({ ...returned, reasonRules: ["retired-rule", ...legacyIds] });
+  const citedIds = [...legacyIds, "public-names"];
+  const cited = work({ ...returned, reasonRules: ["retired-rule", ...citedIds] });
   const citedPage = workPage(SETTING, cited);
-  for (const id of legacyIds) {
+  for (const id of citedIds) {
     const rule = RULES.find((rule) => rule.id === id)!;
     const label = citation!.replace("N", rule.number!).replace("規範名稱", rule.title!);
     assert.ok(citedPage.includes(`href="/guidelines#${id}">${label}</a>`), id);
