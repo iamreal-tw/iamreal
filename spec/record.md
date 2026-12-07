@@ -308,8 +308,24 @@ are `law` (a legal requirement to stop providing the account name) and
 is the event table row for this entry before applying the record:
 `first`, `refresh`, `switch` or `blocked`, including on invalid records.
 
-Reconcile each account against the entire redaction log, including lines
-added since the latest fingerprint. A redacted account requires a final
+Check every fingerprint line against the exact prefix of N redaction lines
+it fixes. Every seq in that prefix must be at most that fingerprint line's
+count. A later fingerprint cannot repair an earlier out-of-range reference.
+
+Check the format, date order and action alternation of the entire log,
+including the tail after the last fixed prefix. Reconcile each account in
+the published records with all applicable lines, including this tail.
+For a tail line whose seq exceeds the latest published count, defer the
+account and kind checks. Report the number of such lines as
+`pending_redactions` in JSON and in text. They are counted by line,
+including repeated references to one record.
+
+For example, a fingerprint covers one record and zero redaction lines.
+Two subsequent redactions reference records 1 and 2. Verify the first
+account now and report one pending line. The next fingerprint covers both
+records and both redaction lines: verify both and report zero pending.
+A fingerprint fixing both lines with count 1 instead fails with
+`redactions`. A redacted account requires a final
 `redact`. A full account has no history or ends in `restore`. Check the
 kind against the slot state, including recomputing it for restored names.
 For each fingerprint line hash exactly the first N redaction lines including

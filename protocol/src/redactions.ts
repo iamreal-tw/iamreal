@@ -18,6 +18,7 @@ function mismatch(): never {
 export class RedactionLog {
   private readonly entries = new Map<number, Map<string, History>>();
   private readonly lines: string[];
+  private readonly references: number[] = [];
 
   constructor(content: string) {
     this.lines = content.split("\n");
@@ -46,6 +47,7 @@ export class RedactionLog {
       const kinds = before?.kinds ?? [];
       if (action === "redact") kinds.push(kind);
       platforms.set(platform, { action, kinds });
+      this.references.push(seq);
       previousDate = date;
     }
   }
@@ -58,6 +60,17 @@ export class RedactionLog {
     if (!Number.isSafeInteger(count) || count < 0 || count > this.count) mismatch();
     const prefix = count ? this.lines.slice(0, count).join("\n") + "\n" : "";
     return sha256Hex(new TextEncoder().encode(prefix));
+  }
+
+  async checkPublication(records: number, fixed: number, digest: string): Promise<number> {
+    if (await this.prefixHash(fixed) !== digest) mismatch();
+    let pending = 0;
+    for (const [index, seq] of this.references.entries()) {
+      if (seq <= records) continue;
+      if (index < fixed) mismatch();
+      pending++;
+    }
+    return pending;
   }
 
   checkCount(records: number): void {

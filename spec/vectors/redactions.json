@@ -336,5 +336,45 @@
     "username": null,
     "from": "2026-01-01",
     "to": "2026-04-01"
+  },
+  "publication": {
+    "lines": [
+      {
+        "date": "2026-12-07",
+        "action": "redact",
+        "seq": 1,
+        "platform": "threads",
+        "reason": "law",
+        "kind": "first"
+      },
+      {
+        "date": "2026-12-07",
+        "action": "redact",
+        "seq": 2,
+        "platform": "threads",
+        "reason": "law",
+        "kind": "refresh"
+      }
+    ],
+    "snapshots": [
+      {
+        "count": 1,
+        "redactions": 0,
+        "redactions_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pending_redactions": 1
+      },
+      {
+        "count": 2,
+        "redactions": 2,
+        "redactions_hash": "88ff49b474e90d247542984f5d0a1388c7e98fb252edcae56f834909ae4959d5",
+        "pending_redactions": 0
+      },
+      {
+        "count": 1,
+        "redactions": 2,
+        "redactions_hash": "88ff49b474e90d247542984f5d0a1388c7e98fb252edcae56f834909ae4959d5",
+        "code": "redactions"
+      }
+    ]
   }
 }

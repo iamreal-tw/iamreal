@@ -207,8 +207,12 @@ async function fingerprintFileLines(bucket: FileBucket, history: RedactionLog): 
     }
     const before = lines.at(-1);
     if (line === null || (before !== undefined && (line.date <= before.date || line.count < before.count))) throw new RebuildRefused("the fingerprint file in the data bucket is not lines of the fingerprint file in order");
-    if (line.redactions! < (before?.redactions ?? 0) || line.redactions! > history.count ||
-        await history.prefixHash(line.redactions!) !== line.redactions_hash) throw new RebuildRefused("redactions");
+    if (line.redactions! < (before?.redactions ?? 0)) throw new RebuildRefused("redactions");
+    try {
+      await history.checkPublication(line.count, line.redactions!, line.redactions_hash!);
+    } catch {
+      throw new RebuildRefused("redactions");
+    }
     lines.push(line);
   }
   if (!text.endsWith("\n") && text !== "") throw new RebuildRefused("the fingerprint file in the data bucket does not end with a line");
@@ -387,7 +391,7 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
       if (run.fileSha256 !== null) sql.exec(`INSERT INTO ${STAGE}full_files (records_before, fingerprint_after, file_sha256) VALUES (?, ?, ?)`, state.records, fingerprint, run.fileSha256);
       sql.exec("UPDATE rebuild_state SET records = ?, fingerprint = ?, latest_date = ?, fingerprint_at_published = ? WHERE id = 1", count, fingerprint, latest === null ? null : formatDay(latest), atPublished);
       if (run.last) {
-        history.checkCount(count);
+        if (state.source === "object") history.checkCount(count);
         // Read from the bucket alone, there is nothing but the fingerprint file to say that these files are the proof log.
         if (state.source === "bucket" && state.published_count === null && count > 0) throw new RebuildRefused("the data bucket has log files and no line of the fingerprint file to compare them with");
         if (state.published_count !== null) {

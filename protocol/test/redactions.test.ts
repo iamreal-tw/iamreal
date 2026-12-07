@@ -57,3 +57,13 @@ for (const c of v.slot_cases) {
     assert.deepEqual({ current: slot.current, last_declared: slot.lastDeclared, switch_count: slot.switchCount }, c.final_slot);
   });
 }
+
+test("a tail line waits for its record, a fixed line must already have a published record", async () => {
+  const c = v.publication;
+  const log = new RedactionLog(lines(c.lines));
+  for (const s of c.snapshots) {
+    const checked = log.checkPublication(s.count, s.redactions, s.redactions_hash);
+    if (s.code) await assert.rejects(checked, /^Error: redactions$/);
+    else assert.equal(await checked, s.pending_redactions);
+  }
+});
