@@ -71,7 +71,7 @@
 7. [Cookie 和使用統計](07-cookies-and-counts.md)
 8. [訪客：瀏覽島民證明時](08-visitors.md)
 9. [帳號主人：如果有人宣告了你的帳號](09-account-owners.md)
-10. [為什麼無法刪除宣告](10-why-not-deleted.md)
+10. [證明紀錄的保留與帳號名稱的遮蔽](10-why-not-deleted.md)
 11. [我們不蒐集的資料](11-not-collected.md)
 12. [回饋](12-feedback.md)
 13. [其他看得到資料的對象](13-others-who-see.md)
