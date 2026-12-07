@@ -11,9 +11,12 @@ import tw.iamreal.app.card.CardConnection
 import tw.iamreal.app.card.CardException
 import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.card.TapCancel
+import tw.iamreal.app.ui.Copy
+import tw.iamreal.app.ui.Messages
 import tw.iamreal.app.ui.Ending
 import tw.iamreal.app.ui.Purpose
 import tw.iamreal.app.ui.asPressed
+import java.io.File
 import java.time.LocalDate
 
 /**
@@ -66,6 +69,10 @@ class OneTapTest : VectorCardProofFixture() {
             val pin = typed()
             val stop = stopOf { f.signBoth(pin, alice, events) }
             assertEquals(if (platform == "threads") "redacted_current" else "unknown_redacted_platform", stop.code)
+            if (platform != "threads") {
+                val copy = Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText())
+                assertEquals(copy.say("accounts.redacted_unknown"), Messages(copy).stop(stop, Messages.At.PIN))
+            }
             assertEquals(1, server.lines.count { it == states })
             assertTrue(f.over && !f.signed && !f.pinKept)
             val (scope, declaration) = requireNotNull(card.signedBytes)

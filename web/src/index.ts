@@ -164,6 +164,7 @@ export {
   type Progress,
   tooMany,
 } from "./flow.ts";
+export type { RedactedChoice } from "./flow.ts";
 export type { AcceptedKind, CardFace, CardPage, Config, FaceItem, FaceList, PauseReason, PlatformRow } from "./api.ts";
 export type { Account } from "iamreal-protocol/declaration-code.ts";
 export { CardError, type Card, type CardErrorCode } from "./card/card.ts";

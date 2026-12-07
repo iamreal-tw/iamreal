@@ -178,8 +178,10 @@ export class NewDay extends Error {
   }
 }
 
+export type RedactedChoice = { scopedId: string; action: "switch" | "withdraw" };
+
 export interface FlowDeps {
-  redactedChoice?: { scopedId: string; action: "switch" | "withdraw" };
+  redactedChoice?: RedactedChoice;
   /** Which proof log's scope string the card signs. Fixed by the page's build, not by a server. */
   proofLog: ProofLog;
   /** The issuer keys the page trusts: MOICA_ISSUERS in the page, test keys in tests. */

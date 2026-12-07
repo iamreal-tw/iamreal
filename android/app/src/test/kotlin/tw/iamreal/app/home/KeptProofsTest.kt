@@ -119,6 +119,7 @@ class KeptProofsTest {
             storage.failDelete = failImage
             storage.failReceiptReplacement = !failImage
             assertEquals(false, proofs.hideAfterCardState("7K2Q9FM4XD", 4))
+            storage.discardProcessCache()
             val offline = KeptProofs(storage, server)
             assertTrue(offline.kept?.account.isNullOrEmpty())
             assertNull(offline.image)
@@ -540,12 +541,20 @@ internal class MemoryKept : KeptStorage {
     val values = linkedMapOf<String, String>()
     var image: ByteArray? = null
 
-    override fun read(): Map<String, String> = values.toMap()
+    // SharedPreferences updates its in-process view before its disk commit.
+    private var cached: Map<String, String>? = null
+    fun discardProcessCache() { cached = null }
+    override fun read(): Map<String, String> = cached ?: values.toMap()
 
     var failSave = false
     var failReceiptReplacement = false
     override fun write(values: Map<String, String>) {
-        if (failSave || failReceiptReplacement && values.isNotEmpty()) throw java.io.IOException("no room")
+        if (failReceiptReplacement && values.isNotEmpty()) {
+            cached = values.toMap()
+            throw java.io.IOException("no room")
+        }
+        if (failSave) throw java.io.IOException("no room")
+        cached = null
         this.values.clear()
         this.values.putAll(values)
     }

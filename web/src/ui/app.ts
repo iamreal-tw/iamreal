@@ -50,7 +50,7 @@
 // formats from the server's table (the engine's CardStatus); each
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
-import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type RedactedChoice, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
@@ -276,7 +276,6 @@ export function startApp(o: AppOptions): void {
   /** What `config` answered when the cardholder last pressed common.next on step 1 (askToStart): the card proofs that follow fall back on it. */
   let startConfig: Config | null = null;
 
-  type RedactedChoice = { scopedId: string; action: "switch" | "withdraw" };
 
   function newFlow(redactedChoice?: RedactedChoice): CardProofFlow {
     flow?.cancel();

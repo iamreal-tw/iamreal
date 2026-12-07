@@ -117,7 +117,7 @@ extension CardProofTests {
         XCTAssertTrue(refused.screen.texts.contains(Copy.bundled()("stops.account_redacted")))
         XCTAssertEqual(keptStore.proof?.account, "")
         XCTAssertNil(keptStore.proof?.cardImage)
-        await Snapshot.save(refused, as: "account-refused")
+        await Snapshot.save(refused, as: "kept-account-refused")
         try await press(Copy.bundled()("accounts.switch"), in: refused)
         XCTAssertEqual(refused.screen.step, .accounts)
         XCTAssertFalse(refused.screen.texts.contains { $0.contains("@alice") })
@@ -129,7 +129,7 @@ extension CardProofTests {
             }
         }
         XCTAssertFalse(refused.screen.buttons.contains { ($0.spoken ?? $0.label).contains("alice") })
-        await Snapshot.save(refused, as: "account-refused-retry")
+        await Snapshot.save(refused, as: "kept-account-refused-retry")
         keptStore.proof = receipt
         let model = makeModel(keeping: true)
         while let work = model.work { await work.value }

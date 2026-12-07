@@ -5,7 +5,7 @@ import { island } from "../tools/island.ts";
 import { KEPT_IMAGE, KEPT_PREFS, keptFiles } from "../tools/kept.ts";
 import { typeAccount } from "../tools/proof.ts";
 import { check, emulator } from "../tools/run.ts";
-import { field, press, shot, visible, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
+import { field, press, shot, toTop, visible, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
 import { CARD_IMAGE, CARD_PAGE, server } from "../tools/server.ts";
 import { HOME_GET, HOME_UPDATE, pinAndTap } from "../tools/steps.ts";
 
@@ -16,13 +16,15 @@ export async function recoverRedacted(): Promise<void> {
   press(HOME_UPDATE);
   await pinAndTap();
   await waitText(say("stops.account_redacted"), "the update was refused", 120_000);
-  shot("account-refused");
+  shot("kept-account-refused");
   press(say("accounts.switch"));
   await waitNode(n => n.id === "account-threads", "the replacement field");
+  toTop();
   check(!wholeScreen().some(text => text.includes("alice")), "the old name is absent on retry");
+  toTop();
   check(!visible().some(n => n.description.includes("alice")), "accessibility does not read the old name");
   check(!emulator.shell(`cat ${KEPT_PREFS}`).includes("alice") && !keptFiles().includes(KEPT_IMAGE), "the visible receipt and old image are gone");
-  shot("account-refused-retry");
+  shot("kept-account-refused-retry");
   press(say("common.cancel"));
   await waitText(HOME_UPDATE, "the redacted receipt on the home screen");
   press(HOME_UPDATE);
@@ -37,7 +39,11 @@ export async function recoverRedacted(): Promise<void> {
   check(wholeScreen().includes(warning), "the confirmation includes the link and remaining switches");
   server.toAsk = { proof: "redacted-switch", lines: [CARD_PAGE, CARD_IMAGE] };
   emulator.tap(field("declare"));
-  await waitNode(n => n.id === "hang-copy", "the replacement was accepted", 180_000);
+  const next = await waitNode(n => n.id === "faces-use" || n.id === "hang-copy", "the replacement was accepted", 180_000);
+  if (next.id === "faces-use") {
+    emulator.tap(next);
+    await waitNode(n => n.id === "hang-copy", "the link to the replacement account");
+  }
   check((await toBackend("PUT", "/__app-test/check-threads", JSON.stringify({shortId, current: "bob", kind: "switch", switches: 1}))).status === 204, "replacement used one switch");
   press(say("common.done"));
   await waitText(HOME_UPDATE, "the new account is kept");
@@ -50,9 +56,11 @@ export async function recoverRedacted(): Promise<void> {
   await waitText(say("app_sign.confirm_title_withdraw"), "confirm withdrawal", 120_000);
   check(wholeScreen().includes(say("accounts.redacted_withdraw_kept", { cannot_delete: say("app_sign.cannot_delete") })), "the original records remain public");
   emulator.tap(field("declare"));
-  await waitText(say("done.recorded"), "the redacted withdrawal was recorded", 180_000);
-  check(wholeScreen().includes(say("kinds.withdraw")), "the receipt reports withdrawal");
-  press(say("common.next"));
-  await waitText(HOME_GET, "withdrawal was accepted");
+  const withdrawn = await waitNode(n => n.text === HOME_GET || n.text === say("done.recorded"), "withdrawal was accepted", 180_000);
+  if (withdrawn.text !== HOME_GET) {
+    check(wholeScreen().includes(say("kinds.withdraw")), "the receipt reports withdrawal");
+    press(say("common.next"));
+    await waitText(HOME_GET, "the withdrawn proof was removed");
+  }
   check((await toBackend("PUT", "/__app-test/check-threads", JSON.stringify({shortId, current: null, kind: "withdraw", switches: 1}))).status === 204, "withdrawal used no switch");
 }

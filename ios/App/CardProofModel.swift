@@ -626,8 +626,8 @@ final class CardProofModel: ObservableObject {
         }
         if screen.step == .redacted {
             recoveringCard = redactedCard
-        } else if intent == .switchAccount && screen.step == .confirm && screen.buttons.contains(where: { $0.action == .start(.switchAccount) }) {
-            recoveringCard = flow?.displayScopedID
+        } else if intent == .switchAccount {
+            recoveringCard = redactedCard
         } else {
             recoveringCard = nil
         }
@@ -1062,6 +1062,7 @@ final class CardProofModel: ObservableObject {
     /// Drops the card proof under way, and the PIN with it. What it was for stays, for another from the PIN;
     /// the home screen drops that too.
     private func reset() {
+        redactedCard = nil
         ownerDisplay.removeAll()
         checkingDisplay.removeAll()
         confirmShown = nil
@@ -1901,11 +1902,13 @@ final class CardProofModel: ObservableObject {
         } catch {
             guard self.flow === flow else { return }
             let stop = error as? CardProofFlow.Stop ?? .state
-            if case .server(let failure) = stop, failure.code == "account_redacted",
-               let row = status.rows.first(where: { $0.platform == Platform.threads.id }),
-               let accounts = consequence?.accounts, accounts.count == 1, accounts[0].platform == row.platform,
-               accounts[0].username == deps.kept?.proof?.account,
-               !hideKept(shortID: status.shortID, left: row.switchesLeft) { return }
+            if case .server(let failure) = stop, failure.code == "account_redacted" {
+                redactedCard = flow.displayScopedID
+                if let row = status.rows.first(where: { $0.platform == Platform.threads.id }),
+                   let accounts = consequence?.accounts, accounts.count == 1, accounts[0].platform == row.platform,
+                   accounts[0].username == deps.kept?.proof?.account,
+                   !hideKept(shortID: status.shortID, left: row.switchesLeft) { return }
+            }
             screen = screens.progress(reached: 1, stop: stop, submitFailed: flow.phase == .submitFailed, recordsPerDay: status.recordsPerDay)
         }
     }

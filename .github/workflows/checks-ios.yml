@@ -76,6 +76,8 @@ on:
       - web/circuits/**
       - web/scripts/fetch-crs.mjs
       - web/test/app-backend.ts
+      - web/test/e2e/redacted-slot.ts
+      - worker/test/access.ts
       - web/test/e2e/worker-site.ts
       - web/test/fixtures/**
       - web/package.json
@@ -143,6 +145,8 @@ on:
       - web/circuits/**
       - web/scripts/fetch-crs.mjs
       - web/test/app-backend.ts
+      - web/test/e2e/redacted-slot.ts
+      - worker/test/access.ts
       - web/test/e2e/worker-site.ts
       - web/test/fixtures/**
       - web/package.json

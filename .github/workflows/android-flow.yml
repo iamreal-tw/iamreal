@@ -63,6 +63,8 @@ on:
       - .github/workflows/cache.yml
       - .github/workflows/gradle-retry.sh
       - web/test/app-backend.ts
+      - web/test/e2e/redacted-slot.ts
+      - worker/test/access.ts
       - web/test/e2e/worker-site.ts
       - web/test/fixtures/**
       - .github/workflows/android-emulator.sh

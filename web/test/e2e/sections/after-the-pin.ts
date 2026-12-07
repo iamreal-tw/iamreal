@@ -252,13 +252,14 @@ await tryStep("a redacted current account is replaced and withdrawn in the proof
       await waitConfirm();
       await page.click("[data-confirm-sign]");
       const refusal = await waitDoneOrMessage();
-      check(refusal.message === C.stops.account_redacted, "the original account was refused");
+      check(!refusal.done && refusal.item === "submit" && refusal.message.split("\n")[0] === C.stops.account_redacted, `the original account was refused: ${refusal.message}`);
       await page.clickButton(C.read.read_again);
       await page.waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent === ${JSON.stringify(C.common.next)} && !b.disabled)`, "the retry read the card");
       await page.clickButton(C.common.next);
       await waitStep("pin", "the retry requires a fresh PIN");
       await confirmPin(PIN);
       check((await waitAccounts()).mode === "switch", "the retry opens the replacement field directly");
+      await screenshot("kept-account-refused-retry");
       await typeRows({ [THREADS]: "bob" });
     }
     const confirm = await waitConfirm();

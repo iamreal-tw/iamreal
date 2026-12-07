@@ -250,16 +250,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         val p = kept ?: return true
         if (p.shortId != shortId || p.redacted && !cleanupPending) return true
         val card = Card(null, p.ordinal ?: 0, p.lastCardProof, null, null, ProofDisplay.REDACTED, null, switchesLeft)
-        cleanupPending = hide(p, card, ++displayRequests) == Refreshed.FAILED
-        if (cleanupPending && storage.read().containsKey(ACCOUNT)) {
-            // If atomic replacement failed, unlink the old receipt before an offline restart.
-            try {
-                storage.write(emptyMap())
-            } catch (_: java.io.IOException) {
-                return false
-            }
-        }
-        return !cleanupPending
+        return hide(p, card, ++displayRequests) == Refreshed.KEPT
     }
 
     @Synchronized
@@ -276,12 +267,23 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         kept = hidden
         acceptDisplay(turn, ProofDisplay.REDACTED)
         val saved = write(hidden, null)
-        return try {
-            storage.writeImage(null)
-            if (saved) Refreshed.KEPT else Refreshed.FAILED
-        } catch (e: java.io.IOException) {
-            Refreshed.FAILED
+        if (!saved) {
+            // SharedPreferences may already expose the replacement in memory after a failed commit.
+            // Remove the old on-disk receipt independently, then still try to remove the image.
+            try {
+                storage.write(emptyMap())
+            } catch (_: java.io.IOException) {
+                // The failed replacement keeps cleanup pending in either case.
+            }
         }
+        val imageRemoved = try {
+            storage.writeImage(null)
+            true
+        } catch (_: java.io.IOException) {
+            false
+        }
+        cleanupPending = !saved || !imageRemoved
+        return if (cleanupPending) Refreshed.FAILED else Refreshed.KEPT
     }
 
     /** The face page asks for today's count. Apply any redaction from the very same response. */
