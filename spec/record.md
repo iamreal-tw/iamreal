@@ -368,8 +368,8 @@ Taiwan date rollover, the Durable Object writes the following in order
 ([ADR-0027](../docs/adr/0027-public-files-on-data-subdomain.md#界線)):
 
 1. The last log file, if it is not full, and its hash list, replacing the
-   previous day's copies. The file only grows by appending records until it
-   is full, after which it no longer changes.
+   previous day's copies. Records are appended until the file is full. Redaction and
+   restoration may replace account forms even in a full file.
 2. The card state file.
 3. The new fingerprint line, after the preceding writes succeed.
 

@@ -490,3 +490,42 @@ fn field_elements_are_below_the_modulus() {
     assert!(!is_field_element(&[0xff; 32]));
     assert_eq!(scoped_id_text(&MODULUS), None);
 }
+
+#[test]
+fn published_accounts_preserve_the_signed_preimage() {
+    use iamreal_device_checks::declaration_code::{PublishedAccount, published_preimage};
+    let v = vectors("redactions.json");
+    for form in cases(&v, "record_forms") {
+        let read = |key| {
+            let r: Value = serde_json::from_str(text(form, key)).unwrap();
+            let list: Vec<_> = r["accounts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| {
+                    let platform = text(a, "platform");
+                    if let Some(c) = a["commitment"].as_str() {
+                        PublishedAccount::Redacted {
+                            platform,
+                            commitment: c,
+                        }
+                    } else {
+                        PublishedAccount::Full(Account {
+                            platform,
+                            username: text(a, "username"),
+                            salt: text(a, "salt"),
+                        })
+                    }
+                })
+                .collect();
+            published_preimage(
+                text(&r, "scope_string").as_bytes(),
+                &list,
+                text(&r, "challenge").as_bytes(),
+                &mut TestSha256,
+            )
+            .unwrap()
+        };
+        assert_eq!(read("full"), read("redacted"));
+    }
+}
