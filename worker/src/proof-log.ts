@@ -636,6 +636,7 @@ export class ProofLog extends DurableObject<Env> {
    * wait for it; nothing else reads it from outside this file.
    */
   protected viewsFilling: Promise<void>;
+  #startingRebuild?: Promise<boolean | void>;
   /** The failures in a row of filling the views, and when they are tried again. */
   readonly #fillRetries = new Retries(this.ctx.storage.sql, "views", LONGEST_VIEWS_RETRY_MS);
   /** Whether a filling of the views is going on: no other is begun meanwhile. Kept in memory, as the filling is. */
@@ -700,8 +701,10 @@ export class ProofLog extends DurableObject<Env> {
       // setting is a new version of the Worker, and the object starts again with it.
       const { rebuildName, cardProofsPauseReason } = this.settings;
       if (rebuildName !== null && !this.#replaced) {
-        if (cardProofsPauseReason !== null) ctx.waitUntil(Promise.resolve().then(() => this.beginRebuild(rebuildName)).catch((e: unknown) => logFailure("rebuild_not_begun", e)));
-        else if (rebuildProgress(sql)?.token !== rebuildName) console.log(JSON.stringify({ event: "rebuild_not_begun", reason: "card proofs are not stopped" }));
+        if (cardProofsPauseReason !== null) {
+          this.#startingRebuild = Promise.resolve().then(() => this.beginRebuild(rebuildName)).catch((e: unknown) => logFailure("rebuild_not_begun", e));
+          ctx.waitUntil(this.#startingRebuild);
+        } else if (rebuildProgress(sql)?.token !== rebuildName) console.log(JSON.stringify({ event: "rebuild_not_begun", reason: "card proofs are not stopped" }));
       }
     }
   }
@@ -1916,8 +1919,9 @@ export class ProofLog extends DurableObject<Env> {
   }
 
   /** What is known of the last rebuild from the proof log this object began, or null if it never began one. */
-  rebuildStatus(): RebuildProgress | null {
+  async rebuildStatus(): Promise<RebuildProgress | null> {
     this.#checkTables();
+    await this.#startingRebuild;
     return rebuildProgress(this.ctx.storage.sql);
   }
 
