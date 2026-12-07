@@ -1,7 +1,7 @@
 {
   "spec": "record-rules",
   "status": "draft",
-  "rules_version": 3,
+  "rules_version": 4,
   "note": "Events stand for well-formed records; `verifies` says whether the record passes check 1; `crl_dates` are the CRL dates of the usable CRLs whose tree has the record's root (one root can belong to several CRLs; empty means none). `date` repeats the date in `challenge`. `proof_log` says whose platform table applies (spec/scope.md): production has threads, a test log test-example and threads. A valid result's `kinds` are the (platform, kind) pairs of the platforms that have a kind, in ascending order of platform. In `state`, a card's `accounts` is its current list and `accounts` of the scope is the output per account; `slots` (one per platform of the table: `current`, `last_declared`, `switch_count`) are items of the state (\"State\"), not of the output. null means none. `ordinals` lists every card of the output with its ordinal (\"The ordinal\"), in ascending order of ordinal; it is beside `state`, not in its cards.",
   "cases": [
     {

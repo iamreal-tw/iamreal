@@ -211,6 +211,14 @@
       "proof_log": "test",
       "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"aaaaaaaaaaaaaaaaaaaa\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "note": "two accounts, usernames of the greatest length"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n"
     }
   ],
   "malformed_lines": [
@@ -603,6 +611,16 @@
       "proof_log": "production",
       "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "missing salt"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "both full and redacted keys"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"commitment\":\"347D180373A304BD1E0EBC66F1A606BC8F65B478E1E1AC8F633123EA5BD6A4E2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "uppercase commitment"
     }
   ],
   "files": [

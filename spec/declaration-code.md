@@ -117,7 +117,9 @@ A verifier recomputes the code from the record's `scope_string`, `accounts`
 and `challenge`, and checks that it equals the declaration code exposed as a
 public input of the proof, `declaration_code_packed`: the 31 bytes packed as
 in [`scope.md`](scope.md). This is the only place the challenge and the
-accounts are bound: the circuit has no separate input for either.
+accounts are bound: the circuit has no separate input for either. Compute
+the commitment of a full account from its platform, username and salt. For
+a redacted account use its stored commitment in the same platform line.
 
 ## Test vectors
 

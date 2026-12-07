@@ -33,9 +33,9 @@ The time the server received the event is not stored either. Nothing proves
 it, and minute-level times would make it easier to link one person's records
 across scopes (the public proof log and the scopes of other services).
 
-**Every record has exactly one spelling.** Each line of a log file is a
+**Each form of a record has exactly one spelling.** Each line of a log file is a
 fixed template with the field values filled in. Each value has exactly one
-accepted form. Two copies of the same proof log are the same bytes, and no
+accepted form. Two copies of the same proof log with the same redaction history are the same bytes, and no
 line can be read in two ways.
 
 ## Fields
@@ -67,6 +67,7 @@ list without the account ([`record-rules.md`](record-rules.md)).
 ACCOUNTS = "[" "]"
          | "[" ACCOUNT { "," ACCOUNT } "]"
 ACCOUNT  = {"platform":"PLATFORM","username":"USERNAME","salt":"SALT"}
+         | {"platform":"PLATFORM","commitment":"C"}
 ```
 
 | Part | Format |
@@ -80,7 +81,9 @@ ACCOUNT  = {"platform":"PLATFORM","username":"USERNAME","salt":"SALT"}
   it. So no platform appears twice, a set of accounts has one spelling, and
   the list has at most as many accounts as the proof log has platforms.
 - The empty list is `[]`. It is not left out and it is not `null`.
-- Inside an account the keys are `platform`, then `username`, then `salt`. No
+- Select the template by its keys. A list may mix full and redacted accounts.
+  A full account stores its username and salt. A redacted account stores
+  only its platform and its commitment (64 lowercase hex digits). No
   whitespace, no escape sequence, no other key.
 - Checking a `username` needs its `platform` first, because the format
   depends on it; a `username` that fits another platform's format but not
@@ -142,7 +145,8 @@ record_hash = SHA-256(preimage), written as 64 lowercase hex digits
 - The fields are in the order of the line, all nine of them. `accounts` is
   written in the same order and with the same punctuation, replacing every
   account with `{"platform":"PLATFORM","commitment":"C"}`. Compute `C` from
-  its platform, username and salt as in [Account commitment](declaration-code.md#account-commitment).
+  its platform, username and salt as in [Account commitment](declaration-code.md#account-commitment),
+  or use the stored commitment for a redacted account.
   The empty list is still `[]`. This representation gives the same hash when
   only the platform and commitment are available.
 - No field contains `LF`, so the preimage splits back into the fields in only
@@ -189,6 +193,7 @@ The origins and publication guarantees are in
 proof-log/
   0000000000000000.jsonl
   0000000000001000.jsonl
+  redactions.jsonl
   fingerprints.jsonl
   hashes/
     0000000000000000.txt
@@ -248,7 +253,7 @@ directory is published is not part of this specification (ADR-0027).
   concatenation.
 
 How the proof log is cut depends only on `seq`, so everyone holding the same
-records has the same files, and a file that is full never changes again. A
+records has the same files, and a full file changes only the account forms covered by a redaction or restoration. A
 directory that breaks one of these rules (a missing file, a file of the
 wrong length, a file whose first `seq` is not its name plus one) is broken,
 like a malformed line; a re-verifier reports it with the code `directory`.
@@ -270,7 +275,7 @@ Each value is 64 lowercase hex digits. The first line is the proof log
 fingerprint at the end of the file before (64 zeros for the first file), so
 it is the fingerprint the fingerprint file gives for `count` `b`, if it has
 a line with that count. A list has k + 1 lines; a full one (1,001 lines)
-never changes, like its log file. There is no list without a log
+never changes, including when accounts in the log file are redacted or restored. There is no list without a log
 file.
 
 Someone who kept `fingerprint(c)` checks a later fingerprint from the lists
@@ -286,6 +291,34 @@ Everything in a list is computed from the proof log, so a re-verifier holding
 the proof log writes every list again and compares bytes. A list that differs,
 is missing, or has no log file is a problem it reports.
 
+**Redaction log.** `proof-log/redactions.jsonl` is append-only. Each line
+uses one of these templates followed by LF, with the same byte-for-byte
+check as a record. An empty log has zero bytes.
+
+```
+{"date":"DATE","action":"redact","seq":SEQ,"platform":"PLATFORM","reason":"REASON","kind":"KIND"}
+{"date":"DATE","action":"restore","seq":SEQ,"platform":"PLATFORM","reason":"REASON"}
+```
+
+The Taiwan calendar date does not go backwards. The record at `seq` must
+contain the specified platform. For each such pair the actions alternate,
+starting with `redact`. The reason table only grows. Its initial entries
+are `law` (a legal requirement to stop providing the account name) and
+`error` (correcting an operation, allowed only on `restore`). The kind
+is the event table row for this entry before applying the record:
+`first`, `refresh`, `switch` or `blocked`, including on invalid records.
+
+Reconcile each account against the entire redaction log, including lines
+added since the latest fingerprint. A redacted account requires a final
+`redact`. A full account has no history or ends in `restore`. Check the
+kind against the slot state, including recomputing it for restored names.
+For each fingerprint line hash exactly the first N redaction lines including
+their LF bytes. A missing prefix, digest mismatch, malformed history or
+disagreement with a record or its kind is a directory-level problem with
+code `redactions`. A consistent redaction preserves the proof, record hash
+and fingerprint. A valid record with a redacted account is reported as valid
+with the affected platforms marked `redacted`.
+
 **Fingerprint file.** `fingerprints.jsonl`, in the log directory, has one
 line per day on which the proof log was published, in the same one-spelling
 form as a proof log line: this template, followed by one `LF`.
@@ -299,7 +332,7 @@ form as a proof log line: this template, followed by one `LF`.
 | `date` | The date in Taiwan on which the line was written, `YYYY-MM-DD` |
 | `count` | The number of records at that moment: `0`, or a decimal integer without leading zeros |
 | `fingerprint` | `fingerprint(count)`, 64 lowercase hex digits; 64 zeros for `count` `0` |
-| `redactions` | Number of redaction lines at publication. Currently always `0` |
+| `redactions` | Number of redaction lines at publication. A nonnegative integer without leading zeros, never decreasing |
 | `redactions_hash` | SHA-256 of the first N lines including their LF bytes, in lowercase hex. At zero, the digest of empty input, `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 
 Lines are in order of `date`, each date at most once, and `count` never
