@@ -136,18 +136,26 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
     }
     assert.equal(new TextDecoder().decode(fileOf(`proof-log/${proofLogFileName(2000)}`).bytes).split("\n").length - 1, 3, "the last file is the three records of the last midnight");
 
-    // A copy of the bucket, and the issuer keys the CRLs of the fake MOICA are signed by.
+    // Restore the record and CRL originals plus a saved fingerprint file. Keep the other
+    // derived files aside until Go has recovered the hash lists without them.
     mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
     const out = mkdtempSync(join(WORKER_DIR, "test-output", "published-"));
     try {
       for (const f of files) {
-        mkdirSync(dirname(join(out, "data", f.key)), { recursive: true });
-        writeFileSync(join(out, "data", f.key), f.bytes);
+        if (f.key.startsWith("proof-log/hashes/")) continue;
+        const derived = /^(proof-log\/card-state\/|summary\/|crl\/(index\.jsonl$|patches\/))/.test(f.key);
+        const path = join(out, derived ? "derived" : "data", f.key);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, f.bytes);
       }
       mkdirSync(join(out, "issuers"));
       for (const issuer of ["G2", "G3"] as const) writeFileSync(join(out, "issuers", `issuer-${issuer}.der`), testIssuerSpki(issuer));
       const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerData$", "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DATA: out }, encoding: "utf8" });
       assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+      for (const before of [0, 1000, 2000]) {
+        const key = `proof-log/${hashListName(before)}`;
+        assert.deepEqual(readFileSync(join(out, "data", key)), Buffer.from(fileOf(key).bytes), key);
+      }
       const said = readFileSync(join(out, "verify.txt"), "utf8");
       const verified = JSON.parse(readFileSync(join(out, "verify.json"), "utf8")) as { valid: boolean; fingerprint: string; results: { seq: number; valid: boolean }[]; state: { scope_string: string; cards: { scoped_id: string; last_card_proof: string; accounts: { platform: string; username: string }[] }[] }[] };
 

@@ -27,7 +27,7 @@ const NOTHING = new Html("");
 export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>`;
 
 /** A whole page: the bar on top, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
-export function page(setting: StudioSetting, title: string, body: Html, { indexable = false, mainClass, editor = false, copyRegistration = false }: { indexable?: boolean; mainClass?: "studio-workspace"; editor?: boolean; copyRegistration?: boolean } = {}): string {
+export function page(setting: StudioSetting, title: string, body: Html, { indexable = false, workspace = false, editor = false, copyRegistration = false }: { indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean } = {}): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -39,10 +39,10 @@ ${indexable ? NOTHING : html`<meta name="robots" content="noindex">`}
 ${editor ? html`<script src="/editor.js" defer></script>` : NOTHING}
 ${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` : NOTHING}
 </head>
-<body>
+<body${workspace ? html` class="work-page"` : NOTHING}>
 <header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}</nav></div></header>
-<main${mainClass === undefined ? NOTHING : html` class="${mainClass}"`}>
-<h1>${title}</h1>
+<main${workspace ? html` class="studio-workspace"` : NOTHING}>
+${workspace ? NOTHING : html`<h1>${title}</h1>`}
 ${body}
 </main>
 </body>

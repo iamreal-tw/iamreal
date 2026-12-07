@@ -200,12 +200,13 @@ const CACHE_MINUTE = "public, max-age=60";
 /**
  * What a stored file's custom metadata says of the answer it came in: the
  * address it was asked of, and the answer's `ETag` and `Last-Modified` as
- * MOICA sent them. They are kept with the bytes they describe, so they are
- * gone when the file is.
+ * MOICA sent them. Later validators for the same bytes are kept separately
+ * with the SHA-256 of the original, which is never replaced.
  */
 const META_SOURCE = "source";
 const META_ETAG = "etag";
 const META_LAST_MODIFIED = "last-modified";
+const META_SHA256 = "sha256";
 
 /** A header value the mirror keeps and sends back: printable ASCII, not long. Anything else is as if MOICA sent none. */
 const KEPT_HEADER = /^[\x20-\x7e]{1,256}$/;
@@ -213,6 +214,7 @@ const keptHeader = (value: string | null | undefined): string | undefined => (ty
 
 const INDEX_KEY = "crl/index.jsonl";
 const FILE_KEY = /^crl\/([0-9a-f]{64})\.crl$/;
+const SOURCE_METADATA = "crl/source/";
 const PATCHES = "crl/patches/";
 
 /**
@@ -513,9 +515,9 @@ interface LastAnswer {
 }
 
 /**
- * For each address, the file stored last of those that came from it with
- * an `ETag` or a `Last-Modified` and that the index lists as a usable CRL:
- * what the next request to that address is conditional on.
+ * For each address, use the newest stored validators whose CRL is still
+ * present and listed as usable. Validators may be on the original file
+ * or on the source's separate metadata object.
  *
  * - A file of the archive without them (from an answer that had none) is no
  *   one's last answer, and its address is asked without a condition.
@@ -531,23 +533,35 @@ interface LastAnswer {
  */
 async function lastAnswers(bucket: R2Bucket): Promise<ReadonlyMap<string, LastAnswer>> {
   const last = new Map<string, LastAnswer & { readonly uploaded: number }>();
+  const remember = (object: R2Object, sha256: string): void => {
+    const source = object.customMetadata?.[META_SOURCE];
+    if (source === undefined) return;
+    const etag = keptHeader(object.customMetadata?.[META_ETAG]);
+    const lastModified = keptHeader(object.customMetadata?.[META_LAST_MODIFIED]);
+    if (etag === undefined && lastModified === undefined) return;
+    const uploaded = object.uploaded.getTime();
+    if ((last.get(source)?.uploaded ?? -Infinity) <= uploaded) last.set(source, { sha256, etag, lastModified, uploaded });
+  };
   try {
     const index = await bucket.get(INDEX_KEY);
     const usable = new Set(readIndex(index === null ? "" : await index.text()).flatMap((line) => (line.root.startsWith("-") ? [] : [line.sha256])));
+    const present = new Set<string>();
+    const metadata: R2Object[] = [];
     for (let cursor: string | undefined; ; ) {
       const page = await bucket.list({ prefix: "crl/", include: ["customMetadata"], ...(cursor !== undefined && { cursor }) });
       for (const object of page.objects) {
         const name = FILE_KEY.exec(object.key);
-        const source = object.customMetadata?.[META_SOURCE];
-        if (!name || source === undefined || !usable.has(name[1]!)) continue;
-        const etag = keptHeader(object.customMetadata?.[META_ETAG]);
-        const lastModified = keptHeader(object.customMetadata?.[META_LAST_MODIFIED]);
-        if (etag === undefined && lastModified === undefined) continue;
-        const uploaded = object.uploaded.getTime();
-        if ((last.get(source)?.uploaded ?? -Infinity) < uploaded) last.set(source, { sha256: name[1]!, etag, lastModified, uploaded });
+        if (name && usable.has(name[1]!)) {
+          present.add(name[1]!);
+          remember(object, name[1]!);
+        } else if (object.key.startsWith(SOURCE_METADATA)) metadata.push(object);
       }
       if (!page.truncated) break;
       cursor = page.cursor;
+    }
+    for (const object of metadata) {
+      const sha256 = object.customMetadata?.[META_SHA256];
+      if (sha256 !== undefined && present.has(sha256)) remember(object, sha256);
     }
   } catch {
     return new Map();
@@ -625,24 +639,28 @@ async function fetchOne(source: CrlSource, bucket: R2Bucket, signal: AbortSignal
   const lastModified = declared === null ? undefined : keptHeader(response.headers.get("Last-Modified"));
   const said: Record<string, string> | undefined =
     etag === undefined && lastModified === undefined ? undefined : { [META_SOURCE]: source.url, ...(etag !== undefined && { [META_ETAG]: etag }), ...(lastModified !== undefined && { [META_LAST_MODIFIED]: lastModified }) };
-  const file = { httpMetadata: { cacheControl: CACHE_IMMUTABLE }, ...(said !== undefined && { customMetadata: said }) };
   // The name is the SHA-256 of the bytes, so a file of this name has these bytes.
   const have = await bucket.head(key);
   if (have) {
-    // The whole file came although the bucket has it: what the request was conditional on, if anything, is not what
-    // MOICA says of these bytes now (a file stored before the mirror kept this, or bytes MOICA put up again). The
-    // file is written again with what it says now, so that the next request is conditional on that; otherwise
-    // every round until MOICA's next CRL would download it whole.
-    const recorded = have.customMetadata ?? {};
-    if (said !== undefined && [META_SOURCE, META_ETAG, META_LAST_MODIFIED].some((name) => recorded[name] !== said[name])) {
+    const recorded = last?.sha256 === sha256 ? { [META_SOURCE]: source.url, [META_ETAG]: last.etag, [META_LAST_MODIFIED]: last.lastModified } : have.customMetadata;
+    if (said !== undefined && ([META_SOURCE, META_ETAG, META_LAST_MODIFIED] as const).some((name) => recorded?.[name] !== said[name])) {
       signal.throwIfAborted();
-      await bucket.put(key, bytes, file);
+      await bucket.put(`${SOURCE_METADATA}${source.issuer}`, "", { httpMetadata: { cacheControl: "no-store" }, customMetadata: { ...said, [META_SHA256]: sha256 } });
     }
     return { result: "already_stored", sha256 };
   }
   signal.throwIfAborted(); // nothing is written once the limit has passed
-  await bucket.put(key, bytes, file);
-  return { result: "stored", sha256 };
+  try {
+    // Another round may have created the object after the head above.
+    const written = await bucket.put(key, bytes, {
+      httpMetadata: { cacheControl: CACHE_IMMUTABLE },
+      ...(said !== undefined && { customMetadata: said }),
+      onlyIf: new Headers({ "If-None-Match": "*" }),
+    });
+    return { result: written === null ? "already_stored" : "stored", sha256 };
+  } catch (e) {
+    throw new Error(`the CRL original ${key} was not written: ${messageOf(e)}`);
+  }
 }
 
 /**
