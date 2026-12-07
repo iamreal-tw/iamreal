@@ -209,7 +209,7 @@ func TestOffsiteCopy(t *testing.T) {
 				t.Fatalf("repair: writes %v, exit %d; %s", m.puts, got, &log)
 			}
 			m.puts = nil
-			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-19", full+1)))
+			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-18", full+1)+fingerprintEntry("2026-11-19", full+1)))
 			if got := copyOffsite(dirSource(dir), dirSource(filepath.Join(dir, "proof-log")), verifier.Production, m, &log, time.Time{}, testCommit); got != 0 ||
 				len(m.puts) != 0 {
 				t.Fatalf("unchanged bytes at a new publication: writes %v, exit %d; %s", m.puts, got, &log)
@@ -220,7 +220,7 @@ func TestOffsiteCopy(t *testing.T) {
 			if got := copyOffsite(dirSource(dir), dirSource(filepath.Join(dir, "proof-log")), verifier.Production, m, &log, time.Time{}, testCommit); got != 1 || len(m.puts) != 0 {
 				t.Fatalf("older publication: writes %v, exit %d; %s", m.puts, got, &log)
 			}
-			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-19", full+1)))
+			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-18", full+1)+fingerprintEntry("2026-11-19", full+1)))
 			writeTestFile(t, dir, "account-owner-settings.jsonl", nil)
 			m.reads = nil
 			runAt := time.Date(2026, 11, 19, 16, 45, 0, 0, time.UTC)
@@ -307,13 +307,6 @@ func TestOffsiteCopyOwnerSettings(t *testing.T) {
 	if log := run(firstRun); len(store.puts) != before || !strings.Contains(log, "sample passed: "+firstKey) {
 		t.Fatalf("identical settings acquired a new version: %s", log)
 	}
-	if err := os.Remove(filepath.Join(dir, original)); err != nil {
-		t.Fatal(err)
-	}
-	run(firstRun)
-	if !bytes.Contains(store.files[snapshotKey], []byte(`"owner_settings":null`)) {
-		t.Fatal("missing explicit absent settings selection")
-	}
 	writeTestFile(t, dir, original, append(bytes.Clone(initial), []byte("{}\n")...))
 	var failed bytes.Buffer
 	if status := copyOffsite(dirSource(dir), dirSource(filepath.Join(dir, "proof-log")), verifier.Production, store, &failed, firstRun, testCommit); status == 0 || len(store.puts) != before || !bytes.Equal(store.files[firstKey], initial) {
@@ -334,15 +327,15 @@ func TestOffsiteCopyOwnerSettings(t *testing.T) {
 	}
 	store.corruptRead = ""
 	// On a later day a different settings key is current. Recover yesterday's
-	// last verified version even though the failed PUT superseded it.
+	// current version independently of today's proof-log manifest.
 	run(firstRun.Add(24 * time.Hour))
 	recovered := filepath.Join(t.TempDir(), "recovered")
 	if err := downloadSnapshot(store, recovered, &failed); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(recovered, firstKey))
-	if err != nil || !bytes.Equal(got, initial) {
-		t.Fatal("cross-day retry lost previous settings")
+	if err != nil || !bytes.Equal(got, grown) {
+		t.Fatal("cross-day recovery lost current settings")
 	}
 	store.transientKey = firstKey
 	store.transientFailures = 2
@@ -427,9 +420,9 @@ func TestOffsiteCopyFollowsRedactions(t *testing.T) {
 		run(0, redacted, 2)
 	}
 	writeTestFile(t, dir, key, original)
-	writeTestFile(t, dir, ownerSettingsFile, nil)
+	// A new independent commit also requires a conditional manifest update.
 	var stale bytes.Buffer
-	if code := copyOffsite(dirSource(dir), dirSource(anchor), verifier.Test, store, &stale, time.Time{}, testCommit); code == 0 {
+	if code := copyOffsite(dirSource(dir), dirSource(anchor), verifier.Test, store, &stale, time.Time{}, strings.Repeat("a", 40)); code == 0 {
 		t.Fatal("stale writer succeeded")
 	}
 	snapshot, err := parseSnapshot(store.files[snapshotKey])

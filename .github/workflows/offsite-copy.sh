@@ -2,6 +2,18 @@
 set -euo pipefail
 umask 077
 
+if (( $# != 3 )) && ! [[ $# == 4 && $4 == -allow-outside-workflow ]]; then
+  echo "Expected kind, data URL, bucket and optional -allow-outside-workflow." >&2
+  exit 2
+fi
+if [[ ${GITHUB_WORKFLOW:-} != offsite-copy ]]; then
+  if [[ ${4:-} != -allow-outside-workflow ]]; then
+    echo "Run the offsite-copy workflow or explicitly pass -allow-outside-workflow." >&2
+    exit 2
+  fi
+  echo "warning: outside the serialized offsite-copy workflow; ensure this is the only writer" >&2
+fi
+
 kind=$1
 data=$2
 bucket=$3
@@ -59,10 +71,10 @@ rm -f -- "$work/token" "$work/credentials"
 
 status=0
 "$RUNNER_TEMP/iamreal-verify" offsite-copy -proof-log "$kind" -data "$data" -bucket "$bucket" \
-  -independent-directory "$work/independent" -independent-commit "$commit" |
+  -independent-directory "$work/independent" -independent-commit "$commit" "${@:4}" |
   tee "$work/copy.log" || status=$?
 {
-  grep -E '^(attention: |waiting: |independent fingerprints cover )' "$work/copy.log" || true
+  grep -E '^(waiting: |independent fingerprints cover )' "$work/copy.log" || true
   tail -n 1 "$work/copy.log"
 } >>"$GITHUB_STEP_SUMMARY"
 exit "$status"

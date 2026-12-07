@@ -5,19 +5,20 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/iamreal-tw/iamreal/prooflog"
-	"github.com/iamreal-tw/iamreal/verifier"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/iamreal-tw/iamreal/prooflog"
+	"github.com/iamreal-tw/iamreal/verifier"
 )
 
 const snapshotKey = "proof-log/offsite-snapshot.json"
 
 var commitPattern = regexp.MustCompile("^[a-f0-9]{40}$")
-var snapshotDataKey = regexp.MustCompile("^(proof-log/([0-9]{16}|redactions)\\.jsonl|crl/[0-9a-f]{64}\\.crl|account-owner-settings/[0-9]{4}-[0-9]{2}-[0-9]{2}\\.jsonl)$")
+var snapshotDataKey = regexp.MustCompile(`^proof-log/([0-9]{16}|redactions)\.jsonl$`)
+var archiveKey = regexp.MustCompile(`^(crl/[0-9a-f]{64}\.crl|account-owner-settings/[0-9]{4}-[0-9]{2}-[0-9]{2}\.jsonl)$`)
 
 type snapshotObject struct {
 	Version string `json:"version_id"`
@@ -26,9 +27,8 @@ type snapshotObject struct {
 
 type copySnapshot struct {
 	etag             string
-	LegacyBaseline   bool    `json:"legacy_baseline,omitempty"`
-	IndependentLines *int    `json:"independent_lines"`
-	OwnerSettings    *string `json:"owner_settings"`
+	LegacyBaseline   bool `json:"legacy_baseline,omitempty"`
+	IndependentLines *int `json:"independent_lines"`
 
 	Commit            string                    `json:"independent_commit"`
 	IndependentSHA256 string                    `json:"independent_sha256"`
@@ -100,54 +100,7 @@ func readPreviousSnapshot(store copyStore, dir string, current map[string]int64)
 	return old, prior, err
 }
 
-func publishSnapshot(store copyStore, dir string, current map[string]int64, snapshot copySnapshot, old *copySnapshot, prior []byte, log io.Writer) error {
-	// Carry forward archived settings and CRLs, including pre-manifest data.
-	for key, ref := range old.Objects {
-		if _, checked := snapshot.Objects[key]; !checked {
-			if _, present := current[key]; !present {
-				return invalidCopyf("%s: previously listed snapshot object is missing", key)
-			}
-			head, err := store.head(key)
-			if err != nil {
-				return err
-			}
-			if head.version != ref.Version {
-				path := filepath.Join(dir, "prior-version")
-				if err := store.getVersion(key, ref.Version, path); err != nil {
-					return fmt.Errorf("%s: previous verified version %s: %w", key, ref.Version, err)
-				}
-				if err := checkSnapshotFile(path, ref); err != nil {
-					return err
-				}
-				fmt.Fprintf(log, "attention: %s uses a verified noncurrent version; resolve before it expires\n", key)
-			}
-			snapshot.Objects[key] = ref
-		}
-	}
-	for key := range current {
-		if _, ok := snapshot.Objects[key]; ok || !snapshotDataKey.MatchString(key) {
-			continue
-		}
-		raw, err := readCopy(store, dir, key)
-		if err != nil {
-			return err
-		}
-		sum := sha256.Sum256(raw)
-		switch {
-		case strings.HasPrefix(key, ownerSettingsPrefix):
-			if err := validateOwnerSettings(raw); err != nil {
-				return err
-			}
-		case key == fmt.Sprintf("crl/%x.crl", sum):
-		default:
-			return invalidCopyf("%s: unexpected snapshot object", key)
-		}
-		ref, err := verifiedVersion(store, dir, key, sum, true)
-		if err != nil {
-			return err
-		}
-		snapshot.Objects[key] = ref
-	}
+func publishSnapshot(store copyStore, dir string, snapshot copySnapshot, old *copySnapshot, prior []byte) error {
 	data, err := json.Marshal(snapshot)
 	if err != nil {
 		return err
@@ -199,7 +152,7 @@ func (s *copySnapshot) fixedLines(raw []byte) (int, error) {
 
 // Pin the legacy versions before the first data PUT. Match the record count
 // and fingerprint to a real source publication, then run the recovery check.
-func bootstrapSnapshot(store copyStore, dir string, current map[string]int64, entries []fingerprintLine, fixed, sourceHistory []byte, kind verifier.ProofLog, commit string, log io.Writer) (*copySnapshot, []byte, error) {
+func bootstrapSnapshot(store copyStore, dir string, current map[string]int64, entries []fingerprintLine, fixed, sourceHistory []byte, kind verifier.ProofLog, commit string) (*copySnapshot, []byte, error) {
 	stage := filepath.Join(dir, "legacy")
 	if err := os.MkdirAll(filepath.Join(stage, "proof-log"), 0700); err != nil {
 		return nil, nil, err
@@ -229,21 +182,14 @@ func bootstrapSnapshot(store copyStore, dir string, current map[string]int64, en
 			return nil, nil, err
 		}
 		sum := sha256.Sum256(data)
-		switch {
-		case key == "proof-log/"+redactionsFile:
+		if key == "proof-log/"+redactionsFile {
 			historyBytes = data
-		case strings.HasPrefix(key, "proof-log/"):
+		} else {
 			lines := splitLines(data)
 			if len(lines) == 0 || len(lines) > prooflog.LinesPerFile {
 				return nil, nil, fmt.Errorf("%s: invalid part length", key)
 			}
 			s.Records += uint64(len(lines))
-		case strings.HasPrefix(key, ownerSettingsPrefix):
-			if err := validateOwnerSettings(data); err != nil {
-				return nil, nil, err
-			}
-		case key != fmt.Sprintf("crl/%x.crl", sum):
-			return nil, nil, fmt.Errorf("%s: CRL checksum differs", key)
 		}
 		s.Objects[key] = snapshotObject{head.version, fmt.Sprintf("%x", sum)}
 	}
@@ -282,7 +228,7 @@ func bootstrapSnapshot(store copyStore, dir string, current map[string]int64, en
 	if err := verifyOfflineSnapshot(stage, fixed, kind); err != nil {
 		return nil, nil, err
 	}
-	if err := publishSnapshot(store, dir, current, s, &copySnapshot{}, nil, log); err != nil {
+	if err := publishSnapshot(store, dir, s, &copySnapshot{}, nil); err != nil {
 		return nil, nil, err
 	}
 	current[snapshotKey] = int64(len(data))

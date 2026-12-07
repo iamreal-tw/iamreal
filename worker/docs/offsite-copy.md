@@ -56,6 +56,8 @@ AWS 官方文件查閱於 2026-12-07。
 
 ### 抄副本的工作流程要照的
 
+- 副本桶只有一個寫者。寫入一律由 `offsite-copy` 工作流程執行；排程和手動觸發共用同一個 concurrency group。維護者透過工作流程重跑，勿直接用 CLI 寫桶。 命令和腳本在工作流程外執行須明確指定 `-allow-outside-workflow` 並會印出警告。該旗標供隔離環境使用。
+- 快照清單固定遮蔽紀錄與紀錄分檔的鍵、版本及雜湊。復原時清冊取各鍵的現行版本，設定取最新日期鍵的現行版本並核對執行摘要。獨立指紋只能延續；分支停更時依[故障手冊](../../docs/playbooks/offsite-copy-failure.md)處理。
 - 區域 `us-east-1`；角色和儲存桶的名稱照上面的表，是設定
 - 上傳時指定儲存類別 `GLACIER_IR`，由上傳指令直接指定
 - 上傳時帶 SHA-256（`--checksum-algorithm SHA256` 加上算好的值），由 S3 核對。AWS 對設有 Object Lock 保留期限的物件要求上傳時帶 `Content-MD5` 或 checksum 的標頭。[AWS 上傳完整性要求](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock-managing.html#object-lock-put-object)

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"regexp"
 	"time"
@@ -114,6 +115,7 @@ var copyBucketPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 func runOffsiteCopy(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("iamreal-verify offsite-copy", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	outside := fs.Bool("allow-outside-workflow", false, "allow an isolated copy outside the serialized workflow")
 	data := fs.String("data", "", "public data URL or a local directory")
 	commit := fs.String("independent-commit", "", "commit containing the independent fingerprint file")
 	independent := fs.String("independent-directory", "", "directory containing independently saved fingerprints.jsonl")
@@ -125,6 +127,12 @@ func runOffsiteCopy(args []string, stdout, stderr io.Writer) int {
 	if fs.NArg() != 0 || !commitPattern.MatchString(*commit) || *independent == "" || *data == "" || !copyBucketPattern.MatchString(*bucket) {
 		fmt.Fprintln(stderr, "usage: iamreal-verify offsite-copy -independent-commit <commit> -independent-directory <directory> -data <URL or directory> -bucket <bucket> -proof-log <production or test>")
 		return exitError
+	}
+	if os.Getenv("GITHUB_WORKFLOW") != "offsite-copy" {
+		if !*outside {
+			return copyStatus(stderr, fmt.Errorf("run the offsite-copy workflow or explicitly pass -allow-outside-workflow"))
+		}
+		fmt.Fprintln(stderr, "warning: outside the serialized offsite-copy workflow; ensure this is the only writer")
 	}
 	r, err := copyProofLog(*kind)
 	if err != nil {

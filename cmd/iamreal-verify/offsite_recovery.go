@@ -25,17 +25,16 @@ func parseSnapshot(raw []byte) (*copySnapshot, error) {
 		return nil, invalidCopyf("invalid snapshot header")
 	}
 	for key, obj := range s.Objects {
+		// Earlier manifests also pinned archives. Those keys now recover independently.
+		if archiveKey.MatchString(key) {
+			delete(s.Objects, key)
+			continue
+		}
 		if !snapshotDataKey.MatchString(key) || obj.Version == "" || obj.Version == "null" || len(obj.SHA256) != 64 {
 			return nil, invalidCopyf("invalid snapshot object")
 		}
 		if _, err := hex.DecodeString(obj.SHA256); err != nil {
 			return nil, invalidCopyf("invalid snapshot checksum for %s", key)
-		}
-	}
-	if s.OwnerSettings != nil {
-		key := *s.OwnerSettings
-		if _, ok := s.Objects[key]; !ok || !strings.HasPrefix(key, ownerSettingsPrefix) {
-			return nil, invalidCopyf("invalid owner settings selection")
 		}
 	}
 	return &s, nil
@@ -80,6 +79,11 @@ func downloadSnapshot(store copyStore, dest string, log io.Writer) error {
 			}
 		}
 	}
+	for key := range files {
+		if archiveKey.MatchString(key) {
+			objects[key] = snapshotObject{}
+		}
+	}
 	for key, obj := range objects {
 		path := filepath.Join(stage, key)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -93,7 +97,20 @@ func downloadSnapshot(store copyStore, dest string, log io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("%s version %s: %w", key, obj.Version, err)
 		}
-		if obj.Version != "" {
+		if strings.HasPrefix(key, ownerSettingsPrefix) {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if err := validateOwnerSettings(data); err != nil {
+				return fmt.Errorf("%s: %w", key, err)
+			}
+		} else if strings.HasPrefix(key, "crl/") {
+			sum := strings.TrimSuffix(filepath.Base(key), ".crl")
+			if err := checkSnapshotFile(path, snapshotObject{SHA256: sum}); err != nil {
+				return err
+			}
+		} else if obj.Version != "" {
 			if err := checkSnapshotFile(path, obj); err != nil {
 				return err
 			}
