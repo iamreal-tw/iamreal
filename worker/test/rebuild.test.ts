@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { darkPicture } from "./face-pictures.ts";
 import { WORKER_DIR } from "./build.ts";
 import { after, before, describe, test } from "node:test";
 import { accountCommitment } from "iamreal-protocol/declaration-code.ts";
@@ -222,6 +223,23 @@ describe("an object that has nothing", () => {
   let objects = 0;
   const emptyObject = (): Promise<void> => worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: `test-rebuilt-${++objects}` });
 
+  test("publication leaves a redaction with the wrong event kind outside the fingerprint", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    await fillTo(root, 1);
+    await midnight("2026-11-21");
+    const target = { seq: 1, platform: "threads", reason: "law" };
+    const actions = [
+      { date: "2026-11-21", action: "redact", ...target, kind: "switch" },
+      { date: "2026-11-21", action: "restore", ...target },
+    ];
+    await worker.putFile("proof-log/redactions.jsonl", actions.map(a => JSON.stringify(a) + "\n").join(""));
+    await midnight("2026-11-22");
+    const fingerprints = (await worker.files("proof-log/fingerprints.jsonl"))[0]!;
+    const latest = JSON.parse(new TextDecoder().decode(fingerprints.bytes).trimEnd().split("\n").at(-1)!);
+    assert.deepEqual([latest.date, latest.redactions], ["2026-11-22", 0]);
+  });
+
   test("a bucket with a declared redaction rebuilds its card state and publishes the next day", async () => {
     await freshProofLog(worker);
     await worker.setClock(tw("2026-11-16", "12:00:00"));
@@ -235,19 +253,30 @@ describe("an object that has nothing", () => {
       const response = await worker.fetch("/");
       assert.equal(response.status, 200);
       const html = await response.text();
-      return [/<b class="number">([0-9,]+)<\/b>/.exec(html)?.[1], /<p class="recent">其中 ([0-9,]+) 張/.exec(html)?.[1]];
+      return [/<b class="number">([0-9,]+)<\/b>/.exec(html)?.[1], /<p class="recent">[^<0-9]*([0-9,]+)/.exec(html)?.[1]];
     }
+    await worker.faces.setCategory("animals", "動物", 1, []);
+    const face = await worker.faces.listForStudio({
+      id: "1".padStart(32, "0"), code: null, name: "黑熊", threads: "alice", designer: "ds-7k2q9fm4",
+      ink: "light", shade: true, series: null, categories: ["animals"], picture: await darkPicture(),
+    });
+    assert.ok(face.came === "listed");
+    const uses = async () => (await worker.fetch("/__test/faces/proofs-using-face", { method: "POST", body: face.code })).json();
+    await worker.faces.choose(card!, face.code);
+    assert.deepEqual(await uses(), [{ shortId: shortId(card!), username: "alice" }]);
     const visibleCounts = await homeCounts();
     assert.deepEqual(visibleCounts, ["1", "1"]);
     const commitment = await accountCommitment(record.accounts[0]);
     record.accounts = [{ platform: "threads", commitment }];
     const history = JSON.stringify({ date: "2026-11-21", action: "redact", seq: 1, platform: "threads", reason: "law", kind: "first" }) + "\n";
     await worker.putFile("proof-log/redactions.jsonl", history);
+    const hasGo = spawnSync("go", ["version"]).status === 0;
     async function checkDirectory(date: string, fixed: number, code?: string) {
       const files = await worker.files("proof-log/");
       const fp = files.find(f => f.key === "proof-log/fingerprints.jsonl")!;
       const latest = JSON.parse(new TextDecoder().decode(fp.bytes).trimEnd().split("\n").at(-1)!);
       assert.deepEqual([latest.date, latest.redactions], [date, fixed]);
+      if (!hasGo && !process.env.CI && !process.env.IAMREAL_BB) return;
       const parent = join(WORKER_DIR, "test-output");
       mkdirSync(parent, { recursive: true });
       const out = mkdtempSync(join(parent, "redactions-"));
@@ -276,6 +305,8 @@ describe("an object that has nothing", () => {
     assert.equal((await rebuildToItsEnd()).status, "swapped");
     const state = await cardState(worker, card!);
     assert.deepEqual(state.platforms, { "test-example": { current: null, last_declared: null, switch_count: 0 }, threads: { current: { commitment }, last_declared: { commitment }, switch_count: 0 } });
+    await worker.faces.choose(card!, face.code);
+    assert.deepEqual(await uses(), []);
     assert.deepEqual(await homeCounts(), visibleCounts);
     const views = await worker.proofLog.views();
     await worker.proofLog.clearViews();
