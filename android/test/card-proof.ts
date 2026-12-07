@@ -45,7 +45,7 @@
 //    the emulator's network off and forwards its port 18169 to the server
 //    (`adb reverse`): the app reaches this server and nothing else.
 // 4. Goes through the card proof the way a cardholder does (taps and typing,
-//    the screen read with uiautomator), seven records in all the parts
+//    the screen read with uiautomator), nine records in all the parts
 //    together (#1014, #1015, #1017), and one more in each part that begins
 //    with an island proof (ownProof). Each way has its own number of steps: a first island proof (six
 //    screens and two taps: the card is read without a PIN, then the account,

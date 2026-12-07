@@ -4,7 +4,7 @@ import { fill } from "../../../src/ui/copy.ts";
 import { sleep } from "../cdp.ts";
 import { run, check, PIN, THREADS } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
-import { AHEAD, makeCard, dayOf, lockable, main, fresh } from "../tools/cards.ts";
+import { makeCard, dayOf, lockable, main, fresh } from "../tools/cards.ts";
 import { worker } from "../tools/server.ts";
 import { redactThreads, threadsState } from "../redacted-slot.ts";
 import { page } from "../tools/browser.ts";
@@ -237,7 +237,7 @@ await tryStep("a redacted current account is replaced and withdrawn in the proof
   if (created.length !== 1) throw new Error("expected one newly declared card");
   const id = String(created[0]!.short_id);
   for (const action of ["switch", "withdraw"]) {
-    await redactThreads(worker, id, new Date(Date.now() + AHEAD + 8 * 86_400_000 - 60_000));
+    await redactThreads(worker, id, new Date(await page.eval<number>("Date.now()") - 60_000));
     await toPin(card.spec());
     await confirmPin(PIN);
     await waitStep("accounts", "the choices after reading the redacted current account");
