@@ -72,7 +72,10 @@ in [`list-consequence.md`](list-consequence.md), "Input".
      to U+007E) without `"` and `\`,
 
    A withdrawn redacted account has `commitment` (64 lowercase hex digits)
-   in place of `username`, with `account_cards` null. Its name is unknown
+   in place of `username`. The sender must include `"account_cards":null`.
+   The reader treats this count as unknown even if the field is missing or
+   non-null. It retains the withdrawal and the other kinds so the holder
+   sees that submission succeeded. Its name is unknown
    and differs from any name on the confirmation screen.
 
    The platforms must be in strictly ascending order (by byte value; a

@@ -1872,6 +1872,20 @@ describe("a card-state answer the device cannot read, or the record rules cannot
     });
   }
 
+  for (const platform of ["threads", "x-new"]) {
+    test(`redacted current on ${platform} stops after the scope signature`, async () => {
+      const hidden = { commitment: "ab".repeat(32) };
+      const state = cardState({ last_card_proof: D, platforms: { [platform]: { current: hidden, last_declared: hidden, switch_count: 0 } } });
+      const s = await setup({ backend: { cardState: state } });
+      await s.flow.readCard();
+      assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), MALFORMED);
+      assert.deepEqual(s.card.signed.map(bytes => new TextDecoder().decode(bytes)), [SCOPE]);
+      assert.equal(s.proveCalls.length, 0);
+      assert.equal(s.backend.submissions.length, 0);
+      assertNothingHeld(s.flow, platform);
+    });
+  }
+
   test("what the rules and the server can produce is read: 3 days ahead, a slot withdrawn with 5 switches, 3 records today, 4 (a daily limit lowered since), fields it does not know, a platform it does not know with no account", async () => {
     for (const state of [
       withThreads(has("alice"), "2026-11-19"),
