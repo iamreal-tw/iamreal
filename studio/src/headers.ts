@@ -6,8 +6,8 @@
  *
  *   - X-Content-Type-Options: an answer is read as the type it says.
  *   - Content-Security-Policy: same-origin style sheets, images and forms;
- *     the page cannot be framed. The editor alone also allows same-origin
- *     scripts and connections.
+ *     the page cannot be framed. The confirmation page allows a same-origin
+ *     copy script; the editor allows same-origin scripts and connections.
  *   - Cache-Control: no cache keeps anything of it. A page shows an email.
  *   - Referrer-Policy: same-origin. A link on a page (the privacy statement)
  *     tells the site it leads to nothing; the studio's own forms carry
@@ -27,6 +27,10 @@ export const GUIDELINES_HEADERS: Readonly<Record<string, string>> = {
 };
 
 export const STUDIO_HEADERS: Readonly<Record<string, string>> = { ...GUIDELINES_HEADERS, "X-Robots-Tag": "noindex" };
+export const COPY_HEADERS: Readonly<Record<string, string>> = {
+  ...STUDIO_HEADERS,
+  "Content-Security-Policy": `${STUDIO_HEADERS["Content-Security-Policy"]}; script-src 'self'`,
+};
 export const EDITOR_HEADERS: Readonly<Record<string, string>> = {
   ...STUDIO_HEADERS,
   "Content-Security-Policy": `${STUDIO_HEADERS["Content-Security-Policy"]}; script-src 'self'; connect-src 'self'`,
