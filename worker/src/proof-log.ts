@@ -1654,13 +1654,13 @@ export class ProofLog extends DurableObject<Env> {
         // A line is dated the day it is written: not this one, if the date changed while the bucket was written.
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the date changed while the proof log was being published");
         const history = new RedactionLog(await redactionFile(this.bucket()));
-        history.checkCount(moment.count);
         const previous = sql.exec<{ redactions: number; redactions_hash: string }>("SELECT redactions, redactions_hash FROM published_redactions ORDER BY date DESC LIMIT 1").toArray()[0];
         if (previous) await history.checkPublication(moment.count, previous.redactions, previous.redactions_hash);
-        const digest = await history.prefixHash(history.count);
+        const fixed = await history.publicationPrefix(this.#publishedAccounts(moment.count), previous?.redactions ?? 0);
+        const digest = await history.prefixHash(fixed);
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the publication date changed");
         this.ctx.storage.transactionSync(() => {
-          if (history.count) sql.exec("INSERT INTO published_redactions VALUES (?, ?, ?)", formatDay(moment.date), history.count, digest);
+          if (fixed) sql.exec("INSERT INTO published_redactions VALUES (?, ?, ?)", formatDay(moment.date), fixed, digest);
           sql.exec("INSERT INTO published (date, count, fingerprint, in_bucket) VALUES (?, ?, ?, 0)", formatDay(moment.date), moment.count, moment.fingerprint);
         });
       }
@@ -1669,6 +1669,21 @@ export class ProofLog extends DurableObject<Env> {
       dropCardsCopy(sql);
     }
     await this.#writeFingerprintFile();
+  }
+
+  async *#publishedAccounts(count: number) {
+    for (let before = 0; before < count; before += LINES_PER_FILE) {
+      const key = PROOF_LOG_DIRECTORY + proofLogFileName(before);
+      const file = await this.bucket().get(key);
+      if (!file) throw new Error(`missing published record file: ${key}`);
+      const lines = (await file.text()).split("\n");
+      if (lines.pop() !== "" || lines.length !== Math.min(count - before, LINES_PER_FILE)) throw new Error(`invalid published record file: ${key}`);
+      for (const [i, line] of lines.entries()) {
+        const record = readRecordLine(this.settings.kind, line + "\n");
+        if (!record || record.seq !== before + i + 1) throw new Error(`invalid record in ${key}`);
+        yield [record.seq, record.accounts] as const;
+      }
+    }
   }
 
   /**

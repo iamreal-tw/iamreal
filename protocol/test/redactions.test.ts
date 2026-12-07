@@ -87,3 +87,14 @@ test("recorded kinds must refer to accounts in the submitted list", () => {
     }), /^Error: redactions$/);
   }
 });
+
+for (const c of v.publication_prefixes) {
+  test(c.name, async () => {
+    const history = new RedactionLog(lines(c.actions.map((item: string) => {
+      const [action, seq] = item.split(":");
+      return { date: "2026-12-07", action, seq: Number(seq), platform: "threads", reason: "law", ...(action === "redact" ? { kind: "first" } : {}) };
+    })));
+    const accounts = new Map([1, 2].map(seq => [seq, c.redacted.includes(seq) ? pair.redacted_lists[0] : pair.full_lists[0]]));
+    assert.equal(await history.publicationPrefix(accounts, c.previous), c.expected);
+  });
+}

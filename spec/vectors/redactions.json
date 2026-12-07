@@ -376,5 +376,78 @@
         "code": "redactions"
       }
     ]
-  }
+  },
+  "publication_prefixes": [
+    {
+      "name": "restored before publication",
+      "actions": [
+        "redact:1",
+        "restore:1"
+      ],
+      "redacted": [],
+      "previous": 0,
+      "expected": 2
+    },
+    {
+      "name": "only the first rewrite finished",
+      "actions": [
+        "redact:1",
+        "redact:2"
+      ],
+      "redacted": [
+        1
+      ],
+      "previous": 0,
+      "expected": 1
+    },
+    {
+      "name": "both rewrites finished",
+      "actions": [
+        "redact:1",
+        "redact:2"
+      ],
+      "redacted": [
+        1,
+        2
+      ],
+      "previous": 1,
+      "expected": 2
+    },
+    {
+      "name": "second action restored before publication",
+      "actions": [
+        "redact:1",
+        "redact:2",
+        "restore:2"
+      ],
+      "redacted": [
+        1
+      ],
+      "previous": 1,
+      "expected": 3
+    },
+    {
+      "name": "second rewrite finished first",
+      "actions": [
+        "redact:1",
+        "redact:2"
+      ],
+      "redacted": [
+        2
+      ],
+      "previous": 0,
+      "expected": 0
+    },
+    {
+      "name": "restored previously fixed account with another rewrite unfinished",
+      "actions": [
+        "redact:1",
+        "redact:2",
+        "restore:1"
+      ],
+      "redacted": [],
+      "previous": 1,
+      "expected": 1
+    }
+  ]
 }

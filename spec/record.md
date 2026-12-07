@@ -311,6 +311,17 @@ are `law` (a legal requirement to stop providing the account name) and
 is the event table row for this entry before applying the record:
 `first`, `refresh`, `switch` or `blocked`, including on invalid records.
 
+At publication, fix the longest prefix at least as long as the previous
+fixed prefix that agrees with the published records. For each (seq,
+platform) in the prefix the account must exist. Its last action in the
+prefix is `redact` exactly when the account is redacted in the file.
+An account with no action in the prefix must be full. If no eligible prefix
+agrees, publish the other fields as usual and repeat the previous count
+and digest (initially zero and the empty digest). This condition determines
+when the publisher fixes a prefix. Independent verifiers check the digest
+of the fixed prefix and reconcile the records with the entire history.
+Between appending a redaction and finishing its rewrite they report `redactions`.
+
 Check every fingerprint line against the exact prefix of N redaction lines
 it fixes. Every seq in that prefix must be at most that fingerprint line's
 count. A later fingerprint cannot repair an earlier out-of-range reference.
@@ -351,7 +362,7 @@ form as a proof log line: this template, followed by one `LF`.
 | `date` | The date in Taiwan on which the line was written, `YYYY-MM-DD` |
 | `count` | The number of records at that moment: `0`, or a decimal integer without leading zeros |
 | `fingerprint` | `fingerprint(count)`, 64 lowercase hex digits; 64 zeros for `count` `0` |
-| `redactions` | Number of redaction lines at publication. A nonnegative integer without leading zeros, never decreasing |
+| `redactions` | Number of redaction lines fixed at publication. A nonnegative integer without leading zeros, never decreasing |
 | `redactions_hash` | SHA-256 of the first N lines including their LF bytes, in lowercase hex. At zero, the digest of empty input, `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 
 Lines are in order of `date`, each date at most once, and `count` never

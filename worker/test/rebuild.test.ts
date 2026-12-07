@@ -6,12 +6,16 @@
 // rebuild that breaks off leaves everything as it was and goes on later; an
 // object that has nothing reads the proof log from the data bucket.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { WORKER_DIR } from "./build.ts";
 import { after, before, describe, test } from "node:test";
 import { accountCommitment } from "iamreal-protocol/declaration-code.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { LINES_PER_FILE, proofLogFileName } from "iamreal-protocol/record.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { type Submission, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub, submit, tw, wantError } from "./records.ts";
+import { type Submission, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, submit, tw, wantError } from "./records.ts";
 
 let worker: TestWorker;
 before(async () => {
@@ -220,7 +224,8 @@ describe("an object that has nothing", () => {
 
   test("a bucket with a declared redaction rebuilds its card state and publishes the next day", async () => {
     await freshProofLog(worker);
-    const root = await publishG3(worker);
+    await worker.setClock(tw("2026-11-16", "12:00:00"));
+    const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
     const [card] = await fillTo(root, 1);
     await midnight("2026-11-21");
     const files = await worker.files("proof-log/");
@@ -236,9 +241,35 @@ describe("an object that has nothing", () => {
     assert.deepEqual(visibleCounts, ["1", "1"]);
     const commitment = await accountCommitment(record.accounts[0]);
     record.accounts = [{ platform: "threads", commitment }];
-    await worker.putFile(key, JSON.stringify(record) + "\n");
     const history = JSON.stringify({ date: "2026-11-21", action: "redact", seq: 1, platform: "threads", reason: "law", kind: "first" }) + "\n";
     await worker.putFile("proof-log/redactions.jsonl", history);
+    async function checkDirectory(fixed: number, code?: string) {
+      const files = await worker.files("proof-log/");
+      const fp = files.find(f => f.key === "proof-log/fingerprints.jsonl")!;
+      assert.equal(JSON.parse(new TextDecoder().decode(fp.bytes).trimEnd().split("\n").at(-1)!).redactions, fixed);
+      const parent = join(WORKER_DIR, "test-output");
+      mkdirSync(parent, { recursive: true });
+      const out = mkdtempSync(join(parent, "redactions-"));
+      try {
+        for (const file of files) {
+          mkdirSync(dirname(join(out, file.key)), { recursive: true });
+          writeFileSync(join(out, file.key), file.bytes);
+        }
+        const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
+          cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8",
+        });
+        assert.equal(run.status, 0, run.stdout + run.stderr);
+        const result = JSON.parse(readFileSync(join(out, "verify.json"), "utf8"));
+        assert.equal(result.valid, code === undefined, JSON.stringify(result));
+        assert.equal(result.code, code);
+      } finally {
+        rmSync(out, { recursive: true, force: true });
+      }
+    }
+    await midnight("2026-11-22");
+    await checkDirectory(0, "redactions");
+    await worker.putFile(key, JSON.stringify(record) + "\n");
+    await checkDirectory(0);
     await emptyObject();
     assert.equal(await begin("redacted"), true);
     assert.equal((await rebuildToItsEnd()).status, "swapped");
@@ -255,9 +286,9 @@ describe("an object that has nothing", () => {
     assert.ok(body.includes("本網站已停止顯示這個帳號"));
     assert.ok(!body.includes(commitment));
     assert.ok(!body.includes("@alice"));
-    await midnight("2026-11-22");
-    const published = (await worker.files("proof-log/")).find(f => f.key === "proof-log/fingerprints.jsonl")!;
-    assert.equal(JSON.parse(new TextDecoder().decode(published.bytes).trimEnd().split("\n").at(-1)!).redactions, 1);
+    await midnight("2026-11-23");
+    await checkDirectory(1);
+
   });
 
   test("rebuilt from the data bucket alone, it is the object that published it: the states, the views, the count and the fingerprint, the records of the last file, the full files, the published lines; it then takes records and publishes the next date", async () => {
