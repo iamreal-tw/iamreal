@@ -56,7 +56,7 @@ enum DeviceCore {
 
     /// The declaration code of a list and a challenge: 31 bytes, the second
     /// message the card signs. `accounts` is the JSON of the list as
-    /// `listConsequence` returned it.
+    /// `saltAccounts` returned it.
     static func declarationCode(_ proofLog: ProofLog, accounts: Data, challenge: Data) throws -> Data {
         try accounts.withUnsafeBytes { a in
             try challenge.withUnsafeBytes { c in

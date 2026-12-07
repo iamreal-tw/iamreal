@@ -958,14 +958,17 @@ describe("the submission and what the server says it recorded", () => {
     assert.equal(salts.size, 4);
   });
 
-  for (const failure of ["unavailable", "zero", "duplicate"]) {
+  const randomness = JSON.parse(readFileSync(new URL("../../spec/vectors/account-commitment.json", import.meta.url), "utf8"));
+  const rejected: { what: string; hex: string[] }[] = randomness.rejected_device_randomness;
+  for (const { what: failure, hex } of [...rejected, { what: "unavailable", hex: [] }]) {
     test(`randomness ${failure} stops before the card signs the declaration`, async (t) => {
       const s = await setup({ echoPublicInputs: true });
       await toStatus(s);
       const accounts = pick(s, { threads: "alice", "test-example": "a-b" }).accounts;
-      t.mock.method(crypto, "getRandomValues", (bytes: Uint8Array) => {
+      let index = 0;
+      t.mock.method(crypto, "getRandomValues", () => {
         if (failure === "unavailable") throw new Error("test random source unavailable");
-        return bytes.fill(failure === "zero" ? 0 : 1);
+        return Uint8Array.from(Buffer.from(hex[index++]!, "hex"));
       });
       assert.deepEqual(await stopOf(s.flow.proceed(accounts)), { code: "engine", detail: "account randomness" });
       assert.equal(s.card.signed.length, 1);

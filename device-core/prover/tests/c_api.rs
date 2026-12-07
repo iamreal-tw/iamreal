@@ -123,19 +123,20 @@ fn caller_randomness_is_checked_and_encoded() {
         encode(serde_json::json!([row("threads", bytes.clone())])).unwrap()[0]["salt"],
         "000G40R40M30E209185GR38E1W"
     );
-    for bad in [vec![0; 16], vec![1; 15], vec![1; 17]] {
+    let vectors = vectors("account-commitment.json");
+    for case in vectors["rejected_device_randomness"].as_array().unwrap() {
+        let rows: Vec<_> = ["test-example", "threads"]
+            .iter()
+            .zip(case["hex"].as_array().unwrap())
+            .map(|(platform, bytes)| row(platform, common::unhex(bytes.as_str().unwrap())))
+            .collect();
         assert_eq!(
-            encode(serde_json::json!([row("threads", bad)])),
-            Err(IDC_ERR_SALT)
+            encode(serde_json::json!(rows)),
+            Err(IDC_ERR_SALT),
+            "{}",
+            case["what"]
         );
     }
-    assert_eq!(
-        encode(serde_json::json!([
-            row("test-example", bytes.clone()),
-            row("threads", bytes)
-        ])),
-        Err(IDC_ERR_SALT)
-    );
 }
 
 #[test]

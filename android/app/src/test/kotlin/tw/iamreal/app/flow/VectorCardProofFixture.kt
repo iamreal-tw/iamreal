@@ -159,6 +159,7 @@ abstract class VectorCardProofFixture {
     protected inner class VectorCard : Card {
         var taps = 0
         var pinsHanded = 0
+        val declarationCodes = mutableListOf<ByteArray>()
 
         override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T {
             taps++
@@ -172,6 +173,7 @@ abstract class VectorCardProofFixture {
 
                 override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
                     pinsHanded++
+                    declarationCodes += second.copyOf()
                     return scopeSignature.copyOf() to codeSignature.copyOf()
                 }
 

@@ -118,8 +118,8 @@ int32_t idc_declaration_code(uint32_t proof_log,
  *   {"valid":false,"reason":"switch_limit","platform":"threads"}
  *   {"valid":false,"reason":"username","platform":"threads"}
  *   {"valid":false,"reason":"empty"}   (or "daily_limit")
- * accounts is the list the card signs (pass it to idc_declaration_code); a
- * row and the reasons are those of spec/list-consequence.md, "What the list
+ * Add system randomness to each entry in accounts, call idc_salt_accounts,
+ * then pass its output to idc_declaration_code. A row and the reasons are those of spec/list-consequence.md, "What the list
  * does". valid false is not offered for signing.
  *
  * IDC_ERR_INPUT when the table or the state cannot be read, when the list

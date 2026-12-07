@@ -85,7 +85,7 @@ func TestText(t *testing.T) {
 	code, out, _ := runWith(t, threeRecords(t), allVerify{}, everyRoot{})
 	want := `log file: valid
 records: 3
-fingerprint: d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b
+fingerprint: 77fc82e6aaf6a1b7ab21073ed826b6c20f8b45d2ce9ad6c29fac22a503ec7c4d
 
 records:
   1 valid threads first
@@ -198,7 +198,7 @@ func TestJSONShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if !got.Valid || len(got.Results) != 3 || got.Fingerprint != "d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b" {
+	if !got.Valid || len(got.Results) != 3 || got.Fingerprint != "77fc82e6aaf6a1b7ab21073ed826b6c20f8b45d2ce9ad6c29fac22a503ec7c4d" {
 		t.Errorf("%s", out)
 	}
 }

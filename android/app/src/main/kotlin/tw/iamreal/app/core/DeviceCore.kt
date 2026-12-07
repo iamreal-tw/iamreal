@@ -31,7 +31,7 @@ object DeviceCore {
     /**
      * The declaration code (spec/declaration-code.md) a card signs second: 31 bytes.
      *
-     * [accountsJson] is a JSON array of `{"platform":"...","username":"..."}` in ascending order of
+     * [accountsJson] is a JSON array of `{"platform":"...","username":"...","salt":"..."}` in ascending order of
      * platform, each platform at most once; [challenge] is the challenge as the server issued it.
      */
     fun declarationCode(accountsJson: ByteArray, challenge: ByteArray): ByteArray =

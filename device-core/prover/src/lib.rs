@@ -295,6 +295,17 @@ struct SignedAccount {
     salt: String,
 }
 
+fn device_salt(
+    random: &[u8],
+    seen: &mut std::collections::BTreeSet<[u8; 16]>,
+) -> Result<[u8; 16], i32> {
+    let bytes: [u8; 16] = random.try_into().map_err(|_| IDC_ERR_SALT)?;
+    if bytes == [0; 16] || !seen.insert(bytes) {
+        return Err(IDC_ERR_SALT);
+    }
+    Ok(bytes)
+}
+
 fn signed_accounts_of(json: &[u8]) -> Result<Vec<SignedAccount>, i32> {
     let accounts: Vec<SignedAccount> = serde_json::from_slice(json).map_err(|_| IDC_ERR_INPUT)?;
     let mut seen = std::collections::BTreeSet::new();
@@ -306,9 +317,7 @@ fn signed_accounts_of(json: &[u8]) -> Result<Vec<SignedAccount>, i32> {
         }
         let bytes = iamreal_device_checks::base32::decode_strict(account.salt.as_bytes(), 16)
             .ok_or(IDC_ERR_SALT)?;
-        if bytes.iter().all(|b| *b == 0) || !seen.insert(&account.salt) {
-            return Err(IDC_ERR_SALT);
-        }
+        device_salt(&bytes, &mut seen)?;
     }
     Ok(accounts)
 }
@@ -342,10 +351,7 @@ pub unsafe extern "C" fn idc_salt_accounts(json: *const u8, len: usize, out: *mu
         let mut accounts = Vec::with_capacity(entries.len());
         let mut seen = std::collections::BTreeSet::new();
         for e in entries {
-            let random: [u8; 16] = e.random.try_into().map_err(|_| IDC_ERR_SALT)?;
-            if random == [0; 16] || !seen.insert(random) {
-                return Err(IDC_ERR_SALT);
-            }
+            let random = device_salt(&e.random, &mut seen)?;
             accounts.push(SignedAccount {
                 platform: e.platform,
                 username: e.username,
@@ -360,7 +366,7 @@ pub unsafe extern "C" fn idc_salt_accounts(json: *const u8, len: usize, out: *mu
 /// and a challenge, in the scope of `proof_log`: 31 bytes in `*out`, the
 /// second message the card signs.
 ///
-/// `accounts_json` is a JSON array of `{"platform":"…","username":"…"}` in
+/// `accounts_json` is a JSON array of `{"platform":"…","username":"…","salt":"…"}` in
 /// ascending order of `platform`, each platform at most once, each
 /// `username` 1 or more printable ASCII characters without `"` and `\`
 /// (what every format allows at most, spec/scope.md); `challenge`
@@ -427,8 +433,8 @@ pub unsafe extern "C" fn idc_declaration_code(
 /// {"valid":false,"reason":"empty"}
 /// ```
 ///
-/// `accounts` is the list the card signs (pass it to
-/// [`idc_declaration_code`]); a row and the reasons are those of
+/// Add system randomness to each entry in `accounts`, call [`idc_salt_accounts`],
+/// then pass its output to [`idc_declaration_code`]. A row and the reasons are those of
 /// spec/list-consequence.md, "What the list does". `valid` false is not
 /// offered for signing.
 ///

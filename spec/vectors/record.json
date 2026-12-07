@@ -1067,6 +1067,34 @@
       "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"53acd3acd040a6745d04f138fda032e84ccd354b09a621f43ed0f37fff9d1771\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
       "valid": false,
       "line": 2
+    },
+    {
+      "name": "missing redactions",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "missing redactions hash",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "nonempty redactions",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":1,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "wrong empty redactions hash",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n",
+      "valid": false,
+      "line": 1
     }
   ]
 }

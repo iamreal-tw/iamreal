@@ -8,6 +8,7 @@ import org.junit.Test
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
 import tw.iamreal.app.card.CardException
+import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.card.TapCancel
 import tw.iamreal.app.ui.Ending
 import tw.iamreal.app.ui.Purpose
@@ -54,9 +55,25 @@ class OneTapTest : VectorCardProofFixture() {
     fun `each account of each card proof gets fresh randomness`() {
         val accounts = """[{"platform":"test-example","username":"alice"},{"platform":"threads","username":"alice"}]""".toByteArray()
         val salts = mutableSetOf<String>()
+        val card = VectorCard()
+        val draws = mutableListOf<ByteArray>()
+        randomForCard = { bytes ->
+            systemAccountRandom(bytes)
+            draws += bytes.copyOf()
+        }
         repeat(2) {
-            val rows = org.json.JSONArray(String(saltedAccounts(accounts, ::systemAccountRandom)))
-            for (i in 0 until rows.length()) assertTrue(salts.add(rows.getJSONObject(i).getString("salt")))
+            draws.clear()
+            val f = flow(server(), card)
+            f.connected()
+            // The fixture only has a signature for the fixed vector. Inspect the message at the card.
+            runCatching { f.signBoth(typed(), mapOf("test-example" to "alice", "threads" to "alice"), events) }
+            assertEquals(2, draws.size)
+            val samples = draws.iterator()
+            val expected = saltedAccounts(accounts) { samples.next().copyInto(it) }
+            val code = DeviceCore.declarationCode(expected, declared.getString("challenge").toByteArray())
+            org.junit.Assert.assertArrayEquals(code, card.declarationCodes[it])
+            for (sample in draws) assertTrue(salts.add(hex(sample)))
+            f.cancel()
         }
         assertEquals(4, salts.size)
     }

@@ -7,17 +7,15 @@ import (
 )
 
 // Account is one account of a record's list (spec/record.md, "The account
-// list"): a platform ID and the account's username on that platform.
+// list"): the platform ID, username and salt.
 type Account struct {
 	Platform string
 	Username string
 	Salt     string
 }
 
-// AccountsText writes an account list from its template: `[` `]` around the
-// accounts, each {"platform":"…","username":"…"}, separated by `,`. This is
-// how the list appears in a record's line and in its record hash. It does
-// not check the values.
+// AccountsText writes the full account entries in a published record's canonical
+// spelling. The record hash uses the commitment of each entry instead.
 func AccountsText(accounts []Account) string {
 	var b strings.Builder
 	b.WriteByte('[')

@@ -1134,7 +1134,7 @@ export class CardProofFlow {
       signedAccounts = accounts.map(({ platform, username }) => {
         const bytes = crypto.getRandomValues(new Uint8Array(16));
         const salt = encodeBase32(bytes);
-        if (!bytes.some((byte) => byte !== 0) || salts.has(salt)) throw new Error("invalid account randomness");
+        if (bytes.length !== 16 || !bytes.some((byte) => byte !== 0) || salts.has(salt)) throw new Error("invalid account randomness");
         salts.add(salt);
         return { platform, username, salt };
       });
