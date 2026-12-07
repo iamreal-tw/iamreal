@@ -289,7 +289,7 @@ ${switchable ? new Html("") : html`<figcaption class="note">${label}</figcaption
 </figure>`;
   };
   return html`<div class="previews${switchable ? " preview-switch" : ""}">
-${switchable ? html`<fieldset>
+${switchable ? html`<fieldset id="preview-account-choice">
 <legend>預覽用的帳號</legend>
 <label class="check"><input name="preview" type="radio" value="short" autocomplete="off" checked> ${shortLabel}</label>
 <label class="check"><input name="preview" type="radio" value="long" autocomplete="off"> ${longLabel}</label>
@@ -321,7 +321,7 @@ ${preview("long", long, longLabel)}
 </div>
 <div class="preview-link-caption">
 <p class="note">示意</p>
-<p class="note">上次簽署距今未超過三個月時，伺服器會依這個版面產生 ${IMAGE_WIDTH}×${IMAGE_HEIGHT} 像素的 PNG。</p>
+<p class="note">上次簽署距今未超過 90 天時，伺服器會依這個版面產生 ${IMAGE_WIDTH}×${IMAGE_HEIGHT} 像素的 PNG。</p>
 </div>
 </div>
 ${smallCardPreview(work, at)}` : html`${preview("short", short, shortLabel)}${preview("long", long, longLabel)}`}

@@ -314,10 +314,12 @@ label.check { margin: 0 0 12px; font-weight: normal; }
   padding: 16px var(--gutter-phone);
   border: 1px solid var(--line);
   background: var(--bg);
+  overflow: auto;
 }
 [data-preview-part="desktop"] .preview-card-window { max-width: calc(600px + 2 * var(--gutter-phone) + 2px); }
-[data-preview-part="phone"] .preview-card-window { max-width: 377px; }
-[data-preview-part="desktop"] .preview-card-stage { max-width: 600px; margin-inline: auto; }
+[data-preview-part="desktop"] .preview-card-stage { width: 600px; }
+[data-preview-part="phone"] .preview-card-window { max-width: calc(375px + 2px); }
+[data-preview-part="phone"] .preview-card-stage { width: calc(375px - 2 * var(--gutter-phone)); }
 .studio-workspace .preview-face-credit {
   margin: 12px 0 0;
   color: var(--mute);

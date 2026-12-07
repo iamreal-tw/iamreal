@@ -394,6 +394,13 @@ try {
       await page.eval('document.querySelector(".work-preview").scrollTop = 0');
       await shot(`studio-context-${context}.png`);
     }
+    await width(TWO_COLUMNS);
+    await page.click(contextChoice("desktop"));
+    check(await sideways() === 0 && await page.eval<boolean>(`(() => {
+      const frame = document.querySelector(".preview-card-window");
+      return frame.scrollWidth > frame.clientWidth
+        && document.querySelector(".preview-short .proof-card").getBoundingClientRect().width === 600;
+    })()`), "a narrow workbench scrolls the desktop frame without shrinking its card");
     await page.click(contextChoice("standard"));
     await width(DESKTOP);
   }
@@ -472,6 +479,11 @@ try {
     && document.querySelector(".check-total").textContent === "4 項自動檢查通過，共 4 項"
     && document.querySelector("[data-current-shade]").textContent === "不加"
     && !document.querySelector("#work-submit button").disabled`, "the settings and contrast autosave");
+  check(await page.eval<boolean>(`(() => {
+    const previews = [...document.querySelectorAll(".preview-thumbnails .current-face, .preview-comment-face img")];
+    return previews.length === 2 && previews.every((img) => img.alt === "百合")
+      && document.querySelector("#preview-face-name").textContent === "百合";
+  })()`), "the saved name updates the preview credit and both small cards' alternatives");
   check(await page.eval<boolean>("document.querySelector('.preview-short .contrast-frames rect') === null"), "the saved contrast removes the frames when the words can be read");
   await previewLoaded("short");
   const workUrl = await here();
