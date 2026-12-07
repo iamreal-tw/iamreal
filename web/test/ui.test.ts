@@ -445,6 +445,13 @@ describe("your accounts (step 4)", () => {
     assert.equal(used.previewNote, null);
   });
 
+  test("an exhausted withdrawn redacted slot shows only the limit", () => {
+    const hidden = slot(THREADS, { lastDeclared: { commitment: "ab".repeat(32) }, switchCount: 5 });
+    const used = fill(COPY.accounts.row_used_up, { switches_used: 5 });
+    assert.deepEqual(lines(hidden), [used]);
+    assert.equal(text(stopMessage({ code: "blocked", reason: "switch_limit", platform: "threads" }, false, hidden)), used);
+  });
+
   test("the line under each row, by its counts", () => {
     assert.deepEqual(lines(slot(THREADS)), ["還沒有填過。"]);
     assert.deepEqual(lines(declared("alice")), ["還沒有改過，還可以改 5 次。"]);

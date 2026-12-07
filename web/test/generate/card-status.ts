@@ -26,9 +26,9 @@ const PRODUCTION = [THREADS];
 const TEST = [EXAMPLE, THREADS];
 const TODAY = "2026-11-16";
 
-type Slot = { current: string | null; last_declared: string | null; switch_count: number };
+type Slot = { current: string | null; last_declared: string | { commitment: string } | null; switch_count: number };
 const EMPTY: Slot = { current: null, last_declared: null, switch_count: 0 };
-const slot = (current: string | null, lastDeclared: string | null, switchCount: number): Slot => ({ current, last_declared: lastDeclared, switch_count: switchCount });
+const slot = (current: string | null, lastDeclared: Slot["last_declared"], switchCount: number): Slot => ({ current, last_declared: lastDeclared, switch_count: switchCount });
 const state = (platforms: Record<string, unknown>, lastCardProof: string | null, proofsOnLastDate = lastCardProof === null ? 0 : 1, dailyLimit = 3) => ({
   last_card_proof: lastCardProof,
   proofs_on_last_date: proofsOnLastDate,
@@ -36,7 +36,7 @@ const state = (platforms: Record<string, unknown>, lastCardProof: string | null,
   platforms,
   count: 137,
 });
-const row = (platform: string, current: string | null, lastDeclared: string | null, switchCount: number, switchesLeft: number): StatusRow => ({
+const row = (platform: string, current: string | null, lastDeclared: Slot["last_declared"], switchCount: number, switchesLeft: number): StatusRow => ({
   platform,
   known: true,
   current,
@@ -83,6 +83,12 @@ const CASES: Case[] = [
     platforms: PRODUCTION,
     card_state: state({ threads: slot(null, "bob", 2) }, "2026-11-04"),
     result: { last_card_proof: "2026-11-04", days_since: 12, daily_limit: false, records_per_day: 3, known_platforms: ["threads"], rows: [row("threads", null, "bob", 2, 3)] },
+  },
+  {
+    name: "withdrawn after redaction: the last declaration keeps its commitment",
+    platforms: PRODUCTION,
+    card_state: state({ threads: slot(null, { commitment: "ab".repeat(32) }, 1) }, "2026-11-04"),
+    result: { last_card_proof: "2026-11-04", days_since: 12, daily_limit: false, records_per_day: 3, known_platforms: ["threads"], rows: [row("threads", null, { commitment: "ab".repeat(32) }, 1, 4)] },
   },
   {
     name: "five switches used: none left",

@@ -697,7 +697,7 @@ struct Screens {
         case "first": lines = [copy("kinds.first")]
         case "refresh": lines = [row.current == row.username ? copy("kinds.unchanged") : copy("kinds.again")]
         case "withdraw": lines = [copy("kinds.withdraw")]
-        default: lines = [row.previous.map { copy("kinds.switch", ["previous": Platform.handle(row.platform, $0)]) } ?? copy("accounts.switch")]
+        default: lines = [row.previous.map { copy("kinds.switch", ["previous": Platform.handle(row.platform, $0)]) } ?? copy("confirm.linked_redacted", ["account": Platform.handle(row.platform, row.username)])]
         }
         if row.kind == "switch" { lines.append(switchUse(row)) }
         return lines
@@ -745,7 +745,7 @@ struct Screens {
             var does: [String] = []
             if empty { does = [copy("app_sign.withdraw_search", ["account": account])] }
             if only.kind == "switch" {
-                let linked = only.previous.map { copy("confirm.linked", ["previous": Platform.handle(only.platform, $0), "account": account]) } ?? ""
+                let linked = only.previous.map { copy("confirm.linked", ["previous": Platform.handle(only.platform, $0), "account": account]) } ?? copy("confirm.linked_redacted", ["account": account])
                 does = [linked + switchUse(only)]
             }
             blocks.append(.notes(does + points, bold: cannotDelete))

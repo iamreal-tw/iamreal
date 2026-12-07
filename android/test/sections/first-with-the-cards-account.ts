@@ -3,7 +3,7 @@ import { setClocks, tomorrow } from "../tools/backend.ts";
 import { say } from "../tools/copy.ts";
 import { island } from "../tools/island.ts";
 import { check } from "../tools/run.ts";
-import { press, shows, toTop, waitText, wholeScreen } from "../tools/screen.ts";
+import { find, press, shot, shows, toTop, waitText, wholeScreen } from "../tools/screen.ts";
 import { server, waitingTaps } from "../tools/server.ts";
 import { atHome, framed, framedAs, getToSign, pinAndTap, recordsSent, step } from "../tools/steps.ts";
 
@@ -36,4 +36,19 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
   await setClocks(new Date(`${tomorrow}T12:00:00+08:00`));
   island.day = tomorrow;
   await firstWithTheCardsAccount("alice");
+
+  const sent = recordsSent();
+  server.withdrawnRedacted = true;
+  await getToSign("alice");
+  await pinAndTap();
+  await waitText(say("app_sign.confirm_title"), "the confirmation after a redacted withdrawal", 120_000);
+  const warning = say("confirm.linked_redacted", { account: "@alice" }) + say("confirm.uses_switch", { switches_left: 4 });
+  find(node => node.text === warning, "the linkage and the cost of the switch");
+  shot("switch-after-redacted-withdrawal");
+  press(say("common.back"));
+  find(node => node.text === say("accounts.row_no_switches_yet", { switches_left: 5 }), "the withdrawn slot's remaining switches");
+  shot("accounts-after-redacted-withdrawal");
+  press(say("common.cancel"));
+  await atHome("the home screen after cancelling the switch", 20_000);
+  check(recordsSent() === sent, "cancelling the switch sent no record");
 }
