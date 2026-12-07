@@ -20,9 +20,11 @@ import { type TestWorker, startWorker } from "./harness.ts";
 import { type Submission, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, submit, tw, wantError } from "./records.ts";
 
 let worker: TestWorker;
+const maintainer = await signingKey("rebuild");
 before(async () => {
   worker = await startWorker();
   await worker.setVerifier("stand-in");
+  await worker.setAccessCerts(certsOf(maintainer));
 });
 after(() => worker.close());
 
@@ -627,9 +629,7 @@ test("a rebuild from the bucket reports unmatched dated keys and preserves their
   const status = await (await worker.fetch("/api/v1/rebuild")).json() as { unmatched_files?: unknown };
   assert.deepEqual(status.unmatched_files, keys.map(key => ({ key, date: key.slice(-16, -6) })));
   for (const key of keys) assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "unverified snapshot\n");
-  const signing = await signingKey("post-rebuild-summary");
-  await worker.setAccessCerts(certsOf(signing));
-  const jwt = await accessJwt(signing, maintainerClaims(tw("2026-11-21", "00:00:00")));
+  const jwt = await accessJwt(maintainer, maintainerClaims(tw("2026-11-21", "00:00:00")));
   const origin = "https://" + ADMIN.host;
   const post = (step: string, confirmation = "") => worker.fetch(origin + "/admin/redactions/" + step, {
     method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
@@ -655,10 +655,8 @@ test("a rebuild keeps the pending action of the second full shard until the swap
   await fillTo(root, LINES_PER_FILE);
   await worker.proofLog.runAlarm();
   const cards = await fillTo(root, 2 * LINES_PER_FILE);
-  const key = await signingKey("rebuild-deferred");
-  await worker.setAccessCerts(certsOf(key));
   const origin = "https://" + ADMIN.host;
-  const jwt = await accessJwt(key, maintainerClaims(tw("2026-11-20", "12:00:00")));
+  const jwt = await accessJwt(maintainer, maintainerClaims(tw("2026-11-20", "12:00:00")));
   const post = (step: string, confirmation = "") => worker.fetch(origin + "/admin/redactions/" + step, {
     method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ scoped_id: cards[0]!, username: "alice", reason: "law", confirmation }).toString(),

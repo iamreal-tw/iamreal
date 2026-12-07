@@ -444,16 +444,17 @@ for (const key of [proofLogFileName(0), hashListName(0), "card-state/2026-11-21.
     await worker.setClock(tw("2026-11-16", "12:00:00"));
     const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
     const card = newCard();
-    await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+    const submission = await sub(worker, card, root, "threads:alice");
+    const { seq } = await mustSubmit(worker, submission, "threads first");
     const date = tw("2026-11-21", "23:59:00");
     await worker.setClock(date);
     const signing = await signingKey("publication-redaction");
     await worker.setAccessCerts(certsOf(signing));
     const origin = "https://" + ADMIN.host;
     const jwt = await accessJwt(signing, maintainerClaims(date));
-    const post = (step: string, confirmation = "") => worker.fetch(origin + "/admin/redactions/" + step, {
+    const post = (step: string, confirmation = "", fields: Record<string, string> = {}) => worker.fetch(origin + "/admin/redactions/" + step, {
       method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ scoped_id: card, username: "alice", reason: "law", confirmation }).toString(),
+      body: new URLSearchParams({ scoped_id: card, username: "alice", reason: "law", confirmation, ...fields }).toString(),
     });
     const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(await (await post("preview")).text())![1]!;
     await worker.proofLog.setBucketFault({ key: "proof-log/" + key, how: "put loses its answer" });
@@ -478,6 +479,14 @@ for (const key of [proofLogFileName(0), hashListName(0), "card-state/2026-11-21.
       const [file] = await worker.files(key);
       assert.ok(file);
       assert.ok(!new TextDecoder().decode(file.bytes).includes('"alice"'), key);
+    }
+    const restored = await post("restore", "", {
+      reason: "error", openings: JSON.stringify([{ seq, history: 1, salt: submission.accounts[0]!.salt }]),
+    });
+    assert.equal(restored.status, 200, await restored.text());
+    for (const original of originals.filter(file => file.key.startsWith("proof-log/card-state/"))) {
+      assert.ok(new TextDecoder().decode(original.bytes).includes('"alice"'));
+      assert.deepEqual((await worker.files(original.key))[0]!.bytes, original.bytes);
     }
   });
 }
