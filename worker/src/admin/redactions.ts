@@ -13,7 +13,7 @@ const title = "遮蔽帳號名稱";
 export function redactionsPage(frame: Frame, missing: number[], unmatched: { key: string; date: string }[] = []): string {
   return layout(title, frame, html`<h1>${title}</h1>
 ${missing.length ? html`<p>已停止收件。遮蔽紀錄缺少對應的原始紀錄，序號：${missing.join("、")}。</p>` : ""}
-${unmatched.length ? html`<h2>沒有對應指紋的日期檔</h2><ul>${unmatched.map(file => html`<li>${file.date} <code>${file.key}</code></li>`)}</ul>` : ""}
+${unmatched.length ? html`<h2>重建時沒有對應指紋的日期檔</h2><ul>${unmatched.map(file => html`<li>${file.date} <code>${file.key}</code></li>`)}</ul>` : ""}
 <form method="post" action="${REDACTIONS_PATH}/preview">
 <label class="field">匿名編號<input name="scoped_id" required maxlength="52"></label>
 <label class="field">Threads 帳號<input name="username" required maxlength="31"></label>

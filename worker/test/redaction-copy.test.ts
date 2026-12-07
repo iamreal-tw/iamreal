@@ -9,7 +9,7 @@ test("the redaction form, confirmations, results and errors use the approved cop
   const key = "proof-log/card-state/2026-11-21.jsonl";
   const html = [redactionsPage(frame, [11, 15], [{ key, date: "2026-11-21" }])];
   assert.ok(html[0]!.includes(key));
-  assert.ok(!redactionsPage(frame, []).includes("沒有對應指紋的日期檔"));
+  assert.ok(!redactionsPage(frame, []).includes("重建時沒有對應指紋的日期檔"));
   const fields = new URLSearchParams({ scoped_id: scopedId, username: "alice", reason: "law" });
   type Result = Awaited<ReturnType<Parameters<typeof changeRedaction>[0]>>;
   async function check(result: Result, step: "preview" | "confirm" | "restore" = "preview") {

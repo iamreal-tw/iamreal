@@ -555,3 +555,68 @@ test("three actions survive an object rebuild and delayed first publication", as
   const again = await mustSubmit(worker, await sub(worker, card, newRoot, "threads:alice"), "threads refresh");
   assert.equal(again.seq, seq + 1);
 });
+
+for (const scenario of [
+  { fault: "put fails", earlier: false },
+  { fault: "put loses its answer", earlier: false },
+  { fault: "put fails", earlier: true },
+] as const) test(`fingerprint date after ${scenario.fault}, earlier prefix ${scenario.earlier}`, async t => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await freshProofLog(worker);
+  await worker.setVerifier("stand-in");
+  const date = tw("2026-11-16", "12:00:00");
+  await worker.setClock(date);
+  await worker.proofLog.holdAlarm(true);
+  const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: date });
+  const card = newCard();
+  const { seq } = await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+  const signing = await signingKey("fingerprint-date");
+  await worker.setAccessCerts(certsOf(signing));
+  const origin = "https://" + ADMIN.host;
+  const jwt = await accessJwt(signing, maintainerClaims(date));
+  const post = (step: string, confirmation = "") => worker.fetch(origin + "/admin/redactions/" + step, {
+    method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ scoped_id: card, username: "alice", reason: "law", confirmation }).toString(),
+  });
+  const preview = await (await post("preview")).text();
+  const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(preview)![1]!;
+  const response = await post("confirm", confirmation);
+  assert.equal(response.status, 200, await response.text());
+
+  const key = "proof-log/fingerprints.jsonl";
+  async function lines() {
+    const [file] = await worker.files(key);
+    return file ? new TextDecoder().decode(file.bytes).trimEnd().split("\n") : [];
+  }
+  if (scenario.earlier) {
+    await worker.setClock(tw("2026-11-20", "12:00:00"));
+    await worker.proofLog.runAlarm();
+  }
+  const prefix = await lines();
+  const earlierDates = scenario.earlier ? ["2026-11-20"] : [];
+  assert.deepEqual(prefix.map(line => JSON.parse(line).date), earlierDates);
+
+  await worker.setClock(tw("2026-11-21", "23:59:00"));
+  await worker.proofLog.setBucketFault({ key, how: scenario.fault });
+  await worker.proofLog.runAlarm();
+  const before = await lines();
+  const dates = scenario.fault === "put fails" ? earlierDates : [...earlierDates, "2026-11-21"];
+  assert.deepEqual(before.map(line => JSON.parse(line).date), dates);
+  assert.deepEqual(before.slice(0, prefix.length), prefix);
+
+  await worker.proofLog.restart();
+  await worker.setClock(tw("2026-11-22", "00:01:00"));
+  await worker.proofLog.setBucketFault(null);
+  await worker.proofLog.runAlarm();
+  const after = await lines();
+  assert.deepEqual(after.map(line => JSON.parse(line).date), [...dates, "2026-11-22"]);
+  assert.deepEqual(after.slice(0, before.length), before);
+  const [audit] = await worker.files("proof-log/redactions.jsonl");
+  const digest = createHash("sha256").update(audit!.bytes).digest("hex");
+  for (const line of after.map(line => JSON.parse(line))) {
+    assert.equal(line.redactions, 1);
+    assert.equal(line.redactions_hash, digest);
+  }
+  await verifyDirectory(worker, { seqs: [seq], redacted: true });
+});

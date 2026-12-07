@@ -161,8 +161,8 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * published: one row per line of the fingerprint file (spec/record.md,
  * "The published proof log"): a date in Taiwan on which the proof log was
  * published, `YYYY-MM-DD`, with the number of records and the proof log
- * fingerprint read at that moment. A row is written once and never changed
- * or deleted: the line of a date does not change. The table is the
+ * fingerprint read at that moment. A confirmed row is immutable. A local row
+ * whose line was never published expires when its date ends. The table is the
  * fingerprint file's source; the file in the data bucket is written from
  * it, whole, and read only to see that it is the beginning of what is
  * written over it (`#fingerprintFileToWrite`). `in_bucket` is 0 from the moment the row is
@@ -2183,12 +2183,12 @@ export class ProofLog extends DurableObject<Env> {
    * - **The line comes last**, and not at all if anything before it
    *   failed: every record a line covers can be downloaded when the line
    *   is there. A publication that broke off before the row was written is
-   *   resumed at its saved count. A date that ended without a decided line keeps its intent only.
+   *   resumed at its saved count. A date that ended without a public line keeps its intent only.
    * - **The row decides.** Once the row of a date is written, nothing of
    *   that date is published again, and its line never changes
    *   (spec/record.md: "publishing again on the same date … with more
    *   records it is refused"). If the fingerprint file could not be
-   *   written after it, only the file is written again, from the table.
+   *   written after it, same-day retries write the file again from the table.
    * - **The fingerprint file is written from the table**, whole, and only
    *   over a file that is the beginning of it (`#fingerprintFileToWrite`): no line
    *   that is in the bucket's file is ever taken out of it or changed. A
@@ -2201,9 +2201,33 @@ export class ProofLog extends DurableObject<Env> {
    */
   async #publish(): Promise<void> {
     const sql = this.ctx.storage.sql;
-    await this.#fingerprintFileToWrite();
+    const compared = await this.#fingerprintFileToWrite();
+    const today = formatDay(taiwanDay(now().getTime()));
+    if (compared.behind) {
+      // Only complete lines in the bucket can confirm an earlier publication.
+      // This also settles unconfirmed rows from before publication intents existed.
+      const expired = sql.exec<{ date: string }>(
+        "SELECT date FROM published WHERE in_bucket = 0 AND date < ? ORDER BY date", today,
+      ).toArray();
+      if (expired.some(row => row.date === compared.partialDate)) {
+        // Drop only the unfinished line, conditional on the bytes we compared.
+        const prefix = compared.file.subarray(0, compared.completeBytes);
+        await writeAndReadBack(this.bucket(), FINGERPRINT_FILE, prefix, DAILY_JSON_LINES, { etag: compared.etag });
+      }
+      this.ctx.storage.transactionSync(() => {
+        for (const { date } of expired) {
+          if (compared.lastCompleteDate !== null && date <= compared.lastCompleteDate) {
+            sql.exec("UPDATE published SET in_bucket = 1 WHERE date = ?", date);
+          } else {
+            sql.exec("INSERT OR IGNORE INTO publication_intents SELECT date, count, fingerprint, 0, 'verified' FROM published WHERE date = ?", date);
+            sql.exec("DELETE FROM published_redactions WHERE date = ?", date);
+            sql.exec("DELETE FROM published WHERE date = ?", date);
+          }
+        }
+      });
+    }
     let pending = this.#pendingPublication();
-    if (pending && pending.date !== formatDay(taiwanDay(now().getTime()))) {
+    if (pending && pending.date < today) {
       // An unfinished snapshot can already be public, even if its PUT lost the
       // reply. Repair that snapshot before releasing the frozen card states.
       const oldDay = parseDay(pending.date)!;
@@ -2214,7 +2238,6 @@ export class ProofLog extends DurableObject<Env> {
           await this.#writeCardStateFile(oldDay);
         }
       }
-      await this.#writeFingerprintFile();
       this.#finishPublication(pending.date);
       pending = undefined;
     }
@@ -2524,15 +2547,21 @@ export class ProofLog extends DurableObject<Env> {
    * was compared comes with the answer (null when there was none), so that
    * the write can be made over that file and no other.
    */
-  async #fingerprintFileToWrite(): Promise<{ file: Uint8Array; lastDate: string | null; behind: boolean; etag: string | null }> {
+  async #fingerprintFileToWrite() {
     const rows = this.ctx.storage.sql.exec<{ date: string; count: number; fingerprint: string; in_bucket: number }>("SELECT date, count, fingerprint, in_bucket FROM published ORDER BY date").toArray();
     const file = new TextEncoder().encode(rows.map((row) => fingerprintLine(this.#lineOf(row))).join(""));
     const stored = await this.bucket().get(FINGERPRINT_FILE);
+    let storedBytes = 0;
     if (stored !== null) {
       const there = new Uint8Array(await stored.arrayBuffer());
+      storedBytes = there.length;
       if (there.length > file.length || there.some((byte, i) => byte !== file[i])) throw new FingerprintFileDiffers("the bucket's fingerprint file is not the beginning of the object's");
     }
-    return { file, lastDate: rows.at(-1)?.date ?? null, behind: rows.some((row) => row.in_bucket === 0), etag: stored?.etag ?? null };
+    const prefix = file.subarray(0, storedBytes);
+    const completeBytes = prefix.lastIndexOf(10) + 1;
+    const completeLines = prefix.reduce((lines, byte) => lines + Number(byte === 10), 0);
+    return { file, completeBytes, lastCompleteDate: rows[completeLines - 1]?.date ?? null,
+      partialDate: storedBytes > completeBytes ? rows[completeLines]!.date : null, lastDate: rows.at(-1)?.date ?? null, behind: rows.some((row) => row.in_bucket === 0), etag: stored?.etag ?? null };
   }
 
   /**
@@ -2544,6 +2573,7 @@ export class ProofLog extends DurableObject<Env> {
   async #writeFingerprintFile(): Promise<void> {
     const { file, lastDate, behind, etag } = await this.#fingerprintFileToWrite();
     if (!behind) return;
+    if (lastDate !== formatDay(taiwanDay(now().getTime()))) throw new Error("the publication date changed");
     // Only over the file that was just compared: one that changed since is not written over, and is compared at the next try.
     await writeAndReadBack(this.bucket(), FINGERPRINT_FILE, file, DAILY_JSON_LINES, { etag });
     // The rows that were written: one written meanwhile is not among them.

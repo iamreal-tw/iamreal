@@ -613,14 +613,13 @@ describe("a publication that cannot be finished", () => {
     assert.equal(differs(), logged + 1);
     assert.equal(((await published()) as { date: unknown }).date, "2026-11-21");
 
-    // Once the file is the object's again, the line decided on 2026-11-22 is written with the next date's: at the
-    // try two minutes after the second failure in a row.
+    // Once the foreign line is gone, publish today. The rejected write never published the 22nd.
     const before = await directory();
     await alarmAt("2026-11-23", "00:00:00");
     assert.deepEqual(await directory(), before);
     await worker.putFile(`proof-log/${FINGERPRINTS}`, whole, MINUTE, PROOF_LOG_FILE_TYPE);
     await alarmAt("2026-11-23", "00:02:00");
-    assert.deepEqual(text((await directory()).get(FINGERPRINTS)!).split("\n").slice(0, -1).map((l) => JSON.parse(l).date), ["2026-11-21", "2026-11-22", "2026-11-23"]);
+    assert.deepEqual(text((await directory()).get(FINGERPRINTS)!).split("\n").slice(0, -1).map((l) => JSON.parse(l).date), ["2026-11-21", "2026-11-23"]);
     assert.equal(((await published()) as { date: unknown }).date, "2026-11-23");
   });
 
