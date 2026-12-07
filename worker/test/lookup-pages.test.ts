@@ -163,11 +163,17 @@ describe("preparing a Threads message", () => {
     assert.doesNotMatch(page, /<iframe|<form|\schecked[\s>]/);
     assert.equal((page.match(/type="radio" name="scope"/g) ?? []).length, 2);
     assert.equal((page.match(/type="radio" name="proof"/g) ?? []).length, 2);
-    const [title, account, only, none, choose, , view, onlyMessage, noneMessage, , confirmation, , , toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
-    wantLines(page, [title!, account!, only!, none!, choose!, view!, noneMessage!, confirmation!, toThreads!]);
+    const [title, account, only, none, choose, , view, onlyMessage, noneMessage, copy, copied, confirmation, toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
+    wantLines(page, [title!, account!, only!, none!, choose!, view!, noneMessage!, copy!, confirmation!, toThreads!]);
+    const lookupEntry = copyLines(block("account-owner-settings.md", "查詢頁的入口"));
+    notOnPage(page, lookupEntry.at(-1)!);
+    const result = page.slice(page.indexOf("<div class=\"settings-result\""), page.indexOf("</main>"));
+    assert.ok(result.includes(`<blockquote class="settings-message" data-owner-deny>${noneMessage}</blockquote>`));
+    assert.ok(result.includes(`<blockquote class="settings-message" data-owner-message hidden></blockquote>\n<div class="settings-copy-actions">\n<button type="button" class="button" data-owner-copy data-copied="${copied}" hidden>${copy}</button>`));
     for (const [id, date] of [[CARD_A, "2026-11-06"], [CARD_B, "2026-11-15"]]) {
       assert.ok(page.includes(`href="/p/${id}" aria-label="${view}（${id}）">${view}</a>`));
-      assert.ok(page.includes(onlyMessage!.replace("（連結）", `https://test.iamreal.tw/p/${id}`)));
+      const message = onlyMessage!.replace("（連結）", `https://test.iamreal.tw/p/${id}`);
+      assert.ok(result.includes(`<blockquote class="settings-message">${message}</blockquote>`));
       assert.ok(page.includes(`<time>${date}</time>`));
     }
     assert.match(page, /href="https:\/\/www\.threads\.com\/@iamreal\.tw"/);
@@ -208,7 +214,7 @@ describe("preparing a Threads message", () => {
   });
 
   test("copying follows the current choice and keeps stale clipboard completions silent", async () => {
-    const [, , , , , , , onlyTemplate, none, , , , copied] = block("account-owner-settings.md", "準備 Threads 私訊");
+    const [, , , , , , , onlyTemplate, none, , copied] = block("account-owner-settings.md", "準備 Threads 私訊");
     const only = (id: string) => onlyTemplate!.replace("（連結）", `https://test.iamreal.tw/p/${id}`);
     let scope: string | undefined;
     let selected: string | undefined;

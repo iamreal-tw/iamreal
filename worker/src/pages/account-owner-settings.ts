@@ -3,7 +3,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { threadsProfileUrl } from "../face-list.ts";
 import type { CardsOfAccount } from "../page-data.ts";
 import { noAccountCards } from "./account.ts";
-import { OFFICIAL_THREADS_ACCOUNT, PUBLIC_SETTINGS_NOTICE } from "./display-stops.ts";
+import { OFFICIAL_THREADS_ACCOUNT } from "./display-stops.ts";
 import { Html, html } from "./html.ts";
 import { publicSiteRoot, type Document, type Site } from "./layout.ts";
 import { type Faces, prefixes } from "./proof.ts";
@@ -43,14 +43,17 @@ ${card.ordinal === undefined ? html`` : proofCard({ account, checkedOn: card.las
 </div>
 <div class="settings-result" data-owner-result>
 <div data-owner-fallback>
-${candidates.map(({ message }) => html`<p class="settings-message">${message}</p>`)}
-<p class="settings-message" data-owner-deny>${DENY}</p>
+${candidates.map(({ message }) => html`<blockquote class="settings-message">${message}</blockquote>`)}
+<blockquote class="settings-message" data-owner-deny>${DENY}</blockquote>
 </div>
-<p class="settings-message" data-owner-message hidden></p>
-<p>${PUBLIC_SETTINGS_NOTICE}</p>
-<p>請用你的 Threads 帳號送出這段私訊，我們會確認訊息來自你的帳號後再設定。</p>
+<div class="settings-copy">
+<blockquote class="settings-message" data-owner-message hidden></blockquote>
+<div class="settings-copy-actions">
 <button type="button" class="button" data-owner-copy data-copied="已複製" hidden>複製私訊文字</button>
 <span class="settings-status" data-owner-status role="status"></span>
+</div>
+</div>
+<p class="settings-confirmation">請用你的 Threads 帳號送出這段私訊，我們會確認訊息來自你的帳號後再設定。</p>
 <p><a href="${threadsProfileUrl(OFFICIAL_THREADS_ACCOUNT)}" rel="noreferrer">到 Threads 私訊 @${OFFICIAL_THREADS_ACCOUNT}</a></p>
 </div>
 </div>`;
