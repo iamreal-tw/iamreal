@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"flag"
@@ -49,16 +50,28 @@ func (s offsiteS3) list() (map[string]int64, error) {
 	return sizes, nil
 }
 
-func (s offsiteS3) publication(key string) (string, error) {
-	out, err := s.aws("head-object", "--key", key)
+func (s offsiteS3) head(key string) (copyHead, error) {
+	out, err := s.aws("head-object", "--key", key, "--checksum-mode", "ENABLED")
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", key, err)
+		return copyHead{}, fmt.Errorf("%s: %w", key, err)
 	}
-	var head struct{ Metadata map[string]string }
+	var head struct {
+		Metadata       map[string]string
+		ChecksumSHA256 string
+		ChecksumType   string
+	}
 	if err := json.Unmarshal(out, &head); err != nil {
-		return "", fmt.Errorf("%s metadata: %w", key, err)
+		return copyHead{}, fmt.Errorf("%s metadata: %w", key, err)
 	}
-	return head.Metadata["publication-date"], nil
+	result := copyHead{date: head.Metadata["publication-date"]}
+	if head.ChecksumSHA256 != "" && head.ChecksumType != "COMPOSITE" {
+		sum, err := base64.StdEncoding.DecodeString(head.ChecksumSHA256)
+		if err != nil || len(sum) != sha256.Size {
+			return copyHead{}, invalidCopyf("%s: malformed S3 SHA-256 checksum", key)
+		}
+		result.sum = (*[sha256.Size]byte)(sum)
+	}
+	return result, nil
 }
 
 func (s offsiteS3) put(file stagedCopy) error {

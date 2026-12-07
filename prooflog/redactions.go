@@ -108,3 +108,28 @@ func (h *Redactions) Publication(count, fixed uint64, digest string) (pending in
 	}
 	return pending, nil
 }
+
+// CheckRecord checks whether the record uses the representation declared by the
+// history. Checking the declared kind against card state requires the rules.
+func (h *Redactions) CheckRecord(record *verifier.Record) error {
+	accounts := make(map[string]verifier.Account, len(record.Accounts))
+	for _, account := range record.Accounts {
+		accounts[account.Platform] = account
+	}
+	return checkRedactionAccounts(h.byRecord[record.Seq], accounts)
+}
+
+func checkRedactionAccounts(history map[string]redactionLine, accounts map[string]verifier.Account) error {
+	for platform := range history {
+		if _, ok := accounts[platform]; !ok {
+			return errRedactions
+		}
+	}
+	for platform, account := range accounts {
+		line := history[platform]
+		if line.inconsistentKind || (account.HiddenCommitment != "") != (line.Action == "redact") {
+			return errRedactions
+		}
+	}
+	return nil
+}

@@ -28,11 +28,13 @@ func writeTestFile(t *testing.T, dir, name string, data []byte) {
 }
 
 type memoryCopy struct {
-	listError error
-	files     map[string][]byte
-	dates     map[string]string
-	puts      []string
-	reads     []string
+	listError   error
+	files       map[string][]byte
+	dates       map[string]string
+	puts        []string
+	reads       []string
+	versions    map[string][][]byte
+	corruptRead string
 }
 
 func (m *memoryCopy) list() (map[string]int64, error) {
@@ -46,8 +48,9 @@ func (m *memoryCopy) list() (map[string]int64, error) {
 	return sizes, nil
 }
 
-func (m *memoryCopy) publication(key string) (string, error) {
-	return m.dates[key], nil
+func (m *memoryCopy) head(key string) (copyHead, error) {
+	sum := sha256.Sum256(m.files[key])
+	return copyHead{date: m.dates[key], sum: &sum}, nil
 }
 
 func (m *memoryCopy) put(file stagedCopy) error {
@@ -58,6 +61,9 @@ func (m *memoryCopy) put(file stagedCopy) error {
 	if sha256.Sum256(b) != file.sum || int64(len(b)) != file.size {
 		return fmt.Errorf("wrong bytes for %s", file.key)
 	}
+	if m.versions != nil {
+		m.versions[file.key] = append(m.versions[file.key], b)
+	}
 	m.files[file.key] = b
 	m.dates[file.key] = file.date
 	m.puts = append(m.puts, file.key)
@@ -66,7 +72,11 @@ func (m *memoryCopy) put(file stagedCopy) error {
 
 func (m *memoryCopy) get(key, path string) error {
 	m.reads = append(m.reads, key)
-	return os.WriteFile(path, m.files[key], 0o600)
+	data := m.files[key]
+	if key == m.corruptRead {
+		data = bytes.Replace(data, []byte("alice"), []byte("alicz"), 1)
+	}
+	return os.WriteFile(path, data, 0o600)
 }
 
 func TestOffsiteCopy(t *testing.T) {
@@ -131,10 +141,11 @@ func TestOffsiteCopy(t *testing.T) {
 			m.puts = nil
 			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-19", full+1)))
 			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 0 ||
-				len(m.puts) != 1 || m.puts[0] != partialKey {
-				t.Fatalf("new publication: writes %v, exit %d; %s", m.puts, got, &log)
+				len(m.puts) != 0 {
+				t.Fatalf("unchanged bytes at a new publication: writes %v, exit %d; %s", m.puts, got, &log)
 			}
 			m.puts = nil
+			m.dates[partialKey] = "2026-11-19"
 			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-18", full+1)))
 			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 2 || len(m.puts) != 0 {
 				t.Fatalf("older publication: writes %v, exit %d; %s", m.puts, got, &log)
@@ -151,7 +162,7 @@ func TestOffsiteCopy(t *testing.T) {
 			if err := os.Remove(filepath.Join(dir, "account-owner-settings.jsonl")); err != nil {
 				t.Fatal(err)
 			}
-			m.files[fullKey] = bytes.Replace(m.files[fullKey], []byte("alice"), []byte("alicz"), 1)
+			m.corruptRead = fullKey
 			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 1 {
 				t.Fatalf("same-size corrupt S3 sample: exit %d; %s", got, &log)
 			}
@@ -228,5 +239,85 @@ func TestOffsiteCopyOwnerSettings(t *testing.T) {
 	writeTestFile(t, dir, original, nil)
 	if log := run(firstRun.Add(48 * time.Hour)); !strings.Contains(log, "sample passed: account-owner-settings/2026-11-21.jsonl") {
 		t.Fatalf("empty settings: writes %v; %s", store.puts, log)
+	}
+}
+
+func TestOffsiteCopyFollowsRedactions(t *testing.T) {
+	const key = "proof-log/0000000000000000.jsonl"
+	const historyKey = "proof-log/redactions.jsonl"
+	read := func(name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	original := read("proof-log.jsonl")
+	redacted := read("redacted/0000000000000000.jsonl")
+	history := read("redacted/redactions.jsonl")
+	publication := read("redacted/fingerprints.jsonl")
+	entry, err := parseFingerprintLine(publication)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := entry
+	previous.Date, err = verifier.ParseDate("2026-11-23")
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous.Redactions, previous.RedactionsHash = 0, emptyRedactionsHash
+
+	dir := t.TempDir()
+	writeTestFile(t, dir, key, original)
+	writeTestFile(t, dir, "proof-log/fingerprints.jsonl", previous.line())
+	writeTestFile(t, dir, "proof-log/hashes/0000000000000000.txt", read("redacted/hashes/0000000000000000.txt"))
+	writeTestFile(t, dir, "crl/index.jsonl", nil)
+	store := &memoryCopy{files: map[string][]byte{}, dates: map[string]string{}, versions: map[string][][]byte{}}
+	run := func(wantStatus int, want []byte, versions int) {
+		t.Helper()
+		var log bytes.Buffer
+		if status := copyOffsite(dirSource(dir), verifier.Test, store, &log, time.Time{}); status != wantStatus {
+			t.Fatalf("exit %d, want %d: %s", status, wantStatus, &log)
+		}
+		if !bytes.Equal(store.files[key], want) || len(store.versions[key]) != versions ||
+			!bytes.Equal(store.versions[key][0], original) {
+			t.Fatalf("wrong current record bytes or version count: %d versions", len(store.versions[key]))
+		}
+	}
+
+	run(0, original, 1)
+	writeTestFile(t, dir, historyKey, history)
+	run(1, original, 1) // The history was published before the file was rewritten.
+	if len(store.versions[historyKey]) != 0 {
+		t.Fatal("history uploaded before its record files matched")
+	}
+	if err := os.Remove(filepath.Join(dir, historyKey)); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, key, redacted)
+	run(1, original, 1) // No declared redaction can authorize the changed bytes.
+	writeTestFile(t, dir, historyKey, history)
+	run(0, redacted, 2) // Before the next fingerprint fixes the new history.
+	if !bytes.Equal(store.files[historyKey], history) {
+		t.Fatal("redaction history was not copied")
+	}
+	writeTestFile(t, dir, "proof-log/fingerprints.jsonl", append(previous.line(), publication...))
+	writeTestFile(t, dir, historyKey, bytes.Replace(history, []byte("refresh"), []byte("switch"), 1))
+	run(1, redacted, 2) // The published prefix cannot be changed.
+	writeTestFile(t, dir, historyKey, history)
+	run(0, redacted, 2)
+	writeTestFile(t, dir, key, original)
+	run(1, redacted, 2) // A matching record hash alone cannot authorize a restore.
+	restored := bytes.Clone(history)
+	for seq := 1; seq <= 3; seq++ {
+		restored = fmt.Appendf(restored, "{\"date\":\"2026-11-25\",\"action\":\"restore\",\"seq\":%d,\"platform\":\"threads\",\"reason\":\"error\"}\n", seq)
+	}
+	writeTestFile(t, dir, historyKey, restored)
+	run(0, original, 3)
+	run(0, original, 3)
+	if !bytes.Equal(store.versions[key][1], redacted) || !bytes.Equal(store.files[historyKey], restored) ||
+		len(store.versions[historyKey]) != 2 || !bytes.Equal(store.versions[historyKey][0], history) {
+		t.Fatal("prior versions or restored history missing")
 	}
 }

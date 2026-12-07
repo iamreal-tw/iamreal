@@ -76,16 +76,15 @@ var partHashPattern = regexp.MustCompile(`^[0-9a-f]{64}\n$`)
 // verifyPart authenticates the requested record hashes against a published
 // fingerprint at or after the end of the part. If no fingerprint falls on
 // its boundary, only the hash lists are needed to reach the next one.
-func verifyPart(src source, entries []fingerprintLine, before uint64, data []byte, kind verifier.ProofLog) ([]byte, error) {
+func verifyPart(src source, entries []fingerprintLine, history *prooflog.Redactions, before uint64, data []byte, kind verifier.ProofLog) ([]byte, error) {
 	latest := entries[len(entries)-1].Count
 	if before >= latest || before%prooflog.LinesPerFile != 0 {
 		return nil, invalidCopyf("not a published record file")
 	}
 	end := min(before+prooflog.LinesPerFile, latest)
-	lines := splitLines(data)
-	want := int(end - before)
-	if len(lines) < want || len(lines) > prooflog.LinesPerFile {
-		return nil, invalidCopyf("got %d records, expected %d published records", len(lines), want)
+	lines, err := publishedPartLines(data, end-before)
+	if err != nil {
+		return nil, err
 	}
 
 	checkpoint := 0
@@ -123,6 +122,9 @@ func verifyPart(src source, entries []fingerprintLine, before uint64, data []byt
 					if broken != nil {
 						return nil, invalidCopyf("%v", broken)
 					}
+					if err := history.CheckRecord(rec); err != nil {
+						return nil, invalidCopyf("record %d: %v", seq, err)
+					}
 					if rec.Hash() != h {
 						return nil, invalidCopyf("record %d: record hash differs from %s", seq, name)
 					}
@@ -142,6 +144,38 @@ func verifyPart(src source, entries []fingerprintLine, before uint64, data []byt
 		}
 	}
 	return nil, invalidCopyf("no fingerprint covers the file")
+}
+
+func publishedPartLines(data []byte, count uint64) ([][]byte, error) {
+	lines := splitLines(data)
+	if uint64(len(lines)) < count || len(lines) > prooflog.LinesPerFile {
+		return nil, invalidCopyf("got %d records, expected %d published records", len(lines), count)
+	}
+	return lines[:count], nil
+}
+
+const redactionsFile = "redactions.jsonl"
+
+func readPartRedactions(src source, entries []fingerprintLine) ([]byte, *prooflog.Redactions, error) {
+	raw, err := src.get(redactionsFile, maxProofLogFile)
+	if err != nil && !errors.Is(err, errNotFound) {
+		return nil, nil, fmt.Errorf("%s: %w", redactionsFile, err)
+	}
+	history, err := prooflog.ReadRedactions(raw)
+	if err != nil {
+		return nil, nil, invalidCopyf("%s: %v", redactionsFile, err)
+	}
+	var fixed uint64
+	for i, entry := range entries {
+		if entry.Redactions < fixed {
+			return nil, nil, invalidCopyf("%s: history count decreased at fingerprint line %d", redactionsFile, i+1)
+		}
+		if _, err := history.Publication(entry.Count, entry.Redactions, entry.RedactionsHash); err != nil {
+			return nil, nil, invalidCopyf("%s: fingerprint line %d: %v", redactionsFile, i+1, err)
+		}
+		fixed = entry.Redactions
+	}
+	return raw, history, nil
 }
 
 func runVerifyPart(args []string, stdout, stderr io.Writer) int {
@@ -174,11 +208,15 @@ func runVerifyPart(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return copyStatus(stderr, err)
 	}
+	_, history, err := readPartRedactions(src, entries)
+	if err != nil {
+		return copyStatus(stderr, err)
+	}
 	data, err := dirSource(filepath.Dir(path)).get(filepath.Base(path), maxProofLogFile)
 	if err != nil {
 		return copyStatus(stderr, fmt.Errorf("%s: %w", path, err))
 	}
-	prefix, err := verifyPart(src, entries, before, data, r)
+	prefix, err := verifyPart(src, entries, history, before, data, r)
 	if err != nil {
 		return copyStatus(stderr, fmt.Errorf("%s: %w", path, err))
 	}

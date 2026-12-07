@@ -8,7 +8,7 @@ bucket=$3
 [[ $bucket =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]]
 
 export AWS_REGION=us-east-1 AWS_DEFAULT_REGION=us-east-1 AWS_PAGER=""
-# The Go command reads the sample bytes and validates them itself.
+# Go compares the current S3 SHA-256 and validates downloaded samples.
 export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 
 work=$(mktemp -d "$RUNNER_TEMP/offsite-copy.XXXXXXXX")

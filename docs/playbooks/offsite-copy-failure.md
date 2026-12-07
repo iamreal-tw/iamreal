@@ -14,7 +14,7 @@
    gh run view "$run_id" --repo iamreal-tw/iamreal --log
    ```
 
-2. **coding agent** 看失敗步驟。`Build iamreal-verify` 或更早的步驟失敗時，先看建置、checkout 或 Go 的錯誤；這時還沒檢查正本或副本。測試抄副本的步驟叫 `Copy the test proof log and CRL archive`；正式的是 `Copy the production proof log and CRL archive`，由 [#111](https://github.com/iamreal-tw/iamreal/issues/111) 啟用。整次沒有執行時，先確認 `main` 上的排程是否延遲、停用或未到預定時間（UTC 16:45）。
+2. **coding agent** 看失敗步驟。`Build iamreal-verify` 或更早的步驟失敗時，先看建置、checkout 或 Go 的錯誤；這時還沒檢查正本或副本。測試抄副本的步驟叫 `Copy the test proof log, redactions, and CRL archive`；正式的是 `Copy the production proof log, redactions, and CRL archive`，由 [#111](https://github.com/iamreal-tw/iamreal/issues/111) 啟用。整次沒有執行時，先確認 `main` 上的排程是否延遲、停用或未到預定時間（UTC 16:45）。
 
 ## 步驟
 
@@ -23,8 +23,8 @@
    | 看到的訊息 | 意思和先查的事 |
    |---|---|
    | 在 `published` 之前，GitHub OIDC 請求或 `AssumeRoleWithWebIdentity` 失敗 | 沒拿到短期身分，尚未開始抄。先確認這次是否從既定程式庫的 `main` 跑，再請營運者查 OIDC 和角色信任條件。 |
-   | 讀指紋檔、`crl/index.jsonl`、紀錄檔、雜湊清單或清冊檔時遇到 HTTP 或連線錯誤 | 正本有資料讀不到。先核對公開網址、環境、HTTP 狀態和公布日期。逾時或暫時性服務錯誤等下次；已公布的一個檔持續回 404，按正本異常查。 |
-   | 待抄檔在 `verified for upload` 前報 `verification failed:`，例如 `record hash differs from`、`fingerprint differs at record`、`SHA-256 is …, want …`，或指紋檔、清冊索引格式有誤 | 以正本的檔案和公布資料做的核對失敗。這次待上傳的檔都驗完才會開始上傳。已存在的副本靠列檔比大小和抽樣讀回。先與獨立驗證及留存指紋比對，按正本異常查。 |
+   | 讀指紋檔、`crl/index.jsonl`、紀錄檔、遮蔽紀錄、雜湊清單或清冊檔時遇到 HTTP 或連線錯誤 | 正本有資料讀不到。先核對公開網址、環境、HTTP 狀態和公布日期。逾時或暫時性服務錯誤等下次；已公布的一個檔持續回 404，按正本異常查。 |
+   | 待抄檔在 `verified for upload` 前報 `verification failed:`，例如 `record hash differs from`、`fingerprint differs at record`、`SHA-256 is …, want …`，或指紋檔、清冊索引格式有誤 | 以正本的檔案和公布資料做的核對失敗。這次待上傳的檔都驗完才會開始上傳。現行的紀錄檔與遮蔽紀錄也比對位元組 SHA-256。遮蔽紀錄如果先更新、受影響的檔還沒改完，等正本資料一致後重跑。若遮蔽紀錄沒有延續副本已留存的內容，比對獨立留存的指紋和正本的遮蔽紀錄。先與獨立驗證及留存指紋比對，按正本異常查。 |
    | `could not list the destination`，或 `upload failed` | 副本列檔或上傳失敗。查是哪一次列檔、哪個物件，再請營運者依執行紀錄查權限或儲存服務的錯誤。 |
    | `missing from copy`、`missing after upload` 或 `copy has … bytes, want …` | `missing from copy` 是上傳前發現待補檔，後面有 `uploaded` 和 `copy checked` 就已補好。若第二次列檔仍缺檔，或大小不符，先比對路徑、正本公布筆數和副本版本；請營運者查副本。 |
    | `sample <路徑>:` 後面報雜湊不符或 `wrong size`，或日誌顯示 `get-object` 失敗 | 從副本讀回的抽樣檔無法核對。先拿同一次公布的正本檔案和雜湊核對。若正本也驗不過，按正本異常查；若正本驗過，請營運者查副本物件版本。 |
@@ -35,7 +35,7 @@
 
 ## 怎麼確認做完
 
-- **coding agent** 看同一環境的新執行有 `published`、`listed and checked sizes`、`copy checked`，並確認應有的抽樣都有 `sample passed`。確認先前報錯的路徑已補抄或核對完成；若它沒有被這次抽中，請營運者取回該版本，再照[單檔核對](restore-one-file.md#步驟)複查。原先有正本異常時，同時確認獨立驗證的對應錯誤已消失。
+- **coding agent** 看同一環境的新執行有 `published`、`listed and checked sizes`、`copy checked`，並確認應有的抽樣都有 `sample passed`。確認先前報錯的路徑已補抄或核對完成；若它沒有被這次抽中，請營運者取回現行版本，再照[單檔核對](restore-one-file.md#步驟)複查。原先有正本異常時，同時確認獨立驗證的對應錯誤已消失。
 
 ## 之後要開的 issue
 

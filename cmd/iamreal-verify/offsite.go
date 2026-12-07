@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -28,9 +29,14 @@ var offsiteTaiwan = time.FixedZone("UTC+8", 8*60*60)
 
 type copyStore interface {
 	list() (map[string]int64, error)
-	publication(key string) (string, error)
+	head(key string) (copyHead, error)
 	put(stagedCopy) error
 	get(key, path string) error
+}
+
+type copyHead struct {
+	date string
+	sum  *[sha256.Size]byte
 }
 
 type stagedCopy struct {
@@ -45,11 +51,16 @@ type copyObject struct {
 	partial       bool
 	crlHash       string
 	ownerSettings bool
+	redactions    bool
 }
 
 func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Writer, startedAt time.Time) int {
 	logSource := src.sub("proof-log")
 	entries, err := readPartFingerprints(logSource)
+	if err != nil {
+		return copyStatus(log, err)
+	}
+	rawHistory, history, err := readPartRedactions(logSource, entries)
 	if err != nil {
 		return copyStatus(log, err)
 	}
@@ -82,6 +93,10 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 	if err != nil {
 		return exitInvalid
 	}
+	historyKey := "proof-log/" + redactionsFile
+	if _, exists := current[historyKey]; exists || rawHistory != nil {
+		objects = append([]copyObject{{key: historyKey, redactions: true}}, objects...)
+	}
 	dir, cleanup, err := tempDir()
 	if err != nil {
 		return copyStatus(log, err)
@@ -102,73 +117,116 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 			}
 			return data, nil
 		}
-		return verifyPart(logSource, entries, object.before, data, kind)
+		if object.redactions {
+			if !bytes.Equal(data, rawHistory) {
+				return nil, invalidCopyf("redaction history differs from the source")
+			}
+			return data, nil
+		}
+		return verifyPart(logSource, entries, history, object.before, data, kind)
 	}
 
 	expectedSizes := make(map[string]int64, len(objects))
+	expectedSums := make(map[string][sha256.Size]byte)
 	var staged []stagedCopy
+	historyChanged := false
 	for _, object := range objects {
 		key := object.key
 		size, exists := current[key]
 		if !exists {
 			fmt.Fprintf(log, "missing from copy: %s\n", key)
 		}
-		if exists && !object.partial {
+
+		if exists && object.crlHash != "" {
 			length, err := copySourceSize(src, key)
 			if err != nil {
 				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
 			}
-			expectedSizes[key] = length
-			if size == length {
-				continue
-			}
-			// A file copied while still growing must be copied once more
-			// when its 1,000th record is published.
-			if object.crlHash != "" {
+			if size != length {
 				return copyStatus(log, wrongCopySize(key, size, length))
 			}
-			copied, err := store.publication(key)
+			expectedSizes[key] = length
+			continue
+		}
+		data := rawHistory
+		if !object.redactions {
+			limit := int64(maxProofLogFile)
+			if object.crlHash != "" {
+				limit = maxCRL
+			}
+			data, err = src.get(key, limit)
+			if err != nil {
+				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+			}
+		}
+		if object.partial {
+			lines, err := publishedPartLines(data, latest.Count-object.before)
+			if err != nil {
+				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+			}
+			length := 0
+			for _, line := range lines {
+				length += len(line)
+			}
+			data = data[:length]
+		}
+		sum := sha256.Sum256(data)
+		expectedSizes[key] = int64(len(data))
+		expectedSums[key] = sum
+		if exists {
+			head, err := store.head(key)
 			if err != nil {
 				return copyStatus(log, err)
 			}
-			if copied == "" {
-				return copyStatus(log, wrongCopySize(key, size, length))
+			if object.crlHash == "" && !object.redactions && head.date > latest.Date.String() {
+				return copyStatus(log, fmt.Errorf("%s: the source publication is older than the copy", key))
 			}
-		}
-		limit := int64(maxProofLogFile)
-		if object.crlHash != "" {
-			limit = maxCRL
-		}
-		raw, err := src.get(key, limit)
-		if err != nil {
-			return copyStatus(log, fmt.Errorf("%s: %w", key, err))
-		}
-		data, err := check(object, raw)
-		if err != nil {
-			return copyStatus(log, fmt.Errorf("%s: %w", key, err))
-		}
-		expectedSizes[key] = int64(len(data))
-		var date string
-		if object.partial {
-			date = latest.Date.String()
-			if exists {
-				copied, err := store.publication(key)
+			var copied []byte
+			if head.sum == nil {
+				copied, err = readCopy(store, dir, key)
 				if err != nil {
 					return copyStatus(log, err)
 				}
-				if copied > date || (copied == "" && size > int64(len(data))) {
-					return copyStatus(log, fmt.Errorf("%s: the source publication is older than the copy", key))
+				saved := sha256.Sum256(copied)
+				head.sum = &saved
+			}
+			if *head.sum == sum && size == int64(len(data)) {
+				// A history update must match even record files whose bytes did not change.
+				if historyChanged && !object.redactions {
+					if _, err := check(object, data); err != nil {
+						return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+					}
 				}
-				if date == copied && size == int64(len(data)) {
-					continue
+				continue
+			}
+			if object.partial && head.date == "" {
+				return copyStatus(log, fmt.Errorf("%s: the source publication is older than the copy", key))
+			}
+			if object.redactions {
+				if copied == nil {
+					copied, err = readCopy(store, dir, key)
+					if err != nil {
+						return copyStatus(log, err)
+					}
+				}
+				if !bytes.HasPrefix(data, copied) {
+					return copyStatus(log, invalidCopyf("%s: the source does not extend the copied history", key))
 				}
 			}
 		}
+		if _, err := check(object, data); err != nil {
+			return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+		}
+		historyChanged = historyChanged || object.redactions
 		path := filepath.Join(dir, filepath.Base(key))
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			return copyStatus(log, err)
 		}
-		staged = append(staged, stagedCopy{key: key, path: path, date: date, size: int64(len(data)), sum: sha256.Sum256(data)})
+		var date string
+		if object.partial {
+			date = latest.Date.String()
+		}
+		staged = append(staged, stagedCopy{key: key, path: path, date: date, size: int64(len(data)), sum: sum})
 		fmt.Fprintf(log, "verified for upload: %s (%d bytes)\n", key, len(data))
 	}
 
@@ -226,11 +284,7 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 	fmt.Fprintf(log, "listed and checked sizes: %d expected objects\n", len(objects))
 
 	for _, object := range samples {
-		path := filepath.Join(dir, "sample")
-		if err := store.get(object.key, path); err != nil {
-			return copyStatus(log, err)
-		}
-		raw, err := os.ReadFile(path)
+		raw, err := readCopy(store, dir, object.key)
 		if err != nil {
 			return copyStatus(log, err)
 		}
@@ -241,10 +295,23 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 		if len(raw) != len(data) || int64(len(raw)) != expectedSizes[object.key] {
 			return copyStatus(log, invalidCopyf("sample %s: wrong size", object.key))
 		}
-		fmt.Fprintf(log, "sample passed: %s (SHA-256 %x)\n", object.key, sha256.Sum256(raw))
+		sum := sha256.Sum256(raw)
+		if want, ok := expectedSums[object.key]; ok && sum != want {
+			return copyStatus(log, invalidCopyf("sample %s: SHA-256 is %x, want %x", object.key, sum, want))
+		}
+		fmt.Fprintf(log, "sample passed: %s (SHA-256 %x)\n", object.key, sum)
 	}
 	fmt.Fprintf(log, "copy checked: %d uploaded%s\n", len(staged), summary)
 	return exitAllValid
+}
+
+func readCopy(store copyStore, dir, key string) ([]byte, error) {
+	path := filepath.Join(dir, "readback")
+	if err := store.get(key, path); err != nil {
+		return nil, err
+	}
+	defer os.Remove(path)
+	return os.ReadFile(path)
 }
 
 func listCopy(store copyStore, log io.Writer) (map[string]int64, error) {
@@ -259,25 +326,28 @@ func wrongCopySize(key string, size, expected int64) error {
 	return invalidCopyf("%s: copy has %d bytes, want %d", key, size, expected)
 }
 
-// Sample both kinds when both exist, then fill any remaining slots.
+// Sample one record file and one CRL when both exist, then fill any remaining slots.
 func copySamples(objects []copyObject, limit int) []copyObject {
 	if len(objects) <= limit {
 		return objects
 	}
 	shuffled := slices.Clone(objects)
 	rand.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
-	first := shuffled[0].crlHash == ""
-	for i := 1; i < len(shuffled); i++ {
-		if (shuffled[i].crlHash == "") != first {
-			shuffled[1], shuffled[i] = shuffled[i], shuffled[1]
-			break
+	selected := 0
+	for _, wantCRL := range []bool{false, true} {
+		for i := selected; i < len(shuffled); i++ {
+			object := shuffled[i]
+			if !object.redactions && (object.crlHash != "") == wantCRL {
+				shuffled[selected], shuffled[i] = shuffled[i], shuffled[selected]
+				selected++
+				break
+			}
 		}
 	}
 	return shuffled[:limit]
 }
 
-// The immutable originals expose their byte sizes without a download.
-// The partial log file is measured only after trimming to the fingerprint.
+// Immutable CRLs expose their byte sizes without a download.
 func copySourceSize(src source, key string) (int64, error) {
 	switch s := src.(type) {
 	case dirSource:
