@@ -1,6 +1,6 @@
 ## 每天抄副本
 
-在 GitHub Actions 上可以檢查公開的紀錄目錄和清冊存檔是否已抄到 Cloudflare 以外（ADR-0033）。AWS 的角色、儲存桶和開張時的設定見[副本的 AWS](../../worker/docs/offsite-copy.md#抄副本的工作流程要照的)。
+在 GitHub Actions 上可以檢查公開的紀錄目錄、清冊存檔和帳號主人的設定檔是否已抄到 Cloudflare 以外（ADR-0033）。AWS 的角色、儲存桶和開張時的設定見[副本的 AWS](../../worker/docs/offsite-copy.md#抄副本的工作流程要照的)。
 
 ### 手動執行與核對
 
@@ -12,9 +12,10 @@ gh run list --workflow offsite-copy.yml --limit 5
 gh run view <執行編號> --log
 ```
 
-- 看 `published` 那一行的日期和筆數，再看 `listed and checked sizes`。後者的檔案數是筆數涵蓋的紀錄檔加上索引裡的清冊檔。
+- 看 `published` 那一行的日期和筆數，再看 `listed and checked sizes`。後者的檔案數包括公布筆數涵蓋的紀錄檔、索引裡的清冊檔和當天的設定檔（來源有檔時）。
 - `missing from copy` 是上傳前列出來的缺檔。比對同一天兩次執行的 `uploaded`，第二次不應再傳已抄好的寫滿檔。未滿檔附上指紋公布日，已抄過當天的檔案就沿用該版本。
-- `sample passed` 每行列出一個從 S3 讀回核對過的檔和它的 SHA-256。最多抽三個，有兩種檔時兩種都抽。
+- `sample passed` 每行列出一個從 S3 讀回核對過的檔和它的 SHA-256。最多讀回三個，有設定檔時一定核對它，有紀錄檔和清冊檔時各抽一個。
+- 設定檔按執行開始時的台灣日期存到 `account-owner-settings/YYYY-MM-DD.jsonl`。同一天重跑會新增同鍵的 S3 版本，之前的日期仍可直接列出。同一天以最近一次核對通過的版本為準。有檔但內容為空時照抄。來源回 404 時，成功摘要會寫 `no account-owner-settings.jsonl at source`。
 - 驗證失敗時，步驟會印出檔名。待上傳的檔都驗過才開始上傳，所以 runner 的暫存空間要放得下這次待補的檔。列不出副本、第二次列檔發現缺檔或大小不符，以及抽檔內容不符，都會讓工作失敗。
 - `Could not check` 表示有檔案或檢查所需的資料讀不到。看摘要和錯誤那一行，下次會重新列出副本的檔案並接著抄。這次執行的工作可能顯示成功，核對結果以摘要為準。
 
@@ -22,4 +23,4 @@ gh run view <執行編號> --log
 
 ### AWS 身分
 
-用 runner 的 AWS CLI 呼叫 `sts assume-role-with-web-identity`，沿用 #102 驗過的方法。工作流程拿到的是一小時內到期的憑證，這一趟只用於設定的那個桶。清冊檔和紀錄檔以 `GLACIER_IR` 上傳，同時交給 S3 本機算出的 SHA-256。測試用的工作直接在 `main` 換身分，開張時的 environment 和信任政策由 #111 一起設定。
+用 runner 的 AWS CLI 呼叫 `sts assume-role-with-web-identity`，沿用 #102 驗過的方法。工作流程拿到的是一小時內到期的憑證，這一趟只用於設定的那個桶。三種檔案都以 `GLACIER_IR` 上傳，同時交給 S3 本機算出的 SHA-256。測試用的工作直接在 `main` 換身分，開張時的 environment 和信任政策由 #111 一起設定。

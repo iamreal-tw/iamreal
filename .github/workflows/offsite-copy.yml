@@ -1,4 +1,4 @@
-# ADR-0033: copy only the public record directory and CRL archive.
+# ADR-0033: copy the public record directory, CRL archive, and account owner settings.
 # The production job stays disabled until launch. See .github/docs/offsite-copy.md.
 name: offsite-copy
 

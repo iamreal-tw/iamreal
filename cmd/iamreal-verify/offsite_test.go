@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/iamreal-tw/iamreal/crl"
 	"github.com/iamreal-tw/iamreal/prooflog"
@@ -106,7 +107,7 @@ func TestOffsiteCopy(t *testing.T) {
 			}
 			m := &memoryCopy{files: map[string][]byte{}, dates: map[string]string{}}
 			var log bytes.Buffer
-			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != tc.want || !strings.Contains(log.String(), tc.message) {
+			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != tc.want || !strings.Contains(log.String(), tc.message) {
 				t.Fatalf("exit %d, want %d; %s", got, tc.want, &log)
 			}
 			if tc.want != 0 {
@@ -119,27 +120,27 @@ func TestOffsiteCopy(t *testing.T) {
 				t.Fatalf("wrong writes or samples: %v, %v", m.puts, m.reads)
 			}
 			m.puts = nil
-			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 0 || len(m.puts) != 0 {
+			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 0 || len(m.puts) != 0 {
 				t.Fatalf("repeat run: writes %v, exit %d; %s", m.puts, got, &log)
 			}
 			delete(m.files, fullKey)
-			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 0 || len(m.puts) != 1 || m.puts[0] != fullKey {
+			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 0 || len(m.puts) != 1 || m.puts[0] != fullKey {
 				t.Fatalf("repair: writes %v, exit %d; %s", m.puts, got, &log)
 			}
 			m.puts = nil
 			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-19", full+1)))
-			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 0 ||
+			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 0 ||
 				len(m.puts) != 1 || m.puts[0] != partialKey {
 				t.Fatalf("new publication: writes %v, exit %d; %s", m.puts, got, &log)
 			}
 			m.puts = nil
 			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-18", full+1)))
-			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 2 || len(m.puts) != 0 {
+			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 2 || len(m.puts) != 0 {
 				t.Fatalf("older publication: writes %v, exit %d; %s", m.puts, got, &log)
 			}
 			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-19", full+1)))
 			m.files[fullKey] = bytes.Replace(m.files[fullKey], []byte("alice"), []byte("alicz"), 1)
-			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 1 {
+			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 1 {
 				t.Fatalf("same-size corrupt S3 sample: exit %d; %s", got, &log)
 			}
 		})
@@ -160,7 +161,7 @@ func TestOffsiteCopySealsPartial(t *testing.T) {
 		dates: map[string]string{key: "2026-11-17"},
 	}
 	var log bytes.Buffer
-	if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 0 ||
+	if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 0 ||
 		len(m.puts) != 1 || !bytes.Equal(m.files[key], part.ProofLogFile.Data) {
 		t.Fatalf("sealing a partial copy: writes %v, exit %d; %s", m.puts, got, &log)
 	}
@@ -172,8 +173,48 @@ func TestOffsiteCopyListingFailure(t *testing.T) {
 	writeTestFile(t, dir, "crl/index.jsonl", nil)
 	m := &memoryCopy{listError: fmt.Errorf("AccessDenied")}
 	var log bytes.Buffer
-	if got := copyOffsite(dirSource(dir), verifier.Production, m, &log); got != 1 ||
+	if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 1 ||
 		!strings.Contains(log.String(), "AccessDenied") {
 		t.Fatalf("listing: exit %d; %s", got, &log)
+	}
+}
+
+func TestOffsiteCopyOwnerSettings(t *testing.T) {
+	const original = "account-owner-settings.jsonl"
+	const firstKey = "account-owner-settings/2026-11-19.jsonl"
+	const nextKey = "account-owner-settings/2026-11-20.jsonl"
+	dir := t.TempDir()
+	writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-18", 0)))
+	writeTestFile(t, dir, "crl/index.jsonl", nil)
+	store := &memoryCopy{files: map[string][]byte{}, dates: map[string]string{}}
+	firstRun := time.Date(2026, 11, 18, 16, 45, 0, 0, time.UTC)
+	run := func(at time.Time) string {
+		t.Helper()
+		var log bytes.Buffer
+		if status := copyOffsite(dirSource(dir), verifier.Production, store, &log, at); status != 0 {
+			t.Fatalf("exit %d; %s", status, &log)
+		}
+		return log.String()
+	}
+
+	if log := run(firstRun); len(store.puts) != 0 || !strings.Contains(log, "copy checked: 0 uploaded; no account-owner-settings.jsonl") {
+		t.Fatalf("missing settings: writes %v; %s", store.puts, log)
+	}
+	initial := []byte(`{"platform":"threads","username":"alice","only":null,"date":"2026-11-18"}` + "\n")
+	writeTestFile(t, dir, original, initial)
+	if log := run(firstRun); !bytes.Equal(store.files[firstKey], initial) ||
+		!strings.Contains(log, fmt.Sprintf("sample passed: %s (SHA-256 %x)", firstKey, sha256.Sum256(initial))) {
+		t.Fatalf("first snapshot: writes %v; %s", store.puts, log)
+	}
+	grown := append(bytes.Clone(initial), []byte(`{"platform":"threads","username":"alice_2","only":null,"date":"2026-11-19"}`+"\n")...)
+	writeTestFile(t, dir, original, grown)
+	if log := run(firstRun.Add(24 * time.Hour)); !bytes.Equal(store.files[firstKey], initial) ||
+		!bytes.Equal(store.files[nextKey], grown) ||
+		!strings.Contains(log, fmt.Sprintf("sample passed: %s (SHA-256 %x)", nextKey, sha256.Sum256(grown))) {
+		t.Fatalf("next snapshot: writes %v; %s", store.puts, log)
+	}
+	writeTestFile(t, dir, original, nil)
+	if log := run(firstRun.Add(48 * time.Hour)); !strings.Contains(log, "sample passed: account-owner-settings/2026-11-21.jsonl") {
+		t.Fatalf("empty settings: writes %v; %s", store.puts, log)
 	}
 }
