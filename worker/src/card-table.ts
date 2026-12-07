@@ -140,8 +140,8 @@ function stateOf(row: Columns): StoredCard & { card: { lastCardProof: Day } } {
  *
  * The limits are the constants of protocol/, not numbers of this file.
  */
-export function readCard(sql: SqlStorage, platforms: readonly PlatformRow[], scopeString: string, scopedId: string): StoredCard | null {
-  const row = sql.exec(`SELECT ${COLUMNS} FROM cards WHERE scope_string = ? AND scoped_id = ?`, scopeString, scopedId).toArray()[0];
+export function readCard(sql: SqlStorage, platforms: readonly PlatformRow[], scopeString: string, scopedId: string, table: "cards" | "cards_copy" = "cards"): StoredCard | null {
+  const row = sql.exec(`SELECT ${COLUMNS} FROM ${table} WHERE scope_string = ? AND scoped_id = ?`, scopeString, scopedId).toArray()[0];
   if (row === undefined) return null;
   const stored = stateOf(row);
   const { card, proofsOnLastDate, lastSeq } = stored;
@@ -206,12 +206,12 @@ export function copiedCards(sql: SqlStorage, after: CardRow | null, limit: numbe
  * with it: the card's row is replaced as a whole. A card has a row only once
  * it has a valid record, so `card.lastCardProof` is a date.
  */
-export function writeCard(sql: SqlStorage, scopeString: string, scopedId: string, card: CardState, proofsOnLastDate: number, seq: number): void {
+export function writeCard(sql: SqlStorage, scopeString: string, scopedId: string, card: CardState, proofsOnLastDate: number, seq: number, table: "cards" | "cards_copy" = "cards"): void {
   if (card.lastCardProof === null) throw new Error("card state table: a card without a valid record has no row");
   const slots: Record<string, SlotJson> = {};
   for (const platform of [...card.slots.keys()].sort(byBytes)) slots[platform] = slotToJson(card.slots.get(platform)!);
   sql.exec(
-    "INSERT OR REPLACE INTO cards (scope_string, scoped_id, last_card_proof, proofs_on_last_date, slots, last_seq) VALUES (?, ?, ?, ?, ?, ?)",
+    `INSERT OR REPLACE INTO ${table} (scope_string, scoped_id, last_card_proof, proofs_on_last_date, slots, last_seq) VALUES (?, ?, ?, ?, ?, ?)`,
     scopeString,
     scopedId,
     formatDay(card.lastCardProof),

@@ -6,7 +6,10 @@ import { block } from "./copy.ts";
 test("the redaction form, confirmations, results and errors use the approved copy", async () => {
   const frame = { host: "admin.example", section: null, newFeedback: null, cardProofs: "taken" } as const;
   const scopedId = "0".repeat(52);
-  const html = [redactionsPage(frame, [11, 15])];
+  const key = "proof-log/card-state/2026-11-21.jsonl";
+  const html = [redactionsPage(frame, [11, 15], [{ key, date: "2026-11-21" }])];
+  assert.ok(html[0]!.includes(key));
+  assert.ok(!redactionsPage(frame, []).includes("沒有對應指紋的日期檔"));
   const fields = new URLSearchParams({ scoped_id: scopedId, username: "alice", reason: "law" });
   type Result = Awaited<ReturnType<Parameters<typeof changeRedaction>[0]>>;
   async function check(result: Result, step: "preview" | "confirm" | "restore" = "preview") {
@@ -14,7 +17,7 @@ test("the redaction form, confirmations, results and errors use the approved cop
   }
   for (const kind of ["first", "refresh", "switch", "blocked"] as const) await check({ rows: [{ seq: 7, kind }], confirmation: "test" });
   await check({ withheld: [{ seq: 7, history: 3 }] });
-  for (const result of [{ waiting: true }, { stale: true }, { missing: 7 }, { invalid: 7 }, { conflict: 7 }, { rows: [] }]) await check(result);
+  for (const result of [{ overBudget: true }, { publicationWaiting: true }, { waiting: true }, { stale: true }, { missing: 7 }, { invalid: 7 }, { conflict: 7 }, { rows: [] }]) await check(result);
   await check({ published: 3, deferred: 2, skipped: 4 }, "confirm");
   fields.set("reason", "error");
   await check({}, "restore");

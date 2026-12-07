@@ -85,6 +85,14 @@ extension CardProofTests {
 
         // Taken again: the first declaration goes through, with a card that has not been tapped yet.
         try await backend.setPaused(false)
+        let refused = makeModel()
+        try await toConfirmation(refused)
+        asked.turnAway["records"] = [BackendFailure(code: "account_redacted", requestID: "3f9c2a7e5b1d4c80", status: 400)]
+        try await goesOnAndStops(refused)
+        stopped(refused, on: .confirm, "redacted account", copyKey: "stops.account_redacted")
+        await Snapshot.save(refused, as: "account-refused")
+        try await press("回到開頭", in: refused)
+        XCTAssertEqual(refused.screen.step, .home)
         card = FakeCard(certificates: backend.certificates, privateKey: backend.privateKey, pin: backend.pin)
     }
 }

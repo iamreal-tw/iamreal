@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { WORKER_DIR } from "./build.ts";
 import { after, before, describe, test } from "node:test";
@@ -501,7 +502,7 @@ describe("what the review of the rebuild found", () => {
     const before = await computed(cards);
     const key = "proof-log/card-state/2026-11-21.jsonl";
     await worker.putFile(key, "lost\n", "public, max-age=60", "application/x-ndjson");
-    const started = new Date("2026-11-21T13:00:00+08:00");
+    const started = new Date("2026-11-22T00:01:00+08:00");
     await worker.setClock(started);
     await worker.proofLog.setBucketFault({ key, how: "put fails" });
     assert.equal(await begin("file-later"), true);
@@ -509,6 +510,7 @@ describe("what the review of the rebuild found", () => {
     assert.deepEqual(await worker.proofLog.rebuildStatus(), { token: "file-later", status: "swapped", records: 6, reason: null });
     assert.deepEqual(await computed(cards), before);
     assert.equal(await cardStateRows("2026-11-21"), 1, "still the lost file");
+    assert.deepEqual(await worker.files("proof-log/card-state/2026-11-22.jsonl"), [], "the next publication waits for the post-swap snapshot");
     assert.ok(worker.logLines().some((l) => l.includes('"event":"rebuild_card_state_file_not_written"')));
     await worker.proofLog.setBucketFault(null);
     await worker.proofLog.restart();
@@ -609,4 +611,67 @@ describe("the maintainer asks for a rebuild by a setting (REBUILD_PROOF_LOG)", (
     await worker.setSettings({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: name, REBUILD_PROOF_LOG: "" });
     assert.equal((await worker.fetch("/api/v1/config")).status, 200);
   });
+});
+
+test("a rebuild from the bucket reports unmatched dated keys and preserves their bytes", async () => {
+  await freshProofLog(worker);
+  await worker.proofLog.holdAlarm(true);
+  const [card] = await fillTo(await publishG3(worker), 1);
+  await midnight("2026-11-21");
+  const keys = ["proof-log/card-state/2026-11-20.jsonl", "summary/2026-11-01.jsonl", "summary/2026-11-20.jsonl"];
+  for (const key of keys) await worker.putFile(key, "unverified snapshot\n");
+  await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: "test-unmatched-dates" });
+  await worker.proofLog.setBucketFault({ key: "summary/2026-11-21.jsonl", how: "put fails" });
+  await begin("unmatched-dates");
+  await rebuildToItsEnd();
+  const status = await (await worker.fetch("/api/v1/rebuild")).json() as { unmatched_files?: unknown };
+  assert.deepEqual(status.unmatched_files, keys.map(key => ({ key, date: key.slice(-16, -6) })));
+  for (const key of keys) assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "unverified snapshot\n");
+  const signing = await signingKey("post-rebuild-summary");
+  await worker.setAccessCerts(certsOf(signing));
+  const jwt = await accessJwt(signing, maintainerClaims(tw("2026-11-21", "00:00:00")));
+  const origin = "https://" + ADMIN.host;
+  const post = (step: string, confirmation = "") => worker.fetch(origin + "/admin/redactions/" + step, {
+    method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ scoped_id: card!, username: "alice", reason: "law", confirmation }).toString(),
+  });
+  const preview = await (await post("preview")).text();
+  const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(preview)![1]!;
+  await worker.proofLog.setBucketFault(null);
+  const response = await post("confirm", confirmation);
+  assert.equal(response.status, 200, await response.text());
+  const latest = (await worker.files("summary/latest.jsonl"))[0]!;
+  assert.ok(!new TextDecoder().decode(latest.bytes).includes('"alice"'));
+  for (const key of keys) assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "unverified snapshot\n");
+});
+
+test("a rebuild keeps the pending action of the second full shard until the swap", async () => {
+  await freshProofLog(worker);
+  await worker.proofLog.holdAlarm(true);
+  const root = await publishG3(worker);
+  await fillTo(root, LINES_PER_FILE);
+  await worker.proofLog.runAlarm();
+  const cards = await fillTo(root, 2 * LINES_PER_FILE);
+  const key = await signingKey("rebuild-deferred");
+  await worker.setAccessCerts(certsOf(key));
+  const origin = "https://" + ADMIN.host;
+  const jwt = await accessJwt(key, maintainerClaims(tw("2026-11-20", "12:00:00")));
+  const post = (step: string, confirmation = "") => worker.fetch(origin + "/admin/redactions/" + step, {
+    method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ scoped_id: cards[0]!, username: "alice", reason: "law", confirmation }).toString(),
+  });
+  const preview = await post("preview");
+  const html = await preview.text();
+  assert.equal(preview.status, 200, html);
+  const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(html)![1]!;
+  const result = await post("confirm", confirmation);
+  assert.equal(result.status, 200, await result.text());
+  await begin("pending-second-shard");
+  await worker.proofLog.runAlarm();
+  assert.equal((await worker.proofLog.rebuildStatus())?.status, "running");
+  assert.deepEqual(await worker.files("proof-log/redactions.jsonl"), []);
+  assert.equal((await rebuildToItsEnd()).status, "swapped");
+  await worker.proofLog.runAlarm();
+  const [audit] = await worker.files("proof-log/redactions.jsonl");
+  assert.equal(JSON.parse(new TextDecoder().decode(audit!.bytes)).seq, LINES_PER_FILE + 1);
 });

@@ -60,7 +60,7 @@ export const SUMMARY_DAYS_KEPT = 7;
  * (`SUMMARY_LATEST`) and whatever else is there stay. Deleting what is
  * no longer there is not a failure.
  */
-export async function deleteOldSummaries(bucket: FileBucket, date: Day): Promise<void> {
+export async function deleteOldSummaries(bucket: FileBucket, date: Day, retained: ReadonlySet<string> = new Set()): Promise<void> {
   const earliestKept = date - (SUMMARY_DAYS_KEPT - 1);
   let cursor: string | undefined;
   do {
@@ -68,7 +68,7 @@ export async function deleteOldSummaries(bucket: FileBucket, date: Day): Promise
     for (const { key } of listed.objects) {
       // A date read from the name, and written back to the same name: only a summary of a date.
       const of = key.endsWith(".jsonl") ? parseDay(key.slice(SUMMARY_DIRECTORY.length, -".jsonl".length)) : null;
-      if (of !== null && key === summaryKey(of) && of < earliestKept) await bucket.delete(key);
+      if (of !== null && key === summaryKey(of) && of < earliestKept && !retained.has(key)) await bucket.delete(key);
     }
     cursor = listed.truncated ? listed.cursor : undefined;
   } while (cursor !== undefined);

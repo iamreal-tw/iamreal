@@ -231,7 +231,7 @@ describe("the card state file is written from a copy of the card state table", (
     await alarmAt("2026-11-21", "00:00:00");
     assert.deepEqual([...(await directory()).keys()], [proofLogFileName(0), hashListName(0)]);
     assert.equal(notPublished(), failures + 1);
-    assert.deepEqual(await worker.proofLog.tables(), tables);
+    assert.deepEqual((await worker.proofLog.tables()).filter(name => name !== "cards_copy"), tables);
 
     await worker.proofLog.writeCard({ ...card, seq: 1 });
     await alarmAt("2026-11-21", "00:01:00");
@@ -254,7 +254,7 @@ describe("a publication that cannot be finished", () => {
     await worker.proofLog.runAlarm();
   };
 
-  test("no line without the files before it; made again later, all of it and from a new moment", async () => {
+  test("no line without the files before it; made again later, all of it and from the saved moment", async () => {
     await freshProofLog(worker);
     const root = await publishG3(worker);
     const a = newCard();
@@ -282,24 +282,24 @@ describe("a publication that cannot be finished", () => {
     await tryAgain();
     assert.deepEqual([...(await directory()).keys()], [proofLogFileName(0)]);
     await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-21.jsonl", how: "put writes other bytes" });
-    await mustSubmit(worker, next, "threads first");
     const moment = await worker.proofLog.stored();
+    await mustSubmit(worker, next, "threads first");
     // The third failure in a row: two minutes after the second.
     await tryAgain(2);
     assert.deepEqual([...(await directory()).keys()], [proofLogFileName(0), "card-state/2026-11-21.jsonl", hashListName(0)]);
     assert.deepEqual(await published(), nothing);
     assert.equal(notPublished(), failures + 3);
 
-    // Once the bucket takes everything: all of it again, as the proof log is now, and the line, four minutes after the third failure.
+    // Once the bucket takes everything: all of it again, as the proof log was when publication began, and the line, four minutes after the third failure.
     await worker.proofLog.setBucketFault(null);
     await tryAgain(4);
     const files = await directory();
     assert.deepEqual([...files.keys()], [proofLogFileName(0), "card-state/2026-11-21.jsonl", FINGERPRINTS, hashListName(0)]);
     assert.equal(text(files.get(proofLogFileName(0))!), moment.records.map((row) => row.line).join(""));
     assert.equal(text(files.get(hashListName(0))!), hashList(EMPTY_FINGERPRINT, moment.records.map((row) => row.record_hash)));
-    assert.equal(rowsOf(files.get("card-state/2026-11-21.jsonl")!).length, 2);
-    assert.equal(text(files.get(FINGERPRINTS)!), line("2026-11-21", 2, moment.proofLog.fingerprint));
-    assert.deepEqual(await published(), { date: "2026-11-21", count: 2, fingerprint: moment.proofLog.fingerprint, ...EMPTY_REDACTIONS });
+    assert.equal(rowsOf(files.get("card-state/2026-11-21.jsonl")!).length, 1);
+    assert.equal(text(files.get(FINGERPRINTS)!), line("2026-11-21", 1, moment.proofLog.fingerprint));
+    assert.deepEqual(await published(), { date: "2026-11-21", count: 1, fingerprint: moment.proofLog.fingerprint, ...EMPTY_REDACTIONS });
     assert.equal(notPublished(), failures + 3);
   });
 
@@ -445,7 +445,7 @@ describe("a publication that cannot be finished", () => {
     await worker.proofLog.setBucketFault(null);
   });
 
-  test("the card state file breaks off while it is written: no line, no copy of the card state table kept; the next try is of its own moment", async () => {
+  test("the card state file breaks off while it is written: no line, the copy survives until the original count is published", async () => {
     await freshProofLog(worker);
     const root = await publishG3(worker);
     await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
@@ -456,15 +456,15 @@ describe("a publication that cannot be finished", () => {
     await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-21.jsonl", how: "put breaks off" });
     await worker.proofLog.runAlarm();
     assert.deepEqual([...(await directory()).keys()], [proofLogFileName(0), hashListName(0)]);
-    assert.deepEqual(await worker.proofLog.tables(), tables);
+    assert.deepEqual((await worker.proofLog.tables()).filter(name => name !== "cards_copy"), tables);
 
     await worker.proofLog.setBucketFault(null);
-    await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
     const moment = await worker.proofLog.stored();
+    await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
     await tryAgain();
     const files = await directory();
-    assert.equal(rowsOf(files.get("card-state/2026-11-21.jsonl")!).length, 2);
-    assert.equal(text(files.get(FINGERPRINTS)!), line("2026-11-21", 2, moment.proofLog.fingerprint));
+    assert.equal(rowsOf(files.get("card-state/2026-11-21.jsonl")!).length, 1);
+    assert.equal(text(files.get(FINGERPRINTS)!), line("2026-11-21", 1, moment.proofLog.fingerprint));
     assert.deepEqual(await worker.proofLog.tables(), tables);
   });
 

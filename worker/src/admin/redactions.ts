@@ -10,9 +10,10 @@ export const REDACTIONS_PATH = "/admin/redactions";
 const kindNames = { first: "新宣告", refresh: "再次過卡", switch: "更換帳號", blocked: "達更換上限" };
 const title = "遮蔽帳號名稱";
 
-export function redactionsPage(frame: Frame, missing: number[]): string {
+export function redactionsPage(frame: Frame, missing: number[], unmatched: { key: string; date: string }[] = []): string {
   return layout(title, frame, html`<h1>${title}</h1>
 ${missing.length ? html`<p>已停止收件。遮蔽紀錄缺少對應的原始紀錄，序號：${missing.join("、")}。</p>` : ""}
+${unmatched.length ? html`<h2>沒有對應指紋的日期檔</h2><ul>${unmatched.map(file => html`<li>${file.date} <code>${file.key}</code></li>`)}</ul>` : ""}
 <form method="post" action="${REDACTIONS_PATH}/preview">
 <label class="field">匿名編號<input name="scoped_id" required maxlength="52"></label>
 <label class="field">Threads 帳號<input name="username" required maxlength="31"></label>
@@ -39,6 +40,8 @@ export async function changeRedaction(change: Change, kind: LogKind, frame: Fram
     }
   }
   const result = await change(target, step, form.get("confirmation"), entries);
+  if (result.overBudget) return answer(400, "加上待公布的行後，遮蔽紀錄會超過 64 MiB 上限。");
+  if (result.publicationWaiting) return answer(409, "證明紀錄還沒公布完，請稍後再試。");
   if (result.waiting) return answer(409, "重建還沒完成，稍後再試。");
   if (result.stale) return answer(409, "受影響的紀錄已變更，請重新核對。");
   if (result.invalid) return answer(400, `請核對第 ${result.invalid} 筆的序號和隨機數。`);

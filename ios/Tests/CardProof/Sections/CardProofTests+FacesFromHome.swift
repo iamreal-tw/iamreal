@@ -79,6 +79,21 @@ extension CardProofTests {
         XCTAssertEqual(keptStore.proof?.shortID, shortID)
         try await press("上一步", in: model)
 
+        pageRedacted = true
+        asked = pagesAsked.filter { $0 == "card-page" }.count
+        try await press("換一張卡面", in: model)
+        try await until("the face page clears the kept card") { keptStore.proof?.redacted == true }
+        try await press("上一步", in: model)
+        guard case .kept(let hidden) = model.screen.home else { return XCTFail("expected the kept card") }
+        XCTAssertNil(hidden.image)
+        XCTAssertEqual(hidden.card.label, "")
+        XCTAssertTrue(model.screen.texts.contains(Copy.bundled()("display_stop.redacted")))
+        XCTAssertFalse(model.screen.texts.contains("@alice"))
+        XCTAssertEqual(pagesAsked.filter { $0 == "card-page" }.count, asked + 1)
+        await Snapshot.save(model, as: "home-after-face-redaction")
+        pageRedacted = false
+        await model.refreshKept()
+
         // No permit: the page asks the day's records once, a face is only previewed, and its button is the update.
         model = try startedAgain()
         while let work = model.work { await work.value }

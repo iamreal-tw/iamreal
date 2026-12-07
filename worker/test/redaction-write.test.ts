@@ -50,3 +50,15 @@ test("interleaved restorations of two platforms preserve the other opening and r
   }
   assert.equal(line, full);
 });
+
+test("the history budget reserves every promised LF-terminated action before accepting a job", async () => {
+  const { auditLine, fitsHistoryBudget } = await import("../src/redaction-write.ts");
+  const entries = [{ seq: 1, kind: "first" as const, commitment: "" }, { seq: 123, kind: "refresh" as const, commitment: "", deferred: true }];
+  for (const action of ["redact", "restore"] as const) {
+    const job = { action, date: "2026-11-21", target: { scopeString: "test", scopedId: "", username: "alice", platform: "threads" }, entries, previousCount: 0, previousDigest: "" };
+    const promised = entries.map(entry => Buffer.byteLength(auditLine(job, entry) + "\n")).reduce((a, b) => a + b);
+    const used = 64 * 1024 * 1024 - promised - 100;
+    assert.equal(fitsHistoryBudget(used, 100, job), true);
+    assert.equal(fitsHistoryBudget(used, 101, job), false);
+  }
+});

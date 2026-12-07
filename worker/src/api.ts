@@ -415,7 +415,7 @@ async function getFingerprint(_request: Request, env: Env): Promise<Reply> {
 async function getRebuild(_request: Request, env: Env): Promise<Reply> {
   settings(env);
   const rebuild = await askProofLog(() => proofLogOf(env).rebuildStatus());
-  return ok(rebuild === null ? { name: null, status: null, records: 0, reason: null } : { name: rebuild.token, status: rebuild.status, records: rebuild.records, reason: rebuild.reason });
+  return ok(rebuild === null ? { name: null, status: null, records: 0, reason: null } : { name: rebuild.token, status: rebuild.status, records: rebuild.records, reason: rebuild.reason, ...(rebuild.unmatchedFiles && { unmatched_files: rebuild.unmatchedFiles }) });
 }
 
 /**

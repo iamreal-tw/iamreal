@@ -462,13 +462,14 @@ internal fun versionWritten(app: Copy, versionName: String, build: Int): String 
  * What the settings do with the island proof the phone keeps (design/copy/app.md, "設定"): [account] is its account on
  * Threads as it is written (`@alice`), null when the phone keeps none, and its rows are not there.
  */
-internal class KeptSettings(val account: String?, val withdrawCard: String, val start: (Purpose) -> Unit, val newCard: () -> Unit, val forget: () -> Unit)
+internal class KeptSettings(val account: String?, val withdrawCard: String, val start: (Purpose) -> Unit, val newCard: () -> Unit, val forget: () -> Boolean)
 
 /** The settings (design/copy/app.md, "設定"; design/screens/app-settings-phone.png). The links open the site in the browser. */
 @Composable
 internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String, site: String, kept: KeptSettings) {
     val a = r.app
     var asking by remember { mutableStateOf(false) }
+    var forgetFailed by remember { mutableStateOf(false) }
     Page("settings", { BackBar(a.say("test_site.mark"), a.say("settings.back")) { r.closeSettings() } }) {
         Title(a.say("settings.title"))
         val account = kept.account
@@ -480,7 +481,7 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
                 SettingRow(a.say("settings.switch_account"), Modifier.clickable(role = Role.Button) { kept.start(Purpose.Switch) }.testTag("settings-switch-account"), account.takeIf { it.isNotEmpty() }?.let { a.say("settings.switch_account_now", "account" to it) }) { Arrow() }
                 SettingRow(a.say("settings.new_card"), Modifier.clickable(role = Role.Button) { kept.newCard() }.testTag("settings-new-card"), a.say("settings.new_card_means")) { Arrow() }
                 SettingRow(if (account.isEmpty()) kept.withdrawCard else a.say("settings.withdraw", "account" to account), Modifier.clickable(role = Role.Button) { kept.start(Purpose.Withdraw) }.testTag("settings-withdraw"), a.say("settings.withdraw_means")) { Arrow() }
-                SettingRow(a.say("settings.forget"), Modifier.clickable(role = Role.Button) { asking = true }.testTag("settings-forget")) { Arrow() }
+                SettingRow(a.say("settings.forget"), Modifier.clickable(role = Role.Button) { forgetFailed = false; asking = true }.testTag("settings-forget")) { Arrow() }
             }
         }
         Column(Modifier.fillMaxWidth()) {
@@ -501,11 +502,11 @@ internal fun SettingsScreen(r: ReminderModel, outside: Outside, version: String,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Stress(a.say("settings.forget_title"))
-                Body(a.say("settings.forget_body"))
+                Body(a.say(if (forgetFailed) "settings.forget_failed" else "settings.forget_body"))
                 Actions {
                     Button(a.say("settings.forget_confirm"), Modifier.fillMaxWidth().testTag("forget-confirm"), primary = true) {
-                        asking = false
-                        kept.forget()
+                        forgetFailed = !kept.forget()
+                        asking = forgetFailed
                     }
                     Button(a.say("settings.forget_cancel"), Modifier.fillMaxWidth().testTag("forget-cancel")) { asking = false }
                 }

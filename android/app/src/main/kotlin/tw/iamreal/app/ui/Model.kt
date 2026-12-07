@@ -1903,6 +1903,12 @@ internal class Model(
     /** The card the faces are of: the one of the card proof done, or the one kept on the home screen. */
     val facesShortId: String? get() = done?.shortId ?: kept?.shortId
 
+    private fun facePage(shortId: String, ordinal: Long?): ByteArray = try {
+        keptProofs.facePage(shortId, ordinal)
+    } finally {
+        if (keptProofs.kept?.redacted == true) keptChanged()
+    }
+
     /** [run] for [c] on the faces' thread, then what it shows, if [c] is still the one on the screen. */
     private fun withFaces(c: FaceChoice, busy: Boolean = false, on: Executor = facesWorker, run: () -> Unit, then: () -> Unit = {}) {
         if (busy) facesBusy = true
@@ -1937,7 +1943,7 @@ internal class Model(
         val card = d.card
         val keptPermit = keptPermitOf(d)
         val permit = d.answer.facePermit?.let { if (card == null) null else Permit(it, card, keptPermit?.let { k -> k.expires * 1000 } ?: (System.currentTimeMillis() + PERMIT_MS), keptPermit) }
-        val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit, faceLists) { keptProofs.facePage(d.shortId, d.answer.ordinal) }
+        val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit, faceLists) { facePage(d.shortId, d.answer.ordinal) }
         show(c)
         facesPage = false
         val want = (purpose as? Purpose.Face)?.code
@@ -2040,7 +2046,7 @@ internal class Model(
         val now = System.currentTimeMillis()
         // Sent alone: the phone keeps no scoped ID to name the card with.
         val permit = keptProofs.permit(now)?.let { Permit(it.text, null, it.expires * 1000, it) }
-        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, permit, faceLists) { keptProofs.facePage(k.shortId, k.ordinal) }
+        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, permit, faceLists) { facePage(k.shortId, k.ordinal) }
         if (list != null) c.list(list)
         show(c)
         facesPage = true
@@ -2228,11 +2234,14 @@ internal class Model(
         // What was drawn before this card proof is not put down.
         keptPicture = null
         val got = Got(d.shortId, d.accounts.firstOrNull { it.first == Platforms.THREADS.platform }?.second, d.answer.ordinal, d.date, d.answer.cardImageVersion, keptPermitOf(d), d.answer.seq)
-        keeping = keeper.submit {
-            keptProofs.keep(got)
+        val saved = keeper.submit<Boolean> {
+            val ok = keptProofs.keep(got)
             keptChanged()
+            ok
         }
+        keeping = saved
         keeper.execute {
+            if (!saved.get()) return@execute
             // What the server says of the card now, and its image (design/copy/app.md, "主畫面").
             keptProofs.afterCardProof(imageCame = ::keptChanged)
             keptChanged()
@@ -2265,9 +2274,9 @@ internal class Model(
      * "忘記" of the settings: nothing of the island proof is left on the phone, and the home screen is the introduction at once
      * (design/copy/privacy/: nothing of it is left in the app).
      */
-    fun forgetKept() {
+    fun forgetKept(): Boolean {
         // Here, not after what is queued: an answer to a pull under way, written to the screen before, would show the card again.
-        keptProofs.forget()
+        if (!keptProofs.forget()) return false
         kept = null
         keptDisplay = null
         onForgotten()
@@ -2280,6 +2289,7 @@ internal class Model(
         facesPage = false
         // A card proof that began under the settings goes on as what it is.
         if (step == Step.HOME && !starting) purpose = Purpose.Get
+        return true
     }
 
     /** "放到 Threads 個人檔案上" of the home screen: the whole of step 6 for the island proof kept. */

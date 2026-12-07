@@ -31,6 +31,50 @@ class KeptProofsTest {
     private fun cards(vararg cards: String) = """{"cards":[${cards.joinToString(",")}],"daily_limit":3}"""
 
     @Test
+    fun `forget retries both the image deletion and the preference write`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        storage.failDelete = true
+        assertEquals(false, proofs.forget())
+        assertArrayEquals(png, storage.image)
+        assertEquals("alice", proofs.kept?.account)
+        storage.failDelete = false
+        storage.failSave = true
+        assertEquals(false, proofs.forget())
+        assertEquals("alice", storage.values["account"])
+        storage.failSave = false
+        assertEquals(true, proofs.forget())
+        assertNull(storage.image)
+        assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun `a failed replacement or withdrawal never starts the old cards refresh`() {
+        keepAlice()
+        storage.failDelete = true
+        for (account in listOf("bob", null)) {
+            assertFalse(proofs.keep(Got("7K2Q9FM4XE", account, 129, "2026-12-01", null)))
+            assertEquals(ProofDisplay.UNAVAILABLE, proofs.display)
+        }
+        storage.failDelete = false
+        assertTrue(proofs.keep(Got("7K2Q9FM4XE", "bob", 129, "2026-12-01", null)))
+        assertEquals("bob", proofs.kept?.account)
+    }
+
+    @Test
+    fun `pull reports a failed save and can be retried`() {
+        keepAlice()
+        server.page = cards(card(account = "bob"))
+        storage.failSave = true
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertEquals("alice", storage.values["account"])
+        storage.failSave = false
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertEquals("bob", storage.values["account"])
+    }
+
+    @Test
     fun `only the exact redacted receipt identifies the old name and no name or image survives restart`() {
         for (seq in listOf(17L, 18L)) {
             proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", "0123456789ab", recordSeq = 17))

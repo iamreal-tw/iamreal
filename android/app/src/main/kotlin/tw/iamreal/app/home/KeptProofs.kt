@@ -150,20 +150,22 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
      * permit is the one it got, or none: the record it wrote ended the one before, the same card's too.
      */
     @Synchronized
-    fun keep(got: Got) {
+    fun keep(got: Got): Boolean {
         generation++
         answeredDisplay = displayRequests
         val account = got.account
         val date = parseDate(got.date)
-        if (account == null || date == null) return clear()
+        if (account == null || date == null) {
+            return clear()
+        }
         val before = kept
         // The same card keeps its face and its image until the server says otherwise; another card's go.
         val same = before != null && before.shortId == got.shortId && before.ordinal == got.ordinal
-        if (!same) clear()
+        if (!same && !clear()) return false
         redactedName = null
         display = ProofDisplay.PENDING
         keptPermit = got.permit
-        write(KeptProof(got.shortId, account, got.ordinal, date, if (same) before!!.face else null, got.cardImageVersion, got.recordSeq), if (same) imageVersion else null)
+        return write(KeptProof(got.shortId, account, got.ordinal, date, if (same) before!!.face else null, got.cardImageVersion, got.recordSeq), if (same) imageVersion else null)
     }
 
     /**
@@ -171,31 +173,31 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
      * its link preview, drawn by the server. Not asked without an ordinal (several cards may have the short ID). Nothing
      * is changed when it does not come.
      */
-    fun fillImage() {
+    fun fillImage(): Boolean {
         val (p, at) = synchronized(this) {
-            val p = kept ?: return
-            if (p.redacted || image != null && imageVersion == p.cardImageVersion) return
+            val p = kept ?: return true
+            if (p.redacted || image != null && imageVersion == p.cardImageVersion) return true
             p to generation
         }
-        val ordinal = p.ordinal ?: return
+        val ordinal = p.ordinal ?: return true
         val png = try {
             pages.cardImage(p.shortId, ordinal)
         } catch (e: ServerException) {
-            return
+            return true
         }
-        if (!isPng(png)) return
+        if (!isPng(png)) return true
         synchronized(this) {
             // What the server said of the card meanwhile ([refresh]) stays; the image is of the version it was asked for.
             val now = kept
-            if (generation != at || now == null || now.redacted) return
+            if (generation != at || now == null || now.redacted) return true
             try {
                 storage.writeImage(png)
             } catch (e: java.io.IOException) {
-                return
+                return false
             }
             imageBytes = png
             imageRead = true
-            write(now, p.cardImageVersion)
+            return write(now, p.cardImageVersion)
         }
     }
 
@@ -204,7 +206,10 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
      * when its version changed); with none, or the server having no card page for it, everything kept is deleted. An
      * answer that does not come, or cannot be read, changes nothing.
      */
-    fun refresh(): Refreshed = readPage().also { if (it == Refreshed.KEPT) fillImage() }
+    fun refresh(): Refreshed {
+        val result = readPage()
+        return if (result == Refreshed.KEPT && !fillImage()) Refreshed.FAILED else result
+    }
 
     /** What [refresh] does, but for the image. */
     private fun readPage(): Refreshed {
@@ -231,7 +236,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             acceptDisplay(turn, card.display)
             if (generation != at) return Refreshed.FAILED
             redactedName = null
-            write(KeptProof(p.shortId, account, card.ordinal, card.lastCardProof, card.face, card.cardImageVersion, p.recordSeq.takeIf { p.account == account }), imageVersion)
+            if (!write(KeptProof(p.shortId, account, card.ordinal, card.lastCardProof, card.face, card.cardImageVersion, p.recordSeq.takeIf { p.account == account }), imageVersion)) return Refreshed.FAILED
         }
         return Refreshed.KEPT
     }
@@ -251,8 +256,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         acceptDisplay(turn, ProofDisplay.REDACTED)
         return try {
             storage.writeImage(null)
-            write(hidden, null)
-            Refreshed.KEPT
+            if (write(hidden, null)) Refreshed.KEPT else Refreshed.FAILED
         } catch (e: java.io.IOException) {
             Refreshed.FAILED
         }
@@ -305,7 +309,12 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
                 storage.writeImage(shown)
                 shown
             } catch (e: java.io.IOException) {
-                storage.writeImage(null)
+                try {
+                    storage.writeImage(null)
+                } catch (failure: java.io.IOException) {
+                    display = ProofDisplay.UNAVAILABLE
+                    return
+                }
                 null
             }
             imageBytes = written
@@ -316,29 +325,30 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
 
     /** "讓這支手機忘記這張島民證明": nothing of it is left on the phone. */
     @Synchronized
-    fun forget() {
+    fun forget(): Boolean {
         generation++
-        clear()
+        return clear()
     }
 
     @Synchronized
     private fun gone(at: Int, turn: Int): Refreshed {
         if (generation == at && turn > answeredDisplay) {
             generation++
-            clear()
+            if (!clear()) return Refreshed.FAILED
         } else {
             acceptDisplay(turn, ProofDisplay.UNAVAILABLE)
         }
         return Refreshed.GONE
     }
 
-    private fun clear() {
+    private fun clear(): Boolean {
         try {
             storage.writeImage(null)
+            storage.write(emptyMap())
         } catch (e: java.io.IOException) {
-            // Deleting does not throw; nothing else is written over it.
+            if (kept?.redacted != true) display = ProofDisplay.UNAVAILABLE
+            return false
         }
-        storage.write(emptyMap())
         kept = null
         redactedName = null
         answeredDisplay = displayRequests
@@ -347,6 +357,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         imageBytes = null
         imageRead = true
         imageVersion = null
+        return true
     }
 
     @Synchronized
@@ -361,8 +372,8 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         display = if (status == ProofDisplay.UNAVAILABLE && kept?.redacted == true) ProofDisplay.REDACTED else status
     }
 
-    private fun write(p: KeptProof, imageVersion: String?) {
-        storage.write(
+    private fun write(p: KeptProof, imageVersion: String?): Boolean {
+        val values =
             buildMap {
                 put(SHORT_ID, p.shortId)
                 if (p.redacted) put(REDACTED, "1") else put(ACCOUNT, p.account)
@@ -380,10 +391,16 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
                     put(FACE_PERMIT, it.text)
                     put(FACE_PERMIT_EXPIRES, it.expires.toString())
                 }
-            },
-        )
+            }
         kept = p
         this.imageVersion = imageVersion
+        return try {
+            storage.write(values)
+            true
+        } catch (e: java.io.IOException) {
+            if (!p.redacted) display = ProofDisplay.UNAVAILABLE
+            false
+        }
     }
 
     /** A card of `card-page`'s answer: null account for one that declares none on Threads. */

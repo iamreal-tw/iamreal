@@ -42,7 +42,7 @@ import { RedactionLog } from "iamreal-protocol/redactions.ts";
 import { RULES_VERSION, applyList, newCard } from "iamreal-protocol/record-rules.ts";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { CARD_TABLE, readCard, recordsOnDate, writeCard } from "./card-table.ts";
-import { FINGERPRINT_FILE, type FileBucket, PROOF_LOG_DIRECTORY } from "./proof-log-files.ts";
+import { FINGERPRINT_FILE, type FileBucket, PROOF_LOG_DIRECTORY, SUMMARY_DIRECTORY } from "./proof-log-files.ts";
 import type { ProofLogKind } from "./settings.ts";
 import { VIEW_TABLES, viewOf, writeView } from "./views.ts";
 
@@ -174,6 +174,7 @@ export type RebuildStatus = "running" | "swapped" | "refused";
 /** What is known of the last rebuild: `rebuildProgress`. */
 export interface RebuildProgress {
   readonly token: string;
+  readonly unmatchedFiles?: { key: string; date: string }[];
   readonly status: RebuildStatus;
   /** The number of records applied so far; for one that ended, how far it came. */
   readonly records: number;
@@ -215,7 +216,8 @@ export function rebuildProgress(sql: SqlStorage): RebuildProgress | null {
   const row = stateRow(sql);
   if (row === null) return null;
   if (row.status !== "running" && row.status !== "swapped" && row.status !== "refused") throw new Error("rebuild_state: a status that is none");
-  return { token: row.token, status: row.status, records: row.records, reason: row.reason };
+  const files = row.status === "swapped" ? sql.exec<{ key: string; date: string }>("SELECT key, date FROM unmatched_snapshots ORDER BY key").toArray() : [];
+  return { token: row.token, status: row.status, records: row.records, reason: row.reason, ...(files.length ? { unmatchedFiles: files } : {}) };
 }
 
 function dropStaged(sql: SqlStorage): void {
@@ -412,6 +414,21 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
     }
     if (run.ownFingerprintAfter !== null && run.ownFingerprintAfter !== fingerprint) throw new RebuildRefused(`the proof log fingerprint after record ${state.records + run.lines.length} is not the one the object kept`);
 
+    const unmatched: { key: string; date: string }[] = [];
+    if (run.last && state.source === "bucket") {
+      const dates = new Set(sql.exec<{ date: string }>(`SELECT date FROM ${STAGE}published`).toArray().map(row => row.date));
+      for (const prefix of [PROOF_LOG_DIRECTORY + "card-state/", SUMMARY_DIRECTORY]) {
+        let cursor: string | undefined;
+        do {
+          const listed = await bucket.list({ prefix, cursor });
+          for (const { key } of listed.objects) {
+            const date = key.slice(prefix.length, -".jsonl".length);
+            if (key.endsWith(".jsonl") && parseDay(date) !== null && !dates.has(date)) unmatched.push({ key, date });
+          }
+          cursor = listed.truncated ? listed.cursor : undefined;
+        } while (cursor);
+      }
+    }
     const to = staged(sql);
     const count = state.records + run.lines.length;
     let latest = state.latest_date === null ? null : parseDay(state.latest_date);
@@ -449,6 +466,10 @@ export async function rebuildStep(storage: RebuildStorage, bucket: FileBucket, p
         if (state.published_count !== null) {
           if (count < state.published_count) throw new RebuildRefused(`the proof log has ${count} records, fewer than the ${state.published_count} of the last line of the fingerprint file`);
           if (atPublished !== state.published_fingerprint) throw new RebuildRefused(`the proof log fingerprint after ${state.published_count} records is not the one of the last line of the fingerprint file`);
+        }
+        if (state.source === "bucket") {
+          sql.exec("DELETE FROM unmatched_snapshots");
+          for (const { key, date } of unmatched) sql.exec("INSERT INTO unmatched_snapshots VALUES (?, ?)", key, date);
         }
         sql.exec("DELETE FROM missing_redaction_records");
         swap(sql, state.source, count, fingerprint, latest, parts.time);

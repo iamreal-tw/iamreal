@@ -41,6 +41,7 @@ extension CardProofTests {
                     self.askings.last?.asked($0)
                 }, hold: hold),
                 fails: { [unowned self] in self.pagesFail },
+                redacted: { [unowned self] in self.pageRedacted },
                 imageAnswered: { [unowned self] in self.askings.last?.imageAnswered($0) })) : nil
         let model = CardProofModel(CardProofModel.Dependencies(
             flow: flow,
