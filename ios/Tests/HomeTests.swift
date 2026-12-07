@@ -367,8 +367,9 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(KeptProofs(store: FileKeptProofStore(directory: directory), backend: nil).permit(at: Self.before), Self.permit)
         let file = try XCTUnwrap(store.file)
         XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-        let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]).keys
-        XCTAssertEqual(Set(keys), ["shortID", "platform", "account", "ordinal", "lastCardProof", "cardImageVersion", "facePermit"])
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        XCTAssertEqual(Set(saved.keys), ["shortID", "platform", "account", "ordinal", "lastCardProof", "cardImageVersion", "facePermit", "recordSeq"])
+        XCTAssertEqual(saved["recordSeq"] as? Int, 1)
         #if !targetEnvironment(simulator)
         XCTAssertEqual(try file.resourceValues(forKeys: [.fileProtectionKey]).fileProtection, .completeUntilFirstUserAuthentication)
         #endif
