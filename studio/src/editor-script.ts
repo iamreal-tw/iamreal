@@ -1,3 +1,12 @@
+import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
+import { threadsFormat } from "../../worker/src/face-list.ts";
+import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLength } from "../../worker/src/pages/proof-card.ts";
+
+const accountWidths = Object.fromEntries(Array.from({ length: 95 }, (_, i) => String.fromCharCode(i + 32))
+  .filter((ch) => ch === "@" || threadsFormat.accepts(ch))
+  .map((ch) => [ch, accountCharacterWidth(ch)]));
+const sizesByLength = Array.from({ length: threadsFormat.max + 1 }, (_, length) => accountSizesForLength(length));
+
 // Served as /editor.js by the Worker and loaded only by the editable work page.
 // This source is bundled as text, so it runs in the browser only.
 export const EDITOR_SCRIPT = String.raw`
@@ -20,6 +29,20 @@ export const EDITOR_SCRIPT = String.raw`
     short: document.querySelector(".preview-short .contrast-frames"),
     long: document.querySelector(".preview-long .contrast-frames"),
   };
+  const previewChoice = document.querySelector(".preview-switch fieldset");
+  const customChoice = document.querySelector("#preview-custom-choice");
+  const customField = document.querySelector("#preview-custom-field");
+  const customInput = document.querySelector("#preview-account");
+  const customCount = document.querySelector("#preview-account-count");
+  const customError = document.querySelector("#preview-account-error");
+  const accountLabels = document.querySelectorAll(".preview-short .card-account, .appearance-short .card-account");
+  const accountHeading = document.querySelector(".preview-short h2.sr");
+  const fixedHeading = accountHeading.textContent;
+  const [shortAccount, longAccount] = ${JSON.stringify(CHECK_ACCOUNTS)};
+  const widths = ${JSON.stringify(accountWidths)};
+  const sizes = ${JSON.stringify(ACCOUNT_SIZES)};
+  const byLength = ${JSON.stringify(sizesByLength)};
+  let shownAccount = shortAccount;
   const selectedWork = document.querySelector(".works [aria-current=page]");
   const request = window.fetch.bind(window);
   const value = (name) => editor.elements.namedItem(name).value;
@@ -29,6 +52,38 @@ export const EDITOR_SCRIPT = String.raw`
   let savedEdit = 0;
   let saving = false;
   let timer;
+
+  function showAccount(account) {
+    const handle = "@" + account;
+    const width = [...handle].reduce((sum, ch) => sum + widths[ch], 0);
+    const choices = byLength[account.length];
+    const size = choices.find((choice) => width * sizes[choice] <= ${ACCOUNT_LINE}) ?? choices.at(-1);
+    for (const label of accountLabels) {
+      label.textContent = handle;
+      label.className = "card-account " + size;
+    }
+    accountHeading.textContent = fixedHeading.replace("@" + shortAccount, handle);
+  }
+
+  function drawPreviewAccount() {
+    const choice = previewChoice.querySelector("input[name=preview]:checked").value;
+    customField.hidden = choice !== "custom";
+    if (choice !== "custom") {
+      shownAccount = choice === "long" ? longAccount : shortAccount;
+      showAccount(shortAccount);
+      return;
+    }
+    const account = customInput.value;
+    const length = [...account].length;
+    customCount.textContent = length + " / ${threadsFormat.max}";
+    const problem = length < ${threadsFormat.min} ? customError.dataset.empty
+      : length > ${threadsFormat.max} ? customError.dataset.long
+      : customInput.validity.patternMismatch ? customError.dataset.format : "";
+    customError.textContent = problem;
+    customInput.setAttribute("aria-invalid", String(Boolean(problem)));
+    if (!problem) shownAccount = account;
+    showAccount(shownAccount);
+  }
 
   function draw() {
     const white = appearance() !== "ink";
@@ -144,6 +199,10 @@ export const EDITOR_SCRIPT = String.raw`
     }
   }
 
+  previewChoice.querySelector('input[value="short"]').checked = true;
+  customInput.value = "";
+  customChoice.hidden = false;
+  previewChoice.addEventListener("input", drawPreviewAccount);
   draw();
   if (edit !== savedEdit) {
     retry.hidden = false;

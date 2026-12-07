@@ -5,7 +5,7 @@
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
-import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST } from "../../worker/src/face-list.ts";
+import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST, threadsFormat } from "../../worker/src/face-list.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
@@ -195,7 +195,7 @@ export function checked(work: Work, expandable = false): Html {
   }
   const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
   const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
-<p>下列的字或記號不清楚，位置在預覽上用紅框標示：</p>
+<p>下列的字或記號不清楚，在固定帳號的預覽上用紅框標示：</p>
 <ul>
 ${faint.map((c) => html`<li data-guideline-rule="${c.block === "mark" ? contrastRules.mark : contrastRules.text}">${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
 </ul>
@@ -247,11 +247,11 @@ ${manualRules.map((rule) => html`<li>${ruleLink(rule)}</li>`)}
 </ol>`;
 }
 
-/** The cards of the two accounts on a work, whose pictures are at `at`. */
+/** The fixed preview cards, with an optional browser-only account for the editor. */
 export function previews(work: Work, at: string, switchable = false, live = false): Html {
   const [short, long] = CHECK_ACCOUNTS;
   // The address of a preview changes with the work, so that a browser never shows the one before.
-  const shortLabel = "短的帳號";
+  const shortLabel = switchable ? `短的帳號（@${short}）` : "短的帳號";
   const longLabel = `${long.length} 個字元的帳號（Threads 帳號的長度上限）`;
   const preview = (which: "short" | "long", account: string, label: string): Html => {
     const png = html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="${IMAGE_WIDTH}" height="${IMAGE_HEIGHT}"${new Html(switchable ? ' loading="lazy"' : "")}>`;
@@ -266,13 +266,24 @@ ${switchable ? new Html("") : html`<figcaption class="note">${label}</figcaption
   return html`<div class="previews${switchable ? " preview-switch" : ""}">
 ${switchable ? html`<fieldset>
 <legend>預覽用的帳號</legend>
-<label class="check"><input name="preview" type="radio" value="short" checked> ${shortLabel}</label>
-<label class="check"><input name="preview" type="radio" value="long"> ${longLabel}</label>
+<label class="check"><input name="preview" type="radio" value="short" autocomplete="off" checked> ${shortLabel}</label>
+<label class="check"><input name="preview" type="radio" value="long" autocomplete="off"> ${longLabel}</label>
+${live ? html`<label class="check" id="preview-custom-choice" hidden><input name="preview" type="radio" value="custom" autocomplete="off"> 自己輸入</label>
+<div id="preview-custom-field" hidden>
+<label for="preview-account">Threads 帳號</label>
+<div class="preview-account-row">
+<span aria-hidden="true">@</span>
+<input id="preview-account" type="text" pattern="${threadsFormat.text}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="preview-account-count preview-account-error">
+<span class="note" id="preview-account-count">0 / ${threadsFormat.max}</span>
+</div>
+<p class="note" id="preview-account-error" role="status" data-empty="請輸入帳號。" data-long="帳號最多 ${threadsFormat.max} 個字元。" data-format="帳號只能用小寫英文字母、數字、句點和底線。"></p>
+</div>` : ""}
 </fieldset>` : new Html("")}
 ${preview("short", short, shortLabel)}
 ${preview("long", long, longLabel)}
 </div>
-<p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>`;
+<p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
+${live ? html`<p class="note">你輸入的帳號只用於預覽。送審的對比檢查固定使用 @${short} 和 @${long}。</p>` : ""}`;
 }
 
 /** The subjects as boxes to tick; `ticked` are those that are. */

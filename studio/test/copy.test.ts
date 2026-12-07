@@ -156,6 +156,9 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const words = block(COPY, "一件作品");
   const text = textOf(editor);
   for (const line of words) assert.ok(text.includes(shown([line])), line);
+  const [custom, name, count, ...reasons] = block(COPY, "自訂預覽帳號");
+  for (const line of [custom!, name!, count!.replace("N", "0")]) assert.ok(text.includes(shown([line])), line);
+  for (const reason of reasons) assert.ok(editor.includes(`="${reason}"`), reason);
   const reviewChecks = codeBlocks(copySection(COPY, "審核頁")).flat();
   const passingSummary = reviewChecks.find((line) => line.startsWith("卡上的字和記號都清楚"))!;
   assert.ok(!text.includes(passingSummary));

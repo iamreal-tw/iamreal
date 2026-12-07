@@ -11,7 +11,7 @@ import { platformsOf } from "iamreal-protocol/platforms.ts";
 import { isFaceId } from "iamreal-protocol/face-id.ts";
 import type { PngRefusal } from "./png-read.ts";
 
-const threadsFormat = platformsOf("production").find((row) => row.platform === "threads")!.format;
+export const threadsFormat = platformsOf("production").find((row) => row.platform === "threads")!.format;
 
 export const isThreadsUsername = (value: unknown): value is string => typeof value === "string" && threadsFormat.accepts(value);
 export const threadsProfileUrl = (account: string): string => `https://www.threads.com/@${account}`;
