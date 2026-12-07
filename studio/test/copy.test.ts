@@ -159,6 +159,9 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const [custom, name, count, ...reasons] = block(COPY, "自訂預覽帳號");
   for (const line of [custom!, name!, count!.replace("N", "0")]) assert.ok(text.includes(shown([line])), line);
   for (const reason of reasons) assert.ok(editor.includes(`="${reason}"`), reason);
+  const [hint, uploading, replaced, restored, single, failure, ...comparison] = block(COPY, "作品預覽裡的換圖");
+  for (const line of [hint!, ...comparison]) assert.ok(text.includes(shown([line])), line);
+  for (const line of [uploading, replaced, restored, single, failure]) assert.ok(editor.includes(`="${line}"`), line);
   const [controls, link, small] = codeBlocks(copySection(COPY, "情境預覽"));
   assert.ok(controls && link && small);
   const [picker, ...artwork] = small;
