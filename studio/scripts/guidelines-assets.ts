@@ -6,9 +6,9 @@ import { faceCss } from "../../worker/scripts/face-css.ts";
 import { substituteFaceContract } from "./face-contract-copy.ts";
 
 const POSTERS = [
-  ["p-paddy", "花東的稻田"],
+  ["p-turtle", "龜山島"],
+  ["p-temple", "廟的屋脊"],
   ["p-hsr", "高鐵"],
-  ["p-taroko", "太魯閣"],
 ] as const;
 
 function bundledPicture(code: string, indent = ""): string {

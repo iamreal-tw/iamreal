@@ -286,7 +286,7 @@ test("only editable work pages load the local editor script; work pages have no 
     assert.deepEqual(scripts, page.includes('id="work-editor"') ? ['<script src="/editor.js" defer>'] : []);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.ok([...page.matchAll(/src="([^"]*)"/g)].every(([, src]) =>
-      src === "/editor.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-paddy|p-hsr|p-taroko|lily)$/.test(src!)));
+      src === "/editor.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle|p-temple|p-hsr|lily)$/.test(src!)));
     const others = [...page.matchAll(/(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
       ...(page.includes(`href="${TEMPLATE.psd}"`) ? [TEMPLATE.psd, TEMPLATE.all] : []),
