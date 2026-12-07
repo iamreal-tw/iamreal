@@ -77,7 +77,16 @@ const currentStop = (card: PageCard): DisplayStop | undefined => {
   const account = declaredAccount(card);
   return account === null ? undefined : card.displayStops?.get(account);
 };
-const hiddenTitle = (stop: DisplayStop | undefined): string => stop === undefined ? NO_ACCOUNT : stoppedWords(stop);
+function currentRedacted(card: PageCard): boolean {
+  const latest = card.history.find(row => row.platform === PLATFORM);
+  return latest?.redacted === true && latest.kind !== "withdraw" && latest.after === null;
+}
+
+function hiddenTitle(card: PageCard): string {
+  if (currentRedacted(card)) return STOPPED;
+  const stop = currentStop(card);
+  return stop === undefined ? NO_ACCOUNT : stoppedWords(stop);
+}
 
 function ownerStopCount(card: PageCard): Html {
   const count = [...(card.displayStops?.values() ?? [])].filter((stop) => stop === "account_owner").length;
@@ -93,7 +102,7 @@ function titleOf(cards: readonly PageCard[]): string {
   if (cards.length > 1) return `這個網址對到 ${cards.length} 張自然人憑證`;
   const account = visibleAccount(cards[0]!);
   if (account !== null) return claimSentence(account);
-  return hiddenTitle(currentStop(cards[0]!));
+  return hiddenTitle(cards[0]!);
 }
 
 /** Whether the last card proof of a card is more than RECENT_DAYS before today: the amber line under the card, on the page and on its image. */
@@ -124,7 +133,7 @@ function lastCardProofAndRecord(card: PageCard, today: number): Html {
   const rows = card.history.filter((row) => row.platform === PLATFORM);
   const giving = visibleAccount(card) !== null;
   // The account of the latest withdrawal on Threads, if there is one.
-  const withdrawn = declaredAccount(card) === null ? (rows.find((row) => row.kind === "withdraw")?.before ?? null) : null;
+  const withdrawn = declaredAccount(card) === null && !currentRedacted(card) ? (rows.find((row) => row.kind === "withdraw")?.before ?? null) : null;
   const withdrawnStop = withdrawn === null ? undefined : card.displayStops?.get(withdrawn);
   return html`<section class="last">
 <p class="when">上次用自然人憑證簽署：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
@@ -203,7 +212,7 @@ function cardSections(site: Site, card: PageCard, shortId: string, today: number
   if (account === null) {
     // The ordinal right above the title: a small line in the secondary colour.
     const stop = currentStop(card);
-    const title = hiddenTitle(stop);
+    const title = hiddenTitle(card);
     return html`<div class="first">
 <section class="claim withdrawn">
 <p class="ordinal">${ordinalOf(card)}</p>

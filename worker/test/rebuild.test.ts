@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { accountCommitment } from "iamreal-protocol/declaration-code.ts";
+import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { LINES_PER_FILE, proofLogFileName } from "iamreal-protocol/record.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { type Submission, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub, submit, tw, wantError } from "./records.ts";
@@ -239,6 +240,12 @@ describe("an object that has nothing", () => {
     await worker.proofLog.clearViews();
     await worker.proofLog.restart();
     assert.deepEqual(await worker.proofLog.views(), views);
+    const page = await worker.fetch("/p/" + shortId(card!));
+    assert.equal(page.status, 200);
+    const body = await page.text();
+    assert.ok(body.includes("本網站已停止顯示這個帳號"));
+    assert.ok(!body.includes(commitment));
+    assert.ok(!body.includes("@alice"));
     await midnight("2026-11-22");
     const published = (await worker.files("proof-log/")).find(f => f.key === "proof-log/fingerprints.jsonl")!;
     assert.equal(JSON.parse(new TextDecoder().decode(published.bytes).trimEnd().split("\n").at(-1)!).redactions, 1);

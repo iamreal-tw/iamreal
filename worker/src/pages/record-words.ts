@@ -15,6 +15,7 @@ import { Html, html } from "./html.ts";
  * words for stops the page, rather than leave the row blank.
  */
 export function recordWords(row: HistoryRow, account: (name: string) => Html = (name) => html`@${name}`): Html {
+  if (row.redacted) return html`${listWords(row)}`;
   const { kind, before, after } = row;
   if (kind === "first" && after !== null) return html`表示 ${account(after)} 是台灣人`;
   if (kind === "refresh" && !row.afterWithdrawal) return html`用自然人憑證再次簽署，帳號沒有改`;

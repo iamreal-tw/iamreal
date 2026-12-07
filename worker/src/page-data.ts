@@ -27,6 +27,8 @@ export interface HistoryRow {
   readonly kind: Kind;
   /** The slot had been declared before and had no account just before this record. */
   readonly afterWithdrawal: boolean;
+  /** The name needed to describe this event is redacted. */
+  readonly redacted?: true;
   /** The slot's last declared account just before the record; null for a first declaration. For a withdrawal it is the account withdrawn. */
   readonly before: string | null;
   /** The slot's account after the record; null after a withdrawal. */

@@ -181,7 +181,9 @@ export function viewOf(record: { seq: number; scopeString: string; scopedId: str
 
 /** A row of `view_history` as the pages take it. */
 function historyRowOf(h: { date: number; platform: string; kind: string; after_withdrawal: number; before_username: string | null; after_username: string | null }): HistoryRow {
-  return { date: h.date, platform: h.platform, kind: h.kind as Kind, afterWithdrawal: h.after_withdrawal !== 0, before: h.before_username, after: h.after_username };
+  const redacted = (h.kind !== "withdraw" && h.after_username === null)
+    || ((h.kind === "withdraw" || h.kind === "switch") && h.before_username === null);
+  return { ...(redacted ? { redacted: true } : {}), date: h.date, platform: h.platform, kind: h.kind as Kind, afterWithdrawal: h.after_withdrawal !== 0, before: h.before_username, after: h.after_username };
 }
 
 /** The `seq` of the last record the views reflect. */
