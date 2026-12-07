@@ -229,7 +229,7 @@ card proof, sent with the card proof's own IDs.
 |---|---|
 | `home` | `/` |
 | `card` | `/p/<short ID>`: a proof page |
-| `account` | `/threads/<account>` |
+| `account` | `/threads/<account>` and `/threads/<account>/settings` |
 | `proof_log` | `/proof-log` |
 | `faq` | `/faq` |
 | `verify` | `/verify` |

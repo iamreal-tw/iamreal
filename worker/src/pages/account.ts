@@ -25,6 +25,11 @@ function accountName(account: string): Html {
   return html`<span class="${account.length > LONG_ACCOUNT ? "account long" : "account"}">@${account}</span>`;
 }
 
+export function noAccountCards(owner: CardsOfAccount["owner"]): Html {
+  return owner === undefined ? html`<p class="count">現在沒有島民證明寫著這個帳號。</p>
+<p class="small">名稱要和 Threads 上的完全相同。</p>` : html`<p class="count">目前沒有可顯示的島民證明。</p>`;
+}
+
 /**
  * The page of the account `username` on Threads (in its one spelling): the
  * cards that give their place to it now (sections 1 to 3). Laid out as the
@@ -44,8 +49,7 @@ ${accountName(username)}</h1>`;
     content = html`<section class="lookup">
 ${heading}
 ${ownerStatement}
-${owner === undefined ? html`<p class="count">現在沒有島民證明寫著這個帳號。</p>
-<p class="small">名稱要和 Threads 上的完全相同。</p>` : html`<p class="count">目前沒有可顯示的島民證明。</p>`}
+${noAccountCards(owner)}
 </section>`;
   } else {
     const starts = prefixes(cards.map((c) => c.scopedId));

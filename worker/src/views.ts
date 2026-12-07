@@ -322,10 +322,11 @@ export function accountCards(sql: SqlStorage, scopeString: string, platform: str
  * The cards of a scope whose account on a platform is this username now,
  * by the date from which each gives its place to it, the earliest first,
  * and cards of the same date by the `seq` of that record. It reads the
- * index `view_slots_account`, which covers it. The Go backend's
+ * index `view_slots_account`, which covers it. A page that draws the cards
+ * also asks `view_ordinals_card` for their ordinals. The Go backend's
  * `AccountCards` (e159ab9:server/store/sqlite_view.go).
  */
-export function cardsOfAccount(sql: SqlStorage, scopeString: string, platform: string, username: string): AccountCard[] {
+export function cardsOfAccount(sql: SqlStorage, scopeString: string, platform: string, username: string, withOrdinals = false): AccountCard[] {
   return sql
     .exec<{ scoped_id: string; since_date: number; last_card_proof: number }>(
       `SELECT scoped_id, since_date, last_card_proof FROM view_slots INDEXED BY view_slots_account
@@ -335,7 +336,11 @@ export function cardsOfAccount(sql: SqlStorage, scopeString: string, platform: s
       username,
     )
     .toArray()
-    .map((row) => ({ scopedId: row.scoped_id, since: row.since_date, lastCardProof: row.last_card_proof }));
+    .map((row) => {
+      const card = { scopedId: row.scoped_id, since: row.since_date, lastCardProof: row.last_card_proof };
+      const ordinal = withOrdinals ? findOrdinal(sql, scopeString, card.scopedId) : undefined;
+      return ordinal === undefined ? card : { ...card, ordinal };
+    });
 }
 
 /**
@@ -374,13 +379,17 @@ export function counts(sql: SqlStorage, scopeString: string, platform: string, t
   return { declared: row.declared, recent: row.recent };
 }
 
+function findOrdinal(sql: SqlStorage, scopeString: string, scopedId: string): number | undefined {
+  return sql.exec<{ ordinal: number }>("SELECT ordinal FROM view_ordinals INDEXED BY view_ordinals_card WHERE scope_string = ? AND scoped_id = ?", scopeString, scopedId).toArray()[0]?.ordinal;
+}
+
 /**
  * The ordinal of a card with a valid record (spec/record-rules.md, "The
  * ordinal"), by the index `view_ordinals_card`. A card the views list has
  * one; this throws for one they do not.
  */
 export function ordinalOf(sql: SqlStorage, scopeString: string, scopedId: string): number {
-  const ordinal = sql.exec<{ ordinal: number }>("SELECT ordinal FROM view_ordinals INDEXED BY view_ordinals_card WHERE scope_string = ? AND scoped_id = ?", scopeString, scopedId).toArray()[0]?.ordinal;
+  const ordinal = findOrdinal(sql, scopeString, scopedId);
   if (ordinal === undefined) throw new Error("views: a card without an ordinal");
   return ordinal;
 }

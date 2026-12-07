@@ -56,7 +56,7 @@
 
 **命中時重設期限**：測試網站首次回 `max-age=60`，Cache API 命中時曾回 `max-age=14400`。這與 Cloudflare 的 Browser Cache TTL 可拉長瀏覽器快取期限、預設四小時的說明相符。回應期限由 [Worker](../src/visitor-cache.ts) 決定，避免沿用資料中心或下游代理的期限。[實測](https://github.com/iamreal-tw/iamreal/issues/472#issuecomment-7454613176)、[Browser Cache TTL](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/)、[CDN-Cache-Control](https://developers.cloudflare.com/cache/concepts/cdn-cache-control/)
 
-**網址和回應**：首頁、正規的島民證明、帳號查詢頁、證明紀錄首屏和帶正規短編號的示範可以共用。除證明紀錄頁外，這些路徑的查詢字串不影響回應，快取的鍵也不收它。帶查詢字串的證明紀錄頁可能回顯搜尋文字或依參數分頁，回 `no-store`。照主機名稱和證明紀錄分開存。帶憑證、Cookie、Range、要求重新向來源讀取的請求及 HEAD 不用這份快取。格式錯誤直接回答，回顯訪客輸入的島民證明錯誤頁用 `no-store`。過卡的四個介面（題目、卡片現況、送出、設定）回 `no-store`。卡面清單 `GET /api/v1/faces` 依 API 規格帶 `Cache-Control: public, max-age=300`。
+**網址和回應**：首頁、正規的島民證明、帳號查詢頁和該帳號的準備私訊頁、證明紀錄首屏和帶正規短編號的示範可以共用。除證明紀錄頁外，這些路徑的查詢字串不影響回應，快取的鍵也不收它。帶查詢字串的證明紀錄頁可能回顯搜尋文字或依參數分頁，回 `no-store`。照主機名稱和證明紀錄分開存。帶憑證、Cookie、Range、要求重新向來源讀取的請求及 HEAD 不用這份快取。格式錯誤直接回答，回顯訪客輸入的島民證明錯誤頁用 `no-store`。過卡的四個介面（題目、卡片現況、送出、設定）回 `no-store`。卡面清單 `GET /api/v1/faces` 依 API 規格帶 `Cache-Control: public, max-age=300`。
 
 ### 讀證明紀錄經過一個介面
 
