@@ -281,47 +281,17 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			if _, err := verifyPart(logSource, entries, history, object.before, data, kind); err != nil {
 				return copyStatus(log, fmt.Errorf("%s source: %w", key, err))
 			}
-			lines := splitLines(data)
-			var old [][]byte
+			var prior []byte
 			if exists {
-				prior, err := readCopy(store, dir, key)
+				prior, err = readCopy(store, dir, key)
 				if err != nil {
 					return copyStatus(log, fmt.Errorf("%s: %w", key, err))
 				}
-				old = splitLines(prior)
 			}
-			for i, line := range lines {
-				seq := object.before + uint64(i) + 1
-				changes := seqs[seq]
-				if len(changes) == 0 {
-					continue
-				}
-				rec, _ := prooflog.ReadLine(line, kind, int(seq))
-				if snapshotHistory.CheckRecord(rec) != nil {
-					if i >= len(old) {
-						return copyStatus(log, invalidCopyf("%s: missing previously verified row %d for restore line %d", key, seq, tail[0].line))
-					}
-					lines[i] = old[i]
-					var broken *prooflog.Broken
-					rec, broken = prooflog.ReadLine(old[i], kind, int(seq))
-					if broken != nil {
-						return copyStatus(log, invalidCopyf("%s: %v", key, broken))
-					}
-					held = true
-					fmt.Fprintf(log, "waiting: assembled %s using copy row %d for restore line %d\n", key, seq, tail[0].line)
-				}
-				for _, change := range changes {
-					if change.Action != "redact" {
-						continue
-					}
-					for _, account := range rec.Accounts {
-						if account.Platform == change.Platform && account.HiddenCommitment == "" {
-							fmt.Fprintf(log, "waiting: %s redact line %d seq %d platform %s: expiry not started\n", key, change.line, seq, change.Platform)
-						}
-					}
-				}
+			data, held, err = assemblePart(key, object.before, data, prior, kind, snapshotHistory, seqs, tail[0].line, log)
+			if err != nil {
+				return copyStatus(log, err)
 			}
-			data = bytes.Join(lines, nil)
 		}
 		if _, err := check(object, data); err != nil {
 			return copyStatus(log, fmt.Errorf("%s: %w", key, err))

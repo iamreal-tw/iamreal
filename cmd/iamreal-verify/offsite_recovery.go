@@ -95,6 +95,33 @@ func downloadSnapshot(store copyStore, dest string, log io.Writer) error {
 	return os.Rename(stage, dest)
 }
 
+// A private download still carrying its manifest must contain the specified
+// versions. A public or remediated staging directory has no private manifest.
+func checkLocalRecoveryManifest(logDir string, log io.Writer) error {
+	raw, err := os.ReadFile(filepath.Join(logDir, filepath.Base(snapshotKey)))
+	if os.IsNotExist(err) {
+		fmt.Fprintln(log, "no snapshot manifest in recovery directory; checking supplied current files")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s, err := parseSnapshot(raw)
+	if err != nil {
+		return err
+	}
+	return s.checkFiles(filepath.Dir(logDir))
+}
+
+func (s *copySnapshot) checkFiles(dir string) error {
+	for key, ref := range s.Objects {
+		if err := checkSnapshotFile(filepath.Join(dir, key), ref); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func checkSnapshotFile(path string, obj snapshotObject) error {
 	file, err := os.Open(path)
 	if err != nil {
@@ -125,10 +152,8 @@ func verifyOfflineSnapshot(dir string, independent []byte, kind verifier.ProofLo
 	if fmt.Sprintf("%x", sha256.Sum256(independent)) != s.IndependentSHA256 {
 		return invalidCopyf("independent fingerprints differ from snapshot commit %s", s.Commit)
 	}
-	for key, ref := range s.Objects {
-		if err := checkSnapshotFile(filepath.Join(dir, key), ref); err != nil {
-			return err
-		}
+	if err := s.checkFiles(dir); err != nil {
+		return err
 	}
 	var historyBytes []byte
 	if _, ok := s.Objects["proof-log/"+redactionsFile]; ok {

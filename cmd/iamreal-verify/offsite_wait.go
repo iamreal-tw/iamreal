@@ -1,9 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
 
 	"github.com/iamreal-tw/iamreal/prooflog"
+	"github.com/iamreal-tw/iamreal/verifier"
 )
 
 type historyChange struct {
@@ -60,4 +65,45 @@ func acceptedHistory(raw []byte, fixed uint64) ([]byte, []historyChange) {
 		end -= len(line)
 	}
 	return raw[:end], tail
+}
+
+// Both endpoints supply whole JSONL rows. The caller verifies the source
+// before selection and the assembled bytes before any upload.
+func assemblePart(key string, before uint64, data, prior []byte, kind verifier.ProofLog, snapshotHistory *prooflog.Redactions, seqs map[uint64][]historyChange, firstRestore int, log io.Writer) ([]byte, bool, error) {
+	lines, old := splitLines(data), splitLines(prior)
+	held := false
+	for i, line := range lines {
+		seq := before + uint64(i) + 1
+		changes := seqs[seq]
+		if len(changes) == 0 {
+			continue
+		}
+		rec, _ := prooflog.ReadLine(line, kind, int(seq))
+		restore := slices.ContainsFunc(changes, func(change historyChange) bool { return change.Action == "restore" })
+		if restore || snapshotHistory.CheckRecord(rec) != nil {
+			if i >= len(old) {
+				return nil, false, invalidCopyf("%s: missing previously verified row %d for restore line %d", key, seq, firstRestore)
+			}
+			lines[i] = old[i]
+			var broken *prooflog.Broken
+			rec, broken = prooflog.ReadLine(old[i], kind, int(seq))
+			if broken != nil {
+				return nil, false, invalidCopyf("%s: %v", key, broken)
+			}
+			held = true
+			fmt.Fprintf(log, "waiting: assembled %s using copy row %d for restore line %d\n", key, seq, firstRestore)
+		}
+		for _, change := range changes {
+			if change.Action != "redact" {
+				continue
+			}
+			for _, account := range rec.Accounts {
+				if account.Platform == change.Platform && account.HiddenCommitment == "" {
+					fmt.Fprintf(log, "waiting: %s redact line %d seq %d platform %s: expiry not started\n", key, change.line, seq, change.Platform)
+				}
+			}
+		}
+	}
+
+	return bytes.Join(lines, nil), held, nil
 }

@@ -501,7 +501,7 @@ func testMixedRestore(t *testing.T, days []int) {
 		final := bytes.Join([][]byte{hidden[0], public[1], public[2]}, nil)
 		writeTestFile(t, dir, "proof-log/"+redactionsFile, pending)
 		writeTestFile(t, dir, part, final)
-		if log := run(27, 0); strings.Contains(log, "expiry not started") {
+		if log := run(27, 0); strings.Contains(log, "expiry not started") || !strings.Contains(log, "copy row 1 for restore line 3") {
 			t.Fatalf("already hidden slot: %s", log)
 		}
 		if !bytes.Equal(m.files["proof-log/"+redactionsFile], accepted) || !bytes.Equal(m.files[part], mixed) {
@@ -641,6 +641,13 @@ func TestOffsiteInterruption(t *testing.T) {
 		writeTestFile(t, logDir, fingerprintsFileName, fp)
 		if status, _, msg := runDir(t, logDir, "-recovery-fingerprints", filepath.Join(string(anchor), fingerprintsFileName)); status == 0 || !strings.Contains(msg, "independent redaction prefix") {
 			t.Fatalf("public recovery: exit %d: %s", status, msg)
+		}
+		// A directory assembled from current keys cannot claim a manifest's
+		// verified versions, even if its history still passes the older anchor.
+		writeTestFile(t, dest, key, next[partIndex].ProofLogFile.Data)
+		writeTestFile(t, string(anchor), "pinned.jsonl", fp)
+		if status, _, msg := runDir(t, logDir, "-recovery-fingerprints", filepath.Join(string(anchor), "pinned.jsonl")); status == 0 || !strings.Contains(msg, "snapshot checksum differs") {
+			t.Fatalf("mixed local recovery: exit %d: %s", status, msg)
 		}
 		m.failKey = ""
 		writeTestFile(t, dir, key, previous[partIndex].ProofLogFile.Data)

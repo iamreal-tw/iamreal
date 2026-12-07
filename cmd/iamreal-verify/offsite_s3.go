@@ -115,7 +115,7 @@ func runOffsiteCopy(args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	if fs.NArg() != 0 || !commitPattern.MatchString(*commit) || *independent == "" || *data == "" || !copyBucketPattern.MatchString(*bucket) {
-		fmt.Fprintln(stderr, "usage: iamreal-verify offsite-copy -independent-directory <directory> -data <URL or directory> -bucket <bucket> -proof-log <production or test>")
+		fmt.Fprintln(stderr, "usage: iamreal-verify offsite-copy -independent-commit <commit> -independent-directory <directory> -data <URL or directory> -bucket <bucket> -proof-log <production or test>")
 		return exitError
 	}
 	r, err := copyProofLog(*kind)

@@ -262,6 +262,11 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		return exitError
 	}
 	if given["recovery-fingerprints"] {
+		if local, ok := dirSrc.(dirSource); ok {
+			if err := checkLocalRecoveryManifest(string(local), stderr); err != nil {
+				return copyStatus(stderr, err)
+			}
+		}
 		if pub == nil || pub.history == nil || pub.published == nil || pub.fingerprints == nil {
 			return copyStatus(stderr, invalidCopyf("recovery requires a published directory with a readable redaction history"))
 		}

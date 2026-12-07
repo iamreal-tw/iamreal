@@ -50,6 +50,7 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
    ```sh
    cp -R "$restore_dir" "$work/staging"
    restore_dir="$work/staging"
+   if test -f "$manifest"; then mv "$restore_dir/proof-log/offsite-snapshot.json" "$work/staging-manifest.json"; fi
    ```
 
    使用清單指定且已下載的設定檔。只有舊副本沒有清單時，才從最近一次[核對通過的副本執行](../../.github/docs/offsite-copy.md#手動執行與核對)取回 `account-owner-settings/YYYY-MM-DD.jsonl`，以執行紀錄的 `sample passed` 核對 SHA-256，留存日期和 S3 版本。有同日多個版本時，取雜湊對得上的版本。空檔表示當時沒有生效的設定。若摘要顯示來源無檔，交叉核對先前的副本和已知設定。取不回應有的檔、雜湊不符或無法判定設定狀態時，暫緩切換公開查詢。
