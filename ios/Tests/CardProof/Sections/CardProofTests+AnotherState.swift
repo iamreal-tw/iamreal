@@ -97,7 +97,11 @@ extension CardProofTests {
         XCTAssertNil(row.previous)
         XCTAssertEqual(row.switchesLeft, 4)
         XCTAssertTrue(signed.sameList)
-        flow.cancel()
+        asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kinds":[{"platform":"threads","kind":"switch","username":"alice","account_cards":1}]}"#.utf8)
+        try await flow.prove()
+        let done = try await flow.submit()
+        XCTAssertEqual(done.accounts.first?.username, "alice")
+        XCTAssertEqual(asked.submitted.count, 1)
     }
 
     /// 取得 with the account the card has: the confirmation, which says it is an update; no other tap.

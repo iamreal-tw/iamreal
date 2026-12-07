@@ -679,7 +679,8 @@ export function startApp(o: AppOptions): void {
       if (retryable(f, e)) {
         const stop = e.stop;
         // A row's problem under the row; the list's (empty, 3 today) under the list.
-        return showUnder((stop.code === "username" || stop.code === "blocked") && stop.platform ? stop.platform : null, stopMessage(stop));
+        const platform = (stop.code === "username" || stop.code === "blocked") && stop.platform ? stop.platform : null;
+        return showUnder(platform, stopMessage(stop, false, f.cardStatus?.slots.find(s => s.platform === platform)));
       }
       return before(stopMessage(stopOf(e)));
     }

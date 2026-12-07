@@ -368,7 +368,7 @@ internal class Messages(private val c: Copy) {
         "first" -> c.say("kinds.first")
         "refresh" -> if (current == username) c.say("kinds.unchanged") else c.say("kinds.again")
         "withdraw" -> c.say("kinds.withdraw")
-        else -> previous?.let { c.say("kinds.switch", "previous" to Platforms.handle(platform, it)) } ?: c.say("accounts.switch")
+        else -> previous?.let { c.say("kinds.switch", "previous" to Platforms.handle(platform, it)) } ?: c.say("confirm.linked_redacted", "account" to Platforms.handle(platform, requireNotNull(username)))
     }
 
     /** What step 5 writes under a row: what it does, and for a switch what it uses up. */
@@ -461,7 +461,7 @@ internal class Messages(private val c: Copy) {
             // A switch: what anyone can tell afterwards, and what it uses up. A withdrawal: the account's search finds the card no more.
             val does = when {
                 empty -> listOf(Note(c.say("app_sign.withdraw_search", "account" to account)))
-                only.kind == "switch" && only.previous == null -> listOf(Note(requireNotNull(switchSentence(only))))
+                only.kind == "switch" && only.previous == null -> listOf(Note(c.say("confirm.linked_redacted", "account" to account) + switchSentence(only)))
                 only.kind == "switch" -> listOf(Note(c.say("confirm.linked", "previous" to Platforms.handle(only.platform, only.previous ?: ""), "account" to account) + switchSentence(only)))
                 else -> emptyList()
             }

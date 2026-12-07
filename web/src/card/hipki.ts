@@ -372,7 +372,22 @@ function base64Bytes(s: unknown, what: string): Uint8Array {
   if (typeof s !== "string" || s.length === 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(s) || s.length % 4 !== 0) {
     throw new CardError("card_error", what);
   }
-  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  // Decode into the returned buffer so a signature has no intermediate binary string.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const padding = s.endsWith("==") ? 2 : s.endsWith("=") ? 1 : 0;
+  const bytes = new Uint8Array(s.length / 4 * 3 - padding);
+  let bits = 0;
+  let value = 0;
+  let output = 0;
+  for (let i = 0; i < s.length - padding; i++) {
+    value = (value << 6) | alphabet.indexOf(s[i]!);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[output++] = (value >>> bits) & 255;
+    }
+  }
+  return bytes;
 }
 
 /** The slots of a GetUserCert reply whose reader has a card: those with a token. */
