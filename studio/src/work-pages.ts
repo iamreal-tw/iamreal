@@ -5,7 +5,7 @@
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
-import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST, threadsFormat } from "../../worker/src/face-list.ts";
+import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, threadsFormat } from "../../worker/src/face-list.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
@@ -13,6 +13,7 @@ import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof } from "../../worker/src/studio-listing.ts";
 import type { Account } from "./account.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
+import { PREVIEW_FACES } from "./guidelines-picture.ts";
 import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { type StudioSetting, addressesOf } from "./setting.ts";
@@ -247,7 +248,31 @@ ${manualRules.map((rule) => html`<li>${ruleLink(rule)}</li>`)}
 </ol>`;
 }
 
-/** The fixed preview cards, with an optional browser-only account for the editor. */
+const PREVIEW_CONTEXTS = [
+  ["standard", "標準卡"],
+  ["desktop", "網頁桌機"],
+  ["phone", "網頁手機"],
+  ["link", "連結預覽圖"],
+  ["small", "選卡面的小卡"],
+] as const;
+
+function smallCardPreview(work: Work, at: string): Html {
+  const thumb = (path: string, name: string, current = false): Html =>
+    html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`;
+  return html`<div data-preview-part="small" hidden>
+<p class="note">選卡面的清單裡，你的卡面會和其他卡面並排，大約這麼大</p>
+<div class="preview-thumbnails">
+${PREVIEW_FACES.map(({ code, name }) => thumb(`/guidelines/lily.png?artwork=${code}`, name))}
+${thumb(`${at}/thumbnail.png?picture=${work.pictureVersion}`, nameOf(work), true)}
+</div>
+<p class="note">網頁的留言旁會顯示這種裁切後的小卡。</p>
+<div class="preview-comment-face">
+<img src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">
+</div>
+</div>`;
+}
+
+/** The fixed preview cards, with browser-only contexts and account input for the editor. */
 export function previews(work: Work, at: string, switchable = false, live = false): Html {
   const [short, long] = CHECK_ACCOUNTS;
   // The address of a preview changes with the work, so that a browser never shows the one before.
@@ -264,7 +289,7 @@ ${switchable ? new Html("") : html`<figcaption class="note">${label}</figcaption
 </figure>`;
   };
   return html`<div class="previews${switchable ? " preview-switch" : ""}">
-${switchable ? html`<fieldset>
+${switchable ? html`<fieldset id="preview-account-choice">
 <legend>預覽用的帳號</legend>
 <label class="check"><input name="preview" type="radio" value="short" autocomplete="off" checked> ${shortLabel}</label>
 <label class="check"><input name="preview" type="radio" value="long" autocomplete="off"> ${longLabel}</label>
@@ -279,8 +304,27 @@ ${live ? html`<label class="check" id="preview-custom-choice" hidden><input name
 <p class="note" id="preview-account-error" role="status" data-empty="請輸入帳號。" data-long="帳號最多 ${threadsFormat.max} 個字元。" data-format="帳號只能用小寫英文字母、數字、句點和底線。"></p>
 </div>` : ""}
 </fieldset>` : new Html("")}
+${live ? html`<fieldset id="preview-contexts" hidden>
+<legend class="sr">預覽情境</legend>
+<div class="preview-context-options">
+${PREVIEW_CONTEXTS.map(([context, title]) => html`<label><input name="preview-context" type="radio" value="${context}" autocomplete="off"${context === "standard" ? html` checked` : ""}> ${title}</label>`)}
+</div>
+</fieldset>
+<div id="preview-card-context" data-preview-part="standard">
+<label id="preview-zoom-choice" class="check" hidden><input id="preview-zoom" type="checkbox" autocomplete="off"> 放大檢視</label>
+<div class="preview-card-window">
+<div class="preview-card-stage">
 ${preview("short", short, shortLabel)}
 ${preview("long", long, longLabel)}
+<p class="preview-face-credit">卡面：<span id="preview-face-name">${nameOf(work)}</span>　繪：@${short}</p>
+</div>
+</div>
+<div class="preview-link-caption">
+<p class="note">示意</p>
+<p class="note">上次簽署距今未超過 90 天時，伺服器會依這個版面產生 ${IMAGE_WIDTH}×${IMAGE_HEIGHT} 像素的 PNG。</p>
+</div>
+</div>
+${smallCardPreview(work, at)}` : html`${preview("short", short, shortLabel)}${preview("long", long, longLabel)}`}
 </div>
 <p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
 ${live ? html`<p class="note">你輸入的帳號只用於預覽。送審的對比檢查固定使用 @${short} 和 @${long}。</p>` : ""}`;

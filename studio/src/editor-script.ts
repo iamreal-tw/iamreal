@@ -29,7 +29,14 @@ export const EDITOR_SCRIPT = String.raw`
     short: document.querySelector(".preview-short .contrast-frames"),
     long: document.querySelector(".preview-long .contrast-frames"),
   };
-  const previewChoice = document.querySelector(".preview-switch fieldset");
+  const previewChoice = document.querySelector("#preview-account-choice");
+  const contextChoices = document.querySelector("#preview-contexts");
+  const cardContext = document.querySelector("#preview-card-context");
+  const smallContext = document.querySelector('[data-preview-part="small"]');
+  const zoomChoice = document.querySelector("#preview-zoom-choice");
+  const zoom = document.querySelector("#preview-zoom");
+  const faceName = document.querySelector("#preview-face-name");
+  const workArtwork = smallContext.querySelectorAll(".current-face, .preview-comment-face img");
   const customChoice = document.querySelector("#preview-custom-choice");
   const customField = document.querySelector("#preview-custom-field");
   const customInput = document.querySelector("#preview-account");
@@ -83,6 +90,15 @@ export const EDITOR_SCRIPT = String.raw`
     customInput.setAttribute("aria-invalid", String(Boolean(problem)));
     if (!problem) shownAccount = account;
     showAccount(shownAccount);
+  }
+
+  function drawPreviewContext() {
+    const context = contextChoices.querySelector("input:checked").value;
+    cardContext.hidden = context === "small";
+    smallContext.hidden = context !== "small";
+    cardContext.dataset.previewPart = context === "small" ? "standard" : context;
+    zoomChoice.hidden = context !== "standard";
+    zoom.checked = false;
   }
 
   function draw() {
@@ -164,6 +180,8 @@ export const EDITOR_SCRIPT = String.raw`
       savedEdit = sentEdit;
       savedAppearance = sentAppearance;
       document.querySelector("h1").textContent = result.name;
+      faceName.textContent = result.name;
+      for (const image of workArtwork) image.alt = result.name;
       document.title = result.name + document.title.slice(document.title.lastIndexOf("｜"));
       selectedWork.querySelector("span").textContent = result.name;
       selectedWork.closest("li").querySelector(".work-state").textContent = result.state;
@@ -203,6 +221,10 @@ export const EDITOR_SCRIPT = String.raw`
   customInput.value = "";
   customChoice.hidden = false;
   previewChoice.addEventListener("input", drawPreviewAccount);
+  contextChoices.querySelector('input[value="standard"]').checked = true;
+  contextChoices.addEventListener("input", drawPreviewContext);
+  drawPreviewContext();
+  contextChoices.hidden = false;
   draw();
   if (edit !== savedEdit) {
     retry.hidden = false;

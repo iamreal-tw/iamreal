@@ -1,5 +1,9 @@
 import { CARD_CSS } from "./card-css.ts";
+import contract from "../../design/face-contract.json" with { type: "json" };
 import tokens from "../../design/tokens.json" with { type: "json" };
+
+const { linkPreview, card, pageCopyWidthPx, smallCard: { cropUnits } } = contract;
+const linkCardWidth = (linkPreview.heightPx - 2 * linkPreview.verticalInsetPx) * card.widthUnits / card.heightUnits;
 
 // The studio's style sheet (`GET /studio.css`): the site's tokens
 // (design/tokens.json), so that the studio looks like the same house, and
@@ -276,6 +280,93 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .preview-account-row #preview-account { width: auto; flex: 1; min-width: 0; }
 #preview-account-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #preview-account-error { margin: 4px 0 0; }
+.preview-context-options { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.preview-context-options label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  cursor: pointer;
+}
+.preview-context-options input { margin: 0; accent-color: var(--ink); }
+.preview-context-options label:has(:checked) { border-color: var(--ink); }
+#preview-zoom-choice[hidden],
+[data-preview-part]:not([data-preview-part="link"]) .preview-link-caption,
+[data-preview-part]:not([data-preview-part="desktop"], [data-preview-part="phone"]) .preview-face-credit,
+[data-preview-part="small"][hidden] { display: none; }
+
+#preview-card-context:has(#preview-zoom:checked) .preview-card-window {
+  overflow: auto;
+  padding-bottom: 24px;
+}
+#preview-card-context:has(#preview-zoom:checked) .preview-card-stage { width: ${pageCopyWidthPx}px; }
+
+/* At a 1440px desktop viewport the proof page reaches its 600px card cap
+   (worker/site/pages.css, body.proof). Its 375px phone layout has one
+   column, with the site's phone gutter on each side. */
+[data-preview-part="desktop"] .preview-card-window,
+[data-preview-part="phone"] .preview-card-window {
+  margin-inline: auto;
+  padding: 16px var(--gutter-phone);
+  border: 1px solid var(--line);
+  background: var(--bg);
+  overflow: auto;
+}
+[data-preview-part="desktop"] .preview-card-window { max-width: calc(600px + 2 * var(--gutter-phone) + 2px); }
+[data-preview-part="desktop"] .preview-card-stage { width: 600px; }
+[data-preview-part="phone"] .preview-card-window { max-width: calc(375px + 2px); }
+[data-preview-part="phone"] .preview-card-stage { width: calc(375px - 2 * var(--gutter-phone)); }
+.studio-workspace .preview-face-credit {
+  margin: 12px 0 0;
+  color: var(--mute);
+  font-size: var(--size-small);
+  line-height: var(--leading-small);
+}
+
+[data-preview-part="link"] .preview-card-window {
+  display: grid;
+  place-items: center;
+  width: min(100%, 480px);
+  aspect-ratio: ${linkPreview.widthPx} / ${linkPreview.heightPx};
+  margin-inline: auto;
+  overflow: hidden;
+  outline: 1px solid var(--line);
+  background: var(--bg);
+}
+[data-preview-part="link"] .preview-card-stage { width: ${100 * linkCardWidth / linkPreview.widthPx}%; }
+[data-preview-part="link"] .preview-card-stage figure,
+[data-preview-part="desktop"] .preview-card-stage figure,
+[data-preview-part="phone"] .preview-card-stage figure { margin: 0; }
+[data-preview-part]:not([data-preview-part="standard"]) .contrast-frames { display: none; }
+.preview-link-caption { width: min(100%, 480px); margin: 8px auto 0; }
+
+.preview-thumbnails { display: flex; gap: 10px; overflow: auto; padding: 2px 2px 8px; margin-bottom: 12px; }
+.preview-thumbnails img {
+  flex: 0 0 auto;
+  width: 108px; /* The 112px face picker tile, inside its 2px border (web/src/ui/style.css). */
+  height: auto;
+  aspect-ratio: ${card.widthUnits} / ${card.heightUnits};
+  border-radius: 4px;
+}
+.preview-thumbnails .current-face { outline: 2px solid var(--ink); }
+.preview-comment-face {
+  width: 60px; /* The home page's comment cards (worker/site/pages.css). */
+  aspect-ratio: ${cropUnits.width} / ${cropUnits.height};
+  overflow: hidden;
+  border-radius: 3px;
+  position: relative;
+}
+.preview-comment-face img {
+  position: absolute;
+  width: ${100 * card.widthUnits / cropUnits.width}%;
+  height: ${100 * card.heightUnits / cropUnits.height}%;
+  left: ${-100 * cropUnits.x / cropUnits.width}%;
+  top: ${-100 * cropUnits.y / cropUnits.height}%;
+}
 #work-appearance { max-width: 760px; margin: 16px auto 0; scroll-margin: 12px; }
 .appearance-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
 .studio-workspace .appearance-option {
@@ -292,6 +383,7 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .appearance-option label::after { content: ""; position: absolute; inset: 0; }
 .appearance-option input {
   position: absolute;
+  inset: 0 auto auto 0;
   width: 1px;
   height: 1px;
   opacity: 0;
@@ -315,7 +407,7 @@ ${CARD_CSS}
   --mark-light-island: ${tokens["--mark-light-island"]};
   --font-display: ${tokens["--font-display"]};
 }
-.live-card .sr {
+:is(.live-card, #preview-contexts) .sr {
   position: absolute;
   width: 1px;
   height: 1px;

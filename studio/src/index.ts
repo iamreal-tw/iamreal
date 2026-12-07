@@ -38,7 +38,7 @@ import type { Account, Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
-import { lilyExample } from "./guidelines-picture.ts";
+import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
 import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
@@ -588,7 +588,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /guidelines/light.png": async () => image(await lilyExample("light", "light")),
   "GET /guidelines/standard.png": async () => image(await lilyExample("light", "standard")),
   "GET /guidelines/deep.png": async () => image(await lilyExample("light", "deep")),
-  "GET /guidelines/lily.png": async () => image(await lilyExample("dark", "none")),
+  "GET /guidelines/lily.png": async ({ request }) => {
+    const code = new URL(request.url).searchParams.get("artwork");
+    if (code === null) return image(await lilyExample("dark", "none"));
+    const artwork = bundledArtwork(code);
+    return artwork === null ? text(404, "not found\n") : image(artwork);
+  },
   "GET /guidelines/low-contrast.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LOW_CONTRAST),
   "GET /guidelines/assurance.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, ASSURANCE),
   "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS),
