@@ -2227,7 +2227,7 @@ export class ProofLog extends DurableObject<Env> {
       });
     }
     let pending = this.#pendingPublication();
-    if (pending && pending.date < today) {
+    if (pending && pending.date !== today) {
       // An unfinished snapshot can already be public, even if its PUT lost the
       // reply. Repair that snapshot before releasing the frozen card states.
       const oldDay = parseDay(pending.date)!;
@@ -2558,8 +2558,9 @@ export class ProofLog extends DurableObject<Env> {
       if (there.length > file.length || there.some((byte, i) => byte !== file[i])) throw new FingerprintFileDiffers("the bucket's fingerprint file is not the beginning of the object's");
     }
     const prefix = file.subarray(0, storedBytes);
-    const completeBytes = prefix.lastIndexOf(10) + 1;
-    const completeLines = prefix.reduce((lines, byte) => lines + Number(byte === 10), 0);
+    const lf = 0x0a;
+    const completeBytes = prefix.lastIndexOf(lf) + 1;
+    const completeLines = prefix.reduce((lines, byte) => lines + Number(byte === lf), 0);
     return { file, completeBytes, lastCompleteDate: rows[completeLines - 1]?.date ?? null,
       partialDate: storedBytes > completeBytes ? rows[completeLines]!.date : null, lastDate: rows.at(-1)?.date ?? null, behind: rows.some((row) => row.in_bucket === 0), etag: stored?.etag ?? null };
   }
