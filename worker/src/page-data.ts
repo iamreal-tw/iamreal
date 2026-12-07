@@ -62,6 +62,8 @@ export interface CardsOfShortId {
 /** One card that gives its place on a platform to an account now. */
 export interface AccountCard {
   readonly scopedId: string;
+  /** Included for card faces when the proof log has filled its ordinals. */
+  readonly ordinal?: number;
   /** The date of the record from which the card gives its place to the account: a first declaration, a switch, or declaring it again after a withdrawal. */
   readonly since: Day;
   /** The card's last card proof. */
@@ -96,7 +98,7 @@ export interface PageData {
   /** The cards whose scoped ID starts with this short ID (in its one spelling); none is an empty list. */
   cards(shortId: string): Promise<CardsOfShortId>;
   /** The cards whose account on a platform is this username now (in its one spelling); none is an empty list. */
-  account(platform: string, username: string): Promise<CardsOfAccount>;
+  account(platform: string, username: string, withOrdinals?: boolean): Promise<CardsOfAccount>;
   /**
    * The numbers of the home page for a platform, and at most `n` of the
    * valid records that have a kind on it, the latest first; with `before`,
@@ -134,8 +136,8 @@ export function pageDataOfProofLog(env: Env): PageData {
       });
       return { ...found, cards };
     },
-    account: async (platform, username) => {
-      const found = await proofLogOf(env).pageAccount(platform, username);
+    account: async (platform, username, withOrdinals = false) => {
+      const found = await proofLogOf(env).pageAccount(platform, username, withOrdinals);
       if (platform !== "threads") return found;
       const { owner, stops } = await displayStopsOf(env).account(username, found.cards.map(({ scopedId }) => scopedId));
       return { ...found, cards: found.cards.filter((_, i) => stops[i] === null), ...(owner === null ? {} : { owner }) };

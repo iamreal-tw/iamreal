@@ -255,7 +255,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: null });
   const words = "account-owner-settings.md";
   const lookupCopy = block(words, "查詢頁");
-  const entry = copyLines(block(words, "島民證明頁與查詢頁的入口"));
+  const entry = copyLines(block(words, "查詢頁的入口"));
   const before = await get(lookup);
   assert.ok(before.includes(`/p/${CARD_A}`));
   const adminCopy = block(words, "管理後台");
@@ -281,7 +281,11 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const card = await get(`/p/${CARD_A}`);
   assert.doesNotMatch(card, /@alice/);
   const hiddenCardCopy = block(words, "島民證明頁").map((line) => line.replace("{N}", "1"));
-  wantLines(card, [...hiddenCardCopy, ...entry]);
+  wantLines(card, hiddenCardCopy);
+  assert.doesNotMatch(card, /\/threads\/@alice\/settings/);
+  const hiddenSettings = await get("/threads/@alice/settings");
+  wantLines(hiddenSettings, [lookupCopy[2]!]);
+  assert.doesNotMatch(hiddenSettings, new RegExp(`${CARD_A}|${CARD_B}|class="proof-card`));
   assert.ok(card.includes(`<h1 class="title">${hiddenCardCopy[1]!}</h1>`));
   wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[2]!]);
   assert.equal((await worker.fetch(`/p/${CARD_A}/card.png`, { redirect: "manual" })).status, 404);
@@ -330,6 +334,8 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const blockedByDocument = await get(lookup);
   assert.ok(!blockedByDocument.includes(`/p/${CARD_B}`), "the owner's selection cannot override an official document");
   assert.ok(!blockedByDocument.includes(CARD_B), "the lookup must not print the suppressed card's short ID");
+  const blockedSettings = await get("/threads/@alice/settings");
+  assert.doesNotMatch(blockedSettings, new RegExp(`${CARD_A}|${CARD_B}|class="proof-card`));
   wantLines(blockedByDocument, [lookupCopy[1]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!]);
   await clear();
   await advance(360);

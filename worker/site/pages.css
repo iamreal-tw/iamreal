@@ -4184,7 +4184,7 @@ body.proof .one-of-many .first {
   margin-top: 24px;
 }
 
-/* What this is, under the card (proof-page.md, section 4, block 1): a small heading, the three sentences, the button to the
+/* What this is, under the card (proof-page.md, section 4, block 1): a small heading, the list, the button to the
    home page; no box, as wide as the card. */
 body.proof .what {
   max-width: 600px;
@@ -4196,12 +4196,17 @@ body.proof .what h2 {
   line-height: var(--leading-h3);
 }
 
-body.proof .what p {
-  margin: 0 0 8px;
+body.proof .what ul {
+  margin: 0;
+  padding-inline-start: 1.4em;
   text-wrap: pretty;
 }
 
-body.proof .what p:last-child {
+body.proof .what li + li {
+  margin-top: 8px;
+}
+
+body.proof .what p {
   margin: 20px 0 0;
 }
 
@@ -4953,6 +4958,99 @@ body.account main > .lookup {
   margin-top: 56px;
 }
 
+/* Preparing a Threads message (account-owner-settings.md). */
+body.account-owner-settings .title {
+  font-size: var(--size-heading);
+  line-height: var(--leading-h2);
+  margin-top: 56px;
+}
+
+body.account-owner-settings .settings-account {
+  font-size: var(--size-lead);
+  font-weight: var(--weight-heading);
+  overflow-wrap: anywhere;
+}
+
+body.account-owner-settings fieldset {
+  min-inline-size: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+body.account-owner-settings label {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-height: var(--min-target);
+  cursor: pointer;
+}
+
+body.account-owner-settings .settings-scope label {
+  padding-block: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+body.account-owner-settings input[type="radio"] {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0;
+  accent-color: var(--you);
+}
+
+body.account-owner-settings .settings-proofs {
+  margin-top: 28px;
+}
+
+body.account-owner-settings legend {
+  padding: 0;
+  font-weight: var(--weight-heading);
+}
+
+body.account-owner-settings .settings-proofs ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+body.account-owner-settings .settings-proofs li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+body.account-owner-settings .settings-proofs label {
+  margin-top: 14px;
+}
+
+body.account-owner-settings .settings-proofs li > p {
+  margin: 6px 0 0;
+}
+
+body.account-owner-settings .settings-result {
+  margin-top: 28px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+body.account-owner-settings .settings-message {
+  overflow-wrap: anywhere;
+}
+
+body.proof .owner-settings-link,
+body.account-owner-settings .settings-proofs li > p a,
+body.account-owner-settings .settings-result a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--min-target);
+}
+
+body.account-owner-settings .settings-status:not(:empty) {
+  margin-inline-start: 12px;
+}
+
 body.account .lookup > p,
 body.account .claim > p,
 body.proof-missing .missing p,
@@ -4982,6 +5080,19 @@ body.account-not-a-name .title {
   main {
     padding: 0 var(--gutter-phone) 56px;
     max-width: none;
+  }
+
+  body.account-owner-settings .title {
+    font-size: var(--size-heading-phone);
+    margin-top: 32px;
+  }
+
+  body.account-owner-settings .settings-proofs ul {
+    grid-template-columns: 1fr;
+  }
+
+  body.account-owner-settings .settings-result .button {
+    width: 100%;
   }
 
   .test-proof-log {

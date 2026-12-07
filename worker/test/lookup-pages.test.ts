@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { WORKER_DIR } from "./build.ts";
@@ -147,6 +148,119 @@ describe("the page of an account", () => {
       await worker.proofLog.setStoredSchemaVersion("the build's");
       await worker.proofLog.restart();
     }
+  });
+});
+
+describe("preparing a Threads message", () => {
+  test("a proof leads to its account's page with two unselected choices and full messages for manual copying", async () => {
+    await exampleCards(true);
+    const path = "/threads/@alice/settings";
+    const proof = (await getPage(worker, `/p/${CARD_A}`)).page;
+    assert.ok(proof.includes(`<p class="small"><a class="owner-settings-link" href="${path}">`));
+    const { status, page } = await getPage(worker, path);
+    assert.equal(status, 200);
+    assert.match(page, /<script src="\/copy\.js" defer><\/script>/);
+    assert.doesNotMatch(page, /<iframe|<form|\schecked[\s>]/);
+    assert.equal((page.match(/type="radio" name="scope"/g) ?? []).length, 2);
+    assert.equal((page.match(/type="radio" name="proof"/g) ?? []).length, 2);
+    const [title, account, only, none, choose, , view, onlyMessage, noneMessage, , confirmation, , , toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
+    wantLines(page, [title!, account!, only!, none!, choose!, view!, noneMessage!, confirmation!, toThreads!]);
+    for (const [id, date] of [[CARD_A, "2026-11-06"], [CARD_B, "2026-11-15"]]) {
+      assert.ok(page.includes(`href="/p/${id}" aria-label="${view}（${id}）">${view}</a>`));
+      assert.ok(page.includes(onlyMessage!.replace("（連結）", `https://test.iamreal.tw/p/${id}`)));
+      assert.ok(page.includes(`<time>${date}</time>`));
+    }
+    assert.match(page, /href="https:\/\/www\.threads\.com\/@iamreal\.tw"/);
+  });
+
+  test("the settings page uses the same account spelling and empty state as lookup", async () => {
+    const redirect = await worker.fetch("/threads/@Alice/settings", { redirect: "manual" });
+    assert.deepEqual([redirect.status, redirect.headers.get("location")], [301, "/threads/@alice/settings"]);
+    const invalid = await getPage(worker, "/threads/@alice-red/settings");
+    assert.equal(invalid.status, 404);
+    wantLines(invalid.page, copyLines(block("account-page.md", "4. ")));
+    const empty = await getPage(worker, "/threads/@nobody/settings");
+    assert.equal(empty.status, 200);
+    wantLines(empty.page, [noCard()]);
+    assert.match(empty.page, /name="scope" value="only" disabled/);
+    assert.doesNotMatch(empty.page, /name="proof"/);
+    const post = await worker.fetch("/threads/@alice/settings", { method: "POST" });
+    assert.deepEqual([post.status, post.headers.get("allow")], [405, "GET, HEAD"]);
+  });
+
+  test("a paused log without ordinals still lists candidate proofs", async () => {
+    await exampleCards(false);
+    await worker.proofLog.setStoredRulesVersion("another");
+    try {
+      await worker.proofLog.forgetOrdinals();
+      await worker.proofLog.restart();
+      const lookup = await getPage(worker, "/threads/@alice");
+      const settings = await getPage(worker, "/threads/@alice/settings");
+      assert.equal(lookup.status, 200);
+      assert.equal(settings.status, 200);
+      assert.ok(lookup.page.includes(`href="/p/${CARD_A}"`));
+      assert.ok(settings.page.includes(`href="/p/${CARD_A}"`));
+      assert.doesNotMatch(settings.page, /class="proof-card /);
+    } finally {
+      await worker.proofLog.setStoredRulesVersion("the build's");
+      await worker.proofLog.restart();
+    }
+  });
+
+  test("copying follows the current choice and keeps stale clipboard completions silent", async () => {
+    const [, , , , , , , onlyTemplate, none, , , , copied] = block("account-owner-settings.md", "準備 Threads 私訊");
+    const only = (id: string) => onlyTemplate!.replace("（連結）", `https://test.iamreal.tw/p/${id}`);
+    let scope: string | undefined;
+    let selected: string | undefined;
+    const choices = Object.assign(new EventTarget(), { hidden: true, querySelector: () => scope === undefined ? null : { value: scope } });
+    const proofs = { hidden: true, querySelector: () => selected === undefined ? null : { dataset: { message: only(selected) } } };
+    const result = { hidden: false };
+    const fallback = { hidden: false };
+    const message = { hidden: true, textContent: "" };
+    const button = Object.assign(new EventTarget(), { hidden: true, dataset: { copied } });
+    const status = { textContent: "" };
+    const elements = new Map<string, unknown>([
+      ["[data-owner-choices]", choices], ["[data-owner-proofs]", proofs], ["[data-owner-result]", result],
+      ["[data-owner-fallback]", fallback], ["[data-owner-deny]", { textContent: none }],
+      ["[data-owner-message]", message], ["[data-owner-copy]", button], ["[data-owner-status]", status],
+    ]);
+    const clipboard: string[] = [];
+    let finishCopy: () => void = () => assert.fail("no copy is pending");
+    const script = await (await worker.fetch("/copy.js")).text();
+    runInNewContext(script, {
+      document: { querySelector: () => ({ querySelector: (selector: string) => elements.get(selector) }), querySelectorAll: () => [], URL: "" },
+      window: new EventTarget(),
+      navigator: { clipboard: { writeText(text: string) { clipboard.push(text); return new Promise<void>((resolve) => { finishCopy = resolve; }); } } },
+    });
+    assert.deepEqual([choices.hidden, proofs.hidden, result.hidden, fallback.hidden, message.hidden], [false, true, true, true, false]);
+    const change = () => choices.dispatchEvent(new Event("change"));
+    const copy = () => button.dispatchEvent(new Event("click"));
+    scope = "only";
+    change();
+    assert.deepEqual([proofs.hidden, result.hidden], [false, true]);
+    copy();
+    assert.deepEqual(clipboard, []);
+    selected = CARD_A;
+    change();
+    assert.equal(message.textContent, only(CARD_A));
+    copy();
+    selected = CARD_B;
+    change();
+    finishCopy();
+    await Promise.resolve();
+    assert.deepEqual([message.textContent, status.textContent, result.hidden], [only(CARD_B), "", false]);
+    copy();
+    finishCopy();
+    await Promise.resolve();
+    assert.equal(status.textContent, copied);
+    scope = "none";
+    change();
+    assert.deepEqual([proofs.hidden, message.textContent, status.textContent], [true, none, ""]);
+    copy();
+    assert.deepEqual(clipboard, [only(CARD_A), only(CARD_B), none]);
+    finishCopy();
+    await Promise.resolve();
+    assert.equal(status.textContent, copied);
   });
 });
 

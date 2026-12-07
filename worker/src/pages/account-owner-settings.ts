@@ -1,0 +1,57 @@
+import { formatDay } from "iamreal-protocol/date.ts";
+import { shortId } from "iamreal-protocol/scoped-id.ts";
+import { threadsProfileUrl } from "../face-list.ts";
+import type { CardsOfAccount } from "../page-data.ts";
+import { noAccountCards } from "./account.ts";
+import { OFFICIAL_THREADS_ACCOUNT, PUBLIC_SETTINGS_NOTICE } from "./display-stops.ts";
+import { Html, html } from "./html.ts";
+import type { Document, Site } from "./layout.ts";
+import { type Faces, prefixes } from "./proof.ts";
+import { proofCard } from "./proof-card.ts";
+
+const TITLE = "你要讓哪一張島民證明顯示你的 Threads 帳號？";
+const DENY = "我不同意我的 Threads 帳號出現在任何島民證明上";
+
+/** Prepare a message using only cards returned by the public account lookup. */
+export function accountOwnerSettingsPage(site: Site, account: string, { cards, owner }: CardsOfAccount, faces: Faces): Document {
+  const ids = prefixes(cards.map(({ scopedId }) => scopedId));
+  const candidates = cards.map((card, i) => {
+    const path = `/p/${shortId(card.scopedId)}`;
+    return { card, labelId: ids[i]!, path, message: `我只允許我的 Threads 帳號出現在這張島民證明上：https://${site.host}${path}` };
+  });
+
+  const content = html`<h1 class="title" id="owner-settings-title">${TITLE}</h1>
+<p class="settings-account">@${account}</p>
+<div data-owner-settings>
+${cards.length === 0 ? noAccountCards(owner) : html``}
+<div data-owner-choices hidden>
+<fieldset class="settings-scope" aria-labelledby="owner-settings-title">
+<label><input type="radio" name="scope" value="only"${cards.length === 0 ? new Html(" disabled") : html``}> <span>我只允許我的 Threads 帳號出現在我自己簽署的那張島民證明上</span></label>
+<label><input type="radio" name="scope" value="none"> <span>${DENY}</span></label>
+</fieldset>
+<fieldset class="settings-proofs" data-owner-proofs hidden>
+<legend>選擇你自己簽署的那張島民證明</legend>
+<ul>
+${candidates.map(({ card, labelId, path, message }) => html`<li>
+${card.ordinal === undefined ? html`` : proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: "h2", face: faces.get(card.scopedId), lazy: true })}
+<label><input type="radio" name="proof" value="${labelId}" data-message="${message}"> <span>島民編號 <b class="id">${labelId}</b> 開頭<br><span class="small">上次用自然人憑證簽署：<time>${formatDay(card.lastCardProof)}</time></span></span></label>
+<p><a href="${path}" aria-label="查看這張島民證明（${labelId}）">查看這張島民證明</a></p>
+</li>`)}
+</ul>
+</fieldset>
+</div>
+<div class="settings-result" data-owner-result>
+<div data-owner-fallback>
+${candidates.map(({ message }) => html`<p class="settings-message">${message}</p>`)}
+<p class="settings-message" data-owner-deny>${DENY}</p>
+</div>
+<p class="settings-message" data-owner-message hidden></p>
+<p>${PUBLIC_SETTINGS_NOTICE}</p>
+<p>請用你的 Threads 帳號送出這段私訊，我們會確認訊息來自你的帳號後再設定。</p>
+<button type="button" class="button" data-owner-copy data-copied="已複製" hidden>複製私訊文字</button>
+<span class="settings-status" data-owner-status role="status"></span>
+<p><a href="${threadsProfileUrl(OFFICIAL_THREADS_ACCOUNT)}" rel="noreferrer">到 Threads 私訊 @${OFFICIAL_THREADS_ACCOUNT}</a></p>
+</div>
+</div>`;
+  return { title: TITLE, kind: "account-owner-settings", noindex: true, script: true, content };
+}
