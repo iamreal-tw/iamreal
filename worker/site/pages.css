@@ -4992,14 +4992,13 @@ body.account-owner-settings .settings-scope label {
 }
 
 body.account-owner-settings input[type="radio"] {
-  --radio-size: 16px;
   flex: none;
   font: inherit;
-  width: var(--radio-size);
-  height: var(--radio-size);
+  width: 16px;
+  height: 16px;
   margin: 0;
   /* Center the control in the label's first line, even when the text wraps. */
-  margin-block-start: calc((1lh - var(--radio-size)) / 2);
+  margin-block-start: calc((1lh - 16px) / 2);
   accent-color: var(--you);
 }
 
