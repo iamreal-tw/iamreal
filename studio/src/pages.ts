@@ -3,7 +3,7 @@
 // (worker/src/pages/html.ts), which escapes it. No page has a script or an
 // inline style (headers.ts).
 import { Html, html } from "../../worker/src/pages/html.ts";
-import type { Account, Signup } from "./account.ts";
+import type { Account, Signup, ThreadsRegistration } from "./account.ts";
 import type { StudioSetting } from "./setting.ts";
 
 /** What a form may say above itself (design/copy/studio.md, "錯誤訊息"). */
@@ -27,7 +27,7 @@ const NOTHING = new Html("");
 export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>`;
 
 /** A whole page: the bar on top, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
-export function page(setting: StudioSetting, title: string, body: Html, { indexable = false, mainClass, editor = false }: { indexable?: boolean; mainClass?: "studio-workspace"; editor?: boolean } = {}): string {
+export function page(setting: StudioSetting, title: string, body: Html, { indexable = false, mainClass, editor = false, copyRegistration = false }: { indexable?: boolean; mainClass?: "studio-workspace"; editor?: boolean; copyRegistration?: boolean } = {}): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -37,6 +37,7 @@ ${indexable ? NOTHING : html`<meta name="robots" content="noindex">`}
 <title>${title}｜島民證明設計師後台</title>
 <link rel="stylesheet" href="/studio.css">
 ${editor ? html`<script src="/editor.js" defer></script>` : NOTHING}
+${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` : NOTHING}
 </head>
 <body>
 <header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}</nav></div></header>
@@ -145,7 +146,33 @@ ${threadsField(typed)}
 <form method="post" action="/logout">
 <button type="submit" class="quiet">登出</button>
 </form>
+<p><a href="/account/delete">刪除帳號</a></p>
 <p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`);
+}
+
+export function registrationPage(setting: StudioSetting, threads: string, registration: ThreadsRegistration): string {
+  const { status } = registration;
+  const notices = {
+    taken: { title: "Threads 帳號已由其他設計師確認", text: `@${threads} 已由另一個設計師帳號確認。` },
+    rejected: { title: "註冊未通過", text: "我們已拒絕這筆註冊。" },
+    reserved: { title: "等待確認", text: "目前無法確認這個 Threads 帳號，請稍後再查看。" },
+    expired: { title: "等待確認", text: "這組代碼已過期。請取得新代碼，再從 Threads 私訊。" },
+  };
+  return page(setting, status === "waiting" ? "等待確認" : notices[status].title, html`
+${status !== "waiting" ? html`<p>${notices[status].text}</p>` : html`
+<p>請用 Threads 帳號 @${threads} 把下面這句話私訊給 @iamreal.tw。代碼在 7 天內有效。</p>
+<label for="registration-message">私訊內容</label>
+<textarea id="registration-message" rows="2" readonly>我申請成為島民證明設計師，代碼：${registration.code}</textarea>
+<button id="copy-registration" type="button" hidden data-copied="已複製。" data-failed="無法自動複製，請手動複製。">複製私訊內容</button>
+<span id="registration-copy-status" role="status"></span>
+<p>我們會核對私訊的傳訊帳號和代碼，避免別人冒用你的署名。確認後，我們會寄信通知你。你就可以開始上傳卡面。</p>`}
+${status === "waiting" || status === "expired" ? html`<form method="post" action="/threads/code">
+<button type="submit">取得新代碼</button>
+</form>` : NOTHING}
+<form method="post" action="/logout">
+<button type="submit" class="quiet">登出</button>
+</form>
+<p><a href="/account/delete">刪除帳號</a></p>`, { copyRegistration: status === "waiting" });
 }
 
 export function changeThreadsPage(setting: StudioSetting, account: Account, typed = "", problem: Problem | null = null): string {

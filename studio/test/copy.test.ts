@@ -9,12 +9,12 @@ import { test } from "node:test";
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { ACCOUNT_PROBLEMS, accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "../src/account-pages.ts";
 import { mailOf } from "../src/mails.ts";
-import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
+import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, registrationPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { TEMPLATE, WORK_PROBLEMS, deskPage, submitPage, workPage } from "../src/work-pages.ts";
-import { REVIEW_PROBLEMS, designersPage, reviewProblemPage } from "../src/review/pages.ts";
+import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
 const COPY = "studio.md";
@@ -59,6 +59,20 @@ test("the page that takes a code is the copy file's", () => {
 
 test("the page of an account that waits is the copy file's", () => {
   assert.equal(textOf(completeThreadsPage(SETTING)), bar() + shown(block(COPY, "補填 Threads 帳號")));
+});
+
+test("the pending registration and its other states use the copy file", () => {
+  const [title, instructions, label, message, button, ...rest] = block(COPY, "等待確認").filter(Boolean);
+  const page = registrationPage(SETTING, "alice", { status: "waiting", code: "7K2Q9F" });
+  assert.ok(page.includes(`readonly>${message}</textarea>`));
+  const [copied, failed] = block(COPY, "等待確認", 1);
+  assert.ok(page.includes(`data-copied="${copied}" data-failed="${failed}"`));
+  assert.equal(textOf(page), bar() + shown([title!, instructions!, label!, message!, button!, ...rest]));
+  for (const [status, copy] of [["expired", 2], ["taken", 3], ["rejected", 4], ["reserved", 5]] as const) {
+    const lines = block(COPY, "等待確認", copy);
+    const tail = status === "expired" ? ["[ 取得新代碼 ]", "[ 登出 ]", "[刪除帳號](網址)"] : ["[ 登出 ]", "[刪除帳號](網址)"];
+    assert.equal(textOf(registrationPage(SETTING, "alice", { status })), bar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
+  }
 });
 
 const ALICE = { email: "alice@example.com", threads: "alice" } as const;
@@ -281,6 +295,7 @@ test("the account and takedown mails use the copy file's subject and text", () =
     mailOf(SETTING, { kind: "email_change_code", code: "123456" }),
     mailOf(SETTING, { kind: "email_changed" }),
     mailOf(SETTING, { kind: "takedown", code: "d-7k2q9fm4" }),
+    mailOf(SETTING, { kind: "threads_confirmed" }),
   ];
   for (const [i, mail] of mails.entries()) {
     assert.deepEqual([mail.subject], blocks[2 * i]);
@@ -310,6 +325,12 @@ test("the review page of the designers is the copy file's, with one and with non
   assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
+test("the registration review list uses the copy file, with a request or empty", () => {
+  const expected = block(COPY, "註冊審核清單");
+  assert.equal(textOf(registrationsPage(SETTING, [{ designer: LISTED.designer, threads: "alice", code: "7K2Q9F", requested: SIGNED_UP }])), reviewBar() + shown(expected));
+  assert.equal(textOf(registrationsPage(SETTING, [])), reviewBar() + expected[0]! + shown(block(COPY, "註冊審核清單", 1)));
+});
+
 /** The work of the copy file's example, in review since the sign-up's time. */
 const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null };
 
@@ -333,7 +354,7 @@ test("the review pages of works are the copy file's, with one and with none, and
 });
 
 test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
-  assert.deepEqual(Object.values(REVIEW_PROBLEMS), block(COPY, REVIEW, 11));
+  assert.deepEqual(Object.values(REVIEW_PROBLEMS), [...block(COPY, "註冊審核清單", 2), ...block(COPY, REVIEW, 11)]);
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
     const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 10 : 9).filter((l) => l !== "");
     assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);

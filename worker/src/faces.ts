@@ -43,7 +43,7 @@ import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
 import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
-import { type Shade, readShade } from "./face-shade.ts";
+import { type Shade, SHADE_LEVELS, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
@@ -85,10 +85,7 @@ type FaceChange = {
 
 type SeriesRow = Series & Record<string, SqlStorageValue>;
 const seriesOfRow = (r: SeriesRow): Series => ({ code: r.code, designer: r.designer, name: r.name });
-// Keep the original SQLite values for faces listed before #1062.
-const STORED_SHADES = ["none", "standard", "light", "deep"] as const;
-
-const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: STORED_SHADES[r.shade]!, licence: r.licence as Licence, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
+const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: storedShade(r.shade)!, licence: r.licence as Licence, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
 
 /** A setting that is not taken: thrown inside the transaction that would have made it, which is then undone. */
 class NotSet extends Error {
@@ -310,7 +307,7 @@ export class Faces extends DurableObject<Env> {
     if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
     this.ctx.storage.transactionSync(() => {
       // Existing databases require a value for the retired column.
-      this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, STORED_SHADES.indexOf(shade), sha256, licence, designer, series, work, time);
+      this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, sha256, licence, designer, series, work, time);
       for (const category of categories) this.#append(category, code);
     });
     console.log(JSON.stringify({ event: "face_listed", code }));

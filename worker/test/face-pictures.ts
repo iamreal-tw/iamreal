@@ -58,7 +58,7 @@ export async function listExampleFaces(worker: TestWorker): Promise<void> {
   done("the default face", await worker.faces.setDefault("lily"));
 }
 
-function chunk(type: string, data: Uint8Array): Buffer {
+export function chunk(type: string, data: Uint8Array): Buffer {
   const out = Buffer.alloc(12 + data.length);
   out.writeUInt32BE(data.length, 0);
   out.write(type, 4, "latin1");

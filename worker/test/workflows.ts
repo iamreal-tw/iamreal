@@ -306,6 +306,7 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "design/fonts/**",
   "design/motion/**",
   "design/tokens.json",
+  "design/face-contract.json",
   "design/screens/proof-og-image.png",
   "docs/api/card-proof/**",
   "web/circuits/**",

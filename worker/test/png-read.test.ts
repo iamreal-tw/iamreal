@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import { PngRefused, pngSize, readPng } from "../src/png-read.ts";
 import { Canvas, circle, png } from "../src/raster.ts";
-import { encodePng, textChunk } from "./face-pictures.ts";
+import { chunk, encodePng, textChunk } from "./face-pictures.ts";
 
 /** Rows of `width` pixels of `channels` samples, each sample a value that changes along and down the picture. */
 const rows = (width: number, height: number, channels: number, alpha = 255): Uint8Array[] =>
@@ -46,6 +46,17 @@ test("the data may be in any number of chunks, empty ones too", async () => {
   const one = await readPng(encodePng({ width: 4, height: 3, colourType: 2, rows: rows(4, 3, 3) }), 4, 3);
   const bytes = encodePng({ width: 4, height: 3, colourType: 2, rows: rows(4, 3, 3), idat: (data) => [new Uint8Array(), ...[...data].flatMap((b) => [Uint8Array.of(b), new Uint8Array()])] });
   assert.deepEqual((await readPng(bytes, 4, 3)).rgb, one.rgb);
+});
+
+test("an RGB PNG with a transparent colour is refused as transparent", async () => {
+  const file = encodePng({
+    width: 1,
+    height: 1,
+    colourType: 2,
+    rows: [Uint8Array.of(24, 40, 56)],
+    extra: [chunk("tRNS", Uint8Array.of(0, 24, 0, 40, 0, 56))],
+  });
+  assert.equal(await refusal(file, 1, 1), "transparent");
 });
 
 test("data that inflates to far more than the picture is damaged (inflate.test.ts has what it takes)", async () => {

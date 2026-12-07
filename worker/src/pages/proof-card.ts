@@ -10,6 +10,7 @@
 //
 // The card is laid out by the style sheet (site/pages.css, .proof-card) in
 // units of its own width, so it is the same card at any size.
+import contract from "../../../design/face-contract.json" with { type: "json" };
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { type Face, type FacePart, FACE_IMAGE_DIR, SMALL_PART, faceSmallPath, faceThumbnailPath } from "../face-list.ts";
 import type { Shade } from "../face-shade.ts";
@@ -22,7 +23,7 @@ import { ISLAND_PATH, LOGO } from "./layout.ts";
  * the size of a citizen digital certificate, `--card-ratio`), ten units a
  * millimetre; and the grid of the default face's dots and their radius.
  */
-export const CARD_VIEW = { width: 856, height: 540, pitch: 16, dot: 5.4 } as const;
+export const CARD_VIEW = { width: contract.card.widthUnits, height: contract.card.heightUnits, pitch: 16, dot: 5.4 } as const;
 
 /** What every face of the card says of itself (design/DESIGN.md, 島民證明卡, 卡面的規格). */
 interface FaceOfAnyKind {

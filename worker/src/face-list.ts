@@ -3,6 +3,7 @@
 // the data bucket, and what the lines of that file come to. Nothing here is
 // of the Worker's runtime: the object that keeps the list and the action
 // that lists a face are faces.ts, and the tests read this file without it.
+import contract from "../../design/face-contract.json" with { type: "json" };
 import type { BlockContrast } from "./face-check.ts";
 import { type Shade, isShade, readShade } from "./face-shade.ts";
 import { OFFICIAL, type Random, fromTheSystem, generated, isDesigner } from "./generated-id.ts";
@@ -16,8 +17,8 @@ export const isThreadsUsername = (value: unknown): value is string => typeof val
 export const threadsProfileUrl = (account: string): string => `https://www.threads.com/@${account}`;
 
 /** The size of a face's picture, in pixels: the card at 600 dots an inch (#724). */
-export const FACE_WIDTH = 2022;
-export const FACE_HEIGHT = 1276;
+export const FACE_WIDTH = contract.submission.widthPx;
+export const FACE_HEIGHT = contract.submission.heightPx;
 
 /**
  * The largest picture taken, in bytes: 12 MiB. The first ten, drawn at 1712
@@ -26,10 +27,10 @@ export const FACE_HEIGHT = 1276;
  * under what one request to the Worker may carry (100 MB) and what a call to
  * the object may (32 MiB).
  */
-export const FACE_MOST_BYTES = 12 * 1024 * 1024;
+export const FACE_MOST_BYTES = contract.submission.maxBytes;
 
 /** The width of the copy the pages show and the link preview is drawn from: twice the widest a page shows the card (600). */
-export const PAGE_COPY_WIDTH = 1200;
+export const PAGE_COPY_WIDTH = contract.pageCopyWidthPx;
 export const PAGE_COPY_HEIGHT = Math.round((PAGE_COPY_WIDTH * FACE_HEIGHT) / FACE_WIDTH);
 
 /**
@@ -37,7 +38,7 @@ export const PAGE_COPY_HEIGHT = Math.round((PAGE_COPY_WIDTH * FACE_HEIGHT) / FAC
  * /api/v1/faces`): a client shows three or four in a row on a phone, so
  * about 120 points wide, at three pixels to a point.
  */
-export const THUMBNAIL_WIDTH = 360;
+export const THUMBNAIL_WIDTH = contract.thumbnailWidthPx;
 export const THUMBNAIL_HEIGHT = Math.round((THUMBNAIL_WIDTH * FACE_HEIGHT) / FACE_WIDTH);
 
 /** A part of a face, in the units a face is drawn in (pages/proof-card.ts, CARD_VIEW: 856 by 540). */
@@ -58,10 +59,10 @@ export interface FacePart {
  * part, or another SMALL_WIDTH, change their path too (`faceSmallPath` and
  * visitor.ts, FACE_SMALL).
  */
-export const SMALL_PART: FacePart = { x: 365, y: 126, width: 491, height: 310 };
+export const SMALL_PART: FacePart = contract.smallCard.cropUnits;
 
 /** The width of the picture of that part: twice the widest a page shows a small card (220, the row at the end of the home page). */
-export const SMALL_WIDTH = 440;
+export const SMALL_WIDTH = contract.smallCard.widthPx;
 export const SMALL_HEIGHT = Math.round((SMALL_WIDTH * SMALL_PART.height) / SMALL_PART.width);
 
 /**
@@ -124,7 +125,7 @@ export const isFaceCode = (code: unknown): code is string => typeof code === "st
 const SERIES = /^s-[a-z0-9]{8}$/;
 export const isSeriesCode = (v: unknown): v is string => typeof v === "string" && SERIES.test(v);
 export const generatedSeriesCode = (random: Random = fromTheSystem): string => generated("s-", random);
-export const SERIES_NAME_MOST = 40;
+export const SERIES_NAME_MOST = contract.nameLimits.seriesCodePoints;
 
 /** A series: whose it is, and its name now. */
 export interface Series {
@@ -150,7 +151,7 @@ export function unusedCode(taken: (code: string) => boolean, make: () => string 
 }
 
 /** The most characters (Unicode code points) of a face's name, of its credit, of a category's name; the most bytes of a credit's link. */
-export const NAME_MOST = 40;
+export const NAME_MOST = contract.nameLimits.workCodePoints;
 export const CREDIT_MOST = 60;
 export const CREDIT_URL_MOST = 200;
 export const CATEGORY_NAME_MOST = 20;
@@ -246,7 +247,7 @@ export interface FacesNow {
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
  */
-export type ListRefusal = "code" | "code_taken" | "name" | "credit" | "credit_url" | "ink" | "shade" | "licence" | "designer" | "series" | "categories" | "official_only" | "too_large" | PngRefusal | "contrast" | "not_written";
+export type ListRefusal = Exclude<keyof typeof contract.listingRefusals, "unlisted"> | Extract<keyof typeof contract.uploadRefusals, "too_large"> | PngRefusal;
 
 /** What listing a face came to. With `contrast`, what was measured (face-check.ts). */
 export type Listing = { readonly listed: true; readonly face: Face } | { readonly listed: false; readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] };

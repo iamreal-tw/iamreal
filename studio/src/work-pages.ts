@@ -2,10 +2,11 @@
 // the account is approved, the page of one work, and the page that submits
 // it. Their words are design/copy/studio.md's ("核准之後", "一件作品", "送審",
 // "作品的錯誤訊息"), line for line (test/copy.test.ts).
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
-import type { Shade } from "../../worker/src/face-shade.ts";
+import { SHADE_LEVELS, SHADE_ORDER } from "../../worker/src/face-shade.ts";
 import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST } from "../../worker/src/face-list.ts";
-import type { WordBlock } from "../../worker/src/pages/card-image.ts";
+import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
@@ -19,6 +20,11 @@ import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
 
 const MEGABYTES = FACE_MOST_BYTES / 1024 / 1024;
+const pictureRefusalRules: Readonly<Partial<Record<WorkProblem, readonly string[]>>> = {
+  ...contract.pngRefusals,
+  ...contract.uploadRefusals,
+};
+const contrastRules = contract.listingRefusals.contrast;
 
 /** Why a work was not added or changed, as the page says it. */
 export const WORK_PROBLEMS = {
@@ -26,7 +32,7 @@ export const WORK_PROBLEMS = {
   too_large: `圖檔超過 ${MEGABYTES} MB，請縮小檔案之後再上傳。`,
   not_png: "這個檔案不是完整的 PNG，請重新輸出成 PNG。",
   size: `圖的尺寸不是寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，請改成這個尺寸之後再輸出。`,
-  format: "無法讀取這種 PNG，請輸出成 8 位元的 RGB 或 RGBA，不要選交錯（interlaced）。",
+  format: `無法讀取這種 PNG，請輸出成 ${contract.submission.png.bitDepth} 位元的 RGB 或 RGBA，不要選交錯（interlaced）。`,
   transparent: "圖上有透明的地方。卡面要鋪滿整張卡，請填滿之後再輸出。",
   damaged: "無法讀取這個圖檔，檔案可能已經損壞，請重新輸出。",
   works: `還沒上架的作品已經有 ${WORKS_MOST} 件。請先刪除一件，才能再上傳新的作品。`,
@@ -55,7 +61,8 @@ export type WorkProblem = keyof typeof WORK_PROBLEMS;
 function problemOf(setting: StudioSetting, problem: WorkProblem | null): Html {
   if (problem === null) return new Html("");
   const [before = "", after] = WORK_PROBLEMS[problem].split("隱私權說明");
-  return html`<p class="problem" role="alert">${before}${after === undefined ? "" : html`<a href="https://${setting.site}/privacy">隱私權說明</a>${after}`}</p>`;
+  const rules = pictureRefusalRules[problem] ?? [];
+  return html`<p class="problem" role="alert"${rules.length === 0 ? "" : html` data-guideline-rules="${rules.join(" ")}"`}>${before}${after === undefined ? "" : html`<a href="https://${setting.site}/privacy">隱私權說明</a>${after}`}</p>`;
 }
 
 /** Where the template for a face's artist is (design/face-template/, #724): the PSD to be downloaded, and the directory with the other files and what they are. */
@@ -171,12 +178,12 @@ const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡�
 /** How well the words can be read on a work: one sentence, or each block that cannot be, how far it is from CONTRAST_LEAST and what can be done. */
 export function checked(work: Work, expandable = false): Html {
   const faint = tooFaint(leastOf(work.contrasts));
-  if (faint.length === 0) return html`<p>卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
+  if (faint.length === 0) return html`<p data-guideline-rules="${contrastRules.text} ${contrastRules.mark}">卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
   const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
   const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
 <p>下列的字或記號不清楚，位置在預覽上用紅框標示：</p>
 <ul>
-${faint.map((c) => html`<li>${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
+${faint.map((c) => html`<li data-guideline-rule="${c.block === "mark" ? contrastRules.mark : contrastRules.text}">${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
 </ul>
 <p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>
 </div>`;
@@ -193,7 +200,7 @@ export function previews(work: Work, at: string, switchable = false, live = fals
   const shortLabel = "短的帳號";
   const longLabel = `${long.length} 個字元的帳號（Threads 帳號的長度上限）`;
   const preview = (which: "short" | "long", account: string, label: string): Html => {
-    const png = html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="1200" height="630"${new Html(switchable ? ' loading="lazy"' : "")}>`;
+    const png = html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="${IMAGE_WIDTH}" height="${IMAGE_HEIGHT}"${new Html(switchable ? ' loading="lazy"' : "")}>`;
     return html`<figure class="preview-${which}">
 ${live ? html`<div class="live-card">
 ${proofCard(checkWords(account), { face: faceOf(work), picturePath: `${at}/copy.png?v=${work.revision}`, heading: "h2", lazy: true })}
@@ -237,8 +244,6 @@ ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
 </section>`;
 }
 
-const SHADE_LABELS = { none: "不加", light: "淡", standard: "標準", deep: "深" } as const satisfies Record<Shade, string>;
-
 /** The forms that change a work: while its designer may. `typed` is what a form sent that is not taken, to show again. */
 function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped): Html {
   const ink = (value: Work["ink"], says: string): Html => html`<label class="check"><input type="radio" name="ink" value="${value}"${new Html(typed.ink === value ? " checked" : "")}> ${says}</label>`;
@@ -255,7 +260,7 @@ ${ink("dark", "墨色（接近黑色）")}
 </fieldset>
 <fieldset${new Html(typed.ink === "dark" ? " disabled" : "")}>
 <legend>漸層</legend>
-${Object.entries(SHADE_LABELS).map(([value, label]) => html`<label class="check"><input type="radio" name="shade" value="${value}"${new Html(typed.shade === value ? " checked" : "")}> ${label}</label>`)}
+${SHADE_ORDER.map((value) => html`<label class="check"><input type="radio" name="shade" value="${value}"${new Html(typed.shade === value ? " checked" : "")}> ${SHADE_LEVELS[value].label}</label>`)}
 <p class="note">畫卡片時，漸層加在圖和字的中間，不會改動你的圖檔。墨色的字後面沒有漸層。</p>
 </fieldset>
 <fieldset>

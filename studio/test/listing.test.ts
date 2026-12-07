@@ -15,6 +15,7 @@ import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../
 import { refusedSays } from "../src/review/work-pages.ts";
 import { SUBJECTS } from "../src/work.ts";
 import { ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
+import { confirmRegistration } from "./registration.ts";
 import { workInReview } from "./work-forms.ts";
 
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
@@ -29,6 +30,10 @@ function pagesOf(studio: () => TestStudio) {
   const post = (path: string, fields: Record<string, string> | [string, string][], headers: Record<string, string>): Promise<Response> =>
     studio().fetch(path, { method: "POST", headers: { ...SAME, ...headers, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
   return {
+    confirmRequest: async (cookie: Record<string, string>) => {
+      await confirmRegistration(studio(), cookie.Cookie!, await jwt());
+      await studio().mails();
+    },
     async start(): Promise<void> {
       await studio().setAccessCerts(certsOf(key));
       await studio().setSettings({ REVIEW, CODES_PER_DAY: "1000" });
@@ -44,8 +49,10 @@ function pagesOf(studio: () => TestStudio) {
       const code = /驗證碼是 ([0-9]{6})，/.exec((await studio().mails())[0]!.text)![1]!;
       const login = await post("/login/code", { ...who, code }, {});
       assert.equal(login.status, 303, await login.text());
+      const Cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
+      await confirmRegistration(studio(), Cookie, await jwt());
       await studio().mails();
-      return { Cookie: login.headers.get("Set-Cookie")!.split(";")[0]! };
+      return { Cookie };
     },
     requestTakedown: (id: string, cookie: Record<string, string>) => post(`/works/${id}/takedown`, {}, cookie),
     deleteAccount: (cookie: Record<string, string>) => post("/account/delete", { confirm: "yes" }, cookie),
@@ -66,7 +73,7 @@ function pagesOf(studio: () => TestStudio) {
 describe("with the back end", () => {
   let studio: TestStudio;
   let backEnd: TestWorker;
-  const { start, designer, changeThreads, submit, page, approve, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
+  const { start, designer, confirmRequest, changeThreads, submit, page, approve, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
   before(async () => {
     ({ studio, backEnd } = await startWithBackEnd(LIMITS));
     await backEnd.setVerifier("stand-in");
@@ -378,6 +385,7 @@ describe("with the back end", () => {
       body: "threads=%40alice",
     });
     assert.deepEqual([confirmed.status, confirmed.headers.get("Location")], [303, "/"]);
+    await confirmRequest(alice);
     await sees(1);
     assert.ok((await (await backEnd.fetch(`/p/${CARD_A}`)).text()).includes("@alice"));
     assert.equal((await studio.fetch(path, { headers: other })).status, 404);
@@ -404,7 +412,7 @@ describe("with the back end", () => {
 
 describe("with a stand-in for the back end", () => {
   let studio: TestStudio;
-  const { start, designer, submit, page, review, approve, list, disable, remove, stored } = pagesOf(() => studio);
+  const { start, designer, confirmRequest, submit, page, review, approve, list, disable, remove, stored } = pagesOf(() => studio);
   before(async () => void (studio = await startStudio(LIMITS)));
   after(() => studio?.close());
   beforeEach(async () => {
@@ -427,7 +435,7 @@ describe("with a stand-in for the back end", () => {
     await studio.asLegacyAccount("alice@example.com", false);
     const blocked = await approve(id);
     assert.equal(blocked.status, 409);
-    assert.match(await blocked.text(), /作品已通過審核。設計師補填 Threads 帳號後，就可以上架。/);
+    assert.match(await blocked.text(), /作品已通過審核。設計師的 Threads 帳號確認後，就可以上架。/);
     assert.equal((await stored()).state, "approved");
     assert.deepEqual(await studio.askedOfBackEnd(), []);
     const completed = await studio.fetch("/threads", {
@@ -435,6 +443,7 @@ describe("with a stand-in for the back end", () => {
       body: "threads=%40alice",
     });
     assert.equal(completed.status, 303);
+    await confirmRequest(alice);
     assert.equal((await list(id)).status, 303);
     assert.equal((await stored()).state, "listed");
   });

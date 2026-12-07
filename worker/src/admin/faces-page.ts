@@ -12,12 +12,13 @@
 // admin's own address for it (index.ts), which answers what the Worker drew
 // itself, as `image/png`: the copy made when the face was listed, or the
 // thumbnail drawn from it.
+import contract from "../../../design/face-contract.json" with { type: "json" };
 import { CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
 import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_CATEGORY, UNLIST_REASONS, type UnlistReason, mayBeIn } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
 import { type Html, html } from "../pages/html.ts";
-import { type Shade, isShade } from "../face-shade.ts";
+import { DEFAULT_SHADE, SHADE_LEVELS, SHADE_ORDER, isShade } from "../face-shade.ts";
 import { shadeUnderWords } from "../pages/proof-card.ts";
 import type { WordBlock } from "../pages/card-image.ts";
 import { type Frame, layout } from "./frame.ts";
@@ -67,7 +68,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     too_large: `圖檔超過 ${FACE_MOST_BYTES / 1024 / 1024} MB。`,
     not_png: "圖檔不是 PNG。",
     size: `圖要是 ${FACE_WIDTH} × ${FACE_HEIGHT} 像素。`,
-    format: "PNG 要是 8 位元的 RGB 或 RGBA，不交錯（non-interlaced）。",
+    format: `PNG 要是 ${contract.submission.png.bitDepth} 位元的 RGB 或 RGBA，不交錯（non-interlaced）。`,
     transparent: "圖有透明的像素；卡面要鋪滿整張卡。",
     damaged: "圖檔讀不出來，可能壞了。",
     contrast: `字和後面的圖對比不到 ${CONTRAST_LEAST}:1。`,
@@ -147,10 +148,9 @@ export interface FaceForm {
 }
 
 /** The form as it opens: the standard shade and the licence of a face this project provides (#943). */
-const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: "standard", licence: "iamreal-only" satisfies Licence, series: "", categories: [] };
+const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, series: "", categories: [] };
 
 // The official face form (design/copy/faces.md, 字後面的漸層).
-const SHADE_NAMES = { none: "不加", light: "淡", standard: "標準", deep: "深" } satisfies Record<Shade, string>;
 
 /**
  * The form that lists a face (`GET /admin/faces/list`), filled in with
@@ -161,7 +161,7 @@ const SHADE_NAMES = { none: "不加", light: "淡", standard: "標準", deep: "�
  * (index.ts, `fieldsBeforePicture`).
  */
 export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_FACE, problem: string | null = null): string {
-  const shade = isShade(form.shade) ? form.shade : "standard";
+  const shade = isShade(form.shade) ? form.shade : DEFAULT_SHADE;
   const radio = (name: "ink" | "licence", value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required${form[name] === value ? html` checked` : html``}> ${label}</label>`;
   return layout(
     "上架一張卡面",
@@ -187,7 +187,7 @@ ${categoryBoxes(now, OFFICIAL, form.categories)}
 <label class="field"><span>署名（最多 ${CREDIT_MOST} 個字）</span><input type="text" name="credit" value="${form.credit}" required maxlength="${CREDIT_MOST}" autocomplete="off"></label>
 <label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" value="${form.creditUrl}" inputmode="url" autocomplete="off"></label>
 <fieldset><legend>字的顏色</legend><div class="choices">${radio("ink", "light", "白色")}${radio("ink", "dark", "墨色")}</div></fieldset>
-<label class="field"><span>字後面的漸層（只有白色字的卡面會加）</span><select name="shade" required>${Object.entries(SHADE_NAMES).map(([level, name]) => html`<option value="${level}"${shade === level ? html` selected` : html``}>${name}</option>`)}</select></label>
+<label class="field"><span>字後面的漸層（只有白色字的卡面會加）</span><select name="shade" required>${SHADE_ORDER.map((level) => html`<option value="${level}"${shade === level ? html` selected` : html``}>${SHADE_LEVELS[level].label}</option>`)}</select></label>
 <fieldset class="licence"><legend>授權</legend>
 <p>島民證明提供的新卡面選「${LICENCE_NAMES["iamreal-only"]}」；同一張圖已經以 Apache License 2.0 公開過的，選「${LICENCE_NAMES.repository}」。上架後不能改。</p>
 <div class="choices">${radio("licence", "iamreal-only", LICENCE_NAMES["iamreal-only"])}${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div>

@@ -30,6 +30,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { confirmRegistration } from "../../studio/test/registration.ts";
 import { VARS, startStudio } from "../../studio/test/harness.ts";
 import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
 import { readPng } from "../../worker/src/png-read.ts";
@@ -143,10 +144,25 @@ try {
     check((await sessionCookies()).length === 0, `${which}: no session's cookie after a wrong code`);
     if (which === "phone") await shot("studio-code-wrong-phone.png");
 
-    // The code of the mail opens the workspace.
+    // The email code logs in; a maintainer must confirm Threads before the workspace opens.
     await page.type("#code", code);
     await loads(page, () => page.clickButton("登入"));
-    must((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "設計師後台", `${which}: with the mail's code, the workspace opens`, `${await here()}: ${await page.text("body")}`);
+    must((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "等待確認", `${which}: the email code opens the confirmation page`, await page.text("body"));
+    check((await page.text("main")).includes(who.threads), `${which}: instructions identify the Threads account`);
+    check((await sideways()) === 0, `${which}: the confirmation page does not scroll sideways`);
+    check(await page.eval<boolean>('document.querySelector("#copy-registration")?.getBoundingClientRect().height === 0'), `${which}: the copy button stays hidden with script disabled`);
+    await page.send("Emulation.setScriptExecutionDisabled", { value: false });
+    await page.goto(`${ORIGIN}/`);
+    check(await page.eval<boolean>('document.querySelector("#copy-registration")?.getBoundingClientRect().height > 0'), `${which}: the copy script enables the copy button`);
+    await page.send("Emulation.setScriptExecutionDisabled", { value: true });
+    const [pendingSession] = await sessionCookies();
+    must(typeof pendingSession?.value === "string", `${which}: the pending designer has a session`);
+    await confirmRegistration(studio, `__Host-studio-session=${pendingSession!.value}`, {
+      "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(new Date()), aud: [REVIEW.aud] }),
+    }, ORIGIN);
+    await studio.mails();
+    await page.goto(`${ORIGIN}/`);
+    must((await page.text("h1")) === "設計師後台", `${which}: the workspace opens after review`, await page.text("body"));
     const main = await page.text("main");
     check(main.includes(who.email) && main.includes(who.threads), `${which}: it shows the account as it was signed up`, main);
     const workspace = which === "desktop" ? "上傳卡面" : "請用電腦上傳和編輯";
@@ -213,7 +229,7 @@ try {
   await loads(page, () => page.clickButton("寄送驗證碼"));
   await page.type("#code", /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]?.text ?? "")?.[1] ?? "");
   await loads(page, () => page.clickButton("登入"));
-  must((await page.text("h1")) === "設計師後台", "the designer can upload without a registration review", await page.text("body"));
+  must((await page.text("h1")) === "設計師後台", "the confirmed designer can upload after signing in", await page.text("body"));
 
   // The designer uploads a face (#769): this project's own lily, at a face's size. Its ground is light, so that the white words a new work has cannot be read on it, and ink ones can.
   const lily = await readPng(readFileSync(join(web, "..", "design", "faces", "lily.png")), 1200, 757);
@@ -484,7 +500,7 @@ try {
   check(others.length === 0, "the pages asked for nothing but the studio's own pages, pictures and style sheet", JSON.stringify(others));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /editor.js", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /works", "POST /works/<ID>", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 } finally {
   await browser?.close();
   await studio.close();
