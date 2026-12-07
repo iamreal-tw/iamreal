@@ -2,10 +2,11 @@
 import { setClocks, tomorrow } from "../tools/backend.ts";
 import { say } from "../tools/copy.ts";
 import { island } from "../tools/island.ts";
+import { typeAccount } from "../tools/proof.ts";
 import { check } from "../tools/run.ts";
-import { find, press, shot, shows, toTop, waitText, wholeScreen } from "../tools/screen.ts";
+import { find, press, shot, shows, toTop, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
 import { server, waitingTaps } from "../tools/server.ts";
-import { accountToSign, atHome, framed, framedAs, getToSign, pinAndTap, recordsSent, step } from "../tools/steps.ts";
+import { atHome, framed, framedAs, getToSign, pinAndTap, recordsSent, step } from "../tools/steps.ts";
 
 /**
  * 取得我的島民證明 on a phone that keeps none, and the account typed before the PIN is the one the card has: the account as
@@ -48,7 +49,9 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
       shot(used ? "redacted-exhausted" : "redacted-current");
       if (used === 0) {
         press(say("accounts.switch"));
-        await accountToSign("bob");
+        await waitNode(node => node.id === "account-threads", "the replacement account field");
+        typeAccount("bob");
+        press(say("common.next"));
       } else {
         press(say("confirm.button_withdraw_all"));
       }

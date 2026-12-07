@@ -197,7 +197,7 @@ test("every sentence of the screens in card-proof.md is in card-proof.json", () 
   // Longest first, so that a short entry does not cut a longer one apart.
   const rendered = entries()
     .filter(([key]) => !NOT_IN_MD.has(key))
-    .map(([key, text]) => example(key, text))
+    .flatMap(([key, text]) => OVERRIDES[key] ? [example(key, text), fill(text, EXAMPLES)] : [example(key, text)])
     .sort((a, b) => b.length - a.length);
   const namingFace = entries()
     .filter(([key, text]) => !NOT_IN_MD.has(key) && text.includes("{face}"))
