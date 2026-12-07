@@ -67,6 +67,9 @@ export interface Site {
   readonly host: string;
 }
 
+/** The root URL of a site described by its configured host. */
+export const publicSiteRoot = (site: Pick<Site, "host">): string => `https://${site.host}/`;
+
 /** What the layout reads of a page. */
 export interface Document {
   /** The title of the link preview (og:title); the <title> is it followed by ｜島民證明, or `tabTitle` if there is one. */

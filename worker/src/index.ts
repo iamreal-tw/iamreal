@@ -18,6 +18,7 @@ import { COUNT_TOTALS_OLDEST_KEY, DAY_TOTALS_PREFIX, type TotalsProofLog, countT
 import { COUNT_EVENTS_OLDEST_KEY, COUNT_EVENTS_PREFIX } from "./counts.ts";
 import { displayStopsOf } from "./display-stops.ts";
 import { FEEDBACK_OLDEST_KEY, FEEDBACK_OVERDUE_DAYS, FEEDBACK_PREFIX } from "./feedback.ts";
+import { facesOf } from "./faces.ts";
 import { noticeNewFeedback } from "./feedback-notice.ts";
 import { type CrlMirror, crlMirrorInWorker } from "./mirror.ts";
 import { pageDataOfProofLog } from "./page-data.ts";
@@ -79,6 +80,12 @@ export default {
         if (timer !== undefined) clearTimeout(timer);
       }
     };
+    // Retry picture moves and update the cache metadata of existing images.
+    try {
+      await inTime(facesOf(env).maintainPictures());
+    } catch (e) {
+      console.error(JSON.stringify({ event: "face_pictures_not_maintained", error: e instanceof Error ? e.name : "unknown" }));
+    }
     // Seed the current file on the first hourly run, even when no owner has set a preference.
     try {
       await inTime(displayStopsOf(env).ensureOwnerSettingsPublished());

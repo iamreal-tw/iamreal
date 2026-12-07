@@ -344,7 +344,7 @@ function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProo
 <li><a href="${addresses.facePage}">這張卡面的頁面</a></li>
 </ul>${proofs === undefined ? "" : proofUses(addresses.site, proofs)}
 ${listedNow === true ? takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown">
-<p>你送出下架要求後，後台會通知我們處理。卡面下架後，已公開的圖檔仍會保留。</p>
+<p>你送出下架要求後，後台會通知我們處理。下架後，公開清單仍會保留紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
 <button type="submit" class="quiet">送出下架要求</button>
 </form>` : ""}`;
   }

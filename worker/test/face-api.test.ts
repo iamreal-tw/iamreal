@@ -121,9 +121,9 @@ describe("the list of faces", () => {
     assert.deepEqual(await list(), before, "both server categories include the face again");
   });
 
-  test("a thumbnail is the face's picture, 360 wide, a PNG kept by any cache for a year; one that is not there is the 404 page", async () => {
+  test("a thumbnail is the face's picture, 360 wide, a PNG cached for one day; one that is not there is the 404 page", async () => {
     const res = await worker.fetch(`/face-img/${sha256(dark)}.360.png`);
-    assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
+    assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=86400, must-revalidate"]);
     const image = readPng(new Uint8Array(await res.arrayBuffer()));
     assert.deepEqual([image.width, image.height], [360, 227]);
     assert.deepEqual([...image.rgb.subarray(0, 3)], [...DARK.field], "the picture's field at the top left");

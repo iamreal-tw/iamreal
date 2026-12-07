@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import { CHECK_ACCOUNTS, CONTRAST_LEAST } from "../src/face-check.ts";
-import { FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type FaceFields, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
+import { FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type FaceFields, archivedFaceKey, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
 import { DRAWING } from "../src/pages/card-image.ts";
 import { readPng as readFace } from "../src/png-read.ts";
 import { DARK, darkPicture, lightPicture, smallPicture } from "./face-pictures.ts";
@@ -37,6 +37,80 @@ const faceFiles = async (): Promise<string[]> => (await worker.files("faces/")).
 const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
 /** The version of the link preview of a card drawn with the face `face`. */
 const versionOf = (face: string, account: string, checked: string, ordinal: number): string => createHash("sha256").update(`iamreal card image ${DRAWING}\nface ${face}\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover none\n`).digest("hex").slice(0, 12);
+
+test("the last unlisting of a shared picture removes all of its public URLs; relisting restores the same bytes", async () => {
+  const own = await startWorker();
+  try {
+    await own.faces.setCategory("animals", "動物", 1, []);
+    const codes = ["first", "second"];
+    for (const code of codes) assert.equal((await own.faces.list(fields(code), ["animals"], dark)).listed, true);
+    const sha = sha256(dark);
+    const keys = [faceKey(sha), facePageCopyKey(sha)];
+    const paths = [`/face-img/${sha}.png`, `/face-img/${sha}.360.png`, `/face-img/${sha}.small.png`];
+    const before = await own.files(`faces/${sha}`);
+    for (const path of paths) {
+      const response = await own.fetch(path);
+      assert.equal(response.status, 200, path);
+      await response.arrayBuffer();
+    }
+    assert.equal(await own.faces.unlist(codes[0]!), "done");
+    assert.equal((await own.files(`faces/${sha}`)).length, 2);
+    await own.faces.failWrites("unconfirmed");
+    assert.equal(await own.faces.unlist(codes[1]!), "not_written");
+    const history = (await own.files(FACES_KEY))[0]!.bytes;
+    assert.match(new TextDecoder().decode(history), /"action":"unlist","code":"second"/);
+    await own.faces.failWrites("delete");
+    assert.equal(await own.faces.unlist(codes[1]!), "picture_not_moved", "the retry recovers the committed unlisting");
+    for (const path of paths) assert.equal((await own.fetch(path)).status, 404, path);
+    assert.equal((await own.files(`faces/${sha}`)).length, 2);
+    await own.faces.failWrites(false);
+    assert.equal(await own.faces.unlist(codes[1]!), "done");
+    assert.deepEqual((await own.files(FACES_KEY))[0]!.bytes, history, "a retry does not duplicate the unlist line");
+    assert.equal((await own.files(`faces/${sha}`)).length, 0);
+    const archived = await own.connectionLog();
+    for (const key of keys) {
+      assert.deepEqual(archived.find((file) => file.key === archivedFaceKey(key))?.bytes, before.find((file) => file.key === key)?.bytes);
+    }
+    for (const path of paths) assert.equal((await own.fetch(path)).status, 404, path);
+    assert.equal(await own.faces.relist(codes[0]!), "done");
+    for (const key of keys) {
+      const [restored] = await own.files(key);
+      assert.deepEqual(restored?.bytes, before.find((file) => file.key === key)?.bytes);
+    }
+    assert.equal(sha256((await own.files(keys[0]))[0]!.bytes), sha);
+    for (const path of paths) assert.equal((await own.fetch(path)).status, 200, path);
+  } finally {
+    await own.close();
+  }
+});
+
+test("the hourly schedule withdraws previously unlisted pictures and updates the cache metadata of listed ones", async () => {
+  const own = await startWorker();
+  try {
+    await own.faces.setCategory("animals", "動物", 1, []);
+    const old = "public, max-age=31536000, immutable";
+    const listed = sha256(light);
+    const withdrawn = sha256(dark);
+    assert.equal((await own.faces.list(fields("withdrawn"), ["animals"], dark)).listed, true);
+    assert.equal((await own.faces.list(fields("listed", { ink: "dark", shade: false }), ["animals"], light)).listed, true);
+    const pictures = await own.files("faces/");
+    assert.equal(await own.faces.unlist("withdrawn"), "done");
+    for (const file of pictures) {
+      if (file.contentType === "image/png") await own.putFile(file.key, file.bytes, old, file.contentType);
+    }
+    assert.equal((await own.fetch(`/face-img/${withdrawn}.png`)).status, 404, "the site checks the listing before the bucket");
+    await own.runSchedule();
+    assert.equal((await own.files(`faces/${withdrawn}`)).length, 0, own.logLines().join("\n"));
+    const publicPictures = await own.files(`faces/${listed}`);
+    assert.equal(publicPictures.length, 2);
+    for (const picture of publicPictures) {
+      assert.equal(picture.cacheControl, "public, max-age=86400, must-revalidate");
+      assert.deepEqual(picture.bytes, pictures.find((file) => file.key === picture.key)?.bytes);
+    }
+  } finally {
+    await own.close();
+  }
+});
 
 describe("listing a face", () => {
   test("a face that passes is listed: its picture in the data bucket under its SHA-256, byte for byte, the copy the pages show beside it, a line in the public list file, and the list the lines come to is the list", async () => {
@@ -288,9 +362,9 @@ describe("a card drawn with a face", () => {
     assert.ok(card.startsWith(`<div class="proof-card face-picture ink-light">\n<img class="face" src="/face-img/${sha}.png" alt="">\n<div class="shade"></div>\n`), card.slice(0, 200));
     const words = (c: string): string => c.slice(c.indexOf("<h1"));
     assert.equal(words(card), words(cardOf(usual.page)), "the words, the mark and their order are the default card's");
-    // The picture, from this site: the copy the pages show, kept by any cache for a year.
+    // The picture, from this site: the copy the pages show, cached for one day.
     const picture = await worker.fetch(`/face-img/${sha}.png`);
-    assert.deepEqual([picture.status, picture.headers.get("Content-Type"), picture.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
+    assert.deepEqual([picture.status, picture.headers.get("Content-Type"), picture.headers.get("Cache-Control")], [200, "image/png", "public, max-age=86400, must-revalidate"]);
     assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(sha)))[0]!.bytes)));
     assert.equal((await worker.fetch(`/face-img/${"0".repeat(64)}.png`)).status, 404, "a picture that is not there");
     assert.equal((await worker.fetch(`/face-img/${sha.toUpperCase()}.png`)).status, 404);
@@ -340,7 +414,7 @@ describe("a card drawn with a face", () => {
     assert.match(cardOf(off.page), /^<div class="proof-card face-island ink-dark">/);
     assert.equal(creditOf(off.page), null, "the line goes with the face");
     assert.ok(off.page.includes(`card.png?v=${cardVersion("alice", "2026-11-06", 1)}`));
-    assert.equal((await worker.fetch(`/face-img/${sha256(dark)}.png`)).status, 200, "the picture stays where it is");
+    assert.equal((await worker.fetch(`/face-img/${sha256(dark)}.png`)).status, 200, "another listed face shares the picture");
     const unlisted = (await worker.faces.now()).faces.find((f) => f.code === "black-bear")!;
     assert.deepEqual([unlisted.listedAt, unlisted.unlistedAt], ["2026-12-02T03:04:05Z", "2026-12-03T00:00:00Z"]);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);

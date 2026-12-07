@@ -129,7 +129,7 @@ const BODIES: Readonly<Record<string, string>> = {
   "POST /admin/display-stops/reply": "",
   // Not this: a multipart form with a picture and a code of its own each time (`sent`).
   "POST /admin/faces/list": "",
-  "POST /admin/faces/{code}/unlist": "",
+  "POST /admin/faces/{code}/unlist": "reason=curation",
   "POST /admin/faces/{code}/relist": "",
   // Another category than FACE's, so that FACE stays in one whatever these do.
   "POST /admin/face-settings/category/new": "code=extra&name=%E5%85%B6%E4%BB%96",
@@ -1279,8 +1279,10 @@ describe("the pages of faces", () => {
     assert.ok(page.includes("<h1>下架「後台的卡面」</h1>") && page.includes(`<code>${FACE}</code>`));
     assert.ok(page.includes("選了它、現在有帳號的島民證明：<strong>0 張</strong>。"));
     assert.ok(page.includes("選了它的島民證明顯示預設的卡面，那時是程式畫的那一張。"));
-    assert.ok(page.includes("<h2>只是不再顯示</h2>") && page.includes("圖檔留在資料網域，可以重新上架"));
-    assert.deepEqual([...page.matchAll(/<form[^>]* action="([^"]*)"/g)].map((m) => m[1]), [`/admin/faces/${FACE}/unlist`], "the one way there is until #774");
+    const [heading, instructions, publicRecord, legend, ...reasons] = block("admin.md", "卡面下架");
+    for (const line of [heading, instructions, publicRecord, legend]) assert.ok(page.includes(line!));
+    assert.deepEqual([...page.matchAll(/name="reason" value="[a-z_]+" required> ([^<]+)<\/label>/g)].map((item) => item[1]), reasons);
+    assert.deepEqual([...page.matchAll(/<form[^>]* action="([^"]*)"/g)].map((m) => m[1]), [`/admin/faces/${FACE}/unlist`]);
     assert.ok(!page.includes("它就是現在預設的卡面") && !page.includes("那一排裡"));
     assert.doesNotMatch(page, /<script|style=|\son[a-z]+=/i, "no script and no inline style");
     assert.deepEqual([await worker.faces.now(), await listFile()], [before, lines]);
@@ -1291,7 +1293,7 @@ describe("the pages of faces", () => {
     const set = await asks();
     assert.ok(set.includes("它就是現在預設的卡面。") && set.includes("它在「你的島民證明」那一排裡。"));
     assert.ok((await asks("from-form")).includes("顯示預設的卡面，現在是「後台的卡面」。"));
-    assert.equal((await post(`/admin/faces/${FACE}/unlist`)).status, 303);
+    assert.equal((await post(`/admin/faces/${FACE}/unlist`, "reason=curation")).status, 303);
     // Unlisted already: the list, which says so.
     const again = await ask(`/admin/faces/${FACE}/unlist`);
     assert.deepEqual([again.status, again.headers.get("location")], [303, "/admin/faces"]);
@@ -1300,11 +1302,29 @@ describe("the pages of faces", () => {
     assert.equal(await worker.faces.setDefault(null), "done");
   });
 
+  test("unlisting requires exactly one of the private reasons", async () => {
+    const path = `/admin/faces/${FACE}/unlist`;
+    const before = await listFile();
+    const [required] = block("admin.md", "卡面下架", 1);
+    for (const body of ["", "reason=unknown", "reason=curation&reason=copyright"]) {
+      const refused = await post(path, body);
+      assert.equal(refused.status, 400, body);
+      assert.ok((await refused.text()).includes(required!));
+    }
+    assert.equal(await listFile(), before);
+    assert.equal((await worker.faces.now()).faces.find((face) => face.code === FACE)?.unlistedAt, null);
+  });
+
   test("unlisting and listing again, each once: the page says which it is, and the public list file has a line for each", async () => {
     const lines = (await listFile()).split("\n").length;
-    assert.equal((await post(`/admin/faces/${FACE}/unlist`)).status, 303);
-    assert.ok((await facePage()).includes(`<code>${FACE}</code> <span class="state state-new">已下架</span>`));
-    const again = await post(`/admin/faces/${FACE}/unlist`);
+    assert.equal((await post(`/admin/faces/${FACE}/unlist`, "reason=curation")).status, 303);
+    const off = await facePage();
+    assert.ok(off.includes(`<code>${FACE}</code> <span class="state state-new">已下架</span>`));
+    const reason = block("admin.md", "卡面下架")[5]!;
+    const display = block("admin.md", "卡面下架", 1)[2]!;
+    assert.ok(off.includes(display.replace("<原因>", reason)));
+    assert.deepEqual(JSON.parse((await listFile()).trim().split("\n").at(-1)!), { time: (await worker.faces.now()).faces.find((f) => f.code === FACE)?.unlistedAt, action: "unlist", code: FACE });
+    const again = await post(`/admin/faces/${FACE}/unlist`, "reason=curation");
     assert.equal(again.status, 409);
     assert.ok((await again.text()).includes("這張卡面已經下架了。"));
     assert.equal((await post(`/admin/faces/${FACE}/relist`)).status, 303);
@@ -1315,13 +1335,28 @@ describe("the pages of faces", () => {
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
     await worker.faces.failWrites("before");
     try {
-      const res = await post(`/admin/faces/${FACE}/unlist`);
+      const res = await post(`/admin/faces/${FACE}/unlist`, "reason=curation");
       assert.equal(res.status, 503);
       const told = await res.text();
       assert.ok(told.includes("公開的清單檔寫不進去") && told.includes(`<a class="back" href="/admin/faces/${FACE}/unlist">`), "said, with the way back to the page that asks");
     } finally {
       await worker.faces.failWrites(false);
     }
+  });
+
+  test("the admin reports a failed picture move and can retry it", async () => {
+    const path = "/admin/faces/ink-shade/unlist";
+    const [, failure] = block("admin.md", "卡面下架", 1);
+    await worker.faces.failWrites("delete");
+    try {
+      const response = await post(path, "reason=legal");
+      assert.equal(response.status, 503);
+      assert.ok((await response.text()).includes(failure!));
+    } finally {
+      await worker.faces.failWrites(false);
+    }
+    assert.equal((await post(path, "reason=legal")).status, 303);
+    assert.equal((await post("/admin/faces/ink-shade/relist")).status, 303);
   });
 
   test("a series is made and named with its form, a face is listed in it, and both are in the public list file; a series of another designer's takes no official face", async () => {
@@ -1473,7 +1508,7 @@ describe("the pages of faces", () => {
     await press("category/new", "code=gone&name=x", "category.gone");
     await press("faces/add", "category=gone&face=left", "category.gone");
     await press("faces/drop", `category=${CATEGORY}&face=left`, `category.${CATEGORY}`);
-    assert.equal((await post("/admin/faces/left/unlist")).status, 303);
+    assert.equal((await post("/admin/faces/left/unlist", "reason=curation")).status, 303);
     const section = await sectionOf("category.gone");
     assert.ok(section.includes("上架 0 張 · 下架 1 張") && section.includes("/category/remove") && section.includes('aria-label="拿掉：'), section);
     // Still in a category: the list has the button, and the page that asks leads there.
