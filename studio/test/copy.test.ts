@@ -116,6 +116,7 @@ const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> =
   subjects: ["plants"],
   contrasts: CHECK_ACCOUNTS.flatMap((account) => WORD_BLOCKS.map((block) => ({ block, account, contrast: faint[block] ?? 9 }))),
   revision: 1,
+  pictureVersion: 1,
   state: "draft",
   series: null,
   submitted: null,
@@ -442,13 +443,10 @@ test("no review page has a script, an inline style or a handler, and each loads 
   }
 });
 
-test("before uploading or editing, a designer without JavaScript is told how to continue", () => {
-  const advice = shown(block(COPY, "編輯需要 JavaScript"));
-  for (const [html, form] of [[deskPage(SETTING, ALICE, []), 'action="/works"'], [workPage(SETTING, work()), 'id="work-editor"']] as const) {
-    const i = html.indexOf(advice);
-    assert.ok(i >= 0 && i < html.indexOf(form));
-    assert.ok(html.includes(`<noscript><p class="note">${advice}</p></noscript>`));
-  }
+test("without JavaScript, the editor offers a form submission", () => {
+  const editor = workPage(SETTING, work());
+  const save = block(COPY, "一件作品").find((line) => line === "[ 儲存作品 ]")!;
+  assert.ok(editor.includes(`<noscript><button form="work-editor" type="submit">${shown([save])}</button></noscript>`));
 });
 
 test("contrast details are expandable in the inspector, with a slot for the pending check", () => {

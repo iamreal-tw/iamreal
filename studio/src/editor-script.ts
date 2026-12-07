@@ -4,8 +4,7 @@ export const EDITOR_SCRIPT = String.raw`
 "use strict";
 {
   const editor = document.querySelector("#work-editor");
-  const fields = editor.querySelector(".editor-fields");
-  const shades = editor.querySelector("[name=shade]").closest("fieldset");
+  const options = document.querySelector("#work-appearance");
   const revision = editor.elements.namedItem("revision");
   const series = document.querySelector("#work-series");
   const status = document.querySelector("#work-save-status");
@@ -16,7 +15,7 @@ export const EDITOR_SCRIPT = String.raw`
   const submit = document.querySelector("#work-submit");
   const submitNote = document.querySelector("#work-submit-note");
   const currentState = document.querySelector("#current-work-state");
-  const cards = document.querySelectorAll(".live-card .proof-card");
+  const cards = document.querySelectorAll(".previews .live-card .proof-card");
   const frames = {
     short: document.querySelector(".preview-short .contrast-frames"),
     long: document.querySelector(".preview-long .contrast-frames"),
@@ -24,22 +23,19 @@ export const EDITOR_SCRIPT = String.raw`
   const selectedWork = document.querySelector(".works [aria-current=page]");
   const request = window.fetch.bind(window);
   const value = (name) => editor.elements.namedItem(name).value;
-  const appearanceOf = (ink, shade) => ink + ":" + (ink === "dark" ? "none" : shade);
-  const appearance = () => appearanceOf(value("ink"), value("shade"));
-  let savedAppearance = appearanceOf(editor.dataset.ink, editor.dataset.shade);
+  const appearance = () => value("appearance");
+  let savedAppearance = editor.dataset.appearance;
   let edit = error.hidden ? 0 : 1;
   let savedEdit = 0;
   let saving = false;
   let timer;
 
   function draw() {
-    const white = value("ink") === "light";
-    const shade = white ? value("shade") : "none";
-    shades.disabled = !white;
+    const white = appearance() !== "ink";
+    const shade = white ? appearance() : "none";
     const shadeLabel = contrast.querySelector("[data-current-shade]");
     if (shadeLabel) {
-      const option = shades.querySelector('[value="' + shade + '"]');
-      shadeLabel.textContent = option.labels[0].textContent.trim();
+      shadeLabel.textContent = options.querySelector("input:checked").labels[0].querySelector("[data-shade]").dataset.shade;
     }
     for (const card of cards) {
       card.classList.toggle("ink-light", white);
@@ -95,7 +91,6 @@ export const EDITOR_SCRIPT = String.raw`
     const sentEdit = edit;
     const sentAppearance = appearance();
     const form = new URLSearchParams(new FormData(editor));
-    form.set("shade", value("shade"));
     try {
       const response = await request(editor.action, {
         method: "POST",
@@ -149,20 +144,21 @@ export const EDITOR_SCRIPT = String.raw`
     }
   }
 
-  fields.disabled = false;
   draw();
   if (edit !== savedEdit) {
     retry.hidden = false;
     showCheck(true);
     addEventListener("beforeunload", warnOfChanges);
   }
-  editor.addEventListener("input", () => {
+  function changed() {
     edit++;
     draw();
     pending();
     addEventListener("beforeunload", warnOfChanges);
     schedule();
-  });
+  }
+  editor.addEventListener("input", changed);
+  options.addEventListener("input", changed);
   editor.addEventListener("submit", (event) => {
     event.preventDefault();
     void save();

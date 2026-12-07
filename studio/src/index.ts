@@ -48,13 +48,13 @@ import { confirmThreads, threadsOf } from "./threads.ts";
 import { noticeNew } from "./notice.ts";
 import { reportReviewCounts } from "./review-counts.ts";
 import { isReviewPath, review } from "./review/index.ts";
-import { measure, measureKept, previewOf, takePicture } from "./picture.ts";
+import { measureKept, previewOf, takePicture } from "./picture.ts";
 import { type RouteKey, routeOf } from "./routes.ts";
 import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
-import { FIRST_WORDS, type PictureKind, type SeriesChoice, type Work, type WorkFields, isSubject, mayChange, missingOf } from "./work.ts";
+import { FIRST_WORDS, type PictureKind, type SeriesChoice, type Work, type WorkFields, isAppearance, isSubject, mayChange, missingOf } from "./work.ts";
 import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, savedSettings, submitPage, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
@@ -186,6 +186,14 @@ async function showWork(
     mayChange(work) ? accounts.series(token, time) : [],
     work.listed === null ? undefined : listedProofs(asked.env, work.listed.code),
   ]);
+  if (mayChange(work) && work.appearanceContrasts === undefined) {
+    const picture = await accounts.picture(token, work.id, "whole", time);
+    if (picture?.work.revision === work.revision) {
+      const appearanceContrasts = await measureKept(picture.bytes);
+      await accounts.rememberAppearances(token, work, appearanceContrasts, time);
+      work = { ...work, appearanceContrasts };
+    }
+  }
   const listedAt = usage?.listedAt;
   const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
@@ -205,9 +213,13 @@ const image = (bytes: Uint8Array): Response => answer(200, { "Content-Type": "im
 
 /** One of the pictures kept of a work, with the work, made into the image that is answered. */
 const pictureOf = (kind: PictureKind, made: (bytes: Uint8Array, work: Work) => Promise<Uint8Array> = async (bytes) => bytes): ((asked: Asked) => Promise<Response>) =>
-  forDesigner(async ({ env, work: id }, { token }) => {
+  forDesigner(async ({ request, env, work: id }, { token }) => {
     const kept = await accountsOf(env).picture(token, id, kind, now().getTime());
-    return kept === null ? text(404, "not found\n") : image(await made(kept.bytes, kept.work));
+    const pictureVersion = new URL(request.url).searchParams.get("picture");
+    if (kept === null || (pictureVersion !== null && pictureVersion !== String(kept.work.pictureVersion))) {
+      return text(404, "not found\n");
+    }
+    return image(await made(kept.bytes, kept.work));
   });
 
 /** The card of one of the accounts the words are measured with, on a work. */
@@ -423,7 +435,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const accounts = accountsOf(asked.env);
     const refused = (problem: WorkProblem): Promise<Response> => showDesk(asked, designer, problem);
     return upload(asked, designer, true, refused, async (file) => {
-      const taken = await takePicture(file, FIRST_WORDS);
+      const taken = await takePicture(file);
       if (typeof taken === "string") return refused(taken);
       const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...FIRST_WORDS }, taken.contrasts, taken.pictures, now().getTime());
       return typeof added === "string" ? refused(added) : seeOther(workAddress(added.id));
@@ -437,11 +449,20 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const saveProblem = (problem: WorkProblem): Response => json(statusOf(problem), { message: WORK_PROBLEMS[problem] });
     if (!mayChange(work)) return autosave ? saveProblem("locked") : notChanged(asked, token, work);
     const form = await formOf(request);
-    const ink = form?.get("ink");
-    if (form === null || (ink !== "light" && ink !== "dark")) return text(400, "bad request\n");
-    if (autosave && form.get("revision") !== String(work.revision)) return saveProblem("save_changed");
+    if (form === null) return text(400, "bad request\n");
+    const appearance = form.get("appearance");
+    if (appearance !== null && !isAppearance(appearance)) return text(400, "bad request\n");
+    const ink = appearance === null ? form.get("ink") : appearance === "ink" ? "dark" : "light";
+    if (ink !== "light" && ink !== "dark") return text(400, "bad request\n");
+    const versioned = autosave || appearance !== null;
+    const saveChanged = async (): Promise<Response> => {
+      if (autosave) return saveProblem("save_changed");
+      const current = await accounts.work(token, work.id, now().getTime());
+      return current === null ? notChanged(asked, token, current) : showWork(asked, token, current, { problem: "changed" });
+    };
+    if (versioned && form.get("revision") !== String(work.revision)) return saveChanged();
     const name = (form.get("name") ?? "").trim();
-    const shade = form.get("shade");
+    const shade = appearance === null ? form.get("shade") : appearance === "ink" ? null : appearance;
     if (shade !== null && shade !== "yes" && !isShade(shade)) return text(400, "bad request\n");
     // Autosave sends the remembered level even if it was chosen just before
     // switching to dark ink. Older form posts omit or ignore it with dark ink.
@@ -461,25 +482,25 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       if (series.name !== "") return refused("series_unclear");
       if (chosen !== null) choice = chosen === "none" ? { kind: "none" } : { kind: "one", id: chosen };
     }
-    // Written only over the work it was measured of: if that changed meanwhile, what it is now is measured. A change that leaves the words as they were measures nothing.
+    // Use measurements of the same picture as the revision being saved.
     let of: Work | null = work;
     for (; of !== null && mayChange(of); of = await accounts.work(token, work.id, now().getTime())) {
       const fields: WorkFields = { name, ink, shade: selected ?? of.shade, subjects };
-      let contrasts = of.contrasts;
-      if (of.ink !== fields.ink || (fields.ink === "light" && of.shade !== fields.shade)) {
+      let contrasts = of.appearanceContrasts;
+      if (contrasts === undefined) {
         const whole = await accounts.picture(token, work.id, "whole", now().getTime());
         if (whole?.work.revision !== of.revision) {
-          if (autosave) return saveProblem("save_changed");
+          if (versioned) return saveChanged();
           continue;
         }
-        contrasts = await measureKept(whole.bytes, fields);
+        contrasts = await measureKept(whole.bytes);
       }
       const saved = await accounts.changeWork(token, of, fields, contrasts, null, now().getTime(), choice);
       if (typeof saved !== "string") {
         return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()))) : seeOther(workAddress(work.id));
       }
       if (saved === "series") return refused("series");
-      if (autosave) return saveProblem("save_changed");
+      if (versioned) return saveChanged();
     }
     return notChanged(asked, token, of);
   }),
@@ -488,13 +509,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const accounts = accountsOf(env);
     const refused = (problem: WorkProblem): Promise<Response> => showWork(asked, designer.token, work, { problem });
     return upload(asked, designer, false, refused, async (file) => {
-      const taken = await takePicture(file, work);
+      const taken = await takePicture(file);
       if (typeof taken === "string") return refused(taken);
-      // As above: over the work whose words the picture was measured with.
+      // If settings changed during the upload, keep those settings with the new measurements.
       let of: Work | null = work;
       for (; of !== null && mayChange(of); of = await accounts.work(designer.token, work.id, now().getTime())) {
-        const contrasts = of === work ? taken.contrasts : measure(taken.pixels, of);
-        if (typeof (await accounts.changeWork(designer.token, of, of, contrasts, taken.pictures, now().getTime())) !== "string") return seeOther(workAddress(work.id));
+        if (typeof (await accounts.changeWork(designer.token, of, of, taken.contrasts, taken.pictures, now().getTime())) !== "string") return seeOther(workAddress(work.id));
       }
       return notChanged(asked, designer.token, of);
     });

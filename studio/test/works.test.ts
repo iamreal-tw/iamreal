@@ -103,6 +103,35 @@ const NOT_READ = "下列的字或記號不清楚";
 const ALL_CHECKS_PASSED = "4 項自動檢查通過，共 4 項";
 
 describe("a work", () => {
+  test("upload and replacement show all five measured appearances", async () => {
+    const alice = await designer();
+    const path = await add(alice, light);
+    const [pass, fail] = block("studio.md", "組合的對比");
+    async function checkPicture(file: Uint8Array) {
+      const page = await (await get(path, alice)).text();
+      const pixels = await readPng(file, FACE_WIDTH, FACE_HEIGHT);
+      const choices = [...page.matchAll(/name="appearance" value="([^"]+)"[^>]*>[\s\S]*?<span class="appearance-result">([^<]+)<\/span>/g)];
+      assert.deepEqual(choices.map(([, choice]) => choice), ["none", "light", "standard", "deep", "ink"]);
+      for (const [, choice, result] of choices) {
+        const face = { ...FACE, ink: choice === "ink" ? "dark" : "light", shade: choice === "ink" ? "none" : choice } as PictureFace;
+        const least = Math.min(...contrastsOf(face, pixels).map(({ contrast }) => contrast));
+        assert.equal(result, (least >= 3 ? pass! : fail!).replace("N", (Math.floor(least * 100) / 100).toFixed(2)));
+      }
+    }
+    await checkPicture(light);
+    assert.equal((await get(`${path}/copy.png?picture=1`, alice)).status, 200);
+    assert.equal((await upload(`${path}/picture`, dark, alice)).status, 303);
+    await checkPicture(dark);
+    const fields = { name: "百合", subject: "plants" };
+    assert.equal((await get(`${path}/copy.png?picture=1`, alice)).status, 404, "an old comparison cannot load the replacement");
+    assert.equal((await post(path, { ...fields, appearance: "ink", revision: "1" }, alice)).status, 409);
+    assert.equal((await post(path, { ...fields, appearance: "ink", revision: "2" }, alice)).status, 303);
+    assert.equal((await get(`${path}/submit`, alice)).status, 303, "ink fails on the dark picture");
+    assert.equal((await post(path, { ...fields, appearance: "standard", revision: "3" }, alice)).status, 303);
+    assert.equal((await get(`${path}/submit`, alice)).status, 200, "white with standard shade can be submitted");
+    assert.equal((await get(`${path}/copy.png?picture=2`, alice)).status, 200, "settings do not change the picture version");
+  });
+
   test("autosave returns the saved contrast, frames, and revision and rejects an older editor", async () => {
     const alice = await designer();
     const path = await add(alice, light);
@@ -135,8 +164,7 @@ describe("a work", () => {
     assert.deepEqual(clear.frames, { short: "", long: "" });
     const editor = await (await get(path, alice)).text();
     assert.match(editor, /value="百合"/);
-    assert.match(editor, /name="ink" value="dark" checked/);
-    assert.match(editor, /name="shade" value="light" checked/);
+    assert.match(editor, /name="appearance" value="ink" form="work-editor" checked/);
     assert.doesNotMatch(editor, />儲存<|舊分頁/);
     const tooLong = "花".repeat(41);
     const refused = await post(path, { name: tooLong, ink: "dark", subject: "plants" }, alice, SAME);
@@ -157,7 +185,7 @@ describe("a work", () => {
     const pixels = await readPng(dark, FACE_WIDTH, FACE_HEIGHT);
     const copy = await readPng(await pageCopyOf(pixels), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
     for (const [i, which] of (["short", "long"] as const).entries()) {
-      assert.ok(page.includes(`src="${path}/${which}.png?v=1"`));
+      assert.ok(page.includes(`class="preview-${which}"`) && page.includes(`src="${path}/copy.png?picture=1"`));
       const card = await cardImagePng({ words: checkWords(CHECK_ACCOUNTS[i]!), face: FACE, over: "none", picture: copy });
       assert.ok(Buffer.from(await bytesOf(await get(`${path}/${which}.png`, alice))).equals(Buffer.from(card)), `${which}: pixel for pixel what the back end draws`);
     }
@@ -199,16 +227,16 @@ describe("a work", () => {
     const copy = await readPng(await pageCopyOf(await readPng(dark, FACE_WIDTH, FACE_HEIGHT)), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
     for (const shade of ["none", "light", "standard", "deep"] as const) {
       assert.equal((await post(path, { name: "", ink: "light", shade }, alice)).status, 303);
-      assert.match(await (await get(path, alice)).text(), new RegExp(`name="shade" value="${shade}" checked`));
+      assert.match(await (await get(path, alice)).text(), new RegExp(`name="appearance" value="${shade}" form="work-editor" checked`));
       const expected = await cardImagePng({ words: checkWords(CHECK_ACCOUNTS[0]), face: { ...FACE, shade }, over: "none", picture: copy });
       assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), expected, shade);
     }
     assert.equal((await post(path, { name: "", ink: "dark", shade: "light" }, alice)).status, 303);
     const ink = await (await get(path, alice)).text();
-    assert.match(ink, /<fieldset disabled>\s*<legend>漸層<\/legend>/);
-    assert.match(ink, /name="shade" value="deep" checked/);
+    assert.match(ink, /name="appearance" value="ink" form="work-editor" checked/);
+    assert.doesNotMatch(ink, /name="appearance" value="deep" form="work-editor" checked/);
     assert.equal((await post(path, { name: "", ink: "light" }, alice)).status, 303);
-    assert.match(await (await get(path, alice)).text(), /name="shade" value="deep" checked/);
+    assert.match(await (await get(path, alice)).text(), /name="appearance" value="deep" form="work-editor" checked/);
   });
 
   test("other words, or other shade: the check and the card follow; a name and subjects are kept as they are", async () => {
@@ -218,7 +246,7 @@ describe("a work", () => {
     assert.equal((await post(path, [["name", "  海棠花玻璃・夜晚 "], ["ink", "dark"], ["shade", "yes"], ["subject", "plants"], ["subject", "taiwan"], ["subject", "official"], ["subject", "plants"]], alice)).status, 303);
     const page = await (await get(path, alice)).text();
     assert.ok(page.includes(ALL_CHECKS_PASSED), "ink words can be read on a light picture");
-    assert.ok(page.includes("<h1>海棠花玻璃・夜晚</h1>") && page.includes('value="dark" checked') && page.includes('value="plants" checked') && page.includes('value="taiwan" checked') && !page.includes('value="food" checked'));
+    assert.ok(page.includes("<h1>海棠花玻璃・夜晚</h1>") && page.includes('value="ink" form="work-editor" checked') && page.includes('value="plants" checked') && page.includes('value="taiwan" checked') && !page.includes('value="food" checked'));
     assert.ok(!Buffer.from(await bytesOf(await get(`${path}/short.png`, alice))).equals(before));
     assert.equal((await studio.stored()).works[0]!.subjects, '["plants","taiwan"]', "each once, and none that is not a designer's to choose");
 
@@ -238,7 +266,7 @@ describe("a work", () => {
     assert.equal(long.status, 400);
     const page = await long.text();
     assert.ok(page.includes(WORK_PROBLEMS.name) && page.includes(`value="${"字".repeat(41)}"`));
-    assert.ok(page.includes('value="dark" checked') && page.includes('value="food" checked') && !page.includes('value="yes" checked'), "the rest of what was typed is there to be sent again");
+    assert.ok(page.includes('value="ink" form="work-editor" checked') && page.includes('value="food" checked') && !page.includes('value="none" form="work-editor" checked'), "the rest of what was typed is there to be sent again");
     assert.equal((await post(path, { name: "x" }, alice)).status, 400);
     const [kept] = (await studio.stored()).works;
     assert.deepEqual([kept!.name, kept!.ink, kept!.revision], ["", "light", 1]);
@@ -251,7 +279,7 @@ describe("a work", () => {
     assert.ok((await (await get(path, alice)).text()).includes(NOT_READ));
     assert.equal((await upload(`${path}/picture`, dark, alice)).status, 303);
     const page = await (await get(path, alice)).text();
-    assert.ok(page.includes(ALL_CHECKS_PASSED) && page.includes("<h1>換圖</h1>") && page.includes('value="food" checked') && page.includes('src="' + path + '/short.png?v=3"'));
+    assert.ok(page.includes(ALL_CHECKS_PASSED) && page.includes("<h1>換圖</h1>") && page.includes('value="food" checked') && page.includes('src="' + path + '/copy.png?picture=2"'));
     assert.deepEqual((await studio.stored()).pictures.map((p) => p.work).filter((w) => w !== path.slice(7)), []);
     // One that is not taken leaves the work as it was.
     const small = await upload(`${path}/picture`, await smallPicture(), alice);
@@ -511,8 +539,7 @@ test("withdraws a submission without deleting anything the designer needs to edi
   assert.match(await (await get("/", alice)).text(), /草稿，字和記號都清楚/);
   const draft = await (await get(path, alice)).text();
   assert.match(draft, /<h1>海棠花玻璃・夜晚<\/h1>/);
-  assert.match(draft, /name="ink" value="light" checked/);
-  assert.match(draft, /name="shade" value="standard" checked/);
+  assert.match(draft, /name="appearance" value="standard" form="work-editor" checked/);
   assert.match(draft, /name="subject" value="plants" checked/);
   assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), before);
   assert.ok(!(await (await review("/admin/works")).text()).includes(at));
@@ -756,7 +783,7 @@ describe("submitting a work", () => {
     const after = await studio.stored();
     assert.deepEqual([after.works, after.pictures, after.sends], [before.works, before.pictures, uploads]);
     const page = await (await get(path, alice)).text();
-    assert.ok(!page.includes(`action="${path}/picture"`) && !page.includes('name="ink"') && page.includes(`action="${path}/delete"`));
+    assert.ok(!page.includes(`action="${path}/picture"`) && !page.includes('name="appearance"') && page.includes(`action="${path}/delete"`));
     assert.equal((await post(`${path}/delete`, { confirm: "yes" }, alice)).status, 303);
     const gone = await review(`${at}/approve`, PASS);
     assert.equal(gone.status, 404);
@@ -992,7 +1019,7 @@ test("a work made before works were submitted is a draft, with all that was kept
   const card = await bytesOf(await get(`${path}/short.png`, alice));
   await studio.beforeSubmissions();
   assert.deepEqual(await stored(), before);
-  assert.match(await (await get(path, alice)).text(), /name="shade" value="standard" checked/);
+  assert.match(await (await get(path, alice)).text(), /name="appearance" value="standard" form="work-editor" checked/);
   assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), card);
   await post(path, { name: "百合", ink: "light", shade: "standard", subject: "plants" }, alice);
   assert.equal((await send(path, AGREED, alice)).status, 303);

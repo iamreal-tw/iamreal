@@ -9,7 +9,7 @@
 // new PNG (raster.ts, `png`), which holds a size and pixels and nothing
 // else: whatever else the file held (text, a place, a profile) is
 // gone, whether this code knows of it or not.
-import { type BlockContrast, checkWords, contrastsOf, tooFaint } from "../../worker/src/face-check.ts";
+import { type BlockContrast, checkWords, contrastsForFaces, tooFaint } from "../../worker/src/face-check.ts";
 import { pageCopyOf, thumbnailOf } from "../../worker/src/face-copies.ts";
 import { FACE_HEIGHT, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts";
 import { TOKENS, type WordBlock, drawCardImage, layCardWords, lineOutlines, markShapes } from "../../worker/src/pages/card-image.ts";
@@ -17,13 +17,13 @@ import { CARD_VIEW, type PictureFace } from "../../worker/src/pages/proof-card.t
 import { html, type Html } from "../../worker/src/pages/html.ts";
 import { type PngRefusal, PngRefused, readPng } from "../../worker/src/png-read.ts";
 import { type Outline, type Pixels, colour, png } from "../../worker/src/raster.ts";
-import type { Pictures, WordsOn } from "./work.ts";
+import { APPEARANCES, type AppearanceContrasts, type Pictures, type WordsOn, wordsForAppearance } from "./work.ts";
 
 /** A work as the drawing takes a face: of the list's fields only how its words are drawn is drawn. */
 export const faceOf = ({ ink, shade }: WordsOn): PictureFace => ({ name: "work", ink, shade, sha256: "", listed: { name: "", credit: "", designer: null } });
 
-/** What is kept of an uploaded file, and its words measured as `words` says; or why it is not taken. */
-export async function takePicture(file: Uint8Array, words: WordsOn): Promise<{ pictures: Pictures; pixels: Pixels; contrasts: BlockContrast[] } | PngRefusal> {
+/** What is kept of an uploaded file, and its five appearance measurements; or why it is not taken. */
+export async function takePicture(file: Uint8Array): Promise<{ pictures: Pictures; contrasts: AppearanceContrasts } | PngRefusal> {
   let pixels: Pixels;
   try {
     pixels = await readPng(file, FACE_WIDTH, FACE_HEIGHT);
@@ -32,14 +32,17 @@ export async function takePicture(file: Uint8Array, words: WordsOn): Promise<{ p
     throw e;
   }
   const copy = await pageCopyOf(pixels);
-  return { pictures: { whole: await png(pixels), copy, thumbnail: await thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT)) }, pixels, contrasts: measure(pixels, words) };
+  return { pictures: { whole: await png(pixels), copy, thumbnail: await thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT)) }, contrasts: measureAppearances(pixels) };
 }
 
-/** The contrast of every block of words on a picture, with each account. */
-export const measure = (pixels: Pixels, words: WordsOn): BlockContrast[] => contrastsOf(faceOf(words), pixels);
+/** All appearances, measured against the fixed accounts used for submission. */
+export function measureAppearances(pixels: Pixels): AppearanceContrasts {
+  const faces = APPEARANCES.map((appearance) => faceOf(wordsForAppearance(appearance)));
+  const measurements = contrastsForFaces(faces, pixels);
+  return Object.fromEntries(APPEARANCES.map((appearance, index): [typeof appearance, readonly BlockContrast[]] => [appearance, measurements[index]!])) as AppearanceContrasts;
+}
 
-/** The same, of the whole picture that is kept. */
-export const measureKept = async (whole: Uint8Array, words: WordsOn): Promise<BlockContrast[]> => measure(await readPng(whole, FACE_WIDTH, FACE_HEIGHT), words);
+export const measureKept = async (whole: Uint8Array): Promise<AppearanceContrasts> => measureAppearances(await readPng(whole, FACE_WIDTH, FACE_HEIGHT));
 
 /** How far the frame of a block is from its words, and how wide its line and the white around the line are, in pixels of the image. */
 const FRAME = { away: 6, line: 3, around: 7 } as const;

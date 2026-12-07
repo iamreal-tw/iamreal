@@ -304,21 +304,27 @@ try {
       && document.querySelector(".check-total").textContent.endsWith("共 4 項");
   })()`), "the inspector shows five automatic rules first and eight linked manual rules under one heading");
   check(await page.eval<boolean>(`(() => {
-    const shade = document.querySelector('input[name="shade"][value="standard"]').getBoundingClientRect();
+    const comparison = document.querySelector("#work-appearance").getBoundingClientRect();
     const inspector = document.querySelector(".work-settings");
-    return shade.height > 0 && shade.bottom <= innerHeight && inspector.scrollTop === 0
+    return comparison.height > 0 && comparison.top < innerHeight && inspector.scrollTop === 0
       && Boolean(document.querySelector("#work-picture").compareDocumentPosition(
         document.querySelector("#work-submit-note")) & Node.DOCUMENT_POSITION_FOLLOWING);
-  })()`), "1280×900: the shade options are visible without scrolling and the submission note follows picture replacement");
+  })()`), "1280×900: the comparison starts within the viewport and the submission note follows picture replacement");
   check((await page.text("#work-contrast summary")) === "有 5 處對比未達 3:1。"
     && !(await page.eval<boolean>('document.querySelector("#work-contrast details").open')), "the initial contrast shows a summary with details collapsed");
   await page.click("#work-contrast summary");
   check((await page.text("#work-contrast .problem")).includes("右上角的日期後面的圖太亮，白色的字讀不清楚（對比 1."), "expanding the contrast shows which words cannot be read", await page.text("main"));
   await previewLoaded("short");
   check((await visible(".preview-short")) && !(await visible(".preview-long")), "the short account is shown first");
+  const measured = await page.eval<string>('document.querySelector("#work-appearance").textContent');
   await page.click('input[name="preview"][value="long"]');
   await previewLoaded("long");
   check(!(await visible(".preview-short")) && (await visible(".preview-long")), "the long account replaces the short preview");
+  check(await page.eval<boolean>(`(() => {
+    const visibleCards = [...document.querySelectorAll(".appearance-option .live-card")].filter((card) => card.getClientRects().length);
+    return visibleCards.length === 5 && visibleCards.every((card) =>
+      card.querySelector(".card-account").textContent === "@the.longest_threads.username30");
+  })()`) && measured === await page.eval<string>('document.querySelector("#work-appearance").textContent'), "all comparison cards use the long preview account without changing their measurements");
   await page.click(".work-upload summary");
   check(await visible(".work-list form[action='/works']"), "the editor can upload another work");
   await page.click(".work-upload summary");
@@ -338,7 +344,7 @@ try {
     document.querySelector("#work-contrast details").open = true;
     const top = card.getBoundingClientRect().top + window.scrollY;
     card.dataset.testTop = String(top);
-    document.querySelector('input[name="shade"][value="deep"]').click();
+    document.querySelector('.appearance-option:has(input[value="deep"]) label').click();
     return card.querySelector(".shade-deep") !== null
       && getComputedStyle(card.querySelector(".shade")).backgroundImage !== previous
       && card.getBoundingClientRect().top + window.scrollY === top
@@ -356,12 +362,14 @@ try {
       && getComputedStyle(document.querySelector("#work-checking")).visibility === "hidden";
   })()`), "the saved contrast updates without moving the card or closing the details");
   check(await page.eval<boolean>(`(() => {
-    document.querySelector('input[name="shade"][value="light"]').click();
-    document.querySelector('input[name="ink"][value="dark"]').click();
-    return document.querySelector(".preview-short .proof-card").classList.contains("ink-dark")
-      && !document.querySelector(".preview-short .shade");
-  })()`), "ink changes the HTML card immediately and removes the shade");
-  check(!await visible('input[name="shade"]'), "shade levels cannot be chosen with ink selected");
+    document.querySelector('input[name="appearance"][value="deep"]').focus();
+    return document.activeElement.checked;
+  })()`), "the selected radio receives keyboard focus");
+  await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+  check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "ink"
+    && document.querySelector(".preview-short .proof-card").classList.contains("ink-dark")
+    && !document.querySelector(".preview-short .shade")`), "the arrow key selects ink and updates the preview immediately");
   await page.type("#name", "百合");
   await page.click('input[name="subject"][value="plants"]');
   await page.click('input[name="series"][value="new"]');
@@ -375,7 +383,6 @@ try {
     && !document.querySelector("#work-submit button").disabled`, "the settings and contrast autosave");
   check(await page.eval<boolean>("document.querySelector('.preview-short .contrast-frames rect') === null"), "the saved contrast removes the frames when the words can be read");
   await previewLoaded("short");
-  check(await page.eval<boolean>("document.querySelector('input[name=shade]').matches(':disabled')"), "ink disables the shade levels");
   const workUrl = await here();
   await page.send("Network.setBlockedURLs", { urls: [workUrl] });
   await page.type("#name", "花");
@@ -441,6 +448,26 @@ try {
   const { list, preview, settings } = desktop;
   check(list.left < preview.left && preview.left < settings.left && list.top === preview.top && preview.top === settings.top, "desktop: list, preview, and settings are in three columns", JSON.stringify(desktop));
 
+  const comparisonResults = block("studio.md", "組合的對比").slice(0, 2).map((line) => line.split("N"));
+  const comparisonRows = () => page.eval<number>(`new Set([...document.querySelectorAll(".appearance-option")].map(
+    (option) => option.getBoundingClientRect().top)).size`);
+  check(await comparisonRows() === 1 && await page.eval<boolean>(`(() => {
+    const options = [...document.querySelectorAll(".appearance-option")];
+    return options.length === 5 && options.every((option) => {
+      const result = option.querySelector(".appearance-result").textContent;
+      return ${JSON.stringify(comparisonResults)}.some(([before, after]) =>
+        result.startsWith(before) && result.endsWith(after) && Number(result.slice(before.length, -after.length)) >= 1);
+    }) && options.map((option) => {
+      const preview = option.querySelector(".appearance-short .proof-card");
+      return preview.matches(".ink-dark") ? "ink" : preview.querySelector(".shade-deep") ? "deep"
+        : preview.querySelector(".shade-light") ? "light" : preview.querySelector(".shade") ? "standard" : "none";
+    }).join(",") === "none,light,standard,deep,ink"
+      && getComputedStyle(document.querySelector(".appearance-option:has(:checked) .appearance-selected")).visibility === "visible";
+  })()`), "desktop: five appearances, comparison results and selection share one row");
+  await page.eval('document.querySelector("#work-appearance").scrollIntoView({ block: "nearest" })');
+  await page.waitFor<boolean>('document.querySelector(".appearance-short img").naturalWidth > 0', "the comparison images load");
+  await shot("studio-comparison-three-columns.png");
+
   await width(TWO_COLUMNS);
   await page.goto(await here());
   const narrow = await panels();
@@ -450,6 +477,10 @@ try {
   check(await scrollsIndependently(), "narrow desktop: the inspector scrolls independently");
   await previewLoaded("short");
   await shot("studio-work-two-columns.png");
+  check(await comparisonRows() > 1, "narrow desktop: the comparison wraps");
+  await page.eval('document.querySelector("#work-appearance").scrollIntoView({ block: "nearest" })');
+  await page.waitFor<boolean>('document.querySelector(".appearance-short img").naturalWidth > 0', "the comparison images load");
+  await shot("studio-comparison-two-columns.png");
 
   await both("work");
   await width(PHONE);
@@ -464,11 +495,16 @@ try {
   const work = await page.eval<string>("document.querySelector('.works a').getAttribute('href')");
   await page.send("Emulation.setScriptExecutionDisabled", { value: true });
   await page.goto(`${ORIGIN}${work}`);
-  check(await page.eval<boolean>(`document.querySelector('input[name=ink][value=dark]').checked
-    && document.querySelector('input[name=shade][value=light]').checked
+  check(await page.eval<boolean>(`document.querySelector('input[name=appearance][value=ink]').checked
     && document.querySelector('input[name=subject][value=plants]').checked
-    && document.querySelector("#name").value === "百合"`), "the saved ink, shade, subject and name survive a reload");
+    && document.querySelector("#name").value === "百合"`), "the saved appearance, subject and name survive a reload");
   await previewLoaded("short");
+  const saveWithoutScript = block("studio.md", "一件作品").find((line) => line === "[ 儲存作品 ]")!.slice(2, -2);
+  await page.click('.appearance-option:has(input[value="standard"]) label');
+  await loads(page, () => page.clickButton(saveWithoutScript));
+  check(await page.eval<boolean>('document.querySelector("input[name=appearance]:checked").value === "standard"'), "the appearance form saves with JavaScript disabled");
+  await page.click('.appearance-option:has(input[value="ink"]) label');
+  await loads(page, () => page.clickButton(saveWithoutScript));
   await loads(page, () => page.clickButton("前往送審"));
   must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
   await both("submit");

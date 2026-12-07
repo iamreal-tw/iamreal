@@ -195,7 +195,6 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .studio-workspace h2 { font-size: 15px; }
 .studio-workspace .note { font-size: 13px; }
 .studio-workspace :is(details, section, fieldset) { margin: 0 0 16px; }
-.studio-workspace .editor-fields { margin: 0; }
 .studio-workspace label { margin: 8px 0 4px; }
 .studio-workspace label.check { margin: 0 0 4px; }
 .studio-workspace input[type="file"] { padding: 6px; }
@@ -262,7 +261,7 @@ label.check { margin: 0 0 12px; font-weight: normal; }
   border-bottom: 1px solid var(--line);
 }
 .work-rules li > p { margin: 0; }
-.work-settings :is(h2, #work-appearance) { scroll-margin: 12px; }
+.work-settings h2 { scroll-margin: 12px; }
 .work-settings #work-editor h2 { margin-top: 12px; }
 .works [aria-current="page"] { color: var(--ink); }
 .works form { margin: 8px 0 0; }
@@ -270,7 +269,35 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .preview-switch:has(input[value="short"]:checked) .preview-long,
 .preview-switch:has(input[value="long"]:checked) .preview-short { display: none; }
 .preview-switch fieldset { margin: 0 0 12px; }
-.work-settings form:has(input[name="ink"][value="dark"]:checked) label:has(input[name="shade"]) { display: none; }
+#work-appearance { max-width: 760px; margin: 16px auto 0; scroll-margin: 12px; }
+.appearance-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; }
+.studio-workspace .appearance-option {
+  position: relative;
+  min-width: 0;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  cursor: pointer;
+}
+.studio-workspace .appearance-option label { margin: 0; cursor: pointer; }
+.appearance-option label::after { content: ""; position: absolute; inset: 0; }
+.appearance-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.appearance-option:has(:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.appearance-option:has(:focus-visible) { outline: 2px solid var(--you); outline-offset: 2px; }
+.appearance-art, .appearance-art .live-card, .appearance-name, .appearance-result, .appearance-selected { display: block; }
+.appearance-name { margin-top: 5px; font-size: 13px; }
+.appearance-result, .appearance-selected { font-size: 12px; }
+.appearance-result { font-variant-numeric: tabular-nums; font-weight: normal; word-break: keep-all; overflow-wrap: normal; }
+.appearance-option:not(:has(:checked)) .appearance-selected { visibility: hidden; }
+.work-preview:not(:has([name="preview"][value="long"]:checked)) .appearance-long,
+.work-preview:has([name="preview"][value="long"]:checked) .appearance-short { display: none; }
 /* The same card rules as worker/site/pages.css, checked in test/style.test.ts. */
 .live-card {
   position: relative;
@@ -310,9 +337,7 @@ ${CARD_CSS}
 .live-card .logo-card-body { fill: var(--you); }
 .live-card .logo-chip { fill: var(--bg); }
 .live-card .logo-island-body { fill: var(--ink); stroke: var(--bg); }
-.editor-fields { margin: 0; padding: 0; border: none; min-width: 0; }
 #copy-registration[hidden], #work-save-retry[hidden] { display: none; }
-.workspace:has(.editor-fields:disabled) .live-card { display: none; }
 
 .proof-card {
   position: relative;
@@ -484,6 +509,7 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 }
 
 @media (min-width: 1100px) {
+  .appearance-options { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .workspace { grid-template-columns: clamp(192px, 16vw, 256px) minmax(0, 1fr) clamp(300px, 27vw, 400px); grid-template-rows: minmax(0, 1fr); }
   .work-list { grid-column: auto; max-height: none; border-bottom: 0; border-inline-end: 1px solid var(--line); }
 }
