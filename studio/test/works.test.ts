@@ -568,13 +568,30 @@ test("only the designer can withdraw the current submission, and only while it i
 });
 
 describe("submitting a work", () => {
+  test("a return for curation alone is shown as text on both designer pages", async () => {
+    const alice = await designer();
+    const { path, at } = await submitted(alice);
+    const option = /<input type="checkbox" name="rule" value="curation-direction"/;
+    const invalid = await review(`${at}/return`, { revision: "3", rule: "curation-direction", reason: "字".repeat(REASON_MOST + 1) });
+    assert.equal(invalid.status, 400);
+    assert.equal((await review(`${at}/return`, { revision: "3", rule: "curation-direction" })).status, 303);
+    assert.match(await invalid.text(), new RegExp(option.source + " checked"));
+    const [, sentence] = block("studio.md", "退回時引用的規範");
+    assert.ok(sentence);
+    for (const url of ["/", path]) {
+      const page = await (await get(url, alice)).text();
+      assert.ok(page.includes(`<p class="reason">${sentence}</p>`));
+      assert.doesNotMatch(page, /href="\/guidelines#/);
+    }
+  });
+
   test("a return can cite guidelines and show their links with the written reason", async () => {
     const alice = await designer();
     const { path, at } = await submitted(alice, { series: "new", series_name: "海棠花玻璃" });
     const reviewPage = await (await review(at)).text();
     assert.deepEqual([...reviewPage.matchAll(/name="rule" value="([^"]+)"/g)].map((match) => match[1]), [
       "account-neutrality", "impersonation", "implied-assurance", "account-stance",
-      "targeted-attacks", "face-text", "public-names", "text-contrast", "mark-visibility", "artwork-only",
+      "targeted-attacks", "face-text", "public-names", "text-contrast", "mark-visibility", "artwork-only", "curation-direction",
     ]);
     assert.match(reviewPage, /<h1>海棠花玻璃・夜晚<\/h1>\s*<dl>\s*<dt>系列<\/dt>\s*<dd>海棠花玻璃<\/dd>/);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: " " })).status, 400);
@@ -584,7 +601,9 @@ describe("submitting a work", () => {
     assert.deepEqual(await studio.mails(), []);
 
     const reason = "帳號後面的花太密。\n請留出空間。";
-    const returned = await review(`${at}/return`, [["revision", "3"], ["rule", "mark-visibility"], ["rule", "text-contrast"], ["rule", "public-names"], ["rule", "account-stance"], ["reason", reason]]);
+    const [, curation] = block("studio.md", "退回時引用的規範");
+    assert.ok(curation);
+    const returned = await review(`${at}/return`, [["revision", "3"], ["rule", "mark-visibility"], ["rule", "text-contrast"], ["rule", "public-names"], ["rule", "account-stance"], ["rule", "curation-direction"], ["reason", reason]]);
     assert.equal(returned.status, 303);
     const links = [
       '<a href="/guidelines#account-stance">',
@@ -594,11 +613,15 @@ describe("submitting a work", () => {
     ];
     for (const url of ["/", path]) {
       const page = await (await get(url, alice)).text();
-      assert.ok(links.every((link) => page.includes(link) && page.indexOf(link) < page.indexOf(reason)));
+      assert.ok(page.includes(`<p class="reason">${curation}</p>`));
+      assert.ok(links.every((link) => page.includes(link) && page.indexOf(link) < page.indexOf(curation)));
+      assert.ok(page.indexOf(curation) < page.indexOf(reason));
     }
     const guidelines = await get("/guidelines", null);
     assert.equal(guidelines.status, 200);
     const guidelinePage = await guidelines.text();
+    assert.match(guidelinePage, /符合規範不保證上架/);
+    assert.doesNotMatch(guidelinePage, /id="curation-direction"/);
     for (const id of ["account-stance", "public-names", "text-contrast", "mark-visibility", "canvas"]) {
       assert.ok(guidelinePage.includes(`id="${id}"`), id);
     }
@@ -606,12 +629,14 @@ describe("submitting a work", () => {
     assert.equal(more.length, 0);
     assert.equal(mail?.subject, "你送審的一件作品被退回");
     assert.doesNotMatch(mail?.text ?? "", /guidelines#|字讀得清楚|花太密/);
+    assert.ok(!mail?.text.includes(curation));
 
     assert.equal((await send(path, AGREED, alice)).status, 303);
     assert.equal((await review(`${at}/return`, { revision: "5", rule: "public-names" })).status, 303);
     const again = await (await get(path, alice)).text();
     assert.ok(again.includes('<a href="/guidelines#public-names">'));
     assert.doesNotMatch(again, /guidelines#text-contrast|花太密/);
+    assert.ok(!again.includes(curation));
   });
 
   test("submitted, returned with why and a mail, changed, submitted again and approved: what the designer and the maintainer see at each step", async () => {
@@ -884,7 +909,8 @@ describe("a maintainer", () => {
     for (const reason of ["", " \r\n ", "字".repeat(REASON_MOST + 1), "字".repeat(5 * REASON_MOST), "a\u0000b"]) {
       const res = await review(`${at}/return`, { revision: "3", reason });
       assert.equal(res.status, 400);
-      assert.ok((await res.text()).includes("請勾選至少一條規範，或填寫補充說明。補充說明最多 1000 個字。"));
+      const [, , problem] = block("studio.md", "審核頁", 7);
+      assert.ok(problem && (await res.text()).includes(problem));
     }
     assert.deepEqual([(await stored()).state, await studio.mails()], ["in_review", []]);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: "😀".repeat(REASON_MOST) })).status, 303, "the longest there is fits the form");
