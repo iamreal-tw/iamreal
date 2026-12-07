@@ -326,17 +326,18 @@ func TestOffsiteCopyOwnerSettings(t *testing.T) {
 		t.Fatal("published an unverified version")
 	}
 	store.corruptRead = ""
-	// On a later day a different settings key is current. Recover yesterday's
-	// current version independently of today's proof-log manifest.
+	// A damaged historical key must not block recovery of today's settings.
 	run(firstRun.Add(24 * time.Hour))
+	store.files[firstKey] = []byte("unreadable historical settings")
 	recovered := filepath.Join(t.TempDir(), "recovered")
 	if err := downloadSnapshot(store, recovered, &failed); err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(filepath.Join(recovered, firstKey))
+	got, err := os.ReadFile(filepath.Join(recovered, nextKey))
 	if err != nil || !bytes.Equal(got, grown) {
 		t.Fatal("cross-day recovery lost current settings")
 	}
+	store.files[firstKey] = grown
 	store.transientKey = firstKey
 	store.transientFailures = 2
 	writes := len(store.puts)

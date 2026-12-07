@@ -79,10 +79,19 @@ func downloadSnapshot(store copyStore, dest string, log io.Writer) error {
 			}
 		}
 	}
+	latestSettings := ""
 	for key := range files {
-		if archiveKey.MatchString(key) {
+		if !archiveKey.MatchString(key) {
+			continue
+		}
+		if strings.HasPrefix(key, ownerSettingsPrefix) {
+			latestSettings = max(latestSettings, key)
+		} else {
 			objects[key] = snapshotObject{}
 		}
+	}
+	if latestSettings != "" {
+		objects[latestSettings] = snapshotObject{}
 	}
 	for key, obj := range objects {
 		path := filepath.Join(stage, key)

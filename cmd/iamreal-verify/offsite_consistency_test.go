@@ -380,3 +380,26 @@ func TestOffsiteScriptChecksWorkflowBeforeSetup(t *testing.T) {
 		t.Fatalf("unguarded setup: %v %s", err, out)
 	}
 }
+
+func TestOffsiteMissingCurrentPartCannotShortenSnapshot(t *testing.T) {
+	f, s := newPublicationFixture(t), snapshotTestStore()
+	original, err := os.ReadFile("testdata/proof-log.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, f.dir, snapshotTestPart, original)
+	if err := os.Remove(filepath.Join(f.dir, snapshotTestHistory)); err != nil {
+		t.Fatal(err)
+	}
+	fp := f.fp
+	fp.Redactions, fp.RedactionsHash = 0, emptyRedactionsHash
+	f.publish(t, fp.line(), nil)
+	f.run(t, s, 24, 0)
+	before := bytes.Clone(s.files[snapshotKey])
+	delete(s.files, snapshotTestPart)
+	f.publish(t, []byte(fingerprintEntry("2026-11-25", 0)), nil)
+	f.run(t, s, 25, 1)
+	if !bytes.Equal(before, s.files[snapshotKey]) {
+		t.Fatal("lost committed records")
+	}
+}

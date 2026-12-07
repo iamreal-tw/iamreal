@@ -163,6 +163,9 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			}
 		}
 	}
+	if latest.Count < previous.Records {
+		return copyStatus(log, invalidCopyf("source publication has fewer records than the snapshot"))
+	}
 	lines := splitLines(rawHistory)
 	if previous.Accepted > uint64(len(lines)) {
 		return copyStatus(log, invalidCopyf("source redaction history shrank"))
@@ -225,22 +228,6 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			fmt.Fprintf(log, "waiting: proof-log/%s %s line %d seq %d platform %s deferred\n", prooflog.ProofLogFileName((change.Seq-1)/prooflog.LinesPerFile*prooflog.LinesPerFile), change.Action, int(previous.Accepted)+i+1, change.Seq, change.Platform)
 		}
 	}
-	check := func(object copyObject, data []byte) ([]byte, error) {
-		if object.crlHash != "" {
-			if got := fmt.Sprintf("%x", sha256.Sum256(data)); got != object.crlHash {
-				return nil, invalidCopyf("SHA-256 is %s, want %s", got, object.crlHash)
-			}
-			return data, nil
-		}
-		if object.redactions {
-			if !bytes.Equal(data, rawHistory) {
-				return nil, invalidCopyf("redaction history differs from the source")
-			}
-			return data, nil
-		}
-		return verifyPart(logSource, entries, history, object.before, data, kind)
-	}
-
 	expectedSizes := make(map[string]int64, len(objects))
 	expectedSums := make(map[string][sha256.Size]byte)
 	var staged []stagedCopy
@@ -290,10 +277,16 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			}
 			data = data[:length]
 		}
-		if _, err := check(object, data); err != nil {
-			return copyStatus(log, fmt.Errorf("%s: %w", key, err))
-		}
 		sum := sha256.Sum256(data)
+		if object.crlHash != "" {
+			if got := fmt.Sprintf("%x", sum); got != object.crlHash {
+				return copyStatus(log, invalidCopyf("%s: SHA-256 is %s, want %s", key, got, object.crlHash))
+			}
+		} else if !object.redactions {
+			if _, err := verifyPart(logSource, entries, history, object.before, data, kind); err != nil {
+				return copyStatus(log, fmt.Errorf("%s: %w", key, err))
+			}
+		}
 		expectedSizes[key] = int64(len(data))
 		expectedSums[key] = sum
 		if exists {
