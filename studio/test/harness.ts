@@ -80,6 +80,7 @@ export interface TestStudio {
   sweep(): Promise<void>;
   stored(): Promise<Stored>;
   /** Makes the accounts what an object made before designer numbers kept, then numbers them as that object does when it starts (src/accounts.ts, `numberAccounts`). */
+  beforeThreadsConfirmation(): Promise<void>;
   beforeDesigners(): Promise<void>;
   asLegacyAccount(email: string, pending: boolean): Promise<void>;
   /** Makes the works what an object made before they were submitted kept, then what that object makes of them when it starts (src/accounts.ts, `submittable`). */
@@ -208,6 +209,9 @@ function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Pr
     stored: async () => (await (await door("stored", {}, 200)).json()) as Stored,
     async asLegacyAccount(email, pending) {
       await door("legacy-account", { method: "POST", body: JSON.stringify({ email, pending }) }, 204);
+    },
+    async beforeThreadsConfirmation() {
+      await door("before-threads-confirmation", { method: "POST" }, 204);
     },
     async beforeDesigners() {
       await door("before-designers", { method: "POST" }, 204);

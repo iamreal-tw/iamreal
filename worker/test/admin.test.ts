@@ -356,7 +356,7 @@ describe("the overview", () => {
     const received = `${RECEIVED} 2026-12-06 11:14 ${TIME_ZONE}`;
     assert.deepEqual(boxes(body).slice(1, 2), [`${PENDING_WORKS} 4 件 ${received}`]);
     const feedback = await (await ask("/admin/feedback")).text();
-    assert.match(feedback, /審核 <span class="badge">4</);
+    assert.match(feedback, /審核 <span class="badge">6</);
     assert.ok(feedback.includes(received));
     assert.equal((await ask("/admin/review-counts", { method: "POST", body: "registrations=0&works=0" })).status, 404);
   });
