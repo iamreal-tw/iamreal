@@ -39,7 +39,7 @@ import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChang
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
-import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
@@ -55,7 +55,7 @@ import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
 import { FIRST_WORDS, type PictureKind, type SeriesChoice, type Work, type WorkFields, isAppearance, isSubject, mayChange, missingOf } from "./work.ts";
-import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, savedPicture, savedSettings, submitPage, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -160,7 +160,11 @@ async function listingStatuses(env: Env, works: readonly Work[], selected?: { id
 
 async function showDesk({ env, setting }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
   const works = await accountsOf(env).works(token, now().getTime());
-  return page(problem === null ? 200 : statusOf(problem), deskPage(setting, account, works, problem, await listingStatuses(env, works)));
+  const status = problem === null ? 200 : statusOf(problem);
+  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works));
+  return hasNewPictureForm(works)
+    ? answer(status, { ...PICTURE_FORM_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
+    : page(status, body);
 }
 
 /** A route that changes a work or submits it: for one its designer may change. The page of any other says why not. */
@@ -198,7 +202,8 @@ async function showWork(
   const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
   const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, statuses, takedownSent });
-  return mayChange(work) ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body) : page(status, body);
+  const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
+  return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */

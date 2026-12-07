@@ -7,7 +7,8 @@
  *   - X-Content-Type-Options: an answer is read as the type it says.
  *   - Content-Security-Policy: same-origin style sheets, images and forms;
  *     the page cannot be framed. The confirmation page allows a same-origin
- *     copy script; the editor allows same-origin scripts and connections.
+ *     copy script; picture forms allow same-origin scripts and blob previews.
+ *     The editor also allows same-origin connections.
  *   - Cache-Control: no cache keeps anything of it. A page shows an email.
  *   - Referrer-Policy: same-origin. A link on a page (the privacy statement)
  *     tells the site it leads to nothing; the studio's own forms carry
@@ -31,9 +32,13 @@ export const COPY_HEADERS: Readonly<Record<string, string>> = {
   ...STUDIO_HEADERS,
   "Content-Security-Policy": `${STUDIO_HEADERS["Content-Security-Policy"]}; script-src 'self'`,
 };
-export const EDITOR_HEADERS: Readonly<Record<string, string>> = {
+export const PICTURE_FORM_HEADERS: Readonly<Record<string, string>> = {
   ...STUDIO_HEADERS,
-  "Content-Security-Policy": `${STUDIO_HEADERS["Content-Security-Policy"]!.replace("img-src 'self'", "img-src 'self' blob:")}; script-src 'self'; connect-src 'self'`,
+  "Content-Security-Policy": `${COPY_HEADERS["Content-Security-Policy"]!.replace("img-src 'self'", "img-src 'self' blob:")}`,
+};
+export const EDITOR_HEADERS: Readonly<Record<string, string>> = {
+  ...PICTURE_FORM_HEADERS,
+  "Content-Security-Policy": `${PICTURE_FORM_HEADERS["Content-Security-Policy"]}; connect-src 'self'`,
 };
 
 /** The name of the session's cookie. `__Host-`: a browser takes it only with `Secure`, `Path=/` and no `Domain`, so it is this host's alone, never a sibling domain's to set or to read. */

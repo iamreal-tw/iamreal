@@ -1,17 +1,20 @@
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLength } from "../../worker/src/pages/proof-card.ts";
+import { PICTURE_PICKER_SCRIPT, SOURCE_IMAGE_SCRIPT } from "./source-image-script.ts";
 
 const accountWidths = Object.fromEntries(Array.from({ length: 95 }, (_, i) => String.fromCharCode(i + 32))
   .filter((ch) => ch === "@" || threadsFormat.accepts(ch))
   .map((ch) => [ch, accountCharacterWidth(ch)]));
 const sizesByLength = Array.from({ length: threadsFormat.max + 1 }, (_, length) => accountSizesForLength(length));
 
-// Served as /editor.js by the Worker and loaded only by the editable work page.
+// Served as /editor.js by the Worker on pages with work forms.
 // This source is bundled as text, so it runs in the browser only.
 export const EDITOR_SCRIPT = String.raw`
 "use strict";
-{
+${SOURCE_IMAGE_SCRIPT}
+${PICTURE_PICKER_SCRIPT}
+if (document.querySelector("#work-editor")) {
   const editor = document.querySelector("#work-editor");
   const options = document.querySelector("#work-appearance");
   const revision = editor.elements.namedItem("revision");
@@ -269,8 +272,12 @@ export const EDITOR_SCRIPT = String.raw`
     return editor.action + "/" + kind + ".png?picture=" + version;
   }
 
-  // Both pickers enter here. File preparation can run before the multipart
-  // upload without changing the replacement or restore requests.
+  const chooseReplacement = picturePicker(pictureInput, document.querySelector("#replacement-picture-preview"),
+    replacePicture, (progress, problem) => {
+      pictureStatus.textContent = progress;
+      pictureError.textContent = problem;
+    });
+
   async function replacePicture(file, restoring = false) {
     if (!file || replacing) return;
     replacing = true;
@@ -374,7 +381,7 @@ export const EDITOR_SCRIPT = String.raw`
     showDropHint(false);
     if (replacing || !dropTarget.contains(event.target)) return;
     const files = event.dataTransfer.files;
-    if (files.length === 1) void replacePicture(files[0]);
+    if (files.length === 1) void chooseReplacement(files[0]);
     else if (files.length > 1) {
       pictureStatus.textContent = "";
       pictureError.textContent = pictureError.dataset.single;
@@ -382,7 +389,7 @@ export const EDITOR_SCRIPT = String.raw`
   });
   pictureForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    void replacePicture(pictureInput.files[0]);
+    void chooseReplacement(pictureInput.files[0]);
   });
   compare.addEventListener("click", () => showComparison(comparison.hidden));
   restore.addEventListener("click", () => void replacePicture(previousPicture, true));

@@ -243,6 +243,12 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .workspace > * { min-width: 0; padding: 14px 16px; }
 .work-preview { background: var(--soft); }
 .work-preview[data-picture-hover] { outline: 3px dashed var(--you); outline-offset: -4px; }
+.picture-message:empty { position: absolute; clip-path: inset(50%); margin: 0; padding: 0; border: 0; }
+.converted-picture { margin-block: 12px; }
+.converted-picture figure { margin: 0; }
+.converted-picture img { display: block; max-width: 100%; max-height: 55vh; width: auto; height: auto; }
+.converted-picture figcaption { margin-block: 8px; }
+.converted-picture button { width: auto; }
 #picture-feedback {
   position: sticky;
   top: 0;
