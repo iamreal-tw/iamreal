@@ -1336,7 +1336,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   "studio/**",
   "web/**",
   "design/**",
-  "docs/api/card-proof.md", "docs/api/card-proof/**", "docs/developers.md",
+  "docs/api/card-proof.md", "docs/api/card-proof/**", "docs/developers.md", "docs/playbooks/restore-redacted-account.md",
   "spec/**",
   "cmd/**",
   "crl/**",

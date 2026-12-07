@@ -396,7 +396,12 @@ async function getConfig(_request: Request, env: Env): Promise<Reply> {
 async function getFingerprint(_request: Request, env: Env): Promise<Reply> {
   settings(env);
   const line = await askProofLog(() => proofLogOf(env).lastPublished());
-  return ok(line === null ? { date: null, count: 0, fingerprint: EMPTY_FINGERPRINT } : { ...EMPTY_REDACTIONS, ...line, date: formatDay(line.date) });
+  if (line === null) return ok({ date: null, count: 0, fingerprint: EMPTY_FINGERPRINT });
+  return ok({
+    date: formatDay(line.date), count: line.count, fingerprint: line.fingerprint,
+    redactions: line.redactions ?? EMPTY_REDACTIONS.redactions,
+    redactions_hash: line.redactions_hash ?? EMPTY_REDACTIONS.redactions_hash,
+  });
 }
 
 /**

@@ -335,7 +335,8 @@ describe("an object that has nothing", () => {
     const page = await worker.fetch("/p/" + shortId(card!));
     assert.equal(page.status, 200);
     const body = await page.text();
-    assert.ok(body.includes("本網站已停止顯示這個帳號"));
+    const copy = JSON.parse(readFileSync(join(WORKER_DIR, "../design/copy/card-proof.json"), "utf8"));
+    assert.ok(body.includes(copy.display_stop.redacted));
     assert.ok(!body.includes(commitment));
     assert.ok(!body.includes("@alice"));
     await midnight("2026-11-23");
