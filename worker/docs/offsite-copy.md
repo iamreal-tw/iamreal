@@ -75,7 +75,7 @@
 
 `sub` 裡的數字是組織和程式庫的 ID：2026-07-15 之後建的程式庫，GitHub 預設的 `sub` 帶這兩個 ID，程式庫改名或有人建同名的程式庫都換不到（[OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)「Immutable subject claims」）。這個程式庫是 2026-11-13 建的，#102 的驗證印出的就是這個格式。
 
-**開張當天**（[#111](https://github.com/iamreal-tw/iamreal/issues/111)）抄副本的工作掛上它自己的 environment 之後，GitHub 發的 `sub` 會變成 environment 的格式，不再是 `ref:refs/heads/main`；這時要把上面那一行換掉，換之前先讓工作印出 `sub` 核對（照文件推，應該是 `repo:iamreal-tw@356097400/iamreal@1456242962:environment:<名稱>`，還沒有在 GitHub 上看過）。
+**開張當天**（[#111](https://github.com/iamreal-tw/iamreal/issues/111)）抄副本的工作掛上它自己的 environment 之後，GitHub 發的 `sub` 會變成 environment 的格式，不再是 `ref:refs/heads/main`；正式角色只信任這個 environment，並在 GitHub 把 environment 的部署分支限於 `main`。測試工作目前用分支身分，保留測試角色的信任或另配角色，避免正式切換後測試停抄。套用正式信任條件前先核對工作的 `sub`（照文件推，應該是 `repo:iamreal-tw@356097400/iamreal@1456242962:environment:<名稱>`，還沒有在 GitHub 上看過）。
 
 #### 權限政策
 

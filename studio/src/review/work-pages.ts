@@ -8,15 +8,21 @@ import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
 import { facePageAddress } from "../setting.ts";
 import { RETURN_RULES } from "../guidelines.ts";
-import { type InReview, REASON_MOST, type Subject } from "../work.ts";
+import { CURATION_DIRECTION, type InReview, REASON_MOST, type Subject } from "../work.ts";
 import { checked, previews, subjectBoxes } from "../work-pages.ts";
 import { type ReviewSite, collaborationStatus, minuteOf, page } from "./pages.ts";
+
+const RETURN_INSTRUCTION = "請勾選至少一項理由，或填寫補充說明。";
+export const RETURN_OPTIONS = [
+  ...RETURN_RULES.map(({ id, title, number }) => ({ id, label: `第 ${number} 條　${title}` })),
+  { id: CURATION_DIRECTION, label: "不符合目前的策展方向" },
+];
 
 /** Why a work was not approved or returned, as its page says it. */
 export const REVIEW_WORK_PROBLEMS = {
   subjects: "請勾選至少一個分類。",
   code: `代號的格式不對：只能用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元，開頭和結尾不能是連字號，代號也不能是 island。`,
-  reason: `請勾選至少一條規範，或填寫補充說明。補充說明最多 ${REASON_MOST} 個字。`,
+  reason: `${RETURN_INSTRUCTION}補充說明最多 ${REASON_MOST} 個字。`,
 } as const;
 export type ReviewWorkProblem = keyof typeof REVIEW_WORK_PROBLEMS;
 
@@ -147,9 +153,9 @@ ${subjectBoxes(typed.subjects)}
 <form method="post" action="${at}/return">
 ${seen}
 <fieldset>
-<legend>不符合的規範</legend>
-<p class="note">請勾選至少一條規範，或填寫補充說明。</p>
-${RETURN_RULES.map(({ id, title, number }) => html`<label class="check"><input type="checkbox" name="rule" value="${id}"${new Html(typed.rules?.includes(id) ? " checked" : "")}> 第 ${number} 條　${title}</label>`)}
+<legend>退回理由</legend>
+<p class="note">${RETURN_INSTRUCTION}</p>
+${RETURN_OPTIONS.map(({ id, label }) => html`<label class="check"><input type="checkbox" name="rule" value="${id}"${new Html(typed.rules?.includes(id) ? " checked" : "")}> ${label}</label>`)}
 </fieldset>
 <label for="reason">補充說明</label>
 <textarea id="reason" name="reason" rows="6" aria-describedby="reason-note">

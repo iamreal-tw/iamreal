@@ -17,7 +17,7 @@ import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
-import { type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
+import { CURATION_DIRECTION, type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
 
 const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -112,10 +112,11 @@ const EDITOR_NOTE = html`<noscript><p class="note">編輯作品需要 JavaScript
 
 const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
 
-/** Resolve saved IDs against today's guidelines. Retired IDs have no link. */
+/** Show the curation reason and citations to rules still in the guidelines. */
 function returnedReason(work: Work): Html {
   const rules = GUIDELINE_RULES.filter(({ id }) => work.reasonRules.includes(id));
   return html`${rules.map(({ id, number, title }) => html`<p class="reason"><a href="/guidelines#${id}">不符合規範第 ${number} 條：${title}</a></p>`)}
+${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件作品不符合島民證明目前的策展方向。</p>` : ""}
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
