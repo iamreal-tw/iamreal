@@ -56,7 +56,7 @@ ${back}`);
 export function deleteAccountPage(setting: StudioSetting, problem?: AccountProblem): string {
   return page(setting, "刪除帳號", html`${problemOf(problem)}
 <p>刪除後，你會登出。後台會刪除你的 Email、Threads 帳號資料和保存在後台的作品，包括草稿和其他未上架的作品。後台會保留停用時間，並保留 Email 的雜湊以拒絕用同一個 Email 再次註冊或登入。</p>
-<p>已上架的卡面會維持上架，署名照舊。要請我們下架，請在刪除帳號之前，從<a href="/#works">作品清單</a>開啟你想下架的作品，按「送出下架要求」。下架後，公開清單上的紀錄和已公開的圖檔仍會保留。</p>
+<p>已上架的卡面會維持上架，署名照舊。要請我們下架，請在刪除帳號之前，從<a href="/#works">作品清單</a>開啟你想下架的作品，按「送出下架要求」。下架後，公開清單仍會保留紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
 <form method="post" action="/account/delete">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除帳號</label>
 <button type="submit">刪除帳號</button>

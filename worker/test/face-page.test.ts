@@ -130,7 +130,7 @@ test("the mobile entry follows the configured app domain and the store links wor
   }
 });
 
-test("an unlisted face still has its page and preview, while a missing code gets the existing 404", async () => {
+test("an unlisted face still has its page without a picture or preview, while a missing code gets the existing 404", async () => {
   const response = await worker.fetch("/faces/hare", { headers: { "User-Agent": "iPhone" } });
   assert.equal(response.status, 200);
   const page = await response.text();
@@ -138,7 +138,7 @@ test("an unlisted face still has its page and preview, while a missing code gets
   assert.ok(page.includes(unlisted!));
   assert.ok(page.includes('href="/faces/sika-deer"'));
   assert.ok(page.includes('data-page="face"'));
-  assert.ok(page.includes('property="og:title" content="山兔"'));
+  assert.doesNotMatch(page, /property="og:|class="face-picture|\/face-img\/[a-f0-9]{64}\.png/);
   assert.equal((await (await worker.fetch("/faces/hare", { headers: { "User-Agent": "Macintosh" } })).text()), page);
   assert.ok(!page.includes(GOOGLE_PLAY) && !page.includes(APP_STORE) && !page.includes("class=\"face-use") && !page.includes(`${APP}/faces/`));
   for (const path of ["/faces/unknown", "/faces/%ZZ", "/faces/black-bear/extra"]) {

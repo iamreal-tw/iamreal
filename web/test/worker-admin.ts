@@ -346,6 +346,7 @@ try {
   const unlisted = async (): Promise<boolean> => (await worker.faces.now()).faces.find((f) => f.code === "third")!.unlistedAt !== null;
   await loads(page, () => page.click('a[href="/admin/faces/third/unlist"]'));
   must((await page.text("h1")) === "下架「範例的卡面三」" && !(await unlisted()), "下架 on the list leads to a page that asks, and changes nothing", await page.text("body"));
+  await page.click('input[name="reason"][value="curation"]');
   await loads(page, () => page.clickButton("下架"));
   must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await unlisted()), "its button unlists the face", await page.text("body"));
   await loads(page, () => page.click('form[action="/admin/faces/third/relist"] button'));

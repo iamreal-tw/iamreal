@@ -9,7 +9,6 @@ export const GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=tw.iam
 export const APP_STORE = "https://apps.apple.com/app/id6837606453";
 
 function useFace(face: Face, showStores: boolean, appHost: string | null) {
-  if (face.unlistedAt !== null) return html`<p class="face-status">這張卡面已下架。</p>`;
   if (showStores) {
     const facePath = facePagePath(face.code);
     return html`<section class="face-use">
@@ -33,16 +32,17 @@ ${faceThumbnails(others)}
 }
 
 export function facePage(face: Face, faces: FacesNow["faces"], showStores: boolean, appHost: string | null): Document {
+  const listed = face.unlistedAt === null;
   return {
     title: face.name,
     kind: "face-page",
-    image: { path: facePicturePath(face.sha256), alt: face.name, size: { width: PAGE_COPY_WIDTH, height: PAGE_COPY_HEIGHT } },
+    ...(listed ? { image: { path: facePicturePath(face.sha256), alt: face.name, size: { width: PAGE_COPY_WIDTH, height: PAGE_COPY_HEIGHT } } } : { preview: false }),
     content: html`<div class="face-columns">
 <section class="face-main">
 <h1>${face.name}</h1>
-${fullCardFace(pictureFaceOf(face))}
+${listed ? fullCardFace(pictureFaceOf(face)) : html``}
 <p class="face-credit small">繪：${designerCredit(face)}</p>
-${useFace(face, showStores, appHost)}
+${listed ? useFace(face, showStores, appHost) : html`<p class="face-status">這張卡面已下架。</p>`}
 </section>
 ${relatedFaces(face, faces)}
 </div>`,

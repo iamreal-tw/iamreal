@@ -35,7 +35,7 @@ import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
 import { isPauseReason } from "../settings.ts";
 import { thumbnailOf } from "../face-copies.ts";
-import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, facePageCopyKey, isCode } from "../face-list.ts";
+import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, archivedFaceKey, facePageCopyKey, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { facesOf, listFace } from "../faces.ts";
@@ -45,7 +45,7 @@ import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, setState } from "./feedback-store.ts";
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
-import { type FaceForm, RELIST_PROBLEMS, facesPage, listFacePage, listProblem, relistPage, unlistPage } from "./faces-page.ts";
+import { type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unlistPage } from "./faces-page.ts";
 import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { readReviewCounts } from "./review-counts.ts";
@@ -220,7 +220,10 @@ const ARRANGE = "/admin/face-settings";
 /** The copy the pages show of the face of the path, or null: no face of the list has the code, or the copy is not in the bucket. */
 async function pageCopyOfFace({ env, code }: Asked): Promise<R2ObjectBody | null> {
   const face = (await facesOf(env).now()).faces.find((f) => f.code === code);
-  return face === undefined ? null : env.DATA.get(facePageCopyKey(face.sha256));
+  if (face === undefined) return null;
+  const key = facePageCopyKey(face.sha256);
+  if (face.unlistedAt === null) return env.DATA.get(key);
+  return await env.CONNECTION_LOG.get(archivedFaceKey(key)) ?? env.DATA.get(key);
 }
 
 /** Room for the fields of the form that lists a face but its picture, and the form's own lines; and the largest body read of it, with the picture. */
@@ -331,8 +334,11 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
   const { env, code } = asked;
   const form = await formOf(asked.request);
   if (form === null) return notForm(asked, FACES);
-  const done = await (action === "unlist" ? facesOf(env).unlist(code) : facesOf(env).relist(code, form.getAll("category")));
+  const reasons = form.getAll("reason");
+  const done = await (action === "unlist" ? facesOf(env).unlist(code, reasons.length === 1 ? reasons[0] : null) : facesOf(env).relist(code, form.getAll("category")));
   if (done === "unknown") return notFound(asked);
+  if (done === "bad_reason") return problem(asked, 400, UNLIST_REASON_REQUIRED, `${FACES}/${code}/unlist`);
+  if (done === "picture_not_moved") return problem(asked, 503, PICTURE_NOT_MOVED, FACES);
   if (done === "no_category" || done === "unknown_category" || done === "official_only") return problem(asked, 400, RELIST_PROBLEMS[done], `${FACES}/${code}/relist`);
   if (done === "not_written") return problem(asked, 503, "公開的清單檔寫不進去，沒有改。請再試一次。", action === "unlist" ? `${FACES}/${code}/unlist` : FACES);
   if (done === "unchanged") return problem(asked, 409, action === "unlist" ? "這張卡面已經下架了。" : "這張卡面已經在架上。", FACES);
@@ -505,7 +511,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/display-stops/set": (asked) => turnOwnerSetting(asked, "set"),
   "POST /admin/display-stops/clear": (asked) => turnOwnerSetting(asked, "clear"),
   "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
-  "GET /admin/faces": async (asked) => page(200, facesPage(await frameOf(asked), await facesOf(asked.env).now())),
+  "GET /admin/faces": async (asked) => {
+    const faces = facesOf(asked.env);
+    const [frame, now, reasons] = await Promise.all([frameOf(asked), faces.now(), faces.unlistReasons()]);
+    return page(200, facesPage(frame, now, reasons));
+  },
   "GET /admin/faces/{code}/picture": async (asked) => {
     const copy = await pageCopyOfFace(asked);
     // The copy the Worker made itself when the face was listed (faces.ts, `pageCopyOf`): a PNG of its own writing.

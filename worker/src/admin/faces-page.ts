@@ -2,8 +2,7 @@
 // #935): the list, the form that lists a face, the page that asks before one
 // is unlisted, and the one that asks which categories a face that is in none
 // is listed again into (#936). The settings beside the list are arrange-page.ts. The
-// maintainers' pages, so their words are written here, as the other pages of
-// the admin (pages.ts).
+// maintainers' pages (the takedown form follows design/copy/admin.md).
 //
 // Nothing here changes a listed face's picture, name or credit: there is no
 // form for it, and no route (routes.ts). A face's name and credit are a
@@ -14,7 +13,7 @@
 // itself, as `image/png`: the copy made when the face was listed, or the
 // thumbnail drawn from it.
 import { CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
-import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_CATEGORY, mayBeIn } from "../face-list.ts";
+import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_CATEGORY, UNLIST_REASONS, type UnlistReason, mayBeIn } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
 import { type Html, html } from "../pages/html.ts";
@@ -26,6 +25,19 @@ import { taiwanTimeWithZone } from "./time.ts";
 
 /** What each licence is called. */
 const LICENCE_NAMES: Readonly<Record<Licence, string>> = { repository: "程式庫的授權", "face-terms": "給設計師的條款", "iamreal-only": "只供島民證明使用" };
+
+/** Takedown form and status (design/copy/admin.md). */
+const UNLIST_REASON_NAMES: Readonly<Record<UnlistReason, string>> = {
+  designer_request: "設計師要求",
+  curation: "策展",
+  technical: "技術問題暫停",
+  account_control: "帳號控制權有疑慮",
+  copyright: "侵權",
+  legal: "法律要求",
+  other_content: "其他內容問題",
+};
+export const UNLIST_REASON_REQUIRED = "請選一個下架原因。";
+export const PICTURE_NOT_MOVED = "圖檔暫時無法移動。請稍後回到卡面清單確認上架狀態。";
 
 /** What each block of the card's words is called. */
 const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
@@ -84,7 +96,7 @@ export const RELIST_PROBLEMS: Readonly<Record<"no_category" | "unknown_category"
 };
 
 /** One face of the list: its picture, what was said of it when it was listed, the categories it is in, and what unlists it (a page that asks first) or lists it again. */
-function faceItem(face: Face, now: FacesNow): Html {
+function faceItem(face: Face, now: FacesNow, reason?: UnlistReason): Html {
   const inSeries = now.series.find((s) => s.code === face.series);
   const designer = face.designer === null ? "設計師編號沒有記" : designerLabel(face.designer);
   const categories = now.categories.filter((c) => c.faces.includes(face.code)).map((c) => c.name);
@@ -98,13 +110,14 @@ function faceItem(face: Face, now: FacesNow): Html {
 <p class="due">${designer}${inSeries === undefined ? html`` : html` · 系列「${inSeries.name}」`}</p>
 <p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shadeUnderWords(face) !== "none" ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]}</p>
 <p class="due">${taiwanTimeWithZone(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${taiwanTimeWithZone(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
+${!listed && reason !== undefined ? html`<p>下架原因：${UNLIST_REASON_NAMES[reason]}</p>` : html``}
 ${listed ? html`<p><a class="press" href="/admin/faces/${face.code}/unlist">下架</a></p>` : categories.length === 0 ? html`<p><a class="press" href="/admin/faces/${face.code}/relist">重新上架</a></p>` : html`<form class="delete" method="post" action="/admin/faces/${face.code}/relist"><p><button type="submit">重新上架</button></p></form>`}
 </div>
 </li>`;
 }
 
 /** The page of faces (`GET /admin/faces`): the list. */
-export function facesPage(frame: Frame, now: FacesNow): string {
+export function facesPage(frame: Frame, now: FacesNow, reasons: Readonly<Record<string, UnlistReason>>): string {
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   return layout(
     "卡面",
@@ -115,7 +128,7 @@ export function facesPage(frame: Frame, now: FacesNow): string {
 <p><a class="press" href="/admin/faces/list">上架一張卡面</a></p>
 </div>
 ${now.faces.length === 0 ? html`<p class="none">還沒有卡面。</p>` : html`<ul class="faces">
-${now.faces.map((f) => faceItem(f, now))}
+${now.faces.map((f) => faceItem(f, now, Object.hasOwn(reasons, f.code) ? reasons[f.code] : undefined))}
 </ul>`}`,
   );
 }
@@ -194,9 +207,6 @@ ${categoryBoxes(now, OFFICIAL, form.categories)}
  * /admin/faces/{code}/unlist`): `cards` is how many cards are drawn with it
  * by their own choice, null if that cannot be told now. Unlisting the default
  * face, or one of the row, is not refused; the page says what it does.
- *
- * Each way of taking a face down is a section with its own button; the one
- * that deletes the picture too is #774's.
  */
 export function unlistPage(frame: Frame, now: FacesNow, face: Face, cards: number | null): string {
   const set = now.faces.find((f) => f.code === now.defaultFace && f.unlistedAt === null);
@@ -217,9 +227,14 @@ ${now.row.includes(face.code) ? html`<p><strong>它在「你的島民證明」�
 </div>
 <div class="sections">
 <section class="panel">
-<h2>只是不再顯示</h2>
-<p>圖檔留在資料網域，可以重新上架，每一項都和原來的相同。</p>
-<form class="delete" method="post" action="/admin/faces/${face.code}/unlist"><p><button type="submit">下架</button></p></form>
+<h2>收回公開圖檔</h2>
+<p>下架後，後台會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
+<p>公開清單會保留上架紀錄，並新增一筆下架紀錄。下架原因只記在後台。</p>
+<form class="delete" method="post" action="/admin/faces/${face.code}/unlist">
+<fieldset><legend>下架原因</legend>
+${UNLIST_REASONS.map((reason) => html`<label class="check"><input type="radio" name="reason" value="${reason}" required> ${UNLIST_REASON_NAMES[reason]}</label>`)}
+</fieldset>
+<p><button type="submit">下架</button></p></form>
 </section>
 </div>`,
   );

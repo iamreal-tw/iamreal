@@ -54,7 +54,7 @@ export interface FacePart {
  * under the two lines at the top right and above the line a long account is
  * written on. In the card's proportions, so a small card is one too.
  *
- * Its pictures are kept by browsers for a year (FACE_CACHE): with another
+ * Its pictures are cached (FACE_CACHE): with another
  * part, or another SMALL_WIDTH, change their path too (`faceSmallPath` and
  * visitor.ts, FACE_SMALL).
  */
@@ -83,8 +83,16 @@ export const faceSmallPath = (sha256: string): string => `${FACE_IMAGE_DIR}${sha
 export const faceKey = (sha256: string): string => `faces/${sha256}.png`;
 /** The key of the copy of it PAGE_COPY_WIDTH wide, which this object's code makes from it. */
 export const facePageCopyKey = (sha256: string): string => `faces/${sha256}.${PAGE_COPY_WIDTH}.png`;
-/** A picture is kept for as long as a cache will: what is at its key never changes. */
-export const FACE_CACHE = "public, max-age=31536000, immutable";
+/** A face can be withdrawn from its hash URL. Leave time within the 14-day takedown window. */
+export const FACE_CACHE = "public, max-age=86400, must-revalidate";
+
+/** A key in the private bucket, outside the prefixes that expire. */
+export const archivedFaceKey = (publicKey: string): string => `unlisted-${publicKey}`;
+
+export const UNLIST_REASONS = ["designer_request", "curation", "technical", "account_control", "copyright", "legal", "other_content"] as const;
+export type UnlistReason = typeof UNLIST_REASONS[number];
+
+export const isUnlistReason = (reason: unknown): reason is UnlistReason => UNLIST_REASONS.some((known) => reason === known);
 
 /** The public file the lines go in. */
 export const FACES_KEY = "faces/index.jsonl";
@@ -249,10 +257,11 @@ export type SeriesMade = { readonly made: true; readonly series: Series } | { re
 /**
  * What unlisting or listing again came to: done, `unknown` code, `unchanged`
  * (it was that way already), `not_written` (the line was not, and nothing
- * changed). Of listing again only: `no_category` (it would be in none),
+ * changed), or `picture_not_moved` (a storage operation needs retrying). Of
+ * unlisting only: `bad_reason`. Of listing again only: `no_category` (it would be in none),
  * `unknown_category` and `official_only` of a category it was to go into.
  */
-export type Relisting = "done" | "unknown" | "unchanged" | "not_written" | "no_category" | "unknown_category" | "official_only";
+export type Relisting = "done" | "unknown" | "unchanged" | "not_written" | "bad_reason" | "picture_not_moved" | "no_category" | "unknown_category" | "official_only";
 
 /** What changing a setting came to: done, or what is wrong with it. */
 export type Setting = "done" | "code" | "code_taken" | "name" | "unknown_face" | "unlisted_face" | "unknown_category" | "face_without_category" | "official_only";

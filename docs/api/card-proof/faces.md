@@ -25,9 +25,9 @@ new app.
     address, or `null`. A public designer record supplies the
     `@username` credit and Threads profile URL for that designer;
     `thumbnail` is the path on this site of a picture of
-    the face, 360 by 227 pixels, a PNG, with no words on it. What is at a
-    thumbnail's path never changes (`Cache-Control: public,
-    max-age=31536000, immutable`). `designer`
+    the face, 360 by 227 pixels, a PNG, with no words on it. The path serves
+    the same image while any listed face uses the picture (`Cache-Control:
+    public, max-age=86400, must-revalidate`). `designer`
     and `series` are which designer's the face is and the series it is in, as the
     public list of faces writes them ("Public files", `faces/index.jsonl`;
     #919): `designer` is the public number of a designer's account (`ds-`

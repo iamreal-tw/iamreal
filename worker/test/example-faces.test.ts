@@ -157,9 +157,9 @@ describe("the home page and /why with the list's faces", () => {
     assert.deepEqual(threads.map(small), [["p-turtle"], ["lily", "p-turtle", "p-bear-face"], ["lily", "p-bear-face", "p-turtle", "p-bear-face", "p-turtle"]].map((t) => t.map((code) => by.get(code))));
   });
 
-  test("the part of a face a small card shows is a PNG kept by any cache for a year; one that is not there is the 404 page", async () => {
+  test("the part of a face a small card shows is a PNG cached for one day; one that is not there is the 404 page", async () => {
     const res = await worker.fetch(`/face-img/${sha256(dark)}.small.png`);
-    assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
+    assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=86400, must-revalidate"]);
     const png = await readFace(new Uint8Array(await res.arrayBuffer()), 440, 278);
     // The large spot of the test's picture is at 80% across and 55% down the card: in the part, and the field left of it.
     const at = (x: number, y: number): number[] => [...png.rgb.subarray((y * 440 + x) * 3, (y * 440 + x) * 3 + 3)];
@@ -167,9 +167,9 @@ describe("the home page and /why with the list's faces", () => {
     assert.equal((await worker.fetch(`/face-img/${"0".repeat(64)}.small.png`)).status, 404);
   });
 
-  test("the whole face a card of the row shows is the list's thumbnail of it: a PNG kept by any cache for a year", async () => {
+  test("the whole face a card of the row shows is the list's thumbnail of it: a PNG cached for one day", async () => {
     const res = await worker.fetch(faceThumbnailPath(sha256(dark)));
-    assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=31536000, immutable"]);
+    assert.deepEqual([res.status, res.headers.get("Content-Type"), res.headers.get("Cache-Control")], [200, "image/png", "public, max-age=86400, must-revalidate"]);
     const png = await readFace(new Uint8Array(await res.arrayBuffer()), THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT);
     // The whole picture: its field at the top left corner, which the part a small card shows does not reach.
     assert.deepEqual([...png.rgb.subarray(0, 3)], [...DARK.field]);

@@ -323,7 +323,7 @@ async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAg
   const showStores = /\b(?:Android\b|iPhone\b(?! OS\b))/.test(userAgent);
   const appHost = showStores ? configuredAppDomainHost(env) : null;
   const answer = page(site, 200, facePage(face, now.faces, showStores, appHost), { page: "face" });
-  if (face.unlistedAt !== null) return answer;
+  if (face.unlistedAt !== null) return withoutCache(answer);
   // The links vary by device, so this response is not cacheable.
   return withoutCache({ ...answer, headers: { ...answer.headers, Vary: "User-Agent" } });
 }
@@ -342,13 +342,13 @@ async function oneDesigner(site: Site, parts: VisitorParts, pathname: string): P
  * policy stays at images of this origin (headers.ts, VISITOR_HEADERS). It is
  * the copy the Worker made when the face was listed (faces.ts,
  * `facePageCopyKey`), named by the SHA-256 of the picture as it was
- * uploaded: what is at an address never changes, and any cache keeps it for
- * a year. One that is not in the bucket is the 404 page.
+ * uploaded. Only pictures used by a listed face are served.
  */
 async function facePicture(site: Site, parts: VisitorParts, pathname: string): Promise<Answer> {
+  const sha256 = FACE_PICTURE.exec(pathname)![1]!;
   let copy;
   try {
-    copy = await parts.faces.pageCopy(FACE_PICTURE.exec(pathname)![1]!);
+    copy = await parts.faces.hasListedPicture(sha256) ? await parts.faces.pageCopy(sha256) : null;
   } catch (e) {
     throw new Internal("faces", e);
   }
@@ -361,13 +361,13 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
  * the thumbnail of a face, as the list of faces gives it (api.ts, `GET
  * /api/v1/faces`), and the part of it a small card shows (`smallOf`): drawn
  * (`draw`) from the copy the pages show when it is asked for, and never
- * stored. What is at an address never changes, so any cache keeps it for a
- * year, and this data centre's cache (the Cache API) too, so that a request
- * there after the first takes it from the cache and it is not drawn again.
- * One whose picture is not in the bucket is the 404 page.
+ * stored outside the cache. Check that a listed face still uses the picture
+ * before looking it up in the cache.
  */
 async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: RegExp, draw: (pageCopy: Pixels) => Promise<Uint8Array>): Promise<Answer> {
   const sha256 = path.exec(url.pathname)![1]!;
+  const listed = await parts.faces.hasListedPicture(sha256).catch((e: unknown) => { throw new Internal("faces", e); });
+  if (!listed) return page(site, 404, notFoundPage());
   // Kept by the address with no query: another query is the same image.
   const kept = await keptPng(`${url.origin}${url.pathname}`, { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, async () => {
     let copy;
