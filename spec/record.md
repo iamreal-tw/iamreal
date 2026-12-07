@@ -313,10 +313,10 @@ is the event table row for this entry before applying the record:
 
 At publication, fix the longest prefix at least as long as the previous
 fixed prefix that agrees with the published records. For each (seq,
-platform) in the prefix the account must exist. Its last action in the
-prefix is `redact` exactly when the account is redacted in the file.
-Each redact line must give the recorded event kind. Accounts first targeted
-after the prefix do not affect its length. If no eligible prefix
+platform) in the prefix the account must exist. For every account in every published record, the file must
+show the redacted form if the last action for that pair in the prefix is
+`redact`, and the full form if it is `restore` or the prefix contains no
+action for that pair. Each redact line must give the recorded event kind. If no eligible prefix
 agrees, publish the other fields as usual and repeat the previous count
 and digest (initially zero and the empty digest). This condition determines
 when the publisher fixes a prefix. Independent verifiers check the digest

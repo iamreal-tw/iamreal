@@ -240,6 +240,26 @@ describe("an object that has nothing", () => {
     assert.deepEqual([latest.date, latest.redactions], ["2026-11-22", 0]);
   });
 
+  test("partly rewritten records keep the empty redaction prefix at midnight", async () => {
+    await freshProofLog(worker);
+    await fillTo(await publishG3(worker), LINES_PER_FILE);
+    await midnight("2026-11-21");
+    const key = "proof-log/" + proofLogFileName(0);
+    const file = (await worker.files(key))[0]!;
+    const records = new TextDecoder().decode(file.bytes).trimEnd().split("\n").map(line => JSON.parse(line));
+    for (const i of [0, 2]) {
+      const account = records[i].accounts[0];
+      records[i].accounts = [{ platform: account.platform, commitment: await accountCommitment(account) }];
+    }
+    await worker.putFile(key, records.map(record => JSON.stringify(record) + "\n").join(""));
+    const history = [1, 2, 3].map(seq => JSON.stringify({ date: "2026-11-21", action: "redact", seq, platform: "threads", reason: "law", kind: "first" }) + "\n");
+    await worker.putFile("proof-log/redactions.jsonl", history.join(""));
+    await midnight("2026-11-22");
+    const fp = (await worker.files("proof-log/fingerprints.jsonl"))[0]!;
+    const latest = JSON.parse(new TextDecoder().decode(fp.bytes).trimEnd().split("\n").at(-1)!);
+    assert.deepEqual([latest.date, latest.redactions, latest.redactions_hash], ["2026-11-22", 0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]);
+  });
+
   test("a bucket with a declared redaction rebuilds its card state and publishes the next day", async () => {
     await freshProofLog(worker);
     await worker.setClock(tw("2026-11-16", "12:00:00"));

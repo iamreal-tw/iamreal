@@ -77,17 +77,18 @@ export class RedactionLog {
   async publicationPrefix(records: AsyncIterable<readonly [number, readonly PublishedAccount[]]> | Iterable<readonly [number, readonly PublishedAccount[]]>, previous: number, matchesKind: (seq: number, platform: string, kind: RedactionKind) => boolean): Promise<number> {
     if (previous === this.count) return previous;
     const targets = new Map<number, Map<string, boolean>>();
+    const mismatches = new Set<string>();
     for await (const [seq, accounts] of records) {
       const referenced = this.entries.get(seq);
       const slots = new Map<string, boolean>();
       for (const account of accounts) {
         const hidden = "commitment" in account;
+        if (hidden) mismatches.add(`${seq}:${account.platform}`);
         if (referenced?.has(account.platform)) slots.set(account.platform, hidden);
       }
       if (slots.size) targets.set(seq, slots);
     }
     let longest = previous;
-    const mismatches = new Set<string>();
     for (const [i, { seq, platform, action, kind }] of this.references.entries()) {
       const hidden = targets.get(seq)?.get(platform);
       if (hidden === undefined) break;
