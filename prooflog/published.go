@@ -52,6 +52,17 @@ const HashListDir = "hashes"
 // list of the log file ProofLogFileName(before).
 func HashListName(before uint64) string { return fmt.Sprintf("%s/%016d.txt", HashListDir, before) }
 
+// HashListBytes encodes the preceding fingerprint and the log file's record
+// hashes in order (spec/record.md, "Record hash lists").
+func HashListBytes(fingerprintBefore string, recordHashes []string) []byte {
+	list := make([]byte, 0, (len(recordHashes)+1)*65)
+	list = append(list, fingerprintBefore+"\n"...)
+	for _, hash := range recordHashes {
+		list = append(list, hash+"\n"...)
+	}
+	return list
+}
+
 // CardStateDir is the subdirectory of the log directory that holds the
 // card state files, one per date (ADR-0027).
 const CardStateDir = "card-state"
@@ -84,16 +95,17 @@ func DirectoryFiles(records []*verifier.Record) []DirectoryPart {
 	for before := 0; before < len(records); before += LinesPerFile {
 		end := min(before+LinesPerFile, len(records))
 		var file []byte
-		list := []byte(fp + "\n")
+		fingerprintBefore := fp
+		hashes := make([]string, 0, end-before)
 		for _, r := range records[before:end] {
 			h := r.Hash()
 			file = append(file, r.Line()...)
-			list = append(list, h+"\n"...)
+			hashes = append(hashes, h)
 			fp = NextFingerprint(fp, h)
 		}
 		out = append(out, DirectoryPart{
 			ProofLogFile: File{ProofLogFileName(uint64(before)), file},
-			HashList:     File{HashListName(uint64(before)), list},
+			HashList:     File{HashListName(uint64(before)), HashListBytes(fingerprintBefore, hashes)},
 		})
 	}
 	return out
