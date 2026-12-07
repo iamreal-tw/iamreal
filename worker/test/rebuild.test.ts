@@ -643,6 +643,9 @@ test("a rebuild from the bucket reports unmatched dated keys and preserves their
   const latest = (await worker.files("summary/latest.jsonl"))[0]!;
   assert.ok(!new TextDecoder().decode(latest.bytes).includes('"alice"'));
   for (const key of keys) assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "unverified snapshot\n");
+  await midnight("2026-11-22");
+  assert.deepEqual(await worker.files("summary/2026-11-01.jsonl"), [], "later publications resume the usual seven-date retention");
+  assert.equal(new TextDecoder().decode((await worker.files(keys[0]!))[0]!.bytes), "unverified snapshot\n");
 });
 
 test("a rebuild keeps the pending action of the second full shard until the swap", async () => {

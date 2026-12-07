@@ -13,7 +13,11 @@ test("the redaction form, confirmations, results and errors use the approved cop
   const fields = new URLSearchParams({ scoped_id: scopedId, username: "alice", reason: "law" });
   type Result = Awaited<ReturnType<Parameters<typeof changeRedaction>[0]>>;
   async function check(result: Result, step: "preview" | "confirm" | "restore" = "preview") {
-    html.push((await changeRedaction(async () => result, "test", frame, fields, step)).body);
+    const response = await changeRedaction(async () => result, "test", frame, fields, step);
+    if (result.overBudget) assert.equal(response.status, 400);
+    if (result.publicationWaiting) assert.equal(response.status, 409);
+    if (result.confirmation) assert.ok(response.body.includes("<button>確認遮蔽</button>"));
+    html.push(response.body);
   }
   for (const kind of ["first", "refresh", "switch", "blocked"] as const) await check({ rows: [{ seq: 7, kind }], confirmation: "test" });
   await check({ withheld: [{ seq: 7, history: 3 }] });

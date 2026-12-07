@@ -1556,17 +1556,15 @@ export class ProofLog extends DurableObject<Env> {
 
   async #changeAccountRedaction(target: RedactionTarget, step: "preview" | "confirm" | "restore", confirmation: string | null, openings?: Opening[]): Promise<RedactionResult> {
     if (this.#rebuilding() || publishedStatesDate(this.ctx.storage.sql) !== null) return { waiting: true };
+    const pendingPublication = this.#pendingPublication();
     let resumedSkipped: number;
-    if (this.#pendingPublication()) {
-      try {
-        resumedSkipped = await this.#resumeRedaction();
-        await this.#publish();
-      } catch (error) {
-        logFailure("proof_log_not_published", error);
-        return { publicationWaiting: true };
-      }
-    } else {
+    try {
       resumedSkipped = await this.#resumeRedaction();
+      if (pendingPublication) await this.#publish();
+    } catch (error) {
+      if (!pendingPublication) throw error;
+      logFailure("proof_log_not_published", error);
+      return { publicationWaiting: true };
     }
     const action = step === "restore" ? "restore" : "redact";
     await this.viewsFilling;
@@ -2435,7 +2433,6 @@ export class ProofLog extends DurableObject<Env> {
     if (line === null) return;
     if (!this.#viewsAtLastRecord) throw new Error(VIEWS_BEHIND);
     await this.#writeSummary(line.date, line.count);
-    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO summary_written (id, date) VALUES (1, ?)", formatDay(line.date));
   }
 
   /**
@@ -2458,7 +2455,13 @@ export class ProofLog extends DurableObject<Env> {
     this.ctx.storage.sql.exec("INSERT OR REPLACE INTO latest_summary_write VALUES (1, ?, ?, 0, ?)", count, sha256, previousCount ?? null);
     await writeStreamAndReadBack(bucket, SUMMARY_LATEST, { stream: dated.body, length, sha256 }, DAILY_JSON_LINES);
     this.ctx.storage.sql.exec("UPDATE latest_summary_write SET verified = 1 WHERE id = 1");
-    await deleteOldSummaries(bucket, date, new Set(this.ctx.storage.sql.exec<{ key: string }>("SELECT key FROM unmatched_snapshots").toArray().map(row => row.key)));
+    const sql = this.ctx.storage.sql;
+    // Keep the recovery inventory through the first successful summary. Later dates prune normally.
+    const retained = new Set(sql.exec<{ key: string }>(
+      "SELECT key FROM unmatched_snapshots WHERE NOT EXISTS (SELECT 1 FROM summary_written WHERE date < ?)", formatDay(date),
+    ).toArray().map(row => row.key));
+    await deleteOldSummaries(bucket, date, retained);
+    sql.exec("INSERT OR REPLACE INTO summary_written (id, date) VALUES (1, ?)", formatDay(date));
   }
 
   /**
@@ -2552,7 +2555,7 @@ export class ProofLog extends DurableObject<Env> {
 
   /** Whether a rebuild from the proof log is running: begun and neither put in place nor refused. No challenge is issued and no record taken meanwhile. */
   #rebuilding(): boolean {
-    return rebuildProgress(this.ctx.storage.sql)?.status === "running";
+    return this.ctx.storage.sql.exec("SELECT 1 FROM rebuild_state WHERE id = 1 AND status = 'running'").toArray().length !== 0;
   }
 
   /** What is known of the last rebuild from the proof log this object began, or null if it never began one. */
