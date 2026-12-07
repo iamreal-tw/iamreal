@@ -15,7 +15,7 @@ import { EMPTY_FINGERPRINT, LINES_PER_FILE, hashList, hashListName, nextFingerpr
 import { WORKER_DIR } from "./build.ts";
 import { type StoredFile, type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, cardStarting } from "./pages.ts";
-import { DAY_MS, HASH_LIST_TYPE, IMMUTABLE, PROOF_LOG_FILE_TYPE, START, type Submission, TEST_SCOPE, cardState, checkProofLog, freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, submit, tw } from "./records.ts";
+import { DAY_MS, HASH_LIST_TYPE, HOUR, IMMUTABLE, PROOF_LOG_FILE_TYPE, START, type Submission, TEST_SCOPE, cardState, checkProofLog, freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, submit, tw } from "./records.ts";
 
 let worker: TestWorker;
 before(async () => {
@@ -58,7 +58,7 @@ const LIST = `proof-log/${hashListName(0)}`;
  */
 async function untilDirectoryIs(names: readonly string[]): Promise<Map<string, StoredFile>> {
   for (let tries = 0; ; tries++) {
-    const files = new Map([...(await directory())].filter(([, file]) => file.cacheControl === IMMUTABLE));
+    const files = new Map([...(await directory())].filter(([, file]) => file.cacheControl === IMMUTABLE || file.cacheControl === HOUR));
     if (tries === 100 || JSON.stringify([...files.keys()]) === JSON.stringify(names)) {
       assert.deepEqual([...files.keys()], names);
       return files;
@@ -106,11 +106,20 @@ describe("the 1,000th record fills a log file", () => {
     const hashes = files.get(hashListName(0))!;
     assert.equal(text(file), full.map((row) => row.line).join(""), "the log file is the stored lines, one after the other");
     assert.equal(text(hashes), hashList(EMPTY_FINGERPRINT, full.map((row) => row.record_hash)), "the record hash list is the fingerprint before the file and the stored record hashes");
-    assert.deepEqual([file.cacheControl, hashes.cacheControl], [IMMUTABLE, IMMUTABLE]);
+    assert.deepEqual([file.cacheControl, hashes.cacheControl], [HOUR, IMMUTABLE]);
     assert.deepEqual([file.contentType, hashes.contentType], [PROOF_LOG_FILE_TYPE, HASH_LIST_TYPE]);
 
     // The object keeps none of the 1,000, and still says what the proof log is as a whole.
     await worker.proofLog.runAlarm(); // waits for the move that put the list there, if it is still deleting
+    // A full file written by an earlier build gains the new header on the hourly schedule.
+    await worker.putFile(FILE, file.bytes, IMMUTABLE, PROOF_LOG_FILE_TYPE);
+    await worker.runSchedule();
+    const migrated = await directory();
+    const migratedFile = migrated.get(proofLogFileName(0))!;
+    assert.equal(migratedFile.cacheControl, HOUR);
+    assert.equal(migratedFile.contentType, file.contentType);
+    assert.deepEqual(migratedFile.bytes, file.bytes);
+    assert.deepEqual(migrated.get(hashListName(0)), hashes);
     const moved = await worker.proofLog.stored();
     assert.deepEqual(moved.records, []);
     assert.deepEqual(moved.proofLog, { count: LINES_PER_FILE, fingerprint: full.at(-1)!.fingerprint });
@@ -187,7 +196,7 @@ describe("the 1,000th record fills a log file", () => {
       await worker.issueChallenge();
     }
 
-    await worker.putFile(FILE, file.bytes, IMMUTABLE, PROOF_LOG_FILE_TYPE);
+    await worker.putFile(FILE, file.bytes, HOUR, PROOF_LOG_FILE_TYPE);
     await worker.setClock(new Date(time + 2 * 60 * 1000));
     await worker.proofLog.restart();
     await worker.proofLog.viewsFilled();
@@ -319,7 +328,7 @@ describe("the 1,000th record fills a log file", () => {
 
     // The file is back: the try five minutes after the last failure fills the views, and the pages and records go on.
     const failed = notFilled();
-    await worker.putFile(second, file.bytes, IMMUTABLE, PROOF_LOG_FILE_TYPE);
+    await worker.putFile(second, file.bytes, HOUR, PROOF_LOG_FILE_TYPE);
     await minutesLater(4);
     await wantUnavailable("/");
     await minutesLater(1);
@@ -340,7 +349,7 @@ describe("the 1,000th record fills a log file", () => {
     await minutesLater(1);
     assert.equal(notFilled(), failed + 2, "the try a minute after the first failure");
     // The file is back, and the try two minutes after the second failure fills the views.
-    await worker.putFile(second, file.bytes, IMMUTABLE, PROOF_LOG_FILE_TYPE);
+    await worker.putFile(second, file.bytes, HOUR, PROOF_LOG_FILE_TYPE);
     await minutesLater(2);
     assert.equal(notFilled(), failed + 2);
     assert.equal((await page("/"))[0], 200);
@@ -430,7 +439,7 @@ describe("a full log file that cannot be moved", () => {
       const files = await directory();
       assert.deepEqual([...files.keys()], [proofLogFileName(0)]);
       assert.equal(text(files.get(proofLogFileName(0))!), fileText);
-      assert.notDeepEqual([files.get(proofLogFileName(0))!.cacheControl, files.get(proofLogFileName(0))!.contentType], [IMMUTABLE, PROOF_LOG_FILE_TYPE]);
+      assert.notDeepEqual([files.get(proofLogFileName(0))!.cacheControl, files.get(proofLogFileName(0))!.contentType], [HOUR, PROOF_LOG_FILE_TYPE]);
       await kept(LINES_PER_FILE + 1);
     }
 
@@ -477,7 +486,7 @@ describe("a full log file that cannot be moved", () => {
     assert.deepEqual([...files.keys()], [proofLogFileName(0), proofLogFileName(LINES_PER_FILE), hashListName(0), hashListName(LINES_PER_FILE)]);
     assert.deepEqual(await worker.proofLog.kept(), { count: 5, first: 2 * LINES_PER_FILE + 1, last: 2 * LINES_PER_FILE + 5 });
     assert.deepEqual([text(files.get(proofLogFileName(0))!), text(files.get(hashListName(0))!)], [fileText, listText]);
-    assert.deepEqual([files.get(proofLogFileName(0))!.cacheControl, files.get(hashListName(0))!.cacheControl], [IMMUTABLE, IMMUTABLE]);
+    assert.deepEqual([files.get(proofLogFileName(0))!.cacheControl, files.get(hashListName(0))!.cacheControl], [HOUR, IMMUTABLE]);
     assert.deepEqual([files.get(proofLogFileName(0))!.contentType, files.get(hashListName(0))!.contentType], [PROOF_LOG_FILE_TYPE, HASH_LIST_TYPE]);
     assert.equal((await checkProofLog(worker)).length, 2 * LINES_PER_FILE + 5);
     assert.equal(notMoved(), 10);

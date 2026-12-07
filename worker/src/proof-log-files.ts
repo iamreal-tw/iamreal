@@ -14,13 +14,10 @@ import { FINGERPRINT_FILE_NAME, LINES_PER_FILE, proofLogFileName } from "iamreal
 /** The log directory's place in the data bucket (spec/record.md, "Data domain layout"). */
 export const PROOF_LOG_DIRECTORY = "proof-log/";
 
-/**
- * The `Cache-Control` of a full log file and of its record hash list:
- * neither ever changes again (spec/record.md, "The published proof log"). The
- * data domain caches by the header the object carries and by nothing else
- * (README.md, "寫滿的紀錄檔搬到 R2").
- */
-export const CACHE_FULL_FILE = "public, max-age=31536000, immutable";
+/** Full log files can be rewritten when an account is redacted or restored. */
+export const CACHE_FULL_FILE = "public, max-age=3600";
+/** The hashes of those records remain fixed. */
+export const CACHE_FULL_HASH_LIST = "public, max-age=31536000, immutable";
 
 /**
  * The `Cache-Control` of what the proof log's object writes once a day and

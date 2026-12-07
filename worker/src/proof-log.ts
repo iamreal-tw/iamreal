@@ -40,6 +40,7 @@
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
+import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { type CardRow, cardStateFileWriter } from "iamreal-protocol/card-state-file.ts";
@@ -60,6 +61,7 @@ import {
   CACHE_DAILY,
   DAILY_JSON_LINES,
   CACHE_FULL_FILE,
+  CACHE_FULL_HASH_LIST,
   FINGERPRINT_FILE,
   type FileBucket,
   PROOF_LOG_DIRECTORY,
@@ -1391,6 +1393,29 @@ export class ProofLog extends DurableObject<Env> {
     return this.env.DATA;
   }
 
+  /** The hourly migration visits at most eight full files, resuming at the last checked file. */
+  async maintainFileCache(): Promise<void> {
+    const cursorKey = "full-file-hour-cache";
+    const after = await this.ctx.storage.get<number>(cursorKey) ?? -1;
+    const files = this.ctx.storage.sql.exec<{ records_before: number; file_sha256: string }>(
+      "SELECT records_before, file_sha256 FROM full_files WHERE records_before > ? ORDER BY records_before LIMIT 8", after,
+    ).toArray();
+    const bucket = this.bucket();
+    for (const file of files) {
+      const key = PROOF_LOG_DIRECTORY + proofLogFileName(file.records_before);
+      const object = await bucket.get(key);
+      if (!object) throw new Error("a full log file is missing");
+      if (object.httpMetadata?.cacheControl !== CACHE_FULL_FILE) {
+        const bytes = new Uint8Array(await object.arrayBuffer());
+        if (await sha256Hex(bytes) !== file.file_sha256) throw new Error("a full log file differs from its stored digest");
+        await writeAndReadBack(bucket, key, bytes, { cacheControl: CACHE_FULL_FILE, contentType: TYPE_JSON_LINES }, { etag: object.etag });
+      } else {
+        await object.body.cancel();
+      }
+      await this.ctx.storage.put(cursorKey, file.records_before);
+    }
+  }
+
   /**
    * The number of records before the first log file that is full and
    * still in this object, or null if the object keeps no full file: its
@@ -1468,7 +1493,7 @@ export class ProofLog extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     const last = before + LINES_PER_FILE;
     if (before % LINES_PER_FILE !== 0) throw new Error("the stored records do not begin at a log file");
-    const { sha256, fingerprintAfter } = await this.#writeProofLogFile(before, last, CACHE_FULL_FILE);
+    const { sha256, fingerprintAfter } = await this.#writeProofLogFile(before, last);
     this.ctx.storage.transactionSync(() => {
       sql.exec("INSERT INTO full_files (records_before, fingerprint_after, file_sha256) VALUES (?, ?, ?)", before, fingerprintAfter, sha256);
       sql.exec("DELETE FROM records WHERE seq > ? AND seq <= ?", before, last);
@@ -1478,14 +1503,14 @@ export class ProofLog extends DurableObject<Env> {
   /**
    * Writes the log file of the stored records after the first `before`
    * up to `last`, both counts of records, and then its record hash list,
-   * each with `cacheControl`, each read back and compared byte for byte.
+   * each read back and compared byte for byte.
    * Returns the SHA-256 of the file and the proof log fingerprint at its end.
    * Throws unless the object keeps every one of those records and knows
    * the fingerprint at the end of the file before. The file is up to some
    * 20 MB: its lines are written into one buffer, without a second copy as
    * text, which is let go when this returns.
    */
-  async #writeProofLogFile(before: number, last: number, cacheControl: string): Promise<{ sha256: string; fingerprintAfter: string }> {
+  async #writeProofLogFile(before: number, last: number): Promise<{ sha256: string; fingerprintAfter: string }> {
     const sql = this.ctx.storage.sql;
     // The first line of the list: the proof log fingerprint at the end of the file before, which is no longer in `records`.
     const fingerprintBefore = before === 0 ? EMPTY_FINGERPRINT : sql.exec<{ fingerprint_after: string }>("SELECT fingerprint_after FROM full_files WHERE records_before = ?", before - LINES_PER_FILE).toArray()[0]?.fingerprint_after;
@@ -1506,8 +1531,9 @@ export class ProofLog extends DurableObject<Env> {
     }
     if (at !== file.length) throw new Error("the stored lines are shorter than they were counted");
     const bucket = this.bucket();
-    const sha256 = await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + proofLogFileName(before), file, { cacheControl, contentType: TYPE_JSON_LINES });
-    await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + hashListName(before), encoder.encode(hashList(fingerprintBefore, hashes)), { cacheControl, contentType: TYPE_TEXT });
+    const full = last - before === LINES_PER_FILE;
+    const sha256 = await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + proofLogFileName(before), file, { cacheControl: full ? CACHE_FULL_FILE : CACHE_DAILY, contentType: TYPE_JSON_LINES });
+    await writeAndReadBack(bucket, PROOF_LOG_DIRECTORY + hashListName(before), encoder.encode(hashList(fingerprintBefore, hashes)), { cacheControl: full ? CACHE_FULL_HASH_LIST : CACHE_DAILY, contentType: TYPE_TEXT });
     return { sha256, fingerprintAfter };
   }
 
@@ -1719,7 +1745,7 @@ export class ProofLog extends DurableObject<Env> {
     // Every full file is in the bucket by now (`#moveFullFiles`): the object keeps no record before the last file.
     const { earlier } = sql.exec<{ earlier: number }>("SELECT COUNT(*) AS earlier FROM records WHERE seq <= ?", before).one();
     if (earlier !== 0) throw new Error("the stored records are not those of the last log file");
-    if (count > before) await this.#writeProofLogFile(before, count, CACHE_DAILY);
+    if (count > before) await this.#writeProofLogFile(before, count);
   }
 
   /**

@@ -191,6 +191,7 @@ export async function wantError(worker: TestWorker, s: Submission, status: numbe
 }
 
 /** The `Cache-Control` of a full log file and of its record hash list in the data bucket (ADR-0027). */
+export const HOUR = "public, max-age=3600";
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 /** The `Content-Type` of a log file in the data bucket, and of a record hash list. */
 export const PROOF_LOG_FILE_TYPE = "application/x-ndjson";
@@ -239,7 +240,7 @@ export async function checkProofLog(worker: TestWorker, kind: "test" | "producti
     const file = bucket.get(`proof-log/${proofLogFileName(before)}`);
     const list = bucket.get(`proof-log/${hashListName(before)}`);
     assert.ok(file && list, `the log file after ${before} records and its record hash list are in the bucket`);
-    assert.deepEqual([file.cacheControl, list.cacheControl], [IMMUTABLE, IMMUTABLE]);
+    assert.deepEqual([file.cacheControl, list.cacheControl], [HOUR, IMMUTABLE]);
     assert.deepEqual([file.contentType, list.contentType], [PROOF_LOG_FILE_TYPE, HASH_LIST_TYPE]);
     const lines = new TextDecoder().decode(file.bytes).split("\n");
     assert.equal(lines.pop(), "", "a log file ends with LF");
