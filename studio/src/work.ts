@@ -2,7 +2,7 @@
 // listed yet. accounts.ts keeps them, work-pages.ts shows them. This file holds no
 // code of the Worker's runtime, so that the pages and the tests read it on
 // their own.
-import { DEFAULT_SHADE } from "../../worker/src/face-shade.ts";
+import { DEFAULT_SHADE, SHADE_ORDER } from "../../worker/src/face-shade.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { type BlockContrast, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
@@ -37,6 +37,16 @@ export interface WordsOn {
   /** The saved level, drawn under white words only. */
   readonly shade: Shade;
 }
+
+export type Appearance = Shade | "ink";
+export const APPEARANCES: readonly Appearance[] = [...SHADE_ORDER, "ink"];
+export const appearanceOf = ({ ink, shade }: WordsOn): Appearance => ink === "dark" ? "ink" : shade;
+export function wordsForAppearance(appearance: Appearance): WordsOn {
+  return appearance === "ink" ? { ink: "dark", shade: "none" } : { ink: "light", shade: appearance };
+}
+
+export const isAppearance = (value: string): value is Appearance => APPEARANCES.some((appearance) => appearance === value);
+export type AppearanceContrasts = Readonly<Record<Appearance, readonly BlockContrast[]>>;
 
 /** How a new work starts: white words with their shade, as faces do unless they say otherwise (design/DESIGN.md, 字後面的漸層). */
 export const FIRST_WORDS: WordsOn = { ink: "light", shade: DEFAULT_SHADE };
@@ -74,8 +84,12 @@ export interface Work extends WorkFields {
   readonly id: string;
   /** The contrast of every block of words, with each account it is measured with (worker/src/face-check.ts, `contrastsOf`). Measured of this picture and this `ink` and `shade`. */
   readonly contrasts: readonly BlockContrast[];
+  /** Measurements of the current picture, absent on works saved before comparison. */
+  readonly appearanceContrasts?: AppearanceContrasts;
   /** Raised with every change: a change that was made of an earlier one is not taken (accounts.ts). */
   readonly revision: number;
+  /** Changes only when the original picture is replaced. */
+  readonly pictureVersion: number;
   readonly state: WorkState;
   /** The series it was last saved into; null for none. */
   readonly series: Series | null;

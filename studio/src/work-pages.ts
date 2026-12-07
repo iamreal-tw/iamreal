@@ -4,7 +4,7 @@
 // "作品的錯誤訊息"), line for line (test/copy.test.ts).
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
-import { SHADE_LEVELS, SHADE_ORDER } from "../../worker/src/face-shade.ts";
+import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
 import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST } from "../../worker/src/face-list.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
@@ -17,7 +17,7 @@ import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
-import { CURATION_DIRECTION, type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
+import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
 
 const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -113,7 +113,6 @@ function listingState(work: Work, current: boolean | null | undefined): string {
   return `${current === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(work.listed.at)}`;
 }
 
-const EDITOR_NOTE = html`<noscript><p class="note">編輯作品需要 JavaScript。啟用後，請重新整理這一頁，就能接著編輯。</p></noscript>`;
 
 const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
 
@@ -136,8 +135,7 @@ ${selected === undefined && w.state === "returned" ? returnedReason(w) : ""}
 ${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
 </ul>`;
   const upload = html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
-${full ? new Html("") : html`${EDITOR_NOTE}
-<form method="post" action="/works" enctype="multipart/form-data">
+${full ? new Html("") : html`<form method="post" action="/works" enctype="multipart/form-data">
 ${pictureField("picture")}
 <button type="submit">上傳</button>
 </form>`}
@@ -259,9 +257,9 @@ export function previews(work: Work, at: string, switchable = false, live = fals
     const png = html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="${IMAGE_WIDTH}" height="${IMAGE_HEIGHT}"${new Html(switchable ? ' loading="lazy"' : "")}>`;
     return html`<figure class="preview-${which}">
 ${live ? html`<div class="live-card">
-${proofCard(checkWords(account), { face: faceOf(work), picturePath: `${at}/copy.png?v=${work.revision}`, heading: "h2", lazy: true })}
+${proofCard(checkWords(account), { face: faceOf(work), picturePath: `${at}/copy.png?picture=${work.pictureVersion}`, heading: "h2", lazy: true })}
 <svg class="contrast-frames" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" aria-hidden="true">${previewFrames(work.contrasts, account)}</svg>
-</div><noscript>${png}</noscript>` : png}
+</div>` : png}
 ${switchable ? new Html("") : html`<figcaption class="note">${label}</figcaption>`}
 </figure>`;
   };
@@ -300,22 +298,38 @@ ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
 </ul>`;
 }
 
-/** The forms that change a work: while its designer may. `typed` is what a form sent that is not taken, to show again. */
+/** Native radios belong to the settings form across the two columns. */
+function appearanceChoices(work: Work, typed: WorkFields): Html {
+  const picturePath = `/works/${work.id}/copy.png?picture=${work.pictureVersion}`;
+  return html`<fieldset id="work-appearance">
+<legend>字色和漸層</legend>
+<div class="appearance-options">
+${APPEARANCES.map((appearance) => {
+    const words = wordsForAppearance(appearance);
+    const name = appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
+    const results = work.appearanceContrasts?.[appearance] ?? (appearance === appearanceOf(work) ? work.contrasts : undefined);
+    const minimum = results === undefined ? undefined : Math.min(...results.map(({ contrast }) => contrast));
+    return html`<div class="appearance-option">
+<div class="appearance-art" aria-hidden="true">
+${CHECK_ACCOUNTS.map((account, i) => html`<div class="live-card appearance-${i === 0 ? "short" : "long"}">${proofCard(checkWords(account), { face: faceOf(words), picturePath, lazy: true })}</div>`)}
+</div>
+<label>
+<input type="radio" name="appearance" value="${appearance}" form="work-editor"${appearance === appearanceOf(typed) ? html` checked` : ""} required>
+<span class="appearance-name" data-shade="${SHADE_LEVELS[words.shade].label}">${name}</span>
+<span class="appearance-result">${minimum === undefined ? "尚無結果" : `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`}</span>
+<span class="appearance-selected" aria-hidden="true">已選用</span>
+</label>
+</div>`;
+  })}
+</div>
+<noscript><button form="work-editor" type="submit">儲存作品</button></noscript>
+</fieldset>`;
+}
+
+/** The settings form, including the values from an unaccepted save. */
 function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped): Html {
-  const ink = (value: Work["ink"], says: string): Html => html`<label class="check"><input type="radio" name="ink" value="${value}"${new Html(typed.ink === value ? " checked" : "")}> ${says}</label>`;
-  return html`<form id="work-editor" method="post" action="/works/${work.id}" data-ink="${work.ink}" data-shade="${work.shade}">
+  return html`<form id="work-editor" method="post" action="/works/${work.id}" data-appearance="${appearanceOf(work)}">
 <input type="hidden" name="revision" value="${work.revision}">
-<fieldset class="editor-fields" disabled>
-<fieldset id="work-appearance">
-<legend>字的顏色</legend>
-${ink("light", "白色")}
-${ink("dark", "墨色（接近黑色）")}
-</fieldset>
-<fieldset${new Html(typed.ink === "dark" ? " disabled" : "")}>
-<legend>漸層</legend>
-${SHADE_ORDER.map((value) => html`<label class="check"><input type="radio" name="shade" value="${value}"${new Html(typed.shade === value ? " checked" : "")}> ${SHADE_LEVELS[value].label}</label>`)}
-<p class="note">畫卡片時，漸層加在圖和字的中間，不會改動你的圖檔。墨色的字後面沒有漸層。</p>
-</fieldset>
 <h2>作品資料</h2>
 <label for="name">名稱</label>
 <input id="name" name="name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="name-note">
@@ -325,7 +339,6 @@ ${SHADE_ORDER.map((value) => html`<label class="check"><input type="radio" name=
 <legend>分類</legend>
 <p class="note">這張圖畫的是什麼？可複選。</p>
 ${subjectBoxes(typed.subjects)}
-</fieldset>
 </fieldset>
 </form>`;
 }
@@ -443,8 +456,8 @@ ${mayDelete(work) ? html`<details class="work-menu desktop-only">
 <aside class="work-list">${workList(setting, works, null, work.id, statuses)}</aside>
 <div class="work-preview desktop-only">
 ${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent)}
-${editable ? EDITOR_NOTE : ""}
 ${previews(work, `/works/${work.id}`, true, editable)}
+${editable ? appearanceChoices(work, typed ?? work) : ""}
 </div>
 <div class="work-settings${work.state === "returned" ? "" : " desktop-only"}">
 ${work.state === "returned" ? html`<section class="work-return">
@@ -461,7 +474,7 @@ ${problemOf(setting, unsaved ? null : problem)}
 <section class="work-guidelines">
 <h2>規範檢查</h2>
 <div class="work-check">
-${editable ? html`<p id="work-checking" role="status" data-pending="正在檢查對比。" data-failed="對比未能更新。">正在檢查對比。</p>` : ""}
+${editable ? html`<p id="work-checking" role="status" data-pending="正在更新對比結果。" data-failed="對比未能更新。">正在更新對比結果。</p>` : ""}
 <div id="work-contrast">${guidelineChecks(work)}</div>
 </div>
 </section>

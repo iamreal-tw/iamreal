@@ -57,8 +57,7 @@ import { sendMail } from "./mail.ts";
 import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import type { Account, Listed, Listing, NewOnes, Signup, ThreadsRegistration, ThreadsConfirmation } from "./account.ts";
 import type { CodeLimits, StudioSetting } from "./setting.ts";
-import { type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, mayChange, missingOf } from "./work.ts";
-import type { BlockContrast } from "../../worker/src/face-check.ts";
+import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { confirmThreads } from "./threads.ts";
 import type { AskedByStudio, DesignerThreadsChange, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 
@@ -147,6 +146,8 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   shade: number;
   subjects: string;
   contrasts: string;
+  appearance_contrasts: string | null;
+  picture_version: number;
   revision: number;
   state: string;
   submitted: number | null;
@@ -167,7 +168,9 @@ const workOfRow = (r: WorkRow): Work => ({
   shade: storedShade(r.shade) ?? "none",
   subjects: JSON.parse(r.subjects) as Work["subjects"],
   contrasts: JSON.parse(r.contrasts) as Work["contrasts"],
+  appearanceContrasts: r.appearance_contrasts === null ? undefined : JSON.parse(r.appearance_contrasts) as AppearanceContrasts,
   revision: r.revision,
+  pictureVersion: r.picture_version,
   state: r.state as WorkState,
   series: r.series === null || r.series_name === null ? null : { id: r.series, name: r.series_name },
   submitted: r.submitted,
@@ -177,7 +180,7 @@ const workOfRow = (r: WorkRow): Work => ({
   listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
 /** What `workOfRow` reads, of WORK_TABLES. Only the public code of a listed face is read for its designer. */
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
@@ -237,6 +240,10 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("CREATE INDEX IF NOT EXISTS works_designer ON works (designer)");
     sql.exec("CREATE TABLE IF NOT EXISTS series (id TEXT PRIMARY KEY, designer TEXT NOT NULL, name TEXT NOT NULL, UNIQUE (designer, name)) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS pictures (work TEXT NOT NULL, kind TEXT NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY (work, kind, part))");
+    if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'appearance_contrasts'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN appearance_contrasts TEXT");
+    if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'picture_version'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN picture_version INTEGER NOT NULL DEFAULT 1");
+    // Version the image and invalidate its measurements even on releases that predate comparison.
+    sql.exec("CREATE TRIGGER IF NOT EXISTS clear_appearance_contrasts AFTER DELETE ON pictures WHEN OLD.kind = 'whole' AND OLD.part = 0 BEGIN UPDATE works SET appearance_contrasts = NULL, picture_version = picture_version + 1 WHERE id = OLD.work; END");
     // An object made before the review pages has accounts without `told`: none of them was told of.
     if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'told'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN told INTEGER NOT NULL DEFAULT 0");
     this.numberAccounts();
@@ -806,14 +813,14 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** Adds a work to the session's account and gives its ID, or why it may have none more: looked at again here, as two uploads may have come at once. */
-  async addWork(token: string, fields: WorkFields, contrasts: readonly BlockContrast[], pictures: Pictures, time: number): Promise<{ readonly id: string } | UploadRefusal> {
+  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number): Promise<{ readonly id: string } | UploadRefusal> {
     const session = await tokenHash(token);
     const id = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
     return this.ctx.storage.transactionSync(() => {
       const designer = this.#confirmed(session, time);
       const full = designer === null ? "works" : this.#noRoom(designer);
       if (full !== null) return full;
-      this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, SHADE_LEVELS[fields.shade].storedCode, JSON.stringify(fields.subjects), JSON.stringify(contrasts));
+      this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, appearance_contrasts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, SHADE_LEVELS[fields.shade].storedCode, JSON.stringify(fields.subjects), JSON.stringify(measurements[appearanceOf(fields)]), JSON.stringify(measurements));
       this.#keepPictures(id, pictures);
       return { id };
     });
@@ -827,7 +834,7 @@ export class Accounts extends DurableObject<Env> {
    * (work.ts, `mayChange`). If a series was chosen, keeps it in the same
    * transaction; an unavailable series leaves the entire work unchanged.
    */
-  async changeWork(token: string, of: Work, fields: WorkFields, contrasts: readonly BlockContrast[], pictures: Pictures | null, time: number, choice?: SeriesChoice): Promise<Work | "changed" | "series"> {
+  async changeWork(token: string, of: Work, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures | null, time: number, choice?: SeriesChoice): Promise<Work | "changed" | "series"> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
       const designer = this.#confirmed(session, time);
@@ -841,7 +848,7 @@ export class Accounts extends DurableObject<Env> {
         fields.ink,
         SHADE_LEVELS[fields.shade].storedCode,
         JSON.stringify(fields.subjects),
-        JSON.stringify(contrasts),
+        JSON.stringify(measurements[appearanceOf(fields)]),
         series,
         of.id,
         designer,
@@ -850,8 +857,18 @@ export class Accounts extends DurableObject<Env> {
       if (choice !== undefined) this.#dropSeries();
       if (rowsWritten === 0) return "changed";
       if (pictures !== null) this.#keepPictures(of.id, pictures);
+      sql.exec("UPDATE works SET appearance_contrasts = ? WHERE id = ?", JSON.stringify(measurements), of.id);
       return this.#ownedWork(designer, of.id)!;
     });
+  }
+
+  /** Remembers measurements from the original picture of a work that predates comparison. */
+  async rememberAppearances(token: string, work: Work, measurements: AppearanceContrasts, time: number): Promise<void> {
+    const designer = this.#confirmed(await tokenHash(token), time);
+    this.ctx.storage.sql.exec(
+      "UPDATE works SET appearance_contrasts = ? WHERE id = ? AND designer = ? AND revision = ? AND appearance_contrasts IS NULL",
+      JSON.stringify(measurements), work.id, designer, work.revision,
+    );
   }
 
   /** Deletes a work of the session's account, with its pictures, if its designer may (work.ts, `mayDelete`). Whether it did. */
