@@ -24,6 +24,8 @@ export const server = {
   dropNextChallenge: false,
   /** Whether to close the connection after reading the next submission. */
   dropNextRecord: false,
+  /** A withdrawal whose account was redacted after the phone read the card state. */
+  redactedWithdrawal: false,
   /** Whether the phone the app is on has NFC (src/fake/…/FakeCard.kt asks once, when the app opens). */
   phoneHasNfc: true,
   /** Whether its NFC is turned on (GET /__test/phone). */
@@ -302,6 +304,12 @@ export const front = createServer(async (req, res) => {
       if (value !== undefined && !["content-encoding", "transfer-encoding", "content-length", "connection"].includes(name)) sent[name] = value;
     }
     let body = answer.body;
+    if (server.redactedWithdrawal && line === SUBMISSION && answer.status === 201) {
+      const record = JSON.parse(body.toString("utf8"));
+      if (record.kinds.length !== 1 || record.kinds[0].kind !== "withdraw") throw new Error("expected a withdrawal");
+      record.kinds = [{ platform: "threads", kind: "withdraw", commitment: "ab".repeat(32), account_cards: null }];
+      body = Buffer.from(JSON.stringify(record));
+    }
     if (server.cardDisplayBlocked && line === "POST /api/v1/card-page" && answer.status === 200) {
       const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };
       body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map((card) => ({ ...card, display_stop: "account_owner" })) }));

@@ -315,7 +315,8 @@ At publication, fix the longest prefix at least as long as the previous
 fixed prefix that agrees with the published records. For each (seq,
 platform) in the prefix the account must exist. Its last action in the
 prefix is `redact` exactly when the account is redacted in the file.
-An account with no action in the prefix must be full. If no eligible prefix
+Each redact line must give the recorded event kind. Accounts first targeted
+after the prefix do not affect its length. If no eligible prefix
 agrees, publish the other fields as usual and repeat the previous count
 and digest (initially zero and the empty digest). This condition determines
 when the publisher fixes a prefix. Independent verifiers check the digest

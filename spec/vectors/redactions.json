@@ -499,6 +499,13 @@
   },
   "publication_prefixes": [
     {
+      "name": "a completed third rewrite waits behind the unfinished second",
+      "actions": ["redact:1", "redact:2", "redact:3"],
+      "redacted": [1, 3],
+      "previous": 0,
+      "expected": 1
+    },
+    {
       "name": "restored before publication",
       "actions": [
         "redact:1",

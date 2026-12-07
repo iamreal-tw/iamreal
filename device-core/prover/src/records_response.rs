@@ -70,17 +70,19 @@ fn platform_kinds(list: &[Json], allow_redacted: bool) -> Option<Vec<PlatformKin
             let element = element.as_object()?;
             let platform = element.get("platform")?.as_str()?;
             let kind = element.get("kind")?.as_str()?;
-            let username = match (element.get("username"), element.get("commitment")) {
+            // The confirmation rows expose only platform, kind and username.
+            let commitment = if allow_redacted {
+                element.get("commitment")
+            } else {
+                None
+            };
+            let username = match (element.get("username"), commitment) {
                 (Some(name), None) => Some(
                     name.as_str()
                         .filter(|s| is_any_username(s.as_bytes()))?
                         .to_owned(),
                 ),
-                (None, Some(c))
-                    if allow_redacted && kind == "withdraw" && valid_commitment(c.as_str()?) =>
-                {
-                    None
-                }
+                (None, Some(c)) if kind == "withdraw" && valid_commitment(c.as_str()?) => None,
                 _ => return None,
             };
             (is_platform_id(platform.as_bytes()) && KINDS.contains(&kind)).then(|| PlatformKind {

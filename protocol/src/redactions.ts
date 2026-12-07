@@ -18,7 +18,7 @@ function mismatch(): never {
 export class RedactionLog {
   private readonly entries = new Map<number, Map<string, History>>();
   private readonly lines: string[];
-  private readonly references: { seq: number; platform: string; action: Action }[] = [];
+  private readonly references: { seq: number; platform: string; action: Action; kind?: RedactionKind }[] = [];
 
   constructor(content: string) {
     this.lines = content.split("\n");
@@ -47,7 +47,7 @@ export class RedactionLog {
       const kinds = before?.kinds ?? [];
       if (action === "redact") kinds.push(kind);
       platforms.set(platform, { action, kinds });
-      this.references.push({ seq, platform, action });
+      this.references.push({ seq, platform, action, kind });
       previousDate = date;
     }
   }
@@ -74,27 +74,28 @@ export class RedactionLog {
   }
 
   /** Choose the longest eligible prefix, checking the final spelling for every published account. */
-  async publicationPrefix(records: AsyncIterable<readonly [number, readonly PublishedAccount[]]> | Iterable<readonly [number, readonly PublishedAccount[]]>, previous: number): Promise<number> {
+  async publicationPrefix(records: AsyncIterable<readonly [number, readonly PublishedAccount[]]> | Iterable<readonly [number, readonly PublishedAccount[]]>, previous: number, matchesKind: (seq: number, platform: string, kind: RedactionKind) => boolean): Promise<number> {
     if (previous === this.count) return previous;
     const targets = new Map<number, Map<string, boolean>>();
-    let mismatches = 0;
     for await (const [seq, accounts] of records) {
       const referenced = this.entries.get(seq);
       const slots = new Map<string, boolean>();
       for (const account of accounts) {
         const hidden = "commitment" in account;
-        if (hidden) mismatches++;
         if (referenced?.has(account.platform)) slots.set(account.platform, hidden);
       }
       if (slots.size) targets.set(seq, slots);
     }
     let longest = previous;
-    for (const [i, { seq, platform, action }] of this.references.entries()) {
+    const mismatches = new Set<string>();
+    for (const [i, { seq, platform, action, kind }] of this.references.entries()) {
       const hidden = targets.get(seq)?.get(platform);
       if (hidden === undefined) break;
-      // Actions alternate, so each flips exactly one spelling.
-      mismatches += hidden === (action === "redact") ? -1 : 1;
-      if (mismatches === 0 && i + 1 > longest) longest = i + 1;
+      if (i >= previous && kind !== undefined && !matchesKind(seq, platform, kind)) break;
+      const target = `${seq}:${platform}`;
+      if (hidden === (action === "redact")) mismatches.delete(target);
+      else mismatches.add(target);
+      if (mismatches.size === 0 && i + 1 > longest) longest = i + 1;
     }
     return longest;
   }

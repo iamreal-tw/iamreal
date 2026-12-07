@@ -1289,7 +1289,7 @@ export class ProofLog extends DurableObject<Env> {
       `SELECT c.scoped_id AS scopedId, c.short_id AS shortId, s.current AS username FROM card_faces f
        JOIN view_cards c USING (scope_string, scoped_id)
        JOIN view_slots s USING (scope_string, scoped_id)
-       WHERE f.scope_string = ? AND f.face = ? AND s.platform = ? AND s.current IS NOT NULL
+       WHERE f.scope_string = ? AND f.face = ? AND s.platform = ? AND s.current <> ''
        ORDER BY s.current, c.short_id`,
       scopeOf(this.settings.kind), face, PAGES_PLATFORM,
     ).toArray();
@@ -1680,7 +1680,11 @@ export class ProofLog extends DurableObject<Env> {
         const history = new RedactionLog(await redactionFile(this.bucket()));
         const previous = sql.exec<{ redactions: number; redactions_hash: string }>("SELECT redactions, redactions_hash FROM published_redactions ORDER BY date DESC LIMIT 1").toArray()[0];
         if (previous) await history.checkPublication(moment.count, previous.redactions, previous.redactions_hash);
-        const fixed = await history.publicationPrefix(this.#publishedAccounts(moment.count), previous?.redactions ?? 0);
+        const fixed = await history.publicationPrefix(this.#publishedAccounts(moment.count), previous?.redactions ?? 0,
+          (seq, platform, kind) => sql.exec<{ kind: string }>(
+            "SELECT kind FROM view_history WHERE seq = ? AND platform = ?", seq, platform,
+          ).toArray()[0]?.kind === kind,
+        );
         const digest = await history.prefixHash(fixed);
         if (taiwanDay(now().getTime()) !== moment.date) throw new Error("the publication date changed");
         this.ctx.storage.transactionSync(() => {
