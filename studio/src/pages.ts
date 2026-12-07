@@ -197,7 +197,9 @@ ${revision}
 ${change.confirmation.status === "waiting"
     ? threadsMessage(change.threads, change.confirmation.code, "我申請更換島民證明設計師的 Threads 帳號")
     : html`<p>${changeNotices[change.confirmation.status]}</p>`}
-<p>確認前，你的卡面仍以目前的 Threads 帳號署名。</p>
+<p>${pending === undefined
+    ? "確認前，你的卡面仍以目前的 Threads 帳號署名。"
+    : "先前的更換可能已寫入公開清單。取消只會作廢這次的代碼。"}</p>
 <form method="post" action="/threads/change">
 ${revision}
 <input type="hidden" name="threads" value="${change.threads}">
@@ -206,6 +208,11 @@ ${change.confirmation.status === "waiting" || change.confirmation.status === "ex
 </form>`}
 <p><a href="/">返回後台</a></p>
 <p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`, { copyRegistration: change?.confirmation.status === "waiting" });
+}
+
+export function threadsChangeMailProblemPage(setting: StudioSetting): string {
+  return page(setting, "Threads 帳號已更換", html`<p>確認通知信沒有寄出。</p>
+<p><a href="/">返回後台</a></p>`);
 }
 
 const changeNotices = {

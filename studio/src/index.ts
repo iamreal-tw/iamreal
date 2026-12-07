@@ -43,7 +43,7 @@ import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, ST
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { sendMail } from "./mail.ts";
-import { changeThreadsPage, codePage, completeThreadsPage, loginPage, registrationPage, signupPage, tooManyRequestsPage } from "./pages.ts";
+import { changeThreadsPage, codePage, completeThreadsPage, loginPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "./pages.ts";
 import { confirmThreads, threadsOf } from "./threads.ts";
 import { noticeNew } from "./notice.ts";
 import { reportReviewCounts } from "./review-counts.ts";
@@ -361,10 +361,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       reportReviewCounts(env, ctx);
       return seeOther("/threads/change");
     }
-    if (result === "changed") {
+    if (typeof result === "object") {
       reportReviewCounts(env, ctx);
-      await sendMail(env, setting, account.email, { kind: "threads_confirmed" });
-      return seeOther("/");
+      return await sendMail(env, setting, result.email, { kind: "threads_confirmed" })
+        ? seeOther("/")
+        : page(502, threadsChangeMailProblemPage(setting));
     }
     if (result === "saved") return seeOther("/");
     if (result === "gone") return seeOther("/login");

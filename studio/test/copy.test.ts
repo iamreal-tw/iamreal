@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { ACCOUNT_PROBLEMS, accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "../src/account-pages.ts";
 import { mailOf } from "../src/mails.ts";
-import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, registrationPage, signupPage, tooManyRequestsPage } from "../src/pages.ts";
+import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "../src/pages.ts";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
@@ -100,6 +100,10 @@ test("the Threads change request and retry use the copy file", () => {
   const legacy = block(COPY, section).slice();
   legacy.splice(3, 0, block(COPY, section, 4)[0]!);
   assert.equal(textOf(changeThreadsPage(SETTING, { ...ALICE, pendingThreads: { threads: "bob", confirmed: false } })), bar() + shown(legacy));
+  const legacyWaiting = waiting.map((line) => line.startsWith("確認前") ? block(COPY, section, 5)[0]! : line);
+  const pending = { threads: "bob", confirmed: false } as const;
+  assert.equal(textOf(changeThreadsPage(SETTING, { ...ALICE, pendingThreads: pending, threadsChange: requested })), bar() + shown(legacyWaiting));
+  assert.equal(textOf(threadsChangeMailProblemPage(SETTING)), bar() + shown(block(COPY, section, 6)));
 });
 
 /** A work every block of which is at `contrast` on both cards, but the ones `faint` says. */

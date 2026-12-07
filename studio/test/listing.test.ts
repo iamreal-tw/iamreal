@@ -364,6 +364,31 @@ describe("with the back end", () => {
     }
   });
 
+  test("proof withdrawn before the first confirmation does not reserve the new name", async () => {
+    const root = await publishG3(backEnd);
+    const card = newCard();
+    await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_lapsed"), "threads first");
+    const alice = await designer();
+    const bob = await designer("bob@example.com");
+    try {
+      assert.equal((await changeThreads(alice, "alice_lapsed")).status, 303);
+      const requested = await changeRequest(alice);
+      const before = await listFile();
+      await day(backEnd, 1);
+      await mustSubmit(backEnd, await sub(backEnd, card, root), "threads withdraw");
+      const declined = await decideChange(requested);
+      assert.equal(declined.status, 409);
+      assert.match(await declined.text(), /新帳號沒有有效的島民證明/);
+      assert.equal(await listFile(), before);
+      await day(backEnd, 2);
+      await mustSubmit(backEnd, await sub(backEnd, card, root, "threads:alice_lapsed"), "threads refresh");
+      assert.equal((await changeThreads(bob, "alice_lapsed")).status, 303);
+      assert.equal((await decideChange(await changeRequest(bob))).status, 303);
+    } finally {
+      await backEnd.setClock(START);
+    }
+  });
+
   test("a write left pending by the old flow requires a code before retrying", async () => {
     const alice = await designer();
     const before = await listFile();
@@ -373,7 +398,19 @@ describe("with the back end", () => {
     assert.equal((await changeThreads(alice, "carol")).headers.get("Location"), "/threads/change");
     const request = await changeRequest(alice);
     assert.equal(await listFile(), before);
-    assert.equal((await decideChange(request)).status, 303);
+    await backEnd.faces.failWrites("before");
+    try {
+      const confirmation = await decideChange(request);
+      assert.equal(confirmation.status, 503);
+      assert.match(await confirmation.text(), /更換結果尚未確認/);
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    await studio.failMail(true);
+    const retry = await changeThreads(alice, "carol");
+    assert.equal(retry.status, 502);
+    assert.match(await retry.text(), /Threads 帳號已更換/);
+    assert.match(await page("/", alice), /<dd>@carol<\/dd>/);
     assert.equal(JSON.parse((await listFile()).slice(before.length)).threads, "carol");
   });
 

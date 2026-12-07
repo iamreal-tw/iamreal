@@ -195,7 +195,7 @@ export type Submitted = "submitted" | "locked" | "changed" | "missing";
  */
 export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", series: "TEXT", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", reason_rules: "TEXT", takedown_for: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
 
-type ThreadsChange = "saved" | "changed" | "confirmation_updated" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_choose_other" | "change_stale" | "change_unavailable";
+type ThreadsChange = { email: string } | "saved" | "confirmation_updated" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_choose_other" | "change_stale" | "change_unavailable";
 
 type ThreadsChangeForm = "request" | "renew" | "cancel";
 type ThreadsPublication = "changed" | "no_proof" | "change_unavailable";
@@ -320,7 +320,7 @@ export class Accounts extends DurableObject<Env> {
     return true;
   }
 
-  async registrations(time: number): Promise<ThreadsConfirmation[]> {
+  async threadsConfirmationRequests(time: number): Promise<ThreadsConfirmation[]> {
     return this.ctx.storage.sql.exec<ThreadsConfirmation & Record<string, SqlStorageValue>>(
       `SELECT c.designer, c.threads, c.code, c.requested FROM threads_confirmations c
        JOIN accounts a ON a.designer = c.designer
@@ -330,7 +330,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** Both decisions apply only to the request and code the maintainer saw. */
-  async decideRegistration(request: ThreadsConfirmation, confirmed: boolean): Promise<{ email: string } | null | Exclude<ThreadsPublication, "changed">> {
+  async decideThreadsConfirmation(request: ThreadsConfirmation, confirmed: boolean): Promise<{ email: string } | null | Exclude<ThreadsPublication, "changed">> {
     const sql = this.ctx.storage.sql;
     const { designer, threads } = request;
     return this.#oneAccountChange(designer, async () => {
@@ -357,11 +357,11 @@ export class Accounts extends DurableObject<Env> {
           sql.exec("UPDATE accounts SET threads_confirmed = ? WHERE designer = ?", time, designer);
           this.#threadsClaimed(designer, threads);
         }
-        return { email: account.email, publish: confirmed && changing };
+        return { email: account.email, publish: confirmed && changing, alreadyPending: account.pending_threads !== null };
       });
       if (account === null) return null;
       if (account.publish) {
-        const result = await this.#publishThreadsChange(designer, threads, time);
+        const result = await this.#publishThreadsChange(designer, threads, time, account.alreadyPending);
         if (result !== "changed") return result;
       }
       return { email: account.email };
@@ -618,8 +618,8 @@ export class Accounts extends DurableObject<Env> {
   async changeThreads(token: string, threads: string, revision: number, action: ThreadsChangeForm): Promise<ThreadsChange> {
     const hash = await tokenHash(token);
     const sql = this.ctx.storage.sql;
-    const current = () => sql.exec<{ designer: string; threads: string; pending_threads: string | null; threads_revision: number }>(
-      "SELECT a.designer, a.threads, a.pending_threads, a.threads_revision FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ? AND a.threads_confirmed IS NOT NULL",
+    const current = () => sql.exec<{ email: string; designer: string; threads: string; pending_threads: string | null; threads_revision: number }>(
+      "SELECT a.email, a.designer, a.threads, a.pending_threads, a.threads_revision FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ? AND a.threads_confirmed IS NOT NULL",
       hash, now().getTime(),
     ).toArray()[0];
     const designer = current()?.designer;
@@ -633,7 +633,8 @@ export class Accounts extends DurableObject<Env> {
         const confirmed = this.#threadsRequest(designer, threads)?.confirmed;
         if (confirmed != null) {
           if (action !== "request") return "change_pending";
-          return this.#publishThreadsChange(designer, threads, confirmed);
+          const result = await this.#publishThreadsChange(designer, threads, confirmed, true);
+          return result === "changed" ? { email: account.email } : result;
         }
         // A reservation from before DM confirmation still protects the uncertain write.
         // Require a code for that same name before asking the back end to reconcile it.
@@ -677,7 +678,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** The reservation survives an uncertain reply so a retry can only publish the same name. */
-  async #publishThreadsChange(designer: string, threads: string, confirmed: number): Promise<ThreadsPublication> {
+  async #publishThreadsChange(designer: string, threads: string, confirmed: number, alreadyPending: boolean): Promise<ThreadsPublication> {
     let result: DesignerThreadsChange;
     try {
       result = await (this.env.BACK_END as unknown as AskedByStudio).changeDesignerThreads(designer, threads);
@@ -689,7 +690,7 @@ export class Accounts extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       if (result === "no_proof") {
         // An earlier bucket write could still arrive. Keep its name reserved until a later change is confirmed.
-        sql.exec("INSERT OR IGNORE INTO unresolved_threads (threads, designer) VALUES (?, ?)", threads, designer);
+        if (alreadyPending) sql.exec("INSERT OR IGNORE INTO unresolved_threads (threads, designer) VALUES (?, ?)", threads, designer);
         this.#invalidateThreadsCode(designer, threads, null);
       } else {
         sql.exec("DELETE FROM unresolved_threads WHERE designer = ?", designer);
@@ -1049,7 +1050,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   async reviewCounts(): Promise<ReviewCounts> {
-    const registrations = (await this.registrations(now().getTime())).length;
+    const registrations = (await this.threadsConfirmationRequests(now().getTime())).length;
     const { works } = this.ctx.storage.sql.exec<{ works: number }>("SELECT COUNT(*) AS works FROM works WHERE state = 'in_review'").one();
     return { registrations, works };
   }
