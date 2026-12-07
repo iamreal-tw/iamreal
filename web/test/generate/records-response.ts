@@ -61,13 +61,27 @@ const NOTHING: RecordsResponseResult = { seq: null, record_hash: null, ordinal: 
 const SHOWN_TWO = [shown("test-example", "refresh", "a-b"), shown("threads", "switch", "bob")];
 const TWO = [kind("test-example", "refresh", "a-b"), kind("threads", "switch", "bob")];
 
+const hidden = { platform: "threads", kind: "withdraw", commitment: "ab".repeat(32), account_cards: null };
 const CASES: Case[] = [
   {
     name: "a withdrawal whose account has since been redacted",
-    body: answer([{ platform: "threads", kind: "withdraw", commitment: "ab".repeat(32), account_cards: null }]),
+    body: answer([hidden]),
     rows: [shown("threads", "withdraw", "alice")],
     result: read([{ platform: "threads", kind: "withdraw", username: null, account_cards: null }], ["threads"]),
   },
+  ...[
+    { name: "a withdrawal with a commitment but no account_cards field", account_cards: undefined },
+    { name: "a withdrawal with a commitment and a numeric account_cards field", account_cards: 8 },
+  ].map(({ name, account_cards }) => ({
+    name,
+    body: answer([{ ...hidden, account_cards }]),
+    rows: [shown("threads", "withdraw", "alice")],
+    result: read([{ platform: "threads", kind: "withdraw", username: null, account_cards: null }], ["threads"]),
+  })),
+  { name: "a withdrawal with both a commitment and a username", body: answer([{ ...hidden, username: "alice" }]), result: read(null) },
+  { name: "a withdrawal with an uppercase commitment", body: answer([{ ...hidden, commitment: "AB".repeat(32) }]), result: read(null) },
+  { name: "a withdrawal with a short commitment", body: answer([{ ...hidden, commitment: "ab".repeat(31) }]), result: read(null) },
+  { name: "a switch with a commitment in place of a username", body: answer([{ ...hidden, kind: "switch" }]), result: read(null) },
   // --- An answer that is read, the same as the screen said ----------------
   { name: "the example of docs/api/card-proof.md: a first declaration", body: answer(FIRST), result: read(FIRST) },
   { name: "two platforms, in ascending order", body: answer(TWO), rows: SHOWN_TWO, result: read(TWO) },
