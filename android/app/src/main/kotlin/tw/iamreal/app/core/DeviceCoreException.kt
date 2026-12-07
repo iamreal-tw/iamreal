@@ -18,5 +18,7 @@ class DeviceCoreException(val code: Int) : Exception("device-core: code $code") 
 
         /** The session has not passed the checks the function needs first. */
         const val REFUSED = 4
+
+        const val UNKNOWN_REDACTED_PLATFORM = 6
     }
 }

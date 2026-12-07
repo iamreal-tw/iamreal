@@ -608,13 +608,23 @@ final class CardProofModel: ObservableObject {
 
     /// A card proof for `intent`. Pressed again before the server answered (a row of the settings, opened from the
     /// home screen meanwhile), what was pressed last is what it is for.
+    private var recoveringCard: String?
+    private var redactedCard: String?
+
+    private func showRedacted(_ card: String?, left: Int) {
+        reset()
+        redactedCard = card
+        screen = screens.redactedCurrent(switchesLeft: left)
+    }
+
     private func begin(_ intent: Intent) {
-        if deps.kept?.proof?.redacted == true, deps.kept?.redactedName == nil {
+        if let kept = deps.kept?.proof, kept.redacted == true, let left = kept.switchesLeft {
             switch intent {
-            case .update, .face: begin(.switchAccount); return
+            case .update, .face: showRedacted(nil, left: left); return
             default: break
             }
         }
+        recoveringCard = screen.step == .redacted ? redactedCard : nil
         let waiting = starting != nil
         guard waiting || work == nil else { return }
         starting = intent
@@ -693,6 +703,8 @@ final class CardProofModel: ObservableObject {
         }
         reset()
         take(flow)
+        flow.recoveringCard = recoveringCard
+        recoveringCard = nil
         route = starting.map(Route.init)
         starting = nil
         begin(account: "")
@@ -1149,6 +1161,9 @@ final class CardProofModel: ObservableObject {
             guard beforePIN, route?.intent != .switchAccount, let flow, flow.cardRead else { return }
             screen = card(.read(flow.maskedName))
         case .confirm:
+            if let row = status?.rows.first(where: { $0.currentRedacted }) {
+                return showRedacted(flow?.recoveringCard, left: row.switchesLeft)
+            }
             guard let status, (try? flow?.back()) != nil else { return }
             consequence = nil
             route?.outcome = nil
@@ -1315,10 +1330,11 @@ final class CardProofModel: ObservableObject {
         case .get, .newCard, .switchAccount:
             return .declares(Platform.handle(threads.id, threads.tidy(typed[threads.id] ?? "")))
         case .withdraw:
+            guard deps.kept?.proof?.redacted != true else { return .list }
             return deps.kept?.proof.map { .withdraws(Platform.handle($0.platform, $0.account)) } ?? .list
         case .update, .face:
             // With more than one platform the whole list is said at the confirmation (ADR-0019).
-            guard let kept = deps.kept?.proof, Platform.known.count == 1, kept.platform == threads.id else { return .list }
+            guard let kept = deps.kept?.proof, kept.redacted != true, Platform.known.count == 1, kept.platform == threads.id else { return .list }
             let date = CardProofFlow.dateInTaiwan(deps.flow.clock())
             published = (kept.account, date, kept.shortID)
             return .publishes(Platform.handle(kept.platform, kept.account), date: date, shortID: kept.shortID)
@@ -1420,6 +1436,9 @@ final class CardProofModel: ObservableObject {
         screens.newCardInSettings = saysNewCard
         let why = screens.message(stop, tap: 1)
         switch stop {
+        case .redactedCurrent(let card, let left):
+            showRedacted(card, left: left)
+            Task { await refreshKept() }
         case .pinRefused, .heldTooLong:
             endOnHome(stop)
         case _ where stop.tooMany && flow?.signed == true:
@@ -1537,7 +1556,7 @@ final class CardProofModel: ObservableObject {
             return
         }
         guard let consequence = signed.consequence, signed.sameList, !status.dailyLimit,
-              route?.intent.isWhatWasPressed(consequence, kept: deps.kept?.proof?.account) == true
+              (status.rows.contains { $0.currentRedacted } || route?.intent.isWhatWasPressed(consequence, kept: deps.kept?.proof?.account) == true)
         else {
             // Nothing the screen said is to be sent any more: another list is chosen, and confirmed.
             published = nil

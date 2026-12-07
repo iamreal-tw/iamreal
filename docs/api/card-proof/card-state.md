@@ -80,13 +80,14 @@ not know" is one that has no row it can read in the platform table of
 `GET /api/v1/config`, or that the device has no definition of its own for
 (`config`, below).
 
-If any platform has a redacted current declaration, the device stops before
-generating a proof or submitting and reports the usual unreadable card state.
-The web client reads the state before signing the declaration code. The apps
-immediately discard both signatures already made during the tap. This
-applies even when the platform is unknown. Dropping that platform would
-withdraw the account. A new submission needs its full name and a fresh salt;
-the device never substitutes a locally remembered name.
+On first reading a redacted current declaration, the device discards the PIN and
+all signatures before generating a proof or submitting. On Threads the holder
+can explicitly replace the account (if a switch remains) or withdraw it.
+The chosen action starts a fresh signing session. The device reads the state
+again, preserves other platforms, and shows the consequence before submission.
+A redacted current declaration on an unknown platform always stops the session:
+the device cannot carry the account forward and asks the holder to update.
+A redacted historical declaration does not trigger this screen.
 
 - **`current` is a readable account name on a platform the device does not know**: the
   device keeps that account in the list exactly as it is, in its place in

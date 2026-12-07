@@ -64,7 +64,8 @@ class OneTapTest : VectorCardProofFixture() {
             val f = flow(server, card)
             f.connected()
             val pin = typed()
-            stopOf { f.signBoth(pin, alice, events) }
+            val stop = stopOf { f.signBoth(pin, alice, events) }
+            assertEquals(if (platform == "threads") "redacted_current" else "unknown_redacted_platform", stop.code)
             assertEquals(1, server.lines.count { it == states })
             assertTrue(f.over && !f.signed && !f.pinKept)
             val (scope, declaration) = requireNotNull(card.signedBytes)

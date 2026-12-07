@@ -35,6 +35,7 @@ struct KeptProof: Equatable, Codable {
     var facePermit: Permit? = nil
     var recordSeq: Int? = nil
     var redacted: Bool? = nil
+    var switchesLeft: Int? = nil
 
     /// A permit to choose a face as the server's answer had it (`face_permit`, never read), and the moment it
     /// expires, in seconds since the epoch (`face_permit_expires`). Its text is in no line of a log, no count and no
@@ -328,6 +329,7 @@ final class KeptProofs {
         guard generation == at, turn > answered, var now = proof else { return .failed }
         redactedName = nil
         now.redacted = nil
+        now.switchesLeft = nil
         if card.account != now.account { now.recordSeq = nil }
         now.account = card.account ?? kept.account
         now.ordinal = card.ordinal
@@ -353,6 +355,7 @@ final class KeptProofs {
         var hidden = kept
         hidden.account = ""
         hidden.redacted = true
+        hidden.switchesLeft = card.switchesLeft
         hidden.recordSeq = card.redactedSeq
         hidden.lastCardProof = card.lastCardProof
         hidden.cardImage = nil
@@ -408,6 +411,7 @@ final class KeptProofs {
         var cardImageVersion: String?
         var display: ProofDisplay? = nil
         var redactedSeq: Int? = nil
+        var switchesLeft: Int? = nil
     }
 
     /// An account as a server may give one to be shown and put in a link:
@@ -441,7 +445,7 @@ final class KeptProofs {
             let version = (card["card_image_version"] as? String).flatMap { v in
                 v.utf8.count == 12 && v.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) ? v : nil
             }
-            out.append(Card(account: account, ordinal: ordinal, lastCardProof: last, face: face, cardImageVersion: version, display: ProofDisplay(flag: card["display_stop"]), redactedSeq: (card["redacted_seq"] as? Int).flatMap { $0 > 0 ? $0 : nil }))
+            out.append(Card(account: account, ordinal: ordinal, lastCardProof: last, face: face, cardImageVersion: version, display: ProofDisplay(flag: card["display_stop"]), redactedSeq: (card["redacted_seq"] as? Int).flatMap { $0 > 0 ? $0 : nil }, switchesLeft: (card["switches_left"] as? Int).flatMap { (0...5).contains($0) ? $0 : nil }))
         }
         return out
     }

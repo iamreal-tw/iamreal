@@ -17,7 +17,7 @@ import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { type Day, formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
-import { type CardState, type SlotState, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
+import { type CardState, type SlotState, applyRecord, isDeclaredValue, newCard } from "iamreal-protocol/record-rules.ts";
 import { isAnyUsername, parseUsernameFormat } from "iamreal-protocol/username-format.ts";
 
 export interface LoggedRequest {
@@ -77,10 +77,10 @@ function cardOf(answer: Record<string, unknown>): CountedCard {
   const platforms = typeof answer.platforms === "object" && answer.platforms !== null ? (answer.platforms as Record<string, Record<string, unknown>>) : {};
   for (const [p, e] of Object.entries(platforms)) {
     if (typeof e !== "object" || e === null) continue;
-    const current = typeof e.current === "string" ? e.current : null;
+    const current = isDeclaredValue(e.current) ? e.current : null;
     slots.set(p, {
       current,
-      lastDeclared: typeof e.last_declared === "string" ? e.last_declared : current,
+      lastDeclared: isDeclaredValue(e.last_declared) ? e.last_declared : current,
       switchCount: typeof e.switch_count === "number" ? e.switch_count : 0,
     });
   }
@@ -164,12 +164,18 @@ export class FakeBackend {
     // The server's limit, after the rules (docs/api/card-proof.md).
     const onDate = card.lastCardProof === d ? card.proofsOnLastDate : 0;
     if (onDate >= DAILY_LIMIT) return this.json(400, { error: "daily_limit" });
-    const kinds = o.result.kinds.map((k) => ({
+    const kinds = o.result.kinds.map((k) => {
+      const current = card.slots.get(k.platform)?.current;
+      if (k.kind === "withdraw" && typeof current === "object" && current !== null) {
+        return { ...k, commitment: current.commitment, account_cards: null };
+      }
+      return {
       platform: k.platform,
       kind: k.kind,
       username: k.kind === "withdraw" ? card.slots.get(k.platform)!.current! : list.get(k.platform)!,
       account_cards: k.kind === "withdraw" ? 0 : 1,
-    }));
+      };
+    });
     if (own) this.card = { ...o.card, proofsOnLastDate: onDate + 1 };
     return this.json(201, { seq: this.submissions.length, record_hash: await sha256Hex(new TextEncoder().encode(raw)), kinds });
   }

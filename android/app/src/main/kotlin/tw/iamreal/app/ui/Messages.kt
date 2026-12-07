@@ -28,6 +28,7 @@ internal class Messages(private val c: Copy) {
      * and what is going on is not that: an expired card says to go there.
      */
     fun stop(stop: Stop, at: At, newCardInSettings: Boolean = false): String? = when (stop.code) {
+        "unknown_redacted_platform" -> c.say("accounts.redacted_unknown")
         "card" -> when (stop.values["reason"]) {
             // Android's own sentences where a card is looked for on the phone's back: moving it is how it is found, and it is kept
             // still only once the screen says it is being read (design/copy/card-proof.md, the rule for Android, "app：感應的面板").
@@ -455,8 +456,13 @@ internal class Messages(private val c: Copy) {
         val title = c.say(if (empty) "app_sign.confirm_title_withdraw" else "app_sign.confirm_title")
         val agree = c.say(if (empty) "app_sign.agree_withdraw" else "app_sign.agree_publish")
         val cannotDelete = c.say("app_sign.cannot_delete")
-        val notes = listOf(Note(c.say("app_sign.private")), Note(c.say(if (empty) "app_sign.withdraw_kept" else "app_sign.kept_forever", "cannot_delete" to cannotDelete), cannotDelete))
-        val only = if (single != null && q.rows.size == 1) q.rows[0] else null
+        val kept = when {
+            q.rows.any { it.kind == "withdraw" && it.username.isEmpty() } -> "accounts.redacted_withdraw_kept"
+            empty -> "app_sign.withdraw_kept"
+            else -> "app_sign.kept_forever"
+        }
+        val notes = listOf(Note(c.say("app_sign.private")), Note(c.say(kept, "cannot_delete" to cannotDelete), cannotDelete))
+        val only = if (single != null && q.rows.size == 1 && q.rows[0].username.isNotEmpty()) q.rows[0] else null
         if (only != null) {
             val account = Platforms.handle(only.platform, only.username)
             // A switch: what anyone can tell afterwards, and what it uses up. A withdrawal: the account's search finds the card no more.

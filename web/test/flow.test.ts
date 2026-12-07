@@ -97,6 +97,7 @@ function blockWindows(card: FakeCard, which: "readCertificates" | "sign", n: num
 async function setup(o: {
   /** The platforms the page has its own definition of; the test log's two by default. */
   knownPlatforms?: string[];
+  redactedChoice?: { scopedId: string; action: "switch" | "withdraw" };
   world?: World;
   crls?: Parameters<typeof mirror>[1];
   backend?: Partial<BackendOptions>;
@@ -202,6 +203,7 @@ async function setup(o: {
   const progress: Progress[] = [];
   const flow = new CardProofFlow(
     {
+      redactedChoice: o.redactedChoice,
       proofLog: "test",
       issuers: w.issuers,
       knownPlatforms: new Set(o.knownPlatforms ?? ["test-example", "threads"]),
@@ -1888,13 +1890,40 @@ describe("a card-state answer the device cannot read, or the record rules cannot
       const state = cardState({ last_card_proof: D, platforms: { [platform]: { current: hidden, last_declared: hidden, switch_count: 0 } } });
       const s = await setup({ backend: { cardState: state } });
       await s.flow.readCard();
-      assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), MALFORMED);
+      const stop = await stopOf(s.flow.confirmCard(PIN));
+      const request = s.backend.log.find(r => r.path === "/api/v1/card-state")!;
+      assert.deepEqual(stop, platform === "threads"
+        ? { code: "redacted_current", scopedId: JSON.parse(request.body).scoped_id, switchesLeft: 5 }
+        : { code: "server", server: "unknown_redacted_platform", status: 200 });
       assert.deepEqual(s.card.signed.map(bytes => new TextDecoder().decode(bytes)), [SCOPE]);
       assert.equal(s.proveCalls.length, 0);
       assert.equal(s.backend.submissions.length, 0);
       assertNothingHeld(s.flow, platform);
     });
   }
+
+  test("recovering a redacted Threads account requires the chosen action and a fresh confirmation", async () => {
+    const world = await makeWorld();
+    const hidden = { commitment: "ab".repeat(32) };
+    const backend = { cardState: withThreads({ current: hidden, last_declared: hidden, switch_count: 1 }) };
+    const first = await setup({ world, backend });
+    const stop = await stopOf(toStatus(first));
+    assert.ok(stop.code === "redacted_current");
+    assert.equal(stop.switchesLeft, 4);
+    for (const action of ["switch", "withdraw"] as const) {
+      const s = await setup({ world, backend, redactedChoice: { scopedId: stop.scopedId, action }, echoPublicInputs: true });
+      const status = await toStatus(s);
+      assert.throws(() => s.flow.choose(listOf(status, { threads: action === "withdraw" ? "alice" : "" })));
+      const q = s.flow.choose(listOf(status, { threads: action === "withdraw" ? "" : "alice" }));
+      const row = q.rows.find(r => r.platform === "threads")!;
+      assert.equal(row.kind, action);
+      assert.equal(row.switchesLeftAfter, action === "switch" ? 3 : null);
+      assert.equal(s.proveCalls.length, 0);
+      assert.equal(s.backend.submissions.length, 0);
+      await s.flow.proceed(q.accounts);
+      assert.equal(s.backend.submissions.length, 1);
+    }
+  });
 
   test("what the rules and the server can produce is read: 3 days ahead, a slot withdrawn with 5 switches, 3 records today, 4 (a daily limit lowered since), fields it does not know, a platform it does not know with no account", async () => {
     for (const state of [

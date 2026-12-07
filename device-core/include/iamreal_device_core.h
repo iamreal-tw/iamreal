@@ -41,6 +41,7 @@ extern "C" {
 /* The bytes passed in are not what the function reads. */
 #define IDC_ERR_INPUT 2
 #define IDC_ERR_SALT 5
+#define IDC_ERR_UNKNOWN_REDACTED_PLATFORM 6
 /* The core failed: a panic, or Barretenberg did not answer. */
 #define IDC_ERR_INTERNAL 3
 /* The session has not passed the checks this function needs first. */

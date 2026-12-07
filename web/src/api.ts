@@ -261,7 +261,7 @@ export async function requestConfig(fetchFn: Fetch, o: { start?: boolean } = {})
   return { paused, pauseReason, crlMaxAgeDays: n, platforms: Object.freeze(rows) };
 }
 
-export type ReadSlot = SlotState & { current: string | null };
+export type ReadSlot = SlotState;
 
 export interface CardStateResponse extends CardState {
   slots: ReadonlyMap<string, ReadSlot>;
@@ -309,7 +309,7 @@ export interface CardStateResponse extends CardState {
  *
  * Fields the device does not know are ignored.
  */
-export async function requestCardState(fetchFn: Fetch, scopeString: string, scopedId: string, table: readonly PlatformRow[], today: Day): Promise<CardStateResponse> {
+export async function requestCardState(fetchFn: Fetch, scopeString: string, scopedId: string, table: readonly PlatformRow[], today: Day, readRedacted = false): Promise<CardStateResponse> {
   const b = await request(fetchFn, "/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: scopeString, scoped_id: scopedId }) }, 200);
   const bad = (): never => {
     throw unreadable(b, 200);
@@ -346,7 +346,8 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
     if (typeof switchCount !== "number" || !Number.isSafeInteger(switchCount) || switchCount < 0 || switchCount > MAX_SWITCHES) bad();
     const last = entry.last_declared;
     const lastDeclared = isObject(last) && isDeclaredValue(last) ? last : user(last);
-    const slot: ReadSlot = { current: user(entry.current), lastDeclared, switchCount: switchCount as number };
+    const current = entry.current;
+    const slot: ReadSlot = { current: readRedacted && isObject(current) && isDeclaredValue(current) ? current : user(current), lastDeclared, switchCount: switchCount as number };
     if (!possibleSlot(slot, lastCardProof)) bad();
     slots.set(row.platform, slot);
   }
@@ -357,6 +358,7 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
     if (!isObject(e) || !("current" in e)) bad();
     const current = (e as Record<string, unknown>).current;
     if (current === null) continue;
+    if (isPlatformId(id) && isObject(current) && isDeclaredValue(current) && lastCardProof !== null) throw new ServerError("unknown_redacted_platform", 200, null);
     if (!isPlatformId(id) || !isAnyUsername(current)) bad();
     // An account means a valid record of the card.
     if (lastCardProof === null) bad();
@@ -587,6 +589,7 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
 
 /** What `card-page` tells the screens of faces: the face the card is drawn with now (null for the one the server draws itself), and its link preview's version. */
 export interface CardPage {
+  switchesLeft?: number;
   face: CardFace | null;
   cardImageVersion: string | null;
   displayStop?: "account_owner" | "other" | "redacted";
@@ -606,6 +609,7 @@ export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: 
   if (card === undefined) throw unreadable(b, 200);
   const displayStop = card.display_stop;
   return {
+    ...(displayStop === "redacted" && typeof card.switches_left === "number" && Number.isInteger(card.switches_left) && card.switches_left >= 0 && card.switches_left <= MAX_SWITCHES && { switchesLeft: card.switches_left }),
     face: readCardFace(card.face), cardImageVersion: imageVersionOf(card.card_image_version),
     ...(displayStop === "account_owner" || displayStop === "other" || displayStop === "redacted" ? { displayStop } : {}),
   };

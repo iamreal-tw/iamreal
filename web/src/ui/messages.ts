@@ -154,6 +154,8 @@ function messageOf(stop: Stop, submitFailed: boolean, slot?: SlotStatus): Messag
       return say(s.revoked);
     case "card_signature":
       return say(s.card_error, { code: "card_signature" });
+    case "redacted_current":
+      return say(stop.switchesLeft ? COPY.accounts.redacted_current : COPY.accounts.redacted_exhausted);
     case "challenge_malformed":
       return say(s.server_unreadable, { code: "challenge_malformed" });
     case "challenge_not_today":
@@ -173,6 +175,7 @@ function messageOf(stop: Stop, submitFailed: boolean, slot?: SlotStatus): Messag
       if (stop.server === "paused") return { ...say(stop.proofUntrusted ? s.paused_proof_untrusted : s.paused), ...id };
       // Too many people (429, or 503 `busy`; ADR-0026): the same request can be sent again, the card not read again.
       if (stop.server === "rate_limited" || stop.server === "busy") return { ...say(s.too_many), retry: true, ...id };
+      if (stop.server === "unknown_redacted_platform") return say(COPY.accounts.redacted_unknown);
       if (stop.server === "account_redacted") return { ...say(s.account_redacted), ...id };
       if (submitFailed) return { ...say(s.submit_failed), retry: true, ...id };
       if (stop.server === "challenge_unknown") return { ...say(s.challenge_expired), ...id };
@@ -601,16 +604,16 @@ export function editListView(st: CardStatus): FillView {
 /** Step 4 after accounts.switch (one platform): the account now, a field for another, and what it costs. */
 export function switchView(st: CardStatus): SwitchView {
   const a = COPY.accounts;
-  const slot = st.slots.find((sl) => sl.row !== null && sl.current !== null)!;
-  const now = handle(slot.platform, slot.current!);
-  const intro = say(a.declared_inline, { account: now });
+  const slot = st.slots.find(sl => sl.currentRedacted) ?? st.slots.find(sl => sl.row !== null && sl.current !== null)!;
+  const now = slot.current ? handle(slot.platform, slot.current) : "";
+  const intro = slot.currentRedacted ? say(a.redacted_original) : say(a.declared_inline, { account: now });
   const single = onePlatform(st);
   const title = accountsTitle(single);
   // Used up: no other account can be declared.
   if (slot.switchesLeft === 0) return { title, intro, row: null, lines: [say(a.row_used_up, { switches_used: slot.switchCount })], previewNote: null };
   const row = rowView(slot, { daily: false, lines: false, current: "" });
   const cost = slot.switchesLeft === 1 ? say(COPY.confirm.uses_final_switch) : say(a.switch_limit, { switches_left: slot.switchesLeft - 1 });
-  return { title, intro, row, lines: [say(a.switch_effect, { account: now }), cost], previewNote: row.preview ? previewNote(single, true) : null };
+  return { title, intro, row, lines: slot.currentRedacted ? [cost] : [say(a.switch_effect, { account: now }), cost], previewNote: row.preview ? previewNote(single, true) : null };
 }
 
 // Step 5: the list to be signed ------------------------------------------------------
@@ -699,8 +702,10 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
   const unchanged = allUnchanged(cq.rows);
   const title = empty ? a.confirm_title_withdraw : a.confirm_title;
   const agree = empty ? a.agree_withdraw : a.agree_publish;
-  const points = [say(a.private), say(empty ? a.withdraw_kept : a.kept_forever, { cannot_delete: a.cannot_delete })];
-  const only = single !== null && cq.rows.length === 1 ? cq.rows[0]! : null;
+  const hiddenWithdrawal = cq.rows.some(r => r.kind === "withdraw" && r.username === "");
+  const kept = hiddenWithdrawal ? COPY.accounts.redacted_withdraw_kept : empty ? a.withdraw_kept : a.kept_forever;
+  const points = [say(a.private), say(kept, { cannot_delete: a.cannot_delete })];
+  const only = single !== null && cq.rows.length === 1 && cq.rows[0]!.username !== "" ? cq.rows[0]! : null;
   if (only !== null) {
     const account = handle(only.platform, only.username);
     const sw = switchSentence(only);
@@ -740,7 +745,7 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
     platform: r.platform,
     name: platformName(r),
     id: r.platform,
-    account: r.row === null ? r.username : handle(r.platform, r.username),
+    account: r.row === null || !r.username ? r.username : handle(r.platform, r.username),
     raw: r.row === null,
     lines: rowSentences(r),
   }));

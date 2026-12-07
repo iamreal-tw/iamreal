@@ -38,6 +38,24 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
   await firstWithTheCardsAccount("alice");
 
   const sent = recordsSent();
+  for (const used of [0, 5]) {
+    server.currentRedactedSwitchCount = used;
+    try {
+      await getToSign("alice");
+      await pinAndTap();
+      await waitText(say(used ? "accounts.redacted_exhausted" : "accounts.redacted_current"), "stopped before generating a proof", 120_000);
+      check(wholeScreen().includes(say("accounts.switch")) === !used, "a switch is offered only when available");
+      shot(used ? "redacted-exhausted" : "redacted-current");
+      press(say("confirm.button_withdraw_all"));
+      await pinAndTap();
+      await waitText(say("app_sign.confirm_title_withdraw"), "a fresh tap leads to explicit withdrawal confirmation", 120_000);
+      check(recordsSent() === sent, "nothing submitted before confirmation");
+      press(say("common.cancel"));
+      await atHome("cancelled withdrawal", 20_000);
+    } finally {
+      server.currentRedactedSwitchCount = null;
+    }
+  }
   server.withdrawnRedacted = true;
   await getToSign("alice");
   await pinAndTap();

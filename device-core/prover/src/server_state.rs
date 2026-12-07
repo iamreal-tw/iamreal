@@ -82,8 +82,7 @@ pub fn read_card_state(
     if last_card_proof.is_none() != (proofs_on_last_date == 0) {
         return None;
     }
-    // Both known and unknown current accounts need a name for a new signed
-    // list. A commitment on either path returns the existing unreadable state.
+    // Only known slots can be explicitly replaced or withdrawn.
     let entries = body.get("platforms")?.as_object()?;
 
     let mut slots = BTreeMap::new();
@@ -99,7 +98,7 @@ pub fn read_card_state(
                 Json::String(u) if row.accepts(u) => {
                     Some(Some(PublishedValue::Username(u.clone())))
                 }
-                Json::Object(fields) if key == "last_declared" && fields.len() == 1 => {
+                Json::Object(fields) if fields.len() == 1 => {
                     let c = fields.get("commitment")?.as_str()?;
                     iamreal_device_checks::declaration_code::valid_commitment(c)
                         .then(|| Some(PublishedValue::Commitment(c.to_owned())))
@@ -156,4 +155,29 @@ pub fn read_card_state(
         },
         offered,
     ))
+}
+
+pub fn has_unknown_redacted_slot(state: &Json, table: &[Platform]) -> bool {
+    let Some(slots) = state
+        .as_object()
+        .and_then(|s| s.get("platforms"))
+        .and_then(Json::as_object)
+    else {
+        return false;
+    };
+    slots.iter().any(|(platform, slot)| {
+        is_platform_id(platform.as_bytes())
+            && !table.iter().any(|row| row.id() == platform)
+            && slot
+                .as_object()
+                .and_then(|s| s.get("current"))
+                .and_then(Json::as_object)
+                .is_some_and(|fields| {
+                    fields.len() == 1
+                        && fields
+                            .get("commitment")
+                            .and_then(Json::as_str)
+                            .is_some_and(iamreal_device_checks::declaration_code::valid_commitment)
+                })
+    })
 }

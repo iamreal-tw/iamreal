@@ -109,6 +109,7 @@ import { bytesOfBigint, equalBytes, wipe } from "iamreal-protocol/bytes.ts";
  * nothing else of it.
  */
 export type Stop =
+  | { code: "redacted_current"; scopedId: string; switchesLeft: number }
   /**
    * `detail` is the short code the screen shows with `card_error` (CardError.detail). `triesLeft`, with `pin_incorrect`: the
    * wrong PINs the card still takes before it locks, when its reader said (CardError.triesLeft).
@@ -178,6 +179,7 @@ export class NewDay extends Error {
 }
 
 export interface FlowDeps {
+  redactedChoice?: { scopedId: string; action: "switch" | "withdraw" };
   /** Which proof log's scope string the card signs. Fixed by the page's build, not by a server. */
   proofLog: ProofLog;
   /** The issuer keys the page trusts: MOICA_ISSUERS in the page, test keys in tests. */
@@ -301,6 +303,7 @@ export interface SlotStatus {
    */
   row: PlatformRow | null;
   current: string | null;
+  currentRedacted?: boolean;
   lastDeclared: ReadSlot["lastDeclared"];
   /** 0 to 5 (0 for a platform the device does not know). */
   switchCount: number;
@@ -977,7 +980,7 @@ export class CardProofFlow {
     const idText = scopedIdText(this.scopedIdValue!);
     let state: CardStateResponse;
     try {
-      state = await requestCardState(this.deps.fetch, this.scopeStringValue, idText, this.background!.done!.platforms, this.today());
+      state = await requestCardState(this.deps.fetch, this.scopeStringValue, idText, this.background!.done!.platforms, this.today(), true);
     } catch (e) {
       this.live();
       if (tooMany(e)) {
@@ -991,6 +994,15 @@ export class CardProofFlow {
     this.live();
     this.checkIdle();
     const today = this.today();
+    for (const [platform, slot] of state.slots) {
+      if (!slot.current || typeof slot.current === "string") continue;
+      if (platform !== "threads") this.fail({ code: "server", server: "unknown_redacted_platform", status: 200 });
+      const choice = this.deps.redactedChoice;
+      const switchesLeft = MAX_SWITCHES - slot.switchCount;
+      if (choice?.scopedId !== idText || (choice.action === "switch" && switchesLeft === 0)) {
+        this.fail({ code: "redacted_current", scopedId: idText, switchesLeft });
+      }
+    }
     this.state = state;
     this.status = statusOf(state, this.background!.done!.platforms, idText, today);
     this.phaseValue = "status_known";
@@ -1016,6 +1028,10 @@ export class CardProofFlow {
   choose(entries: Choice): Consequence {
     this.expect("status_known", "chosen");
     this.checkIdle();
+    if (this.status?.slots.some(slot => slot.currentRedacted)) {
+      const action = this.deps.redactedChoice?.action;
+      if (!action || (action === "withdraw") !== (entries.threads === "")) this.again({ code: "state" });
+    }
     let consequence: Consequence;
     try {
       consequence = this.consequenceOf(entries);
@@ -1312,7 +1328,7 @@ export class CardProofFlow {
     }
     this.live();
     const recordDay = parseDay(s.challenge.slice(0, 10));
-    const now: Account[] = [...[...state.slots].flatMap(([platform, slot]) => (slot.current === null ? [] : [{ platform, username: slot.current }])), ...state.kept].sort(byPlatform);
+    const now: Account[] = [...[...state.slots].flatMap(([platform, slot]) => (typeof slot.current !== "string" ? [] : [{ platform, username: slot.current }])), ...state.kept].sort(byPlatform);
     if (state.lastCardProof !== recordDay || !sameList(now, s.accounts)) this.fail(toStop(used));
     // Not the answer's: what the server recorded on each platform, the card's ordinal and its preview's version are not known here.
     return this.done(s, NOTHING_TOLD);
@@ -1383,9 +1399,9 @@ export function consequenceOfChoice(status: CardStatus, state: CardStateResponse
     return {
       platform,
       row,
-      username: kind === "withdraw" ? slot.current! : entry!,
+      username: kind === "withdraw" ? (typeof slot.current === "string" ? slot.current : "") : entry!,
       kind,
-      current: slot.current,
+      current: typeof slot.current === "string" ? slot.current : null,
       previous: kind === "switch" && typeof slot.lastDeclared === "string" ? slot.lastDeclared : null,
       switchesLeftAfter: kind === "switch" ? MAX_SWITCHES - slot.switchCount - 1 : null,
     };
@@ -1428,7 +1444,8 @@ export function statusOf(state: CardStateResponse, table: readonly PlatformRow[]
     slots.push({
       platform: row.platform,
       row,
-      current: slot.current,
+      current: typeof slot.current === "string" ? slot.current : null,
+      ...(slot.current && typeof slot.current === "object" && { currentRedacted: true }),
       lastDeclared: slot.lastDeclared,
       switchCount: slot.switchCount,
       switchesLeft: MAX_SWITCHES - slot.switchCount,
@@ -1469,7 +1486,7 @@ export function mismatchesOf(expected: readonly Pick<ConsequenceRow, "platform" 
   return platforms.filter((p) => {
     const e = expected.find((r) => r.platform === p);
     const k = kinds.find((r) => r.platform === p);
-    return !e || !k || e.kind !== k.kind || e.username !== k.username;
+    return !e || !k || e.kind !== k.kind || (e.username || null) !== k.username;
   });
 }
 

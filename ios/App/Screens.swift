@@ -107,6 +107,16 @@ struct Screens {
 
     /// 這是另一張自然人憑證: an update was signed by a card that never had an island proof. Nothing was sent, and nothing is until
     /// the confirmation.
+    func redactedCurrent(switchesLeft: Int) -> Screen {
+        let change = Button(label: copy("accounts.switch"), action: .start(.switchAccount))
+        let withdraw = Button(label: copy("confirm.button_withdraw_all"), action: .start(.withdraw))
+        return Screen(step: .redacted, blocks: [
+            .title(copy("display_stop.redacted")),
+            .text(copy(switchesLeft > 0 ? "accounts.redacted_current" : "accounts.redacted_exhausted")),
+            .text(copy("accounts.redacted_original")),
+        ], buttons: switchesLeft > 0 ? [withdraw, change] : [withdraw], cancel: cancel)
+    }
+
     func anotherCard() -> Screen {
         Screen(step: .anotherCard, blocks: [
             .title(copy("app_new_card.another_title")),
@@ -711,7 +721,7 @@ struct Screens {
     private func row(_ row: Flow.ConsequenceRow, lines: [String]) -> Block {
         .row(
             name: row.known ? Platform.of(row.platform)?.name ?? row.platform : row.platform,
-            account: row.known ? Platform.handle(row.platform, row.username) : row.username,
+            account: row.known && !row.username.isEmpty ? Platform.handle(row.platform, row.username) : row.username,
             lines: lines)
     }
 
@@ -729,12 +739,12 @@ struct Screens {
         let unchanged = Self.allUnchanged(consequence.rows)
         // The first point says no record can be deleted, in ink and bold: red is for the way on, not for a warning.
         let cannotDelete = copy("app_sign.cannot_delete")
-        let points = empty
-            ? [copy("app_sign.private"), copy("app_sign.withdraw_kept", ["cannot_delete": cannotDelete])]
-            : [copy("app_sign.private"), copy("app_sign.kept_forever", ["cannot_delete": cannotDelete])]
+        let hiddenWithdrawal = consequence.rows.contains { $0.kind == "withdraw" && $0.username.isEmpty }
+        let kept = hiddenWithdrawal ? "accounts.redacted_withdraw_kept" : empty ? "app_sign.withdraw_kept" : "app_sign.kept_forever"
+        let points = [copy("app_sign.private"), copy(kept, ["cannot_delete": cannotDelete])]
         var blocks: [Block] = [.title(copy(empty ? "app_sign.confirm_title_withdraw" : "app_sign.confirm_title"))]
         let button: String
-        if let single, consequence.rows.count == 1, let only = consequence.rows.first {
+        if let single, consequence.rows.count == 1, let only = consequence.rows.first, !only.username.isEmpty {
             let account = Platform.handle(only.platform, only.username)
             blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("app_sign.confirm_intro")))
             blocks.append(.signed(
@@ -795,7 +805,10 @@ struct Screens {
                 cancel: cancel)
         }
         // The server takes no card proof for now (docs/api/card-proof.md, `paused`): the same record would be refused again.
-        if case .server(let failure) = stop, ["paused", "account_redacted"].contains(failure.code) {
+        if case .server(let failure) = stop, failure.code == "account_redacted" {
+            return Screen(step: .confirm, blocks: blocks, buttons: [Button(label: copy("accounts.switch"), action: .start(.switchAccount))], cancel: cancel)
+        }
+        if case .server(let failure) = stop, failure.code == "paused" {
             return Screen(step: .confirm, blocks: blocks, buttons: [Button(label: copy("accounts.restart"), action: .restart)])
         }
         var buttons = [pinAgain]
@@ -1137,6 +1150,8 @@ struct Screens {
             case ("revoked", _): return [copy("stops.revoked")]
             default: return [copy("stops.crl_unavailable", ["code": problem])]
             }
+        case .redactedCurrent(_, let left): return [copy(left > 0 ? "accounts.redacted_current" : "accounts.redacted_exhausted")]
+        case .unknownRedactedPlatform: return [copy("accounts.redacted_unknown")]
         case .cardSignature: return [copy("stops.card_error", ["code": "card_signature"])]
         case .artifact: return [copy("stops.artifact")]
         case .core: return [copy("stops.engine")]

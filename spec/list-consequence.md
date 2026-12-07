@@ -63,15 +63,14 @@ ignored.
 
 ## Reading the card's state
 
-If any platform has a redacted current declaration, the device reports the usual
-unreadable card state and stops before generating a proof or submitting.
-The web client learns the state before signing the declaration code. The
-apps sign the scope string and declaration code in one tap before reading
-the state. They immediately discard both signatures on this path. Neither
-signature leaves the device or is retained. This
-applies even when the platform is unknown. Dropping that platform would
-withdraw the account. A new submission needs its full name and a fresh salt;
-the device never substitutes a locally remembered name.
+On first reading a redacted current declaration, the device discards the PIN and
+all signatures before generating a proof or submitting. On Threads the holder
+can explicitly replace the account (if a switch remains) or withdraw it.
+The chosen action starts a fresh signing session. The device reads the state
+again, preserves other platforms, and shows the consequence before submission.
+A redacted current declaration on an unknown platform always stops the session:
+the device cannot carry the account forward and asks the holder to update.
+A redacted historical declaration does not trigger this screen.
 
 The answer **cannot be read** unless all of the following hold:
 
@@ -136,8 +135,8 @@ A row has:
 | `platform` | The platform |
 | `known` | False for a platform whose account is kept, true otherwise |
 | `kind` | `first`, `refresh`, `switch` or `withdraw` |
-| `username` | The account the list has there; for `withdraw`, the account withdrawn |
-| `current` | The slot's `current` before the record |
+| `username` | The account the list has there; for `withdraw`, the account withdrawn, or the empty string when its name is redacted |
+| `current` | The visible name before the record, or null when absent or redacted |
 | `previous` | For `switch`: the account replaced, `current` or, after a withdrawal, `last_declared`. Otherwise null |
 | `switches_left` | For `switch`: 5 minus the slot's `switch_count` after it. Otherwise null |
 

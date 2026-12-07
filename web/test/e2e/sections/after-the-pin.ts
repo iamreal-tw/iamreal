@@ -68,6 +68,37 @@ await tryStep("a card's state the page cannot read (no platforms): stopped under
   await screenshot("state-unreadable-3-pin");
 });
 
+await tryStep("the cardholder chooses what to do with a redacted Threads account", async () => {
+  for (const used of [0, 5]) {
+    await toPin(fresh.spec());
+    const hidden = { commitment: "ab".repeat(32) };
+    const undo = await rewrite("*/api/v1/card-state", body => {
+      body.last_card_proof = "2026-11-04";
+      body.proofs_on_last_date = 1;
+      body.platforms.threads = { current: hidden, last_declared: hidden, switch_count: used };
+    });
+    try {
+      const before = await recordCount();
+      await confirmPin(PIN);
+      await waitStep("accounts", "the redacted account choices");
+      const text = await page.text();
+      check(text.includes(used ? C.accounts.redacted_exhausted : C.accounts.redacted_current), "the current account stopped being public");
+      check((await buttonTexts()).includes(C.accounts.switch) === !used, "replacement is available only with a switch remaining");
+      await screenshot(used ? "redacted-exhausted" : "redacted-current");
+      await page.clickButton(C.confirm.button_withdraw_all);
+      await page.waitFor(`[...document.querySelectorAll("button")].some(b => b.textContent === ${JSON.stringify(C.common.next)} && !b.disabled)`, "fresh card read");
+      await page.clickButton(C.common.next);
+      await waitStep("pin", "new PIN for withdrawal");
+      await confirmPin(PIN);
+      await waitConfirm();
+      check((await recordCount()) === before, "no submission before the withdrawal is confirmed");
+      await page.clickButton(C.common.cancel);
+    } finally {
+      await undo();
+    }
+  }
+});
+
 await tryStep("a challenge dated another day: stopped under 連線", async () => {
   // From the reading on: the page asks for the challenge before the CRL's index (#553), and signs it at step 5.
   const undo = await intercept("*/api/v1/challenges", (p) =>
@@ -160,4 +191,6 @@ await tryStep("a refused account shows the reason after submission", async () =>
   check(!d.done && d.item === "submit" && d.message === C.stops.account_redacted, `the account was refused, under 送出: "${d.message}" (${d.item})`);
   check((await recordCount()) === before, "a refused submission leaves the log unchanged");
   await screenshot("account-redacted-5-progress");
+  await page.clickButton(C.read.read_again);
+  await waitStep("read", "a new attempt starts without leaving the flow");
 });

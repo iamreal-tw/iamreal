@@ -113,7 +113,8 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   await verifyDirectory(worker);
   const page = await worker.fetch("/api/v1/card-page", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ short_id: card.slice(0, 10) }) });
-  const snapshot = await page.json() as { cards: { redacted_seq: number; account: string | null }[] };
+  const snapshot = await page.json() as { cards: { redacted_seq: number; switches_left: number; account: string | null }[] };
+  assert.equal(snapshot.cards[0]!.switches_left, 5);
   assert.equal(snapshot.cards[0]!.redacted_seq, entries.at(-1)!.seq);
   assert.equal(snapshot.cards[0]!.account, null);
   const redactedPage = await publicPage();

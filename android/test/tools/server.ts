@@ -26,6 +26,7 @@ export const server = {
   dropNextRecord: false,
   /** A withdrawal whose account was redacted after the phone read the card state. */
   redactedWithdrawal: false,
+  currentRedactedSwitchCount: null as number | null,
   /** Whether the phone the app is on has NFC (src/fake/…/FakeCard.kt asks once, when the app opens). */
   phoneHasNfc: true,
   /** Whether its NFC is turned on (GET /__test/phone). */
@@ -314,7 +315,7 @@ export const front = createServer(async (req, res) => {
     }
     if (server.cardDisplayRedacted && line === "POST /api/v1/card-page" && answer.status === 200) {
       const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };
-      body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map(card => ({ ...card, account: null, display_stop: "redacted", redacted_seq: 1, face: null, card_image_version: null })) }));
+      body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map(card => ({ ...card, account: null, display_stop: "redacted", redacted_seq: 1, switches_left: 5, face: null, card_image_version: null })) }));
     }
     if (server.cardDisplayBlocked && line === "POST /api/v1/card-page" && answer.status === 200) {
       const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };
@@ -336,6 +337,12 @@ export const front = createServer(async (req, res) => {
       firstCardState ??= body;
       if (server.cardStateFromBefore) body = firstCardState;
       server.cardStateFromBefore = false;
+      if (server.currentRedactedSwitchCount !== null) {
+        const state = JSON.parse(body.toString("utf8"));
+        const hidden = { commitment: "ab".repeat(32) };
+        state.platforms.threads = { current: hidden, last_declared: hidden, switch_count: server.currentRedactedSwitchCount };
+        body = Buffer.from(JSON.stringify(state));
+      }
       if (server.withdrawnRedacted) {
         const state = JSON.parse(body.toString("utf8"));
         state.platforms.threads = { current: null, last_declared: { commitment: "ab".repeat(32) }, switch_count: 0 };

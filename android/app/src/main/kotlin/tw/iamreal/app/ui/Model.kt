@@ -70,7 +70,7 @@ internal fun signsOf(purpose: Purpose, kept: KeptProof?, typed: String, again: B
     return when {
         again -> Signs.Chosen
         fillsFirst(purpose) -> Signs.Declares(Platforms.handle(threads, typed))
-        kept == null -> Signs.Chosen
+        kept == null || kept.redacted -> Signs.Chosen
         purpose == Purpose.Withdraw -> Signs.Withdraws(Platforms.handle(threads, kept.account))
         Platforms.known.size != 1 -> Signs.Declares(Platforms.handle(threads, kept.account))
         else -> Signs.Publishes(Platforms.handle(threads, kept.account), Published(kept.account, today, kept.shortId))
@@ -133,7 +133,7 @@ internal enum class Gate { NO_NFC, TOO_OLD }
 internal enum class PinEnd { PIN_AGAIN, HOME }
 
 /** The buttons under step 5's list when it stopped. RETRY sends the same record again. */
-internal enum class ProgressButton { NONE, RETRY, RESTART }
+internal enum class ProgressButton { NONE, RETRY, RESTART, CHANGE_ACCOUNT }
 
 /**
  * What a step that stopped shows under its sentence besides: the server's request ID, if the stop has one
@@ -849,11 +849,24 @@ internal class Model(
      * Turned away as too many, the home screen stays and says so; card proofs stopped, the home screen says that in place of its
      * button; a version that is too old replaces it; anything else is said above it.
      */
+    private var redactedCard: String? = null
+    var switchesLeftAfterRedaction by mutableIntStateOf(0)
+        private set
+
+    private fun showRedacted(card: String?, left: Int) {
+        dropAll()
+        redactedCard = card
+        switchesLeftAfterRedaction = left
+        step = Step.REDACTED
+    }
+
     fun start(purpose: Purpose) {
-        if (kept?.redacted == true && keptProofs.redactedName == null && (purpose == Purpose.Update || purpose is Purpose.Face)) {
-            start(Purpose.Switch)
+        val left = kept?.switchesLeft
+        if (kept?.redacted == true && isUpdate(purpose) && left != null) {
+            showRedacted(null, left)
             return
         }
+        val recovering = redactedCard.takeIf { step == Step.REDACTED && (purpose == Purpose.Switch || purpose == Purpose.Withdraw) }
         // Nothing of a card proof from a screen that stands in the place of the home screen.
         if (gate != null) return
         // Pressed again from the settings before the server answered: the same start, for what was pressed last.
@@ -872,6 +885,7 @@ internal class Model(
         startTurnedAway = false
         starting = true
         val f = newFlow(null)
+        f.recoveringCard = recovering
         step(
             f,
             {
@@ -1291,6 +1305,11 @@ internal class Model(
     /** The tap stopped, or what follows it, [doneCount] items of its list done: what it says, and the way on. */
     private fun readStopped(stop: Stop, doneCount: Int) {
         readBusy = false
+        if (stop.code == "redacted_current") {
+            showRedacted(stop.values.getValue("card"), stop.values.getValue("left").toInt())
+            refreshKept()
+            return
+        }
         if (pinRefused(stop)) return
         if (stop.code == "idle") return stopped(stop)
         if (replacesHome(stop)) return
@@ -1454,7 +1473,7 @@ internal class Model(
         val q = signed.consequence
         val ending = q?.let(messages::ending)
         val pressed = q != null && ending != null && asPressed(purpose, ending, q.rows, kept?.account)
-        if (q == null || ending == null || !pressed || !signed.sameList || signed.status.dailyLimit) return showAccounts(signed.status)
+        if (q == null || ending == null || (!pressed && signed.status.slots.none { it.currentRedacted }) || !signed.sameList || signed.status.dailyLimit) return showAccounts(signed.status)
         val said = published
         // Another island proof than the one the screen said, though its account is the same: what the card has, nothing sent.
         if (said != null && !asPublished(said, signed.status, ending, q)) return showAccounts(signed.status)
@@ -1730,6 +1749,8 @@ internal class Model(
      * past it, what the card declares and the three things to do.
      */
     fun backToAccounts() {
+        val hidden = status?.slots?.firstOrNull { it.currentRedacted }
+        if (hidden != null) return showRedacted(status?.card?.scopedId, hidden.switchesLeft)
         consequence = null
         // To 這是另一張自然人憑證, where this one came from.
         cameFor?.let {
@@ -1807,7 +1828,7 @@ internal class Model(
                 progressItems = items(2, doneCount, false, halted = true)
                 progressMessage = messages.stop(stop, Messages.At.DECLARE)
                 progressStop = PastStop(stop.requestId, Messages.reportable(stop))
-                progressButton = progressButtonAfter(stop)
+                progressButton = if (stop.values["code"] == "account_redacted") ProgressButton.CHANGE_ACCOUNT else progressButtonAfter(stop)
             },
         )
     }
@@ -2451,6 +2472,7 @@ internal class Model(
     fun checkIdle() = held.look()
 
     private fun dropAll(keepDone: Boolean = false) {
+        redactedCard = null
         confirmShown = null
         flow?.cancel()
         flow = null

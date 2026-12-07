@@ -19,7 +19,8 @@ read (#736, 定了的, 23).
     the card and shows the redaction notice in place of the name. `redacted_seq`
     identifies the public record of this currently redacted declaration. A device
     matches it against its own receipt before using the old name for an in-memory
-    warning. An absent or different sequence gives no such match.
+    warning. An absent or different sequence gives no such match. A redacted slot
+    also includes `switches_left` (0 to 5) so the device can offer the available actions.
   - `ordinal`: the card's ordinal ([`spec/record-rules.md`](../../../spec/record-rules.md),
     "The ordinal").
   - `last_card_proof`: the date of the card's last card proof.

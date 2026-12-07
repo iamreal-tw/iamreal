@@ -9,7 +9,7 @@ extension CardProofTests {
     func updatesFromTheHomeScreen() async throws {
         // The app already signed the remembered name when it learns that a slot is redacted.
         values["malformed_response"] = "`X`"
-        for platform in ["threads", "elsewhere"] {
+        for (platform, used) in [("threads", 0), ("threads", 5), ("elsewhere", 0)] {
             let updating = makeModel(keeping: true, expectNoProof: true)
             while let work = updating.work { await work.value }
             try await start(.update, in: updating)
@@ -19,17 +19,30 @@ extension CardProofTests {
                 var state = try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
                 var slots = try XCTUnwrap(state["platforms"] as? [String: Any])
                 let hidden = ["commitment": String(repeating: "ab", count: 32)]
-                slots[platform] = ["current": hidden, "last_declared": hidden, "switch_count": 0] as [String: Any]
+                slots[platform] = ["current": hidden, "last_declared": hidden, "switch_count": used] as [String: Any]
                 state["platforms"] = slots
                 return try JSONSerialization.data(withJSONObject: state)
             }
             try await signs(updating)
+            let key = platform == "threads" ? (used == 0 ? "accounts.redacted_current" : "accounts.redacted_exhausted") : "accounts.redacted_unknown"
+            XCTAssertTrue(updating.screen.texts.contains(Copy.bundled()(key)))
             XCTAssertEqual(card.signatures, signatures + 2)
             XCTAssertEqual(asked.asked["card-state"], 1)
             XCTAssertFalse(updating.holdsSignatures)
             XCTAssertFalse(updating.holdsPIN)
             XCTAssertFalse(countsSent.dropFirst(firstCount).contains { $0["step"] == "proved" })
             XCTAssertEqual(asked.submitted, [])
+            if platform == "threads" {
+                let copy = Copy.bundled()
+                XCTAssertEqual(updating.screen.buttons.contains { $0.label == copy("accounts.switch") }, used == 0)
+                await Snapshot.save(updating, as: used == 0 ? "redacted-current" : "redacted-exhausted")
+                try await press(copy("confirm.button_withdraw_all"), in: updating)
+                try await signs(updating)
+                XCTAssertEqual(updating.screen.step, .confirm)
+                XCTAssertTrue(updating.screen.texts.contains(copy("app_sign.confirm_title_withdraw")))
+                XCTAssertEqual(asked.submitted, [])
+                try await press(copy("common.cancel"), in: updating)
+            }
         }
         values["malformed_response"] = nil
         let model = makeModel(keeping: true)

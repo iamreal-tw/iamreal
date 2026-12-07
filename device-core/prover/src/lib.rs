@@ -62,6 +62,8 @@ pub const IDC_ERR_INTERNAL: i32 = 3;
 pub const IDC_ERR_REFUSED: i32 = 4;
 /// Device account randomness was missing, all zero or repeated within a list.
 pub const IDC_ERR_SALT: i32 = 5;
+/// A current account on an unknown platform cannot be preserved in a new signed list.
+pub const IDC_ERR_UNKNOWN_REDACTED_PLATFORM: i32 = 6;
 
 /// The production log.
 pub const IDC_PROOF_LOG_PRODUCTION: u32 = 0;
@@ -276,9 +278,14 @@ fn read_answers(
         .into_iter()
         .filter(|row| known.iter().any(|id| id == row.id()))
         .collect();
-    let (state, offered) = Json::parse(card_state_json)
-        .and_then(|state| read_card_state(&state, &table, today))
-        .ok_or(IDC_ERR_INPUT)?;
+    let json = Json::parse(card_state_json).ok_or(IDC_ERR_INPUT)?;
+    let (state, offered) = read_card_state(&json, &table, today).ok_or_else(|| {
+        if server_state::has_unknown_redacted_slot(&json, &table) {
+            IDC_ERR_UNKNOWN_REDACTED_PLATFORM
+        } else {
+            IDC_ERR_INPUT
+        }
+    })?;
     Ok(Answers {
         today,
         table,
@@ -477,7 +484,8 @@ pub unsafe extern "C" fn idc_list_consequence(
             state,
             offered,
             ..
-        } = read_answers(platforms_json, card_state_json, known_platforms_json, now)?;
+        } = read_answers(platforms_json, card_state_json, known_platforms_json, now)
+            .map_err(|_| IDC_ERR_INPUT)?;
         let list = accounts_of(accounts_json)?;
         let consequence =
             list_consequence(&offered, &state, &list, today).map_err(|_| IDC_ERR_INPUT)?;
@@ -590,15 +598,15 @@ pub unsafe extern "C" fn idc_card_status(
                 // Every platform offered has a slot: that is what offers it.
                 let slot = &card.slots[row.id()];
                 use record_rules::PublishedValue;
-                let last = slot.last_declared.as_ref().map(|v| match v {
+                let published = |v: &PublishedValue| match v {
                     PublishedValue::Username(name) => json!(name),
                     PublishedValue::Commitment(c) => json!({"commitment": c}),
-                });
+                };
                 let value = json!({
                     "platform": row.id(),
                     "known": true,
-                    "current": slot.current.as_ref().and_then(PublishedValue::username),
-                    "last_declared": last,
+                    "current": slot.current.as_ref().map(published),
+                    "last_declared": slot.last_declared.as_ref().map(published),
                     "switch_count": slot.switch_count,
                     "switches_left": record_rules::MAX_SWITCHES - slot.switch_count,
                 });

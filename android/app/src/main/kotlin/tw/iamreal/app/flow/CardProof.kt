@@ -182,6 +182,7 @@ class CardProof(
         val switchCount: Int,
         val switchesLeft: Int,
         val lastRedacted: Boolean = false,
+        val currentRedacted: Boolean = false,
     )
 
     class Status(
@@ -342,6 +343,7 @@ class CardProof(
 
     /** The list [signBoth] was given: what the card's state is read against, at [retryCardState] too. */
     private var intended: Map<String, String>? = null
+    var recoveringCard: String? = null
     private var cardState: ByteArray? = null
     private var status: Status? = null
     private var chosen: Consequence? = null
@@ -989,7 +991,12 @@ class CardProof(
         val status = try {
             readStatus(DeviceCore.cardStatus(platformsJson!!, answer, Platforms.knownJson, nowSeconds()), shortIdOf(request), today, cardOf(request))
         } catch (e: DeviceCoreException) {
+            if (e.code == DeviceCoreException.UNKNOWN_REDACTED_PLATFORM) fail(Stop("unknown_redacted_platform"))
             fail(Stop("server", mapOf("code" to "malformed_response")))
+        }
+        val hidden = status.slots.firstOrNull { it.currentRedacted }
+        if (hidden != null && (recoveringCard != status.card?.scopedId || hidden.switchesLeft == 0 && !intended?.get(hidden.platform).isNullOrEmpty())) {
+            fail(Stop("redacted_current", mapOf("card" to cardOf(request).scopedId, "left" to hidden.switchesLeft.toString())))
         }
         keep {
             cardState = answer
@@ -1006,12 +1013,12 @@ class CardProof(
         val known = status.getJSONArray("known_platforms")
         val slots = (0 until rows.length()).map {
             val row = rows.getJSONObject(it)
-            val current = if (row.isNull("current")) null else row.getString("current")
+            val current = row.opt("current") as? String
             if (row.getBoolean("known")) {
                 Slot(
                     row.getString("platform"), true, current,
                     row.opt("last_declared") as? String,
-                    row.getInt("switch_count"), row.getInt("switches_left"), row.optJSONObject("last_declared") != null,
+                    row.getInt("switch_count"), row.getInt("switches_left"), row.optJSONObject("last_declared") != null, row.optJSONObject("current") != null,
                 )
             } else {
                 // An account on a platform the app does not know: kept as it is.

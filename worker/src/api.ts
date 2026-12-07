@@ -24,7 +24,7 @@ import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { EMPTY_REDACTIONS, EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
-import { EMPTY_SLOT } from "iamreal-protocol/record-rules.ts";
+import { EMPTY_SLOT, MAX_SWITCHES } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
 import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
@@ -683,8 +683,10 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
     });
   }
   for (const card of redacted) {
-    const { proofsOnLastDate } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), card.scopedId));
+    const { proofsOnLastDate, card: state } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), card.scopedId));
+    const slot = state?.slots.get("threads");
     out.push({ account: null, ordinal: card.ordinal, last_card_proof: formatDay(card.lastCardProof), face: null,
+      ...(slot && { switches_left: MAX_SWITCHES - slot.switchCount }),
       card_image_version: null, redacted_seq: card.redactedSeq, proofs_today: card.lastCardProof === today ? proofsOnLastDate : 0, display_stop: "redacted" });
   }
   if (redacted.length) {

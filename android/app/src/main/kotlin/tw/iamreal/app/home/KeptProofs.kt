@@ -23,6 +23,7 @@ data class KeptProof(
     val cardImageVersion: String?,
     val recordSeq: Long? = null,
     val redacted: Boolean = false,
+    val switchesLeft: Int? = null,
 )
 
 /** A face of the list as `card-page` names it: its code, name and credit. */
@@ -249,7 +250,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             p.redacted -> redactedName
             else -> p.account
         }
-        val hidden = p.copy(account = "", recordSeq = card.redactedSeq, redacted = true, lastCardProof = card.lastCardProof, face = null, cardImageVersion = null)
+        val hidden = p.copy(account = "", recordSeq = card.redactedSeq, redacted = true, switchesLeft = card.switchesLeft, lastCardProof = card.lastCardProof, face = null, cardImageVersion = null)
         imageRead = true
         imageBytes = null
         kept = hidden
@@ -377,6 +378,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             buildMap {
                 put(SHORT_ID, p.shortId)
                 if (p.redacted) put(REDACTED, "1") else put(ACCOUNT, p.account)
+                p.switchesLeft?.let { put("switches_left", it.toString()) }
                 p.recordSeq?.let { put(RECORD_SEQ, it.toString()) }
                 p.ordinal?.let { put(ORDINAL, it.toString()) }
                 put(LAST_CARD_PROOF, p.lastCardProof.toString())
@@ -404,7 +406,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     }
 
     /** A card of `card-page`'s answer: null account for one that declares none on Threads. */
-    private class Card(val account: String?, val ordinal: Long, val lastCardProof: LocalDate, val face: KeptFace?, val cardImageVersion: String?, val display: ProofDisplay?, val redactedSeq: Long?)
+    private class Card(val account: String?, val ordinal: Long, val lastCardProof: LocalDate, val face: KeptFace?, val cardImageVersion: String?, val display: ProofDisplay?, val redactedSeq: Long?, val switchesLeft: Int?)
 
     /** The cards of `card-page`'s answer; null when it cannot be read whole. A field the app does not know is left alone. */
     private fun readCards(body: ByteArray): List<Card>? = try {
@@ -422,7 +424,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
                 else -> ProofDisplay.UNAVAILABLE
             }
             if (display == ProofDisplay.REDACTED && (account != null || !c.has("account"))) return null
-            Card(account, c.getLong("ordinal"), parseDate(c.getString("last_card_proof")) ?: return null, face, version, display, c.optLong("redacted_seq", 0).takeIf { it > 0 })
+            Card(account, c.getLong("ordinal"), parseDate(c.getString("last_card_proof")) ?: return null, face, version, display, c.optLong("redacted_seq", 0).takeIf { it > 0 }, c.optInt("switches_left", -1).takeIf { it in 0..5 })
         }
     } catch (e: JSONException) {
         null
@@ -473,7 +475,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             val account = if (redacted) "" else values[ACCOUNT] ?: return null
             val date = values[LAST_CARD_PROOF]?.let(::parseDate) ?: return null
             val face = values[FACE_CODE]?.let { KeptFace(it, values[FACE_NAME] ?: "", values[FACE_CREDIT] ?: "") }
-            return KeptProof(shortId, account, values[ORDINAL]?.toLongOrNull(), date, face, values[CARD_IMAGE_VERSION], values[RECORD_SEQ]?.toLongOrNull(), redacted)
+            return KeptProof(shortId, account, values[ORDINAL]?.toLongOrNull(), date, face, values[CARD_IMAGE_VERSION], values[RECORD_SEQ]?.toLongOrNull(), redacted, values["switches_left"]?.toIntOrNull()?.takeIf { it in 0..5 })
         }
     }
 }

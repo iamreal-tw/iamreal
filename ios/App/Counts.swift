@@ -219,6 +219,7 @@ final class Counts {
             }
         // The core's reason codes, which are the table's (crl_unavailable, crl_stale, …), and `revoked`.
         case .revocation(let problem, _): return problem == "revoked" || problem.hasPrefix("crl_") ? problem : "engine"
+        case .redactedCurrent, .unknownRedactedPlatform: return "server_other"
         case .cardSignature: return "card_signature"
         case .server(let failure):
             return failure.code == "challenge_malformed" ? "challenge_malformed" : "server_\(failure.code)"

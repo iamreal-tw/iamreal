@@ -112,7 +112,10 @@ export async function stoppedTakingCardProofs(): Promise<void> {
   emulator.tap(field("declare"));
   await waitText(say("stops.account_redacted"), "the submitted account was refused", 120_000);
   shot("account-refused");
-  press(say("accounts.restart"));
-  await waitText(HOME_GET, "a new card proof can begin after the refusal", 20_000);
+  press(say("accounts.switch"));
+  await waitText(say("common.next"), "the replacement account can be entered directly", 20_000);
+  shot("account-refused-retry");
+  press(say("common.cancel"));
+  await waitText(HOME_GET, "the home screen after cancelling the replacement", 20_000);
   server.taps = 0;
 }

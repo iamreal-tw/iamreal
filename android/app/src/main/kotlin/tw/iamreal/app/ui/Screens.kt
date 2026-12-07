@@ -155,6 +155,15 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                         Step.NEW_CARD -> NewCard(m)
                         Step.CARD -> FirstCard(m, outside)
                         Step.READ -> Read(m, outside)
+                        Step.REDACTED -> {
+                            val c = m.copy
+                            Title(c.say("display_stop.redacted"))
+                            Body(c.say(if (m.switchesLeftAfterRedaction > 0) "accounts.redacted_current" else "accounts.redacted_exhausted"))
+                            Body(c.say("accounts.redacted_original"))
+                            if (m.switchesLeftAfterRedaction > 0) Button(c.say("accounts.switch"), Modifier.fillMaxWidth(), primary = true) { m.start(Purpose.Switch) }
+                            Button(c.say("confirm.button_withdraw_all"), Modifier.fillMaxWidth()) { m.start(Purpose.Withdraw) }
+                            Cancel(c.say("common.cancel")) { m.cancel() }
+                        }
                         Step.ANOTHER_CARD -> AnotherCard(m)
                         Step.PIN -> Pin(m, outside, ownerDisplay)
                         Step.ACCOUNTS -> if (m.hangFromLimit) HangFromLimit(m, outside) else Accounts(m, outside)
@@ -758,7 +767,7 @@ private fun ShortId(sentence: String, shortId: String, size: androidx.compose.ui
 
 private fun rowName(platform: String, known: Boolean): String = (if (known) Platforms.of(platform)?.name else null) ?: platform
 
-private fun rowAccount(platform: String, known: Boolean, username: String): String = if (known) Platforms.handle(platform, username) else username
+private fun rowAccount(platform: String, known: Boolean, username: String): String = if (known && username.isNotEmpty()) Platforms.handle(platform, username) else username
 
 @Composable
 private fun Confirm(m: Model, outside: Outside, ownerDisplay: OwnerDisplayLookup) {
@@ -806,6 +815,7 @@ private fun Progress(m: Model) {
     )
     m.progressStop?.let { StopNotes(m, it) }
     when (m.progressButton) {
+        ProgressButton.CHANGE_ACCOUNT -> Button(m.copy.say("accounts.switch"), Modifier.fillMaxWidth(), primary = true) { m.start(Purpose.Switch) }
         ProgressButton.NONE -> {}
         // The same record is sent again without the card.
         ProgressButton.RETRY -> {

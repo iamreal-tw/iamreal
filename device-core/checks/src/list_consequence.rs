@@ -163,7 +163,7 @@ pub fn list_consequence(
                 username: username
                     .as_ref()
                     .and_then(PublishedValue::username)
-                    .expect("a device row has a visible account")
+                    .unwrap_or_default()
                     .to_owned(),
                 current: before
                     .current

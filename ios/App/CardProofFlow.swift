@@ -128,6 +128,8 @@ final class CardProofFlow {
         case revocation(problem: String, days: Int?)
         /// The card's signature is not the certificate's over the message.
         case cardSignature
+        case redactedCurrent(card: String, switchesLeft: Int)
+        case unknownRedactedPlatform
         case server(BackendFailure)
         /// A file a proof needs is not the one written into the core.
         case artifact
@@ -180,6 +182,7 @@ final class CardProofFlow {
         let switchCount: Int
         let switchesLeft: Int
         var lastRedacted = false
+        var currentRedacted = false
     }
 
     struct CardStatus: Equatable {
@@ -376,6 +379,7 @@ final class CardProofFlow {
     private var pin: PIN?
     private var scopeSignature: Secret?
     private var codeSignature: Secret?
+    var recoveringCard: String?
     private var cardState: Data?
     private var shortID = ""
     /// The scope string and scoped ID the card's state was asked with.
@@ -874,6 +878,10 @@ final class CardProofFlow {
         try live()
         try checkHeld()
         let status = try status(of: state)
+        if let hidden = status.rows.first(where: { $0.currentRedacted }),
+           recoveringCard != scopedID || (hidden.switchesLeft == 0 && !(intended?[hidden.platform] ?? "").isEmpty) {
+            throw Stop.redactedCurrent(card: scopedID, switchesLeft: hidden.switchesLeft)
+        }
         cardState = state
         keptUnknown = status.rows.compactMap { row in row.known ? nil : row.current.map { Account(platform: row.platform, username: $0) } }
         phase = .statusKnown
@@ -1032,6 +1040,8 @@ final class CardProofFlow {
         let answer: Data
         do {
             answer = try DeviceCore.cardStatus(platforms: platforms, cardState: state, knownPlatforms: knownPlatforms, now: deps.clock())
+        } catch let failure as DeviceCore.Failure where failure.code == IDC_ERR_UNKNOWN_REDACTED_PLATFORM {
+            throw Stop.unknownRedactedPlatform
         } catch let failure as DeviceCore.Failure where failure.code == IDC_ERR_INPUT {
             // The table or the state cannot be read: no list can be built from it.
             throw Stop.server(BackendFailure(code: "malformed_response", requestID: nil))
@@ -1045,7 +1055,8 @@ final class CardProofFlow {
                 lastDeclared: row["last_declared"] as? String,
                 switchCount: row["switch_count"] as? Int ?? 0,
                 switchesLeft: row["switches_left"] as? Int ?? 0,
-                lastRedacted: row["last_declared"] is [String: Any])
+                lastRedacted: row["last_declared"] is [String: Any],
+                currentRedacted: row["current"] is [String: Any])
         }
         return CardStatus(
             shortID: shortID,

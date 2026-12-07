@@ -77,6 +77,11 @@ fn platform_kinds(list: &[Json], allow_redacted: bool) -> Option<Vec<PlatformKin
                 None
             };
             let username = match (element.get("username"), commitment) {
+                (Some(Json::String(name)), None)
+                    if !allow_redacted && kind == "withdraw" && name.is_empty() =>
+                {
+                    None
+                }
                 (Some(name), None) => Some(
                     name.as_str()
                         .filter(|s| is_any_username(s.as_bytes()))?
