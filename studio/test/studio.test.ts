@@ -197,7 +197,7 @@ test("the guidelines are public, with stable rule links and the source text", as
   assert.match(html, /href="https:\/\/github\.com\/iamreal-tw\/iamreal\/raw\/main\/design\/face-template\/face-template\.psd"/);
   assert.match(html, /href="https:\/\/github\.com\/iamreal-tw\/iamreal\/tree\/main\/design\/face-template"/);
   assert.deepEqual([...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]), [
-    "/guidelines/none.png", "/guidelines/light.png", "/guidelines/standard.png", "/guidelines/deep.png",
+    ...Object.entries(contract.shade.levels).sort(([, a], [, b]) => a.displayOrder - b.displayOrder).map(([level]) => `/guidelines/${level}.png`),
     "/guidelines/lily.png", "/guidelines/low-contrast.svg", "/guidelines/assurance.svg",
   ]);
   for (const name of ["low-contrast", "assurance"]) {

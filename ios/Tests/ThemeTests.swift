@@ -35,8 +35,7 @@ final class ThemeTests: XCTestCase {
             let linkPreview: LinkPreview
         }
 
-        let file = Repository.root.appendingPathComponent("design/face-contract.json")
-        let contract = try JSONDecoder().decode(FaceContract.self, from: Data(contentsOf: file))
+        let contract = try JSONDecoder().decode(FaceContract.self, from: Repository.data("design/face-contract.json"))
         let aspect = contract.card.widthUnits / contract.card.heightUnits
         let image = contract.linkPreview
         let cardHeight = image.heightPx - 2 * image.verticalInsetPx
@@ -56,7 +55,9 @@ final class ThemeTests: XCTestCase {
             XCTAssertEqual(crop.minY, image.verticalInsetPx)
             XCTAssertEqual(crop.width / crop.height, aspect, accuracy: 0.003)
         }
-        XCTAssertEqual(InterimCard.Place.recent.card.size, CGSize(width: cardWidth.rounded(), height: cardHeight))
+        let left = ((image.widthPx - cardWidth) / 2).rounded()
+        let right = ((image.widthPx + cardWidth) / 2).rounded()
+        XCTAssertEqual(InterimCard.Place.recent.card, CGRect(x: left, y: image.verticalInsetPx, width: right - left, height: cardHeight))
     }
 
     /// The headings' typeface is the first of --font-display, and it is the

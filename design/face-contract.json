@@ -71,7 +71,8 @@
     "series": [],
     "categories": [],
     "official_only": [],
-    "contrast": ["text-contrast", "mark-visibility"],
-    "not_written": []
+    "contrast": { "text": "text-contrast", "mark": "mark-visibility" },
+    "not_written": [],
+    "unlisted": []
   }
 }

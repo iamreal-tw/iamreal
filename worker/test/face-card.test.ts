@@ -83,10 +83,16 @@ test("a small card with no words shows the part of the face where its subject is
   const marked = picture(DARK_FIELD, (c) => c.fill([roundedRect(x, y, width, height, 0)], red));
   const small = readPng(await smallOf(marked));
   assert.deepEqual([small.width, small.height], [contract.smallCard.widthPx, Math.round(contract.smallCard.widthPx * height / width)]);
-  for (const [px, py] of [[2, 2], [437, 2], [2, 275], [437, 275], [220, 139]] as const) assert.equal(hexOf([small.rgb[(py * 440 + px) * 3]!, small.rgb[(py * 440 + px) * 3 + 1]!, small.rgb[(py * 440 + px) * 3 + 2]!]), hexOf(red), `${px}, ${py}`);
+  const colourAt = (image: typeof small, px: number, py: number): string => {
+    const at = (py * image.width + px) * 3;
+    return hexOf([image.rgb[at]!, image.rgb[at + 1]!, image.rgb[at + 2]!]);
+  };
+  for (const py of [2, small.height - 3]) for (const px of [2, small.width - 3]) {
+    assert.equal(colourAt(small, px, py), hexOf(red), `${px}, ${py}`);
+  }
   // A spot at the middle of its right edge is at the middle of the small picture's.
-  const spotted = readPng(await smallOf(picture(DARK_FIELD, (c) => c.fill([roundedRect(846, y + height / 2 - 5, 10, 10, 0)], red))));
-  assert.equal(hexOf([spotted.rgb[(139 * 440 + 436) * 3]!, spotted.rgb[(139 * 440 + 436) * 3 + 1]!, spotted.rgb[(139 * 440 + 436) * 3 + 2]!]), hexOf(red));
+  const spotted = readPng(await smallOf(picture(DARK_FIELD, (c) => c.fill([roundedRect(x + width - 10, y + height / 2 - 5, 10, 10, 0)], red))));
+  assert.equal(colourAt(spotted, spotted.width - 4, Math.floor(spotted.height / 2)), hexOf(red));
 });
 
 test("the line that credits a face links to its page and the designer’s page, with escaped names", () => {

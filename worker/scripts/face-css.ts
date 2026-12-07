@@ -1,9 +1,8 @@
-import contract from "../../design/face-contract.json" with { type: "json" };
+import { CARD_RADIUS_CSS, CARD_RATIO_CSS } from "../src/face-geometry.ts";
 import { SHADE_LEVELS, SHADE_ORDER, SHADE_SHAPE } from "../src/face-shade.ts";
 
 /** The card custom properties shared by the site and the Studio preview. */
 export function faceCss(): string {
-  const { widthUnits, heightUnits, cornerRadiusWidthPercent } = contract.card;
   const percent = (fraction: number): string => `${Number((fraction * 100).toFixed(8))}%`;
   const { colour, radiusX, radiusY, midStop, endStop, topEnds } = SHADE_SHAPE;
   const channels = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16)).join(" ");
@@ -11,8 +10,8 @@ export function faceCss(): string {
   const clear = rgb(0);
 
   return [
-    `  --card-ratio: ${widthUnits / 10} / ${heightUnits / 10};`,
-    `  --radius-card: ${cornerRadiusWidthPercent}% / ${Number((cornerRadiusWidthPercent * widthUnits / heightUnits).toFixed(2))}%;`,
+    `  --card-ratio: ${CARD_RATIO_CSS};`,
+    `  --radius-card: ${CARD_RADIUS_CSS};`,
     ...SHADE_ORDER.flatMap((level) => {
       const shade = SHADE_LEVELS[level];
       if (!("low" in shade)) return [];

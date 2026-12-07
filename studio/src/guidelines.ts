@@ -60,7 +60,11 @@ const body = render();
 
 export const guidelinesPage = (setting: StudioSetting, indexable: boolean): string => page(setting, title, body, { indexable });
 
-const sketch = (shapes: string): string => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 856 540"><rect width="856" height="540" rx="36" fill="#E2E2E2"/>${shapes}</svg>`;
+const { widthUnits: sketchWidth, heightUnits: sketchHeight, cornerRadiusWidthPercent } = contract.card;
+const sketchRadius = Math.round(sketchWidth * cornerRadiusWidthPercent / 100);
+const sketchOutline = `<rect x="1" y="1" width="${sketchWidth - 2}" height="${sketchHeight - 2}" rx="${sketchRadius}" fill="none" stroke="#1A1A1A" stroke-width="2"/>`;
+const sketch = (art: string): string =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sketchWidth} ${sketchHeight}"><rect width="${sketchWidth}" height="${sketchHeight}" rx="${sketchRadius}" fill="#E2E2E2"/><svg width="${sketchWidth}" height="${sketchHeight}" viewBox="0 0 856 540" preserveAspectRatio="none">${art}</svg>${sketchOutline}</svg>`;
 
-export const LOW_CONTRAST = sketch('<path d="M1 300h854v203a36 36 0 0 1-36 36H37a36 36 0 0 1-36-36Z" fill="#F6F7F7"/><path d="M48 413h322v12H48zm0 32h420v12H48zm0 34h208v28H48z" fill="#FFF"/><rect x="1" y="1" width="854" height="538" rx="36" fill="none" stroke="#1A1A1A" stroke-width="2"/>');
-export const ASSURANCE = sketch('<rect x="1" y="1" width="854" height="538" rx="36" fill="none" stroke="#1A1A1A" stroke-width="2"/><path d="M428 106c53 31 92 39 132 45v100c0 76-45 128-132 175-87-47-132-99-132-175V151c40-6 79-14 132-45Z" fill="#F6F7F7" stroke="#1A1A1A" stroke-width="4"/>');
+export const LOW_CONTRAST = sketch('<path d="M1 300h854v203a36 36 0 0 1-36 36H37a36 36 0 0 1-36-36Z" fill="#F6F7F7"/><path d="M48 413h322v12H48zm0 32h420v12H48zm0 34h208v28H48z" fill="#FFF"/>');
+export const ASSURANCE = sketch('<path d="M428 106c53 31 92 39 132 45v100c0 76-45 128-132 175-87-47-132-99-132-175V151c40-6 79-14 132-45Z" fill="#F6F7F7" stroke="#1A1A1A" stroke-width="4"/>');

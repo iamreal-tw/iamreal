@@ -23,10 +23,7 @@
 
 同一張台灣百合卡面配白色字，{{shadeLevelCount}}檔的效果如下。
 
-![不加](/guidelines/none.png)
-![淡](/guidelines/light.png)
-![標準](/guidelines/standard.png)
-![深](/guidelines/deep.png)
+{{shadeFigures}}
 
 ## 符合標準的範例
 

@@ -239,7 +239,7 @@ export interface FacesNow {
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
  */
-export type ListRefusal = keyof typeof contract.listingRefusals | "too_large" | PngRefusal;
+export type ListRefusal = Exclude<keyof typeof contract.listingRefusals, "unlisted"> | Extract<keyof typeof contract.uploadRefusals, "too_large"> | PngRefusal;
 
 /** What listing a face came to. With `contrast`, what was measured (face-check.ts). */
 export type Listing = { readonly listed: true; readonly face: Face } | { readonly listed: false; readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] };

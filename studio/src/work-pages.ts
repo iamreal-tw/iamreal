@@ -24,8 +24,7 @@ const pictureRefusalRules: Readonly<Partial<Record<WorkProblem, readonly string[
   ...contract.pngRefusals,
   ...contract.uploadRefusals,
 };
-const automaticContrastRules = GUIDELINE_RULES.filter(({ id, type }) =>
-  type === "automatic" && contract.listingRefusals.contrast.includes(id)).map(({ id }) => id).join(" ");
+const contrastRules = contract.listingRefusals.contrast;
 
 /** Why a work was not added or changed, as the page says it. */
 export const WORK_PROBLEMS = {
@@ -179,12 +178,12 @@ const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡�
 /** How well the words can be read on a work: one sentence, or each block that cannot be, how far it is from CONTRAST_LEAST and what can be done. */
 export function checked(work: Work, expandable = false): Html {
   const faint = tooFaint(leastOf(work.contrasts));
-  if (faint.length === 0) return html`<p>卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
+  if (faint.length === 0) return html`<p data-guideline-rules="${contrastRules.text} ${contrastRules.mark}">卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
   const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
   const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
 <p>下列的字或記號不清楚，位置在預覽上用紅框標示：</p>
 <ul>
-${faint.map((c) => html`<li>${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
+${faint.map((c) => html`<li data-guideline-rule="${c.block === "mark" ? contrastRules.mark : contrastRules.text}">${BLOCKS[c.block]}後面的圖${picture}，${c.block === "mark" ? `${island}看` : `${words}讀`}不清楚（對比 ${contrastShown(c.contrast)}，要 ${CONTRAST_LEAST} 以上）。</li>`)}
 </ul>
 <p>你可以換字的顏色${work.ink === "light" && work.shade === "none" ? "、加上漸層" : ""}，或修改圖檔之後再換圖。</p>
 </div>`;
@@ -369,7 +368,7 @@ ${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent)}
 ${editable ? EDITOR_NOTE : ""}
 ${previews(work, `/works/${work.id}`, true, editable)}
 <div class="work-check">
-<div id="work-contrast" data-guideline-rules="${automaticContrastRules}">${checked(work, true)}</div>
+<div id="work-contrast">${checked(work, true)}</div>
 ${editable ? html`<p id="work-checking" role="status" data-pending="正在檢查對比。" data-failed="對比未能更新。">正在檢查對比。</p>` : ""}
 </div>
 </div>

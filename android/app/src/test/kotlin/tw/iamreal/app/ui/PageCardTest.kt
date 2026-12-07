@@ -23,8 +23,10 @@ class PageCardTest {
         val imageHeight = preview.getInt("heightPx")
         val inset = preview.getInt("verticalInsetPx")
         val cardHeight = imageHeight - 2 * inset
-        val cardWidth = (cardHeight * ratio).roundToInt()
-        val left = (imageWidth - cardWidth) / 2
+        val width = cardHeight * ratio
+        val left = ((imageWidth - width) / 2).roundToInt()
+        val right = ((imageWidth + width) / 2).roundToInt()
+        val cardWidth = right - left
 
         assertEquals(imageWidth.toFloat(), CardPlace.IMAGE_WIDTH, 0f)
         assertEquals(imageHeight.toFloat(), CardPlace.IMAGE_HEIGHT, 0f)
@@ -32,7 +34,10 @@ class PageCardTest {
         assertEquals(left, CardPlace.RECENT.x)
         assertEquals(cardWidth, CardPlace.RECENT.width)
         assertEquals(cardHeight, CardPlace.RECENT.height)
-        assertEquals(cardWidth.toFloat() / cardHeight, CARD_IN_IMAGE.width / CARD_IN_IMAGE.height, 0f)
+        assertEquals(left.toFloat(), CARD_IN_IMAGE.left, 0f)
+        assertEquals(right.toFloat(), CARD_IN_IMAGE.right, 0f)
+        assertEquals(inset.toFloat(), CARD_IN_IMAGE.top, 0f)
+        assertEquals((inset + cardHeight).toFloat(), CARD_IN_IMAGE.bottom, 0f)
         assertEquals(card.getDouble("cornerRadiusWidthPercent") / 100, CARD_CORNER.toDouble(), 0.000001)
         assertEquals(ratio, CardPlace.STALE.width.toDouble() / CardPlace.STALE.height, 0.003)
         assertEquals(inset, CardPlace.STALE.y)
