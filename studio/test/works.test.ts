@@ -573,8 +573,10 @@ describe("submitting a work", () => {
     const { path, at } = await submitted(alice);
     const reviewPage = await (await review(at)).text();
     assert.match(reviewPage, /name="rule" value="text-contrast"/);
+    assert.doesNotMatch(reviewPage, /name="rule" value="public-names"/);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: " " })).status, 400);
     assert.equal((await review(`${at}/return`, { revision: "3", rule: "retired-rule" })).status, 400);
+    assert.equal((await review(`${at}/return`, { revision: "3", rule: "public-names" })).status, 400);
     assert.deepEqual(await studio.mails(), []);
 
     const reason = "帳號後面的花太密。\n請留出空間。";

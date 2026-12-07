@@ -36,12 +36,24 @@
   },
   "nameLimits": { "workCodePoints": 40, "seriesCodePoints": 40 },
   "rules": {
+    "account-neutrality": "manual",
+    "impersonation": "manual",
+    "implied-assurance": "manual",
+    "account-stance": "manual",
+    "targeted-attacks": "manual",
+    "face-text": "manual",
+    "public-names": "manual",
+    "submission-rights": "declaration",
     "canvas": "automatic",
     "text-contrast": "automatic",
     "mark-visibility": "automatic",
-    "impersonation": "manual",
-    "implied-assurance": "manual",
-    "targeted-attacks": "manual"
+    "text-shade": "automatic",
+    "png-file": "automatic",
+    "color-space": "recommendation",
+    "artwork-only": "manual",
+    "subjects": "recommendation",
+    "small-card-views": "recommendation",
+    "template-and-examples": "recommendation"
   },
   "pngRefusals": {
     "not_png": ["canvas"],

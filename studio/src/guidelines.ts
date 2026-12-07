@@ -12,7 +12,7 @@ const title = heading!.slice(2);
 const rule = /^\d+\. \{#([a-z-]+)\} ([^。]+)。(.*)$/;
 const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(png|svg))\)$/;
 
-/** The review form and returned works use the same order and anchors as the public page. */
+/** Returned works use the same order and anchors as the public page. */
 export const GUIDELINE_RULES = lines.flatMap((line) => {
   const match = rule.exec(line);
   if (match === null) return [];
@@ -25,15 +25,26 @@ if (rulesById.size !== GUIDELINE_RULES.length || rulesById.size !== Object.keys(
   throw new Error("Guideline anchors must match the face contract");
 }
 
-function paragraph(line: string): Html {
+// Keep the existing return choices until #1236 defines the new choices.
+const returnRuleIds = new Set(["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"]);
+export const RETURN_RULES = GUIDELINE_RULES.filter(({ id }) => returnRuleIds.has(id));
+
+function inlineCopy(line: string): Html {
   const pieces: Html[] = [];
   let start = 0;
-  for (const match of line.matchAll(/\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+)\)/g)) {
-    pieces.push(html`${line.slice(start, match.index)}`, html`<a href="${match[2]!}" class="guideline-download">${match[1]!}</a>`);
-    start = match.index + match[0].length;
+  for (const match of line.matchAll(/\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+)\)/g)) {
+    const [markup, emphasis, label, url] = match;
+    pieces.push(html`${line.slice(start, match.index)}`);
+    if (emphasis !== undefined) {
+      pieces.push(html`<strong>${emphasis}</strong>`);
+    } else {
+      const style = markup === line ? html` class="guideline-download"` : "";
+      pieces.push(html`<a href="${url!}"${style}>${label!}</a>`);
+    }
+    start = match.index + markup.length;
   }
   pieces.push(html`${line.slice(start)}`);
-  return html`<p>${new Html(pieces.map((piece) => piece.text).join(""))}</p>`;
+  return new Html(pieces.map((piece) => piece.text).join(""));
 }
 
 function render(): Html {
@@ -43,7 +54,7 @@ function render(): Html {
       const entries = block.split("\n").map((line) => rulesById.get(rule.exec(line)![1]!)!);
       const start = entries[0]!.number;
       return html`<ol class="guideline-rules"${start === 1 ? "" : html` start="${start}"`}>${entries.map(({ id, type, title, detail }) =>
-        html`<li id="${id}" data-rule-type="${type}"><a class="rule-link" href="#${id}">${title}。</a>${detail}</li>`)}</ol>`;
+        html`<li id="${id}" data-rule-type="${type}"><a class="rule-link" href="#${id}">${title}。</a>${inlineCopy(detail)}</li>`)}</ol>`;
     }
     if (figure.test(block.split("\n")[0]!)) {
       return html`<div class="guideline-examples">${block.split("\n").map((line) => {
@@ -52,7 +63,7 @@ function render(): Html {
         return html`<figure><img src="${path!}" alt="" width="${width}" height="${height}" loading="lazy"><figcaption>${caption!}</figcaption></figure>`;
       })}</div>`;
     }
-    return paragraph(block);
+    return html`<p>${inlineCopy(block)}</p>`;
   })}`;
 }
 

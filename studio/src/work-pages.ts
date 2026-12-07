@@ -19,7 +19,7 @@ import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
 
-const MEGABYTES = FACE_MOST_BYTES / 1024 / 1024;
+const MAX_MIB = FACE_MOST_BYTES / (1024 * 1024);
 const pictureRefusalRules: Readonly<Partial<Record<WorkProblem, readonly string[]>>> = {
   ...contract.pngRefusals,
   ...contract.uploadRefusals,
@@ -29,7 +29,7 @@ const contrastRules = contract.listingRefusals.contrast;
 /** Why a work was not added or changed, as the page says it. */
 export const WORK_PROBLEMS = {
   no_file: "請選擇圖檔。",
-  too_large: `圖檔超過 ${MEGABYTES} MB，請縮小檔案之後再上傳。`,
+  too_large: `圖檔超過 ${MAX_MIB} MiB，請縮小檔案之後再上傳。`,
   not_png: "這個檔案不是完整的 PNG，請重新輸出成 PNG。",
   size: `圖的尺寸不是寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，請改成這個尺寸之後再輸出。`,
   format: `無法讀取這種 PNG，請輸出成 ${contract.submission.png.bitDepth} 位元的 RGB 或 RGBA，不要選交錯（interlaced）。`,
@@ -74,7 +74,7 @@ export const TEMPLATE = {
 /** The field that takes a picture. `id` tells two of a page apart. */
 const pictureField = (id: string): Html => html`<label for="${id}">圖檔</label>
 <input id="${id}" name="picture" type="file" accept="image/png" required aria-describedby="${id}-note">
-<p class="note" id="${id}-note">PNG，sRGB，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MEGABYTES} MB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
+<p class="note" id="${id}-note">PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MAX_MIB} MiB，建議使用 sRGB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
 
 /** A day as the pages write it: Taiwan's (UTC+8, no summer time). */
 const dayOf = (time: number): string => new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);

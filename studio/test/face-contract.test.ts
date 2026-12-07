@@ -19,7 +19,7 @@ test("listing, Studio guidelines, and the downloadable template agree with the f
   assert.equal(guidelines.status, 200);
   const page = await guidelines.text();
   assert.ok(page.includes(`寬 ${widthPx}、高 ${heightPx} 像素`));
-  assert.ok(page.includes(`檔案最大 ${maxBytes / (1024 * 1024)} MB`));
+  assert.ok(page.includes(`檔案最大 ${maxBytes / (1024 * 1024)} MiB`));
   assert.ok(page.includes(`對比至少要 ${contrastMinimumRatio}:1`));
 
   const solid = (rgb: readonly number[]) => Uint8Array.from({ length: widthPx * 4 }, (_, i) => i % 4 === 3 ? png.opaqueAlpha : rgb[i % 4]!);

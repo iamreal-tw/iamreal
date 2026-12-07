@@ -15,8 +15,7 @@ const values = new Map<string, number | string>([
   ["cardCornerPercent", card.cornerRadiusWidthPercent],
   ["shadeDefaultLabel", SHADE_LEVELS[DEFAULT_SHADE].label],
   ["shadeFigures", SHADE_ORDER.map((level) => `![${SHADE_LEVELS[level].label}](/guidelines/${level}.png)`).join("\n")],
-  ["shadeOptions", SHADE_ORDER.map((level) => SHADE_LEVELS[level].label).join("、")],
-  ["shadeLevelCount", new Intl.NumberFormat("zh-TW-u-nu-hanidec").format(SHADE_ORDER.length)],
+  ["shadeOptions", new Intl.ListFormat("zh-TW", { type: "disjunction" }).format(SHADE_ORDER.map((level) => SHADE_LEVELS[level].label))],
 ]);
 
 export function substituteFaceContract(copy: string): string {
