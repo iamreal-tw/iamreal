@@ -175,7 +175,7 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 	if err != nil {
 		return copyStatus(log, err)
 	}
-	affected := map[uint64]map[uint64]bool{}
+	affected := map[uint64]map[uint64][]historyChange{}
 	var deadline error
 	if len(tail) > 0 {
 		first := tail[0]
@@ -183,12 +183,12 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 		for _, change := range tail {
 			before := (change.Seq - 1) / prooflog.LinesPerFile * prooflog.LinesPerFile
 			if affected[before] == nil {
-				affected[before] = map[uint64]bool{}
+				affected[before] = map[uint64][]historyChange{}
 			}
-			affected[before][change.Seq] = true
+			affected[before][change.Seq] = append(affected[before][change.Seq], change)
 			fmt.Fprintf(log, "waiting: proof-log/%s %s line %d seq %d platform %s", prooflog.ProofLogFileName(before), change.Action, change.line, change.Seq, change.Platform)
 			if change.Action == "redact" {
-				fmt.Fprint(log, " deferred; expiry not started by this change")
+				fmt.Fprint(log, " deferred")
 			}
 			fmt.Fprintln(log)
 		}
@@ -292,19 +292,34 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			}
 			for i, line := range lines {
 				seq := object.before + uint64(i) + 1
-				if !seqs[seq] {
+				changes := seqs[seq]
+				if len(changes) == 0 {
 					continue
 				}
 				rec, _ := prooflog.ReadLine(line, kind, int(seq))
-				if snapshotHistory.CheckRecord(rec) == nil {
-					continue
+				if snapshotHistory.CheckRecord(rec) != nil {
+					if i >= len(old) {
+						return copyStatus(log, invalidCopyf("%s: missing previously verified row %d for restore line %d", key, seq, tail[0].line))
+					}
+					lines[i] = old[i]
+					var broken *prooflog.Broken
+					rec, broken = prooflog.ReadLine(old[i], kind, int(seq))
+					if broken != nil {
+						return copyStatus(log, invalidCopyf("%s: %v", key, broken))
+					}
+					held = true
+					fmt.Fprintf(log, "waiting: assembled %s using copy row %d for restore line %d\n", key, seq, tail[0].line)
 				}
-				if i >= len(old) {
-					return copyStatus(log, invalidCopyf("%s: missing previously verified row %d for restore line %d", key, seq, tail[0].line))
+				for _, change := range changes {
+					if change.Action != "redact" {
+						continue
+					}
+					for _, account := range rec.Accounts {
+						if account.Platform == change.Platform && account.HiddenCommitment == "" {
+							fmt.Fprintf(log, "waiting: %s redact line %d seq %d platform %s: expiry not started\n", key, change.line, seq, change.Platform)
+						}
+					}
 				}
-				lines[i] = old[i]
-				held = true
-				fmt.Fprintf(log, "waiting: assembled %s using copy row %d for restore line %d\n", key, seq, tail[0].line)
 			}
 			data = bytes.Join(lines, nil)
 		}
@@ -511,7 +526,7 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 		}
 		snapshot.Objects[key] = ref
 	}
-	if err := publishSnapshot(store, dir, final, snapshot, previous, priorBytes); err != nil {
+	if err := publishSnapshot(store, dir, final, snapshot, previous, priorBytes, log); err != nil {
 		return copyStatus(log, err)
 	}
 	if deadline != nil {

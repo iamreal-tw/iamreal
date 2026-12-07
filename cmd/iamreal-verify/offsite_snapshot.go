@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -78,7 +79,7 @@ func readPreviousSnapshot(store copyStore, dir string, current map[string]int64)
 	return old, prior, err
 }
 
-func publishSnapshot(store copyStore, dir string, current map[string]int64, snapshot copySnapshot, old *copySnapshot, prior []byte) error {
+func publishSnapshot(store copyStore, dir string, current map[string]int64, snapshot copySnapshot, old *copySnapshot, prior []byte, log io.Writer) error {
 	// Carry forward archived settings and CRLs, including pre-manifest data.
 	for key, ref := range old.Objects {
 		if _, checked := snapshot.Objects[key]; !checked {
@@ -90,7 +91,14 @@ func publishSnapshot(store copyStore, dir string, current map[string]int64, snap
 				return err
 			}
 			if head.version != ref.Version {
-				return invalidCopyf("%s: previously verified version changed outside this copy", key)
+				path := filepath.Join(dir, "prior-version")
+				if err := store.getVersion(key, ref.Version, path); err != nil {
+					return fmt.Errorf("%s: previous verified version: %w", key, err)
+				}
+				if err := checkSnapshotFile(path, ref); err != nil {
+					return err
+				}
+				fmt.Fprintf(log, "attention: %s uses a verified noncurrent version; resolve before it expires\n", key)
 			}
 			snapshot.Objects[key] = ref
 		}

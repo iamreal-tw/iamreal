@@ -297,6 +297,17 @@ func TestOffsiteCopyOwnerSettings(t *testing.T) {
 		t.Fatal("published an unverified version")
 	}
 	store.corruptRead = ""
+	// On a later day a different settings key is current. Recover yesterday's
+	// last verified version even though the failed PUT superseded it.
+	run(firstRun.Add(24 * time.Hour))
+	recovered := filepath.Join(t.TempDir(), "recovered")
+	if err := downloadSnapshot(store, recovered, &failed); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(recovered, firstKey))
+	if err != nil || !bytes.Equal(got, initial) {
+		t.Fatal("cross-day retry lost previous settings")
+	}
 	store.transientKey = firstKey
 	store.transientFailures = 2
 	writes := len(store.puts)
@@ -490,7 +501,9 @@ func testMixedRestore(t *testing.T, days []int) {
 		final := bytes.Join([][]byte{hidden[0], public[1], public[2]}, nil)
 		writeTestFile(t, dir, "proof-log/"+redactionsFile, pending)
 		writeTestFile(t, dir, part, final)
-		run(27, 0)
+		if log := run(27, 0); strings.Contains(log, "expiry not started") {
+			t.Fatalf("already hidden slot: %s", log)
+		}
 		if !bytes.Equal(m.files["proof-log/"+redactionsFile], accepted) || !bytes.Equal(m.files[part], mixed) {
 			t.Fatal("repeated slot changed snapshot")
 		}

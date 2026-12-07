@@ -52,7 +52,7 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
    restore_dir="$work/staging"
    ```
 
-   另從最近一次[核對通過的副本執行](../../.github/docs/offsite-copy.md#手動執行與核對)取回 `account-owner-settings/YYYY-MM-DD.jsonl`，以執行紀錄的 `sample passed` 核對 SHA-256，留存日期和 S3 版本。有同日多個版本時，取雜湊對得上的版本。空檔表示當時沒有生效的設定。若摘要顯示來源無檔，交叉核對先前的副本和已知設定。取不回應有的檔、雜湊不符或無法判定設定狀態時，暫緩切換公開查詢。
+   使用清單指定且已下載的設定檔。只有舊副本沒有清單時，才從最近一次[核對通過的副本執行](../../.github/docs/offsite-copy.md#手動執行與核對)取回 `account-owner-settings/YYYY-MM-DD.jsonl`，以執行紀錄的 `sample passed` 核對 SHA-256，留存日期和 S3 版本。有同日多個版本時，取雜湊對得上的版本。空檔表示當時沒有生效的設定。若摘要顯示來源無檔，交叉核對先前的副本和已知設定。取不回應有的檔、雜湊不符或無法判定設定狀態時，暫緩切換公開查詢。
 2. **coding agent** 把獨立保存的指紋檔放入取回的 `proof-log/fingerprints.jsonl`。副本落後時，由**營運者**確認可恢復範圍；**coding agent**保留完整的獨立指紋檔，用截至可取得的最後一次公布的原始各行製作工作用指紋檔，之後的公布列入遺失範圍。獨立檔為空時，清單內 `publications_jsonl` 留有正本可配合已接受前綴的公布行，可用 `jq -jr .publications_jsonl "$manifest"` 取出。這部分只憑正本，維持停收並在交接時註明。若現行遮蔽紀錄指向超出復原筆數的紀錄，維持停收並交營運者確認如何取回對應紀錄。先確認復原範圍內含這些紀錄，避免復收後重用它們的序號。
 
    S3 副本只有清冊原檔，先重建索引。把 `restore_dir` 設為取回資料的絕對路徑，在程式庫根目錄用 [`iamreal-crl index`](../../crl/README.md#存檔索引)從取回的清冊原檔重建。先把輸出留在暫存目錄。
@@ -74,15 +74,17 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
 
    ```sh
    go build -o "$work/iamreal-verify" ./cmd/iamreal-verify
-   "$work/iamreal-verify" -bb "$bb" -crs "$crs" -proof-log production \
-     -recovery-fingerprints "$independent" -data "$restore_dir"
+   status=0
+   "$work/iamreal-verify" -bb "$bb" -crs "$crs" -proof-log "$kind" \
+     -recovery-fingerprints "$independent" -data "$restore_dir" || status=$?
+   printf 'verification exit code: %s\n' "$status"
    ```
 
-   測試演練用 `-proof-log test` 與測試環境的指紋檔。確認每筆紀錄的結果、`every fingerprint is the proof log's`，以及輸出的筆數與指紋。交接給尚未公開的新桶的紀錄檔須剛好包含已核對的筆數；獨立驗證會略過該筆數之後的紀錄，空物件重建會讀取放進桶裡的紀錄。需要較早的公布點時，保留現行檔案經核對的前綴，以免取回舊版時把已遮蔽的名稱帶回。雜湊清單和卡片狀態檔未抄到副本，首次核對可能因此以 1 結束；逐項確認錯誤只有預期缺少的衍生檔。必須看到 `independent redaction prefix checked`；它核對完整獨立檔最後一行的遮蔽行數和雜湊。遮蔽紀錄落後、前綴不同或可能還有未固定且未抄到的遮蔽時，維持停收與停止公開，向營運者核對處置紀錄。核對不到這次選定的公布指紋、檔案有缺或有無效紀錄時，記下範圍和輸出，交給營運者，先維持停收。
+   測試演練用 `-proof-log test` 與測試環境的指紋檔。確認每筆紀錄的結果、`every fingerprint is the proof log's`，以及輸出的筆數與指紋。交接給尚未公開的新桶的紀錄檔須剛好包含已核對的筆數；獨立驗證會略過該筆數之後的紀錄，空物件重建會讀取放進桶裡的紀錄。需要較早的公布點時，保留現行檔案經核對的前綴，以免取回舊版時把已遮蔽的名稱帶回。雜湊清單和卡片狀態檔未抄到副本，首次核對可能因此以 1 結束；逐項確認錯誤只有預期缺少的衍生檔。必須看到 `independent redaction prefix checked`；它核對完整獨立檔最後一行的遮蔽行數和雜湊。遮蔽前綴核對失敗時先依第 4 步的隔離遮蔽程序補做，再回到本步驟。其他錯誤或可能還有未固定且未抄到的遮蔽時，維持停收與停止公開，向營運者核對處置紀錄。核對不到這次選定的公布指紋、檔案有缺或有無效紀錄時，記下範圍和輸出，交給營運者，先維持停收。
 4. **coding agent** 用上一步建置的工具，從驗過的紀錄檔補回雜湊清單。工具逐行核對第 2 步放入的獨立指紋檔，全部相符後才寫出 `proof-log/hashes/*.txt`。
 
    ```sh
-   "$work/iamreal-verify" rebuild-hash-lists -proof-log production "$restore_dir/proof-log"
+   "$work/iamreal-verify" rebuild-hash-lists -proof-log "$kind" "$restore_dir/proof-log"
    ```
 
    測試演練用 `-proof-log test`。結束碼非 0 時維持停收。若指紋不符，依輸出列出的雜湊清單及對應的紀錄檔，核對公布筆數與指紋檔版本。

@@ -465,6 +465,7 @@ Object.assign(CHANGES, {
   "off-site copy with another permission": [replace(OC, "      id-token: write\n", "      id-token: write\n      actions: write\n")],
   "off-site copy from a branch other than main": [replace(OC, "github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/other'")],
   "off-site copy sends test data to the production bucket": [replace(OC, COPY_TEST_RUN, COPY_TEST_RUN.replace("iamreal-offsite-test", "iamreal-offsite-prod"))],
+  "off-site copy reads the archived trial": [replace(OC, "TEST_FINGERPRINT_BRANCH: ots-trial-redactions", "TEST_FINGERPRINT_BRANCH: ots-trial")],
   "off-site copy enables production": [replace(OC, "  production:\n    if: false\n", "  production:\n")],
   "off-site copy proceeds from cache": [replace(OC, "cache-mode: none\n", "cache-mode: read\n")],
   "off-site copy can interrupt another copy": [replace(OC, "  cancel-in-progress: false\n", "  cancel-in-progress: true\n")],
