@@ -117,7 +117,7 @@ func sameDay(t *testing.T) []byte {
 	var file []byte
 	for i := 1; i <= 4; i++ {
 		r := *records[0]
-		r.Seq, r.Accounts = uint64(i), []verifier.Account{{Platform: "threads", Username: "alice"}}
+		r.Seq, r.Accounts = uint64(i), []verifier.Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}
 		r.Challenge = "2026-11-16." + verifier.EncodeBase32(bytes.Repeat([]byte{byte(i)}, 16))
 		file = append(file, r.Line()...)
 	}
@@ -162,7 +162,7 @@ func TestSameDaySwitch(t *testing.T) {
 	} {
 		r := *records[0]
 		r.Seq = uint64(i + 1)
-		r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username}}
+		r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username, Salt: "000G40R40M30E209185GR38E1W"}}
 		r.Challenge = step.date + "." + verifier.EncodeBase32(bytes.Repeat([]byte{byte(i + 1)}, 16))
 		file = append(file, r.Line()...)
 	}
@@ -262,7 +262,7 @@ func TestOrdinals(t *testing.T) {
 		r.Seq, r.ScopedID = uint64(i+1), step.card
 		r.Accounts = []verifier.Account{}
 		if step.username != "" {
-			r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username}}
+			r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username, Salt: "000G40R40M30E209185GR38E1W"}}
 		}
 		r.Challenge = "2026-11-16." + verifier.EncodeBase32(bytes.Repeat([]byte{byte(i + 1)}, 16))
 		file = append(file, r.Line()...)

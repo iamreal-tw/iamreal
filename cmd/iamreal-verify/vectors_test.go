@@ -125,7 +125,7 @@ func TestVectorsDirectory(t *testing.T) {
 			if fp.Name != fingerprintsFileName {
 				t.Fatalf("fingerprint file %q, want %q", fp.Name, fingerprintsFileName)
 			}
-			if want := fmt.Sprintf(`{"date":"2026-11-16","count":%d,"fingerprint":"%s"}`+"\n", d.Count, d.Fingerprint); fp.Content != want {
+			if want := fmt.Sprintf(`{"date":"2026-11-16","count":%d,"fingerprint":"%s"`+emptyRedactionsFields+`}`+"\n", d.Count, d.Fingerprint); fp.Content != want {
 				t.Fatalf("fingerprint file %q, want %q", fp.Content, want)
 			}
 			fps := fp.Content

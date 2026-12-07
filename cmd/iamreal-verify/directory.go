@@ -287,11 +287,13 @@ type fingerprintLine struct {
 	Fingerprint string
 }
 
+const emptyRedactionsFields = `,"redactions":0,"redactions_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"`
+
 func (fl fingerprintLine) line() []byte {
-	return fmt.Appendf(nil, `{"date":"%s","count":%d,"fingerprint":"%s"}`+"\n", fl.Date, fl.Count, fl.Fingerprint)
+	return fmt.Appendf(nil, `{"date":"%s","count":%d,"fingerprint":"%s"`+emptyRedactionsFields+`}`+"\n", fl.Date, fl.Count, fl.Fingerprint)
 }
 
-var fingerprintLinePattern = regexp.MustCompile(`^\{"date":"([0-9-]{10})","count":([0-9]{1,16}),"fingerprint":"([0-9a-f]{64})"\}\n$`)
+var fingerprintLinePattern = regexp.MustCompile(`^\{"date":"([0-9-]{10})","count":([0-9]{1,16}),"fingerprint":"([0-9a-f]{64})"` + emptyRedactionsFields + `\}\n$`)
 
 // checkFingerprints checks the fingerprint file of a log directory
 // against the proof log's records: every line is the template filled in (one

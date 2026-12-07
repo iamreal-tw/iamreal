@@ -11,6 +11,7 @@ import (
 type Account struct {
 	Platform string
 	Username string
+	Salt     string
 }
 
 // AccountsText writes an account list from its template: `[` `]` around the
@@ -28,6 +29,8 @@ func AccountsText(accounts []Account) string {
 		b.WriteString(a.Platform)
 		b.WriteString(`","username":"`)
 		b.WriteString(a.Username)
+		b.WriteString(`","salt":"`)
+		b.WriteString(a.Salt)
 		b.WriteString(`"}`)
 	}
 	b.WriteByte(']')
@@ -51,6 +54,9 @@ func CheckAccounts(r ProofLog, accounts []Account) error {
 				return fmt.Errorf("accounts: platform %s twice", a.Platform)
 			}
 			return errors.New("accounts: not in ascending order of platform")
+		}
+		if _, err := decodeBase32(a.Salt, 16); err != nil {
+			return fmt.Errorf("accounts: salt: %w", err)
 		}
 		if !p.ValidUsername(a.Username) {
 			return fmt.Errorf("accounts: username not in the format of %s", a.Platform)
