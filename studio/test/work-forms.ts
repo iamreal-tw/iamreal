@@ -12,8 +12,8 @@ export async function uploadFile(studio: TestStudio, path: string, file: Uint8Ar
   return studio.fetch(path, { method: "POST", headers: { ...headers, "Content-Type": sent.headers.get("Content-Type")! }, body: new Uint8Array(await sent.arrayBuffer()) });
 }
 
-/** What the form that submits a work sends when nothing of it is changed but the box; its `revision` apart. */
-export const AGREED = { terms: TERMS_SHA256, agree: "yes" };
+/** What the form sends with both boxes checked, apart from its `revision`. */
+export const AGREED = { terms: TERMS_SHA256, rights: "yes", agree: "yes" };
 export type WorkSettings = Partial<Record<"series" | "series_name" | "shade", string>>;
 
 /** Uploads `file`, gives it a name and a subject and submits it, with the headers of its designer's pages; its ID. */

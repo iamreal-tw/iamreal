@@ -516,6 +516,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // the series was saved on the editor. Ask the designer to review it again.
     if (form.get("revision") !== String(work.revision) || form.has("series")) return showWork(asked, token, work, { problem: "changed" });
     if (form.get("terms") !== TERMS_SHA256) return page(400, submitPage(setting, work, "terms"));
+    if (form.get("rights") !== "yes") return page(400, submitPage(setting, work, "rights"));
     if (form.get("agree") !== "yes") return page(400, submitPage(setting, work, "agree"));
     const came = await accounts.submitWork(token, work, TERMS_SHA256, now().getTime());
     if (came === "submitted") {
