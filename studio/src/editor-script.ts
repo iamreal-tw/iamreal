@@ -71,6 +71,7 @@ export const EDITOR_SCRIPT = String.raw`
   let timer;
   let previousPicture;
   let previousUrl;
+  let pageGeneration = 0;
   let replacing = false;
   let dragDepth = 0;
 
@@ -273,6 +274,7 @@ export const EDITOR_SCRIPT = String.raw`
   async function replacePicture(file, restoring = false) {
     if (!file || replacing) return;
     replacing = true;
+    const generation = pageGeneration;
     const focused = document.activeElement;
     for (const area of [editor, options, submit]) area.inert = true;
     for (const control of pictureForm.elements) control.disabled = true;
@@ -326,11 +328,11 @@ export const EDITOR_SCRIPT = String.raw`
       pictureForm.dataset.picture = version;
       applySavedPreview(result);
       clearPreviousPicture();
-      if (original) {
+      if (original && generation === pageGeneration) {
         previousPicture = original;
         previousUrl = URL.createObjectURL(original);
         history.hidden = false;
-      } else {
+      } else if (restoring) {
         previewChoice.querySelector("input:checked").focus();
       }
       pictureStatus.textContent = restoring ? pictureStatus.dataset.restored : pictureStatus.dataset.saved;
@@ -384,7 +386,10 @@ export const EDITOR_SCRIPT = String.raw`
   });
   compare.addEventListener("click", () => showComparison(comparison.hidden));
   restore.addEventListener("click", () => void replacePicture(previousPicture, true));
-  addEventListener("pagehide", clearPreviousPicture);
+  addEventListener("pagehide", () => {
+    pageGeneration++;
+    clearPreviousPicture();
+  });
 
   previewChoice.querySelector('input[value="short"]').checked = true;
   customInput.value = "";

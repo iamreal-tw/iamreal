@@ -523,7 +523,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       for (; of !== null && mayChange(of); of = await accounts.work(designer.token, work.id, now().getTime())) {
         const saved = await accounts.changeWork(designer.token, of, of, taken.contrasts, taken.pictures, now().getTime());
         if (typeof saved !== "string") {
-          return interactive ? json(200, savedPicture(saved, await accounts.series(designer.token, now().getTime()))) : seeOther(workAddress(work.id));
+          return interactive ? json(200, savedPicture(saved)) : seeOther(workAddress(work.id));
         }
         if (interactive) return refused("save_changed");
       }

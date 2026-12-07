@@ -553,14 +553,6 @@ try {
     && await page.text("#current-work-state") !== stateBeforeReplacement, "drop replaces the picture and updates its checks while keeping the saved settings");
   await shot("studio-replace-drop-success.png");
 
-  const replacement = await pictureUrl();
-  const measurements = await comparisonMeasurements();
-  await drag(dropZone, files.small);
-  await waitForCopy("#picture-error", sizeProblem);
-  check(await pictureUrl() === replacement && await replacementSettings() === savedFields
-    && await comparisonMeasurements() === measurements, "a refused drop keeps the picture, settings, and checks");
-  await shot("studio-replace-drop-failure.png");
-
   check(await page.text("#picture-compare") === comparePictures?.slice(2, -2), "the comparison control uses the copy file");
   await page.click("#picture-compare");
   await page.waitFor<boolean>(`["#picture-before img.face", "#picture-after img.face"].every((selector) => document.querySelector(selector)?.naturalWidth > 0)`, "both pictures load");
@@ -575,6 +567,15 @@ try {
       && before.getBoundingClientRect().top === after.getBoundingClientRect().top;
   })()`), "comparison renders side by side with the same test account and appearance");
   await shot("studio-replace-comparison.png");
+  await page.click("#picture-compare");
+  const replacement = await pictureUrl();
+  const measurements = await comparisonMeasurements();
+  await drag(dropZone, files.small);
+  await waitForCopy("#picture-error", sizeProblem);
+  check(await pictureUrl() === replacement && await replacementSettings() === savedFields
+    && await comparisonMeasurements() === measurements, "a refused drop keeps the picture, settings, and checks");
+  await shot("studio-replace-drop-failure.png");
+
   await page.click("#picture-restore");
   await waitForCopy("#picture-status", restored);
   await previewLoaded("short");

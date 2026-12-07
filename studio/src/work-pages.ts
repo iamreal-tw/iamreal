@@ -422,8 +422,8 @@ ${pictureField("replacement-picture")}
 </section>`;
 }
 
-/** An autosave's data and fragments describe the same committed revision. */
-export function savedSettings(work: Work, series: readonly Series[]) {
+/** The workbench fragments from one committed revision. */
+function savedPreview(work: Work) {
   return {
     revision: work.revision,
     name: nameOf(work),
@@ -435,14 +435,20 @@ export function savedSettings(work: Work, series: readonly Series[]) {
     },
     submit: submitAction(work).text,
     submitNote: submitNote(work).text,
+  };
+}
+
+export function savedSettings(work: Work, series: readonly Series[]) {
+  return {
+    ...savedPreview(work),
     series: seriesFields(series, { series: work.series?.id ?? "none", name: "" }).text,
   };
 }
 
 /** Checks and addresses for the replacement that was committed. */
-export function savedPicture(work: Work, series: readonly Series[]) {
+export function savedPicture(work: Work) {
   return {
-    ...savedSettings(work, series),
+    ...savedPreview(work),
     pictureVersion: work.pictureVersion,
     appearances: Object.fromEntries(APPEARANCES.map((choice) => [choice, appearanceResult(work, choice)])),
   };
