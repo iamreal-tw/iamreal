@@ -17,6 +17,7 @@ import { UPLOADS_AT_ONCE, UPLOAD_LONGEST, Uploads } from "../src/uploads.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
 import { REASON_MOST, WORKS_MOST, WORKS_MOST_ALL, UPLOADS_PER_DAY } from "../src/work.ts";
 import { WORK_PROBLEMS } from "../src/work-pages.ts";
+import { confirmRegistration } from "./registration.ts";
 import { ORIGIN, type TestStudio, startStudio } from "./harness.ts";
 import { AGREED, type WorkSettings, uploadFile, workInReview } from "./work-forms.ts";
 
@@ -63,7 +64,10 @@ async function signUp(email: string): Promise<string> {
   const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
   const res = await post("/login/code", { ...who, code }, null);
   assert.equal(res.status, 303);
-  return /=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie")!)![1]!;
+  const token = /=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie")!)![1]!;
+  await confirmRegistration(studio, `${COOKIE}=${token}`, await jwt());
+  await studio.mails();
+  return token;
 }
 
 const designer = (email = "alice@example.com"): Promise<string> => signUp(email);

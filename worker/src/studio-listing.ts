@@ -2,6 +2,7 @@
 // is answered (ADR-0043): listing a face, reporting review counts, and reading public face usage.
 // No code of the runtime and no binding is here: the studio
 // (studio/) reads its types from this file.
+import type contract from "../../design/face-contract.json";
 import type { BlockContrast } from "./face-check.ts";
 import type { Ink, ListRefusal } from "./face-list.ts";
 import type { Shade } from "./face-shade.ts";
@@ -31,7 +32,7 @@ export interface StudioWork {
  * `unlisted`: the face of this work was listed before and is
  * unlisted now, which only the admin lists again. Not in it: `not_written`.
  */
-export type StudioRefusal = Exclude<ListRefusal, "not_written"> | "unlisted";
+export type StudioRefusal = Exclude<ListRefusal, "not_written"> | Extract<keyof typeof contract.listingRefusals, "unlisted">;
 
 /**
  * What asking came to. Listed: the face's code, its series' code and where

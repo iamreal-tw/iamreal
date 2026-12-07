@@ -26,9 +26,10 @@ const ALLOWED = [
   "worker/src/network.ts",
   "worker/src/pages/html.ts",
   "worker/src/studio-listing.ts",
-  // The tools that bundle and check the deploy build.
+  // The tools that generate static assets, bundle and check the deploy build.
   "worker/scripts/deploy-build-checks.ts",
   "worker/scripts/deploy.ts",
+  "worker/scripts/face-css.ts",
 ];
 
 const STUDIO_DIR = resolve(import.meta.dirname, "..");
