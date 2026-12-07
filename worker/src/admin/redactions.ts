@@ -32,10 +32,12 @@ export async function changeRedaction(env: Env, frame: Frame, form: URLSearchPar
   if (step === "restore") {
     let entries;
     try { entries = JSON.parse(form.get("openings") ?? ""); } catch { return answer(400, "請核對每一筆的序號和隨機數。"); }
-    if (!Array.isArray(entries) || !entries.length || !entries.every(e => e && Number.isSafeInteger(e.seq) && typeof e.salt === "string")) {
+    if (!Array.isArray(entries) || !entries.length || !entries.every(e => e && Number.isSafeInteger(e.seq) && e.seq > 0 && typeof e.salt === "string" && (e.username === undefined || typeof e.username === "string" && isThreadsUsername(e.username)))) {
       return answer(400, "請核對每一筆的序號和隨機數。");
     }
-    await log.redactAccounts(target, entries.map(e => e.seq), entries);
+    const result = await log.redactAccounts(target, entries.map(e => e.seq), entries);
+    if (result.conflict) return answer(409, `恢復會改變第 ${result.conflict} 筆的結果，無法恢復。`);
+    if (result.missing) return answer(400, `請提供第 ${result.missing} 筆原本的帳號名稱和隨機數，以核對恢復範圍。`);
     return answer(200, "已恢復帳號名稱。");
   }
   await log.resumeRedaction();

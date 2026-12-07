@@ -95,4 +95,13 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   await worker.proofLog.runAlarm();
   assert.equal((await worker.proofLog.rebuildStatus())?.status, "swapped");
   assert.deepEqual(await cardState(worker, card), hidden);
+  await worker.runSchedule();
+  const refill = await sub(worker, card, currentRoot, "threads:alice");
+  const third = await mustSubmit(worker, refill, "threads switch");
+  const beforeRefusal = await worker.files("proof-log/");
+  const refused = await post("restore", { reason: "error", openings: JSON.stringify(entries) });
+  const refusal = await refused.text();
+  assert.equal(refused.status, 409, refusal);
+  assert.match(refusal, new RegExp("第 " + third.seq + " 筆"));
+  assert.deepEqual(await worker.files("proof-log/"), beforeRefusal);
 });

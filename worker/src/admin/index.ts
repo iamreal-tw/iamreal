@@ -165,12 +165,12 @@ const marksAndDeletion = (received: string, marks: Marks, at: Date): Record<stri
 };
 
 /** The form a page sent, or null if it is too large or not a form. */
-async function formOf(request: Request): Promise<URLSearchParams | null> {
+async function formOf(request: Request, maxBytes = MAX_FORM_BYTES): Promise<URLSearchParams | null> {
   if (!(request.headers.get("Content-Type") ?? "").toLowerCase().startsWith("application/x-www-form-urlencoded")) return null;
   const declared = request.headers.get("Content-Length");
-  if (declared !== null && !(Number(declared) <= MAX_FORM_BYTES)) return null;
+  if (declared !== null && !(Number(declared) <= maxBytes)) return null;
   const body = await request.text();
-  if (new TextEncoder().encode(body).length > MAX_FORM_BYTES) return null;
+  if (new TextEncoder().encode(body).length > maxBytes) return null;
   return new URLSearchParams(body);
 }
 
@@ -409,7 +409,7 @@ async function turnOwnerSetting(asked: Asked, action: "set" | "clear"): Promise<
 }
 
 async function redact(asked: Asked, step: "preview" | "confirm" | "restore"): Promise<Response> {
-  const form = await formOf(asked.request);
+  const form = await formOf(asked.request, step === "restore" ? 64 * 1024 * 1024 : MAX_FORM_BYTES);
   if (!form) return notForm(asked, REDACTIONS_PATH);
   const result = await changeRedaction(asked.env, await frameOf(asked), form, step);
   return page(result.status, result.body);

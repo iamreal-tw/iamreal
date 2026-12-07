@@ -51,7 +51,7 @@ import { scopeOf } from "iamreal-protocol/scope.ts";
 import { removeFromLocalCache } from "./local-cache.ts";
 import { visitorCacheRequest } from "./visitor-cache.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
-import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
+import { type CardState, type Kind, RULES_VERSION, applyList, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
 import { dropRetiredTables } from "./retired-tables.ts";
@@ -80,7 +80,7 @@ import {
   writeStreamAndReadBack,
 } from "./proof-log-files.ts";
 import { accountCommitment } from "iamreal-protocol/declaration-code.ts";
-import { type AccountRewrite, type PlannedAccount, type RedactionTarget, type RedactionJob, historyWithJob, editOf, rewriteAccount, rewriteState, sameTarget } from "./redaction-write.ts";
+import { type PlannedAccount, type RedactionTarget, type RedactionJob, historyWithJob, editOf, rewriteAccount, rewriteState, sameTarget } from "./redaction-write.ts";
 import { RedactionLog, type RedactionKind } from "iamreal-protocol/redactions.ts";
 import { REDACTION_LINES_TABLE, savedHistory, PUBLISHED_REDACTIONS_TABLE, redactionFile, PUBLISHED_STATES, REBUILD_STATE_TABLE, type RebuildProgress, RebuildRefused, beginRebuild, dropPublishedStates, publishedStatesDate, rebuildProgress, rebuildStep } from "./rebuild.ts";
 import { type ProofLogSettings, proofLogSettingsOf } from "./settings.ts";
@@ -1428,59 +1428,120 @@ export class ProofLog extends DurableObject<Env> {
 
   #redactionWork: Promise<void> | null = null;
 
-  #redactionRows(target: RedactionTarget): PlannedAccount[] {
-    return this.ctx.storage.sql.exec<{ seq: number; kind: RedactionKind; commitment: string }>(
-      "SELECT seq, kind, commitment FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND username = ? ORDER BY seq",
-      target.scopeString, target.scopedId, target.platform, target.username,
+  /** Read only shards containing this card's records; verify moved shards against their saved digest. */
+  async *#cardRecords(target: RedactionTarget) {
+    const sql = this.ctx.storage.sql;
+    const ids = sql.exec<{ seq: number }>(
+      "SELECT DISTINCT seq FROM view_history WHERE scope_string = ? AND scoped_id = ? ORDER BY seq",
+      target.scopeString, target.scopedId,
     ).toArray();
+    let previousFile = -1;
+    let lines: string[] = [];
+    for (const { seq } of ids) {
+      const before = Math.floor((seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
+      if (before !== previousFile) {
+        const full = sql.exec<{ file_sha256: string }>("SELECT file_sha256 FROM full_files WHERE records_before = ?", before).toArray()[0];
+        lines = full ? await readFullFile(this.bucket(), before, full.file_sha256) : [];
+        previousFile = before;
+      }
+      const line = lines[seq - before - 1] ?? sql.exec<{ line: string }>("SELECT line FROM records WHERE seq = ?", seq).one().line;
+      const record = readRecordLine(this.settings.kind, line);
+      if (!record || record.seq !== seq || record.scopeString !== target.scopeString || record.scopedId !== target.scopedId) throw new Error("unexpected card record");
+      yield { record, line };
+    }
+  }
+
+  async #restorationPlan(target: RedactionTarget, openings: { seq: number; salt: string; username?: string }[], history: RedactionLog) {
+    const supplied = new Map(openings.map(o => [o.seq, o]));
+    if (supplied.size !== openings.length) throw new Error("duplicate restoration opening");
+    const sql = this.ctx.storage.sql;
+    const { platforms, kind } = this.settings;
+    const known = new Map(sql.exec<{ seq: number; username: string }>(
+      "SELECT seq, username FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ?",
+      target.scopeString, target.scopedId, target.platform,
+    ).toArray().map(r => [r.seq, r.username]));
+    const entries: PlannedAccount[] = [];
+    let current = newCard(platforms);
+    let proposed = newCard(platforms);
+    for await (const { record, line } of this.#cardRecords(target)) {
+      const { seq, accounts } = record;
+      const kinds = history.kinds(seq, accounts);
+      const account = accounts.find(a => a.platform === target.platform);
+      let changed = accounts;
+      if (account && "commitment" in account) {
+        const opening = supplied.get(seq);
+        if (!opening && (!known.has(seq) || known.get(seq) === target.username)) return { missing: seq };
+        if (opening) {
+          const username = opening.username ?? target.username;
+          const edit = { action: "restore" as const, seq, salt: opening.salt, commitment: account.commitment };
+          const restored = await rewriteAccount(kind, line, { ...target, username }, edit);
+          if (username === target.username) {
+            entries.push({ seq, kind: kinds.get(target.platform)!, commitment: account.commitment, salt: opening.salt });
+            changed = readRecordLine(kind, restored)!.accounts;
+          }
+          supplied.delete(seq);
+        }
+      }
+      const date = parseChallenge(record.challenge)!;
+      // Verification, root, challenge and date are identical in both histories. Only the event rules can differ.
+      const baseline = applyList(platforms, current, accounts, date, kinds);
+      current = baseline.card;
+      try {
+        const after = applyList(platforms, proposed, changed, date, kinds);
+        if (after.result.valid !== baseline.result.valid) return { conflict: seq };
+        if (after.result.valid && baseline.result.valid) {
+          const originalKinds = baseline.result.kinds;
+          if (after.result.kinds.length !== originalKinds.length || after.result.kinds.some((k, i) => k.platform !== originalKinds[i]?.platform || k.kind !== originalKinds[i]?.kind)) return { conflict: seq };
+        }
+        proposed = after.card;
+        if (platforms.some(p => proposed.slots.get(p.platform)?.switchCount !== current.slots.get(p.platform)?.switchCount)) return { conflict: seq };
+      } catch (error) {
+        if (error instanceof Error && error.message === "redactions") return { conflict: seq };
+        throw error;
+      }
+    }
+    if (!entries.length || supplied.size) throw new Error("openings do not identify redacted records");
+    return { entries };
   }
 
   /** Only the maintainer routes call this. Re-check the exact preview after asynchronous reads. */
-  async redactAccounts(target: RedactionTarget, confirmed: number[], openings?: { seq: number; salt: string }[]): Promise<void> {
-    if (this.#redactionWork) await this.#redactionWork;
+  async redactAccounts(target: RedactionTarget, confirmed: number[], openings?: { seq: number; salt: string; username?: string }[]): Promise<{ conflict?: number; missing?: number }> {
     const action = openings === undefined ? "redact" : "restore";
     const pending = this.#pendingRedaction();
     if (pending) {
       await this.resumeRedaction();
-      if (pending.action === action && sameTarget(target, pending.target)) return;
+      if (pending.action === action && sameTarget(target, pending.target)) return {};
     }
     await this.viewsFilling;
     this.#checkViews();
     if (this.#paused || this.#rebuilding() || this.#replaced) throw new Error("proof log unavailable");
     const sql = this.ctx.storage.sql;
-    const preview = () => action === "redact" ? this.redactionPreview(target) : this.#redactionRows(target);
-    const rows = preview();
-    const matches = () => JSON.stringify(confirmed) === JSON.stringify(preview().map(r => r.seq));
-    if (!rows.length || !matches()) throw new Error("redaction preview has changed");
-    const salts = new Map(openings?.map(r => [r.seq, r.salt]));
-    if (openings && (salts.size !== rows.length || openings.length !== rows.length)) throw new Error("a salt is required for every record");
-    const entries: PlannedAccount[] = [];
-    let loaded = -1;
-    let full: string[] = [];
-    for (const row of rows) {
-      const before = Math.floor((row.seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
-      if (before !== loaded) {
-        loaded = before;
-        const moved = sql.exec<{ file_sha256: string }>("SELECT file_sha256 FROM full_files WHERE records_before = ?", before).toArray()[0];
-        full = moved ? await readFullFile(this.bucket(), before, moved.file_sha256) : [];
-      }
-      const line = full[row.seq - before - 1] ?? sql.exec<{ line: string }>("SELECT line FROM records WHERE seq = ?", row.seq).one().line;
-      const record = readRecordLine(this.settings.kind, line);
-      const account = record?.accounts.find(a => a.platform === target.platform);
-      if (!account) throw new Error("missing account in record");
-      const commitment = await accountCommitment(account);
-      const salt = salts.get(row.seq);
-      if (action === "restore" && !salt) throw new Error("missing restoration salt");
-      const entry = { ...row, commitment, ...(salt ? { salt } : {}) };
-      const edit: AccountRewrite = salt ? { ...entry, action: "restore", salt } : { ...entry, action: "redact" };
-      await rewriteAccount(this.settings.kind, line, target, edit);
-      entries.push(entry);
-    }
+    const lastSeq = () => sql.exec<{ n: number | null }>("SELECT MAX(seq) AS n FROM view_history WHERE scope_string = ? AND scoped_id = ?", target.scopeString, target.scopedId).one().n;
+    const until = lastSeq();
     const history = new RedactionLog(await redactionFile(this.bucket()));
+    let entries: PlannedAccount[] = [];
+    if (openings) {
+      const plan = await this.#restorationPlan(target, openings, history);
+      if (!plan.entries) return plan;
+      entries = plan.entries;
+    } else {
+      const rows = this.redactionPreview(target);
+      if (!rows.length || JSON.stringify(confirmed) !== JSON.stringify(rows.map(r => r.seq))) throw new Error("redaction preview has changed");
+      const kinds = new Map(rows.map(r => [r.seq, r.kind]));
+      for await (const { record, line } of this.#cardRecords(target)) {
+        const kind = kinds.get(record.seq);
+        if (!kind) continue;
+        const account = record.accounts.find(a => a.platform === target.platform)!;
+        const commitment = await accountCommitment(account);
+        await rewriteAccount(this.settings.kind, line, target, { seq: record.seq, commitment, action: "redact" });
+        entries.push({ seq: record.seq, commitment, kind });
+      }
+    }
     const job: RedactionJob = { target, entries, action, date: formatDay(taiwanDay(now().getTime())), previousCount: history.count, previousDigest: await history.prefixHash(history.count) };
-    if (!matches() || this.#pendingRedaction() || this.#rebuilding()) throw new Error("redaction preview has changed");
+    if (until !== lastSeq() || savedHistory(sql).count !== history.count || this.#pendingRedaction() || this.#rebuilding()) throw new Error("redaction preview has changed");
     sql.exec("INSERT INTO redaction_job (id, job) VALUES (1, ?)", JSON.stringify(job));
     await this.resumeRedaction();
+    return {};
   }
 
   #pendingRedaction(): RedactionJob | null {
