@@ -48,6 +48,8 @@ import { declarationSummaryWriter, summaryCards } from "iamreal-protocol/declara
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_FINGERPRINT, type FingerprintLine, LINES_PER_FILE, type RecordFields, type ProofLogRecord, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
+import { removeFromLocalCache } from "./local-cache.ts";
+import { visitorCacheRequest } from "./visitor-cache.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type CardState, type Kind, RULES_VERSION, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
@@ -65,6 +67,7 @@ import {
   FINGERPRINT_FILE,
   type FileBucket,
   PROOF_LOG_DIRECTORY,
+  SUMMARY_DIRECTORY,
   SUMMARY_LATEST,
   TYPE_JSON_LINES,
   TYPE_TEXT,
@@ -1525,6 +1528,12 @@ export class ProofLog extends DurableObject<Env> {
       this.#updateRedactionViews(job);
     });
     await this.#rewriteRedactionSnapshots(job);
+    const short = shortId(target.scopedId);
+    for (const path of ["/", "/proof-log", "/p/" + short, "/hang/" + short, "/threads/@" + target.username]) {
+      const url = new URL(path, "https://" + this.settings.siteHost);
+      const key = visitorCacheRequest(new Request(url), url, this.env.PROOF_LOG_OBJECT_NAME, this.settings.testProofLogClearedOn);
+      if (key) await removeFromLocalCache(key.url);
+    }
     this.ctx.storage.transactionSync(() => {
       if (job.action === "restore") sql.exec("DELETE FROM withheld_accounts WHERE scope_string = ? AND scoped_id = ? AND platform = ? AND username = ?", ...args);
       sql.exec("DELETE FROM redaction_file_digest");
@@ -1591,21 +1600,25 @@ export class ProofLog extends DurableObject<Env> {
   async #rewriteRedactionSnapshots(job: RedactionJob): Promise<void> {
     const bucket = this.bucket();
     // Retention is by file: a failed daily job can leave gaps, or an older latest summary.
-    const dates = this.ctx.storage.sql.exec<{ date: string; count: number }>("SELECT date, count FROM published ORDER BY date").toArray();
+    let cursor: string | undefined;
     let newestSummary: number | undefined;
-    for (const row of dates) {
-      const day = parseDay(row.date)!;
-      const dated = await this.env.DATA.head(summaryKey(day));
-      if (dated) {
-        await this.#writeStreamed(summaryKey(day), () => this.#summaryChunks(row.count));
-        newestSummary = row.count;
+    do {
+      const files = await bucket.list({ prefix: SUMMARY_DIRECTORY, cursor });
+      for (const { key } of files.objects) {
+        if (!key.endsWith(".jsonl")) continue;
+        const date = key.slice(SUMMARY_DIRECTORY.length, -".jsonl".length);
+        const day = parseDay(date);
+        if (day === null || key !== summaryKey(day)) continue;
+        const { count } = this.ctx.storage.sql.exec<{ count: number }>("SELECT count FROM published WHERE date = ?", date).one();
+        await this.#writeStreamed(key, () => this.#summaryChunks(count));
+        newestSummary = Math.max(newestSummary ?? 0, count);
       }
-    }
+      cursor = files.truncated ? files.cursor : undefined;
+    } while (cursor);
     if (newestSummary !== undefined) {
       const count = newestSummary;
       await this.#writeStreamed(SUMMARY_LATEST, () => this.#summaryChunks(count));
     }
-    let cursor: string | undefined;
     do {
       const files = await bucket.list({ prefix: PROOF_LOG_DIRECTORY + "card-state/", cursor });
       for (const { key } of files.objects) {

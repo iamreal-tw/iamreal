@@ -14,7 +14,9 @@ read (#736, 定了的, 23).
     not certain to be one card's (`GLOSSARY.md`, 短編號): the device keeps
     the card of its `ordinal`, which is one card's.
   - `account`: the account on Threads the card gives its place to, without
-    the @.
+    the @. A redacted slot has `account: null`, `face: null`,
+    `card_image_version: null`, and `display_stop: "redacted"`. The app retains
+    the card and shows the redaction notice in place of the name.
   - `ordinal`: the card's ordinal ([`spec/record-rules.md`](../../../spec/record-rules.md),
     "The ordinal").
   - `last_card_proof`: the date of the card's last card proof.
