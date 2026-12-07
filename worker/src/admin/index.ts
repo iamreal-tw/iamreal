@@ -33,8 +33,9 @@
 // the AI's.
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
-import { isPauseReason, proofLogSettingsOf, publicSiteRoot } from "../settings.ts";
+import { isPauseReason, proofLogSettingsOf } from "../settings.ts";
 import { removeFromLocalCache } from "../local-cache.ts";
+import { publicSiteRoot } from "../pages/layout.ts";
 import { thumbnailOf } from "../face-copies.ts";
 import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";

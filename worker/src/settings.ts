@@ -104,9 +104,6 @@ export interface ProofLogSettings {
  */
 export const SITE_HOSTS: Readonly<Record<ProofLogKind, string>> = { production: "iamreal.tw", test: "test.iamreal.tw" };
 
-/** The root URL of a site described by its configured host. */
-export const publicSiteRoot = (site: { readonly host: string }): string => `https://${site.host}/`;
-
 /**
  * The most records of one card the production log's back end writes with one
  * date (`daily_limit`, docs/api/card-proof.md). It is the back end's rule,

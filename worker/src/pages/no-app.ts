@@ -6,10 +6,9 @@
 // preview and no counts (#527). On a test log's site it has the mark of a
 // test log above everything else (design/copy/test-site.md), as every page
 // of the site has.
-import { publicSiteRoot } from "../settings.ts";
 import { facePagePath, findFaceInApp } from "./face-links.ts";
 import { html } from "./html.ts";
-import { CSS_PATH, FAVICON_PATH, type Site, testProofLogMark } from "./layout.ts";
+import { CSS_PATH, FAVICON_PATH, type Site, publicSiteRoot, testProofLogMark } from "./layout.ts";
 
 /**
  * The store's test the test site's page links to (app-domain.md): before
