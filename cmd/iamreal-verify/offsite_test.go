@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,6 +140,17 @@ func TestOffsiteCopy(t *testing.T) {
 				t.Fatalf("older publication: writes %v, exit %d; %s", m.puts, got, &log)
 			}
 			writeTestFile(t, dir, "proof-log/fingerprints.jsonl", []byte(fingerprintEntry("2026-11-19", full+1)))
+			writeTestFile(t, dir, "account-owner-settings.jsonl", nil)
+			m.reads = nil
+			runAt := time.Date(2026, 11, 19, 16, 45, 0, 0, time.UTC)
+			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, runAt); got != 0 ||
+				len(m.reads) != 3 || !slices.Contains(m.reads, crlKey) ||
+				!slices.Contains(m.reads, "account-owner-settings/2026-11-20.jsonl") {
+				t.Fatalf("assigned samples: %v, exit %d; %s", m.reads, got, &log)
+			}
+			if err := os.Remove(filepath.Join(dir, "account-owner-settings.jsonl")); err != nil {
+				t.Fatal(err)
+			}
 			m.files[fullKey] = bytes.Replace(m.files[fullKey], []byte("alice"), []byte("alicz"), 1)
 			if got := copyOffsite(dirSource(dir), verifier.Production, m, &log, time.Time{}); got != 1 {
 				t.Fatalf("same-size corrupt S3 sample: exit %d; %s", got, &log)

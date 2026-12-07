@@ -172,11 +172,12 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 		fmt.Fprintf(log, "verified for upload: %s (%d bytes)\n", key, len(data))
 	}
 
-	samples := copySamples(objects)
+	var samples []copyObject
 	summary := ""
 	settings, err := src.get(ownerSettingsFile, maxOwnerSettings)
 	switch {
 	case errors.Is(err, errNotFound):
+		samples = copySamples(objects, 3)
 		summary = "; no " + ownerSettingsFile + " at source"
 	case err != nil:
 		return copyStatus(log, fmt.Errorf("%s: %w", ownerSettingsFile, err))
@@ -192,8 +193,8 @@ func copyOffsite(src source, kind verifier.ProofLog, store copyStore, log io.Wri
 		staged = append(staged, stagedCopy{key: key, path: path, size: size, sum: ownerSettingsSum})
 		expectedSizes[key] = size
 		object := copyObject{key: key, ownerSettings: true}
+		samples = append([]copyObject{object}, copySamples(objects, 2)...)
 		objects = append(objects, object)
-		samples = append([]copyObject{object}, samples[:min(len(samples), 2)]...)
 		summary = "; verified " + key
 	}
 
@@ -258,10 +259,9 @@ func wrongCopySize(key string, size, expected int64) error {
 	return invalidCopyf("%s: copy has %d bytes, want %d", key, size, expected)
 }
 
-// Sample both kinds when both exist, then fill the remaining slot(s) from
-// the rest. With three or fewer objects, check them all.
-func copySamples(objects []copyObject) []copyObject {
-	if len(objects) <= 3 {
+// Sample both kinds when both exist, then fill any remaining slots.
+func copySamples(objects []copyObject, limit int) []copyObject {
+	if len(objects) <= limit {
 		return objects
 	}
 	shuffled := slices.Clone(objects)
@@ -273,7 +273,7 @@ func copySamples(objects []copyObject) []copyObject {
 			break
 		}
 	}
-	return shuffled[:3]
+	return shuffled[:limit]
 }
 
 // The immutable originals expose their byte sizes without a download.
