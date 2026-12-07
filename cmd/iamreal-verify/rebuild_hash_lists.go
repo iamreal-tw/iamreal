@@ -101,7 +101,8 @@ func rebuildHashLists(dir dirSource, kind verifier.ProofLog) ([]prooflog.File, e
 		if len(lines) != want {
 			return nil, invalidCopyf("%s: got %d records, expected %d", name, len(lines), want)
 		}
-		list := []byte(fp + "\n")
+		fingerprintBefore := fp
+		hashes := make([]string, 0, want)
 		for i, line := range lines {
 			seq := before + uint64(i) + 1
 			record, broken := prooflog.ReadLine(line, kind, int(seq))
@@ -109,7 +110,7 @@ func rebuildHashLists(dir dirSource, kind verifier.ProofLog) ([]prooflog.File, e
 				return nil, invalidCopyf("%s: %v", name, broken)
 			}
 			hash := record.Hash()
-			list = append(list, hash+"\n"...)
+			hashes = append(hashes, hash)
 			fp = prooflog.NextFingerprint(fp, hash)
 			for checkpoint < len(entries) && entries[checkpoint].Count == seq {
 				if entries[checkpoint].Fingerprint != fp {
@@ -124,7 +125,7 @@ func rebuildHashLists(dir dirSource, kind verifier.ProofLog) ([]prooflog.File, e
 				checkpoint++
 			}
 		}
-		lists = append(lists, prooflog.File{Name: prooflog.HashListName(before), Data: list})
+		lists = append(lists, prooflog.File{Name: prooflog.HashListName(before), Data: prooflog.HashListBytes(fingerprintBefore, hashes)})
 	}
 	return lists, nil
 }

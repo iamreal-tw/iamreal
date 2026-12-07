@@ -54,8 +54,8 @@ func TestWorkerDirectory(t *testing.T) {
 // and a saved fingerprint file. The command rebuilds the hash lists, then
 // the test adds the other derived files from derived/ (including the
 // rebuilt card states, the CRL index and patches) for full re-verification.
-// The directory also holds issuers/ with the two issuer keys the archive's CRLs are signed by
-// (issuer-G2.der, issuer-G3.der, SubjectPublicKeyInfo). The command is given
+// The directory also holds issuers/ with the two keys that sign the archive's CRLs
+// (issuer-G2.der, issuer-G3.der, SubjectPublicKeyInfo). The re-verifier is given
 // `-proof-log test -data <the URL of data/>` and nothing else: it reads the fingerprint
 // file, the log files up to the last line's count, their lists, the card
 // state file of the last line's date, and rebuilds the CRL archive from its
