@@ -158,5 +158,6 @@ await tryStep("a refused account shows the reason after submission", async () =>
   const d = await waitDoneOrMessage();
   await undo();
   check(!d.done && d.item === "submit" && d.message === C.stops.account_redacted, `the account was refused, under 送出: "${d.message}" (${d.item})`);
+  check((await recordCount()) === before, "a refused submission leaves the log unchanged");
   await screenshot("account-redacted-5-progress");
 });

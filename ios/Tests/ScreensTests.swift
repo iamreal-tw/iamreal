@@ -101,7 +101,6 @@ final class ScreensTests: XCTestCase {
             ("card-proof-app-3-signing-phone", screens.read(.running(reached: 0), list: .signs)),
             ("card-proof-app-5-confirm-phone", screens.confirm(newCard, consequence)),
             ("card-proof-app-5-progress-phone", screens.progress(reached: 0, stop: nil)),
-            ("card-proof-app-account-refused-phone", screens.progress(reached: 1, stop: .server(BackendFailure(code: "account_redacted", requestID: nil, status: 400)))),
             ("card-proof-app-6-hang-phone", screens.hang(done, single: "Threads", copied: false)),
         ].map { ($0, placed($1, route(.get, nil, .changed))) }
     }
@@ -137,6 +136,7 @@ final class ScreensTests: XCTestCase {
             ("card-proof-app-3-sign-withdraw-phone", placed(screens.pin(state: .waiting([]), signs: .withdraws("@alice"), first: true), route(.withdraw, nil))),
             ("card-proof-app-5-confirm-withdraw-phone", placed(screens.confirm(card(), consequence("withdraw", "alice")), route(.withdraw, nil, .withdrawn))),
             ("card-proof-app-4-accounts-withdraw-phone", placed(screens.accounts(card(), mode: .withdrawing, typed: ["threads": "alice"], errors: [:], message: nil), route(.withdraw, .declared))),
+            ("card-proof-app-account-refused-phone", placed(screens.progress(reached: 1, stop: .server(BackendFailure(code: "account_redacted", requestID: nil, status: 400))), route(.get, nil, .changed))),
             // With a new card (#1017).
             ("app-new-card-phone", screens.newCard()),
             ("card-proof-app-another-card-phone", screens.anotherCard()),

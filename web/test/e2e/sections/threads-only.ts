@@ -280,8 +280,19 @@ await tryStep("a new card can publish before the owner moves the display setting
   await toAccountsThreadsOnly();
   await typeRows({ [THREADS]: "alice" });
   const cardA = idOf(await waitConfirm());
-  await page.clickButton(C.app_sign.button_publish_proof);
-  await waitStep("your-card", "the first island proof", 120_000);
+  const stopShowing = await rewrite("*/api/v1/card-page", body => {
+    Object.assign(body.cards[0], { account: null, face: null, card_image_version: null, display_stop: "redacted" });
+  });
+  try {
+    await page.clickButton(C.app_sign.button_publish_proof);
+    await waitStep("your-card", "the first island proof", 120_000);
+    await page.waitFor(`document.querySelector('[data-display-stop]')?.textContent === ${JSON.stringify(C.display_stop.redacted)} || null`, "redaction notice on the completed proof");
+    check(await page.eval<boolean>(`!document.querySelector('[data-share]')`), "the completed redacted proof has no share links");
+    await page.clickButton(C.common.done);
+    await page.waitFor(`location.pathname === ${JSON.stringify(`/p/${cardA}`)} || null`, "finish goes directly to the proof without the hanging step");
+  } finally {
+    await stopShowing();
+  }
   await choose(cardA);
 
   try {

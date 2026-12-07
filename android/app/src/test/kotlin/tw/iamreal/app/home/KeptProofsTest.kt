@@ -67,6 +67,20 @@ class KeptProofsTest {
     }
 
     @Test
+    fun `the face page retries a failed replacement of the saved account`() {
+        keepAlice()
+        server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted"}""")
+        storage.failSave = true
+        assertTrue(runCatching { proofs.facePage("7K2Q9FM4XD", 128) }.isFailure)
+        assertEquals("alice", storage.values["account"])
+        assertEquals(true, proofs.kept?.redacted)
+        storage.failSave = false
+        proofs.facePage("7K2Q9FM4XD", 128)
+        assertFalse(storage.values.containsKey("account"))
+        assertEquals(true, KeptProofs(storage, server).kept?.redacted)
+    }
+
+    @Test
     fun `a card proof done keeps the island proof's public content`() {
         keepAlice()
         assertEquals(KeptProof("7K2Q9FM4XD", "alice", 128, LocalDate.parse("2026-11-06"), null, "0123456789ab"), proofs.kept)
@@ -463,7 +477,9 @@ internal class MemoryKept : KeptStorage {
 
     override fun read(): Map<String, String> = values.toMap()
 
+    var failSave = false
     override fun write(values: Map<String, String>) {
+        if (failSave) throw java.io.IOException("no room")
         this.values.clear()
         this.values.putAll(values)
     }

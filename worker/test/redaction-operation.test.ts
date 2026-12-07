@@ -130,6 +130,7 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
     [[{ ...entries[0]!, salt: entries[1]!.salt }, entries[1]!], entries[0]!.seq],
     [[entries[0]!, entries[0]!], entries[0]!.seq],
     [[...entries, { ...entries[0]!, seq: 991 }], 991],
+    [[{ ...entries[0]!, seq: 991 }], 991],
   ] as const) {
     const invalid = await post("restore", { reason: "error", openings: JSON.stringify(openings) });
     const body = await invalid.text();
@@ -145,6 +146,11 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.equal((await post("restore", { reason: "error", openings: JSON.stringify(entries) })).status, 500);
   assert.equal(new TextDecoder().decode((await worker.files(auditKey))[0]!.bytes), different);
   await worker.putFile(auditKey, new TextDecoder().decode(audit));
+  const missingDate = "summary/2026-11-22.jsonl";
+  await worker.putFile(missingDate, "");
+  const incomplete = await post("restore", { reason: "error", openings: JSON.stringify(entries) });
+  assert.equal(incomplete.status, 500, "a date in this generation must have a published count");
+  await worker.deleteFile(missingDate);
   // Run the operator's exact shell command through a local stand-in for Access.
   const gateway = createServer(async (request, reply) => {
     if (request.headers.cookie !== "CF_Authorization=test-session" ||
@@ -184,8 +190,16 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   const again = await post("confirm", { confirmation });
   assert.equal(again.status, 409, await again.text());
   const renewed = /name="confirmation" value="([a-f0-9]{64})"/.exec(await (await post("preview", {})).text())![1]!;
+  const latestKey = "summary/latest.jsonl";
+  const summary = new TextDecoder().decode((await worker.files(latestKey))[0]!.bytes);
+  const unrelated = summary.replaceAll(card, newCard()).replaceAll('"alice"', '"bob"');
+  assert.notEqual(unrelated, summary);
+  await worker.putFile(latestKey, unrelated);
+  await worker.proofLog.setBucketFault({ key: latestKey, how: "put fails" });
   const results = await Promise.all([post("confirm", { confirmation: renewed }), post("confirm", { confirmation: renewed })]);
   for (const result of results) assert.equal(result.status, 200, await result.text());
+  assert.equal(new TextDecoder().decode((await worker.files(latestKey))[0]!.bytes), unrelated);
+  await worker.proofLog.setBucketFault(null);
   const obsolete = await post("restore", { reason: "error", openings: JSON.stringify(entries) });
   assert.equal(obsolete.status, 409, await obsolete.text());
   await mustSubmit(worker, await sub(worker, newCard(), currentRoot, "threads:alice"), "threads first");
@@ -302,6 +316,15 @@ for (const scenario of ["restore", "mixed", "loss"] as const) test("unpublished 
   });
   const preview = await post("preview", {});
   const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(await preview.text())![1]!;
+  if (scenario === "mixed") {
+    const shard = "proof-log/" + proofLogFileName(0);
+    await worker.proofLog.setBucketFault({ key: "proof-log/redactions.jsonl", how: "put fails" });
+    assert.equal((await post("confirm", { confirmation })).status, 500);
+    await worker.setClock(tw("2027-01-02", "00:00:10"));
+    await worker.proofLog.runAlarm();
+    assert.equal(new TextDecoder().decode((await worker.files(shard))[0]!.bytes).trimEnd().split("\n").length, 1);
+    await worker.proofLog.setBucketFault(null);
+  }
   const confirmed = await post("confirm", { confirmation });
   assert.equal(confirmed.status, 200, await confirmed.text());
   const auditRows = async () => new TextDecoder().decode((await worker.files("proof-log/redactions.jsonl"))[0]?.bytes).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
@@ -323,13 +346,13 @@ for (const scenario of ["restore", "mixed", "loss"] as const) test("unpublished 
     assert.equal(restored.status, 200, await restored.text());
     assert.deepEqual(await worker.files("proof-log/redactions.jsonl"), []);
   }
-  await worker.setClock(tw(scenario === "restore" ? "2026-11-22" : "2027-01-02", "00:00:10"));
+  await worker.setClock(tw(scenario === "restore" ? "2026-11-22" : "2027-01-03", "00:00:10"));
   if (scenario === "mixed") {
     await worker.proofLog.setBucketFault({ key: "proof-log/" + proofLogFileName(0), how: "put fails" });
     await worker.proofLog.runAlarm();
     await worker.proofLog.restart();
     await worker.proofLog.setBucketFault(null);
-    await worker.setClock(tw("2027-01-02", "00:02:00"));
+    await worker.setClock(tw("2027-01-03", "00:02:00"));
   }
   await worker.proofLog.runAlarm();
   if (scenario !== "restore") {
