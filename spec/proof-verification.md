@@ -2,73 +2,47 @@
 
 Status: **Draft**.
 
-How to verify the proof of a record: the circuits, the public inputs, how
-they are encoded, and the checks a verifier makes before and around the
-proving system's verifier. [`record.md`](record.md) says where each public
-input comes from; this document says how to hand them to the verifier and
-what to watch for. [`circuit-inputs.md`](circuit-inputs.md) is the
-device's side: the inputs it gives the circuit and the public inputs it
-expects. A verifier that skips one of these checks has a hole the
-circuit cannot close.
+A verifier reconstructs the expected public inputs from the record and checks
+one proof against them. [Record verification](record.md#verifying-a-record)
+defines the source of each value. [Circuit inputs](circuit-inputs.md)
+describes how the cardholder's device obtains the same values.
 
 ## Circuits and proving system
 
-| Circuit | `issuer` | Public inputs | Verification key SHA-256 |
-|---|---|---|---|
-| `card_proof_rs2048` | `G2` | 23 | `816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac8` |
-| `card_proof_rs4096` | `G3` | 40 | `bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2` |
+This draft specifies the two circom circuits in the [proof system migration](https://github.com/iamreal-tw/iamreal/issues/1307).
+They prove the same statement using zero-knowledge Spartan2 with Hyrax on Tom-256. Each card proof uses one circuit, selected by the
+issuer's RSA key size (ADR-0013).
 
-- Written in Noir (ADR-0012), compiled with `nargo` 1.0.0, proved and
-  verified with Barretenberg's UltraHonk, `bb` 6.0.0 and bb.js 6.0.0.
-- One card proof is one proof (ADR-0013). The two circuits make the same
-  statement; only the issuer key size differs.
-- Verification keys are 3,680 bytes, written with
-  `bb write_vk -t noir-recursive`: Poseidon2 transcript, zero knowledge.
-- The verification key is the same for the zero-knowledge and the
-  non-zero-knowledge settings. It therefore cannot tell the two apart; the
-  checks below do.
-- A circuit used by records already written stops being accepted for them
-  only when proofs themselves can no longer be trusted. Those records are
-  then handled as [`record-rules.md`](record-rules.md), "When proofs can no
-  longer be trusted", says.
+| Circuit | `issuer` | Public inputs | Proof length (decoded bytes) | Verification key SHA-256 (`circuit`) |
+|---|---|---:|---:|---|
+| `card_proof_rs2048` | `G2` | 23 | Pending | Pending |
+| `card_proof_rs4096` | `G3` | 40 | Pending | Pending |
+
+Only a completed row identifies an accepted circuit. The circuit build in
+[#1315](https://github.com/iamreal-tw/iamreal/issues/1315) supplies the
+exact proof length and verification key digest for each row.
+
+The proof and verification key each use the fixed binary serialization of
+their respective types in the [pinned Spartan2 revision](https://github.com/0xVikasRushi/Spartan2/tree/0578977f51cf0989dc90ec4fec5a951e5cec7fe8).
+The writer uses bincode 1.3.3's `serialize_into`, as in the
+[pinned key and proof writer](https://github.com/ethereum/zkID/blob/81b26d0c899ceb5e2435714c1b6804e2bc5e0c50/wallet-unit-poc/ecdsa-spartan2/src/setup.rs).
+The record's `circuit` is the SHA-256 of the complete, uncompressed
+serialized verification key, written as 64 lowercase hex digits.
 
 ## Source and rebuilding
 
-The Noir source of both circuits is in [`circuits/`](../circuits/)
-(ADR-0038). Anyone can rebuild the compiled circuits and the verification
-keys from it and compare them with the published ones:
-
-1. In the repository's root, run `pnpm install`. It installs
-   `@aztec-foundation/bb.js` 6.0.0, whose native `bb` the rebuild uses.
-2. Run `circuits/rebuild.sh` (macOS on Apple silicon, or Linux on x86-64).
-   It:
-   - downloads `nargo` 1.0.0 from Noir's GitHub release, and stops unless
-     the download's SHA-256 is the one in `circuits/nargo.sha256`; stops
-     unless the SHA-256 of `bb` is the one in `circuits/bb.sha256`;
-   - compiles `card_proof_rs2048` and `card_proof_rs4096`, keeps only
-     `noir_version`, `abi` and `bytecode` (`web/scripts/strip-circuit.mjs`),
-     and compares each, byte for byte, with `web/circuits/<circuit>.json`;
-   - writes the verification key of each rebuilt circuit with
-     `bb write_vk -t noir-recursive`, and compares it, byte for byte, with
-     `verifier/vk/<circuit>.vk`.
-3. For each file that matches, it prints `same:`, the file and its SHA-256.
-   For each that does not, it prints the file, the SHA-256 of the
-   committed file and of the rebuilt one; it then exits non-zero.
-4. The SHA-256 it prints for `verifier/vk/<circuit>.vk` is the circuit's
-   verification key SHA-256 in the table above, the value of a record's
-   `circuit`.
-
-The first run needs a network connection. Besides `nargo` itself (kept in
-`circuits/.tools/`), `nargo` fetches the Noir libraries that
-`circuits/lib/Nargo.toml` names, at the git tags it pins, from GitHub into
-`~/nargo`; and `bb write_vk` downloads 2^18 points of Barretenberg's common
-reference string (24 MiB, two files) into `circuits/.crs/`. Later runs
-reuse all three and download nothing.
+The [circuit build](https://github.com/iamreal-tw/iamreal/issues/1315)
+will provide the circom sources and a command in [circuits/](../circuits/)
+to rebuild the circuit and keys with the pinned tools (ADR-0038). Whether the
+verification key comes from that build or from the data domain (ADR-0027),
+hash its serialized bytes and compare the result with the selected row
+before using the key.
 
 ## Public inputs
 
-Every public input is one element of the BN254 scalar field, below
-`p = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001`.
+Every public input is an unsigned integer in the Tom-256 scalar field
+(the P-256 base field), in the range `0 <= x < p`, where
+`p = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff`.
 `K` is the number of issuer key limbs: 18 for `card_proof_rs2048`, 35 for
 `card_proof_rs4096`.
 
@@ -95,45 +69,40 @@ was made for.
 
 ## Encoding
 
-`bb` reads the public inputs as one file: each input as a 32-byte big-endian
-integer, concatenated in the order above, nothing in between.
+The caller encodes each expected public input as an unsigned 32-byte
+big-endian integer. Concatenate the elements in index order, with no count,
+separators or trailing bytes. The G2 input file is 23 × 32 = 736 bytes.
+The G3 input file is 40 × 32 = 1,280 bytes.
 
-| File | Size |
-|---|---|
-| Proof | exactly 14,656 bytes |
-| Public inputs, `card_proof_rs2048` | exactly 23 × 32 = 736 bytes |
-| Public inputs, `card_proof_rs4096` | exactly 40 × 32 = 1,280 bytes |
+## Checks before and around `spartan-verify`
 
-This binary form is the only form. `bb verify` also accepts JSON forms of the
-same proof and inputs, with numbers spelled in many ways. A verifier writes
-the binary files itself from the record and never passes on files in
-another form.
+The Worker performs the following checks before calling the Container.
+The independent Go verifier performs the same checks before calling
+`spartan-verify` directly.
 
-## Checks before and around `bb verify`
+1. Select the row for the record's `circuit`. Reject an unknown digest or an
+   `issuer` that differs from the row.
+2. Decode the canonical padded base64 in [the record](record.md#fields).
+   Reject unless the decoded proof is exactly the selected row's length.
+3. Rebuild all public inputs from the record, including the declaration code
+   from the scope string, the complete ordered account list and the
+   challenge. Check the count for the selected row and the range
+   `0 <= x < p` for each input before encoding it. Reject out-of-range
+   values without reducing them modulo `p`.
 
-| # | The verifier | Without it |
-|---|---|---|
-| 1 | Uses the verification key whose SHA-256 is the record's `circuit`, from the accepted circuits ([`record.md`](record.md)), and only for its `issuer` | Under any other key a proof states something else |
-| 2 | Checks, before calling `bb`, that the decoded proof is exactly 14,656 bytes and that it wrote exactly 23 or 40 public inputs, the count for the key | Inputs of the wrong count would be checked against the wrong statement, or rejected in a way that depends on `bb`'s parser |
-| 3 | Checks, before calling `bb`, that each public input is below `p` | Another implementation of the verifier may reduce a value modulo `p`, giving a second spelling of the same value |
-| 4 | Runs `bb verify -t noir-recursive`, and only that. A proof that fails is rejected; it is not tried again under another setting | Under `-t noir-recursive-no-zk` the same key accepts a proof made without zero knowledge (13,120 bytes); such a proof does not hide the witness |
-| 5 | Treats every outcome other than success as a rejection: a non-zero exit code, a crash, an exception, a timeout. Runs `bb` where a crash does not take the service down (a child process) | Barretenberg's native verifier can throw or abort on a crafted proof instead of returning failure (advisory [GHSA-73xc-j27q-wg75](https://github.com/AztecProtocol/aztec-packages/security/advisories/GHSA-73xc-j27q-wg75), which lists `@aztec/bb.js`, `@aztec-foundation/bb.js` and `barretenberg-rs`; `bb` 6.0.0 contains the same verifier). bb.js `verifyProof` throws on malformed input instead of returning `false` |
-| 6 | Builds every public input from the record as [`record.md`](record.md) says, never from a file that came with the proof | A proof verifies for whatever inputs it was made for; only the comparison with the record gives them meaning |
+When loading the key, the Container or the independent verifier checks its
+bytes against the selected digest. Both pass the checked key, decoded
+proof and expected input bytes to `spartan-verify`.
+It verifies the proof under that key and compares the public values
+returned by Spartan2 with the expected inputs, element for element in
+order, including their count. Only a successful verification and an exact
+match yield acceptance. A malformed input, mismatch, error, crash or
+timeout cannot count as success. The backend appends a record only after
+verification succeeds and the record rules pass.
 
-Duplicates and replay are handled by the record rules, on the record's
-fields: one challenge is used once ([`record-rules.md`](record-rules.md)).
-Records have one spelling, so the same event cannot appear twice under
-different bytes.
-
-## The CRS
-
-`bb verify` reads one file of Barretenberg's common reference string:
-`bn254_g1.dat`, 64 bytes, the BN254 G1 generator `(1, 2)`, SHA-256
-`d6ba9329f8932c12192b37849f772104d20048f76434a3290512d9d814e4116f`. A
-verifier writes this file itself (it is `(1, 2)` as two 32-byte big-endian
-integers) or checks its SHA-256, and points `bb` at it with `-c`. Without
-it, `bb` downloads the start of the CRS over plain HTTP before verifying;
-it checks a built-in hash, but a verifier should not depend on a download.
+The record rules separately check challenge reuse and whether the tree
+root is recognized for this issuer and date. See
+[per-record checks](record-rules.md#per-record).
 
 ## What a proof guarantees
 
@@ -162,12 +131,9 @@ inputs built as above:
 It says nothing about the challenge or the accounts by itself; see "Public
 inputs".
 
-The circuits have had two rounds of AI-assisted review and a check of the
-fixes that followed. They have not been audited by a person, and will not be
-before launch (ADR-0012).
-
 ## Open items
 
-- **A real proof as a test vector.** One proof per circuit with its public
-  inputs, made with test keys, for testing a verifier's handling of the
-  checks above.
+The [verification command and vectors](https://github.com/iamreal-tw/iamreal/issues/1317)
+will include a proof made with test keys and its expected public inputs.
+The unchanged pair must verify. Changing one proof bit, substituting one
+public input, or supplying a proof of the wrong length must each fail.

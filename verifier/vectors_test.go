@@ -471,6 +471,11 @@ type recordVectors struct {
 			RecordHash     string       `json:"record_hash"`
 		} `json:"records"`
 	} `json:"proof_logs"`
+	SMTRootFormat []struct {
+		Name           string `json:"name"`
+		SMTRoot        string `json:"smt_root"`
+		NoirWellFormed bool   `json:"noir_well_formed"`
+	} `json:"smt_root_format"`
 	WellFormedLines []struct {
 		ProofLog string `json:"proof_log"`
 		Line     string `json:"line"`
@@ -567,6 +572,14 @@ func TestVectorsRecord(t *testing.T) {
 				}
 			})
 		}
+	}
+	for _, c := range v.SMTRootFormat {
+		t.Run("noirRoot/"+c.Name, func(t *testing.T) {
+			_, err := verifier.ParseFieldHex(c.SMTRoot)
+			if (err == nil) != c.NoirWellFormed {
+				t.Fatalf("root %s: error %v, want well formed %t", c.SMTRoot, err, c.NoirWellFormed)
+			}
+		})
 	}
 	for i, c := range v.WellFormedLines {
 		t.Run(fmt.Sprintf("well_formed/%d", i), func(t *testing.T) {

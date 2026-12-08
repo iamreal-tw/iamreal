@@ -32,13 +32,22 @@ test("the files written are the module of bb.js 6.0.0 and the Go verifier's two 
   for (const circuit of CIRCUIT_NAMES) assert.deepEqual(new Uint8Array(readFileSync(join(out, vkFile(circuit)))), verificationKey(circuit), circuit);
 });
 
-test("the circuits, the SHA-256 of their keys and their counts of public inputs are the ones of spec/proof-verification.md", () => {
+test("the worker circuits match the specified issuers and input counts, and the keys they load", () => {
   const spec = readFileSync(join(WORKER_DIR, "..", "spec", "proof-verification.md"), "utf8");
-  const rows = [...spec.matchAll(/^\| `(card_proof_\w+)` \| `G\d` \| (\d+) \| `([0-9a-f]{64})` \|$/gm)];
-  const table = Object.fromEntries(rows.map((m) => [m[1]!, m[3]!]));
-  assert.deepEqual(Object.fromEntries(CIRCUIT_NAMES.map((c) => [c, CIRCUITS[c].publicInputCount])), Object.fromEntries(rows.map((m) => [m[1]!, Number(m[2])])));
-  assert.deepEqual(Object.fromEntries(CIRCUIT_NAMES.map((c) => [c, CIRCUITS[c].verificationKeySha256])), table);
-  assert.equal(Object.keys(table).length, 2);
+  const engineFiles = readFileSync(join(WORKER_DIR, "docs", "proof-verification.md"), "utf8").split("\n");
+  const rows = [...spec.matchAll(/^\| `(card_proof_\w+)` \| `(G\d)` \| (\d+) \|/gm)];
+  assert.deepEqual(rows.map((row) => row[1]).sort(), [...CIRCUIT_NAMES].sort());
+  for (const circuit of CIRCUIT_NAMES) {
+    const row = rows.find((entry) => entry[1] === circuit);
+    assert.ok(row, circuit);
+    assert.equal(CIRCUITS[circuit].issuer, row[2]);
+    assert.equal(CIRCUITS[circuit].publicInputCount, Number(row[3]));
+    // The current Worker loads the Noir reference keys during the migration.
+    const digest = sha256Hex(verificationKey(circuit));
+    assert.equal(CIRCUITS[circuit].verificationKeySha256, digest);
+    const keyRow = engineFiles.find((line) => line.startsWith(`| \`${vkFile(circuit)}\` |`));
+    assert.ok(keyRow?.endsWith(`| \`${digest}\` |`), circuit);
+  }
 });
 
 test("a module with another SHA-256 stops the build: an error, and nothing written", () => {
