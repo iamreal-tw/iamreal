@@ -18,9 +18,9 @@ const repoText = (path: string): string => readFileSync(join(WORKER_DIR, "..", p
 const NOON = new Date("2026-11-20T04:00:00.000Z");
 
 const TEST_SCOPE = "iamreal-test:public:0__________";
-/** Scoped IDs in their one spelling (spec/vectors/scoped-id-noir.json, "encoding"). */
-const CARD = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880";
-const OTHER_CARD = "00001W4KYQGM74BGQ5WMHT1K51ENH0C1PS2N1E19M0RY2WJECGR0";
+/** Fixed v2 scoped IDs below 2^248. */
+const CARD = "W5EFQC0GT5BT1S3DMKMQT08NYHAHWNZNCYDTMKDF5CT34J22VC00";
+const OTHER_CARD = "0F87BSQKF81W13XZKTTFWGWCSJCV8ZD6SPD3NZB036SDZ09VYW00";
 const THIRD_CARD = "0400000000000000000000000000000000000000000000000000";
 
 async function jsonOf(res: Response): Promise<unknown> {

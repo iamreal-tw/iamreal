@@ -6,11 +6,10 @@ import { byBytes, sha256Hex } from "./bytes.ts";
 import { parseChallenge } from "./challenge.ts";
 import { type Day, formatDay } from "./date.ts";
 import { accountCommitment, type PublishedAccount, validCommitment, validSalt } from "./declaration-code.ts";
-import { P, TOM_P } from "./field.ts";
+import { TOM_P } from "./field.ts";
 import { platformsOf } from "./platforms.ts";
 import { type ProofLog, lookupScope } from "./scope.ts";
-import { parseScopedId } from "./noir-scoped-id.ts";
-import { parseScopedId as parseCircomScopedId } from "./scoped-id.ts";
+import { parseScopedId } from "./scoped-id.ts";
 
 /** The version tag of the record hash. */
 export const RECORD_VERSION = "iamreal-record-v1";
@@ -22,15 +21,8 @@ export const EMPTY_FINGERPRINT = "0".repeat(64);
 export const EMPTY_REDACTIONS = { redactions: 0, redactions_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" } as const;
 /** The largest `seq`: 2^53 − 1. */
 export const MAX_SEQ = Number.MAX_SAFE_INTEGER;
-/** The frozen Noir format's proof length, retained for its reference vectors. */
-export const PROOF_LENGTH = 14656;
-/** A proof in a Noir record: standard base64 with padding of PROOF_LENGTH bytes. */
-export const PROOF_TEXT_LENGTH = 19544;
-/** Decoded proof sizes ever registered for proof logs. Append new registrations; never remove a historical size. */
-export const HISTORICAL_PROOF_LENGTHS = [PROOF_LENGTH, 112459, 113003] as const;
-/** The explicit parsing context for frozen Noir reference records. */
-export const NOIR_REFERENCE_FORMAT = "noir-reference" as const;
-export type RecordFormat = "v2" | typeof NOIR_REFERENCE_FORMAT;
+/** All lengths registered since the proof log was cleared for v2. Retain a size when its key retires. */
+export const HISTORICAL_PROOF_LENGTHS = [112459, 113003] as const;
 
 /** An account of a record's list. */
 export type RecordAccount = PublishedAccount;
@@ -58,18 +50,17 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /**
  * The bytes of a proof written as in a record, or null if `text` is not the
- * canonical base64 spelling of proof bytes, optionally of `expectedLength`.
- * Exact lengths belong to the selected circuit, not to base64 itself.
+ * canonical base64 spelling of a proof with one of the supplied byte lengths.
  */
-export function decodeProof(text: string, expectedLength?: number): Uint8Array | null {
-  if (!BASE64.test(text) || text.length === 0) return null;
+export function decodeProof(text: string, lengths: readonly number[] = HISTORICAL_PROOF_LENGTHS): Uint8Array | null {
+  if (!lengths.some(n => n > 0 && text.length === 4 * Math.ceil(n / 3)) || !BASE64.test(text)) return null;
   let binary: string;
   try {
     binary = atob(text);
   } catch {
     return null;
   }
-  if (binary.length === 0 || (expectedLength !== undefined && binary.length !== expectedLength) || btoa(binary) !== text) return null;
+  if (!lengths.includes(binary.length) || btoa(binary) !== text) return null;
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
   return out;
@@ -110,32 +101,22 @@ export function accountsProblem(proofLog: ProofLog, accounts: readonly RecordAcc
 export function fieldsProblem(
   proofLog: ProofLog,
   fields: RecordFields,
-  format: RecordFormat = "v2",
   historicalProofLengths: readonly number[] = HISTORICAL_PROOF_LENGTHS,
 ): string | null {
   if (!lookupScope(proofLog, fields.scopeString)) return "scope_string";
-  if (format === NOIR_REFERENCE_FORMAT) {
-    if (parseScopedId(fields.scopedId) === null) return "scoped_id";
-  } else if (parseCircomScopedId(fields.scopedId) === null) return "scoped_id";
+  if (parseScopedId(fields.scopedId) === null) return "scoped_id";
   if (accountsProblem(proofLog, fields.accounts) !== null) return "accounts";
   if (parseChallenge(fields.challenge) === null) return "challenge";
   if (fields.issuer !== "G2" && fields.issuer !== "G3") return "issuer";
-  if (!LOWER_HEX_64.test(fields.smtRoot) || BigInt(`0x${fields.smtRoot}`) >= (format === NOIR_REFERENCE_FORMAT ? P : TOM_P)) return "smt_root";
+  if (!LOWER_HEX_64.test(fields.smtRoot) || BigInt(`0x${fields.smtRoot}`) >= TOM_P) return "smt_root";
   if (!LOWER_HEX_64.test(fields.circuit)) return "circuit";
-  // The frozen reference has its own exact encoding. Current v2 records use
-  // the proof log's append-only historical length set, independent of circuit.
-  if (format === NOIR_REFERENCE_FORMAT) return decodeProof(fields.proof, PROOF_LENGTH) === null ? "proof" : null;
-  const proof = decodeProof(fields.proof);
-  if (proof === null || !historicalProofLengths.includes(proof.length)) return "proof";
-  return null;
+  return decodeProof(fields.proof, historicalProofLengths) === null ? "proof" : null;
 }
 
-/** Whether one well-formed record matches a registered circuit row. A null
- * result means the row accepts this digest, issuer and exact proof length. */
-export function proofCircuitProblem(fields: RecordFields, rows: readonly { readonly verificationKeySha256: string; readonly issuer: string; readonly proofLength: number }[]): "proof" | null {
-  const row = rows.find((candidate) => candidate.verificationKeySha256 === fields.circuit);
-  if (row === undefined || row.issuer !== fields.issuer) return "proof";
-  return decodeProof(fields.proof, row.proofLength) === null ? "proof" : null;
+/** Decode the proof for the registered digest and issuer. A mismatch invalidates only this record. */
+export function registeredProof(fields: RecordFields, rows: readonly { readonly verificationKeySha256: string; readonly issuer: string; readonly proofLength: number }[]): Uint8Array | null {
+  const row = rows.find(candidate => candidate.verificationKeySha256 === fields.circuit && candidate.issuer === fields.issuer);
+  return row === undefined ? null : decodeProof(fields.proof, [row.proofLength]);
 }
 
 /** The account list written from its template, as it is in the line. It does not check the values. */
@@ -238,7 +219,6 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 export function readRecordLine(
   proofLog: ProofLog,
   line: string,
-  format: RecordFormat = "v2",
   historicalProofLengths: readonly number[] = HISTORICAL_PROOF_LENGTHS,
 ): ProofLogRecord | null {
   if (!line.endsWith("\n") || line.indexOf("\n") !== line.length - 1) return null;
@@ -275,6 +255,6 @@ export function readRecordLine(
     circuit: circuit as string,
     proof: proof as string,
   };
-  if (fieldsProblem(proofLog, record, format, historicalProofLengths) !== null) return null;
+  if (fieldsProblem(proofLog, record, historicalProofLengths) !== null) return null;
   return recordLine(record) === line ? record : null;
 }

@@ -124,16 +124,20 @@ describe("which counts are taken: spec/vectors/counts.json", () => {
 
   test("what is no count at all is answered the same and dropped: not JSON, not UTF-8, longer than 2048 bytes", async () => {
     const long = { ...step("read"), reader: "A".repeat(64) };
-    const padded = `${JSON.stringify(long).slice(0, -1)}${" ".repeat(2049)}}`;
+    const exact = JSON.stringify(long).padEnd(2048);
+    assert.equal(Buffer.byteLength(exact), 2048);
+    const padded = exact + " ";
     for (const body of ["", "{", "null", '"step"', new Uint8Array([0x7b, 0xff, 0x7d]), `﻿${JSON.stringify(step("read"))}`, padded]) {
       const answer = await sendText(body);
       assert.deepEqual([answer.status, answer.body], [204, ""]);
     }
+    assert.equal((await sendText(exact)).status, 204);
     // The longest count the table allows is well within the limit, and taken.
     assert.equal((await send({ ...long, browser_version: "12345.12345.12345.12345", os_version: "12345.12345.12345.12345" })).status, 204);
     await endMinute();
     const { counts } = await bucket();
-    assert.deepEqual(counts.map((f) => f.said.counts.length), [1]);
+    assert.deepEqual(counts.map((f) => f.said.counts.length), [2]);
+    assert.deepEqual(counts[0]!.said.counts[0], readCount(long));
   });
 
   test("a minute in which no count was taken writes no file", async () => {

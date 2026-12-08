@@ -37,23 +37,28 @@ export { Starts } from "./starts.ts";
 // A build whose issuer keys are not one G2 and one G3 key does not start.
 checkIssuerTable(ISSUERS);
 
-/** The only place that says which proof verifier it is (src/verify.ts, `ProofVerifier`): the one that runs in the Worker. */
-const API_PARTS: ApiParts = { verifier: proofVerifier, recordFormat: "v2" };
+/** The only routing order for deployed and test builds; tests may inject their verifier. */
+export async function fetchWithParts(request: Request, env: Env, ctx: ExecutionContext, apiParts: ApiParts): Promise<Response> {
+  const url = new URL(request.url);
+  // The admin's domain (src/admin/) before anything else: on it there is nothing but the admin. On every other
+  // domain, the app domain's included, the admin's paths are not there.
+  if (isAdminHost(env, url.hostname)) return admin(request, env);
+  if (isAdminPath(url.pathname)) return notOnThisDomain();
+  // Then the app domain (src/app-domain.ts): on it there is no API and no page of the site.
+  if (isAppDomainHost(env, url.hostname)) return appDomain(request, env, cardFacesOf(env));
+  if (isApiPath(url.pathname)) return api(request, env, apiParts, (work) => ctx.waitUntil(work));
+  // The only place that says where the pages read the proof log from (src/page-data.ts, `PageData`): its Durable Object;
+  // and the faces of cards (src/card-faces.ts, `CardFaces`): the object of the list of faces and the data bucket.
+  const visitorParts: VisitorParts = { pageData: pageDataOfProofLog(env), faces: cardFacesOf(env) };
+  return visitor(request, env, visitorParts);
+}
+
+/** The only place that says which proof verifier the deployed API uses. */
+const API_PARTS: ApiParts = { verifier: proofVerifier };
 
 export default {
-  async fetch(request, env, ctx): Promise<Response> {
-    const url = new URL(request.url);
-    // The admin's domain (src/admin/) before anything else: on it there is nothing but the admin. On every other
-    // domain, the app domain's included, the admin's paths are not there.
-    if (isAdminHost(env, url.hostname)) return admin(request, env);
-    if (isAdminPath(url.pathname)) return notOnThisDomain();
-    // Then the app domain (src/app-domain.ts): on it there is no API and no page of the site.
-    if (isAppDomainHost(env, url.hostname)) return appDomain(request, env, cardFacesOf(env));
-    if (isApiPath(url.pathname)) return api(request, env, API_PARTS, (work) => ctx.waitUntil(work));
-    // The only place that says where the pages read the proof log from (src/page-data.ts, `PageData`): its Durable Object;
-    // and the faces of cards (src/card-faces.ts, `CardFaces`): the object of the list of faces and the data bucket.
-    const parts: VisitorParts = { pageData: pageDataOfProofLog(env), faces: cardFacesOf(env) };
-    return visitor(request, env, parts);
+  fetch(request, env, ctx): Promise<Response> {
+    return fetchWithParts(request, env, ctx, API_PARTS);
   },
 
   /**

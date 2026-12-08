@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { recordLine, type RecordFields } from "iamreal-protocol/record.ts";
-import { scopedIdText as noirScopedIdText } from "iamreal-protocol/noir-scoped-id.ts";
 import { publicInputsOf, recordVerifies } from "../src/record-proof.ts";
 import type { IssuerKey } from "../src/issuers.ts";
 import { CIRCUITS } from "../src/circuits.ts";
@@ -47,23 +46,6 @@ test("G2 and G3 record fields rebuild the independent Tom-256 public inputs", as
   }
 });
 
-test("frozen Noir records keep their BN254 inputs", async () => {
-  const fields: RecordFields = {
-    scopeString: "iamreal-test:public:0__________",
-    scopedId: noirScopedIdText(7n),
-    accounts: [],
-    challenge: "2026-11-16.000G40R40M30E209185GR38E1W",
-    issuer: "G2",
-    smtRoot: "0000000000000000000000000000000000000000000000000000000000000007",
-    circuit: CIRCUITS.card_proof_rs2048.verificationKeySha256,
-    proof: "",
-  };
-  const statement = await publicInputsOf(fields, issuers);
-  assert.ok(statement);
-  assert.equal(statement.inputs.length, 23);
-  assert.equal(Buffer.from(statement.inputs[20]!).toString("hex"), "0000000000000000000000000000000000000000000000000000000000000007");
-});
-
 test("Worker rejects a proof of the Noir length or an out-of-range Tom-256 input before verification", async () => {
   const record = vectors.records[0]!;
   const fields: RecordFields = {
@@ -82,6 +64,9 @@ test("Worker rejects a proof of the Noir length or an out-of-range Tom-256 input
   assert.equal(await recordVerifies({ ...fields, proof: Buffer.alloc(14656).toString("base64") }, issuers, verifier), false);
   assert.equal(await recordVerifies({ ...fields, issuer: "G3" }, issuers, verifier), false);
   assert.equal(await recordVerifies({ ...fields, smtRoot: "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff" }, issuers, verifier), false);
+  for (const { verificationKeySha256 } of Object.values(CIRCUITS)) {
+    assert.equal(await recordVerifies({ ...fields, circuit: verificationKeySha256 }, issuers, verifier), false);
+  }
   assert.equal(calls, 0);
   assert.equal(await recordVerifies(fields, issuers, verifier), true);
   assert.equal(calls, 1);

@@ -47,9 +47,9 @@ import { byBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { formatDay, parseDay } from "iamreal-protocol/date.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
-import type { ProofLogRecord, RecordFormat } from "iamreal-protocol/record.ts";
+import type { ProofLogRecord } from "iamreal-protocol/record.ts";
 import { type CardState, type RecordResult, RULES_VERSION, type SlotState, applyRecord } from "iamreal-protocol/record-rules.ts";
-import { type ApiParts, api, isApiPath } from "../src/api.ts";
+import type { ApiParts } from "../src/api.ts";
 import { DisplayStops as DeployedDisplayStops, displayStopsOf } from "../src/display-stops.ts";
 import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from "../src/card-proofs-switch.ts";
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
@@ -59,7 +59,7 @@ import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import { EngineError } from "../src/engine.ts";
 import { ForStudio } from "../src/for-studio.ts";
-import worker from "../src/index.ts";
+import worker, { fetchWithParts } from "../src/index.ts";
 import { proofVerifier } from "../src/in-worker.ts";
 import type { FileBucket } from "../src/proof-log-files.ts";
 import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogOf } from "../src/proof-log.ts";
@@ -158,7 +158,6 @@ const testEnv = (env: Env): Env => ({
  * took time, for the challenge that expires during it.
  */
 const STAND_IN: ApiParts = {
-  recordFormat: "v2",
   verifier: {
     async verify(_circuit, proof) {
       if (proof[0] === 2) throw new EngineError("the stand-in verifier does not start on this proof", true);
@@ -169,7 +168,6 @@ const STAND_IN: ApiParts = {
 };
 
 let standIn = false;
-let recordFormat: RecordFormat = "v2";
 
 /** The requests that reached the Worker's code, the doors aside (`GET /__test/seen`). */
 const seen: string[] = [];
@@ -984,12 +982,6 @@ export default {
       standIn = which === "stand-in";
       return done();
     }
-    if (route === "PUT /__test/record-format") {
-      const format = await request.text();
-      if (format !== "v2" && format !== "noir-reference") return new Response(null, { status: 400 });
-      recordFormat = format;
-      return done();
-    }
     if (route === "PUT /__test/access-certs") {
       setTestAccessCerts(await request.json());
       return done();
@@ -1224,10 +1216,7 @@ export default {
       return json({ verified: await proofVerifier.verify(circuit, bytesOfHex(proof), publicInputs.map(bytesOfHex)) });
     }
     if (route === "GET /__test/newest-crls") return json(await proofLogOf(env).newestCrls());
-    if (isApiPath(pathname)) {
-      const parts: ApiParts = { verifier: standIn ? STAND_IN.verifier : proofVerifier, recordFormat };
-      return api(request, testEnv(env), parts, (work) => ctx.waitUntil(work));
-    }
+    if (standIn) return fetchWithParts(request, env, ctx, STAND_IN);
     return worker.fetch(request, env, ctx);
   },
   /** The schedule, with the settings the test replaced. */

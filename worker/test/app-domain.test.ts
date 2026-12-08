@@ -7,6 +7,7 @@
 // gives the test environment that app domain with the two apps it opens.
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { ADMIN } from "./access.ts";
 import { type ConfiguredAppDomain, checkAppDomains, configuredAppDomains } from "../scripts/deploy-build-checks.ts";
 import { block, copyLines, copySection, squash, testProofLogLine, visibleText, wantLines } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -140,6 +141,20 @@ describe("the page for a phone without the app", () => {
       assert.equal(squash(visibleText(page)), squash([testProofLogLine(clearedOn), ...copyLines(lines)].join("")));
     });
   }
+
+  test("injecting the verifier preserves the app and admin hosts' precedence over API paths", async () => {
+    await worker.setVerifier("stand-in");
+    try {
+      const app = await get(APP + "/api/v1/config");
+      assert.equal(app.headers.get("content-type"), "text/html; charset=utf-8");
+      const admin = await get(`https://${ADMIN.host}/api/v1/config`);
+      assert.equal(admin.status, 403);
+      assert.equal(await admin.text(), "forbidden\n");
+      assert.equal((await get(SITE + "/api/v1/config")).headers.get("content-type"), "application/json");
+    } finally {
+      await worker.setVerifier("real");
+    }
+  });
 
   test("the title is its first line; it has the test log's mark above everything, noindex, the style sheet, no script, no link preview", async () => {
     const res = await get(`${APP}/`);

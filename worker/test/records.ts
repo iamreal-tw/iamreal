@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { EMPTY_FINGERPRINT, LINES_PER_FILE, type ProofLogRecord, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, proofLogFileName } from "iamreal-protocol/record.ts";
 import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
-import { CIRCUITS } from "../src/circuits.ts";
+import { CIRCOM_CIRCUITS } from "iamreal-protocol/proof-format.ts";
 import type { IssuerName } from "../src/issuers.ts";
 import { makeCrl } from "./crls.ts";
 import type { TestWorker } from "./harness.ts";
@@ -71,7 +71,7 @@ export function newCard(): string {
 }
 
 /** The `circuit` field of a record of an issuer key: the SHA-256 of its circuit's verification key. */
-export const circuitOf = (issuer: IssuerName): string => (issuer === "G2" ? CIRCUITS.card_proof_rs2048 : CIRCUITS.card_proof_rs4096).verificationKeySha256;
+export const circuitOf = (issuer: IssuerName): string => (issuer === "G2" ? CIRCOM_CIRCUITS.card_proof_rs2048 : CIRCOM_CIRCUITS.card_proof_rs4096).verificationKeySha256;
 
 /**
  * Placeholder proof bytes in a record's spelling, for the stand-in verifier
@@ -80,8 +80,8 @@ export const circuitOf = (issuer: IssuerName): string => (issuer === "G2" ? CIRC
  * accepts one whose first byte is 3 with the Worker's clock a millisecond
  * later than it was.
  */
-export function proofText(first: 0 | 1 | 2 | 3, second = 0): string {
-  const bytes = Buffer.alloc(14656);
+export function proofText(first: 0 | 1 | 2 | 3, second = 0, length: number = CIRCOM_CIRCUITS.card_proof_rs4096.proofLength): string {
+  const bytes = Buffer.alloc(length);
   bytes[0] = first;
   bytes[1] = second;
   return bytes.toString("base64");
@@ -220,12 +220,12 @@ export const HASH_LIST_TYPE = "text/plain; charset=utf-8";
  * It is the Go backend's check of the proof log (e159ab9:server/harness_test.go), which asks
  * the Go store for the same.
  */
-export async function checkProofLog(worker: TestWorker, kind: "test" | "production" = "test", format: "v2" | "noir-reference" = "v2"): Promise<ProofLogRecord[]> {
+export async function checkProofLog(worker: TestWorker, kind: "test" | "production" = "test"): Promise<ProofLogRecord[]> {
   const { records: rows, proofLog } = await worker.proofLog.stored();
   const records: ProofLogRecord[] = [];
   let fingerprint = EMPTY_FINGERPRINT;
   const read = async (line: string): Promise<string> => {
-    const record = readRecordLine(kind, line, format);
+    const record = readRecordLine(kind, line);
     if (record === null) throw new assert.AssertionError({ message: `the line of record ${records.length + 1} is not a well-formed line: ${line.slice(0, 200)}` });
     records.push(record);
     assert.equal(record.seq, records.length, "the `seq` of a line");

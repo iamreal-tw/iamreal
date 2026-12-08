@@ -4,7 +4,7 @@
 // a `201` says. The cases are those of the Go backend's e159ab9:server/api_test.go
 // for this endpoint, and like them they use a verifier that judges a proof
 // by its first byte (test/records.ts, proofText): what is tested here is
-// everything but the proof. test/records-real.test.ts has the real proofs.
+// the route, record rules, and storage. records-real.test.ts covers the frozen proof files.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -12,6 +12,7 @@ import { after, before, describe, test } from "node:test";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { platformsOf } from "iamreal-protocol/platforms.ts";
+import { CIRCOM_CIRCUITS } from "iamreal-protocol/proof-format.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { MemoryRules } from "iamreal-protocol/rules-memory.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -88,8 +89,9 @@ describe("reading the request: malformed, scope, platform", () => {
       "smt_root uppercase": { smt_root: `${"0".repeat(63)}A` },
       "smt_root not below p": { smt_root: "f".repeat(64) },
       circuit: { circuit: good.circuit.slice(0, 63) },
-      "proof one byte short": { proof: Buffer.alloc(14655).toString("base64") },
-      "proof one byte long": { proof: Buffer.alloc(14657).toString("base64") },
+      "frozen Noir proof length": { proof: Buffer.alloc(14656).toString("base64") },
+      "proof one byte short": { proof: Buffer.alloc(CIRCOM_CIRCUITS.card_proof_rs4096.proofLength - 1).toString("base64") },
+      "proof one byte long": { proof: Buffer.alloc(CIRCOM_CIRCUITS.card_proof_rs4096.proofLength + 1).toString("base64") },
       "proof without padding": { proof: good.proof.replace(/=+$/, "") },
       "proof in another spelling": { proof: `${good.proof.slice(0, -2)}B=` },
       "proof with a line feed": { proof: `${good.proof.slice(0, 100)}\n${good.proof.slice(101)}` },
@@ -175,6 +177,22 @@ describe("reading the request: malformed, scope, platform", () => {
     const tooLong = exact + " ";
     assert.equal(Buffer.byteLength(tooLong), 160 * 1024 + 1);
     assert.deepEqual(await submitText(worker, tooLong), { status: 400, body: { error: "malformed" } });
+  });
+
+  test("both v2 issuer rows survive writing, restarting the object and reading the log", async () => {
+    await fresh();
+    const submissions: Submission[] = [];
+    for (const row of Object.values(CIRCOM_CIRCUITS)) {
+      const root = await publishCrl(worker, { issuer: row.issuer, number: 1, thisUpdate: CRL_TIME });
+      const body = { ...await sub(worker, newCard(), root, "threads:alice"), issuer: row.issuer,
+        circuit: row.verificationKeySha256, proof: proofText(0, 0, row.proofLength) };
+      await mustSubmit(worker, body, "threads first");
+      submissions.push(body);
+    }
+    await worker.proofLog.restart();
+    const saved = await checkProofLog(worker);
+    assert.deepEqual(saved.map(r => [r.issuer, r.scopedId, r.circuit, r.proof]),
+      submissions.map(s => [s.issuer, s.scoped_id, s.circuit, s.proof]));
   });
 
   test("a well-shaped list with a platform outside the table is platform, before any other format and before the proof", async () => {
@@ -391,7 +409,7 @@ describe("the CRLs", () => {
     await publishCrl(worker, { issuer: "G3", number: 2, thisUpdate: new Date(CRL_TIME.getTime() + 4 * DAY_MS), serials: [11, 12] });
     await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
     // An issuer without a CRL in the mirror is stale too.
-    await wantError(worker, { ...(await sub(worker, newCard(), root, "threads:alice")), issuer: "G2", circuit: circuitOf("G2") }, 503, "crl_stale");
+    await wantError(worker, { ...(await sub(worker, newCard(), root, "threads:alice")), issuer: "G2", circuit: circuitOf("G2"), proof: proofText(0, 0, CIRCOM_CIRCUITS.card_proof_rs2048.proofLength) }, 503, "crl_stale");
   });
 
   // The CRLs of these tests: A, then B an hour later, each with a revocation more, so each has a root of its own.
