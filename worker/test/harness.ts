@@ -11,7 +11,7 @@ import { setImmediate } from "node:timers/promises";
 import * as zlib from "node:zlib";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
-import { CIRCUITS } from "../src/circuits.ts";
+import { BAD_PROOF, circuitOf } from "./records.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting, Step } from "../src/face-list.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
@@ -1148,9 +1148,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
             challenge,
             issuer: "G3",
             smt_root: "0".repeat(64),
-            circuit: CIRCUITS.card_proof_rs4096.verificationKeySha256,
+            circuit: circuitOf("G3"),
             // Placeholder bytes: no proof for the real verifier, and rejected by the stand-in (first byte 1).
-            proof: Buffer.concat([Buffer.from([1]), Buffer.alloc(14655)]).toString("base64"),
+            proof: BAD_PROOF,
           };
           const res = await send("/api/v1/records", { method: "POST", body: JSON.stringify(body) });
           const { error } = (await res.json()) as { error?: string };
