@@ -82,9 +82,13 @@ await tryStep("step 3's 上一步: step 2 again, the card read again", async () 
 });
 
 await tryStep("the PIN's wait runs out: back to step 1", async () => {
-  await toAccounts({ samePage: true });
+  const state = await toAccounts({ samePage: true });
   const signs = componentCount("MakeSignature");
-  await page.clickButton(A.refresh);
+  if (state.mode === "fill") {
+    await typeRows({ threads: "alice" });
+  } else {
+    await page.clickButton(A.refresh);
+  }
   await waitConfirm();
   const t0 = Date.now();
   await waitStep("before", "step 1, after the wait", IDLE_MS + 15_000);
@@ -100,13 +104,8 @@ await tryStep("the PIN's wait runs out: back to step 1", async () => {
 
 // Re-enable in #1323 when the browser can submit a SHA-256 scoped-ID proof.
 await test.skip("the same page after 取消, 上一步 and the wait: a card proof", async () => {
-  const state = await toAccounts({ samePage: true });
-  if (state.mode === "fill") {
-    await typeRows({ threads: "alice" });
-    await page.clickButton(C.common.next);
-  } else {
-    await page.clickButton(A.refresh);
-  }
+  await toAccounts({ samePage: true });
+  await page.clickButton(A.refresh);
   await waitConfirm();
   let load = { timeOrigin: 0, engineStarts: 0 };
   await finish({
