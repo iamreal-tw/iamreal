@@ -15,6 +15,7 @@ import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { TEMPLATE, WORK_PROBLEMS, deskPage, submitPage, workPage } from "../src/work-pages.ts";
+import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
@@ -28,6 +29,8 @@ const SETTING = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iam
 function textOf(page: string): string {
   const body = page.slice(Math.max(0, page.search(/<body[ >]/)))
     .replace(/<noscript><p class="note">[^<]*<\/p><\/noscript>/g, "")
+    .replace(/<p class="note" id="[^"]+-fallback" hidden>[^<]*<\/p>/g, "")
+    .replace(/<div id="[^"]+-picture-preview" class="converted-picture" hidden>[\s\S]*?<\/div>/g, "")
     .replace(/<p id="work-checking"[^>]*>[^<]*<\/p>/g, "");
   const unescaped = body.replace(/<[^>]*>/g, "\n").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#34;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
   return unescaped.split("\n").map((l) => l.trim()).filter((l) => l !== "").join("");
@@ -132,6 +135,14 @@ const FAINT = "右上角的日期後面的圖太亮，白色的字讀不清楚�
 
 const phoneNote = (): string => shown(block(COPY, "手機版作品清單"));
 
+
+test("browser conversion copy follows the designers' copy file", () => {
+  const copy = block(COPY, "瀏覽器轉檔");
+  for (const word of Object.values(SOURCE_IMAGE_COPY)) {
+    const example = word.replace("{before}", "4044×2552").replace("{after}", "2022×1276").replace("{size}", word.includes("8192") ? "9000×5680" : "1200×757");
+    assert.ok(copy.some((line) => shown([line]) === example), example);
+  }
+});
 
 test("the page of an account that is approved is the copy file's, with its works; with as many as it may have, no form and why", () => {
   const unnamed = work({ name: "", id: "f".repeat(32) }, { signed: 2.415 });
@@ -283,10 +294,10 @@ test("what is wrong with an upload is the copy file's list, each line once", () 
   assert.ok(textOf(workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
 });
 
-test("only editable work pages load the local editor script; work pages have no inline style, load only studio pictures and link to the template and listed work's public addresses", () => {
+test("only pages with work forms load the local editor script; work pages have no inline style and load only studio pictures", () => {
   for (const page of [deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), workPage(SETTING, work(LISTED_WORK)), workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), submitPage(SETTING, work({ name: "<script>" }))]) {
     const scripts = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
-    assert.deepEqual(scripts, page.includes('id="work-editor"') ? ['<script src="/editor.js" defer>'] : []);
+    assert.deepEqual(scripts, /id="(?:work-editor|new-picture-form)"/.test(page) ? ['<script src="/editor.js" defer>'] : []);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.ok([...page.matchAll(/src="([^"]*)"/g)].every(([, src]) =>
       src === "/editor.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle|p-temple|p-hsr|lily)$/.test(src!)));

@@ -13,6 +13,7 @@
 //                     and the part of it a small card shows (the home page
 //                     and /why, pages/example-faces.ts)
 //   /threads/@…       the page of a Threads account (design/copy/account-page.md)
+//   /threads/@…/settings prepares a message for the owner (design/copy/account-owner-settings.md)
 //   /proof-log           the proof log page (design/copy/proof-log-page.md)
 //   /faq              the FAQ (design/copy/faq.md)
 //   /verify           how to verify the proof log (design/copy/verify.md)
@@ -64,6 +65,7 @@ import { isDesigner } from "./generated-id.ts";
 import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.ts";
+import { accountOwnerSettingsPage } from "./pages/account-owner-settings.ts";
 import { checkPage } from "./pages/check.ts";
 import { designerPage } from "./pages/designer.ts";
 import { LLMS_TXT, developersPage } from "./pages/developers.ts";
@@ -74,6 +76,7 @@ import { feedbackPage } from "./pages/feedback.ts";
 import { hangPage, hangWithout } from "./pages/hang.ts";
 import { homePage } from "./pages/home.ts";
 import { type Document, type Site, layout } from "./pages/layout.ts";
+import { OWNER_SETTINGS_SUFFIX, ownerSettingsPath } from "./pages/display-stops.ts";
 import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
 import { termsPage } from "./pages/terms.ts";
@@ -411,6 +414,11 @@ async function keptPng(key: string, headers: Record<string, string>, draw: () =>
 /** A–Z made lowercase and nothing else: Threads names are ASCII, and other letters stay as they are so that they fail the format check. */
 const lowerAscii = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
+/** The lookup path itself, including when the visitor opens its settings page. */
+function threadsLookupPath(pathname: string): string {
+  return pathname.endsWith(OWNER_SETTINGS_SUFFIX) ? pathname.slice(0, -OWNER_SETTINGS_SUFFIX.length) : pathname;
+}
+
 /**
  * `GET /threads/@<name>`: the page of a Threads account, `200` whether or
  * not a card gives its place to it. A name with uppercase letters is
@@ -419,14 +427,19 @@ const lowerAscii = (s: string): string => s.replace(/[A-Z]/g, (c) => c.toLowerCa
  * is asked of the proof log (ADR-0026). A path without the @ is no page.
  */
 async function threadsAccount(site: Site, parts: VisitorParts, pathname: string): Promise<Answer> {
-  const rest = typedAfter(pathname, "/threads/");
+  const accountPath = threadsLookupPath(pathname);
+  const settings = accountPath !== pathname;
+  const rest = typedAfter(accountPath, "/threads/");
   if (!rest.startsWith("@")) return page(site, 404, notFoundPage());
   const typed = rest.slice(1);
   const name = lowerAscii(typed);
   if (!isThreadsUsername(name)) return page(site, 404, notAName());
-  if (name !== typed) return redirect(301, `/threads/@${name}`);
-  const cards = await ask(() => parts.pageData.account(PLATFORM, name));
-  return page(site, 200, accountPage(name, cards), { page: "account" });
+  if (name !== typed) return redirect(301, settings ? ownerSettingsPath(name) : `/threads/@${name}`);
+  const cards = await ask(() => parts.pageData.account(PLATFORM, name, settings));
+  if (!settings) return page(site, 200, accountPage(name, cards), { page: "account" });
+  const faces = await drawnFaces(parts, cards.cards.filter((card) => card.ordinal !== undefined));
+  const document = accountOwnerSettingsPage(site, name, cards, faces);
+  return page(site, 200, document, { page: "account" });
 }
 
 /**
@@ -485,8 +498,10 @@ async function hang(site: Site, parts: VisitorParts, pathname: string): Promise<
 function canSharePage(kind: Kind, { pathname, search }: URL): boolean {
   if (kind === "home") return true;
   if (kind === "proof_log") return search === "";
-  if (kind === "account") return pathname.startsWith("/threads/@") &&
-    pathname === lowerAscii(pathname) && isThreadsUsername(pathname.slice("/threads/@".length));
+  if (kind === "account") {
+    const accountPath = threadsLookupPath(pathname);
+    return accountPath.startsWith("/threads/@") && accountPath === lowerAscii(accountPath) && isThreadsUsername(accountPath.slice("/threads/@".length));
+  }
   if (kind !== "card" && kind !== "hang") return false;
   const short = pathname.slice(kind === "card" ? "/p/".length : "/hang/".length);
   return short === readShortIdInUrl(short);

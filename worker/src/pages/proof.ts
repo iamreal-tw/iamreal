@@ -9,9 +9,9 @@ import { SHORT_ID_LENGTH } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfShortId, PageCard } from "../page-data.ts";
 import type { DisplayStop } from "../display-policy.ts";
 import { RECENT_DAYS } from "../views.ts";
-import { ownerSettingsEntry } from "./display-stops.ts";
+import { ownerSettingsPath } from "./display-stops.ts";
 import { Html, html, thousands } from "./html.ts";
-import { INTRO, TICK_SVG, type Document, type Site } from "./layout.ts";
+import { TICK_SVG, type Document, type Site } from "./layout.ts";
 import { type CardImage } from "./card-image.ts";
 import { faceCredit } from "./face-credit.ts";
 import { type CardFace, ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
@@ -164,15 +164,16 @@ const MINE_BUTTON = html`<a class="button" href="/">我也要一張島民證明<
 
 /**
  * proof-page.md section 4, block 1: what this is, right under the card, for
- * whoever came from Threads not knowing: home.md's 〈兩行介紹〉, and between its
- * two lines what a proof does not say of this account, each its own paragraph.
+ * whoever came from Threads not knowing.
  */
 function whatThisIs(account: string): Html {
   return html`<section class="what">
 <h2>這是什麼？</h2>
-<p>${INTRO[0]}</p>
-<p>島民證明無法確認簽署證明的人為 @${account} 帳號本人，也不對 @${account} 的言論、誠信、行為或交易安全提供任何保證，請勿僅憑此證明進行交易或轉帳。</p>
-<p>${INTRO[1]}</p>
+<ul>
+<li>島民證明是有人用一張自然人憑證<strong>自願簽署</strong>的證明，表示這個 Threads 帳號是台灣人，並非 Threads 或政府核發的認證。</li>
+<li>島民證明<strong>無法確認簽署人就是 @${account} 的帳號主人</strong>，也不保證 @${account} 的言論、誠信、行為或交易安全。請勿僅憑這張證明交易或轉帳。</li>
+<li>一張自然人憑證<strong>只能對應一個 Threads 帳號</strong>，最多只能改 5 次。</li>
+</ul>
 <p>${MINE_BUTTON}</p>
 </section>`;
 }
@@ -182,19 +183,21 @@ function whatThisIs(account: string): Html {
  * desktop. A short ID of several cards has it without the button (section
  * 6), when one of them has an account.
  */
-function bottom(shortId: string, button: boolean): Html {
+function bottom(shortId: string, button: boolean, accounts: readonly string[]): Html {
+  const entry = "我的 Threads 帳號出現在別人簽署的島民證明上";
   return html`<section class="bottom">
 <p><a class="to-check" href="/check">完整的檢查方法</a></p>
 <p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>
-${ownerSettingsEntry}${button ? html`
+${accounts.map((account, i) => accounts.length === 1
+    ? html`<p class="small"><a class="owner-settings-link" href="${ownerSettingsPath(account)}">${entry}</a></p>`
+    : html`<p class="small"><span id="owner-account-${i}">@${account}</span> <a class="owner-settings-link" href="${ownerSettingsPath(account)}" aria-describedby="owner-account-${i}">${entry}</a></p>`)}${button ? html`
 <p>${MINE_BUTTON}</p>` : new Html("")}
 </section>`;
 }
 
 /** proof-page.md section 4, block 3: the one line at the bottom of the other three cases (sections 5, 6 and 8), once on the page; no button. */
-const about = (entry: boolean) => html`<section class="about">
+const about = html`<section class="about">
 <p>島民證明是有人用一張自然人憑證自願簽署的證明，不是 Threads 或政府發的認證。　<a href="/">認識島民證明</a></p>
-${entry ? ownerSettingsEntry : html``}
 </section>`;
 
 /**
@@ -273,12 +276,12 @@ export function proofPage(site: Site, shortId: string, { today, cards }: CardsOf
   let content: Html;
   if (account !== null) {
     // The page as an entry: what this is under the card, the small links and the button at the bottom.
-    content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${whatThisIs(account)}\n`, faces)}\n${bottom(shortId, true)}`;
+    content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${whatThisIs(account)}\n`, faces)}\n${bottom(shortId, true, [account])}`;
   } else if (cards.length === 1) {
-    content = html`${cardSections(site, cards[0]!, shortId, today, false, new Html(""), faces)}\n${about(true)}`;
+    content = html`${cardSections(site, cards[0]!, shortId, today, false, new Html(""), faces)}\n${about}`;
   } else {
     const starts = prefixes(cards.map((c) => c.scopedId));
-    const hasVisible = cards.some((card) => visibleAccount(card) !== null);
+    const accounts = [...new Set(cards.map(visibleAccount).filter((name) => name !== null))];
     content = html`<section class="many">
 <h1 class="title">這個網址對到 ${cards.length} 張自然人憑證</h1>
 <p class="small">它們的島民編號開頭 10 個字元碰巧相同，彼此沒有關聯。</p>
@@ -289,7 +292,7 @@ ${cards.map(
 ${cardSections(site, card, shortId, today, true, new Html(""), faces)}
 </article>`,
 )}
-${hasVisible ? html`${bottom(shortId, false)}\n` : new Html("")}${about(!hasVisible)}`;
+${accounts.length > 0 ? html`${bottom(shortId, false, accounts)}\n` : new Html("")}${about}`;
   }
   return {
     title: titleOf(cards),
@@ -313,6 +316,6 @@ export function proofMissing(site: Site, typed: string): Document {
 <p>如果你是從某個帳號的個人檔案點進來的，請留意這張島民證明並不存在。</p>
 <p><a href="/proof-log#q">查一個 Threads 帳號</a></p>
 </section>
-${about(false)}`;
+${about}`;
   return { title: "找不到這張島民證明", kind: "proof-missing", noindex: true, content };
 }

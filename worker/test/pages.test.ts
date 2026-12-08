@@ -67,8 +67,8 @@ const recordHeading = (): string => recordBlock().find((l) => l.startsWith("這�
 const adviceLine = (): string => recordBlock().at(-1)!;
 /** proof-page.md section 4: what this is, under the card (block 0); the small links and the button at the bottom (block 1); the one line at the bottom of the three other cases (block 2). */
 const whatIsBlock = (): string[] => block("proof-page.md", "4. ", 0);
-/** The sentence of block 0 that is the page's own: what a proof does not say of the account, between home.md's two lines. */
-const notSaidLine = (): string => whatIsBlock().find((l) => l.startsWith("島民證明無法確認"))!;
+const whatIsItems = (): string[] => whatIsBlock().filter((line) => line.startsWith("· "))
+  .map((line) => line.slice(2).replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>"));
 const bottomBlock = (): string[] => block("proof-page.md", "4. ", 1);
 const otherCasesLine = (): string[] => block("proof-page.md", "4. ", 2);
 /** The button of section 4's two blocks, to the home page; and the link of the line of the three other cases, to the home page too. */
@@ -131,10 +131,8 @@ describe("the page of a card", () => {
     const { status, page } = await getPage(worker, `/p/${CARD_A}`);
     assert.equal(status, 200);
     wantLines(page, [headingLine(), ...copyLines(cardBlock(), ...ordinal(1)), ...copyLines(whatIsBlock()), ...copyLines(block("proof-page.md", "2. ")), ...copyLines(recordBlock()), ...copyLines(bottomBlock())]);
-    // Three sentences of what this is, each its own paragraph, right under the heading 這是什麼？ and above the button: home.md's
-    // two lines, and between them the page's own with its account.
     const what = page.slice(page.indexOf('<section class="what">'), page.indexOf("</section>", page.indexOf('<section class="what">')));
-    assert.equal(what, `<section class="what">\n<h2>${whatIsBlock()[0]}</h2>\n${[intro()[0], notSaidLine(), intro()[1]].map((l) => `<p>${l}</p>`).join("\n")}\n<p>${MINE_BUTTON}</p>\n`);
+    assert.equal(what, `<section class="what">\n<h2>${whatIsBlock()[0]}</h2>\n<ul>\n${whatIsItems().map((l) => `<li>${l}</li>`).join("\n")}\n</ul>\n<p>${MINE_BUTTON}</p>\n`);
     // Right under the card: the default face has no one to credit, so nothing comes between the card and what this is
     // (proof-page.md section 1, 署名); what this is comes before the profile.
     const shown = proofCard({ account: "alice", checkedOn: parseDay("2026-11-06")!, ordinal: 1 }, { heading: "h1" }).text;
@@ -194,7 +192,7 @@ describe("the page of a card", () => {
   test("another account: what a proof does not say and the link preview's description are of that account", async () => {
     await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:carol.tw")]);
     const { page } = await getPage(worker, `/p/${CARD_A}`);
-    assert.ok(page.includes(`<p>${notSaidLine().replaceAll("@alice", "@carol.tw")}</p>`));
+    assert.ok(page.includes(`<li>${whatIsItems()[1]!.replaceAll("@alice", "@carol.tw")}</li>`));
     assert.equal(firstMatch(OG_DESCRIPTION, page), previewOf("proof-page.md", "7. ").summary.replace("@alice", "@carol.tw"));
     assert.ok(!page.includes("@alice"));
   });

@@ -1,13 +1,19 @@
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { DEFAULT_SHADE, SHADE_LEVELS, SHADE_ORDER } from "../../worker/src/face-shade.ts";
 
-const { submission, card } = contract;
+const { submission, sourceImage, card } = contract;
 
 /** Values authored as {{name}} in the guideline source. */
 const values = new Map<string, number | string>([
   ["submissionWidthPx", submission.widthPx],
   ["submissionHeightPx", submission.heightPx],
   ["submissionMaxMiB", submission.maxBytes / (1024 * 1024)],
+  ["sourceFormats", Object.keys(sourceImage.formats).map((format) => format === "webp" ? "WebP" : format.toUpperCase()).join("、")],
+  ["sourceMaxMiB", sourceImage.maxBytes / (1024 * 1024)],
+  ["sourceMaxPixels", sourceImage.maxPixels.toLocaleString("zh-TW")],
+  ["sourceMaxSidePx", sourceImage.maxSidePx],
+  ["doubleWidthPx", submission.widthPx * 2],
+  ["doubleHeightPx", submission.heightPx * 2],
   ["pngBitDepth", submission.png.bitDepth],
   ["contrastMinimumRatio", contract.contrastMinimumRatio],
   ["cardWidthMm", card.widthUnits / 10],

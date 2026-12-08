@@ -79,10 +79,10 @@ export const VISITOR_CSP = "default-src 'none'; style-src 'self'; font-src 'self
 /** The policy of the pages that load a script of this site: the visitors' pages', with scripts of this origin and requests to it (the counts). */
 export const SCRIPT_PAGE_CSP = "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; frame-src https://www.threads.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-/** Whether the page at a path loads the copy buttons' script when it is found: /faq, /verify and /hang/<short ID>, nothing else. */
+/** Whether the page at a path loads the copy buttons' script when it is found. */
 export function withScript(path: string): boolean {
   const p = path.split("?")[0]!;
-  return p === "/faq" || p === "/verify" || p.startsWith("/hang/");
+  return p === "/faq" || p === "/verify" || p.startsWith("/hang/") || /^\/threads\/@[^/]+\/settings$/.test(p);
 }
 
 /**

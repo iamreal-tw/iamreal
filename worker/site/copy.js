@@ -1,5 +1,5 @@
-// The copy buttons' script of the visitors' pages, loaded only by /faq, /verify and
-// /hang/<short ID> (server/pages). A button
+// The copy buttons' script of the visitors' pages, loaded by /faq, /verify,
+// /hang/<short ID> and /threads/@<account>/settings. A button
 //
 //   <button data-copy="ID" data-copied="已複製" hidden>…</button>
 //   <button data-copy-text="TEXT" data-copied="已複製" hidden>…</button>
@@ -24,6 +24,51 @@ for (const button of document.querySelectorAll("button[data-copy], button[data-c
       () => {},
     );
   });
+}
+
+const settings = document.querySelector("[data-owner-settings]");
+if (settings !== null) {
+  const choices = settings.querySelector("[data-owner-choices]");
+  const proofs = settings.querySelector("[data-owner-proofs]");
+  const result = settings.querySelector("[data-owner-result]");
+  const fallback = settings.querySelector("[data-owner-fallback]");
+  const deny = settings.querySelector("[data-owner-deny]").textContent;
+  const message = settings.querySelector("[data-owner-message]");
+  const button = settings.querySelector("[data-owner-copy]");
+  const status = settings.querySelector("[data-owner-status]");
+  const clipboard = navigator.clipboard;
+  let revision = 0;
+
+  function showMessage() {
+    const scope = choices.querySelector('input[name="scope"]:checked')?.value;
+    const selected = proofs.querySelector('input[name="proof"]:checked');
+    proofs.hidden = scope !== "only";
+    const text = scope === "none" ? deny : scope === "only" ? selected?.dataset.message : undefined;
+    message.textContent = text ?? "";
+    result.hidden = !text;
+    status.textContent = "";
+    revision++;
+  }
+
+  choices.addEventListener("change", showMessage);
+  window.addEventListener("pageshow", showMessage);
+  if (clipboard) {
+    button.addEventListener("click", () => {
+      const text = message.textContent;
+      if (!text) return;
+      const copiedRevision = revision;
+      status.textContent = "";
+      clipboard.writeText(text).then(() => {
+        if (copiedRevision === revision) status.textContent = button.dataset.copied;
+      }, () => {});
+    });
+    button.hidden = false;
+  }
+
+  fallback.hidden = true;
+  message.hidden = false;
+  showMessage();
+  choices.hidden = false;
 }
 
 // On the FAQ every question is a <details>, folded, with the question's id;

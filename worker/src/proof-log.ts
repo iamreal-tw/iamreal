@@ -1138,9 +1138,9 @@ export class ProofLog extends DurableObject<Env> {
   }
 
   /** The cards that give their place on a platform to this username now, in the proof log's open scope, and today's date in Taiwan (page-data.ts, `PageData`). */
-  pageAccount(platform: string, username: string): CardsOfAccount {
+  pageAccount(platform: string, username: string, withOrdinals = false): CardsOfAccount {
     this.#checkViews();
-    return { today: taiwanDay(now().getTime()), cards: cardsOfAccount(this.ctx.storage.sql, scopeOf(this.settings.kind), platform, username) };
+    return { today: taiwanDay(now().getTime()), cards: cardsOfAccount(this.ctx.storage.sql, scopeOf(this.settings.kind), platform, username, withOrdinals) };
   }
 
   /** The current declarations of these Threads accounts, for the maintainers' display count. */

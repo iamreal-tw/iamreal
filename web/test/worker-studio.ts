@@ -27,9 +27,13 @@
 // (--host-resolver-rules). There it sends `Sec-Fetch-Site` and keeps the
 // cookie as it does on the deployed site. The mails are read from the test
 // build's stand-in for the mail binding: none is sent.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { confirmRegistration } from "../../studio/test/registration.ts";
 import { VARS, startStudio } from "../../studio/test/harness.ts";
@@ -180,7 +184,8 @@ try {
     const days = (Number(c.expires) * 1000 - Date.now()) / 86_400_000;
     check(days > 29.9 && days < 30.1, `${which}: it lasts 30 days`, String(days));
     check((await page.eval<string>("document.cookie")) === "", `${which}: the page cannot read it`);
-    check((await page.eval<number>("document.scripts.length")) === 0, `${which}: the page has no script`);
+    check(await page.eval<boolean>('document.scripts.length === 1 && document.scripts[0].getAttribute("src") === "/editor.js"'),
+      `${which}: the designer's desk loads only the local picture form script`);
 
     // A reload is still logged in; then log out.
     await page.goto(`${ORIGIN}/`);
@@ -247,7 +252,7 @@ try {
     await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
   };
   /** Every picture of the page is there, and how wide each is. */
-  const pictures = (): Promise<number[]> => page.eval<number[]>("[...document.images].map((i) => (i.complete ? i.naturalWidth : 0))");
+  const pictures = (): Promise<number[]> => page.eval<number[]>('[...document.images].filter((i) => i.hasAttribute("src")).map((i) => (i.complete ? i.naturalWidth : 0))');
   const visible = (selector: string): Promise<boolean> =>
     page.eval<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((element) => element.getClientRects().length > 0)`);
   // Read all three positions from the same layout. The list can gain
@@ -278,12 +283,92 @@ try {
   };
   await width(DESKTOP);
   await page.goto(`${ORIGIN}/`);
+  check(await page.eval<boolean>('document.querySelector("#picture").accept.includes("image/webp")'),
+    "the designer can pick WebP from the new-work form when browser conversion is available");
+  const conversionCopy = block("studio.md", "瀏覽器轉檔");
+  const dimensionsProblem = conversionCopy[9]!;
+  const convertedSummary = (before: string): string => conversionCopy[3]!.replace("4044×2552", before);
+  const sourcePreview = async (id: string) => {
+    await page.waitFor<boolean>(`!document.querySelector("${id}").hidden &&
+      document.querySelector("${id} img").naturalWidth === 2022 &&
+      document.querySelector("${id} img").naturalHeight === 1276`, "the converted PNG preview loads");
+    return page.eval<{ hash: string; left: number[]; right: number[] }>(`(async () => {
+      const image = document.querySelector("${id} img");
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const rgb = new Uint8Array(canvas.width * canvas.height * 3);
+      for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) rgb.set(rgba.subarray(i, i + 3), j);
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", rgb))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      return { hash, left: [...rgb.slice(0, 3)], right: [...rgb.slice((canvas.width - 1) * 3, canvas.width * 3)] };
+    })()`);
+  };
+  async function storedPicture() {
+    const path = await page.eval<string>("location.pathname");
+    const version = await page.eval<string>('document.querySelector("#picture-form").dataset.picture');
+    const [cookie] = await sessionCookies();
+    const response = await fetch(ORIGIN + path + "/original.png?picture=" + version, { headers: { Cookie: `__Host-studio-session=${cookie?.value}` } });
+    must(response.ok, "Studio serves back the stored original");
+    const pixels = await readPng(new Uint8Array(await response.arrayBuffer()), FACE_WIDTH, FACE_HEIGHT);
+    return createHash("sha256").update(pixels.rgb).digest("hex");
+  }
+  // Measure memory on macOS using Chrome's renderer processes. JS heap metrics
+  // leave out the native image decode and canvas backing stores.
+  async function measurePreview(label: string, size: number, visiblePreview: string, submit: () => Promise<void>) {
+    const run = promisify(execFile);
+    const processInfo = process.platform === "darwin" ? await page.browser.send("SystemInfo.getProcessInfo") : null;
+    const pids = (processInfo?.processInfo ?? []).filter((p: { type: string }) => p.type === "renderer").map((p: { id: number }) => p.id);
+    let before = 0;
+    let peak = 0;
+    let pending = false;
+    async function sample() {
+      if (pids.length === 0 || pending) return;
+      pending = true;
+      try {
+        const { stdout } = await run("ps", ["-o", "rss=", "-p", pids.join(",")]);
+        const rss = stdout.trim().split(/\s+/).reduce((sum, value) => sum + Number(value), 0);
+        peak = Math.max(peak, rss);
+      } finally {
+        pending = false;
+      }
+    }
+    await sample();
+    before = peak;
+    const timer = setInterval(() => void sample().catch(() => undefined), 20);
+    const start = performance.now();
+    try {
+      await submit();
+      await page.waitFor<boolean>(`!document.querySelector("${visiblePreview}").hidden`, "the converted preview and confirmation are available");
+      const time = Math.round(performance.now() - start);
+      await sample();
+      console.log(`       ${label}: ${(size / 1048576).toFixed(2)} MiB, ${time} ms to visible preview${peak > 0 ? `, summed renderer peak +${((peak - before) / 1024).toFixed(1)} MiB RSS` : ""}`);
+    } finally {
+      clearInterval(timer);
+    }
+  }
   await choose("#picture", files.small);
-  await loads(page, () => page.clickButton("上傳"));
-  check((await page.text(".problem")) === "圖的尺寸不是寬 2022、高 1276 像素，請改成這個尺寸之後再輸出。", "a picture of another size is not taken, and the page says why", await page.text("main"));
-  await choose("#picture", files.face);
-  await loads(page, () => page.clickButton("上傳"));
+  await page.clickButton("上傳");
+  await page.waitFor<boolean>(`document.querySelector("#new-picture-error").textContent === ${JSON.stringify(dimensionsProblem)}`, "a ratio error reports actual and allowed sizes");
+  await shot("studio-source-ratio-refused.png");
+  const double = join(out, "face-double.png");
+  const doubleFace = new Canvas(FACE_WIDTH * 2, FACE_HEIGHT * 2, [255, 255, 255]);
+  doubleFace.picture(face, 0, 0, doubleFace.width, doubleFace.height);
+  const doubleBytes = await png(doubleFace);
+  writeFileSync(double, doubleBytes);
+  await choose("#picture", double);
+  const newUploadCount = browser.requests.filter(({ method, url }) => method === "POST" && url === `${ORIGIN}/works`).length;
+  await measurePreview("two-times PNG", doubleBytes.length, "#new-picture-preview", () => page.clickButton("上傳"));
+  const doubled = await sourcePreview("#new-picture-preview");
+  check(await page.text("#new-picture-preview figcaption") === convertedSummary("4044×2552")
+    && browser.requests.filter(({ method, url }) => method === "POST" && url === `${ORIGIN}/works`).length === newUploadCount,
+  "a two-times PNG is previewed at submission size before the browser sends it");
+  await shot("studio-source-converted-preview.png");
+  await loads(page, () => page.clickButton("確認上傳"));
   must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a face is uploaded by the browser's own form, and its page opens", `${await here()}: ${await page.text("body")}`);
+  check(await storedPicture() === doubled.hash, "the new work's stored pixels match the converted PNG preview");
   check((await page.text("#work-save-status")) === "已儲存"
     && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "the toolbar shows that the draft is saved and cannot yet be submitted");
   check(await page.eval<boolean>(`(() => {
@@ -299,7 +384,7 @@ try {
       && manualHeading.getBoundingClientRect().bottom <= manual[0].getBoundingClientRect().top
       && manual.every((rule) => rule.textContent === rule.querySelector("a").textContent)
       && rules.every((rule) => rule.querySelector("a").getAttribute("href").startsWith("/guidelines#"))
-      && names.includes("9. 畫布") && names.includes("13. PNG 格式、尺寸和容量")
+      && names.includes("9. 畫布") && names.includes("13. 圖檔格式、尺寸和容量")
       && names.includes("15. 圖檔只包含卡面") && !names.some((name) => name.startsWith("8. ") || name.startsWith("14. "))
       && shade.textContent.includes("目前檔位：標準") && !shade.textContent.includes("通過")
       && document.querySelector(".check-total").textContent.endsWith("共 4 項");
@@ -508,7 +593,7 @@ try {
   await page.waitFor<boolean>('document.querySelector("h1").textContent === "百合"', "the original name is restored");
 
   const [dropHint, uploading, replaced, restored, , , comparePictures] = block("studio.md", "作品預覽裡的換圖");
-  const sizeProblem = block("studio.md", "作品的錯誤訊息")[3];
+
   const darkPicture = join(out, "replacement.png");
   writeFileSync(darkPicture, await png(new Canvas(FACE_WIDTH, FACE_HEIGHT, [24, 46, 54])));
   const pictureUrl = () => page.eval<string>('document.querySelector(".preview-short img.face").src');
@@ -571,7 +656,7 @@ try {
   const replacement = await pictureUrl();
   const measurements = await comparisonMeasurements();
   await drag(dropZone, files.small);
-  await waitForCopy("#picture-error", sizeProblem);
+  await waitForCopy("#picture-error", dimensionsProblem);
   check(await pictureUrl() === replacement && await replacementSettings() === savedFields
     && await comparisonMeasurements() === measurements, "a refused drop keeps the picture, settings, and checks");
   await shot("studio-replace-drop-failure.png");
@@ -582,10 +667,209 @@ try {
   check(!await visible("#picture-comparison") && !await visible("#picture-restore")
     && await replacementSettings() === savedFields && await comparisonMeasurements() === savedMeasurements, "restore writes the original picture and brings back its checks");
   await shot("studio-replace-restore.png");
-  await choose("#replacement-picture", files.face);
+  const canvasFixture = async (type: string, width: number, height: number, paint: string, space = "srgb") =>
+    Buffer.from(await page.eval<string>(`(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = ${width};
+      canvas.height = ${height};
+      const ctx = canvas.getContext("2d", { colorSpace: ${JSON.stringify(space)} });
+      ${paint}
+      return canvas.toDataURL(${JSON.stringify(type)}, 0.95).split(",")[1];
+    })()`), "base64");
+
+  const webp = join(out, "source.webp");
+  writeFileSync(webp, await canvasFixture("image/webp", FACE_WIDTH, FACE_HEIGHT,
+    'ctx.fillStyle = "#297ca4"; ctx.fillRect(0, 0, canvas.width, canvas.height);'));
+  const wide = join(out, "source-display-p3.png");
+  const wideBytes = await canvasFixture("image/png", FACE_WIDTH, FACE_HEIGHT,
+    'ctx.fillStyle = "color(display-p3 0.75 0.45 0.2)"; ctx.fillRect(0, 0, canvas.width, canvas.height);', "display-p3");
+  must(wideBytes.includes("iCCP"), "the wide-gamut fixture embeds an ICC profile");
+  writeFileSync(wide, wideBytes);
+
+  const jpeg = join(out, "source-exif.jpg");
+  const portrait = await canvasFixture("image/jpeg", FACE_HEIGHT, FACE_WIDTH,
+    'ctx.fillStyle = "#e01020"; ctx.fillRect(0, 0, canvas.width, canvas.height / 2);'
+    + 'ctx.fillStyle = "#1020e0"; ctx.fillRect(0, canvas.height / 2, canvas.width, canvas.height / 2);');
+  // APP1, Exif, little-endian TIFF IFD with one SHORT (orientation = rotate 90° clockwise).
+  const exif = Buffer.from("ffe1002245786966000049492a0008000000010012010300010000000600000000000000", "hex");
+  writeFileSync(jpeg, Buffer.concat([portrait.subarray(0, 2), exif, portrait.subarray(2)]));
+
+  const noReplacement = () => page.browser.requests.filter(({ method, url }) =>
+    method === "POST" && new URL(url).pathname === new URL(workUrl + "/picture").pathname).length;
+  const beforeConversions = noReplacement();
+  await page.eval(`(() => {
+    const decode = window.createImageBitmap;
+    window.createImageBitmap = async (...args) => {
+      window.createImageBitmap = decode;
+      await new Promise((resolve) => { window.releaseFirstPicture = resolve; });
+      return decode(...args);
+    };
+  })()`);
+  await drag(dropZone, jpeg);
+  await page.waitFor<boolean>('typeof window.releaseFirstPicture === "function"', "the JPEG decode is held");
+  await drag(dropZone, webp);
+  await page.eval("window.releaseFirstPicture()");
+  const latest = await sourcePreview("#replacement-picture-preview");
+  check(latest.left[0]! < 60 && latest.left[1]! > 100 && latest.left[2]! > 140,
+    "a WebP dropped during JPEG conversion replaces the pending preview");
+  await page.click("#replacement-picture-preview [data-picture-cancel]");
+
+  const cases = [
+    { label: "Exif JPEG", pick: () => drag(dropZone, jpeg) },
+    { label: "Display P3 PNG", pick: async () => { await choose("#replacement-picture", wide); await page.clickButton("換圖"); } },
+    { label: "WebP", pick: () => drag(dropZone, webp) },
+  ];
+  for (const [index, { label, pick }] of cases.entries()) {
+    const start = performance.now();
+    await pick();
+    const converted = await sourcePreview("#replacement-picture-preview");
+    check(await page.text("#replacement-picture-preview figcaption") === convertedSummary("2022×1276")
+      && noReplacement() === beforeConversions + index, `${label} is visible at submission size before the replacement POST`);
+    if (label === "Exif JPEG") {
+      check(converted.left[2]! > 200 && converted.left[0]! < 30 && converted.right[0]! > 200 && converted.right[2]! < 50,
+        "Exif orientation rotates the blue half to the left and red half to the right", JSON.stringify(converted));
+    } else if (label === "Display P3 PNG") {
+      // sRGB equivalent of the P3 fixture, allowing for 8-bit source and output rounding.
+      check(converted.left.every((channel, i) => Math.abs(channel - [204, 109, 30][i]!) <= 3),
+        "Display P3 pixels are converted to sRGB", JSON.stringify(converted.left));
+    }
+    console.log(`       ${label} preview and pixel readback: ${Math.round(performance.now() - start)} ms`);
+    await page.clickButton("確認換圖");
+    await waitForCopy("#picture-status", replaced);
+    check(await storedPicture() === converted.hash, `${label} reaches Studio as an opaque submission PNG matching the preview`);
+  }
+
+  const nearLimit = join(out, "source-near-24mib.png");
+  // Controlled noise yields a source near 24 MiB at the largest permitted
+  // integer multiple of the template. Produce it from scratch in each run.
+  doubleFace.rgb.fill(127);
+  let noise = 0x53a9;
+  for (let i = 0; i < contract.sourceImage.maxBytes - 128 * 1024; i++) {
+    noise ^= noise << 13;
+    noise ^= noise >>> 17;
+    noise ^= noise << 5;
+    doubleFace.rgb[i] = noise & 0xff;
+  }
+  const nearBytes = await png(doubleFace);
+  must(nearBytes.length <= contract.sourceImage.maxBytes && nearBytes.length > 23 * 1048576,
+    "the large PNG fixture is near the source byte limit", String(nearBytes.length));
+  writeFileSync(nearLimit, nearBytes);
+  await measurePreview("near-24-MiB PNG", nearBytes.length, "#replacement-picture-preview", () => drag(dropZone, nearLimit));
+  await page.click("#replacement-picture-preview [data-picture-cancel]");
+  check(noReplacement() === beforeConversions + cases.length, "canceling the converted preview sends no picture");
+
+  const transparent = join(out, "transparent.png");
+  writeFileSync(transparent, await canvasFixture("image/png", FACE_WIDTH * 2, FACE_HEIGHT * 2,
+    'ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.clearRect(1999, 1201, 1, 1);'));
+  const short = join(out, "source-too-small.png");
+  writeFileSync(short, await png(new Canvas(FACE_WIDTH / 2, FACE_HEIGHT / 2, [0, 0, 0])));
+  const overBytes = join(out, "source-too-many-bytes.png");
+  writeFileSync(overBytes, "");
+  truncateSync(overBytes, contract.sourceImage.maxBytes + 1);
+  const pngBytes = readFileSync(darkPicture);
+  const big = join(out, "source-too-many-pixels.png");
+  const bigHeader = Buffer.from(pngBytes);
+  bigHeader.writeUInt32BE(FACE_WIDTH * 3, 16);
+  bigHeader.writeUInt32BE(FACE_HEIGHT * 3, 20);
+  bigHeader.writeUInt32BE(crc32(bigHeader.subarray(12, 29)), 29);
+  writeFileSync(big, bigHeader);
+  const tooWide = join(out, "source-too-wide.png");
+  bigHeader.writeUInt32BE(9000, 16);
+  bigHeader.writeUInt32BE(5680, 20);
+  bigHeader.writeUInt32BE(crc32(bigHeader.subarray(12, 29)), 29);
+  writeFileSync(tooWide, bigHeader);
+
+  function pngChunk(name: string, data: Buffer): Buffer {
+    const chunk = Buffer.concat([Buffer.alloc(4), Buffer.from(name), data, Buffer.alloc(4)]);
+    chunk.writeUInt32BE(data.length, 0);
+    chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+    return chunk;
+  }
+  const animation = join(out, "animation.png");
+  const frame = Buffer.alloc(26);
+  frame.writeUInt32BE(FACE_WIDTH, 4);
+  frame.writeUInt32BE(FACE_HEIGHT, 8);
+  frame.writeUInt16BE(1, 20);
+  const second = Buffer.from(frame);
+  second.writeUInt32BE(1, 0);
+  const chunks = [];
+  for (let at = 33; at < pngBytes.length;) {
+    const length = pngBytes.readUInt32BE(at);
+    if (pngBytes.toString("ascii", at + 4, at + 8) === "IDAT") chunks.push(pngBytes.subarray(at + 8, at + 8 + length));
+    at += length + 12;
+  }
+  writeFileSync(animation, Buffer.concat([
+    pngBytes.subarray(0, 33), pngChunk("acTL", Buffer.from([0, 0, 0, 2, 0, 0, 0, 0])),
+    pngChunk("fcTL", frame), pngBytes.subarray(33, -12), pngChunk("fcTL", second),
+    pngChunk("fdAT", Buffer.concat([Buffer.from([0, 0, 0, 2]), ...chunks])), pngBytes.subarray(-12),
+  ]));
+  const highAlpha = join(out, "source-16bit-alpha.png");
+  const ihdr = pngBytes.subarray(16, 29);
+  const highAlphaHeader = Buffer.from(ihdr);
+  highAlphaHeader[8] = 16;
+  highAlphaHeader[9] = 6;
+  const row = 1 + FACE_WIDTH * 8;
+  const samples = Buffer.alloc(row * FACE_HEIGHT, 255);
+  for (let y = 0; y < FACE_HEIGHT; y++) samples[y * row] = 0;
+  samples[8] = 254; // The first alpha is 65534, which an 8-bit readback could round to 255.
+  writeFileSync(highAlpha, Buffer.concat([pngBytes.subarray(0, 8), pngChunk("IHDR", highAlphaHeader),
+    pngChunk("IDAT", deflateSync(samples)), pngChunk("IEND", Buffer.alloc(0))]));
+  const cmyk = join(out, "source-cmyk.jpg");
+  // ImageMagick: magick -size 8x8 xc:'#e01020' -colorspace CMYK -strip -quality 90 cmyk.jpg
+  writeFileSync(cmyk, Buffer.from(
+    "/9j/7gAOQWRvYmUAZAAAAAAC/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAWEBETFBUV"
+    + "FQwPFxgWFBgSFBUU/9sAQwEDBAQFBAUJBQUJFA0LDRQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU"
+    + "FBQUFBQU/8AAFAgACAAIBAERAAIRAQMRAQQRAP/EABUAAQEAAAAAAAAAAAAAAAAAAAcJ/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/E"
+    + "ABUBAQEAAAAAAAAAAAAAAAAAAAcJ/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAA4EAQACEQMRBAAAPwBgKaY6gD//2Q==", "base64"));
+  const beforeRefusals = noReplacement();
+  const stillStored = await pictureUrl();
+  for (const [file, problem] of [
+    [short, dimensionsProblem.replace("1200×757", "1011×638")],
+    [overBytes, conversionCopy[8]],
+    [big, conversionCopy[10]?.replace("9000×5680", "6066×3828")],
+    [tooWide, conversionCopy[10]],
+    [animation, conversionCopy[11]],
+    [transparent, conversionCopy[12]],
+    [cmyk, conversionCopy[13]],
+    [highAlpha, conversionCopy[17]],
+  ] as const) {
+    await drag(dropZone, file);
+    await waitForCopy("#picture-error", problem);
+    check(noReplacement() === beforeRefusals && await pictureUrl() === stillStored,
+      `${file.slice(out.length + 1)} is refused before upload and keeps the prior picture`);
+  }
+  const srgb = join(out, "source-srgb-cicp.png");
+  const standard = readFileSync(files.face);
+  const tagged = Buffer.concat([standard.subarray(0, 33), pngChunk("cICP", Buffer.from([1, 13, 0, 1])), standard.subarray(33)]);
+  writeFileSync(srgb, tagged);
+  await page.eval(`(() => {
+    const set = FormData.prototype.set;
+    FormData.prototype.set = function (name, value, ...rest) {
+      if (name === "picture" && value instanceof Blob) window.sentPicture = value;
+      return set.call(this, name, value, ...rest);
+    };
+  })()`);
+  await choose("#replacement-picture", srgb);
   await page.clickButton("換圖");
   await waitForCopy("#picture-status", replaced);
   check(await visible("#picture-restore") && await replacementSettings() === savedFields, "the file form uses the same replacement flow");
+  const sentHash = await page.eval<string>(`(async () => {
+    const digest = await crypto.subtle.digest("SHA-256", await window.sentPicture.arrayBuffer());
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  })()`);
+  check(sentHash === createHash("sha256").update(tagged).digest("hex"),
+    "a PNG with standard sRGB cICP is sent byte for byte without asking for conversion");
+  const noBitmap = await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.createImageBitmap = undefined" });
+  await page.goto(workUrl);
+  check(await visible("#replacement-picture-fallback")
+    && await page.text("#replacement-picture-fallback") === conversionCopy[1], "without browser conversion, the picker explains the PNG fallback");
+  await drag(dropZone, webp);
+  await waitForCopy("#picture-error", conversionCopy[1]);
+  await choose("#replacement-picture", files.face);
+  await page.clickButton("換圖");
+  await waitForCopy("#picture-status", replaced);
+  check(!await visible("#replacement-picture-preview"), "the PNG fallback still uploads a conforming PNG");
+  await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: noBitmap.identifier });
   await page.goto(workUrl);
   check(!await visible("#picture-restore") && !await visible("#picture-comparison"), "the replacement history is gone after leaving the page");
 
@@ -816,7 +1100,9 @@ try {
     return a?.textContent === '@alice' && a.href === 'https://test.iamreal.tw/p/7K2Q9FM4XD';
   })()`), "the designer sees the account linked to its public proof", await page.text("main"));
   await both("work-listed");
-  check((await page.eval<number>("document.scripts.length")) === 0, "the listed work page has no script");
+  check(await page.eval<boolean>(`document.scripts.length === 1 && document.scripts[0].getAttribute("src") === "/editor.js"
+    && document.querySelector("#picture-form, #work-editor") === null && document.querySelector("#new-picture-form") !== null`),
+  "the listed work page can start a new work and cannot edit the listed work");
 
   // The designers, then disabling Alice.
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
