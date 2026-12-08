@@ -52,10 +52,11 @@ line can be read in two ways.
 | `circuit` | 64 lowercase hex digits encoding the SHA-256 of the serialized Spartan2 verification key ([accepted circuits](#accepted-circuits)) |
 | `proof` | Standard base64 (RFC 4648 section 4, `A–Z a–z 0–9 + /`, with `=` padding as required). Decoding and re-encoding must give the identical string |
 
-For a listed circuit with proof length `L`, the `proof` string must have
-`4 × ceil(L / 3)` characters and decode to exactly `L` bytes. The circuit
-table gives `L` in [Proof verification](proof-verification.md#circuits-and-proving-system).
-A well-formed digest outside that table fails record verification.
+The decoded length `L` must be one of the proof lengths in the
+[circuit table](proof-verification.md#circuits-and-proving-system). For a
+listed `circuit`, `L` must equal that row's length. The base64 string
+has exactly `4 × ceil(L / 3)` characters. An unknown digest in an
+otherwise well-formed line fails record verification.
 
 Every format is printable ASCII without `"`, `\` or any control character;
 `accounts` contains `"` only where its own template puts them.
@@ -373,8 +374,11 @@ three steps above is invalid, with reason `proof`
 
 ## Accepted circuits
 
-Use the two rows in [Proof verification](proof-verification.md#circuits-and-proving-system)
-for the accepted issuer, verification key digest and decoded proof length.
+[Proof verification](proof-verification.md#circuits-and-proving-system)
+lists the issuer, key digest and decoded proof length for each circuit.
+After launch, adding a circuit adds a row. Keep the rows used by published
+records so they can still be verified. If proofs can no longer be trusted,
+apply the [record rules](record-rules.md#when-proofs-can-no-longer-be-trusted).
 
 ## Test vectors
 
