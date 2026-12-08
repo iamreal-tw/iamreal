@@ -171,6 +171,15 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
       assert.match(said, /hashes\/: 3 list\(s\), every list is the proof log's/);
       const rebuilt = readFileSync(join(out, "rebuilt.txt"), "utf8");
       assert.match(rebuilt, /rebuilding/);
+      // Until #1325 the three published CRLs have Noir roots. A completed
+      // default run rejects those roots after checking the entire publication.
+      assert.equal(readFileSync(join(out, "rebuilt.code"), "utf8"), "1", rebuilt);
+      assert.match(rebuilt, /3 difference\(s\) between index\.jsonl and the CRL files; continuing with the index rebuilt from the files/);
+      const report = JSON.parse(readFileSync(join(out, "rebuilt.json"), "utf8")) as {
+        fingerprint: string; results: { seq: number; valid: boolean; reason: string }[];
+      };
+      assert.equal(report.fingerprint, fingerprint);
+      assert.deepEqual(report.results.map(r => [r.seq, r.valid, r.reason]), Array.from({ length: 2003 }, (_, i) => [i + 1, false, "root"]));
       // Re-enable in #1325 when nonempty mirror roots match the rebuilt archive.
       await t.test("rebuilt roots verify the published records", { skip: "the mirror publishes Noir roots (#1325)" }, () => {
         assert.equal(readFileSync(join(out, "rebuilt.code"), "utf8"), "0", rebuilt);

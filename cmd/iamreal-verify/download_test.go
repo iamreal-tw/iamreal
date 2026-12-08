@@ -233,7 +233,8 @@ func TestDataTempDirOnError(t *testing.T) {
 	if d := crlTempDirs(t, tmp); len(d) != 0 {
 		t.Errorf("left %v", d)
 	}
-	code, _, _ := runDataArchive(t, served.URL)
+	code, _, diagnostics := runDataArchive(t, served.URL)
+	checkRebuiltNoirArchive(t, code, diagnostics)
 	t.Run("published Noir roots", func(t *testing.T) {
 		skipNoirRootComparison(t)
 		if code != exitAllValid {
@@ -348,6 +349,7 @@ func TestDataCRLsOneAtATime(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	code, out, errOut := runDataArchive(t, srv.URL+"/")
+	checkRebuiltNoirArchive(t, code, errOut)
 	t.Run("published Noir roots", func(t *testing.T) {
 		skipNoirRootComparison(t)
 		if code != exitAllValid {
@@ -406,6 +408,7 @@ func TestDataCRLsOneAtATime(t *testing.T) {
 		}
 	}
 	codeDir, outDir, errDir := runDataArchive(t, dir)
+	checkRebuiltNoirArchive(t, codeDir, errDir)
 	if codeDir != code || outDir != out {
 		t.Errorf("a directory: exit %d\n%s\n%s\nthe URL: exit %d\n%s", codeDir, outDir, errDir, code, out)
 	}
@@ -414,8 +417,10 @@ func TestDataCRLsOneAtATime(t *testing.T) {
 		if json {
 			extra = append(extra, "-json")
 		}
-		_, a, _ := runDataArchive(t, srv.URL+"/", extra...)
-		_, b, _ := runDataArchive(t, dir, extra...)
+		urlCode, a, urlDiagnostics := runDataArchive(t, srv.URL+"/", extra...)
+		dirCode, b, dirDiagnostics := runDataArchive(t, dir, extra...)
+		checkRebuiltNoirArchive(t, urlCode, urlDiagnostics)
+		checkRebuiltNoirArchive(t, dirCode, dirDiagnostics)
 		if a != b || a == "" {
 			t.Errorf("-json %v: the URL and the directory print different results:\n%s\n%s", json, a, b)
 		}

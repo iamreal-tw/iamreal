@@ -258,6 +258,17 @@ func runDataArchive(t *testing.T, source string, extra ...string) (int, string, 
 	return code, out.String(), errOut.String()
 }
 
+// Until #1317 the three nonempty CRLs disagree with the archived Noir
+// index. The command must finish rebuilding, report all three differences
+// and check the records against the rebuilt roots.
+func checkRebuiltNoirArchive(t *testing.T, code int, diagnostics string) {
+	t.Helper()
+	const summary = "3 difference(s) between index.jsonl and the CRL files; continuing with the index rebuilt from the files"
+	if code != exitInvalid || strings.Count(diagnostics, "the index differs from the files:") != 3 || !strings.Contains(diagnostics, summary) {
+		t.Fatalf("incomplete archive rebuild: exit %d\n%s", code, diagnostics)
+	}
+}
+
 func TestDataCRLArchive(t *testing.T) {
 	files := testDataDomain(t)
 	archived := map[string][]byte{}
@@ -275,6 +286,12 @@ func TestDataCRLArchive(t *testing.T) {
 	// first of each issuer key; C from its patch.
 	srv := serveData(t, files)
 	code, out, errOut := runDataArchive(t, srv.URL)
+	checkRebuiltNoirArchive(t, code, errOut)
+	for seq := 1; seq <= 3; seq++ {
+		if !strings.Contains(out, fmt.Sprintf("  %d invalid root\n", seq)) {
+			t.Errorf("missing result for record %d: %s", seq, out)
+		}
+	}
 	if !strings.Contains(errOut, "rebuilding") {
 		t.Errorf("missing rebuilding diagnostic: %s", errOut)
 	}
@@ -299,7 +316,9 @@ func TestDataCRLArchive(t *testing.T) {
 		t.Errorf("asked for\n%s\nwant\n%s", strings.Join(asked, "\n"), strings.Join(want, "\n"))
 	}
 	// The same output as with the archive in a directory, read whole.
-	if _, dirOut, _ := runDataArchive(t, writeDir(t, files, "-")); dirOut != out {
+	dirCode, dirOut, dirDiagnostics := runDataArchive(t, writeDir(t, files, "-"))
+	checkRebuiltNoirArchive(t, dirCode, dirDiagnostics)
+	if dirOut != out {
 		t.Errorf("a directory gives\n%s", dirOut)
 	}
 
