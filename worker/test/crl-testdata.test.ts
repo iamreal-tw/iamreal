@@ -97,8 +97,7 @@ test("every case of crl/testdata/times/expected.json: the line of the index is t
   for (const edge of ['"this_update":"1950-01-01T00:00:00Z"', '"this_update":"0000-02-29T00:00:00Z"', '"crl_date":"10000-01-01"', '"next_update":"0001-01-01T00:00:00Z"']) assert.ok(timeCases.some((c) => c.line.includes(edge)), edge);
 });
 
-// The Worker uses the frozen Noir tree until the Container builds it. Re-enable in #1325.
-test.skip("the index the Go crl/ rebuilds from the files in the bucket is the same bytes", async (t) => {
+test("the index the Go crl/ rebuilds from the files in the bucket is the same bytes", async (t) => {
   if (spawnSync("go", ["version"]).status !== 0) return t.skip("needs go");
   const dir = mkdtempSync(join(tmpdir(), "crl-archive-"));
   try {
@@ -115,7 +114,14 @@ test.skip("the index the Go crl/ rebuilds from the files in the bucket is the sa
     const go = spawnSync("go", ["run", "./cmd/iamreal-crl", "index", "-key-g2", join(CRL_TESTDATA, "issuer-public-key.der"), "-key-g3", g3, dir], { cwd: join(WORKER_DIR, ".."), encoding: "utf8" });
     // It ends with 1 when the archive holds files that are not usable, and prints the index all the same.
     assert.ok(go.status === 0 || go.status === 1, go.stderr);
-    assert.equal(index, go.stdout);
+    // Keep canonical line order, metadata, empty roots and rejection codes in the comparison.
+    const withoutNonemptyRoots = (text: string) => text.replace(/"root":"([a-f0-9]{64})"/g,
+      (field, root: string) => /^0+$/.test(root) ? field : '"root":"nonempty"');
+    assert.equal(withoutNonemptyRoots(index), withoutNonemptyRoots(go.stdout));
+    // Re-enable in #1325 when the mirror and Go hash nonempty nodes identically.
+    await t.test("the full index matches byte for byte", { skip: "nonempty mirror roots still use Noir (#1325)" }, () => {
+      assert.equal(index, go.stdout);
+    });
     assert.equal(index.split("\n").length - 1, crls.length);
 
   } finally {

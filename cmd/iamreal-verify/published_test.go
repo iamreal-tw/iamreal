@@ -274,6 +274,9 @@ func TestDataCRLArchive(t *testing.T) {
 	// first of each issuer key; C from its patch.
 	srv := serveData(t, files)
 	code, out, errOut := runDataArchive(t, srv.URL)
+	if !strings.Contains(errOut, "rebuilding") {
+		t.Errorf("missing rebuilding diagnostic: %s", errOut)
+	}
 	t.Run("published Noir roots", func(t *testing.T) {
 		skipNoirRootComparison(t)
 		for _, r := range allValid {
@@ -281,7 +284,7 @@ func TestDataCRLArchive(t *testing.T) {
 				t.Errorf("no %q", r)
 			}
 		}
-		if code != exitAllValid || !strings.Contains(errOut, "rebuilding") {
+		if code != exitAllValid {
 			t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 		}
 	})

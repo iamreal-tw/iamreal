@@ -13,7 +13,8 @@ impl TreeHash for Barretenberg {
     }
 }
 
-pub(crate) fn build_noir_tree(keys: &[Key], target: Key) -> Result<TreeResult, TreeError> {
+/// Build the four-thread witness used by a Noir proving session.
+pub fn build_noir_tree(keys: &[Key], target: Key) -> Result<TreeResult, TreeError> {
     const SPLIT_BITS: usize = 2;
     build_in_threads(
         keys,
