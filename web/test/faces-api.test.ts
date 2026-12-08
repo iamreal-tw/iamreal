@@ -89,7 +89,7 @@ describe("the list of faces (GET /api/v1/faces)", () => {
 
 describe("the short ID goes in the body, never in the address (#736, 定了的, 25)", () => {
   const bear = { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: null };
-  const card = (ordinal: number, face: unknown, version: string) => ({ account: "alice", ordinal, last_card_proof: "2026-11-16", face, card_image_version: version, proofs_today: 1 });
+  const card = (ordinal: number, face: unknown, version: string | null) => ({ account: "alice", ordinal, last_card_proof: "2026-11-16", face, card_image_version: version, proofs_today: 1 });
   const cards = (...list: unknown[]) => server(() => json(200, { cards: list, daily_limit: 3 }));
   const isMalformed = (e: unknown) => e instanceof ServerError && e.code === "malformed_response";
 
@@ -103,6 +103,8 @@ describe("the short ID goes in the body, never in the address (#736, 定了的, 
     const s = cards({ ...card(7, null, "aa"), display_stop: "other" }, { ...card(128, null, "bb"), display_stop: "account_owner" });
     assert.equal((await requestCardPage(s.fetch, SHORT, 128)).displayStop, "account_owner");
     assert.equal((await requestCardPage(s.fetch, SHORT, 7)).displayStop, "other");
+    const hidden = cards({ ...card(128, null, null), account: null, display_stop: "redacted" });
+    assert.equal((await requestCardPage(hidden.fetch, SHORT, 128)).displayStop, "redacted");
   });
 
   test("card-page: the face the server draws itself is null", async () => {

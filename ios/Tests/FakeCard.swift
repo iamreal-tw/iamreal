@@ -21,6 +21,7 @@ final class FakeCard: Card {
     private var refusal: PINRefusal?
     /// How many signatures it made.
     private(set) var signatures = 0
+    private(set) var declarationCodes: [Data] = []
     /// The card the next tap finds instead of this one: the cardholder
     /// picked up another card. One tap only.
     var nextTapFinds: FakeCard?
@@ -84,6 +85,7 @@ final class FakeCard: Card {
 
         func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data) {
             try await verify(pin)
+            card.declarationCodes.append(second)
             return (try signVerified(first), try signVerified(second))
         }
 

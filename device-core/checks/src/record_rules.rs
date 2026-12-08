@@ -22,7 +22,7 @@ use crate::username_format::{UsernameFormat, is_any_username};
 /// The version number of these rules (spec/record-rules.md, "The version
 /// number"). Go's `prooflog.RulesVersion` and TypeScript's `RULES_VERSION`
 /// are the same number.
-pub const RULES_VERSION: u32 = 3;
+pub const RULES_VERSION: u32 = 4;
 
 /// A record's date is no earlier than this many days before the latest date
 /// among the earlier valid records, of any card (check 4, `date_order`).
@@ -112,9 +112,9 @@ pub enum RecordResult {
 /// The state of one slot: one card on one platform ("State"). The empty
 /// slot is `Slot::default()`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Slot {
-    pub current: Option<String>,
-    pub last_declared: Option<String>,
+pub struct Slot<T = String> {
+    pub current: Option<T>,
+    pub last_declared: Option<T>,
     /// Valid switches of the slot, 0 to 5; it never decreases.
     pub switch_count: u32,
 }
@@ -122,10 +122,10 @@ pub struct Slot {
 /// The state of one card: its own item, and its slots by platform ID.
 /// A card without a valid record has no date and empty slots.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Card {
+pub struct Card<T = String> {
     pub last_card_proof: Option<Date>,
     /// A platform of the table without a slot here has the empty slot.
-    pub slots: BTreeMap<String, Slot>,
+    pub slots: BTreeMap<String, Slot<T>>,
 }
 
 /// What a platform accepts as a `username`.
@@ -199,9 +199,9 @@ pub enum NotARecord {
 /// invalid record the state given, as it was; after a valid one a new
 /// state, with a slot for every platform of the table.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListOutcome {
+pub struct ListOutcome<T = String> {
     pub result: RecordResult,
-    pub card: Card,
+    pub card: Card<T>,
 }
 
 /// A record and the facts about the rest of the proof log that its checks read.
@@ -234,59 +234,120 @@ pub struct RecordOutcome {
 }
 
 /// What the event rules give one slot.
-enum SlotOutcome {
-    /// No kind: no entry, and no account to withdraw.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SlotOutcome<T = String> {
     Nothing,
-    /// Another account, with no switch left.
     Blocked,
-    Kind(Kind, Slot),
+    Kind(Kind, Slot<T>),
 }
 
-/// The event rules for one slot ("Event rules"): `entry` is the account the
-/// list has for the slot's platform. The first row that applies gives the
-/// kind and the slot after it. No row reads a date.
-fn apply_entry(slot: &Slot, entry: Option<&str>) -> SlotOutcome {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PublishedValue {
+    Username(String),
+    Commitment(String),
+}
+
+impl From<String> for PublishedValue {
+    fn from(name: String) -> Self {
+        Self::Username(name)
+    }
+}
+
+impl PublishedValue {
+    pub fn username(&self) -> Option<&str> {
+        match self {
+            Self::Username(name) => Some(name),
+            Self::Commitment(_) => None,
+        }
+    }
+}
+
+/// The assertion in a redact line, retained for verification after restore.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RedactionKind {
+    First,
+    Refresh,
+    Switch,
+    Blocked,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RedactionsMismatch;
+
+/// Apply the event table to a published slot. Two commitments cannot be
+/// compared by name; only the recorded refresh can establish that row.
+pub fn apply_published_entry(
+    slot: &Slot<PublishedValue>,
+    entry: Option<&PublishedValue>,
+    recorded: Option<RedactionKind>,
+) -> Result<SlotOutcome<PublishedValue>, RedactionsMismatch> {
+    use PublishedValue::{Commitment, Username};
+    let same = match (entry, slot.last_declared.as_ref()) {
+        (Some(Username(a)), Some(Username(b))) => a == b,
+        (Some(Commitment(_)), Some(Commitment(_))) => recorded == Some(RedactionKind::Refresh),
+        _ => false,
+    };
+    if let Some(Commitment(c)) = entry
+        && (!crate::declaration_code::valid_commitment(c) || recorded.is_none())
+    {
+        return Err(RedactionsMismatch);
+    }
+    let outcome = event(slot, entry, same);
+    if let Some(asserted) = recorded {
+        let computed = match &outcome {
+            SlotOutcome::Kind(Kind::First, _) => RedactionKind::First,
+            SlotOutcome::Kind(Kind::Refresh, _) => RedactionKind::Refresh,
+            SlotOutcome::Kind(Kind::Switch, _) => RedactionKind::Switch,
+            SlotOutcome::Blocked => RedactionKind::Blocked,
+            _ => return Err(RedactionsMismatch),
+        };
+        if asserted != computed {
+            return Err(RedactionsMismatch);
+        }
+    }
+    Ok(outcome)
+}
+
+fn event<T: Clone>(slot: &Slot<T>, entry: Option<&T>, same: bool) -> SlotOutcome<T> {
     let Some(entry) = entry else {
-        return match slot.current {
-            None => SlotOutcome::Nothing,
-            Some(_) => SlotOutcome::Kind(
+        return if slot.current.is_some() {
+            SlotOutcome::Kind(
                 Kind::Withdraw,
                 Slot {
                     current: None,
                     ..slot.clone()
                 },
-            ),
+            )
+        } else {
+            SlotOutcome::Nothing
         };
     };
-    let declared = |switch_count| Slot {
-        current: Some(entry.to_owned()),
-        last_declared: Some(entry.to_owned()),
-        switch_count,
+    let kind = if slot.last_declared.is_none() {
+        Kind::First
+    } else if same {
+        Kind::Refresh
+    } else if slot.switch_count < MAX_SWITCHES {
+        Kind::Switch
+    } else {
+        return SlotOutcome::Blocked;
     };
-    let applied = match slot.last_declared.as_deref() {
-        None => (Kind::First, declared(slot.switch_count)),
-        Some(last) if last == entry => (
-            Kind::Refresh,
-            Slot {
-                current: Some(entry.to_owned()),
-                ..slot.clone()
-            },
-        ),
-        Some(_) if slot.switch_count < MAX_SWITCHES => {
-            (Kind::Switch, declared(slot.switch_count + 1))
-        }
-        Some(_) => return SlotOutcome::Blocked,
-    };
-    SlotOutcome::Kind(applied.0, applied.1)
+    SlotOutcome::Kind(
+        kind,
+        Slot {
+            current: Some(entry.clone()),
+            last_declared: Some(entry.clone()),
+            switch_count: slot.switch_count + u32::from(kind == Kind::Switch),
+        },
+    )
 }
 
 /// Reads the list against the table, account by account: its platform, its
 /// place after the account before, its username. A list that fails is not
 /// a record ("What an invalid record changes"). Gives the table's IDs in
 /// ascending order and the list by platform.
-fn read_list<'a>(
+fn read_list<'a, T>(
     platforms: &[Platform],
-    card: &Card,
+    card: &Card<T>,
     accounts: &'a [Account],
 ) -> Result<(Vec<String>, BTreeMap<String, &'a str>), NotARecord> {
     let rows: BTreeMap<&str, &Platform> = platforms.iter().map(|p| (p.id(), p)).collect();
@@ -315,23 +376,33 @@ fn read_list<'a>(
 
 /// Check 5 and the effects of a valid record, for a list [`read_list`]
 /// accepted.
-fn check_list(
+fn check_list<T: Clone + PartialEq + From<String>>(
     table: &[String],
-    card: &Card,
+    card: &Card<T>,
     list: &BTreeMap<String, &str>,
     date: Date,
-) -> ListOutcome {
+) -> ListOutcome<T> {
     let invalid = |reason| ListOutcome {
         result: RecordResult::Invalid(reason),
         card: card.clone(),
     };
     // 5. The event rules, on a copy. One blocked platform blocks the record.
-    let empty = Slot::default();
+    let empty = Slot {
+        current: None,
+        last_declared: None,
+        switch_count: 0,
+    };
     let mut slots = BTreeMap::new();
     let mut kinds = Vec::new();
     for platform in table {
         let before = card.slots.get(platform).unwrap_or(&empty);
-        match apply_entry(before, list.get(platform).copied()) {
+        let entry = list.get(platform);
+        let owned = entry.map(|u| T::from((*u).to_owned()));
+        match event(
+            before,
+            owned.as_ref(),
+            before.last_declared.as_ref() == owned.as_ref(),
+        ) {
             SlotOutcome::Blocked => {
                 return invalid(Reason::SwitchLimit {
                     platform: platform.clone(),
@@ -368,12 +439,12 @@ fn check_list(
 /// The device calls it by itself for what a list would do today. Of checks
 /// 1 to 4 it could compute only the card's own half of check 4, and it
 /// leaves that one to the server (spec/list-consequence.md).
-pub fn apply_list(
+pub fn apply_list<T: Clone + PartialEq + From<String>>(
     platforms: &[Platform],
-    card: &Card,
+    card: &Card<T>,
     accounts: &[Account],
     date: Date,
-) -> Result<ListOutcome, NotARecord> {
+) -> Result<ListOutcome<T>, NotARecord> {
     let (table, list) = read_list(platforms, card, accounts)?;
     Ok(check_list(&table, card, &list, date))
 }
@@ -448,7 +519,7 @@ pub fn apply_record(input: &RecordInput<'_>) -> Result<RecordOutcome, NotARecord
 /// - `switch_count` is 0 to 5, and 0 without `last_declared`;
 /// - every item comes from a valid record of the card, so none is set
 ///   without `last_card_proof`.
-pub fn possible_slot(slot: &Slot, last_card_proof: Option<Date>) -> bool {
+pub fn possible_slot<T: PartialEq>(slot: &Slot<T>, last_card_proof: Option<Date>) -> bool {
     let Slot {
         current,
         last_declared,

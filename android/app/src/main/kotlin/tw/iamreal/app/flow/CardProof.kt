@@ -102,6 +102,8 @@ class CardProof(
     started: ByteArray? = null,
 ) {
     interface Deps {
+        fun accountRandom(bytes: ByteArray) = systemAccountRandom(bytes)
+
         val backend: Backend
         val card: Card
 
@@ -113,6 +115,9 @@ class CardProof(
 
         /** Opens a session of the core: [DeviceCore.sessionOpen] in the app that goes out. */
         fun openSession(): Long
+
+        fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray =
+            DeviceCore.sessionRecordsRequest(session, files.circuit, files.verificationKey, files.crsG1, files.crsG2, accounts, challenge, scope, code)
 
         /** A file the installer carries (README.md, "內建的檔案"). */
         fun bundled(name: String): ByteArray
@@ -176,6 +181,8 @@ class CardProof(
         val lastDeclared: String?,
         val switchCount: Int,
         val switchesLeft: Int,
+        val lastRedacted: Boolean = false,
+        val currentRedacted: Boolean = false,
     )
 
     class Status(
@@ -213,7 +220,7 @@ class CardProof(
         val platform: String,
         val kind: String,
         /** The account: the list's for that platform, or for `withdraw` the one withdrawn. */
-        val username: String,
+        val username: String?,
         /** The cards that declare this account once the record is applied; null when the answer has no such count. */
         val accountCards: Long?,
     )
@@ -276,7 +283,7 @@ class CardProof(
                     kinds?.let {
                         (0 until it.length()).map { i ->
                             val k = it.getJSONObject(i)
-                            Recorded(k.getString("platform"), k.getString("kind"), k.getString("username"), if (k.isNull("account_cards")) null else k.getLong("account_cards"))
+                            Recorded(k.getString("platform"), k.getString("kind"), if (k.isNull("username")) null else k.getString("username"), if (k.isNull("account_cards")) null else k.getLong("account_cards"))
                         }
                     },
                     (0 until mismatches.length()).map { mismatches.getString(it) },
@@ -331,10 +338,12 @@ class CardProof(
     /** The card's signature of the declaration code of [signedAccountsJson] with [signedChallenge]. */
     private var codeSignature: ByteArray? = null
     private var signedAccountsJson: ByteArray? = null
+    private var signedRecordAccounts: ByteArray? = null
     private var signedChallenge: String? = null
 
     /** The list [signBoth] was given: what the card's state is read against, at [retryCardState] too. */
     private var intended: Map<String, String>? = null
+    var recoveringCard: String? = null
     private var cardState: ByteArray? = null
     private var status: Status? = null
     private var chosen: Consequence? = null
@@ -667,7 +676,7 @@ class CardProof(
     }
 
     /** The four files of a proof for the certificate's issuer key, as the installer carries them (ADR-0035). */
-    private class ProofFiles(val circuit: ByteArray, val verificationKey: ByteArray, val crsG1: ByteArray, val crsG2: ByteArray)
+    class ProofFiles(val circuit: ByteArray, val verificationKey: ByteArray, val crsG1: ByteArray, val crsG2: ByteArray)
 
     private fun proofFiles(): ProofFiles {
         val circuit = if (issuer == "G2") "card_proof_rs2048" else "card_proof_rs4096"
@@ -860,6 +869,7 @@ class CardProof(
         val accounts = accountsJson(entries.filterValues { it.isNotEmpty() })
         val challenge: String
         val code: ByteArray
+        val salted: ByteArray
         takeAsked()
         live()
         try {
@@ -876,7 +886,8 @@ class CardProof(
             }
             live()
             checkChallenge(challenge, null)
-            code = DeviceCore.declarationCode(accounts, challenge.toByteArray())
+            salted = saltAccounts(accounts)
+            code = DeviceCore.declarationCode(salted, challenge.toByteArray())
         } catch (e: DeviceCoreException) {
             fail(Stop.core(e))
         }
@@ -896,6 +907,7 @@ class CardProof(
                 scopeSignature = signatures.first
                 codeSignature = signatures.second
                 signedAccountsJson = accounts
+                signedRecordAccounts = salted
                 intended = entries
                 // The wait for the confirmation starts now.
                 firstSignedAt = moment()
@@ -922,6 +934,11 @@ class CardProof(
     /** The card's state, and what the list the card signed does by it. */
     private fun signedNow(): Signed {
         val status = cardStateNow()
+        if (status.dailyLimit) {
+            // No list can be signed or submitted today. Drop the PIN and both signatures before returning to the UI.
+            cancel()
+            return Signed(status, null, Blocked("daily_limit", null), false)
+        }
         val entries = intended ?: throw Stop("cancelled")
         return try {
             val consequence = consequenceOf(entries)
@@ -979,7 +996,13 @@ class CardProof(
         val status = try {
             readStatus(DeviceCore.cardStatus(platformsJson!!, answer, Platforms.knownJson, nowSeconds()), shortIdOf(request), today, cardOf(request))
         } catch (e: DeviceCoreException) {
+            if (e.code == DeviceCoreException.UNKNOWN_REDACTED_PLATFORM) fail(Stop("unknown_redacted_platform"))
             fail(Stop("server", mapOf("code" to "malformed_response")))
+        }
+        if (status.slots.any { it.currentRedacted && it.platform != Platforms.THREADS.platform }) fail(Stop("unknown_redacted_platform"))
+        val hidden = status.slots.firstOrNull { it.currentRedacted }
+        if (hidden != null && ((recoveringCard == null || recoveringCard != status.card?.scopedId && recoveringCard != status.shortId) || hidden.switchesLeft == 0 && !intended?.get(hidden.platform).isNullOrEmpty())) {
+            fail(Stop("redacted_current", mapOf("card" to cardOf(request).scopedId, "left" to hidden.switchesLeft.toString())))
         }
         keep {
             cardState = answer
@@ -996,12 +1019,12 @@ class CardProof(
         val known = status.getJSONArray("known_platforms")
         val slots = (0 until rows.length()).map {
             val row = rows.getJSONObject(it)
-            val current = if (row.isNull("current")) null else row.getString("current")
+            val current = row.opt("current") as? String
             if (row.getBoolean("known")) {
                 Slot(
                     row.getString("platform"), true, current,
-                    if (row.isNull("last_declared")) null else row.getString("last_declared"),
-                    row.getInt("switch_count"), row.getInt("switches_left"),
+                    row.opt("last_declared") as? String,
+                    row.getInt("switch_count"), row.getInt("switches_left"), row.optJSONObject("last_declared") != null, row.optJSONObject("current") != null,
                 )
             } else {
                 // An account on a platform the app does not know: kept as it is.
@@ -1031,6 +1054,8 @@ class CardProof(
      */
     fun choose(entries: Map<String, String>): Consequence {
         if (status == null || ended) throw Stop("state")
+        val hidden = status?.slots?.firstOrNull { it.currentRedacted }
+        if (hidden != null && entries[hidden.platform].orEmpty() != intended?.get(hidden.platform).orEmpty()) throw Stop("state")
         val consequence = counting {
             checkIdle()
             try {
@@ -1118,6 +1143,12 @@ class CardProof(
         )
     }
 
+    private fun saltAccounts(accounts: ByteArray): ByteArray = try {
+        saltedAccounts(accounts, deps::accountRandom)
+    } catch (e: RuntimeException) {
+        fail(Stop("engine"))
+    }
+
     /** The cardholder's list as the core takes it: in ascending order of platform. */
     private fun accountsJson(list: Map<String, String>): ByteArray =
         JSONArray(list.toSortedMap().map { (platform, username) -> JSONObject().put("platform", platform).put("username", username) }).toString().toByteArray()
@@ -1149,10 +1180,12 @@ class CardProof(
         config?.let(::checkMinApp)
         val accounts = chosenAccountsJson ?: throw Stop("cancelled")
         val challenge = signedChallenge ?: throw Stop("cancelled")
+        val salted: ByteArray
         val code = try {
             checkDate()
             checkChallenge(challenge, session)
-            DeviceCore.declarationCode(accounts, challenge.toByteArray())
+            salted = saltAccounts(accounts)
+            DeviceCore.declarationCode(salted, challenge.toByteArray())
         } catch (e: DeviceCoreException) {
             fail(Stop.core(e))
         }
@@ -1173,6 +1206,7 @@ class CardProof(
                 codeSignature?.fill(0)
                 codeSignature = signature
                 signedAccountsJson = accounts
+                signedRecordAccounts = salted
             }
         } catch (e: Stop) {
             signature.fill(0)
@@ -1217,7 +1251,7 @@ class CardProof(
         firstSignedAt = null
         // What the list does is not worked out again after midnight: since version 3 of the record rules (ADR-0018)
         // no event rule reads the date, and a new day only lifts the day's limit.
-        val accounts = chosenAccountsJson ?: throw Stop("cancelled")
+        val accounts = signedRecordAccounts ?: throw Stop("cancelled")
         val challenge = signedChallenge ?: throw Stop("cancelled")
         try {
             // The certificate, the CRL and the challenge again, on today's date: the card may have signed before midnight.
@@ -1230,8 +1264,8 @@ class CardProof(
         val provedFrom = deps.elapsed()
         val record = try {
             val files = proofFiles()
-            DeviceCore.sessionRecordsRequest(
-                session, files.circuit, files.verificationKey, files.crsG1, files.crsG2,
+            deps.recordsRequest(
+                session, files,
                 accounts, challenge.toByteArray(), scopeSignature ?: throw Stop("cancelled"), codeSignature ?: throw Stop("cancelled"),
             )
         } catch (e: DeviceCoreException) {
@@ -1330,6 +1364,7 @@ class CardProof(
         codeSignature?.fill(0)
         codeSignature = null
         signedAccountsJson = null
+        signedRecordAccounts = null
         signedChallenge = null
         intended = null
         certificate?.fill(0)
@@ -1541,3 +1576,15 @@ sealed interface MinApp {
 
 /** A list that cannot be signed (spec/list-consequence.md): `username`, `empty`, `switch_limit`, `daily_limit`. The cardholder changes the list. */
 class Blocked(val reason: String, val platform: String?) : Exception(reason)
+
+
+internal fun systemAccountRandom(bytes: ByteArray) = java.security.SecureRandom().nextBytes(bytes)
+
+internal fun saltedAccounts(accounts: ByteArray, random: (ByteArray) -> Unit): ByteArray {
+    val rows = JSONArray(String(accounts, Charsets.UTF_8))
+    for (i in 0 until rows.length()) {
+        val bytes = ByteArray(16).also(random)
+        rows.getJSONObject(i).put("random", JSONArray(bytes.map { it.toInt() and 255 }))
+    }
+    return DeviceCore.saltAccounts(rows.toString().toByteArray())
+}

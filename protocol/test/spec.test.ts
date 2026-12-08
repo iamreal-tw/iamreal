@@ -6,7 +6,7 @@ import { bytesOfHex, hexOf, sha256Hex } from "../src/bytes.ts";
 import { decodeBase32Strict, encodeBase32 } from "../src/base32.ts";
 import { checkChallenge, currentTime, parseChallenge } from "../src/challenge.ts";
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay, taiwanDayOfSeconds } from "../src/date.ts";
-import { declarationCode, declarationPreimage } from "../src/declaration-code.ts";
+import { accountCommitment, validSalt, declarationCode, declarationPreimage } from "../src/declaration-code.ts";
 import { fieldBytes, pack31 } from "../src/field.ts";
 import { minAppVerdict } from "../src/min-app.ts";
 import { platformsOf } from "../src/platforms.ts";
@@ -189,10 +189,16 @@ describe("scope.json", () => {
   });
 });
 
+test("account commitments and canonical salt spellings", async () => {
+  const vectorsOfCommitments = vectors("account-commitment.json");
+  for (const account of vectorsOfCommitments.cases) assert.equal(await accountCommitment(account), account.commitment);
+  for (const salt of vectorsOfCommitments.invalid_salts) assert.equal(validSalt(salt), false);
+});
+
 describe("declaration-code.json", () => {
   for (const c of vectors("declaration-code.json").cases) {
     test(c.label, async () => {
-      const pre = declarationPreimage(c.scope_string, c.accounts, c.challenge);
+      const pre = await declarationPreimage(c.scope_string, c.accounts, c.challenge);
       assert.equal(new TextDecoder().decode(pre), c.preimage);
       assert.equal(await sha256Hex(pre), c.preimage_sha256);
       const code = await declarationCode(c.scope_string, c.accounts, c.challenge);
@@ -200,11 +206,11 @@ describe("declaration-code.json", () => {
       assert.equal("0x" + pack31(code).toString(16).padStart(64, "0"), c.declaration_code_packed);
     });
   }
-  test("a list out of order, or a platform ID with ':', is not computed", () => {
+  test("a list out of order, or a platform ID with ':', is not computed", async () => {
     const ch = "2026-11-16.000G40R40M30E209185GR38E1W";
-    assert.throws(() => declarationPreimage(scopeOf("test"), [{ platform: "threads", username: "a" }, { platform: "test-example", username: "a" }], ch));
-    assert.throws(() => declarationPreimage(scopeOf("test"), [{ platform: "threads", username: "a" }, { platform: "threads", username: "b" }], ch));
-    assert.throws(() => declarationPreimage(scopeOf("test"), [{ platform: "a:b", username: "a" }], ch));
+    await assert.rejects(() => declarationPreimage(scopeOf("test"), [{ platform: "threads", username: "a", salt: "000G40R40M30E209185GR38E1W" }, { platform: "test-example", username: "a", salt: "000G40R40M30E209185GR38E1W" }], ch));
+    await assert.rejects(() => declarationPreimage(scopeOf("test"), [{ platform: "threads", username: "a", salt: "000G40R40M30E209185GR38E1W" }, { platform: "threads", username: "b", salt: "000G40R40M30E209185GR38E1W" }], ch));
+    await assert.rejects(() => declarationPreimage(scopeOf("test"), [{ platform: "a:b", username: "a", salt: "000G40R40M30E209185GR38E1W" }], ch));
   });
 });
 

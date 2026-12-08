@@ -690,13 +690,13 @@ fn what_the_card_did_not_sign_gives_no_proof() {
     // The card signed the declaration code of one list and one challenge.
     assert_eq!(
         card.accounts,
-        r#"[{"platform":"threads","username":"alice"}]"#
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"}]"#
     );
     for accounts in [
         "[]",
-        r#"[{"platform":"threads","username":"bob"}]"#,
-        r#"[{"platform":"test-example","username":"alice"}]"#,
-        r#"[{"platform":"test-example","username":"a-b"},{"platform":"threads","username":"alice"}]"#,
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"bob"}]"#,
+        r#"[{"platform":"test-example","salt":"041061050R3GG28A1C60T3GF20","username":"alice"}]"#,
+        r#"[{"platform":"test-example","salt":"041061050R3GG28A1C60T3GF20","username":"a-b"},{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"}]"#,
     ] {
         refused(
             Declaration {
@@ -710,9 +710,9 @@ fn what_the_card_did_not_sign_gives_no_proof() {
     for accounts in [
         "",
         "{}",
-        r#"[{"platform":"threads","username":"alice"},{"platform":"test-example","username":"a-b"}]"#,
-        r#"[{"platform":"threads","username":"alice"},{"platform":"threads","username":"alice"}]"#,
-        r#"[{"platform":"threads","username":"alice","extra":1}]"#,
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"},{"platform":"test-example","salt":"041061050R3GG28A1C60T3GF20","username":"a-b"}]"#,
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"},{"platform":"threads","salt":"041061050R3GG28A1C60T3GF20","username":"alice"}]"#,
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice","extra":1}]"#,
     ] {
         refused(
             Declaration {

@@ -8,7 +8,8 @@ mod common;
 use common::{text, vectors};
 use iamreal_device_checks::date::Date;
 use iamreal_device_core::{
-    IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_OK, IdcBuf, idc_buf_free, idc_card_status,
+    IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_UNKNOWN_REDACTED_PLATFORM, IDC_OK, IdcBuf,
+    idc_buf_free, idc_card_status,
 };
 use serde_json::{Value, json};
 
@@ -95,7 +96,14 @@ fn the_answers_are_read_as_for_a_list() {
             noon(text(c, "today")),
         );
         if c["result"].get("unread").is_some() {
-            assert_eq!(got, Err(IDC_ERR_INPUT), "{name}");
+            let code = if name
+                == "the state: a redacted current on an unknown platform stops proof generation and submission"
+            {
+                IDC_ERR_UNKNOWN_REDACTED_PLATFORM
+            } else {
+                IDC_ERR_INPUT
+            };
+            assert_eq!(got, Err(code), "{name}");
             unread += 1;
         } else {
             assert!(got.is_ok(), "{name}");

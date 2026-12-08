@@ -1,5 +1,6 @@
 // Day 5: the third switch, and a platform the page does not know.
 
+import { validSalt } from "iamreal-protocol/declaration-code.ts";
 import { sleep } from "../cdp.ts";
 import { EXAMPLE, EXAMPLE_NAME, THREADS, THREADS_NAME, check } from "../tools/run.ts";
 import { count, C, A, K, at } from "../tools/copy.ts";
@@ -70,9 +71,13 @@ await tryStep("a platform the page does not know: the account kept in the list a
     submissions,
     screenshots: "unknown",
   });
+  const accounts = submissions[0]?.accounts as { platform: string; username: string; salt: string }[] | undefined;
   check(
-    JSON.stringify(submissions.map((s) => s.accounts)) === JSON.stringify([[{ platform: EXAMPLE, username: "a-b" }, { platform: THREADS, username: "dave" }]]) &&
+    submissions.length === 1 && Array.isArray(accounts) && accounts.length === 2 &&
+      accounts[0]?.platform === EXAMPLE && accounts[0].username === "a-b" &&
+      accounts[1]?.platform === THREADS && accounts[1].username === "dave" &&
+      accounts.every((account) => validSalt(account.salt)) && accounts[0].salt !== accounts[1].salt &&
       submissions.every((s) => !("action" in s) && !("username" in s)),
-    `the list sent: the kept account in its place, in byte order ${JSON.stringify(submissions.map((s) => s.accounts))}`,
+    "the list sent: the kept account in its place, in byte order, with fresh salts",
   );
 });

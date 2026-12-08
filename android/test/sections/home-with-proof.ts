@@ -123,6 +123,20 @@ export async function homeAndPage(): Promise<void> {
   const text = `${say("done.share_text", { ordinal, platform: THREADS, account })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
   await homeWithProof({ shortId, account, shared: text, port: server.port });
   await displayNotices();
+  server.cardDisplayRedacted = true;
+  try {
+    toTop();
+    pull();
+    await waitText(say("display_stop.redacted"), "the redacted proof is kept", 20_000);
+    check(!wholeScreen().includes("@alice"), "the redacted card has no old name");
+    find(n => n.text === say("display_stop.redacted"), "the public redaction notice");
+    shot("account-redacted");
+  } finally {
+    server.cardDisplayRedacted = false;
+  }
+  toTop();
+  pull();
+  await waitText(app("home.share"), "the restored proof can be shared", 20_000);
 }
 
 async function displayNotices(): Promise<void> {

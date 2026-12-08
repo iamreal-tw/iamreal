@@ -50,7 +50,7 @@
 // formats from the server's table (the engine's CardStatus); each
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
-import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type RedactedChoice, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
@@ -276,12 +276,14 @@ export function startApp(o: AppOptions): void {
   /** What `config` answered when the cardholder last pressed common.next on step 1 (askToStart): the card proofs that follow fall back on it. */
   let startConfig: Config | null = null;
 
-  function newFlow(): CardProofFlow {
+
+  function newFlow(redactedChoice?: RedactedChoice): CardProofFlow {
     flow?.cancel();
     const f = createCardProof({
       card,
       prover: o.prover,
       startConfig,
+      redactedChoice,
       onTiming: o.onTiming,
       onIdle: (stop) => flow === f && before(stopMessage(stop)),
       onProgress: (step) => flow === f && onProgress?.(step),
@@ -440,7 +442,7 @@ export function startApp(o: AppOptions): void {
    * card proof ended, and the card is read and its name seen again before
    * another PIN is typed).
    */
-  function read(o: { now?: boolean; why?: Message } = {}): void {
+  function read(o: { now?: boolean; why?: Message; redactedChoice?: RedactedChoice } = {}): void {
     drop();
     const c = COPY.read;
     const message = messageArea();
@@ -473,7 +475,7 @@ export function startApp(o: AppOptions): void {
       message.show(null);
       list.node.hidden = false;
       seen = new Set();
-      const f = newFlow();
+      const f = newFlow(o.redactedChoice);
       const render = (): void => list.render(itemStates(READ_ITEMS, seen, { running: true, stoppedAt: null }));
       onProgress = (step) => {
         seen.add(step);
@@ -510,7 +512,7 @@ export function startApp(o: AppOptions): void {
             onProgress = null;
             list.render(itemStates(READ_ITEMS, seen, { running: false, stoppedAt: null, allDone: true }));
             back.disabled = false;
-            replace(buttons, back, primary(COPY.common.next, () => pin(f, r.name)));
+            replace(buttons, back, primary(COPY.common.next, () => pin(f, r.name, o.redactedChoice)));
           }, stopped);
         },
         stopped,
@@ -543,7 +545,7 @@ export function startApp(o: AppOptions): void {
 
   // Step 3: the PIN ------------------------------------------------------------------
 
-  function pin(f: CardProofFlow, name: string): void {
+  function pin(f: CardProofFlow, name: string, choice?: RedactedChoice): void {
     const c = COPY.pin;
     const pinText = pinView();
     const message = messageArea();
@@ -559,6 +561,17 @@ export function startApp(o: AppOptions): void {
     });
     // Back reads the card again: a new card proof, the PIN field empty.
     const back = secondary(COPY.common.back, () => read());
+
+    function afterState(status: CardStatus): void {
+      if (status.dailyLimit) return accounts(f, status);
+      const slot = status.slots.find(s => s.currentRedacted);
+      if (!slot || !choice) return accounts(f, status);
+      const back = () => redactedCurrent(status.scopedId, slot.switchesLeft);
+      if (choice.action === "switch") return switchScreen(f, status, null, back);
+      choose(f, listNow(status), back, (_platform, why) => {
+        read({ why });
+      });
+    }
 
     function onConfirm(): void {
       // Read once, then the field is empty; the value goes to the engine only.
@@ -584,7 +597,7 @@ export function startApp(o: AppOptions): void {
       f.confirmCard(value).then(async (status) => {
         if (flow !== f) return;
         await card.release();
-        if (flow === f) accounts(f, status);
+        if (flow === f) afterState(status);
       }, stopped);
     }
 
@@ -593,6 +606,7 @@ export function startApp(o: AppOptions): void {
       await card.release();
       if (flow !== f) return;
       const stop = stopOf(e);
+      if (stop.code === "redacted_current") return redactedCurrent(stop.scopedId, stop.switchesLeft);
       if (afterWrongPin(stop)) return;
       replace(working);
       back.disabled = false;
@@ -606,7 +620,7 @@ export function startApp(o: AppOptions): void {
           back.disabled = true;
           message.show(null);
           replace(working, say(pinText.signing));
-          f.retryCardState().then((status) => flow === f && accounts(f, status), stopped);
+          f.retryCardState().then((status) => flow === f && afterState(status), stopped);
         });
         again.dataset.retry = "";
         working.after(again);
@@ -669,6 +683,20 @@ export function startApp(o: AppOptions): void {
     declaredScreen(f, status, view);
   }
 
+  function redactedCurrent(scopedId: string, switchesLeft: number): void {
+    drop();
+    const a = COPY.accounts;
+    const restart = (action: RedactedChoice["action"]) => read({ now: true, redactedChoice: { scopedId, action } });
+    showAccounts("redacted", "open",
+      el("h1", {}, COPY.display_stop.redacted),
+      el("p", {}, switchesLeft ? a.redacted_current : a.redacted_exhausted),
+      el("p", {}, a.redacted_original),
+      actions(switchesLeft ? primary(a.switch, () => restart("switch")) : null,
+        secondary(COPY.confirm.button_withdraw_all, () => restart("withdraw"))),
+      cancel(),
+    );
+  }
+
   /** The list of step 4 sent as `entries`: step 5, or the reason it cannot be, under a row or under the list. */
   function choose(f: CardProofFlow, entries: Record<string, string>, comeBack: (status: CardStatus) => void, showUnder: (platform: string | null, m: Message) => void): void {
     let cq: Consequence;
@@ -679,7 +707,8 @@ export function startApp(o: AppOptions): void {
       if (retryable(f, e)) {
         const stop = e.stop;
         // A row's problem under the row; the list's (empty, 3 today) under the list.
-        return showUnder((stop.code === "username" || stop.code === "blocked") && stop.platform ? stop.platform : null, stopMessage(stop));
+        const platform = (stop.code === "username" || stop.code === "blocked") && stop.platform ? stop.platform : null;
+        return showUnder(platform, stopMessage(stop, false, f.cardStatus?.slots.find(s => s.platform === platform)));
       }
       return before(stopMessage(stopOf(e)));
     }
@@ -876,7 +905,7 @@ export function startApp(o: AppOptions): void {
   }
 
   /** accounts.switch (one platform): the account now, a field for another, what it does and what it costs; common.back goes back. */
-  function switchScreen(f: CardProofFlow, status: CardStatus, typed: Readonly<Record<string, string>> | null): void {
+  function switchScreen(f: CardProofFlow, status: CardStatus, typed: Readonly<Record<string, string>> | null, back = () => accounts(f, status)): void {
     const a = COPY.accounts;
     const view = switchView(status);
     const message = messageArea();
@@ -893,7 +922,7 @@ export function startApp(o: AppOptions): void {
         return showUnder(row!.platform, stopMessage({ code: "blocked", reason: "empty" }));
       }
       const entries = { ...listNow(status), [row!.platform]: u };
-      choose(f, entries, (st) => accounts(f, st, { mode: "switch", typed: entries }), showUnder);
+      choose(f, entries, (st) => switchScreen(f, st, entries, back), showUnder);
     }
 
     const lines = el("div", { class: "tips", attrs: { "data-switch-lines": "" } }, el("p", {}, ...view.lines.map((l) => say(l))), view.previewNote ? el("p", {}, say(view.previewNote)) : null);
@@ -907,7 +936,7 @@ export function startApp(o: AppOptions): void {
       lines,
       message.node,
       // common.back to what the card declares, beside common.next (none when no switch is left); common.cancel ends the card proof.
-      actions(secondary(COPY.common.back, () => accounts(f, status)), row ? primary(COPY.common.next, next) : null),
+      actions(secondary(COPY.common.back, back), row ? primary(COPY.common.next, next) : null),
       cancel(),
     );
     queueMicrotask(() => [...fields.values()][0]?.input.focus());
@@ -1030,6 +1059,7 @@ export function startApp(o: AppOptions): void {
 
   /** `single`: the one platform's name when the screens speak of one platform (onePlatform, as step 5 decided it); null otherwise. */
   function progress(f: CardProofFlow, cq: Consequence, back: () => void, single: string | null): void {
+    const scopedId = f.cardStatus?.scopedId;
     const c = COPY.progress;
     const list = taskList("progress", PROGRESS_ITEMS);
     const buttons = el("div", { class: "actions", attrs: { "data-progress-actions": "" } });
@@ -1070,6 +1100,10 @@ export function startApp(o: AppOptions): void {
           // The PIN still in the engine (a blocked window: nothing reached the card):
           // back to step 5, the same button again. Otherwise the engine dropped the
           // PIN: the card proof starts again, reading the card in this click.
+          if (stop.code === "server" && stop.server === "account_redacted" && scopedId) {
+            replace(buttons, primary(COPY.read.read_again, () => read({ now: true, redactedChoice: { scopedId, action: "switch" } })));
+            return;
+          }
           const kinds = progressButtons(f.phase, stop);
           replace(
             buttons,
@@ -1171,6 +1205,7 @@ export function startApp(o: AppOptions): void {
     single: string | null;
     choosing: FaceChoosing;
     cardPage: Promise<void>;
+    switchesLeft?: number;
     displayStop: CardPage["displayStop"] | "unavailable" | null;
     list: FaceList | "unavailable" | null;
     listed: Promise<void>;
@@ -1182,6 +1217,7 @@ export function startApp(o: AppOptions): void {
 
   function loadCardDisplay(st: Faces): Promise<void> {
     st.cardPage = st.choosing.load().then((page) => {
+      st.switchesLeft = page?.switchesLeft;
       st.displayStop = page === null ? "unavailable" : page.displayStop ?? null;
     });
     return st.cardPage;
@@ -1471,7 +1507,7 @@ export function startApp(o: AppOptions): void {
     });
     const node = el("div", { class: "share" });
     const showAvailable = (): void => {
-      const available = links.filter(({ platform }) => platform !== "threads" || st.displayStop === null);
+      const available = st.displayStop === "redacted" ? [] : links.filter(({ platform }) => platform !== "threads" || st.displayStop === null);
       replace(node, ...available.map(({ a }) => a));
       node.hidden = available.length === 0;
     };
@@ -1506,7 +1542,7 @@ export function startApp(o: AppOptions): void {
     const display = el("div", { attrs: { "aria-live": "polite", "data-display-stop": "" } });
     display.hidden = true;
     const share = shareButtons(st, message);
-    const hangs = () => view.hangs && st.displayStop !== "account_owner" && st.displayStop !== "other";
+    const hangs = () => view.hangs && st.displayStop !== "account_owner" && st.displayStop !== "other" && st.displayStop !== "redacted";
     const retryDisplay = secondary(COPY.progress.retry, () => {
       retryDisplay.disabled = true;
       void loadCardDisplay(st).then(() => {
@@ -1538,6 +1574,11 @@ export function startApp(o: AppOptions): void {
           copy,
           feedback,
         );
+      } else if (st.displayStop === "redacted") {
+        if (st.switchesLeft !== undefined) return redactedCurrent(st.done.scopedId, st.switchesLeft);
+        showAccounts("redacted", "open", el("h1", {}, COPY.display_stop.redacted),
+          primary(COPY.read.read_again, () => read({ now: true })));
+        return;
       } else if (st.displayStop === "other") {
         display.hidden = false;
         replace(display,

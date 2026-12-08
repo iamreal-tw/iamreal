@@ -197,7 +197,7 @@ test("every sentence of the screens in card-proof.md is in card-proof.json", () 
   // Longest first, so that a short entry does not cut a longer one apart.
   const rendered = entries()
     .filter(([key]) => !NOT_IN_MD.has(key))
-    .map(([key, text]) => example(key, text))
+    .flatMap(([key, text]) => OVERRIDES[key] ? [example(key, text), fill(text, EXAMPLES)] : [example(key, text)])
     .sort((a, b) => b.length - a.length);
   const namingFace = entries()
     .filter(([key, text]) => !NOT_IN_MD.has(key) && text.includes("{face}"))
@@ -277,6 +277,8 @@ const OTHER_MEANINGS: Record<string, string[]> = {
   "nfc.usage": ["簽章"],
   "app_sign.stays": ["簽章"],
   "app_new_card.old_stays": ["證明紀錄"],
+  // A copy downloaded before redaction can link the original and new accounts (#1277).
+  "confirm.linked_redacted": ["證明紀錄"],
   // The stopped-account confirmation names the public record to distinguish it from the island proof page (#1219).
   "display_stop.record_public": ["證明紀錄"],
   "display_stop.record_intro": ["證明紀錄"],

@@ -175,7 +175,8 @@ impl Session {
     /// place of both signatures: these tests ask only whether it is
     /// refused before the proof.
     fn records_request(&self, card: &Card, challenge: &str) -> Result<Value, i32> {
-        let accounts = r#"[{"platform":"threads","username":"alice"}]"#;
+        let accounts =
+            r#"[{"platform":"threads","username":"alice","salt":"000G40R40M30E209185GR38E1W"}]"#;
         let signature = &card.scope_signature;
         let files = &card.files;
         let mut out = empty();

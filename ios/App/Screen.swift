@@ -34,7 +34,7 @@ struct Screen: Equatable {
         /// 換了新的自然人憑證, opened from the settings: what a new card means, and its first island proof.
         case newCard
         /// 這是另一張自然人憑證: an update was signed by another card than the one of the island proof kept, and nothing was sent.
-        case anotherCard
+        case anotherCard, redacted
     }
 
     var step: Step

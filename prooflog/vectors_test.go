@@ -193,7 +193,7 @@ func rootOf(seq uint64) string {
 func accountsOf(list []account) []verifier.Account {
 	out := []verifier.Account{}
 	for _, a := range list {
-		out = append(out, verifier.Account{Platform: a.Platform, Username: a.Username})
+		out = append(out, verifier.Account{Platform: a.Platform, Username: a.Username, Salt: "000G40R40M30E209185GR38E1W"})
 	}
 	return out
 }

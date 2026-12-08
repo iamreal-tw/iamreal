@@ -86,8 +86,27 @@ final class OneTapTests: XCTestCase {
     private func onSign(
         _ certificate: [String: Any], mirror: [String: Any] = [:],
         beginCRLDownload: (@MainActor () -> (@MainActor () -> Void))? = nil,
-        kept: KeptProofs? = nil, accountDisplay: ((String) async -> OwnerDisplay)? = nil
+        accountRandom: (() throws -> [UInt8])? = nil, kept: KeptProofs? = nil, accountDisplay: ((String) async -> OwnerDisplay)? = nil
     ) async throws -> CardProofModel {
+        let flow = try flowDependencies(certificate, mirror: mirror, accountRandom: accountRandom, beginCRLDownload: beginCRLDownload)
+        let model = CardProofModel(CardProofModel.Dependencies(
+            flow: flow, copy: Copy.bundled(), appCopy: Copy.bundled("app"),
+            reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier(), clock: Date.init, calendar: .current),
+            openSchedule: {}, openSettings: {}, site: URL(string: "https://test.invalid")!,
+            open: { _ in }, copyText: { _ in }, share: { _ in }, kept: kept, accountDisplay: accountDisplay))
+        model.perform(.start(kept == nil ? .withdraw : .update))
+        while let work = model.work { await work.value }
+        XCTAssertEqual(model.screen.step, .pin)
+        // The start asks for the challenge on the side: what a test counts after this is the tap's.
+        for _ in 0..<500 where !backend.asked.contains("challenges") { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(backend.asked, ["config", "challenges"])
+        model.pinText = Self.pin
+        return model
+    }
+
+    private func flowDependencies(_ certificate: [String: Any], mirror: [String: Any] = [:],
+                                  accountRandom: (() throws -> [UInt8])? = nil,
+                                  beginCRLDownload: (@MainActor () -> (@MainActor () -> Void))? = nil) throws -> Flow.Dependencies {
         let today = try XCTUnwrap(certificate["today"] as? String)
         let noon = try XCTUnwrap(ISO8601DateFormatter().date(from: "\(today)T12:00:00+08:00"))
         let start = elapsed
@@ -118,20 +137,51 @@ final class OneTapTests: XCTestCase {
             },
             proofFiles: BundledFile.proofFiles(for:),
             elapsed: { [unowned self] in self.elapsed })
+        if let accountRandom { flow.accountRandom = accountRandom }
         if let beginCRLDownload { flow.beginCRLDownload = beginCRLDownload }
-        let model = CardProofModel(CardProofModel.Dependencies(
-            flow: flow, copy: Copy.bundled(), appCopy: Copy.bundled("app"),
-            reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier(), clock: Date.init, calendar: .current),
-            openSchedule: {}, openSettings: {}, site: URL(string: "https://test.invalid")!,
-            open: { _ in }, copyText: { _ in }, share: { _ in }, kept: kept, accountDisplay: accountDisplay))
-        model.perform(.start(kept == nil ? .withdraw : .update))
-        while let work = model.work { await work.value }
-        XCTAssertEqual(model.screen.step, .pin)
-        // The start asks for the challenge on the side: what a test counts after this is the tap's.
-        for _ in 0..<500 where !backend.asked.contains("challenges") { try await Task.sleep(nanoseconds: 10_000_000) }
-        XCTAssertEqual(backend.asked, ["config", "challenges"])
-        model.pinText = Self.pin
-        return model
+        return flow
+    }
+
+    func testFreshRandomnessForEachAccountOfEachProof() async throws {
+        let certificate = try certificateCase("a citizen's primary-card signing certificate, issued with G3")
+        var draws: [[UInt8]] = []
+        let deps = try flowDependencies(certificate, accountRandom: {
+            let bytes = try Flow.systemAccountRandom()
+            draws.append(bytes)
+            return bytes
+        })
+        let list = [Flow.Account(platform: "test-example", username: "alice"), Flow.Account(platform: "threads", username: "alice")]
+        let config = try await backend.config(start: true)
+        let challenge = try await backend.challenge()
+        var salts = Set<[UInt8]>()
+        for attempt in 0..<2 {
+            draws.removeAll()
+            let flow = try Flow(deps, config: config)
+            flow.connect()
+            // The mirror has no CRL. Inspect the declaration already handed to the card.
+            _ = try? await flow.signBoth(pin: PIN(Self.pin), entries: ["test-example": "alice", "threads": "alice"]) { _ in }
+            XCTAssertEqual(draws.count, 2)
+            var samples = draws.makeIterator()
+            let accounts = try Flow.saltAccounts(list, random: { try XCTUnwrap(samples.next()) })
+            let expected = try DeviceCore.declarationCode(.test, accounts: accounts, challenge: Data(challenge.utf8))
+            XCTAssertEqual(card.declarationCodes.count, attempt + 1)
+            XCTAssertEqual(card.declarationCodes.last, expected)
+            for bytes in draws { XCTAssertTrue(salts.insert(bytes).inserted) }
+        }
+        XCTAssertEqual(salts.count, 4)
+    }
+
+    func testRandomFailureStopsBeforeSigningOrSending() async throws {
+        let certificate = try certificateCase("a citizen's primary-card signing certificate, issued with G3")
+        let proof = KeptProof(shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128,
+                              lastCardProof: "2026-11-16", face: nil)
+        let model = try await onSign(certificate, accountRandom: { throw Flow.Stop.core(Int32(IDC_ERR_SALT)) },
+                                     kept: KeptProofs(store: MemoryKeptProofStore(proof), backend: nil))
+        await tap(model)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertFalse(model.holdsSignatures)
+        XCTAssertFalse(backend.asked.contains("records"))
+        XCTAssertTrue(items(model.screen).contains { $0.state == .halted })
     }
 
     func testTheSigningScreenShowsTheOwnerSettingAndAllowsSigningAfterALookupFails() async throws {

@@ -7,7 +7,7 @@ extension CardProofTests {
     /// whatever that card has, and the one kept stays until another is recorded. To the new card's own by two ways: 我換了新的自然人憑證
     /// of the settings, and 用這張卡取得島民證明 of the screen that says it is another card, both to the confirmation. The phone keeps the
     /// one before again at the end, as another phone of the cardholder's would.
-    func aNewCard() async throws {
+    func aNewCard() async throws -> KeptProof {
         let model = makeModel(keeping: true)
         while let work = model.work { await work.value }
         let before = try XCTUnwrap(keptStore.proof)
@@ -165,7 +165,10 @@ extension CardProofTests {
         (choosingFails, pagesFail) = (false, false)
         let pages = pagesAsked.filter { $0 == "card-page" }.count
         try await finish(model)
-        guard case .kept(let home) = model.screen.home else { return XCTFail("not the card: \(model.screen.texts)") }
+        guard case .kept(let home) = model.screen.home else {
+            XCTFail("not the card: \(model.screen.texts)")
+            throw CardProofFlow.Stop.state
+        }
         XCTAssertEqual(home.finished?.title, "你的島民證明完成了")
         XCTAssertEqual(home.finished?.cardLands, false)
         XCTAssertFalse(home.lands)
@@ -184,6 +187,8 @@ extension CardProofTests {
             try await press("取消", in: model)
             sent(1, keeps: its)
         }
+        let secondReceipt = try XCTUnwrap(keptStore.proof)
         keptStore = MemoryKeptProofStore(before)
+        return secondReceipt
     }
 }

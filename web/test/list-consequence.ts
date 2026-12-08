@@ -60,7 +60,7 @@ export async function listConsequenceResult(c: ListConsequenceCase): Promise<Lis
   let state: CardStateResponse;
   try {
     // The consequence does not read the scope string.
-    state = await requestCardState(answer(c.card_state), scopeOf("production"), SCOPED_ID, table, today);
+    state = await requestCardState(answer(c.card_state), scopeOf("production"), SCOPED_ID, table, today, true);
   } catch {
     return { unread: "card_state" };
   }

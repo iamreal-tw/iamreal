@@ -45,7 +45,7 @@ export function madeUpFields(challenge: string): Omit<ProofLogRecord, "seq"> {
   return {
     scopeString: scopeOf("test"),
     scopedId,
-    accounts: [{ platform: "threads", username: `m.${scopedId.slice(0, 20).toLowerCase()}` }],
+    accounts: [{ platform: "threads", username: `m.${scopedId.slice(0, 20).toLowerCase()}`, salt: encodeBase32(randomBytes(16)) }],
     challenge,
     issuer: "G3",
     smtRoot: MEASURE_ROOT,

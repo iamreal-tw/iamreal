@@ -6,7 +6,7 @@ Submits one card proof: the card's whole list of accounts.
   ([`spec/record.md`](../../../spec/record.md)):
 
   ```
-  {"scope_string":"…","scoped_id":"…","accounts":[{"platform":"threads","username":"alice"}],"challenge":"…","issuer":"G3","smt_root":"…","circuit":"…","proof":"…"}
+  {"scope_string":"…","scoped_id":"…","accounts":[{"platform":"threads","username":"alice","salt":"000G40R40M30E209185GR38E1W"}],"challenge":"…","issuer":"G3","smt_root":"…","circuit":"…","proof":"…"}
   ```
 
   `accounts` is required and is the whole list: the same accounts in the
@@ -97,7 +97,8 @@ Submits one card proof: the card's whole list of accounts.
   of `platform`; there is at least one. `kind` is `first`, `refresh`,
   `switch` or `withdraw`. `username` is the account: the one
   the list has for that platform, or for `withdraw` the one that was
-  withdrawn. `account_cards` is the number of cards whose `current` on that
+  withdrawn. For a withdrawn redacted account the row gives `commitment`
+  in place of `username` and `account_cards` is null. For a visible name, `account_cards` is the number of cards whose `current` on that
   platform is that `username`, in the record's scope, once the record is
   applied (after a withdrawal, the cards that still declare it). The same
   `username` on another platform is another account and is not counted.
@@ -139,6 +140,7 @@ Submits one card proof: the card's whole list of accounts.
   | `400` | `root` | `smt_root` is not the root of the issuer's newest CRL, nor of the second newest for a challenge issued before the server learned of the newest or at most 2 minutes after |
   | `400` | `date_order` | The record rule of that name (check 4): the challenge's date is more than 4 days before the latest date among the valid records of the proof log, or before the card's `last_card_proof`. The second happens to a card that took two challenges around midnight and submitted the later-dated one first; the earlier one cannot be submitted, and the card proof is made again with a new challenge. The whole list is refused; nothing is recorded for any platform |
   | `400` | `empty`, `switch_limit` | The record rule of that name. The whole list is refused; nothing is recorded for any platform |
+  | `400` | `account_redacted` | After proof verification, a submitted account matches a redacted account of this card. The submission uses none of the daily allowance. |
   | `400` | `daily_limit` | The record rules accept the record, but the server has written `daily_limit` records of the card with the challenge's date (`card-state`). It is the server's rule, not the record rules'. The whole list is refused; the card proof can be made the next day |
   | `503` | `crl_stale` | The newest CRL of the record's issuer key is more than 3 days old, or the server has none; no card proof of that issuer key is accepted |
   | `429` | `rate_limited` | The network sent too many submissions in this minute ("Rules for every endpoint"). The submission was not read and does not count |
@@ -175,7 +177,7 @@ Submits one card proof: the card's whole list of accounts.
      because without it there is no scope to look at.
   2. `scope_string` is not a scope of this proof log: `scope`.
   3. `accounts` is a list, every element of it is an object with exactly
-     the two keys `platform` and `username`, each once, both strings, and
+     the three keys `platform`, `username` and `salt`, each once, all strings, and
      at least one `platform` is not a platform ID of this proof log:
      `platform`.
   4. Anything else that is not in its format: `malformed`. For the list:

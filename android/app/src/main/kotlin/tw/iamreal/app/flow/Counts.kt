@@ -221,6 +221,7 @@ class Counts(private val deps: Deps) {
          * that left during a tap, which is an action ([Attempt.tapDropped]).
          */
         fun reasonOf(stop: Stop): String? = when (stop.code) {
+            "redacted_current", "unknown_redacted_platform" -> "server_other"
             "cancelled" -> null
             "card" -> when (stop.values["reason"]) {
                 CardException.Reason.CANCELLED.name -> "tap_cancelled"

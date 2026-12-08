@@ -127,8 +127,15 @@ final class GpkiCard: CardConnection {
         default: throw CardFailure.failed(code: "pin_refused")
         }
         var signatures: [Data] = []
-        for message in messages {
-            signatures.append(try await signVerified(session, keyRef: keyRef, message))
+        do {
+            for message in messages {
+                signatures.append(try await signVerified(session, keyRef: keyRef, message))
+            }
+        } catch {
+            for i in signatures.indices {
+                signatures[i].resetBytes(in: 0..<signatures[i].count)
+            }
+            throw error
         }
         return signatures
     }
@@ -169,21 +176,23 @@ final class GpkiCard: CardConnection {
         defer { CardChannel.wipe(&block) }
         // Room for the whole of it up front, so that no copy is left behind unwiped.
         var signature: [UInt8] = []
-        signature.reserveCapacity(Self.signatureLength + 128)
+        signature.reserveCapacity(Self.signatureLength)
         defer { CardChannel.wipe(&signature) }
         for half in 0..<2 {
             let more = half == 0
-            let r = try await secure(
+            var r = try await secure(
                 session, cla: 0x80, ins: 0xea, p1: more ? 0x82 : 0x02, p2: keyRef,
                 data: Array(block[(half * 128)..<(half * 128 + 128)]), le: more ? 0 : 0x80, encrypt: true)
+            defer { CardChannel.wipe(&r.data) }
             guard Self.ok(r.sw) else { throw refused(r.sw, "sign_refused") }
-            signature += r.data
+            signature.append(contentsOf: r.data.prefix(Self.signatureLength - signature.count))
         }
         var reads = 0
         while signature.count < Self.signatureLength && reads < 4 {
-            let r = try await secure(session, cla: 0x80, ins: 0xc1, p1: 0x00, p2: 0x80, data: [], le: 0x80, encrypt: false)
+            var r = try await secure(session, cla: 0x80, ins: 0xc1, p1: 0x00, p2: 0x80, data: [], le: 0x80, encrypt: false)
+            defer { CardChannel.wipe(&r.data) }
             guard Self.ok(r.sw), !r.data.isEmpty else { throw refused(r.sw, "sign_read") }
-            signature += r.data
+            signature.append(contentsOf: r.data.prefix(Self.signatureLength - signature.count))
             reads += 1
         }
         guard signature.count >= Self.signatureLength else { throw CardFailure.failed(code: "sign_length") }
@@ -334,13 +343,24 @@ final class GpkiCard: CardConnection {
     /// GET RESPONSE.
     private func transmit(_ cla: UInt8, _ ins: UInt8, _ p1: UInt8, _ p2: UInt8, _ data: [UInt8], le: Int) async throws -> (data: [UInt8], sw: UInt16) {
         var (out, sw) = try await send(Self.apdu(cla, ins, p1, p2, data, le: le))
-        if sw >> 8 == 0x6c { (out, sw) = try await send(Self.apdu(cla, ins, p1, p2, data, le: sw & 0xff == 0 ? 256 : Int(sw & 0xff))) }
+        if sw >> 8 == 0x6c {
+            CardChannel.wipe(&out)
+            (out, sw) = try await send(Self.apdu(cla, ins, p1, p2, data, le: sw & 0xff == 0 ? 256 : Int(sw & 0xff)))
+        }
         var more = 0
-        while sw >> 8 == 0x61 && more < 32 {
-            let next = try await send([0x00, 0xc0, 0x00, 0x00, UInt8(sw & 0xff)])
-            out += next.data
-            sw = next.sw
-            more += 1
+        do {
+            while sw >> 8 == 0x61 && more < 32 {
+                var next = try await send([0x00, 0xc0, 0x00, 0x00, UInt8(sw & 0xff)])
+                let combined = out + next.data
+                CardChannel.wipe(&out)
+                CardChannel.wipe(&next.data)
+                out = combined
+                sw = next.sw
+                more += 1
+            }
+        } catch {
+            CardChannel.wipe(&out)
+            throw error
         }
         return (out, sw)
     }
