@@ -8,26 +8,26 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 
 後端整個放在 Cloudflare 上，沒有自己管的機器。`server/` 用 TypeScript 重寫成一個 Worker 專案；`verifier/`、`prooflog/`、`crl/`、`cmd/` 的 Go 程式留著，當獨立驗證的工具。
 
-先前的後端是一個 Go 程式加一個 SQLite 檔，是在電路還用 circom、驗證器的外層是 Go 的時候定的。電路改用 Noir 之後（ADR-0012），這個前提不在了。
+先前的後端是一個 Go 程式加一個 SQLite 檔，是在電路還用 circom、驗證器的外層是 Go 的時候定的。後端改成 Worker 時，電路用 Noir。換成 circom 和 Spartan2 後，驗證證明和建樹交給 Cloudflare Containers（ADR-0012）。
 
 各部分放在哪裡：
 
 - **寫入**：一份證明紀錄一個 Durable Object，是這份證明紀錄唯一的寫入者。一個交易裡寫入整筆紀錄、給序號、更新這張卡片的狀態和頁面用的衍生表、把題目標成已接受，寫完才回應。
 - **紀錄的正本**：R2 上的紀錄目錄。Durable Object 只留還沒寫滿一檔的紀錄；寫滿 1,000 筆，把那一檔寫到 R2，讀回來核對後才刪掉自己的那 1,000 筆。檔名和內容都從紀錄算得出來，重做的結果相同。
-- **驗證證明**：在 Worker 裡驗，不在 Durable Object 裡。送出一筆時，Worker 先請 Durable Object 檢查題目並算一次送出，自己驗證明，再請 Durable Object 檢查清冊樹根和紀錄規則後寫入。檢查的順序和 `docs/api/card-proof.md` 相同。
+- **驗證證明**：Worker 先請 Durable Object 檢查題目並算一次送出，完成驗證前的檢查、重建公開輸入，再經 Durable Object 同步呼叫 Container。Container 用 `spartan-verify` 驗證這份證明、這組公開輸入和指定的驗證金鑰，只回答證明是否成立。驗過後才請寫入紀錄的 Durable Object 檢查清冊樹根和紀錄規則並寫入（`docs/api/card-proof.md`）。
 - **訪客的頁面**：衍生表在同一個 Durable Object，和紀錄在同一個交易裡更新。Worker 在照 IP 的頁面限流之後，以 Cache API 快取公開且共用的 HTML，快取各資料中心一份，與瀏覽器共用 60 秒的期限（ADR-0026）。過卡的四個介面（題目、卡片現況、送出、設定）的回應不快取。
-- **清冊鏡像**：Cron Trigger 每小時抓內政部的清冊，原始檔存 R2；檔案和上一次相同就停，不同才驗章、建樹、算樹根。
+- **清冊鏡像**：Cron Trigger 每小時抓內政部的清冊，原始檔存 R2；檔案和上一次相同就停，不同才由 Worker 驗章，再交給同一個 Container 用 `device-core` 的 Rust 建樹、算樹根。
 - **指紋**：Durable Object 每寫入一筆就更新滾動的雜湊（ADR-0021），每天台灣時間換日時在指紋檔加一行。
-- **靜態檔**：過卡的頁面（`web/` 建置出來的檔案、電路檔、通用參數）用 Workers Static Assets；清冊、紀錄目錄、雜湊清單、指紋檔放 R2。這些下載不經過後端的程式。
+- **靜態檔**：過卡的頁面（`web/` 建置出來的檔案）用 Workers Static Assets；清冊、紀錄目錄、雜湊清單、指紋檔放 R2。金鑰從資料網域下載，核對程式庫記的 SHA-256（ADR-0012、ADR-0027）。這些下載不經過後端的程式。
 - **部署**：一個 Worker 專案，過卡的頁面和後端同一個提交、同一次部署。
 
 理由：
 
 - **維護者只有一個人，好管理排第一。** 自己管一台機器，作業系統更新、TLS、備份和還原演練、監控、機器壞掉時重建都是持續的工作，而且沒有自動切換。重寫是一次的代價。
 - **每件事都對得到元件。** 限制和出處整理在[整個後台放在 Cloudflare 上，有哪些元件可用、各有什麼限制](https://github.com/iamreal-tw/iamreal/issues/6)。
-- **驗證在 Workers 上做得到。** 用 Workers 允許的載入方式，WASM 的驗證和原生的 `bb verify` 在 1,123 個案例上通過或拒絕全部相同（[實測](https://github.com/iamreal-tw/iamreal/issues/16)）。
+- **驗證需要約 1 GiB 記憶體。** G3 在 Mac 上載入驗證金鑰並驗一份證明，合計約 3.3 秒、約 1.1 GiB（ADR-0012）。Container 先用 1 vCPU、2 GiB，分開量載入金鑰和驗一份證明各花多久，再決定要不要讓它常開。
 - **Durable Object 和 R2 之間沒有共同的交易，設計成不需要。** 紀錄先完整落在 Durable Object，才算接受；搬到 R2 是之後的事，失敗就重做。
-- **資料庫的大小跟卡片數走，不跟紀錄數走。** 一個 Durable Object 的 SQLite 上限 10 GB（[limits](https://developers.cloudflare.com/durable-objects/platform/limits/)），一筆紀錄約 20 KB，帶證明的紀錄不能長期留在裡面。
+- **資料庫的大小跟卡片數走，不跟紀錄數走。** 一個 Durable Object 的 SQLite 上限 10 GB（[limits](https://developers.cloudflare.com/durable-objects/platform/limits/)），一筆紀錄光是 base64 的證明就約 15 萬個字元，帶證明的紀錄不能長期留在裡面。
 - **留著 Go 的獨立驗證工具，是要有兩份獨立的實作。** 後端收錯一筆時，拿證明紀錄用另一份實作重算會發現。這幾個目錄照的是協定規格，上線後很少改。重寫後端時，Go 版也是逐案比對的對照。
 
 ## Considered Options
@@ -41,10 +41,10 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 
 ## Consequences
 
-- **要 Workers 的付費方案。** 免費方案每個請求的 CPU 時間是 10 ms，驗一筆約 12 ms（[limits](https://developers.cloudflare.com/workers/platform/limits/)）。
-- **驗證和清冊鏡像各放在換得掉的介面後面。** 超過 Workers 的限制時，改成在 Cloudflare Containers 跑原生的 `bb` 和 Go 的 `crl/`，其他部分不動。
-- **清冊鏡像在 Worker 裡做得完，但讀清冊時不能每一筆建一個物件。** 本機的 workerd 裡，一次排程抓兩份清冊、存 R2、驗章、建樹共 35 秒，樹根和 Go 的 `crl/` 相同（[實測](https://github.com/iamreal-tw/iamreal/issues/26)）。排程一次的牆上時間上限是 15 分鐘；一次呼叫的 CPU 時間預設 30 秒，用 `limits.cpu_ms` 最多調到 5 分鐘（[limits](https://developers.cloudflare.com/workers/platform/limits/)）。同一頁另有一列寫每小時以上的排程有 15 分鐘的 CPU 時間，和實測對不上：沒有設 `limits.cpu_ms` 時約 30 秒就被停（[`worker/README.md`「Cloudflare 上第一次建樹」](../../worker/docs/schedule.md#cloudflare-上第一次建樹)）。照 `web/src/crl/crl.ts` 的寫法讀 G2 要 132 MB，超過 Worker 的 128 MB；鍵直接寫進 `Uint32Array` 時全程約 35 MB。Poseidon2 用驗證證明的同一份 WASM。建樹時分組做、組和組之間讓出執行緒，免得擋住同一個實例裡的請求。Cloudflare 上真的 CPU 時間、抓不抓得到內政部的 `http://` 網址，部署到測試網站時確認。2026-11-19 第一次部署：兩個網址都抓得到（[`worker/README.md`「第一次部署量到的」](../../worker/README.md#第一次部署量到的)）；那時的排程只抓和存，一次的 CPU 時間 72 毫秒。2026-11-20 第一次在 Cloudflare 上驗章和建樹：那時沒有設 `limits.cpu_ms`，排程用了約 32 秒的 CPU 時間就被停掉，第一棵樹沒有建完。之後 `limits.cpu_ms` 設成 300,000 毫秒，一輪補之前留下的檔時留 2.5 分鐘給最大的一份（[#128](https://github.com/iamreal-tw/iamreal/issues/128)、[`worker/README.md`「Cloudflare 上第一次建樹」](../../worker/docs/schedule.md#cloudflare-上第一次建樹)）；設了之後一次排程實際用多少 CPU 時間還沒量到。
-- **WASM 的驗證要照實測的兩條做**：任何例外都算拒絕，並丟掉那個實例；呼叫之前先做 `verifier/verify.go` 在呼叫 `bb` 之前做的檢查。
+- **後端要能執行 Container。** Worker 經 Durable Object 呼叫驗證和建樹的程式（[Cloudflare Containers](https://developers.cloudflare.com/containers/)）。
+- **驗證和清冊鏡像各放在換得掉的介面後面。** Container 和 Go 的獨立驗證使用同一支 Rust 驗證指令；清冊的樹由 Go 的獨立實作重建並核對（ADR-0030）。
+- **Worker 的排程負責抓清冊、存檔和驗章。** 先前在 Worker 裡用 Poseidon2 建樹時量到的排程限制和調整記在[第一次在 Cloudflare 上建樹](../../worker/docs/schedule.md#cloudflare-上第一次建樹)。
+- **驗證失敗或 Container 沒有回覆時，不寫入紀錄。** Worker 呼叫前的檢查照 `spec/proof-verification.md`。
 - **紀錄規則有兩份實作**，Go 的在 `prooflog/`，TypeScript 的給後端和裝置用，兩份讀 `spec/vectors/` 同一份標準答案。規則要改時兩邊一起改。
 - **紀錄檔寫滿就公開，不等每天。** 每天公布的是指紋檔的一行。ADR-0014 寫的「後端每次發布快照前自己完整重算」跟著改。完整獨立驗證在哪裡跑、多久一次，已經定在 ADR-0025（討論在[證明紀錄變大之後，每日快照怎麼獨立驗證](https://github.com/iamreal-tw/iamreal/issues/22)）。
 - **現況不放記憶體。** Durable Object 閒置時會被移出記憶體，紀錄規則要的每張卡片的狀態存在它的 SQLite，寫入時只讀寫那一張卡片。存法已經定了：狀態自己一張表、一張卡片一列、和紀錄同一個交易寫入，結論在[紀錄規則要的每張卡片狀態怎麼存](https://github.com/iamreal-tw/iamreal/issues/9)；順帶改的規則是 ADR-0024。

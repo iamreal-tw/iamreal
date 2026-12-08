@@ -17,7 +17,7 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 
 ## 電路和證明
 
-- 電路用 Noir 自己寫，用 Barretenberg 的 UltraHonk；PSE 的 circom 電路只當對照，改電路後重跑逐案比對。[ADR-0012](0012-write-circuits-in-noir.md)
+- 電路用 circom 自己寫，在 Spartan2（Hyrax、Tom-256）上證明；和凍結的 Noir 電路逐案比對，並重跑隨機差異測試。[ADR-0012](0012-write-circuits-in-circom-on-spartan2.md)
 - 每次過卡卡片簽兩次：場合字串和宣告碼。[ADR-0002](0002-card-signs-twice-per-card-proof.md)
 - 每次過卡一份證明；兩段字的種類由電路檢查；題目不是電路的輸入。[ADR-0013](0013-one-proof-per-card-proof.md)
 - 電路檢查憑證在 `current_time` 當下在效期內。[ADR-0008](0008-add-validity-check-to-certificate-circuit.md)
@@ -25,14 +25,14 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 - 金鑰用途只能是簽章。[ADR-0010](0010-check-key-usage-in-certificate-circuit.md)
 - 只認國民的正卡；附卡、行動自然人憑證、外來人口的憑證過不了卡。[ADR-0011](0011-accept-only-citizen-primary-card-certificates.md)
 - 每次證明都要卡片在場，不做通行證和保活證明。[ADR-0006](0006-every-proof-requires-the-card.md)
-- 電路的原始碼在這個程式庫的 `circuits/`，不帶先前的歷史；重建並比對的指令從原始碼重編，和 `web/circuits/`、`verifier/vk/` 逐位元組比對；CI 只在改到電路的 PR 上跑。[ADR-0038](0038-circuit-source-in-this-repository.md)
+- 電路的原始碼在這個程式庫的 `circuits/`，不帶先前的歷史；從原始碼重編電路、重新產生金鑰，比對程式庫記的 SHA-256；CI 只在改到電路的 PR 上跑。[ADR-0038](0038-circuit-source-in-this-repository.md)
 
 ## 匿名編號和場合
 
 - 場合字串 31 個位元組，公開的證明紀錄是 `iamreal:public:0`，測試的證明紀錄是 `iamreal-test:public:0`；第一個字元決定種類。[ADR-0007](0007-scope-string-format.md)
 - 所有公開平台共用一個場合、一個匿名編號；同一張卡片宣告的帳號列在一起；一筆紀錄是整份帳號清單。[ADR-0017](0017-public-platforms-share-one-scope.md)
 - 匿名編號、證明和公開輸入都公開在證明紀錄裡；對外承諾的精確說法在這一份。[ADR-0004](0004-scoped-ids-and-proofs-are-public.md)
-- 匿名編號的算法上線後不動。[ADR-0012](0012-write-circuits-in-noir.md)
+- 匿名編號用 SHA-256 算出，上線後不改算法。[ADR-0012](0012-write-circuits-in-circom-on-spartan2.md)
 - 對卡面喊水啦（`like`）：2026-12-03 拿掉，沒有上線；原本的設計在拿掉之前的提交裡。[ADR-0042](0042-like-scope-per-face-and-like-log.md)
 
 ## 紀錄規則
@@ -54,15 +54,15 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 ## 獨立驗證
 
 - 每一筆紀錄公布後由 Go 的獨立驗證指令驗一次，之後只確認雜湊沒有變；維護者每天在 GitHub Actions 跑；沒有通過時手動停止收過卡。[ADR-0025](0025-each-proof-reverified-once-by-a-second-implementation.md)
-- Go 的獨立驗證工具不設期限地留著；證明的密碼學驗證兩邊共用 Barretenberg，對外照實寫。[ADR-0030](0030-go-reverifier-kept-without-end-date.md)
+- Go 的獨立驗證工具不設期限地留著；證明的密碼學驗證兩邊共用 `spartan-verify` 和 Spartan2，對外照實寫。[ADR-0030](0030-go-reverifier-kept-without-end-date.md)
 
 ## 持卡人的裝置
 
 - 保護持卡人、對抗伺服器的限制寫死在裝置上；新的限制列進這一份的表。app 在手機上記最近過卡的一張島民證明公開的內容，打開 app 不向後端拿，可以忘記。[ADR-0016](0016-device-protections-not-set-by-server.md)
-- 廢止清冊的樹由裝置自己建，每把發證金鑰一棵；裝置用的清冊最多舊 7 天。[ADR-0015](0015-device-builds-revocation-tree.md)
+- 廢止清冊的樹由裝置用 Rust 自己建，雜湊用七次方 Poseidon，每把發證金鑰一棵；裝置用的清冊最多舊 7 天。[ADR-0015](0015-device-builds-revocation-tree.md)
 - 平台表由後端給；顯示名稱和帳號的寫法寫死在裝置上；裝置不認得的平台原樣保留。[ADR-0019](0019-platform-table-from-server-names-on-device.md)
-- Android 和 iOS 共用一份 Rust 核心（`device-core/`）：`spec/` 的算法、裝置上的檢查、算證明，不做 I/O、不碰 PIN；畫面、NFC、流程、讀卡的指令在 Kotlin、Swift；網頁版上線時維持 TypeScript。[ADR-0034](0034-apps-share-a-rust-device-core.md)
-- 電路檔、驗證金鑰、參數檔和它們的雜湊、紀錄規則都內建在 app 裡；後端用 `config` 公布每個平台的最低版本和起算日，太舊的 app 在要 PIN 之前自己停；用生效日的修改要等新版在兩個商店上架。[ADR-0035](0035-app-updates-and-minimum-version.md)
+- Android 和 iOS 共用一份 Rust 核心（`device-core/`）：`spec/` 的算法、裝置上的檢查、算證明，不做 I/O、不碰 PIN；畫面、NFC、流程、讀卡的指令在 Kotlin、Swift；桌機網頁版用核心編成的 wasm 算證明和建樹，裝置檢查維持 TypeScript。[ADR-0034](0034-apps-share-a-rust-device-core.md)
+- 過卡用的電路、兩代的證明金鑰（ADR-0012）、它們的雜湊和紀錄規則都內建在 app 裡；後端用 `config` 公布每個平台的最低版本和起算日，太舊的 app 在要 PIN 之前自己停；用生效日的修改要等新版在兩個商店上架。[ADR-0035](0035-app-updates-and-minimum-version.md)
 
 ## 頁面和網址
 
@@ -72,7 +72,7 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 
 ## 後端和部署
 
-- 後端全部放在 Cloudflare，用 TypeScript 重寫：一份證明紀錄一個 Durable Object，紀錄的正本在 R2，證明在 Worker 裡驗。新的後端放 `worker/`，和裝置共用的 TypeScript 放 `protocol/`。[ADR-0023](0023-backend-runs-on-cloudflare.md)
+- 後端全部放在 Cloudflare，用 TypeScript 重寫：一份證明紀錄一個 Durable Object，紀錄的正本在 R2，Worker 把證明交給 Container 同步驗證，清冊也交給 Container 建樹。新的後端放 `worker/`，和裝置共用的 TypeScript 放 `protocol/`。[ADR-0023](0023-backend-runs-on-cloudflare.md)
 - 限流分三層；被打時過卡先讓路；全站的總量上限擋在 `GET /api/v1/config`。[ADR-0026](0026-rate-limiting-in-three-layers.md)
 - 測試網站是同一個 Worker 專案的另一個環境，只收真卡片，不定期清空。[ADR-0028](0028-test-site-is-a-second-environment.md)
 - 正式網站只從 GitHub Actions 部署，推版本標籤、核准後才部署；部署權杖一個 Worker 一把；快取只有推到 `main` 的執行能存，部署碰不到快取。[ADR-0029](0029-production-deploys-only-from-github-actions.md)

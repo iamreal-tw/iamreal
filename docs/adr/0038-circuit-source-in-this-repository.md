@@ -4,13 +4,13 @@ status: accepted
 
 # 電路的原始碼放在這個程式庫的 `circuits/`，不帶先前的歷史；CI 只在改到電路的 PR 上重建並比對
 
-電路的 Noir 原始碼、電路的測試、逐案比對和隨機差異測試的程式放在這個程式庫的 `circuits/`。它們原本在一個私有的程式庫，從那裡的提交 `497b610c64a3e598ccc769f39e886d1d5ca889ed` 搬過來，不帶歷史。`circuits/` 有一個重建並比對的指令：用釘住的 `nargo`、`bb` 從原始碼重編兩份電路，和 `web/circuits/`、`verifier/vk/` 逐位元組比對。CI 照 `checks-browser.yml` 的先例，只在 PR 改到電路的輸入時跑這個指令和電路的測試，不是必要檢查，不在合併佇列裡跑。討論在 [#201](https://github.com/iamreal-tw/iamreal/issues/201)，規格在 [#243](https://github.com/iamreal-tw/iamreal/issues/243)。
+電路的 Noir 原始碼、電路的測試、逐案比對和隨機差異測試的程式放在這個程式庫的 `circuits/`。它們原本在一個私有的程式庫，從那裡的提交 `497b610c64a3e598ccc769f39e886d1d5ca889ed` 搬過來，不帶歷史。circom 原始碼也放在 `circuits/`，Noir 電路凍結作對照（ADR-0012）。`circuits/` 有一個重建並比對的指令：用釘住的 circom 和 Spartan2 從原始碼重編兩份電路，重新產生各自的證明金鑰和驗證金鑰，比對程式庫記的 SHA-256。對照的 Noir 電路用凍結時的 `nargo`、`bb` 重建，比對凍結時的雜湊。CI 照 `checks-browser.yml` 的先例，只在 PR 改到電路的輸入時跑這個指令和電路的測試，不是必要檢查，不在合併佇列裡跑。討論在 [#201](https://github.com/iamreal-tw/iamreal/issues/201)，規格在 [#243](https://github.com/iamreal-tw/iamreal/issues/243)。
 
 ## 放在這裡
 
 - **電路是這個程式庫要讓人檢查的一件事。** 卡片的哪些東西會被檢查、匿名編號怎麼算，都寫在電路裡。之前任何人只能核對「從電路檔寫出的驗證金鑰和後端用的相同」，不能核對電路檔是從哪份原始碼編出來的、電路檢查了什麼。最上層的目錄照「公開這段程式，是為了讓人能檢查哪一件事」來分（`CLAUDE.md`），電路剛好是其中一件。
-- **改電路是一個 PR。** 原始碼、編好的電路檔、驗證金鑰、規格和標準答案在同一個程式庫，一起改、一起審；不用在兩個程式庫之間靠人同步釘住的提交。
-- **電路的測試讀 `spec/vectors/` 的同一份標準答案**，和 Go、TypeScript、Rust 的實作相同。Poseidon2 的標準答案原本在兩個程式庫各有一份，現在只剩 `spec/vectors/poseidon2.json`。
+- **改電路是一個 PR。** 原始碼、電路與金鑰的 SHA-256、規格和標準答案在同一個程式庫，一起改、一起審；不用在兩個程式庫之間靠人同步釘住的提交。
+- **電路的測試讀 `spec/vectors/` 的同一份標準答案**，和 Go、TypeScript、Rust 的實作相同。舊的 Poseidon2 標準答案隨凍結的 Noir 電路保留，供重跑對照時使用。
 
 ## 不帶歷史
 
@@ -33,6 +33,6 @@ status: accepted
 ## Consequences
 
 - **電路的檢查漏列一個檔，會有該跑卻沒跑的 PR。** `worker/test/workflows.test.ts` 從測試的原始碼讀出它們用到的檔，檢查都在 `paths` 裡（[#247](https://github.com/iamreal-tw/iamreal/issues/247)）。
-- **換 `nargo` 或 `bb` 的版本，重建並比對的指令會說出電路檔和驗證金鑰有沒有變。** 變了就是名額重來（ADR-0012），要另外討論。
+- **兩份電路和金鑰都要能重建。** 同一份原始碼和釘住的工具要產生逐位元組相同的電路和金鑰。金鑰檔放在資料網域，程式庫只記 SHA-256。換工具時重跑比對；匿名編號由 `spec/scoped-id.md` 定義，上線後不改（ADR-0012）。
 - **先前的私有程式庫在 `circuits/` 合併、電路的檢查在 PR 上通過之後封存。** 測試資料產生器和文件改指 `circuits/`（[#246](https://github.com/iamreal-tw/iamreal/issues/246)）。
 - **`circuits/` 的授權是這個程式庫的 Apache-2.0。** 照 PSE zkID（MIT）測試案例重寫的測試，檔頭和 `circuits/README.md` 註明出處和授權；引用的 Noir 函式庫的授權列在 `circuits/README.md`。
