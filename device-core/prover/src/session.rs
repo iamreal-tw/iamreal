@@ -47,7 +47,7 @@ use iamreal_device_checks::wipe;
 use serde_json::{Value, json};
 
 use crate::artifacts::{self, Artifacts};
-use crate::hashes::{Barretenberg, Sha2};
+use crate::hashes::Sha2;
 use crate::proof::prove;
 use crate::witness::{Circuit, WitnessError};
 use crate::{IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_INTERNAL, IDC_ERR_REFUSED};
@@ -774,13 +774,9 @@ pub struct Files<'a> {
     pub crs_g2: &'a [u8],
 }
 
-/// The scoped ID of a signature that verified (256 bytes). The copy made
-/// here is overwritten.
+/// The scoped ID of a verified signature.
 fn scoped_id_of(signature: &[u8]) -> Result<[u8; 32], i32> {
-    let mut signature: [u8; SIGNATURE_LENGTH] = signature.try_into().map_err(|_| IDC_ERR_INPUT)?;
-    let id = Barretenberg::new().and_then(|mut hash| scoped_id(&signature, &mut hash));
-    wipe(&mut signature);
-    id.map_err(|_| IDC_ERR_INTERNAL)
+    Ok(scoped_id(signature.try_into().map_err(|_| IDC_ERR_INPUT)?, &mut Sha2))
 }
 
 /// The two messages a card signs: the scope string, and the code of what

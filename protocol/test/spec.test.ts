@@ -11,7 +11,7 @@ import { fieldBytes, pack31 } from "../src/field.ts";
 import { minAppVerdict } from "../src/min-app.ts";
 import { platformsOf } from "../src/platforms.ts";
 import { lookupScope, scopeOf } from "../src/scope.ts";
-import { parseScopedId, readShortIdInUrl, scopedIdText, shortId } from "../src/scoped-id.ts";
+import { parseScopedId, readShortIdInUrl, scopedId, scopedIdText, shortId } from "../src/scoped-id.ts";
 import { isAnyUsername, isPlatformId, parseUsernameFormat } from "../src/username-format.ts";
 import { repoFile, vectors } from "./vectors.ts";
 
@@ -210,6 +210,17 @@ describe("declaration-code.json", () => {
 
 describe("scoped-id.json", () => {
   const v = vectors("scoped-id.json");
+  for (const e of v.computation) {
+    test(e.label, async () => {
+      const id = await scopedId(bytesOfHex(e.signature));
+      assert.equal(id, BigInt("0x" + e.prefix_31));
+      assert.equal(scopedIdText(id), e.scoped_id);
+      assert.equal(shortId(e.scoped_id), e.short_id);
+    });
+  }
+  test("requires exactly 256 signature bytes", async () => {
+    for (const length of [255, 257]) await assert.rejects(scopedId(new Uint8Array(length)));
+  });
   for (const e of v.encoding) {
     test(`text form: ${e.label}`, () => {
       const x = BigInt(e.field_element);

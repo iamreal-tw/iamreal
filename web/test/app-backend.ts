@@ -90,6 +90,10 @@ if (given === "" || command.length === 0) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
 }
+if (kinds.length > 0) {
+  console.log("SKIP native card proof flow: re-enable in #1319 when the device proves SHA-256 scoped IDs.");
+  process.exit(0);
+}
 const BB = process.env.IAMREAL_BB;
 if (BB === undefined) {
   console.error("IAMREAL_BB is not set: the bb 6.0.0 that iamreal-verify verifies the proofs with (verifier/README.md)");

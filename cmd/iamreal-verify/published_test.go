@@ -199,10 +199,7 @@ func TestHashListUpToTheCount(t *testing.T) {
 // (crl/patches/), and the test log of testdata/.
 func testDataDomain(t *testing.T) map[string][]byte {
 	t.Helper()
-	proofLogFile, err := os.ReadFile(filepath.Join("testdata", "proof-log.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	proofLogFile := archiveRuleLog(t)
 	records, fp, broken := prooflog.ReadFile(proofLogFile, verifier.Test)
 	if broken != nil || len(records) != 3 {
 		t.Fatal(broken)

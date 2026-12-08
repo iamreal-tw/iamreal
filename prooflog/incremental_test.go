@@ -125,7 +125,7 @@ func TestVectorsOneAtATime(t *testing.T) {
 // caller cannot change the rules' state through what Card returns.
 func TestCard(t *testing.T) {
 	const scope = "iamreal-test:public:0__________"
-	const id = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880"
+	const id = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800"
 	proof := base64.StdEncoding.EncodeToString(make([]byte, verifier.ProofLength))
 	x := prooflog.NewRules(verifier.Test, fakeProofs{1: true, 2: true, 3: true}, everyRootRecognized{})
 	c := x.Card(scope, id)

@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -206,11 +207,7 @@ func copyTestArchive(t *testing.T) string {
 }
 
 // runArchiveCases runs every case with the proof verifier mk makes.
-func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, error), args ...string) {
-	proofLogFile, err := os.ReadFile(filepath.Join("testdata", "proof-log.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+func runArchiveCases(t *testing.T, proofLogFile []byte, mk func(verifier.Config) (proofVerifier, error), args ...string) {
 	for _, c := range archiveCases() {
 		t.Run(c.name, func(t *testing.T) {
 			dir := copyTestArchive(t)
@@ -260,8 +257,35 @@ func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, erro
 	}
 }
 
+// archiveRuleLog supplies two distinct synthetic card IDs for tests with allVerify.
+// The archive's keys, dates and roots are those of the archived CRLs.
+func archiveRuleLog(t *testing.T) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "proof-log.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte{'\n'}) {
+		var r struct {
+			ScopedID string `json:"scoped_id"`
+			Issuer   string `json:"issuer"`
+		}
+		if err := json.Unmarshal(line, &r); err != nil {
+			t.Fatal(err)
+		}
+		var id verifier.Field
+		if r.Issuer == "G3" {
+			id[31] = 1
+		}
+		log.Write(bytes.Replace(line, []byte(r.ScopedID), []byte(verifier.ScopedIDText(id)), 1))
+		log.WriteByte('\n')
+	}
+	return log.Bytes()
+}
+
 func TestArchive(t *testing.T) {
-	runArchiveCases(t, func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }, "-bb", "bb", "-crs", "crs")
+	runArchiveCases(t, archiveRuleLog(t), func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }, "-bb", "bb", "-crs", "crs")
 }
 
 // The index of testdata/archive is the one its files give.

@@ -9,7 +9,7 @@ import (
 func wellFormed() *Record {
 	return &Record{
 		Seq: 1, ScopeString: "iamreal:public:0_______________",
-		ScopedID:  "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+		ScopedID:  "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800",
 		Accounts:  []Account{{"threads", "alice"}},
 		Challenge: "2026-11-16.000G40R40M30E209185GR38E1W", Issuer: "G3",
 		SMTRoot: "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32",

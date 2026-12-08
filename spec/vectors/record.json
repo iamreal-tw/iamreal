@@ -22,7 +22,7 @@
           "record": {
             "seq": 1,
             "scope_string": "iamreal:public:0_______________",
-            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800",
             "accounts": [
               {
                 "platform": "threads",
@@ -36,16 +36,16 @@
             "proof": "@PROOF1@"
           },
           "accounts_text": "[{\"platform\":\"threads\",\"username\":\"alice\"}]",
-          "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
-          "preimage_sha256": "d9c71d317d2c5015930aaf0f007b0bb257a8525983e1cbe58a0b7e368b4aba6c",
-          "record_hash": "d9c71d317d2c5015930aaf0f007b0bb257a8525983e1cbe58a0b7e368b4aba6c",
-          "fingerprint": "d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88"
+          "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+          "preimage_sha256": "e08129a688fc4ff949628abbc60e7a7bcb42450c599d35afc972d7ac62d7cc5a",
+          "record_hash": "e08129a688fc4ff949628abbc60e7a7bcb42450c599d35afc972d7ac62d7cc5a",
+          "fingerprint": "0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf"
         },
         {
           "record": {
             "seq": 2,
             "scope_string": "iamreal:public:0_______________",
-            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800",
             "accounts": [],
             "challenge": "2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR",
             "issuer": "G3",
@@ -54,16 +54,16 @@
             "proof": "@PROOF2@"
           },
           "accounts_text": "[]",
-          "line": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n",
-          "preimage_sha256": "fd6b604b76a1b11f657d27bf98296fc269cf2083782158f2bdd19fd35081f0d5",
-          "record_hash": "fd6b604b76a1b11f657d27bf98296fc269cf2083782158f2bdd19fd35081f0d5",
-          "fingerprint": "6f3e9584a6942f81f46fbd006018facfba36f0e45918257f402a2f8e0c5fca73"
+          "line": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n",
+          "preimage_sha256": "9e59dd2207dd5539f1b13b910a3449bf5358fa83beb22915b8db8da703878202",
+          "record_hash": "9e59dd2207dd5539f1b13b910a3449bf5358fa83beb22915b8db8da703878202",
+          "fingerprint": "9f9ea1f34d4fc45693467d520687980066b5a6c49194beaa2314c5bce8cc4453"
         },
         {
           "record": {
             "seq": 3,
             "scope_string": "iamreal:public:0_______________",
-            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800",
             "accounts": [
               {
                 "platform": "threads",
@@ -77,14 +77,14 @@
             "proof": "@PROOF3@"
           },
           "accounts_text": "[{\"platform\":\"threads\",\"username\":\"bob_02\"}]",
-          "line": "{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
-          "preimage_sha256": "7de0969f0341a951a7f653b86ade27715903b54a53d37813b7befaeaae7206ea",
-          "record_hash": "7de0969f0341a951a7f653b86ade27715903b54a53d37813b7befaeaae7206ea",
-          "fingerprint": "d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b"
+          "line": "{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
+          "preimage_sha256": "3b7c0381ea48eb480601c4626c6e256ed3dba3dbc5ad98ad88845e74d51e7e1f",
+          "record_hash": "3b7c0381ea48eb480601c4626c6e256ed3dba3dbc5ad98ad88845e74d51e7e1f",
+          "fingerprint": "e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df"
         }
       ],
-      "fingerprint": "d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b",
-      "hash_list": "0000000000000000000000000000000000000000000000000000000000000000\nd9c71d317d2c5015930aaf0f007b0bb257a8525983e1cbe58a0b7e368b4aba6c\nfd6b604b76a1b11f657d27bf98296fc269cf2083782158f2bdd19fd35081f0d5\n7de0969f0341a951a7f653b86ade27715903b54a53d37813b7befaeaae7206ea\n"
+      "fingerprint": "e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df",
+      "hash_list": "0000000000000000000000000000000000000000000000000000000000000000\ne08129a688fc4ff949628abbc60e7a7bcb42450c599d35afc972d7ac62d7cc5a\n9e59dd2207dd5539f1b13b910a3449bf5358fa83beb22915b8db8da703878202\n3b7c0381ea48eb480601c4626c6e256ed3dba3dbc5ad98ad88845e74d51e7e1f\n"
     },
     {
       "proof_log": "test",
@@ -93,7 +93,7 @@
           "record": {
             "seq": 1,
             "scope_string": "iamreal-test:public:0__________",
-            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800",
             "accounts": [
               {
                 "platform": "test-example",
@@ -111,16 +111,16 @@
             "proof": "@PROOF1@"
           },
           "accounts_text": "[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}]",
-          "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
-          "preimage_sha256": "9029f10e0bb9fa972cbdc0f8f6be908fc042025a103f4a8686488636c261e9ed",
-          "record_hash": "9029f10e0bb9fa972cbdc0f8f6be908fc042025a103f4a8686488636c261e9ed",
-          "fingerprint": "ee94007b2f67615872c16d75481c9a14c2b26d5b8f8b97f72a1e572daa8e3f97"
+          "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+          "preimage_sha256": "d5ead9599bfaed84f6893059ebc39e79685d02a4004c004c906c7eb7f6095cea",
+          "record_hash": "d5ead9599bfaed84f6893059ebc39e79685d02a4004c004c906c7eb7f6095cea",
+          "fingerprint": "d470dbffe0a9ea44f444af5d89673dd0f941a3d639c8156866c270ac79ac3665"
         },
         {
           "record": {
             "seq": 2,
             "scope_string": "iamreal-test:public:0__________",
-            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800",
             "accounts": [
               {
                 "platform": "test-example",
@@ -134,16 +134,16 @@
             "proof": "@PROOF2@"
           },
           "accounts_text": "[{\"platform\":\"test-example\",\"username\":\"a-b\"}]",
-          "line": "{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n",
-          "preimage_sha256": "7c7efdee50689beee42b30584d6c937f732ab1c6062767a5c22db19e73928d5e",
-          "record_hash": "7c7efdee50689beee42b30584d6c937f732ab1c6062767a5c22db19e73928d5e",
-          "fingerprint": "e0c107cce0cc7859cf22b58ed38560285978bd1a252bc52a01a6bd74f06e57a0"
+          "line": "{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n",
+          "preimage_sha256": "e3328e2d3604db7769a952f056b25edb93da94bdcc8a84404b727f56c4868d09",
+          "record_hash": "e3328e2d3604db7769a952f056b25edb93da94bdcc8a84404b727f56c4868d09",
+          "fingerprint": "5c21b2ded2355810d1dd95339a9a24a05146c6296407b3b93712a8a932bec660"
         },
         {
           "record": {
             "seq": 3,
             "scope_string": "iamreal-test:public:0__________",
-            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+            "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800",
             "accounts": [],
             "challenge": "2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW",
             "issuer": "G3",
@@ -152,416 +152,416 @@
             "proof": "@PROOF3@"
           },
           "accounts_text": "[]",
-          "line": "{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
-          "preimage_sha256": "f102d1f6290078e01afae10741c9b6f24673f30b4e6af03c946ca39da5d22b51",
-          "record_hash": "f102d1f6290078e01afae10741c9b6f24673f30b4e6af03c946ca39da5d22b51",
-          "fingerprint": "df64d0d53452fc25e47f3c538f0d4f6230e9b54842187aa7fd44dc9f7bf7d609"
+          "line": "{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
+          "preimage_sha256": "6f180db29b4a526cf7139e78ed50255bad2c7cacae280accb1b9f193b0c6e403",
+          "record_hash": "6f180db29b4a526cf7139e78ed50255bad2c7cacae280accb1b9f193b0c6e403",
+          "fingerprint": "059fa2e9402cab6805a96ad45aca1838a2c6576c1cd6ffb6e582bfc040d4d78d"
         }
       ],
-      "fingerprint": "df64d0d53452fc25e47f3c538f0d4f6230e9b54842187aa7fd44dc9f7bf7d609",
-      "hash_list": "0000000000000000000000000000000000000000000000000000000000000000\n9029f10e0bb9fa972cbdc0f8f6be908fc042025a103f4a8686488636c261e9ed\n7c7efdee50689beee42b30584d6c937f732ab1c6062767a5c22db19e73928d5e\nf102d1f6290078e01afae10741c9b6f24673f30b4e6af03c946ca39da5d22b51\n"
+      "fingerprint": "059fa2e9402cab6805a96ad45aca1838a2c6576c1cd6ffb6e582bfc040d4d78d",
+      "hash_list": "0000000000000000000000000000000000000000000000000000000000000000\nd5ead9599bfaed84f6893059ebc39e79685d02a4004c004c906c7eb7f6095cea\ne3328e2d3604db7769a952f056b25edb93da94bdcc8a84404b727f56c4868d09\n6f180db29b4a526cf7139e78ed50255bad2c7cacae280accb1b9f193b0c6e403\n"
     }
   ],
   "well_formed_lines": [
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n"
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n"
+      "line": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n"
+      "line": "{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n"
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n"
+      "line": "{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n"
+      "line": "{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"abababababababababababababababababababababababababababababababab\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"abababababababababababababababababababababababababababababababab\",\"proof\":\"@PROOF1@\"}\n",
       "note": "well formed; the record does not verify (circuit not accepted)"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "note": "one account on threads in a test log"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"0-9\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"0-9\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "note": "one account on test-example"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"aaaaaaaaaaaaaaaaaaaa\"},{\"platform\":\"threads\",\"username\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"aaaaaaaaaaaaaaaaaaaa\"},{\"platform\":\"threads\",\"username\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "note": "two accounts, usernames of the greatest length"
     }
   ],
   "malformed_lines": [
     {
       "proof_log": "production",
-      "line": "{\"seq\": 1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\": 1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "whitespace"
     },
     {
       "proof_log": "production",
-      "line": "{\"scope_string\":\"iamreal:public:0_______________\",\"seq\":1,\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"scope_string\":\"iamreal:public:0_______________\",\"seq\":1,\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "keys in another order"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"\\u0047\\u0033\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"\\u0047\\u0033\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "escape sequence"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"issuer\":\"G2\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"issuer\":\"G2\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "duplicate key"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\",\"note\":\"x\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\",\"note\":\"x\"}\n",
       "reason": "extra key"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "missing key"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"Issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"Issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "key in another case"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":null,\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":null,\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "null"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":\"1\",\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":\"1\",\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "seq as a string"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1.0,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1.0,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "seq with a fraction"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1e0,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1e0,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "seq with an exponent"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":01,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":01,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "seq with a leading zero"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":0,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":0,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "seq 0"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":9007199254740992,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":9007199254740992,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "seq above 2^53 - 1"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\r\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\r\n",
       "reason": "CR LF"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}",
       "reason": "no LF at the end"
     },
     {
       "proof_log": "production",
-      "line": " {\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": " {\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "leading space"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "test scope string in the production log"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "production scope string in a test log"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:00______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:00______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "scope string not accepted"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:threads:0______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:threads:0______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a scope of one platform, from a draft before ADR-0017"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1X\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1X\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "challenge padding bits not zero"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"qsp7n676snsv57ys61fxvmvqdd9etf5sgj2n0cngff2en8d0v880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"qsp7n676snsv57ys61fxvmvqdd9etf5sgj2n0cngff2en8d0v800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "scoped_id lowercase"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12B47395D98620576C5A8C714A9407C9B2D3A7FF91661F67FFB79C2B03B7EA32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12B47395D98620576C5A8C714A9407C9B2D3A7FF91661F67FFB79C2B03B7EA32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "smt_root uppercase hex"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "smt_root equal to p"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "smt_root above p"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"prev\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"prev\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a prev key, from a draft before ADR-0021"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"BED43ED823A5273292150785BCE9A24A24162711A25E8C3A4337A61BDC9F38C2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"BED43ED823A5273292150785BCE9A24A24162711A25E8C3A4337A61BDC9F38C2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "circuit uppercase hex"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G4\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G4\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "issuer not G2 or G3"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF_BADPAD@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF_BADPAD@\"}\n",
       "reason": "proof: unused bits of the last character not zero"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF_LINEBREAK@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF_LINEBREAK@\"}\n",
       "reason": "proof with an escaped line break inside"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF_SHORT@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF_SHORT@\"}\n",
       "reason": "proof of 14,655 bytes"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF_NOPAD@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF_NOPAD@\"}\n",
       "reason": "proof without padding"
     },
     {
       "proof_log": "production",
-      "line": "[{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}]\n",
+      "line": "[{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}]\n",
       "reason": "not a JSON object"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\\n\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\\n\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "escaped line feed at the end of a value"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\n\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\n\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "raw line feed inside a value"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "accounts missing"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":null,\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":null,\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "accounts null"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":{\"platform\":\"threads\",\"username\":\"alice\"},\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":{\"platform\":\"threads\",\"username\":\"alice\"},\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "accounts an object instead of a list"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":\"[]\",\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":\"[]\",\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "accounts a string"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[\"threads:alice\"],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[\"threads:alice\"],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "an account as a string"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "accounts twice"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"Accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"Accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "accounts key in another case"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"instagram\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"instagram\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a platform not in the table"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"Threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"Threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a platform in another spelling: uppercase"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads_\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads_\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a platform in another spelling: trailing `_`"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a test platform in the production log"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a platform twice, with the same username"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"},{\"platform\":\"threads\",\"username\":\"bob\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"},{\"platform\":\"threads\",\"username\":\"bob\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a platform twice, with different usernames"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"},{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"},{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "two accounts in descending order"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a.b\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a.b\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a username in another platform's format: `a.b` on test-example"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"a-b\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"a-b\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a username in another platform's format: `a-b` on threads"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"Alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"Alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a username not in its platform's format: uppercase"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "an empty username"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"username\":\"alice\",\"platform\":\"threads\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"username\":\"alice\",\"platform\":\"threads\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "the keys of an account in the other order"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"note\":\"x\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"note\":\"x\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "an extra key in an account"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "an account without username"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "an account without platform"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"username\":\"bob\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"username\":\"bob\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a key twice in an account"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "platform twice in an account"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"Platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"Platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a key of an account in another case"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":null}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":null}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a username null"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"\\u0074hreads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"\\u0074hreads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "an escape sequence in a platform"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\\n\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\\n\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "an escaped line feed at the end of a username"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[ {\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[ {\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "whitespace inside the list"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\": \"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\": \"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "whitespace inside an account"
     },
     {
       "proof_log": "test",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}, {\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}, {\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "whitespace between two accounts"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[ ],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[ ],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "whitespace inside the empty list"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"},],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"},],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a trailing comma"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[[{\"platform\":\"threads\",\"username\":\"alice\"}]],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[[{\"platform\":\"threads\",\"username\":\"alice\"}]],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "a list inside the list"
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "reason": "an empty account"
     }
   ],
@@ -576,21 +576,21 @@
     {
       "name": "one record",
       "proof_log": "production",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "valid": true,
-      "fingerprint": "d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88"
+      "fingerprint": "0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf"
     },
     {
       "name": "three records",
       "proof_log": "production",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
       "valid": true,
-      "fingerprint": "d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b"
+      "fingerprint": "e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df"
     },
     {
       "name": "byte order mark",
       "proof_log": "production",
-      "content": "﻿{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
+      "content": "﻿{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
       "valid": false,
       "line": 1,
       "code": "line"
@@ -598,7 +598,7 @@
     {
       "name": "no LF after the last line",
       "proof_log": "production",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}",
       "valid": false,
       "line": 3,
       "code": "line"
@@ -606,7 +606,7 @@
     {
       "name": "empty line",
       "proof_log": "production",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n",
       "valid": false,
       "line": 2,
       "code": "line"
@@ -614,7 +614,7 @@
     {
       "name": "seq skips 2",
       "proof_log": "production",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
       "valid": false,
       "line": 2,
       "code": "seq"
@@ -622,7 +622,7 @@
     {
       "name": "seq starts at 2",
       "proof_log": "production",
-      "content": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "content": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "valid": false,
       "line": 1,
       "code": "seq"
@@ -630,7 +630,7 @@
     {
       "name": "records out of order",
       "proof_log": "production",
-      "content": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "content": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
       "valid": false,
       "line": 1,
       "code": "seq"
@@ -638,7 +638,7 @@
     {
       "name": "CR LF",
       "proof_log": "production",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\r\n",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\r\n",
       "valid": false,
       "line": 2,
       "code": "line"
@@ -646,7 +646,7 @@
     {
       "name": "line 1 has the wrong seq, line 2 is garbage: line by line, line 1 fails first",
       "proof_log": "production",
-      "content": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\ngarbage\n",
+      "content": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\ngarbage\n",
       "valid": false,
       "line": 1,
       "code": "seq"
@@ -654,7 +654,7 @@
     {
       "name": "line 2 has a prev key, line 3 a wrong seq: line 2 fails first",
       "proof_log": "production",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"prev\":\"d9c71d317d2c5015930aaf0f007b0bb257a8525983e1cbe58a0b7e368b4aba6c\",\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":4,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"prev\":\"e08129a688fc4ff949628abbc60e7a7bcb42450c599d35afc972d7ac62d7cc5a\",\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":4,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
       "valid": false,
       "line": 2,
       "code": "line"
@@ -662,14 +662,14 @@
     {
       "name": "three records of a test log: two accounts, one, none",
       "proof_log": "test",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
       "valid": true,
-      "fingerprint": "df64d0d53452fc25e47f3c538f0d4f6230e9b54842187aa7fd44dc9f7bf7d609"
+      "fingerprint": "059fa2e9402cab6805a96ad45aca1838a2c6576c1cd6ffb6e582bfc040d4d78d"
     },
     {
       "name": "a test log read as a production log",
       "proof_log": "production",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
       "valid": false,
       "line": 1,
       "code": "line"
@@ -677,7 +677,7 @@
     {
       "name": "a production log read as a test log",
       "proof_log": "test",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF3@\"}\n",
       "valid": false,
       "line": 1,
       "code": "line"
@@ -685,7 +685,7 @@
     {
       "name": "line 2 lists a platform twice: the file is broken there, not the record invalid",
       "proof_log": "production",
-      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"},{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF2@\"}\n",
       "valid": false,
       "line": 2,
       "code": "line"
@@ -693,7 +693,7 @@
   ],
   "generated_proof_log": {
     "proof_log": "production",
-    "line_template": "{\"seq\":@SEQ@,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+    "line_template": "{\"seq\":@SEQ@,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
     "fingerprints": [
       {
         "count": 0,
@@ -701,31 +701,31 @@
       },
       {
         "count": 1,
-        "fingerprint": "d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88"
+        "fingerprint": "0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf"
       },
       {
         "count": 2,
-        "fingerprint": "8172c0e636b6e7132814a8b7abaf85ec13acc6862b19282a7d84f806e4a3b487"
+        "fingerprint": "5a90ffd32fc5660133500d9ef6322b48ceac7db3646796944bbf80552682a4dd"
       },
       {
         "count": 999,
-        "fingerprint": "5dd6ee9514acbcddaca8e1bebb6019020837b4ef0e26acf6ae2db1d01b5778a8"
+        "fingerprint": "5b9bfd90ecbb8abca008c8c6d56a3fd2e01fa4c14db756593d3adc6df603ee65"
       },
       {
         "count": 1000,
-        "fingerprint": "79958ff4744119c0548ab37e17661e4a22281c05c56578d52cdb20c81e2a6b01"
+        "fingerprint": "eb13e45c3b8bc6ae75aad7f809991fc2708d158f06aeb964b58c4b92c466e63f"
       },
       {
         "count": 1001,
-        "fingerprint": "03ca4988d7192ea7c93ddaa60e3128dcc4871622271bdc06dacf46c5167e0aab"
+        "fingerprint": "b1bd0dd97cd6fe5fb8d9203069a2b429c6b6dac0d344bfe4f6be9f6abbbb3d34"
       },
       {
         "count": 2000,
-        "fingerprint": "593ee986dd23dacc0ea9de6dbb9d4de1283be9b107ccb4977c766f2e593b9ac2"
+        "fingerprint": "f07ceb30b98e73e23b901cea7258f7366ab5358955106d13e035927e224aedfc"
       },
       {
         "count": 2001,
-        "fingerprint": "e69affab4c2a39f95780f1b3d19c04ce2a8e10d8f2c7fe32aa1f7020ae285cd4"
+        "fingerprint": "8d810559ba3be513dd9e12c8c5484f539b640043cc4418bd9f9b51592b54edbd"
       }
     ],
     "directories": [
@@ -750,7 +750,7 @@
             "name": "0000000000000000.jsonl",
             "first_seq": 1,
             "lines": 1,
-            "sha256": "0ee27a247d232a97b8bab866546d60c20e76bccb9ee39fdd8392e72fd2ad2d11"
+            "sha256": "3467ec509367e715096562e64146c8227c83b0d5c700e4b84fcb98df3233092c"
           }
         ],
         "hash_lists": [
@@ -758,14 +758,14 @@
             "name": "hashes/0000000000000000.txt",
             "lines": 2,
             "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
-            "last_line": "d9c71d317d2c5015930aaf0f007b0bb257a8525983e1cbe58a0b7e368b4aba6c",
-            "sha256": "21480d72f18f5861764cec00cbd5df894c679a5101d949081a971c5c65d6951c"
+            "last_line": "e08129a688fc4ff949628abbc60e7a7bcb42450c599d35afc972d7ac62d7cc5a",
+            "sha256": "69cf79b6a7126f482525df2b254d23cf887199725866118d064554d8286f8634"
           }
         ],
-        "fingerprint": "d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88",
+        "fingerprint": "0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf",
         "fingerprint_file": {
           "name": "fingerprints.jsonl",
-          "content": "{\"date\":\"2026-11-16\",\"count\":1,\"fingerprint\":\"d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88\"}\n"
+          "content": "{\"date\":\"2026-11-16\",\"count\":1,\"fingerprint\":\"0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf\"}\n"
         }
       },
       {
@@ -777,7 +777,7 @@
             "name": "0000000000000000.jsonl",
             "first_seq": 1,
             "lines": 1000,
-            "sha256": "004d15fffefe69cd201e3c9a5591364a0c521397b3eb12b2b54ac3ce1ed5183b"
+            "sha256": "462f5185a0d868e1f00e2fd97d64c3603638ae63f4ea49fbf048e071358f618b"
           }
         ],
         "hash_lists": [
@@ -785,14 +785,14 @@
             "name": "hashes/0000000000000000.txt",
             "lines": 1001,
             "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
-            "last_line": "00c114802996e4a90bd69e8567cbe73f04c45c6eb344bea775dca17dfd177a86",
-            "sha256": "2ab8d04865bdc54cde78483d1a40ab1129f39cb5d02d4c85bf904f64c511e450"
+            "last_line": "ccedd54b19a98aa47231bbc9e793c9d6f61a7984b88a85751eebdbe3e7148d8e",
+            "sha256": "1547a23d708493ae8329c748c415ecd378e33760db615191d219c8ffcd44337d"
           }
         ],
-        "fingerprint": "79958ff4744119c0548ab37e17661e4a22281c05c56578d52cdb20c81e2a6b01",
+        "fingerprint": "eb13e45c3b8bc6ae75aad7f809991fc2708d158f06aeb964b58c4b92c466e63f",
         "fingerprint_file": {
           "name": "fingerprints.jsonl",
-          "content": "{\"date\":\"2026-11-16\",\"count\":1000,\"fingerprint\":\"79958ff4744119c0548ab37e17661e4a22281c05c56578d52cdb20c81e2a6b01\"}\n"
+          "content": "{\"date\":\"2026-11-16\",\"count\":1000,\"fingerprint\":\"eb13e45c3b8bc6ae75aad7f809991fc2708d158f06aeb964b58c4b92c466e63f\"}\n"
         }
       },
       {
@@ -804,13 +804,13 @@
             "name": "0000000000000000.jsonl",
             "first_seq": 1,
             "lines": 1000,
-            "sha256": "004d15fffefe69cd201e3c9a5591364a0c521397b3eb12b2b54ac3ce1ed5183b"
+            "sha256": "462f5185a0d868e1f00e2fd97d64c3603638ae63f4ea49fbf048e071358f618b"
           },
           {
             "name": "0000000000001000.jsonl",
             "first_seq": 1001,
             "lines": 1,
-            "sha256": "2ae4d3747654638a94bce677f5fb893d65f69b5631cc6a1d74acc82f26f0b899"
+            "sha256": "d81e2926d580a5bac141c943e7e579a58fee7d80d9e0e1e79130c59f970e3c97"
           }
         ],
         "hash_lists": [
@@ -818,21 +818,21 @@
             "name": "hashes/0000000000000000.txt",
             "lines": 1001,
             "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
-            "last_line": "00c114802996e4a90bd69e8567cbe73f04c45c6eb344bea775dca17dfd177a86",
-            "sha256": "2ab8d04865bdc54cde78483d1a40ab1129f39cb5d02d4c85bf904f64c511e450"
+            "last_line": "ccedd54b19a98aa47231bbc9e793c9d6f61a7984b88a85751eebdbe3e7148d8e",
+            "sha256": "1547a23d708493ae8329c748c415ecd378e33760db615191d219c8ffcd44337d"
           },
           {
             "name": "hashes/0000000000001000.txt",
             "lines": 2,
-            "first_line": "79958ff4744119c0548ab37e17661e4a22281c05c56578d52cdb20c81e2a6b01",
-            "last_line": "73565a0cb03db5a17f3264fe7610d2971862274118e4a6dbcd02f594b66018e5",
-            "sha256": "2ed1a3ad29996b8f9db40bfbc27871408de89f8c5ece72eb3895e893873a50c1"
+            "first_line": "eb13e45c3b8bc6ae75aad7f809991fc2708d158f06aeb964b58c4b92c466e63f",
+            "last_line": "0de7e1e4819539e13aee7fb41a100f4fe58658c377f6755a0f730728db3a9893",
+            "sha256": "6bc62445c3d88429a9431e83efcab7467bbf3c87892fa24e92498ccef517496c"
           }
         ],
-        "fingerprint": "03ca4988d7192ea7c93ddaa60e3128dcc4871622271bdc06dacf46c5167e0aab",
+        "fingerprint": "b1bd0dd97cd6fe5fb8d9203069a2b429c6b6dac0d344bfe4f6be9f6abbbb3d34",
         "fingerprint_file": {
           "name": "fingerprints.jsonl",
-          "content": "{\"date\":\"2026-11-16\",\"count\":1001,\"fingerprint\":\"03ca4988d7192ea7c93ddaa60e3128dcc4871622271bdc06dacf46c5167e0aab\"}\n"
+          "content": "{\"date\":\"2026-11-16\",\"count\":1001,\"fingerprint\":\"b1bd0dd97cd6fe5fb8d9203069a2b429c6b6dac0d344bfe4f6be9f6abbbb3d34\"}\n"
         }
       },
       {
@@ -844,19 +844,19 @@
             "name": "0000000000000000.jsonl",
             "first_seq": 1,
             "lines": 1000,
-            "sha256": "004d15fffefe69cd201e3c9a5591364a0c521397b3eb12b2b54ac3ce1ed5183b"
+            "sha256": "462f5185a0d868e1f00e2fd97d64c3603638ae63f4ea49fbf048e071358f618b"
           },
           {
             "name": "0000000000001000.jsonl",
             "first_seq": 1001,
             "lines": 1000,
-            "sha256": "3391f870eba26a931ae2a91615c6bdb0ff651154026cd608b5c70b4c881f1f5d"
+            "sha256": "498ef0ebe8ecc992e3e9f6e5a61c1e16d2591778e31b44910dfc58a01a4dd4a7"
           },
           {
             "name": "0000000000002000.jsonl",
             "first_seq": 2001,
             "lines": 1,
-            "sha256": "4556c206413bd8d797937baee51ba5379f2d6a5f05a2c7c90bfe4907532ba380"
+            "sha256": "f599943e7116e2af9afe47bf33368729b0b893b71255cd16c11ce52a37f0bf61"
           }
         ],
         "hash_lists": [
@@ -864,28 +864,28 @@
             "name": "hashes/0000000000000000.txt",
             "lines": 1001,
             "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
-            "last_line": "00c114802996e4a90bd69e8567cbe73f04c45c6eb344bea775dca17dfd177a86",
-            "sha256": "2ab8d04865bdc54cde78483d1a40ab1129f39cb5d02d4c85bf904f64c511e450"
+            "last_line": "ccedd54b19a98aa47231bbc9e793c9d6f61a7984b88a85751eebdbe3e7148d8e",
+            "sha256": "1547a23d708493ae8329c748c415ecd378e33760db615191d219c8ffcd44337d"
           },
           {
             "name": "hashes/0000000000001000.txt",
             "lines": 1001,
-            "first_line": "79958ff4744119c0548ab37e17661e4a22281c05c56578d52cdb20c81e2a6b01",
-            "last_line": "e0817f8fe940e2693755333a74d7c84475274833217cba33882f0dd73ace95e2",
-            "sha256": "7e98cfa01a3476c40ddc78ded67274816c8f8c0cf8d02e50b1b2ca375837b246"
+            "first_line": "eb13e45c3b8bc6ae75aad7f809991fc2708d158f06aeb964b58c4b92c466e63f",
+            "last_line": "d5120fbb4862c7b57ff8c999fa87605dd86f84fc9aec2c3e8350b5800be1bb07",
+            "sha256": "b2842ac940deb50864e7864e15da35f72b1a3b59ee1f43dce5f2e857ca7ab466"
           },
           {
             "name": "hashes/0000000000002000.txt",
             "lines": 2,
-            "first_line": "593ee986dd23dacc0ea9de6dbb9d4de1283be9b107ccb4977c766f2e593b9ac2",
-            "last_line": "8743d1d23fbed3f5be511a5140965dc9bad23ea8a54fb16940f97f1598b7f902",
-            "sha256": "64a2cce56b644f95cf0f6a10abac56455f874702895e815a3cc14fce06dd9465"
+            "first_line": "f07ceb30b98e73e23b901cea7258f7366ab5358955106d13e035927e224aedfc",
+            "last_line": "f235cd1f46321c5954f5fd8b600776ef0d7d37072e554085d26338df4975c4ae",
+            "sha256": "e07fcd29f48544537d9307c480ffda6b671ac512ada9b0a300ed5b6a8efb1889"
           }
         ],
-        "fingerprint": "e69affab4c2a39f95780f1b3d19c04ce2a8e10d8f2c7fe32aa1f7020ae285cd4",
+        "fingerprint": "8d810559ba3be513dd9e12c8c5484f539b640043cc4418bd9f9b51592b54edbd",
         "fingerprint_file": {
           "name": "fingerprints.jsonl",
-          "content": "{\"date\":\"2026-11-16\",\"count\":2001,\"fingerprint\":\"e69affab4c2a39f95780f1b3d19c04ce2a8e10d8f2c7fe32aa1f7020ae285cd4\"}\n"
+          "content": "{\"date\":\"2026-11-16\",\"count\":2001,\"fingerprint\":\"8d810559ba3be513dd9e12c8c5484f539b640043cc4418bd9f9b51592b54edbd\"}\n"
         }
       }
     ]
@@ -894,102 +894,102 @@
     {
       "name": "three days: 0, 1 and 3 records",
       "records_of": "production",
-      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88\"}\n{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b\"}\n",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf\"}\n{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df\"}\n",
       "valid": true
     },
     {
       "name": "one day, every record",
       "records_of": "production",
-      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b\"}\n",
+      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df\"}\n",
       "valid": true
     },
     {
       "name": "a day with no new record: the count stays",
       "records_of": "production",
-      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88\"}\n{\"date\":\"2026-11-18\",\"count\":1,\"fingerprint\":\"d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88\"}\n",
+      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf\"}\n{\"date\":\"2026-11-18\",\"count\":1,\"fingerprint\":\"0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf\"}\n",
       "valid": true
     },
     {
       "name": "a count beyond the proof log",
       "records_of": "production",
-      "content": "{\"date\":\"2028-03-01\",\"count\":4,\"fingerprint\":\"d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b\"}\n",
+      "content": "{\"date\":\"2028-03-01\",\"count\":4,\"fingerprint\":\"e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df\"}\n",
       "valid": false,
       "line": 1
     },
     {
       "name": "the fingerprint of the test log",
       "records_of": "production",
-      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"df64d0d53452fc25e47f3c538f0d4f6230e9b54842187aa7fd44dc9f7bf7d609\"}\n",
+      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"059fa2e9402cab6805a96ad45aca1838a2c6576c1cd6ffb6e582bfc040d4d78d\"}\n",
       "valid": false,
       "line": 1
     },
     {
       "name": "the record hash of the last record in place of the fingerprint",
       "records_of": "production",
-      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"7de0969f0341a951a7f653b86ade27715903b54a53d37813b7befaeaae7206ea\"}\n",
+      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"3b7c0381ea48eb480601c4626c6e256ed3dba3dbc5ad98ad88845e74d51e7e1f\"}\n",
       "valid": false,
       "line": 1
     },
     {
       "name": "the fingerprint of another count",
       "records_of": "production",
-      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b\"}\n",
+      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df\"}\n",
       "valid": false,
       "line": 1
     },
     {
       "name": "a date twice",
       "records_of": "production",
-      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n{\"date\":\"2026-11-16\",\"count\":1,\"fingerprint\":\"d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88\"}\n",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n{\"date\":\"2026-11-16\",\"count\":1,\"fingerprint\":\"0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf\"}\n",
       "valid": false,
       "line": 2
     },
     {
       "name": "a date before the line before",
       "records_of": "production",
-      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88\"}\n{\"date\":\"2026-11-15\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n",
+      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf\"}\n{\"date\":\"2026-11-15\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n",
       "valid": false,
       "line": 2
     },
     {
       "name": "the count decreases",
       "records_of": "production",
-      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88\"}\n{\"date\":\"2026-11-18\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n",
+      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf\"}\n{\"date\":\"2026-11-18\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n",
       "valid": false,
       "line": 2
     },
     {
       "name": "the key head, from a draft before ADR-0021",
       "records_of": "production",
-      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"head\":\"d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b\"}\n",
+      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"head\":\"e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df\"}\n",
       "valid": false,
       "line": 1
     },
     {
       "name": "whitespace",
       "records_of": "production",
-      "content": "{\"date\":\"2028-02-29\",\"count\": 3,\"fingerprint\":\"d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b\"}\n",
+      "content": "{\"date\":\"2028-02-29\",\"count\": 3,\"fingerprint\":\"e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df\"}\n",
       "valid": false,
       "line": 1
     },
     {
       "name": "keys in another order",
       "records_of": "production",
-      "content": "{\"count\":3,\"date\":\"2028-02-29\",\"fingerprint\":\"d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b\"}\n",
+      "content": "{\"count\":3,\"date\":\"2028-02-29\",\"fingerprint\":\"e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df\"}\n",
       "valid": false,
       "line": 1
     },
     {
       "name": "count with a leading zero",
       "records_of": "production",
-      "content": "{\"date\":\"2028-02-29\",\"count\":03,\"fingerprint\":\"d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b\"}\n",
+      "content": "{\"date\":\"2028-02-29\",\"count\":03,\"fingerprint\":\"e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df\"}\n",
       "valid": false,
       "line": 1
     },
     {
       "name": "a count as a string",
       "records_of": "production",
-      "content": "{\"date\":\"2028-02-29\",\"count\":\"3\",\"fingerprint\":\"d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b\"}\n",
+      "content": "{\"date\":\"2028-02-29\",\"count\":\"3\",\"fingerprint\":\"e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df\"}\n",
       "valid": false,
       "line": 1
     },
@@ -1003,28 +1003,28 @@
     {
       "name": "the fingerprint in uppercase hex",
       "records_of": "production",
-      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"D12C22458126FEE296B6216503B96FFE9C7ED37F7E8F8BB7F6F61B9C8B7D070B\"}\n",
+      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"E94FA94E4A977720E86FA48B4D9E02974FCB0CFAEA9AA8F0D15737E6324046DF\"}\n",
       "valid": false,
       "line": 1
     },
     {
       "name": "no LF after the last line",
       "records_of": "production",
-      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88\"}\n{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b\"}",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf\"}\n{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df\"}",
       "valid": false,
       "line": 3
     },
     {
       "name": "CR LF",
       "records_of": "production",
-      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\r\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88\"}\n",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\r\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf\"}\n",
       "valid": false,
       "line": 1
     },
     {
       "name": "an empty line",
       "records_of": "production",
-      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"d80806b3391f8fdd941264e7f9d4aedd4299fb43faaf6b08622ef88c53adca88\"}\n",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"0da8237d147124c82cddca641b437f7ec2ebc0e642793262105363ae8ba7cecf\"}\n",
       "valid": false,
       "line": 2
     }

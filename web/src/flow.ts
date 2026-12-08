@@ -959,7 +959,7 @@ export class CardProofFlow {
     this.reached("scope_signed");
     // The wait for the second signature starts now (IDLE_MS).
     this.startIdleTimer();
-    const id = await scopedId(sig, (a, b) => this.deps.prover.hash2(a, b));
+    const id = await scopedId(sig);
     this.live();
     this.scopedIdValue = id;
     return this.cardStateNow();

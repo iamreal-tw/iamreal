@@ -19,6 +19,8 @@ import { memoryStore } from "../src/storage.ts";
 import { readCount } from "iamreal-protocol/counts.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
+import { bytesOfBigint } from "iamreal-protocol/bytes.ts";
+import { scopedId } from "iamreal-protocol/scoped-id.ts";
 import { pack31 } from "iamreal-protocol/field.ts";
 import { poseidon } from "./bb.ts";
 import { type BackendOptions, FakeBackend } from "./fixtures/backend.ts";
@@ -140,7 +142,6 @@ async function setup(o: {
       if (o.engineFails) throw new ArtifactError("/crs/bn254_g1_compressed_2p18.dat", "SHA-256 is not the expected one");
       return { multithreaded: false, threads: 1, reportedThreads: null };
     },
-    hash2: async (a, b) => p.hash2(a, b),
     preloadCircuit: async (name) => void (await loadCircuit(backend.fetch, name)),
     prove: async (_name, inputs) => {
       proveCalls.push(inputs);
@@ -149,8 +150,8 @@ async function setup(o: {
       now += o.takes?.proved ?? 0;
       if (!o.echoPublicInputs) return { proof: new Uint8Array(14_656), publicInputs: [] };
       const big = (x: unknown) => BigInt(x as string);
-      let nullifier = 0n;
-      for (const limb of inputs.scope_signature as string[]) nullifier = p.hash2(nullifier, big(limb));
+      const signature = (inputs.scope_signature as string[]).reduceRight((n, limb) => (n << 120n) | BigInt(limb), 0n);
+      const nullifier = await scopedId(bytesOfBigint(signature, 256));
       const publicInputs = [
         ...(inputs.issuer_modulus as string[]).map(big),
         big(inputs.smt_root),
@@ -1414,13 +1415,16 @@ describe("cancel() while a step waits: nothing is written, nothing is sent", () 
     const s = await setup();
     await s.flow.readCard();
     await s.flow.checksDone();
-    const hash2 = s.prover.hash2;
-    let n = 0;
-    s.prover.hash2 = async (a, b) => {
-      if (n++ === 0) s.flow.cancel();
-      return hash2(a, b);
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    crypto.subtle.digest = async (...args) => {
+      s.flow.cancel();
+      return digest(...args);
     };
-    assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "state" });
+    try {
+      assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "state" });
+    } finally {
+      crypto.subtle.digest = digest;
+    }
     assertNoCardState(s);
     assertNothingHeld(s.flow, "cancelled");
   });

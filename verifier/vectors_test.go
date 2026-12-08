@@ -266,8 +266,14 @@ func TestVectorsDeclarationCode(t *testing.T) {
 
 func TestVectorsScopedID(t *testing.T) {
 	var v struct {
-		FieldModulus string `json:"field_modulus"`
-		Encoding     []struct {
+		Computation []struct {
+			Label     string
+			Signature string
+			Prefix    string `json:"prefix_31"`
+			Text      string `json:"scoped_id"`
+			Short     string `json:"short_id"`
+		} `json:"computation"`
+		Encoding []struct {
 			Label             string `json:"label"`
 			FieldElement      string `json:"field_element"`
 			BytesLittleEndian string `json:"bytes_little_endian"`
@@ -285,11 +291,21 @@ func TestVectorsScopedID(t *testing.T) {
 		} `json:"short_id_in_urls"`
 	}
 	loadVectors(t, "scoped-id.json", &v)
-	t.Run("field_modulus", func(t *testing.T) {
-		if got := "0x" + fmt.Sprintf("%064x", verifier.FieldModulus); got != v.FieldModulus {
-			t.Errorf("p = %s, want %s", got, v.FieldModulus)
-		}
-	})
+	for _, c := range v.Computation {
+		t.Run(c.Label, func(t *testing.T) {
+			sig, err := hex.DecodeString(c.Signature)
+			if err != nil || len(sig) != 256 {
+				t.Fatal("expected a 256-byte signature")
+			}
+			id := verifier.ScopedID((*[256]byte)(sig))
+			if id[0] != 0 || hex.EncodeToString(id[1:]) != c.Prefix {
+				t.Fatalf("unexpected ID %x", id)
+			}
+			if text := verifier.ScopedIDText(id); text != c.Text || verifier.ShortID(text) != c.Short {
+				t.Errorf("unexpected text %s", text)
+			}
+		})
+	}
 	for _, c := range v.Encoding {
 		t.Run("encoding/"+c.Label, func(t *testing.T) {
 			x, _ := new(big.Int).SetString(strings.TrimPrefix(c.FieldElement, "0x"), 16)
@@ -572,7 +588,7 @@ func testRecord() *verifier.Record {
 	return &verifier.Record{
 		Seq:         1,
 		ScopeString: "iamreal:public:0_______________",
-		ScopedID:    "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+		ScopedID:    "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800",
 		Accounts:    []verifier.Account{{Platform: "threads", Username: "alice"}},
 		Challenge:   "2026-11-16.000G40R40M30E209185GR38E1W",
 		Issuer:      "G3",

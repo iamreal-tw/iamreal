@@ -1,8 +1,29 @@
 {
   "spec": "scoped-id",
   "status": "draft",
-  "note": "The Poseidon2 hash chain from signature to field element is in poseidon2.json (scoped_id). This file covers the text form and short IDs. The short ID is the first 10 characters of the text form; `one` and `2^248 + 1` share one, so a short ID may match more than one card.",
-  "field_modulus": "0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001",
+  "note": "The computation cases exercise the hash over exactly 256 bytes. The one and 2^240 + 1 encodings share a short ID.",
+  "computation": [
+    {
+      "label": "signature from a throwaway key",
+      "signature": "5af5796d4af4c4745be8c38fe8f235ca0153ee4eb3264e0dc6443b3079054bb672b05d705e17c16abf3b9d8bcd5eba62305aded9bf27170c05e078273ad392855d3d2275f48339fe61b3e96051cb7ffcb90e8d8bb033a303abbf038da36317ad07f514fa25e397ead82e3d06b69c1f6144f68622abfcd8f3a08bef21e929363a6696ea6030c68f8a7f00fc1354f40f2d7e71803432b74360a45a617e26df04bd442cefb2781ee6cad82f9404c1661958a3b6a3dc270802b4bf3ad04dc22c922bafed6805e2091b0bafdaa333ffdb1ed8b1d342874fff1a3128e3acf0dd4f33db54320898a14c35a5d4d6cf741c44410a3dee99f110744935cc7f93a4904490d6",
+      "sha256": "befe8d99cda58eb6e3db586a431e6a97df5fa967a4b78cfed064299e3a172110",
+      "prefix_31": "befe8d99cda58eb6e3db586a431e6a97df5fa967a4b78cfed064299e3a1721",
+      "field_element": "0x00befe8d99cda58eb6e3db586a431e6a97df5fa967a4b78cfed064299e3a1721",
+      "bytes_little_endian": "21173a9e2964d0fe8cb7a467a95fdf976a1e436a58dbe3b68ea5cd998dfebe00",
+      "scoped_id": "44BKN7H9CK8FX35QMHKTJQYZJXN1WGVAB3DY7DMEMQ6SK3FYQR00",
+      "short_id": "44BKN7H9CK"
+    },
+    {
+      "label": "signature from a throwaway key with a leading zero signature byte",
+      "signature": "00cb03990e60ec8eea7b664563fa5a2c3e593eba9c94d8b27110beebf842727f54cf2a9d5726c6c16dc086664dd400cace920236d75cc5c59bb5a80cfeb9172989c76999f20b8b3e5af0e4f26e087bb925a8acd0b62f4f53f39e834224e20d6c7dea2370e053b68338bf3a9a369b4e9a9594c00cf83cd7aa4d58ae630e5b411a05f207acbeaa0de4c2e585f5c0eb9f8b2a463c18b20ae7e8c47749ce78689acd10cda31b711200e8efe33b2247b7fd443a63777df6b0e5fa792857e0181e9f6acf271f488d52b307458af8fcbc688c28f3b2635c216dc4a6200d386d62d55940a7a87438ca80759d4c37d9cc37a4857ee53e945ce54739f5b1e035698d2e8fd3",
+      "sha256": "2d8b9a54ee8b39fd5e4de1697730ab70b93d42283a06bb8e792f83cd0a13ab25",
+      "prefix_31": "2d8b9a54ee8b39fd5e4de1697730ab70b93d42283a06bb8e792f83cd0a13ab",
+      "field_element": "0x002d8b9a54ee8b39fd5e4de1697730ab70b93d42283a06bb8e792f83cd0a13ab",
+      "bytes_little_endian": "ab130acd832f798ebb063a28423db970ab307769e14d5efd398bee549a8b2d00",
+      "scoped_id": "NC9GNKC35XWRXER678M44FDSE2NK0XV9W56NXZ9SHFQ596MB5M00",
+      "short_id": "NC9GNKC35X"
+    }
+  ],
   "encoding": [
     {
       "label": "zero",
@@ -19,67 +40,60 @@
       "short_id": "0400000000"
     },
     {
-      "label": "p - 1",
-      "field_element": "0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000",
-      "bytes_little_endian": "000000f093f5e1439170b97948e833285d588181b64550b829a031e1724e6430",
-      "scoped_id": "00001W4KYQGM74BGQ5WMHT1K51ENH0C1PS2N1E19M0RY2WJECGR0",
-      "short_id": "00001W4KYQ"
+      "label": "2^248 - 1",
+      "field_element": "0x00ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "bytes_little_endian": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00",
+      "scoped_id": "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZW00",
+      "short_id": "ZZZZZZZZZZ"
     },
     {
-      "label": "2^248 + 1",
-      "field_element": "0x0100000000000000000000000000000000000000000000000000000000000001",
-      "bytes_little_endian": "0100000000000000000000000000000000000000000000000000000000000001",
-      "scoped_id": "040000000000000000000000000000000000000000000000000G",
+      "label": "2^240 + 1",
+      "field_element": "0x0001000000000000000000000000000000000000000000000000000000000001",
+      "bytes_little_endian": "0100000000000000000000000000000000000000000000000000000000000100",
+      "scoped_id": "0400000000000000000000000000000000000000000000000400",
       "short_id": "0400000000"
-    },
-    {
-      "label": "the scoped_id case of poseidon2.json",
-      "field_element": "0x10daa0a1eac47bb032508584b93ced526b77d3dd5f30d99fb273cde6987a6cbe",
-      "bytes_little_endian": "be6c7a98e6cd73b29fd9305fddd3776b52ed3cb984855032b07bc4eaa1a0da10",
-      "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
-      "short_id": "QSP7N676SN"
     }
   ],
   "invalid": [
     {
-      "scoped_id": "qsp7n676snsv57ys61fxvmvqdd9etf5sgj2n0cngff2en8d0v880",
+      "scoped_id": "44bkn7h9ck8fx35qmhktjqyzjxn1wgvab3dy7dmemq6sk3fyqr00",
       "reason": "lowercase"
     },
     {
-      "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V881",
+      "scoped_id": "44BKN7H9CK8FX35QMHKTJQYZJXN1WGVAB3DY7DMEMQ6SK3FYQR01",
       "reason": "padding bits not zero"
     },
     {
-      "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V88",
+      "scoped_id": "44BKN7H9CK8FX35QMHKTJQYZJXN1WGVAB3DY7DMEMQ6SK3FYQR0",
       "reason": "51 characters"
     },
     {
-      "scoped_id": "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V8800",
+      "scoped_id": "44BKN7H9CK8FX35QMHKTJQYZJXN1WGVAB3DY7DMEMQ6SK3FYQR000",
       "reason": "53 characters"
     },
     {
-      "scoped_id": "ISP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+      "scoped_id": "I4BKN7H9CK8FX35QMHKTJQYZJXN1WGVAB3DY7DMEMQ6SK3FYQR00",
       "reason": "`I` is not in the alphabet"
     },
     {
-      "scoped_id": "LSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+      "scoped_id": "L4BKN7H9CK8FX35QMHKTJQYZJXN1WGVAB3DY7DMEMQ6SK3FYQR00",
       "reason": "`L` is not in the alphabet"
     },
     {
-      "scoped_id": "OSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+      "scoped_id": "O4BKN7H9CK8FX35QMHKTJQYZJXN1WGVAB3DY7DMEMQ6SK3FYQR00",
       "reason": "`O` is not in the alphabet"
     },
     {
-      "scoped_id": "USP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+      "scoped_id": "U4BKN7H9CK8FX35QMHKTJQYZJXN1WGVAB3DY7DMEMQ6SK3FYQR00",
       "reason": "`U` is not in the alphabet"
     },
     {
-      "scoped_id": "04001W4KYQGM74BGQ5WMHT1K51ENH0C1PS2N1E19M0RY2WJECGR0",
-      "reason": "value equal to p"
+      "scoped_id": "000000000000000000000000000000000000000000000000000G",
+      "reason": "value equal to 2^248"
     },
     {
-      "scoped_id": "08001W4KYQGM74BGQ5WMHT1K51ENH0C1PS2N1E19M0RY2WJECGR0",
-      "reason": "value above p"
+      "scoped_id": "040000000000000000000000000000000000000000000000000G",
+      "reason": "value above 2^248"
     },
     {
       "scoped_id": "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZG",

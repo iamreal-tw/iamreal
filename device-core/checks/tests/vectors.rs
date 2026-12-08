@@ -11,7 +11,7 @@ use iamreal_device_checks::field::{Fe, MODULUS, fe_of_u64, is_field_element, pac
 use iamreal_device_checks::hash::Sha256;
 use iamreal_device_checks::scope::{ProofLog, accepts, scope_string};
 use iamreal_device_checks::scoped_id::{
-    parse_scoped_id, read_short_id_in_url, scoped_id_text, short_id,
+    parse_scoped_id, read_short_id_in_url, scoped_id, scoped_id_text, short_id,
 };
 use iamreal_device_checks::username_format::{UsernameFormat, is_any_username, is_platform_id};
 use serde_json::Value;
@@ -409,7 +409,14 @@ fn a_list_with_two_readings_is_not_computed() {
 #[test]
 fn scoped_id_json() {
     let v = vectors("scoped-id.json");
-    assert_eq!(fe(text(&v, "field_modulus")), MODULUS);
+    for c in cases(&v, "computation") {
+        let signature = unhex(text(c, "signature")).try_into().expect("256 bytes");
+        let id = scoped_id(&signature, &mut TestSha256);
+        assert_eq!(hex(&id[1..]), text(c, "prefix_31"));
+        let written = scoped_id_text(&id).unwrap();
+        assert_eq!(written, text(c, "scoped_id"));
+        assert_eq!(short_id(&written), Some(text(c, "short_id")));
+    }
     for e in cases(&v, "encoding") {
         let id = fe(text(e, "field_element"));
         let written = scoped_id_text(&id).unwrap_or_else(|| panic!("{}", text(e, "label")));

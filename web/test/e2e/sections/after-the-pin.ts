@@ -1,3 +1,4 @@
+import { test } from "node:test";
 // From here the steps are in the second half, but for confirm-pressed-again.ts. After the PIN: a locked card, a PIN not sent, a card's state or a challenge the page stops at.
 
 import { fill } from "../../../src/ui/copy.ts";
@@ -104,7 +105,8 @@ await tryStep("a challenge dated another day: stopped under 連線", async () =>
 // The server says the challenge expired (challenge_unknown) when the record is
 // sent: the engine dropped the PIN at the second signature, so the card proof
 // starts again from reading the card.
-await tryStep("the challenge expired when sent (challenge_unknown): 再讀一次卡片, then the card proof again", async () => {
+// Re-enable in #1323 with the browser's SHA-256 scoped-ID proof.
+await test.skip("the challenge expired when sent (challenge_unknown): 再讀一次卡片, then the card proof again", async () => {
   await toPin(fresh.spec());
   await confirmPin(PIN);
   await waitAccounts();

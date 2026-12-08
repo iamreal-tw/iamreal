@@ -85,7 +85,7 @@ func TestText(t *testing.T) {
 	code, out, _ := runWith(t, threeRecords(t), allVerify{}, everyRoot{})
 	want := `log file: valid
 records: 3
-fingerprint: d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b
+fingerprint: e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df
 
 records:
   1 valid threads first
@@ -94,7 +94,7 @@ records:
 
 scope iamreal:public:0_______________
   cards:
-    QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880  last card proof 2027-01-01  ordinal 1
+    QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800  last card proof 2027-01-01  ordinal 1
       no account
   accounts:
 `
@@ -198,7 +198,7 @@ func TestJSONShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if !got.Valid || len(got.Results) != 3 || got.Fingerprint != "d12c22458126fee296b6216503b96ffe9c7ed37f7e8f8bb7f6f61b9c8b7d070b" {
+	if !got.Valid || len(got.Results) != 3 || got.Fingerprint != "e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df" {
 		t.Errorf("%s", out)
 	}
 }
@@ -253,7 +253,7 @@ func TestOrdinals(t *testing.T) {
 		t.Fatal(broken)
 	}
 	const (
-		a = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880"
+		a = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800"
 		b = "0400000000000000000000000000000000000000000000000000"
 	)
 	var file []byte

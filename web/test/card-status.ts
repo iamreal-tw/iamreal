@@ -28,7 +28,7 @@ export type CardStatusResult =
   | { last_card_proof: string | null; days_since: number | null; daily_limit: boolean; records_per_day: number; known_platforms: string[]; rows: StatusRow[] };
 
 /** Any scoped ID: the status does not read it. */
-const SCOPED_ID = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880";
+const SCOPED_ID = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800";
 
 const answer = (body: unknown) => async (): Promise<Response> => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 

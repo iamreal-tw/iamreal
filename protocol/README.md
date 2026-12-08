@@ -4,7 +4,7 @@
 
 - 沒有執行期的套件。開發用的只有 TypeScript 和 `@types/node`，版本和 `web/` 的相同
 - 不引用 `web/`、`worker/`，也不引用這個程式庫的其他 TypeScript
-- 不做 I/O：雜湊用 WebCrypto（瀏覽器、Node、Workers 都有）；匿名編號要的 Poseidon2 由呼叫的人傳進來（`scoped-id.ts` 的 `Hash2`），這裡不帶證明引擎
+- SHA-256 用 WebCrypto，瀏覽器、Node 和 Workers 都能計算。
 
 ## 內容
 
@@ -57,7 +57,7 @@ pnpm test
 - `challenge.json`：題目的唯一寫法、日期、`current_time` 和它的公開輸入、亂數的位元組；`device` 的每一案（裝置的時鐘換成台灣的日期、收不收和原因代碼）
 - `scope.json`：兩個場合字串和打包值，標準答案裡標成不收的場合字串每一案都不收；每份證明紀錄的平台表（`platformsOf`）和標準答案、`spec/scope.md` 的表相同（代號、顯示名稱、格式）；平台代號；帳號名稱照它的平台的格式（格式字串從 `spec/scope.md` 的平台表讀出來，交給 `username-format.ts` 自己解析，和標準答案逐案相同；格式字串不是那一種寫法時讀不懂）
 - `declaration-code.json`：整份清單的原文、SHA-256、宣告碼、打包值
-- `scoped-id.json`：匿名編號的文字寫法、短編號 10 個字元、讀不懂的寫法
+- `scoped-id.json`：從場合字串的簽章算匿名編號、文字寫法、短編號 10 個字元、讀不懂的寫法
 - `counts.json`（`test/counts.test.ts`）：表和這裡寫的逐項相同；每一案收下或丟掉和標準答案相同；`spec/counts.md` 每一張表列的代碼、適用的客戶端、順序和這裡的相同。標準答案由 `test/generate/counts.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/counts.ts`）：表從 `src/counts.ts` 來，每一案收不收是手寫的，和 `src/counts.ts` 讀出來的不同就不寫檔
 - `min-app.json`：每個案例的 `config`、平台、app 自己的版本、裝置時鐘的時間，讀出來的結果（照常、照常但先提醒起算日、停下來、讀不懂）和標準答案相同。這份標準答案由 `test/generate/min-app.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/min-app.ts`）：每一案的結果手寫在裡面，寫檔前先用 `src/min-app.ts` 讀一次，有一案不同就不寫
 

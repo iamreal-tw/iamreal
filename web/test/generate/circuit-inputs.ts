@@ -185,7 +185,7 @@ async function circuitCase(label: string, world: World, crlName: string, stateme
   const declarationCodeSignature = await signWith(world.card, code);
   const ct = currentTime(day);
   const inputs = circuitInputs({ cert, tree, currentTime: ct, scope, scopeSignature, declarationCode: code, declarationCodeSignature });
-  const id = await scopedId(scopeSignature, hash2);
+  const id = await scopedId(scopeSignature);
   const expected = expectedPublicInputs(cert, tree.root, ct, id, scope, code);
   const circuit = circuitOf(cert);
 
