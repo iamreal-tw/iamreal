@@ -57,7 +57,11 @@ const VK_SHA256 = {
 // code (its tests read the answers of spec/vectors/declaration-code.json).
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 function declarationCode({ scopeString, accounts, challenge }) {
-  const lines = ["iamreal-declaration-v1", scopeString, ...accounts.map((a) => `${a.platform}:${a.username}`), challenge];
+  const commitments = accounts.map(({ platform, username, salt }) => {
+    const c = createHash("sha256").update(`iamreal-account-v1\n${platform}:${username}\n${salt}`).digest("hex");
+    return `${platform}:${c}`;
+  });
+  const lines = ["iamreal-declaration-v1", scopeString, ...commitments, challenge];
   const digest = createHash("sha256").update(lines.join("\n"), "utf8").digest();
   let bits = "";
   for (const b of digest) bits += b.toString(2).padStart(8, "0");

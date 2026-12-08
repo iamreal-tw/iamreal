@@ -46,7 +46,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
 | `android-setup`（`--local-android`） | `device-core/` 的 `rustup target add aarch64-linux-android x86_64-linux-android`、`./fetch-crs.sh` | `install` |
 | `android`（`--local-android`） | `web/` 的 `node --experimental-strip-types ../android/test/flow.ts`（測試的八份一份接一份，測試自己建置 `fake` 的安裝檔） | `android-setup` |
 | `ios-setup` | `device-core/` 的 `rustup target add aarch64-apple-ios-sim`，`ios/` 的 `./build-core.sh simulator` | `install` |
-| `ios` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test …`（`ios/` 的全部測試，包括 `CardProofTests`） | `ios-setup` |
+| `ios` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test …`（`ios/` 的全部測試，包括 `CardProofTests`） | `ios-setup` |
 | `android`（沒有加 `--local-android`） | 讀 `android-flow` 在同一個提交的結果，最多等 120 分鐘 | |
 
 前一步沒有通過的步驟不跑。兩個 app 互不等待：Android 失敗時 iOS 照樣跑，所以一次執行就知道兩個 app 各自的結果。在電腦上跑的步驟超過時間上限（預設 180 分鐘，等鎖的時間也算）時，腳本停止它和它啟動的行程，算失敗。等 GitHub 的結果超過 120 分鐘是沒有結果，不算失敗。

@@ -100,12 +100,13 @@ func scopeOf(r verifier.ProofLog) string { return verifier.Scopes(r)[0].String }
 type vectorAccount struct {
 	Platform string `json:"platform"`
 	Username string `json:"username"`
+	Salt     string `json:"salt"`
 }
 
 func accountsOf(list []vectorAccount) []verifier.Account {
 	out := []verifier.Account{}
 	for _, a := range list {
-		out = append(out, verifier.Account{Platform: a.Platform, Username: a.Username})
+		out = append(out, verifier.Account{Platform: a.Platform, Username: a.Username, Salt: a.Salt})
 	}
 	return out
 }
@@ -185,7 +186,7 @@ func TestVectorsScope(t *testing.T) {
 			// both formats accept.
 			rec := testRecord()
 			rec.ScopeString = scopeOf(r)
-			rec.Accounts = []verifier.Account{{Platform: c.Platform, Username: "alice"}}
+			rec.Accounts = []verifier.Account{{Platform: c.Platform, Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}
 			_, err := verifier.ParseLine(rec.Line(), r)
 			if (err == nil) != c.Accepted {
 				t.Errorf("line check: %v, want accepted %v", err, c.Accepted)
@@ -208,12 +209,34 @@ func TestVectorsScope(t *testing.T) {
 			}
 			rec := testRecord()
 			rec.ScopeString = scopeOf(verifier.Test)
-			rec.Accounts = []verifier.Account{{Platform: c.Platform, Username: c.Username}}
+			rec.Accounts = []verifier.Account{{Platform: c.Platform, Username: c.Username, Salt: "000G40R40M30E209185GR38E1W"}}
 			_, err := verifier.ParseLine(rec.Line(), verifier.Test)
 			if (err == nil) != c.Valid {
 				t.Errorf("line check: %v, want valid %v", err, c.Valid)
 			}
 		})
+	}
+}
+
+func TestVectorsAccountCommitment(t *testing.T) {
+	var v struct {
+		Cases []struct {
+			verifier.Account
+			Commitment string
+		}
+		InvalidSalts []string `json:"invalid_salts"`
+	}
+	loadVectors(t, "account-commitment.json", &v)
+	for _, c := range v.Cases {
+		if got := c.Account.Commitment(); got != c.Commitment {
+			t.Errorf("%s: got %s, want %s", c.Platform, got, c.Commitment)
+		}
+	}
+	for _, salt := range v.InvalidSalts {
+		a := verifier.Account{Platform: "threads", Username: "alice", Salt: salt}
+		if err := verifier.CheckAccounts(verifier.Test, []verifier.Account{a}); err == nil {
+			t.Errorf("accepted invalid salt %q", salt)
+		}
 	}
 }
 
@@ -573,7 +596,7 @@ func testRecord() *verifier.Record {
 		Seq:         1,
 		ScopeString: "iamreal:public:0_______________",
 		ScopedID:    "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
-		Accounts:    []verifier.Account{{Platform: "threads", Username: "alice"}},
+		Accounts:    []verifier.Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}},
 		Challenge:   "2026-11-16.000G40R40M30E209185GR38E1W",
 		Issuer:      "G3",
 		SMTRoot:     "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32",

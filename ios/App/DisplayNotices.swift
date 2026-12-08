@@ -40,12 +40,14 @@ enum OwnerDisplay: Equatable {
 enum ProofDisplay: Equatable {
     case pending
     case accountOwner
+    case redacted
     case other
     case unavailable
 
     init?(flag: Any?) {
         switch flag {
         case nil: return nil
+        case "redacted" as String: self = .redacted
         case "account_owner" as String: self = .accountOwner
         case "other" as String: self = .other
         default: self = .unavailable
@@ -55,6 +57,7 @@ enum ProofDisplay: Equatable {
     func blocks(_ copy: Copy) -> [Block] {
         switch self {
         case .pending: return []
+        case .redacted: return [.strong(copy("display_stop.redacted"))]
         case .accountOwner:
             return [.strong(copy("display_stop.owner_hidden")), .small(copy("display_stop.replacement_card"))]
         case .other:

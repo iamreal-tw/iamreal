@@ -5,6 +5,61 @@
   "generated_by": "web/test/generate/card-status.ts",
   "cases": [
     {
+      "name": "known current declaration stopped being public after two switches",
+      "platforms": [
+        {
+          "platform": "threads",
+          "display_name": "Threads",
+          "username_format": "[a-z0-9._]{1,30}"
+        }
+      ],
+      "card_state": {
+        "last_card_proof": "2026-11-16",
+        "proofs_on_last_date": 1,
+        "daily_limit": 3,
+        "platforms": {
+          "threads": {
+            "current": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "last_declared": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "switch_count": 2
+          }
+        },
+        "count": 137
+      },
+      "known_platforms": [
+        "test-example",
+        "threads"
+      ],
+      "today": "2026-11-16",
+      "result": {
+        "last_card_proof": "2026-11-16",
+        "days_since": 0,
+        "daily_limit": false,
+        "records_per_day": 3,
+        "known_platforms": [
+          "threads"
+        ],
+        "rows": [
+          {
+            "platform": "threads",
+            "known": true,
+            "current": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "last_declared": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "switch_count": 2,
+            "switches_left": 3
+          }
+        ]
+      }
+    },
+    {
       "name": "a card without a record",
       "platforms": [
         {
@@ -282,6 +337,57 @@
             "last_declared": "bob",
             "switch_count": 2,
             "switches_left": 3
+          }
+        ]
+      }
+    },
+    {
+      "name": "withdrawn after redaction: the last declaration keeps its commitment",
+      "platforms": [
+        {
+          "platform": "threads",
+          "display_name": "Threads",
+          "username_format": "[a-z0-9._]{1,30}"
+        }
+      ],
+      "card_state": {
+        "last_card_proof": "2026-11-04",
+        "proofs_on_last_date": 1,
+        "daily_limit": 3,
+        "platforms": {
+          "threads": {
+            "current": null,
+            "last_declared": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "switch_count": 1
+          }
+        },
+        "count": 137
+      },
+      "known_platforms": [
+        "test-example",
+        "threads"
+      ],
+      "today": "2026-11-16",
+      "result": {
+        "last_card_proof": "2026-11-04",
+        "days_since": 12,
+        "daily_limit": false,
+        "records_per_day": 3,
+        "known_platforms": [
+          "threads"
+        ],
+        "rows": [
+          {
+            "platform": "threads",
+            "known": true,
+            "current": null,
+            "last_declared": {
+              "commitment": "abababababababababababababababababababababababababababababababab"
+            },
+            "switch_count": 1,
+            "switches_left": 4
           }
         ]
       }

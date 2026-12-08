@@ -312,6 +312,7 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "web/circuits/**",
   "web/scripts/fetch-crs.mjs",
   "web/test/app-backend.ts",
+  "web/test/e2e/redacted-slot.ts",
   "web/test/e2e/worker-site.ts",
   "web/test/fixtures/**",
   "web/package.json",
@@ -367,6 +368,7 @@ export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
     "!worker/src/admin/style.ts",
     "!worker/src/admin/views.ts",
     "!worker/test/**",
+    "worker/test/access.ts",
     "worker/test/build.ts",
     "worker/test/crls.ts",
     "worker/test/face-pictures.ts",
@@ -1336,7 +1338,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   "studio/**",
   "web/**",
   "design/**",
-  "docs/api/card-proof.md", "docs/api/card-proof/**", "docs/developers.md",
+  "docs/api/card-proof.md", "docs/api/card-proof/**", "docs/developers.md", "docs/playbooks/restore-redacted-account.md",
   "spec/**",
   "cmd/**",
   "crl/**",
@@ -1508,6 +1510,8 @@ export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "de
 export const ANDROID_FLOW_PATHS: readonly string[] = [
   ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
   "web/test/app-backend.ts",
+  "web/test/e2e/redacted-slot.ts",
+  "worker/test/access.ts",
   "web/test/e2e/worker-site.ts",
   "web/test/fixtures/**",
   ...[...ANDROID_FLOW_SCRIPTS, ANDROID_FLOW_WORKFLOW].map((f) => `.github/workflows/${f}`),
@@ -1655,7 +1659,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (f === OFFSITE_COPY_WORKFLOW) {
       if (!same(doc.on, OFFSITE_COPY_ON)) p(`not triggered by its schedule and by hand only: ${JSON.stringify(doc.on)}`);
       if (!same(doc.concurrency, { group: "offsite-copy", "cancel-in-progress": "false" })) p("off-site copies can overlap or cancel a running copy");
-      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.env, { TEST_FINGERPRINT_BRANCH: "ots-trial-redactions", PRODUCTION_FINGERPRINT_BRANCH: "main" })) p("unexpected independent fingerprint branch settings");
       if (!same(doc.jobs, OFFSITE_COPY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }

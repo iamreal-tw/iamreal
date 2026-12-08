@@ -80,6 +80,11 @@ export default {
         if (timer !== undefined) clearTimeout(timer);
       }
     };
+    try {
+      await inTime(proofLogOf(env).maintainFileCache());
+    } catch (e) {
+      console.error(JSON.stringify({ event: "proof_log_cache_not_maintained", error: e instanceof Error ? e.name : "unknown" }));
+    }
     // Retry picture moves and update the cache metadata of existing images.
     try {
       await inTime(facesOf(env).maintainPictures());

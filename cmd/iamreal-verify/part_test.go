@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,5 +42,23 @@ func TestVerifyPartCommand(t *testing.T) {
 				t.Fatalf("exit %d, want %d; stdout=%s stderr=%s", got, tc.want, &out, &errOut)
 			}
 		})
+	}
+}
+
+func TestReviewFivePublicationBoundary(t *testing.T) {
+	const full = prooflog.LinesPerFile
+	part := prooflog.DirectoryFiles(longProofLog()[:full])[0]
+	dir := writeDir(t, map[string][]byte{
+		part.HashList.Name: part.HashList.Data,
+	}, fingerprints(fingerprintEntry("2026-11-18", full-1)))
+	candidate := bytes.Join(splitLines(part.ProofLogFile.Data)[:full-1], nil)
+	local := t.TempDir()
+	writeTestFile(t, local, part.ProofLogFile.Name, candidate)
+
+	var out, errOut bytes.Buffer
+	status := run([]string{"verify-part", "-directory", dir, filepath.Join(local, part.ProofLogFile.Name)}, &out, &errOut, deps{})
+	if status != exitInvalid || !strings.Contains(errOut.String(), "got 999 records, but hashes/") ||
+		!strings.Contains(errOut.String(), "lists 1000 records") {
+		t.Fatalf("exit %d, want rejection of a short candidate; stdout=%s stderr=%s", status, &out, &errOut)
 	}
 }

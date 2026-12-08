@@ -95,7 +95,7 @@ describe("reading the request: malformed, scope, platform", () => {
     for (const [name, edit] of Object.entries(edits)) await wantError(worker, { ...good, ...edit }, 400, "malformed", name);
 
     const text = JSON.stringify(good);
-    const accounts = '"accounts":[{"platform":"test-example","username":"a-b"},{"platform":"threads","username":"alice"}]';
+    const accounts = `"accounts":${JSON.stringify(good.accounts)}`;
     assert.ok(text.includes(accounts));
     const withAccounts = (s: string): string => text.replace(accounts, `"accounts":${s}`);
     const bodies: Record<string, string> = {
@@ -109,6 +109,7 @@ describe("reading the request: malformed, scope, platform", () => {
       "accounts missing": text.replace(`${accounts},`, ""),
       "accounts twice": text.replace(accounts, `${accounts},${accounts}`),
       "accounts in another case": text.replace('"accounts":', '"Accounts":'),
+      "old account without salt": withAccounts('[{"platform":"threads","username":"alice"}]'),
       "accounts an object": withAccounts('{"platform":"threads","username":"alice"}'),
       "accounts a string": withAccounts('"[]"'),
       "an account as a string": withAccounts('["threads:alice"]'),
@@ -128,7 +129,7 @@ describe("reading the request: malformed, scope, platform", () => {
     // None of these counted as a submission of the challenge, and none wrote anything.
     assert.equal(await count(), 0);
     // Whitespace and the order of the keys are free; the order of the accounts is not.
-    const spaced = withAccounts(' [ {"username":"a-b", "platform":"test-example"} , {"platform":"threads","username":"alice"} ] ').replace("{", "{ ");
+    const spaced = withAccounts(` [ {"username":"a-b", "salt":"${good.accounts[0]!.salt}", "platform":"test-example"} , ${JSON.stringify(good.accounts[1])} ] `).replace("{", "{ ");
     const answer = await submitText(worker, spaced);
     assert.equal(answer.status, 201, JSON.stringify(answer.body));
     assert.equal(kindsOf(answer.body), "test-example first, threads first");
@@ -497,7 +498,10 @@ describe("the record rules", () => {
       const answer = await submit(worker, s);
       assert.equal(answer.status, 201, `step ${i + 1}: ${JSON.stringify(answer.body)}`);
       // The record hash, computed here from the preimage as spec/record.md writes it.
-      const accountsText = `[${s.accounts.map((x) => `{"platform":"${x.platform}","username":"${x.username}"}`).join(",")}]`;
+      const accountsText = JSON.stringify(s.accounts.map((a) => ({
+        platform: a.platform,
+        commitment: createHash("sha256").update(`iamreal-account-v1\n${a.platform}:${a.username}\n${a.salt}`).digest("hex"),
+      })));
       const preimage = ["iamreal-record-v1", i + 1, s.scope_string, s.scoped_id, accountsText, s.challenge, s.issuer, s.smt_root, s.circuit, s.proof].join("\n");
       // The version of the card's preview (worker/README.md, 每一張島民證明的預覽圖), from its lines: the Threads
       // account the card has now, the record's date and the ordinal; none when the card has no Threads account.
@@ -570,7 +574,7 @@ describe("the record rules", () => {
     const stored = await checkProofLog(worker);
     assert.equal(stored.length, 11);
     assert.ok(stored.every((r) => r.scopedId === card));
-    assert.deepEqual(stored.map((r) => r.accounts.map((a) => `${a.platform}:${a.username}`).join(",")), [
+    assert.deepEqual(stored.map((r) => r.accounts.map((a) => { assert.ok("username" in a); return `${a.platform}:${a.username}`; }).join(",")), [
       "threads:a", "threads:b", "threads:c", "threads:d", "threads:e", "threads:f",
       "test-example:a-b,threads:f", "test-example:c-d,threads:f", "test-example:c-d", "", "threads:f",
     ]);

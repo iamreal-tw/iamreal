@@ -8,11 +8,13 @@ import { cardProof } from "../tools/proof.ts";
 import { APP, check, emulator } from "../tools/run.ts";
 import { shot, shows, visible, waitText, wholeScreen } from "../tools/screen.ts";
 import { designShot } from "../tools/screenshots.ts";
+import { server } from "../tools/server.ts";
 import { pressInSettings } from "../tools/settings.ts";
 import { HOME_GET, HOME_TITLE, HOME_UPDATE, THREADS, anyStep, homeTop } from "../tools/steps.ts";
 
 /** 停用 @bob 的島民證明 of the settings: two screens, and a third once 上一步 of the confirmation shows the accounts. */
 export async function withdrawal(): Promise<void> {
+  server.redactedWithdrawal = true;
   await cardProof({
     what: "停用 @bob 的島民證明 of the settings",
     name: "withdrawal",
@@ -24,7 +26,8 @@ export async function withdrawal(): Promise<void> {
     current: "bob",
     date: island.day,
   });
-  // Everything withdrawn: from step 5 straight to the home screen, the introduction, with the two sentences above it.
+  server.redactedWithdrawal = false;
+  // Everything withdrawn: after acknowledging the recorded withdrawal, the home screen shows the introduction, with the two sentences above it.
   const said = [say("done.withdraw_all"), say("finish.unlink_single", { platform: THREADS })];
   await waitText(said[0]!, "what was done, above the introduction", 10_000);
   shot("home-withdrawn");

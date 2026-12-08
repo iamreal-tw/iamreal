@@ -15,6 +15,38 @@ export function visitorCacheRequest(request: Request, url: URL, logName: string,
   return new Request(key);
 }
 
+function generationKey(site: URL, logName: string, clearedOn: string | null): Request {
+  const key = new URL("/__visitor_cache_generation", site);
+  key.searchParams.set("log", JSON.stringify([logName, clearedOn]));
+  return new Request(key);
+}
+
+// Establish the namespace before reading any page data. An in-flight writer
+// can then populate only its original namespace, even after a purge.
+export async function visitorPageKey(cache: Pick<Cache, "match" | "put">, request: Request, logName: string, clearedOn: string | null): Promise<Request | null> {
+  const site = new URL(request.url);
+  const base = visitorCacheRequest(request, site, logName, clearedOn);
+  if (!base) return null;
+  const key = generationKey(site, logName, clearedOn);
+  try {
+    const active = await cache.match(key);
+    let generation = active ? await active.text() : "";
+    if (!generation) {
+      generation = crypto.randomUUID();
+      await cache.put(key, new Response(generation, { headers: { "Cache-Control": "public, max-age=86400" } }));
+    }
+    const scoped = new URL(base.url);
+    scoped.searchParams.set("generation", generation);
+    return new Request(scoped);
+  } catch {
+    return null;
+  }
+}
+
+export async function invalidateVisitorPages(cache: Pick<Cache, "delete"> | undefined, site: URL, logName: string, clearedOn: string | null): Promise<void> {
+  if (cache) await cache.delete(generationKey(site, logName, clearedOn));
+}
+
 export function visitorCache(): Cache | undefined {
   return typeof caches === "undefined" ? undefined : (caches as unknown as { default: Cache }).default;
 }

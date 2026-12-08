@@ -14,13 +14,10 @@ import { FINGERPRINT_FILE_NAME, LINES_PER_FILE, proofLogFileName } from "iamreal
 /** The log directory's place in the data bucket (spec/record.md, "Data domain layout"). */
 export const PROOF_LOG_DIRECTORY = "proof-log/";
 
-/**
- * The `Cache-Control` of a full log file and of its record hash list:
- * neither ever changes again (spec/record.md, "The published proof log"). The
- * data domain caches by the header the object carries and by nothing else
- * (README.md, "寫滿的紀錄檔搬到 R2").
- */
-export const CACHE_FULL_FILE = "public, max-age=31536000, immutable";
+/** Full log files can be rewritten when an account is redacted or restored. */
+export const CACHE_FULL_FILE = "public, max-age=3600";
+/** The hashes of those records remain fixed. */
+export const CACHE_FULL_HASH_LIST = "public, max-age=31536000, immutable";
 
 /**
  * The `Cache-Control` of what the proof log's object writes once a day and
@@ -63,7 +60,7 @@ export const SUMMARY_DAYS_KEPT = 7;
  * (`SUMMARY_LATEST`) and whatever else is there stay. Deleting what is
  * no longer there is not a failure.
  */
-export async function deleteOldSummaries(bucket: FileBucket, date: Day): Promise<void> {
+export async function deleteOldSummaries(bucket: FileBucket, date: Day, retained: ReadonlySet<string> = new Set()): Promise<void> {
   const earliestKept = date - (SUMMARY_DAYS_KEPT - 1);
   let cursor: string | undefined;
   do {
@@ -71,7 +68,7 @@ export async function deleteOldSummaries(bucket: FileBucket, date: Day): Promise
     for (const { key } of listed.objects) {
       // A date read from the name, and written back to the same name: only a summary of a date.
       const of = key.endsWith(".jsonl") ? parseDay(key.slice(SUMMARY_DIRECTORY.length, -".jsonl".length)) : null;
-      if (of !== null && key === summaryKey(of) && of < earliestKept) await bucket.delete(key);
+      if (of !== null && key === summaryKey(of) && of < earliestKept && !retained.has(key)) await bucket.delete(key);
     }
     cursor = listed.truncated ? listed.cursor : undefined;
   } while (cursor !== undefined);
@@ -171,11 +168,12 @@ export interface StreamToWrite {
  * Writing the same bytes again leaves the same object, so a caller that
  * does not know how far an earlier try came simply calls this again.
  */
-export async function writeStreamAndReadBack(bucket: FileBucket, key: string, body: StreamToWrite, headers: FileHeaders): Promise<void> {
+export async function writeStreamAndReadBack(bucket: FileBucket, key: string, body: StreamToWrite, headers: FileHeaders, etag?: string): Promise<void> {
   // The bucket takes a stream only of a known length.
   const sized = body.stream.pipeThrough(new FixedLengthStream(body.length));
   try {
-    await bucket.put(key, sized, { httpMetadata: { cacheControl: headers.cacheControl, contentType: headers.contentType }, sha256: body.sha256 });
+    const written = await bucket.put(key, sized, { httpMetadata: { cacheControl: headers.cacheControl, contentType: headers.contentType }, sha256: body.sha256, ...(etag !== undefined && { onlyIf: { etagMatches: etag } }) });
+    if (written === null) throw new Error("dated snapshot changed before it could be rewritten");
   } catch (e) {
     // A write that failed without reading the stream to its end: the rest is not read.
     await sized.cancel().catch(() => undefined);

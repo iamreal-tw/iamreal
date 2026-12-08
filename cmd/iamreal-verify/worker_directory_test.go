@@ -41,7 +41,7 @@ func TestWorkerDirectory(t *testing.T) {
 	if code == exitError {
 		t.Fatalf("the check could not be made: %s", errOut)
 	}
-	for name, text := range map[string]string{"verify.json": out, "verify.txt": errOut} {
+	for name, text := range map[string]string{"verify.json": out, "verify.txt": errOut, "verify.code": strconv.Itoa(code)} {
 		if err := os.WriteFile(filepath.Join(filepath.Dir(dir), name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}

@@ -25,7 +25,7 @@ internal enum class Step {
     ACCOUNTS,
 
     /** 這是另一張自然人憑證: an update was signed by another card than the one of the island proof kept, and nothing was sent. */
-    ANOTHER_CARD,
+    ANOTHER_CARD, REDACTED,
     CONFIRM, PROGRESS,
 
     /** What was recorded, where it is not what the confirmation said, before the way goes on. */
@@ -172,7 +172,7 @@ internal fun place(step: Step, purpose: Purpose, throughAccounts: Boolean, endin
         Step.CONFIRM, Step.PROGRESS -> Place(confirm, last)
         Step.FACES -> Place(confirm + 1, last)
         Step.HANG -> Place(last, last)
-        Step.HOME, Step.NEW_CARD, Step.ANOTHER_CARD, Step.RECORDED, Step.WITHDRAWN -> null
+        Step.HOME, Step.NEW_CARD, Step.ANOTHER_CARD, Step.REDACTED, Step.RECORDED, Step.WITHDRAWN -> null
     }
 }
 

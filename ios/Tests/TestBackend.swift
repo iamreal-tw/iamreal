@@ -46,6 +46,22 @@ struct TestBackend {
                 privateKey: try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(second["private_key"] as? String)))))
     }
 
+    func redactThreads(_ shortID: String) async throws {
+        var request = URLRequest(url: origin.appendingPathComponent("__app-test/redact-threads"))
+        request.httpMethod = "PUT"
+        request.httpBody = Data(shortID.utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, String(decoding: data, as: UTF8.self))
+    }
+
+    func checkThreads(_ shortID: String, current: String?, kind: String, switches: Int) async throws {
+        var request = URLRequest(url: origin.appendingPathComponent("__app-test/check-threads"))
+        request.httpMethod = "PUT"
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["shortId": shortID, "current": current ?? NSNull(), "kind": kind, "switches": switches] as [String: Any])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, String(decoding: data, as: UTF8.self))
+    }
+
     /// From now on the Worker's clock shows `time`.
     func setClock(_ time: Date) async throws {
         var request = URLRequest(url: origin.appendingPathComponent("__app-test/clock"))
@@ -116,6 +132,7 @@ final class CountingBackend: Backend {
     /// Done before a record is sent on: for a test to change the back end between the challenge and the record.
     var beforeSubmit: (() async throws -> Void)?
     /// Told the server's answer to a record, before the app has it.
+    var submissionReply: Data?
     var submitAnswered: (@MainActor (Data) -> Void)?
     /// Waited for before an answer goes to the app, but a record's: for a test to hold the answers back.
     var hold: (@MainActor (String) async -> Void)?
@@ -196,6 +213,7 @@ final class CountingBackend: Backend {
         submitted.append(body)
         try request("records")
         if submitFails { throw BackendFailure(code: "network", requestID: nil) }
+        if let submissionReply { return submissionReply }
         let answer = try await backend.submit(body)
         await submitAnswered?(answer)
         return answer

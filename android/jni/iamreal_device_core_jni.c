@@ -202,6 +202,16 @@ JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeMinApp(JN
   return result(env, code, &out);
 }
 
+JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeSaltAccounts(JNIEnv *env, jobject self, jbyteArray accounts) {
+  (void)self;
+  copy in;
+  if (!copy_in(env, accounts, &in)) return NULL;
+  idc_buf out = {NULL, 0};
+  int32_t code = idc_salt_accounts(in.ptr, in.len, &out);
+  copy_free(&in);
+  return result(env, code, &out);
+}
+
 JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeCount(JNIEnv *env, jobject self, jbyteArray count) {
   (void)self;
   copy in;

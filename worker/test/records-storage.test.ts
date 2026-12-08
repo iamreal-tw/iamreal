@@ -118,6 +118,8 @@ describe("an object that is stopped between every two writes", () => {
     [6, 2, ["threads:b"]],
   ];
 
+  const signedLists = STEPS.map(([, , accounts]) => list(...accounts));
+
   /**
    * `rebuild`: after every submission the object is rebuilt from the proof log (src/rebuild.ts), and stopped
    * between the rebuild's beginning and its step, so that every later record is decided on a state that was
@@ -129,10 +131,10 @@ describe("an object that is stopped between every two writes", () => {
     const root = await publishG3(worker);
     const answers: Answer[] = [];
     let today = 0;
-    for (const [i, [onDay, card, accounts]] of STEPS.entries()) {
+    for (const [i, [onDay, card]] of STEPS.entries()) {
       if (onDay > today) await day(worker, (today = onDay));
       const random = (0x1000 + i).toString(16).padStart(32, "0");
-      const s: Submission = { ...(await sub(worker, CARDS[card]!, root, ...accounts)), challenge: await worker.issueChallenge(random) };
+      const s: Submission = { ...(await sub(worker, CARDS[card]!, root)), accounts: signedLists[i]!, challenge: await worker.issueChallenge(random) };
       if (restart) await worker.proofLog.restart();
       const answer = await submit(worker, s);
       // A permit to choose a face is random: what is compared is that there is one, in its form, or none.

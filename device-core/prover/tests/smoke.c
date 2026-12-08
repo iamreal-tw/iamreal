@@ -14,6 +14,7 @@ static int same(const idc_buf *buf, const char *expected) {
 
 int main(void) {
   static const char accounts[] = "[{\"platform\":\"threads\",\"username\":\"alice\"}]";
+  static const char signed_accounts[] = "[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}]";
   static const char challenge[] = "2026-11-16.000G40R40M30E209185GR38E1W";
   idc_buf out = {NULL, 0};
 
@@ -29,9 +30,9 @@ int main(void) {
   /* The example written out in spec/declaration-code.md. This program reads
    * no file: tests/c_api.rs runs every case of spec/vectors/ through the
    * same functions. */
-  if (idc_declaration_code(IDC_PROOF_LOG_PRODUCTION, (const uint8_t *)accounts, strlen(accounts),
+  if (idc_declaration_code(IDC_PROOF_LOG_PRODUCTION, (const uint8_t *)signed_accounts, strlen(signed_accounts),
                            (const uint8_t *)challenge, strlen(challenge), &out) != IDC_OK) return 6;
-  if (!same(&out, "DYR31H79A046QB7TZR3EZ26GGF20ZV9")) return 7;
+  if (!same(&out, "D2H620MM84XAR23E4Q3JCDV2NTYYEMV")) return 7;
   idc_buf_free(&out);
 
   if (idc_declaration_code(IDC_PROOF_LOG_PRODUCTION, (const uint8_t *)"x", 1,
@@ -74,8 +75,8 @@ int main(void) {
     if (idc_session_build_tree(session) != IDC_ERR_REFUSED) return 16;
     if (idc_session_check_artifacts(session, NULL, 0, NULL, 0, NULL, 0, NULL, 0) != IDC_ERR_REFUSED) return 17;
     /* Nor a proof. */
-    if (idc_session_records_request(session, NULL, 0, NULL, 0, NULL, 0, NULL, 0, (const uint8_t *)accounts,
-                                    strlen(accounts), (const uint8_t *)challenge, strlen(challenge), signature,
+    if (idc_session_records_request(session, NULL, 0, NULL, 0, NULL, 0, NULL, 0, (const uint8_t *)signed_accounts,
+                                    strlen(signed_accounts), (const uint8_t *)challenge, strlen(challenge), signature,
                                     sizeof signature, signature, sizeof signature, &out) != IDC_ERR_REFUSED) return 18;
     if (out.ptr != NULL || out.len != 0) return 19;
     /* Nor takes a challenge. */

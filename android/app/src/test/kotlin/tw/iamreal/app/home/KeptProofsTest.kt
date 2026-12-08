@@ -31,6 +31,122 @@ class KeptProofsTest {
     private fun cards(vararg cards: String) = """{"cards":[${cards.joinToString(",")}],"daily_limit":3}"""
 
     @Test
+    fun `forget retries both the image deletion and the preference write`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        storage.failDelete = true
+        assertEquals(false, proofs.forget())
+        assertArrayEquals(png, storage.image)
+        assertEquals("alice", proofs.kept?.account)
+        storage.failDelete = false
+        storage.failSave = true
+        assertEquals(false, proofs.forget())
+        assertEquals("alice", storage.values["account"])
+        storage.failSave = false
+        assertEquals(true, proofs.forget())
+        assertNull(storage.image)
+        assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun `a failed replacement or withdrawal never starts the old cards refresh`() {
+        keepAlice()
+        storage.failDelete = true
+        for (account in listOf("bob", null)) {
+            assertFalse(proofs.keep(Got("7K2Q9FM4XE", account, 129, "2026-12-01", null)))
+            assertEquals(ProofDisplay.UNAVAILABLE, proofs.display)
+        }
+        storage.failDelete = false
+        assertTrue(proofs.keep(Got("7K2Q9FM4XE", "bob", 129, "2026-12-01", null)))
+        assertEquals("bob", proofs.kept?.account)
+    }
+
+    @Test
+    fun `pull reports a failed save and can be retried`() {
+        keepAlice()
+        server.page = cards(card(account = "bob"))
+        storage.failSave = true
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertEquals("alice", storage.values["account"])
+        storage.failSave = false
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertEquals("bob", storage.values["account"])
+    }
+
+    @Test
+    fun `only the exact redacted receipt identifies the old name and no name or image survives restart`() {
+        for (seq in listOf(17L, 18L)) {
+            proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", "0123456789ab", recordSeq = 17))
+            server.image = png
+            proofs.fillImage()
+            server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted","redacted_seq":$seq}""")
+            assertEquals(Refreshed.KEPT, proofs.refresh())
+            assertEquals(if (seq == 17L) "alice" else null, proofs.redactedName)
+            assertFalse(storage.values.containsKey("account"))
+            assertNull(storage.image)
+            val reopened = KeptProofs(storage, server)
+            assertEquals("7K2Q9FM4XD", reopened.kept?.shortId)
+            assertEquals(ProofDisplay.REDACTED, reopened.display)
+            assertNull(reopened.redactedName)
+        }
+    }
+
+    @Test
+    fun `redaction rejects a visible account and retries a failed image deletion`() {
+        keepAlice()
+        server.image = png
+        proofs.fillImage()
+        server.page = cards(card().dropLast(1) + ""","display_stop":"redacted"}""")
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertEquals("alice", storage.values["account"])
+        server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted"}""")
+        storage.failDelete = true
+        assertEquals(Refreshed.FAILED, proofs.refresh())
+        assertArrayEquals(png, storage.image)
+        storage.failDelete = false
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertNull(storage.image)
+        assertFalse(storage.values.containsKey("account"))
+    }
+
+    @Test
+    fun `card state cleanup survives an offline restart and retries either failed write`() {
+        for (failImage in listOf(true, false)) {
+            keepAlice()
+            server.image = png
+            proofs.fillImage()
+            storage.failDelete = failImage
+            storage.failReceiptReplacement = !failImage
+            assertEquals(false, proofs.hideAfterCardState("7K2Q9FM4XD", 4))
+            storage.discardProcessCache()
+            val offline = KeptProofs(storage, server)
+            assertTrue(offline.kept?.account.isNullOrEmpty())
+            assertNull(offline.image)
+            storage.failDelete = false
+            storage.failReceiptReplacement = false
+            val retry = if (failImage) offline else proofs
+            assertEquals(true, retry.hideAfterCardState("7K2Q9FM4XD", 4))
+            assertNull(storage.image)
+            assertEquals(true, KeptProofs(storage, server).kept?.redacted)
+        }
+    }
+
+    @Test
+    fun `the face page retries a failed replacement of the saved account`() {
+        keepAlice()
+        server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted"}""")
+        storage.failSave = true
+        assertTrue(runCatching { proofs.facePage("7K2Q9FM4XD", 128) }.isFailure)
+        assertEquals("alice", storage.values["account"])
+        assertEquals(true, proofs.kept?.redacted)
+        storage.failSave = false
+        proofs.facePage("7K2Q9FM4XD", 128)
+        assertFalse(storage.values.containsKey("account"))
+        assertEquals(true, KeptProofs(storage, server).kept?.redacted)
+    }
+
+    @Test
     fun `a card proof done keeps the island proof's public content`() {
         keepAlice()
         assertEquals(KeptProof("7K2Q9FM4XD", "alice", 128, LocalDate.parse("2026-11-06"), null, "0123456789ab"), proofs.kept)
@@ -425,9 +541,20 @@ internal class MemoryKept : KeptStorage {
     val values = linkedMapOf<String, String>()
     var image: ByteArray? = null
 
-    override fun read(): Map<String, String> = values.toMap()
+    // SharedPreferences updates its in-process view before its disk commit.
+    private var cached: Map<String, String>? = null
+    fun discardProcessCache() { cached = null }
+    override fun read(): Map<String, String> = cached ?: values.toMap()
 
+    var failSave = false
+    var failReceiptReplacement = false
     override fun write(values: Map<String, String>) {
+        if (failReceiptReplacement && values.isNotEmpty()) {
+            cached = values.toMap()
+            throw java.io.IOException("no room")
+        }
+        if (failSave) throw java.io.IOException("no room")
+        cached = null
         this.values.clear()
         this.values.putAll(values)
     }
@@ -435,10 +562,11 @@ internal class MemoryKept : KeptStorage {
     override fun readImage(): ByteArray? = image
 
     /** The phone's storage refuses to write the image. */
+    var failDelete = false
     var failImage = false
 
     override fun writeImage(bytes: ByteArray?) {
-        if (failImage && bytes != null) throw java.io.IOException("no room")
+        if (failDelete && bytes == null || failImage && bytes != null) throw java.io.IOException("no room")
         image = bytes
     }
 }

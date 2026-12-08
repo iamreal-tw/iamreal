@@ -262,11 +262,12 @@ try {
       check(r.done.seq === before + i + 1 && written[i]?.line === `${JSON.stringify({ seq: r.done.seq, ...s })}\n`, `the Worker verified the proof and wrote the record the page reports, as record ${r.done.seq}`);
       check(s.circuit === CIRCUITS[circuit].vkSha256 && s.issuer === cfg.issuer && s.scope_string === SCOPE, "circuit, issuer and scope string");
       const want = EXPECTED[i]!;
-      check(JSON.stringify(s.accounts) === JSON.stringify(want.accounts), `the list, in byte order: ${JSON.stringify(s.accounts)}`);
+      const submitted = s.accounts as { platform: string; username: string; salt: string }[];
+      check(JSON.stringify(submitted.map(({ platform, username }) => ({ platform, username }))) === JSON.stringify(want.accounts), "the accounts, in byte order");
       check(kindsText(r.done.kinds) === want.kinds && r.done.mismatches.length === 0, `what the server recorded is what the page said before signing: ${kindsText(r.done.kinds)}`);
       const day = parseChallenge(s.challenge)!;
       // The declaration code of the whole list (spec/declaration-code.md), rebuilt here from the record.
-      const code = await declarationCode(s.scope_string as string, s.accounts as { platform: string; username: string }[], s.challenge as string);
+      const code = await declarationCode(s.scope_string as string, submitted, s.challenge as string);
       const pub = [
         ...limbs(issuer.modulus, 120, CIRCUIT_OF_BITS[issuer.bits].limbs),
         BigInt("0x" + s.smt_root),

@@ -4,7 +4,8 @@ import { expiredCard, secondCard } from "../tools/backend.ts";
 import { cardTold, say } from "../tools/copy.ts";
 import { check, emulator } from "../tools/run.ts";
 import { field, find, press, shot, shows, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
-import { waitingTaps } from "../tools/server.ts";
+import { cardRequests } from "../tools/kept.ts";
+import { server, waitingTaps } from "../tools/server.ts";
 import { CONFIRM, anyStep, atHome, atSign, pinAndTap, recordsSent, startFromHome } from "../tools/steps.ts";
 
 /**
@@ -15,6 +16,21 @@ export async function updateWithAnotherCard(account: string): Promise<void> {
   console.log("\n更新島民證明 with another card, then with one that expired");
   const sent = recordsSent();
   await atHome("the home screen", 10_000);
+  const pagesBefore = cardRequests();
+  server.currentRedactedSwitchCount = 0;
+  try {
+    startFromHome();
+    await pinAndTap(secondCard);
+    await waitText(say("accounts.redacted_current"), "the other card has a redacted account", 120_000);
+    check(cardRequests() === pagesBefore, "the other card does not trigger a request for the kept receipt");
+    press(say("accounts.switch"));
+    await waitNode(n => n.id === "account-threads", "replace the other card's redacted account");
+    check(!wholeScreen().some(text => text.includes("alice")), "the other card's switch prompt omits the saved account");
+    press(say("common.cancel"));
+    await atHome("the saved card after reading the other card", 20_000);
+  } finally {
+    server.currentRedactedSwitchCount = null;
+  }
   startFromHome();
   await pinAndTap(secondCard);
   await waitNode((n) => n.id === "another-get", "這是另一張自然人憑證", 120_000);

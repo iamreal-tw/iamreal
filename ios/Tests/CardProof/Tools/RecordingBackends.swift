@@ -78,6 +78,7 @@ struct RecordingPages: CardPageBackend {
     let backend: HTTPBackend
     let recorder: Recorder
     let fails: @MainActor () -> Bool
+    let redacted: @MainActor () -> Bool
     /// Told the card's image as it goes to the app.
     let imageAnswered: @MainActor (Data) -> Void
 
@@ -85,7 +86,17 @@ struct RecordingPages: CardPageBackend {
         try await recorder.answer("card-page") {
             try await Answers.wait(300)
             if await fails() { throw BackendFailure(code: "network", requestID: nil) }
-            return try await backend.cardPage(shortID: shortID)
+            let page = try await backend.cardPage(shortID: shortID)
+            guard await redacted() else { return page }
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: page) as? [String: Any])
+            var cards = try XCTUnwrap(object["cards"] as? [[String: Any]])
+            XCTAssertEqual(cards.count, 1)
+            cards[0]["account"] = NSNull()
+            cards[0]["face"] = NSNull()
+            cards[0]["card_image_version"] = NSNull()
+            cards[0]["display_stop"] = "redacted"
+            object["cards"] = cards
+            return try JSONSerialization.data(withJSONObject: object)
         }
     }
 

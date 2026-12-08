@@ -1,9 +1,9 @@
 // The section forgetFromSettings of the card proof flow (../parts.ts; ../card-proof.ts runs it).
 import { sleep } from "../emulator.ts";
 import { app } from "../tools/copy.ts";
-import { KEPT_PREFS, keptFiles } from "../tools/kept.ts";
-import { check } from "../tools/run.ts";
-import { press, pressBar, shows, textsOf, visible, waitText, wholeScreen } from "../tools/screen.ts";
+import { KEPT_IMAGE, KEPT_PREFS, keptFiles } from "../tools/kept.ts";
+import { check, emulator } from "../tools/run.ts";
+import { press, pressBar, shot, shows, textsOf, visible, waitText, wholeScreen } from "../tools/screen.ts";
 import { keptRows, pressInSettings } from "../tools/settings.ts";
 import { HOME_GET } from "../tools/steps.ts";
 
@@ -22,6 +22,15 @@ export async function forgetFromSettings(account: string): Promise<void> {
   check(keptFiles().includes(KEPT_PREFS), "取消: the island proof is still kept");
   press(app("settings.forget"));
   await waitText(app("settings.forget_confirm"), "the question before forgetting", 10_000);
+  const partial = KEPT_IMAGE + ".part";
+  emulator.shell(`mkdir ${partial} && touch ${partial}/test-file`);
+  try {
+    press(app("settings.forget_confirm"));
+    await waitText(app("settings.forget_failed"), "forgetting can be retried after a failed deletion");
+    shot("forget-failed");
+  } finally {
+    emulator.shell(`rm ${partial}/test-file && rmdir ${partial}`);
+  }
   press(app("settings.forget_confirm"));
   await sleep(1_500);
   check(keptFiles().length === 0, `忘記: nothing of the island proof is left on the phone (${JSON.stringify(keptFiles())})`);

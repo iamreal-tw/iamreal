@@ -32,7 +32,7 @@ xcodebuild test -project IamrealApp.xcodeproj -scheme IamrealApp \
 
 ```
 cd web
-IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- \
+IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- \
   xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
   -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build
 ```

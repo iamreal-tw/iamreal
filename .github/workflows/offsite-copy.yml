@@ -1,4 +1,4 @@
-# ADR-0033: copy the public record directory, CRL archive, and account owner settings.
+# ADR-0033: copy the record directory (including redactions), CRL archive, and account owner settings.
 # The production job stays disabled until launch. See .github/docs/offsite-copy.md.
 name: offsite-copy
 
@@ -6,6 +6,10 @@ on:
   schedule:
     - cron: "45 16 * * *"
   workflow_dispatch:
+
+env:
+  TEST_FINGERPRINT_BRANCH: ots-trial-redactions
+  PRODUCTION_FINGERPRINT_BRANCH: main
 
 permissions:
   contents: read

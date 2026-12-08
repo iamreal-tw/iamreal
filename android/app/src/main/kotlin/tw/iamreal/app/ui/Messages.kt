@@ -28,6 +28,7 @@ internal class Messages(private val c: Copy) {
      * and what is going on is not that: an expired card says to go there.
      */
     fun stop(stop: Stop, at: At, newCardInSettings: Boolean = false): String? = when (stop.code) {
+        "unknown_redacted_platform" -> c.say("accounts.redacted_unknown")
         "card" -> when (stop.values["reason"]) {
             // Android's own sentences where a card is looked for on the phone's back: moving it is how it is found, and it is kept
             // still only once the screen says it is being read (design/copy/card-proof.md, the rule for Android, "app：感應的面板").
@@ -74,6 +75,7 @@ internal class Messages(private val c: Copy) {
             // The server's limit as the card's state had it; without it, no sentence.
             "daily_limit" -> stop.values["records_per_day"]?.let { c.say("stops.daily_limit", "daily_limit" to it) }
             // The server takes no card proof for now (docs/api/card-proof.md, `paused`): not a failure to send again.
+            "account_redacted" -> c.say("stops.account_redacted")
             "paused" -> c.say(if (stop.values["pause_reason"] == "proof_untrusted") "stops.paused_proof_untrusted" else "stops.paused")
             // The app's sentences for these three are not written yet.
             "challenge_unknown", "switch_limit", "empty" -> null
@@ -194,8 +196,8 @@ internal class Messages(private val c: Copy) {
     /** Step 4 after accounts.switch (one platform, the card declares an account). */
     class SwitchView(
         val title: String,
-        /** accounts.declared_inline */
-        val intro: String,
+        /** accounts.declared_inline, unless a refused submission led to the switch. */
+        val intro: String?,
         /** accounts.switch above the field; null without a field. */
         val heading: String?,
         /** The field, empty; null when no switch is left. */
@@ -327,12 +329,12 @@ internal class Messages(private val c: Copy) {
     }
 
     /** Step 4 after accounts.switch (one platform): the account now, a field for another, and what it costs. Only for a card [switchSlot] has a row of. */
-    fun switchView(status: CardProof.Status): SwitchView {
+    fun switchView(status: CardProof.Status, hideCurrent: Boolean = false): SwitchView {
         val single = onePlatform(status)
         val slot = switchSlot(status)!!
         val now = Platforms.handle(slot.platform, slot.current!!)
         val title = accountsTitle(single)
-        val intro = c.say("accounts.declared_inline", "account" to now)
+        val intro = if (hideCurrent) null else c.say("accounts.declared_inline", "account" to now)
         val back = c.say("common.back")
         // Used up: no other account can be declared.
         if (slot.switchesLeft == 0) {
@@ -342,33 +344,34 @@ internal class Messages(private val c: Copy) {
             slot.switchesLeft == 1 -> c.say("confirm.uses_final_switch")
             else -> c.say("accounts.switch_limit", "switches_left" to slot.switchesLeft - 1)
         }
-        return SwitchView(title, intro, c.say("accounts.switch"), row(slot, daily = false, lines = false, current = ""), c.say("accounts.switch_effect", "account" to now) + cost, previewNote(single, counted = true), back)
+        val effect = if (hideCurrent) "" else c.say("accounts.switch_effect", "account" to now)
+        return SwitchView(title, intro, c.say("accounts.switch"), row(slot, daily = false, lines = false, current = ""), effect + cost, previewNote(single, counted = true), back)
     }
 
     /** The lines under one row of step 4 (card-proof.md, "每一列下面的那一行"). None for a platform the app does not know: that sentence is not written yet. */
     fun rowLines(slot: CardProof.Slot): List<String> {
         if (!slot.known) return emptyList()
-        val lastDeclared = slot.lastDeclared ?: return listOf(c.say("accounts.row_unused"))
-        val last = Platforms.handle(slot.platform, lastDeclared)
+        if (slot.lastDeclared == null && !slot.lastRedacted) return listOf(c.say("accounts.row_unused"))
+        val last = slot.lastDeclared?.let { Platforms.handle(slot.platform, it) }
         val lines = mutableListOf<String>()
-        if (slot.current == null) lines += c.say("accounts.row_withdrawn", "last_declared" to last)
+        if (slot.current == null && last != null) lines += c.say("accounts.row_withdrawn", "last_declared" to last)
         lines += when {
             slot.switchCount == 0 -> c.say("accounts.row_no_switches_yet", "switches_left" to slot.switchesLeft)
             slot.switchesLeft > 0 -> c.say("accounts.row_switches", "switches_used" to slot.switchCount, "switches_left" to slot.switchesLeft)
             else -> c.say("accounts.row_used_up", "switches_used" to slot.switchCount)
         }
-        if (slot.switchesLeft == 0) {
+        if (slot.switchesLeft == 0 && last != null) {
             lines += if (slot.current != null) c.say("accounts.row_can_clear") else c.say("accounts.row_only_back", "last_declared" to last)
         }
         return lines
     }
 
     /** What a row does (step 5, "每一列下面寫會發生什麼"; step 6 uses the same). */
-    fun kind(platform: String, kind: String, username: String, current: String?, previous: String?): String = when (kind) {
+    fun kind(platform: String, kind: String, username: String?, current: String?, previous: String?): String = when (kind) {
         "first" -> c.say("kinds.first")
         "refresh" -> if (current == username) c.say("kinds.unchanged") else c.say("kinds.again")
         "withdraw" -> c.say("kinds.withdraw")
-        else -> c.say("kinds.switch", "previous" to Platforms.handle(platform, previous ?: ""))
+        else -> previous?.let { c.say("kinds.switch", "previous" to Platforms.handle(platform, it)) } ?: c.say("confirm.linked_redacted", "account" to Platforms.handle(platform, requireNotNull(username)))
     }
 
     /** What step 5 writes under a row: what it does, and for a switch what it uses up. */
@@ -381,7 +384,7 @@ internal class Messages(private val c: Copy) {
         else -> c.say("confirm.uses_switch", "switches_left" to row.switchesLeft!!)
     }
 
-    private fun allUnchanged(rows: List<Triple<String, String, String?>>): Boolean = rows.all { (kind, username, current) -> kind == "refresh" && current == username }
+    private fun allUnchanged(rows: List<Triple<String, String?, String?>>): Boolean = rows.all { (kind, username, current) -> kind == "refresh" && current == username }
 
     /** One of the notes under what is signed or made public; `strong`: the words of it in bold ink (app_sign.cannot_delete). */
     class Note(val text: String, val strong: String? = null)
@@ -454,13 +457,19 @@ internal class Messages(private val c: Copy) {
         val title = c.say(if (empty) "app_sign.confirm_title_withdraw" else "app_sign.confirm_title")
         val agree = c.say(if (empty) "app_sign.agree_withdraw" else "app_sign.agree_publish")
         val cannotDelete = c.say("app_sign.cannot_delete")
-        val notes = listOf(Note(c.say("app_sign.private")), Note(c.say(if (empty) "app_sign.withdraw_kept" else "app_sign.kept_forever", "cannot_delete" to cannotDelete), cannotDelete))
-        val only = if (single != null && q.rows.size == 1) q.rows[0] else null
+        val kept = when {
+            q.rows.any { it.kind == "withdraw" && it.username.isEmpty() } -> "accounts.redacted_withdraw_kept"
+            empty -> "app_sign.withdraw_kept"
+            else -> "app_sign.kept_forever"
+        }
+        val notes = listOf(Note(c.say("app_sign.private")), Note(c.say(kept, "cannot_delete" to cannotDelete), cannotDelete))
+        val only = if (single != null && q.rows.size == 1 && q.rows[0].username.isNotEmpty()) q.rows[0] else null
         if (only != null) {
             val account = Platforms.handle(only.platform, only.username)
             // A switch: what anyone can tell afterwards, and what it uses up. A withdrawal: the account's search finds the card no more.
             val does = when {
                 empty -> listOf(Note(c.say("app_sign.withdraw_search", "account" to account)))
+                only.kind == "switch" && only.previous == null -> listOf(Note(c.say("confirm.linked_redacted", "account" to account) + switchSentence(only)))
                 only.kind == "switch" -> listOf(Note(c.say("confirm.linked", "previous" to Platforms.handle(only.platform, only.previous ?: ""), "account" to account) + switchSentence(only)))
                 else -> emptyList()
             }
@@ -487,7 +496,7 @@ internal class Messages(private val c: Copy) {
             title = title,
             intro = if (empty) c.say("confirm.intro_withdraw_all") else c.say("confirm.intro"),
             framed = null,
-            withdrawStays = if (!empty && q.rows.any { it.kind == "withdraw" }) c.say("confirm.withdraw_stays") else null,
+            withdrawStays = if (!empty && q.rows.any { it.kind == "withdraw" && it.username.isNotEmpty() }) c.say("confirm.withdraw_stays") else null,
             listedTogether = if (!empty) c.say("confirm.listed_together") else null,
             notes = notes,
             agree = agree,
@@ -502,7 +511,7 @@ internal class Messages(private val c: Copy) {
     // After the submission: 你的島民證明, then hang it --------------------------------------
 
     /** Where a card proof ends: the link goes on a profile only when an account is new or changed (a withdrawal too). The same rule as web/src/ui/messages.ts's. */
-    private fun ending(accounts: List<Pair<String, String>>, rows: List<Triple<String, String, String?>>): Ending = when {
+    private fun ending(accounts: List<Pair<String, String>>, rows: List<Triple<String, String?, String?>>): Ending = when {
         accounts.isEmpty() -> Ending.WITHDRAWN
         allUnchanged(rows) -> Ending.UNCHANGED
         else -> Ending.CHANGED
@@ -554,7 +563,7 @@ internal class Messages(private val c: Copy) {
         val platform: String,
         /** False for a platform the app does not know: its account is shown as it is. */
         val known: Boolean,
-        val username: String,
+        val username: String?,
         /** What was recorded there; null where the server has nothing for a platform step 5 showed, or the sentence would name an account the app does not have. */
         val kind: String?,
         /** Where the answer differs from step 5: what step 5 said (done.mismatch_expected). */
@@ -682,7 +691,7 @@ internal class Messages(private val c: Copy) {
             }
             rows.sortBy { it.platform }
         }
-        val others = (kinds ?: emptyList()).filter { it.kind != "withdraw" && (it.accountCards ?: 0) > 1 }.map { c.say("done.other_cards", "account" to account(it.platform, it.username)) }
+        val others = (kinds ?: emptyList()).filter { it.kind != "withdraw" && (it.accountCards ?: 0) > 1 }.mapNotNull { k -> k.username?.let { c.say("done.other_cards", "account" to account(k.platform, it)) } }
         val withdrew = kinds?.any { it.kind == "withdraw" } ?: d.expected.any { it.kind == "withdraw" }
         return DoneView(
             hangTitle = hangTitle(single),
