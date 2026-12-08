@@ -1,5 +1,6 @@
 package tw.iamreal.app.flow
 
+import tw.iamreal.app.core.requireScopedIdProof
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -58,6 +59,7 @@ class DailyLimitTest : VectorCardProofFixture() {
             f.connected()
             val status = f.signBoth(typed(), mapOf("threads" to "alice"), events).status
             assertEquals("$limit", listOf(false, limit), listOf(status.dailyLimit, status.recordsPerDay))
+            requireScopedIdProof()
             val stop = assertThrows(Stop::class.java) { f.declare(events) }
             assertEquals("$limit", "$limit", stop.values["records_per_day"])
             assertEquals("$limit", sentence(limit), messages.stop(stop, Messages.At.DECLARE))

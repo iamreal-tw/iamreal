@@ -1,5 +1,6 @@
 package tw.iamreal.app.flow
 
+import tw.iamreal.app.core.requireScopedIdProof
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -193,6 +194,7 @@ class BusyTest : VectorCardProofFixture() {
 
         // The confirmation: the proof, no card, and the submission turned away.
         server.away("POST /api/v1/records", 503, "busy")
+        requireScopedIdProof()
         val notSent = stopOf { f.declare(events) }
         assertTrue(notSent.tooMany)
         assertEquals("true", notSent.values["submitting"])

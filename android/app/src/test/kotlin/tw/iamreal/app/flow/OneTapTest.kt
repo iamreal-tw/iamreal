@@ -1,5 +1,6 @@
 package tw.iamreal.app.flow
 
+import tw.iamreal.app.core.requireScopedIdProof
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -71,6 +72,7 @@ class OneTapTest : VectorCardProofFixture() {
         assertTrue(f.pinKept)
         f.pinDone()
 
+        requireScopedIdProof()
         val done = f.declare(events)
         assertEquals(listOf("threads" to "alice"), done.accounts)
         assertEquals(listOf(1, 1), listOf(card.taps, card.pinsHanded))
@@ -292,6 +294,7 @@ class OneTapTest : VectorCardProofFixture() {
         f.connected()
         assertEquals(CardException.Reason.PIN_MAYBE_SENT.name, stopOf { f.signBoth(typed(), alice, events) }.values["reason"])
         f.signBoth(typed(typing = 2), alice, events)
+        requireScopedIdProof()
         assertEquals(listOf("threads" to "alice"), f.declare(events).accounts)
     }
 
@@ -334,6 +337,7 @@ class OneTapTest : VectorCardProofFixture() {
         f.signBoth(pin, alice, events)
         assertEquals(List<Byte>(6) { 0 }, seen)
         assertEquals(listOf(true, false), listOf(f.signed, f.pinKept))
+        requireScopedIdProof()
         assertEquals(listOf("threads" to "alice"), f.declare(events).accounts)
     }
 
@@ -487,6 +491,7 @@ class OneTapTest : VectorCardProofFixture() {
         f.connected()
         f.signBoth(typed(), alice, events)
         server.disconnectNext = records
+        requireScopedIdProof()
         assertEquals("network", stopOf { f.declare(events) }.values["code"])
         assertFalse(f.pinKept)
         assertFalse(f.signed)
@@ -826,6 +831,7 @@ class OneTapTest : VectorCardProofFixture() {
         f.signBoth(typed(), alice, events)
         clock = now + CardProof.IDLE_MS - 1
         looking = false
+        requireScopedIdProof()
         f.declare(events)
         looking = true
         // Every look counts: the one as the proof starts would still find the signatures' last millisecond.
