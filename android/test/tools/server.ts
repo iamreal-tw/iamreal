@@ -28,6 +28,7 @@ export const server = {
   redactedWithdrawal: false,
   redactBeforeSubmit: null as string | null,
   currentRedactedSwitchCount: null as number | null,
+  redactedDailyLimitOn: null as string | null,
   /** Whether the phone the app is on has NFC (src/fake/…/FakeCard.kt asks once, when the app opens). */
   phoneHasNfc: true,
   /** Whether its NFC is turned on (GET /__test/phone). */
@@ -349,6 +350,10 @@ export const front = createServer(async (req, res) => {
         const hidden = { commitment: "ab".repeat(32) };
         state.last_card_proof ??= "2026-11-06";
         state.proofs_on_last_date ||= 1;
+        if (server.redactedDailyLimitOn) {
+          state.last_card_proof = server.redactedDailyLimitOn;
+          state.proofs_on_last_date = state.daily_limit;
+        }
         state.platforms.threads = { current: hidden, last_declared: hidden, switch_count: server.currentRedactedSwitchCount };
         body = Buffer.from(JSON.stringify(state));
       }

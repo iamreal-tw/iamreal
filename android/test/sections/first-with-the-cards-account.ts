@@ -39,7 +39,7 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
   await firstWithTheCardsAccount("alice");
 
   const sent = recordsSent();
-  for (const used of [0, 5]) {
+  for (const [used, dailyLimit] of [[0, false], [5, false], [0, true]] as const) {
     server.currentRedactedSwitchCount = used;
     try {
       await getToSign("alice");
@@ -47,7 +47,7 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
       await waitText(say(used ? "accounts.redacted_exhausted" : "accounts.redacted_current"), "stopped before generating a proof", 120_000);
       check(wholeScreen().includes(say("accounts.redacted_original")), "the old account cannot be entered again");
       check(wholeScreen().includes(say("accounts.switch")) === !used, "a switch is offered only when available");
-      shot(used ? "redacted-exhausted" : "redacted-current");
+      if (!dailyLimit) shot(used ? "redacted-exhausted" : "redacted-current");
       if (used === 0) {
         press(say("accounts.switch"));
         await waitNode(node => node.id === "account-threads", "the replacement account field");
@@ -56,7 +56,15 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
       } else {
         press(say("confirm.button_withdraw_all"));
       }
+      if (dailyLimit) server.redactedDailyLimitOn = island.day;
       await pinAndTap();
+      if (dailyLimit) {
+        await waitText(say("stops.daily_limit", { daily_limit: 3 }), "the replacement reached the daily limit", 120_000);
+        check(!wholeScreen().includes(say("common.next")) && recordsSent() === sent, "the exhausted attempt cannot sign or submit");
+        press(say("accounts.restart"));
+        await atHome("the daily limit ends the replacement");
+        continue;
+      }
       await waitText(say(used ? "app_sign.confirm_title_withdraw" : "app_sign.confirm_title"), "a fresh tap leads to confirmation", 120_000);
       if (!used) {
         const warning = say("confirm.linked_redacted", { account: "@bob" }) + say("confirm.uses_switch", { switches_left: 4 });
@@ -67,6 +75,7 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
       await atHome("cancelled withdrawal", 20_000);
     } finally {
       server.currentRedactedSwitchCount = null;
+      server.redactedDailyLimitOn = null;
     }
   }
   server.withdrawnRedacted = true;

@@ -41,7 +41,8 @@ extension CardProofTests {
         // The app already signed the remembered name when it learns that a slot is redacted.
         values["malformed_response"] = "`X`"
         let receipt = try XCTUnwrap(keptStore.proof)
-        for (platform, used) in [("threads", 0), ("threads", 5), ("elsewhere", 0)] {
+        let today = CardProofFlow.dateInTaiwan(now)
+        for (platform, used, dailyLimit) in [("threads", 0, false), ("threads", 5, false), ("elsewhere", 0, false), ("threads", 0, true)] {
             keptStore.proof = receipt
             let updating = makeModel(keeping: true, expectNoProof: true)
             while let work = updating.work { await work.value }
@@ -54,6 +55,10 @@ extension CardProofTests {
                 let hidden = ["commitment": String(repeating: "ab", count: 32)]
                 slots[platform] = ["current": hidden, "last_declared": hidden, "switch_count": used] as [String: Any]
                 state["platforms"] = slots
+                if dailyLimit {
+                    state["last_card_proof"] = today
+                    state["proofs_on_last_date"] = state["daily_limit"]
+                }
                 return try JSONSerialization.data(withJSONObject: state)
             }
             try await signs(updating)
@@ -69,7 +74,7 @@ extension CardProofTests {
                 let copy = Copy.bundled()
                 XCTAssertTrue(updating.screen.texts.contains(copy("accounts.redacted_original")))
                 XCTAssertEqual(updating.screen.buttons.contains { $0.label == copy("accounts.switch") }, used == 0)
-                await Snapshot.save(updating, as: used == 0 ? "redacted-current" : "redacted-exhausted")
+                if !dailyLimit { await Snapshot.save(updating, as: used == 0 ? "redacted-current" : "redacted-exhausted") }
                 if used == 0 {
                     try await press(copy("accounts.switch"), in: updating)
                     updating.type("bob", on: "threads")
@@ -78,6 +83,14 @@ extension CardProofTests {
                     try await press(copy("confirm.button_withdraw_all"), in: updating)
                 }
                 try await signs(updating)
+                if dailyLimit {
+                    XCTAssertTrue(updating.screen.texts.contains(copy("stops.daily_limit", ["daily_limit": "3"])))
+                    XCTAssertFalse(updating.holdsPIN)
+                    XCTAssertFalse(updating.holdsSignatures)
+                    XCTAssertEqual(asked.submitted, [])
+                    try await press(copy("accounts.restart"), in: updating)
+                    continue
+                }
                 XCTAssertEqual(updating.screen.step, .confirm)
                 if used == 0 {
                     let warning = copy("confirm.linked_redacted", ["account": "@bob"])
