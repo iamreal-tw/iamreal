@@ -17,3 +17,5 @@ out="$PWD/card-proof-build"
 ```
 
 見證由 circom 產生的 WebAssembly 在本機 Node.js 計算。金鑰和證明用 zkID 的 bincode 1.3.3 寫法。證明使用新亂數，重建比對電路、見證程式和兩把金鑰的完整檔案。建置只取用 zkID 上游 yarn.lock 釘住的兩個電路函式庫的 .circom 原始碼。Rust 的兩份鎖檔修訂在 [circom-lock.patch](circom-lock.patch) 和 [zkid-lock.patch](zkid-lock.patch)，每項都有原版與替代版的 checksum。這個指令使用 circom 的見證產生器，因此編譯 zkID 時省去另外三個 C++ 見證產生器的建置。
+
+與 Noir 逐案比對時，兩邊使用同一份 DER 的 TBS 位元組，各放進 1,536 格的緩衝區，未用的格填零。Noir 的緩衝區型別是 `[u8; 1536]`；circom 的每格是場元素，依 DER 長度自行產生 SHA-256 填充。兩邊比對的是同一串已簽位元組。

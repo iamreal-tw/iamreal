@@ -26,7 +26,8 @@ RSA、SHA-256、DER 效期、找出卡片公鑰及檢查金鑰用途的零件取
 
 | 路徑 | 內容 |
 |---|---|
-| `card_proof_rs2048/`、`card_proof_rs4096/` | **要上線的兩份電路**，只有進入點，內容全在 `lib/` |
+| [card-proof/](card-proof/) | G2、G3 的 circom 入口、見證與 Spartan2 重建指令 |
+| `card_proof_rs2048/`、`card_proof_rs4096/` | 凍結的 Noir 對照入口，共用 `lib/` 的實作 |
 | `lib/src/lib.nr` | `card_proof`：把下面各部分接起來。這一層沒有 circom 的對照 |
 | `lib/src/certificate.nr` | 憑證的部分：發證金鑰的簽章、憑證的結構、廢止清冊 |
 | `lib/src/der.nr` | 從憑證開頭照 DER 結構走：版本、序號、簽章演算法、發證者、效期、主體、公鑰、金鑰用途、正卡。所有位置由結構決定 |
