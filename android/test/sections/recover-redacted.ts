@@ -65,6 +65,8 @@ export async function recoverRedacted(): Promise<void> {
       await waitNode(n => n.id === "account-threads", "return to the replacement form");
       toTop();
       check(!wholeScreen().some(text => text.includes("alice")), "the replacement prompt stays nameless after another tap");
+      toTop();
+      shot("kept-account-refused-back");
     } else shot("kept-account-refused-retry");
     press(say("common.cancel"));
     await waitText(HOME_UPDATE, "the visible receipt on the home screen");
