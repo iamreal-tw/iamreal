@@ -220,11 +220,11 @@ describe("POST /api/v1/card-state", () => {
     assert.deepEqual(await jsonOf(res), { error: "malformed" });
   });
 
-  test("the limit is 160 KB: a body of exactly that is read, one byte more is malformed", async () => {
+  test("card-state keeps its 64 KiB body limit", async () => {
     const padded = (length: number): string => good.slice(0, -1) + " ".repeat(length - good.length) + "}";
-    assert.equal(padded(160 * 1024).length, 160 * 1024);
-    assert.equal((await ask(padded(160 * 1024))).status, 200);
-    const res = await ask(padded(160 * 1024 + 1));
+    assert.equal(padded(64 * 1024).length, 64 * 1024);
+    assert.equal((await ask(padded(64 * 1024))).status, 200);
+    const res = await ask(padded(64 * 1024 + 1));
     assert.equal(res.status, 400);
     assert.deepEqual(await jsonOf(res), { error: "malformed" });
   });

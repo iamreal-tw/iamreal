@@ -52,8 +52,10 @@ import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import type { ProofVerifier } from "./verify.ts";
 
-/** The largest request body read, in bytes: enough for the largest circuit proof in canonical base64 and its record fields. */
-export const MAX_BODY_BYTES = 160 * 1024;
+/** The default request body limit for endpoints that read JSON bodies, in bytes. */
+export const MAX_BODY_BYTES = 64 * 1024;
+/** The request body limit for POST /api/v1/records, in bytes. */
+export const MAX_RECORD_BODY_BYTES = 160 * 1024;
 
 /** The largest count read, in bytes: the longest the table allows is under a third of it. */
 export const MAX_COUNT_BYTES = 2048;
@@ -259,7 +261,7 @@ async function postChallenge(_request: Request, env: Env): Promise<Reply> {
  */
 async function postRecord(request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
   const { kind, cardProofsPauseReason } = settings(env);
-  const text = await readBody(request);
+  const text = await readBody(request, MAX_RECORD_BODY_BYTES);
   if (text === null) return MALFORMED;
   const submission = readSubmission(kind, text);
   if (typeof submission === "string") return fail(400, submission);

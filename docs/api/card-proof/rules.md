@@ -99,10 +99,11 @@
   nothing that came in the request, to its live log, which is not kept. The
   device shows the ID next to an error from the server, so that a
   cardholder can report it.
-- A request body that the endpoint reads is at most 64 KB (65,536 bytes); a
-  larger one is `400` `malformed`. (`counts` has a limit and an answer of
-  its own: see there; so has `feedback`, `feedback.md`.) `challenges` takes no body and does not
-  read one: whatever is sent with it, of any length, is ignored.
+- `POST /api/v1/records` reads at most 163,840 bytes (160 KiB); a larger
+  body is `400` `malformed`. Other endpoints that read a JSON body keep the
+  65,536-byte limit. `counts` keeps its separate 2,048-byte limit and answer
+  (see there); `feedback` has its own limits (`feedback.md`). `challenges`
+  takes no body and does not read one: any body is ignored.
 - A body that is read is `400` `malformed` unless it is UTF-8 without a byte
   order mark and one JSON value with nothing but whitespace around it. No
   request nests arrays and objects more than 3 deep; one that nests more

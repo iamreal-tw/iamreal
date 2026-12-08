@@ -6,12 +6,11 @@ import { byBytes, sha256Hex } from "./bytes.ts";
 import { parseChallenge } from "./challenge.ts";
 import { type Day, formatDay } from "./date.ts";
 import { accountCommitment, type PublishedAccount, validCommitment, validSalt } from "./declaration-code.ts";
-import { P, TOM_P } from "./field.ts";
+import { TOM_P } from "./field.ts";
 import { platformsOf } from "./platforms.ts";
 import { type ProofLog, lookupScope } from "./scope.ts";
 import { parseScopedId } from "./noir-scoped-id.ts";
 import { parseScopedId as parseCircomScopedId } from "./scoped-id.ts";
-import { CIRCOM_CIRCUITS, CIRCOM_CIRCUIT_NAMES } from "./proof-format.ts";
 
 /** The version tag of the record hash. */
 export const RECORD_VERSION = "iamreal-record-v1";
@@ -27,6 +26,8 @@ export const MAX_SEQ = Number.MAX_SAFE_INTEGER;
 export const PROOF_LENGTH = 14656;
 /** A proof in a Noir record: standard base64 with padding of PROOF_LENGTH bytes. */
 export const PROOF_TEXT_LENGTH = 19544;
+/** Decoded proof sizes ever registered for proof logs. Append new registrations; never remove a historical size. */
+export const HISTORICAL_PROOF_LENGTHS = [PROOF_LENGTH, 112459, 113003] as const;
 
 /** An account of a record's list. */
 export type RecordAccount = PublishedAccount;
@@ -103,20 +104,29 @@ export function accountsProblem(proofLog: ProofLog, accounts: readonly RecordAcc
  * an accepted circuit, and the one of `issuer`, is part of verifying the
  * record.
  */
-export function fieldsProblem(proofLog: ProofLog, fields: RecordFields): string | null {
+export function fieldsProblem(proofLog: ProofLog, fields: RecordFields, historicalProofLengths: readonly number[] = HISTORICAL_PROOF_LENGTHS): string | null {
   if (!lookupScope(proofLog, fields.scopeString)) return "scope_string";
-  const isCircom = CIRCOM_CIRCUIT_NAMES.some((name) => CIRCOM_CIRCUITS[name].verificationKeySha256 === fields.circuit);
-  const parsedId = isCircom ? parseCircomScopedId(fields.scopedId) : parseScopedId(fields.scopedId) ?? parseCircomScopedId(fields.scopedId);
-  if (parsedId === null) return "scoped_id";
+  // Line shape is independent of the named circuit. The Noir spelling is
+  // retained only for frozen reference vectors; new records use v2 IDs.
+  if (parseCircomScopedId(fields.scopedId) === null && parseScopedId(fields.scopedId) === null) return "scoped_id";
   if (accountsProblem(proofLog, fields.accounts) !== null) return "accounts";
   if (parseChallenge(fields.challenge) === null) return "challenge";
   if (fields.issuer !== "G2" && fields.issuer !== "G3") return "issuer";
-  if (!LOWER_HEX_64.test(fields.smtRoot) || BigInt(`0x${fields.smtRoot}`) >= (isCircom ? TOM_P : P)) return "smt_root";
+  if (!LOWER_HEX_64.test(fields.smtRoot) || BigInt(`0x${fields.smtRoot}`) >= TOM_P) return "smt_root";
   if (!LOWER_HEX_64.test(fields.circuit)) return "circuit";
-  const circom = CIRCOM_CIRCUIT_NAMES.find((name) => CIRCOM_CIRCUITS[name].verificationKeySha256 === fields.circuit);
-  const expectedLength = circom === undefined ? PROOF_LENGTH : CIRCOM_CIRCUITS[circom].proofLength;
-  if (decodeProof(fields.proof, expectedLength) === null) return "proof";
+  // A line is well formed when its proof has any length ever registered for
+  // this log. Digest, issuer and exact length are checked per record later.
+  const proof = decodeProof(fields.proof);
+  if (proof === null || !historicalProofLengths.includes(proof.length)) return "proof";
   return null;
+}
+
+/** Whether one well-formed record matches a registered circuit row. A null
+ * result means the row accepts this digest, issuer and exact proof length. */
+export function proofCircuitProblem(fields: RecordFields, rows: readonly { readonly verificationKeySha256: string; readonly issuer: string; readonly proofLength: number }[]): "proof" | null {
+  const row = rows.find((candidate) => candidate.verificationKeySha256 === fields.circuit);
+  if (row === undefined || row.issuer !== fields.issuer) return "proof";
+  return decodeProof(fields.proof, row.proofLength) === null ? "proof" : null;
 }
 
 /** The account list written from its template, as it is in the line. It does not check the values. */
@@ -216,7 +226,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
  * differ, it is malformed. That one comparison refuses whatever JSON allows
  * beyond the template.
  */
-export function readRecordLine(proofLog: ProofLog, line: string): ProofLogRecord | null {
+export function readRecordLine(proofLog: ProofLog, line: string, historicalProofLengths?: readonly number[]): ProofLogRecord | null {
   if (!line.endsWith("\n") || line.indexOf("\n") !== line.length - 1) return null;
   let v: unknown;
   try {
@@ -251,6 +261,6 @@ export function readRecordLine(proofLog: ProofLog, line: string): ProofLogRecord
     circuit: circuit as string,
     proof: proof as string,
   };
-  if (fieldsProblem(proofLog, record) !== null) return null;
+  if (fieldsProblem(proofLog, record, historicalProofLengths) !== null) return null;
   return recordLine(record) === line ? record : null;
 }

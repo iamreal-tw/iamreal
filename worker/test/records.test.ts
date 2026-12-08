@@ -7,6 +7,7 @@
 // everything but the proof. test/records-real.test.ts has the real proofs.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { platformsOf } from "iamreal-protocol/platforms.ts";
@@ -122,7 +123,7 @@ describe("reading the request: malformed, scope, platform", () => {
       "a username null": withAccounts('[{"platform":"threads","username":null}]'),
       "a bad entry and an unknown platform": withAccounts('[{"platform":"instagram","username":"alice"},{"platform":"threads"}]'),
       "a byte order mark": `﻿${text}`,
-      "longer than 64 KB": text.replace("{", `{${" ".repeat(65536)}`),
+      "longer than the records limit": text.replace("{", `{${" ".repeat(160 * 1024)}`),
     };
     for (const [name, body] of Object.entries(bodies)) assert.deepEqual(await submitText(worker, body), { status: 400, body: { error: "malformed" } }, name);
 
@@ -145,6 +146,25 @@ describe("reading the request: malformed, scope, platform", () => {
     await wantError(worker, { ...other, accounts: list("threads:Alice") }, 400, "scope");
     await wantError(worker, { ...other, accounts: null as never }, 400, "scope");
     await wantError(worker, { ...other, proof: BAD_PROOF, challenge: "2026-02-29.x" }, 400, "scope");
+  });
+
+  test("POST /records reads a normal G3 proof at 160 KiB and rejects one byte more", async () => {
+    await fresh();
+    const root = await publishG3(worker);
+    const good = await sub(worker, newCard(), root, "threads:alice");
+    const candidates = JSON.parse(readFileSync(new URL("../../spec/vectors/record-circom.json", import.meta.url), "utf8")) as { records: { issuer: string; scoped_id: string; circuit: string; proof_length: number }[] };
+    const g3 = candidates.records.find((record) => record.issuer === "G3")!;
+    const fields = { ...good, scoped_id: g3.scoped_id, circuit: g3.circuit, proof: Buffer.alloc(g3.proof_length).toString("base64") };
+    const json = JSON.stringify(fields);
+    const exact = json.slice(0, -1) + " ".repeat(160 * 1024 - Buffer.byteLength(json)) + "}";
+    assert.equal(Buffer.byteLength(exact), 160 * 1024);
+    // The stand-in verifier accepts this normal-length proof. A 201 proves
+    // the request passed parsing, entered verification, and reached storage.
+    const accepted = await submitText(worker, exact);
+    assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+    const tooLong = exact + " ";
+    assert.equal(Buffer.byteLength(tooLong), 160 * 1024 + 1);
+    assert.deepEqual(await submitText(worker, tooLong), { status: 400, body: { error: "malformed" } });
   });
 
   test("a well-shaped list with a platform outside the table is platform, before any other format and before the proof", async () => {

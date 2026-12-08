@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { sha256Hex } from "../src/bytes.ts";
 import { parseDay } from "../src/date.ts";
-import { EMPTY_FINGERPRINT, FINGERPRINT_VERSION, FINGERPRINT_FILE_NAME, LINES_PER_FILE, type RecordAccount, accountsText, fieldsProblem, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "../src/record.ts";
+import { EMPTY_FINGERPRINT, FINGERPRINT_VERSION, FINGERPRINT_FILE_NAME, LINES_PER_FILE, type RecordAccount, accountsText, fieldsProblem, fingerprintLine, hashList, hashListName, nextFingerprint, proofCircuitProblem, readRecordLine, recordHash, recordLine, proofLogFileName } from "../src/record.ts";
 import { vectors } from "./vectors.ts";
 
 const v = vectors("record.json");
@@ -56,7 +56,27 @@ describe("record.json", () => {
     const fields = recordOf(log.records[0].record);
     for (const c of v.smt_root_format) {
       const problem = fieldsProblem(log.proof_log, { ...fields, smtRoot: c.smt_root });
-      assert.equal(problem, c.noir_well_formed ? null : "smt_root", c.name);
+      assert.equal(problem, c.well_formed ? null : "smt_root", c.name);
+    }
+  });
+
+  test("circuit registration keeps both lines readable and assigns proof failures per record", () => {
+    const registration = v.circuit_registration;
+    const proofLog = registration.proof_log;
+    const initial = registration.initial_table;
+    const added = registration.added_row;
+    for (const rows of [initial, [...initial, added]]) {
+      const lengths = [...new Set<number>(rows.map((row: { proof_bytes: number }) => row.proof_bytes))];
+      const records = registration.lines.map((line: string) => readRecordLine(proofLog, line, lengths));
+      assert.equal(records.every(Boolean), registration.expected.file_well_formed);
+      const calls: number[] = [];
+      const results = records.map((record: NonNullable<typeof records[number]>, index: number) => {
+        if (proofCircuitProblem(record, rows.map((row: { circuit: string; issuer: string; proof_bytes: number }) => ({ verificationKeySha256: row.circuit, issuer: row.issuer, proofLength: row.proof_bytes }))) !== null) return "proof";
+        calls.push(index + 1);
+        return "valid";
+      });
+      assert.deepEqual(results, registration.expected.record_results);
+      assert.deepEqual(calls, registration.expected.verifier_calls);
     }
   });
 
