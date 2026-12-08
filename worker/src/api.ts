@@ -52,8 +52,8 @@ import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import type { ProofVerifier } from "./verify.ts";
 
-/** The largest request body read, in bytes: a longer one is `malformed`. */
-export const MAX_BODY_BYTES = 64 * 1024;
+/** The largest request body read, in bytes: enough for the largest circuit proof in canonical base64 and its record fields. */
+export const MAX_BODY_BYTES = 160 * 1024;
 
 /** The largest count read, in bytes: the longest the table allows is under a third of it. */
 export const MAX_COUNT_BYTES = 2048;

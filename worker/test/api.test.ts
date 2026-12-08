@@ -194,7 +194,7 @@ describe("POST /api/v1/card-state", () => {
     "short ID in place of the scoped ID": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD.slice(0, 10)}"}`,
     "scoped ID not below p": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${"Z".repeat(51)}0"}`,
     "scoped ID with a space after it": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD} "}`,
-    "too long": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD}"${" ".repeat(64 * 1024)}}`,
+    "too long": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD}"${" ".repeat(160 * 1024)}}`,
     "nested too deep to be a request": "[".repeat(40_000) + "]".repeat(40_000),
   };
   for (const [name, body] of Object.entries(CASES)) {
@@ -220,11 +220,11 @@ describe("POST /api/v1/card-state", () => {
     assert.deepEqual(await jsonOf(res), { error: "malformed" });
   });
 
-  test("the limit is 64 KB: a body of exactly that is read, one byte more is malformed", async () => {
+  test("the limit is 160 KB: a body of exactly that is read, one byte more is malformed", async () => {
     const padded = (length: number): string => good.slice(0, -1) + " ".repeat(length - good.length) + "}";
-    assert.equal(padded(64 * 1024).length, 64 * 1024);
-    assert.equal((await ask(padded(64 * 1024))).status, 200);
-    const res = await ask(padded(64 * 1024 + 1));
+    assert.equal(padded(160 * 1024).length, 160 * 1024);
+    assert.equal((await ask(padded(160 * 1024))).status, 200);
+    const res = await ask(padded(160 * 1024 + 1));
     assert.equal(res.status, 400);
     assert.deepEqual(await jsonOf(res), { error: "malformed" });
   });

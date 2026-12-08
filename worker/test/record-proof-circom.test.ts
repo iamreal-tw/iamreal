@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { RecordFields } from "iamreal-protocol/record.ts";
+import { recordLine, type RecordFields } from "iamreal-protocol/record.ts";
 import { scopedIdText as noirScopedIdText } from "iamreal-protocol/noir-scoped-id.ts";
 import { publicInputsOf, recordVerifies } from "../src/record-proof.ts";
 import type { IssuerKey } from "../src/issuers.ts";
@@ -76,6 +76,7 @@ test("Worker rejects a proof of the Noir length or an out-of-range Tom-256 input
     circuit: record.circuit,
     proof: Buffer.alloc(record.proof_length).toString("base64"),
   };
+  assert.ok(Buffer.byteLength(recordLine({ seq: 1, ...fields })) <= 160 * 1024, "full-size proof record fits in the Worker request limit");
   let calls = 0;
   const verifier = { async verify() { calls++; return true; } };
   assert.equal(await recordVerifies({ ...fields, proof: Buffer.alloc(14656).toString("base64") }, issuers, verifier), false);
