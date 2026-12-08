@@ -6,10 +6,12 @@ import { byBytes, sha256Hex } from "./bytes.ts";
 import { parseChallenge } from "./challenge.ts";
 import { type Day, formatDay } from "./date.ts";
 import { accountCommitment, type PublishedAccount, validCommitment, validSalt } from "./declaration-code.ts";
-import { P } from "./field.ts";
+import { P, TOM_P } from "./field.ts";
 import { platformsOf } from "./platforms.ts";
 import { type ProofLog, lookupScope } from "./scope.ts";
 import { parseScopedId } from "./noir-scoped-id.ts";
+import { parseScopedId as parseCircomScopedId } from "./scoped-id.ts";
+import { CIRCOM_CIRCUITS, CIRCOM_CIRCUIT_NAMES } from "./proof-format.ts";
 
 /** The version tag of the record hash. */
 export const RECORD_VERSION = "iamreal-record-v1";
@@ -21,9 +23,9 @@ export const EMPTY_FINGERPRINT = "0".repeat(64);
 export const EMPTY_REDACTIONS = { redactions: 0, redactions_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" } as const;
 /** The largest `seq`: 2^53 − 1. */
 export const MAX_SEQ = Number.MAX_SAFE_INTEGER;
-/** A proof is exactly this many bytes. */
+/** The frozen Noir format's proof length, retained for its reference vectors. */
 export const PROOF_LENGTH = 14656;
-/** A proof in a record: standard base64 with padding of PROOF_LENGTH bytes. */
+/** A proof in a Noir record: standard base64 with padding of PROOF_LENGTH bytes. */
 export const PROOF_TEXT_LENGTH = 19544;
 
 /** An account of a record's list. */
@@ -52,21 +54,20 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /**
  * The bytes of a proof written as in a record, or null if `text` is not the
- * one base64 spelling of exactly PROOF_LENGTH bytes: another length, a
- * character outside the alphabet, no padding, or unused bits that are not
- * zero.
+ * canonical base64 spelling of proof bytes, optionally of `expectedLength`.
+ * Exact lengths belong to the selected circuit, not to base64 itself.
  */
-export function decodeProof(text: string): Uint8Array | null {
-  if (text.length !== PROOF_TEXT_LENGTH || !BASE64.test(text)) return null;
+export function decodeProof(text: string, expectedLength?: number): Uint8Array | null {
+  if (!BASE64.test(text) || text.length === 0) return null;
   let binary: string;
   try {
     binary = atob(text);
   } catch {
     return null;
   }
-  if (binary.length !== PROOF_LENGTH || btoa(binary) !== text) return null;
-  const out = new Uint8Array(PROOF_LENGTH);
-  for (let i = 0; i < PROOF_LENGTH; i++) out[i] = binary.charCodeAt(i);
+  if (binary.length === 0 || (expectedLength !== undefined && binary.length !== expectedLength) || btoa(binary) !== text) return null;
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
   return out;
 }
 
@@ -104,13 +105,17 @@ export function accountsProblem(proofLog: ProofLog, accounts: readonly RecordAcc
  */
 export function fieldsProblem(proofLog: ProofLog, fields: RecordFields): string | null {
   if (!lookupScope(proofLog, fields.scopeString)) return "scope_string";
-  if (parseScopedId(fields.scopedId) === null) return "scoped_id";
+  const isCircom = CIRCOM_CIRCUIT_NAMES.some((name) => CIRCOM_CIRCUITS[name].verificationKeySha256 === fields.circuit);
+  const parsedId = isCircom ? parseCircomScopedId(fields.scopedId) : parseScopedId(fields.scopedId) ?? parseCircomScopedId(fields.scopedId);
+  if (parsedId === null) return "scoped_id";
   if (accountsProblem(proofLog, fields.accounts) !== null) return "accounts";
   if (parseChallenge(fields.challenge) === null) return "challenge";
   if (fields.issuer !== "G2" && fields.issuer !== "G3") return "issuer";
-  if (!LOWER_HEX_64.test(fields.smtRoot) || BigInt(`0x${fields.smtRoot}`) >= P) return "smt_root";
+  if (!LOWER_HEX_64.test(fields.smtRoot) || BigInt(`0x${fields.smtRoot}`) >= (isCircom ? TOM_P : P)) return "smt_root";
   if (!LOWER_HEX_64.test(fields.circuit)) return "circuit";
-  if (decodeProof(fields.proof) === null) return "proof";
+  const circom = CIRCOM_CIRCUIT_NAMES.find((name) => CIRCOM_CIRCUITS[name].verificationKeySha256 === fields.circuit);
+  const expectedLength = circom === undefined ? PROOF_LENGTH : CIRCOM_CIRCUITS[circom].proofLength;
+  if (decodeProof(fields.proof, expectedLength) === null) return "proof";
   return null;
 }
 

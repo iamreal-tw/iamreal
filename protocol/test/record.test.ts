@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { sha256Hex } from "../src/bytes.ts";
 import { parseDay } from "../src/date.ts";
-import { EMPTY_FINGERPRINT, FINGERPRINT_VERSION, FINGERPRINT_FILE_NAME, LINES_PER_FILE, accountsText, fieldsProblem, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "../src/record.ts";
+import { EMPTY_FINGERPRINT, FINGERPRINT_VERSION, FINGERPRINT_FILE_NAME, LINES_PER_FILE, type RecordAccount, accountsText, fieldsProblem, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "../src/record.ts";
 import { vectors } from "./vectors.ts";
 
 const v = vectors("record.json");
@@ -62,6 +62,22 @@ describe("record.json", () => {
 
   for (const c of v.malformed_lines) {
     test(`malformed (${c.reason}), ${c.proof_log} log`, () => assert.equal(readRecordLine(c.proof_log, filled(c.line)), null));
+  }
+});
+
+describe("record-circom.json", () => {
+  const circom = vectors("record-circom.json") as { records: { label: string; scope_string: string; scoped_id: string; accounts: RecordAccount[]; challenge: string; issuer: string; smt_root: string; circuit: string; proof_length: number }[] };
+  for (const r of circom.records) {
+    test(`${r.issuer} record uses its circuit's proof length and scoped-ID format`, () => {
+      const proof = Buffer.alloc(r.proof_length).toString("base64");
+      const fields = { scopeString: r.scope_string, scopedId: r.scoped_id, accounts: r.accounts, challenge: r.challenge, issuer: r.issuer, smtRoot: r.smt_root, circuit: r.circuit, proof };
+      const proofLog = r.scope_string.startsWith("iamreal-test:") ? v.proof_logs.find((x: { proof_log: string }) => x.proof_log === "test")!.proof_log : v.proof_logs.find((x: { proof_log: string }) => x.proof_log === "production")!.proof_log;
+      assert.equal(fieldsProblem(proofLog, fields), null, r.label);
+      const record = { seq: 1, ...fields } as Parameters<typeof recordLine>[0];
+      const line = recordLine(record);
+      assert.deepEqual(readRecordLine(proofLog, line), record, r.label);
+      assert.equal(fieldsProblem(proofLog, { ...fields, proof: Buffer.alloc(r.proof_length - 1).toString("base64") }), "proof");
+    });
   }
 });
 
