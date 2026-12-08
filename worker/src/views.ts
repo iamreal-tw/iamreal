@@ -36,6 +36,7 @@
 //
 // The rules' own state of a card is not here (card-table.ts): that one
 // cannot be thrown away, and a page never reads it.
+import type { RedactionLog } from "iamreal-protocol/redactions.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import type { Day } from "iamreal-protocol/date.ts";
 import type { SummaryChange, SummaryRecord } from "iamreal-protocol/declaration-summary.ts";
@@ -169,8 +170,8 @@ export function viewOf(record: { seq: number; scopeString: string; scopedId: str
       platform,
       kind,
       afterWithdrawal,
-      before: b.lastDeclared,
-      after: a.current,
+      before: typeof b.lastDeclared === "string" ? b.lastDeclared : null,
+      after: typeof a.current === "string" ? a.current : null,
       switchCount: a.switchCount,
       since: kind === "first" || kind === "switch" || (kind === "refresh" && afterWithdrawal),
     };
@@ -180,7 +181,9 @@ export function viewOf(record: { seq: number; scopeString: string; scopedId: str
 
 /** A row of `view_history` as the pages take it. */
 function historyRowOf(h: { date: number; platform: string; kind: string; after_withdrawal: number; before_username: string | null; after_username: string | null }): HistoryRow {
-  return { date: h.date, platform: h.platform, kind: h.kind as Kind, afterWithdrawal: h.after_withdrawal !== 0, before: h.before_username, after: h.after_username };
+  const redacted = (h.kind !== "withdraw" && h.after_username === null)
+    || ((h.kind === "withdraw" || h.kind === "switch") && h.before_username === null);
+  return { ...(redacted ? { redacted: true } : {}), date: h.date, platform: h.platform, kind: h.kind as Kind, afterWithdrawal: h.after_withdrawal !== 0, before: h.before_username, after: h.after_username };
 }
 
 /** The `seq` of the last record the views reflect. */
@@ -229,8 +232,11 @@ export function writeView(sql: SqlStorage, v: View): void {
     const kept = sql
       .exec<{ since_date: number | null; since_seq: number | null }>("SELECT since_date, since_seq FROM view_slots WHERE scope_string = ? AND scoped_id = ? AND platform = ?", v.scopeString, v.scopedId, c.platform)
       .toArray()[0];
-    const starts = c.since && c.after !== null;
-    const keeps = !c.since && c.after !== null;
+    // SQL NULL is a withdrawn slot. The empty string cannot be a username
+    // and keeps a redacted declaration in the recency index.
+    const current = c.kind === "withdraw" ? null : c.after ?? "";
+    const starts = c.since && current !== null;
+    const keeps = !c.since && current !== null;
     const sinceDate = starts ? v.date : keeps ? (kept?.since_date ?? null) : null;
     const sinceSeq = starts ? v.seq : keeps ? (kept?.since_seq ?? null) : null;
     sql.exec(
@@ -238,7 +244,7 @@ export function writeView(sql: SqlStorage, v: View): void {
       v.scopeString,
       v.scopedId,
       c.platform,
-      c.after,
+      current,
       sinceDate,
       sinceSeq,
       c.switchCount,
@@ -290,14 +296,14 @@ export type CardsSoFar = Map<string, CardState>;
  * that is not well formed, or a record the rules do not take, throws: the
  * transaction then leaves the views as they were before this run.
  */
-export function writeViewsOf(sql: SqlStorage, kind: ProofLogKind, platforms: readonly PlatformRow[], cards: CardsSoFar, lines: Iterable<NumberedLine>): void {
+export function writeViewsOf(sql: SqlStorage, kind: ProofLogKind, platforms: readonly PlatformRow[], cards: CardsSoFar, lines: Iterable<NumberedLine>, history: RedactionLog): void {
   for (const row of lines) {
     const record: ProofLogRecord | null = readRecordLine(kind, row.line);
     const date = record === null ? null : parseChallenge(record.challenge);
     if (record === null || date === null || record.seq !== row.seq) throw new Error("views: a stored record is not a well-formed line");
     const key = `${record.scopeString}\n${record.scopedId}`;
     const before = cards.get(key) ?? newCard(platforms);
-    const outcome = applyList(platforms, before, record.accounts, date);
+    const outcome = applyList(platforms, before, record.accounts, date, history.kinds(record.seq, record.accounts));
     if (!outcome.result.valid) throw new Error("views: a stored record is not one the record rules take");
     cards.set(key, outcome.card);
     writeView(sql, viewOf(record, date, outcome.result.kinds, before, outcome.card));
@@ -412,17 +418,19 @@ export function cardsOfShortId(sql: SqlStorage, scopeString: string, short: stri
   return cards.map((card): PageCard => {
     const ordinal = ordinalOf(sql, scopeString, card.scoped_id);
     const slots = sql
-      .exec<{ platform: string; current: string | null }>("SELECT platform, current FROM view_slots WHERE scope_string = ? AND scoped_id = ? ORDER BY platform", scopeString, card.scoped_id)
+      .exec<{ platform: string; current: string | null }>("SELECT platform, NULLIF(current, '') AS current FROM view_slots WHERE scope_string = ? AND scoped_id = ? ORDER BY platform", scopeString, card.scoped_id)
       .toArray();
     const history = sql
-      .exec<{ date: number; platform: string; kind: string; after_withdrawal: number; before_username: string | null; after_username: string | null }>(
-        `SELECT date, platform, kind, after_withdrawal, before_username, after_username FROM view_history INDEXED BY view_history_card
+      .exec<{ seq: number; date: number; platform: string; kind: string; after_withdrawal: number; before_username: string | null; after_username: string | null }>(
+        `SELECT seq, date, platform, kind, after_withdrawal, before_username, after_username FROM view_history INDEXED BY view_history_card
          WHERE scope_string = ? AND scoped_id = ? ORDER BY date DESC, seq DESC, platform DESC`,
         scopeString,
         card.scoped_id,
       )
       .toArray();
+    const threads = history.find(row => row.platform === "threads");
     return {
+      ...(threads && threads.kind !== "withdraw" && threads.after_username === null && { redactedSeq: threads.seq }),
       scopedId: card.scoped_id,
       ordinal,
       lastCardProof: card.last_card_proof,
@@ -474,7 +482,7 @@ export function summaryRecords(sql: SqlStorage, scopeString: string, after: numb
       changes = [];
       records.push({ scopedId: row.scoped_id, date: row.date, changes });
     }
-    changes.push({ platform: row.platform, kind: row.kind as Kind, username: row.after_username });
+    changes.push({ platform: row.platform, kind: row.kind as Kind, username: row.after_username, ...(row.after_username === null && row.kind !== "withdraw" ? { redacted: true } : {}) });
   });
   return { last: rows.at(-1)!.ordinal, records };
 }

@@ -979,7 +979,7 @@ pub fn records_request(
         )?;
         let accounts: Vec<Value> = accounts
             .iter()
-            .map(|a| json!({ "platform": a.platform, "username": a.username }))
+            .map(|a| json!({ "platform": a.platform, "username": a.username, "salt": a.salt }))
             .collect();
         bytes_of(json!({
             "scope_string": text(&proved.scope)?,

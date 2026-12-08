@@ -5,6 +5,8 @@
 // date, the challenges used.
 import { byBytes } from "./bytes.ts";
 import { parseChallenge } from "./challenge.ts";
+import type { RedactedAccount } from "./declaration-code.ts";
+import type { RedactionKind } from "./redactions.ts";
 import type { Day } from "./date.ts";
 import type { PlatformRow } from "./platforms.ts";
 import { type Account, type CardState, type RecordOutcome, applyRecord, newCard } from "./record-rules.ts";
@@ -15,7 +17,8 @@ export interface MemoryRulesRecord {
   scopedId: string;
   /** In its one spelling (spec/challenge.md); its date is the record's date. */
   challenge: string;
-  accounts: readonly Account[];
+  accounts: readonly (Account | RedactedAccount)[];
+  redactionKinds?: ReadonlyMap<string, RedactionKind>;
   /** Check 1: whether the record verifies. */
   verifies: boolean;
   /** Check 3: the CRL dates of the usable CRLs of the record's issuer whose tree has its root. */
@@ -33,7 +36,7 @@ export interface OutputCard {
    */
   ordinal: number;
   /** Its current list, in ascending order of platform. */
-  accounts: Account[];
+  accounts: (Account | { platform: string; username: null; redacted: true })[];
 }
 
 /** An account of the output, with the cards whose current account on the platform it is. */
@@ -82,7 +85,7 @@ export class MemoryRules {
     if (date === null) throw new Error("record rules: the challenge is not in its one spelling");
     const outcome = applyRecord({
       platforms: this.platforms,
-      record: { accounts: r.accounts, date, verifies: r.verifies },
+      record: { accounts: r.accounts, redactionKinds: r.redactionKinds, date, verifies: r.verifies },
       card: this.card(r.scopeString, r.scopedId),
       latestValidDate: this.latest,
       challengeUsed: this.used.has(r.challenge),
@@ -132,10 +135,14 @@ export class MemoryRules {
       for (const scopedId of [...scope.keys()].sort(byBytes)) {
         const state = scope.get(scopedId)!;
         const lastCardProof = state.lastCardProof!;
-        const list: Account[] = [];
+        const list: OutputCard["accounts"] = [];
         for (const { platform } of this.platforms) {
           const username = state.slots.get(platform)?.current ?? null;
           if (username === null) continue;
+          if (typeof username !== "string") {
+            list.push({ platform, username: null, redacted: true });
+            continue;
+          }
           list.push({ platform, username });
           let account = accounts.find((a) => a.platform === platform && a.username === username);
           if (!account) accounts.push((account = { platform, username, cards: [] }));

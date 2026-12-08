@@ -1,5 +1,6 @@
 package tw.iamreal.app.flow
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,10 +9,14 @@ import org.junit.Test
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
 import tw.iamreal.app.card.CardException
+import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.card.TapCancel
+import tw.iamreal.app.ui.Copy
+import tw.iamreal.app.ui.Messages
 import tw.iamreal.app.ui.Ending
 import tw.iamreal.app.ui.Purpose
 import tw.iamreal.app.ui.asPressed
+import java.io.File
 import java.time.LocalDate
 
 /**
@@ -48,6 +53,93 @@ class OneTapTest : VectorCardProofFixture() {
                 }
             })
         }
+    }
+
+    @Test
+    fun `a redacted current discards both signatures before proving or submitting the remembered account`() {
+        val commitment = """{"commitment":"${"ab".repeat(32)}"}"""
+        for (platform in listOf("threads", "elsewhere")) {
+            val server = server()
+            val state = if (platform == "threads") stateWith("alice").replace("\"alice\"", commitment)
+                else stateWith("alice", ""","elsewhere":{"current":$commitment,"last_declared":$commitment,"switch_count":0}""")
+            server.answers = { request, _ -> if (request == states) Answer(200, state) else null }
+            val card = VectorCard()
+            val f = flow(server, card)
+            f.connected()
+            val pin = typed()
+            val stop = stopOf { f.signBoth(pin, alice, events) }
+            assertEquals(if (platform == "threads") "redacted_current" else "unknown_redacted_platform", stop.code)
+            if (platform != "threads") {
+                val copy = Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText())
+                assertEquals(copy.say("accounts.redacted_unknown"), Messages(copy).stop(stop, Messages.At.PIN))
+            }
+            assertEquals(1, server.lines.count { it == states })
+            assertTrue(f.over && !f.signed && !f.pinKept)
+            val (scope, declaration) = requireNotNull(card.signedBytes)
+            assertTrue(listOf(scope, declaration, pin.bytes).all { bytes -> bytes.all { it == 0.toByte() } })
+            assertEquals(0, proofRequests)
+            assertFalse(recorded.events().contains("step:proved"))
+            assertFalse(server.lines.contains(records))
+        }
+    }
+
+    @Test
+    fun `a new declaration after withdrawing a redacted account uses a switch`() {
+        val server = server()
+        val slot = JSONObject().put("current", JSONObject.NULL)
+            .put("last_declared", JSONObject().put("commitment", "ab".repeat(32))).put("switch_count", 0)
+        val state = JSONObject(stateWith("alice")).apply { getJSONObject("platforms").put("threads", slot) }
+        server.answers = { request, _ -> if (request == states) Answer(200, state.toString()) else null }
+        val flow = flow(server, VectorCard())
+        flow.connected()
+        val signed = flow.signBoth(typed(), alice, events)
+        val row = requireNotNull(signed.consequence).rows.single()
+        assertEquals("switch", row.kind)
+        assertNull(row.previous)
+        assertEquals(4, row.switchesLeft)
+        flow.declare(events)
+        assertEquals(1, proofRequests)
+        assertEquals(1, server.lines.count { it == records })
+    }
+
+    @Test
+    fun `each account of each card proof gets fresh randomness`() {
+        val accounts = """[{"platform":"test-example","username":"alice"},{"platform":"threads","username":"alice"}]""".toByteArray()
+        val salts = mutableSetOf<String>()
+        val card = VectorCard()
+        val draws = mutableListOf<ByteArray>()
+        randomForCard = { bytes ->
+            systemAccountRandom(bytes)
+            draws += bytes.copyOf()
+        }
+        repeat(2) {
+            draws.clear()
+            val f = flow(server(), card)
+            f.connected()
+            // The fixture only has a signature for the fixed vector. Inspect the message at the card.
+            runCatching { f.signBoth(typed(), mapOf("test-example" to "alice", "threads" to "alice"), events) }
+            assertEquals(2, draws.size)
+            val samples = draws.iterator()
+            val expected = saltedAccounts(accounts) { samples.next().copyInto(it) }
+            val code = DeviceCore.declarationCode(expected, declared.getString("challenge").toByteArray())
+            org.junit.Assert.assertArrayEquals(code, card.declarationCodes[it])
+            for (sample in draws) assertTrue(salts.add(hex(sample)))
+            f.cancel()
+        }
+        assertEquals(4, salts.size)
+    }
+
+    @Test
+    fun `a random source failure ends the flow before signing or sending`() {
+        randomForCard = { throw java.security.ProviderException() }
+        val server = server()
+        val card = VectorCard()
+        val f = flow(server, card)
+        f.connected()
+        assertEquals("engine", stopOf { f.signBoth(typed(), alice, events) }.code)
+        assertFalse(f.pinKept)
+        assertEquals(0, card.pinsHanded)
+        assertFalse(server.lines.contains(records))
     }
 
     @Test

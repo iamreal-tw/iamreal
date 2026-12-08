@@ -115,16 +115,21 @@ type body struct {
 type inAccount struct {
 	Platform string `json:"platform"`
 	Username string `json:"username"`
+	Salt     string `json:"salt"`
 }
 
-func accountsOf(list []string) ([]verifier.Account, []inAccount) {
-	accounts, in := []verifier.Account{}, []inAccount{}
+func accountsOf(list []string) []inAccount {
+	in := []inAccount{}
 	for _, a := range list {
 		p, u, _ := strings.Cut(a, ":")
-		accounts = append(accounts, verifier.Account{Platform: p, Username: u})
-		in = append(in, inAccount{p, u})
+		var random [16]byte
+		if _, err := rand.Read(random[:]); err != nil {
+			fatal(err)
+		}
+		salt := verifier.EncodeBase32(random[:])
+		in = append(in, inAccount{p, u, salt})
 	}
-	return accounts, in
+	return in
 }
 
 func main() {
@@ -243,7 +248,7 @@ func main() {
 		for _, s := range sets[crls[p.crl].serials] {
 			revoked = append(revoked, hex.EncodeToString(s))
 		}
-		_, accounts := accountsOf(p.accounts)
+		accounts := accountsOf(p.accounts)
 		in.Records = append(in.Records, inRecord{circuits[p.issuer], p.issuer, accounts,
 			date + "." + verifier.EncodeBase32(randoms[i]), revoked})
 	}
@@ -276,8 +281,12 @@ func main() {
 		if o.SMTRoot != roots[p.crl] {
 			fatalf("proof %d: root %s from circuits/, %s from crl/", i+1, o.SMTRoot, roots[p.crl])
 		}
-		accounts, inAccounts := accountsOf(p.accounts)
 		rec := in.Records[i]
+		inAccounts := rec.Accounts
+		accounts := make([]verifier.Account, len(inAccounts))
+		for j, a := range inAccounts {
+			accounts[j] = verifier.Account{Platform: a.Platform, Username: a.Username, Salt: a.Salt}
+		}
 		// make-proofs.mjs and verifier/ agree on the declaration code.
 		if code := verifier.DeclarationCode(scope, accounts, rec.Challenge); o.DeclarationCode != code {
 			fatalf("proof %d: declaration code %s from make-proofs.mjs, %s from verifier/", i+1, o.DeclarationCode, code)

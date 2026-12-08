@@ -69,8 +69,8 @@ type recordSpec struct {
 }
 
 var (
-	alice = verifier.Account{Platform: "threads", Username: "alice"}
-	ab    = verifier.Account{Platform: "test-example", Username: "a-b"}
+	alice = verifier.Account{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}
+	ab    = verifier.Account{Platform: "test-example", Username: "a-b", Salt: "041061050R3GG28A1C60T3GF20"}
 )
 
 // Record 2 (2026-11-21) fits B (2026-11-20) and C (2026-11-21); record 3
@@ -274,12 +274,13 @@ var work string
 type inAccount struct {
 	Platform string `json:"platform"`
 	Username string `json:"username"`
+	Salt     string `json:"salt"`
 }
 
 func inAccounts(list []verifier.Account) []inAccount {
 	out := []inAccount{}
 	for _, a := range list {
-		out = append(out, inAccount{a.Platform, a.Username})
+		out = append(out, inAccount{a.Platform, a.Username, a.Salt})
 	}
 	return out
 }

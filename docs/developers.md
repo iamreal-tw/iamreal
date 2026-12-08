@@ -27,8 +27,8 @@
 |---|---|---|
 | `proof-log/0000000000000000.jsonl`、`proof-log/0000000000001000.jsonl`…… | 證明紀錄的紀錄檔。一行一筆紀錄，每 1,000 筆存成一個檔案，檔名是這個檔案之前的筆數，寫成 16 位數字。一筆紀錄約 20 KB，大部分是零知識證明 | [`spec/record.md`](../spec/record.md#fields)「Fields」「The published proof log」 |
 | `proof-log/hashes/<同樣的檔名>.txt` | 雜湊清單：每一個紀錄檔一份，列出每筆紀錄的雜湊 | [`spec/record.md`](../spec/record.md#the-published-proof-log)「The published proof log」 |
-| `proof-log/fingerprints.jsonl` | 指紋檔：公布證明紀錄的每一天一行，`date`、`count`（到那一刻的筆數）、`fingerprint`、`redactions`（當時的遮蔽紀錄行數）、`redactions_hash`（遮蔽紀錄前 `redactions` 行位元組的 SHA-256 雜湊） | 同上 |
-| `proof-log/redactions.jsonl` | 遮蔽紀錄：每次遮蔽或恢復，受影響的紀錄各加一行 | 同上 |
+| `proof-log/fingerprints.jsonl` | 指紋檔：公布證明紀錄的每一天一行，`date`、`count`（到那一刻的筆數）、`fingerprint`、`redactions`（這次固定的遮蔽紀錄行數，只計入與已公布紀錄相符的前綴）、`redactions_hash`（遮蔽紀錄前 `redactions` 行位元組的 SHA-256 雜湊） | 同上 |
+| `proof-log/redactions.jsonl` | 遮蔽紀錄：每次遮蔽或恢復，受影響的紀錄各加一行。如果證明紀錄尚未公布，伺服器會在首次公布該筆紀錄時，一併寫入對應的遮蔽與恢復紀錄 | 同上 |
 | `crl/index.jsonl`、`crl/<SHA-256>.crl` | 清冊存檔：清冊鏡像從內政部下載到的每一份廢止清冊的原始檔（包括簽章不對、不能用的），和它們的索引 | [`spec/revocation-tree.md`](../spec/revocation-tree.md#archive-index)「Archive index」 |
 | `summary/latest.jsonl` | 最新的一份宣告總覽 | [`spec/declaration-summary.md`](../spec/declaration-summary.md) |
 | `summary/<日期>.jsonl`，例如 `summary/2026-11-30.jsonl` | 每一天的宣告總覽。保存最新一份往前 7 天內的日期；未能產生的日子沒有檔案 | 同上 |
@@ -128,7 +128,7 @@
 
 ## 怎麼下載
 
-- **更新的時間。** 每天台灣時間午夜過後，伺服器公布到那一刻為止的證明紀錄：還沒寫滿的最後一個紀錄檔、它的雜湊清單、指紋檔的新一行，接著寫當天的宣告總覽。寫滿 1,000 筆的紀錄檔不等到午夜，寫滿就公布。例行更新可在每天公布後下載。遮蔽或恢復會在換日之前更新受影響的紀錄檔。
+- **更新的時間。** 每天台灣時間午夜過後，伺服器公布到那一刻為止的證明紀錄：還沒寫滿的最後一個紀錄檔、它的雜湊清單、指紋檔的新一行，接著寫當天的宣告總覽。寫滿 1,000 筆的紀錄檔不等到午夜，寫滿就公布。例行更新可在每天公布後下載。已公布的紀錄在遮蔽或恢復時更新。對尚未公布的紀錄，伺服器會在首次公布該筆紀錄時依序寫出每一次遮蔽和恢復。
 - **用 ETag。** 每個檔案都帶 `ETag`。再次下載時帶上 `If-None-Match`，內容沒有變時會收到 `304`，不必重新下載。用 curl 的話：
 
   ```sh

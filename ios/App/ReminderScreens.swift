@@ -103,7 +103,7 @@ struct SettingsScreen: Equatable {
         var title: String
         var switchAccount: String
         /// Under it, the account it is now.
-        var switchAccountNow: String
+        var switchAccountNow: String?
         var newCard: String
         /// Under it, what it is for.
         var newCardMeans: String
@@ -201,10 +201,10 @@ struct ReminderScreens {
             proof = SettingsScreen.Proof(
                 title: appCopy("settings.proof"),
                 switchAccount: appCopy("settings.switch_account"),
-                switchAccountNow: appCopy("settings.switch_account_now", ["account": account]),
+                switchAccountNow: kept.redacted == true ? nil : appCopy("settings.switch_account_now", ["account": account]),
                 newCard: appCopy("settings.new_card"),
                 newCardMeans: appCopy("settings.new_card_means"),
-                withdraw: appCopy("settings.withdraw", ["account": account]),
+                withdraw: kept.redacted == true ? Copy.bundled()("confirm.button_withdraw_all") : appCopy("settings.withdraw", ["account": account]),
                 withdrawMeans: appCopy("settings.withdraw_means"),
                 forget: appCopy("settings.forget"),
                 forgetAsk: appCopy("settings.forget_title"),

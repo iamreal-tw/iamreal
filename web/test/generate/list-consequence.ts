@@ -56,7 +56,32 @@ const valid = (accounts: { platform: string; username: string }[], rows: ResultR
 /** The card has `example`, a platform the table does not have; `zzz` has no account. */
 const KEPT = state({ threads: BOB, example: { current: "Bob Example", whatever: 1 }, zzz: { current: null } });
 
+const withdrawnHidden = { current: null, last_declared: { commitment: "ab".repeat(32) }, switch_count: 0 };
 const cases: Case[] = [
+  {
+    name: "redeclaration after withdrawing a redacted account uses one switch",
+    platforms: PRODUCTION,
+    card_state: state({ threads: withdrawnHidden }),
+    today: TODAY,
+    accounts: [acc("threads", "alice")],
+    result: valid([acc("threads", "alice")], [row("threads", "switch", "alice", null, null, 4)]),
+  },
+  {
+    name: "redeclaration after withdrawing a redacted account with no switches left",
+    platforms: PRODUCTION,
+    card_state: state({ threads: { ...withdrawnHidden, switch_count: 5 } }),
+    today: TODAY,
+    accounts: [acc("threads", "alice")],
+    result: { valid: false, reason: "switch_limit", platform: "threads" },
+  },
+  {
+    name: "leaving a withdrawn redacted account empty produces no event",
+    platforms: PRODUCTION,
+    card_state: state({ threads: withdrawnHidden }),
+    today: TODAY,
+    accounts: [],
+    result: { valid: false, reason: "empty" },
+  },
   // --- What a list does, row by row ---------------------------------------
   {
     name: "another account on a later date is a switch",
@@ -449,6 +474,8 @@ const readsState = (name: string, card_state: unknown, readable: boolean): Case 
 const bob = (o: Partial<Slot> | Record<string, unknown>) => ({ ...BOB, ...o });
 const without = (o: Record<string, unknown>, key: string) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
 const base = state({ threads: BOB });
+const hidden = { commitment: "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2" };
+const hiddenSlot = { current: hidden, last_declared: hidden, switch_count: 0 };
 cases.push(
   readsState("fields it does not know are ignored, in the answer and in an entry", { ...state({ threads: { ...BOB, next: 2 } }), head: "x" }, true),
   readsState("without last_card_proof", without(base, "last_card_proof"), false),
@@ -477,6 +504,11 @@ cases.push(
   readsState("switch_count 6", state({ threads: bob({ switch_count: 6 }) }), false),
   readsState("switch_count -1", state({ threads: bob({ switch_count: -1 }) }), false),
   readsState("switch_count missing", state({ threads: without(BOB, "switch_count") }), false),
+  { ...readsState("explicit withdrawal of a redacted Threads account", state({ threads: hiddenSlot }), true),
+    result: valid([], [row("threads", "withdraw", "", null)]) },
+  { ...readsState("explicit replacement of a redacted Threads account", state({ threads: hiddenSlot }), true),
+    accounts: [acc("threads", "alice")], result: valid([acc("threads", "alice")], [row("threads", "switch", "alice", null, null, 4)]) },
+  readsState("a redacted current on an unknown platform stops proof generation and submission", state({ threads: BOB, example: hiddenSlot }), false),
   readsState("current missing", state({ threads: without(BOB, "current") }), false),
   readsState("last_declared missing", state({ threads: without(BOB, "last_declared") }), false),
   readsState("a correction_date, a field of an earlier version, is ignored", state({ threads: { ...BOB, correction_date: "2026-03-02" } }), true),

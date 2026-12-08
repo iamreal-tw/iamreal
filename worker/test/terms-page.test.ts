@@ -21,7 +21,9 @@ test("the terms page shows the complete terms and effective date from the copy",
   assert.match(lines[1]!, /^生效日期：\d{4}-\d{2}-\d{2}$/);
   const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
   assert.equal(squash(visibleText(main)), squash(lines.join("")));
-  assert.match(main, /<h2 id="display">四、停止顯示<\/h2>/);
+  const displayHeading = lines.find((line) => line.startsWith("四、"));
+  assert.ok(displayHeading);
+  assert.ok(main.includes(`<h2 id="display">${displayHeading}</h2>`));
   assert.match(main, /<a href="\/privacy">隱私權說明<\/a>/);
   assert.match(page, /<title>使用條款｜島民證明<\/title>/);
 });

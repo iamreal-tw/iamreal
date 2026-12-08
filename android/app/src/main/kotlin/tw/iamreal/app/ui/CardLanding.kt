@@ -233,7 +233,7 @@ internal fun CardPicture(c: Copy, account: String, picture: ImageBitmap?, frame:
             Logo(Modifier.size(24.dp))
             BasicText(c.say("done.proof"), style = TextStyle(color = Colours.ink, fontSize = 15.sp, fontWeight = Type.weightHeading))
         }
-        OneLine(Platforms.handle(Platforms.THREADS.platform, account), TextStyle(color = Colours.ink, fontSize = 32.sp, lineHeight = 1.2.em, fontFamily = Type.display))
+        if (account.isNotEmpty()) OneLine(Platforms.handle(Platforms.THREADS.platform, account), TextStyle(color = Colours.ink, fontSize = 32.sp, lineHeight = 1.2.em, fontFamily = Type.display))
     }
 }
 

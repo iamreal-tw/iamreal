@@ -6,6 +6,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -13,6 +14,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -122,6 +124,8 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 			return runRebuildHashLists(args[1:], stdout, stderr)
 		case "verify-part":
 			return runVerifyPart(args[1:], stdout, stderr)
+		case "download-snapshot", "verify-snapshot":
+			return runOffsiteRecovery(args[0], args[1:], stdout, stderr)
 		case "offsite-copy":
 			return runOffsiteCopy(args[1:], stdout, stderr)
 		}
@@ -136,6 +140,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	data := fs.String("data", defaultData, "`URL or directory` of the published files, without a log file: the log directory under proof-log/, the CRL archive under crl/")
 	archiveDir := fs.String("crl-archive", "", "`directory` of the CRL archive, with its index "+crl.IndexFileName+", for a log file or directory; without it no root is recognized")
 	trustIndex := fs.Bool("crl-trust-index", false, "read only the archive's index, without checking it against the CRL files")
+	recovery := fs.String("recovery-fingerprints", "", "complete independently saved fingerprint file for recovery")
 	cardState := fs.String("card-state", "", "`date` (YYYY-MM-DD) of the card state file to compare, for a log directory; by default that of the fingerprint file's last line")
 	summaryDate := fs.String("summary", "", "`date` (YYYY-MM-DD) of the declaration summary to compare, with -data; by default that of the fingerprint file's last line")
 	fs.Usage = func() {
@@ -256,6 +261,41 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 		return exitError
 	}
+	if given["recovery-fingerprints"] {
+		if local, ok := dirSrc.(dirSource); ok {
+			if err := checkLocalRecoveryManifest(string(local), stderr); err != nil {
+				return copyStatus(stderr, err)
+			}
+		}
+		if pub == nil || pub.history == nil || pub.published == nil || pub.fingerprints == nil {
+			return copyStatus(stderr, invalidCopyf("recovery requires a published directory with a readable redaction history"))
+		}
+		raw, err := dirSource(filepath.Dir(*recovery)).get(filepath.Base(*recovery), maxFingerprintFile)
+		if err != nil {
+			return copyStatus(stderr, err)
+		}
+		latest := fingerprintLine{RedactionsHash: emptyRedactionsHash}
+		if len(raw) == 0 {
+			fmt.Fprintln(stderr, "independent fingerprints cover 0 records; recovery publication relies on the source alone")
+		} else {
+			all, err := parsePartFingerprints(raw)
+			if err != nil {
+				return copyStatus(stderr, err)
+			}
+			if len(pub.fingerprints.data) == 0 || !bytes.HasPrefix(raw, pub.fingerprints.data) {
+				return copyStatus(stderr, invalidCopyf("recovery publication is not an independent fingerprint prefix"))
+			}
+			latest = all[len(all)-1]
+		}
+		if pending, err := pub.history.Publication(*pub.published, latest.Redactions, latest.RedactionsHash); err != nil || pending != 0 {
+			return copyStatus(stderr, invalidCopyf("independent redaction prefix differs or references records beyond recovery count"))
+		}
+		for _, changes := range pendingRestores(pub.rawHistory, latest.Redactions, *pub.published) {
+			c := changes[0]
+			return copyStatus(stderr, invalidCopyf("unfixed restore line %d seq %d platform %s", c.line, c.Seq, c.Platform))
+		}
+		fmt.Fprintf(stderr, "independent redaction prefix checked: %d lines\n", latest.Redactions)
+	}
 	files := crlFiles{dir: *archiveDir} // the CRL archive: the directory given, or what -data has
 	if crlSrc != nil {
 		made, cleanup, err := crlSrc.crlArchive(*trustIndex, stderr)
@@ -281,11 +321,18 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		return exitError
 	}
 	var rep *prooflog.Report
+	var history *prooflog.Redactions
+	if pub != nil {
+		history = pub.history
+	}
 	if pub != nil && pub.broken != nil {
 		rep = &prooflog.Report{Broken: pub.broken}
-	} else if rep, err = prooflog.Check(proofLogFile, r, v, crls); err != nil {
+	} else if rep, err = prooflog.CheckRedactions(proofLogFile, r, v, crls, history); err != nil {
 		fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 		return exitError
+	}
+	if pub != nil {
+		rep.PendingRedactions = pub.pending
 	}
 	// The record hash lists and the fingerprint file of a valid proof log
 	// directory: each is checked against the records; every problem is
@@ -426,7 +473,11 @@ func writeText(w io.Writer, rep *prooflog.Report) error {
 		if res.Valid {
 			var kinds []string
 			for _, k := range res.Kinds {
-				kinds = append(kinds, k.Platform+" "+k.Kind)
+				label := k.Platform + " " + k.Kind
+				if k.Redacted {
+					label = k.Platform + " redacted " + k.Kind
+				}
+				kinds = append(kinds, label)
 			}
 			p.f("  %d valid %s\n", res.Seq, strings.Join(kinds, ", "))
 		} else if res.Detail != "" {
@@ -443,7 +494,11 @@ func writeText(w io.Writer, rep *prooflog.Report) error {
 				p.f("      no account\n")
 			}
 			for _, a := range c.Accounts {
-				p.f("      %s %s\n", a.Platform, a.Username)
+				if a.HiddenCommitment != "" {
+					p.f("      %s redacted\n", a.Platform)
+				} else {
+					p.f("      %s %s\n", a.Platform, a.Username)
+				}
 			}
 		}
 		p.f("  accounts:\n")
@@ -454,6 +509,7 @@ func writeText(w io.Writer, rep *prooflog.Report) error {
 			}
 		}
 	}
+	p.f("redacted declarations: %d\npending redaction lines: %d\n", rep.State.RedactedDeclarations, rep.PendingRedactions)
 	return p.err
 }
 
@@ -473,13 +529,15 @@ func (p *printer) f(format string, args ...any) {
 // the items of a card's state that the output does not list
 // (slots).
 type jsonReport struct {
-	Valid       bool           `json:"valid"`
-	Line        int            `json:"line,omitempty"`
-	Code        string         `json:"code,omitempty"`
-	Fingerprint string         `json:"fingerprint,omitempty"`
-	Results     []jsonResult   `json:"results,omitempty"`
-	State       *[]jsonScope   `json:"state,omitempty"`
-	Ordinals    *[]jsonOrdinal `json:"ordinals,omitempty"`
+	RedactedDeclarations *int           `json:"redacted_declarations,omitempty"`
+	PendingRedactions    *int           `json:"pending_redactions,omitempty"`
+	Valid                bool           `json:"valid"`
+	Line                 int            `json:"line,omitempty"`
+	Code                 string         `json:"code,omitempty"`
+	Fingerprint          string         `json:"fingerprint,omitempty"`
+	Results              []jsonResult   `json:"results,omitempty"`
+	State                *[]jsonScope   `json:"state,omitempty"`
+	Ordinals             *[]jsonOrdinal `json:"ordinals,omitempty"`
 }
 
 // jsonOrdinal is a card of the output with its ordinal; the list is in
@@ -498,13 +556,15 @@ type jsonResult struct {
 }
 
 type jsonKind struct {
+	Redacted bool   `json:"redacted,omitempty"`
 	Platform string `json:"platform"`
 	Kind     string `json:"kind"`
 }
 
 type jsonListAccount struct {
-	Platform string `json:"platform"`
-	Username string `json:"username"`
+	Redacted bool    `json:"redacted,omitempty"`
+	Platform string  `json:"platform"`
+	Username *string `json:"username"`
 }
 
 type jsonCard struct {
@@ -536,11 +596,13 @@ func writeJSON(w io.Writer, rep *prooflog.Report) error {
 		out.Line, out.Code = rep.Broken.Line, rep.Broken.Code
 	} else {
 		out.Valid, out.Fingerprint = true, rep.Fingerprint
+		out.RedactedDeclarations = &rep.State.RedactedDeclarations
+		out.PendingRedactions = &rep.PendingRedactions
 		out.Results = []jsonResult{}
 		for _, res := range rep.State.Records {
 			jr := jsonResult{Seq: res.Seq, Valid: res.Valid, Reason: res.Reason}
 			for _, k := range res.Kinds {
-				jr.Kinds = append(jr.Kinds, jsonKind{k.Platform, k.Kind})
+				jr.Kinds = append(jr.Kinds, jsonKind{Platform: k.Platform, Kind: k.Kind, Redacted: k.Redacted})
 			}
 			out.Results = append(out.Results, jr)
 		}
@@ -551,7 +613,13 @@ func writeJSON(w io.Writer, rep *prooflog.Report) error {
 			for _, c := range s.Cards {
 				jc := jsonCard{ScopedID: c.ScopedID, LastCardProof: c.LastCardProof.String(), Accounts: []jsonListAccount{}}
 				for _, a := range c.Accounts {
-					jc.Accounts = append(jc.Accounts, jsonListAccount{a.Platform, a.Username})
+					ja := jsonListAccount{Platform: a.Platform}
+					if a.HiddenCommitment != "" {
+						ja.Redacted = true
+					} else {
+						ja.Username = &a.Username
+					}
+					jc.Accounts = append(jc.Accounts, ja)
 				}
 				js.Cards = append(js.Cards, jc)
 				ordinals = append(ordinals, jsonOrdinal{s.ScopeString, c.ScopedID, c.Ordinal})

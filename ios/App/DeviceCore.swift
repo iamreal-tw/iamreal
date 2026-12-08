@@ -48,9 +48,15 @@ enum DeviceCore {
         try output { idc_scope_string(proofLog.number, $0) }
     }
 
+    static func saltAccounts(_ accounts: Data) throws -> Data {
+        try accounts.withUnsafeBytes { a in
+            try output { idc_salt_accounts(a.bytes, a.count, $0) }
+        }
+    }
+
     /// The declaration code of a list and a challenge: 31 bytes, the second
     /// message the card signs. `accounts` is the JSON of the list as
-    /// `listConsequence` returned it.
+    /// `saltAccounts` returned it.
     static func declarationCode(_ proofLog: ProofLog, accounts: Data, challenge: Data) throws -> Data {
         try accounts.withUnsafeBytes { a in
             try challenge.withUnsafeBytes { c in

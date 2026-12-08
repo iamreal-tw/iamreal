@@ -83,7 +83,7 @@ func TestDeviceCoreRequests(t *testing.T) {
 		if len(other.Accounts) > 0 {
 			other.Accounts = other.Accounts[:len(other.Accounts)-1]
 		} else {
-			other.Accounts = accountsOf([]vectorAccount{{Platform: "threads", Username: "alice"}})
+			other.Accounts = accountsOf([]vectorAccount{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}})
 		}
 		if err := v.VerifyRecord(&other); !isRejection(err) {
 			t.Errorf("request %d with another list: %v, want a rejection", i, err)

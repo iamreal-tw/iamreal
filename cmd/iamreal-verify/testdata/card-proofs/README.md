@@ -7,7 +7,7 @@
 | `crl/` | 三份清冊，測試由假的內政部伺服器提供給鏡像 |
 | `issuer-G2.der`、`issuer-G3.der` | 兩把測試用發證金鑰的公鑰（SubjectPublicKeyInfo）。同一把金鑰簽卡片的憑證和清冊 |
 | `card-proofs.json` | 十三次過卡：後端的時鐘（台灣時間）、題目的 16 個亂數位元組、送出的內容（`POST /api/v1/records` 的請求，帶整份帳號清單）、預期的回應（成功時每個平台的種類，失敗時錯誤代碼） |
-| `circuits-commit` | 產生測試資料時電路原始碼的提交；提交的這一份記的是先前的私有程式庫的 `497b610…`，在這個程式庫查不到（見「怎麼產生的」） |
+| `circuits-commit` | 產生測試資料時電路原始碼的提交 |
 | `generate.go` | 產生上面這些檔案的程式 |
 
 ## 清冊
@@ -48,10 +48,10 @@ G2 的卡的清冊 A 是 2026-11-20 的，所以 G2 的過卡都在 11-23 以前
 
 ## 怎麼產生的
 
-重做這組 Noir 測試資料時，在另一個工作目錄使用提交 `39e89214cc1d46ad478b26a81991f6c9d5e3111f`。這個版本的電路與 Go 建樹程式都使用 Poseidon2。
+重做這組 Noir 測試資料時，在另一個工作目錄使用提交 `73085d1cf731393a011700a39caf8c4f7c78777a`。這個版本的電路與 Go 建樹程式都使用 Poseidon2。
 
 ```sh
-git worktree add --detach ../iamreal-noir-fixtures 39e89214cc1d46ad478b26a81991f6c9d5e3111f
+git worktree add --detach ../iamreal-noir-fixtures 73085d1cf731393a011700a39caf8c4f7c78777a
 cd ../iamreal-noir-fixtures
 ```
 
@@ -64,7 +64,5 @@ go run ./cmd/iamreal-verify/testdata/card-proofs/generate.go -bb "$bb" -crs <通
 ```
 
 證明由 `cmd/iamreal-verify/testdata/make-proofs.mjs` 做（同一支程式，見那裡的 `README.md`；宣告碼由它照 `spec/declaration-code.md` 算），不寫任何東西到 `circuits/`、`web/circuits/` 裡。`generate.go` 確認 `circuits/` 的參考樹和 `crl/` 算出的樹根相同、`make-proofs.mjs` 的宣告碼和 `verifier.DeclarationCode` 相同，每一次過卡都是測試的證明紀錄裡格式正確的紀錄。全部約 25 秒（十三份證明）。
-
-提交的這一份是電路的原始碼搬進 `circuits/` 之前做的，`circuits-commit` 寫的是先前的私有程式庫的 `497b610c64a3e598ccc769f39e886d1d5ca889ed`。搬進 `circuits/` 時原始碼相同（ADR-0038），電路檔和驗證金鑰都沒變，所以沒有重新產生。
 
 每次執行的金鑰、題目和證明都不同，測試照樣通過。

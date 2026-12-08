@@ -7,7 +7,7 @@
 | `archive/` | 存檔：三份清冊和索引 `index.jsonl` |
 | `issuer-G2.der`、`issuer-G3.der` | 兩把測試用發證金鑰的公鑰（SubjectPublicKeyInfo）。同一把金鑰簽卡片的憑證和清冊，和內政部一樣 |
 | `proof-log.jsonl` | 測試的證明紀錄（場合 `iamreal-test:public:0__________`） |
-| `circuits-commit` | 產生測試資料時電路原始碼的提交；提交的這一份記的是先前的私有程式庫的 `497b610…`，在這個程式庫查不到（見「怎麼產生的」） |
+| `circuits-commit` | 產生測試資料時電路原始碼的提交 |
 | `generate.go`、`make-proofs.mjs` | 產生上面這些檔案的程式 |
 | `card-proofs/` | 另一份資料：十三次過卡的請求，每一次都帶真的證明，給 `worker/` 從題目走到證明紀錄的測試（`worker/test/records-real.test.ts`）用；它自己的拋棄式金鑰、清冊和產生的程式，見那裡的 `README.md`。證明一樣由 `make-proofs.mjs` 做 |
 
@@ -33,10 +33,10 @@ B 和 C 廢止的序號相同，所以樹根相同（兩份清冊之間沒有新
 
 ## 怎麼產生的
 
-重做這組 Noir 測試資料時，在另一個工作目錄使用提交 `39e89214cc1d46ad478b26a81991f6c9d5e3111f`。這個版本的電路與 Go 建樹程式都使用 Poseidon2。
+重做這組 Noir 測試資料時，在另一個工作目錄使用提交 `73085d1cf731393a011700a39caf8c4f7c78777a`。這個版本的電路與 Go 建樹程式都使用 Poseidon2。
 
 ```sh
-git worktree add --detach ../iamreal-noir-fixtures 39e89214cc1d46ad478b26a81991f6c9d5e3111f
+git worktree add --detach ../iamreal-noir-fixtures 73085d1cf731393a011700a39caf8c4f7c78777a
 cd ../iamreal-noir-fixtures
 ```
 
@@ -49,7 +49,5 @@ go run ./cmd/iamreal-verify/testdata/generate.go -bb "$bb" -crs <通用參數目
 ```
 
 `circuits/find-bb.sh` 印出 `@aztec-foundation/bb.js` 6.0.0 附的 `bb`，印之前核對過 SHA-256；核對不過時它說明原因、什麼都不印，產生器拿到空的 `bb` 就停下來，不寫任何檔。`generate.go` 產生兩把發證金鑰，簽三份清冊，寫出索引；把私鑰、每筆紀錄的帳號清單和要用的序號交給 `make-proofs.mjs`（放在暫存目錄，結束時刪掉）。`make-proofs.mjs` 自己照 `spec/declaration-code.md` 算宣告碼（`circuits/` 不算宣告碼，它的測試讀 `spec/vectors/declaration-code.json` 的標準答案），`generate.go` 再確認和 `verifier.DeclarationCode` 算出的相同。`make-proofs.mjs` 用 `circuits/tests/lib/` 做卡片的憑證、用它的參考樹從序號自己建樹、算證明，和 `verifier/testdata/make-proofs.mjs` 同樣的做法，不寫任何東西到 `circuits/`、`web/circuits/` 裡；它要求這兩個目錄沒有未提交的修改，`circuits-commit` 記的是當時這個程式庫的提交。`generate.go` 再確認 `circuits/` 的參考樹和 `crl/` 算出的樹根相同，組成證明紀錄，確認每一行都是測試的證明紀錄裡格式正確的紀錄。
-
-提交的這一份是電路的原始碼搬進 `circuits/` 之前做的，`circuits-commit` 寫的是先前的私有程式庫的 `497b610c64a3e598ccc769f39e886d1d5ca889ed`。搬進 `circuits/` 時原始碼相同（ADR-0038），電路檔和驗證金鑰都沒變，所以沒有重新產生。
 
 每次執行的金鑰、題目和證明都不同，測試照樣通過。

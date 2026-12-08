@@ -5,7 +5,7 @@ import { bringBack } from "../tools/phone.ts";
 import { APP, check, emulator } from "../tools/run.ts";
 import { field, press, shot, shows, textsOf, toTop, visible, waitText, wholeScreen } from "../tools/screen.ts";
 import { designShot } from "../tools/screenshots.ts";
-import { away, pinsHanded, server, turnAway, waitingTaps } from "../tools/server.ts";
+import { away, failNext, pinsHanded, server, turnAway, waitingTaps } from "../tools/server.ts";
 import { CONFIRM, HOME_GET, HOME_TITLE, SIGN, getToSign, pinAndTap, pressSign, signButton, typePin } from "../tools/steps.ts";
 
 // 7. Card proofs stopped ---------------------------------------------------------------
@@ -104,5 +104,18 @@ export async function stoppedTakingCardProofs(): Promise<void> {
   await setPaused(false);
   bringBack();
   await waitText(HOME_GET, "the home screen's 取得我的島民證明, card proofs taken again", 20_000);
+  // The name was redacted after the phone read the state and before its valid proof arrived.
+  await getToSign();
+  await pinAndTap();
+  await waitText(say("app_sign.confirm_title"), "the confirmation before refusal", 120_000);
+  failNext.set("POST /api/v1/records", { status: 400, code: "account_redacted", requestId: "5d0b7e3a9c2f4e61" });
+  emulator.tap(field("declare"));
+  await waitText(say("stops.account_redacted"), "the submitted account was refused", 120_000);
+  shot("account-refused");
+  press(say("accounts.switch"));
+  await waitText(say("common.next"), "the replacement account can be entered directly", 20_000);
+  shot("account-refused-retry");
+  press(say("common.cancel"));
+  await waitText(HOME_GET, "the home screen after cancelling the replacement", 20_000);
   server.taps = 0;
 }
