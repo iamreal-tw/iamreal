@@ -73,9 +73,24 @@ extension CardProofTests {
         XCTAssertEqual(updating.screen.step, .accounts, "\(updating.screen.texts)")
         XCTAssertTrue(updating.screen.texts.contains { $0.contains("alice.e") }, "\(updating.screen.texts)")
         XCTAssertEqual(asked.submitted, [])
-        try await press("取消", in: updating)
-        XCTAssertEqual(asked.submitted, [])
-        XCTAssertEqual(keptStore.proof?.lastCardProof, "2026-11-06")
+        updating.perform(.refresh)
+        while let work = updating.work { await work.value }
+        XCTAssertEqual(updating.screen.step, .confirm)
+        asked.turnAway["records"] = [BackendFailure(code: "account_redacted", requestID: "3f9c2a7e5b1d4c80", status: 400)]
+        pass(1)
+        updating.perform(.declare)
+        while let work = updating.work { await work.value }
+        try await press(Copy.bundled()("accounts.switch"), in: updating)
+        XCTAssertEqual(updating.screen.step, .accounts)
+        XCTAssertFalse(updating.screen.texts.contains { $0.contains("alice") })
+        for block in updating.screen.blocks {
+            if case .account(let row) = block {
+                XCTAssertEqual(row.text, "")
+                XCTAssertFalse((row.preview?.spoken ?? "").contains("alice"))
+            }
+        }
+        XCTAssertFalse(updating.screen.buttons.contains { ($0.spoken ?? $0.label).contains("alice") })
+        XCTAssertEqual(keptStore.proof?.account, "alice")
     }
 
     func testRedeclarationAfterWithdrawingARedactedAccountUsesASwitch() async throws {

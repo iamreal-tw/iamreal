@@ -122,14 +122,18 @@ extension CardProofTests {
         XCTAssertEqual(pagesAsked.count, pageRequests)
         XCTAssertEqual(keptStore.proof, receipt)
 
+        // A different receipt with the tapped card's short ID and visible name.
+        var sameShortID = receipt
+        sameShortID.ordinal = try XCTUnwrap(receipt.ordinal) + 1
+        sameShortID.cardImage = Data([1, 2, 3])
+        keptStore.proof = sameShortID
         let refused = makeModel(keeping: true)
         while let work = refused.work { await work.value }
         try await start(.update, in: refused)
         asked.turnAway["records"] = [BackendFailure(code: "account_redacted", requestID: "3f9c2a7e5b1d4c80", status: 400)]
         try await signs(refused)
         XCTAssertTrue(refused.screen.texts.contains(Copy.bundled()("stops.account_redacted")))
-        XCTAssertEqual(keptStore.proof?.account, "")
-        XCTAssertNil(keptStore.proof?.cardImage)
+        XCTAssertEqual(keptStore.proof, sameShortID)
         await Snapshot.save(refused, as: "kept-account-refused")
         try await press(Copy.bundled()("accounts.switch"), in: refused)
         XCTAssertEqual(refused.screen.step, .accounts)

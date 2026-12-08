@@ -457,8 +457,14 @@ internal class Model(
             return place(step, purpose, throughAccounts, ending, had, status?.dailyLimit == true)
         }
 
-    /** The account typed before the PIN is for another account (改成別的帳號), not a first island proof. */
-    val switching: Boolean get() = purpose == Purpose.Switch
+    /** A refusal cannot identify the account on the saved receipt. */
+    private var retryingRedactedAccount = false
+
+    val beforeAccounts: Messages.BeforeView
+        get() {
+            val current = kept?.takeUnless { it.redacted || retryingRedactedAccount }
+            return messages.beforeView(purpose == Purpose.Switch, current?.let { Platforms.handle(Platforms.THREADS.platform, it.account) })
+        }
 
     /** The account was typed before the PIN: 你的帳號 is the screen before it. */
     val typedFirst: Boolean get() = fillsFirst(purpose)
@@ -866,9 +872,10 @@ internal class Model(
             showRedacted(kept?.shortId, left)
             return
         }
+        val afterRefusal = step == Step.PROGRESS && progressButton == ProgressButton.CHANGE_ACCOUNT && purpose == Purpose.Switch
         val recovering = when {
             step == Step.REDACTED && (purpose == Purpose.Switch || purpose == Purpose.Withdraw) -> redactedCard
-            step == Step.PROGRESS && progressButton == ProgressButton.CHANGE_ACCOUNT && purpose == Purpose.Switch -> status?.card?.scopedId
+            afterRefusal -> status?.card?.scopedId
             else -> null
         }
         // Nothing of a card proof from a screen that stands in the place of the home screen.
@@ -882,6 +889,7 @@ internal class Model(
         if (step != Step.HOME && step != Step.NEW_CARD) cancel()
         dropAll()
         this.purpose = purpose
+        retryingRedactedAccount = afterRefusal
         notice = null
         withdrawn = emptyList()
         finished = null
@@ -1855,15 +1863,7 @@ internal class Model(
                 progressItems = items(2, doneCount, false, halted = true)
                 progressMessage = messages.stop(stop, Messages.At.DECLARE)
                 progressStop = PastStop(stop.requestId, Messages.reportable(stop))
-                if (stop.values["code"] == "account_redacted") {
-                    val state = status
-                    val threads = state?.slots?.find { it.platform == Platforms.THREADS.platform }
-                    val submitted = consequence?.accounts?.singleOrNull()
-                    if (state != null && threads != null && submitted?.first == threads.platform && submitted.second == kept?.account) {
-                        if (!hideKept(state.shortId, threads.switchesLeft)) return@step
-                    }
-                    progressButton = ProgressButton.CHANGE_ACCOUNT
-                } else progressButton = progressButtonAfter(stop)
+                progressButton = if (stop.values["code"] == "account_redacted") ProgressButton.CHANGE_ACCOUNT else progressButtonAfter(stop)
             },
         )
     }

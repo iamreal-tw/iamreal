@@ -26,6 +26,7 @@ export const server = {
   dropNextRecord: false,
   /** A withdrawal whose account was redacted after the phone read the card state. */
   redactedWithdrawal: false,
+  secondVisiblePlatform: false,
   redactBeforeSubmit: null as string | null,
   currentRedactedSwitchCount: null as number | null,
   redactedDailyLimitOn: null as string | null,
@@ -339,6 +340,11 @@ export const front = createServer(async (req, res) => {
       ];
       body = Buffer.from(JSON.stringify(list));
     }
+    if (server.secondVisiblePlatform && path === "/api/v1/config" && answer.status === 200) {
+      const config = JSON.parse(body.toString("utf8"));
+      config.platforms.unshift({ platform: "elsewhere", display_name: "Elsewhere", username_format: "[a-z0-9._]{1,30}" });
+      body = Buffer.from(JSON.stringify(config));
+    }
     const given = server.minApp;
     if (path === "/api/v1/config" && typeof given === "object" && answer.status === 200) body = Buffer.from(JSON.stringify({ ...(JSON.parse(body.toString("utf8")) as object), min_app: given.value }));
     if (path === "/api/v1/card-state" && answer.status === 200) {
@@ -355,6 +361,11 @@ export const front = createServer(async (req, res) => {
           state.proofs_on_last_date = state.daily_limit;
         }
         state.platforms.threads = { current: hidden, last_declared: hidden, switch_count: server.currentRedactedSwitchCount };
+        body = Buffer.from(JSON.stringify(state));
+      }
+      if (server.secondVisiblePlatform) {
+        const state = JSON.parse(body.toString("utf8"));
+        state.platforms.elsewhere = { current: "alice.e", last_declared: "alice.e", switch_count: 0 };
         body = Buffer.from(JSON.stringify(state));
       }
       if (server.withdrawnRedacted) {

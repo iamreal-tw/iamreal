@@ -4,29 +4,65 @@ import { say } from "../tools/copy.ts";
 import { island } from "../tools/island.ts";
 import { KEPT_IMAGE, KEPT_PREFS, keptFiles } from "../tools/kept.ts";
 import { typeAccount } from "../tools/proof.ts";
-import { check, emulator } from "../tools/run.ts";
+import { APP, check, emulator } from "../tools/run.ts";
 import { field, press, shot, toTop, visible, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
-import { CARD_IMAGE, CARD_PAGE, server } from "../tools/server.ts";
-import { HOME_GET, HOME_UPDATE, pinAndTap } from "../tools/steps.ts";
+import { CARD_IMAGE, CARD_PAGE, failNext, server } from "../tools/server.ts";
+import { HOME_GET, HOME_UPDATE, pinAndTap, tap } from "../tools/steps.ts";
+import { pull } from "./pull-down.ts";
 
 export async function recoverRedacted(): Promise<void> {
   const shortId = island.shortId;
-  // Redact between reading the visible state and forwarding the submission.
-  server.redactBeforeSubmit = shortId;
-  press(HOME_UPDATE);
-  await pinAndTap();
-  await waitText(say("stops.account_redacted"), "the update was refused", 120_000);
-  shot("kept-account-refused");
-  press(say("accounts.switch"));
-  await waitNode(n => n.id === "account-threads", "the replacement field");
+  // Give the saved card a different ordinal while keeping the tapped card's short ID.
+  const original = emulator.shell(`cat ${KEPT_PREFS}`);
+  const ordinal = original.match(/name="ordinal">(\d+)</)?.[1];
+  if (!ordinal) throw new Error("the saved receipt has no ordinal");
+  const otherOrdinal = String(Number(ordinal) + 1);
+  async function changeSavedOrdinal(from: string, to: string): Promise<void> {
+    emulator.shell(`am force-stop ${APP}`);
+    const changed = "/data/local/tmp/retry-receipt.xml";
+    emulator.shell(`sed 's/name="ordinal">${from}</name="ordinal">${to}</' ${KEPT_PREFS} > ${changed} && cat ${changed} > ${KEPT_PREFS} && rm ${changed}`);
+    emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+    await waitNode(n => n.id === "home-card", "the phone shows the saved receipt");
+  }
+  await changeSavedOrdinal(ordinal, otherOrdinal);
+  const receipt = emulator.shell(`cat ${KEPT_PREFS}`);
+  check(receipt.includes(`name="ordinal">${otherOrdinal}<`), "the saved and tapped cards have different ordinals");
+  const image = emulator.shell(`sha256sum ${KEPT_IMAGE}`);
+  for (const twoPlatforms of [true, false]) {
+    server.secondVisiblePlatform = twoPlatforms;
+    if (twoPlatforms) {
+      failNext.set("POST /api/v1/records", { status: 400, code: "account_redacted", requestId: "5d0b7e3a9c2f4e61" });
+    } else {
+      server.redactBeforeSubmit = shortId;
+    }
+    press(HOME_UPDATE);
+    await pinAndTap();
+    if (twoPlatforms) {
+      await waitText(say("accounts.refresh"), "both visible accounts can be confirmed", 120_000);
+      check(wholeScreen().some(text => text.includes("alice.e")), "the second platform is visible");
+      press(say("accounts.refresh"));
+      await tap();
+      await waitNode(n => n.id === "declare", "both accounts are ready to declare");
+      emulator.tap(field("declare"));
+    }
+    await waitText(say("stops.account_redacted"), "the update was refused", 120_000);
+    if (!twoPlatforms) shot("kept-account-refused");
+    press(say("accounts.switch"));
+    await waitNode(n => n.id === "account-threads", "the replacement field");
+    toTop();
+    check(!wholeScreen().some(text => text.includes("alice")), "the old name is absent on retry");
+    toTop();
+    check(!visible().some(n => [n.description, n.text].some(label => label.includes("alice"))), "accessibility does not read the old name");
+    check(emulator.shell(`cat ${KEPT_PREFS}`) === receipt, "the refusal preserves the receipt");
+    check(keptFiles().includes(KEPT_IMAGE) && emulator.shell(`sha256sum ${KEPT_IMAGE}`) === image, "the refusal preserves the image");
+    if (!twoPlatforms) shot("kept-account-refused-retry");
+    press(say("common.cancel"));
+    await waitText(HOME_UPDATE, "the visible receipt on the home screen");
+  }
+  await changeSavedOrdinal(otherOrdinal, ordinal);
   toTop();
-  check(!wholeScreen().some(text => text.includes("alice")), "the old name is absent on retry");
-  toTop();
-  check(!visible().some(n => n.description.includes("alice")), "accessibility does not read the old name");
-  check(!emulator.shell(`cat ${KEPT_PREFS}`).includes("alice") && !keptFiles().includes(KEPT_IMAGE), "the visible receipt and old image are gone");
-  shot("kept-account-refused-retry");
-  press(say("common.cancel"));
-  await waitText(HOME_UPDATE, "the redacted receipt on the home screen");
+  pull();
+  await waitText(say("display_stop.redacted"), "the saved card's own page confirms the redaction");
   press(HOME_UPDATE);
   await waitText(say("accounts.redacted_current"), "the current account is redacted");
   press(say("accounts.switch"));
