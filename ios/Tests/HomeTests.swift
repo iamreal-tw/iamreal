@@ -88,6 +88,80 @@ final class HomeTests: XCTestCase {
         ["account": account, "ordinal": ordinal, "last_card_proof": last, "face": NSNull(), "card_image_version": version, "proofs_today": 0]
     }
 
+    func testRedactionOnlyRecognizesTheExactReceiptAndForgetsTheNameOnRestart() async {
+        for seq in [17, 18] {
+            var original = Self.alice
+            original.recordSeq = 17
+            let store = MemoryKeptProofStore(original)
+            var card = Self.card("alice", 128)
+            card["account"] = NSNull()
+            card["display_stop"] = "redacted"
+            card["redacted_seq"] = seq
+            let pages = Pages(.success(Pages.cards([card])))
+            let kept = KeptProofs(store: store, backend: pages)
+            let result = await kept.refresh()
+            XCTAssertEqual(result, .kept)
+            XCTAssertEqual(kept.redactedName, seq == 17 ? "alice" : nil)
+            XCTAssertEqual(store.proof?.account, "")
+            XCTAssertNil(store.proof?.cardImage)
+            let reopened = KeptProofs(store: store, backend: pages)
+            XCTAssertEqual(reopened.proof?.shortID, original.shortID)
+            XCTAssertEqual(reopened.display, .redacted)
+            XCTAssertNil(reopened.redactedName)
+        }
+    }
+
+    func testCardStateCleanupCanRetryAFailedSaveWithoutShowingTheOldReceiptOffline() {
+        final class Store: KeptProofStore {
+            var proof: KeptProof?
+            var fails = true
+            func load() -> KeptProof? { proof }
+            func save(_ proof: KeptProof) { if !fails { self.proof = proof } }
+            func forget() { proof = nil }
+        }
+        let store = Store()
+        store.proof = Self.alice
+        let kept = KeptProofs(store: store, backend: nil)
+        XCTAssertFalse(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 4))
+        let offline = KeptProofs(store: store, backend: nil)
+        XCTAssertNotEqual(offline.proof?.account, Self.alice.account)
+        XCTAssertNil(offline.proof?.cardImage)
+        store.fails = false
+        XCTAssertTrue(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 4))
+        XCTAssertEqual(KeptProofs(store: store, backend: nil).proof?.redacted, true)
+    }
+
+    func testFacesPageRedactionRetriesFailedStorage() async {
+        final class Store: KeptProofStore {
+            var proof: KeptProof?
+            var fails = true
+            func load() -> KeptProof? { proof }
+            func save(_ proof: KeptProof) { if !fails { self.proof = proof } }
+            func forget() { proof = nil }
+        }
+        let store = Store()
+        store.proof = Self.alice
+        var card = Self.card("alice", 128)
+        card["display_stop"] = "redacted"
+        let pages = Pages(.success(Pages.cards([card])))
+        let kept = KeptProofs(store: store, backend: pages)
+        let malformed = await kept.askToday()
+        XCTAssertNil(malformed)
+        XCTAssertEqual(store.proof, Self.alice)
+        card["account"] = NSNull()
+        card["card_image_version"] = NSNull()
+        pages.page = .success(Pages.cards([card]))
+        let failed = await kept.askToday()
+        XCTAssertNil(failed)
+        XCTAssertEqual(store.proof, Self.alice)
+        store.fails = false
+        let done = await kept.askToday()
+        XCTAssertEqual(done?.proofs, 0)
+        XCTAssertEqual(store.proof?.account, "")
+        XCTAssertNil(store.proof?.cardImage)
+        XCTAssertEqual(pages.asked.count, 3)
+    }
+
     func testOpeningKeepsWhatWasKeptAndAsksNothing() {
         let pages = Pages(.success(Pages.cards([])))
         let kept = KeptProofs(store: MemoryKeptProofStore(Self.alice), backend: pages)
@@ -344,8 +418,9 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(KeptProofs(store: FileKeptProofStore(directory: directory), backend: nil).permit(at: Self.before), Self.permit)
         let file = try XCTUnwrap(store.file)
         XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-        let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]).keys
-        XCTAssertEqual(Set(keys), ["shortID", "platform", "account", "ordinal", "lastCardProof", "cardImageVersion", "facePermit"])
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        XCTAssertEqual(Set(saved.keys), ["shortID", "platform", "account", "ordinal", "lastCardProof", "cardImageVersion", "facePermit", "recordSeq"])
+        XCTAssertEqual(saved["recordSeq"] as? Int, 1)
         #if !targetEnvironment(simulator)
         XCTAssertEqual(try file.resourceValues(forKeys: [.fileProtectionKey]).fileProtection, .completeUntilFirstUserAuthentication)
         #endif

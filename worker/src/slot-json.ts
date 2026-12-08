@@ -2,11 +2,11 @@
 // it. `card-state` answers with it (docs/api/card-proof.md, `platforms`) and
 // the card state table stores it (card-table.ts). The names are those of
 // spec/record-rules.md, "State".
-import type { SlotState } from "iamreal-protocol/record-rules.ts";
+import type { DeclaredValue, SlotState } from "iamreal-protocol/record-rules.ts";
 
 export interface SlotJson {
-  current: string | null;
-  last_declared: string | null;
+  current: DeclaredValue | null;
+  last_declared: DeclaredValue | null;
   switch_count: number;
 }
 

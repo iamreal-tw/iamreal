@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { WORKER_DIR } from "./build.ts";
 import { CARD_PROOF_TESTDATA, cardProofIssuers } from "./crls.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -120,7 +121,7 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
     // it to ring: there is then a line and a card state file for that date too. The last line is today's either way.
     const names = files.map((f) => f.key);
     for (const name of ["proof-log/0000000000000000.jsonl", "proof-log/card-state/2026-11-25.jsonl", "proof-log/fingerprints.jsonl", "proof-log/hashes/0000000000000000.txt"]) assert.ok(names.includes(name), name);
-    assert.match(new TextDecoder().decode(files.find((f) => f.key === "proof-log/fingerprints.jsonl")!.bytes), /\{"date":"2026-11-25","count":11,"fingerprint":"[0-9a-f]{64}"\}\n$/);
+    assert.match(new TextDecoder().decode(files.find((f) => f.key === "proof-log/fingerprints.jsonl")!.bytes), /\{"date":"2026-11-25","count":11,"fingerprint":"[0-9a-f]{64}","redactions":0,"redactions_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"\}\n$/);
 
     mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
     const out = mkdtempSync(join(WORKER_DIR, "test-output", "published-real-"));
@@ -138,14 +139,50 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
       const command = join(out, "iamreal-verify");
       const build = spawnSync("go", ["build", "-tags", "iamrealtest", "-o", command, "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), encoding: "utf8" });
       assert.equal(build.status, 0, build.stderr);
-      const run = spawnSync(command, ["-bb", bb!, "-crs", join(out, "crs"), "-proof-log", "test", "-json", "-test-issuers", CARD_PROOF_TESTDATA, "-data", join(out, "data")], { encoding: "utf8" });
-      assert.equal(run.status, 0, `${run.stdout.slice(0, 2000)}\n${run.stderr}`);
-      const verified = JSON.parse(run.stdout) as { valid: boolean; results: { seq: number; valid: boolean }[] };
-      assert.equal(verified.valid, true);
-      assert.deepEqual(verified.results.map((r) => [r.seq, r.valid]), Array.from({ length: 11 }, (_, i) => [i + 1, true]));
-      assert.match(run.stderr, /fingerprints\.jsonl: [1-5] line\(s\), every fingerprint is the proof log's/);
-      assert.match(run.stderr, /hashes\/: 1 list\(s\), every list is the proof log's/);
-      assert.ok(run.stderr.includes("card-state/2026-11-25.jsonl: count 11 of fingerprints.jsonl, 11 record(s) re-verified: 2 card(s) the same, 0 skipped\n"), run.stderr);
+      const verify = () => {
+        const run = spawnSync(command, ["-bb", bb!, "-crs", join(out, "crs"), "-proof-log", "test", "-json", "-test-issuers", CARD_PROOF_TESTDATA, "-data", join(out, "data")], { encoding: "utf8" });
+        assert.equal(run.status, 0, `${run.stdout.slice(0, 2000)}\n${run.stderr}`);
+        const verified = JSON.parse(run.stdout) as { valid: boolean; results: { seq: number; valid: boolean }[] };
+        assert.equal(verified.valid, true);
+        assert.deepEqual(verified.results.map((r) => [r.seq, r.valid]), Array.from({ length: 11 }, (_, i) => [i + 1, true]));
+        assert.match(run.stderr, /fingerprints\.jsonl: [1-5] line\(s\), every fingerprint is the proof log's/);
+        assert.match(run.stderr, /hashes\/: 1 list\(s\), every list is the proof log's/);
+        assert.ok(run.stderr.includes("card-state/2026-11-25.jsonl: count 11 of fingerprints.jsonl, 11 record(s) re-verified: 2 card(s) the same, 0 skipped\n"), run.stderr);
+        return verified;
+      };
+      const original = verify();
+      const key = await signingKey("real-redaction");
+      await worker.setAccessCerts(certsOf(key));
+      const origin = "https://" + ADMIN.host;
+      const jwt = await accessJwt(key, maintainerClaims(new Date("2026-11-25T00:00:05+08:00")));
+      const target = cardProofs[0]!.body.scoped_id;
+      const openings = cardProofs.filter(p => p.status === 201).flatMap((p, i) => {
+        const account = p.body.accounts.find(a => a.platform === "threads" && a.username === "alice");
+        return p.body.scoped_id === target && account ? [{ seq: i + 1, history: 1, salt: account.salt }] : [];
+      });
+      const post = async (step: string, fields: Record<string, string>) => {
+        const response = await worker.fetch(origin + "/admin/redactions/" + step, {
+          method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ scoped_id: target, username: "alice", reason: "law", ...fields }).toString(),
+        });
+        const html = await response.text();
+        assert.equal(response.status, 200, html);
+        return html;
+      };
+      const saveFiles = async () => {
+        for (const f of await worker.files()) {
+          mkdirSync(dirname(join(out, "data", f.key)), { recursive: true });
+          writeFileSync(join(out, "data", f.key), f.bytes);
+        }
+      };
+      const preview = await post("preview", {});
+      const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(preview)![1]!;
+      await post("confirm", { confirmation });
+      await saveFiles();
+      verify();
+      await post("restore", { reason: "error", openings: JSON.stringify(openings) });
+      await saveFiles();
+      assert.deepEqual(verify(), original);
       rmSync(out, { recursive: true, force: true });
     } catch (e) {
       throw new Error(`${e instanceof Error ? e.message : String(e)}\nThe copy of the bucket is kept in ${out}`, { cause: e });

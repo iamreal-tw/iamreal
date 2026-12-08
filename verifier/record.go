@@ -71,9 +71,14 @@ func (r *Record) Line() []byte {
 // HashPreimage returns the bytes hashed into the record hash: the version
 // tag and the nine fields as written in the line, separated by LF.
 func (r *Record) HashPreimage() []byte {
+	accounts := make([]string, len(r.Accounts))
+	for i, a := range r.Accounts {
+		accounts[i] = `{"platform":"` + a.Platform + `","commitment":"` + a.Commitment() + `"}`
+	}
+
 	return []byte(strings.Join([]string{
 		RecordVersion, strconv.FormatUint(r.Seq, 10), r.ScopeString, r.ScopedID,
-		AccountsText(r.Accounts), r.Challenge, r.Issuer, r.SMTRoot, r.Circuit, r.Proof,
+		"[" + strings.Join(accounts, ",") + "]", r.Challenge, r.Issuer, r.SMTRoot, r.Circuit, r.Proof,
 	}, "\n"))
 }
 
@@ -258,10 +263,14 @@ func accountsFromList(v jsonValue) ([]Account, error) {
 			seen[m.key] = true
 			var p *string
 			switch m.key {
+			case "commitment":
+				p = &a.HiddenCommitment
 			case "platform":
 				p = &a.Platform
 			case "username":
 				p = &a.Username
+			case "salt":
+				p = &a.Salt
 			default:
 				return nil, fmt.Errorf("accounts: unknown key %q", m.key)
 			}
@@ -270,8 +279,12 @@ func accountsFromList(v jsonValue) ([]Account, error) {
 			}
 			*p = m.value.text
 		}
-		if !seen["platform"] || !seen["username"] {
-			return nil, errors.New("accounts: an account without platform or username")
+		if seen["commitment"] {
+			if !seen["platform"] || len(seen) != 2 || !isLowerHex(a.HiddenCommitment, 64) {
+				return nil, errors.New("accounts: invalid redacted form")
+			}
+		} else if !seen["platform"] || !seen["username"] || !seen["salt"] {
+			return nil, errors.New("accounts: an account without platform, username or salt")
 		}
 		accounts = append(accounts, a)
 	}

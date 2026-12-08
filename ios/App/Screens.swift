@@ -20,6 +20,7 @@ struct Screens {
     var newCardInSettings = false
     /// An update was signed by another card than the one of the island proof kept: the accounts are that card's, and nothing was sent.
     var byAnotherCard = false
+    var retryingRedactedAccount = false
 
     /// The store the app is updated from, as the copy's `{store}` (design/copy/card-proof.md: App Store on an iPhone).
     static let store = "App Store"
@@ -107,6 +108,16 @@ struct Screens {
 
     /// 這是另一張自然人憑證: an update was signed by a card that never had an island proof. Nothing was sent, and nothing is until
     /// the confirmation.
+    func redactedCurrent(switchesLeft: Int) -> Screen {
+        let change = Button(label: copy("accounts.switch"), action: .start(.switchAccount))
+        let withdraw = Button(label: copy("confirm.button_withdraw_all"), action: .start(.withdraw))
+        return Screen(step: .redacted, blocks: [
+            .title(copy("display_stop.redacted")),
+            .text(copy(switchesLeft > 0 ? "accounts.redacted_current" : "accounts.redacted_exhausted")),
+            .text(copy("accounts.redacted_original")),
+        ], buttons: switchesLeft > 0 ? [withdraw, change] : [withdraw], cancel: cancel)
+    }
+
     func anotherCard() -> Screen {
         Screen(step: .anotherCard, blocks: [
             .title(copy("app_new_card.another_title")),
@@ -371,7 +382,7 @@ struct Screens {
     /// The lines under one row (step 4, the table of the line under each row).
     func rowLines(_ row: Flow.StatusRow) -> [String] {
         guard row.known else { return [copy("accounts.row_unknown_platform")] }
-        guard let lastDeclared = row.lastDeclared else { return [copy("accounts.row_unused")] }
+        guard row.lastRedacted || row.lastDeclared != nil else { return [copy("accounts.row_unused")] }
         let used = String(row.switchCount)
         let left = String(row.switchesLeft)
         let count = row.switchCount == 0
@@ -379,7 +390,8 @@ struct Screens {
             : row.switchesLeft > 0
                 ? copy("accounts.row_switches", ["switches_used": used, "switches_left": left])
                 : copy("accounts.row_used_up", ["switches_used": used])
-        let last = Platform.handle(row.platform, lastDeclared)
+        guard let name = row.lastDeclared else { return [count] }
+        let last = Platform.handle(row.platform, name)
         var lines: [String] = []
         if row.current == nil { lines.append(copy("accounts.row_withdrawn", ["last_declared": last])) }
         lines.append(count)
@@ -655,7 +667,8 @@ struct Screens {
             return declaredNow(status, message: message)
         }
         let now = Platform.handle(row.platform, row.current ?? "")
-        var blocks: [Block] = [accountsTitle(single), .text(copy("accounts.declared_inline", ["account": now]))]
+        var blocks: [Block] = [accountsTitle(single)]
+        if !retryingRedactedAccount { blocks.append(.text(copy("accounts.declared_inline", ["account": now]))) }
         // Used up: no other account can be declared.
         if row.switchesLeft == 0 {
             blocks.append(.text(copy("accounts.row_used_up", ["switches_used": String(row.switchCount)])))
@@ -670,7 +683,7 @@ struct Screens {
             field(row, platform, typed: typed, errors: errors, lines: []),
         ]
         if let message { blocks.append(.message(message)) }
-        blocks.append(.sentences([copy("accounts.switch_effect", ["account": now]), cost]))
+        blocks.append(.sentences(retryingRedactedAccount ? [cost] : [copy("accounts.switch_effect", ["account": now]), cost]))
         blocks += previewNote(single, counted: true)
         return Screen(step: .accounts, blocks: blocks, buttons: [backToDeclared, Button(label: copy("common.next"), action: .toConfirm)], under: tapNote(taps.next), cancel: cancel, accountsMode: .switching)
     }
@@ -696,7 +709,7 @@ struct Screens {
         case "first": lines = [copy("kinds.first")]
         case "refresh": lines = [row.current == row.username ? copy("kinds.unchanged") : copy("kinds.again")]
         case "withdraw": lines = [copy("kinds.withdraw")]
-        default: lines = [copy("kinds.switch", ["previous": Platform.handle(row.platform, row.previous ?? "")])]
+        default: lines = [row.previous.map { copy("kinds.switch", ["previous": Platform.handle(row.platform, $0)]) } ?? copy("confirm.linked_redacted", ["account": Platform.handle(row.platform, row.username)])]
         }
         if row.kind == "switch" { lines.append(switchUse(row)) }
         return lines
@@ -710,7 +723,7 @@ struct Screens {
     private func row(_ row: Flow.ConsequenceRow, lines: [String]) -> Block {
         .row(
             name: row.known ? Platform.of(row.platform)?.name ?? row.platform : row.platform,
-            account: row.known ? Platform.handle(row.platform, row.username) : row.username,
+            account: row.known && !row.username.isEmpty ? Platform.handle(row.platform, row.username) : row.username,
             lines: lines)
     }
 
@@ -728,12 +741,12 @@ struct Screens {
         let unchanged = Self.allUnchanged(consequence.rows)
         // The first point says no record can be deleted, in ink and bold: red is for the way on, not for a warning.
         let cannotDelete = copy("app_sign.cannot_delete")
-        let points = empty
-            ? [copy("app_sign.private"), copy("app_sign.withdraw_kept", ["cannot_delete": cannotDelete])]
-            : [copy("app_sign.private"), copy("app_sign.kept_forever", ["cannot_delete": cannotDelete])]
+        let hiddenWithdrawal = consequence.rows.contains { $0.kind == "withdraw" && $0.username.isEmpty }
+        let kept = hiddenWithdrawal ? "accounts.redacted_withdraw_kept" : empty ? "app_sign.withdraw_kept" : "app_sign.kept_forever"
+        let points = [copy("app_sign.private"), copy(kept, ["cannot_delete": cannotDelete])]
         var blocks: [Block] = [.title(copy(empty ? "app_sign.confirm_title_withdraw" : "app_sign.confirm_title"))]
         let button: String
-        if let single, consequence.rows.count == 1, let only = consequence.rows.first {
+        if let single, consequence.rows.count == 1, let only = consequence.rows.first, !only.username.isEmpty {
             let account = Platform.handle(only.platform, only.username)
             blocks.append(.text(empty ? copy("confirm.intro_withdraw_all") : copy("app_sign.confirm_intro")))
             blocks.append(.signed(
@@ -744,7 +757,7 @@ struct Screens {
             var does: [String] = []
             if empty { does = [copy("app_sign.withdraw_search", ["account": account])] }
             if only.kind == "switch" {
-                let linked = copy("confirm.linked", ["previous": Platform.handle(only.platform, only.previous ?? ""), "account": account])
+                let linked = only.previous.map { copy("confirm.linked", ["previous": Platform.handle(only.platform, $0), "account": account]) } ?? copy("confirm.linked_redacted", ["account": account])
                 does = [linked + switchUse(only)]
             }
             blocks.append(.notes(does + points, bold: cannotDelete))
@@ -760,7 +773,7 @@ struct Screens {
                 .pair(copy("confirm.short_id_label"), copy("confirm.short_id", ["short_id": status.shortID])),
             ]
             if !empty {
-                if consequence.rows.contains(where: { $0.kind == "withdraw" }) { blocks.append(.text(copy("confirm.withdraw_stays"))) }
+                if consequence.rows.contains(where: { $0.kind == "withdraw" && !$0.username.isEmpty }) { blocks.append(.text(copy("confirm.withdraw_stays"))) }
                 blocks.append(.lead(copy("confirm.listed_together")))
             }
             blocks.append(.notes(points, bold: cannotDelete))
@@ -794,7 +807,10 @@ struct Screens {
                 cancel: cancel)
         }
         // The server takes no card proof for now (docs/api/card-proof.md, `paused`): the same record would be refused again.
-        if Self.isPaused(stop) {
+        if case .server(let failure) = stop, failure.code == "account_redacted" {
+            return Screen(step: .confirm, blocks: blocks, buttons: [Button(label: copy("accounts.switch"), action: .start(.switchAccount))], cancel: cancel)
+        }
+        if case .server(let failure) = stop, failure.code == "paused" {
             return Screen(step: .confirm, blocks: blocks, buttons: [Button(label: copy("accounts.restart"), action: .restart)])
         }
         var buttons = [pinAgain]
@@ -838,11 +854,13 @@ struct Screens {
             // kinds.switch names the account the screen knew was replaced.
             let previous = shown?.previous ?? shown?.current
             var lines: [String] = []
-            if !(kind.kind == "switch" && previous == nil) {
+            if let username = kind.username, !(kind.kind == "switch" && previous == nil) {
                 let recorded = Flow.ConsequenceRow(
-                    platform: kind.platform, known: known(kind.platform), kind: kind.kind, username: kind.username,
+                    platform: kind.platform, known: known(kind.platform), kind: kind.kind, username: username,
                     current: shown?.current, previous: previous, switchesLeft: nil)
                 lines.append(rowSentences(recorded)[0])
+            } else if kind.kind == "withdraw" {
+                lines.append(copy("kinds.withdraw"))
             }
             if done.answer.mismatches.contains(kind.platform) {
                 lines.append(expectedLine(kind.platform))
@@ -850,7 +868,7 @@ struct Screens {
             }
             return (kind.platform, .row(
                 name: known(kind.platform) ? Platform.of(kind.platform)?.name ?? kind.platform : kind.platform,
-                account: known(kind.platform) ? Platform.handle(kind.platform, kind.username) : kind.username,
+                account: kind.username.map { known(kind.platform) ? Platform.handle(kind.platform, $0) : $0 } ?? "",
                 lines: lines))
         }
         for shown in done.expected where !kinds.contains(where: { $0.platform == shown.platform }) {
@@ -915,9 +933,10 @@ struct Screens {
 
     /// A sentence for each account that another card declares too.
     private func otherCards(_ done: Flow.Done) -> [Block] {
-        (done.answer.kinds ?? []).filter { $0.kind != "withdraw" && ($0.accountCards ?? 0) > 1 }.map { kind in
+        (done.answer.kinds ?? []).filter { $0.kind != "withdraw" && ($0.accountCards ?? 0) > 1 }.compactMap { kind in
+            guard let username = kind.username else { return nil }
             let account = (done.expected.first { $0.platform == kind.platform }?.known ?? (Platform.of(kind.platform) != nil))
-                ? Platform.handle(kind.platform, kind.username) : kind.username
+                ? Platform.handle(kind.platform, username) : username
             return Block.small(copy("done.other_cards", ["account": account]))
         }
     }
@@ -1133,6 +1152,8 @@ struct Screens {
             case ("revoked", _): return [copy("stops.revoked")]
             default: return [copy("stops.crl_unavailable", ["code": problem])]
             }
+        case .redactedCurrent(_, let left): return [copy(left > 0 ? "accounts.redacted_current" : "accounts.redacted_exhausted")]
+        case .unknownRedactedPlatform: return [copy("accounts.redacted_unknown")]
         case .cardSignature: return [copy("stops.card_error", ["code": "card_signature"])]
         case .artifact: return [copy("stops.artifact")]
         case .core: return [copy("stops.engine")]
@@ -1155,6 +1176,7 @@ struct Screens {
             case "daily_limit": sentence = recordsPerDay.map(dailyLimitSentence) ?? failure.code
             // The server takes no card proof for now (docs/api/card-proof.md, `paused`): not a failure to send again.
             case "paused": sentence = copy(failure.proofUntrusted ? "stops.paused_proof_untrusted" : "stops.paused")
+            case "account_redacted": sentence = copy("stops.account_redacted")
             case "switch_limit": sentence = copy("stops.switch_limit")
             case "empty": sentence = copy("stops.empty")
             case "scope", "platform", "malformed", "challenge_used", "challenge_attempts", "proof", "root", "date_order":

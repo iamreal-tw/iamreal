@@ -140,7 +140,7 @@ export const steps = (iosDestination: string, { withAndroid }: { withAndroid: bo
     name: "ios",
     what: "iOS：模擬器上的測試，含用假卡片過卡（`CardProofTests`）",
     cwd: "web",
-    command: [...backend("first,refresh,refresh,refresh,switch,first,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", iosDestination, "-derivedDataPath", "../ios/build"],
+    command: [...backend("first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", iosDestination, "-derivedDataPath", "../ios/build"],
     after: "ios-setup",
   },
 ];

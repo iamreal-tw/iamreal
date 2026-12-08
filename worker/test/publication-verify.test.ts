@@ -20,7 +20,7 @@ import { EMPTY_FINGERPRINT, LINES_PER_FILE, fingerprintLine, hashListName, nextF
 import { WORKER_DIR } from "./build.ts";
 import { testIssuerSpki } from "./crls.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { IMMUTABLE, type Submission, TEST_SCOPE, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub, submit, tw } from "./records.ts";
+import { HOUR, IMMUTABLE, type Submission, TEST_SCOPE, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub, submit, tw } from "./records.ts";
 
 let worker: TestWorker;
 before(async () => {
@@ -132,7 +132,7 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
     assert.equal(new TextDecoder().decode(fileOf("proof-log/fingerprints.jsonl").bytes), lines.map(([date, count]) => fingerprintLine({ date: parseDay(date)!, count, fingerprint: fingerprintAt.get(count)! })).join(""));
     for (const f of files.filter((f) => f.key.startsWith("proof-log/"))) {
       const full = [0, 1000].some((b) => f.key === `proof-log/${proofLogFileName(b)}` || f.key === `proof-log/${hashListName(b)}`);
-      assert.equal(f.cacheControl, full ? IMMUTABLE : MINUTE, f.key);
+      assert.equal(f.cacheControl, full ? (f.key.endsWith(".txt") ? IMMUTABLE : HOUR) : MINUTE, f.key);
     }
     assert.equal(new TextDecoder().decode(fileOf(`proof-log/${proofLogFileName(2000)}`).bytes).split("\n").length - 1, 3, "the last file is the three records of the last midnight");
 

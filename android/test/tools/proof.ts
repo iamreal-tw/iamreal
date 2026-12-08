@@ -462,7 +462,17 @@ export async function recorded(p: Pick<Proof, "name" | "does" | "turnedAway" | "
   if (p.does === "get") await waitNode((n) => n.id === "faces-use", "選一張卡面", 300_000);
   else if (p.does === "switch") await waitNode((n) => n.id === "hang-copy", "放到 Threads 個人檔案", 300_000);
   else if (p.does === "update") await waitNode((n) => n.id === "home-finished", "the home screen, right after an update", 300_000);
-  else await waitText(HOME_GET, "the introduction, right after the submission", 300_000);
+  else {
+    if (server.redactedWithdrawal) {
+      await waitText(say("done.recorded"), "what was recorded for the redacted withdrawal", 300_000);
+      const words = wholeScreen();
+      check(words.includes(say("kinds.withdraw")) && !words.some(word => word.includes("ab".repeat(32))), "the recorded withdrawal tells its kind and keeps the commitment off screen");
+      toTop();
+      shot("redacted-withdrawal");
+      press(say("common.next"));
+    }
+    await waitText(HOME_GET, "the introduction after withdrawal", 300_000);
+  }
   check(server.taps - o.tapsBefore === o.taps, `the card was held to the phone ${o.taps} times (${server.taps - o.tapsBefore})`);
   check(waitingTaps.length === 0 && pinsHanded === o.handed, "after the card signed, it was not asked for, nor handed a PIN");
   check(recordsSent() - o.recordsBefore === (p.turnedAway ? 3 : 1), `the record was sent ${p.turnedAway ? "three times, with one rejection and one missing answer" : "once"}`);

@@ -14,7 +14,13 @@ read (#736, 定了的, 23).
     not certain to be one card's (`GLOSSARY.md`, 短編號): the device keeps
     the card of its `ordinal`, which is one card's.
   - `account`: the account on Threads the card gives its place to, without
-    the @.
+    the @. A redacted slot has `account: null`, `face: null`,
+    `card_image_version: null`, and `display_stop: "redacted"`. The app retains
+    the card and shows the redaction notice in place of the name. `redacted_seq`
+    identifies the public record of this currently redacted declaration. A device
+    matches it against its own receipt before using the old name for an in-memory
+    warning. An absent or different sequence gives no such match. A redacted slot
+    also includes `switches_left` (0 to 5) so the device can offer the available actions.
   - `ordinal`: the card's ordinal ([`spec/record-rules.md`](../../../spec/record-rules.md),
     "The ordinal").
   - `last_card_proof`: the date of the card's last card proof.
@@ -49,7 +55,9 @@ tomorrow.
 This is the list the other documents point
 to (ADR-0016, ADR-0039, the privacy statement). A moment added to a
 client is added here. Each follows something the cardholder did: an app does not ask when it
-is opened, it shows what it keeps.
+is opened, it shows what it keeps. After a tap returns a redacted slot, the apps
+use the card-state response for the remaining switches and update the matching
+local receipt without sending a short ID.
 
 | When | Request | Who |
 |---|---|---|

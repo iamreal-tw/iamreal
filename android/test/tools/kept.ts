@@ -9,7 +9,7 @@ import { asked } from "./server.ts";
 export const KEPT_PREFS = `/data/data/${APP}/shared_prefs/island_proof.xml`;
 export const KEPT_IMAGE = `/data/data/${APP}/files/island_proof_card.png`;
 /** The names it keeps its values under (src/main/…/home/KeptProofs.kt). */
-export const KEPT_NAMES = new Set(["short_id", "account", "ordinal", "last_card_proof", "face_code", "face_name", "face_credit", "card_image_version", "image_version", "face_permit", "face_permit_expires"]);
+export const KEPT_NAMES = new Set(["short_id", "account", "record_seq", "ordinal", "last_card_proof", "face_code", "face_name", "face_credit", "card_image_version", "image_version", "face_permit", "face_permit_expires"]);
 /** The image the phone keeps is the card's as it is now. */
 export const imageIsNow = (): boolean => {
   const prefs = emulator.shell(`cat ${KEPT_PREFS}`);

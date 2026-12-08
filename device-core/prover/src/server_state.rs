@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use iamreal_device_checks::date::Date;
 use iamreal_device_checks::list_consequence::ReadState;
 use iamreal_device_checks::record_rules::{
-    Account, Card, MAX_SWITCHES, Platform, Slot, possible_last_card_proof, possible_slot,
+    Account, Card, MAX_SWITCHES, Platform, PublishedValue, Slot, possible_last_card_proof,
+    possible_slot,
 };
 use iamreal_device_checks::username_format::{UsernameFormat, is_any_username, is_platform_id};
 
@@ -68,7 +69,7 @@ pub fn read_card_state(
     json: &Json,
     table: &[Platform],
     today: Date,
-) -> Option<(ReadState, Vec<Platform>)> {
+) -> Option<(ReadState, Vec<Platform>, bool)> {
     let body = json.as_object()?;
     let last_card_proof = date(body.get("last_card_proof")?)?;
     let proofs_on_last_date = body.get("proofs_on_last_date")?.as_count()?;
@@ -81,6 +82,7 @@ pub fn read_card_state(
     if last_card_proof.is_none() != (proofs_on_last_date == 0) {
         return None;
     }
+    // Only known slots can be explicitly replaced or withdrawn.
     let entries = body.get("platforms")?.as_object()?;
 
     let mut slots = BTreeMap::new();
@@ -90,10 +92,17 @@ pub fn read_card_state(
             continue;
         };
         let entry = entry.as_object()?;
-        let user = |key: &str| -> Option<Option<String>> {
+        let user = |key: &str| -> Option<Option<PublishedValue>> {
             match entry.get(key)? {
                 Json::Null => Some(None),
-                Json::String(u) if row.accepts(u) => Some(Some(u.clone())),
+                Json::String(u) if row.accepts(u) => {
+                    Some(Some(PublishedValue::Username(u.clone())))
+                }
+                Json::Object(fields) if fields.len() == 1 => {
+                    let c = fields.get("commitment")?.as_str()?;
+                    iamreal_device_checks::declaration_code::valid_commitment(c)
+                        .then(|| Some(PublishedValue::Commitment(c.to_owned())))
+                }
                 _ => None,
             }
         };
@@ -112,12 +121,24 @@ pub fn read_card_state(
     }
 
     let mut kept = Vec::new();
+    let mut unknown_redacted = false;
     for (platform, entry) in entries {
         if table.iter().any(|row| row.id() == platform) {
             continue;
         }
         match entry.as_object()?.get("current")? {
             Json::Null => {}
+            Json::Object(fields)
+                if is_platform_id(platform.as_bytes())
+                    && last_card_proof.is_some()
+                    && fields.len() == 1
+                    && fields
+                        .get("commitment")
+                        .and_then(Json::as_str)
+                        .is_some_and(iamreal_device_checks::declaration_code::valid_commitment) =>
+            {
+                unknown_redacted = true;
+            }
             Json::String(username)
                 if is_platform_id(platform.as_bytes())
                     && is_any_username(username.as_bytes())
@@ -145,5 +166,6 @@ pub fn read_card_state(
             daily_limit,
         },
         offered,
+        unknown_redacted,
     ))
 }

@@ -2,7 +2,7 @@
 // holds back and notes, and the cards it holds to the phone.
 import { type ServerResponse, createServer, request as httpRequest } from "node:http";
 import { sleep } from "../emulator.ts";
-import { backend } from "./backend.ts";
+import { backend, toBackend } from "./backend.ts";
 import { PLAN, check, noted, waitUntil } from "./run.ts";
 
 // 2. The server between the app and the back end -----------------------------------
@@ -24,6 +24,12 @@ export const server = {
   dropNextChallenge: false,
   /** Whether to close the connection after reading the next submission. */
   dropNextRecord: false,
+  /** A withdrawal whose account was redacted after the phone read the card state. */
+  redactedWithdrawal: false,
+  secondVisiblePlatform: false,
+  redactBeforeSubmit: null as string | null,
+  currentRedactedSwitchCount: null as number | null,
+  redactedDailyLimitOn: null as string | null,
   /** Whether the phone the app is on has NFC (src/fake/…/FakeCard.kt asks once, when the app opens). */
   phoneHasNfc: true,
   /** Whether its NFC is turned on (GET /__test/phone). */
@@ -35,12 +41,14 @@ export const server = {
   minApp: undefined as { value: unknown } | "unanswered" | undefined,
   /** Whether the next card's state is answered with the first one ([firstCardState]). */
   cardStateFromBefore: false,
+  withdrawnRedacted: false,
   /** Whether the server takes as long as an ordinary network to answer ([ANSWERS_IN]). */
   slow: false,
   /** The face picker fixture for #1058, while that screen is under test. */
   faceLinks: false,
   ownerDisplayBlocked: false,
   cardDisplayBlocked: false,
+  cardDisplayRedacted: false,
   /** The card proof under way, before its submission: what the app is to ask after it. */
   toAsk: undefined as { proof: string; lines: string[] } | undefined,
 };
@@ -237,6 +245,12 @@ export const front = createServer(async (req, res) => {
     if (server.faceLinks && line === "GET /designers/ds-7k2q9fm4") {
       return void res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end("<h1>@alice</h1>");
     }
+    if (line === SUBMISSION && server.redactBeforeSubmit !== null) {
+      const shortId = server.redactBeforeSubmit;
+      server.redactBeforeSubmit = null;
+      const result = await toBackend("PUT", "/__app-test/redact-threads", shortId);
+      check(result.status === 204, "the visible account was redacted before submission");
+    }
     if (line === "POST /api/v1/records" && server.dropNextRecord) {
       server.dropNextRecord = false;
       for await (const _ of req) void _;
@@ -302,6 +316,16 @@ export const front = createServer(async (req, res) => {
       if (value !== undefined && !["content-encoding", "transfer-encoding", "content-length", "connection"].includes(name)) sent[name] = value;
     }
     let body = answer.body;
+    if (server.redactedWithdrawal && line === SUBMISSION && answer.status === 201) {
+      const record = JSON.parse(body.toString("utf8"));
+      if (record.kinds.length !== 1 || record.kinds[0].kind !== "withdraw") throw new Error("expected a withdrawal");
+      record.kinds = [{ platform: "threads", kind: "withdraw", commitment: "ab".repeat(32), account_cards: null }];
+      body = Buffer.from(JSON.stringify(record));
+    }
+    if (server.cardDisplayRedacted && line === "POST /api/v1/card-page" && answer.status === 200) {
+      const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };
+      body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map(card => ({ ...card, account: null, display_stop: "redacted", redacted_seq: 1, switches_left: 5, face: null, card_image_version: null })) }));
+    }
     if (server.cardDisplayBlocked && line === "POST /api/v1/card-page" && answer.status === 200) {
       const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };
       body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map((card) => ({ ...card, display_stop: "account_owner" })) }));
@@ -316,12 +340,40 @@ export const front = createServer(async (req, res) => {
       ];
       body = Buffer.from(JSON.stringify(list));
     }
+    if (server.secondVisiblePlatform && path === "/api/v1/config" && answer.status === 200) {
+      const config = JSON.parse(body.toString("utf8"));
+      config.platforms.unshift({ platform: "elsewhere", display_name: "Elsewhere", username_format: "[a-z0-9._]{1,30}" });
+      body = Buffer.from(JSON.stringify(config));
+    }
     const given = server.minApp;
     if (path === "/api/v1/config" && typeof given === "object" && answer.status === 200) body = Buffer.from(JSON.stringify({ ...(JSON.parse(body.toString("utf8")) as object), min_app: given.value }));
     if (path === "/api/v1/card-state" && answer.status === 200) {
       firstCardState ??= body;
       if (server.cardStateFromBefore) body = firstCardState;
       server.cardStateFromBefore = false;
+      if (server.currentRedactedSwitchCount !== null) {
+        const state = JSON.parse(body.toString("utf8"));
+        const hidden = { commitment: "ab".repeat(32) };
+        state.last_card_proof ??= "2026-11-06";
+        state.proofs_on_last_date ||= 1;
+        if (server.redactedDailyLimitOn) {
+          state.last_card_proof = server.redactedDailyLimitOn;
+          state.proofs_on_last_date = state.daily_limit;
+        }
+        state.platforms.threads = { current: hidden, last_declared: hidden, switch_count: server.currentRedactedSwitchCount };
+        body = Buffer.from(JSON.stringify(state));
+      }
+      if (server.secondVisiblePlatform) {
+        const state = JSON.parse(body.toString("utf8"));
+        state.platforms.elsewhere = { current: "alice.e", last_declared: "alice.e", switch_count: 0 };
+        body = Buffer.from(JSON.stringify(state));
+      }
+      if (server.withdrawnRedacted) {
+        const state = JSON.parse(body.toString("utf8"));
+        state.platforms.threads = { current: null, last_declared: { commitment: "ab".repeat(32) }, switch_count: 0 };
+        body = Buffer.from(JSON.stringify(state));
+        server.withdrawnRedacted = false;
+      }
     }
     answered.set(line, answer.status);
     tookMs.set(line, Date.now() - askedAt.get(line)!);

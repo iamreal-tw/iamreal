@@ -13,7 +13,8 @@ import { byBytes } from "./bytes.ts";
 import { type Day, formatDay, parseDay } from "./date.ts";
 import { platformsOf } from "./platforms.ts";
 import { MAX_SEQ } from "./record.ts";
-import type { CardState, SlotState } from "./record-rules.ts";
+import { validCommitment } from "./declaration-code.ts";
+import { isDeclaredValue, type CardState, type DeclaredValue, type SlotState } from "./record-rules.ts";
 import { type ProofLog, lookupScope } from "./scope.ts";
 import { parseScopedId } from "./scoped-id.ts";
 
@@ -67,13 +68,13 @@ function rowProblem(proofLog: ProofLog, row: CardRow): string | null {
   for (const [platform, s] of listedSlots(card)) {
     const tableRow = table.find((p) => p.platform === platform);
     if (tableRow === undefined) return "slots";
-    for (const username of [s.current, s.lastDeclared]) if (username !== null && !tableRow.format.accepts(username)) return "slots";
+    for (const username of [s.current, s.lastDeclared]) if (username !== null && !(typeof username === "string" ? tableRow.format.accepts(username) : validCommitment(username.commitment))) return "slots";
     if (!isCount(s.switchCount, 0)) return "slots";
   }
   return null;
 }
 
-const quoted = (value: string | null): string => (value === null ? "null" : `"${value}"`);
+const quoted = (value: DeclaredValue | null): string => JSON.stringify(value);
 
 /** The row written from the template and followed by LF. It does not check the values. */
 function rowLine(row: CardRow): string {
@@ -139,7 +140,7 @@ export function cardStateFileWriter(proofLog: ProofLog): (row: CardRow) => strin
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const stringOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
+
 
 /**
  * The row a line of a card state file of `proofLog` is, or null if the line
@@ -165,7 +166,7 @@ function readRow(proofLog: ProofLog, line: string): CardRow | null {
     const s = slots[platform];
     if (!isObject(s)) return null;
     const { current, last_declared, switch_count } = s;
-    if (!stringOrNull(current) || !stringOrNull(last_declared) || typeof switch_count !== "number") return null;
+    if ((current !== null && !isDeclaredValue(current)) || (last_declared !== null && !isDeclaredValue(last_declared)) || typeof switch_count !== "number") return null;
     read.set(platform, { current, lastDeclared: last_declared, switchCount: switch_count });
   }
   const lastCardProof = parseDay(last_card_proof);

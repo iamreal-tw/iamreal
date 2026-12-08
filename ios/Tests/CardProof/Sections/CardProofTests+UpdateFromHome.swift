@@ -3,10 +3,151 @@ import XCTest
 
 // The section updatesFromTheHomeScreen of the test of the four kinds.
 extension CardProofTests {
+    func recoversRedactedAccounts(receipt: KeptProof) async throws {
+        keptStore = MemoryKeptProofStore(receipt)
+        let copy = Copy.bundled()
+        for withdraw in [false, true] {
+            try await backend.redactThreads(receipt.shortID)
+            let model = makeModel(card: newCard, keeping: true)
+            while let work = model.work { await work.value }
+            try await start(.update, in: model)
+            try await signs(model)
+            XCTAssertEqual(model.screen.step, .redacted)
+            XCTAssertTrue(model.screen.texts.contains(copy("accounts.redacted_original")))
+            try await press(copy(withdraw ? "confirm.button_withdraw_all" : "accounts.switch"), in: model)
+            if !withdraw {
+                model.type("bob", on: "threads")
+                try await press(copy("common.next"), in: model)
+            }
+            try await signs(model)
+            XCTAssertEqual(model.screen.step, .confirm)
+            if withdraw {
+                XCTAssertTrue(model.screen.texts.contains(copy("accounts.redacted_withdraw_kept", ["cannot_delete": copy("app_sign.cannot_delete")])))
+            } else {
+                let warning = copy("confirm.linked_redacted", ["account": "@bob"]) + copy("confirm.uses_switch", ["switches_left": "4"])
+                XCTAssertTrue(model.screen.texts.contains(warning))
+            }
+            XCTAssertEqual(asked.submitted.count, 0)
+            try await press(copy(withdraw ? "confirm.button_withdraw_all" : "confirm.button_switch", ["account": "@bob"]), in: model)
+            XCTAssertEqual(asked.submitted.count, 1)
+            try await backend.checkThreads(receipt.shortID, current: withdraw ? nil : "bob", kind: withdraw ? "withdraw" : "switch", switches: 1)
+        }
+    }
+
     /// 更新島民證明 of the home screen: one screen, made public as the card signs when the card is as the screen said (#1014). Given up
     /// on the way, whatever it was, nothing is sent: the app left before the record was handed over, a PIN the card refuses, a card
     /// that may have had the PIN, another account than the screen said, another card.
     func updatesFromTheHomeScreen() async throws {
+        // The app already signed the remembered name when it learns that a slot is redacted.
+        values["malformed_response"] = "`X`"
+        let receipt = try XCTUnwrap(keptStore.proof)
+        let today = CardProofFlow.dateInTaiwan(now)
+        for (platform, used, dailyLimit) in [("threads", 0, false), ("threads", 5, false), ("elsewhere", 0, false), ("threads", 0, true)] {
+            keptStore.proof = receipt
+            let updating = makeModel(keeping: true, expectNoProof: true)
+            while let work = updating.work { await work.value }
+            try await start(.update, in: updating)
+            let signatures = card.signatures
+            let firstCount = countsSent.count
+            asked.cardStateAnswer = { answer in
+                var state = try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
+                var slots = try XCTUnwrap(state["platforms"] as? [String: Any])
+                let hidden = ["commitment": String(repeating: "ab", count: 32)]
+                slots[platform] = ["current": hidden, "last_declared": hidden, "switch_count": used] as [String: Any]
+                state["platforms"] = slots
+                if dailyLimit {
+                    state["last_card_proof"] = today
+                    state["proofs_on_last_date"] = state["daily_limit"]
+                }
+                return try JSONSerialization.data(withJSONObject: state)
+            }
+            try await signs(updating)
+            let key = platform == "threads" ? (used == 0 ? "accounts.redacted_current" : "accounts.redacted_exhausted") : "accounts.redacted_unknown"
+            XCTAssertTrue(updating.screen.texts.contains(Copy.bundled()(key)))
+            XCTAssertEqual(card.signatures, signatures + 2)
+            XCTAssertEqual(asked.asked["card-state"], 1)
+            XCTAssertFalse(updating.holdsSignatures)
+            XCTAssertFalse(updating.holdsPIN)
+            XCTAssertFalse(countsSent.dropFirst(firstCount).contains { $0["step"] == "proved" })
+            XCTAssertEqual(asked.submitted, [])
+            if platform == "threads" {
+                let copy = Copy.bundled()
+                XCTAssertTrue(updating.screen.texts.contains(copy("accounts.redacted_original")))
+                XCTAssertEqual(updating.screen.buttons.contains { $0.label == copy("accounts.switch") }, used == 0)
+                if !dailyLimit { await Snapshot.save(updating, as: used == 0 ? "redacted-current" : "redacted-exhausted") }
+                if used == 0 {
+                    try await press(copy("accounts.switch"), in: updating)
+                    updating.type("bob", on: "threads")
+                    try await press(copy("common.next"), in: updating)
+                } else {
+                    try await press(copy("confirm.button_withdraw_all"), in: updating)
+                }
+                try await signs(updating)
+                if dailyLimit {
+                    XCTAssertTrue(updating.screen.texts.contains(copy("stops.daily_limit", ["daily_limit": "3"])))
+                    XCTAssertFalse(updating.holdsPIN)
+                    XCTAssertFalse(updating.holdsSignatures)
+                    XCTAssertEqual(asked.submitted, [])
+                    try await press(copy("accounts.restart"), in: updating)
+                    continue
+                }
+                XCTAssertEqual(updating.screen.step, .confirm)
+                if used == 0 {
+                    let warning = copy("confirm.linked_redacted", ["account": "@bob"])
+                    XCTAssertTrue(updating.screen.texts.contains(warning + copy("confirm.uses_switch", ["switches_left": "4"])))
+                } else {
+                    XCTAssertTrue(updating.screen.texts.contains(copy("app_sign.confirm_title_withdraw")))
+                }
+                XCTAssertEqual(asked.submitted, [])
+                try await press(copy("common.cancel"), in: updating)
+            }
+        }
+        values["malformed_response"] = nil
+        keptStore.proof = receipt
+        let other = makeModel(card: newCard, keeping: true, expectNoProof: true)
+        while let work = other.work { await work.value }
+        try await start(.update, in: other)
+        let pageRequests = pagesAsked.count
+        asked.cardStateAnswer = { answer in
+            var state = try XCTUnwrap(JSONSerialization.jsonObject(with: answer) as? [String: Any])
+            let hidden = ["commitment": String(repeating: "ab", count: 32)]
+            state["last_card_proof"] = "2026-11-06"
+            state["proofs_on_last_date"] = 1
+            state["platforms"] = ["threads": ["current": hidden, "last_declared": hidden, "switch_count": 0] as [String: Any]]
+            return try JSONSerialization.data(withJSONObject: state)
+        }
+        try await signs(other)
+        XCTAssertEqual(other.screen.step, .redacted)
+        await Task.yield()
+        XCTAssertEqual(pagesAsked.count, pageRequests)
+        XCTAssertEqual(keptStore.proof, receipt)
+        try await press(Copy.bundled()("accounts.switch"), in: other)
+        checkRedactedRetry(other.screen)
+        try await press(Copy.bundled()("common.cancel"), in: other)
+
+        // A different receipt with the tapped card's short ID and visible name.
+        var sameShortID = receipt
+        sameShortID.ordinal = try XCTUnwrap(receipt.ordinal) + 1
+        sameShortID.cardImage = Data([1, 2, 3])
+        keptStore.proof = sameShortID
+        let refused = makeModel(keeping: true)
+        while let work = refused.work { await work.value }
+        try await start(.update, in: refused)
+        asked.turnAway["records"] = [BackendFailure(code: "account_redacted", requestID: "3f9c2a7e5b1d4c80", status: 400)]
+        try await signs(refused)
+        XCTAssertTrue(refused.screen.texts.contains(Copy.bundled()("stops.account_redacted")))
+        XCTAssertEqual(keptStore.proof, sameShortID)
+        await Snapshot.save(refused, as: "kept-account-refused")
+        try await press(Copy.bundled()("accounts.switch"), in: refused)
+        checkRedactedRetry(refused.screen)
+        await Snapshot.save(refused, as: "kept-account-refused-retry")
+        refused.type("bob", on: "threads")
+        try await press(Copy.bundled()("common.next"), in: refused)
+        try await signs(refused)
+        XCTAssertEqual(refused.screen.step, .confirm)
+        try await press(Copy.bundled()("common.back"), in: refused)
+        checkRedactedRetry(refused.screen, typed: "bob")
+        keptStore.proof = receipt
         let model = makeModel(keeping: true)
         while let work = model.work { await work.value }
         let say = Copy.bundled()

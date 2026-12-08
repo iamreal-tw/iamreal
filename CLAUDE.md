@@ -6,7 +6,7 @@
 
 設計會碰到其中一條時，停下來，先開 issue 討論：
 
-- 電路用 Noir 自己寫，行為要和對照用的 PSE circom 電路相同；改變電路接受什麼的修改、以及和對照版本有意的差異，各有一份 ADR；匿名編號的算法上線後不動（ADR-0012）
+- 電路用 circom 自己寫，在 Spartan2（Hyrax、Tom-256）上算證明；行為要和對照用的 Noir 電路（凍結在一個提交）相同；改變電路接受什麼的修改、以及和對照版本有意的差異，各有一份 ADR；匿名編號的算法上線後不動（ADR-0012）
 - 匿名編號只有持卡人算得出來；伺服器、內政部、維護者都算不出來
 - 憑證、公鑰、簽章、PIN 只留在持卡人的裝置上；PIN 只在記憶體裡停留到不需要再送給卡片為止；用 app 時，離開 app 或鎖上手機就會清除
 - 畫面和流程都不收身分證字號
@@ -19,7 +19,7 @@
 
 ## 慣例
 
-- Noir 的工具和函式庫釘在特定版本；PSE 的 circom 電路釘在特定 commit，當對照用；改電路後重跑逐案比對
+- circom、Spartan2 和電路用的零件釘在特定版本或提交，PSE zkID 的零件列出我們改了哪裡；對照用的 Noir 電路和它的 `nargo`、`bb` 釘在凍結時的版本；改電路後重跑逐案比對和隨機差異測試
 - 範例和測試用假資料：帳號 `@alice`、短編號 `7K2Q9FM4XD`
 - 密鑰只放在 `.gitignore` 排除的檔案（`.env.local`）
 
@@ -30,23 +30,23 @@
 | 目錄 | 內容 | 讓人能檢查的事 | 可以引用 |
 |---|---|---|---|
 | `spec/` | 協定規格和標準答案 | 不同的實作算出相同的答案 | 無 |
-| `circuits/` | 電路的 Noir 原始碼、電路的測試、逐案比對和隨機差異測試、重建並比對的指令（ADR-0038） | 電路檢查了什麼；從原始碼重編出的電路檔和驗證金鑰就是 `web/circuits/`、`verifier/vk/` 裡的；行為和 PSE 的 circom 電路相同 | Noir 的函式庫、`noir_js`、`bb.js`；重建時用 `web/scripts/strip-circuit.mjs` |
-| `verifier/` | 驗證核心和獨立驗證的指令（Go） | 任何人都能獨立驗證一筆紀錄 | Barretenberg 的驗證程式（`testdata/` 的產生器可以引用 `circuits/tests/lib/` 的測試工具） |
+| `circuits/` | 電路的 circom 原始碼、對照用的 Noir 電路（凍結）、電路的測試、逐案比對和隨機差異測試、重建並比對的指令（ADR-0038） | 電路檢查了什麼；從原始碼重編出的電路和金鑰，雜湊和發布的相同；行為和對照的 Noir 電路相同 | circom 的函式庫、PSE zkID 的 circom 零件、Spartan2；對照的部分可以引用 Noir 的函式庫、`nargo`、`bb` |
+| `verifier/` | 驗證核心和獨立驗證的指令（Go），和驗證證明的 Rust 指令 `spartan-verify` | 任何人都能獨立驗證一筆紀錄 | `spartan-verify` 引用 Spartan2；Go 只呼叫這支指令，不引用它的程式（`testdata/` 的產生器可以引用 `circuits/tests/lib/` 的測試工具） |
 | `prooflog/` | 紀錄規則的第二份實作（Go） | 拿快照重算，得到相同的現況 | `verifier/` |
 | `design/` | 各客戶端共用的介面文字、設計語彙和卡面的共同定義 | 各客戶端說同一句話、長得一樣 | 無 |
 | `crl/` | 廢止清冊的樹的建樹程式（Go） | 拿內政部的清冊能重建相同的樹根 | 無 |
 | `cmd/` | 獨立驗證證明紀錄、重算樹根的指令（Go） | 任何人都能從命令列獨立驗證 | `verifier/`、`prooflog/`、`crl/`（`iamreal-verify/testdata/` 的產生器可以引用 `circuits/tests/lib/` 的測試工具；那裡的 `card-proofs/` 是 `worker/` 的測試用的） |
 | `protocol/` | `spec/` 的 TypeScript 實作：紀錄規則、場合字串、宣告碼、匿名編號、題目 | 後端和裝置用的是同一份規則 | 無 |
-| `worker/` | 後端（TypeScript，Cloudflare 的 Worker 專案，ADR-0023） | 規則有照做 | `protocol/`、`design/face-contract.json`（工作流程的白名單讀 `studio/scripts/deploy.ts`） |
+| `worker/` | 後端（TypeScript，Cloudflare 的 Worker 專案，ADR-0023） | 規則有照做 | `protocol/`、`design/face-contract.json`（工作流程的白名單讀 `studio/scripts/deploy.ts`）；後端的 Container 映像檔建 `verifier/spartan-verify` 和 `device-core` 的建樹 |
 | `studio/` | 設計師後台（TypeScript，另一個 Cloudflare 的 Worker 專案，ADR-0043）：設計師的帳號、作品、寄信、審核頁 | 設計師的 email 和後端分開；後端寄不了信給維護者以外的人；設計師後台拿不到證明紀錄和連線紀錄 | `worker/` 裡畫島民證明卡、檢查對比的程式（兩個 Worker 各包一份），和不碰綁定的程式（讀位址、HTML 的跳脫、驗 Access 的 JWT、產生隨機的代號、上架時兩個 Worker 之間傳什麼的型別、打包和檢查建置的工具）；不引用 `worker/` 的其他程式（測試可以引用 `worker/test/` 的測試工具） |
-| `device-core/` | Android、iOS 共用的核心（Rust，ADR-0034）：`spec/` 的實作、憑證和清冊的檢查、算證明 | 兩個 app 在手機上做的檢查和算法是同一份，而且不碰 PIN、網路、NFC、檔案 | Barretenberg（`barretenberg-rs`）、Noir 的 ACVM |
-| `web/`、`android/`、`ios/` | 持卡人裝置上執行的程式 | 憑證、公鑰、簽章、PIN 沒有離開裝置 | `web/`：`protocol/`；`android/`、`ios/`：`device-core/`；都不引用 `worker/`（`web/test/` 的端到端測試可以引用 `worker/test/`、`studio/test/` 的測試工具） |
+| `device-core/` | Android、iOS 共用的核心（Rust，ADR-0034）：`spec/` 的實作、憑證和清冊的檢查、算證明 | 兩個 app 在手機上做的檢查和算法是同一份，而且不碰 PIN、網路、NFC、檔案 | Spartan2、circom 產生的見證程式 |
+| `web/`、`android/`、`ios/` | 持卡人裝置上執行的程式 | 憑證、公鑰、簽章、PIN 沒有離開裝置 | `web/`：`protocol/`、`device-core/prover` 編成的 wasm（只限算證明和建樹）；`android/`、`ios/`：`device-core/`；都不引用 `worker/`（`web/test/` 的端到端測試可以引用 `worker/test/`、`studio/test/` 的測試工具） |
 
 - 目錄在第一次需要時才建立，建立時附 `README.md`
 - 各目錄的 `README.md` 和 `docs/` 只寫三樣：這個目錄讓人檢查什麼、怎麼單獨執行、程式裡讀不出來的事（維護者照著做的步驟、量到的數字、為什麼這樣做）。「現在做了什麼」不寫，指到程式和測試
 - 教外人自己驗證的說明寫完整，它們是承諾的一部分：`cmd/iamreal-verify/README.md`、`docs/developers.md`、`crl/README.md`
 - Go 的程式是同一個模組，`go.mod` 在根目錄；`verifier/` 和 `prooflog/` 要能不帶後端單獨編譯
-- Rust 的程式是 `device-core/` 一個 cargo workspace，兩個套件：`checks/` 不依賴原生函式庫，要能不帶 Barretenberg 單獨編譯和測試；`prover/` 連結 Barretenberg，對 Kotlin、Swift 開放的 C 函式都在這裡，慣例寫在 `device-core/README.md`
+- Rust 的程式有兩處。`device-core/` 是一個 cargo workspace，兩個套件：`checks/` 不依賴原生函式庫，要能不帶 Spartan2 單獨編譯和測試；`prover/` 連結 Spartan2，對 Kotlin、Swift 開放的 C 函式都在這裡，也編成網頁版的 wasm 和後端 Container 的建樹，慣例寫在 `device-core/README.md`。`verifier/spartan-verify/` 是另一個 cargo 套件，只做證明的密碼學驗證，Go 的獨立驗證和後端的 Container 都呼叫它
 - Go 的 `verifier/`、`prooflog/`、`crl/`、`cmd/` 是後端以外的第二份實作，每天的獨立驗證用它（ADR-0025、ADR-0030）。Go、TypeScript、Rust（`device-core/`，ADR-0034）的實作互不引用，只共用 `spec/`
 - `worker/` 還沒做完：清冊鏡像、過卡的四個介面、每一種訪客頁面、每天公布證明紀錄有了；限流的三層、全站的總量上限也有了。測試網站跑的是它，本機用真卡片過卡（`pnpm local`）也是
 - 做任何畫面、寫任何介面文字之前，先讀 `docs/design/principles.md`；改了對外的文字之後，用 `/iamreal-writing-review` 審查

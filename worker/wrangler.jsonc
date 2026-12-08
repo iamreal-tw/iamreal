@@ -135,7 +135,7 @@
         // The name of the proof log's Durable Object: clearing the test log is giving it a new name.
         // The name of a test log's object always starts with "test-"; keep that when changing it.
         // The production log's never does.
-        "PROOF_LOG_OBJECT_NAME": "test-4",
+        "PROOF_LOG_OBJECT_NAME": "test-5",
         // Which proof log this environment serves, "test" or "production". It selects the scope
         // string and the platform table, which are written in protocol/ (src/settings.ts).
         // It must fit the name above: "test" with a name that starts with "test-", "production"
@@ -155,7 +155,7 @@
         // The date the test log was last cleared on, YYYY-MM-DD: every page says it beside the mark
         // of a test log (design/copy/test-site.md). Change it together with PROOF_LOG_OBJECT_NAME when
         // the proof log is cleared (README.md, "清空測試的證明紀錄").
-        "TEST_PROOF_LOG_CLEARED_ON": "2026-11-27",
+        "TEST_PROOF_LOG_CLEARED_ON": "2026-12-08",
         // The most records of one card the back end writes with one date (ADR-0018; README.md, "一天的上限"): a whole number,
         // 1 to 100; anything else and the API answers 500. The production site's is 3, written in src/settings.ts and no
         // setting. The maintainer changes this one on Cloudflare's dashboard, to "1" to try the screen of a card whose day

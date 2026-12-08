@@ -146,7 +146,11 @@ func (h *history) write(b *bytes.Buffer) {
 			if j > 0 {
 				b.WriteByte(',')
 			}
-			b.WriteString(`{"username":"` + s.username + `","from":"` + s.from.String() + `","to":` + dateText(s.to) + `}`)
+			name := "null"
+			if s.username != "" {
+				name = usernameText(&s.username)
+			}
+			b.WriteString(`{"username":` + name + `,"from":"` + s.from.String() + `","to":` + dateText(s.to) + `}`)
 		}
 		b.WriteByte(']')
 	}

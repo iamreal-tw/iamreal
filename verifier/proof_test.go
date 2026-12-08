@@ -253,17 +253,17 @@ func TestRealProofEachRecordFieldChanged(t *testing.T) {
 				},
 				"an account moved to another platform": func(r *verifier.Record) {
 					a := r.Accounts[len(r.Accounts)-1]
-					r.Accounts = []verifier.Account{{Platform: "test-example", Username: a.Username}}
+					r.Accounts = []verifier.Account{{Platform: "test-example", Username: a.Username, Salt: "000G40R40M30E209185GR38E1W"}}
 				},
 				"one account fewer": func(r *verifier.Record) { r.Accounts = r.Accounts[1:] },
 				"one account more": func(r *verifier.Record) {
-					r.Accounts = append([]verifier.Account{{Platform: "test-example", Username: "c-d"}}, r.Accounts[len(r.Accounts)-1:]...)
+					r.Accounts = append([]verifier.Account{{Platform: "test-example", Username: "c-d", Salt: "000G40R40M30E209185GR38E1W"}}, r.Accounts[len(r.Accounts)-1:]...)
 				},
 				"the accounts in the other order": func(r *verifier.Record) {
 					if len(r.Accounts) == 2 {
 						r.Accounts = []verifier.Account{r.Accounts[1], r.Accounts[0]}
 					} else {
-						r.Accounts = append(r.Accounts, verifier.Account{Platform: "aaa", Username: "x"})
+						r.Accounts = append(r.Accounts, verifier.Account{Platform: "aaa", Username: "x", Salt: "000G40R40M30E209185GR38E1W"})
 					}
 				},
 				"the empty list": func(r *verifier.Record) { r.Accounts = nil },
@@ -516,7 +516,7 @@ func TestRealProofProofLog(t *testing.T) {
 		t.Errorf("results %v, want %s", got, want)
 	}
 	if s := rep.State.Scopes; len(s) != 1 || len(s[0].Cards) != 1 ||
-		verifier.AccountsText(s[0].Cards[0].Accounts) != `[{"platform":"threads","username":"alice"}]` ||
+		len(s[0].Cards[0].Accounts) != 1 || s[0].Cards[0].Accounts[0].Platform != "threads" || s[0].Cards[0].Accounts[0].Username != "alice" ||
 		s[0].Cards[0].LastCardProof.String() != "2027-01-01" || len(s[0].Accounts) != 1 ||
 		s[0].Accounts[0].Platform != "threads" || s[0].Accounts[0].Username != "alice" {
 		t.Errorf("state %+v", rep.State.Scopes)

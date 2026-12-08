@@ -137,3 +137,16 @@ describe("record.json, the fingerprint file", () => {
     assert.throws(() => fingerprintLine({ date, count: 1, fingerprint: EMPTY_FINGERPRINT.toUpperCase().replace("0", "A") }));
   });
 });
+
+describe("redactions.json", () => {
+  for (const form of vectors("redactions.json").record_forms) {
+    test(`the ${form.proof_log} record keeps its hash and fingerprint`, async () => {
+      for (const line of [form.full, form.redacted]) {
+        const record = readRecordLine(form.proof_log, filled(line));
+        assert.ok(record);
+        assert.equal(await recordHash(record), form.record_hash);
+        assert.equal(await nextFingerprint(EMPTY_FINGERPRINT, form.record_hash), form.fingerprint);
+      }
+    });
+  }
+});

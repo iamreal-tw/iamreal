@@ -65,7 +65,12 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
     override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
         verify(pin)
         val one = signVerified(first)
-        return one to signVerified(second)
+        try {
+            return one to signVerified(second)
+        } catch (e: Throwable) {
+            one.fill(0)
+            throw e
+        }
     }
 
     /**
@@ -108,21 +113,33 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
         if (!pinAccepted) fail(CardException.Reason.OTHER)
         for (f in listOf(CARD_DF, KEY_EF)) smSelected(f).let { if (!it.accepted) refusedAfterPin(it) }
         val toSign = SecureChannel.signBlock(message)
-        var out = ByteArray(0)
-        for (i in 0 until 2) {
-            val more = i == 0
-            val r = sm(0x80, 0xEA, if (more) 0x82 else 0x02, keyRef, toSign.copyOfRange(i * 128, i * 128 + 128), if (more) 0 else 0x80, true)
-            if (!r.ok) refusedAfterPin(r)
-            out += r.data
+        val signature = ByteArray(RSA_LEN)
+        var written = 0
+        fun append(r: Response, requireData: Boolean = false) {
+            try {
+                if (!r.ok || (requireData && r.data.isEmpty())) refusedAfterPin(r)
+                val take = minOf(r.data.size, signature.size - written)
+                r.data.copyInto(signature, written, 0, take)
+                written += take
+            } finally {
+                r.data.fill(0)
+            }
         }
-        var guard = 0
-        while (out.size < RSA_LEN && guard++ < 4) {
-            val r = sm(0x80, 0xC1, 0x00, 0x80, ByteArray(0), 0x80, false)
-            if (!r.ok || r.data.isEmpty()) refusedAfterPin(r)
-            out += r.data
+        try {
+            for (i in 0 until 2) {
+                val more = i == 0
+                append(sm(0x80, 0xEA, if (more) 0x82 else 0x02, keyRef, toSign.copyOfRange(i * 128, i * 128 + 128), if (more) 0 else 0x80, true))
+            }
+            var guard = 0
+            while (written < RSA_LEN && guard++ < 4) {
+                append(sm(0x80, 0xC1, 0x00, 0x80, ByteArray(0), 0x80, false), requireData = true)
+            }
+            if (written < RSA_LEN) fail(CardException.Reason.OTHER)
+            return signature
+        } catch (e: Throwable) {
+            signature.fill(0)
+            throw e
         }
-        if (out.size < RSA_LEN) fail(CardException.Reason.OTHER)
-        return out.copyOf(RSA_LEN)
     }
 
     /** Ends the tap on a command the card did not do after it accepted the PIN, with the card's answer when that is a refusal (not 9000 with nothing in it). */
@@ -278,14 +295,25 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
     /** A short command; [le] 0 is none, 256 is `00`. Takes 61XX with GET RESPONSE and 6CXX by sending again with that Le. */
     private fun transmit(cla: Int, ins: Int, p1: Int, p2: Int, data: ByteArray, le: Int): Response {
         var r = send(apdu(cla, ins, p1, p2, data, le), CardException.Reason.DROPPED)
-        if (r.sw shr 8 == 0x6C) r = send(apdu(cla, ins, p1, p2, data, r.lengthAvailable), CardException.Reason.DROPPED)
-        var out = r.data
+        if (r.sw shr 8 == 0x6C) {
+            r.data.fill(0)
+            r = send(apdu(cla, ins, p1, p2, data, r.lengthAvailable), CardException.Reason.DROPPED)
+        }
         var guard = 0
         while (r.sw shr 8 == 0x61 && guard++ < 32) {
-            r = send(apdu(0x00, 0xC0, 0x00, 0x00, ByteArray(0), r.lengthAvailable), CardException.Reason.DROPPED)
-            out += r.data
+            val previous = r.data
+            try {
+                val next = send(apdu(0x00, 0xC0, 0x00, 0x00, ByteArray(0), r.lengthAvailable), CardException.Reason.DROPPED)
+                try {
+                    r = Response(next.sw, previous + next.data)
+                } finally {
+                    next.data.fill(0)
+                }
+            } finally {
+                previous.fill(0)
+            }
         }
-        return Response(r.sw, out)
+        return r
     }
 
     private fun send(command: ByteArray, whenLost: CardException.Reason): Response {
@@ -297,8 +325,12 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
         } finally {
             command.fill(0)
         }
-        if (answer.size < 2) fail(CardException.Reason.OTHER)
-        return Response(((answer[answer.size - 2].toInt() and 0xFF) shl 8) or (answer[answer.size - 1].toInt() and 0xFF), answer.copyOf(answer.size - 2))
+        try {
+            if (answer.size < 2) fail(CardException.Reason.OTHER)
+            return Response(((answer[answer.size - 2].toInt() and 0xFF) shl 8) or (answer[answer.size - 1].toInt() and 0xFF), answer.copyOf(answer.size - 2))
+        } finally {
+            answer.fill(0)
+        }
     }
 
     private fun apdu(cla: Int, ins: Int, p1: Int, p2: Int, data: ByteArray, le: Int): ByteArray {

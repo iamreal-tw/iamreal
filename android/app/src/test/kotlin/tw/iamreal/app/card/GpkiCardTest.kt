@@ -52,6 +52,21 @@ class GpkiCardTest {
     }
 
     @Test
+    fun `the signature is returned intact and the transport's signature fragments are wiped`() {
+        val card = SimulatedCard()
+        val fragments = mutableListOf<ByteArray>()
+        val signature = GpkiCard({ command ->
+            card.transceive(command).also { if (command[1] == 0xC1.toByte()) fragments.add(it) }
+        }, TapCancel()).use {
+            it.readCertificates()
+            it.sign(message, pin)
+        }
+        assertArrayEquals(card.signatureOf(0), signature)
+        assertEquals(2, fragments.size)
+        assertTrue(fragments.all { fragment -> fragment.all { it == 0.toByte() } })
+    }
+
+    @Test
     fun `the PIN handed over is overwritten once the card answered it - before the card signs, and when it refuses it`() {
         val zeros = List<Byte>(6) { 0 }
         for (answer in listOf(0x9000, 0x63C2)) {
