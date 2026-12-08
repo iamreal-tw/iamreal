@@ -633,7 +633,7 @@ final class CardProofModel: ObservableObject {
         }
         let waiting = starting != nil
         guard waiting || work == nil else { return }
-        screens.retryingRedactedAccount = intent == .switchAccount && screen.step == .confirm
+        screens.retryingRedactedAccount = intent == .switchAccount && (screen.step == .confirm || screen.step == .redacted)
         starting = intent
         reset()
         screen = before()

@@ -874,8 +874,9 @@ internal class Model(
             return
         }
         val afterRefusal = step == Step.PROGRESS && progressButton == ProgressButton.CHANGE_ACCOUNT && purpose == Purpose.Switch
+        val fromRedactedChoice = step == Step.REDACTED
         val recovering = when {
-            step == Step.REDACTED && (purpose == Purpose.Switch || purpose == Purpose.Withdraw) -> redactedCard
+            fromRedactedChoice && (purpose == Purpose.Switch || purpose == Purpose.Withdraw) -> redactedCard
             afterRefusal -> status?.card?.scopedId
             else -> null
         }
@@ -890,7 +891,7 @@ internal class Model(
         if (step != Step.HOME && step != Step.NEW_CARD) cancel()
         dropAll()
         this.purpose = purpose
-        retryingRedactedAccount = afterRefusal
+        retryingRedactedAccount = afterRefusal || fromRedactedChoice
         notice = null
         withdrawn = emptyList()
         finished = null

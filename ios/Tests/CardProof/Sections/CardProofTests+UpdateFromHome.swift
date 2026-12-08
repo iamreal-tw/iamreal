@@ -121,6 +121,9 @@ extension CardProofTests {
         await Task.yield()
         XCTAssertEqual(pagesAsked.count, pageRequests)
         XCTAssertEqual(keptStore.proof, receipt)
+        try await press(Copy.bundled()("accounts.switch"), in: other)
+        checkRedactedRetry(other.screen)
+        try await press(Copy.bundled()("common.cancel"), in: other)
 
         // A different receipt with the tapped card's short ID and visible name.
         var sameShortID = receipt
