@@ -610,7 +610,6 @@ final class CardProofModel: ObservableObject {
     /// home screen meanwhile), what was pressed last is what it is for.
     private var recoveringCard: String?
     private var redactedCard: String?
-    private var retryingRedactedAccount = false
 
     private func showRedacted(_ card: String?, left: Int) {
         reset()
@@ -634,7 +633,7 @@ final class CardProofModel: ObservableObject {
         }
         let waiting = starting != nil
         guard waiting || work == nil else { return }
-        retryingRedactedAccount = intent == .switchAccount && screen.step == .confirm
+        screens.retryingRedactedAccount = intent == .switchAccount && screen.step == .confirm
         starting = intent
         reset()
         screen = before()
@@ -1267,7 +1266,7 @@ final class CardProofModel: ObservableObject {
 
     private func accountsBefore(errors: [String: String] = [:]) -> Screen {
         let current: String? = deps.kept?.proof.flatMap { receipt in
-            receipt.redacted == true || retryingRedactedAccount ? nil : Platform.handle(receipt.platform, receipt.account)
+            receipt.redacted == true || screens.retryingRedactedAccount ? nil : Platform.handle(receipt.platform, receipt.account)
         }
         return screens.accountsBefore(switching: mode == .switchBefore, now: current, typed: typed, errors: errors)
     }

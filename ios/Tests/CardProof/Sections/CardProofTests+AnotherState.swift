@@ -81,15 +81,7 @@ extension CardProofTests {
         updating.perform(.declare)
         while let work = updating.work { await work.value }
         try await press(Copy.bundled()("accounts.switch"), in: updating)
-        XCTAssertEqual(updating.screen.step, .accounts)
-        XCTAssertFalse(updating.screen.texts.contains { $0.contains("alice") })
-        for block in updating.screen.blocks {
-            if case .account(let row) = block {
-                XCTAssertEqual(row.text, "")
-                XCTAssertFalse((row.preview?.spoken ?? "").contains("alice"))
-            }
-        }
-        XCTAssertFalse(updating.screen.buttons.contains { ($0.spoken ?? $0.label).contains("alice") })
+        checkRedactedRetry(updating.screen)
         XCTAssertEqual(keptStore.proof?.account, "alice")
     }
 

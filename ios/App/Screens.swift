@@ -20,6 +20,7 @@ struct Screens {
     var newCardInSettings = false
     /// An update was signed by another card than the one of the island proof kept: the accounts are that card's, and nothing was sent.
     var byAnotherCard = false
+    var retryingRedactedAccount = false
 
     /// The store the app is updated from, as the copy's `{store}` (design/copy/card-proof.md: App Store on an iPhone).
     static let store = "App Store"
@@ -666,7 +667,8 @@ struct Screens {
             return declaredNow(status, message: message)
         }
         let now = Platform.handle(row.platform, row.current ?? "")
-        var blocks: [Block] = [accountsTitle(single), .text(copy("accounts.declared_inline", ["account": now]))]
+        var blocks: [Block] = [accountsTitle(single)]
+        if !retryingRedactedAccount { blocks.append(.text(copy("accounts.declared_inline", ["account": now]))) }
         // Used up: no other account can be declared.
         if row.switchesLeft == 0 {
             blocks.append(.text(copy("accounts.row_used_up", ["switches_used": String(row.switchCount)])))
@@ -681,7 +683,7 @@ struct Screens {
             field(row, platform, typed: typed, errors: errors, lines: []),
         ]
         if let message { blocks.append(.message(message)) }
-        blocks.append(.sentences([copy("accounts.switch_effect", ["account": now]), cost]))
+        blocks.append(.sentences(retryingRedactedAccount ? [cost] : [copy("accounts.switch_effect", ["account": now]), cost]))
         blocks += previewNote(single, counted: true)
         return Screen(step: .accounts, blocks: blocks, buttons: [backToDeclared, Button(label: copy("common.next"), action: .toConfirm)], under: tapNote(taps.next), cancel: cancel, accountsMode: .switching)
     }

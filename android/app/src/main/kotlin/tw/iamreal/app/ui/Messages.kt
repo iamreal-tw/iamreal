@@ -196,8 +196,8 @@ internal class Messages(private val c: Copy) {
     /** Step 4 after accounts.switch (one platform, the card declares an account). */
     class SwitchView(
         val title: String,
-        /** accounts.declared_inline */
-        val intro: String,
+        /** accounts.declared_inline, unless a refused submission led to the switch. */
+        val intro: String?,
         /** accounts.switch above the field; null without a field. */
         val heading: String?,
         /** The field, empty; null when no switch is left. */
@@ -329,12 +329,12 @@ internal class Messages(private val c: Copy) {
     }
 
     /** Step 4 after accounts.switch (one platform): the account now, a field for another, and what it costs. Only for a card [switchSlot] has a row of. */
-    fun switchView(status: CardProof.Status): SwitchView {
+    fun switchView(status: CardProof.Status, hideCurrent: Boolean = false): SwitchView {
         val single = onePlatform(status)
         val slot = switchSlot(status)!!
         val now = Platforms.handle(slot.platform, slot.current!!)
         val title = accountsTitle(single)
-        val intro = c.say("accounts.declared_inline", "account" to now)
+        val intro = if (hideCurrent) null else c.say("accounts.declared_inline", "account" to now)
         val back = c.say("common.back")
         // Used up: no other account can be declared.
         if (slot.switchesLeft == 0) {
@@ -344,7 +344,8 @@ internal class Messages(private val c: Copy) {
             slot.switchesLeft == 1 -> c.say("confirm.uses_final_switch")
             else -> c.say("accounts.switch_limit", "switches_left" to slot.switchesLeft - 1)
         }
-        return SwitchView(title, intro, c.say("accounts.switch"), row(slot, daily = false, lines = false, current = ""), c.say("accounts.switch_effect", "account" to now) + cost, previewNote(single, counted = true), back)
+        val effect = if (hideCurrent) "" else c.say("accounts.switch_effect", "account" to now)
+        return SwitchView(title, intro, c.say("accounts.switch"), row(slot, daily = false, lines = false, current = ""), effect + cost, previewNote(single, counted = true), back)
     }
 
     /** The lines under one row of step 4 (card-proof.md, "每一列下面的那一行"). None for a platform the app does not know: that sentence is not written yet. */

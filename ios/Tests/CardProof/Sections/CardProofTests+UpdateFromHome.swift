@@ -136,17 +136,14 @@ extension CardProofTests {
         XCTAssertEqual(keptStore.proof, sameShortID)
         await Snapshot.save(refused, as: "kept-account-refused")
         try await press(Copy.bundled()("accounts.switch"), in: refused)
-        XCTAssertEqual(refused.screen.step, .accounts)
-        XCTAssertFalse(refused.screen.texts.contains { $0.contains("@alice") })
-        for block in refused.screen.blocks {
-            if case .account(let row) = block {
-                XCTAssertEqual(row.text, "")
-                XCTAssertEqual(row.name, Platform.threads.name)
-                XCTAssertFalse((row.preview?.spoken ?? "").contains("alice"))
-            }
-        }
-        XCTAssertFalse(refused.screen.buttons.contains { ($0.spoken ?? $0.label).contains("alice") })
+        checkRedactedRetry(refused.screen)
         await Snapshot.save(refused, as: "kept-account-refused-retry")
+        refused.type("bob", on: "threads")
+        try await press(Copy.bundled()("common.next"), in: refused)
+        try await signs(refused)
+        XCTAssertEqual(refused.screen.step, .confirm)
+        try await press(Copy.bundled()("common.back"), in: refused)
+        checkRedactedRetry(refused.screen, typed: "bob")
         keptStore.proof = receipt
         let model = makeModel(keeping: true)
         while let work = model.work { await work.value }

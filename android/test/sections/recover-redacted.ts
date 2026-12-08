@@ -47,6 +47,7 @@ export async function recoverRedacted(): Promise<void> {
     }
     await waitText(say("stops.account_redacted"), "the update was refused", 120_000);
     if (!twoPlatforms) shot("kept-account-refused");
+    server.secondVisiblePlatform = false;
     press(say("accounts.switch"));
     await waitNode(n => n.id === "account-threads", "the replacement field");
     toTop();
@@ -55,7 +56,16 @@ export async function recoverRedacted(): Promise<void> {
     check(!visible().some(n => [n.description, n.text].some(label => label.includes("alice"))), "accessibility does not read the old name");
     check(emulator.shell(`cat ${KEPT_PREFS}`) === receipt, "the refusal preserves the receipt");
     check(keptFiles().includes(KEPT_IMAGE) && emulator.shell(`sha256sum ${KEPT_IMAGE}`) === image, "the refusal preserves the image");
-    if (!twoPlatforms) shot("kept-account-refused-retry");
+    if (twoPlatforms) {
+      typeAccount("bob");
+      press(say("common.next"));
+      await pinAndTap();
+      await waitText(say("app_sign.confirm_title"), "confirm the newly typed replacement", 120_000);
+      press(say("common.back"));
+      await waitNode(n => n.id === "account-threads", "return to the replacement form");
+      toTop();
+      check(!wholeScreen().some(text => text.includes("alice")), "the replacement prompt stays nameless after another tap");
+    } else shot("kept-account-refused-retry");
     press(say("common.cancel"));
     await waitText(HOME_UPDATE, "the visible receipt on the home screen");
   }

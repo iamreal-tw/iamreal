@@ -504,7 +504,7 @@ private fun Accounts(m: Model, outside: Outside) {
     val status = m.status ?: return
     when (m.accountsMode) {
         AccountsMode.BEFORE -> {}
-        AccountsMode.SWITCH -> SwitchAccount(m, m.messages.switchView(status), outside)
+        AccountsMode.SWITCH -> SwitchAccount(m, m.messages.switchView(status, hideCurrent = m.retryingRedactedAccount), outside)
         AccountsMode.WITHDRAW -> m.messages.withdrawView(status)?.let { WithdrawAccount(m, it) }
         AccountsMode.EDIT -> FillAccounts(m, m.messages.editListView(status), outside)
         AccountsMode.OPEN -> when (val view = m.messages.accountsView(status)) {
@@ -704,7 +704,7 @@ private fun FillAccounts(m: Model, view: Messages.FillView, outside: Outside) {
 private fun SwitchAccount(m: Model, view: Messages.SwitchView, outside: Outside) {
     val c = m.copy
     AccountsTitle(m, view.title)
-    Body(view.intro)
+    view.intro?.let { Body(it) }
     if (view.row != null) {
         Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             view.heading?.let { Stress(it, Modifier.padding(bottom = 10.dp)) }

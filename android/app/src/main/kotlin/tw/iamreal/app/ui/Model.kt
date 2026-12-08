@@ -458,7 +458,8 @@ internal class Model(
         }
 
     /** A refusal cannot identify the account on the saved receipt. */
-    private var retryingRedactedAccount = false
+    var retryingRedactedAccount = false
+        private set
 
     val beforeAccounts: Messages.BeforeView
         get() {
