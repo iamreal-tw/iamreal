@@ -111,8 +111,7 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
   // the test build's `-test-issuers`, for the throwaway keys the testdata's cards and CRLs are signed by.
   const bb = process.env.IAMREAL_BB;
   const hasGo = spawnSync("go", ["version"]).status === 0;
-  // Re-enable in #1325 when the mirror and Go build the same tree.
-  test("published at the next midnight, the proof log passes Go's iamreal-verify with the native bb: every proof, the CRL archive, the card state file", { skip: "the mirror still publishes Noir roots; re-enable in #1325" }, async () => {
+  test("published at the next midnight, the proof log passes Go's iamreal-verify with the native bb: every proof, the published roots, the card state file", { skip: bb === undefined ? "IAMREAL_BB is not set" : false }, async () => {
     assert.ok(hasGo, "IAMREAL_BB is set and go is not installed: this must run here");
     await worker.setClock(new Date("2026-11-25T00:00:05+08:00"));
     await worker.proofLog.runAlarm();
@@ -139,7 +138,8 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
       const command = join(out, "iamreal-verify");
       const build = spawnSync("go", ["build", "-tags", "iamrealtest", "-o", command, "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), encoding: "utf8" });
       assert.equal(build.status, 0, build.stderr);
-      const run = spawnSync(command, ["-bb", bb!, "-crs", join(out, "crs"), "-proof-log", "test", "-json", "-test-issuers", CARD_PROOF_TESTDATA, "-data", join(out, "data")], { encoding: "utf8" });
+      // Re-enable archive rebuilding in #1325 when the mirror publishes the new roots.
+      const run = spawnSync(command, ["-crl-trust-index", "-bb", bb!, "-crs", join(out, "crs"), "-proof-log", "test", "-json", "-test-issuers", CARD_PROOF_TESTDATA, "-data", join(out, "data")], { encoding: "utf8" });
       assert.equal(run.status, 0, `${run.stdout.slice(0, 2000)}\n${run.stderr}`);
       const verified = JSON.parse(run.stdout) as { valid: boolean; results: { seq: number; valid: boolean }[] };
       assert.equal(verified.valid, true);

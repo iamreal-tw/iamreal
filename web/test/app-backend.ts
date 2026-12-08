@@ -282,21 +282,17 @@ try {
     point[31] = 1;
     point[63] = 2;
     writeFileSync(join(crs, "bn254_g1.dat"), point);
-    // Re-enable in #1325 when the mirror and Go build the same tree.
-    const skipGoReverification = true;
-    if (skipGoReverification) {
-      console.log("SKIP Go re-verification: the mirror still publishes Noir roots (#1325)");
-    } else {
-      const verify = join(out, "iamreal-verify");
-      execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
-      const run = spawnSync(verify, ["-bb", BB, "-crs", crs, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
-      writeFileSync(join(out, "verify.json"), run.stdout);
-      writeFileSync(join(out, "verify.txt"), run.stderr);
-      if (check(run.status === 0, `iamreal-verify ended with ${run.status}${run.status === 0 ? "" : `: ${run.stderr.slice(-2000)}`}`)) {
-        const v = JSON.parse(run.stdout) as { valid: boolean; results?: { valid: boolean; kinds?: { platform: string; kind: string }[] }[] };
-        const written = (v.results ?? []).map((r) => (r.valid ? r.kinds!.map((k) => `${k.platform}:${k.kind}`).join("+") : "invalid"));
-        check(v.valid && JSON.stringify(written) === JSON.stringify(kinds.map((k) => `threads:${k}`)), `iamreal-verify: the proof log is valid, and its records are ${JSON.stringify(written)}`);
-      }
+    // Re-enable rebuilding the archive in #1325 when the mirror publishes the new roots.
+    console.log("SKIP rebuilding the Go archive from Noir CRLs (#1325); verifying against the published index");
+    const verify = join(out, "iamreal-verify");
+    execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+    const run = spawnSync(verify, ["-crl-trust-index", "-bb", BB, "-crs", crs, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
+    writeFileSync(join(out, "verify.json"), run.stdout);
+    writeFileSync(join(out, "verify.txt"), run.stderr);
+    if (check(run.status === 0, `iamreal-verify ended with ${run.status}${run.status === 0 ? "" : `: ${run.stderr.slice(-2000)}`}`)) {
+      const v = JSON.parse(run.stdout) as { valid: boolean; results?: { valid: boolean; kinds?: { platform: string; kind: string }[] }[] };
+      const written = (v.results ?? []).map((r) => (r.valid ? r.kinds!.map((k) => `${k.platform}:${k.kind}`).join("+") : "invalid"));
+      check(v.valid && JSON.stringify(written) === JSON.stringify(kinds.map((k) => `threads:${k}`)), `iamreal-verify: the proof log is valid, and its records are ${JSON.stringify(written)}`);
     }
   }
 } catch (e) {

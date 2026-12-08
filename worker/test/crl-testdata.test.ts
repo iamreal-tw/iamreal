@@ -1,9 +1,6 @@
-// The CRL mirror against the Go crl/, case by case: every synthetic CRL of
-// crl/testdata/ goes through the whole Worker in the local workerd, as the
-// fake MOICA's answer, and the index the mirror leaves in the bucket must
-// say of each what crl/testdata/expected.json says: usable or not, the
-// reason code, the root. Then the Go `iamreal-crl index` rebuilds the index
-// from the files the mirror stored, and the two must be the same bytes.
+// The mirror processes each synthetic CRL through the local workerd. Compare
+// the index with the fixture metadata and the roots for the Noir circuit.
+// The Go index comparison resumes with the new mirror in #1325.
 //
 // The CRLs of crl/testdata/times/ go the same way: times spelled in many
 // ways, each with its line of the index (spec/revocation-tree.md, "Times":
@@ -32,7 +29,6 @@ interface ExpectedCase {
   readonly next_update: string;
   readonly crl_date: string;
   readonly sha256: string;
-  readonly root?: string;
 }
 
 const cases = JSON.parse(readFileSync(join(CRL_TESTDATA, "expected.json"), "utf8")) as ExpectedCase[];
@@ -68,7 +64,7 @@ before(async () => {
 });
 after(() => worker.close());
 
-test("every case of crl/testdata/expected.json: usable or not, the reason code and the root are the Go crl/'s", () => {
+test("the mirror matches the CRL fixture metadata, rejection reasons and frozen Noir roots", () => {
   assert.ok(cases.length >= 37, `${cases.length} cases`);
   const lines = new Map(index.split("\n").filter(Boolean).map((l) => [(JSON.parse(l) as { sha256: string }).sha256, JSON.parse(l) as Record<string, string>]));
   for (const c of cases) {

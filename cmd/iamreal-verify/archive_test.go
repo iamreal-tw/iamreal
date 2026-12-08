@@ -7,10 +7,12 @@ package main
 import (
 	"bytes"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -131,47 +133,50 @@ func breakLine1(t *testing.T, dir string) {
 	editIndex(t, dir, func(b []byte) []byte { return bytes.Replace(b, []byte(`"G2"`), []byte(`"g2"`), 1) })
 }
 
-// removeCRL removes a CRL from the archive, and its line from the index if
-// reindex.
+// editPublishedCRL edits the matching line of the published test index.
+func editPublishedCRL(t *testing.T, dir, name string, edit func([]crl.IndexLine, int) []crl.IndexLine) {
+	t.Helper()
+	der, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(der))
+	editIndex(t, dir, func(b []byte) []byte {
+		lines, err := crl.ParseIndex(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(lines, func(line crl.IndexLine) bool { return line.SHA256 == digest })
+		if i < 0 {
+			t.Fatalf("no index entry for %s", name)
+		}
+		return crl.FormatIndex(edit(lines, i))
+	})
+}
+
+// removeCRL removes a CRL from the archive, and its line from the index if reindex.
 func removeCRL(name string, reindex bool) func(*testing.T, string) {
 	return func(t *testing.T, dir string) {
 		t.Helper()
+		if reindex {
+			editPublishedCRL(t, dir, name, func(lines []crl.IndexLine, i int) []crl.IndexLine {
+				return slices.Delete(lines, i, i+1)
+			})
+		}
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {
-			t.Fatal(err)
-		}
-		if !reindex {
-			return
-		}
-		keys, err := testIssuerKeys()
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines, err := crl.BuildIndex(dir, keys, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, crl.IndexFileName), crl.FormatIndex(lines), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-// changeRoot replaces the root of a CRL in the index with zeros.
+// changeRoot replaces the published root with zeros.
 func changeRoot(name string) func(*testing.T, string) {
 	return func(t *testing.T, dir string) {
 		t.Helper()
-		der, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		keys, err := testIssuerKeys()
-		if err != nil {
-			t.Fatal(err)
-		}
-		l := crl.IndexFile(der, keys)
-		changed := l
-		changed.Root = strings.Repeat("0", 64)
-		editIndex(t, dir, func(b []byte) []byte { return bytes.Replace(b, l.Line(), changed.Line(), 1) })
+		editPublishedCRL(t, dir, name, func(lines []crl.IndexLine, i int) []crl.IndexLine {
+			lines[i].Root = strings.Repeat("0", 64)
+			return lines
+		})
 	}
 }
 
@@ -218,7 +223,7 @@ func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, erro
 	}
 	for _, c := range archiveCases() {
 		t.Run(c.name, func(t *testing.T) {
-			if (!c.trustIndex && c.exit != exitError) || c.name == "without C, trust index" || c.name == "C's root changed, trust index" {
+			if !c.trustIndex && c.exit != exitError {
 				skipNoirRootComparison(t)
 			}
 			dir := copyTestArchive(t)

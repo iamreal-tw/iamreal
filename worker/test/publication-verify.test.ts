@@ -36,8 +36,7 @@ const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_BB);
 const MINUTE = "public, max-age=60";
 
 describe("a proof log published over three days, re-verified by Go's iamreal-verify as it runs by default", { skip: !hasGo && !goRequired ? "go is not installed" : false }, () => {
-  // Re-enable in #1325 when the mirror and Go build the same tree.
-  test.skip("it passes: every record valid, every fingerprint and list the proof log's, every card of the card state file the same", async () => {
+  test("it passes: every record valid, every fingerprint and list the proof log's, every card of the card state file the same", async (t) => {
     assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this must run here");
     await freshProofLog(worker);
     const root = await publishG3(worker);
@@ -137,69 +136,72 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
     }
     assert.equal(new TextDecoder().decode(fileOf(`proof-log/${proofLogFileName(2000)}`).bytes).split("\n").length - 1, 3, "the last file is the three records of the last midnight");
 
-    // Restore the record and CRL originals plus a saved fingerprint file. Keep the other
-    // derived files aside until Go has recovered the hash lists without them.
-    mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
-    const out = mkdtempSync(join(WORKER_DIR, "test-output", "published-"));
-    try {
-      for (const f of files) {
-        if (f.key.startsWith("proof-log/hashes/")) continue;
-        const derived = /^(proof-log\/card-state\/|summary\/|crl\/(index\.jsonl$|patches\/))/.test(f.key);
-        const path = join(out, derived ? "derived" : "data", f.key);
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, f.bytes);
-      }
-      mkdirSync(join(out, "issuers"));
-      for (const issuer of ["G2", "G3"] as const) writeFileSync(join(out, "issuers", `issuer-${issuer}.der`), testIssuerSpki(issuer));
-      const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerData$", "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DATA: out }, encoding: "utf8" });
-      assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-      for (const before of [0, 1000, 2000]) {
-        const key = `proof-log/${hashListName(before)}`;
-        assert.deepEqual(readFileSync(join(out, "data", key)), Buffer.from(fileOf(key).bytes), key);
-      }
-      const said = readFileSync(join(out, "verify.txt"), "utf8");
-      const verified = JSON.parse(readFileSync(join(out, "verify.json"), "utf8")) as { valid: boolean; fingerprint: string; results: { seq: number; valid: boolean }[]; state: { scope_string: string; cards: { scoped_id: string; last_card_proof: string; accounts: { platform: string; username: string }[] }[] }[] };
+    // Re-enable in #1325 when the mirror and Go build the same tree.
+    await t.test("recover and verify the published archive with Go", { skip: "the mirror still publishes Noir roots (#1325)" }, async () => {
+      // Restore the record and CRL originals plus a saved fingerprint file. Keep the other
+      // derived files aside until Go has recovered the hash lists without them.
+      mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
+      const out = mkdtempSync(join(WORKER_DIR, "test-output", "published-"));
+      try {
+        for (const f of files) {
+          if (f.key.startsWith("proof-log/hashes/")) continue;
+          const derived = /^(proof-log\/card-state\/|summary\/|crl\/(index\.jsonl$|patches\/))/.test(f.key);
+          const path = join(out, derived ? "derived" : "data", f.key);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, f.bytes);
+        }
+        mkdirSync(join(out, "issuers"));
+        for (const issuer of ["G2", "G3"] as const) writeFileSync(join(out, "issuers", `issuer-${issuer}.der`), testIssuerSpki(issuer));
+        const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerData$", "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DATA: out }, encoding: "utf8" });
+        assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+        for (const before of [0, 1000, 2000]) {
+          const key = `proof-log/${hashListName(before)}`;
+          assert.deepEqual(readFileSync(join(out, "data", key)), Buffer.from(fileOf(key).bytes), key);
+        }
+        const said = readFileSync(join(out, "verify.txt"), "utf8");
+        const verified = JSON.parse(readFileSync(join(out, "verify.json"), "utf8")) as { valid: boolean; fingerprint: string; results: { seq: number; valid: boolean }[]; state: { scope_string: string; cards: { scoped_id: string; last_card_proof: string; accounts: { platform: string; username: string }[] }[] }[] };
 
-      // It passes, having checked what the last line covers: 2,003 records, each valid, with the fingerprint they give.
-      assert.equal(readFileSync(join(out, "verify.code"), "utf8"), "0", said);
-      let fingerprint = EMPTY_FINGERPRINT;
-      for (const record of records.slice(0, 2003)) fingerprint = await nextFingerprint(fingerprint, await recordHash(record));
-      assert.equal(fingerprint, fingerprintAt.get(2003));
-      assert.deepEqual([verified.valid, verified.fingerprint], [true, fingerprint]);
-      assert.deepEqual(verified.results.map((r) => [r.seq, r.valid]), Array.from({ length: 2003 }, (_, i) => [i + 1, true]));
-      // The fingerprint file, the lists, the CRL archive rebuilt from its CRLs, and the card state file of the last line's date.
-      assert.match(said, /fingerprints\.jsonl: 3 line\(s\), every fingerprint is the proof log's/);
-      assert.match(said, /hashes\/: 3 list\(s\), every list is the proof log's/);
-      assert.match(said, /rebuilding/);
-      // The CRL archive read as from the data domain: the first CRL of G3 downloaded whole, the two after it given by
-      // the CRL patches the mirror wrote (spec/revocation-tree.md, "CRL patches"), none of them refused.
-      const downloaded = said.split("\n").filter((line) => line.startsWith("iamreal-verify: downloading ") && line.includes("/crl/"));
-      assert.deepEqual(
-        downloaded.map((line) => (line.endsWith(".patch") ? "patch" : line.endsWith(".crl") ? "whole" : line)),
-        ["whole", "patch", "patch"],
-        said,
-      );
-      assert.equal(names.filter((n) => n.startsWith("crl/patches/")).length, 2, "a patch for each CRL of G3 after the first");
-      assert.ok(!said.includes("downloading the CRL whole"), said);
-      const cards = verified.state.find((scope) => scope.scope_string === TEST_SCOPE)!.cards;
-      assert.ok(said.includes(`card-state/2026-11-23.jsonl: count 2003 of fingerprints.jsonl, 2003 record(s) re-verified: ${cards.length} card(s) the same, 0 skipped\n`), said);
-      assert.equal(cards.length, 2003 - 5, "every record but five is the first of its card");
-      // The declaration summary the back end wrote of the last line, against the one Go writes from the same records
-      // (spec/declaration-summary.md, "Comparing"): one line a card, with the switches, the withdrawal and the two platforms above.
-      assert.ok(said.includes(`summary/2026-11-23.jsonl: count 2003 of fingerprints.jsonl: ${cards.length} line(s), every line is the summary of the proof log\n`), said);
-      assert.ok(said.includes(`summary/latest.jsonl: count 2003 of fingerprints.jsonl: ${cards.length} line(s), every line is the summary of the proof log\n`), said);
-      assert.deepEqual(said.split("\n").filter((line) => /different|missing|broken|differs|not the/.test(line)), []);
+        // It passes, having checked what the last line covers: 2,003 records, each valid, with the fingerprint they give.
+        assert.equal(readFileSync(join(out, "verify.code"), "utf8"), "0", said);
+        let fingerprint = EMPTY_FINGERPRINT;
+        for (const record of records.slice(0, 2003)) fingerprint = await nextFingerprint(fingerprint, await recordHash(record));
+        assert.equal(fingerprint, fingerprintAt.get(2003));
+        assert.deepEqual([verified.valid, verified.fingerprint], [true, fingerprint]);
+        assert.deepEqual(verified.results.map((r) => [r.seq, r.valid]), Array.from({ length: 2003 }, (_, i) => [i + 1, true]));
+        // The fingerprint file, the lists, the CRL archive rebuilt from its CRLs, and the card state file of the last line's date.
+        assert.match(said, /fingerprints\.jsonl: 3 line\(s\), every fingerprint is the proof log's/);
+        assert.match(said, /hashes\/: 3 list\(s\), every list is the proof log's/);
+        assert.match(said, /rebuilding/);
+        // The CRL archive read as from the data domain: the first CRL of G3 downloaded whole, the two after it given by
+        // the CRL patches the mirror wrote (spec/revocation-tree.md, "CRL patches"), none of them refused.
+        const downloaded = said.split("\n").filter((line) => line.startsWith("iamreal-verify: downloading ") && line.includes("/crl/"));
+        assert.deepEqual(
+          downloaded.map((line) => (line.endsWith(".patch") ? "patch" : line.endsWith(".crl") ? "whole" : line)),
+          ["whole", "patch", "patch"],
+          said,
+        );
+        assert.equal(names.filter((n) => n.startsWith("crl/patches/")).length, 2, "a patch for each CRL of G3 after the first");
+        assert.ok(!said.includes("downloading the CRL whole"), said);
+        const cards = verified.state.find((scope) => scope.scope_string === TEST_SCOPE)!.cards;
+        assert.ok(said.includes(`card-state/2026-11-23.jsonl: count 2003 of fingerprints.jsonl, 2003 record(s) re-verified: ${cards.length} card(s) the same, 0 skipped\n`), said);
+        assert.equal(cards.length, 2003 - 5, "every record but five is the first of its card");
+        // The declaration summary the back end wrote of the last line, against the one Go writes from the same records
+        // (spec/declaration-summary.md, "Comparing"): one line a card, with the switches, the withdrawal and the two platforms above.
+        assert.ok(said.includes(`summary/2026-11-23.jsonl: count 2003 of fingerprints.jsonl: ${cards.length} line(s), every line is the summary of the proof log\n`), said);
+        assert.ok(said.includes(`summary/latest.jsonl: count 2003 of fingerprints.jsonl: ${cards.length} line(s), every line is the summary of the proof log\n`), said);
+        assert.deepEqual(said.split("\n").filter((line) => /different|missing|broken|differs|not the/.test(line)), []);
 
-      // The state Go computed of the cards that changed their lists is what the back end answers for them (those the
-      // two records after the last line did not touch).
-      for (const card of [sameDay, switches, both]) {
-        const state = (await cardState(worker, card)) as { last_card_proof: string; platforms: Record<string, { current: string | null }> };
-        const accounts = Object.keys(state.platforms).sort().flatMap((platform) => (state.platforms[platform]!.current === null ? [] : [{ platform, username: state.platforms[platform]!.current }]));
-        assert.deepEqual(cards.find((c) => c.scoped_id === card), { scoped_id: card, last_card_proof: state.last_card_proof, accounts });
+        // The state Go computed of the cards that changed their lists is what the back end answers for them (those the
+        // two records after the last line did not touch).
+        for (const card of [sameDay, switches, both]) {
+          const state = (await cardState(worker, card)) as { last_card_proof: string; platforms: Record<string, { current: string | null }> };
+          const accounts = Object.keys(state.platforms).sort().flatMap((platform) => (state.platforms[platform]!.current === null ? [] : [{ platform, username: state.platforms[platform]!.current }]));
+          assert.deepEqual(cards.find((c) => c.scoped_id === card), { scoped_id: card, last_card_proof: state.last_card_proof, accounts });
+        }
+        rmSync(out, { recursive: true, force: true });
+      } catch (e) {
+        throw new Error(`${e instanceof Error ? e.message : String(e)}\nThe copy of the bucket and what Go printed are kept in ${out}`, { cause: e });
       }
-      rmSync(out, { recursive: true, force: true });
-    } catch (e) {
-      throw new Error(`${e instanceof Error ? e.message : String(e)}\nThe copy of the bucket and what Go printed are kept in ${out}`, { cause: e });
-    }
+    });
   });
 });
