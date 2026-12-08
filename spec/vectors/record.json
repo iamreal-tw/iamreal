@@ -344,8 +344,8 @@
     },
     {
       "proof_log": "production",
-      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
-      "reason": "smt_root equal to p"
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"ffffffff00000001000000000000000000000000ffffffffffffffffffffffff\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "smt_root equal to the Tom-256 scalar modulus"
     },
     {
       "proof_log": "production",
@@ -1149,5 +1149,60 @@
       "valid": false,
       "line": 1
     }
-  ]
+  ],
+  "smt_root_format": [
+    {
+      "name": "BN254 scalar modulus minus one",
+      "smt_root": "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000",
+      "well_formed": true,
+      "noir_well_formed": true
+    },
+    {
+      "name": "BN254 scalar modulus",
+      "smt_root": "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001",
+      "well_formed": true,
+      "noir_well_formed": false
+    },
+    {
+      "name": "Tom-256 scalar modulus minus one",
+      "smt_root": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+      "well_formed": true,
+      "noir_well_formed": false
+    },
+    {
+      "name": "Tom-256 scalar modulus",
+      "smt_root": "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+      "well_formed": false,
+      "noir_well_formed": false
+    }
+  ],
+  "circuit_registration": {
+    "initial_table": [
+      {
+        "circuit": "1111111111111111111111111111111111111111111111111111111111111111",
+        "issuer": "G3",
+        "proof_bytes": 3
+      }
+    ],
+    "added_row": {
+      "circuit": "2222222222222222222222222222222222222222222222222222222222222222",
+      "issuer": "G3",
+      "proof_bytes": 4
+    },
+    "proof_log": "production",
+    "lines": [
+      "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"0000000000000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"circuit\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"proof\":\"AQID\"}\n",
+      "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"0000000000000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-17.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"circuit\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"proof\":\"AQID\"}\n"
+    ],
+    "expected": {
+      "file_well_formed": true,
+      "record_results": [
+        "proof",
+        "valid"
+      ],
+      "verifier_calls": [
+        2
+      ]
+    }
+  }
 }

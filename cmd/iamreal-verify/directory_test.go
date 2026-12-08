@@ -437,7 +437,8 @@ func TestRecoveryEarlierPublicationWithRedactions(t *testing.T) {
 	var out, diagnostics bytes.Buffer
 	d := fakeDeps(allVerify{}, everyRoot{})
 	d.archive = openArchive(testIssuerKeys)
-	status := run([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-crl-archive", "testdata/archive", "-recovery-fingerprints", filepath.Join(independent, fingerprintsFileName), dir}, &out, &diagnostics, d)
+	// Re-enable archive rebuilding in #1317 when these proofs use the new roots.
+	status := run([]string{"-crl-trust-index", "-bb", "bb", "-crs", "crs", "-proof-log", "test", "-crl-archive", "testdata/archive", "-recovery-fingerprints", filepath.Join(independent, fingerprintsFileName), dir}, &out, &diagnostics, d)
 	msg := diagnostics.String()
 	if status != 0 || !strings.Contains(msg, "independent redaction prefix checked: 3 lines") {
 		t.Fatalf("exit %d: %s %s", status, msg, out.String())

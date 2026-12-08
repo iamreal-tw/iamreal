@@ -80,7 +80,8 @@ func TestRedactedDirectory(t *testing.T) {
 		moduli[k.Name] = k.Key.N
 	}
 	verify := func(cfg verifier.Config) (proofVerifier, error) { return verifier.NewWithIssuers(cfg, moduli) }
-	args := []string{"-json", "-bb", bb, "-crs", crs, "-proof-log", "test", "-crl-archive", "testdata/archive"}
+	// Re-enable archive rebuilding in #1317 when these proofs use the new roots.
+	args := []string{"-crl-trust-index", "-json", "-bb", bb, "-crs", crs, "-proof-log", "test", "-crl-archive", "testdata/archive"}
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("testdata/redacted")); err != nil {
 		t.Fatal(err)

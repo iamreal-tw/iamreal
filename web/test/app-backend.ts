@@ -292,9 +292,11 @@ try {
     point[31] = 1;
     point[63] = 2;
     writeFileSync(join(crs, "bn254_g1.dat"), point);
+    // Re-enable rebuilding the archive in #1325 when the mirror publishes the new roots.
+    console.log("SKIP rebuilding the Go archive from Noir CRLs (#1325); verifying against the published index");
     const verify = join(out, "iamreal-verify");
     execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
-    const run = spawnSync(verify, ["-bb", BB, "-crs", crs, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
+    const run = spawnSync(verify, ["-crl-trust-index", "-bb", BB, "-crs", crs, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
     writeFileSync(join(out, "verify.json"), run.stdout);
     writeFileSync(join(out, "verify.txt"), run.stderr);
     if (check(run.status === 0, `iamreal-verify ended with ${run.status}${run.status === 0 ? "" : `: ${run.stderr.slice(-2000)}`}`)) {

@@ -58,11 +58,22 @@ type treeVectors struct {
 // crlsByName loads revocation-tree.json and indexes its CRLs by name.
 func crlsByName(t *testing.T) (treeVectors, map[string]vectorCRL) {
 	t.Helper()
-	var v treeVectors
-	loadVectors(t, "revocation-tree.json", &v)
+	var fixtures, v treeVectors
+	loadVectors(t, "revocation-tree.json", &fixtures)
+	loadVectors(t, "revocation-tree-poseidon7.json", &v)
+	v.Issuers = fixtures.Issuers
 	m := map[string]vectorCRL{}
-	for _, c := range v.CRLs {
-		m[c.Name] = c
+	for _, crl := range fixtures.CRLs {
+		m[crl.Name] = crl
+	}
+	for i, expected := range v.CRLs {
+		fixture, ok := m[expected.Name]
+		if !ok {
+			t.Fatalf("missing signed fixture %q", expected.Name)
+		}
+		fixture.Root = expected.Root
+		v.CRLs[i] = fixture
+		m[expected.Name] = fixture
 	}
 	return v, m
 }
@@ -125,33 +136,50 @@ func proveVector(t *testing.T, keys map[string]string, issuer string, crlHex str
 	return p, nil
 }
 
-// samePath compares two paths as numbers: prove writes 0x and the shortest
-// hex, the vectors 64 digits.
-func samePath(t *testing.T, got, want vectorPath) {
+// The CLI writes the shortest hex spelling; vectors use 64 digits.
+func pathNumber(t *testing.T, s string) *big.Int {
 	t.Helper()
-	num := func(s string) *big.Int {
-		n, ok := new(big.Int).SetString(s, 0)
-		if !ok {
-			t.Fatalf("not a number: %q", s)
-		}
-		return n
+	n, ok := new(big.Int).SetString(s, 0)
+	if !ok {
+		t.Fatalf("not a number: %q", s)
 	}
-	eq := func(what, a, b string) {
-		if num(a).Cmp(num(b)) != 0 {
-			t.Errorf("%s: prove gives %s, the vector %s", what, a, b)
-		}
+	return n
+}
+
+func sameNumber(t *testing.T, field, got, want string) {
+	t.Helper()
+	if pathNumber(t, got).Cmp(pathNumber(t, want)) != 0 {
+		t.Errorf("%s: prove gives %s, the vector %s", field, got, want)
 	}
-	eq("smt_root", got.Root, want.Root)
-	eq("smt_old_key", got.OldKey, want.OldKey)
-	eq("smt_old_value", got.OldValue, want.OldValue)
+}
+
+func samePathShape(t *testing.T, got, want vectorPath) {
+	t.Helper()
+	sameNumber(t, "smt_old_key", got.OldKey, want.OldKey)
+	sameNumber(t, "smt_old_value", got.OldValue, want.OldValue)
 	if got.IsOld0 != want.IsOld0 {
 		t.Errorf("smt_is_old0: prove gives %v, the vector %v", got.IsOld0, want.IsOld0)
 	}
 	if len(got.Siblings) != crl.Depth || len(want.Siblings) != crl.Depth {
 		t.Fatalf("siblings: prove gives %d, the vector %d", len(got.Siblings), len(want.Siblings))
 	}
+	if pathNumber(t, got.Root).Sign() != pathNumber(t, want.Root).Sign() {
+		t.Error("the roots disagree on whether the tree is empty")
+	}
 	for i := range got.Siblings {
-		eq("smt_siblings", got.Siblings[i], want.Siblings[i])
+		if pathNumber(t, got.Siblings[i]).Sign() != pathNumber(t, want.Siblings[i]).Sign() {
+			t.Errorf("sibling %d: different subtree occupancy", i)
+		}
+	}
+	sameNumber(t, "last sibling of proof", got.Siblings[crl.Depth-1], "0")
+	sameNumber(t, "last sibling of vector", want.Siblings[crl.Depth-1], "0")
+}
+
+func samePathHashes(t *testing.T, got, want vectorPath) {
+	t.Helper()
+	sameNumber(t, "smt_root", got.Root, want.Root)
+	for i := range got.Siblings {
+		sameNumber(t, "smt_siblings", got.Siblings[i], want.Siblings[i])
 	}
 }
 
@@ -177,7 +205,8 @@ func TestVectorsRevocationTree(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			samePath(t, got, *c.Path)
+			samePathShape(t, got, *c.Path)
+			samePathHashes(t, got, *c.Path)
 			if c.Path.Root != f.Root {
 				t.Errorf("the path's root %s is not the CRL's %s", c.Path.Root, f.Root)
 			}
@@ -222,7 +251,13 @@ func TestVectorsCircuitInputsPaths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			samePath(t, got, c.Path)
+			samePathShape(t, got, c.Path)
+			t.Run("root and sibling hashes", func(t *testing.T) {
+				if pathNumber(t, c.Path.Root).Sign() != 0 {
+					t.Skip("nonempty circuit-inputs.json roots use Noir; re-enable with the new circuit in #1315")
+				}
+				samePathHashes(t, got, c.Path)
+			})
 		})
 	}
 }

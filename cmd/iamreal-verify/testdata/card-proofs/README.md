@@ -48,6 +48,13 @@ G2 的卡的清冊 A 是 2026-11-20 的，所以 G2 的過卡都在 11-23 以前
 
 ## 怎麼產生的
 
+重做這組 Noir 測試資料時，在另一個工作目錄使用提交 `73085d1cf731393a011700a39caf8c4f7c78777a`。這個版本的電路與 Go 建樹程式都使用 Poseidon2。
+
+```sh
+git worktree add --detach ../iamreal-noir-fixtures 73085d1cf731393a011700a39caf8c4f7c78777a
+cd ../iamreal-noir-fixtures
+```
+
 需要 `circuits/` 的測試程式（`tests/lib/`）和公布的電路檔（`web/circuits/`，`circuits/rebuild.sh` 從原始碼重編、逐位元組比對的那兩個檔）、`bb` 6.0.0、放 2^18 個點 `bn254_g1.dat` 的通用參數目錄（`bb prove` 要用）。在程式庫的根目錄：
 
 ```
