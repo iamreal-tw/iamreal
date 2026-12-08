@@ -52,11 +52,11 @@ line can be read in two ways.
 | `circuit` | 64 lowercase hex digits encoding the SHA-256 of the serialized Spartan2 verification key ([accepted circuits](#accepted-circuits)) |
 | `proof` | Standard base64 (RFC 4648 section 4, `A–Z a–z 0–9 + /`, with `=` padding as required). Decoding and re-encoding must give the identical string |
 
-The decoded length `L` must be one of the proof lengths in the
-[circuit table](proof-verification.md#circuits-and-proving-system). For a
-listed `circuit`, `L` must equal that row's length. The base64 string
-has exactly `4 × ceil(L / 3)` characters. An unknown digest in an
-otherwise well-formed line fails record verification.
+For line format, the decoded length `L` must be one of the lengths ever
+listed for this proof log in the [circuit table](proof-verification.md#circuits-and-proving-system).
+The base64 string has exactly `4 × ceil(L / 3)` characters. This set of
+lengths only grows. The format check uses the same set for every digest
+and issuer. A length outside the set makes the line malformed.
 
 Every format is printable ASCII without `"`, `\` or any control character;
 `accounts` contains `"` only where its own template puts them.
@@ -340,8 +340,10 @@ with the states it computes from the proof log, are in
 The line is already well formed. A verifier, the server or anyone
 re-verifying, then:
 
-1. Checks that `circuit` is one of the accepted circuits and goes with
-   `issuer` ([accepted circuits](#accepted-circuits)).
+1. Finds `circuit` in the [accepted circuits](#accepted-circuits) and
+   checks that both `issuer` and the decoded proof length match that row.
+   An unknown digest or either mismatch gives this record the reason
+   `proof`. Verification continues with the next record in the file.
 2. Rebuilds the public inputs, in the circuit's order:
    - `issuer_modulus`: the modulus for `issuer` ([`issuers.md`](issuers.md)),
      in 120-bit limbs, least significant first;
@@ -412,9 +414,23 @@ Every proof log, line, file and directory has a `proof_log`, `production` or
 ([`scope.md`](scope.md)). The same line can be well formed for one proof log
 and malformed for the other.
 
-The current fixture proof lengths and circuit IDs predate the Spartan2
-circuits. The proofs are placeholder bytes, not real proofs: the vectors test the
-formats, the record hash and the proof log fingerprint, not proof
-verification. To keep the file small, lines write the proof as a token such
-as `@PROOF@`, to be replaced by the string given under `tokens` before
-testing.
+The full-line fixtures above use the proof lengths and circuit IDs from
+the Noir circuits. Their sample roots were computed in the BN254 field. The placeholder proof bytes exercise line
+format, hashes and fingerprints. Replace each token such as `@PROOF1@`
+with its value in `tokens` before testing.
+
+Two sets of cases in the same file supply expected answers for the parser migrations in
+[Go](https://github.com/iamreal-tw/iamreal/issues/1317) and
+[TypeScript](https://github.com/iamreal-tw/iamreal/issues/1318).
+
+- `smt_root_format` tests the root field alone. `well_formed` is the
+  Tom-256 format result. `noir_well_formed` is the earlier BN254 result
+  for the same 64 digits. Neither check uses proof bytes or a circuit ID.
+  Recognizing a root for an issuer and date is a separate record rule.
+- `circuit_registration` uses synthetic circuit rows and proof lengths.
+  Read the same two lines as one file, first with the initial table and
+  again after appending the given row. Treat the empty-tree root as
+  recognized and have the proof verifier return success when called.
+  In both runs the file is well formed. Record 1 gets the reason `proof`
+  (unknown digest before registration, wrong length after it). Only
+  record 2 reaches the proof verifier and it remains valid.

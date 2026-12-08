@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { sha256Hex } from "../src/bytes.ts";
 import { parseDay } from "../src/date.ts";
-import { EMPTY_FINGERPRINT, FINGERPRINT_VERSION, FINGERPRINT_FILE_NAME, LINES_PER_FILE, accountsText, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "../src/record.ts";
+import { EMPTY_FINGERPRINT, FINGERPRINT_VERSION, FINGERPRINT_FILE_NAME, LINES_PER_FILE, accountsText, fieldsProblem, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "../src/record.ts";
 import { vectors } from "./vectors.ts";
 
 const v = vectors("record.json");
@@ -48,6 +48,15 @@ describe("record.json", () => {
       const record = readRecordLine(c.proof_log, line);
       assert.notEqual(record, null, line.slice(0, 200));
       assert.equal(recordLine(record!), line);
+    }
+  });
+
+  test("the Noir root format at the field boundaries", () => {
+    const log = v.proof_logs[0];
+    const fields = recordOf(log.records[0].record);
+    for (const c of v.smt_root_format) {
+      const problem = fieldsProblem(log.proof_log, { ...fields, smtRoot: c.smt_root });
+      assert.equal(problem, c.noir_well_formed ? null : "smt_root", c.name);
     }
   });
 
