@@ -16,7 +16,7 @@ status: accepted
 
 裝置自己建，樹根只由內政部簽過章的清冊決定，和持卡人的序號無關，後端沒有東西可以動手腳。
 
-**手機可以自己建樹。** iPhone 14 Pro 用 Rust 建約 17.6 萬筆的樹花了約 2 秒（[#1307](https://github.com/iamreal-tw/iamreal/issues/1307)）。先前用 Noir 和 Barretenberg 時，在同一款手機的 Safari 上，從開頁面到算出路徑：只建 G3 的樹約 5.7 秒，兩份清冊合成一棵約 14 秒；建完接著算證明，記憶體峰值約 670 MB，離 Safari 的上限很遠。慢的幾乎全是雜湊。下載、解析、驗內政部的章加起來不到半秒。
+**手機可以自己建樹。** iPhone 14 Pro 用 Rust 建約 17.6 萬筆的樹花了約 2 秒（[#1307](https://github.com/iamreal-tw/iamreal/issues/1307)）。
 
 ## 為什麼每把發證金鑰一棵
 

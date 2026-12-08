@@ -28,7 +28,7 @@ status: accepted（部分由 ADR-0025、ADR-0026 取代）
 - **驗證需要約 1 GiB 記憶體。** G3 在 Mac 上載入驗證金鑰並驗一份證明，合計約 3.3 秒、約 1.1 GiB（ADR-0012）。Container 先用 1 vCPU、2 GiB，分開量載入金鑰和驗一份證明各花多久，再決定要不要讓它常開。
 - **Durable Object 和 R2 之間沒有共同的交易，設計成不需要。** 紀錄先完整落在 Durable Object，才算接受；搬到 R2 是之後的事，失敗就重做。
 - **資料庫的大小跟卡片數走，不跟紀錄數走。** 一個 Durable Object 的 SQLite 上限 10 GB（[limits](https://developers.cloudflare.com/durable-objects/platform/limits/)），一筆紀錄光是 base64 的證明就約 15 萬個字元，帶證明的紀錄不能長期留在裡面。
-- **留著 Go 的獨立驗證工具，是要有兩份獨立的實作。** 後端收錯一筆時，拿證明紀錄用另一份實作重算會發現。這幾個目錄照的是協定規格，上線後很少改。重寫後端時，Go 版也是逐案比對的對照。
+- **留著 Go 的獨立驗證工具，是要有兩份獨立的實作。** Go 可核對後端的紀錄格式、公開輸入、清冊的樹和紀錄規則。若共用的 `spartan-verify` 誤收證明，兩邊會一起誤收（ADR-0030）。這幾個目錄照的是協定規格，上線後很少改。重寫後端時，Go 版也是逐案比對的對照。
 
 ## Considered Options
 
