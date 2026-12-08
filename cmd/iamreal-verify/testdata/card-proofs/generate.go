@@ -145,7 +145,12 @@ func main() {
 	if fi, err := os.Stat(*bb); err != nil || !fi.Mode().IsRegular() {
 		log.Fatalf("bb %q is not a file (see the message of circuits/find-bb.sh)", *bb)
 	}
-	var err error
+	// Compare the single-leaf Noir vector before replacing any fixture (#1317).
+	key, _ := crl.KeyFromInt(big.NewInt(5))
+	single, err := crl.NewTree([]crl.Key{key})
+	if err != nil || single.RootHex() != "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32" {
+		log.Fatal("these Noir proofs require the matching tree; run the pinned checkout in README.md")
+	}
 	if work, err = os.MkdirTemp("", "iamreal-card-proofs-"); err != nil {
 		log.Fatal(err)
 	}

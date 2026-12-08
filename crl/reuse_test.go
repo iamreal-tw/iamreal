@@ -62,7 +62,7 @@ func keysOfInts(t *testing.T, serials ...int64) []Key {
 	return keys
 }
 
-// The trees of spec/vectors/poseidon2.json (revocation_tree), one builder
+// The trees of spec/vectors/poseidon7.json (revocation_tree), one builder
 // for all of them in the order of the file and in the reverse order: each
 // is NewTree's tree and has the root of the vectors, whatever was built
 // before it.
@@ -75,7 +75,7 @@ func TestTreeBuilderVectors(t *testing.T) {
 			} `json:"cases"`
 		} `json:"revocation_tree"`
 	}
-	readJSON(t, "../spec/vectors/poseidon2.json", &v)
+	readJSON(t, "../spec/vectors/poseidon7.json", &v)
 	cases := v.RevocationTree.Cases
 	if len(cases) == 0 {
 		t.Fatal("no cases")

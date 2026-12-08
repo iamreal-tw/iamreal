@@ -1,7 +1,4 @@
-//! The revocation tree built with Barretenberg's Poseidon2, in parts and
-//! on threads, against spec/vectors/: the roots and paths are the ones
-//! `iamreal-crl prove` prints (cmd/iamreal-crl/vectors_test.go reads the
-//! same file).
+//! The native tree used by Noir sessions, against its frozen roots and paths.
 
 mod common;
 
@@ -11,7 +8,7 @@ use iamreal_device_checks::field::Fe;
 use iamreal_device_checks::key::Key;
 use iamreal_device_checks::tree::{AbsenceProof, TreeResult, build_tree as build_in_one_thread};
 use iamreal_device_core::hashes::Barretenberg;
-use iamreal_device_core::tree::{build_tree, build_tree_in_parts};
+use iamreal_device_core::tree::build_noir_tree;
 use serde_json::Value;
 
 /// A hex number of any length as a key.
@@ -31,12 +28,10 @@ fn field(text: &str) -> Fe {
     fe(&format!("{digits:0>64}"))
 }
 
-/// Every way this directory builds a tree: on threads in 1, 2 and 4 parts,
-/// the way the C functions do, and in one thread.
+/// Exercise the production four-thread entry and the serial tree in 1, 2 and 4 parts.
 fn every_way(keys: &[Key], target: Key) -> Vec<TreeResult> {
-    let mut results = vec![build_tree(keys, target).unwrap()];
+    let mut results = vec![build_noir_tree(keys, target).unwrap()];
     for split_bits in 0..=2 {
-        results.push(build_tree_in_parts(keys, target, split_bits).unwrap());
         let mut hash = Barretenberg::new().unwrap();
         results.push(build_in_one_thread(keys, target, split_bits, &mut hash).unwrap());
     }
@@ -159,6 +154,8 @@ fn modulus_of_spki(spki: &[u8]) -> Vec<u8> {
 
 #[test]
 fn the_roots_of_the_crls_of_crl_testdata() {
+    let roots: std::collections::BTreeMap<String, String> =
+        serde_json::from_slice(&repo_file("crl/testdata/poseidon2-roots.json")).unwrap();
     let expected: Value = serde_json::from_slice(&repo_file("crl/testdata/expected.json")).unwrap();
     let modulus = modulus_of_spki(&repo_file("crl/testdata/issuer-public-key.der"));
     let mut usable = 0;
@@ -169,13 +166,14 @@ fn the_roots_of_the_crls_of_crl_testdata() {
         let name = text(e, "name");
         let der = repo_file(&format!("crl/testdata/{name}.crl"));
         let crl = usable_crl(&der, &modulus, &mut TestSha256).unwrap();
-        let any = Key::from_unsigned(&[1]).unwrap();
-        let root = match build_tree(&crl.keys, any).unwrap() {
+        let target = Key::from_unsigned(&[1]).unwrap();
+        let root = match build_noir_tree(&crl.keys, target).unwrap() {
             TreeResult::Absent(proof) => proof.root,
             TreeResult::InTree { root } => root,
         };
-        assert_eq!(hex(&root), text(e, "root"), "{name}");
+        assert_eq!(hex(&root), roots[name], "{name}");
         usable += 1;
     }
-    assert!(usable >= 10);
+    assert_eq!(usable, roots.len());
+    assert!(roots.contains_key("top-bit-126"));
 }

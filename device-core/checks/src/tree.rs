@@ -1,29 +1,35 @@
 //! The revocation tree (spec/revocation-tree.md, "Tree"): circomlib's
-//! sparse Merkle tree over the keys, hashed with Poseidon2.
+//! sparse Merkle tree over the keys, hashed with Poseidon.
 //!
 //! ```text
 //! node(S, l) = 0                         if S is empty
-//!            = Poseidon2(k, 1, 1)        if S = {k}
-//!            = Poseidon2(node(S0, l+1), node(S1, l+1))   otherwise
+//!            = Poseidon(k, 1, 1)        if S = {k}
+//!            = Poseidon(node(S0, l+1), node(S1, l+1))   otherwise
 //! ```
 //!
 //! The tree can be built in `2^d` parts, by the `d` low bits of the keys,
 //! and joined by [`combine`]: the parts are independent, so each can run
-//! on its own thread with its own Poseidon2.
+//! on its own thread.
 
 use crate::field::{Fe, fe_of_u64};
-use crate::hash::{HashFailed, Poseidon2};
+use crate::hash::HashFailed;
 use crate::key::Key;
+use crate::poseidon7::Poseidon7;
 
 /// The depth of the circuit's tree: a path has 128 siblings, the last one
 /// zero.
 pub const DEPTH: usize = 128;
 
+/// Hash of the two children or of a leaf's three inputs.
+pub trait TreeHash {
+    fn hash(&mut self, inputs: &[Fe]) -> Result<Fe, HashFailed>;
+}
+
 const ZERO: Fe = [0u8; 32];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TreeError {
-    /// The caller's Poseidon2 did not give a result.
+    /// The tree hash did not give a result.
     Hash,
     /// Two different keys share their lowest 127 bits. A usable CRL has
     /// no such keys.
@@ -54,14 +60,14 @@ pub struct Part {
     end: Option<PathEnd>,
 }
 
-struct Builder<'a, H: Poseidon2> {
+struct Builder<'a, H: TreeHash> {
     hash: &'a mut H,
     target: Option<Key>,
     siblings: Vec<Fe>,
     end: Option<PathEnd>,
 }
 
-impl<H: Poseidon2> Builder<'_, H> {
+impl<H: TreeHash> Builder<'_, H> {
     fn node(&mut self, keys: &mut [Key], level: usize, on_path: bool) -> Result<Fe, TreeError> {
         match keys {
             [] => {
@@ -78,9 +84,7 @@ impl<H: Poseidon2> Builder<'_, H> {
                         PathEnd::Leaf(*key)
                     });
                 }
-                Ok(self
-                    .hash
-                    .poseidon2(&[key.to_fe(), fe_of_u64(1), fe_of_u64(1)])?)
+                Ok(self.hash.hash(&[key.to_fe(), fe_of_u64(1), fe_of_u64(1)])?)
             }
             _ => {
                 // The path uses bits 0 to 126.
@@ -104,7 +108,7 @@ impl<H: Poseidon2> Builder<'_, H> {
                     Some(true) => self.siblings[level] = left,
                     None => {}
                 }
-                Ok(self.hash.poseidon2(&[left, right])?)
+                Ok(self.hash.hash(&[left, right])?)
             }
         }
     }
@@ -117,7 +121,7 @@ pub fn build_part(
     keys: &mut [Key],
     level: usize,
     target: Option<Key>,
-    hash: &mut impl Poseidon2,
+    hash: &mut impl TreeHash,
 ) -> Result<Part, TreeError> {
     let mut builder = Builder {
         hash,
@@ -174,7 +178,7 @@ pub fn combine(
     groups: &[Vec<Key>],
     parts: &[Part],
     target: Key,
-    hash: &mut impl Poseidon2,
+    hash: &mut impl TreeHash,
 ) -> Result<TreeResult, TreeError> {
     // levels[l][prefix]: the node of the keys whose l low bits are
     // `prefix`, and how many keys it holds.
@@ -193,7 +197,7 @@ pub fn combine(
             nodes.push(match left.1 + right.1 {
                 0 => (ZERO, 0),
                 1 => (if left.1 == 1 { left.0 } else { right.0 }, 1),
-                count => (hash.poseidon2(&[left.0, right.0])?, count),
+                count => (hash.hash(&[left.0, right.0])?, count),
             });
         }
         levels[level] = nodes;
@@ -254,13 +258,13 @@ pub fn combine(
 }
 
 /// Builds the tree in `2^split_bits` parts, one after the other, with one
-/// Poseidon2. What runs the parts side by side is the caller's
+/// hasher. What runs the parts side by side is the caller's
 /// (`prover/src/tree.rs`).
 pub fn build_tree(
     keys: &[Key],
     target: Key,
     split_bits: usize,
-    hash: &mut impl Poseidon2,
+    hash: &mut impl TreeHash,
 ) -> Result<TreeResult, TreeError> {
     let mut groups = partition(keys, split_bits);
     let target_group = target.low_bits(split_bits) as usize;
@@ -269,5 +273,59 @@ pub fn build_tree(
         let target = (g == target_group).then_some(target);
         parts.push(build_part(group, split_bits, target, hash)?);
     }
+    combine(split_bits, &groups, &parts, target, hash)
+}
+
+/// Builds a Tom-256 revocation tree in four independent subtrees.
+pub fn build_revocation_tree(keys: &[Key], target: Key) -> Result<TreeResult, TreeError> {
+    const SPLIT_BITS: usize = 2;
+    build_in_threads(
+        keys,
+        target,
+        SPLIT_BITS,
+        |group, target| build_part(group, SPLIT_BITS, target, &mut Poseidon7),
+        &mut Poseidon7,
+    )
+}
+
+/// Runs independent subtrees on scoped threads. The Noir prover supplies
+/// its own worker function to install its panic hook and thread-local hasher.
+pub fn build_in_threads(
+    keys: &[Key],
+    target: Key,
+    split_bits: usize,
+    build: impl Fn(&mut [Key], Option<Key>) -> Result<Part, TreeError> + Sync,
+    hash: &mut impl TreeHash,
+) -> Result<TreeResult, TreeError> {
+    let mut groups = partition(keys, split_bits);
+    let target_group = target.low_bits(split_bits) as usize;
+    let parts = std::thread::scope(|scope| {
+        let build = &build;
+        let threads: Vec<_> = groups
+            .iter_mut()
+            .enumerate()
+            .map(|(index, group)| {
+                let target = (index == target_group).then_some(target);
+                scope.spawn(move || build(group, target))
+            })
+            .collect();
+        // Join every thread even when a different subtree has already failed.
+        let mut parts = Vec::with_capacity(threads.len());
+        let mut error = None;
+        for thread in threads {
+            match thread.join() {
+                Ok(Ok(part)) => parts.push(part),
+                Ok(Err(reason)) => {
+                    error.get_or_insert(reason);
+                }
+                Err(payload) => {
+                    // A user-defined panic payload could panic again on drop.
+                    std::mem::forget(payload);
+                    error = Some(TreeError::Hash);
+                }
+            }
+        }
+        error.map_or(Ok(parts), Err)
+    })?;
     combine(split_bits, &groups, &parts, target, hash)
 }
