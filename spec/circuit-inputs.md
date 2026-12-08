@@ -2,10 +2,10 @@
 
 Status: **Draft**.
 
-What the cardholder's device gives the circuit, and the public inputs it
-expects the proof to carry. The apps and the desktop web page compute the
-same public inputs from the same certificate, signatures, path and challenge. [`proof-verification.md`](proof-verification.md) is the
-other side: how a verifier builds the public inputs from a record.
+The apps and the desktop web page build the same proof statement from the
+cardholder's certificate, the two signed messages, their signatures, the
+challenge and the revocation tree. A verifier reconstructs the expected
+public inputs from the published record. See [Proof verification](proof-verification.md).
 
 ## What goes in
 
@@ -32,7 +32,7 @@ the root comes from the tree the device built, never from a server.
 ## Preparing the witness
 
 The device uses the complete DER `tbsCertificate` element (tag, length and
-content) and the issuer's signature over it. The certificate must fit the
+content) and the issuer's signature over it. That element must fit the
 1,536-byte SHA-256 buffer after padding, so `tbsCertificate` can occupy at
 most 1,527 bytes. The circuit reads the card's RSA-2048 modulus from the
 subject public key in that element. The certificate, card public key and
@@ -76,9 +76,13 @@ would declare something the cardholder did not confirm.
 The [circuit input fixtures](vectors/circuit-inputs.json) use certificates
 issued by test keys. For each issuer, one path ends at a leaf and one in an
 empty subtree. The current input maps, roots and scoped IDs describe the
-Noir reference circuit. For the circom circuit, derive the root and scoped
-ID from the same test data using [Revocation tree](revocation-tree.md) and
-[Scoped ID](scoped-id.md).
+Noir reference circuit. For the circom circuit, rebuild the tree from each
+case's named CRL using [Revocation tree](revocation-tree.md). Look up the
+certificate serial in that tree to obtain both the new root and the entire
+absence path, including the sibling hashes. Compute the scoped ID from
+the original scope signature using [Scoped ID](scoped-id.md). The shared
+expected answers for these algorithms come from the [tree migration](https://github.com/iamreal-tw/iamreal/issues/1312)
+and [scoped ID migration](https://github.com/iamreal-tw/iamreal/issues/1311).
 
 The [challenge vectors](vectors/challenge.json) give the expected
 `current_time`. The [declaration code vectors](vectors/declaration-code.json)

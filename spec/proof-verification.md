@@ -9,8 +9,8 @@ describes how the cardholder's device obtains the same values.
 
 ## Circuits and proving system
 
-Both circom circuits prove the same statement using zero-knowledge Spartan2
-with Hyrax on Tom-256. Each card proof uses one circuit, selected by the
+This draft specifies the two circom circuits in the [proof system migration](https://github.com/iamreal-tw/iamreal/issues/1307).
+They prove the same statement using zero-knowledge Spartan2 with Hyrax on Tom-256. Each card proof uses one circuit, selected by the
 issuer's RSA key size (ADR-0013).
 
 | Circuit | `issuer` | Public inputs | Proof length (decoded bytes) | Verification key SHA-256 (`circuit`) |
@@ -31,8 +31,9 @@ serialized verification key, written as 64 lowercase hex digits.
 
 ## Source and rebuilding
 
-Rebuild the circuit and its keys from the [circuit sources](../circuits/)
-with the pinned circom and Spartan2 versions (ADR-0038). Whether the
+The [circuit build](https://github.com/iamreal-tw/iamreal/issues/1315)
+will provide the circom sources and a command in [circuits/](../circuits/)
+to rebuild the circuit and keys with the pinned tools (ADR-0038). Whether the
 verification key comes from that build or from the data domain (ADR-0027),
 hash its serialized bytes and compare the result with the selected row
 before using the key.
