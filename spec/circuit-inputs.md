@@ -87,6 +87,10 @@ the original scope signature using [Scoped ID](scoped-id.md). The shared
 expected answers for these algorithms come from the [tree migration](https://github.com/iamreal-tw/iamreal/issues/1312)
 and [scoped ID migration](https://github.com/iamreal-tw/iamreal/issues/1311).
 
+The [circom public inputs](vectors/circuit-inputs-circom.json) give the
+complete ordered list for each of the four test-card cases, keyed by CRL.
+Each hex string encodes one 32-byte big-endian field element.
+
 The [challenge vectors](vectors/challenge.json) give the expected
 `current_time`. The [declaration code vectors](vectors/declaration-code.json)
 cover the ordered account list, scope string and challenge.
