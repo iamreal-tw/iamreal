@@ -48,9 +48,14 @@ line can be read in two ways.
 | `accounts` | The account list, below |
 | `challenge` | 37 characters, in the one accepted spelling ([`challenge.md`](challenge.md)) |
 | `issuer` | `G2` or `G3` |
-| `smt_root` | 64 lowercase hex digits, a big-endian integer below the field modulus `p` ([`scoped-id.md`](scoped-id.md)) |
-| `circuit` | 64 lowercase hex digits: SHA-256 of the verification key |
-| `proof` | 19,544 characters: the standard base64 encoding (RFC 4648 section 4, `A–Z a–z 0–9 + /`, with `=` padding) of exactly 14,656 bytes. Decoding and re-encoding gives the same string, so the unused bits of the last data character are zero |
+| `smt_root` | 64 lowercase hex digits encoding an unsigned big-endian integer below the [Tom-256 scalar field modulus](proof-verification.md#public-inputs) |
+| `circuit` | 64 lowercase hex digits encoding the SHA-256 of the serialized Spartan2 verification key ([accepted circuits](#accepted-circuits)) |
+| `proof` | Standard base64 (RFC 4648 section 4, `A–Z a–z 0–9 + /`, with `=` padding as required). Decoding and re-encoding must give the identical string |
+
+For a listed circuit with proof length `L`, the `proof` string must have
+`4 × ceil(L / 3)` characters and decode to exactly `L` bytes. The circuit
+table gives `L` in [Proof verification](proof-verification.md#circuits-and-proving-system).
+A well-formed digest outside that table fails record verification.
 
 Every format is printable ASCII without `"`, `\` or any control character;
 `accounts` contains `"` only where its own template puts them.
@@ -225,8 +230,8 @@ when changing a committed path.
 
 ## The published proof log
 
-A record is about 20 KB, almost all of it the proof, so the proof log is
-published as a directory of files rather than one file. Where the
+The proof log is published as a directory of files. A full file of
+1,000 records is about 150 MB, mostly base64 proof text. Where the
 directory is published is not part of this specification (ADR-0027).
 
 **Log directory.** The log file cut every 1,000 lines:
@@ -335,14 +340,14 @@ The line is already well formed. A verifier, the server or anyone
 re-verifying, then:
 
 1. Checks that `circuit` is one of the accepted circuits and goes with
-   `issuer` (table below).
+   `issuer` ([accepted circuits](#accepted-circuits)).
 2. Rebuilds the public inputs, in the circuit's order:
    - `issuer_modulus`: the modulus for `issuer` ([`issuers.md`](issuers.md)),
      in 120-bit limbs, least significant first;
    - `smt_root`: from the record (whether the root is recognized is a
      separate record rule, [`record-rules.md`](record-rules.md));
    - `current_time`: from the challenge's date;
-   - `nullifier`: the field element decoded from `scoped_id`;
+   - `nullifier`: the integer decoded from the canonical `scoped_id`, below 2^248;
    - `scope_packed`: `scope_string` packed as in [`scope.md`](scope.md);
    - `declaration_code_packed`: the declaration code recomputed from the
      record's `scope_string`, `accounts` and `challenge`
@@ -357,7 +362,7 @@ not checked what the card declared. With the right computation, a proof
 made for one list fails step 3 in a record with another: an account added,
 left out, moved to another platform or spelled differently.
 
-The checks on the proof bytes and on running `bb verify` are in
+The checks on the proof bytes and on running `spartan-verify` are in
 [`proof-verification.md`](proof-verification.md).
 
 The server also checks the challenge before appending: it issued it, it has
@@ -368,13 +373,8 @@ three steps above is invalid, with reason `proof`
 
 ## Accepted circuits
 
-| `issuer` | Issuer key | Circuit | Verification key SHA-256 |
-|---|---|---|---|
-| `G2` | MOICA G2, RSA 2048 | `card_proof_rs2048` | `816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac8` |
-| `G3` | MOICA G3, RSA 4096 | `card_proof_rs4096` | `bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2` |
-
-Draft values. When a circuit changes, a row is added; old rows stay, so old
-records keep verifying.
+Use the two rows in [Proof verification](proof-verification.md#circuits-and-proving-system)
+for the accepted issuer, verification key digest and decoded proof length.
 
 ## Test vectors
 
@@ -408,7 +408,8 @@ Every proof log, line, file and directory has a `proof_log`, `production` or
 ([`scope.md`](scope.md)). The same line can be well formed for one proof log
 and malformed for the other.
 
-The proofs are placeholder bytes, not real proofs: the vectors test the
+The current fixture proof lengths and circuit IDs predate the Spartan2
+circuits. The proofs are placeholder bytes, not real proofs: the vectors test the
 formats, the record hash and the proof log fingerprint, not proof
 verification. To keep the file small, lines write the proof as a token such
 as `@PROOF@`, to be replaced by the string given under `tokens` before
