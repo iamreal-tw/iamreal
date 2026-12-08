@@ -457,6 +457,14 @@ Object.assign(CHANGES, {
 });
 
 const OC = OFFSITE_COPY_WORKFLOW;
+test("offsite-copy.sh requires an explicit override outside the serialized workflow", () => {
+  const result = spawnSync("bash", [join(WORKFLOWS_DIR, OFFSITE_COPY_SCRIPT), "test", ".", "example"], {
+    encoding: "utf8", env: { PATH: process.env.PATH },
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /-allow-outside-workflow/);
+});
+
 const COPY_TEST_RUN = "        run: bash .github/workflows/offsite-copy.sh test https://test-data.iamreal.tw/ iamreal-offsite-test\n";
 Object.assign(CHANGES, {
   "off-site copy triggered by a pull request": [replace(OC, "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n")],
@@ -465,6 +473,7 @@ Object.assign(CHANGES, {
   "off-site copy with another permission": [replace(OC, "      id-token: write\n", "      id-token: write\n      actions: write\n")],
   "off-site copy from a branch other than main": [replace(OC, "github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/other'")],
   "off-site copy sends test data to the production bucket": [replace(OC, COPY_TEST_RUN, COPY_TEST_RUN.replace("iamreal-offsite-test", "iamreal-offsite-prod"))],
+  "off-site copy reads the archived trial": [replace(OC, "TEST_FINGERPRINT_BRANCH: ots-trial-redactions", "TEST_FINGERPRINT_BRANCH: ots-trial")],
   "off-site copy enables production": [replace(OC, "  production:\n    if: false\n", "  production:\n")],
   "off-site copy proceeds from cache": [replace(OC, "cache-mode: none\n", "cache-mode: read\n")],
   "off-site copy can interrupt another copy": [replace(OC, "  cancel-in-progress: false\n", "  cancel-in-progress: true\n")],
@@ -1022,7 +1031,7 @@ test("the iOS check runs the card proof tests against the same checkout's Worker
   assert.ok(tests, "the card proof flow has a simulator test step");
   assert.equal(tests.if, undefined);
   assert.equal(tests["working-directory"], "web");
-  assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test-without-building /);
+  assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
   assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
   assert.doesNotMatch(tests.run!, /-skip-testing/);
   assert.ok(steps.some((step) => step.run?.endsWith("build build-for-testing")), "the flow builds its own test bundle");

@@ -74,7 +74,7 @@ internal fun homeView(
     finished: JustFinished? = null,
     display: ProofDisplay? = null,
 ): HomeView {
-    val just = finished?.takeIf { it.on == today }
+    val just = finished?.takeIf { it.on == today && !kept.redacted }
     val did = just?.did
     val days = ChronoUnit.DAYS.between(kept.lastCardProof, today).coerceAtLeast(0)
     val stale = isStale(kept.lastCardProof, today)
@@ -115,7 +115,7 @@ internal fun homeView(
         expires = reminder.expires,
         // The link with the version of its link preview, so a platform that keeps previews by address shows the card as it is now.
         shared = Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
-        cardTold = Messages.cardTold(card, threads.name, account, kept.ordinal, kept.lastCardProof.toString()),
+        cardTold = if (kept.redacted) card.say("display_stop.redacted") else Messages.cardTold(card, threads.name, account, kept.ordinal, kept.lastCardProof.toString()),
         page = page,
         finishedTitle = when (did) {
             null -> null

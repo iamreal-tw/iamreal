@@ -13,7 +13,7 @@ server's API.
 
 ## Input
 
-A snapshot: a log file ([`record.md`](record.md)), usually read from a
+A snapshot: the redaction log and a log file ([`record.md`](record.md)), usually read from a
 log directory ("The published proof log"). Besides the snapshot, the rules
 read only fixed tables of this specification (the scopes and platforms of
 [`scope.md`](scope.md), the circuits, the issuer keys) and, for check 3, the
@@ -95,7 +95,7 @@ that takes effect on one platform and not on another.
 | `last_declared` | The last account the slot was declared to, kept after a withdrawal | none |
 | `switch_count` | The number of valid switches of the slot. It never decreases | 0 |
 
-Within a slot, `current` and `last_declared` are a `username`; the slot's
+Within a slot, a declared value is a username or a redacted commitment; the slot's
 platform makes it an account.
 
 The card's **current list** is the `current` of its slots, for the platforms
@@ -114,11 +114,30 @@ the record. The first row that applies gives the kind:
 | Entry | Condition | Kind | Effect on the slot |
 |---|---|---|---|
 | `u` | `last_declared` is none | `first` | `current = u`, `last_declared = u` |
-| `u` | `last_declared = u` | `refresh` | `current = u` |
+| `u` | `last_declared = u` | `refresh` | `current = u`, `last_declared = u` |
 | `u` | `switch_count < 5` | `switch` | `current = u`, `last_declared = u`, `switch_count` plus 1 |
 | `u` | otherwise | blocked | |
 | none | `current` is not none | `withdraw` | `current = none`; `last_declared` unchanged |
 | none | `current` is none | no kind | none |
+
+For a redacted entry take the row from the corresponding `redact` line.
+Use the commitment in this record as `u`. A first declaration needs an
+empty declaration history. A redacted refresh needs a redacted
+`last_declared`. A switch needs a previous declaration and at least one
+switch left. A blocked entry needs a previous declaration and no switches
+left. Report a contradictory row as `redactions`. A visible username and
+a redacted previous declaration always compare unequal.
+
+All occurrences of one account on one card must be redacted together and
+restored together. Leaving one occurrence visible can turn a refresh into
+a switch. After restoration recompute the kind and check it against the
+kind originally logged. Redaction changes no result and has no effective
+date. Someone who verified before redaction can check the published kind.
+Later readers rely on that assertion where the names can no longer be compared.
+
+A refresh writes both items. For a visible username this leaves the same
+values as before because the username already equals `last_declared`.
+For a redacted account both items take the commitment from this record.
 
 Then, for the record as a whole:
 
@@ -310,7 +329,10 @@ locale's collation.
 - **Per account**, sorted by `platform`, then by `username`: the cards whose
   `current` on that platform is this `username`, sorted by `scoped_id`, each
   with its `last_card_proof`. An account with no such card is not listed.
-  The number of these cards is what the API calls `account_cards`.
+  The number of these cards is what the API calls `account_cards`. This index
+  includes visible names only. Each current redacted slot appears in its
+  card’s list with `username: null` and `redacted: true`. Count these slots
+  across all cards as `redacted_declarations`.
 - **Per record**, in `seq` order: valid with its kinds, or invalid with its
   reason code. The reason code is the whole result of an invalid record. A
   tool may add an explanation for people (for `switch_limit`, which
@@ -450,7 +472,7 @@ SLOT  = "PLATFORM":{"current":CURRENT,"last_declared":LAST_DECLARED,"switch_coun
 | Part | Format |
 |---|---|
 | `PLATFORM` | One of the platform IDs of this proof log, exactly as in the platform table ([`scope.md`](scope.md)) |
-| `current`, `last_declared` | `null` for none; otherwise the `username` in double quotes, in the `username` format of the slot's platform ([`scope.md`](scope.md)) |
+| `current`, `last_declared` | `null` for none; `{"commitment":"C"}` for a redacted value (the commitment from the record that set it); otherwise the `username` in double quotes, in the `username` format of the slot's platform ([`scope.md`](scope.md)) |
 | `switch_count` | `0`, or a decimal integer without leading zeros, at most `9007199254740991` |
 
 - **Only the slots that are not in the initial state are listed.** A slot
@@ -680,7 +702,7 @@ the tables").
 
 These rules have a version number, a positive integer.
 
-**These rules are version 3.**
+**These rules are version 4.**
 
 Each implementation of these rules has the number as a constant
 (`RulesVersion` in Go's `prooflog/`, `RULES_VERSION` in TypeScript's

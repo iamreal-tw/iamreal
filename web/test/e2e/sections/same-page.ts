@@ -1,4 +1,3 @@
-import { test } from "node:test";
 // One page load: 取消, 上一步 and the PIN's wait, then a card proof.
 
 import { VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
@@ -11,7 +10,7 @@ import { browser, page } from "../tools/browser.ts";
 import { componentCount, challengeCount } from "../tools/counts.ts";
 import { step, waitStep, buttons, messageText, whereText, stepLine } from "../tools/screen.ts";
 import { readCard, items, readListShown, lastCardProofGone, pinGone } from "../tools/steps.ts";
-import { typeRows, waitConfirm } from "../tools/accounts.ts";
+import { waitConfirm } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { tryStep } from "../tools/try-step.ts";
 import { backAtTheBeginning, toAccounts, toRead, finish } from "../tools/proof.ts";
@@ -22,8 +21,7 @@ const crsG1 = "/crs/bn254_g1_compressed_2p18.dat";
 let samePage: { timeOrigin: number; crsFetches: number } | null = null;
 const crsFetchCount = () => browser.requests.filter((r) => r.url.endsWith(crsG1)).length;
 
-// Re-enable in #1323 when the browser can submit a SHA-256 scoped-ID proof.
-await test.skip("back from the card's page: the beginning, with nothing of the card proof that was done", async () => {
+await tryStep("back from the card's page: the beginning, with nothing of the card proof that was done", async () => {
   check((await page.eval<string>("location.pathname")).startsWith("/p/"), "the last card proof left the tab on the card's page");
   await page.eval("history.back()");
   await page.waitFor(`location.href === ${JSON.stringify(PAGE)} || null`, "the card proof page again");
@@ -82,13 +80,9 @@ await tryStep("step 3's 上一步: step 2 again, the card read again", async () 
 });
 
 await tryStep("the PIN's wait runs out: back to step 1", async () => {
-  const state = await toAccounts({ samePage: true });
+  await toAccounts({ samePage: true });
   const signs = componentCount("MakeSignature");
-  if (state.mode === "fill") {
-    await typeRows({ threads: "alice" });
-  } else {
-    await page.clickButton(A.refresh);
-  }
+  await page.clickButton(A.refresh);
   await waitConfirm();
   const t0 = Date.now();
   await waitStep("before", "step 1, after the wait", IDLE_MS + 15_000);
@@ -102,8 +96,7 @@ await tryStep("the PIN's wait runs out: back to step 1", async () => {
   check(componentCount("MakeSignature") === signs, "no second signature");
 });
 
-// Re-enable in #1323 when the browser can submit a SHA-256 scoped-ID proof.
-await test.skip("the same page after 取消, 上一步 and the wait: a card proof", async () => {
+await tryStep("the same page after 取消, 上一步 and the wait: a card proof", async () => {
   await toAccounts({ samePage: true });
   await page.clickButton(A.refresh);
   await waitConfirm();

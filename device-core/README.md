@@ -24,7 +24,8 @@
 | `scope.rs` | `spec/scope.md` | 每份證明紀錄的場合字串，寫死在這裡，不從後端來（ADR-0016、ADR-0035） |
 | `challenge.rs` | `spec/challenge.md` | 題目的唯一寫法、它的日期、`current_time`；裝置收到題目時的檢查（唯一的寫法、日期是今天）和原因代碼 |
 | `declaration_code.rs` | `spec/declaration-code.md` | 整份帳號清單的原文和宣告碼 |
-| `scoped_id.rs` | `spec/scoped-id.md` | 匿名編號（加上標記的簽章取 SHA-256 的前 31 個位元組）、文字寫法、短編號 |
+| `scoped_id.rs` | `spec/scoped-id.md` | v2 匿名編號（加上標記的簽章取 SHA-256 前 31 個位元組）、文字寫法、短編號 |
+| `noir_scoped_id.rs` | `spec/scoped-id.md` 的 Noir records | 現行 Noir 紀錄的文字寫法。簽章切成 18 段、以 Poseidon2 串接的實作在 `prover/src/noir_scoped_id.rs` |
 | `username_format.rs` | `spec/scope.md`「Platforms」 | 帳號名稱的格式 `[…]{m,n}`，自己逐字解析，不交給正規表示式引擎；平台代號；不認得的平台上帳號最低限度的檢查 |
 | `date.rs` | | 日期、台灣的日期（UTC+8，不看裝置的時區） |
 | `base32.rs` | `spec/README.md` | base32，只認一種寫法 |
@@ -82,7 +83,7 @@ Android 的建置在 `android/`，iOS 的建置在 `ios/`（[怎麼單獨建置�
 | | `idc_session_records_request` | **四步都通過、而且題目就是 `idc_session_check_challenge` 最後收下的那一個、它的日期就是通過的那一天才做**：驗卡片的兩個簽章、算見證和證明、核對證明帶的公開輸入、組出送出的請求。見下面「算證明」 |
 | | `idc_session_close` | 關掉，清掉 |
 
-- **核心只在 session 通過四步後組出送往後端的請求。** 算匿名編號、組送後端的內容的函式都收 session；算證明、組送出的請求的函式也一樣，從同一個 `passed()` 拿憑證和路徑。
+- **只有通過四步的 session 算得出匿名編號。** 算匿名編號、組送後端的內容的函式都收 session；算證明、組送出的請求的函式也一樣，從同一個 `passed()` 拿憑證和路徑。
 - **重做前面的步驟，後面的就不算。** 再檢查一次憑證，整個 session 從頭來；再選一次清冊，樹要重建。檔案核對失敗一次，就要重新核對到通過。再選一次清冊或再核對一次檔案，收下的題目也不算了，要再收一次。
 - **停下來的答案不是錯誤。** 檢查的結果是規格裡的原因代碼時（憑證過期、清冊太舊、被廢止），函式回 `IDC_OK` 和一段 JSON：`{"ok":false,"problem":"…"}`，加上規格說要回報的細節；通過時是 `{"ok":true,…}`。每個函式的 JSON 寫在 `prover/src/session.rs` 和標頭檔。
 - **數字，不是指標。** `idc_session` 是核心表裡的編號，從 1 開始、不重複使用。關掉之後再拿它呼叫，或拿一個不存在的數字，得到 `IDC_ERR_ARGUMENT`，不會讀到釋放掉的記憶體。同一個 session 一次只跑一個呼叫，第二個會等。
@@ -90,9 +91,9 @@ Android 的建置在 `android/`，iOS 的建置在 `ios/`（[怎麼單獨建置�
 - **記住的清冊編號由 app 存。** 核心不寫檔案：`idc_session_check_crl` 收 app 記住的編號，回 `highest_after`，app 把它存起來。
 - **時間由 app 給；通過只算在那一天。** `now` 是裝置的時鐘（1970 年起的秒數），核心換成台灣的日期，不看裝置的時區。`idc_session_check_certificates` 的那一天就是這個 session 的日期，清冊多舊算過期用同一天。算匿名編號的函式也收 `now`：日期和 session 的不同就回 `IDC_ERR_REFUSED`，要先用 `idc_session_check_date` 拿新的日期再核一次憑證的效期和清冊的日期（過卡可能跨過午夜；網頁版在拿題目之前和拿到題目之後各核一次，app 照做：拿題目之前用 `idc_session_check_date`，拿到之後由 `idc_session_check_challenge` 一起核）。核不過就停，session 從頭來。時鐘在 2000 到 2049 年之外時回 `IDC_ERR_ARGUMENT`：那不是 app 寫錯，是手機的時間不對，由 app 說；先前通過的也一起作廢。 算證明的函式不收 `now`：紀錄的日期是題目的日期，所以題目由 `idc_session_check_challenge` 在收到時拿 `now` 核過是今天，算證明時只收那一個題目，而且它的日期要是 session 的日期，否則 `IDC_ERR_REFUSED`。收到題目時已經過了午夜，題目是昨天的、session 也是昨天通過的，就停在 `challenge_not_today`，拿不到證明。
 
-這一道擋的是寫錯順序，不是存心繞過：見下面「Poseidon2 不開放成 C 函式」。
+app 查現況與送出紀錄都經過已通過檢查的 session。可用的 C 函式見下方「C 函式的慣例」。
 
-**關卡擋的是 Kotlin、Swift 經 C 函式寫錯順序，不擋存心引用 Rust 套件的人。** `prover/` 對外只有 C 函式：session、Poseidon2、建樹的模組在 Rust 裡都不是 `pub`，引用它的 Rust 程式（例如用 Rust 寫的 JNI 層）拿到的也只有 C 函式。但 `checks/` 的 `scoped_id` 是 `pub`（`prover/` 要用），由呼叫者提供 SHA-256。持有簽章的程式可以自行計算匿名編號。那一種要靠審查 `android/`、`ios/` 引用了什麼。測試要用測試的發證金鑰（標準答案裡的憑證不是內政部簽的），所以有一個 cargo feature `testing`：開了它，這幾個模組才是 `pub`，`session::open` 才收得到別的發證金鑰。只有這個目錄的測試開它（`prover/Cargo.toml` 的 `[dev-dependencies]`）；`cargo build` 編出來給 app 連結的靜態函式庫沒有。測試用它開 session，之後每一步都走 C 函式。審 `android/`、`ios/` 的建置時要看：沒有人替 `iamreal-device-core` 開 `testing`。
+**關卡擋的是 Kotlin、Swift 經 C 函式寫錯順序，不擋存心引用 Rust 套件的人。** `prover/` 對外只有 C 函式：session、Poseidon2、建樹的模組在 Rust 裡都不是 `pub`，引用它的 Rust 程式（例如用 Rust 寫的 JNI 層）拿到的也只有 C 函式。另行引用 `checks/` 可以直接計算 v2 編號；自行連結 Barretenberg 或開啟 `testing` 的 Rust 程式也可以計算 Noir 的編號。那一種要靠審查 `android/`、`ios/` 引用了什麼。測試要用測試的發證金鑰（標準答案裡的憑證不是內政部簽的），所以有一個 cargo feature `testing`：開了它，這幾個模組才是 `pub`，`session::open` 才收得到別的發證金鑰。只有這個目錄的測試開它（`prover/Cargo.toml` 的 `[dev-dependencies]`）；`cargo build` 編出來給 app 連結的靜態函式庫沒有。測試用它開 session，之後每一步都走 C 函式。審 `android/`、`ios/` 的建置時要看：沒有人替 `iamreal-device-core` 開 `testing`。
 
 app 在模擬器上用假卡片過卡的測試也要測試的發證金鑰，但不該拿到 `testing` 開出來的那些模組。所以另有一個只做一件事的 feature `test-issuers`：開了它，靜態函式庫多一個 C 函式 `idc_testing_session_open`（`include/iamreal_device_core_testing.h`），開一個改認呼叫的人給的發證金鑰的 session，其餘和 `idc_session_open` 相同；Poseidon2、建樹、session 的 Rust 函式照舊不是 `pub`，之後每一步都走一般的 C 函式，核心擋的順序不變。開了它的函式庫裡有一段固定的記號（`iamreal-device-core:testing-issuer-keys`）。它只開測試的證明紀錄的 session，正式的證明紀錄的不開。`test-issuers` 只給模擬器上跑測試的那一份函式庫；發出去的 app 連結的那一份不開，沒有這個函式（`prover/tests/c_link.rs` 檢查不開 feature 編出來的函式庫裡沒有它），而且由 app 自己的建置檢查擋下帶著這個函式名稱或那段記號的安裝檔。開它的建置和擋它的檢查寫在各 app 的目錄，跟著各 app 的過卡一起加入。審 `android/`、`ios/` 的建置時要看：發出去的那一份沒有開 `test-issuers`，而且 app 自己的程式看不到 `iamreal_device_core_testing.h`。
 
@@ -124,7 +125,7 @@ Android 開它的是只給模擬器測試的建置（build type `fake`）和 JVM
 - **簽章不留。** `idc_session_card_state_request` 驗完、算完就把自己的那一份蓋成零，session 裡沒有簽章。`idc_session_records_request` 兩個簽章都重新收一次，用完同樣不留：它自己的兩份、電路輸入（憑證的內容、簽章切成的段）、交給 Barretenberg 的見證，在回傳之前蓋成零；ACVM 解見證時自己配置的那些，由配置器在釋放時蓋。
 - **`idc_buf` 還給核心時蓋成零。** `idc_session_check_certificates` 的 JSON 裡有遮過的姓名：讀完就用 `idc_buf_free` 還掉。
 - **這個函式庫釋放的每一塊記憶體都先蓋成零**（`prover/src/alloc.rs`）。`barretenberg-rs` 把 Poseidon2 的輸入複製進自己的緩衝區、用完直接釋放，`serde_json` 寫姓名時也一樣；這些複本核心的程式碰不到，所以在配置器那一層蓋。
-- **蓋不到的**：Barretenberg（C++）自己配置的記憶體（算證明時，整份見證會進去，裡面有憑證的內容和兩個簽章），和執行緒的堆疊。
+- **蓋不到的**：Barretenberg（C++）自己配置的記憶體（算匿名編號時，簽章切出來的 18 段會進去；算證明時，整份見證會進去，裡面有憑證的內容和兩個簽章），和執行緒的堆疊。要蓋到前者，得不經過 Barretenberg 算 Poseidon2，那是另一個決定。
 
 ### RSA 驗章自己寫
 
@@ -170,7 +171,7 @@ Android 開它的是只給模擬器測試的建置（build type `fake`）和 JVM
 
 **版本。** `IDC_ABI_VERSION` 在函式改了或拿掉時加一號；輸出的 JSON 多一個鍵不算改（app 讀不認得的鍵會略過，例如 `idc_records_response` 加 `ordinal`、`card_image_version`、`face_permit_expires` 時都沒有加）；`idc_abi_version()` 回傳連結進來的函式庫是哪一版，app 可以在啟動時比對標頭檔的數字。
 
-app 送到後端的請求由核心組出。取得查現況的請求要呼叫 `idc_session_card_state_request`，核心核對 session、日期與簽章後才會回傳。
+**Poseidon2 不開放成 C 函式。** 匿名編號要用 Poseidon2 算，`idc_` 的函式裡沒有 Poseidon2，app 就不能靠它們自己算匿名編號（ADR-0034「核心擋住的順序」）。這一條擋的是寫錯順序，不是擋存心繞過：靜態函式庫裡還有 Barretenberg 自己的 C 函式（`bbapi`），所以 app 的程式只准呼叫標頭檔裡 `idc_` 開頭的函式，審 `android/`、`ios/` 時要看這一點。算匿名編號的 C 函式只有 `idc_session_card_state_request`，它收一個四步都通過的 session。Rust 裡的 Poseidon2（`prover/src/hashes.rs`）不是 `pub`，只有測試用的 feature `testing` 開了才是（見「檢查都通過了」）。
 
 Android 另外有一層 JNI，把這些 C 函式包成 Kotlin 呼叫得到的函式；那一層在 `android/`，照同樣的規矩釋放和清除。
 
@@ -182,9 +183,10 @@ Android 另外有一層 JNI，把這些 C 函式包成 Kotlin 呼叫得到的函
 | `idc_buf_free` | 把 `idc_buf` 還給核心 |
 | `idc_self_check` | 確認連結進來的 Barretenberg 有回應，算出的 Poseidon2 和 `spec/vectors/poseidon2.json` 的一個案例相同。不收輸入。給 app 啟動時和建置的檢查用 |
 | `idc_scope_string` | 這份證明紀錄的場合字串（31 個位元組），卡片第一次簽的就是它 |
+| `idc_salt_accounts` | 呼叫端為每次過卡的每個帳號各向系統安全亂數來源取 16 個位元組，透過 `random` 陣列交給核心。不得由簽章、卡片資料或時間導出，不寫入診斷紀錄，不跨帳號或過卡重用。長度錯誤、全零或同一份清單裡重複回 `IDC_ERR_SALT`。核心將位元組編成 `salt`，同一份清單用於簽署和送出；重送已簽好的紀錄保留原值 |
 | `idc_declaration_code` | 帳號清單和題目的宣告碼（31 個位元組），卡片第二次簽的就是它。清單沒照平台排序、同一個平台兩次、題目不是唯一的寫法，都是 `IDC_ERR_INPUT` |
 | `idc_check_challenge` | 只看一個題目能不能用：是唯一的寫法、日期是今天（台灣）。不用 session，給卡片簽宣告碼之前用：app 在感應之前就要拿到題目，那時還沒有讀過卡片（#1004）。它不記住題目；session 仍然要用 `idc_session_check_challenge` 收下同一個題目才算證明 |
-| `idc_list_consequence` | 持卡人改過的清單在每個平台上的後果（JSON），給確認的畫面（`spec/list-consequence.md`）。收 `config` 的 `platforms` 和 `card-state` 的回應（照後端送來的原樣）、app 有自己那一份的平台、持卡人的清單、裝置時鐘的現在；讀不懂的回應、清單裡不是提供改的平台，都是 `IDC_ERR_INPUT`。回傳卡片要簽的整份清單（交給 `idc_declaration_code`）和每一列，或不能簽的理由（`username`、`empty`、`switch_limit`、`daily_limit`）。形狀寫在標頭檔 |
+| `idc_list_consequence` | 持卡人改過的清單在每個平台上的後果（JSON），給確認的畫面（`spec/list-consequence.md`）。收 `config` 的 `platforms` 和 `card-state` 的回應（照後端送來的原樣）、app 有自己那一份的平台、持卡人的清單、裝置時鐘的現在；讀不懂的回應、清單裡不是提供改的平台，都是 `IDC_ERR_INPUT`。回傳卡片要簽的整份清單（由呼叫端提供每個帳號的隨機位元組，經 `idc_salt_accounts` 再交給 `idc_declaration_code`）和每一列，或不能簽的理由（`username`、`empty`、`switch_limit`、`daily_limit`）。形狀寫在標頭檔 |
 | `idc_card_status` | 這張卡片的現況（JSON），給「你的帳號」那個畫面：上次過卡的日期和到今天幾天、後端今天是不是已經不再寫入這張卡片的紀錄（`card-state` 的 `proofs_on_last_date` 和 `daily_limit`）和一天的上限（畫面上講的次數）、每個提供改的平台現在的帳號、上一次宣告的帳號、更換過幾次、還剩幾次，以及裝置不認得的平台上原樣保留的帳號。輸入和讀法同 `idc_list_consequence`，算法是 `spec/list-consequence.md` 的「The card's state, as shown」。它不判斷任何一份清單收不收。讀不懂的回應是 `IDC_ERR_INPUT`，錯誤只有代碼。形狀寫在標頭檔 |
 | `idc_short_id` | 匿名編號的短編號：文字形式的前 10 個字元（`spec/scoped-id.md`）。收查現況的請求裡那 52 個字元；不是唯一寫法的匿名編號是 `IDC_ERR_INPUT`。匿名編號本身只有 `idc_session_card_state_request` 算得出來 |
 | `idc_min_app` | 這一版 app 能不能過卡（`spec/min-app.md`）：收 `GET /api/v1/config` 的內文、是哪一個 app（`IDC_CLIENT_ANDROID`、`IDC_CLIENT_IOS`）、app 自己的 build、手機的時鐘，回 `{"verdict":…}`：`ok`（照常）、`ok_until`（照常，帶起算日 `from`）、`stop`（不讀卡、不要 PIN，請更新；也帶起算日 `from`，畫面要寫）、`unreadable`（讀不懂，也不往下）。內文不是 JSON 也是 `unreadable`，不是錯誤 |
@@ -292,9 +294,9 @@ for f in DIR/*.crl; do /usr/bin/time -l target/release/examples/crl_size "$f"; d
 
 測試讀 `spec/vectors/` 的標準答案，不複製，也不從另一種語言產生。
 
-- `checks/tests/vectors.rs`（不需要 Barretenberg）：`challenge.json`（唯一的寫法、日期、`current_time` 和它的公開輸入、亂數的位元組；`device` 的每一案，裝置的時鐘換成台灣的日期、收不收和原因代碼）、`scope.json`（兩個場合字串和打包值、每份證明紀錄收和不收的平台、帳號名稱照它的平台的格式）、`declaration-code.json`（原文、SHA-256、宣告碼、打包值）、`scoped-id.json`（從場合字串的簽章算匿名編號、文字寫法、短編號、讀不懂的寫法、網址裡的短編號）
+- `checks/tests/vectors.rs`（不需要 Barretenberg）：`challenge.json`（唯一的寫法、日期、`current_time` 和它的公開輸入、亂數的位元組；`device` 的每一案，裝置的時鐘換成台灣的日期、收不收和原因代碼）、`scope.json`（兩個場合字串和打包值、每份證明紀錄收和不收的平台、帳號名稱照它的平台的格式）、`declaration-code.json`（原文、SHA-256、宣告碼、打包值）、`scoped-id.json`（文字寫法、短編號、讀不懂的寫法、網址裡的短編號）
 - 沒有讀的：`poseidon2-constants.json`（Poseidon2 的置換是 Barretenberg 的，這裡沒有自己實作）
-- `prover/tests/vectors.rs`：`poseidon2.json` 的 `hash_2`、`hash_3`（Barretenberg 的 Poseidon2）
+- `prover/tests/vectors.rs`：`poseidon2.json` 的 `hash_2`、`hash_3`（Barretenberg 的 Poseidon2），和 `scoped_id`（簽章切出的 18 段、串起來的匿名編號）
 - `prover/tests/c_api.rs`：C 函式，照 app 呼叫的方式（指標、長度、`idc_buf`、代碼）。場合字串和宣告碼對 `scope.json`、`declaration-code.json`；每一種讀不懂的輸入、`NULL`、代碼不是 `IDC_OK` 時 `idc_buf` 是空的
 - `checks/tests/record_rules.rs`（不需要 Barretenberg）：`record-rules.json` 的每一案，一筆一筆經過 `MemoryRules`，比對每一筆的結果和最後的現況；`RULES_VERSION` 和 `spec/record-rules.md` 寫的、標準答案帶的版本號相同
 - `prover/tests/c_list_consequence.rs`：`idc_list_consequence`，照 app 呼叫的方式。`list-consequence.json` 的每一案（讀平台表、讀現況、每一列）；`record-rules.json` 裡走到第 5、6 項的每一筆，用它前面的現況當 `card-state` 的回應，後果和標準答案相同；只有 C 函式才有的：清單的形狀、同一個鍵寫兩次、裝置的時區、`NULL`
@@ -309,7 +311,7 @@ for f in DIR/*.crl; do /usr/bin/time -l target/release/examples/crl_size "$f"; d
 - `prover/tests/session.rs`：從 C 函式走。`device-checks.json` 的憑證、索引、清冊每一案，結果的 JSON 和標準答案相同；`circuit-inputs.json` 的每一案走完四步，查現況的請求裡的匿名編號和標準答案的公開輸入相同；少任何一步、重做前面的步驟、檔案的雜湊不對、簽章不是這張卡片對這個場合字串簽的、日期不是通過的那一天，都拿不到匿名編號；換了日期再核一次，憑證過期、還沒生效、清冊太舊各停在對應的原因代碼；題目：不是唯一的寫法、不是今天的各停在自己的原因代碼，跨過台灣午夜的兩種（昨天的題目配昨天通過的 session、今天的題目配昨天通過的 session）、沒有收下題目或拿另一個題目時算證明的函式拒絕；app 開的 session 不認測試金鑰。電路檔和驗證金鑰用這個程式庫裡的（`web/circuits/`、`verifier/vk/`），寫死的雜湊對它們和 `crs.sha256`；參數檔 8 MiB 不在程式庫裡，四步走完的案例用兩個短檔和它們的雜湊代替；`idc_testing_session_open`（feature `test-issuers`）：給它標準答案的測試金鑰，測試憑證通過第一步；不是金鑰清單的輸入、正式的證明紀錄都不開
 - `prover/tests/no_values_in_errors.rs`：把一段記號寫進憑證、清冊、索引、`config`、記住的編號（各幾種寫法），走 C 函式，所有停下來的答案和錯誤裡都找不到那段記號
 - `prover/tests/quiet.rs`：核心裡的 panic 什麼都不印（另開一個行程，讀它印出來的東西）
-- `checks/tests/circuit_inputs.rs`（不需要 Barretenberg）：`circuit-inputs.json` 每一案的每一個電路輸入，和預期的公開輸入（匿名編號取自標準答案）
+- `checks/tests/circuit_inputs.rs`（不需要 Barretenberg）：`circuit-inputs.json` 每一案的每一個電路輸入，和預期的公開輸入（匿名編號取標準答案的，它要 Poseidon2）
 - `prover/tests/witness.rs`：`circuit-inputs.json` 每一案的輸入，`web/circuits/` 的電路都解得出見證；改掉任何一項（日期、宣告碼、場合字串、簽章、樹根、路徑、憑證、發證金鑰）就解不出來
 - `prover/tests/proof.rs`：從 C 函式走，算真的證明。`circuit-inputs.json` 的每一案走完四步、拿查現況的請求、算證明：請求的每一個欄位、匿名編號和標準答案相同；證明配上標準答案的 `public_inputs` 驗得過，改掉後五個公開輸入的任何一個就驗不過；設了 `IAMREAL_BB` 時再用 `bb verify` 拿 `verifier/vk/` 的金鑰驗，並執行 Go 的 `go test ./verifier -run TestDeviceCoreRequests`（`verifier/device_core_test.go`），它把每個請求當成一筆紀錄，照 `spec/proof-verification.md` 重建公開輸入來驗。少任何一步、檔案的雜湊不對、簽章不是這張卡片對這份清單和這個題目簽的、題目不是 session 收下的那一個、題目的日期上檢查不成立，都拿不到證明。算證明時 stderr 沒有任何輸出；Barretenberg 的執行緒數在算完之後等於核心數。帳號和題目取自 `declaration-code.json` 裡宣告碼相同的那一案
 - `prover/tests/c_link.rs`：用 `cargo build` 編出靜態函式庫，拿 `include/iamreal_device_core.h` 編 `prover/tests/smoke.c`、連結、執行。標頭檔和函式庫對不上、函式庫裡沒有對外的函式時，這一個會失敗

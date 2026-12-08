@@ -9,8 +9,8 @@ import (
 func wellFormed() *Record {
 	return &Record{
 		Seq: 1, ScopeString: "iamreal:public:0_______________",
-		ScopedID:  "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800",
-		Accounts:  []Account{{"threads", "alice"}},
+		ScopedID:  "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+		Accounts:  []Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}},
 		Challenge: "2026-11-16.000G40R40M30E209185GR38E1W", Issuer: "G3",
 		SMTRoot: "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32",
 		Circuit: "bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2",
@@ -88,7 +88,7 @@ func TestPlatformTables(t *testing.T) {
 func TestSingleByteChangesInAccounts(t *testing.T) {
 	r := wellFormed()
 	r.ScopeString = "iamreal-test:public:0__________"
-	r.Accounts = []Account{{"test-example", "a-b"}, {"threads", "alice"}}
+	r.Accounts = []Account{{Platform: "test-example", Username: "a-b", Salt: "041061050R3GG28A1C60T3GF20"}, {Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}
 	line := r.Line()
 	text := AccountsText(r.Accounts)
 	start := bytes.Index(line, []byte(text)) - 1 // from the `:` before `[`

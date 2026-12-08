@@ -96,7 +96,7 @@ describe("records submitted at once", () => {
 
 describe("an object that is stopped between every two writes", () => {
   /** Fixed cards and fixed challenges, so that two runs write the same records. */
-  const CARDS = ["QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800", "00001W4KYQGM74BGQ5WMHT1K51ENH0C1PS2N1E19M0RY2WJECG00", "0400000000000000000000000000000000000000000000000000"];
+  const CARDS = ["QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880", "00001W4KYQGM74BGQ5WMHT1K51ENH0C1PS2N1E19M0RY2WJECGR0", "0400000000000000000000000000000000000000000000000000"];
   /** Each step: the day, the card, its list. Among them every kind, a switch on the day of the first, a sixth switch, an empty list and a fourth record of a date. */
   const STEPS: [number, number, string[]][] = [
     [0, 0, ["threads:a"]],
@@ -118,6 +118,8 @@ describe("an object that is stopped between every two writes", () => {
     [6, 2, ["threads:b"]],
   ];
 
+  const signedLists = STEPS.map(([, , accounts]) => list(...accounts));
+
   /**
    * `rebuild`: after every submission the object is rebuilt from the proof log (src/rebuild.ts), and stopped
    * between the rebuild's beginning and its step, so that every later record is decided on a state that was
@@ -129,10 +131,10 @@ describe("an object that is stopped between every two writes", () => {
     const root = await publishG3(worker);
     const answers: Answer[] = [];
     let today = 0;
-    for (const [i, [onDay, card, accounts]] of STEPS.entries()) {
+    for (const [i, [onDay, card]] of STEPS.entries()) {
       if (onDay > today) await day(worker, (today = onDay));
       const random = (0x1000 + i).toString(16).padStart(32, "0");
-      const s: Submission = { ...(await sub(worker, CARDS[card]!, root, ...accounts)), challenge: await worker.issueChallenge(random) };
+      const s: Submission = { ...(await sub(worker, CARDS[card]!, root)), accounts: signedLists[i]!, challenge: await worker.issueChallenge(random) };
       if (restart) await worker.proofLog.restart();
       const answer = await submit(worker, s);
       // A permit to choose a face is random: what is compared is that there is one, in its form, or none.

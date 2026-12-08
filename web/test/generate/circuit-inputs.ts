@@ -22,9 +22,9 @@ import { Noir } from "@noir-lang/noir_js";
 import { asciiBytes, hexOf } from "iamreal-protocol/bytes.ts";
 import { currentTime } from "iamreal-protocol/challenge.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { type Account, declarationCode } from "iamreal-protocol/declaration-code.ts";
+import { type SaltedAccount, declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
-import { scopedId } from "iamreal-protocol/scoped-id.ts";
+import { scopedId } from "../../src/prover/noir-scoped-id.ts";
 import { checkCertificate } from "../../src/certificate.ts";
 import { buildWith } from "../../src/crl/build.ts";
 import { usableCrl } from "../../src/crl/crl.ts";
@@ -166,9 +166,9 @@ const revocationTree = {
 
 interface Statement {
   scopeString: string;
-  accounts: Account[];
+  accounts: SaltedAccount[];
 }
-const testProofLog: Statement = { scopeString: scopeOf("test"), accounts: [{ platform: "threads", username: "alice" }] };
+const testProofLog: Statement = { scopeString: scopeOf("test"), accounts: [{ platform: "threads", username: "alice", salt: "000G40R40M30E209185GR38E1W" }] };
 const publicProofLog: Statement = { scopeString: scopeOf("production"), accounts: [] };
 
 async function circuitCase(label: string, world: World, crlName: string, statement: Statement) {
@@ -185,7 +185,7 @@ async function circuitCase(label: string, world: World, crlName: string, stateme
   const declarationCodeSignature = await signWith(world.card, code);
   const ct = currentTime(day);
   const inputs = circuitInputs({ cert, tree, currentTime: ct, scope, scopeSignature, declarationCode: code, declarationCodeSignature });
-  const id = await scopedId(scopeSignature);
+  const id = await scopedId(scopeSignature, hash2);
   const expected = expectedPublicInputs(cert, tree.root, ct, id, scope, code);
   const circuit = circuitOf(cert);
 

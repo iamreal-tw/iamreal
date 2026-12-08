@@ -6,15 +6,25 @@
 // rebuild that breaks off leaves everything as it was and goes on later; an
 // object that has nothing reads the proof log from the data bucket.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
+import { darkPicture } from "./face-pictures.ts";
+import { WORKER_DIR } from "./build.ts";
 import { after, before, describe, test } from "node:test";
+import { accountCommitment } from "iamreal-protocol/declaration-code.ts";
+import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { LINES_PER_FILE, proofLogFileName } from "iamreal-protocol/record.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { type Submission, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishG3, sub, submit, tw, wantError } from "./records.ts";
+import { type Submission, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, submit, tw, wantError } from "./records.ts";
 
 let worker: TestWorker;
+const maintainer = await signingKey("rebuild");
 before(async () => {
   worker = await startWorker();
   await worker.setVerifier("stand-in");
+  await worker.setAccessCerts(certsOf(maintainer));
 });
 after(() => worker.close());
 
@@ -216,6 +226,152 @@ describe("an object that has nothing", () => {
   let objects = 0;
   const emptyObject = (): Promise<void> => worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: `test-rebuilt-${++objects}` });
 
+  test("a missing record referenced by the bucket keeps intake stopped across restart", async () => {
+    await smallProofLog();
+    const audit = [11, 15].map(seq => JSON.stringify({ date: "2026-11-21", action: "redact", seq, platform: "threads", reason: "law", kind: "first" }) + "\n").join("");
+    await worker.putFile("proof-log/redactions.jsonl", audit);
+    await emptyObject();
+    await begin("missing-originals");
+    const status = await rebuildToItsEnd();
+    assert.equal(status.status, "refused");
+    assert.match(status.reason ?? "", /11, 15/);
+    await worker.proofLog.restart();
+    assert.equal((await worker.fetch("/api/v1/challenges", { method: "POST" })).status, 503);
+  });
+
+
+  test("publication leaves a redaction with the wrong event kind outside the fingerprint", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    await fillTo(root, 1);
+    await midnight("2026-11-21");
+    const target = { seq: 1, platform: "threads", reason: "law" };
+    const actions = [
+      { date: "2026-11-21", action: "redact", ...target, kind: "switch" },
+      { date: "2026-11-21", action: "restore", ...target },
+    ];
+    await worker.putFile("proof-log/redactions.jsonl", actions.map(a => JSON.stringify(a) + "\n").join(""));
+    await midnight("2026-11-22");
+    const fingerprints = (await worker.files("proof-log/fingerprints.jsonl"))[0]!;
+    const latest = JSON.parse(new TextDecoder().decode(fingerprints.bytes).trimEnd().split("\n").at(-1)!);
+    assert.deepEqual([latest.date, latest.redactions], ["2026-11-22", 0]);
+  });
+
+  test("partly rewritten records keep the empty redaction prefix at midnight", async () => {
+    await freshProofLog(worker);
+    await fillTo(await publishG3(worker), LINES_PER_FILE);
+    await midnight("2026-11-21");
+    const key = "proof-log/" + proofLogFileName(0);
+    const file = (await worker.files(key))[0]!;
+    const records = new TextDecoder().decode(file.bytes).trimEnd().split("\n").map(line => JSON.parse(line));
+    for (const i of [0, 2]) {
+      const account = records[i].accounts[0];
+      records[i].accounts = [{ platform: account.platform, commitment: await accountCommitment(account) }];
+    }
+    await worker.putFile(key, records.map(record => JSON.stringify(record) + "\n").join(""));
+    const history = [1, 2, 3].map(seq => JSON.stringify({ date: "2026-11-21", action: "redact", seq, platform: "threads", reason: "law", kind: "first" }) + "\n");
+    await worker.putFile("proof-log/redactions.jsonl", history.join(""));
+    await midnight("2026-11-22");
+    const fp = (await worker.files("proof-log/fingerprints.jsonl"))[0]!;
+    const latest = JSON.parse(new TextDecoder().decode(fp.bytes).trimEnd().split("\n").at(-1)!);
+    assert.deepEqual([latest.date, latest.redactions, latest.redactions_hash], ["2026-11-22", 0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]);
+  });
+
+  test("a bucket with a declared redaction rebuilds its card state and publishes the next day", async () => {
+    await freshProofLog(worker);
+    await worker.setClock(tw("2026-11-16", "12:00:00"));
+    const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
+    const [card] = await fillTo(root, 1);
+    await midnight("2026-11-21");
+    const files = await worker.files("proof-log/");
+    const key = "proof-log/" + proofLogFileName(0);
+    const record = JSON.parse(new TextDecoder().decode(files.find(f => f.key === key)!.bytes));
+    async function homeCounts() {
+      const response = await worker.fetch("/");
+      assert.equal(response.status, 200);
+      const html = await response.text();
+      return [/<b class="number">([0-9,]+)<\/b>/.exec(html)?.[1], /<p class="recent">[^<0-9]*([0-9,]+)/.exec(html)?.[1]];
+    }
+    await worker.faces.setCategory("animals", "動物", 1, []);
+    const face = await worker.faces.listForStudio({
+      id: "1".padStart(32, "0"), code: null, name: "黑熊", threads: "alice", designer: "ds-7k2q9fm4",
+      ink: "light", shade: true, series: null, categories: ["animals"], picture: await darkPicture(),
+    });
+    assert.ok(face.came === "listed");
+    const uses = async () => (await worker.fetch("/__test/faces/proofs-using-face", { method: "POST", body: face.code })).json();
+    await worker.faces.choose(card!, face.code);
+    assert.deepEqual(await uses(), [{ shortId: shortId(card!), username: "alice" }]);
+    const visibleCounts = await homeCounts();
+    assert.deepEqual(visibleCounts, ["1", "1"]);
+    const commitment = await accountCommitment(record.accounts[0]);
+    record.accounts = [{ platform: "threads", commitment }];
+    const history = JSON.stringify({ date: "2026-11-21", action: "redact", seq: 1, platform: "threads", reason: "law", kind: "first" }) + "\n";
+    await worker.putFile("proof-log/redactions.jsonl", history);
+    const hasGo = spawnSync("go", ["version"]).status === 0;
+    async function checkDirectory(date: string, fixed: number, code?: string) {
+      const files = await worker.files("proof-log/");
+      const fp = files.find(f => f.key === "proof-log/fingerprints.jsonl")!;
+      const latest = JSON.parse(new TextDecoder().decode(fp.bytes).trimEnd().split("\n").at(-1)!);
+      assert.deepEqual([latest.date, latest.redactions], [date, fixed]);
+      if (!hasGo && !process.env.CI && !process.env.IAMREAL_BB) return;
+      const parent = join(WORKER_DIR, "test-output");
+      mkdirSync(parent, { recursive: true });
+      const out = mkdtempSync(join(parent, "redactions-"));
+      try {
+        for (const file of files) {
+          mkdirSync(dirname(join(out, file.key)), { recursive: true });
+          writeFileSync(join(out, file.key), file.bytes);
+        }
+        const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
+          cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8",
+        });
+        assert.equal(run.status, 0, run.stdout + run.stderr);
+        const result = JSON.parse(readFileSync(join(out, "verify.json"), "utf8"));
+        assert.equal(result.valid, code === undefined, JSON.stringify(result));
+        assert.equal(result.code, code);
+      } finally {
+        rmSync(out, { recursive: true, force: true });
+      }
+    }
+    await midnight("2026-11-22");
+    await checkDirectory("2026-11-22", 0, "redactions");
+    await worker.putFile(key, JSON.stringify(record) + "\n");
+    await checkDirectory("2026-11-22", 0);
+    await emptyObject();
+    assert.equal(await begin("redacted"), true);
+    assert.equal((await rebuildToItsEnd()).status, "swapped");
+    const state = await cardState(worker, card!);
+    assert.deepEqual(state.platforms, { "test-example": { current: null, last_declared: null, switch_count: 0 }, threads: { current: { commitment }, last_declared: { commitment }, switch_count: 0 } });
+    await worker.faces.choose(card!, face.code);
+    assert.deepEqual(await uses(), []);
+    assert.deepEqual(await homeCounts(), visibleCounts);
+    const views = await worker.proofLog.views();
+    await worker.proofLog.clearViews();
+    await worker.proofLog.restart();
+    assert.deepEqual(await worker.proofLog.views(), views);
+    const page = await worker.fetch("/p/" + shortId(card!));
+    assert.equal(page.status, 200);
+    const body = await page.text();
+    const copy = JSON.parse(readFileSync(join(WORKER_DIR, "../design/copy/card-proof.json"), "utf8"));
+    assert.ok(body.includes(copy.display_stop.redacted));
+    assert.ok(!body.includes(commitment));
+    assert.ok(!body.includes("@alice"));
+    await midnight("2026-11-23");
+    await checkDirectory("2026-11-23", 1);
+    const renewedRoot = await publishCrl(worker, { issuer: "G3", number: 2, thisUpdate: tw("2026-11-23", "00:00:00") });
+    const withdrawn = await submit(worker, await sub(worker, card!, renewedRoot));
+    assert.equal(withdrawn.status, 201, JSON.stringify(withdrawn.body));
+    assert.deepEqual(withdrawn.body.kinds, [{ platform: "threads", kind: "withdraw", commitment, account_cards: null }]);
+    const afterWithdrawal = await cardState(worker, card!);
+    assert.equal(afterWithdrawal.count, 2);
+    assert.deepEqual((afterWithdrawal.platforms as Record<string, unknown>).threads, { current: null, last_declared: { commitment }, switch_count: 0 });
+    await mustSubmit(worker, await sub(worker, card!, renewedRoot, "threads:bob"), "threads switch");
+    const afterSwitch = await cardState(worker, card!);
+    assert.equal(afterSwitch.count, 3);
+    assert.deepEqual((afterSwitch.platforms as Record<string, unknown>).threads, { current: "bob", last_declared: "bob", switch_count: 1 });
+
+  });
+
   test("rebuilt from the data bucket alone, it is the object that published it: the states, the views, the count and the fingerprint, the records of the last file, the full files, the published lines; it then takes records and publishes the next date", async () => {
     await freshProofLog(worker);
     const root = await publishG3(worker);
@@ -348,7 +504,7 @@ describe("what the review of the rebuild found", () => {
     const before = await computed(cards);
     const key = "proof-log/card-state/2026-11-21.jsonl";
     await worker.putFile(key, "lost\n", "public, max-age=60", "application/x-ndjson");
-    const started = new Date("2026-11-21T13:00:00+08:00");
+    const started = new Date("2026-11-22T00:01:00+08:00");
     await worker.setClock(started);
     await worker.proofLog.setBucketFault({ key, how: "put fails" });
     assert.equal(await begin("file-later"), true);
@@ -356,6 +512,7 @@ describe("what the review of the rebuild found", () => {
     assert.deepEqual(await worker.proofLog.rebuildStatus(), { token: "file-later", status: "swapped", records: 6, reason: null });
     assert.deepEqual(await computed(cards), before);
     assert.equal(await cardStateRows("2026-11-21"), 1, "still the lost file");
+    assert.deepEqual(await worker.files("proof-log/card-state/2026-11-22.jsonl"), [], "the next publication waits for the post-swap snapshot");
     assert.ok(worker.logLines().some((l) => l.includes('"event":"rebuild_card_state_file_not_written"')));
     await worker.proofLog.setBucketFault(null);
     await worker.proofLog.restart();
@@ -456,4 +613,66 @@ describe("the maintainer asks for a rebuild by a setting (REBUILD_PROOF_LOG)", (
     await worker.setSettings({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: name, REBUILD_PROOF_LOG: "" });
     assert.equal((await worker.fetch("/api/v1/config")).status, 200);
   });
+});
+
+test("a rebuild from the bucket reports unmatched dated keys and preserves their bytes", async () => {
+  await freshProofLog(worker);
+  await worker.proofLog.holdAlarm(true);
+  const [card] = await fillTo(await publishG3(worker), 1);
+  await midnight("2026-11-21");
+  const keys = ["proof-log/card-state/2026-11-20.jsonl", "summary/2026-11-01.jsonl", "summary/2026-11-20.jsonl"];
+  for (const key of keys) await worker.putFile(key, "unverified snapshot\n");
+  await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: "test-unmatched-dates" });
+  await worker.proofLog.setBucketFault({ key: "summary/2026-11-21.jsonl", how: "put fails" });
+  await begin("unmatched-dates");
+  await rebuildToItsEnd();
+  const status = await (await worker.fetch("/api/v1/rebuild")).json() as { unmatched_files?: unknown };
+  assert.deepEqual(status.unmatched_files, keys.map(key => ({ key, date: key.slice(-16, -6) })));
+  for (const key of keys) assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "unverified snapshot\n");
+  const jwt = await accessJwt(maintainer, maintainerClaims(tw("2026-11-21", "00:00:00")));
+  const origin = "https://" + ADMIN.host;
+  const post = (step: string, confirmation = "") => worker.fetch(origin + "/admin/redactions/" + step, {
+    method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ scoped_id: card!, username: "alice", reason: "law", confirmation }).toString(),
+  });
+  const preview = await (await post("preview")).text();
+  const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(preview)![1]!;
+  await worker.proofLog.setBucketFault(null);
+  const response = await post("confirm", confirmation);
+  assert.equal(response.status, 200, await response.text());
+  const latest = (await worker.files("summary/latest.jsonl"))[0]!;
+  assert.ok(!new TextDecoder().decode(latest.bytes).includes('"alice"'));
+  for (const key of keys) assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "unverified snapshot\n");
+  await midnight("2026-11-22");
+  assert.deepEqual(await worker.files("summary/2026-11-01.jsonl"), [], "later publications resume the usual seven-date retention");
+  assert.equal(new TextDecoder().decode((await worker.files(keys[0]!))[0]!.bytes), "unverified snapshot\n");
+});
+
+test("a rebuild keeps the pending action of the second full shard until the swap", async () => {
+  await freshProofLog(worker);
+  await worker.proofLog.holdAlarm(true);
+  const root = await publishG3(worker);
+  await fillTo(root, LINES_PER_FILE);
+  await worker.proofLog.runAlarm();
+  const cards = await fillTo(root, 2 * LINES_PER_FILE);
+  const origin = "https://" + ADMIN.host;
+  const jwt = await accessJwt(maintainer, maintainerClaims(tw("2026-11-20", "12:00:00")));
+  const post = (step: string, confirmation = "") => worker.fetch(origin + "/admin/redactions/" + step, {
+    method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ scoped_id: cards[0]!, username: "alice", reason: "law", confirmation }).toString(),
+  });
+  const preview = await post("preview");
+  const html = await preview.text();
+  assert.equal(preview.status, 200, html);
+  const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(html)![1]!;
+  const result = await post("confirm", confirmation);
+  assert.equal(result.status, 200, await result.text());
+  await begin("pending-second-shard");
+  await worker.proofLog.runAlarm();
+  assert.equal((await worker.proofLog.rebuildStatus())?.status, "running");
+  assert.deepEqual(await worker.files("proof-log/redactions.jsonl"), []);
+  assert.equal((await rebuildToItsEnd()).status, "swapped");
+  await worker.proofLog.runAlarm();
+  const [audit] = await worker.files("proof-log/redactions.jsonl");
+  assert.equal(JSON.parse(new TextDecoder().decode(audit!.bytes)).seq, LINES_PER_FILE + 1);
 });

@@ -18,9 +18,9 @@ const repoText = (path: string): string => readFileSync(join(WORKER_DIR, "..", p
 const NOON = new Date("2026-11-20T04:00:00.000Z");
 
 const TEST_SCOPE = "iamreal-test:public:0__________";
-/** Canonical scoped IDs of three test cards. */
-const CARD = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800";
-const OTHER_CARD = "00001W4KYQGM74BGQ5WMHT1K51ENH0C1PS2N1E19M0RY2WJECG00";
+/** Scoped IDs in their one spelling (spec/vectors/scoped-id-noir.json, "encoding"). */
+const CARD = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880";
+const OTHER_CARD = "00001W4KYQGM74BGQ5WMHT1K51ENH0C1PS2N1E19M0RY2WJECGR0";
 const THIRD_CARD = "0400000000000000000000000000000000000000000000000000";
 
 async function jsonOf(res: Response): Promise<unknown> {
@@ -192,7 +192,7 @@ describe("POST /api/v1/card-state", () => {
     "lowercase scoped ID": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD.toLowerCase()}"}`,
     "short scoped ID": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD.slice(0, 51)}"}`,
     "short ID in place of the scoped ID": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD.slice(0, 10)}"}`,
-    "scoped ID at least 2^248": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${"Z".repeat(51)}0"}`,
+    "scoped ID not below p": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${"Z".repeat(51)}0"}`,
     "scoped ID with a space after it": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD} "}`,
     "too long": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD}"${" ".repeat(64 * 1024)}}`,
     "nested too deep to be a request": "[".repeat(40_000) + "]".repeat(40_000),
@@ -204,7 +204,7 @@ describe("POST /api/v1/card-state", () => {
       assert.deepEqual(await jsonOf(res), { error: "malformed" });
     });
   }
-  for (const c of (JSON.parse(repoText("spec/vectors/scoped-id.json")) as { invalid: { scoped_id: string; reason: string }[] }).invalid) {
+  for (const c of (JSON.parse(repoText("spec/vectors/scoped-id-noir.json")) as { invalid: { scoped_id: string; reason: string }[] }).invalid) {
     test(`malformed: a scoped ID the specification rejects (${c.reason})`, async () => {
       const res = await askFor(c.scoped_id);
       assert.equal(res.status, 400);
@@ -304,7 +304,7 @@ describe("what the back end writes down about a request", () => {
         await worker.fetch("/api/v1/challenges", sent),
       ];
       // A record that is written, the same one again, one whose proof does not verify, and one that cannot be read.
-      const record = { scope_string: TEST_SCOPE, scoped_id: CARD, accounts: [{ platform: "threads", username: "alice" }], challenge, issuer: "G3", smt_root: root, circuit: circuitOf("G3"), proof: GOOD_PROOF };
+      const record = { scope_string: TEST_SCOPE, scoped_id: CARD, accounts: [{ platform: "threads", username: "alice", salt: "000G40R40M30E209185GR38E1W" }], challenge, issuer: "G3", smt_root: root, circuit: circuitOf("G3"), proof: GOOD_PROOF };
       const second = ((await jsonOf(await worker.fetch("/api/v1/challenges", { method: "POST", ...sent }))) as { challenge: string }).challenge;
       for (const [body, status] of [[record, 201], [record, 400], [{ ...record, challenge: second, proof: BAD_PROOF }, 400], [{ ...record, challenge: second, username: "alice" }, 400]] as const) {
         const res = await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify(body), ...sent });

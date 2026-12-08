@@ -1,4 +1,3 @@
-import { test } from "node:test";
 // Day 0: a first declaration, the page's headers, a card proof with nothing changed, a switch, 3 records today.
 
 import { readFileSync } from "node:fs";
@@ -76,10 +75,6 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   check((await whereText()).includes(stepLine(5)), "step 5: 第 5 步，共 7 步");
   checkConfirm("first", c, [[THREADS, THREADS_NAME, at("alice"), [K.first]]], C.confirm.button_declare);
   await screenshot("first-5-confirm");
-});
-
-// Re-enable in #1323 when the browser proves SHA-256 scoped IDs.
-await test.skip("submit the first declaration", async () => {
   await finish({
     label: "first",
     button: C.confirm.button_declare,
@@ -102,7 +97,7 @@ if (inThisHalf()) {
   check(/^[0-9a-f]{16}$/.test(api?.headers["x-request-id"] ?? ""), `an API response carries X-Request-Id ${api?.headers["x-request-id"]}`);
 }
 
-await test.skip("card proof again, nothing changed (the first submission dropped, then 再試一次)", async () => {
+await tryStep("card proof again, nothing changed (the first submission dropped, then 再試一次)", async () => {
   const linkedDesignerFace = "glass-day";
   // The server's table names the platforms otherwise: the screen writes the page's own names (src/platforms.ts).
   const seenConfig: any[] = [];
@@ -141,7 +136,7 @@ await test.skip("card proof again, nothing changed (the first submission dropped
 });
 
 // Another account on the day of the first declaration is a switch like any other (ADR-0018).
-await test.skip("a switch on the day of the first declaration (@alice to @alicia: one switch used)", async () => {
+await tryStep("a switch on the day of the first declaration (@alice to @alicia: one switch used)", async () => {
   await toAccounts();
   await typeRows({ [THREADS]: "alicia" });
   const c = await waitConfirm();
@@ -156,7 +151,7 @@ await test.skip("a switch on the day of the first declaration (@alice to @alicia
   });
 });
 
-await test.skip("3 records today: step 4 keeps the list, says so, and offers the card's page, 重新放上連結 and 回到開頭", async () => {
+await tryStep("3 records today: step 4 keeps the list, says so, and offers the card's page, 重新放上連結 and 回到開頭", async () => {
   const st = await toAccounts();
   check(st.state === "daily_limit" && st.mode === "declared" && JSON.stringify(st.lead) === JSON.stringify([A.declared_now]) && st.last === lastLine(0), `step 4: ${st.state} ${JSON.stringify(st.lead)} ${st.last}`);
   check(JSON.stringify(st.current) === JSON.stringify([[THREADS_NAME, at("alicia")]]), `3 records today: what the card declares ${JSON.stringify(st.current)}`);

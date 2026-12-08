@@ -401,7 +401,6 @@ fn bb() -> Option<String> {
 }
 
 #[test]
-#[ignore = "Re-enable in #1319 when proofs carry SHA-256 scoped IDs."]
 fn a_session_that_passed_every_check_gives_the_request_with_a_proof_that_verifies() {
     let cards = cards();
     assert!(cards.len() >= 4);
@@ -448,7 +447,7 @@ fn a_session_that_passed_every_check_gives_the_request_with_a_proof_that_verifie
         assert_eq!(request["scoped_id"], state["scoped_id"], "{label}");
         assert_eq!(
             text(&request, "scoped_id"),
-            iamreal_device_checks::scoped_id::scoped_id_text(&card.public_inputs[limbs + 2])
+            iamreal_device_checks::noir_scoped_id::scoped_id_text(&card.public_inputs[limbs + 2])
                 .unwrap()
         );
         assert_eq!(request["accounts"].to_string(), card.accounts, "{label}");
@@ -618,10 +617,7 @@ fn the_files_are_checked_again_when_the_proof_is_made() {
 
 #[test]
 fn what_the_card_did_not_sign_gives_no_proof() {
-    reject_unsigned_declarations(&cards());
-}
-
-fn reject_unsigned_declarations(cards: &[Card]) -> Session {
+    let cards = cards();
     let card = &cards[0];
     let another = cards
         .iter()
@@ -694,13 +690,13 @@ fn reject_unsigned_declarations(cards: &[Card]) -> Session {
     // The card signed the declaration code of one list and one challenge.
     assert_eq!(
         card.accounts,
-        r#"[{"platform":"threads","username":"alice"}]"#
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"}]"#
     );
     for accounts in [
         "[]",
-        r#"[{"platform":"threads","username":"bob"}]"#,
-        r#"[{"platform":"test-example","username":"alice"}]"#,
-        r#"[{"platform":"test-example","username":"a-b"},{"platform":"threads","username":"alice"}]"#,
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"bob"}]"#,
+        r#"[{"platform":"test-example","salt":"041061050R3GG28A1C60T3GF20","username":"alice"}]"#,
+        r#"[{"platform":"test-example","salt":"041061050R3GG28A1C60T3GF20","username":"a-b"},{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"}]"#,
     ] {
         refused(
             Declaration {
@@ -714,9 +710,9 @@ fn reject_unsigned_declarations(cards: &[Card]) -> Session {
     for accounts in [
         "",
         "{}",
-        r#"[{"platform":"threads","username":"alice"},{"platform":"test-example","username":"a-b"}]"#,
-        r#"[{"platform":"threads","username":"alice"},{"platform":"threads","username":"alice"}]"#,
-        r#"[{"platform":"threads","username":"alice","extra":1}]"#,
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"},{"platform":"test-example","salt":"041061050R3GG28A1C60T3GF20","username":"a-b"}]"#,
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice"},{"platform":"threads","salt":"041061050R3GG28A1C60T3GF20","username":"alice"}]"#,
+        r#"[{"platform":"threads","salt":"000G40R40M30E209185GR38E1W","username":"alice","extra":1}]"#,
     ] {
         refused(
             Declaration {
@@ -760,20 +756,7 @@ fn reject_unsigned_declarations(cards: &[Card]) -> Session {
         session.check_challenge(card.now, &card.challenge),
         Ok(json!({ "ok": true }))
     );
-    session
-}
-
-#[test]
-#[ignore = "Re-enable in #1319 when proofs carry SHA-256 scoped IDs."]
-fn a_valid_signature_still_proves_after_refusals() {
-    let cards = cards();
-    let session = reject_unsigned_declarations(&cards);
-    let card = &cards[0];
-    assert!(
-        session
-            .records_request(&card.files, &card.declaration())
-            .is_ok()
-    );
+    assert!(session.records_request(&card.files, &good).is_ok());
 }
 
 unsafe extern "C" {
@@ -785,7 +768,6 @@ unsafe extern "C" {
 }
 
 #[test]
-#[ignore = "Re-enable in #1319 when proofs carry SHA-256 scoped IDs."]
 fn the_core_sets_barretenbergs_threads_to_the_number_of_cores() {
     let cores = std::thread::available_parallelism().unwrap().get();
     let cards = cards();
@@ -821,7 +803,6 @@ const CHILD: &str = "IDC_TEST_PROOF_PRINTS";
 /// The test runs itself again as another process, to read what that
 /// process wrote while it made a proof.
 #[test]
-#[ignore = "Re-enable in #1319 when proofs carry SHA-256 scoped IDs."]
 fn making_a_proof_prints_nothing() {
     let cards = cards();
     let card = cards
@@ -855,7 +836,6 @@ fn making_a_proof_prints_nothing() {
 }
 
 #[test]
-#[ignore = "Re-enable in #1319 when proofs carry SHA-256 scoped IDs."]
 fn proof_masks_change_across_processes() {
     const CASE: &str = "IAMREAL_TEST_RANDOMNESS_CIRCUIT";
     const OUTPUT: &str = "IAMREAL_TEST_RANDOMNESS_PROOF";
@@ -944,7 +924,10 @@ fn challenge_on(card: &Card, date: &str) -> String {
     format!("{date}{}", &card.challenge[10..])
 }
 
-fn check_challenge_dates(card: &Card) -> Session {
+#[test]
+fn the_proof_is_made_for_the_challenge_taken_on_the_sessions_date_only() {
+    let cards = cards();
+    let card = &cards[0];
     let session = card.passed();
     let on = |date: &str| {
         let challenge = challenge_on(card, date);
@@ -974,30 +957,11 @@ fn check_challenge_dates(card: &Card) -> Session {
         session.check_challenge(card.now, &card.challenge),
         Ok(json!({ "ok": true }))
     );
-    session
-}
-
-#[test]
-fn challenges_outside_the_sessions_date_are_refused() {
-    check_challenge_dates(&cards()[0]);
-}
-
-#[test]
-#[ignore = "Re-enable in #1319 when proofs carry SHA-256 scoped IDs."]
-fn the_proof_is_made_for_the_challenge_taken_on_the_sessions_date_only() {
-    let cards = cards();
-    let card = &cards[0];
-    let session = check_challenge_dates(card);
-    assert!(
-        session
-            .records_request(&card.files, &card.declaration())
-            .is_ok()
-    );
+    assert!(on("2026-11-16").is_ok());
 }
 
 /// spec/device-checks.md, "One proof for the card's signatures".
 #[test]
-#[ignore = "Re-enable in #1319 when proofs carry SHA-256 scoped IDs."]
 fn the_cards_signatures_get_one_proof() {
     let cards = cards();
     let card = &cards[0];

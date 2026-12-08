@@ -14,7 +14,7 @@ import { type Day, formatDay, parseDay } from "./date.ts";
 import { platformsOf } from "./platforms.ts";
 import type { Kind } from "./record-rules.ts";
 import type { ProofLog } from "./scope.ts";
-import { parseScopedId } from "./scoped-id.ts";
+import { parseScopedId } from "./noir-scoped-id.ts";
 
 /**
  * What a valid record did on one platform, as the summary reads it: the
@@ -24,6 +24,7 @@ import { parseScopedId } from "./scoped-id.ts";
 export interface SummaryChange {
   readonly platform: string;
   readonly kind: Kind;
+  readonly redacted?: true;
   readonly username: string | null;
 }
 
@@ -36,7 +37,7 @@ export interface SummaryRecord {
 
 /** One account a card declared on a platform, from a date, and to a date or still (`to` null: the span is open). */
 export interface Span {
-  readonly username: string;
+  readonly username: string | null;
   readonly from: Day;
   readonly to: Day | null;
 }
@@ -69,7 +70,7 @@ function apply(spans: Span[], change: SummaryChange, d: Day): void {
     spans[spans.length - 1] = { ...open!, to: d };
   };
   const opens = (): void => {
-    if (change.username === null) throw new Error(`declaration summary: a ${change.kind} without an entry in the record's list`);
+    if (change.username === null && !change.redacted) throw new Error(`declaration summary: a ${change.kind} without an entry in the record's list`);
     spans.push({ username: change.username, from: d, to: null });
   };
   switch (change.kind) {
@@ -136,7 +137,7 @@ function rowProblem(proofLog: ProofLog, card: SummaryCard): string | null {
   for (const [platform, spans] of listedAccounts(card)) {
     const row = table.find((p) => p.platform === platform);
     if (row === undefined) return "accounts";
-    for (const s of spans) if (!row.format.accepts(s.username) || !isDate(s.from) || (s.to !== null && !isDate(s.to))) return "accounts";
+    for (const s of spans) if ((s.username !== null && !row.format.accepts(s.username)) || !isDate(s.from) || (s.to !== null && !isDate(s.to))) return "accounts";
   }
   return null;
 }
@@ -144,7 +145,7 @@ function rowProblem(proofLog: ProofLog, card: SummaryCard): string | null {
 /** The row written from the template and followed by LF. It does not check the values. */
 function rowLine(card: SummaryCard): string {
   const accounts = listedAccounts(card).map(
-    ([platform, spans]) => `"${platform}":[${spans.map((s) => `{"username":"${s.username}","from":"${formatDay(s.from)}","to":${s.to === null ? "null" : `"${formatDay(s.to)}"`}}`).join(",")}]`,
+    ([platform, spans]) => `"${platform}":[${spans.map((s) => `{"username":${JSON.stringify(s.username)},"from":"${formatDay(s.from)}","to":${s.to === null ? "null" : `"${formatDay(s.to)}"`}}`).join(",")}]`,
   );
   return `{"scoped_id":"${card.scopedId}","first":"${formatDay(card.first)}","last_card_proof":"${formatDay(card.lastCardProof)}","accounts":{${accounts.join(",")}}}\n`;
 }

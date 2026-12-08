@@ -216,8 +216,7 @@ jobs:
           merge-multiple: true
       - name: The screens of design/screens/README.md, with the ones the tests above took
         working-directory: web
-        # Re-enable the card-proof group in #1323 with the completed browser proof.
-        run: pnpm screens pages studio maintainer --last-run --out "$RUNNER_TEMP/screens-web"
+        run: pnpm screens web --last-run --out "$RUNNER_TEMP/screens-web"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-web

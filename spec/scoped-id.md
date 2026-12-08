@@ -20,6 +20,10 @@ One record states the card's accounts on all platforms at once.
 The algorithm does not change after launch (ADR-0012). Changing it would
 give every card a new scoped ID and void every slot already declared.
 
+The v2 computation below belongs to the proof-system migration. Existing
+Noir records use the [Noir computation and text range](#noir-records).
+A record verifier selects the algorithm for its proof system.
+
 ## Computation
 
 ```
@@ -97,6 +101,28 @@ never to records.
 the full SHA-256 digest, its first 31 bytes, and the corresponding full
 and short IDs. It also gives encoding boundaries, rejected spellings and
 short IDs as typed in URLs.
+
+## Noir records
+
+The current Noir circuit returns `nullifier` as follows.
+
+```
+s         = card's RSASSA-PKCS1-v1_5 signature (SHA-256) over the 31 bytes
+            of the scope string: 256 bytes read as a big-endian integer
+            (OS2IP, RFC 8017), below the card's modulus (the modulus is
+            exactly 2048 bits)
+limb[i]   = bits 120·i to 120·i + 119 of s, for i = 0 .. 17
+            (least significant limb first)
+state     = 0
+for i in 0 .. 17:
+    state = Poseidon2(state, limb[i])
+scoped_id = state, an element of the BN254 scalar field
+```
+
+Noir encodes the resulting BN254 scalar in the same little-endian text form.
+Its decoder checks the field modulus below. The two encodings have the same
+short-ID rule. [Noir text vectors](vectors/scoped-id-noir.json) and
+[Noir hash vectors](vectors/poseidon2.json) cover this circuit.
 
 ## Poseidon2
 

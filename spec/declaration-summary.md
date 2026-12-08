@@ -140,7 +140,7 @@ exists.
 ACCOUNTS = "{" "}"
          | "{" PLATFORM { "," PLATFORM } "}"
 PLATFORM = "PLATFORM_ID":[ SPAN { "," SPAN } ]
-SPAN     = {"username":"USERNAME","from":"FROM","to":TO}
+SPAN     = {"username":USERNAME,"from":"FROM","to":TO}
 TO       = null
          | "DATE"
 ```
@@ -148,7 +148,7 @@ TO       = null
 | Part | Format |
 |---|---|
 | `PLATFORM_ID` | One of the platform IDs of this proof log, exactly as in the platform table ([`scope.md`](scope.md)) |
-| `USERNAME` | In the `username` format of the platform ([`scope.md`](scope.md)) |
+| `USERNAME` | `null` for a redacted span; otherwise a quoted string in the `username` format of the platform ([`scope.md`](scope.md)) |
 | `FROM` | The date the span opened |
 | `TO` | `null` while the span is open; otherwise the date it closed, in double quotes |
 

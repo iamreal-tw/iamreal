@@ -19,8 +19,6 @@ import { memoryStore } from "../src/storage.ts";
 import { readCount } from "iamreal-protocol/counts.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
-import { bytesOfBigint } from "iamreal-protocol/bytes.ts";
-import { scopedId } from "iamreal-protocol/scoped-id.ts";
 import { pack31 } from "iamreal-protocol/field.ts";
 import { poseidon } from "./bb.ts";
 import { type BackendOptions, FakeBackend } from "./fixtures/backend.ts";
@@ -99,6 +97,7 @@ function blockWindows(card: FakeCard, which: "readCertificates" | "sign", n: num
 async function setup(o: {
   /** The platforms the page has its own definition of; the test log's two by default. */
   knownPlatforms?: string[];
+  redactedChoice?: { scopedId: string; action: "switch" | "withdraw" };
   world?: World;
   crls?: Parameters<typeof mirror>[1];
   backend?: Partial<BackendOptions>;
@@ -142,6 +141,7 @@ async function setup(o: {
       if (o.engineFails) throw new ArtifactError("/crs/bn254_g1_compressed_2p18.dat", "SHA-256 is not the expected one");
       return { multithreaded: false, threads: 1, reportedThreads: null };
     },
+    hash2: async (a, b) => p.hash2(a, b),
     preloadCircuit: async (name) => void (await loadCircuit(backend.fetch, name)),
     prove: async (_name, inputs) => {
       proveCalls.push(inputs);
@@ -150,8 +150,8 @@ async function setup(o: {
       now += o.takes?.proved ?? 0;
       if (!o.echoPublicInputs) return { proof: new Uint8Array(14_656), publicInputs: [] };
       const big = (x: unknown) => BigInt(x as string);
-      const signature = (inputs.scope_signature as string[]).reduceRight((n, limb) => (n << 120n) | BigInt(limb), 0n);
-      const nullifier = await scopedId(bytesOfBigint(signature, 256));
+      let nullifier = 0n;
+      for (const limb of inputs.scope_signature as string[]) nullifier = p.hash2(nullifier, big(limb));
       const publicInputs = [
         ...(inputs.issuer_modulus as string[]).map(big),
         big(inputs.smt_root),
@@ -203,6 +203,7 @@ async function setup(o: {
   const progress: Progress[] = [];
   const flow = new CardProofFlow(
     {
+      redactedChoice: o.redactedChoice,
       proofLog: "test",
       issuers: w.issuers,
       knownPlatforms: new Set(o.knownPlatforms ?? ["test-example", "threads"]),
@@ -649,6 +650,16 @@ describe("the flow, with a server that gives values the device must not accept",
 });
 
 describe("the card's list: what the device makes of the card's state", () => {
+  test("redeclaration after a redacted withdrawal signs and submits the new account", async () => {
+    const state = cardState({ last_card_proof: "2026-11-04", platforms: { threads: { current: null, last_declared: { commitment: "ab".repeat(32) }, switch_count: 0 } } });
+    const s = await setup({ echoPublicInputs: true, backend: { cardState: state } });
+    await toStatus(s);
+    const choice = pick(s, { threads: "alice" });
+    assert.deepEqual(rowsOf(choice), [["threads", "switch", "alice", null, null, 4]]);
+    await s.flow.proceed(choice.accounts);
+    assert.equal(s.backend.submissions.length, 1);
+  });
+
   test("never declared: one slot per platform of the table, nothing in the list", async () => {
     const s = await setup();
     const st = await toStatus(s);
@@ -733,8 +744,8 @@ describe("the card's list: what the device makes of the card's state", () => {
     assert.deepEqual(pick(s, { threads: "" }).accounts.map((a) => a.platform), ["aaa-new", "x-new"]);
     const done = await s.flow.proceed(pick(s, { "test-example": "a-b" }).accounts);
     const sub = s.backend.submissions[0]!;
-    assert.deepEqual(sub.accounts, list);
-    const code = await declarationCode(SCOPE, list, sub.challenge as string);
+    assert.deepEqual(done.accounts, list);
+    const code = await declarationCode(SCOPE, done.record.accounts, sub.challenge as string);
     assert.deepEqual(s.card.signed[1], code, "the card signed the code of the whole list");
     assert.equal(done.kinds, null, "kinds [] cannot be read");
   });
@@ -756,8 +767,8 @@ describe("the card's list: what the device makes of the card's state", () => {
       { platform: "test-example", username: "a-b" },
       { platform: "threads", username: "alice" },
     ]);
-    await s.flow.proceed(cq.accounts);
-    assert.deepEqual(s.backend.submissions[0]!.accounts, cq.accounts);
+    const done = await s.flow.proceed(cq.accounts);
+    assert.deepEqual(done.accounts, cq.accounts);
   });
 
   test("the kinds of each platform: first, refresh, switch, withdraw", async () => {
@@ -937,9 +948,8 @@ describe("the card's list: what the device makes of the card's state", () => {
     assert.equal(s.card.signed.length, 1, "one signature so far");
     assert.equal(s.backend.log.length, requests, "no request while picking");
     // The record is the last list.
-    await s.flow.proceed(last.accounts);
-    const sub = s.backend.submissions[0]!;
-    assert.deepEqual(sub.accounts, [
+    const done = await s.flow.proceed(last.accounts);
+    assert.deepEqual(done.accounts, [
       { platform: "test-example", username: "a-b" },
       { platform: "threads", username: "alice" },
     ]);
@@ -949,6 +959,35 @@ describe("the card's list: what the device makes of the card's state", () => {
 });
 
 describe("the submission and what the server says it recorded", () => {
+  test("each account and each proof gets fresh randomness", async () => {
+    const salts = new Set<string>();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const s = await setup({ echoPublicInputs: true });
+      await toStatus(s);
+      const done = await s.flow.proceed(pick(s, { threads: "alice", "test-example": "a-b" }).accounts);
+      for (const account of done.record.accounts) salts.add(account.salt);
+    }
+    assert.equal(salts.size, 4);
+  });
+
+  const randomness = JSON.parse(readFileSync(new URL("../../spec/vectors/account-commitment.json", import.meta.url), "utf8"));
+  const rejected: { what: string; hex: string[] }[] = randomness.rejected_device_randomness;
+  for (const { what: failure, hex } of [...rejected, { what: "unavailable", hex: [] }]) {
+    test(`randomness ${failure} stops before the card signs the declaration`, async (t) => {
+      const s = await setup({ echoPublicInputs: true });
+      await toStatus(s);
+      const accounts = pick(s, { threads: "alice", "test-example": "a-b" }).accounts;
+      let index = 0;
+      t.mock.method(crypto, "getRandomValues", () => {
+        if (failure === "unavailable") throw new Error("test random source unavailable");
+        return Uint8Array.from(Buffer.from(hex[index++]!, "hex"));
+      });
+      assert.deepEqual(await stopOf(s.flow.proceed(accounts)), { code: "engine", detail: "account randomness" });
+      assert.equal(s.card.signed.length, 1);
+      assert.equal(s.backend.submissions.length, 0);
+    });
+  }
+
   test("the request: the record's fields in their order, the whole list in byte order, no action or account of its own", async () => {
     const s = await setup({ echoPublicInputs: true });
     await toStatus(s);
@@ -960,8 +999,9 @@ describe("the submission and what the server says it recorded", () => {
     assert.deepEqual(Object.keys(sub), ["scope_string", "scoped_id", "accounts", "challenge", "issuer", "smt_root", "circuit", "proof", "device_id"]);
     assert.equal(sub.device_id, s.counts.deviceId());
     assert.equal(sub.scope_string, SCOPE);
-    assert.ok(raw.includes('"accounts":[{"platform":"test-example","username":"a-b"},{"platform":"threads","username":"alice"}]'), raw.slice(0, 300));
-    const code = await declarationCode(SCOPE, cq.accounts, sub.challenge as string);
+    assert.deepEqual(sub.accounts, done.record.accounts);
+    assert.equal(new Set(done.record.accounts.map((a) => a.salt)).size, 2);
+    const code = await declarationCode(SCOPE, done.record.accounts, sub.challenge as string);
     assert.deepEqual(s.card.signed[1], code);
     // The fake server's own proof log answers as the rules do: what step 5 showed.
     assert.deepEqual(done.kinds, [
@@ -1415,16 +1455,13 @@ describe("cancel() while a step waits: nothing is written, nothing is sent", () 
     const s = await setup();
     await s.flow.readCard();
     await s.flow.checksDone();
-    const digest = crypto.subtle.digest.bind(crypto.subtle);
-    crypto.subtle.digest = async (...args) => {
-      s.flow.cancel();
-      return digest(...args);
+    const hash2 = s.prover.hash2;
+    let n = 0;
+    s.prover.hash2 = async (a, b) => {
+      if (n++ === 0) s.flow.cancel();
+      return hash2(a, b);
     };
-    try {
-      assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "state" });
-    } finally {
-      crypto.subtle.digest = digest;
-    }
+    assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "state" });
     assertNoCardState(s);
     assertNothingHeld(s.flow, "cancelled");
   });
@@ -1579,7 +1616,7 @@ describe("the challenge, asked for before the CRL", () => {
       assert.equal(done.seq, 1, `${after}`);
       assert.equal(requestsOn(s, "/api/v1/challenges"), requests, `${after}`);
       assert.equal(s.backend.submissions[0]!.challenge, issued.at(-1), `${after}`);
-      const code = await declarationCode(SCOPE, cq.accounts, issued.at(-1)!);
+      const code = await declarationCode(SCOPE, done.record.accounts, issued.at(-1)!);
       assert.deepEqual(s.card.signed[1], code, `${after}: the card signed the challenge sent`);
     }
   });
@@ -1846,6 +1883,77 @@ describe("a card-state answer the device cannot read, or the record rules cannot
       assertNothingHeld(s.flow, name);
     });
   }
+
+  for (const platform of ["threads", "x-new"]) {
+    test(`redacted current on ${platform} stops after the scope signature`, async () => {
+      const hidden = { commitment: "ab".repeat(32) };
+      const state = cardState({ last_card_proof: D, platforms: { [platform]: { current: hidden, last_declared: hidden, switch_count: 0 } } });
+      const s = await setup({ backend: { cardState: state } });
+      await s.flow.readCard();
+      const stop = await stopOf(s.flow.confirmCard(PIN));
+      const request = s.backend.log.find(r => r.path === "/api/v1/card-state")!;
+      assert.deepEqual(stop, platform === "threads"
+        ? { code: "redacted_current", scopedId: JSON.parse(request.body).scoped_id, switchesLeft: 5 }
+        : { code: "server", server: "unknown_redacted_platform", status: 200 });
+      assert.deepEqual(s.card.signed.map(bytes => new TextDecoder().decode(bytes)), [SCOPE]);
+      assert.equal(s.proveCalls.length, 0);
+      assert.equal(s.backend.submissions.length, 0);
+      assertNothingHeld(s.flow, platform);
+    });
+  }
+
+  test("a visible current account after a redacted declaration takes the ordinary refresh path", async () => {
+    // card-state exposes the current slot after the switch, including its count. Earlier names stay in the log.
+    const backend = { cardState: withThreads({ current: "bob", last_declared: "bob", switch_count: 1 }) };
+    const s = await setup({ backend, echoPublicInputs: true });
+    const status = await toStatus(s);
+    const q = s.flow.choose(listOf(status, { threads: "bob" }));
+    assert.equal(q.rows.find(row => row.platform === "threads")?.kind, "refresh");
+    await s.flow.proceed(q.accounts);
+    assert.equal(s.card.signed.length, 2);
+    assert.equal(s.backend.submissions.length, 1);
+  });
+
+  test("a redacted replacement at today's limit releases the PIN and signatures", async () => {
+    const world = await makeWorld();
+    const hidden = { commitment: "ab".repeat(32) };
+    const slot = { current: hidden, last_declared: hidden, switch_count: 1 };
+    const first = await setup({ world, backend: { cardState: withThreads(slot) } });
+    const stop = await stopOf(toStatus(first));
+    assert.ok(stop.code === "redacted_current");
+    const retry = await setup({
+      world,
+      redactedChoice: { scopedId: stop.scopedId, action: "switch" },
+      backend: { cardState: withThreads(slot, "2026-11-16", { proofs_on_last_date: 3 }) },
+    });
+    const status = await toStatus(retry);
+    assert.equal(status.dailyLimit, true);
+    assertNothingHeld(retry.flow, "no further signature is possible today");
+    assert.equal(retry.backend.submissions.length, 0);
+  });
+
+  test("recovering a redacted Threads account requires the chosen action and a fresh confirmation", async () => {
+    const world = await makeWorld();
+    const hidden = { commitment: "ab".repeat(32) };
+    const backend = { cardState: withThreads({ current: hidden, last_declared: hidden, switch_count: 1 }) };
+    const first = await setup({ world, backend });
+    const stop = await stopOf(toStatus(first));
+    assert.ok(stop.code === "redacted_current");
+    assert.equal(stop.switchesLeft, 4);
+    for (const action of ["switch", "withdraw"] as const) {
+      const s = await setup({ world, backend, redactedChoice: { scopedId: stop.scopedId, action }, echoPublicInputs: true });
+      const status = await toStatus(s);
+      assert.throws(() => s.flow.choose(listOf(status, { threads: action === "withdraw" ? "alice" : "" })));
+      const q = s.flow.choose(listOf(status, { threads: action === "withdraw" ? "" : "alice" }));
+      const row = q.rows.find(r => r.platform === "threads")!;
+      assert.equal(row.kind, action);
+      assert.equal(row.switchesLeftAfter, action === "switch" ? 3 : null);
+      assert.equal(s.proveCalls.length, 0);
+      assert.equal(s.backend.submissions.length, 0);
+      await s.flow.proceed(q.accounts);
+      assert.equal(s.backend.submissions.length, 1);
+    }
+  });
 
   test("what the rules and the server can produce is read: 3 days ahead, a slot withdrawn with 5 switches, 3 records today, 4 (a daily limit lowered since), fields it does not know, a platform it does not know with no account", async () => {
     for (const state of [
@@ -2297,7 +2405,7 @@ describe("a platform of the server's table the page has no definition of", () =>
       ["threads", "switch", false],
     ]);
     const done = await s.flow.proceed(cq.accounts);
-    assert.deepEqual(done.record.accounts, cq.accounts);
+    assert.deepEqual(done.accounts, cq.accounts);
   });
 
   test("without an account there: not shown, not in the list", async () => {

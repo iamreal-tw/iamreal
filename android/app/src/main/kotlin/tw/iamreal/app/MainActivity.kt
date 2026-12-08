@@ -200,7 +200,8 @@ class MainActivity : ComponentActivity() {
                             Screen.SETTINGS -> SettingsScreen(
                                 reminder, outside, version, model.site,
                                 KeptSettings(
-                                    model.kept?.let { Platforms.handle(Platforms.THREADS.platform, it.account) },
+                                    model.kept?.let { if (it.redacted) "" else Platforms.handle(Platforms.THREADS.platform, it.account) },
+                                    withdrawCard = model.copy.say("confirm.button_withdraw_all"),
                                     // The card proof from the home screen, for what was pressed.
                                     start = { purpose -> reminder.closeSettings(); model.start(purpose) },
                                     newCard = { reminder.closeSettings(); model.showNewCard() },
@@ -229,7 +230,7 @@ class MainActivity : ComponentActivity() {
                         // The record is sent: no way back from what comes after it.
                         Step.RECORDED, Step.FACES, Step.HANG, Step.WITHDRAWN -> finish()
                         // The first screen of its card proof, or not one yet.
-                        Step.CARD, Step.NEW_CARD, Step.ANOTHER_CARD -> model.cancel()
+                        Step.CARD, Step.NEW_CARD, Step.ANOTHER_CARD, Step.REDACTED -> model.cancel()
                         Step.READ -> model.backFromRead()
                         Step.PIN -> model.backFromPin()
                         Step.CONFIRM -> model.backToAccounts()

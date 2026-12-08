@@ -31,7 +31,7 @@ extern "C" {
 #endif
 
 /* The version of these functions. It goes up when one changes or goes away. */
-#define IDC_ABI_VERSION 5
+#define IDC_ABI_VERSION 6
 
 /* The function did what it is for. */
 #define IDC_OK 0
@@ -40,6 +40,8 @@ extern "C" {
 #define IDC_ERR_ARGUMENT 1
 /* The bytes passed in are not what the function reads. */
 #define IDC_ERR_INPUT 2
+#define IDC_ERR_SALT 5
+#define IDC_ERR_UNKNOWN_REDACTED_PLATFORM 6
 /* The core failed: a panic, or Barretenberg did not answer. */
 #define IDC_ERR_INTERNAL 3
 /* The session has not passed the checks this function needs first. */
@@ -75,11 +77,16 @@ int32_t idc_self_check(void);
  * *out. */
 int32_t idc_scope_string(uint32_t proof_log, idc_buf *out);
 
+/* Takes a JSON list of {platform,username,random}, with 16 fresh system
+ * random bytes per account. Returns the list with salt in its wire spelling.
+ * IDC_ERR_SALT for a wrong length, all zero or duplicate bytes. */
+int32_t idc_salt_accounts(const uint8_t *json, size_t len, idc_buf *out);
+
 /* The declaration code (spec/declaration-code.md) of a list of accounts and
  * a challenge, in the scope of `proof_log`: 31 bytes in *out, the second
  * message the card signs.
  *
- * accounts_json: a JSON array of {"platform":"...","username":"..."}, in
+ * accounts_json: a JSON array of {"platform":"...","username":"...","salt":"..."}, in
  * ascending order of platform, each platform at most once, each username 1
  * or more printable ASCII characters without '"' and '\'.
  * challenge: the challenge as the server issued it.
@@ -112,8 +119,8 @@ int32_t idc_declaration_code(uint32_t proof_log,
  *   {"valid":false,"reason":"switch_limit","platform":"threads"}
  *   {"valid":false,"reason":"username","platform":"threads"}
  *   {"valid":false,"reason":"empty"}   (or "daily_limit")
- * accounts is the list the card signs (pass it to idc_declaration_code); a
- * row and the reasons are those of spec/list-consequence.md, "What the list
+ * Add system randomness to each entry in accounts, call idc_salt_accounts,
+ * then pass its output to idc_declaration_code. A row and the reasons are those of spec/list-consequence.md, "What the list
  * does". valid false is not offered for signing.
  *
  * IDC_ERR_INPUT when the table or the state cannot be read, when the list
@@ -132,7 +139,8 @@ int32_t idc_list_consequence(const uint8_t *platforms_json, size_t platforms_jso
  * state, as shown"): JSON in *out.
  *
  * platforms_json, card_state_json, known_platforms_json and now are those
- * of idc_list_consequence, and are read the same way.
+ * of idc_list_consequence, and are read the same way. A redacted current
+ * declaration on an unknown platform returns IDC_ERR_UNKNOWN_REDACTED_PLATFORM.
  *
  * *out is:
  *   {"last_card_proof":"2026-11-04","days_since":12,"daily_limit":false,

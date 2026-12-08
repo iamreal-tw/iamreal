@@ -9,7 +9,7 @@ import { currentTime, parseChallenge } from "iamreal-protocol/challenge.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { fieldBytes, pack31 } from "iamreal-protocol/field.ts";
 import { type RecordFields, decodeProof } from "iamreal-protocol/record.ts";
-import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
+import { parseScopedId } from "iamreal-protocol/noir-scoped-id.ts";
 import { CIRCUITS, CIRCUIT_NAMES, type CircuitName } from "./circuits.ts";
 import type { IssuerKey } from "./issuers.ts";
 import type { ProofVerifier } from "./verify.ts";

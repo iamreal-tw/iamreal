@@ -174,6 +174,43 @@ func TestHashVectors(t *testing.T) {
 	}
 }
 
+// scoped_id: 18 limbs of 120 bits of the signature, chained from 0.
+func TestScopedIDVectors(t *testing.T) {
+	var v struct {
+		ScopedID struct {
+			Cases []struct {
+				Signature string   `json:"signature"`
+				Limbs     []string `json:"limbs"`
+				ScopedID  string   `json:"scoped_id"`
+			} `json:"cases"`
+		} `json:"scoped_id"`
+	}
+	readJSON(t, "../../spec/vectors/poseidon2.json", &v)
+	if len(v.ScopedID.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	mask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 120), big.NewInt(1))
+	for i, c := range v.ScopedID.Cases {
+		s := hexInt(t, "0x"+c.Signature)
+		state := new(big.Int)
+		for j := range 18 {
+			limb := new(big.Int).Rsh(s, uint(120*j))
+			limb.And(limb, mask)
+			if limb.Cmp(hexInt(t, c.Limbs[j])) != 0 {
+				t.Fatalf("case %d limb %d differs", i, j)
+			}
+			next, err := Hash(state, limb)
+			if err != nil {
+				t.Fatal(err)
+			}
+			state = next
+		}
+		if state.Cmp(hexInt(t, c.ScopedID)) != 0 {
+			t.Errorf("case %d: %#x, want %s", i, state, c.ScopedID)
+		}
+	}
+}
+
 // The two implementations agree on inputs the vectors do not cover.
 func TestAgreesWithReference(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))

@@ -78,7 +78,7 @@ device builds the same list from what it holds:
 | `0` .. `K−1` | `issuer_modulus`, as above |
 | `K` | `smt_root` |
 | `K+1` | `current_time` |
-| `K+2` | The scoped ID computed from `scope_signature` ([`scoped-id.md`](scoped-id.md)) |
+| `K+2` | The Noir scoped ID computed from `scope_signature` ([`scoped-id.md`](scoped-id.md#noir-records)) |
 | `K+3` | `scope` packed ([`scope.md`](scope.md)) |
 | `K+4` | `declaration_code` packed ([`declaration-code.md`](declaration-code.md)) |
 

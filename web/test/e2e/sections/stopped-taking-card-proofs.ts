@@ -1,4 +1,3 @@
-import { test } from "node:test";
 // The maintainer stops taking card proofs, and resumes.
 
 import { readFileSync } from "node:fs";
@@ -98,17 +97,14 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     await page.clickButton(A.restart);
     await waitStep("before", "回到開頭");
 
-    // Re-enable in #1323 when the browser proves SHA-256 scoped IDs.
-    await test.skip("submit after card proofs resume", async () => {
-      // Resumed: a card proof is made as ever.
-      await setPaused(false);
-      await toAccounts();
-      await typeRows({ [THREADS]: "pia" });
-      await waitConfirm();
-      await page.clickButton(C.confirm.button_declare);
-      const ok = await waitDoneOrMessage();
-      check(ok.done && (await recordCount()) === records + 1, `resumed: the card proof is made, one record more (${ok.message})`);
-    });
+    // Resumed: a card proof is made as ever.
+    await setPaused(false);
+    await toAccounts();
+    await typeRows({ [THREADS]: "pia" });
+    await waitConfirm();
+    await page.clickButton(C.confirm.button_declare);
+    const ok = await waitDoneOrMessage();
+    check(ok.done && (await recordCount()) === records + 1, `resumed: the card proof is made, one record more (${ok.message})`);
   } finally {
     await setPaused(false);
   }

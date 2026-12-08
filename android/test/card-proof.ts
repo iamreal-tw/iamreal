@@ -45,7 +45,7 @@
 //    the emulator's network off and forwards its port 18169 to the server
 //    (`adb reverse`): the app reaches this server and nothing else.
 // 4. Goes through the card proof the way a cardholder does (taps and typing,
-//    the screen read with uiautomator), seven records in all the parts
+//    the screen read with uiautomator), nine records in all the parts
 //    together (#1014, #1015, #1017), and one more in each part that begins
 //    with an island proof (ownProof). Each way has its own number of steps: a first island proof (six
 //    screens and two taps: the card is read without a PIN, then the account,
@@ -140,6 +140,7 @@ import { feedbackForms } from "./sections/feedback-forms.ts";
 import { firstProof } from "./sections/first-proof.ts";
 import { nextDayWithTheCardsAccount } from "./sections/first-with-the-cards-account.ts";
 import { forgetFromSettings } from "./sections/forget-from-settings.ts";
+import { recoverRedacted } from "./sections/recover-redacted.ts";
 import { homeAndPage } from "./sections/home-with-proof.ts";
 import { interruptions } from "./sections/interruptions.ts";
 import { leavingTheApp } from "./sections/leaving-the-app.ts";
@@ -186,6 +187,7 @@ const RUN: Record<SectionName, () => Promise<void>> = {
   reminderFromHome: () => reminderFromHome(island.shortId),
   settingsWithProof,
   homeWithProof: homeAndPage,
+  recoverRedacted,
   leftAnUpdate: () => leftAnUpdate(HANDLE.alice),
   updateTurnedAway,
   facesFromHome: () => facesFromHome(island.shortId),

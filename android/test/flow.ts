@@ -42,15 +42,9 @@ function run(part: number): boolean {
 }
 
 /** Whether the results under `dir` are the whole flow's; prints what is wrong. */
-function allOf(dir: string, checkWithoutSubmissions = false): boolean {
+function allOf(dir: string): boolean {
   const files = existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => /(^|\/)done\.json$/.test(f)).sort() : [];
   const done = files.map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as Done);
-  if (checkWithoutSubmissions) {
-    // Re-enable the full-flow comparison in #1319 when the device proves SHA-256 IDs.
-    const expected = PARTS.map((sections, i) => ({ part: i + 1, sections })).filter(({ sections }) => !plan(sections).proofs.length);
-    return expected.length === done.length && expected.every(({ part, sections }) =>
-      done.some((d) => d.part === part && JSON.stringify(d.sections) === JSON.stringify(sections)));
-  }
   const wrong = wrongWithAll(done);
   for (const d of done) console.log(`part ${d.part}: ${d.sections.join(", ")}; asked for the card after the submission's answer, in ms: ${d.asked.map((a) => `${a.proof} ${a.ms}`).join(", ") || "no card proof"}`);
   // Once in a run is the emulator; more than that is said, as one run of the whole flow would (#898). It does not fail the flow.
@@ -62,7 +56,6 @@ function allOf(dir: string, checkWithoutSubmissions = false): boolean {
 }
 
 const args = process.argv.slice(2);
-if (args.length === 2 && args[0] === "--without-submissions") process.exit(allOf(args[1]!, true) ? 0 : 1);
 if (args.length === 2 && args[0] === "--all-of") process.exit(allOf(args[1]!) ? 0 : 1);
 if (args.length > 1 || (args.length === 1 && !PARTS.some((_, i) => String(i + 1) === args[0]))) {
   console.error(`usage: flow.ts [<part, 1 to ${PARTS.length}>], or flow.ts --all-of <directory>`);
@@ -73,6 +66,6 @@ if (args.length === 1) process.exit(run(Number(args[0])) ? 0 : 1);
 // All of them. The parts of a run before are not this one's; what else is in test-output/ stays.
 for (const d of existsSync(out) ? readdirSync(out) : []) if (/^part-\d+$/.test(d)) rmSync(join(out, d), { recursive: true });
 const passed = PARTS.map((_, i) => run(i + 1));
-const whole = allOf(out, true);
+const whole = allOf(out);
 console.log(`\n${passed.map((ok, i) => `part ${i + 1}: ${ok ? "passed" : "FAILED"}`).join("\n")}`);
 process.exit(whole && passed.every(Boolean) ? 0 : 1);

@@ -71,6 +71,7 @@ import { makeCrl } from "./fixtures/crls.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { redactThreads, threadsState } from "./e2e/redacted-slot.ts";
 import { startWorkerSite } from "./e2e/worker-site.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -89,10 +90,6 @@ const command = split === 3 ? process.argv.slice(split + 1) : [];
 if (given === "" || command.length === 0) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
-}
-if (kinds.length > 0) {
-  console.log("SKIP native card proof flow: re-enable in #1319 when the device proves SHA-256 scoped IDs.");
-  process.exit(0);
 }
 const BB = process.env.IAMREAL_BB;
 if (BB === undefined) {
@@ -173,6 +170,15 @@ const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
     await worker.setClock(time);
     if (time > clock) clock = time;
     return 204;
+  },
+  "/__app-test/redact-threads": async shortId => {
+    await redactThreads(worker, shortId, clock);
+    return 204;
+  },
+  "/__app-test/check-threads": async body => {
+    const { shortId, current, kind, switches } = JSON.parse(body);
+    const state = await threadsState(worker, shortId);
+    return state.current === current && state.kind === kind && state.switch_count === switches ? 204 : 409;
   },
   "/__app-test/paused": async (body) => {
     if (body !== "true" && body !== "false" && body !== "proof_untrusted") return 400;

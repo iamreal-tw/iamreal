@@ -1,6 +1,5 @@
 package tw.iamreal.app.flow
 
-import tw.iamreal.app.core.requireScopedIdProof
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,7 +57,6 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         toChosen(f)
         changed = true
         clock += 3 * 60_000
-        requireScopedIdProof()
         val done = f.declare(events)
         assertEquals(listOf("threads" to "alice"), done.accounts)
         assertEquals(1, server.lines.count { it == challenges })
@@ -73,7 +71,6 @@ class ChallengeFirstTest : VectorCardProofFixture() {
             f.connected()
             clock += after
             toChosen(f)
-            requireScopedIdProof()
             f.declare(events)
             assertEquals("$after", requests, server.lines.count { it == challenges })
         }
@@ -88,7 +85,6 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         clock += CardProof.HELD_CHALLENGE_MS - 1
         toChosen(f)
         clock += CardProof.IDLE_MS - 1
-        requireScopedIdProof()
         f.declare(events)
         assertEquals(1, server.lines.count { it == challenges })
     }
@@ -113,7 +109,6 @@ class ChallengeFirstTest : VectorCardProofFixture() {
         f.connected()
         assertEquals("card", stopOf { toChosen(f) }.code)
         toChosen(f)
-        requireScopedIdProof()
         f.declare(events)
         assertEquals(1, card.inner.taps)
         assertEquals(1, server.lines.count { it == challenges })
@@ -128,7 +123,6 @@ class ChallengeFirstTest : VectorCardProofFixture() {
             val f = flow(server, card)
             f.connected()
             toChosen(f)
-            requireScopedIdProof()
             val done = f.declare(events)
             assertEquals("$status $code", listOf("threads" to "alice"), done.accounts)
             assertEquals("$status $code", 2, server.lines.count { it == challenges })

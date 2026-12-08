@@ -49,14 +49,7 @@ test("the shared Android flow passes each part's planned record kinds to the pro
     });
     export const wrongWithAll = () => [];
   `);
-  writeFileSync(join(web, "test", "app-backend.ts"), `
-    import { mkdirSync, writeFileSync } from "node:fs";
-    console.log(JSON.stringify(process.argv.slice(2)));
-    if (process.argv[2] === "none") {
-      mkdirSync("../android/test-output/part-1", { recursive: true });
-      writeFileSync("../android/test-output/part-1/done.json", JSON.stringify({ part: 1, sections: ["withoutProofs"], asked: [], lostWindows: 0 }));
-    }
-  `);
+  writeFileSync(join(web, "test", "app-backend.ts"), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
   const start = steps("", { withAndroid: true }).find((s) => s.name === "android")!;
   const result = spawnSync(process.execPath, start.command.slice(1), { cwd: join(dir, start.cwd), encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);
@@ -67,13 +60,17 @@ test("the shared Android flow passes each part's planned record kinds to the pro
   ]);
 });
 
-test("every section of the flow is in exactly one part, each part can be gone through, and together they leave what the flow of one phone left", () => {
+test("every section runs once and the parts cover both paths from a visible receipt", () => {
   assert.deepEqual(PARTS.flat().sort(), Object.keys(SECTIONS).sort());
   for (const p of PARTS) assert.ok(p.length > 0 && plan(p).steps.length >= p.length);
-  // Compare the split runs with one phone and one card through all sections, excluding each part's setup proof.
-  const whole = plan(Object.keys(SECTIONS) as SectionName[]);
+  // From the visible receipt, the phone either continues to update it or recovers and withdraws.
+  const usual = (Object.keys(SECTIONS) as SectionName[]).filter(name => name !== "recoverRedacted");
+  const whole = plan(usual);
+  const visible = usual.slice(0, usual.indexOf("homeWithProof") + 1);
+  assert.equal(plan(visible).ends, "@alice");
+  assert.equal(plan([...visible, "recoverRedacted"]).ends, "withdrawn");
   const inParts = PARTS.flatMap((p) => plan(p).proofs).filter((p) => p !== OWN);
-  assert.deepEqual(inParts.map((p) => p.name).sort(), whole.proofs.map((p) => p.name).sort());
+  assert.deepEqual(inParts.map((p) => p.name).sort(), [...whole.proofs, ...SECTIONS.recoverRedacted.leaves].map((p) => p.name).sort());
   // The reasons the counts are to say, as the flow of one phone had them.
   assert.deepEqual([...new Set(Object.values<Section>(SECTIONS).flatMap((s) => s.counts ?? []))].sort(), [
     "action:tap_dropped:1", "action:tap_dropped:3", "retry:other_card", "retry:pin_maybe_received", "stop:app_too_old", "stop:card_locked", "stop:channel", "stop:idle", "stop:no_nfc", "stop:pin_incorrect", "stop:server_paused",

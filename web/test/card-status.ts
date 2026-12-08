@@ -6,7 +6,7 @@
 // and the test (card-status.test.ts) both use it.
 import { parseDay } from "iamreal-protocol/date.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
-import { type CardStateResponse, type Config, requestCardState, requestConfig } from "../src/api.ts";
+import { type CardStateResponse, type Config, type ReadSlot, requestCardState, requestConfig } from "../src/api.ts";
 import { statusOf } from "../src/flow.ts";
 import { daysBetween } from "../src/ui/messages.ts";
 
@@ -19,7 +19,7 @@ export interface CardStatusCase {
 }
 
 export type StatusRow =
-  | { platform: string; known: true; current: string | null; last_declared: string | null; switch_count: number; switches_left: number }
+  | { platform: string; known: true; current: ReadSlot["current"]; last_declared: ReadSlot["lastDeclared"]; switch_count: number; switches_left: number }
   | { platform: string; known: false; current: string };
 
 /** The result of a case, in the vectors' spelling. */
@@ -28,7 +28,7 @@ export type CardStatusResult =
   | { last_card_proof: string | null; days_since: number | null; daily_limit: boolean; records_per_day: number; known_platforms: string[]; rows: StatusRow[] };
 
 /** Any scoped ID: the status does not read it. */
-const SCOPED_ID = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800";
+const SCOPED_ID = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880";
 
 const answer = (body: unknown) => async (): Promise<Response> => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 
@@ -46,7 +46,7 @@ export async function cardStatusResult(c: CardStatusCase): Promise<CardStatusRes
   const table = config.platforms.filter((r) => known.has(r.platform));
   let state: CardStateResponse;
   try {
-    state = await requestCardState(answer(c.card_state), scopeOf("production"), SCOPED_ID, table, today);
+    state = await requestCardState(answer(c.card_state), scopeOf("production"), SCOPED_ID, table, today, true);
   } catch {
     return { unread: "card_state" };
   }
@@ -60,7 +60,7 @@ export async function cardStatusResult(c: CardStatusCase): Promise<CardStatusRes
     rows: status.slots.map((s) =>
       s.row === null
         ? { platform: s.platform, known: false as const, current: s.current! }
-        : { platform: s.platform, known: true as const, current: s.current, last_declared: s.lastDeclared, switch_count: s.switchCount, switches_left: s.switchesLeft },
+        : { platform: s.platform, known: true as const, current: state.slots.get(s.platform)?.current ?? null, last_declared: s.lastDeclared, switch_count: s.switchCount, switches_left: s.switchesLeft },
     ),
   };
 }

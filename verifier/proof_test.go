@@ -120,7 +120,7 @@ func records(t *testing.T, d *proofData) []*verifier.Record {
 		f, _ := verifier.FieldFromBigInt(n)
 		c := circuitOf(t, p.Circuit)
 		r := &verifier.Record{
-			Seq: uint64(i + 1), ScopeString: d.ScopeString, ScopedID: verifier.ScopedIDText(f),
+			Seq: uint64(i + 1), ScopeString: d.ScopeString, ScopedID: verifier.NoirScopedIDText(f),
 			Accounts: accountsOf(p.Accounts), Challenge: p.Challenge, Issuer: p.Issuer,
 			SMTRoot: d.SMTRoot, Circuit: c.VKSHA256,
 			Proof: base64.StdEncoding.EncodeToString(readTestdata(t, p.Circuit+".proof")),
@@ -150,7 +150,6 @@ func isRejection(err error) bool {
 }
 
 func TestRealProofVerifies(t *testing.T) {
-	t.Skip("Re-enable in #1317 with proofs carrying SHA-256 scoped IDs.")
 	d := loadProofs(t)
 	v := testVerifier(t, d, verifier.Config{})
 	for i, r := range records(t, d) {
@@ -176,7 +175,6 @@ func TestRealProofVerifies(t *testing.T) {
 }
 
 func TestRealProofProductionIssuersReject(t *testing.T) {
-	t.Skip("Re-enable in #1317 with proofs carrying SHA-256 scoped IDs.")
 	d := loadProofs(t)
 	v, err := verifier.New(verifier.Config{BB: bbPath(t), CRSDir: crsDir(t)})
 	if err != nil {
@@ -191,7 +189,6 @@ func TestRealProofProductionIssuersReject(t *testing.T) {
 
 // Each public input changed by one (mod p) is rejected.
 func TestRealProofEachPublicInputChanged(t *testing.T) {
-	t.Skip("Re-enable in #1317 with proofs carrying SHA-256 scoped IDs.")
 	d := loadProofs(t)
 	v := testVerifier(t, d, verifier.Config{})
 	for i, r := range records(t, d) {
@@ -233,7 +230,6 @@ func TestRealProofEachPublicInputChanged(t *testing.T) {
 
 // Changing any field of the record the public inputs come from is rejected.
 func TestRealProofEachRecordFieldChanged(t *testing.T) {
-	t.Skip("Re-enable in #1317 with proofs carrying SHA-256 scoped IDs.")
 	d := loadProofs(t)
 	v := testVerifier(t, d, verifier.Config{})
 	other := map[string]string{"G2": "G3", "G3": "G2"}
@@ -257,17 +253,17 @@ func TestRealProofEachRecordFieldChanged(t *testing.T) {
 				},
 				"an account moved to another platform": func(r *verifier.Record) {
 					a := r.Accounts[len(r.Accounts)-1]
-					r.Accounts = []verifier.Account{{Platform: "test-example", Username: a.Username}}
+					r.Accounts = []verifier.Account{{Platform: "test-example", Username: a.Username, Salt: "000G40R40M30E209185GR38E1W"}}
 				},
 				"one account fewer": func(r *verifier.Record) { r.Accounts = r.Accounts[1:] },
 				"one account more": func(r *verifier.Record) {
-					r.Accounts = append([]verifier.Account{{Platform: "test-example", Username: "c-d"}}, r.Accounts[len(r.Accounts)-1:]...)
+					r.Accounts = append([]verifier.Account{{Platform: "test-example", Username: "c-d", Salt: "000G40R40M30E209185GR38E1W"}}, r.Accounts[len(r.Accounts)-1:]...)
 				},
 				"the accounts in the other order": func(r *verifier.Record) {
 					if len(r.Accounts) == 2 {
 						r.Accounts = []verifier.Account{r.Accounts[1], r.Accounts[0]}
 					} else {
-						r.Accounts = append(r.Accounts, verifier.Account{Platform: "aaa", Username: "x"})
+						r.Accounts = append(r.Accounts, verifier.Account{Platform: "aaa", Username: "x", Salt: "000G40R40M30E209185GR38E1W"})
 					}
 				},
 				"the empty list": func(r *verifier.Record) { r.Accounts = nil },
@@ -285,7 +281,6 @@ func TestRealProofEachRecordFieldChanged(t *testing.T) {
 }
 
 func TestRealProofBytesChanged(t *testing.T) {
-	t.Skip("Re-enable in #1317 with proofs carrying SHA-256 scoped IDs.")
 	d := loadProofs(t)
 	v := testVerifier(t, d, verifier.Config{})
 	bb := bbPath(t)
@@ -323,7 +318,6 @@ func TestRealProofBytesChanged(t *testing.T) {
 }
 
 func TestRealProofNotZeroKnowledge(t *testing.T) {
-	t.Skip("Re-enable in #1317 with proofs carrying SHA-256 scoped IDs.")
 	d := loadProofs(t)
 	v := testVerifier(t, d, verifier.Config{})
 	bb := bbPath(t)
@@ -373,9 +367,8 @@ func TestRealProofNotZeroKnowledge(t *testing.T) {
 func TestRandomProof(t *testing.T) {
 	d := loadProofs(t)
 	v := testVerifier(t, d, verifier.Config{Timeout: 10 * time.Second})
-	for _, p := range d.Records {
-		r := testRecord()
-		r.Issuer, r.Circuit = p.Issuer, circuitOf(t, p.Circuit).VKSHA256
+	for i, r := range records(t, d) {
+		p := d.Records[i]
 		t.Run(p.Circuit, func(t *testing.T) {
 			c, inputs, _ := v.PublicInputs(r)
 			outcomes := map[string]int{}
@@ -448,7 +441,7 @@ func TestBBCrashAndTimeout(t *testing.T) {
 		}
 		scripts[c.name] = path
 	}
-	r := testRecord()
+	r := records(t, d)[0]
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -496,7 +489,6 @@ func TestNewChecksBBAndCRS(t *testing.T) {
 
 // The test proofs as a test log file, through the record rules.
 func TestRealProofProofLog(t *testing.T) {
-	t.Skip("Re-enable in #1317 with proofs carrying SHA-256 scoped IDs.")
 	d := loadProofs(t)
 	v := testVerifier(t, d, verifier.Config{})
 	var file []byte
@@ -524,7 +516,7 @@ func TestRealProofProofLog(t *testing.T) {
 		t.Errorf("results %v, want %s", got, want)
 	}
 	if s := rep.State.Scopes; len(s) != 1 || len(s[0].Cards) != 1 ||
-		verifier.AccountsText(s[0].Cards[0].Accounts) != `[{"platform":"threads","username":"alice"}]` ||
+		len(s[0].Cards[0].Accounts) != 1 || s[0].Cards[0].Accounts[0].Platform != "threads" || s[0].Cards[0].Accounts[0].Username != "alice" ||
 		s[0].Cards[0].LastCardProof.String() != "2027-01-01" || len(s[0].Accounts) != 1 ||
 		s[0].Accounts[0].Platform != "threads" || s[0].Accounts[0].Username != "alice" {
 		t.Errorf("state %+v", rep.State.Scopes)

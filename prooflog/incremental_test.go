@@ -125,7 +125,7 @@ func TestVectorsOneAtATime(t *testing.T) {
 // caller cannot change the rules' state through what Card returns.
 func TestCard(t *testing.T) {
 	const scope = "iamreal-test:public:0__________"
-	const id = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800"
+	const id = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880"
 	proof := base64.StdEncoding.EncodeToString(make([]byte, verifier.ProofLength))
 	x := prooflog.NewRules(verifier.Test, fakeProofs{1: true, 2: true, 3: true}, everyRootRecognized{})
 	c := x.Card(scope, id)
@@ -141,8 +141,8 @@ func TestCard(t *testing.T) {
 		accounts  []verifier.Account
 		challenge string
 	}{
-		{[]verifier.Account{{Platform: "test-example", Username: "a-b"}, {Platform: "threads", Username: "alice"}}, "2026-03-01.G9PYF6T6FCEQ2GH6DG2XHGFV74"},
-		{[]verifier.Account{{Platform: "threads", Username: "bob"}}, "2026-03-02.G9PYF6T6FCEQ2GH6DG2XHGFV74"},
+		{[]verifier.Account{{Platform: "test-example", Username: "a-b", Salt: "000G40R40M30E209185GR38E1W"}, {Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}, "2026-03-01.G9PYF6T6FCEQ2GH6DG2XHGFV74"},
+		{[]verifier.Account{{Platform: "threads", Username: "bob", Salt: "000G40R40M30E209185GR38E1W"}}, "2026-03-02.G9PYF6T6FCEQ2GH6DG2XHGFV74"},
 		{nil, "2026-03-03.G9PYF6T6FCEQ2GH6DG2XHGFV74"},
 	} {
 		r := &verifier.Record{

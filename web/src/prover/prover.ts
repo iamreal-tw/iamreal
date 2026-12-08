@@ -24,6 +24,8 @@ export interface ProofResult {
 export interface Prover {
   /** Resolves when the engine can prove; rejects if it cannot start. */
   ready(): Promise<ThreadMode>;
+  /** Poseidon2 of two field elements (for the scoped ID). */
+  hash2(a: bigint, b: bigint): Promise<bigint>;
   /** Checks the circuit file early (SHA-256), so a bad file stops the flow before the card signs. */
   preloadCircuit(name: CircuitName): Promise<void>;
   /** Witness with noir_js, then an UltraHonk proof under VERIFIER_TARGET. */

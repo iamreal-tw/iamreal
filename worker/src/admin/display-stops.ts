@@ -52,6 +52,7 @@ type Stops = Awaited<ReturnType<ReturnType<typeof displayStopsOf>["list"]>>;
 export function displayStopsPage(frame: Frame, stops: Stops, owners: OwnerSettings, form: OwnerForm = {}): string {
   return layout(DISPLAY_STOPS_TITLE, frame, html`
 <h1>${DISPLAY_STOPS_TITLE}</h1>
+<p><a href="/admin/redactions">遮蔽帳號名稱</a></p>
 ${ownerForms(owners, form)}
 <h2>${WORDS.stop}</h2>
 <p>${WORDS.publicLine}</p>

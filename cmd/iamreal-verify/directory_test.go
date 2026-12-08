@@ -30,8 +30,8 @@ var longProofLog = sync.OnceValue(func() []*verifier.Record {
 		random := make([]byte, 16)
 		rand.Read(random)
 		r := &verifier.Record{
-			Seq: seq, ScopeString: "iamreal:public:0_______________", ScopedID: verifier.ScopedIDText(f),
-			Accounts: []verifier.Account{{Platform: "threads", Username: "alice"}}, Challenge: "2026-11-16." + verifier.EncodeBase32(random),
+			Seq: seq, ScopeString: "iamreal:public:0_______________", ScopedID: verifier.NoirScopedIDText(f),
+			Accounts: []verifier.Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}, Challenge: "2026-11-16." + verifier.EncodeBase32(random),
 			Issuer: "G3", SMTRoot: strings.Repeat("0", 64), Circuit: strings.Repeat("0", 64), Proof: proof,
 		}
 		out = append(out, r)
@@ -51,7 +51,7 @@ func fingerprints(entries ...string) string { return strings.Join(entries, "") }
 
 func fingerprintEntry(date string, count int) string {
 	fp := prooflog.Fingerprint(longProofLog()[:count])
-	return fmt.Sprintf(`{"date":"%s","count":%d,"fingerprint":"%s"}`+"\n", date, count, fp)
+	return fmt.Sprintf(`{"date":"%s","count":%d,"fingerprint":"%s"`+emptyRedactionsFields+`}`+"\n", date, count, fp)
 }
 
 // writeDir writes a log directory: files by path, and fingerprints.jsonl
@@ -248,13 +248,13 @@ func TestFingerprints(t *testing.T) {
 		want         []string
 	}{
 		{"missing", "-", []string{"fingerprints.jsonl is missing"}},
-		{"fingerprint of another proof log", `{"date":"2026-11-16","count":1000,"fingerprint":"` + other + `"}` + "\n",
+		{"fingerprint of another proof log", `{"date":"2026-11-16","count":1000,"fingerprint":"` + other + `"` + emptyRedactionsFields + `}` + "\n",
 			[]string{"line 1: fingerprint " + other + " is not the proof log fingerprint of the first 1000 records"}},
-		{"the record hash of the last record, as a head before ADR-0021", `{"date":"2026-11-16","count":1000,"fingerprint":"` + longProofLog()[999].Hash() + `"}` + "\n",
+		{"the record hash of the last record, as a head before ADR-0021", `{"date":"2026-11-16","count":1000,"fingerprint":"` + longProofLog()[999].Hash() + `"` + emptyRedactionsFields + `}` + "\n",
 			[]string{"line 1: fingerprint " + longProofLog()[999].Hash() + " is not the proof log fingerprint"}},
 		{"the key head, as before ADR-0021", strings.Replace(fingerprintEntry("2026-11-16", 1), `"fingerprint"`, `"head"`, 1),
 			[]string{"line 1: not the template of the spec"}},
-		{"count beyond the proof log", fingerprintEntry("2026-11-16", 0) + `{"date":"2026-11-17","count":1002,"fingerprint":"` + other + `"}` + "\n",
+		{"count beyond the proof log", fingerprintEntry("2026-11-16", 0) + `{"date":"2026-11-17","count":1002,"fingerprint":"` + other + `"` + emptyRedactionsFields + `}` + "\n",
 			[]string{"line 2: count 1002, but the proof log has 1001 records"}},
 		{"date twice", fingerprintEntry("2026-11-16", 1) + fingerprintEntry("2026-11-16", 2),
 			[]string{"line 2: date 2026-11-16 is not after 2026-11-16"}},
@@ -347,5 +347,95 @@ func TestHashLists(t *testing.T) {
 				t.Errorf("said every list is fine")
 			}
 		})
+	}
+}
+
+func TestRedactionsLargerThanOneProofLogFile(t *testing.T) {
+	const pair = "{\"date\":\"2026-12-07\",\"action\":\"redact\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"law\",\"kind\":\"first\"}\n" +
+		"{\"date\":\"2026-12-07\",\"action\":\"restore\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"error\"}\n"
+	pairs := maxProofLogFile/len(pair) + 1
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "redactions.jsonl"), bytes.Repeat([]byte(pair), pairs), 0600); err != nil {
+		t.Fatal(err)
+	}
+	log, err := readPublished(dirSource(dir), noneWithoutCount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log.broken != nil || log.pending != 2*pairs {
+		t.Fatalf("broken %v, pending %d, want %d", log.broken, log.pending, 2*pairs)
+	}
+}
+
+func TestDirectoryRecoveryRedactions(t *testing.T) {
+	dir := writePublished(t, nil, fingerprintEntry("2026-11-16", 0))
+	full := t.TempDir()
+	fp, err := os.ReadFile("testdata/redacted/fingerprints.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(full, fingerprintsFileName)
+	writeTestFile(t, full, fingerprintsFileName, nil)
+	if status, _, msg := runDir(t, dir, "-recovery-fingerprints", path); status != 0 || !strings.Contains(msg, "source alone") {
+		t.Fatalf("empty independent history: exit %d: %s", status, msg)
+	}
+	writeTestFile(t, full, fingerprintsFileName, append([]byte(fingerprintEntry("2026-11-16", 0)), fp...))
+	status, _, message := runDir(t, dir, "-recovery-fingerprints", path)
+	if status != 1 || !strings.Contains(message, "independent redaction prefix") {
+		t.Fatalf("exit %d: %s", status, message)
+	}
+	writeTestFile(t, full, fingerprintsFileName, []byte(fingerprintEntry("2026-11-16", 0)+fingerprintEntry("2026-11-17", 1)))
+	if status, _, message := runDir(t, dir, "-recovery-fingerprints", path); status != 0 || !strings.Contains(message, "independent redaction prefix checked") {
+		t.Fatalf("older count with current redactions: exit %d: %s", status, message)
+	}
+
+}
+
+func TestDirectoryRecoveryUnfixedRestore(t *testing.T) {
+	dir := t.TempDir()
+	anchor := t.TempDir()
+	fp, err := os.ReadFile("testdata/redacted/fingerprints.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := os.ReadFile("testdata/redacted/redactions.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, anchor, fingerprintsFileName, fp)
+	writeTestFile(t, dir, fingerprintsFileName, fp)
+	history = append(history, []byte("{\"date\":\"2026-11-25\",\"action\":\"restore\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"error\"}\n")...)
+	writeTestFile(t, dir, redactionsFile, history)
+	status, _, message := runDir(t, dir, "-recovery-fingerprints", filepath.Join(anchor, fingerprintsFileName))
+	if status != 1 || !strings.Contains(message, "unfixed restore") {
+		t.Fatalf("exit %d: %s", status, message)
+	}
+}
+
+func TestRecoveryEarlierPublicationWithRedactions(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("testdata/redacted")); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, fingerprintsFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	later, err := parseFingerprintLine(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later.Count++
+	later.Date, _ = verifier.ParseDate("2026-11-25")
+	later.Fingerprint = prooflog.NextFingerprint(later.Fingerprint, longProofLog()[3].Hash())
+	independent := t.TempDir()
+	writeTestFile(t, independent, fingerprintsFileName, append(bytes.Clone(raw), later.line()...))
+	var out, diagnostics bytes.Buffer
+	d := fakeDeps(allVerify{}, everyRoot{})
+	d.archive = openArchive(testIssuerKeys)
+	status := run([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-crl-archive", "testdata/archive", "-recovery-fingerprints", filepath.Join(independent, fingerprintsFileName), dir}, &out, &diagnostics, d)
+	msg := diagnostics.String()
+	if status != 0 || !strings.Contains(msg, "independent redaction prefix checked: 3 lines") {
+		t.Fatalf("exit %d: %s %s", status, msg, out.String())
 	}
 }

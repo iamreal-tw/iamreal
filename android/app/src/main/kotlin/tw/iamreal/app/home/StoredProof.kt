@@ -10,28 +10,32 @@ import java.io.File
  * otherwise a backup made before the phone forgot it would bring it back. Forgotten, neither is left.
  */
 internal class StoredProof(private val context: Context) : KeptStorage {
-    private val preferences = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+    private val preferences get() = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
     private val file = File(context.filesDir, IMAGE)
 
     override fun read(): Map<String, String> = preferences.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
 
     override fun write(values: Map<String, String>) {
+        if (values.isEmpty()) {
+            if (!context.deleteSharedPreferences(NAME)) throw java.io.IOException("the kept proof could not be removed")
+            return
+        }
         val edit = preferences.edit().clear()
         for ((k, v) in values) edit.putString(k, v)
-        edit.commit()
-        // Nothing kept: not even the empty file of the preferences.
-        if (values.isEmpty()) context.deleteSharedPreferences(NAME)
+        if (!edit.commit()) throw java.io.IOException("the kept proof could not be saved")
     }
 
     override fun readImage(): ByteArray? = if (file.isFile) file.readBytes() else null
 
     override fun writeImage(bytes: ByteArray?) {
+        val part = File(context.filesDir, "$IMAGE.part")
         if (bytes == null) {
-            file.delete()
+            for (old in listOf(part, file)) {
+                if (old.exists() && !old.delete()) throw java.io.IOException("the kept image could not be removed")
+            }
             return
         }
         // Written beside it and moved over it: an image cut short is never the one read.
-        val part = File(context.filesDir, "$IMAGE.part")
         part.writeBytes(bytes)
         if (!part.renameTo(file)) {
             part.delete()

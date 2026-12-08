@@ -1,3 +1,4 @@
+import { encodeBase32 } from "iamreal-protocol/base32.ts";
 // One card proof, as a state machine without a screen. First the card is
 // confirmed, then the cardholder edits the card's whole list of accounts,
 // then the list is declared (design/copy/card-proof.md; ADR-0017: one
@@ -79,7 +80,7 @@
 //                    ADR-0032) send one code of a fixed table, and nothing
 //                    else of it: no request carries its text, a path, a
 //                    date, an account or anything read from the card
-import { type AcceptedKind, type CardStateResponse, type Config, type Fetch, NOTHING_TOLD, type PlatformRow, ServerError, type Submission, requestCardState, requestChallenge, requestConfig, submitRecord } from "./api.ts";
+import { type AcceptedKind, type CardStateResponse, type ReadSlot, type Config, type Fetch, NOTHING_TOLD, type PlatformRow, ServerError, type Submission, requestCardState, requestChallenge, requestConfig, submitRecord } from "./api.ts";
 import { type Card, CardError, type CardErrorCode, type CardSignature } from "./card/card.ts";
 import { type CardCertificate, type CertificateProblem, cardKey, selectCertificate } from "./certificate.ts";
 import type { TreeBuilder } from "./crl/build.ts";
@@ -92,10 +93,12 @@ import type { Prover, ThreadMode } from "./prover/prover.ts";
 import { PROOF_BYTES } from "./prover/prover.ts";
 import { checkChallenge, currentTime } from "iamreal-protocol/challenge.ts";
 import { type Day, formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
-import { type Account, declarationCode } from "iamreal-protocol/declaration-code.ts";
-import { EMPTY_SLOT, type Kind, MAX_SWITCHES, type SlotState, applyList } from "iamreal-protocol/record-rules.ts";
+import { type Account, type SaltedAccount, declarationCode } from "iamreal-protocol/declaration-code.ts";
+import { EMPTY_SLOT, type Kind, MAX_SWITCHES, applyList } from "iamreal-protocol/record-rules.ts";
 import { type ProofLog, scopeOf } from "iamreal-protocol/scope.ts";
-import { scopedId, scopedIdText, shortId } from "iamreal-protocol/scoped-id.ts";
+import { scopedId } from "./prover/noir-scoped-id.ts";
+import { scopedIdText } from "iamreal-protocol/noir-scoped-id.ts";
+import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { byPlatform, isAnyUsername } from "iamreal-protocol/username-format.ts";
 import type { Step, TimedStep } from "iamreal-protocol/counts.ts";
 import { type FlowCounts, reasonOf } from "./counts.ts";
@@ -108,6 +111,7 @@ import { bytesOfBigint, equalBytes, wipe } from "iamreal-protocol/bytes.ts";
  * nothing else of it.
  */
 export type Stop =
+  | { code: "redacted_current"; scopedId: string; switchesLeft: number }
   /**
    * `detail` is the short code the screen shows with `card_error` (CardError.detail). `triesLeft`, with `pin_incorrect`: the
    * wrong PINs the card still takes before it locks, when its reader said (CardError.triesLeft).
@@ -176,7 +180,10 @@ export class NewDay extends Error {
   }
 }
 
+export type RedactedChoice = { scopedId: string; action: "switch" | "withdraw" };
+
 export interface FlowDeps {
+  redactedChoice?: RedactedChoice;
   /** Which proof log's scope string the card signs. Fixed by the page's build, not by a server. */
   proofLog: ProofLog;
   /** The issuer keys the page trusts: MOICA_ISSUERS in the page, test keys in tests. */
@@ -300,7 +307,8 @@ export interface SlotStatus {
    */
   row: PlatformRow | null;
   current: string | null;
-  lastDeclared: string | null;
+  currentRedacted?: boolean;
+  lastDeclared: ReadSlot["lastDeclared"];
   /** 0 to 5 (0 for a platform the device does not know). */
   switchCount: number;
   /** Switches left by the record rules: 5 minus the count. */
@@ -959,7 +967,7 @@ export class CardProofFlow {
     this.reached("scope_signed");
     // The wait for the second signature starts now (IDLE_MS).
     this.startIdleTimer();
-    const id = await scopedId(sig);
+    const id = await scopedId(sig, (a, b) => this.deps.prover.hash2(a, b));
     this.live();
     this.scopedIdValue = id;
     return this.cardStateNow();
@@ -976,7 +984,7 @@ export class CardProofFlow {
     const idText = scopedIdText(this.scopedIdValue!);
     let state: CardStateResponse;
     try {
-      state = await requestCardState(this.deps.fetch, this.scopeStringValue, idText, this.background!.done!.platforms, this.today());
+      state = await requestCardState(this.deps.fetch, this.scopeStringValue, idText, this.background!.done!.platforms, this.today(), true);
     } catch (e) {
       this.live();
       if (tooMany(e)) {
@@ -990,11 +998,22 @@ export class CardProofFlow {
     this.live();
     this.checkIdle();
     const today = this.today();
+    for (const [platform, slot] of state.slots) {
+      if (!slot.current || typeof slot.current === "string") continue;
+      if (platform !== "threads") this.fail({ code: "server", server: "unknown_redacted_platform", status: 200 });
+      const choice = this.deps.redactedChoice;
+      const switchesLeft = MAX_SWITCHES - slot.switchCount;
+      if (choice?.scopedId !== idText || (choice.action === "switch" && switchesLeft === 0)) {
+        this.fail({ code: "redacted_current", scopedId: idText, switchesLeft });
+      }
+    }
     this.state = state;
     this.status = statusOf(state, this.background!.done!.platforms, idText, today);
     this.phaseValue = "status_known";
     this.reached("state");
-    return this.status;
+    const status = this.status;
+    if (status.dailyLimit && status.slots.some(slot => slot.currentRedacted)) this.cancel();
+    return status;
   }
 
   /** The card's state from confirmCard(), while the flow waits for a choice or its confirmation; null otherwise. */
@@ -1015,6 +1034,10 @@ export class CardProofFlow {
   choose(entries: Choice): Consequence {
     this.expect("status_known", "chosen");
     this.checkIdle();
+    if (this.status?.slots.some(slot => slot.currentRedacted)) {
+      const action = this.deps.redactedChoice?.action;
+      if (!action || (action === "withdraw") !== (entries.threads === "")) this.again({ code: "state" });
+    }
     let consequence: Consequence;
     try {
       consequence = this.consequenceOf(entries);
@@ -1127,7 +1150,20 @@ export class CardProofFlow {
     }
     this.progress("challenge");
     const challengeText = challenge as string;
-    const code = await declarationCode(this.scopeStringValue, accounts, challengeText);
+    let signedAccounts: SaltedAccount[];
+    try {
+      const salts = new Set<string>();
+      signedAccounts = accounts.map(({ platform, username }) => {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        const salt = encodeBase32(bytes);
+        if (bytes.length !== 16 || !bytes.some((byte) => byte !== 0) || salts.has(salt)) throw new Error("invalid account randomness");
+        salts.add(salt);
+        return { platform, username, salt };
+      });
+    } catch {
+      this.fail({ code: "engine", detail: "account randomness" });
+    }
+    const code = await declarationCode(this.scopeStringValue, signedAccounts, challengeText);
     this.live();
     // The clock again, right before the card is asked: the server may have
     // held the challenge, and the timer may not have run (a background tab).
@@ -1208,7 +1244,7 @@ export class CardProofFlow {
     this.submission = {
       scope_string: this.scopeStringValue,
       scoped_id: this.status!.scopedId,
-      accounts: accounts.map((a) => ({ platform: a.platform, username: a.username })),
+      accounts: signedAccounts,
       challenge: challengeText,
       issuer: cert.issuer.name,
       smt_root: bytesToHex(bytesOfBigint(bg.tree.root, 32)),
@@ -1268,7 +1304,7 @@ export class CardProofFlow {
       date: s.challenge.slice(0, 10),
       scopedId: s.scoped_id,
       shortId: shortId(s.scoped_id),
-      accounts: s.accounts,
+      accounts: s.accounts.map(({ platform, username }) => ({ platform, username })),
       record: s,
     };
   }
@@ -1298,7 +1334,7 @@ export class CardProofFlow {
     }
     this.live();
     const recordDay = parseDay(s.challenge.slice(0, 10));
-    const now: Account[] = [...[...state.slots].flatMap(([platform, slot]) => (slot.current === null ? [] : [{ platform, username: slot.current }])), ...state.kept].sort(byPlatform);
+    const now: Account[] = [...[...state.slots].flatMap(([platform, slot]) => (typeof slot.current !== "string" ? [] : [{ platform, username: slot.current }])), ...state.kept].sort(byPlatform);
     if (state.lastCardProof !== recordDay || !sameList(now, s.accounts)) this.fail(toStop(used));
     // Not the answer's: what the server recorded on each platform, the card's ordinal and its preview's version are not known here.
     return this.done(s, NOTHING_TOLD);
@@ -1351,7 +1387,7 @@ export function consequenceOfChoice(status: CardStatus, state: CardStateResponse
   // The record rules (check 5), on the slots the server reported. A
   // platform the device does not know has only its account: kept as it is,
   // it is the account declared there, whatever the rest of its slot says.
-  const before = new Map<string, { slot: SlotState; row: PlatformRow | null }>(
+  const before = new Map<string, { slot: ReadSlot; row: PlatformRow | null }>(
     status.slots.map((s) => [s.platform, { row: s.row, slot: s.row === null ? { current: s.current, lastDeclared: s.current, switchCount: 0 } : (state.slots.get(s.platform) ?? EMPTY_SLOT) }]),
   );
   const card = { lastCardProof: state.lastCardProof, slots: new Map([...before].map(([p, b]) => [p, b.slot])) };
@@ -1369,10 +1405,10 @@ export function consequenceOfChoice(status: CardStatus, state: CardStateResponse
     return {
       platform,
       row,
-      username: kind === "withdraw" ? slot.current! : entry!,
+      username: kind === "withdraw" ? (typeof slot.current === "string" ? slot.current : "") : entry!,
       kind,
-      current: slot.current,
-      previous: kind === "switch" ? (slot.current ?? slot.lastDeclared) : null,
+      current: typeof slot.current === "string" ? slot.current : null,
+      previous: kind === "switch" && typeof slot.lastDeclared === "string" ? slot.lastDeclared : null,
       switchesLeftAfter: kind === "switch" ? MAX_SWITCHES - slot.switchCount - 1 : null,
     };
   });
@@ -1414,7 +1450,8 @@ export function statusOf(state: CardStateResponse, table: readonly PlatformRow[]
     slots.push({
       platform: row.platform,
       row,
-      current: slot.current,
+      current: typeof slot.current === "string" ? slot.current : null,
+      ...(slot.current && typeof slot.current === "object" && { currentRedacted: true }),
       lastDeclared: slot.lastDeclared,
       switchCount: slot.switchCount,
       switchesLeft: MAX_SWITCHES - slot.switchCount,
@@ -1455,7 +1492,7 @@ export function mismatchesOf(expected: readonly Pick<ConsequenceRow, "platform" 
   return platforms.filter((p) => {
     const e = expected.find((r) => r.platform === p);
     const k = kinds.find((r) => r.platform === p);
-    return !e || !k || e.kind !== k.kind || e.username !== k.username;
+    return !e || !k || e.kind !== k.kind || (e.username || null) !== k.username;
   });
 }
 

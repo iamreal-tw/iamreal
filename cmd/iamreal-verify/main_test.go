@@ -85,7 +85,7 @@ func TestText(t *testing.T) {
 	code, out, _ := runWith(t, threeRecords(t), allVerify{}, everyRoot{})
 	want := `log file: valid
 records: 3
-fingerprint: e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df
+fingerprint: 77fc82e6aaf6a1b7ab21073ed826b6c20f8b45d2ce9ad6c29fac22a503ec7c4d
 
 records:
   1 valid threads first
@@ -94,9 +94,11 @@ records:
 
 scope iamreal:public:0_______________
   cards:
-    QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800  last card proof 2027-01-01  ordinal 1
+    QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880  last card proof 2027-01-01  ordinal 1
       no account
   accounts:
+redacted declarations: 0
+pending redaction lines: 0
 `
 	if out != want {
 		t.Errorf("output\n%s\nwant\n%s", out, want)
@@ -117,7 +119,7 @@ func sameDay(t *testing.T) []byte {
 	var file []byte
 	for i := 1; i <= 4; i++ {
 		r := *records[0]
-		r.Seq, r.Accounts = uint64(i), []verifier.Account{{Platform: "threads", Username: "alice"}}
+		r.Seq, r.Accounts = uint64(i), []verifier.Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}
 		r.Challenge = "2026-11-16." + verifier.EncodeBase32(bytes.Repeat([]byte{byte(i)}, 16))
 		file = append(file, r.Line()...)
 	}
@@ -143,8 +145,8 @@ func TestNoDailyCount(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Results) != 4 || !reflect.DeepEqual(got.Results[3], jsonResult{Seq: 4, Valid: true, Kinds: []jsonKind{{"threads", "refresh"}}}) ||
-		!reflect.DeepEqual(got.Results[0], jsonResult{Seq: 1, Valid: true, Kinds: []jsonKind{{"threads", "first"}}}) {
+	if len(got.Results) != 4 || !reflect.DeepEqual(got.Results[3], jsonResult{Seq: 4, Valid: true, Kinds: []jsonKind{{Platform: "threads", Kind: "refresh"}}}) ||
+		!reflect.DeepEqual(got.Results[0], jsonResult{Seq: 1, Valid: true, Kinds: []jsonKind{{Platform: "threads", Kind: "first"}}}) {
 		t.Errorf("%s", out)
 	}
 }
@@ -162,7 +164,7 @@ func TestSameDaySwitch(t *testing.T) {
 	} {
 		r := *records[0]
 		r.Seq = uint64(i + 1)
-		r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username}}
+		r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username, Salt: "000G40R40M30E209185GR38E1W"}}
 		r.Challenge = step.date + "." + verifier.EncodeBase32(bytes.Repeat([]byte{byte(i + 1)}, 16))
 		file = append(file, r.Line()...)
 	}
@@ -182,7 +184,7 @@ func TestSameDaySwitch(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Results) != 3 || !reflect.DeepEqual(got.Results[1], jsonResult{Seq: 2, Valid: true, Kinds: []jsonKind{{"threads", "switch"}}}) {
+	if len(got.Results) != 3 || !reflect.DeepEqual(got.Results[1], jsonResult{Seq: 2, Valid: true, Kinds: []jsonKind{{Platform: "threads", Kind: "switch"}}}) {
 		t.Errorf("%s", out)
 	}
 }
@@ -198,7 +200,7 @@ func TestJSONShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatal(err)
 	}
-	if !got.Valid || len(got.Results) != 3 || got.Fingerprint != "e94fa94e4a977720e86fa48b4d9e02974fcb0cfaea9aa8f0d15737e6324046df" {
+	if !got.Valid || len(got.Results) != 3 || got.Fingerprint != "77fc82e6aaf6a1b7ab21073ed826b6c20f8b45d2ce9ad6c29fac22a503ec7c4d" {
 		t.Errorf("%s", out)
 	}
 }
@@ -253,7 +255,7 @@ func TestOrdinals(t *testing.T) {
 		t.Fatal(broken)
 	}
 	const (
-		a = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800"
+		a = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880"
 		b = "0400000000000000000000000000000000000000000000000000"
 	)
 	var file []byte
@@ -262,7 +264,7 @@ func TestOrdinals(t *testing.T) {
 		r.Seq, r.ScopedID = uint64(i+1), step.card
 		r.Accounts = []verifier.Account{}
 		if step.username != "" {
-			r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username}}
+			r.Accounts = []verifier.Account{{Platform: "threads", Username: step.username, Salt: "000G40R40M30E209185GR38E1W"}}
 		}
 		r.Challenge = "2026-11-16." + verifier.EncodeBase32(bytes.Repeat([]byte{byte(i + 1)}, 16))
 		file = append(file, r.Line()...)

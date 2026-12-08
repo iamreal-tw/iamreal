@@ -319,7 +319,7 @@ describe("states the rules cannot produce", () => {
 });
 
 describe("the state in memory", () => {
-  const r = { scopeString: "iamreal:public:0_______________", scopedId: "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800", accounts: [{ platform: "threads", username: "alice" }], verifies: true, crlDates: [day("2026-01-01")] };
+  const r = { scopeString: "iamreal:public:0_______________", scopedId: "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880", accounts: [{ platform: "threads", username: "alice" }], verifies: true, crlDates: [day("2026-01-01")] };
   const first = "2026-01-01.GQ6BW1FY2H0WBP91MMG57JWPF0";
   const second = "2026-01-01.6X8F69SF344E6ZS8XB8ADN57VG";
 

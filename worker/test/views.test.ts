@@ -371,10 +371,11 @@ describe("every row of the views", () => {
       for (const { platform, kind } of kinds) {
         const b = before.slots.get(platform) ?? EMPTY_SLOT;
         const a = after.slots.get(platform)!;
+        const current = typeof a.current === "string" ? a.current : null;
         const slotKey = `${cardKey}\n${platform}`;
         const slot = this.#slots.get(slotKey);
-        const since = a.current === null ? { since_date: null, since_seq: null } : a.current !== b.current ? { since_date: date, since_seq: e.seq } : { since_date: slot!.since_date!, since_seq: slot!.since_seq! };
-        this.#slots.set(slotKey, { ...key, platform, current: a.current, ...since, switch_count: a.switchCount, last_card_proof: after.lastCardProof });
+        const since = current === null ? { since_date: null, since_seq: null } : a.current !== b.current ? { since_date: date, since_seq: e.seq } : { since_date: slot!.since_date!, since_seq: slot!.since_seq! };
+        this.#slots.set(slotKey, { ...key, platform, current, ...since, switch_count: a.switchCount, last_card_proof: after.lastCardProof });
         this.#history.push({
           seq: e.seq,
           platform,
@@ -382,8 +383,8 @@ describe("every row of the views", () => {
           date,
           kind,
           after_withdrawal: b.current === null && b.lastDeclared !== null ? 1 : 0,
-          before_username: b.lastDeclared,
-          after_username: a.current,
+          before_username: typeof b.lastDeclared === "string" ? b.lastDeclared : null,
+          after_username: current,
         });
       }
     }

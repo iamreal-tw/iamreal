@@ -11,7 +11,7 @@
 // production one (ADR-0028).
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
+import { scopedIdText } from "iamreal-protocol/noir-scoped-id.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import { LINES_PER_FILE, type ProofLogRecord, fingerprintLine, nextFingerprint, proofLogFileName, readRecordLine, recordHash, recordLine } from "iamreal-protocol/record.ts";
 import { CIRCUITS, PROOF_LENGTH } from "../src/circuits.ts";
@@ -45,7 +45,7 @@ export function madeUpFields(challenge: string): Omit<ProofLogRecord, "seq"> {
   return {
     scopeString: scopeOf("test"),
     scopedId,
-    accounts: [{ platform: "threads", username: `m.${scopedId.slice(0, 20).toLowerCase()}` }],
+    accounts: [{ platform: "threads", username: `m.${scopedId.slice(0, 20).toLowerCase()}`, salt: encodeBase32(randomBytes(16)) }],
     challenge,
     issuer: "G3",
     smtRoot: MEASURE_ROOT,

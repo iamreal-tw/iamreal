@@ -22,6 +22,46 @@
       "bytes_little_endian": "ab130acd832f798ebb063a28423db970ab307769e14d5efd398bee549a8b2d00",
       "scoped_id": "NC9GNKC35XWRXER678M44FDSE2NK0XV9W56NXZ9SHFQ596MB5M00",
       "short_id": "NC9GNKC35X"
+    },
+    {
+      "label": "G3 certificate (card_proof_rs4096), test log; the path ends at a leaf of another key",
+      "signature": "2de702069be4e87410e656d6a5d76431936f949f643d315343ee3ff87b81959c4a316ebe164676b2a10fae4291861404f08a75e9a62eef1031533e433d3321471c10b421fc950a492c0f5198987cead2ca8e2efd8c6fb2b96df8fdbc02d96870ab1d64d07a638f1aa854e461d7bb855f7341d4e77f51c28f64d661f5f972a2324d87ea00ba3e229116ba125352e937347e74522913b779f3c993383575e9747ef8b95f2b6ae479bacf2832e1d431101c736048c55b77aacf3eb13ffcab0f224b9237b1325457d094701692918250507d8f521444058330d5840e88158421f0876388bf51eace5960b2bb30e5732b209a7d05705f0d507f6c8014c5e1b81380a9",
+      "sha256": "db424832342baf4daa9b67f5571e55f415017de9a46de4a057d110b0fb5ce165",
+      "prefix_31": "db424832342baf4daa9b67f5571e55f415017de9a46de4a057d110b0fb5ce1",
+      "field_element": "0x00db424832342baf4daa9b67f5571e55f415017de9a46de4a057d110b0fb5ce1",
+      "bytes_little_endian": "e15cfbb010d157a0e46da4e97d0115f4551e57f5679baa4daf2b34324842db00",
+      "scoped_id": "W5EFQC0GT5BT1S3DMKMQT08NYHAHWNZNCYDTMKDF5CT34J22VC00",
+      "short_id": "W5EFQC0GT5"
+    },
+    {
+      "label": "G3 certificate (card_proof_rs4096), public proof log, no accounts; the path ends in an empty subtree",
+      "signature": "5c55a625af7082a8c4f9adc8991b70e69814f165480eae51cc22b3e0e870826b11537b21a6859a5677cad202e0244b0350614431447abec70aebafe81719442f42aae1907dc9e97377b1a45c7a7d3e4c9e2a9c9c923cfb5eabe199e2d58f77c6bc7046b8c2d75a5a0fcfe6801fd753be8b2bf6bc39f674e0b0e6eac01d5c93274a540895d37fdc8eb335be39eaa5ef3e7668dc771372fcbf5a5aa9147207522f923ebbf040e6065d3e6bbb652158ca71b5f2b8ccd32b3c9372d37842a747cfc4cf7c2d74d33d91f4334a1f87470c25f951f5cf5d994d710aaf31a243a976ace2b70713d7dfe0070dd72a07781c583c98319357feda1e969edee1e4a01ce65899",
+      "sha256": "aa8fb110285edc5c50516ff572249a6147040250ec7d36d6f5cc13bf78145802",
+      "prefix_31": "aa8fb110285edc5c50516ff572249a6147040250ec7d36d6f5cc13bf781458",
+      "field_element": "0x00aa8fb110285edc5c50516ff572249a6147040250ec7d36d6f5cc13bf781458",
+      "bytes_little_endian": "581478bf13ccf5d6367dec50020447619a2472f56f51505cdc5e2810b18faa00",
+      "scoped_id": "B0A7HFRKSKTXCDKXXH804127C6D28WQNDX8N0Q6WBRM11CCFN800",
+      "short_id": "B0A7HFRKSK"
+    },
+    {
+      "label": "G2 certificate (card_proof_rs2048), test log; the path ends in an empty subtree",
+      "signature": "1198e730fba16d54b0b97753d1292958ac1bb70514e2ef81a2c9db6f21ae0218a65c06d1e5b8a70f74e49a4ecb4993063eadc446f13de7b4a42e4edf3d2b2ccc080e3956e865c0391ef5174b08eafdd7d0af56ca2499308ec685426b52f2043afc784b9b56db5cf8dee1c7635abaff92b79807a6172b5e0e62f42408d376f645046ed2206c27592af607480b8f87cd87d2ac60d83507cedf46f79cdac2666d280f0108747348d433e4cbb53b3ae09422c75b5b3ecfad7520d46d38bb3f08f6944982e3e9e089aaacf08792ebbd6f767846a5e072fd707ccc8ad28b6e2244c789a81f1ad78cffcfaaa2ab712fee35e21ecbf617efd7f1d369f9323d76864d5acc",
+      "sha256": "f73b81dfb21960fd3a9acda67db499cc8c43feb49ebf8fc0037af3e675d003f8",
+      "prefix_31": "f73b81dfb21960fd3a9acda67db499cc8c43feb49ebf8fc0037af3e675d003",
+      "field_element": "0x00f73b81dfb21960fd3a9acda67db499cc8c43feb49ebf8fc0037af3e675d003",
+      "bytes_little_endian": "03d075e6f37a03c08fbf9eb4fe438ccc99b47da6cd9a3afd6019b2df813bf700",
+      "scoped_id": "0F87BSQKF81W13XZKTTFWGWCSJCV8ZD6SPD3NZB036SDZ09VYW00",
+      "short_id": "0F87BSQKF8"
+    },
+    {
+      "label": "G2 certificate (card_proof_rs2048), public proof log, no accounts; the path ends at a leaf of another key",
+      "signature": "78588e1fe81af8294572075ea4eb36daad847164452cf7382fb4d189f0539a19b83152b8e4df2516d05e6e44210dc7acba2f9f9da575aaac63802f0819ae01a63c82a10f43a2248f2d47532627ace0de723a432a721507b035699dca47ddd57d36912c40495234f15541c3bec1a5ed9fb5b61e092c438d48899234a34349966fab995a1272759173aa9822c350d117a29c731d45e2c1e71bc60b6648f9cb6423cb95e19cbac73c3078425edf41fc4e0710e708d0c96953957499e3377e8cadae9438c85113e038b5426ed36f8d09957531ce80affd88a8c81115d35e96037b2a254ca582a54d4f51aaed15f940dccec76dd9a6656d01ca6e71666f1babcbc5a1",
+      "sha256": "2ae5cdf0eedff70ddb487780acf571a8630c5e7e9135df20daa27e4f82016f3f",
+      "prefix_31": "2ae5cdf0eedff70ddb487780acf571a8630c5e7e9135df20daa27e4f82016f",
+      "field_element": "0x002ae5cdf0eedff70ddb487780acf571a8630c5e7e9135df20daa27e4f82016f",
+      "bytes_little_endian": "6f01824f7ea2da20df35917e5e0c63a871f5ac807748db0df7dfeef0cde52a00",
+      "scoped_id": "DW0R4KVYMBD21QSNJ5Z5W333N1RZBB40EX4DP3FQVZQF1KF55800",
+      "short_id": "DW0R4KVYMB"
     }
   ],
   "encoding": [
@@ -162,6 +202,16 @@
       "typed": " QSP7N676S",
       "reads_as": null,
       "reason": "space"
+    }
+  ],
+  "invalid_encoding": [
+    {
+      "label": "2^248",
+      "field_element": "0x0100000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "label": "2^248 + 1",
+      "field_element": "0x0100000000000000000000000000000000000000000000000000000000000001"
     }
   ]
 }

@@ -4,10 +4,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { asciiBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
 import { dayOf } from "iamreal-protocol/date.ts";
-import { scopedId } from "iamreal-protocol/scoped-id.ts";
+import { scopedId } from "../src/prover/noir-scoped-id.ts";
 import { checkCertificate } from "../src/certificate.ts";
 import type { IssuerKey } from "../src/issuers.ts";
 import { circuitInputs, circuitOf, expectedPublicInputs } from "../src/prover/inputs.ts";
+import { poseidon } from "./bb.ts";
 import { vectors } from "./vectors.ts";
 
 // One spelling for comparing an input map: field elements and limbs as
@@ -32,6 +33,7 @@ function dayOfCurrentTime(t: number): number {
 
 describe("circuit-inputs.json", async () => {
   const v = vectors("circuit-inputs.json");
+  const p = await poseidon();
   const issuers: IssuerKey[] = v.issuers.map((i: { issuer: "G2" | "G3"; modulus_bits: 2048 | 4096; modulus: string }) => ({
     name: i.issuer,
     modulus: BigInt(i.modulus),
@@ -72,7 +74,7 @@ describe("circuit-inputs.json", async () => {
       });
       assert.deepEqual(canonical(inputs), canonical(c.inputs));
 
-      const id = await scopedId(scopeSignature);
+      const id = await scopedId(scopeSignature, async (a, b) => p.hash2(a, b));
       const expected = expectedPublicInputs(cert, tree.root, BigInt(c.current_time), id, scope, code);
       assert.deepEqual(expected, c.public_inputs.map((x: string) => BigInt(x)));
     });

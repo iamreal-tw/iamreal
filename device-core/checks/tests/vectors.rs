@@ -10,10 +10,9 @@ use iamreal_device_checks::declaration_code::{
 use iamreal_device_checks::field::{Fe, MODULUS, fe_of_u64, is_field_element, pack31};
 use iamreal_device_checks::hash::Sha256;
 use iamreal_device_checks::scope::{ProofLog, accepts, scope_string};
-use iamreal_device_checks::scoped_id::{
-    parse_scoped_id, read_short_id_in_url, scoped_id, scoped_id_text, short_id,
-};
 use iamreal_device_checks::username_format::{UsernameFormat, is_any_username, is_platform_id};
+use iamreal_device_checks::{noir_scoped_id, scoped_id};
+use scoped_id::{read_short_id_in_url, short_id};
 use serde_json::Value;
 
 fn vectors(name: &str) -> Value {
@@ -335,8 +334,37 @@ fn accounts(c: &Value) -> Vec<Account<'_>> {
         .map(|a| Account {
             platform: text(a, "platform"),
             username: text(a, "username"),
+            salt: text(a, "salt"),
         })
         .collect()
+}
+
+#[test]
+fn account_commitment_json() {
+    use iamreal_device_checks::declaration_code::account_commitment;
+    let v = vectors("account-commitment.json");
+    for a in cases(&v, "cases") {
+        let account = Account {
+            platform: text(a, "platform"),
+            username: text(a, "username"),
+            salt: text(a, "salt"),
+        };
+        assert_eq!(
+            account_commitment(&account, &mut TestSha256).unwrap(),
+            text(a, "commitment")
+        );
+    }
+    for bad in v["invalid_salts"].as_array().unwrap() {
+        let account = Account {
+            platform: "threads",
+            username: "alice",
+            salt: bad.as_str().unwrap(),
+        };
+        assert_eq!(
+            account_commitment(&account, &mut TestSha256),
+            Err(PreimageError::InvalidSalt)
+        );
+    }
 }
 
 #[test]
@@ -348,7 +376,8 @@ fn declaration_code_json() {
             text(c, "scope_string").as_bytes(),
             text(c, "challenge").as_bytes(),
         );
-        let preimage = declaration_preimage(scope, &accounts(c), challenge).expect(label);
+        let preimage =
+            declaration_preimage(scope, &accounts(c), challenge, &mut TestSha256).expect(label);
         assert_eq!(
             String::from_utf8(preimage.clone()).unwrap(),
             text(c, "preimage"),
@@ -377,8 +406,13 @@ fn declaration_code_json() {
 fn a_list_with_two_readings_is_not_computed() {
     let scope = scope_string(ProofLog::Test);
     let challenge = b"2026-11-16.000G40R40M30E209185GR38E1W";
-    let account = |platform, username| Account { platform, username };
-    let preimage = |list: &[Account<'_>]| declaration_preimage(scope, list, challenge);
+    let account = |platform, username| Account {
+        platform,
+        username,
+        salt: "000G40R40M30E209185GR38E1W",
+    };
+    let preimage =
+        |list: &[Account<'_>]| declaration_preimage(scope, list, challenge, &mut TestSha256);
     assert_eq!(
         preimage(&[account("threads", "a"), account("test-example", "a")]),
         Err(PreimageError::NotAscending)
@@ -400,15 +434,125 @@ fn a_list_with_two_readings_is_not_computed() {
         Err(PreimageError::LineFeed)
     );
     assert_eq!(
-        declaration_preimage(scope, &[], b"2026-11-16.000G40R40M30E209185GR38E1W\n"),
+        declaration_preimage(
+            scope,
+            &[],
+            b"2026-11-16.000G40R40M30E209185GR38E1W\n",
+            &mut TestSha256
+        ),
         Err(PreimageError::LineFeed)
     );
     assert!(preimage(&[account("test-example", "a"), account("threads", "a")]).is_ok());
 }
 
 #[test]
+fn noir_scoped_id_json() {
+    let v = vectors("scoped-id-noir.json");
+    assert_eq!(fe(text(&v, "field_modulus")), MODULUS);
+    for e in cases(&v, "encoding") {
+        let id = fe(text(e, "field_element"));
+        let written =
+            noir_scoped_id::scoped_id_text(&id).unwrap_or_else(|| panic!("{}", text(e, "label")));
+        assert_eq!(written, text(e, "scoped_id"));
+        let mut le = id;
+        le.reverse();
+        assert_eq!(hex(&le), text(e, "bytes_little_endian"));
+        assert_eq!(short_id(&written), Some(text(e, "short_id")));
+        assert_eq!(text(e, "short_id").len(), 10);
+        assert_eq!(
+            noir_scoped_id::parse_scoped_id(written.as_bytes()),
+            Some(id)
+        );
+    }
+    for e in cases(&v, "invalid") {
+        let written = text(e, "scoped_id");
+        assert_eq!(
+            noir_scoped_id::parse_scoped_id(written.as_bytes()),
+            None,
+            "{written:?} ({})",
+            text(e, "reason")
+        );
+    }
+    for e in cases(&v, "short_id_in_urls") {
+        let typed = text(e, "typed");
+        assert_eq!(
+            read_short_id_in_url(typed.as_bytes()).as_deref(),
+            e["reads_as"].as_str(),
+            "{typed:?}"
+        );
+    }
+}
+
+#[test]
+fn field_elements_are_below_the_modulus() {
+    assert!(is_field_element(&[0u8; 32]));
+    let mut below = MODULUS;
+    below[31] -= 1;
+    assert!(is_field_element(&below));
+    assert!(!is_field_element(&MODULUS));
+    assert!(!is_field_element(&[0xff; 32]));
+    assert_eq!(noir_scoped_id::scoped_id_text(&MODULUS), None);
+}
+
+#[test]
+fn published_accounts_preserve_the_signed_preimage() {
+    use iamreal_device_checks::declaration_code::{PublishedAccount, published_preimage};
+    let v = vectors("redactions.json");
+    for commitment in cases(&vectors("record.json"), "malformed_lines")
+        .iter()
+        .filter_map(|case| case["invalid_commitment"].as_str())
+    {
+        let account = PublishedAccount::Redacted {
+            platform: "threads",
+            commitment,
+        };
+        assert_eq!(
+            published_preimage(b"scope", &[account], b"challenge", &mut TestSha256),
+            Err(PreimageError::InvalidCommitment)
+        );
+    }
+    for form in cases(&v, "record_forms") {
+        let read = |key| {
+            let r: Value = serde_json::from_str(text(form, key)).unwrap();
+            let list: Vec<_> = r["accounts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|a| {
+                    let platform = text(a, "platform");
+                    if let Some(c) = a["commitment"].as_str() {
+                        PublishedAccount::Redacted {
+                            platform,
+                            commitment: c,
+                        }
+                    } else {
+                        PublishedAccount::Full(Account {
+                            platform,
+                            username: text(a, "username"),
+                            salt: text(a, "salt"),
+                        })
+                    }
+                })
+                .collect();
+            published_preimage(
+                text(&r, "scope_string").as_bytes(),
+                &list,
+                text(&r, "challenge").as_bytes(),
+                &mut TestSha256,
+            )
+            .unwrap()
+        };
+        assert_eq!(read("full"), read("redacted"));
+    }
+}
+
+#[test]
 fn scoped_id_json() {
     let v = vectors("scoped-id.json");
+    use scoped_id::{parse_scoped_id, scoped_id, scoped_id_text};
+    for c in cases(&v, "invalid_encoding") {
+        assert_eq!(scoped_id_text(&fe(text(c, "field_element"))), None);
+    }
     for c in cases(&v, "computation") {
         let signature = unhex(text(c, "signature")).try_into().expect("256 bytes");
         let id = scoped_id(&signature, &mut TestSha256);
@@ -445,15 +589,4 @@ fn scoped_id_json() {
             "{typed:?}"
         );
     }
-}
-
-#[test]
-fn field_elements_are_below_the_modulus() {
-    assert!(is_field_element(&[0u8; 32]));
-    let mut below = MODULUS;
-    below[31] -= 1;
-    assert!(is_field_element(&below));
-    assert!(!is_field_element(&MODULUS));
-    assert!(!is_field_element(&[0xff; 32]));
-    assert_eq!(scoped_id_text(&MODULUS), None);
 }

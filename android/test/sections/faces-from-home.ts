@@ -1,4 +1,5 @@
 // The section facesFromHome of the card proof flow (../parts.ts; ../card-proof.ts runs it).
+import { pull } from "./pull-down.ts";
 import { sleep } from "../emulator.ts";
 import { toBackend, today } from "../tools/backend.ts";
 import { app, say } from "../tools/copy.ts";
@@ -152,6 +153,22 @@ export async function facesFromHome(shortId: string): Promise<void> {
     await atHome("the home screen, after the page of faces", 10_000);
   }
 
+  server.cardDisplayRedacted = true;
+  try {
+    const askedBefore = pages();
+    press(app("home.faces"));
+    await waitText(say("app_faces.use_after_check"), "the face picker asks for today's count");
+    check(await waitUntil(() => !emulator.shell(`cat ${KEPT_PREFS}`).includes(">alice<")), "the same card was cleared on disk");
+    emulator.shell("input keyevent KEYCODE_BACK");
+    await waitText(say("display_stop.redacted"), "the home screen shows the redaction on return");
+    check(!wholeScreen().includes("@alice"), "the previous name is absent on return");
+    check(pages() === askedBefore + 1, "returning made no additional card-page request");
+    shot("home-after-face-redaction");
+  } finally {
+    server.cardDisplayRedacted = false;
+  }
+  pull();
+  await waitText(app("home.share"), "the restored card is visible");
   let before = pages();
   press(app("home.faces"));
   await waitText(say("app_faces.use_after_check"), "the page of faces, without a permit", 20_000);

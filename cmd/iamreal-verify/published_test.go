@@ -118,6 +118,7 @@ func TestDataURL(t *testing.T) {
 		"GET proof-log/card-state/2026-11-20.jsonl",
 		"GET proof-log/fingerprints.jsonl",
 		"GET proof-log/hashes/0000000000000000.txt", "GET proof-log/hashes/0000000000001000.txt", "GET proof-log/hashes/0000000000002000.txt",
+		"GET proof-log/redactions.jsonl",
 		"GET summary/2026-11-20.jsonl",
 	}
 	if got := srv.paths(); !slices.Equal(got, want) {
@@ -199,7 +200,10 @@ func TestHashListUpToTheCount(t *testing.T) {
 // (crl/patches/), and the test log of testdata/.
 func testDataDomain(t *testing.T) map[string][]byte {
 	t.Helper()
-	proofLogFile := archiveRuleLog(t)
+	proofLogFile, err := os.ReadFile(filepath.Join("testdata", "proof-log.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	records, fp, broken := prooflog.ReadFile(proofLogFile, verifier.Test)
 	if broken != nil || len(records) != 3 {
 		t.Fatal(broken)
@@ -209,7 +213,7 @@ func testDataDomain(t *testing.T) map[string][]byte {
 		files["proof-log/"+p.ProofLogFile.Name] = p.ProofLogFile.Data
 		files["proof-log/"+p.HashList.Name] = p.HashList.Data
 	}
-	files["proof-log/"+fingerprintsFileName] = fmt.Appendf(nil, `{"date":"2026-11-24","count":3,"fingerprint":"%s"}`+"\n", fp)
+	files["proof-log/"+fingerprintsFileName] = fmt.Appendf(nil, `{"date":"2026-11-24","count":3,"fingerprint":"%s"`+emptyRedactionsFields+`}`+"\n", fp)
 	// The card state file the server writes with that line: the states
 	// after the three records, by the rules with the archive of testdata/.
 	crls, _, err := openArchive(testIssuerKeys)(crlFiles{dir: filepath.Join("testdata", "archive")}, true, nil)

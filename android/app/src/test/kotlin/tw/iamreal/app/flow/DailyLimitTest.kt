@@ -1,11 +1,15 @@
 package tw.iamreal.app.flow
 
-import tw.iamreal.app.core.requireScopedIdProof
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import tw.iamreal.app.ui.Copy
 import tw.iamreal.app.ui.Messages
+import tw.iamreal.app.home.FakePages
+import tw.iamreal.app.home.Got
+import tw.iamreal.app.home.KeptProofs
+import tw.iamreal.app.home.KeptStorage
+import tw.iamreal.app.home.MemoryKept
 import java.io.File
 
 /**
@@ -23,13 +27,50 @@ class DailyLimitTest : VectorCardProofFixture() {
     private fun sentence(limit: Int) = copy.say("stops.daily_limit", "daily_limit" to limit)
 
     /** A server whose card state has [limit] and [today] records dated today (@alice declared when there are any). */
-    private fun serverWith(limit: Int, today: Int): Server = server().also {
+    private fun serverWith(limit: Int, today: Int, current: String = "\"alice\""): Server = server().also {
         val state = if (today == 0) {
             """{"last_card_proof":null,"proofs_on_last_date":0,"daily_limit":$limit,"platforms":{"threads":{"current":null,"last_declared":null,"switch_count":0}},"count":137}"""
         } else {
-            """{"last_card_proof":"${this.today}","proofs_on_last_date":$today,"daily_limit":$limit,"platforms":{"threads":{"current":"alice","last_declared":"alice","switch_count":0}},"count":137}"""
+            """{"last_card_proof":"${this.today}","proofs_on_last_date":$today,"daily_limit":$limit,"platforms":{"threads":{"current":$current,"last_declared":$current,"switch_count":0}},"count":137}"""
         }
         it.answers = { request, _ -> if (request == "POST /api/v1/card-state") Answer(200, state) else null }
+    }
+
+    @Test
+    fun `the daily limit releases the PIN and both signatures before cleaning a receipt`() {
+        val hidden = """{"commitment":"${"ab".repeat(32)}"}"""
+        val server = serverWith(3, 3, hidden)
+        val first = flow(server, VectorCard())
+        first.connected()
+        val stop = assertThrows(Stop::class.java) { first.signBoth(typed(), mapOf("threads" to "alice"), events) }
+        val cardID = stop.values.getValue("card")
+
+        val card = VectorCard()
+        val f = flow(server, card)
+        val pin = typed()
+        val memory = MemoryKept()
+        var receiptWritten = false
+        val storage = object : KeptStorage by memory {
+            override fun write(values: Map<String, String>) {
+                receiptWritten = true
+                assertEquals(false, f.pinKept || f.signed)
+                val (scope, declaration) = requireNotNull(card.signedBytes)
+                for (bytes in listOf(scope, declaration, pin.bytes)) {
+                    assertEquals(true, bytes.all { it == 0.toByte() })
+                }
+                memory.write(values)
+            }
+        }
+        KeptProofs(memory, FakePages()).keep(Got(cardID.take(10), "alice", 128, today, null))
+        val kept = KeptProofs(storage, FakePages())
+        f.recoveringCard = cardID
+        f.connected()
+        val status = f.signBoth(pin, mapOf("threads" to "alice"), events).status
+        assertEquals(true, status.dailyLimit)
+        val slot = status.slots.single { it.currentRedacted }
+        assertEquals(true, kept.hideAfterCardState(status.shortId, slot.switchesLeft))
+        assertEquals(true, receiptWritten)
+        f.cancel()
     }
 
     @Test
@@ -45,8 +86,8 @@ class DailyLimitTest : VectorCardProofFixture() {
             val view = messages.accountsView(status) as Messages.DeclaredView
             assertEquals("$limit", sentence(limit), view.dailyLimit)
             assertEquals("$limit", sentence(limit), messages.dailyLimit(status))
-            assertEquals("$limit", "daily_limit", assertThrows(Blocked::class.java) { f.choose(mapOf("threads" to "alice")) }.reason)
-            f.cancel()
+            assertEquals("$limit", true, f.over)
+            assertEquals("$limit", "state", assertThrows(Stop::class.java) { f.choose(mapOf("threads" to "alice")) }.code)
         }
     }
 
@@ -59,7 +100,6 @@ class DailyLimitTest : VectorCardProofFixture() {
             f.connected()
             val status = f.signBoth(typed(), mapOf("threads" to "alice"), events).status
             assertEquals("$limit", listOf(false, limit), listOf(status.dailyLimit, status.recordsPerDay))
-            requireScopedIdProof()
             val stop = assertThrows(Stop::class.java) { f.declare(events) }
             assertEquals("$limit", "$limit", stop.values["records_per_day"])
             assertEquals("$limit", sentence(limit), messages.stop(stop, Messages.At.DECLARE))

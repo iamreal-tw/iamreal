@@ -21,11 +21,11 @@
 //                    is read: about 26 MB, which 5 minutes allow down to
 //                    about 0.7 Mbit/s. They are all fetched before the first
 //                    signature, so nothing secret waits on them.
-import type { Account } from "iamreal-protocol/declaration-code.ts";
+import { type Account, type SaltedAccount, validCommitment } from "iamreal-protocol/declaration-code.ts";
 import { type Day, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
-import { type CardState, type Kind, MAX_SWITCHES, type SlotState, possibleLastCardProof, possibleSlot } from "iamreal-protocol/record-rules.ts";
-import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
+import { type CardState, type Kind, MAX_SWITCHES, type SlotState, isDeclaredValue, possibleLastCardProof, possibleSlot } from "iamreal-protocol/record-rules.ts";
+import { parseScopedId } from "iamreal-protocol/noir-scoped-id.ts";
 import { isAnyUsername, isPlatformId, parseUsernameFormat } from "iamreal-protocol/username-format.ts";
 
 /** The time limit of a request with a small JSON answer (see above). */
@@ -261,7 +261,10 @@ export async function requestConfig(fetchFn: Fetch, o: { start?: boolean } = {})
   return { paused, pauseReason, crlMaxAgeDays: n, platforms: Object.freeze(rows) };
 }
 
+export type ReadSlot = SlotState;
+
 export interface CardStateResponse extends CardState {
+  slots: ReadonlyMap<string, ReadSlot>;
   /**
    * The accounts of the card on platforms the device does not know (no row
    * of `config` it can read), as the server sent them, in ascending order of
@@ -291,7 +294,8 @@ export interface CardStateResponse extends CardState {
  *     read. `proofs_on_last_date` is 0 exactly when `last_card_proof` is
  *     null.
  *   - The entry of every platform of `table` that has one must be read:
- *     `current` and `last_declared` null or in the platform's format,
+ *     `current` and `last_declared` null or in the platform's format.
+ *     Only `last_declared` may be a commitment when planning a new list.
  *     `switch_count` an integer from 0 to 5. A platform of the table
  *     without an entry is not offered (it is not in `slots`).
  *   - An entry of a platform the device does not know: with `current` null,
@@ -305,7 +309,7 @@ export interface CardStateResponse extends CardState {
  *
  * Fields the device does not know are ignored.
  */
-export async function requestCardState(fetchFn: Fetch, scopeString: string, scopedId: string, table: readonly PlatformRow[], today: Day): Promise<CardStateResponse> {
+export async function requestCardState(fetchFn: Fetch, scopeString: string, scopedId: string, table: readonly PlatformRow[], today: Day, readRedacted = false): Promise<CardStateResponse> {
   const b = await request(fetchFn, "/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: scopeString, scoped_id: scopedId }) }, 200);
   const bad = (): never => {
     throw unreadable(b, 200);
@@ -327,8 +331,10 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
   if (!isObject(b.platforms)) bad();
   const entries = b.platforms as Record<string, unknown>;
 
+  // A known commitment can be shown as a choice when the caller handles redaction.
+  // An unknown platform needs a visible name to carry forward in the signed list.
   const known = new Set(table.map((r) => r.platform));
-  const slots = new Map<string, SlotState>();
+  const slots = new Map<string, ReadSlot>();
   for (const row of table) {
     if (!Object.prototype.hasOwnProperty.call(entries, row.platform)) continue;
     const e = entries[row.platform];
@@ -338,7 +344,10 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
     if (!("current" in entry) || !("last_declared" in entry)) bad();
     const switchCount = entry.switch_count;
     if (typeof switchCount !== "number" || !Number.isSafeInteger(switchCount) || switchCount < 0 || switchCount > MAX_SWITCHES) bad();
-    const slot: SlotState = { current: user(entry.current), lastDeclared: user(entry.last_declared), switchCount: switchCount as number };
+    const last = entry.last_declared;
+    const lastDeclared = isObject(last) && isDeclaredValue(last) ? last : user(last);
+    const current = entry.current;
+    const slot: ReadSlot = { current: readRedacted && isObject(current) && isDeclaredValue(current) ? current : user(current), lastDeclared, switchCount: switchCount as number };
     if (!possibleSlot(slot, lastCardProof)) bad();
     slots.set(row.platform, slot);
   }
@@ -349,6 +358,7 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
     if (!isObject(e) || !("current" in e)) bad();
     const current = (e as Record<string, unknown>).current;
     if (current === null) continue;
+    if (isPlatformId(id) && isObject(current) && isDeclaredValue(current) && lastCardProof !== null) throw new ServerError("unknown_redacted_platform", 200, null);
     if (!isPlatformId(id) || !isAnyUsername(current)) bad();
     // An account means a valid record of the card.
     if (lastCardProof === null) bad();
@@ -362,7 +372,7 @@ export interface Submission {
   scope_string: string;
   scoped_id: string;
   /** The whole list, in ascending order of platform, each platform at most once. */
-  accounts: Account[];
+  accounts: SaltedAccount[];
   challenge: string;
   issuer: "G2" | "G3";
   smt_root: string;
@@ -374,8 +384,8 @@ export interface Submission {
 export interface AcceptedKind {
   platform: string;
   kind: Kind;
-  /** The account: the list's for that platform, or for `withdraw` the one withdrawn. */
-  username: string;
+  /** The account: the list's for that platform, or for `withdraw` the one withdrawn. null when the name was redacted. */
+  username: string | null;
   /**
    * `account_cards`: the cards whose `current` on that platform is this
    * account once the record is applied. Only says whether other cards
@@ -442,10 +452,12 @@ function readKinds(x: unknown): AcceptedKind[] | null {
   if (!Array.isArray(x) || x.length === 0) return null;
   const out: AcceptedKind[] = [];
   for (const e of x as unknown[]) {
-    if (!isObject(e) || !isPlatformId(e.platform) || typeof e.kind !== "string" || !KINDS.includes(e.kind) || !isAnyUsername(e.username)) return null;
+    if (!isObject(e) || !isPlatformId(e.platform) || typeof e.kind !== "string" || !KINDS.includes(e.kind)) return null;
+    const hidden = e.kind === "withdraw" && !("username" in e) && validCommitment(e.commitment);
+    if (!hidden && ("commitment" in e || !isAnyUsername(e.username))) return null;
     if (out.length > 0 && !(out[out.length - 1]!.platform < e.platform)) return null;
     const n = e.account_cards;
-    out.push({ platform: e.platform, kind: e.kind as Kind, username: e.username, accountCards: Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null });
+    out.push({ platform: e.platform, kind: e.kind as Kind, username: typeof e.username === "string" ? e.username : null, accountCards: !hidden && Number.isSafeInteger(n) && (n as number) >= 0 ? (n as number) : null });
   }
   return out;
 }
@@ -460,7 +472,7 @@ export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: stri
   const body = JSON.stringify({
     scope_string: s.scope_string,
     scoped_id: s.scoped_id,
-    accounts: s.accounts.map((a) => ({ platform: a.platform, username: a.username })),
+    accounts: s.accounts.map(({ platform, username, salt }) => ({ platform, username, salt })),
     challenge: s.challenge,
     issuer: s.issuer,
     smt_root: s.smt_root,
@@ -577,9 +589,10 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
 
 /** What `card-page` tells the screens of faces: the face the card is drawn with now (null for the one the server draws itself), and its link preview's version. */
 export interface CardPage {
+  switchesLeft?: number;
   face: CardFace | null;
   cardImageVersion: string | null;
-  displayStop?: "account_owner" | "other";
+  displayStop?: "account_owner" | "other" | "redacted";
 }
 
 /**
@@ -596,8 +609,9 @@ export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: 
   if (card === undefined) throw unreadable(b, 200);
   const displayStop = card.display_stop;
   return {
+    ...(displayStop === "redacted" && typeof card.switches_left === "number" && Number.isInteger(card.switches_left) && card.switches_left >= 0 && card.switches_left <= MAX_SWITCHES && { switchesLeft: card.switches_left }),
     face: readCardFace(card.face), cardImageVersion: imageVersionOf(card.card_image_version),
-    ...(displayStop === "account_owner" || displayStop === "other" ? { displayStop } : {}),
+    ...(displayStop === "account_owner" || displayStop === "other" || displayStop === "redacted" ? { displayStop } : {}),
   };
 }
 

@@ -98,7 +98,7 @@ import { OTHER_SCHEMA } from "./proof-log.ts";
 import { busyPage, tooManyRequestsPage } from "./pages/too-many-requests.ts";
 import { RETRY_AFTER_SECONDS, isOverloaded, withinLimit } from "./rate-limit.ts";
 import { proofLogSettingsOf } from "./settings.ts";
-import { finishVisitorPage, readVisitorCache, visitorCache, visitorCacheRequest } from "./visitor-cache.ts";
+import { finishVisitorPage, readVisitorCache, visitorCache, visitorPageKey } from "./visitor-cache.ts";
 
 /** What the pages are given besides the environment: the piece that is behind an interface, so that it can be replaced by itself. */
 export interface VisitorParts {
@@ -540,7 +540,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     } else {
       if (canSharePage(kind, url)) {
         cache = visitorCache();
-        key = cache === undefined ? null : visitorCacheRequest(request, url, env.PROOF_LOG_OBJECT_NAME, site.testProofLogClearedOn);
+        key = cache === undefined ? null : await visitorPageKey(cache, request, env.PROOF_LOG_OBJECT_NAME, site.testProofLogClearedOn);
         if (cache !== undefined && key !== null) {
           const hit = await readVisitorCache(cache, key);
           if (hit !== undefined) return hit;

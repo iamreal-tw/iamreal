@@ -25,10 +25,13 @@ object DeviceCore {
     /** The scope string a card signs first (spec/scope.md): 31 bytes. */
     fun scopeString(): ByteArray = nativeScopeString(Environment.PROOF_LOG)
 
+    fun saltAccounts(accounts: ByteArray): ByteArray = nativeSaltAccounts(accounts)
+    private external fun nativeSaltAccounts(accounts: ByteArray): ByteArray
+
     /**
      * The declaration code (spec/declaration-code.md) a card signs second: 31 bytes.
      *
-     * [accountsJson] is a JSON array of `{"platform":"...","username":"..."}` in ascending order of
+     * [accountsJson] is a JSON array of `{"platform":"...","username":"...","salt":"..."}` in ascending order of
      * platform, each platform at most once; [challenge] is the challenge as the server issued it.
      */
     fun declarationCode(accountsJson: ByteArray, challenge: ByteArray): ByteArray =

@@ -173,20 +173,15 @@ test("accepted or rejected is the same as the native bb verify, case by case", {
 
   const fromGo = casesOfGoTests();
   const turnedAway = casesGoTurnsAway();
-  // TestRandomProof makes 40 distinct calls for each circuit while the Go record tests await #1317.
-  const randomCases = 40 * CIRCUIT_NAMES.length;
-  assert.ok(fromGo.cases.length >= randomCases, `only ${fromGo.cases.length} cases from the Go tests`);
-  const valid = CIRCUIT_NAMES.map((circuit) => {
-    const p = testProof(circuit);
-    return { name: circuit, vk: verificationKey(circuit), proof: p.proof, publicInputs: concatBytes(...p.publicInputs) };
-  });
+  // The Go tests make well over a thousand calls; far fewer means the script did not see them.
+  assert.ok(fromGo.cases.length > 1000, `only ${fromGo.cases.length} cases from the Go tests`);
 
   let worker: TestWorker | undefined;
   const counts = { accepted: 0, rejected: 0 };
   const different: string[] = [];
   try {
     worker = await startWorker();
-    for (const c of [...valid, ...fromGo.cases, ...turnedAway]) {
+    for (const c of [...fromGo.cases, ...turnedAway]) {
       const expected = native(c);
       const got = await worker.verify(circuitOf(c.vk), c.proof, fieldElements(c.publicInputs));
       counts[expected ? "accepted" : "rejected"]++;
@@ -203,11 +198,8 @@ test("accepted or rejected is the same as the native bb verify, case by case", {
 
   t.diagnostic(`${fromGo.calls} calls of bb verify by the Go tests, ${fromGo.cases.length} distinct sets of inputs`);
   t.diagnostic(`${turnedAway.length} cases the Go verifier rejects before running bb`);
-  t.diagnostic(`${valid.length + fromGo.cases.length + turnedAway.length} cases compared: native bb accepts ${counts.accepted}, rejects ${counts.rejected}; ${different.length} differ`);
+  t.diagnostic(`${fromGo.cases.length + turnedAway.length} cases compared: native bb accepts ${counts.accepted}, rejects ${counts.rejected}; ${different.length} differ`);
   assert.deepEqual(different, []);
   // Both verdicts were seen: the comparison is not of rejections only.
-  assert.ok(counts.accepted >= valid.length && counts.rejected >= randomCases);
-  await t.test("the full Go real-record mutation corpus was compared", { skip: "Re-enable in #1317 when the Go record fixtures prove SHA-256 scoped IDs." }, () => {
-    assert.ok(fromGo.cases.length > 1000 && counts.rejected > 1000);
-  });
+  assert.ok(counts.accepted >= 2 && counts.rejected > 1000);
 });

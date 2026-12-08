@@ -100,12 +100,13 @@ func scopeOf(r verifier.ProofLog) string { return verifier.Scopes(r)[0].String }
 type vectorAccount struct {
 	Platform string `json:"platform"`
 	Username string `json:"username"`
+	Salt     string `json:"salt"`
 }
 
 func accountsOf(list []vectorAccount) []verifier.Account {
 	out := []verifier.Account{}
 	for _, a := range list {
-		out = append(out, verifier.Account{Platform: a.Platform, Username: a.Username})
+		out = append(out, verifier.Account{Platform: a.Platform, Username: a.Username, Salt: a.Salt})
 	}
 	return out
 }
@@ -185,7 +186,7 @@ func TestVectorsScope(t *testing.T) {
 			// both formats accept.
 			rec := testRecord()
 			rec.ScopeString = scopeOf(r)
-			rec.Accounts = []verifier.Account{{Platform: c.Platform, Username: "alice"}}
+			rec.Accounts = []verifier.Account{{Platform: c.Platform, Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}
 			_, err := verifier.ParseLine(rec.Line(), r)
 			if (err == nil) != c.Accepted {
 				t.Errorf("line check: %v, want accepted %v", err, c.Accepted)
@@ -208,12 +209,34 @@ func TestVectorsScope(t *testing.T) {
 			}
 			rec := testRecord()
 			rec.ScopeString = scopeOf(verifier.Test)
-			rec.Accounts = []verifier.Account{{Platform: c.Platform, Username: c.Username}}
+			rec.Accounts = []verifier.Account{{Platform: c.Platform, Username: c.Username, Salt: "000G40R40M30E209185GR38E1W"}}
 			_, err := verifier.ParseLine(rec.Line(), verifier.Test)
 			if (err == nil) != c.Valid {
 				t.Errorf("line check: %v, want valid %v", err, c.Valid)
 			}
 		})
+	}
+}
+
+func TestVectorsAccountCommitment(t *testing.T) {
+	var v struct {
+		Cases []struct {
+			verifier.Account
+			Commitment string
+		}
+		InvalidSalts []string `json:"invalid_salts"`
+	}
+	loadVectors(t, "account-commitment.json", &v)
+	for _, c := range v.Cases {
+		if got := c.Account.Commitment(); got != c.Commitment {
+			t.Errorf("%s: got %s, want %s", c.Platform, got, c.Commitment)
+		}
+	}
+	for _, salt := range v.InvalidSalts {
+		a := verifier.Account{Platform: "threads", Username: "alice", Salt: salt}
+		if err := verifier.CheckAccounts(verifier.Test, []verifier.Account{a}); err == nil {
+			t.Errorf("accepted invalid salt %q", salt)
+		}
 	}
 }
 
@@ -264,16 +287,10 @@ func TestVectorsDeclarationCode(t *testing.T) {
 	}
 }
 
-func TestVectorsScopedID(t *testing.T) {
+func TestVectorsNoirScopedID(t *testing.T) {
 	var v struct {
-		Computation []struct {
-			Label     string
-			Signature string
-			Prefix    string `json:"prefix_31"`
-			Text      string `json:"scoped_id"`
-			Short     string `json:"short_id"`
-		} `json:"computation"`
-		Encoding []struct {
+		FieldModulus string `json:"field_modulus"`
+		Encoding     []struct {
 			Label             string `json:"label"`
 			FieldElement      string `json:"field_element"`
 			BytesLittleEndian string `json:"bytes_little_endian"`
@@ -290,22 +307,12 @@ func TestVectorsScopedID(t *testing.T) {
 			Reason  string  `json:"reason"`
 		} `json:"short_id_in_urls"`
 	}
-	loadVectors(t, "scoped-id.json", &v)
-	for _, c := range v.Computation {
-		t.Run(c.Label, func(t *testing.T) {
-			sig, err := hex.DecodeString(c.Signature)
-			if err != nil || len(sig) != 256 {
-				t.Fatal("expected a 256-byte signature")
-			}
-			id := verifier.ScopedID((*[256]byte)(sig))
-			if id[0] != 0 || hex.EncodeToString(id[1:]) != c.Prefix {
-				t.Fatalf("unexpected ID %x", id)
-			}
-			if text := verifier.ScopedIDText(id); text != c.Text || verifier.ShortID(text) != c.Short {
-				t.Errorf("unexpected text %s", text)
-			}
-		})
-	}
+	loadVectors(t, "scoped-id-noir.json", &v)
+	t.Run("field_modulus", func(t *testing.T) {
+		if got := "0x" + fmt.Sprintf("%064x", verifier.FieldModulus); got != v.FieldModulus {
+			t.Errorf("p = %s, want %s", got, v.FieldModulus)
+		}
+	})
 	for _, c := range v.Encoding {
 		t.Run("encoding/"+c.Label, func(t *testing.T) {
 			x, _ := new(big.Int).SetString(strings.TrimPrefix(c.FieldElement, "0x"), 16)
@@ -320,14 +327,14 @@ func TestVectorsScopedID(t *testing.T) {
 			if got := hex.EncodeToString(le); got != c.BytesLittleEndian {
 				t.Errorf("little-endian bytes %s, want %s", got, c.BytesLittleEndian)
 			}
-			text := verifier.ScopedIDText(f)
+			text := verifier.NoirScopedIDText(f)
 			if text != c.ScopedID {
 				t.Errorf("text %s, want %s", text, c.ScopedID)
 			}
 			if got := verifier.ShortID(text); got != c.ShortID {
 				t.Errorf("short ID %s, want %s", got, c.ShortID)
 			}
-			back, err := verifier.ParseScopedID(c.ScopedID)
+			back, err := verifier.ParseNoirScopedID(c.ScopedID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -345,7 +352,7 @@ func TestVectorsScopedID(t *testing.T) {
 	}
 	for _, c := range v.Invalid {
 		t.Run("invalid/"+c.Reason, func(t *testing.T) {
-			if _, err := verifier.ParseScopedID(c.ScopedID); err == nil {
+			if _, err := verifier.ParseNoirScopedID(c.ScopedID); err == nil {
 				t.Errorf("accepted %s (%s)", c.ScopedID, c.Reason)
 			}
 			r := testRecord()
@@ -588,8 +595,8 @@ func testRecord() *verifier.Record {
 	return &verifier.Record{
 		Seq:         1,
 		ScopeString: "iamreal:public:0_______________",
-		ScopedID:    "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V800",
-		Accounts:    []verifier.Account{{Platform: "threads", Username: "alice"}},
+		ScopedID:    "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+		Accounts:    []verifier.Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}},
 		Challenge:   "2026-11-16.000G40R40M30E209185GR38E1W",
 		Issuer:      "G3",
 		SMTRoot:     "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32",
@@ -607,4 +614,74 @@ func publicInputs(t *testing.T, r *verifier.Record) []verifier.Field {
 		t.Fatal(err)
 	}
 	return inputs
+}
+
+func TestVectorsScopedID(t *testing.T) {
+	var v struct {
+		Computation []struct {
+			Label, Signature string
+			Prefix           string `json:"prefix_31"`
+			Text             string `json:"scoped_id"`
+			Short            string `json:"short_id"`
+		}
+		Encoding []struct {
+			Label string
+			Field string `json:"field_element"`
+			Text  string `json:"scoped_id"`
+			Short string `json:"short_id"`
+		}
+		Invalid []struct {
+			Text string `json:"scoped_id"`
+		}
+		InvalidEncoding []struct {
+			Label string
+			Field string `json:"field_element"`
+		} `json:"invalid_encoding"`
+	}
+	loadVectors(t, "scoped-id.json", &v)
+	check := func(t *testing.T, id verifier.Field, text, short string) {
+		t.Helper()
+		got, err := verifier.ScopedIDText(id)
+		if err != nil || got != text || verifier.ShortID(got) != short {
+			t.Fatalf("encode %s: %q, %v", id.Hex(), got, err)
+		}
+		parsed, err := verifier.ParseScopedID(text)
+		if err != nil || parsed != id {
+			t.Fatalf("parse %q: %s, %v", text, parsed.Hex(), err)
+		}
+	}
+	field := func(t *testing.T, s string) verifier.Field {
+		t.Helper()
+		raw, err := hex.DecodeString(strings.TrimPrefix(s, "0x"))
+		if err != nil || len(raw) != 32 {
+			t.Fatalf("invalid vector field %q", s)
+		}
+		return verifier.Field(raw)
+	}
+	for _, c := range v.Computation {
+		t.Run(c.Label, func(t *testing.T) {
+			sig, err := hex.DecodeString(c.Signature)
+			if err != nil || len(sig) != 256 {
+				t.Fatal("expected a 256-byte signature")
+			}
+			id := verifier.ScopedID((*[256]byte)(sig))
+			if id != field(t, "00"+c.Prefix) {
+				t.Fatalf("unexpected digest prefix %s", id.Hex())
+			}
+			check(t, id, c.Text, c.Short)
+		})
+	}
+	for _, c := range v.Encoding {
+		t.Run(c.Label, func(t *testing.T) { check(t, field(t, c.Field), c.Text, c.Short) })
+	}
+	for _, c := range v.Invalid {
+		if _, err := verifier.ParseScopedID(c.Text); err == nil {
+			t.Errorf("accepted text %q", c.Text)
+		}
+	}
+	for _, c := range v.InvalidEncoding {
+		if _, err := verifier.ScopedIDText(field(t, c.Field)); err == nil {
+			t.Errorf("encoded %s", c.Label)
+		}
+	}
 }

@@ -13,6 +13,7 @@ import { type TreeResult, buildPart, checkAbsence } from "../src/crl/tree.ts";
 import { DerError, TAG, children, readTlv, whole } from "../src/der.ts";
 import { importRsaKey } from "../src/issuers.ts";
 import { formatDay, taiwanDayOfSeconds } from "iamreal-protocol/date.ts";
+import { scopedId, signatureLimbs } from "../src/prover/noir-scoped-id.ts";
 import { poseidon } from "./bb.ts";
 import { repoFile, vectors } from "./vectors.ts";
 
@@ -32,6 +33,13 @@ describe("poseidon2.json", async () => {
   });
   test("hash_3", () => {
     for (const c of v.hash_3) assert.equal(hex64(p.hash3(BigInt(c.inputs[0]), BigInt(c.inputs[1]), BigInt(c.inputs[2]))), hex64(BigInt(c.hash)));
+  });
+  test("scoped_id", async () => {
+    for (const c of v.scoped_id.cases) {
+      const sig = bytesOfHex(c.signature);
+      assert.deepEqual(signatureLimbs(sig).map((x) => x.toString(16)), c.limbs.map((x: string) => BigInt(x).toString(16)));
+      assert.equal(hex64(await scopedId(sig, async (a, b) => p.hash2(a, b))), hex64(BigInt(c.scoped_id)));
+    }
   });
   for (const [i, c] of v.revocation_tree.cases.entries()) {
     for (const runners of [1, 2, 4]) {

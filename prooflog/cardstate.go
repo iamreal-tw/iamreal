@@ -54,7 +54,7 @@ func (a CardRow) before(b CardRow) bool {
 // initial reports whether every item of s has its initial value: such a
 // slot is not listed in a row.
 func (s Slot) initial() bool {
-	return s.Current == nil && s.LastDeclared == nil && s.SwitchCount == 0
+	return s.Current == nil && s.LastDeclared == nil && s.CurrentCommitment == "" && s.LastCommitment == "" && s.SwitchCount == 0
 }
 
 // line writes the row from the template, followed by LF: its slots that are
@@ -72,7 +72,7 @@ func (row CardRow) line() []byte {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		b.WriteString(`"` + p + `":{"current":` + usernameText(s.Current) + `,"last_declared":` + usernameText(s.LastDeclared))
+		b.WriteString(`"` + p + `":{"current":` + accountValue(s.Current, s.CurrentCommitment) + `,"last_declared":` + accountValue(s.LastDeclared, s.LastCommitment))
 		b.WriteString(`,"switch_count":` + strconv.Itoa(s.SwitchCount) + `}`)
 	}
 	b.WriteString("}}\n")
@@ -90,6 +90,13 @@ func listedPlatforms(cs CardState) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func accountValue(u *string, commitment string) string {
+	if commitment != "" {
+		return `{"commitment":"` + commitment + `"}`
+	}
+	return usernameText(u)
 }
 
 func usernameText(u *string) string {
@@ -158,9 +165,9 @@ type rowJSON struct {
 }
 
 type slotJSON struct {
-	Current      *string     `json:"current"`
-	LastDeclared *string     `json:"last_declared"`
-	SwitchCount  json.Number `json:"switch_count"`
+	Current      json.RawMessage `json:"current"`
+	LastDeclared json.RawMessage `json:"last_declared"`
+	SwitchCount  json.Number     `json:"switch_count"`
 }
 
 // readCardRow checks one line of a card state file: line is its bytes up
@@ -179,7 +186,7 @@ func readCardRow(line []byte, r verifier.ProofLog) (CardRow, error) {
 	if _, ok := verifier.LookupScope(r, v.ScopeString); !ok {
 		return row, fmt.Errorf("scope_string: not an accepted scope of the %s log", r)
 	}
-	if _, err := verifier.ParseScopedID(v.ScopedID); err != nil {
+	if _, err := verifier.ParseNoirScopedID(v.ScopedID); err != nil {
 		return row, err // it says scoped_id
 	}
 	lastSeq, err := boundedInt(v.LastSeq, 1)
@@ -206,11 +213,30 @@ func readCardRow(line []byte, r verifier.ProofLog) (CardRow, error) {
 		if s == nil {
 			return row, fmt.Errorf("slots: %s: null", id)
 		}
-		slot := Slot{Current: s.Current, LastDeclared: s.LastDeclared}
-		for _, u := range []*string{s.Current, s.LastDeclared} {
-			if u != nil && !p.ValidUsername(*u) {
-				return row, fmt.Errorf("slots: %s: a username not in the format %s", id, p.UsernameFormat)
+		slot := Slot{}
+		parse := func(raw json.RawMessage) (*string, string, error) {
+			if string(raw) == "null" {
+				return nil, "", nil
 			}
+			var name string
+			if json.Unmarshal(raw, &name) == nil && p.ValidUsername(name) {
+				return &name, "", nil
+			}
+			var hidden struct {
+				Commitment string `json:"commitment"`
+			}
+			if json.Unmarshal(raw, &hidden) == nil && verifier.ValidCommitment(hidden.Commitment) {
+				return nil, hidden.Commitment, nil
+			}
+			return nil, "", fmt.Errorf("slots: %s: invalid account value", id)
+		}
+		slot.Current, slot.CurrentCommitment, err = parse(s.Current)
+		if err != nil {
+			return row, err
+		}
+		slot.LastDeclared, slot.LastCommitment, err = parse(s.LastDeclared)
+		if err != nil {
+			return row, err
 		}
 		n, err := boundedInt(s.SwitchCount, 0)
 		if err != nil {
@@ -352,8 +378,8 @@ func rowDifferences(file, computed CardRow) []string {
 	sort.Strings(ids)
 	for _, p := range ids {
 		f, c := file.State.Slots[p], computed.State.Slots[p]
-		diff(p+" current", usernameText(f.Current), usernameText(c.Current))
-		diff(p+" last_declared", usernameText(f.LastDeclared), usernameText(c.LastDeclared))
+		diff(p+" current", accountValue(f.Current, f.CurrentCommitment), accountValue(c.Current, c.CurrentCommitment))
+		diff(p+" last_declared", accountValue(f.LastDeclared, f.LastCommitment), accountValue(c.LastDeclared, c.LastCommitment))
 		diff(p+" switch_count", strconv.Itoa(f.SwitchCount), strconv.Itoa(c.SwitchCount))
 	}
 	return out

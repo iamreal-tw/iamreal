@@ -76,6 +76,7 @@ on:
       - web/circuits/**
       - web/scripts/fetch-crs.mjs
       - web/test/app-backend.ts
+      - web/test/e2e/redacted-slot.ts
       - web/test/e2e/worker-site.ts
       - web/test/fixtures/**
       - web/package.json
@@ -102,6 +103,7 @@ on:
       - '!worker/src/admin/style.ts'
       - '!worker/src/admin/views.ts'
       - '!worker/test/**'
+      - worker/test/access.ts
       - worker/test/build.ts
       - worker/test/crls.ts
       - worker/test/face-pictures.ts
@@ -143,6 +145,7 @@ on:
       - web/circuits/**
       - web/scripts/fetch-crs.mjs
       - web/test/app-backend.ts
+      - web/test/e2e/redacted-slot.ts
       - web/test/e2e/worker-site.ts
       - web/test/fixtures/**
       - web/package.json
@@ -363,7 +366,7 @@ jobs:
         run: echo "f3af6634d08980744f6c9d18010f65b4fd2bbcf23f99e62fd81078ca9b35aa7e  $IAMREAL_BB" | shasum -a 256 -c
       - name: Run the card proof flow with the local Worker
         working-directory: web
-        run: node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw -- xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws
+        run: node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws
       # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
       # have made-up cards and accounts only; anyone can download these.
       - name: What Xcode and macOS wrote about the failure

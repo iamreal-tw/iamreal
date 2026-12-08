@@ -2,16 +2,18 @@
 // tests read).
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { bytesOfHex, hexOf, sha256Hex } from "../src/bytes.ts";
+import { asciiBytes, bytesOfHex, concatBytes, hexOf, sha256Hex } from "../src/bytes.ts";
 import { decodeBase32Strict, encodeBase32 } from "../src/base32.ts";
 import { checkChallenge, currentTime, parseChallenge } from "../src/challenge.ts";
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay, taiwanDayOfSeconds } from "../src/date.ts";
-import { declarationCode, declarationPreimage } from "../src/declaration-code.ts";
+import { accountCommitment, validSalt, declarationCode, declarationPreimage } from "../src/declaration-code.ts";
 import { fieldBytes, pack31 } from "../src/field.ts";
 import { minAppVerdict } from "../src/min-app.ts";
 import { platformsOf } from "../src/platforms.ts";
 import { lookupScope, scopeOf } from "../src/scope.ts";
-import { parseScopedId, readShortIdInUrl, scopedId, scopedIdText, shortId } from "../src/scoped-id.ts";
+import { parseScopedId, scopedIdText } from "../src/noir-scoped-id.ts";
+import * as v2 from "../src/scoped-id.ts";
+import { readShortIdInUrl, shortId } from "../src/scoped-id.ts";
 import { isAnyUsername, isPlatformId, parseUsernameFormat } from "../src/username-format.ts";
 import { repoFile, vectors } from "./vectors.ts";
 
@@ -189,10 +191,16 @@ describe("scope.json", () => {
   });
 });
 
+test("account commitments and canonical salt spellings", async () => {
+  const vectorsOfCommitments = vectors("account-commitment.json");
+  for (const account of vectorsOfCommitments.cases) assert.equal(await accountCommitment(account), account.commitment);
+  for (const salt of vectorsOfCommitments.invalid_salts) assert.equal(validSalt(salt), false);
+});
+
 describe("declaration-code.json", () => {
   for (const c of vectors("declaration-code.json").cases) {
     test(c.label, async () => {
-      const pre = declarationPreimage(c.scope_string, c.accounts, c.challenge);
+      const pre = await declarationPreimage(c.scope_string, c.accounts, c.challenge);
       assert.equal(new TextDecoder().decode(pre), c.preimage);
       assert.equal(await sha256Hex(pre), c.preimage_sha256);
       const code = await declarationCode(c.scope_string, c.accounts, c.challenge);
@@ -200,27 +208,16 @@ describe("declaration-code.json", () => {
       assert.equal("0x" + pack31(code).toString(16).padStart(64, "0"), c.declaration_code_packed);
     });
   }
-  test("a list out of order, or a platform ID with ':', is not computed", () => {
+  test("a list out of order, or a platform ID with ':', is not computed", async () => {
     const ch = "2026-11-16.000G40R40M30E209185GR38E1W";
-    assert.throws(() => declarationPreimage(scopeOf("test"), [{ platform: "threads", username: "a" }, { platform: "test-example", username: "a" }], ch));
-    assert.throws(() => declarationPreimage(scopeOf("test"), [{ platform: "threads", username: "a" }, { platform: "threads", username: "b" }], ch));
-    assert.throws(() => declarationPreimage(scopeOf("test"), [{ platform: "a:b", username: "a" }], ch));
+    await assert.rejects(() => declarationPreimage(scopeOf("test"), [{ platform: "threads", username: "a", salt: "000G40R40M30E209185GR38E1W" }, { platform: "test-example", username: "a", salt: "000G40R40M30E209185GR38E1W" }], ch));
+    await assert.rejects(() => declarationPreimage(scopeOf("test"), [{ platform: "threads", username: "a", salt: "000G40R40M30E209185GR38E1W" }, { platform: "threads", username: "b", salt: "000G40R40M30E209185GR38E1W" }], ch));
+    await assert.rejects(() => declarationPreimage(scopeOf("test"), [{ platform: "a:b", username: "a", salt: "000G40R40M30E209185GR38E1W" }], ch));
   });
 });
 
-describe("scoped-id.json", () => {
-  const v = vectors("scoped-id.json");
-  for (const e of v.computation) {
-    test(e.label, async () => {
-      const id = await scopedId(bytesOfHex(e.signature));
-      assert.equal(id, BigInt("0x" + e.prefix_31));
-      assert.equal(scopedIdText(id), e.scoped_id);
-      assert.equal(shortId(e.scoped_id), e.short_id);
-    });
-  }
-  test("requires exactly 256 signature bytes", async () => {
-    for (const length of [255, 257]) await assert.rejects(scopedId(new Uint8Array(length)));
-  });
+describe("scoped-id-noir.json", () => {
+  const v = vectors("scoped-id-noir.json");
   for (const e of v.encoding) {
     test(`text form: ${e.label}`, () => {
       const x = BigInt(e.field_element);
@@ -244,4 +241,43 @@ test("the first moment of a date in Taiwan is 16:00 UTC of the day before", () =
   assert.equal(startOfTaiwanDay(day), Date.parse("2026-11-20T16:00:00Z"));
   assert.equal(taiwanDay(startOfTaiwanDay(day)), day);
   assert.equal(taiwanDay(startOfTaiwanDay(day) - 1), day - 1);
+});
+
+describe("scoped-id.json", () => {
+  const v = vectors("scoped-id.json");
+  for (const e of v.computation) {
+    test(e.label, async () => {
+      const signature = bytesOfHex(e.signature);
+      const digest = await sha256Hex(concatBytes(asciiBytes("iamreal/scoped-id/v2"), Uint8Array.of(0), signature));
+      assert.equal(digest, e.sha256);
+      assert.equal(digest.slice(0, 62), e.prefix_31);
+      const id = await v2.scopedId(signature);
+      assert.equal(id, BigInt(e.field_element));
+      assert.equal(hexOf(fieldBytes(id).reverse()), e.bytes_little_endian);
+      assert.equal(id, BigInt("0x" + e.prefix_31));
+      assert.equal(v2.scopedIdText(id), e.scoped_id);
+      assert.equal(shortId(e.scoped_id), e.short_id);
+    });
+  }
+  test("requires exactly 256 signature bytes", async () => {
+    for (const length of [255, 257]) await assert.rejects(v2.scopedId(new Uint8Array(length)));
+  });
+  for (const e of v.encoding) {
+    test(`text form: ${e.label}`, () => {
+      const x = BigInt(e.field_element);
+      assert.equal(v2.scopedIdText(x), e.scoped_id);
+      assert.equal(shortId(e.scoped_id), e.short_id);
+      assert.equal(e.short_id.length, 10);
+      assert.equal(v2.parseScopedId(e.scoped_id), x);
+    });
+  }
+  for (const e of v.invalid_encoding) {
+    test(`rejects encoding ${e.label}`, () => assert.throws(() => v2.scopedIdText(BigInt(e.field_element))));
+  }
+  for (const e of v.invalid) {
+    test(`rejects ${JSON.stringify(e.scoped_id)} (${e.reason})`, () => assert.equal(v2.parseScopedId(e.scoped_id), null));
+  }
+  for (const e of v.short_id_in_urls) {
+    test(`a short ID in a URL: ${JSON.stringify(e.typed)} ${e.reads_as === null ? `does not read (${e.reason})` : `reads as ${e.reads_as}`}`, () => assert.equal(readShortIdInUrl(e.typed), e.reads_as));
+  }
 });

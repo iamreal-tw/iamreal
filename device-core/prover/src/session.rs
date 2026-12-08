@@ -41,13 +41,15 @@ use iamreal_device_checks::revocation::{
     CrlProblem, IndexChoice, IndexLine, check_crl_file, choose_from_index, crl_max_age,
 };
 use iamreal_device_checks::scope::{ProofLog, scope_string};
-use iamreal_device_checks::scoped_id::{SIGNATURE_LENGTH, scoped_id, scoped_id_text};
+use crate::noir_scoped_id::scoped_id;
+use iamreal_device_checks::noir_scoped_id::scoped_id_text;
+use iamreal_device_checks::scoped_id::SIGNATURE_LENGTH;
 use iamreal_device_checks::tree::{AbsenceProof, TreeResult};
 use iamreal_device_checks::wipe;
 use serde_json::{Value, json};
 
 use crate::artifacts::{self, Artifacts};
-use crate::hashes::Sha2;
+use crate::hashes::{Barretenberg, Sha2};
 use crate::proof::prove;
 use crate::witness::{Circuit, WitnessError};
 use crate::{IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_INTERNAL, IDC_ERR_REFUSED};
@@ -774,9 +776,13 @@ pub struct Files<'a> {
     pub crs_g2: &'a [u8],
 }
 
-/// The scoped ID of a verified signature.
+/// The scoped ID of a signature that verified (256 bytes). The copy made
+/// here is overwritten.
 fn scoped_id_of(signature: &[u8]) -> Result<[u8; 32], i32> {
-    Ok(scoped_id(signature.try_into().map_err(|_| IDC_ERR_INPUT)?, &mut Sha2))
+    let mut signature: [u8; SIGNATURE_LENGTH] = signature.try_into().map_err(|_| IDC_ERR_INPUT)?;
+    let id = Barretenberg::new().and_then(|mut hash| scoped_id(&signature, &mut hash));
+    wipe(&mut signature);
+    id.map_err(|_| IDC_ERR_INTERNAL)
 }
 
 /// The two messages a card signs: the scope string, and the code of what
@@ -975,7 +981,7 @@ pub fn records_request(
         )?;
         let accounts: Vec<Value> = accounts
             .iter()
-            .map(|a| json!({ "platform": a.platform, "username": a.username }))
+            .map(|a| json!({ "platform": a.platform, "username": a.username, "salt": a.salt }))
             .collect();
         bytes_of(json!({
             "scope_string": text(&proved.scope)?,

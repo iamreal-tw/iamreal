@@ -1,0 +1,603 @@
+{
+  "pair_refresh": {
+    "full_lists": [
+      [
+        {
+          "platform": "threads",
+          "username": "alice",
+          "salt": "000G40R40M30E209185GR38E1W"
+        }
+      ],
+      [
+        {
+          "platform": "threads",
+          "username": "alice",
+          "salt": "00000000000000000000000000"
+        }
+      ],
+      []
+    ],
+    "redacted_lists": [
+      [
+        {
+          "platform": "threads",
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        }
+      ],
+      [
+        {
+          "platform": "threads",
+          "commitment": "3c3c3824aec20a3e2a1a6fbe0868aac5ac6d6b03b0e2dabf6e3812b8a599dd59"
+        }
+      ],
+      []
+    ],
+    "redactions": [
+      {
+        "date": "2026-12-07",
+        "action": "redact",
+        "seq": 1,
+        "platform": "threads",
+        "reason": "law",
+        "kind": "first"
+      },
+      {
+        "date": "2026-12-07",
+        "action": "redact",
+        "seq": 2,
+        "platform": "threads",
+        "reason": "law",
+        "kind": "refresh"
+      }
+    ],
+    "redactions_hash": "88ff49b474e90d247542984f5d0a1388c7e98fb252edcae56f834909ae4959d5",
+    "redacted_slots": [
+      {
+        "current": {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        "last_declared": {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        "switch_count": 0
+      },
+      {
+        "current": {
+          "commitment": "3c3c3824aec20a3e2a1a6fbe0868aac5ac6d6b03b0e2dabf6e3812b8a599dd59"
+        },
+        "last_declared": {
+          "commitment": "3c3c3824aec20a3e2a1a6fbe0868aac5ac6d6b03b0e2dabf6e3812b8a599dd59"
+        },
+        "switch_count": 0
+      },
+      {
+        "current": null,
+        "last_declared": {
+          "commitment": "3c3c3824aec20a3e2a1a6fbe0868aac5ac6d6b03b0e2dabf6e3812b8a599dd59"
+        },
+        "switch_count": 0
+      }
+    ],
+    "restorations": [
+      {
+        "date": "2026-12-07",
+        "action": "restore",
+        "seq": 1,
+        "platform": "threads",
+        "reason": "error"
+      },
+      {
+        "date": "2026-12-07",
+        "action": "restore",
+        "seq": 2,
+        "platform": "threads",
+        "reason": "error"
+      }
+    ],
+    "restored_refresh_slot": {
+      "current": "alice",
+      "last_declared": "alice",
+      "switch_count": 0
+    },
+    "restored_withdraw_slot": {
+      "current": null,
+      "last_declared": "alice",
+      "switch_count": 0
+    }
+  },
+  "record_forms": [
+    {
+      "proof_log": "production",
+      "full": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "redacted": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "record_hash": "f12ccb93842b4d314a9613e754cde7c2f71ab9fa7bed574e9a0dcc6dabf4e349",
+      "fingerprint": "53acd3acd040a6745d04f138fda032e84ccd354b09a621f43ed0f37fff9d1771"
+    },
+    {
+      "proof_log": "test",
+      "full": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "redacted": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32\",\"circuit\":\"bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2\",\"proof\":\"@PROOF1@\"}\n",
+      "record_hash": "0c4d9d432610d8a81804b8fdcff4cfb7e627ec7cfd696fc33a7cb4ee2c42c5c0",
+      "fingerprint": "6f533c432567c7dd6d4ccafc28ed5010813fe1d24fb62af0a06e276614667adf"
+    }
+  ],
+  "invalid_histories": [
+    {
+      "name": "restore first",
+      "lines": [
+        {
+          "date": "2026-12-07",
+          "action": "restore",
+          "seq": 1,
+          "platform": "threads",
+          "reason": "error"
+        }
+      ],
+      "code": "redactions"
+    },
+    {
+      "name": "repeated redact",
+      "lines": [
+        {
+          "date": "2026-12-07",
+          "action": "redact",
+          "seq": 1,
+          "platform": "threads",
+          "reason": "law",
+          "kind": "first"
+        },
+        {
+          "date": "2026-12-07",
+          "action": "redact",
+          "seq": 1,
+          "platform": "threads",
+          "reason": "law",
+          "kind": "first"
+        }
+      ],
+      "code": "redactions"
+    },
+    {
+      "name": "decreasing date",
+      "lines": [
+        {
+          "date": "2026-12-07",
+          "action": "redact",
+          "seq": 1,
+          "platform": "threads",
+          "reason": "law",
+          "kind": "first"
+        },
+        {
+          "date": "2026-12-06",
+          "action": "redact",
+          "seq": 2,
+          "platform": "threads",
+          "reason": "law",
+          "kind": "refresh"
+        }
+      ],
+      "code": "redactions"
+    },
+    {
+      "name": "withdraw kind",
+      "lines": [
+        {
+          "date": "2026-12-07",
+          "action": "redact",
+          "seq": 1,
+          "platform": "threads",
+          "reason": "law",
+          "kind": "withdraw"
+        }
+      ],
+      "code": "redactions"
+    },
+    {
+      "name": "error on redact",
+      "lines": [
+        {
+          "date": "2026-12-07",
+          "action": "redact",
+          "seq": 1,
+          "platform": "threads",
+          "reason": "error",
+          "kind": "first"
+        }
+      ],
+      "code": "redactions"
+    },
+    {
+      "name": "unknown reason",
+      "lines": [
+        {
+          "date": "2026-12-07",
+          "action": "redact",
+          "seq": 1,
+          "platform": "threads",
+          "reason": "other",
+          "kind": "first"
+        }
+      ],
+      "code": "redactions"
+    },
+    {
+      "name": "absent platform",
+      "lines": [
+        {
+          "date": "2026-12-07",
+          "action": "redact",
+          "seq": 1,
+          "platform": "test-example",
+          "reason": "law",
+          "kind": "first"
+        }
+      ],
+      "code": "redactions"
+    },
+    {
+      "name": "missing record",
+      "lines": [
+        {
+          "date": "2026-12-07",
+          "action": "redact",
+          "seq": 4,
+          "platform": "threads",
+          "reason": "law",
+          "kind": "first"
+        }
+      ],
+      "code": "redactions"
+    },
+    {
+      "name": "first on an occupied slot",
+      "lines": [
+        {
+          "date": "2026-12-07",
+          "action": "redact",
+          "seq": 1,
+          "platform": "threads",
+          "reason": "law",
+          "kind": "first"
+        },
+        {
+          "date": "2026-12-07",
+          "action": "redact",
+          "seq": 2,
+          "platform": "threads",
+          "reason": "law",
+          "kind": "first"
+        }
+      ],
+      "code": "redactions"
+    }
+  ],
+  "slot_cases": [
+    {
+      "name": "two different accounts redacted in succession",
+      "entries": [
+        {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        {
+          "commitment": "699a3235c0c8217919869d66569839fa3eb374187e41314acc5dfaa2e5d2efee"
+        }
+      ],
+      "kinds": [
+        "first",
+        "switch"
+      ],
+      "final_slot": {
+        "current": {
+          "commitment": "699a3235c0c8217919869d66569839fa3eb374187e41314acc5dfaa2e5d2efee"
+        },
+        "last_declared": {
+          "commitment": "699a3235c0c8217919869d66569839fa3eb374187e41314acc5dfaa2e5d2efee"
+        },
+        "switch_count": 1
+      }
+    },
+    {
+      "name": "visible account after a redacted declaration",
+      "entries": [
+        {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        "bob"
+      ],
+      "kinds": [
+        "first",
+        "switch"
+      ],
+      "final_slot": {
+        "current": "bob",
+        "last_declared": "bob",
+        "switch_count": 1
+      }
+    },
+    {
+      "name": "at the cap a different redacted account is blocked",
+      "entries": [
+        "bob",
+        "carol",
+        "dave",
+        "erin",
+        "frank",
+        "alice",
+        {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        }
+      ],
+      "kinds": [
+        "first",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "blocked"
+      ],
+      "final_slot": {
+        "current": "alice",
+        "last_declared": "alice",
+        "switch_count": 5
+      }
+    },
+    {
+      "name": "at the cap the original visible pair refreshes",
+      "entries": [
+        "bob",
+        "carol",
+        "dave",
+        "erin",
+        "frank",
+        "alice",
+        "alice"
+      ],
+      "kinds": [
+        "first",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "refresh"
+      ],
+      "final_slot": {
+        "current": "alice",
+        "last_declared": "alice",
+        "switch_count": 5
+      }
+    },
+    {
+      "name": "at the cap the fully redacted pair refreshes",
+      "entries": [
+        "bob",
+        "carol",
+        "dave",
+        "erin",
+        "frank",
+        {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        {
+          "commitment": "3c3c3824aec20a3e2a1a6fbe0868aac5ac6d6b03b0e2dabf6e3812b8a599dd59"
+        }
+      ],
+      "kinds": [
+        "first",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "refresh"
+      ],
+      "final_slot": {
+        "current": {
+          "commitment": "3c3c3824aec20a3e2a1a6fbe0868aac5ac6d6b03b0e2dabf6e3812b8a599dd59"
+        },
+        "last_declared": {
+          "commitment": "3c3c3824aec20a3e2a1a6fbe0868aac5ac6d6b03b0e2dabf6e3812b8a599dd59"
+        },
+        "switch_count": 5
+      }
+    },
+    {
+      "name": "at the cap leaving the refresh visible after redacting the preceding name blocks the record",
+      "entries": [
+        "bob",
+        "carol",
+        "dave",
+        "erin",
+        "frank",
+        {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        "alice"
+      ],
+      "kinds": [
+        "first",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "switch",
+        "blocked"
+      ],
+      "final_slot": {
+        "current": {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        "last_declared": {
+          "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+        },
+        "switch_count": 5
+      }
+    }
+  ],
+  "two_current_redactions": {
+    "cards": [
+      {
+        "platform": "threads",
+        "username": null,
+        "redacted": true
+      },
+      {
+        "platform": "threads",
+        "username": null,
+        "redacted": true
+      }
+    ],
+    "account_index": [],
+    "redacted_declarations": 2
+  },
+  "summary_span": {
+    "username": null,
+    "from": "2026-01-01",
+    "to": "2026-04-01"
+  },
+  "publication": {
+    "lines": [
+      {
+        "date": "2026-12-07",
+        "action": "redact",
+        "seq": 1,
+        "platform": "threads",
+        "reason": "law",
+        "kind": "first"
+      },
+      {
+        "date": "2026-12-07",
+        "action": "redact",
+        "seq": 2,
+        "platform": "threads",
+        "reason": "law",
+        "kind": "refresh"
+      }
+    ],
+    "snapshots": [
+      {
+        "count": 1,
+        "redactions": 0,
+        "redactions_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pending_redactions": 1
+      },
+      {
+        "count": 2,
+        "redactions": 2,
+        "redactions_hash": "88ff49b474e90d247542984f5d0a1388c7e98fb252edcae56f834909ae4959d5",
+        "pending_redactions": 0
+      },
+      {
+        "count": 1,
+        "redactions": 2,
+        "redactions_hash": "88ff49b474e90d247542984f5d0a1388c7e98fb252edcae56f834909ae4959d5",
+        "code": "redactions"
+      }
+    ]
+  },
+  "publication_prefixes": [
+    {
+      "name": "a completed third rewrite waits behind the unfinished second",
+      "actions": ["redact:1", "redact:2", "redact:3"],
+      "redacted": [1, 3],
+      "previous": 0,
+      "expected": 0
+    },
+    {
+      "name": "restored before publication",
+      "actions": [
+        "redact:1",
+        "restore:1"
+      ],
+      "redacted": [],
+      "previous": 0,
+      "expected": 2
+    },
+    {
+      "name": "only the first rewrite finished",
+      "actions": [
+        "redact:1",
+        "redact:2"
+      ],
+      "redacted": [
+        1
+      ],
+      "previous": 0,
+      "expected": 1
+    },
+    {
+      "name": "both rewrites finished",
+      "actions": [
+        "redact:1",
+        "redact:2"
+      ],
+      "redacted": [
+        1,
+        2
+      ],
+      "previous": 1,
+      "expected": 2
+    },
+    {
+      "name": "second action restored before publication",
+      "actions": [
+        "redact:1",
+        "redact:2",
+        "restore:2"
+      ],
+      "redacted": [
+        1
+      ],
+      "previous": 1,
+      "expected": 3
+    },
+    {
+      "name": "second rewrite finished first",
+      "actions": [
+        "redact:1",
+        "redact:2"
+      ],
+      "redacted": [
+        2
+      ],
+      "previous": 0,
+      "expected": 0
+    },
+    {
+      "name": "restored previously fixed account with another rewrite unfinished",
+      "actions": [
+        "redact:1",
+        "redact:2",
+        "restore:1"
+      ],
+      "redacted": [],
+      "previous": 1,
+      "expected": 1
+    }
+  ],
+  "invalid_history_text": [
+    "{\"date\":\"2026-12-07\",\"action\":\"redact\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"law\",\"kind\":\"first\",\"extra\":0}\n",
+    "{\"date\":\"2026-12-07\",\"action\":\"redact\",\"seq\":1,\"reason\":\"law\",\"platform\":\"threads\",\"kind\":\"first\"}\n",
+    "{\"date\":\"2026-12-07\",\"action\":\"redact\",\"seq\":1,\"seq\":1,\"platform\":\"threads\",\"reason\":\"law\",\"kind\":\"first\"}\n",
+    " {\"date\":\"2026-12-07\",\"action\":\"redact\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"law\",\"kind\":\"first\"}\n"
+  ],
+  "blocked_with_contradiction": {
+    "prior_names": [
+      "bob",
+      "carol",
+      "dave",
+      "erin",
+      "frank",
+      "alice"
+    ],
+    "blocked_platform": "test-example",
+    "other_platform": "threads",
+    "entry": {
+      "commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2"
+    },
+    "other_kind": "refresh",
+    "code": "redactions"
+  }
+}
