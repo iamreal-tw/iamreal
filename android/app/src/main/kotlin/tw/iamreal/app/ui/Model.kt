@@ -1623,12 +1623,7 @@ internal class Model(
 
     /** The accounts as the card has them: what the list the card signed does is not what was pressed, or cannot be sent. */
     private fun showAccounts(status: CardProof.Status) {
-        // The card has had its card proofs of today: nothing of this one is sent, so the PIN and the signatures the flow
-        // keeps go now, not when 回到開頭 is pressed (design/copy/card-proof.md, "今天已經到了一天的上限").
-        if (status.dailyLimit) {
-            flow?.cancel()
-            flow = null
-        }
+        if (status.dailyLimit) flow = null
         published = null
         this.status = status
         single = messages.onePlatform(status)

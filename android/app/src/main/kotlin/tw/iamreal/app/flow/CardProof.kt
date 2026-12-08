@@ -934,6 +934,11 @@ class CardProof(
     /** The card's state, and what the list the card signed does by it. */
     private fun signedNow(): Signed {
         val status = cardStateNow()
+        if (status.dailyLimit) {
+            // No list can be signed or submitted today. Drop the PIN and both signatures before returning to the UI.
+            cancel()
+            return Signed(status, null, Blocked("daily_limit", null), false)
+        }
         val entries = intended ?: throw Stop("cancelled")
         return try {
             val consequence = consequenceOf(entries)
