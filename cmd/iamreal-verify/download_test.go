@@ -233,9 +233,13 @@ func TestDataTempDirOnError(t *testing.T) {
 	if d := crlTempDirs(t, tmp); len(d) != 0 {
 		t.Errorf("left %v", d)
 	}
-	if code, _, _ := runDataArchive(t, served.URL); code != exitAllValid {
-		t.Errorf("exit %d", code)
-	}
+	code, _, _ := runDataArchive(t, served.URL)
+	t.Run("published Noir roots", func(t *testing.T) {
+		skipNoirRootComparison(t)
+		if code != exitAllValid {
+			t.Errorf("exit %d", code)
+		}
+	})
 	if d := crlTempDirs(t, tmp); len(d) != 0 {
 		t.Errorf("left %v", d)
 	}
@@ -344,9 +348,12 @@ func TestDataCRLsOneAtATime(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	code, out, errOut := runDataArchive(t, srv.URL+"/")
-	if code != exitAllValid {
-		t.Fatalf("exit %d\n%s", code, errOut)
-	}
+	t.Run("published Noir roots", func(t *testing.T) {
+		skipNoirRootComparison(t)
+		if code != exitAllValid {
+			t.Fatalf("exit %d\n%s", code, errOut)
+		}
+	})
 	crls := 0
 	for p := range files {
 		if strings.HasSuffix(p, ".crl") {

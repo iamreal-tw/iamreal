@@ -1,18 +1,26 @@
-//! The revocation tree built with Barretenberg's Poseidon2, in parts and
+//! The revocation tree built with Poseidon over the Tom-256 scalar field, in parts and
 //! on threads, against spec/vectors/: the roots and paths are the ones
 //! `iamreal-crl prove` prints (cmd/iamreal-crl/vectors_test.go reads the
 //! same file).
 
 mod common;
 
-use common::{TestSha256, cases, fe, hex, repo_file, text, unhex, vectors};
+use common::{TestSha256, hex, list, repo_file, text, unhex, vectors};
 use iamreal_device_checks::crl::usable_crl;
 use iamreal_device_checks::field::Fe;
 use iamreal_device_checks::key::Key;
+use iamreal_device_checks::poseidon7::Poseidon7;
 use iamreal_device_checks::tree::{AbsenceProof, TreeResult, build_tree as build_in_one_thread};
-use iamreal_device_core::hashes::Barretenberg;
-use iamreal_device_core::tree::{build_tree, build_tree_in_parts};
+use iamreal_device_checks::tree::{TreeError, build_revocation_tree as build_tree};
 use serde_json::Value;
+
+fn cases<'a>(value: &'a Value, key: &str) -> &'a Vec<Value> {
+    list(&value[key], key)
+}
+
+fn fe(s: &str) -> Fe {
+    unhex(s).try_into().expect("32 bytes")
+}
 
 /// A hex number of any length as a key.
 fn key(text: &str) -> Key {
@@ -31,13 +39,11 @@ fn field(text: &str) -> Fe {
     fe(&format!("{digits:0>64}"))
 }
 
-/// Every way this directory builds a tree: on threads in 1, 2 and 4 parts,
-/// the way the C functions do, and in one thread.
+/// Four parallel subtrees, and one thread with 1, 2 or 4 subtrees.
 fn every_way(keys: &[Key], target: Key) -> Vec<TreeResult> {
     let mut results = vec![build_tree(keys, target).unwrap()];
     for split_bits in 0..=2 {
-        results.push(build_tree_in_parts(keys, target, split_bits).unwrap());
-        let mut hash = Barretenberg::new().unwrap();
+        let mut hash = Poseidon7;
         results.push(build_in_one_thread(keys, target, split_bits, &mut hash).unwrap());
     }
     results
@@ -52,7 +58,7 @@ fn absent(result: TreeResult) -> AbsenceProof {
 
 #[test]
 fn small_trees_and_their_proofs_of_absence() {
-    let v = vectors("poseidon2.json");
+    let v = vectors("poseidon7.json");
     for case in cases(&v["revocation_tree"], "cases") {
         let keys: Vec<Key> = case["serials"]
             .as_array()
@@ -92,20 +98,22 @@ fn issuer_modulus(v: &Value, issuer: &str) -> Vec<u8> {
 
 #[test]
 fn whole_crls_their_roots_and_paths() {
-    let v = vectors("revocation-tree.json");
-    let keys_of = |name: &str| -> (Vec<Key>, Fe) {
-        let crl = cases(&v, "crls")
+    let v = vectors("revocation-tree-poseidon7.json");
+    let fixtures = vectors(text(&v, "source"));
+    let keys_of = |name: &str| -> Vec<Key> {
+        let crl = cases(&fixtures, "crls")
             .iter()
             .find(|c| text(c, "name") == name)
             .expect("the CRL");
         let der = unhex(text(crl, "crl"));
-        let modulus = issuer_modulus(&v, text(crl, "issuer"));
+        let modulus = issuer_modulus(&fixtures, text(crl, "issuer"));
         let usable = usable_crl(&der, &modulus, &mut TestSha256)
             .unwrap_or_else(|reason| panic!("{name}: {}", reason.code()));
-        (usable.keys, field(text(crl, "root")))
+        usable.keys
     };
     for crl in cases(&v, "crls") {
-        let (keys, root) = keys_of(text(crl, "name"));
+        let keys = keys_of(text(crl, "name"));
+        let root = field(text(crl, "root"));
         // The root does not depend on whose path is asked for.
         let any = Key::from_unsigned(&[1]).unwrap();
         for result in every_way(&keys, any) {
@@ -118,7 +126,15 @@ fn whole_crls_their_roots_and_paths() {
     }
     for case in cases(&v, "cases") {
         let label = text(case, "label");
-        let (keys, root) = keys_of(text(case, "crl"));
+        let name = text(case, "crl");
+        let keys = keys_of(name);
+        let root = field(text(
+            cases(&v, "crls")
+                .iter()
+                .find(|c| text(c, "name") == name)
+                .unwrap(),
+            "root",
+        ));
         let target = key(text(case, "serial"));
         for result in every_way(&keys, target) {
             if case["in_tree"].as_bool().unwrap() {
@@ -178,4 +194,18 @@ fn the_roots_of_the_crls_of_crl_testdata() {
         usable += 1;
     }
     assert!(usable >= 10);
+}
+
+#[test]
+fn low_127_bit_collisions_refuse_the_tree() {
+    let v = vectors("poseidon7.json");
+    for pair in cases(&v["revocation_tree"], "collisions") {
+        let keys: Vec<_> = pair
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| key(k.as_str().unwrap()))
+            .collect();
+        assert_eq!(build_tree(&keys, key("0x0")), Err(TreeError::Collision));
+    }
 }

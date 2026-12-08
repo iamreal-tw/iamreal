@@ -123,6 +123,7 @@ describe("the tree in parts gives the tree in one piece", async () => {
 });
 
 describe("crl/testdata against crl/testdata/expected.json", async () => {
+  const noirRoots: Record<string, string> = JSON.parse(new TextDecoder().decode(repoFile("crl/testdata/poseidon2-roots.json")));
   const expected: Record<string, any>[] = JSON.parse(new TextDecoder().decode(repoFile("crl/testdata/expected.json")));
   const spki = repoFile("crl/testdata/issuer-public-key.der");
   const key = await crypto.subtle.importKey("spki", spki as BufferSource, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
@@ -141,7 +142,7 @@ describe("crl/testdata against crl/testdata/expected.json", async () => {
         assert.equal(crl.crlNumber.toString(), e.crl_number);
         assert.equal(formatDay(taiwanDayOfSeconds(crl.thisUpdate)), e.crl_date);
         const part = buildPart(crl.keys, crl.count, p.hasher, null, 0);
-        assert.equal(part.root.toString(16).padStart(64, "0"), e.root);
+        assert.equal(part.root.toString(16).padStart(64, "0"), noirRoots[e.name]);
       } catch (err) {
         if (!(err instanceof Unusable)) throw err;
         assert.equal(e.usable, false, `not usable here (${err.message}), usable in Go`);

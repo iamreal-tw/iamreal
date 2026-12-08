@@ -61,11 +61,11 @@ go build -o iamreal-crl ./cmd/iamreal-crl
 
 代碼在程式裡是 `crl.Reason…` 常數，清單是 `crl.Reasons`。
 
-在 M1 Max 上，G3（約 17.6 萬筆）建樹約 5 秒、記憶體約 110 MB；G2（約 34 萬筆）約 10 秒、約 200 MB。這是一棵樹從頭算每一個雜湊（`crl.NewTree`）的時間。
+先前用 Poseidon2 在 M1 Max 上量到，G3（約 17.6 萬筆）建樹約 5 秒、記憶體約 110 MB；G2（約 34 萬筆）約 10 秒、約 200 MB。這是一棵樹從頭算每一個雜湊（`crl.NewTree`）的時間。
 
 ### 重用雜湊
 
-一份接一份處理同一把發證金鑰的清冊時（重建清冊存檔的索引），不必每一棵樹都從頭算（[#439](https://github.com/iamreal-tw/iamreal/issues/439)）。相鄰兩份清冊只差一兩百個序號，樹的絕大部分節點相同；一個節點的雜湊只由它底下有哪些鍵決定：葉子是 `Poseidon2(鍵, 1, 1)`，分支是 `Poseidon2(左子節點, 右子節點)`。
+一份接一份處理同一把發證金鑰的清冊時（重建清冊存檔的索引），不必每一棵樹都從頭算（[#439](https://github.com/iamreal-tw/iamreal/issues/439)）。先前測試的相鄰清冊，平均相差約 150 到 200 個序號，樹的絕大部分節點相同；一個節點的雜湊只由它底下有哪些鍵決定：葉子是 `H3(鍵, 1, 1)`，分支是 `H2(左子節點, 右子節點)`。
 
 - `crl.TreeBuilder` 建一棵樹時，邊建邊對照它建的上一棵：葉子的鍵相同就拿上一棵的雜湊；分支在同一個位置、兩個子節點的雜湊都相同，就拿上一棵那個分支的雜湊；其餘照算。拿來用的值就是照算會得到的值，所以建出來的樹和 `crl.NewTree` 的逐個節點相同
 - **重用的只有雜湊函式的結果**。每一份清冊照樣解析、照樣驗內政部的簽章、照樣做「Which CRLs」的每一項檢查、照樣算出自己的樹根
@@ -73,7 +73,7 @@ go build -o iamreal-crl ./cmd/iamreal-crl
 - `crl.Indexer` 替每把發證金鑰各留一個建樹器；`crl.BuildIndex`、`crl.RebuildArchive`（和 `iamreal-crl index`、`iamreal-verify`）用它。`crl.NewTree`、`crl.IndexFile` 不重用，留著當對照：測試拿每一份的結果和它們比（`reuse_test.go`）
 - 順序不影響結果，只影響省多少：兩份清冊離得越遠，相同的節點越少。從網址讀時照索引的順序（同一把金鑰、照清冊編號），目錄照檔名的順序
 
-2026-11-26 在 M1 Max 上對測試網站的 58 份（G2、G3 各 29 份）量到的：每把金鑰的第一份照舊（G2 11.2 秒、G3 5.7 秒，含解析、驗章和檢查），之後的每一份中位數 0.33 秒；58 份的索引合計 32.6 秒，原本 531 秒。
+2026-11-26 的測試使用 Poseidon2，在 M1 Max 上為測試網站的 58 份清冊（G2、G3 各 29 份）建立索引。每把金鑰的第一份清冊都從頭建樹，連同解析、驗章和檢查，G2 耗時 11.2 秒，G3 耗時 5.7 秒。其後每份清冊的處理時間中位數為 0.33 秒。重用雜湊後，58 份清冊建立索引的總時間從 531 秒降為 32.6 秒。
 
 ### 算「不在樹裡」的證明
 
@@ -128,8 +128,8 @@ go build -o iamreal-crl ./cmd/iamreal-crl
   - **寫法不合規格的行**（`crl.ParseIndex` 會拒絕的：樣板不對、欄位格式不對、樹根不小於 `p`……）：每一行算一個不同，附行號；這一行不拿來比對，所以它對應的檔案通常也會報成「索引沒列的檔案」。**順序錯的行**也附行號報一個不同，但這一行本身寫法沒錯，照樣拿來比對。
   - 寫法正確的行逐行比對後的三種不同，先照索引的順序、再照檔案的順序：索引列了但目錄裡沒有的檔案、索引沒列的檔案、同一個檔案（`sha256` 相同）的行不同。
 
-  只有讀不到檔案時是錯誤。每把發證金鑰的第一份清冊約 5 到 11 秒；之後的每一份，照清冊編號的順序處理時量到約 0.3 秒，照檔名的順序（目錄）沒有量過，存檔越大能重用的越少（「重用雜湊」）。`crl.RebuildArchiveOf` 是同一件事，檔案一個一個給（`crl.ArchiveFile`）：讀一份、算出它那一行、放掉，再讀下一份，給不在磁碟上的存檔用。
-- **`crl.ReadArchiveIndex(DIR)`：只信索引。** 只讀 `index.jsonl`，照規格檢查每一行（`crl.ParseIndex`）：固定的樣板、各欄位的格式、`crl_date` 等於 `this_update` 在台灣的日期、有樹根的行要有 `issuer`、`crl_number`、`this_update`，樹根要小於 BN254 純量體的模數 `p`、行的順序。樹根是不是那份清冊的、檔案本身，都沒有檢查。沒有 `index.jsonl`、或任何一行寫法不對，都是錯誤（`*crl.IndexError` 指出第一個有問題的行）：只信索引時沒有別的東西能代替它。
+  只有讀不到檔案時是錯誤。`crl.RebuildArchiveOf` 是同一件事，檔案一個一個給（`crl.ArchiveFile`）：讀一份、算出它那一行、放掉，再讀下一份，給不在磁碟上的存檔用。
+- **`crl.ReadArchiveIndex(DIR)`：只信索引。** 只讀 `index.jsonl`，照規格檢查每一行（`crl.ParseIndex`）：固定的樣板、各欄位的格式、`crl_date` 等於 `this_update` 在台灣的日期、有樹根的行要有 `issuer`、`crl_number`、`this_update`，樹根要小於 Tom-256 純量體的模數 `p`、行的順序。樹根是不是那份清冊的、檔案本身，都沒有檢查。沒有 `index.jsonl`、或任何一行寫法不對，都是錯誤（`*crl.IndexError` 指出第一個有問題的行）：只信索引時沒有別的東西能代替它。
 
 兩種都只用可用的行（`root` 是樹根的行）。同一個樹根可能對應好幾份清冊（兩份清冊之間沒有新的廢止時），每一份的日期都會回傳。
 
@@ -152,8 +152,9 @@ go build -o iamreal-crl ./cmd/iamreal-crl
 | `index.go` | 存檔索引的一行（`IndexFile`）、整個目錄（`BuildIndex`）、排序、讀索引並檢查寫法（`ParseIndex`）、`Archive`（`RebuildArchive`、`ReadArchiveIndex`） |
 | `key.go` | 鍵：序號內容位元組的無號大端值，最多 20 個位元組 |
 | `patch.go` | 清冊差異檔：還原（`ApplyPatch`、`RestorePatch`）、檔名（`PatchName`） |
-| `tree.go` | 樹（circomlib 的稀疏 Merkle 樹，Poseidon2）、樹根、「不在樹裡」的證明 |
+| `tree.go` | 樹（circomlib 的稀疏 Merkle 樹，七次方 Poseidon）、樹根、「不在樹裡」的證明 |
 | `issuers.go`、`MOICA2.cer`、`MOICA-G3.cer` | 兩把發證金鑰 |
+| `poseidon7.go` | 清冊用的七次方 Poseidon。用 `go generate ./crl` 從 `spec/vectors/` 複製兩種寬度的參數。測試會逐位元組比對副本與原檔。重算參數的指令和 SHA-256 在[清冊規格](../spec/revocation-tree.md#tree) |
 | `poseidon2/` | Poseidon2（`spec/scoped-id.md`）。`constants.go` 由 `spec/vectors/poseidon2-constants.json` 產生（`go generate ./crl/poseidon2`） |
 | `internal/crltest/` | 寫自製清冊的程式；`makecrl/` 寫一份內政部大小的自製清冊，用來量時間；`makelarge/` 寫下載上限 32 MiB 之內最壞的幾種檔，用來量讀一份的時間和記憶體（[清冊鏡像量到的](../worker/docs/schedule.md#清冊鏡像量到的)、[讀清冊的記憶體](../web/docs/crl-memory.md)、`device-core/README.md`「讀清冊的記憶體」） |
 | `testdata/` | 自製的小清冊、測試發證金鑰的公鑰、`expected.json`（每份可不可用、原因代碼、樹根）。`worker/`、`web/`、`device-core/` 的測試讀同一份 |
@@ -167,7 +168,8 @@ go test ./crl/...
 
 整個 Go 模組的檢查（`go build`、`go vet`、`gofmt`、所有套件的測試）寫在 `verifier/README.md`「怎麼單獨執行」。
 
-- `spec/vectors/poseidon2-constants.json`：常數、置換；`spec/vectors/poseidon2.json`：`hash_2`、`hash_3`、`scoped_id`、`revocation_tree`（樹根和每一份證明）。
+- `spec/vectors/poseidon7.json`：兩個寬度的置換和雜湊、空樹、單一葉子、「不在樹裡」的證明所用的最深路徑，以及最低 127 位元相同而不能建樹的一對鍵。
+- 舊版 Noir 電路的標準答案在 `spec/vectors/poseidon2-constants.json`：常數、置換；`spec/vectors/poseidon2.json`：`hash_2`、`hash_3`、`scoped_id`、`revocation_tree`（樹根和每一份證明）。
 - 樹和規格裡的遞迴定義（測試裡另寫一份慢的）在亂數的樹上比對；每份證明用電路的檢查方式（`assert_not_in_tree`）重算回樹根。
 - Poseidon2 另有一份 `math/big` 寫的慢版本（`poseidon2/reference_test.go`），兩份互相比對。
 - `testdata/` 的每份自製清冊：可不可用、原因代碼、樹根、清冊日期等，以及它在存檔索引裡的那一行。原因代碼的順序也各有清冊，規格那張表每相鄰的兩步都有一份兩個原因同時成立的（[#218](https://github.com/iamreal-tw/iamreal/issues/218)；第 1、2 步的那一份在 `testdata/times/`：時間的寫法先於演算法）：演算法先於簽章、簽章先於延伸欄位太多、延伸欄位太多先於重複、重複先於關鍵、關鍵延伸欄位先於差異清冊和分段清冊、差異清冊和分段清冊同時有時排在前面的那一個決定、差異清冊或分段清冊先於清冊編號、清冊編號先於逐筆的檢查、清冊的延伸欄位先於逐筆的、逐筆的檢查先於撞號；同一筆裡延伸欄位太多先於重複、重複先於關鍵、關鍵先於序號；第一個有問題的那一筆決定。上限各有剛好在上限和超過一個的清冊：清冊編號 20 和 21 個位元組，清冊和一筆的延伸欄位 16 和 17 個。
@@ -184,7 +186,7 @@ go test ./crl/...
 go run ./crl/testdata/generate.go
 ```
 
-每次產生新的金鑰和簽章，所以每個檔案都會變；私鑰不保留。產生後，`expected.json` 的樹根要拿另一份獨立的實作（例如電路程式庫裡的參考樹加 Barretenberg 的 Poseidon2）重算比對，再提交。
+每次產生新的金鑰和簽章，所以每個檔案都會變；私鑰不保留。產生後，`expected.json` 的樹根要拿另一份獨立的實作（`device-core/checks/tests/tree.rs` 會用 Rust 建樹）重算比對，再提交。
 
 `testdata/times/` 另外產生：
 
@@ -196,5 +198,5 @@ go run ./crl/testdata/times/generate.go
 
 ## 第三方套件
 
-- `github.com/consensys/gnark-crypto`：只用 BN254 純量體的運算（`ecc/bn254/fr`），不用它的 Poseidon2。用 `math/big` 寫的版本每次雜湊約 130 µs，G2 建樹推算要 110 秒左右；用 `fr` 約 12 µs，實測 10 秒。
+- `github.com/consensys/gnark-crypto`：清冊的樹用 P-256 基體的運算（`ecc/secp256r1/fp`）。這個體和 Tom-256 的純量體相同。
 - `golang.org/x/crypto/cryptobyte`：讀 DER。序號要讀原始的內容位元組，`crypto/x509` 的 `ParseRevocationList` 只給 `big.Int`，分不出負數、非最短編碼和長度。

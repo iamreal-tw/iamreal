@@ -33,7 +33,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "d50d4be2f15a6a5c2d08b0c20293ea2a19087352fd4383bf31c9f6405f088e02",
-    "root": "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32"
+    "root": "596b44382f3a998640e22051efa57592517818c5c3ed8452969a705eeb7b6285"
   },
   {
     "name": "moica-like",
@@ -45,7 +45,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "9f3209aa0df3cbfc4a21487a07c9196d219169febba9b091e6b971d6d5ad59ef",
-    "root": "11e7b98ee96f8e2634d4424de62483e5684f725b775b9d54296b758290b4d667"
+    "root": "59b515e7cd6496d9621dafb3ccffa9a8791c77da05cb8bb0c701e58613ce7727"
   },
   {
     "name": "top-bit-126",
@@ -57,7 +57,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "621fcb39054b287e5151427a295c0a527577f41dbd08c6550970f026a7ce3a58",
-    "root": "0676e0325cf2419178f3cf67866e470a4a9e3244fc8c025aed3dbd42d2bb9863"
+    "root": "8996cf0b745c60dc6b8ea17c5cbc785b4e90ca112e11f9ead0aea704e099e70f"
   },
   {
     "name": "top-bit-127",
@@ -93,7 +93,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "7a26cf3704617ae0e11ba1dd10d011fa1d3510fc7145e8a3d313b17b1adc7d40",
-    "root": "1108b18d39d9b957b639342cf0794a7a622e5df2847f05dac5e39c276e799c4c"
+    "root": "90782e26f63f7c356c336d9625138294b989ce182cd33d528878438733abcd65"
   },
   {
     "name": "duplicate-and-same-low-127",
@@ -117,7 +117,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "45137664b55f332c72fcb9626a88d7b78c65f826c632698aa76c6297018ae8e6",
-    "root": "2e29ee633502d28899a6c6c03b28c542e64283d8e86eef7e68f2681d3bf05d06"
+    "root": "301eb4e1340040d1e81b1b85ff2e605c2352d7d81c2220f53bb8ca4d29deb0f5"
   },
   {
     "name": "twenty-bytes",
@@ -129,7 +129,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "5a3eb2e447fc416f4084be75bcad8346f6d9b4ed6d50171ff48ce49469eee507",
-    "root": "08e2ec59cc657b2e6d8aeb7c58f8b10f7126ad8ca4414e8f2e1c98ac3264422f"
+    "root": "6b99c138c6aa4ab416c394d7896bf9b3d65163dc7b2863920c08aed3ab39ffbe"
   },
   {
     "name": "twenty-one-bytes",
@@ -177,7 +177,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "2344ffd9c6269dc472cef9b8b977965e76ce0fdc4a70bfdeea6573273fbcd458",
-    "root": "2fca4ef5e48a5d4417d7e27f9616a74ded2c6f90e602009f188fa4f6b083c71f"
+    "root": "16147c2143b126cb9c9b627a18369fa415d1eadd20370d7b0b3ed3cb51724773"
   },
   {
     "name": "delta",
@@ -273,7 +273,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "409877409a0222034ab37862d30079f8d846855a72440b7a18f5e16da47b05c5",
-    "root": "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32"
+    "root": "596b44382f3a998640e22051efa57592517818c5c3ed8452969a705eeb7b6285"
   },
   {
     "name": "critical-aki",
@@ -402,7 +402,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "f11e05768713cba4843b12a4986fe37fdb29606e1ad935c001f5281975cc6add",
-    "root": "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32"
+    "root": "596b44382f3a998640e22051efa57592517818c5c3ed8452969a705eeb7b6285"
   },
   {
     "name": "number-twenty-one-bytes",
@@ -436,7 +436,7 @@
     "this_update": "2026-11-15T16:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "1920d1e5c7206f19036085aafe8c89aaf2eaf55103a624d0f011949f62c2b7ac",
-    "root": "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32"
+    "root": "596b44382f3a998640e22051efa57592517818c5c3ed8452969a705eeb7b6285"
   },
   {
     "name": "sixteen-extensions",
@@ -448,7 +448,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "da7a4ec9237c586be4e34d4a9dc75556b728ff5290e45a466090efcd97f47bad",
-    "root": "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32"
+    "root": "596b44382f3a998640e22051efa57592517818c5c3ed8452969a705eeb7b6285"
   },
   {
     "name": "seventeen-extensions",
@@ -482,7 +482,7 @@
     "next_update": "2026-11-17T04:30:00Z",
     "crl_date": "2026-11-16",
     "sha256": "b98f0203c13be4255025bbed22ef03186338b1c4069506d564d2719165a696d9",
-    "root": "17bd73fccf48337e04f3c302b6be4e9dab1a349b366f7884e79f167a5b581e19"
+    "root": "a8adf4cd7301d0a52e6674cedefdfc42df1b0b32a2f4cbb3aecc0845ed7104cc"
   },
   {
     "name": "entry-seventeen-extensions",

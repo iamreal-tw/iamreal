@@ -10,7 +10,7 @@
 
 | 目錄 | 套件 | 內容 | 依賴 |
 |---|---|---|---|
-| `checks/` | `iamreal-device-checks` | 不碰 Barretenberg 的一半：`spec/` 的算法和裝置上的檢查（選憑證和檢查憑證、廢止清冊、樹）。不做 I/O，沒有 `unsafe`（`unsafe_code = "forbid"`）。SHA-256 和 Poseidon2 由呼叫的人傳進來（`src/hash.rs` 的兩個 trait），和 `protocol/` 的做法相同，所以之後編得成 wasm | 沒有執行期的套件 |
+| `checks/` | `iamreal-device-checks` | 不碰 Barretenberg 的一半：`spec/` 的算法和裝置上的檢查（選憑證和檢查憑證、廢止清冊、樹）。不做 I/O，沒有 `unsafe`（`unsafe_code = "forbid"`）。SHA-256 和 Poseidon2 由呼叫的人傳進來（`src/hash.rs` 的兩個 trait），和 `protocol/` 的做法相同，所以之後編得成 wasm | `p256`（清冊用的有限體運算） |
 | `prover/` | `iamreal-device-core` | 算證明的一半：連結 Barretenberg 預先編好的靜態函式庫，提供 Poseidon2（Barretenberg）和 SHA-256（`sha2`）、4 個執行緒的建樹、「檢查都通過了」的結果、見證（Noir 的 ACVM）和證明（Barretenberg）。對 Kotlin、Swift 開放的 C 函式都在這裡，app 連結的是它編出來的 `libiamreal_device_core.a` | `checks/`、`barretenberg-rs`、`acvm`、`bn254_blackbox_solver`、`sha2`、`serde_json`、`serde`、`base64`、`flate2` |
 
 `checks/` 要能不帶 Barretenberg 單獨編譯和測試：`cargo test -p iamreal-device-checks` 不需要下面的靜態函式庫。
@@ -36,7 +36,7 @@
 | `certificate.rs` | `spec/device-checks.md`「The certificate」 | 檢查一張憑證（照電路的走法、日期、發證者的簽章）、從卡片回的幾張裡選一張、中間遮掉的姓名；檢查卡片自己的簽章 |
 | `crl.rs` | `spec/revocation-tree.md`「Which CRLs」 | 讀廢止清冊、可不可用和原因代碼、清冊編號、清冊日期、每個序號的鍵 |
 | `revocation.rs` | `spec/device-checks.md`「The CRL」 | 清冊多舊算過期（`L`）、從索引選哪個檔、檔案照順序檢查 |
-| `key.rs`、`tree.rs` | `spec/revocation-tree.md`「Tree」 | 樹的鍵；樹和「不在樹裡」的路徑，可以分幾份建再合起來 |
+| `key.rs`、`tree.rs`、`poseidon7.rs` | `spec/revocation-tree.md`「Tree」 | 樹的鍵；樹和「不在樹裡」的路徑，`tree::build_revocation_tree` 分四份在四個執行緒建樹再合起來 |
 | `circuit_inputs.rs` | `spec/circuit-inputs.md` | 電路的輸入（憑證、發證金鑰、路徑、`current_time`、兩個簽章各自切成的段，和兩個 Barrett 參數），以及裝置預期證明帶的公開輸入 |
 | `hex.rs` | | 寫在程式裡的十六進位常數 |
 | `record_rules.rs` | `spec/record-rules.md` | 紀錄規則：一筆紀錄的五項檢查（`apply_record`）、其中第 5 項（`apply_list`，裝置在簽章之前算的那一半）、從第一筆紀錄算起的現況（`MemoryRules`）、版本號 `RULES_VERSION` 和規則裡的數字。規則跟著版本號寫死在這裡（ADR-0035）；平台表不寫死，由呼叫的人傳進來 |
@@ -58,7 +58,7 @@
 | `server_state.rs` | 讀後端的平台表和 `card-state` 的回應（`spec/list-consequence.md`），見下面 |
 | `records_response.rs` | 讀送出後後端回的 201，和確認畫面那幾列比對（`spec/records-response.md`）。同樣要讀 JSON，所以在這裡 |
 
-讀後端回應的規則（`spec/list-consequence.md` 的「Reading the platform table」「Reading the card's state」）在 `prover/src/server_state.rs`，不在 `checks/`：它要讀 JSON，而 `checks/` 沒有執行期的套件。所以 `list-consequence.json` 的測試在 `prover/tests/`，要連結 Barretenberg 才跑得到。
+讀後端回應的規則（`spec/list-consequence.md` 的「Reading the platform table」「Reading the card's state」）在 `prover/src/server_state.rs`，不在 `checks/`：它要讀 JSON，而 `checks/` 的執行期沒有 JSON 解析器。所以 `list-consequence.json` 的測試在 `prover/tests/`，要連結 Barretenberg 才跑得到。
 
 Android 的建置在 `android/`，iOS 的建置在 `ios/`（[怎麼單獨建置和測試](../ios/docs/build-and-test.md)）。
 
@@ -131,7 +131,7 @@ Android 開它的是只給模擬器測試的建置（build type `fake`）和 JVM
 驗憑證和清冊的簽章（RSA 2048、4096，指數 65537）是 `checks/src/rsa.rs` 裡 200 行左右的 Montgomery 乘法，沒有用套件：
 
 - 只有驗證：一次模冪（16 次平方、1 次乘法）和一段固定格式的比對，沒有私鑰、沒有亂數
-- `checks/` 維持沒有執行期的套件，之後才編得成 wasm；現成的 RSA 套件會帶進大數、亂數等十幾個套件
+- 現成的 RSA 套件會帶進大數、亂數等十幾個套件
 - 規格把收不收寫得很死（長度、小於模數、整段格式逐位元組相同），標準答案有對應的案例；另外有一把測試用的 512 位元金鑰，簽了七種只差一處的格式，都要不收
 
 憑證和清冊是公開的資料，但卡片對場合字串的簽章也用它驗，所以算式不依簽章的值分支，算完把中間值蓋成零。
@@ -201,6 +201,7 @@ Android 另外有一層 JNI，把這些 C 函式包成 Kotlin 呼叫得到的函
 
 - **Rust 1.99.1**（`rust-toolchain.toml`；2026-10-15 發布）。有 rustup 的機器在這個目錄下跑 `cargo` 就會用它
 - **`barretenberg-rs` 6.0.0**（只開 `ffi`）：呼叫 Barretenberg。版本和 `web/` 釘的 `@aztec-foundation/bb.js` 相同（ADR-0034）
+- **`p256` 0.14.0**：七次方 Poseidon 用 P-256 的基體，也就是 Tom-256 的純量體。只開 `arithmetic`。
 - **`sha2` 0.11.1**：SHA-256（宣告碼）。Noir `v1.0.0` 的 ACVM 用的也是這一版
 - **`serde_json` 1.0.154**、**`serde` 1.0.229**（不開 `derive`）：讀 C 函式收到的 JSON，同一個鍵寫兩次的不收；多出來的鍵，帳號清單不收，後端的回應照 `docs/api/` 略過（`prover/src/json.rs`、`prover/src/server_state.rs`）；測試讀 `spec/vectors/`。Noir `v1.0.0` 的 `Cargo.lock` 裡也是這兩版，`serde` 本來就由 `barretenberg-rs` 帶進來
 - `checks/` 的測試另外用 `sha2`、`serde_json`（只在測試）
@@ -305,7 +306,7 @@ for f in DIR/*.crl; do /usr/bin/time -l target/release/examples/crl_size "$f"; d
 - `prover/tests/c_count.rs`：`idc_count`、`idc_count_took`、`idc_feedback_device`，照 app 呼叫的方式。`idc_feedback_device`：`counts.json` 裡每一筆收的 app 的使用統計，它的客戶端、版本和型號照原樣留下；build 號碼 1 到 7 位數字照原樣留在 `app_version` 後面；格式不合的拿掉；別的鍵、`web`、沒有客戶端、同一個鍵寫兩次是 `IDC_ERR_INPUT`。`counts.json` 的每一案：收的照原樣、照表的順序送；丟掉的不是 `IDC_ERR_INPUT` 就是只少了系統給的值；不是每個值都是字串的物件、同一個鍵寫兩次、`NULL`；`durations` 的每一個毫秒數；`idc_count_device_id`：`device_ids` 的每一案，隨機位元組不是 16 個、時鐘不收
 - `prover/tests/c_records_response.rs`：`idc_records_response`，照 app 呼叫的方式。`records-response.json` 的每一案，結果和標準答案相同；標準答案放不進去的內文（不是 UTF-8、同一個鍵寫兩次、巢狀太深、沒有內文）一樣是「什麼都不說」，不是錯誤；`rows` 不是確認畫面那幾列的形狀、`NULL`
 - `checks/tests/device_checks.rs`（不需要 Barretenberg）：`device-checks.json` 選憑證和檢查憑證的每一案（選到哪一張、發證者、序號、卡片的模數、兩個日期、姓名，或原因代碼）、`L`；`issuers.json`（寫死的兩把發證金鑰）；`crl/testdata/` 的每一份清冊可不可用、原因代碼、編號、清冊日期和 `expected.json` 相同；`crl/testdata/times/` 的每一份（時間的各種寫法）哪些收、哪些是 `not_usable_der`，收的 `thisUpdate` 和清冊日期和 `times/expected.json` 相同
-- `prover/tests/tree.rs`：`poseidon2.json` 的 `revocation_tree`、`revocation-tree.json`（整份清冊的樹根，每個序號的路徑或「在樹裡」）、`crl/testdata/` 每一份可用清冊的樹根。每一案都用 4 個執行緒建，也分 1、2、4 份各建一次，結果相同。`revocation-tree.json` 就是 `iamreal-crl prove` 印出來的（`cmd/iamreal-crl/vectors_test.go` 讀同一份）
+- `checks/tests/tree.rs`：七次方 Poseidon 的樹根與缺席路徑比對 `poseidon7.json` 和 `revocation-tree-poseidon7.json`。四個執行緒和單一執行緒分 1、2、4 份都要得到標準答案。
 - `prover/tests/session.rs`：從 C 函式走。`device-checks.json` 的憑證、索引、清冊每一案，結果的 JSON 和標準答案相同；`circuit-inputs.json` 的每一案走完四步，查現況的請求裡的匿名編號和標準答案的公開輸入相同；少任何一步、重做前面的步驟、檔案的雜湊不對、簽章不是這張卡片對這個場合字串簽的、日期不是通過的那一天，都拿不到匿名編號；換了日期再核一次，憑證過期、還沒生效、清冊太舊各停在對應的原因代碼；題目：不是唯一的寫法、不是今天的各停在自己的原因代碼，跨過台灣午夜的兩種（昨天的題目配昨天通過的 session、今天的題目配昨天通過的 session）、沒有收下題目或拿另一個題目時算證明的函式拒絕；app 開的 session 不認測試金鑰。電路檔和驗證金鑰用這個程式庫裡的（`web/circuits/`、`verifier/vk/`），寫死的雜湊對它們和 `crs.sha256`；參數檔 8 MiB 不在程式庫裡，四步走完的案例用兩個短檔和它們的雜湊代替；`idc_testing_session_open`（feature `test-issuers`）：給它標準答案的測試金鑰，測試憑證通過第一步；不是金鑰清單的輸入、正式的證明紀錄都不開
 - `prover/tests/no_values_in_errors.rs`：把一段記號寫進憑證、清冊、索引、`config`、記住的編號（各幾種寫法），走 C 函式，所有停下來的答案和錯誤裡都找不到那段記號
 - `prover/tests/quiet.rs`：核心裡的 panic 什麼都不印（另開一個行程，讀它印出來的東西）

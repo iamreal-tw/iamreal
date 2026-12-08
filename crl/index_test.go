@@ -117,8 +117,8 @@ func TestParseIndexRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 	// p - 1 is the largest root; p and above are not field elements.
-	const p = "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"
-	pMinus1 := strings.Replace(good, strings.Repeat("0", 64), p[:63]+"0", 1)
+	const p = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+	pMinus1 := strings.Replace(good, strings.Repeat("0", 64), p[:63]+"e", 1)
 	if _, err := ParseIndex([]byte(pMinus1 + "\n")); err != nil {
 		t.Errorf("root p-1: %v", err)
 	}
@@ -325,7 +325,7 @@ func TestRebuildArchive(t *testing.T) {
 	if !strings.HasPrefix(ls[0], `{"issuer":"-"`) {
 		t.Fatalf("index starts with %s", ls[0])
 	}
-	const p = "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"
+	const p = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
 	rootP := regexp.MustCompile(`"root":"[^"]*"`).ReplaceAllString(ls[2], `"root":"`+p+`"`)
 	write([]byte(strings.Replace(ls[0], `":"`, `": "`, 1) + ls[4] + ls[1] + rootP + ls[3]))
 	a, diffs = rebuild()
@@ -348,7 +348,7 @@ func TestRebuildArchive(t *testing.T) {
 			t.Errorf("difference %d: %s", i, d)
 		}
 	}
-	if !strings.Contains(diffs[2].Problem, "not below the BN254 scalar field modulus p") {
+	if !strings.Contains(diffs[2].Problem, "not below the Tom-256 scalar field modulus p") {
 		t.Errorf("root p: %s", diffs[2])
 	}
 	countsOne(a)

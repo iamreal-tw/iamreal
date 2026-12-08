@@ -7,9 +7,7 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/consensys/gnark-crypto/ecc/bn254/fr"
-
-	"github.com/iamreal-tw/iamreal/crl/poseidon2"
+	"github.com/consensys/gnark-crypto/ecc/secp256r1/fp"
 )
 
 // Depth is the depth of the circuit's tree: the number of siblings in a
@@ -17,11 +15,11 @@ import (
 const Depth = 128
 
 // Tree is the revocation tree of spec/revocation-tree.md: circomlib's sparse
-// Merkle tree over the keys, hashed with Poseidon2, every value 1.
+// Merkle tree over the keys, hashed with Poseidon, every value 1.
 //
 //	node(S, l) = 0                                      if S is empty
-//	           = Poseidon2(k, 1, 1)                     if S = {k}
-//	           = Poseidon2(node(S0, l+1), node(S1, l+1)) otherwise
+//	           = Poseidon(k, 1, 1)                     if S = {k}
+//	           = Poseidon(node(S0, l+1), node(S1, l+1)) otherwise
 //
 // S0 and S1 hold the keys whose bit l (from the least significant) is 0
 // and 1. It keeps every node, so proofs need no hashing.
@@ -36,7 +34,7 @@ type Tree struct {
 // A node is a leaf (left == leaf, right is the key's index) or a branch
 // (left and right are node indexes, or empty for an empty subtree).
 type node struct {
-	hash        fr.Element
+	hash        fp.Element
 	left, right int32
 }
 
@@ -45,7 +43,7 @@ const (
 	leaf  int32 = -2
 )
 
-var one = func() fr.Element { var e fr.Element; e.SetOne(); return e }()
+var one = func() fp.Element { var e fp.Element; e.SetOne(); return e }()
 
 // NewTree builds the tree of keys. Keys that share their lowest 127 bits,
 // including a key given twice, are an error: they cannot be in one tree.
@@ -96,7 +94,7 @@ func (b *TreeBuilder) NewTree(keys []Key) (*Tree, error) {
 	return t, nil
 }
 
-// Computed returns how many Poseidon2 hashes the last tree took that were
+// Computed returns how many Poseidon hashes the last tree took that were
 // not reused: for the first tree, all of them (Tree.Hashes).
 func (b *TreeBuilder) Computed() int { return b.computed }
 
@@ -133,11 +131,11 @@ func (r *reuse) before() int32 {
 	return r.from.root
 }
 
-// leafHash is Poseidon2(k, 1, 1) for the leaf of key at this level, reused
+// leafHash is Poseidon(k, 1, 1) for the leaf of key at this level, reused
 // if the tree before has a leaf of the same key. p is the node of the tree
 // before at the same place (the same low bits of the path), or noNode: the
 // key's leaf, if that tree has it, is p or below p, along the key's bits.
-func (t *Tree) leafHash(key Key, level int, p int32) fr.Element {
+func (t *Tree) leafHash(key Key, level int, p int32) fp.Element {
 	if r := t.reuse; r != nil {
 		prev := r.from
 		for p != noNode && prev.nodes[p].left != leaf {
@@ -153,14 +151,14 @@ func (t *Tree) leafHash(key Key, level int, p int32) fr.Element {
 		}
 		r.computed++
 	}
-	var k fr.Element
+	var k fp.Element
 	k.SetBytes(key[:])
-	return poseidon2.Hash3(&k, &one, &one)
+	return hashLeaf(k)
 }
 
-// branchHash is Poseidon2(l, r), reused if p, the node of the tree before
+// branchHash is Poseidon(l, r), reused if p, the node of the tree before
 // at the same place, is a branch whose children have these two hashes.
-func (t *Tree) branchHash(l, r fr.Element, p int32) fr.Element {
+func (t *Tree) branchHash(l, r fp.Element, p int32) fp.Element {
 	if re := t.reuse; re != nil {
 		prev := re.from
 		if p != noNode && prev.nodes[p].left != leaf && prev.hash(prev.nodes[p].left) == l && prev.hash(prev.nodes[p].right) == r {
@@ -168,7 +166,7 @@ func (t *Tree) branchHash(l, r fr.Element, p int32) fr.Element {
 		}
 		re.computed++
 	}
-	return poseidon2.Hash2(&l, &r)
+	return hashBranch(l, r)
 }
 
 // below returns the nodes of the tree before under p, on the side of bit
@@ -215,9 +213,9 @@ func (t *Tree) build(lo, hi, level int, p int32) int32 {
 	return int32(len(t.nodes) - 1)
 }
 
-func (t *Tree) hash(i int32) fr.Element {
+func (t *Tree) hash(i int32) fp.Element {
 	if i == empty {
-		return fr.Element{}
+		return fp.Element{}
 	}
 	return t.nodes[i].hash
 }
@@ -225,7 +223,7 @@ func (t *Tree) hash(i int32) fr.Element {
 // Len returns the number of keys.
 func (t *Tree) Len() int { return len(t.keys) }
 
-// Hashes returns the number of Poseidon2 hashes the tree has: one for each
+// Hashes returns the number of Poseidon hashes the tree has: one for each
 // node. A TreeBuilder may have computed fewer (TreeBuilder.Computed).
 func (t *Tree) Hashes() int { return len(t.nodes) }
 

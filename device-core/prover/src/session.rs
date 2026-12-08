@@ -574,7 +574,7 @@ pub fn build_tree(handle: u64) -> Result<(), i32> {
             .serial();
         session.path = None;
         let keys = session.crl_keys.take().ok_or(IDC_ERR_REFUSED)?;
-        match crate::tree::build_tree(&keys, serial) {
+        match crate::tree::build_noir_tree(&keys, serial) {
             Ok(TreeResult::Absent(path)) => {
                 session.path = Some(path);
                 Ok(())
