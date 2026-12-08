@@ -186,7 +186,7 @@ func readCardRow(line []byte, r verifier.ProofLog) (CardRow, error) {
 	if _, ok := verifier.LookupScope(r, v.ScopeString); !ok {
 		return row, fmt.Errorf("scope_string: not an accepted scope of the %s log", r)
 	}
-	if _, err := verifier.ParseScopedID(v.ScopedID); err != nil {
+	if _, err := verifier.ParseNoirScopedID(v.ScopedID); err != nil {
 		return row, err // it says scoped_id
 	}
 	lastSeq, err := boundedInt(v.LastSeq, 1)

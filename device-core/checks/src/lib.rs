@@ -24,6 +24,7 @@ pub mod hex;
 pub mod issuers;
 pub mod key;
 pub mod list_consequence;
+pub mod noir_scoped_id;
 pub mod poseidon7;
 pub mod record_rules;
 pub mod revocation;

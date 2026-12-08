@@ -139,7 +139,7 @@ func (r *Record) CheckValues(proofLog ProofLog) error {
 	if scope.LastSeq != 0 && r.Seq > scope.LastSeq {
 		return fmt.Errorf("scope_string: the scope accepts records up to seq %d", scope.LastSeq)
 	}
-	if _, err := ParseScopedID(r.ScopedID); err != nil {
+	if _, err := ParseNoirScopedID(r.ScopedID); err != nil {
 		return err
 	}
 	if err := CheckAccounts(proofLog, r.Accounts); err != nil {

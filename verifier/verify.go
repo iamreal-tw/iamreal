@@ -168,7 +168,7 @@ func cardProofInputs(f proofFields, code Field, issuers map[string]*big.Int) (Ci
 	if err != nil {
 		return c, nil, reject("%v", err)
 	}
-	nullifier, err := ParseScopedID(f.scopedID)
+	nullifier, err := ParseNoirScopedID(f.scopedID)
 	if err != nil {
 		return c, nil, reject("%v", err)
 	}

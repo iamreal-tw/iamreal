@@ -24,7 +24,8 @@
 | `scope.rs` | `spec/scope.md` | 每份證明紀錄的場合字串，寫死在這裡，不從後端來（ADR-0016、ADR-0035） |
 | `challenge.rs` | `spec/challenge.md` | 題目的唯一寫法、它的日期、`current_time`；裝置收到題目時的檢查（唯一的寫法、日期是今天）和原因代碼 |
 | `declaration_code.rs` | `spec/declaration-code.md` | 整份帳號清單的原文和宣告碼 |
-| `scoped_id.rs` | `spec/scoped-id.md` | 匿名編號（簽章切成 18 段、Poseidon2 串起來）、文字寫法、短編號 |
+| `scoped_id.rs` | `spec/scoped-id.md` | v2 匿名編號（加上標記的簽章取 SHA-256 前 31 個位元組）、文字寫法、短編號 |
+| `noir_scoped_id.rs` | `spec/scoped-id.md` 的 Noir records | 現行 Noir 紀錄的文字寫法。簽章切成 18 段、以 Poseidon2 串接的實作在 `prover/src/noir_scoped_id.rs` |
 | `username_format.rs` | `spec/scope.md`「Platforms」 | 帳號名稱的格式 `[…]{m,n}`，自己逐字解析，不交給正規表示式引擎；平台代號；不認得的平台上帳號最低限度的檢查 |
 | `date.rs` | | 日期、台灣的日期（UTC+8，不看裝置的時區） |
 | `base32.rs` | `spec/README.md` | base32，只認一種寫法 |
@@ -90,9 +91,9 @@ Android 的建置在 `android/`，iOS 的建置在 `ios/`（[怎麼單獨建置�
 - **記住的清冊編號由 app 存。** 核心不寫檔案：`idc_session_check_crl` 收 app 記住的編號，回 `highest_after`，app 把它存起來。
 - **時間由 app 給；通過只算在那一天。** `now` 是裝置的時鐘（1970 年起的秒數），核心換成台灣的日期，不看裝置的時區。`idc_session_check_certificates` 的那一天就是這個 session 的日期，清冊多舊算過期用同一天。算匿名編號的函式也收 `now`：日期和 session 的不同就回 `IDC_ERR_REFUSED`，要先用 `idc_session_check_date` 拿新的日期再核一次憑證的效期和清冊的日期（過卡可能跨過午夜；網頁版在拿題目之前和拿到題目之後各核一次，app 照做：拿題目之前用 `idc_session_check_date`，拿到之後由 `idc_session_check_challenge` 一起核）。核不過就停，session 從頭來。時鐘在 2000 到 2049 年之外時回 `IDC_ERR_ARGUMENT`：那不是 app 寫錯，是手機的時間不對，由 app 說；先前通過的也一起作廢。 算證明的函式不收 `now`：紀錄的日期是題目的日期，所以題目由 `idc_session_check_challenge` 在收到時拿 `now` 核過是今天，算證明時只收那一個題目，而且它的日期要是 session 的日期，否則 `IDC_ERR_REFUSED`。收到題目時已經過了午夜，題目是昨天的、session 也是昨天通過的，就停在 `challenge_not_today`，拿不到證明。
 
-這一道擋的是寫錯順序，不是存心繞過：見下面「Poseidon2 不開放成 C 函式」。
+app 查現況與送出紀錄都經過已通過檢查的 session。可用的 C 函式見下方「C 函式的慣例」。
 
-**關卡擋的是 Kotlin、Swift 經 C 函式寫錯順序，不擋存心引用 Rust 套件的人。** `prover/` 對外只有 C 函式：session、Poseidon2、建樹的模組在 Rust 裡都不是 `pub`，引用它的 Rust 程式（例如用 Rust 寫的 JNI 層）拿到的也只有 C 函式。但 `checks/` 的 `scoped_id` 是 `pub`（`prover/` 要用），收任何一個 Poseidon2；自己另外引用 `checks/` 和 `barretenberg-rs`、或自己開 `testing` 的 Rust 程式，不經過 session 也算得出匿名編號。那一種要靠審查 `android/`、`ios/` 引用了什麼。測試要用測試的發證金鑰（標準答案裡的憑證不是內政部簽的），所以有一個 cargo feature `testing`：開了它，這幾個模組才是 `pub`，`session::open` 才收得到別的發證金鑰。只有這個目錄的測試開它（`prover/Cargo.toml` 的 `[dev-dependencies]`）；`cargo build` 編出來給 app 連結的靜態函式庫沒有。測試用它開 session，之後每一步都走 C 函式。審 `android/`、`ios/` 的建置時要看：沒有人替 `iamreal-device-core` 開 `testing`。
+**關卡擋的是 Kotlin、Swift 經 C 函式寫錯順序，不擋存心引用 Rust 套件的人。** `prover/` 對外只有 C 函式：session、Poseidon2、建樹的模組在 Rust 裡都不是 `pub`，引用它的 Rust 程式（例如用 Rust 寫的 JNI 層）拿到的也只有 C 函式。另行引用 `checks/` 可以直接計算 v2 編號；自行連結 Barretenberg 或開啟 `testing` 的 Rust 程式也可以計算 Noir 的編號。那一種要靠審查 `android/`、`ios/` 引用了什麼。測試要用測試的發證金鑰（標準答案裡的憑證不是內政部簽的），所以有一個 cargo feature `testing`：開了它，這幾個模組才是 `pub`，`session::open` 才收得到別的發證金鑰。只有這個目錄的測試開它（`prover/Cargo.toml` 的 `[dev-dependencies]`）；`cargo build` 編出來給 app 連結的靜態函式庫沒有。測試用它開 session，之後每一步都走 C 函式。審 `android/`、`ios/` 的建置時要看：沒有人替 `iamreal-device-core` 開 `testing`。
 
 app 在模擬器上用假卡片過卡的測試也要測試的發證金鑰，但不該拿到 `testing` 開出來的那些模組。所以另有一個只做一件事的 feature `test-issuers`：開了它，靜態函式庫多一個 C 函式 `idc_testing_session_open`（`include/iamreal_device_core_testing.h`），開一個改認呼叫的人給的發證金鑰的 session，其餘和 `idc_session_open` 相同；Poseidon2、建樹、session 的 Rust 函式照舊不是 `pub`，之後每一步都走一般的 C 函式，核心擋的順序不變。開了它的函式庫裡有一段固定的記號（`iamreal-device-core:testing-issuer-keys`）。它只開測試的證明紀錄的 session，正式的證明紀錄的不開。`test-issuers` 只給模擬器上跑測試的那一份函式庫；發出去的 app 連結的那一份不開，沒有這個函式（`prover/tests/c_link.rs` 檢查不開 feature 編出來的函式庫裡沒有它），而且由 app 自己的建置檢查擋下帶著這個函式名稱或那段記號的安裝檔。開它的建置和擋它的檢查寫在各 app 的目錄，跟著各 app 的過卡一起加入。審 `android/`、`ios/` 的建置時要看：發出去的那一份沒有開 `test-issuers`，而且 app 自己的程式看不到 `iamreal_device_core_testing.h`。
 
@@ -301,7 +302,7 @@ for f in DIR/*.crl; do /usr/bin/time -l target/release/examples/crl_size "$f"; d
 - `checks/tests/record_rules.rs`（不需要 Barretenberg）：`record-rules.json` 的每一案，一筆一筆經過 `MemoryRules`，比對每一筆的結果和最後的現況；`RULES_VERSION` 和 `spec/record-rules.md` 寫的、標準答案帶的版本號相同
 - `prover/tests/c_list_consequence.rs`：`idc_list_consequence`，照 app 呼叫的方式。`list-consequence.json` 的每一案（讀平台表、讀現況、每一列）；`record-rules.json` 裡走到第 5、6 項的每一筆，用它前面的現況當 `card-state` 的回應，後果和標準答案相同；只有 C 函式才有的：清單的形狀、同一個鍵寫兩次、裝置的時區、`NULL`
 - `prover/tests/c_card_status.rs`：`idc_card_status`，照 app 呼叫的方式。`card-status.json` 的每一案，結果和標準答案相同；`list-consequence.json` 裡每一個讀不懂的回應都不收；只有 C 函式才有的：認得的平台的形狀、時鐘、`NULL`
-- `prover/tests/c_short_id.rs`：`idc_short_id`。`scoped-id.json` 每一個匿名編號的短編號，和不是唯一寫法的都不收
+- `prover/tests/c_short_id.rs`：`idc_short_id`。`scoped-id-noir.json` 每一個匿名編號的短編號，和不是唯一寫法的都不收
 - `prover/tests/c_min_app.rs`：`idc_min_app`，照 app 呼叫的方式。`min-app.json` 的每一案，結果和標準答案相同；內文不是 JSON、同一個鍵寫兩次是讀不懂；`build` 寫成 `12.0`、`1.2e1` 照數值讀；不認得的 app、時鐘在 2000 到 2049 年之外是呼叫的錯
 - `checks/tests/counts.rs`（不需要 Barretenberg）：`counts.json` 的表和這裡的一樣，每一項和它的客戶端；每一案收或整筆丟掉和標準答案相同，收的照表的順序；`durations` 的每一個毫秒數換成的分級；`device_ids` 的每一案用哪個編號、存什麼；app 送的那一筆：系統給的值不合格式時只拿掉那一個，app 不能帶的欄位、表上沒有的代碼不送
 - `prover/tests/c_count.rs`：`idc_count`、`idc_count_took`、`idc_feedback_device`，照 app 呼叫的方式。`idc_feedback_device`：`counts.json` 裡每一筆收的 app 的使用統計，它的客戶端、版本和型號照原樣留下；build 號碼 1 到 7 位數字照原樣留在 `app_version` 後面；格式不合的拿掉；別的鍵、`web`、沒有客戶端、同一個鍵寫兩次是 `IDC_ERR_INPUT`。`counts.json` 的每一案：收的照原樣、照表的順序送；丟掉的不是 `IDC_ERR_INPUT` 就是只少了系統給的值；不是每個值都是字串的物件、同一個鍵寫兩次、`NULL`；`durations` 的每一個毫秒數；`idc_count_device_id`：`device_ids` 的每一案，隨機位元組不是 16 個、時鐘不收

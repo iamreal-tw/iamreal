@@ -561,7 +561,8 @@ fn a_session_that_passed_every_check_gives_the_card_state_request() {
         let request = session
             .card_state_request(card.now, &card.scope_signature)
             .unwrap();
-        let scoped_id = iamreal_device_checks::scoped_id::scoped_id_text(&card.scoped_id).unwrap();
+        let scoped_id =
+            iamreal_device_checks::noir_scoped_id::scoped_id_text(&card.scoped_id).unwrap();
         assert_eq!(
             request,
             json!({ "scope_string": card.scope_string, "scoped_id": scoped_id }),

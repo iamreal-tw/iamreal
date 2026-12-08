@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { asciiBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
 import { dayOf } from "iamreal-protocol/date.ts";
-import { scopedId } from "iamreal-protocol/scoped-id.ts";
+import { scopedId } from "../src/prover/noir-scoped-id.ts";
 import { checkCertificate } from "../src/certificate.ts";
 import type { IssuerKey } from "../src/issuers.ts";
 import { circuitInputs, circuitOf, expectedPublicInputs } from "../src/prover/inputs.ts";

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { EMPTY_FINGERPRINT, LINES_PER_FILE, type ProofLogRecord, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, proofLogFileName } from "iamreal-protocol/record.ts";
-import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
+import { scopedIdText } from "iamreal-protocol/noir-scoped-id.ts";
 import { CIRCUITS } from "../src/circuits.ts";
 import type { IssuerName } from "../src/issuers.ts";
 import { makeCrl } from "./crls.ts";

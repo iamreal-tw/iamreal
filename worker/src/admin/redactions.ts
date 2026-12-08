@@ -1,6 +1,6 @@
 // A preview binds the confirmation to this target and the exact records shown.
 import { scopeOf, type ProofLog as LogKind } from "iamreal-protocol/scope.ts";
-import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
+import { parseScopedId } from "iamreal-protocol/noir-scoped-id.ts";
 import { isThreadsUsername } from "../face-list.ts";
 import type { Opening, RedactionResult, RedactionTarget } from "../redaction-write.ts";
 import { html } from "../pages/html.ts";

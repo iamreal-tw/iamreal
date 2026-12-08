@@ -287,7 +287,7 @@ func TestVectorsDeclarationCode(t *testing.T) {
 	}
 }
 
-func TestVectorsScopedID(t *testing.T) {
+func TestVectorsNoirScopedID(t *testing.T) {
 	var v struct {
 		FieldModulus string `json:"field_modulus"`
 		Encoding     []struct {
@@ -307,8 +307,13 @@ func TestVectorsScopedID(t *testing.T) {
 			Reason  string  `json:"reason"`
 		} `json:"short_id_in_urls"`
 	}
-	loadVectors(t, "scoped-id.json", &v)
+	loadVectors(t, "scoped-id-noir.json", &v)
 	t.Run("field_modulus", func(t *testing.T) {
+		var modulus verifier.Field
+		verifier.FieldModulus.FillBytes(modulus[:])
+		if _, err := verifier.NoirScopedIDText(modulus); err == nil {
+			t.Fatal("encoded the field modulus as a Noir ID")
+		}
 		if got := "0x" + fmt.Sprintf("%064x", verifier.FieldModulus); got != v.FieldModulus {
 			t.Errorf("p = %s, want %s", got, v.FieldModulus)
 		}
@@ -327,14 +332,17 @@ func TestVectorsScopedID(t *testing.T) {
 			if got := hex.EncodeToString(le); got != c.BytesLittleEndian {
 				t.Errorf("little-endian bytes %s, want %s", got, c.BytesLittleEndian)
 			}
-			text := verifier.ScopedIDText(f)
+			text, err := verifier.NoirScopedIDText(f)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if text != c.ScopedID {
 				t.Errorf("text %s, want %s", text, c.ScopedID)
 			}
 			if got := verifier.ShortID(text); got != c.ShortID {
 				t.Errorf("short ID %s, want %s", got, c.ShortID)
 			}
-			back, err := verifier.ParseScopedID(c.ScopedID)
+			back, err := verifier.ParseNoirScopedID(c.ScopedID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -352,7 +360,7 @@ func TestVectorsScopedID(t *testing.T) {
 	}
 	for _, c := range v.Invalid {
 		t.Run("invalid/"+c.Reason, func(t *testing.T) {
-			if _, err := verifier.ParseScopedID(c.ScopedID); err == nil {
+			if _, err := verifier.ParseNoirScopedID(c.ScopedID); err == nil {
 				t.Errorf("accepted %s (%s)", c.ScopedID, c.Reason)
 			}
 			r := testRecord()
@@ -627,4 +635,74 @@ func publicInputs(t *testing.T, r *verifier.Record) []verifier.Field {
 		t.Fatal(err)
 	}
 	return inputs
+}
+
+func TestVectorsScopedID(t *testing.T) {
+	var v struct {
+		Computation []struct {
+			Label, Signature string
+			Prefix           string `json:"prefix_31"`
+			Text             string `json:"scoped_id"`
+			Short            string `json:"short_id"`
+		}
+		Encoding []struct {
+			Label string
+			Field string `json:"field_element"`
+			Text  string `json:"scoped_id"`
+			Short string `json:"short_id"`
+		}
+		Invalid []struct {
+			Text string `json:"scoped_id"`
+		}
+		InvalidEncoding []struct {
+			Label string
+			Field string `json:"field_element"`
+		} `json:"invalid_encoding"`
+	}
+	loadVectors(t, "scoped-id.json", &v)
+	check := func(t *testing.T, id verifier.Field, text, short string) {
+		t.Helper()
+		got, err := verifier.ScopedIDText(id)
+		if err != nil || got != text || verifier.ShortID(got) != short {
+			t.Fatalf("encode %s: %q, %v", id.Hex(), got, err)
+		}
+		parsed, err := verifier.ParseScopedID(text)
+		if err != nil || parsed != id {
+			t.Fatalf("parse %q: %s, %v", text, parsed.Hex(), err)
+		}
+	}
+	field := func(t *testing.T, s string) verifier.Field {
+		t.Helper()
+		raw, err := hex.DecodeString(strings.TrimPrefix(s, "0x"))
+		if err != nil || len(raw) != 32 {
+			t.Fatalf("invalid vector field %q", s)
+		}
+		return verifier.Field(raw)
+	}
+	for _, c := range v.Computation {
+		t.Run(c.Label, func(t *testing.T) {
+			sig, err := hex.DecodeString(c.Signature)
+			if err != nil || len(sig) != 256 {
+				t.Fatal("expected a 256-byte signature")
+			}
+			id := verifier.ScopedID((*[256]byte)(sig))
+			if id != field(t, "00"+c.Prefix) {
+				t.Fatalf("unexpected digest prefix %s", id.Hex())
+			}
+			check(t, id, c.Text, c.Short)
+		})
+	}
+	for _, c := range v.Encoding {
+		t.Run(c.Label, func(t *testing.T) { check(t, field(t, c.Field), c.Text, c.Short) })
+	}
+	for _, c := range v.Invalid {
+		if _, err := verifier.ParseScopedID(c.Text); err == nil {
+			t.Errorf("accepted text %q", c.Text)
+		}
+	}
+	for _, c := range v.InvalidEncoding {
+		if _, err := verifier.ScopedIDText(field(t, c.Field)); err == nil {
+			t.Errorf("encoded %s", c.Label)
+		}
+	}
 }

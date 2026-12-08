@@ -12,7 +12,7 @@ there are the names used here.
 | [`scope.md`](scope.md) | Scope strings: format, the accepted list, packing. The format of a face ID, the code of a card face. Platforms: the table of each proof log, the `username` format of each platform, how one is added | Draft |
 | [`challenge.md`](challenge.md) | The challenge: format, date, `current_time`, and the device's check when it receives one | Draft |
 | [`declaration-code.md`](declaration-code.md) | How the declaration code is computed from a card's list of accounts | Draft |
-| [`scoped-id.md`](scoped-id.md) | The scoped ID: computation, Poseidon2, text form, short ID | Draft |
+| [`scoped-id.md`](scoped-id.md) | The v2 SHA-256 scoped ID, the Noir reference computation, text form and short ID | Draft |
 | [`record.md`](record.md) | One record: fields, the account list, the one spelling of a line, log files, record hash, the proof log fingerprint, the published proof log, how to verify it | Draft |
 | [`record-rules.md`](record-rules.md) | How the state is computed from the records: one date per card, one slot and 5 switches per card and platform; the ordinal of each card. The card state file: the one spelling of a row, the file, how a re-verifier compares it with its own states | Draft |
 | [`declaration-summary.md`](declaration-summary.md) | The declaration summary: each card's accounts on each platform with the dates from and to, laid out from the valid records; the one spelling of a row, the file, how a re-verifier compares it | Draft |

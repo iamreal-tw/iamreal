@@ -447,7 +447,7 @@ fn a_session_that_passed_every_check_gives_the_request_with_a_proof_that_verifie
         assert_eq!(request["scoped_id"], state["scoped_id"], "{label}");
         assert_eq!(
             text(&request, "scoped_id"),
-            iamreal_device_checks::scoped_id::scoped_id_text(&card.public_inputs[limbs + 2])
+            iamreal_device_checks::noir_scoped_id::scoped_id_text(&card.public_inputs[limbs + 2])
                 .unwrap()
         );
         assert_eq!(request["accounts"].to_string(), card.accounts, "{label}");

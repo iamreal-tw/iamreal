@@ -6,8 +6,8 @@ mod common;
 use common::{cases, fe, hex, text, unhex, vectors};
 use iamreal_device_checks::field::{Fe, MODULUS};
 use iamreal_device_checks::hash::{HashFailed, Poseidon2};
-use iamreal_device_checks::scoped_id::{scoped_id, signature_limbs};
 use iamreal_device_core::hashes::Barretenberg;
+use iamreal_device_core::noir_scoped_id::{scoped_id, signature_limbs};
 
 fn inputs(case: &serde_json::Value) -> Vec<Fe> {
     case["inputs"]

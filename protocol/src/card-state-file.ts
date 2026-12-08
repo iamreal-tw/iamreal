@@ -16,7 +16,7 @@ import { MAX_SEQ } from "./record.ts";
 import { validCommitment } from "./declaration-code.ts";
 import { isDeclaredValue, type CardState, type DeclaredValue, type SlotState } from "./record-rules.ts";
 import { type ProofLog, lookupScope } from "./scope.ts";
-import { parseScopedId } from "./scoped-id.ts";
+import { parseScopedId } from "./noir-scoped-id.ts";
 
 /** A row: a card, its state, and the `seq` of its last valid record. */
 export interface CardRow {

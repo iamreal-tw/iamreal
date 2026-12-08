@@ -41,7 +41,9 @@ use iamreal_device_checks::revocation::{
     CrlProblem, IndexChoice, IndexLine, check_crl_file, choose_from_index, crl_max_age,
 };
 use iamreal_device_checks::scope::{ProofLog, scope_string};
-use iamreal_device_checks::scoped_id::{SIGNATURE_LENGTH, scoped_id, scoped_id_text};
+use crate::noir_scoped_id::scoped_id;
+use iamreal_device_checks::noir_scoped_id::scoped_id_text;
+use iamreal_device_checks::scoped_id::SIGNATURE_LENGTH;
 use iamreal_device_checks::tree::{AbsenceProof, TreeResult};
 use iamreal_device_checks::wipe;
 use serde_json::{Value, json};

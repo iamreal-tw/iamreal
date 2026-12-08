@@ -26,7 +26,16 @@ macro_rules! for_tests {
         mod $name;
     )*};
 }
-for_tests!(artifacts, hashes, proof, quiet, session, tree, witness);
+for_tests!(
+    artifacts,
+    hashes,
+    noir_scoped_id,
+    proof,
+    quiet,
+    session,
+    tree,
+    witness
+);
 
 use iamreal_device_checks::challenge::parse_challenge;
 use iamreal_device_checks::counts;
@@ -35,9 +44,10 @@ use iamreal_device_checks::declaration_code::{Account, declaration_code};
 use iamreal_device_checks::field::fe_of_u64;
 use iamreal_device_checks::hash::Poseidon2;
 use iamreal_device_checks::list_consequence::{Consequence, ReadState, list_consequence};
+use iamreal_device_checks::noir_scoped_id::parse_scoped_id;
 use iamreal_device_checks::record_rules::{self, Reason};
 use iamreal_device_checks::scope::{ProofLog, scope_string};
-use iamreal_device_checks::scoped_id::{parse_scoped_id, short_id};
+use iamreal_device_checks::scoped_id::short_id;
 use iamreal_device_checks::username_format::{is_any_username, is_platform_id};
 use serde_json::json;
 

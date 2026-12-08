@@ -11,7 +11,7 @@
 // production one (ADR-0028).
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
+import { scopedIdText } from "iamreal-protocol/noir-scoped-id.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import { LINES_PER_FILE, type ProofLogRecord, fingerprintLine, nextFingerprint, proofLogFileName, readRecordLine, recordHash, recordLine } from "iamreal-protocol/record.ts";
 import { CIRCUITS, PROOF_LENGTH } from "../src/circuits.ts";

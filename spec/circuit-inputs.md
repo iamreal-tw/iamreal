@@ -62,9 +62,12 @@ modulus and binary encoding are in [Proof verification](proof-verification.md#pu
 | `0` .. `K−1` | `issuer_modulus`, as above |
 | `K` | `smt_root` |
 | `K+1` | `current_time` |
-| `K+2` | The scoped ID computed from the card's scope signature ([`scoped-id.md`](scoped-id.md)) |
+| `K+2` | The [v2 scoped ID](scoped-id.md#computation) computed from the card's scope signature |
 | `K+3` | `scope` packed ([`scope.md`](scope.md)) |
 | `K+4` | `declaration_code` packed ([`declaration-code.md`](declaration-code.md)) |
+
+The Noir reference circuit uses the [Noir scoped ID](scoped-id.md#noir-records)
+at the same index.
 
 The device compares the proof's public inputs with this list and
 sends nothing if any differs: a proof whose scoped ID is not the one the

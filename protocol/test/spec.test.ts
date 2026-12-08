@@ -2,7 +2,7 @@
 // tests read).
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { bytesOfHex, hexOf, sha256Hex } from "../src/bytes.ts";
+import { asciiBytes, bytesOfHex, concatBytes, hexOf, sha256Hex } from "../src/bytes.ts";
 import { decodeBase32Strict, encodeBase32 } from "../src/base32.ts";
 import { checkChallenge, currentTime, parseChallenge } from "../src/challenge.ts";
 import { type Day, formatDay, parseDay, startOfTaiwanDay, taiwanDay, taiwanDayOfSeconds } from "../src/date.ts";
@@ -11,7 +11,9 @@ import { fieldBytes, pack31 } from "../src/field.ts";
 import { minAppVerdict } from "../src/min-app.ts";
 import { platformsOf } from "../src/platforms.ts";
 import { lookupScope, scopeOf } from "../src/scope.ts";
-import { parseScopedId, readShortIdInUrl, scopedIdText, shortId } from "../src/scoped-id.ts";
+import { parseScopedId, scopedIdText } from "../src/noir-scoped-id.ts";
+import * as v2 from "../src/scoped-id.ts";
+import { readShortIdInUrl, shortId } from "../src/scoped-id.ts";
 import { isAnyUsername, isPlatformId, parseUsernameFormat } from "../src/username-format.ts";
 import { repoFile, vectors } from "./vectors.ts";
 
@@ -214,8 +216,9 @@ describe("declaration-code.json", () => {
   });
 });
 
-describe("scoped-id.json", () => {
-  const v = vectors("scoped-id.json");
+describe("scoped-id-noir.json", () => {
+  const v = vectors("scoped-id-noir.json");
+  test("rejects encoding the field modulus", () => assert.throws(() => scopedIdText(BigInt(v.field_modulus))));
   for (const e of v.encoding) {
     test(`text form: ${e.label}`, () => {
       const x = BigInt(e.field_element);
@@ -239,4 +242,43 @@ test("the first moment of a date in Taiwan is 16:00 UTC of the day before", () =
   assert.equal(startOfTaiwanDay(day), Date.parse("2026-11-20T16:00:00Z"));
   assert.equal(taiwanDay(startOfTaiwanDay(day)), day);
   assert.equal(taiwanDay(startOfTaiwanDay(day) - 1), day - 1);
+});
+
+describe("scoped-id.json", () => {
+  const v = vectors("scoped-id.json");
+  for (const e of v.computation) {
+    test(e.label, async () => {
+      const signature = bytesOfHex(e.signature);
+      const digest = await sha256Hex(concatBytes(asciiBytes("iamreal/scoped-id/v2"), Uint8Array.of(0), signature));
+      assert.equal(digest, e.sha256);
+      assert.equal(digest.slice(0, 62), e.prefix_31);
+      const id = await v2.scopedId(signature);
+      assert.equal(id, BigInt(e.field_element));
+      assert.equal(hexOf(fieldBytes(id).reverse()), e.bytes_little_endian);
+      assert.equal(id, BigInt("0x" + e.prefix_31));
+      assert.equal(v2.scopedIdText(id), e.scoped_id);
+      assert.equal(shortId(e.scoped_id), e.short_id);
+    });
+  }
+  test("requires exactly 256 signature bytes", async () => {
+    for (const length of [255, 257]) await assert.rejects(v2.scopedId(new Uint8Array(length)));
+  });
+  for (const e of v.encoding) {
+    test(`text form: ${e.label}`, () => {
+      const x = BigInt(e.field_element);
+      assert.equal(v2.scopedIdText(x), e.scoped_id);
+      assert.equal(shortId(e.scoped_id), e.short_id);
+      assert.equal(e.short_id.length, 10);
+      assert.equal(v2.parseScopedId(e.scoped_id), x);
+    });
+  }
+  for (const e of v.invalid_encoding) {
+    test(`rejects encoding ${e.label}`, () => assert.throws(() => v2.scopedIdText(BigInt(e.field_element))));
+  }
+  for (const e of v.invalid) {
+    test(`rejects ${JSON.stringify(e.scoped_id)} (${e.reason})`, () => assert.equal(v2.parseScopedId(e.scoped_id), null));
+  }
+  for (const e of v.short_id_in_urls) {
+    test(`a short ID in a URL: ${JSON.stringify(e.typed)} ${e.reads_as === null ? `does not read (${e.reason})` : `reads as ${e.reads_as}`}`, () => assert.equal(readShortIdInUrl(e.typed), e.reads_as));
+  }
 });

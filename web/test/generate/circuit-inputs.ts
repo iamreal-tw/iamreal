@@ -24,7 +24,7 @@ import { currentTime } from "iamreal-protocol/challenge.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { type SaltedAccount, declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
-import { scopedId } from "iamreal-protocol/scoped-id.ts";
+import { scopedId } from "../../src/prover/noir-scoped-id.ts";
 import { checkCertificate } from "../../src/certificate.ts";
 import { buildWith } from "../../src/crl/build.ts";
 import { usableCrl } from "../../src/crl/crl.ts";

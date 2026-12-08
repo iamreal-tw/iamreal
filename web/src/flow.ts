@@ -96,7 +96,9 @@ import { type Day, formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.
 import { type Account, type SaltedAccount, declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { EMPTY_SLOT, type Kind, MAX_SWITCHES, applyList } from "iamreal-protocol/record-rules.ts";
 import { type ProofLog, scopeOf } from "iamreal-protocol/scope.ts";
-import { scopedId, scopedIdText, shortId } from "iamreal-protocol/scoped-id.ts";
+import { scopedId } from "./prover/noir-scoped-id.ts";
+import { scopedIdText } from "iamreal-protocol/noir-scoped-id.ts";
+import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { byPlatform, isAnyUsername } from "iamreal-protocol/username-format.ts";
 import type { Step, TimedStep } from "iamreal-protocol/counts.ts";
 import { type FlowCounts, reasonOf } from "./counts.ts";

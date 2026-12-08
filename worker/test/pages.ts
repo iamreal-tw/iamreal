@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
+import { parseScopedId } from "iamreal-protocol/noir-scoped-id.ts";
 import { FONT_FILES, FONT_STYLE_FILE, OG_IMAGE_SOURCE } from "../scripts/site-files.ts";
 import { DRAWING } from "../src/pages/card-image.ts";
 import { block, previewImageAlt, squash, testProofLogLine, unescapeHtml, visibleText } from "./copy.ts";

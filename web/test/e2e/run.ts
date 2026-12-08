@@ -38,7 +38,7 @@ import { CIRCUITS } from "../../src/prover/artifacts.ts";
 import { currentTime, parseChallenge } from "iamreal-protocol/challenge.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { fieldBytes, pack31 } from "iamreal-protocol/field.ts";
-import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
+import { parseScopedId } from "iamreal-protocol/noir-scoped-id.ts";
 import { readCount } from "iamreal-protocol/counts.ts";
 import { DEVICE_ID_KEY } from "../../src/counts.ts";
 import { STORAGE_KEY_PREFIX } from "../../src/storage.ts";

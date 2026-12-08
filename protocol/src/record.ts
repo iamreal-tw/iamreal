@@ -9,7 +9,7 @@ import { accountCommitment, type PublishedAccount, validCommitment, validSalt } 
 import { P } from "./field.ts";
 import { platformsOf } from "./platforms.ts";
 import { type ProofLog, lookupScope } from "./scope.ts";
-import { parseScopedId } from "./scoped-id.ts";
+import { parseScopedId } from "./noir-scoped-id.ts";
 
 /** The version tag of the record hash. */
 export const RECORD_VERSION = "iamreal-record-v1";

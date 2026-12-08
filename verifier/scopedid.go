@@ -1,6 +1,7 @@
 package verifier
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"strings"
 )
@@ -11,16 +12,54 @@ const ScopedIDLength = 52
 // ShortIDLength is the length of a short ID.
 const ShortIDLength = 10
 
+// ScopedID derives the ID from the 256-byte signature over the scope string.
+func ScopedID(signature *[256]byte) Field {
+	h := sha256.New()
+	h.Write([]byte("iamreal/scoped-id/v2\x00"))
+	h.Write(signature[:])
+	var id Field
+	copy(id[1:], h.Sum(nil)[:31])
+	return id
+}
+
 // ScopedIDText writes a scoped ID in its text form: the 32 little-endian
 // bytes of the field element in base32 (spec/scoped-id.md, "Text form").
-func ScopedIDText(f Field) string {
-	return EncodeBase32(reverse(f[:]))
+func ScopedIDText(f Field) (string, error) {
+	if f[0] != 0 {
+		return "", fmt.Errorf("scoped_id: value exceeds 248 bits")
+	}
+	return EncodeBase32(reverse(f[:])), nil
 }
 
 // ParseScopedID reads the text form of a scoped ID strictly: 52 characters of
-// the alphabet, uppercase, zero padding bits, a value below p. It returns the
+// the alphabet, uppercase, zero padding bits, a value below 2^248. It returns the
 // field element (the public input nullifier).
 func ParseScopedID(s string) (Field, error) {
+	var f Field
+	le, err := decodeBase32(s, 32)
+	if err != nil {
+		return f, fmt.Errorf("scoped_id: %w", err)
+	}
+	copy(f[:], reverse(le))
+	if f[0] != 0 {
+		return Field{}, fmt.Errorf("scoped_id: value exceeds 248 bits")
+	}
+	return f, nil
+}
+
+// NoirScopedIDText writes a Noir scoped ID in its text form: the 32 little-endian
+// bytes of the field element in base32 (spec/scoped-id.md, "Text form").
+func NoirScopedIDText(f Field) (string, error) {
+	if err := CheckField(f); err != nil {
+		return "", fmt.Errorf("scoped_id: %w", err)
+	}
+	return EncodeBase32(reverse(f[:])), nil
+}
+
+// ParseNoirScopedID reads the text form of a Noir scoped ID strictly: 52 characters of
+// the alphabet, uppercase, zero padding bits, a value below p. It returns the
+// field element (the public input nullifier).
+func ParseNoirScopedID(s string) (Field, error) {
 	var f Field
 	le, err := decodeBase32(s, 32)
 	if err != nil {
