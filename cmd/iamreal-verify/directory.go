@@ -29,8 +29,9 @@ type fingerprintFile struct{ data []byte }
 
 // publishedProofLog is a log directory as read by readPublished.
 type publishedProofLog struct {
-	history *prooflog.Redactions
-	pending int
+	rawHistory []byte
+	history    *prooflog.Redactions
+	pending    int
 	// data is the log file: the log files concatenated in name
 	// order, without the records after the published count.
 	data []byte
@@ -84,10 +85,11 @@ func readPublished(src source, without withoutCount) (*publishedProofLog, error)
 		p.fingerprints = &fingerprintFile{fp}
 		p.published = publishedCount(fp)
 	}
-	rawHistory, err := src.get("redactions.jsonl", maxRedactionHistory)
+	rawHistory, err := src.get(redactionsFile, maxRedactionHistory)
 	if err != nil && !errors.Is(err, errNotFound) {
 		return nil, err
 	}
+	p.rawHistory = rawHistory
 	p.history, err = prooflog.ReadRedactions(rawHistory)
 	failHistory := func(line int) (*publishedProofLog, error) {
 		p.broken = &prooflog.Broken{Line: line, Code: prooflog.CodeRedactions, Err: errors.New("redaction history does not match the publication")}
@@ -320,6 +322,8 @@ type fingerprintLine struct {
 }
 
 const emptyRedactionsHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+const redactionsFile = "redactions.jsonl"
+
 const emptyRedactionsFields = `,"redactions":0,"redactions_hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"`
 
 func (fl fingerprintLine) line() []byte {

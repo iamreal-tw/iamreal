@@ -1659,7 +1659,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (f === OFFSITE_COPY_WORKFLOW) {
       if (!same(doc.on, OFFSITE_COPY_ON)) p(`not triggered by its schedule and by hand only: ${JSON.stringify(doc.on)}`);
       if (!same(doc.concurrency, { group: "offsite-copy", "cancel-in-progress": "false" })) p("off-site copies can overlap or cancel a running copy");
-      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.env, { TEST_FINGERPRINT_BRANCH: "ots-trial-redactions", PRODUCTION_FINGERPRINT_BRANCH: "main" })) p("unexpected independent fingerprint branch settings");
       if (!same(doc.jobs, OFFSITE_COPY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }

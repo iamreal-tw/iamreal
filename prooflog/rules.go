@@ -325,10 +325,8 @@ func (x *Rules) check(r *verifier.Record) (RecordResult, *cardState, error) {
 	for _, a := range r.Accounts {
 		entries[a.Platform] = a
 	}
-	for platform := range history {
-		if _, ok := entries[platform]; !ok {
-			return res, nil, errRedactions
-		}
+	if err := checkRedactionAccounts(history, entries); err != nil {
+		return res, nil, err
 	}
 	var kinds []PlatformKind
 	blocked := ""
@@ -336,9 +334,6 @@ func (x *Rules) check(r *verifier.Record) (RecordResult, *cardState, error) {
 		a, listed := entries[p.ID]
 		line := history[p.ID]
 		hidden := a.HiddenCommitment != ""
-		if line.inconsistentKind || hidden != (line.Action == "redact") {
-			return res, nil, errRedactions
-		}
 		slot := next.slots[p.ID]
 		kind, account, isBlocked := applyEntry(slot, listed, a, line.Kind)
 		if isBlocked {

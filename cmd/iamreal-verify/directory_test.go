@@ -366,3 +366,76 @@ func TestRedactionsLargerThanOneProofLogFile(t *testing.T) {
 		t.Fatalf("broken %v, pending %d, want %d", log.broken, log.pending, 2*pairs)
 	}
 }
+
+func TestDirectoryRecoveryRedactions(t *testing.T) {
+	dir := writePublished(t, nil, fingerprintEntry("2026-11-16", 0))
+	full := t.TempDir()
+	fp, err := os.ReadFile("testdata/redacted/fingerprints.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(full, fingerprintsFileName)
+	writeTestFile(t, full, fingerprintsFileName, nil)
+	if status, _, msg := runDir(t, dir, "-recovery-fingerprints", path); status != 0 || !strings.Contains(msg, "source alone") {
+		t.Fatalf("empty independent history: exit %d: %s", status, msg)
+	}
+	writeTestFile(t, full, fingerprintsFileName, append([]byte(fingerprintEntry("2026-11-16", 0)), fp...))
+	status, _, message := runDir(t, dir, "-recovery-fingerprints", path)
+	if status != 1 || !strings.Contains(message, "independent redaction prefix") {
+		t.Fatalf("exit %d: %s", status, message)
+	}
+	writeTestFile(t, full, fingerprintsFileName, []byte(fingerprintEntry("2026-11-16", 0)+fingerprintEntry("2026-11-17", 1)))
+	if status, _, message := runDir(t, dir, "-recovery-fingerprints", path); status != 0 || !strings.Contains(message, "independent redaction prefix checked") {
+		t.Fatalf("older count with current redactions: exit %d: %s", status, message)
+	}
+
+}
+
+func TestDirectoryRecoveryUnfixedRestore(t *testing.T) {
+	dir := t.TempDir()
+	anchor := t.TempDir()
+	fp, err := os.ReadFile("testdata/redacted/fingerprints.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := os.ReadFile("testdata/redacted/redactions.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, anchor, fingerprintsFileName, fp)
+	writeTestFile(t, dir, fingerprintsFileName, fp)
+	history = append(history, []byte("{\"date\":\"2026-11-25\",\"action\":\"restore\",\"seq\":1,\"platform\":\"threads\",\"reason\":\"error\"}\n")...)
+	writeTestFile(t, dir, redactionsFile, history)
+	status, _, message := runDir(t, dir, "-recovery-fingerprints", filepath.Join(anchor, fingerprintsFileName))
+	if status != 1 || !strings.Contains(message, "unfixed restore") {
+		t.Fatalf("exit %d: %s", status, message)
+	}
+}
+
+func TestRecoveryEarlierPublicationWithRedactions(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("testdata/redacted")); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, fingerprintsFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	later, err := parseFingerprintLine(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later.Count++
+	later.Date, _ = verifier.ParseDate("2026-11-25")
+	later.Fingerprint = prooflog.NextFingerprint(later.Fingerprint, longProofLog()[3].Hash())
+	independent := t.TempDir()
+	writeTestFile(t, independent, fingerprintsFileName, append(bytes.Clone(raw), later.line()...))
+	var out, diagnostics bytes.Buffer
+	d := fakeDeps(allVerify{}, everyRoot{})
+	d.archive = openArchive(testIssuerKeys)
+	status := run([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-crl-archive", "testdata/archive", "-recovery-fingerprints", filepath.Join(independent, fingerprintsFileName), dir}, &out, &diagnostics, d)
+	msg := diagnostics.String()
+	if status != 0 || !strings.Contains(msg, "independent redaction prefix checked: 3 lines") {
+		t.Fatalf("exit %d: %s %s", status, msg, out.String())
+	}
+}
