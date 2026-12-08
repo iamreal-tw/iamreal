@@ -6,7 +6,7 @@ import { byBytes, sha256Hex } from "./bytes.ts";
 import { parseChallenge } from "./challenge.ts";
 import { type Day, formatDay } from "./date.ts";
 import { accountCommitment, type PublishedAccount, validCommitment, validSalt } from "./declaration-code.ts";
-import { TOM_P } from "./field.ts";
+import { P, TOM_P } from "./field.ts";
 import { platformsOf } from "./platforms.ts";
 import { type ProofLog, lookupScope } from "./scope.ts";
 import { parseScopedId } from "./noir-scoped-id.ts";
@@ -28,6 +28,9 @@ export const PROOF_LENGTH = 14656;
 export const PROOF_TEXT_LENGTH = 19544;
 /** Decoded proof sizes ever registered for proof logs. Append new registrations; never remove a historical size. */
 export const HISTORICAL_PROOF_LENGTHS = [PROOF_LENGTH, 112459, 113003] as const;
+/** The explicit parsing context for frozen Noir reference records. */
+export const NOIR_REFERENCE_FORMAT = "noir-reference" as const;
+export type RecordFormat = "v2" | typeof NOIR_REFERENCE_FORMAT;
 
 /** An account of a record's list. */
 export type RecordAccount = PublishedAccount;
@@ -104,18 +107,24 @@ export function accountsProblem(proofLog: ProofLog, accounts: readonly RecordAcc
  * an accepted circuit, and the one of `issuer`, is part of verifying the
  * record.
  */
-export function fieldsProblem(proofLog: ProofLog, fields: RecordFields, historicalProofLengths: readonly number[] = HISTORICAL_PROOF_LENGTHS): string | null {
+export function fieldsProblem(
+  proofLog: ProofLog,
+  fields: RecordFields,
+  format: RecordFormat = "v2",
+  historicalProofLengths: readonly number[] = HISTORICAL_PROOF_LENGTHS,
+): string | null {
   if (!lookupScope(proofLog, fields.scopeString)) return "scope_string";
-  // Line shape is independent of the named circuit. The Noir spelling is
-  // retained only for frozen reference vectors; new records use v2 IDs.
-  if (parseCircomScopedId(fields.scopedId) === null && parseScopedId(fields.scopedId) === null) return "scoped_id";
+  if (format === NOIR_REFERENCE_FORMAT) {
+    if (parseScopedId(fields.scopedId) === null) return "scoped_id";
+  } else if (parseCircomScopedId(fields.scopedId) === null) return "scoped_id";
   if (accountsProblem(proofLog, fields.accounts) !== null) return "accounts";
   if (parseChallenge(fields.challenge) === null) return "challenge";
   if (fields.issuer !== "G2" && fields.issuer !== "G3") return "issuer";
-  if (!LOWER_HEX_64.test(fields.smtRoot) || BigInt(`0x${fields.smtRoot}`) >= TOM_P) return "smt_root";
+  if (!LOWER_HEX_64.test(fields.smtRoot) || BigInt(`0x${fields.smtRoot}`) >= (format === NOIR_REFERENCE_FORMAT ? P : TOM_P)) return "smt_root";
   if (!LOWER_HEX_64.test(fields.circuit)) return "circuit";
-  // A line is well formed when its proof has any length ever registered for
-  // this log. Digest, issuer and exact length are checked per record later.
+  // The frozen reference has its own exact encoding. Current v2 records use
+  // the proof log's append-only historical length set, independent of circuit.
+  if (format === NOIR_REFERENCE_FORMAT) return decodeProof(fields.proof, PROOF_LENGTH) === null ? "proof" : null;
   const proof = decodeProof(fields.proof);
   if (proof === null || !historicalProofLengths.includes(proof.length)) return "proof";
   return null;
@@ -226,7 +235,12 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
  * differ, it is malformed. That one comparison refuses whatever JSON allows
  * beyond the template.
  */
-export function readRecordLine(proofLog: ProofLog, line: string, historicalProofLengths?: readonly number[]): ProofLogRecord | null {
+export function readRecordLine(
+  proofLog: ProofLog,
+  line: string,
+  format: RecordFormat = "v2",
+  historicalProofLengths: readonly number[] = HISTORICAL_PROOF_LENGTHS,
+): ProofLogRecord | null {
   if (!line.endsWith("\n") || line.indexOf("\n") !== line.length - 1) return null;
   let v: unknown;
   try {
@@ -261,6 +275,6 @@ export function readRecordLine(proofLog: ProofLog, line: string, historicalProof
     circuit: circuit as string,
     proof: proof as string,
   };
-  if (fieldsProblem(proofLog, record, historicalProofLengths) !== null) return null;
+  if (fieldsProblem(proofLog, record, format, historicalProofLengths) !== null) return null;
   return recordLine(record) === line ? record : null;
 }

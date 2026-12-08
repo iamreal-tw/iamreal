@@ -33,6 +33,7 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
   before(async () => {
     // card-proofs.json has a card proof refused with daily_limit: it was made with the limit of a day at 3, the production site's.
     worker = await startWorker({ issuers: cardProofIssuers(), settings: { TEST_DAILY_LIMIT: "3" } });
+    await worker.setRecordFormat("noir-reference");
     // MOICA publishes A (G2) and B (G3) on 2026-11-20, C (G3) on 2026-11-21.
     worker.moica.serve("G2", crl("A-G2.crl"));
     worker.moica.serve("G3", crl("B-G3.crl"));
@@ -78,7 +79,7 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
     // What is stored, computed again from the stored lines alone (spec/record.md): the testdata has no record hashes
     // to compare with, so the lines, their hashes and the proof log fingerprint are checked as a log file is. Each
     // line is the accepted submission, and its stored hash the one the `201` gave.
-    const stored = await checkProofLog(worker);
+    const stored = await checkProofLog(worker, "test", "noir-reference");
     assert.deepEqual(
       stored.map(({ seq: _, ...fields }) => fields),
       written.map(({ body: b }) => ({ scopeString: b.scope_string, scopedId: b.scoped_id, accounts: b.accounts, challenge: b.challenge, issuer: b.issuer, smtRoot: b.smt_root, circuit: b.circuit, proof: b.proof })),

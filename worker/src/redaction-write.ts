@@ -1,6 +1,6 @@
 // The only edit a redaction or restoration can make to one canonical record.
 import { accountCommitment, validSalt } from "iamreal-protocol/declaration-code.ts";
-import { readRecordLine, recordHash, recordLine } from "iamreal-protocol/record.ts";
+import { type RecordFormat, readRecordLine, recordHash, recordLine } from "iamreal-protocol/record.ts";
 import { RedactionLog, type RedactionKind } from "iamreal-protocol/redactions.ts";
 import type { CardState, DeclaredValue } from "iamreal-protocol/record-rules.ts";
 import type { ProofLog } from "iamreal-protocol/scope.ts";
@@ -16,8 +16,8 @@ export type AccountRewrite = { seq: number; commitment: string } & (
   { action: "redact" } | { action: "restore"; salt: string }
 );
 
-export async function rewriteAccount(log: ProofLog, line: string, target: RedactionTarget, edit: AccountRewrite): Promise<string> {
-  const record = readRecordLine(log, line);
+export async function rewriteAccount(log: ProofLog, line: string, target: RedactionTarget, edit: AccountRewrite, format: RecordFormat = "v2"): Promise<string> {
+  const record = readRecordLine(log, line, format);
   if (!record || record.seq !== edit.seq || record.scopeString !== target.scopeString || record.scopedId !== target.scopedId) {
     throw new Error("redaction target does not match the record");
   }
@@ -33,7 +33,7 @@ export async function rewriteAccount(log: ProofLog, line: string, target: Redact
     : { platform: target.platform, username: target.username, salt: edit.salt };
   const changed = { ...record, accounts };
   const rewritten = recordLine(changed);
-  if (!readRecordLine(log, rewritten) || await recordHash(changed) !== await recordHash(record)) {
+  if (!readRecordLine(log, rewritten, format) || await recordHash(changed) !== await recordHash(record)) {
     throw new Error("rewritten record does not match the original hash");
   }
   return rewritten;

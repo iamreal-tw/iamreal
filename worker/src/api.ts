@@ -23,7 +23,7 @@
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { EMPTY_REDACTIONS, EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
+import { EMPTY_REDACTIONS, EMPTY_FINGERPRINT, type RecordFormat } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT, MAX_SWITCHES } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
 import { parseScopedId } from "iamreal-protocol/noir-scoped-id.ts";
@@ -263,7 +263,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   const { kind, cardProofsPauseReason } = settings(env);
   const text = await readBody(request, MAX_RECORD_BODY_BYTES);
   if (text === null) return MALFORMED;
-  const submission = readSubmission(kind, text);
+  const submission = readSubmission(kind, text, parts.recordFormat);
   if (typeof submission === "string") return fail(400, submission);
   // The device ID stays here: what goes on to the object and into the record is `fields` alone.
   const { fields, deviceId } = submission;
@@ -750,6 +750,8 @@ async function postCardImage(request: Request, env: Env): Promise<Reply> {
 export interface ApiParts {
   /** Verifies the proof of a submitted record (verify.ts). */
   readonly verifier: ProofVerifier;
+  /** The record-line format expected by this API deployment. */
+  readonly recordFormat: RecordFormat;
 }
 
 interface Endpoint {

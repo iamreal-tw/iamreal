@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { sha256Hex } from "../src/bytes.ts";
+import { encodeBase32 } from "../src/base32.ts";
 import { parseDay } from "../src/date.ts";
-import { EMPTY_FINGERPRINT, FINGERPRINT_VERSION, FINGERPRINT_FILE_NAME, LINES_PER_FILE, type RecordAccount, accountsText, fieldsProblem, fingerprintLine, hashList, hashListName, nextFingerprint, proofCircuitProblem, readRecordLine, recordHash, recordLine, proofLogFileName } from "../src/record.ts";
+import { EMPTY_FINGERPRINT, FINGERPRINT_VERSION, FINGERPRINT_FILE_NAME, LINES_PER_FILE, type RecordAccount, accountsText, fieldsProblem, fingerprintLine, hashList, hashListName, nextFingerprint, NOIR_REFERENCE_FORMAT, proofCircuitProblem, readRecordLine, recordHash, recordLine, proofLogFileName } from "../src/record.ts";
 import { vectors } from "./vectors.ts";
 
 const v = vectors("record.json");
@@ -35,7 +36,7 @@ describe("record.json", () => {
         assert.equal(await recordHash(record), r.record_hash);
         fingerprint = await nextFingerprint(fingerprint, r.record_hash);
         assert.equal(fingerprint, r.fingerprint);
-        assert.deepEqual(readRecordLine(proofLog.proof_log, filled(r.line)), record);
+        assert.deepEqual(readRecordLine(proofLog.proof_log, filled(r.line), NOIR_REFERENCE_FORMAT), record);
       }
       assert.equal(fingerprint, proofLog.fingerprint);
     });
@@ -45,7 +46,7 @@ describe("record.json", () => {
     assert.ok(v.well_formed_lines.length > 0);
     for (const c of v.well_formed_lines) {
       const line = filled(c.line);
-      const record = readRecordLine(c.proof_log, line);
+      const record = readRecordLine(c.proof_log, line, NOIR_REFERENCE_FORMAT);
       assert.notEqual(record, null, line.slice(0, 200));
       assert.equal(recordLine(record!), line);
     }
@@ -55,8 +56,28 @@ describe("record.json", () => {
     const log = v.proof_logs[0];
     const fields = recordOf(log.records[0].record);
     for (const c of v.smt_root_format) {
-      const problem = fieldsProblem(log.proof_log, { ...fields, smtRoot: c.smt_root });
-      assert.equal(problem, c.well_formed ? null : "smt_root", c.name);
+      const problem = fieldsProblem(log.proof_log, { ...fields, smtRoot: c.smt_root }, NOIR_REFERENCE_FORMAT);
+      assert.equal(problem, c.noir_well_formed ? null : "smt_root", c.name);
+    }
+  });
+
+  test("v2 records reject the shared 2^248 boundary in both fields and complete lines", () => {
+    const scoped = vectors("scoped-id.json") as { encoding: { label: string; scoped_id: string }[]; invalid_encoding: { label: string; field_element: string }[] };
+    const maximum = scoped.encoding.find((row) => row.label === "2^248 - 1")!.scoped_id;
+    const first = v.proof_logs[0];
+    const base = recordOf(first.records[0].record);
+    const proofLog = first.proof_log;
+    assert.equal(fieldsProblem(proofLog, { ...base, scopedId: maximum }), null);
+    const validLine = recordLine({ ...base, scopedId: maximum });
+    assert.ok(readRecordLine(proofLog, validLine));
+    for (const invalid of scoped.invalid_encoding) {
+      const value = BigInt(invalid.field_element);
+      const bytes = new Uint8Array(32);
+      let rest = value;
+      for (let i = 31; i >= 0; i--) { bytes[i] = Number(rest & 0xffn); rest >>= 8n; }
+      const tooLarge = encodeBase32(bytes.reverse());
+      assert.equal(fieldsProblem(proofLog, { ...base, scopedId: tooLarge }), "scoped_id", invalid.label);
+      assert.equal(readRecordLine(proofLog, recordLine({ ...base, scopedId: tooLarge })), null, invalid.label);
     }
   });
 
@@ -67,7 +88,7 @@ describe("record.json", () => {
     const added = registration.added_row;
     for (const rows of [initial, [...initial, added]]) {
       const lengths = [...new Set<number>(rows.map((row: { proof_bytes: number }) => row.proof_bytes))];
-      const records = registration.lines.map((line: string) => readRecordLine(proofLog, line, lengths));
+      const records = registration.lines.map((line: string) => readRecordLine(proofLog, line, "v2", lengths));
       assert.equal(records.every(Boolean), registration.expected.file_well_formed);
       const calls: number[] = [];
       const results = records.map((record: NonNullable<typeof records[number]>, index: number) => {
@@ -81,7 +102,7 @@ describe("record.json", () => {
   });
 
   for (const c of v.malformed_lines) {
-    test(`malformed (${c.reason}), ${c.proof_log} log`, () => assert.equal(readRecordLine(c.proof_log, filled(c.line)), null));
+    test(`malformed (${c.reason}), ${c.proof_log} log`, () => assert.equal(readRecordLine(c.proof_log, filled(c.line), NOIR_REFERENCE_FORMAT), null));
   }
 });
 
@@ -92,7 +113,7 @@ describe("record-circom.json", () => {
       const proof = Buffer.alloc(r.proof_length).toString("base64");
       const fields = { scopeString: r.scope_string, scopedId: r.scoped_id, accounts: r.accounts, challenge: r.challenge, issuer: r.issuer, smtRoot: r.smt_root, circuit: r.circuit, proof };
       const proofLog = r.scope_string.startsWith("iamreal-test:") ? v.proof_logs.find((x: { proof_log: string }) => x.proof_log === "test")!.proof_log : v.proof_logs.find((x: { proof_log: string }) => x.proof_log === "production")!.proof_log;
-      assert.equal(fieldsProblem(proofLog, fields), null, r.label);
+      assert.equal(fieldsProblem(proofLog, fields, "v2"), null, r.label);
       const record = { seq: 1, ...fields } as Parameters<typeof recordLine>[0];
       const line = recordLine(record);
       assert.deepEqual(readRecordLine(proofLog, line), record, r.label);
@@ -114,7 +135,7 @@ describe("record.json, the log directory of a generated proof log", () => {
       const hashes: string[] = [];
       const fingerprints = [EMPTY_FINGERPRINT];
       for (let seq = 1; seq <= d.count; seq++) {
-        const record = readRecordLine(d.proof_log, lineOf(seq));
+        const record = readRecordLine(d.proof_log, lineOf(seq), NOIR_REFERENCE_FORMAT);
         assert.notEqual(record, null);
         lines.push(recordLine(record!));
         hashes.push(await recordHash(record!));
@@ -178,7 +199,7 @@ describe("redactions.json", () => {
   for (const form of vectors("redactions.json").record_forms) {
     test(`the ${form.proof_log} record keeps its hash and fingerprint`, async () => {
       for (const line of [form.full, form.redacted]) {
-        const record = readRecordLine(form.proof_log, filled(line));
+        const record = readRecordLine(form.proof_log, filled(line), NOIR_REFERENCE_FORMAT);
         assert.ok(record);
         assert.equal(await recordHash(record), form.record_hash);
         assert.equal(await nextFingerprint(EMPTY_FINGERPRINT, form.record_hash), form.fingerprint);

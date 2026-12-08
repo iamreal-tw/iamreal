@@ -38,7 +38,7 @@ export { Starts } from "./starts.ts";
 checkIssuerTable(ISSUERS);
 
 /** The only place that says which proof verifier it is (src/verify.ts, `ProofVerifier`): the one that runs in the Worker. */
-const API_PARTS: ApiParts = { verifier: proofVerifier };
+const API_PARTS: ApiParts = { verifier: proofVerifier, recordFormat: "v2" };
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {

@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
+import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { platformsOf } from "iamreal-protocol/platforms.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { MemoryRules } from "iamreal-protocol/rules-memory.ts";
@@ -155,6 +156,15 @@ describe("reading the request: malformed, scope, platform", () => {
     const candidates = JSON.parse(readFileSync(new URL("../../spec/vectors/record-circom.json", import.meta.url), "utf8")) as { records: { issuer: string; scoped_id: string; circuit: string; proof_length: number }[] };
     const g3 = candidates.records.find((record) => record.issuer === "G3")!;
     const fields = { ...good, scoped_id: g3.scoped_id, circuit: g3.circuit, proof: Buffer.alloc(g3.proof_length).toString("base64") };
+    const scoped = JSON.parse(readFileSync(new URL("../../spec/vectors/scoped-id.json", import.meta.url), "utf8")) as { invalid_encoding: { label: string; field_element: string }[] };
+    for (const invalid of scoped.invalid_encoding) {
+      const value = BigInt(invalid.field_element);
+      const bytes = new Uint8Array(32);
+      let rest = value;
+      for (let i = 31; i >= 0; i--) { bytes[i] = Number(rest & 0xffn); rest >>= 8n; }
+      const overRange = encodeBase32(bytes.reverse());
+      assert.deepEqual(await submit(worker, { ...fields, scoped_id: overRange }), { status: 400, body: { error: "malformed" } }, invalid.label);
+    }
     const json = JSON.stringify(fields);
     const exact = json.slice(0, -1) + " ".repeat(160 * 1024 - Buffer.byteLength(json)) + "}";
     assert.equal(Buffer.byteLength(exact), 160 * 1024);

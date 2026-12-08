@@ -315,6 +315,8 @@ export interface TestWorker {
    * tests that are about everything but the proof.
    */
   setVerifier(which: "real" | "stand-in"): Promise<void>;
+  /** Chooses the explicitly supported record format context for API tests. */
+  setRecordFormat(format: "v2" | "noir-reference"): Promise<void>;
   /**
    * Asks the Worker's proof verifier (src/in-worker.ts) through the test
    * build's `POST /__test/verify`: true if the proof is accepted.
@@ -926,6 +928,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     async setVerifier(which) {
       const res = await send("/__test/verifier", { method: "PUT", body: which });
       if (res.status !== 204) throw new Error(`choosing the verifier: HTTP ${res.status}`);
+    },
+    async setRecordFormat(format) {
+      const res = await send("/__test/record-format", { method: "PUT", body: format });
+      if (res.status !== 204) throw new Error(`choosing the record format: HTTP ${res.status}`);
     },
     async verify(circuit, proof, publicInputs) {
       const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");

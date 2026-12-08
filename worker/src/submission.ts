@@ -5,7 +5,7 @@
 // count towards the challenge's five. Beside the record's fields a body may
 // carry `device_id` (ADR-0039), which is no part of the record.
 import { platformsOf } from "iamreal-protocol/platforms.ts";
-import { type RecordAccount, type RecordFields, fieldsProblem } from "iamreal-protocol/record.ts";
+import { type RecordAccount, type RecordFields, type RecordFormat, fieldsProblem } from "iamreal-protocol/record.ts";
 import { lookupScope } from "iamreal-protocol/scope.ts";
 import { type Json, parseJson } from "./json.ts";
 import type { ProofLogKind } from "./settings.ts";
@@ -67,7 +67,7 @@ export interface Submission {
  *      table: `platform`;
  *   4. anything else not in its format: `malformed`.
  */
-export function readSubmission(kind: ProofLogKind, text: string): Submission | "malformed" | "scope" | "platform" {
+export function readSubmission(kind: ProofLogKind, text: string, format: RecordFormat = "v2"): Submission | "malformed" | "scope" | "platform" {
   const body = parseJson(text);
   if (!(body instanceof Map) || !body.has("accounts")) return "malformed";
   if (body.size !== STRINGS.length + 1 + (body.has("device_id") ? 1 : 0)) return "malformed";
@@ -88,5 +88,5 @@ export function readSubmission(kind: ProofLogKind, text: string): Submission | "
   const table = platformsOf(kind);
   if (accounts.some((a) => !table.some((row) => row.platform === a.platform))) return "platform";
   const fields: RecordFields = { ...strings, accounts };
-  return fieldsProblem(kind, fields) === null ? { fields, deviceId } : "malformed";
+  return fieldsProblem(kind, fields, format) === null ? { fields, deviceId } : "malformed";
 }
