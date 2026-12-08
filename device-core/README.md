@@ -301,7 +301,7 @@ for f in DIR/*.crl; do /usr/bin/time -l target/release/examples/crl_size "$f"; d
 - `checks/tests/record_rules.rs`（不需要 Barretenberg）：`record-rules.json` 的每一案，一筆一筆經過 `MemoryRules`，比對每一筆的結果和最後的現況；`RULES_VERSION` 和 `spec/record-rules.md` 寫的、標準答案帶的版本號相同
 - `prover/tests/c_list_consequence.rs`：`idc_list_consequence`，照 app 呼叫的方式。`list-consequence.json` 的每一案（讀平台表、讀現況、每一列）；`record-rules.json` 裡走到第 5、6 項的每一筆，用它前面的現況當 `card-state` 的回應，後果和標準答案相同；只有 C 函式才有的：清單的形狀、同一個鍵寫兩次、裝置的時區、`NULL`
 - `prover/tests/c_card_status.rs`：`idc_card_status`，照 app 呼叫的方式。`card-status.json` 的每一案，結果和標準答案相同；`list-consequence.json` 裡每一個讀不懂的回應都不收；只有 C 函式才有的：認得的平台的形狀、時鐘、`NULL`
-- `prover/tests/c_short_id.rs`：`idc_short_id`。`scoped-id.json` 每一個匿名編號的短編號，和不是唯一寫法的都不收
+- `prover/tests/c_short_id.rs`：`idc_short_id`。`scoped-id-noir.json` 每一個匿名編號的短編號，和不是唯一寫法的都不收
 - `prover/tests/c_min_app.rs`：`idc_min_app`，照 app 呼叫的方式。`min-app.json` 的每一案，結果和標準答案相同；內文不是 JSON、同一個鍵寫兩次是讀不懂；`build` 寫成 `12.0`、`1.2e1` 照數值讀；不認得的 app、時鐘在 2000 到 2049 年之外是呼叫的錯
 - `checks/tests/counts.rs`（不需要 Barretenberg）：`counts.json` 的表和這裡的一樣，每一項和它的客戶端；每一案收或整筆丟掉和標準答案相同，收的照表的順序；`durations` 的每一個毫秒數換成的分級；`device_ids` 的每一案用哪個編號、存什麼；app 送的那一筆：系統給的值不合格式時只拿掉那一個，app 不能帶的欄位、表上沒有的代碼不送
 - `prover/tests/c_count.rs`：`idc_count`、`idc_count_took`、`idc_feedback_device`，照 app 呼叫的方式。`idc_feedback_device`：`counts.json` 裡每一筆收的 app 的使用統計，它的客戶端、版本和型號照原樣留下；build 號碼 1 到 7 位數字照原樣留在 `app_version` 後面；格式不合的拿掉；別的鍵、`web`、沒有客戶端、同一個鍵寫兩次是 `IDC_ERR_INPUT`。`counts.json` 的每一案：收的照原樣、照表的順序送；丟掉的不是 `IDC_ERR_INPUT` 就是只少了系統給的值；不是每個值都是字串的物件、同一個鍵寫兩次、`NULL`；`durations` 的每一個毫秒數；`idc_count_device_id`：`device_ids` 的每一案，隨機位元組不是 16 個、時鐘不收

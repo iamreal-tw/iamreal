@@ -304,8 +304,12 @@ func main() {
 				vk = c.VKSHA256
 			}
 		}
+		scopedID, err := verifier.NoirScopedIDText(f)
+		if err != nil {
+			fatal(err)
+		}
 		b := body{
-			ScopeString: scope, ScopedID: verifier.NoirScopedIDText(f), Accounts: inAccounts,
+			ScopeString: scope, ScopedID: scopedID, Accounts: inAccounts,
 			Challenge: rec.Challenge, Issuer: rec.Issuer,
 			SMTRoot: o.SMTRoot, Circuit: vk, Proof: base64.StdEncoding.EncodeToString(proof),
 		}

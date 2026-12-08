@@ -309,6 +309,11 @@ func TestVectorsNoirScopedID(t *testing.T) {
 	}
 	loadVectors(t, "scoped-id-noir.json", &v)
 	t.Run("field_modulus", func(t *testing.T) {
+		var modulus verifier.Field
+		verifier.FieldModulus.FillBytes(modulus[:])
+		if _, err := verifier.NoirScopedIDText(modulus); err == nil {
+			t.Fatal("encoded the field modulus as a Noir ID")
+		}
 		if got := "0x" + fmt.Sprintf("%064x", verifier.FieldModulus); got != v.FieldModulus {
 			t.Errorf("p = %s, want %s", got, v.FieldModulus)
 		}
@@ -327,7 +332,10 @@ func TestVectorsNoirScopedID(t *testing.T) {
 			if got := hex.EncodeToString(le); got != c.BytesLittleEndian {
 				t.Errorf("little-endian bytes %s, want %s", got, c.BytesLittleEndian)
 			}
-			text := verifier.NoirScopedIDText(f)
+			text, err := verifier.NoirScopedIDText(f)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if text != c.ScopedID {
 				t.Errorf("text %s, want %s", text, c.ScopedID)
 			}

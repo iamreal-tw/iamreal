@@ -247,8 +247,12 @@ func main() {
 				vk = c.VKSHA256
 			}
 		}
+		scopedID, err := verifier.NoirScopedIDText(f)
+		if err != nil {
+			fatal(err)
+		}
 		rr := &verifier.Record{
-			Seq: uint64(i + 1), ScopeString: scope, ScopedID: verifier.NoirScopedIDText(f),
+			Seq: uint64(i + 1), ScopeString: scope, ScopedID: scopedID,
 			Accounts: rec.accounts, Challenge: in.Records[i].Challenge, Issuer: rec.issuer,
 			SMTRoot: o.SMTRoot, Circuit: vk, Proof: base64.StdEncoding.EncodeToString(proof),
 		}

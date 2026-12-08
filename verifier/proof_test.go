@@ -119,8 +119,12 @@ func records(t *testing.T, d *proofData) []*verifier.Record {
 		n, _ := new(big.Int).SetString(p.Nullifier, 16)
 		f, _ := verifier.FieldFromBigInt(n)
 		c := circuitOf(t, p.Circuit)
+		scopedID, err := verifier.NoirScopedIDText(f)
+		if err != nil {
+			t.Fatal(err)
+		}
 		r := &verifier.Record{
-			Seq: uint64(i + 1), ScopeString: d.ScopeString, ScopedID: verifier.NoirScopedIDText(f),
+			Seq: uint64(i + 1), ScopeString: d.ScopeString, ScopedID: scopedID,
 			Accounts: accountsOf(p.Accounts), Challenge: p.Challenge, Issuer: p.Issuer,
 			SMTRoot: d.SMTRoot, Circuit: c.VKSHA256,
 			Proof: base64.StdEncoding.EncodeToString(readTestdata(t, p.Circuit+".proof")),

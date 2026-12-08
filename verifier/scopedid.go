@@ -49,8 +49,11 @@ func ParseScopedID(s string) (Field, error) {
 
 // NoirScopedIDText writes a Noir scoped ID in its text form: the 32 little-endian
 // bytes of the field element in base32 (spec/scoped-id.md, "Text form").
-func NoirScopedIDText(f Field) string {
-	return EncodeBase32(reverse(f[:]))
+func NoirScopedIDText(f Field) (string, error) {
+	if err := CheckField(f); err != nil {
+		return "", fmt.Errorf("scoped_id: %w", err)
+	}
+	return EncodeBase32(reverse(f[:])), nil
 }
 
 // ParseNoirScopedID reads the text form of a Noir scoped ID strictly: 52 characters of

@@ -29,8 +29,12 @@ var longProofLog = sync.OnceValue(func() []*verifier.Record {
 		rand.Read(f[1:])
 		random := make([]byte, 16)
 		rand.Read(random)
+		scopedID, err := verifier.NoirScopedIDText(f)
+		if err != nil {
+			panic(err)
+		}
 		r := &verifier.Record{
-			Seq: seq, ScopeString: "iamreal:public:0_______________", ScopedID: verifier.NoirScopedIDText(f),
+			Seq: seq, ScopeString: "iamreal:public:0_______________", ScopedID: scopedID,
 			Accounts: []verifier.Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}, Challenge: "2026-11-16." + verifier.EncodeBase32(random),
 			Issuer: "G3", SMTRoot: strings.Repeat("0", 64), Circuit: strings.Repeat("0", 64), Proof: proof,
 		}

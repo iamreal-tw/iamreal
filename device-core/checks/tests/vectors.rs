@@ -448,6 +448,10 @@ fn a_list_with_two_readings_is_not_computed() {
 #[test]
 fn noir_scoped_id_json() {
     let v = vectors("scoped-id-noir.json");
+    assert_eq!(
+        noir_scoped_id::scoped_id_text(&fe(text(&v, "field_modulus"))),
+        None
+    );
     assert_eq!(fe(text(&v, "field_modulus")), MODULUS);
     for e in cases(&v, "encoding") {
         let id = fe(text(e, "field_element"));

@@ -218,6 +218,7 @@ describe("declaration-code.json", () => {
 
 describe("scoped-id-noir.json", () => {
   const v = vectors("scoped-id-noir.json");
+  test("rejects encoding the field modulus", () => assert.throws(() => scopedIdText(BigInt(v.field_modulus))));
   for (const e of v.encoding) {
     test(`text form: ${e.label}`, () => {
       const x = BigInt(e.field_element);

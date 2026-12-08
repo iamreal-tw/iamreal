@@ -120,7 +120,8 @@ scoped_id = state, an element of the BN254 scalar field
 ```
 
 Noir encodes the resulting BN254 scalar in the same little-endian text form.
-Its decoder checks the field modulus below. The two encodings have the same
+The most significant byte can be nonzero and the final text character can be
+`0` or `G`. Its encoder and decoder both require a value below the field modulus below. The two encodings have the same
 short-ID rule. [Noir text vectors](vectors/scoped-id-noir.json) and
 [Noir hash vectors](vectors/poseidon2.json) cover this circuit.
 
