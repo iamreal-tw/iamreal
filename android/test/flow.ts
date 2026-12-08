@@ -73,6 +73,6 @@ if (args.length === 1) process.exit(run(Number(args[0])) ? 0 : 1);
 // All of them. The parts of a run before are not this one's; what else is in test-output/ stays.
 for (const d of existsSync(out) ? readdirSync(out) : []) if (/^part-\d+$/.test(d)) rmSync(join(out, d), { recursive: true });
 const passed = PARTS.map((_, i) => run(i + 1));
-const whole = allOf(out);
+const whole = allOf(out, true);
 console.log(`\n${passed.map((ok, i) => `part ${i + 1}: ${ok ? "passed" : "FAILED"}`).join("\n")}`);
 process.exit(whole && passed.every(Boolean) ? 0 : 1);

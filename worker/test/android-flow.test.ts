@@ -49,7 +49,14 @@ test("the shared Android flow passes each part's planned record kinds to the pro
     });
     export const wrongWithAll = () => [];
   `);
-  writeFileSync(join(web, "test", "app-backend.ts"), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
+  writeFileSync(join(web, "test", "app-backend.ts"), `
+    import { mkdirSync, writeFileSync } from "node:fs";
+    console.log(JSON.stringify(process.argv.slice(2)));
+    if (process.argv[2] === "none") {
+      mkdirSync("../android/test-output/part-1", { recursive: true });
+      writeFileSync("../android/test-output/part-1/done.json", JSON.stringify({ part: 1, sections: ["withoutProofs"], asked: [], lostWindows: 0 }));
+    }
+  `);
   const start = steps("", { withAndroid: true }).find((s) => s.name === "android")!;
   const result = spawnSync(process.execPath, start.command.slice(1), { cwd: join(dir, start.cwd), encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr || result.stdout);

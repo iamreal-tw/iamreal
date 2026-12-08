@@ -1,3 +1,4 @@
+import { test } from "node:test";
 // The headless browser test of the engine: builds the engine's test page,
 // serves it on 127.0.0.1 with the README's Content-Security-Policy in front
 // of the Worker (worker/) in the local workerd, runs the whole card proof in
@@ -49,162 +50,160 @@ import { assertProofRandomness } from "../fixtures/proof-randomness.mjs";
 import { checkCliRandomness, randomnessCases } from "./randomness.ts";
 import { startWorkerSite } from "./worker-site.ts";
 
-import { test } from "node:test";
+const here = dirname(fileURLToPath(import.meta.url));
+const web = join(here, "..", "..");
+const repo = join(web, "..");
+const out = join(web, "test-output");
+const BB = process.env.IAMREAL_BB;
+const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+if (!BB) throw new Error("set IAMREAL_BB to the bb 6.0.0 executable (verifier/README.md)");
 
-await test("browser proof with the Worker and native verifier", { skip: "Re-enable in #1323 when the circuit proves SHA-256 scoped IDs." }, async () => {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const web = join(here, "..", "..");
-  const repo = join(web, "..");
-  const out = join(web, "test-output");
-  const BB = process.env.IAMREAL_BB;
-  const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-  if (!BB) throw new Error("set IAMREAL_BB to the bb 6.0.0 executable (verifier/README.md)");
+const configs = (process.argv.slice(2).length ? process.argv.slice(2) : ["G3-dip", "G3-none", "G2-dip"]).map((c) => {
+  const m = /^(G2|G3)-(dip|none)(?:-t(\d+))?$/.exec(c);
+  if (!m) throw new Error(`config ${c}: ISSUER-ISOLATION[-tTHREADS]`);
+  return { label: c, issuer: m[1] as IssuerName, isolation: m[2] as "dip" | "none", maxThreads: m[3] ? Number(m[3]) : undefined };
+});
 
-  const configs = (process.argv.slice(2).length ? process.argv.slice(2) : ["G3-dip", "G3-none", "G2-dip"]).map((c) => {
-    const m = /^(G2|G3)-(dip|none)(?:-t(\d+))?$/.exec(c);
-    if (!m) throw new Error(`config ${c}: ISSUER-ISOLATION[-tTHREADS]`);
-    return { label: c, issuer: m[1] as IssuerName, isolation: m[2] as "dip" | "none", maxThreads: m[3] ? Number(m[3]) : undefined };
-  });
+// docs/page-headers.md must quote the policy the test runs under.
+if (!readFileSync(join(web, "docs", "page-headers.md"), "utf8").includes(CONTENT_SECURITY_POLICY)) {
+  throw new Error("docs/page-headers.md does not quote the Content-Security-Policy of test/e2e/headers.ts");
+}
 
-  // docs/page-headers.md must quote the policy the test runs under.
-  if (!readFileSync(join(web, "docs", "page-headers.md"), "utf8").includes(CONTENT_SECURITY_POLICY)) {
-    throw new Error("docs/page-headers.md does not quote the Content-Security-Policy of test/e2e/headers.ts");
-  }
+mkdirSync(out, { recursive: true });
+const dist = join(out, "dist");
+await build({ root: join(here), configFile: join(web, "vite.config.ts"), mode: "engine", logLevel: "warn", build: { outDir: dist, emptyOutDir: true } });
 
-  mkdirSync(out, { recursive: true });
-  const dist = join(out, "dist");
-  await build({ root: join(here), configFile: join(web, "vite.config.ts"), mode: "engine", logLevel: "warn", build: { outDir: dist, emptyOutDir: true } });
+const SCOPE = "iamreal-test:public:0__________";
+/** The rows each card proof changes (page.ts), the list it signs, and what the server records on each platform. */
+const RUNS: Record<string, string>[] = [{ "test-example": "a-b", threads: "alice" }, { "test-example": "" }];
+const EXPECTED = [
+  {
+    accounts: [
+      { platform: "test-example", username: "a-b" },
+      { platform: "threads", username: "alice" },
+    ],
+    kinds: "test-example first a-b, threads first alice",
+  },
+  { accounts: [{ platform: "threads", username: "alice" }], kinds: "test-example withdraw a-b, threads refresh alice" },
+];
+const kindsText = (kinds: { platform: string; kind: string; username: string }[] | null) => (kinds === null ? "(none)" : kinds.map((k) => `${k.platform} ${k.kind} ${k.username}`).join(", "));
 
-  const SCOPE = "iamreal-test:public:0__________";
-  /** The rows each card proof changes (page.ts), the list it signs, and what the server records on each platform. */
-  const RUNS: Record<string, string>[] = [{ "test-example": "a-b", threads: "alice" }, { "test-example": "" }];
-  const EXPECTED = [
-    {
-      accounts: [
-        { platform: "test-example", username: "a-b" },
-        { platform: "threads", username: "alice" },
-      ],
-      kinds: "test-example first a-b, threads first alice",
-    },
-    { accounts: [{ platform: "threads", username: "alice" }], kinds: "test-example withdraw a-b, threads refresh alice" },
-  ];
-  const kindsText = (kinds: { platform: string; kind: string; username: string }[] | null) => (kinds === null ? "(none)" : kinds.map((k) => `${k.platform} ${k.kind} ${k.username}`).join(", "));
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".gz": "application/gzip", ".dat": "application/octet-stream" };
+const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
+let failures = 0;
+const check = (ok: boolean, what: string) => {
+  console.log(`${ok ? "ok    " : "FAIL  "} ${what}`);
+  if (!ok) failures++;
+};
 
-  const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".gz": "application/gzip", ".dat": "application/octet-stream" };
-  const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
-  let failures = 0;
-  const check = (ok: boolean, what: string) => {
-    console.log(`${ok ? "ok    " : "FAIL  "} ${what}`);
-    if (!ok) failures++;
-  };
+// The two CRLs the fake MOICA serves, one per issuer key, each with one number: an issuer the configs use has
+// about as many entries as MOICA's (G3 about 176,000, G2 about 340,000), the other a few.
+const issuerKeys = await testIssuerKeys();
+const issuers = [
+  { name: "G2" as const, modulus: issuerKeys.G2.modulus.toString(16), bits: 2048 as const },
+  { name: "G3" as const, modulus: issuerKeys.G3.modulus.toString(16), bits: 4096 as const },
+];
+const CRL_NUMBER = 4242n;
+const crlTime = new Date(Date.now() - 6 * 3600_000);
+const used = (issuer: IssuerName): boolean => configs.some((c) => c.issuer === issuer);
+const crls = {
+  G2: await makeCrl({ issuer: issuerKeys.G2, serials: randomSerials(used("G2") ? 340_000 : 2_000, 7n), crlNumber: CRL_NUMBER, thisUpdate: crlTime }),
+  G3: await makeCrl({ issuer: issuerKeys.G3, serials: randomSerials(used("G3") ? 176_000 : 2_000, 7n), crlNumber: CRL_NUMBER, thisUpdate: crlTime }),
+};
 
-  // The two CRLs the fake MOICA serves, one per issuer key, each with one number: an issuer the configs use has
-  // about as many entries as MOICA's (G3 about 176,000, G2 about 340,000), the other a few.
-  const issuerKeys = await testIssuerKeys();
-  const issuers = [
-    { name: "G2" as const, modulus: issuerKeys.G2.modulus.toString(16), bits: 2048 as const },
-    { name: "G3" as const, modulus: issuerKeys.G3.modulus.toString(16), bits: 4096 as const },
-  ];
-  const CRL_NUMBER = 4242n;
-  const crlTime = new Date(Date.now() - 6 * 3600_000);
-  const used = (issuer: IssuerName): boolean => configs.some((c) => c.issuer === issuer);
-  const crls = {
-    G2: await makeCrl({ issuer: issuerKeys.G2, serials: randomSerials(used("G2") ? 340_000 : 2_000, 7n), crlNumber: CRL_NUMBER, thisUpdate: crlTime }),
-    G3: await makeCrl({ issuer: issuerKeys.G3, serials: randomSerials(used("G3") ? 176_000 : 2_000, 7n), crlNumber: CRL_NUMBER, thisUpdate: crlTime }),
-  };
-
-  /** What the server in front of the Worker answers itself for the config that is running: the engine's test page, its fixture, its report. */
-  let current: { isolation: "dip" | "none"; fixture: unknown; report: (r: any) => void; unknown: string[] } | null = null;
-  const site = await startWorkerSite({
-    issuers,
-    // Reading a CRL of MOICA's size from the fake MOICA takes longer than the harness's 2 seconds on a busy computer.
-    crlTimeoutMs: 60_000,
-    own(req, res, path) {
-      // The API and the data domain's files are not this server's.
-      if (current === null || path.startsWith("/api/") || path.startsWith("/crl/") || path.startsWith("/proof-log/")) return false;
-      const cfg = current;
-      res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
-      res.setHeader("Cache-Control", "no-store");
-      if (cfg.isolation === "dip") for (const [k, v] of Object.entries(ISOLATION_HEADERS)) res.setHeader(k, v);
-      if (path === "/__fixture.json") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(cfg.fixture)), true;
-      if (path === "/__report" && req.method === "POST") {
-        const chunks: Buffer[] = [];
-        req.on("data", (c: Buffer) => chunks.push(c));
-        req.on("end", () => {
-          res.writeHead(204).end();
-          cfg.report(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-        });
-        return true;
-      }
-      const file = normalize(join(dist, path === "/" ? "index.html" : decodeURIComponent(path)));
-      try {
-        if (!file.startsWith(dist)) throw new Error("outside the build");
-        const bytes = readFileSync(file);
-        res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" }).end(bytes);
-      } catch {
-        // The site's icon, which the page links to (index.html) and the Worker's Static Assets send; this server has none.
-        if (path !== "/favicon.ico") cfg.unknown.push(`${req.method} ${path}`);
-        res.writeHead(404).end();
-      }
+/** What the server in front of the Worker answers itself for the config that is running: the engine's test page, its fixture, its report. */
+let current: { isolation: "dip" | "none"; fixture: unknown; report: (r: any) => void; unknown: string[] } | null = null;
+const site = await startWorkerSite({
+  issuers,
+  // Reading a CRL of MOICA's size from the fake MOICA takes longer than the harness's 2 seconds on a busy computer.
+  crlTimeoutMs: 60_000,
+  own(req, res, path) {
+    // The API and the data domain's files are not this server's.
+    if (current === null || path.startsWith("/api/") || path.startsWith("/crl/") || path.startsWith("/proof-log/")) return false;
+    const cfg = current;
+    res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+    res.setHeader("Cache-Control", "no-store");
+    if (cfg.isolation === "dip") for (const [k, v] of Object.entries(ISOLATION_HEADERS)) res.setHeader(k, v);
+    if (path === "/__fixture.json") return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(cfg.fixture)), true;
+    if (path === "/__report" && req.method === "POST") {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        res.writeHead(204).end();
+        cfg.report(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      });
       return true;
-    },
-  });
-  const { worker } = site;
-
-  async function fromChrome(isolation: "dip" | "none", fixture: unknown, search = "") {
-    const unknown: string[] = [];
-    let resolve!: (report: any) => void;
-    const promise = new Promise<any>((done) => { resolve = done; });
-    current = { isolation, fixture, report: resolve, unknown };
-    const profile = mkdtempSync(join(out, "profile-"));
-    const chrome = spawn(CHROME, ["--headless=new", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `${site.origin}/${search}`], { stdio: "ignore" });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const failed = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("no report within 300 s")), 300_000);
-      chrome.once("error", reject);
-      chrome.once("exit", (code) => reject(new Error(`Chrome exited before reporting (${code})`)));
-    });
-    try {
-      return { report: await Promise.race([promise, failed]), unknown };
-    } finally {
-      clearTimeout(timer);
-      current = null;
-      chrome.kill();
-      await new Promise((r) => setTimeout(r, 500));
-      rmSync(profile, { recursive: true, force: true });
     }
+    const file = normalize(join(dist, path === "/" ? "index.html" : decodeURIComponent(path)));
+    try {
+      if (!file.startsWith(dist)) throw new Error("outside the build");
+      const bytes = readFileSync(file);
+      res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" }).end(bytes);
+    } catch {
+      // The site's icon, which the page links to (index.html) and the Worker's Static Assets send; this server has none.
+      if (path !== "/favicon.ico") cfg.unknown.push(`${req.method} ${path}`);
+      res.writeHead(404).end();
+    }
+    return true;
+  },
+});
+const { worker } = site;
+
+async function fromChrome(isolation: "dip" | "none", fixture: unknown, search = "") {
+  const unknown: string[] = [];
+  let resolve!: (report: any) => void;
+  const promise = new Promise<any>((done) => { resolve = done; });
+  current = { isolation, fixture, report: resolve, unknown };
+  const profile = mkdtempSync(join(out, "profile-"));
+  const chrome = spawn(CHROME, ["--headless=new", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `${site.origin}/${search}`], { stdio: "ignore" });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const failed = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("no report within 300 s")), 300_000);
+    chrome.once("error", reject);
+    chrome.once("exit", (code) => reject(new Error(`Chrome exited before reporting (${code})`)));
+  });
+  try {
+    return { report: await Promise.race([promise, failed]), unknown };
+  } finally {
+    clearTimeout(timer);
+    current = null;
+    chrome.kill();
+    await new Promise((r) => setTimeout(r, 500));
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+
+try {
+  for (const fixture of randomnessCases()) {
+    // Start a new page and WASM instance for every proof. A fixed-seed engine
+    // advances across proofs in the same instance and would pass this check.
+    for (const isolation of ["none", "dip"] as const) {
+      const make = async () => {
+        const { report, unknown } = await fromChrome(isolation, fixture, "?randomness");
+        assert.ok(!report.error, report.error);
+        assert.equal(report.mode.multithreaded, isolation === "dip");
+        assert.deepEqual(report.violations, []);
+        assert.deepEqual(unknown, []);
+        return report;
+      };
+      const first = await make();
+      const second = await make();
+      assert.deepEqual(first.publicInputs, second.publicInputs);
+      assertProofRandomness(Buffer.from(first.proof, "base64"), Buffer.from(second.proof, "base64"));
+      console.log(`ok     ${fixture.circuit} Chrome (${isolation}): proof masks changed in fresh WASM instances`);
+    }
+    await checkCliRandomness(BB, web, out, fixture);
+    console.log(`ok     ${fixture.circuit} bb CLI: proof masks changed in fresh processes`);
   }
 
-  try {
-    for (const fixture of randomnessCases()) {
-      // Start a new page and WASM instance for every proof. A fixed-seed engine
-      // advances across proofs in the same instance and would pass this check.
-      for (const isolation of ["none", "dip"] as const) {
-        const make = async () => {
-          const { report, unknown } = await fromChrome(isolation, fixture, "?randomness");
-          assert.ok(!report.error, report.error);
-          assert.equal(report.mode.multithreaded, isolation === "dip");
-          assert.deepEqual(report.violations, []);
-          assert.deepEqual(unknown, []);
-          return report;
-        };
-        const first = await make();
-        const second = await make();
-        assert.deepEqual(first.publicInputs, second.publicInputs);
-        assertProofRandomness(Buffer.from(first.proof, "base64"), Buffer.from(second.proof, "base64"));
-        console.log(`ok     ${fixture.circuit} Chrome (${isolation}): proof masks changed in fresh WASM instances`);
-      }
-      await checkCliRandomness(BB, web, out, fixture);
-      console.log(`ok     ${fixture.circuit} bb CLI: proof masks changed in fresh processes`);
-    }
+  // The Worker's hourly schedule mirrors the two CRLs from the fake MOICA into its bucket.
+  worker.moica.serve("G2", crls.G2);
+  worker.moica.serve("G3", crls.G3);
+  const round = await worker.runSchedule();
+  const index = new TextDecoder().decode((await worker.files("crl/index.jsonl"))[0]?.bytes ?? new Uint8Array());
+  check(round.outcome === "ok" && index.split("\n").filter(Boolean).length === 2, `the Worker's schedule mirrored the two CRLs (${round.outcome})`);
 
-    // The Worker's hourly schedule mirrors the two CRLs from the fake MOICA into its bucket.
-    worker.moica.serve("G2", crls.G2);
-    worker.moica.serve("G3", crls.G3);
-    const round = await worker.runSchedule();
-    const index = new TextDecoder().decode((await worker.files("crl/index.jsonl"))[0]?.bytes ?? new Uint8Array());
-    check(round.outcome === "ok" && index.split("\n").filter(Boolean).length === 2, `the Worker's schedule mirrored the two CRLs (${round.outcome})`);
-
+  await test("browser submissions, native verification and submitted device counts", { skip: "Re-enable in #1323 when proofs carry SHA-256 scoped IDs." }, async () => {
     /** The card proof device ID of each config's browser profile. */
     const devices: string[] = [];
     for (const cfg of configs) {
@@ -342,10 +341,11 @@ await test("browser proof with the Worker and native verifier", { skip: "Re-enab
         `a device's counts: each card proof's three durations (${attempts.map((a) => durationsOf(a).join(", ")).join(" / ")})`,
       );
     }
-  } finally {
-    await site.close();
-  }
+  });
 
-  console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
-  process.exit(failures ? 1 : 0);
-});
+} finally {
+  await site.close();
+}
+
+console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
+process.exit(failures ? 1 : 0);

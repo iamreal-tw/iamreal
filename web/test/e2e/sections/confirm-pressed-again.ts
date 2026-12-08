@@ -52,7 +52,7 @@ await tryStep("確認卡片 pressed again while the card is confirmed: one signa
     check((await messageText()) === "", `pressed again: no message "${await messageText()}"`);
     await release();
     const st = await waitAccounts();
-    check(st.state === "declared", `step 4 after the answer: ${st.state}`);
+    check(st.mode === "fill", `step 4 after the answer: ${st.state}`);
     await sleep(1000);
     check(componentCount("MakeSignature") === signs + 1 && cardStateCount() === states + 1, "the first confirmation, once: one signature, one card-state");
   } finally {

@@ -124,12 +124,12 @@ await skipProof("second-platform", () => import("./sections/second-platform.ts")
 await skipProof("withdrawal", () => import("./sections/withdrawal.ts"));
 await skipProof("recorded-as-switch", () => import("./sections/recorded-as-switch.ts"));
 await skipProof("unknown-platform", () => import("./sections/unknown-platform.ts"));
-await skipProof("same-page", () => import("./sections/same-page.ts"));
+await import("./sections/same-page.ts");
 await skipProof("worker-restarted", () => import("./sections/worker-restarted.ts"));
 await skipProof("late-switches", () => import("./sections/late-switches.ts"));
 await skipProof("proof-log-published", () => import("./sections/proof-log-published.ts"));
 await import("./sections/after-the-pin.ts");
-await skipProof("confirm-pressed-again", () => import("./sections/confirm-pressed-again.ts"));
+await import("./sections/confirm-pressed-again.ts");
 await import("./sections/stops-before-pin.ts");
 await skipProof("other-cards", () => import("./sections/other-cards.ts"));
 await skipProof("threads-only", () => import("./sections/threads-only.ts"));

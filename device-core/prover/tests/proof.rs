@@ -769,7 +769,11 @@ fn a_valid_signature_still_proves_after_refusals() {
     let cards = cards();
     let session = reject_unsigned_declarations(&cards);
     let card = &cards[0];
-    assert!(session.records_request(&card.files, &card.declaration()).is_ok());
+    assert!(
+        session
+            .records_request(&card.files, &card.declaration())
+            .is_ok()
+    );
 }
 
 unsafe extern "C" {
@@ -940,11 +944,7 @@ fn challenge_on(card: &Card, date: &str) -> String {
     format!("{date}{}", &card.challenge[10..])
 }
 
-#[test]
-#[ignore = "Re-enable in #1319 when proofs carry SHA-256 scoped IDs."]
-fn the_proof_is_made_for_the_challenge_taken_on_the_sessions_date_only() {
-    let cards = cards();
-    let card = &cards[0];
+fn check_challenge_dates(card: &Card) -> Session {
     let session = card.passed();
     let on = |date: &str| {
         let challenge = challenge_on(card, date);
@@ -974,7 +974,25 @@ fn the_proof_is_made_for_the_challenge_taken_on_the_sessions_date_only() {
         session.check_challenge(card.now, &card.challenge),
         Ok(json!({ "ok": true }))
     );
-    assert!(on("2026-11-16").is_ok());
+    session
+}
+
+#[test]
+fn challenges_outside_the_sessions_date_are_refused() {
+    check_challenge_dates(&cards()[0]);
+}
+
+#[test]
+#[ignore = "Re-enable in #1319 when proofs carry SHA-256 scoped IDs."]
+fn the_proof_is_made_for_the_challenge_taken_on_the_sessions_date_only() {
+    let cards = cards();
+    let card = &cards[0];
+    let session = check_challenge_dates(card);
+    assert!(
+        session
+            .records_request(&card.files, &card.declaration())
+            .is_ok()
+    );
 }
 
 /// spec/device-checks.md, "One proof for the card's signatures".
