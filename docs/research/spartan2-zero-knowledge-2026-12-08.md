@@ -10,6 +10,14 @@
 2. **每一輪公開的訊息。** 外層和內層的 sumcheck 都要送出多項式。證明器每輪重新抽遮罩。給定上一輪的公開值後，新多項式的自由係數都有對應的亂數。最後還要公開遮罩的內積，其值受驗證等式限制。兩份審查都依照送出訊息的順序，把內積連同前面的值一起模擬，再檢查內積的開啟證明。[逐輪遮罩](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_sumcheck.rs#L26) · [內積驗證等式](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/pcs/ipa.rs#L146)
 3. **最後四個求值。** 驗證端會看到三個約束矩陣乘上見證後的求值，以及見證多項式的一個求值。兩份審查各自算出，除了機率可忽略的挑戰點，四個獨立的體元素到這四個值的遮罩矩陣滿秩。前三個值公開之後，仍有一個新遮罩可用於第四個值。兩份也都讀了 G2、G3 的憑證驗證金鑰和共用的簽章驗證金鑰，核對最後三個新增約束列的非零係數和所在欄。這項抽查涵蓋分開出證用的三把金鑰。[產生遮罩與約束列](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/bellpepper/zk_r1cs.rs#L113) · [證明器送出求值的順序](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L534)
 
+抽查用的三把金鑰取自 zkID 的 `RSA-X.509-Cert-v2.0.0` 發行版。先核對下載的 gzip 檔案與下表的 SHA-256，再解壓縮讀取約束列。[發行檔案與摘要](https://github.com/ethereum/zkID/releases/tag/RSA-X.509-Cert-v2.0.0)
+
+| 用途 | 發行檔名 | gzip 檔案的 SHA-256 |
+|---|---|---|
+| G2 憑證 | `cert_chain_rs2048_verifying.key.gz` | `24facf3534ea4b0bef36f70dc4d8542201ad94e6779acee4ad36fe647e11c996` |
+| G3 憑證 | `cert_chain_rs4096_verifying.key.gz` | `fb7c271aa9f887fbb5bd21e23d079b3b1532cfd2b0a618bc2bdc83e5d28e2b38` |
+| 共用簽章電路 | `user_sig_rs2048_verifying.key.gz` | `32389dd40db315ab094ab5a7624990b2ac67da45e15a102d7e4eac6d0ee01618` |
+
 推導假設證明器誠實執行固定版本、每份證明重新取得獨立亂數、驗證金鑰對應正確電路、群點及欄位編碼正確。從互動式協定推到永久公開的證明時，兩份審查都把 Fiat–Shamir 的雜湊視為可程式化的經典隨機預言機，並按程式實際吸收公開輸入與驗證金鑰摘要的順序推導。承諾的隱藏性可以直接用群上的均勻分布說明。對實際裝置、亂數來源與 Keccak 的整體結論仍依賴上述假設。[抄本與公開輸入](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L228) · [Keccak 抄本](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/keccak.rs#L27) · [Spartan 論文 §5](https://iacr.org/archive/crypto2020/12171304/12171304.pdf)
 
 ## 三份證明合在一筆紀錄裡
