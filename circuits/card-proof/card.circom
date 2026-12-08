@@ -25,6 +25,7 @@ template SignedMessage(scope) {
     signal special <== IsEqual()([padded[0], 83]);
     if (scope) { within - below + special === 1; }
     else { within - below - special === 1; }
+    CanonicalSignature(18, 2048)(signature, modulus);
     CertRSA256Verify(64, 120, 18)(padded, 64, modulus, signature);
 }
 

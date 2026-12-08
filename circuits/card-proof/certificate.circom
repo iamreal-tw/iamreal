@@ -3,6 +3,21 @@ pragma circom 2.2.3;
 include "rs256.circom";
 include "utils/extractModulusShift.circom";
 
+// ADR-0012 requires each signature to have one encoding. Keep these
+// constraints at the call sites even when an RSA gadget also checks them.
+template CanonicalSignature(k, bits) {
+    signal input signature[k];
+    signal input modulus[k];
+    component limb[k];
+    for (var i = 0; i < k; i++) {
+        var width = i == k - 1 ? bits - 120 * (k - 1) : 120;
+        limb[i] = Num2Bits(width);
+        limb[i].in <== signature[i];
+    }
+    signal reduced <== BigLessThan(120, k)(signature, modulus);
+    reduced === 1;
+}
+
 // Construct SHA-256 padding from the signed DER length. Ignore the unused
 // suffix of the witness buffer, as the Noir reference does.
 template PaddedTbs() {
@@ -112,5 +127,6 @@ template CardCertificate(k, issuerBits) {
     var top = issuerBits - 120 * (k - 1);
     signal issuerTop[top] <== Num2Bits(top)(issuer[k - 1]);
     issuerTop[top - 1] === 1;
+    CanonicalSignature(k, issuerBits)(signature, issuer);
     CertRSA256Verify(1536, 120, k)(padded.bytes, padded.paddedLength, issuer, signature);
 }

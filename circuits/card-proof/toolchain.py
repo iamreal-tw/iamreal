@@ -24,8 +24,7 @@ INCLUDES = {"circomlib": "2.0.5", "@zk-email/circuits": "6.3.4"}
 
 
 def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "iamreal-circuit-rebuild"})
-    with urllib.request.urlopen(req, timeout=90) as response:
+    with urllib.request.urlopen(url, timeout=90) as response:
         return response.read()
 
 

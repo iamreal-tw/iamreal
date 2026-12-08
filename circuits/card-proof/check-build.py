@@ -22,16 +22,24 @@ def check(bits, build):
     if not match:
         raise ValueError(f"missing verification specification for {name}")
     size, vk = match.groups()
-    pk, = (line.split()[0] for line in (HERE / "proving-key.sha256").read_text().splitlines()
-           if line.split()[1] == name)
-    for filename, expected in (("proving.key", pk), ("verifying.key", vk)):
+    digests = {}
+    for row in (HERE / "artifacts.sha256").read_text().splitlines():
+        digest, filename = row.split()
+        digests[filename] = digest
+    artifacts = {
+        f"{name}.r1cs": digests[f"{name}.r1cs"],
+        f"{name}_js/{name}.wasm": digests[f"{name}.wasm"],
+        "proving.key": digests[f"{name}.proving.key"],
+        "verifying.key": vk,
+    }
+    for filename, expected in artifacts.items():
         actual = sha256(build / filename)
         if actual != expected:
             raise ValueError(f"{name} {filename}: got {actual}, expected {expected}")
     for case in ("leaf", "empty"):
         if (build / case / "card.proof").stat().st_size != int(size):
             raise ValueError(f"{name} {case}: unexpected proof length")
-    print(f"{name}: both key digests and both {size}-byte proof lengths match")
+    print(f"{name}: R1CS, WASM, keys and both {size}-byte proof lengths match")
 
 
 if __name__ == "__main__":

@@ -15,8 +15,8 @@ issuer's RSA key size (ADR-0013).
 
 | Circuit | `issuer` | Public inputs | Proof length (decoded bytes) | Verification key SHA-256 (`circuit`) |
 |---|---|---:|---:|---|
-| `card_proof_rs2048` | `G2` | 23 | 112459 | `3486349ae6da3545f33bd028aaf7f5a046e650d335cc4503d6732959288347c4` |
-| `card_proof_rs4096` | `G3` | 40 | 113003 | `183ccf4fb0a133188c7025becee9adebd0ea20dba3799e34a9386681cf4cda64` |
+| `card_proof_rs2048` | `G2` | 23 | 112459 | `0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1` |
+| `card_proof_rs4096` | `G3` | 40 | 113003 | `fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35` |
 
 The proof and verification key each use the fixed binary serialization of
 their respective types in the [pinned Spartan2 revision](https://github.com/0xVikasRushi/Spartan2/tree/0578977f51cf0989dc90ec4fec5a951e5cec7fe8).
