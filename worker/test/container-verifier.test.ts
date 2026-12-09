@@ -47,6 +47,48 @@ test("the Worker distinguishes a rejection from an absent or malformed verdict",
   await assert.rejects(disconnected.verify(circuit, valid, fields));
 });
 
+test("the Worker accepts only complete byte-for-byte verdicts", async () => {
+  const validProof = proof("valid.proof");
+  const fields = inputs("public-inputs.bin");
+  const cases = [
+    ["a BOM before an affirmative verdict", [Buffer.from("\uFEFFvalid\n")]],
+    ["extra bytes after an affirmative verdict", [Buffer.from("valid\n"), Buffer.from("x")]],
+    ["bytes after a maximum-length verdict", [Buffer.from("invalid\n"), Buffer.from("x")]],
+    ["a truncated affirmative verdict", [Buffer.from("valid")]],
+    ["a truncated negative verdict", [Buffer.from("invalid")]],
+  ] as const;
+  for (const [name, chunks] of cases) {
+    const verifier = containerVerifier(async () => new Response(new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    })));
+    await assert.rejects(verifier.verify(circuit, validProof, fields), name);
+  }
+
+  const fragmented = containerVerifier(async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(Buffer.from("in"));
+      controller.enqueue(Buffer.from("valid\n"));
+      controller.close();
+    },
+  })));
+  assert.equal(await fragmented.verify(circuit, validProof, fields), false);
+});
+
+test("the Worker cancels an oversized verdict without draining its stream", async () => {
+  let cancelled = false;
+  const verifier = containerVerifier(async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(Buffer.from("invalid\nX"));
+    },
+    cancel() { cancelled = true; },
+  })));
+  await assert.rejects(verifier.verify(circuit, proof("valid.proof"), inputs("public-inputs.bin")));
+  assert.equal(cancelled, true);
+});
+
 function fieldsOf(bytes: Uint8Array): Uint8Array[] {
   return Array.from({ length: bytes.length / 32 }, (_, i) => bytes.slice(i * 32, (i + 1) * 32));
 }

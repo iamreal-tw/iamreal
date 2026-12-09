@@ -36,7 +36,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WORKER_DIR, WRANGLER, buildDeploy, buildSite, deployTokenOf, uploadArgs, wranglerEnv } from "./deploy.ts";
+import { WORKER_DIR, WRANGLER, buildDeploy, buildSite, deployTokenOf, pushedContainerReference, uploadArgs, wranglerEnv } from "./deploy.ts";
 import { buildContainerImage } from "./build-container.ts";
 import { PROOF_DIR } from "./proof-page.ts";
 
@@ -68,13 +68,19 @@ try {
     const token = deployTokenOf(readFileSync(ENV_FILE, "utf8"));
     if (!/^[a-f0-9]{32}$/.test(token.accountId)) throw new Error("Invalid Cloudflare account ID");
     const env = wranglerEnv(process.env, token);
-    const original = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8");
-    const configured = original.replace('"./container.Dockerfile"', `"registry.cloudflare.com/${token.accountId}/${image}"`);
-    if (configured === original) throw new Error("Proof Container Dockerfile missing from wrangler.jsonc");
-    writeFileSync(config, configured, { flag: "wx" });
     const push = spawnSync(WRANGLER, ["containers", "push", image, "--env-file=/dev/null"],
       { cwd: WORKER_DIR, stdio: "inherit", env });
     if (push.status !== 0) throw new Error("Failed to upload the proof verifier image");
+    const repository = `registry.cloudflare.com/${token.accountId}/iamreal-proof-verifier`;
+    const inspect = spawnSync("docker", ["image", "inspect", "--format", '{{join .RepoDigests "\\n"}}',
+      `registry.cloudflare.com/${token.accountId}/${image}`],
+      { cwd: WORKER_DIR, encoding: "utf8", env: wranglerEnv(process.env) });
+    if (inspect.status !== 0) throw new Error("Failed to inspect the pushed proof verifier image");
+    const reference = pushedContainerReference(repository, inspect.stdout);
+    const original = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8");
+    const configured = original.replace('"./container.Dockerfile"', JSON.stringify(reference));
+    if (configured === original) throw new Error("Proof Container Dockerfile missing from wrangler.jsonc");
+    writeFileSync(config, configured, { flag: "wx" });
     r = spawnSync(WRANGLER, uploadArgs(join(dir, "index.js"), config), { cwd: WORKER_DIR, stdio: "inherit", env });
   }
   status = r.status ?? 1;

@@ -8,10 +8,58 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { REMOTE_DIFF_ENDS, REMOTE_DIFF_STARTS, WORKER_DIR, buildArgs, deployTokenOf, hidingRemoteValues, uploadArgs, wranglerEnv } from "../scripts/deploy.ts";
+import { REMOTE_DIFF_ENDS, REMOTE_DIFF_STARTS, WORKER_DIR, buildArgs, deployTokenOf, pushedContainerReference, hidingRemoteValues, uploadArgs, wranglerEnv } from "../scripts/deploy.ts";
+import { UPLOAD } from "./workflows.ts";
 
 const TOKEN = "made-up-token_0123456789";
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
+const REPOSITORY = `registry.cloudflare.com/${ACCOUNT}/iamreal-proof-verifier`;
+const MANIFEST = `${REPOSITORY}@sha256:${"a".repeat(64)}`;
+
+test("selects a single manifest digest for the repository that received the push", () => {
+  const other = `docker.io/example/image@sha256:${"b".repeat(64)}`;
+  assert.equal(pushedContainerReference(REPOSITORY, `${other}\r\n${MANIFEST}\r\n`), MANIFEST);
+  for (const digests of [other, `${MANIFEST}\n${MANIFEST}`, `${REPOSITORY}@sha256:1234`, `${REPOSITORY}:latest`]) {
+    assert.throws(() => pushedContainerReference(REPOSITORY, digests), /manifest digest/);
+  }
+});
+
+test("the CI upload uses the exact pushed digest and stops if Docker cannot give one", () => {
+  mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
+  const dir = mkdtempSync(join(WORKER_DIR, "test-output", "image-digest-"));
+  try {
+    mkdirSync(join(dir, "node_modules", ".bin"), { recursive: true });
+    writeFileSync(join(dir, "node_modules", ".bin", "wrangler"), `#!/bin/sh
+set -eu
+case "$1" in
+  containers) [ "$2" = push ]; touch pushed ;;
+  deploy) [ -f pushed ]; touch deployed ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    writeFileSync(join(dir, "docker"), `#!/bin/sh
+set -eu
+[ -f pushed ]
+[ "$1 $2 $3" = "image inspect --format" ]
+[ "$5" = "registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier:$GITHUB_SHA" ]
+printf '%s\n' "$REPO_DIGESTS"
+`, { mode: 0o755 });
+    writeFileSync(join(dir, "wrangler.jsonc"), '{"image":"./container.Dockerfile"}\n');
+    for (const [repoDigests, valid] of [[MANIFEST, true], ["", false], [`${MANIFEST}\n${MANIFEST}`, false]] as const) {
+      rmSync(join(dir, "deployed"), { force: true });
+      rmSync(join(dir, "pushed"), { force: true });
+      const run = spawnSync("bash", ["-c", UPLOAD], { cwd: dir, encoding: "utf8", env: {
+        PATH: `${dir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+        CLOUDFLARE_ACCOUNT_ID: ACCOUNT, GITHUB_SHA: "c".repeat(40), RUNNER_TEMP: dir, REPO_DIGESTS: repoDigests,
+      } });
+      assert.equal(run.status === 0, valid, JSON.stringify({ repoDigests, status: run.status, out: run.stdout, error: run.stderr }));
+      assert.equal(existsSync(join(dir, "deployed")), valid);
+      if (valid) assert.deepEqual(JSON.parse(readFileSync(join(dir, "wrangler-upload.jsonc"), "utf8")), { image: MANIFEST });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("the token and the account are read from their two lines, whatever else the file holds", () => {
   const expected = { token: TOKEN, accountId: ACCOUNT };

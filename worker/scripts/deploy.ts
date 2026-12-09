@@ -80,6 +80,15 @@ export const buildArgs = (outDir: string): string[] => ["deploy", ...WRANGLER_AR
 export const uploadArgs = (entry: string, config = "wrangler.jsonc"): string[] =>
   ["deploy", entry, "--no-bundle", "--config", config, "--env", "test", ...wranglerSafeFlags()];
 
+/** Select the manifest digest Docker recorded for the registry we pushed to. */
+export function pushedContainerReference(repository: string, repoDigests: string): string {
+  const matches = repoDigests.trim().split(/\r?\n/).filter((line) => line.startsWith(`${repository}@`));
+  if (matches.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(matches[0]!.slice(repository.length + 1))) {
+    throw new Error("Expected one SHA-256 manifest digest for the pushed proof verifier image");
+  }
+  return matches[0]!;
+}
+
 /** wrangler under node_modules. */
 export const WRANGLER = join(WORKER_DIR, "node_modules", ".bin", "wrangler");
 

@@ -10,6 +10,33 @@ export interface ProofVerifier {
   verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[]): Promise<boolean>;
 }
 
+const VALID = new TextEncoder().encode("valid\n");
+const INVALID = new TextEncoder().encode("invalid\n");
+
+async function readVerdict(body: ReadableStream<Uint8Array> | null): Promise<boolean> {
+  if (body === null) throw new Error("Missing proof verification response");
+  const reader = body.getReader();
+  const bytes = new Uint8Array(INVALID.length);
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.length > bytes.length - size) {
+        void reader.cancel().catch(() => {});
+        throw new Error("Oversized proof verification response");
+      }
+      bytes.set(value, size);
+      size += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (size === VALID.length && VALID.every((byte, i) => byte === bytes[i])) return true;
+  if (size === INVALID.length && INVALID.every((byte, i) => byte === bytes[i])) return false;
+  throw new Error("Unexpected proof verification response");
+}
+
 /** The verifier's private HTTP interface, reached through its Durable Object. */
 export function containerVerifier(send: (request: Request) => Promise<Response>): ProofVerifier {
   return {
@@ -32,10 +59,7 @@ export function containerVerifier(send: (request: Request) => Promise<Response>)
         await response.body?.cancel();
         throw new Error("Proof verification unavailable");
       }
-      const verdict = await response.text();
-      if (verdict === "valid\n") return true;
-      if (verdict === "invalid\n") return false;
-      throw new Error("Unexpected proof verification response");
+      return readVerdict(response.body);
     },
   };
 }
