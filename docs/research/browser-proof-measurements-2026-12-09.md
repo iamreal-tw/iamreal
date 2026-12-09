@@ -4,9 +4,9 @@
 
 ## 量法
 
-- 每次用新的無頭瀏覽器行程和暫存設定檔。Chrome for Testing 走本庫無頭測試用的 Chrome DevTools Protocol。Firefox 由命令列開啟只綁定 `127.0.0.1` 的量測頁。每代用同一份假卡與止於其他葉節點的假清冊路徑。證明金鑰與 circom 見證 wasm 用本庫公布的 SHA-256 核對。
+- Chrome for Testing 和 Firefox 每次用新的無頭瀏覽器行程和暫存設定檔。Chrome for Testing 走本庫無頭測試用的 Chrome DevTools Protocol，Firefox 由命令列啟動。Safari 的每次試跑用新的 WebDriver 工作階段與隔離自動化視窗。三種瀏覽器都開啟只綁定 `127.0.0.1` 的量測頁。每代用同一份假卡與止於其他葉節點的假清冊路徑。證明金鑰與 circom 見證 wasm 用本庫公布的 SHA-256 核對。
 - 計時由頁面用 `performance.now()` 取得。總時間從載入 prover wasm 前到證明序列化完成，包含計算見證與從本機未壓縮串流載入金鑰。出證時間從呼叫 Rust 算證明到序列化完成，含驗公開欄位、反序列化證明金鑰及 Spartan2 計算。兩者均排除原生驗證指令與開瀏覽器的時間。
-- `ps` 每 100 毫秒取樣瀏覽器及其子行程，把同一次取樣的 RSS 相加後取最高值。共用頁面可能重複計入，取樣也可能錯過短暫的峰值。prover wasm 線性記憶體記的是出證完成時的大小。wasm 記憶體只增不減，因此這也是當次的最高容量，包含配置器尚可重用的頁，和實際常駐的記憶體是不同的量。
+- `ps` 每 100 毫秒取樣，把同一次取樣的 RSS 相加後取最高值。Chrome 和 Firefox 取樣各自的行程樹。Safari 的 WebKit 輔助行程由 macOS 另外啟動，取樣加總 Safari 主行程與同一資源群組內的 WebKit WebContent、Networking、GPU 行程，群組須含至少一個 WebContent 行程。Safari 其他視窗的行程也可能計入。共用頁面可能重複計入，取樣也可能錯過短暫的峰值。prover wasm 線性記憶體記的是出證完成時的大小。wasm 記憶體只增不減，因此這也是當次的最高容量，包含配置器尚可重用的頁，和實際常駐的記憶體是不同的量。 [macOS 資源群組](https://github.com/apple-oss-distributions/xnu/blob/main/doc/observability/coalitions.md)
 - Rust 的 WASI 量測入口以單執行緒執行，使用和 app 相同的證明程式。circom 的 wasm 產生見證，頁面透過 Web Crypto 提供證明用的亂數。原生 `spartan-verify` 用規格的驗證金鑰、假清冊及假卡的標準公開輸入逐份驗證。
 - 每次試跑前確認機器的 1 分鐘負載平均低於 15，並記下試跑前後的值。
 
@@ -31,4 +31,19 @@
 
 ## Safari 27.2
 
-Safari 的 WebDriver 在自動化視窗執行，本次限定無頭瀏覽器，因此 Safari 兩代都沒有樣本。Safari 能否算完和記憶體上限仍待實測。 [Apple WebDriver 文件](https://developer.apple.com/documentation/safari-developer-tools/webdriver/)
+正式重跑的六份證明全部通過本機 `spartan-verify` 驗證。G2 的總時間中位數與最高 RSS 為 26.19 秒、3.70 GiB，G3 為 31.62 秒、4.06 GiB。 [原始 JSON Lines](browser-proof-measurements-2026-12-09.jsonl)
+
+| 瀏覽器 | 世代 | 次數 | 總時間（秒） | 出證（秒） | RSS 峰值（MiB） | Prover wasm（MiB） | 見證 wasm（MiB） | 1 分鐘負載前 → 後 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Safari 27.2 | G2 | 1 | 26.19 | 17.89 | 3790.6 | 2519.8 | 287.6 | 14.37 → 17.18 |
+| Safari 27.2 | G2 | 2 | 26.69 | 18.66 | 3707.6 | 2519.8 | 287.6 | 14.60 → 14.97 |
+| Safari 27.2 | G2 | 3 | 25.78 | 17.58 | 3607.5 | 2519.8 | 287.6 | 14.57 → 16.35 |
+| Safari 27.2 | G3 | 1 | 31.76 | 18.99 | 4023.5 | 2631.4 | 296.6 | 14.74 → 16.35 |
+| Safari 27.2 | G3 | 2 | 31.62 | 18.81 | 4155.7 | 2631.4 | 296.6 | 13.97 → 28.61 |
+| Safari 27.2 | G3 | 3 | 31.61 | 18.88 | 4161.9 | 2631.4 | 296.6 | 14.91 → 13.45 |
+
+第一次啟動在建立 WebDriver 工作階段時停止。當時的 1 分鐘負載為 14.35，1.45 秒後 WebDriver 回傳以下錯誤，尚未開啟量測頁。 [原始 JSON Lines](browser-proof-measurements-2026-12-09.jsonl)、[Apple WebDriver 文件](https://developer.apple.com/documentation/safari-developer-tools/macos-enabling-webdriver)
+
+> WebDriver session not created: Could not create a session: You must enable 'Allow remote automation' in the Developer section of Safari Settings to control Safari via WebDriver.
+
+允許遠端自動化後，三次 G2 初測都通過驗證。初測只加總 Safari 主行程和新出現的 WebKit 行程，第二、三次漏算了重用的 WebContent 行程。改用資源群組取樣後重跑兩代，統計使用重跑的樣本。 [初測原始 JSON Lines](browser-proof-measurements-2026-12-09-safari-rss-preliminary.jsonl)

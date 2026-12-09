@@ -16,15 +16,23 @@ CHROME="/path/to/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for 
   "$PWD/verifier/spartan-verify/target/release/spartan-verify"
 ```
 
-預設兩個瀏覽器各跑 G2、G3 三次。最後可加 `chrome`、`firefox` 或 `both`，再加每組次數。Firefox 預設使用 macOS 的應用程式路徑，其他位置用 `FIREFOX` 指定。每次開新的無頭行程與暫存設定檔。量測以 JSON Lines 輸出，證明經本機驗證後才列入成功樣本。
+預設 Chrome 和 Firefox 各跑 G2、G3 三次。最後可加 `chrome`、`firefox`、`safari` 或 `both`，再加每組次數。`both` 指 Chrome 和 Firefox。Firefox 預設使用 macOS 的應用程式路徑，其他位置用 `FIREFOX` 指定。Chrome 和 Firefox 每次開新的無頭行程與暫存設定檔。
 
-指令會在每次試跑啟動瀏覽器之前，等 1 分鐘系統負載低於 15。這個門檻只用於啟動前。試跑結束時再記一次負載，期間負載升高的成功樣本也照常計入。
+在 macOS 選 `safari 3` 時，使用系統的 `/usr/bin/safaridriver`。Safari 每次開新的隔離自動化視窗，只導覽到量測頁的迴路位址，結束時刪除 WebDriver 工作階段並停止驅動程式。執行前須已允許遠端自動化。若無法建立工作階段，指令會記錄錯誤並停止。[Apple WebDriver 文件](https://developer.apple.com/documentation/webkit/about-webdriver-for-safari)
+
+設 `BROWSER_PROOF_MAX_LOAD=15` 時，指令在每次啟動瀏覽器之前，等 1 分鐘系統負載低於 15。試跑結束時再記一次負載，期間負載升高的成功樣本也照常計入。
+
+量測以 JSON Lines 輸出，證明經本機驗證後才列入成功樣本。失敗紀錄保留錯誤、主機端的試跑經過時間（`elapsedMs`）和有取到的 RSS 峰值。
 
 ## 統計規則
 
-- 取 `verified: true` 的紀錄，按 `engine` 和 `issuer` 分組。本次每組三筆。
+- 取 `verified: true` 的紀錄，按 `engine` 和 `issuer` 分組。各組分別列出成功與試跑次數。
 - 將 `witnessMs`、`keyMs`、`proveMs`、`totalMs` 各除以 1,000 換算成秒，再按欄位各自取中位數。合計的中位數直接取自 `totalMs`。
-- 每筆的 `peakRssKiB` 已取該次行程樹的最高 RSS。每組再取三筆的最大值。KiB 除以 1,024 得 MiB，除以 1,048,576 得 GiB。`proverBytes` 和 `witnessBytes` 除以 1,048,576 得 MiB。
+- 每筆的 `peakRssKiB` 已取該次取樣的最高 RSS。每組再取成功樣本的最大值。Chrome 和 Firefox 加總各自的行程樹。Safari 加總主行程與同一 macOS 資源群組內的 WebKit WebContent、Networking、GPU 行程，群組須含至少一個 WebContent 行程。Safari 其他視窗的行程也可能計入。KiB 除以 1,024 得 MiB，除以 1,048,576 得 GiB。`proverBytes` 和 `witnessBytes` 除以 1,048,576 得 MiB。
 - `loadBefore[0]` 和 `loadAfter[0]` 是試跑前後的 1 分鐘負載。所有欄位算完再四捨五入。
 
-本次的[原始 JSON Lines](../../../docs/research/browser-proof-measurements-2026-12-09.jsonl)、[逐筆結果與 Safari 限制](../../../docs/research/browser-proof-measurements-2026-12-09.md)。
+本次的[原始 JSON Lines](../../../docs/research/browser-proof-measurements-2026-12-09.jsonl)、[逐筆結果](../../../docs/research/browser-proof-measurements-2026-12-09.md)。
+
+| 瀏覽器 | G2（成功／試跑、總時間中位數、最高 RSS） | G3（成功／試跑、總時間中位數、最高 RSS） |
+|---|---|---|
+| Safari 27.2 | 3／3、26.19 秒、3.70 GiB | 3／3、31.62 秒、4.06 GiB |
