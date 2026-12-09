@@ -148,6 +148,7 @@ type proofDiagnostics struct {
 	checked         int
 	retransmissions int
 	incomplete      []uint64
+	warnings        int
 }
 
 func (d *proofDiagnostics) VerifyRecord(record *verifier.Record) error {
@@ -187,14 +188,17 @@ func (d *proofDiagnostics) inspect(record *verifier.Record, verified bool) {
 	}
 }
 
+// summarize is written after all command diagnostics, including repeat warnings.
+func (d *proofDiagnostics) summarize(w io.Writer) {
+	total := d.checked + d.retransmissions + len(d.incomplete)
+	fmt.Fprintf(w, "iamreal-verify: proof randomness: %d verified, %d checked, %d retransmitted, %d incomplete, %d warnings\n",
+		total, d.checked, d.retransmissions, len(d.incomplete), d.warnings)
+}
+
 func (d *proofDiagnostics) report(w io.Writer, _ bool) {
 	d.seen = nil // The proof strings are no longer needed.
 	for _, seq := range d.incomplete {
 		fmt.Fprintf(w, "iamreal-verify: proof randomness check incomplete for record %d\n", seq)
-	}
-	if total := d.checked + d.retransmissions + len(d.incomplete); total > 0 {
-		fmt.Fprintf(w, "iamreal-verify: proof randomness: %d verified, %d checked, %d retransmitted, %d incomplete\n",
-			total, d.checked, d.retransmissions, len(d.incomplete))
 	}
 	proofs := d.proofs
 	d.proofs = nil
@@ -231,6 +235,7 @@ func (d *proofDiagnostics) report(w io.Writer, _ bool) {
 			for _, other := range repeats[seq] {
 				numbers = append(numbers, strconv.FormatUint(other, 10))
 			}
+			d.warnings++
 			fmt.Fprintf(w, "iamreal-verify: warning: repeated proof randomness: %s in records %s\n", name, strings.Join(numbers, ", "))
 		}
 	}

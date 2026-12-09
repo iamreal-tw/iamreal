@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/iamreal-tw/iamreal/crl"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
@@ -80,7 +81,7 @@ func randomnessWarnings(stderr string) []string {
 func TestSpartanProofRandomnessWarnings(t *testing.T) {
 	first, independent, check := randomnessFixtures(t, "", "test")
 	diagnostics := check(t, first, independent, first)
-	if !strings.Contains(diagnostics, "proof randomness: 3 verified, 2 checked, 1 retransmitted, 0 incomplete") ||
+	if !strings.HasSuffix(diagnostics, "iamreal-verify: proof randomness: 3 verified, 2 checked, 1 retransmitted, 0 incomplete, 0 warnings\n") ||
 		len(randomnessWarnings(diagnostics)) != 0 {
 		t.Fatalf("unexpected diagnostics:\n%s", diagnostics)
 	}
@@ -131,10 +132,34 @@ func TestSpartanProofRandomnessWarnings(t *testing.T) {
 		diagnostics := check(t, first, malformed)
 		if len(randomnessWarnings(diagnostics)) != 0 ||
 			!strings.Contains(diagnostics, "proof randomness check incomplete for record 2\n") ||
-			!strings.Contains(diagnostics, "proof randomness: 2 verified, 1 checked, 0 retransmitted, 1 incomplete") {
+			!strings.HasSuffix(diagnostics, "iamreal-verify: proof randomness: 2 verified, 1 checked, 0 retransmitted, 1 incomplete, 0 warnings\n") {
 			t.Fatalf("unexpected diagnostics:\n%s", diagnostics)
 		}
 	})
+}
+
+func TestSpartanProofRandomnessEmptyPublished(t *testing.T) {
+	data := t.TempDir()
+	for _, name := range []string{filepath.Join("proof-log", fingerprintsFileName), filepath.Join("crl", crl.IndexFileName)} {
+		path := filepath.Join(data, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var out, stderr bytes.Buffer
+	args := []string{"-proof-log", "test", "-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-crl-trust-index", "-data", data}
+	code := run(args, &out, &stderr, deps{
+		verifier: func(verifier.Config) (proofVerifier, error) { return acceptRandomnessFixture{}, nil },
+		archive:  openArchive(crl.MOICAKeys),
+	})
+	if code != exitAllValid || !strings.Contains(out.String(), "records: 0\n") ||
+		!strings.Contains(stderr.String(), "every fingerprint is the proof log's") ||
+		!strings.HasSuffix(stderr.String(), "iamreal-verify: proof randomness: 0 verified, 0 checked, 0 retransmitted, 0 incomplete, 0 warnings\n") {
+		t.Fatalf("exit %d\n%s\n%s", code, &out, &stderr)
+	}
 }
 
 // These three fixed-width fields are metadata. They have no effect on
@@ -150,7 +175,7 @@ func changeSplitCounts(proof []byte) []byte {
 func TestSpartanProofRandomnessG3(t *testing.T) {
 	first, independent, check := randomnessFixtures(t, "g3-", "production")
 	diagnostics := check(t, first, independent, first)
-	if !strings.Contains(diagnostics, "proof randomness: 3 verified, 2 checked, 1 retransmitted, 0 incomplete") ||
+	if !strings.HasSuffix(diagnostics, "iamreal-verify: proof randomness: 3 verified, 2 checked, 1 retransmitted, 0 incomplete, 0 warnings\n") ||
 		len(randomnessWarnings(diagnostics)) != 0 {
 		t.Fatalf("unexpected diagnostics:\n%s", diagnostics)
 	}
@@ -161,5 +186,8 @@ func TestSpartanProofRandomnessG3(t *testing.T) {
 	warnings := randomnessWarnings(diagnostics)
 	if want := "eval_arg.ipa.delta in records 1, 3"; len(warnings) != 1 || warnings[0] != want {
 		t.Fatalf("warnings: %q, want %q\n%s", warnings, want, diagnostics)
+	}
+	if !strings.HasSuffix(diagnostics, "iamreal-verify: proof randomness: 3 verified, 2 checked, 1 retransmitted, 0 incomplete, 1 warnings\n") {
+		t.Fatalf("unexpected diagnostics:\n%s", diagnostics)
 	}
 }

@@ -1806,6 +1806,9 @@ for file; do :; done
 if [[ "$file" == "$RUNNER_TEMP/reverify-test.stderr.txt" ]]; then
   case $DIAGNOSTICS_READ in
     missing) rm "$file" ;;
+    truncated)
+      sed '$d' "$file" > "$file.truncated" && mv "$file.truncated" "$file"
+      ;;
     error)
       grep "$@"
       echo "grep: simulated diagnostics read failure" >&2
@@ -1827,8 +1830,10 @@ exec grep "$@"
   const state = "\nscope iamreal-test:public:0__________\n  cards:\n    E59ECJ4HET5FATK5W27W376YSBYA54YAQMTWD2AXHH8BQB9A74J0  last card proof 2026-11-25  ordinal 1\n      threads alice\n";
 
   // It passed: the count, the fingerprint and the time; not the list of every record and card.
-  const summary = "proof randomness: 2 verified, 2 checked, 0 retransmitted, 0 incomplete";
-  const passed = run(`log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 valid threads refresh\n${state}`, `${summary}\niamreal-verify: every fingerprint is the proof log's`, 0);
+  const counts = "proof randomness: 2 verified, 2 checked, 0 retransmitted, 0 incomplete";
+  const summary = `${counts}, 0 warnings`;
+  const repeatedSummary = `${counts}, 1 warnings`;
+  const passed = run(`log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 valid threads refresh\n${state}`, `every fingerprint is the proof log's\niamreal-verify: ${summary}\n\n`, 0);
   assert.equal(passed.status, 0, passed.stderr);
   assert.match(passed.stdout, new RegExp(`^log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\nreverify: the test proof log at https://test-data\\.iamreal\\.tw/ passed: exit code 0, \\d+ seconds\n$`));
   assert.match(passed.stderr, /every fingerprint is the proof log's/);
@@ -1840,24 +1845,43 @@ exec grep "$@"
 
   const warning = "warning: repeated proof randomness: ipa_proof_outer.delta in records 1, 2";
   const batch = "log file: valid\nrecords: 2\nfingerprint: ab\n";
-  const repeated = run(batch, `${summary}\niamreal-verify: ${warning}`, 0);
+  const repeated = run(batch, `${warning}\niamreal-verify: ${repeatedSummary}`, 0);
   assert.equal(repeated.status, 0);
   assert.match(repeated.stdout, /passed: exit code 0/);
   assert.ok(repeated.stderr.includes(warning));
   assert.equal(readFileSync(stepOutput, "utf8"), "repeated-randomness=true\n");
 
-  const replayed = run(batch, "proof randomness: 2 verified, 1 checked, 1 retransmitted, 0 incomplete", 0);
+  const lateDiagnostics = run(batch, `${summary}\niamreal-verify: diagnostics after the summary`, 0);
+  assert.equal(lateDiagnostics.status, 2, lateDiagnostics.stdout);
+  assert.match(lateDiagnostics.stdout, /proof randomness check incomplete/);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+
+  const truncated = run(batch, `${warning}\niamreal-verify: ${repeatedSummary}`, 0, { diagnosticsRead: "truncated" });
+  assert.equal(truncated.status, 2, truncated.stdout);
+  assert.match(truncated.stdout, /proof randomness check incomplete/);
+  assert.ok(truncated.stderr.includes(repeatedSummary));
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+
+  for (const mismatchedWarnings of [repeatedSummary, `${warning}\niamreal-verify: ${summary}`]) {
+    const mismatched = run(batch, mismatchedWarnings, 0);
+    assert.equal(mismatched.status, 2, mismatched.stdout);
+    assert.match(mismatched.stdout, /proof randomness check incomplete/);
+    assert.equal(readFileSync(stepOutput, "utf8"), "");
+  }
+
+  const replayed = run(batch, "proof randomness: 2 verified, 1 checked, 1 retransmitted, 0 incomplete, 0 warnings", 0);
   assert.equal(replayed.status, 0, replayed.stderr);
   assert.equal(readFileSync(stepOutput, "utf8"), "");
   const emptyBatch = "log file: valid\nrecords: 0\nfingerprint: ab\n";
-  const empty = run(emptyBatch, "", 0);
+  const emptySummary = "proof randomness: 0 verified, 0 checked, 0 retransmitted, 0 incomplete, 0 warnings";
+  const empty = run(emptyBatch, emptySummary, 0);
   assert.equal(empty.status, 0, empty.stderr);
   assert.equal(readFileSync(stepOutput, "utf8"), "");
 
   for (const [diagnosticsRead, stdout, stderr] of [
     ["missing", batch, summary],
-    ["error", batch, `${summary}\niamreal-verify: ${warning}`],
-    ["error", emptyBatch, ""],
+    ["error", batch, `${warning}\niamreal-verify: ${repeatedSummary}`],
+    ["error", emptyBatch, emptySummary],
   ] as const) {
     const unreadDiagnostics = run(stdout, stderr, 0, { diagnosticsRead });
     assert.equal(unreadDiagnostics.status, 2, `diagnostics ${diagnosticsRead}: ${unreadDiagnostics.stdout}\n${unreadDiagnostics.stderr}`);
@@ -1866,9 +1890,10 @@ exec grep "$@"
   }
   for (const badSummary of [
     "",
-    "proof randomness: 1 verified, 2 checked, 0 retransmitted, 0 incomplete",
-    "proof randomness: 2 verified, 1 checked, 0 retransmitted, 0 incomplete",
-    "proof randomness: 2 verified, 1 checked, 0 retransmitted, 1 incomplete",
+    counts,
+    "proof randomness: 1 verified, 2 checked, 0 retransmitted, 0 incomplete, 0 warnings",
+    "proof randomness: 2 verified, 1 checked, 0 retransmitted, 0 incomplete, 0 warnings",
+    "proof randomness: 2 verified, 1 checked, 0 retransmitted, 1 incomplete, 0 warnings",
     `${summary}\niamreal-verify: ${summary}`,
   ]) {
     const uncheckedSummary = run(batch, badSummary, 0);
@@ -1876,6 +1901,10 @@ exec grep "$@"
     assert.match(uncheckedSummary.stdout, /could not be checked \(proof randomness check incomplete; see diagnostics above\): exit code 2/);
     assert.equal(readFileSync(stepOutput, "utf8"), "");
   }
+  const emptyWithoutSummary = run(emptyBatch, "", 0);
+  assert.equal(emptyWithoutSummary.status, 2, emptyWithoutSummary.stdout);
+  assert.match(emptyWithoutSummary.stdout, /proof randomness check incomplete/);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
 
   const incomplete = "proof randomness check incomplete for record 3";
   const unchecked = run("log file: valid\nrecords: 3\nfingerprint: ab\n", `${incomplete}\niamreal-verify: ${warning}`, 0);

@@ -150,7 +150,7 @@ func TestSpartanCommand(t *testing.T) {
 			base64.StdEncoding.AppendEncode(nil, changeSplitCounts(proof)), 1)
 		exit, out, diagnostics := verify(t, line, archiveDir, index[0], false)
 		if exit != exitAllValid || !strings.Contains(out, "  1 valid threads first\n") ||
-			!strings.Contains(diagnostics, "proof randomness: 1 verified, 1 checked, 0 retransmitted, 0 incomplete") {
+			!strings.HasSuffix(diagnostics, "iamreal-verify: proof randomness: 1 verified, 1 checked, 0 retransmitted, 0 incomplete, 0 warnings\n") {
 			t.Fatalf("exit %d\n%s\n%s", exit, out, diagnostics)
 		}
 	})

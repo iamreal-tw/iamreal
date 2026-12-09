@@ -71,3 +71,5 @@ func (d *proofDiagnostics) report(w io.Writer, wellFormedLog bool) {
 	}
 	d.records = nil
 }
+
+func (*proofDiagnostics) summarize(io.Writer) {}

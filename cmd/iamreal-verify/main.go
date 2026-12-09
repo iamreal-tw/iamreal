@@ -321,6 +321,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	var rep *prooflog.Report
 	var history *prooflog.Redactions
 	diagnostics := proofDiagnostics{proofVerifier: v}
+	defer diagnostics.summarize(stderr)
 	if pub != nil {
 		history = pub.history
 	}
