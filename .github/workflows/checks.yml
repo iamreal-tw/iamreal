@@ -95,7 +95,7 @@ jobs:
       CHECKS: "go typescript device-core android"
       GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** circuits/card-proof/** circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
       TYPESCRIPT_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes protocol/** worker/** studio/** web/** design/** docs/api/card-proof.md docs/api/card-proof/** docs/developers.md docs/playbooks/restore-redacted-account.md spec/** cmd/** crl/** prooflog/** verifier/** android/** ios/** device-core/** .github/workflows/** .github/full-flow/** .github/docs/** circuits/**"
-      DEVICE_CORE_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes device-core/** spec/** crl/testdata/** web/circuits/** verifier/vk/** .github/workflows/cache.yml circuits/card-proof/** circuits/fetch-circom.sh circuits/circom.sha256 circuits/sha256.sh"
+      DEVICE_CORE_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes device-core/** spec/** crl/testdata/** web/circuits/** verifier/vk/** .github/workflows/cache.yml circuits/card-proof/** circuits/sha256.sh verifier/spartan-verify/**"
       ANDROID_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes android/** device-core/** web/circuits/** verifier/vk/** spec/vectors/** design/fonts/** design/copy/** design/motion/** design/screens/proof-og-image.png docs/api/card-proof/** .github/workflows/cache.yml .github/workflows/gradle-retry.sh"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -235,13 +235,13 @@ jobs:
         run: echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]
 
   # device-core/: build the native circom witness calculators for the
-  # host and test the Rust checks, prover and C ABI. Real proof tests
-  # also use rebuilt keys and the independent verifier (device-core/README.md).
+  # host and test the Rust checks, prover and C ABI. Rebuild both card
+  # circuits and keys and verify the proofs with this checkout's verifier.
   device-core:
     needs: changes
     if: always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.device-core == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: The changes job succeeded
         env:
@@ -265,17 +265,33 @@ jobs:
       - name: Install the Rust of rust-toolchain.toml
         working-directory: device-core
         run: rustup toolchain install
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - name: Rebuild and check the G2 and G3 circuit artifacts
+        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
       - name: Build the native circom witness calculators
-        run: device-core/prover/native/build-ci.sh "$RUNNER_TEMP/card-proof" && echo "IAMREAL_NATIVE_WITNESS_DIR=$RUNNER_TEMP/card-proof/native" >> "$GITHUB_ENV"
+        run: device-core/prover/native/build.sh "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/card-proof/native"
+      - name: Build spartan-verify from this checkout
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify
+        run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
       - name: cargo fmt --check
         working-directory: device-core
         run: cargo fmt --check
       - name: cargo clippy
         working-directory: device-core
+        env:
+          IAMREAL_NATIVE_WITNESS_DIR: ${{ runner.temp }}/card-proof/native
         run: cargo clippy --locked --release --all-targets -- -D warnings
-      - name: cargo test
+      - name: cargo test, including C proofs for G2 and G3
         working-directory: device-core
-        run: cargo test --locked --release
+        env:
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_NATIVE_WITNESS_DIR: ${{ runner.temp }}/card-proof/native
+          IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
+        run: cargo test --locked --release -- --test-threads=1
 
   # android/: the Android app. The native library is device-core/ and the JNI
   # layer, linked by the Zig that android/fetch-zig.sh downloads and checks

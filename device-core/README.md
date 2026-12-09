@@ -143,7 +143,7 @@ Android 另外有一層 JNI，把這些 C 函式包成 Kotlin 呼叫得到的函
 
 ## 怎麼單獨建置和測試
 
-Rust 版本釘在 `rust-toolchain.toml`，Spartan2 的提交和 Rust 套件版本在 Cargo 檔內。主機建置需要 Rust、Python 3.11、C/C++ 工具鏈、m4、make 和 zlib。GMP 從 [GNU 的 6.3.0 原始碼封存](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) 靜態編譯。封存的 SHA-256 釘在 `prover/native/build-gmp.sh`。
+Rust 版本釘在 `rust-toolchain.toml`，Spartan2 的提交和 Rust 套件版本在 Cargo 檔內。主機建置需要 Rust、Python 3.11、C/C++ 工具鏈、m4、make 和 zlib。電路重建也需要 Node.js。GMP 從 [GNU 的 6.3.0 原始碼封存](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) 靜態編譯。封存的 SHA-256 釘在 `prover/native/build-gmp.sh`。
 
 在程式庫根目錄執行。選兩個尚未存在的輸出目錄，並預留至少 8 GiB。重建指令核對電路和金鑰，測試使用它產生的兩代證明金鑰和見證資料。
 
@@ -153,11 +153,12 @@ export IAMREAL_NATIVE_WITNESS_DIR=/tmp/iamreal-native-witness
 circuits/card-proof/rebuild.sh "$IAMREAL_CARD_PROOF_BUILD"
 device-core/prover/native/build.sh \
   "$IAMREAL_CARD_PROOF_BUILD" "$IAMREAL_NATIVE_WITNESS_DIR"
+cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+export IAMREAL_SPARTAN_VERIFY="$PWD/verifier/spartan-verify/target/release/spartan-verify"
 cd device-core
-# Set IAMREAL_SPARTAN_VERIFY to the absolute path of the built verifier.
 cargo fmt --check
 cargo clippy --locked --release --all-targets -- -D warnings
-cargo test --locked --release
+cargo test --locked --release -- --test-threads=1
 ```
 
 Linux 用系統的 `m4` 和 `zlib1g-dev`。已有原始碼封存時可用 `GMP_SOURCE_ARCHIVE` 交給建置程式，仍核對同一個 SHA-256。交叉建置時以 `CC`、`CXX`、`AR` 指定目標工具，並在輸出目錄參數後傳入 GMP 的 `--host` 等交叉建置參數。編 app 時用一般的 `cargo build --locked --release`，測試才開測試發證金鑰的 feature。保留 `strip = "debuginfo"` 與 `panic = "unwind"`，分別供 app 連結 C 函式和核心接住 panic。
@@ -168,10 +169,10 @@ Linux 用系統的 `m4` 和 `zlib1g-dev`。已有原始碼封存時可用 `GMP_S
 cargo test --locked -p iamreal-device-checks
 ```
 
-從 C 函式算出兩代假卡證明後，交給 `spartan-verify` 核對。先建置該指令，將 `IAMREAL_SPARTAN_VERIFY` 設為執行檔的絕對路徑，再執行：
+只跑 C 函式的出證與 `spartan-verify` 核對時，沿用上方的環境變數：
 
 ```sh
-cargo test --locked --release -p iamreal-device-core --test proof
+cargo test --locked --release -p iamreal-device-core --test proof -- --test-threads=1
 ```
 
 ### 讀清冊的記憶體

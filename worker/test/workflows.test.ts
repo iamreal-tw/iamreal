@@ -569,7 +569,8 @@ test("Android integration PRs still run checks independent of the new ABI (#1321
   const build = stepsOf(C, "android");
   assert.deepEqual(build.filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), ["gradlew build"]);
   const independent = build.find((step) => step.if === "github.base_ref == 'integration/proof-migration'");
-  assert.ok(independent?.run?.includes(":app:lint"));
+  assert.ok(independent?.run);
+  assert.ok(independent.run.includes(":app:lint"));
   for (const variant of ["Debug", "Release", "Trial", "Fake"]) {
     assert.ok(independent.run.includes(`:app:checkManifest${variant}`));
     assert.ok(independent.run.includes(`:app:checkLibraries${variant}`));
@@ -2315,6 +2316,28 @@ test("the device-core check runs when anything it uses changes: every file and d
     [],
   );
   assert.ok(list.includes("device-core/**"));
+  assert.ok(list.includes("verifier/spartan-verify/**"));
+});
+
+test("the device-core check verifies C proofs using both rebuilt circuits and this checkout's spartan-verify (#1319)", () => {
+  const steps = stepsOf(C, "device-core");
+  const proofSteps = steps.filter((step) => step.name && [
+    "Rebuild and check the G2 and G3 circuit artifacts",
+    "Build the native circom witness calculators",
+    "Build spartan-verify from this checkout",
+    "cargo test, including C proofs for G2 and G3",
+  ].includes(step.name));
+  assert.deepEqual(proofSteps.map((step) => [step.if, step.run]), [
+    [undefined, 'circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"'],
+    [undefined, 'device-core/prover/native/build.sh "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/card-proof/native"'],
+    [undefined, "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml"],
+    [undefined, "cargo test --locked --release -- --test-threads=1"],
+  ]);
+  assert.deepEqual(proofSteps.at(-1)!.env, {
+    IAMREAL_CARD_PROOF_BUILD: "${{ runner.temp }}/card-proof",
+    IAMREAL_NATIVE_WITNESS_DIR: "${{ runner.temp }}/card-proof/native",
+    IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
+  });
 });
 
 test("the android check runs when anything it uses changes: every file and directory its Gradle scripts and build-native.sh name is in its list, with all of android/ and device-core/", () => {
