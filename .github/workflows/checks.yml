@@ -323,7 +323,8 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.android == 'true')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Rebuilding the circuits and running Gradle without caches can take over 30 minutes.
+    timeout-minutes: 45
     steps:
       - name: The changes job succeeded
         env:
