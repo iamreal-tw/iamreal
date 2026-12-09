@@ -16,9 +16,10 @@ circuit="$repo/circuits/card-proof"
 build="$here/build/core"
 mkdir -p "$build"
 
-IPHONEOS_DEPLOYMENT_TARGET=$(sed -n 's/^IPHONEOS_DEPLOYMENT_TARGET = //p' "$here/Config/Shared.xcconfig")
-[ -n "$IPHONEOS_DEPLOYMENT_TARGET" ] || { echo "build-core: missing IPHONEOS_DEPLOYMENT_TARGET" >&2; exit 1; }
-export IPHONEOS_DEPLOYMENT_TARGET
+deployment_target=$(sed -n 's/^IPHONEOS_DEPLOYMENT_TARGET = //p' "$here/Config/Shared.xcconfig")
+[ -n "$deployment_target" ] || { echo "build-core: missing IPHONEOS_DEPLOYMENT_TARGET" >&2; exit 1; }
+# Apple clang also reads this environment variable for host compilations.
+unset IPHONEOS_DEPLOYMENT_TARGET
 
 # Share the checked circuit artifacts between the simulator and device builds.
 # A caller can also supply an independent rebuild in the same layout.
@@ -52,7 +53,7 @@ mv "$scratch/resources/"* "$build/resources/"
 # Build the witness calculator and pinned GMP for the exact iOS SDK and
 # deployment target. Build scripts running on the Mac still use the host SDK.
 export IAMREAL_IOS_SDK="$sdk"
-export IAMREAL_IOS_CLANG_TARGET="arm64-apple-ios$IPHONEOS_DEPLOYMENT_TARGET"
+export IAMREAL_IOS_CLANG_TARGET="arm64-apple-ios$deployment_target"
 if [ "$sdk" = iphonesimulator ]; then
   IAMREAL_IOS_CLANG_TARGET="$IAMREAL_IOS_CLANG_TARGET-simulator"
 fi
@@ -66,11 +67,13 @@ ln -s clang "$scratch/clang++"
 native="$build/native/$target"
 mkdir -p "$build/native"
 CC="$scratch/clang" CXX="$scratch/clang++" AR="$(xcrun --sdk "$sdk" --find ar)" \
+  CC_FOR_BUILD="xcrun --sdk macosx clang -target arm64-apple-macos" \
   "$core/prover/native/build.sh" "$artifacts" "$scratch/native" \
   --build=aarch64-apple-darwin --host=aarch64-apple-ios --disable-assembly
 rm -rf "$native"
 mv "$scratch/native" "$native"
 export IAMREAL_NATIVE_WITNESS_DIR="$native"
+export IPHONEOS_DEPLOYMENT_TARGET="$deployment_target"
 
 cd "$core"
 cargo build --locked --release --package iamreal-device-core --lib --target "$target"
