@@ -72,7 +72,7 @@
 //    (the sentence that says so), and an answer lost after the server appended the
 //    record (challenge_used, then the card's state shows the list); a
 //    platform table with Threads only (steps 5 and 7 name the one platform).
-// 6. Checks the response headers, that the page is cross-origin isolated,
+// 6. Checks the response headers, that the page runs without cross-origin isolation,
 //    that no Content-Security-Policy was violated, that the page and its
 //    workers connected to nothing but their own origin (the component's
 //    window aside), and that the browser's storage holds the CRL numbers

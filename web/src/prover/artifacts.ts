@@ -36,8 +36,6 @@ export const CIRCUITS: Readonly<Record<CircuitName, Readonly<CircuitFiles>>> = O
   }),
 });
 
-export const WITNESS_CALCULATOR_PATH = `${BASE}spartan/witness-calculator.js`;
-
 export function provingKeyPath(name: CircuitName): string {
   return `/proving-keys/${CIRCUITS[name].keySha256}.key.gz`;
 }

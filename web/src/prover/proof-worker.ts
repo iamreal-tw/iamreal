@@ -1,6 +1,6 @@
 import { bytesOfHex, concatBytes } from "iamreal-protocol/bytes.ts";
 import { fieldBytes } from "iamreal-protocol/field.ts";
-import { dataOriginFetch } from "../api.ts";
+import { dataOriginFetch, FILE_TIMEOUT_MS } from "../api.ts";
 import type { CircuitName } from "../issuers.ts";
 import { ArtifactError, CIRCUITS, provingKeyPath } from "./artifacts.ts";
 import { copyInto, type Reactor, startReactor } from "./wasm.ts";
@@ -16,7 +16,7 @@ async function downloadKey(reactor: Reactor, name: CircuitName, origin: string):
   const path = provingKeyPath(name);
   const { keyBytes } = CIRCUITS[name];
   try {
-    const response = await dataOriginFetch(origin)(path);
+    const response = await dataOriginFetch(origin)(path, { method: "GET", signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
     if (!response.ok || !response.body) throw new Error("missing key");
     const reader = response.body.pipeThrough(new DecompressionStream("gzip")).getReader();
     try {
@@ -34,7 +34,7 @@ async function downloadKey(reactor: Reactor, name: CircuitName, origin: string):
       const digest = copyInto(reactor, bytesOfHex(CIRCUITS[name].keySha256));
       if (!reactor.key_check(digest)) throw new Error("proving key digest differs");
     } finally {
-      await reader.cancel();
+      void reader.cancel().catch(() => {});
     }
   } catch {
     throw new ArtifactError(path, "could not load proving key");

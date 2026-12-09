@@ -9,16 +9,17 @@ import { check, EXAMPLE, EXAMPLE_NAME, THREADS, THREADS_NAME, inThisHalf, web } 
 import { A, C, at, K, count } from "../tools/copy.ts";
 import { main, DAILY_LIMIT } from "../tools/cards.ts";
 import { component, PAGE_ORIGIN, PAGE } from "../tools/server.ts";
+import { today } from "../tools/days.ts";
 import { page, previews, browser, windowCalls, threadsUrl } from "../tools/browser.ts";
 import { componentCount, challengeCount } from "../tools/counts.ts";
-import { messageText, step, whereText, stepLine } from "../tools/screen.ts";
+import { blockedClick, messageText, step, whereText, stepLine } from "../tools/screen.ts";
 import { rowsOnScreen, typeRows, waitConfirm, type AccountsSeen, openEdit, waitAccounts } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { rewrite } from "../tools/intercept.ts";
 import { tryStep, tryRecordStep } from "../tools/try-step.ts";
 import { hangActions } from "../tools/done.ts";
 import { chooseFaces } from "../tools/faces.ts";
-import { toAccounts, checkAccountsNotes, checkRows, checkConfirm, finish, checkDeclared, lastLine, backAtTheBeginning } from "../tools/proof.ts";
+import { toAccounts, toAccountsWithPrior, checkAccountsNotes, checkRows, checkConfirm, finish, checkDeclared, lastLine, backAtTheBeginning } from "../tools/proof.ts";
 
 component.card = main.spec();
 
@@ -77,13 +78,18 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   await screenshot("first-5-confirm");
 });
 
+await tryStep("a blocked window on the second signature", async () => {
+  const signs = componentCount("MakeSignature");
+  await blockedClick(C.confirm.button_declare, "blocked window, the second signature");
+  check(componentCount("MakeSignature") === signs, "a blocked second window sends no signature request");
+});
+
 await tryRecordStep("first declaration accepted, faces and profile link", async () => {
   await finish({
     label: "first",
     button: C.confirm.button_declare,
     card: [[THREADS_NAME, at("alice")]],
     record: [[THREADS_NAME, at("alice"), [K.first]]],
-    blockClick: true,
     screenshots: "first",
     faces: chooseFaces,
     last: hangActions,
@@ -154,8 +160,8 @@ await tryRecordStep("a switch on the day of the first declaration (@alice to @al
   });
 });
 
-await tryRecordStep("3 records today: step 4 keeps the list, says so, and offers the card's page, 重新放上連結 and 回到開頭", async () => {
-  const st = await toAccounts();
+await tryStep("3 records today: step 4 keeps the list, says so, and offers the card's page, 重新放上連結 and 回到開頭", async () => {
+  const st = await toAccountsWithPrior({ last: today(), proofs: DAILY_LIMIT, accounts: { [THREADS]: { name: "alicia", switches: 1 } } });
   check(st.state === "daily_limit" && st.mode === "declared" && JSON.stringify(st.lead) === JSON.stringify([A.declared_now]) && st.last === lastLine(0), `step 4: ${st.state} ${JSON.stringify(st.lead)} ${st.last}`);
   check(JSON.stringify(st.current) === JSON.stringify([[THREADS_NAME, at("alicia")]]), `3 records today: what the card declares ${JSON.stringify(st.current)}`);
   check((await page.text("[data-daily-limit]")) === fill(C.stops.daily_limit, { daily_limit: DAILY_LIMIT }), "step 4: the sentence of 3 records today, with the Worker's limit");

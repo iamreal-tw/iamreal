@@ -704,10 +704,11 @@ export class CardProofFlow {
 
   /** Drops everything. The flow cannot continue. */
   cancel(): void {
-    this.dropSecrets();
-    this.dropState();
     if (!this.stopped) this.stopped = { code: "state" };
     this.phaseValue = "stopped";
+    this.work.abort();
+    this.dropSecrets();
+    this.dropState();
   }
 
   /**
@@ -826,21 +827,26 @@ export class CardProofFlow {
       this.work.signal.addEventListener("abort", closeBuilder, { once: true });
       try {
         const config = await this.timed("config", this.configNow());
+        this.work.signal.throwIfAborted();
         // The maintainer stopped taking card proofs since step 1 asked (docs/api/card-proof.md, `paused`): before the PIN.
         if (config.paused) throw new FlowStop({ code: "server", server: "paused", status: 200, ...(config.pauseReason === "proof_untrusted" && { proofUntrusted: true }) });
         progress("config");
         bg.held = await this.askEarly();
+        this.work.signal.throwIfAborted();
         const maxAgeDays = crlMaxAge(config.crlMaxAgeDays);
         const crl = await this.timed("crl", loadCrl({ fetch: this.deps.dataFetch, issuer, today, maxAgeDays, store: this.deps.store }), "crl");
         progress("crl");
         this.work.signal.throwIfAborted();
         const builder = await builderP;
+        this.work.signal.throwIfAborted();
         const result = await this.timed("tree_build", builder.build(crl.keys, crl.count, serial), "tree");
+        this.work.signal.throwIfAborted();
         if (result.inTree) throw new FlowStop({ code: "revoked" });
         progress("tree");
         await circuitP;
         await engineP;
         await this.deps.prover.loadKey(circuit, this.work.signal);
+        this.work.signal.throwIfAborted();
         progress("engine");
         bg.done = { tree: result.proof, crlNumber: crl.crlNumber, crlDate: crl.crlDay, maxAgeDays, platforms: config.platforms.filter((r) => this.deps.knownPlatforms.has(r.platform)) };
         return bg.done;
@@ -1177,7 +1183,10 @@ export class CardProofFlow {
     let signed: CardSignature;
     this.secondSignAsked = true;
     try {
-      signed = await this.deps.card.sign(code, this.pin!);
+      signed = await this.deps.card.sign(code, this.pin!, () => {
+        this.pin = null;
+        this.stopIdleTimer();
+      });
     } catch (e) {
       this.secondSignAsked = false;
       this.live();
@@ -1190,7 +1199,7 @@ export class CardProofFlow {
       }
       this.fail(cardStop(e));
     }
-    // The second signature is made: the PIN is not needed again.
+    // A successful reply also establishes that the request was delivered.
     this.pin = null;
     this.stopIdleTimer();
     this.live(signed.signature, signed.certificate);

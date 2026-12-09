@@ -1,6 +1,6 @@
 ## 頁面需要的標頭
 
-伺服器對 `web/` 的每個檔案（`/proof` 和 `/proof/` 底下，見[網址](urls.md)）送三個標頭（`worker/` 定義在 `worker/src/headers.ts` 的 `proofPageHeaders`，寫進 `worker/site/_headers`，由 Cloudflare 的 Static Assets 直接加在檔案上，不經過 Worker 的程式，見 [Static Assets](../../worker/docs/pages-and-files.md#static-assets)；`worker/` 的測試檢查這份文件 引用的和它一字不差）：下面的 `Content-Security-Policy`、`Document-Isolation-Policy: isolate-and-credentialless`、`Cross-Origin-Opener-Policy: same-origin-allow-popups`。
+伺服器對 `web/` 的每個檔案（`/proof` 和 `/proof/` 底下，見[網址](urls.md)）送兩個標頭（`worker/` 定義在 `worker/src/headers.ts` 的 `proofPageHeaders`，寫進 `worker/site/_headers`，由 Cloudflare 的 Static Assets 直接加在檔案上，不經過 Worker 的程式，見 [Static Assets](../../worker/docs/pages-and-files.md#static-assets)；`worker/` 的測試檢查這份文件 引用的和它一字不差）：下面的 `Content-Security-Policy`、`Cross-Origin-Opener-Policy: same-origin-allow-popups`。
 
 ### `Content-Security-Policy`
 

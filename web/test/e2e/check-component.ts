@@ -1,5 +1,5 @@
-// Can a page on http://localhost, sent with the server's page headers, be
-// cross-origin isolated and still talk to MOICA's real component? Opens a
+// Can a page on http://localhost, sent with the server's page headers,
+// talk to MOICA's real component? Opens a
 // page on http://localhost:PORT with the Content-Security-Policy,
 // Cross-Origin-Opener-Policy the server
 // sends (README.md, "頁面需要的標頭"; ./headers.ts), clicks its one button

@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { CardError } from "../src/card/card.ts";
 import { FakeCard } from "../src/card/fake.ts";
-import { buildWith } from "./fixtures/noir-build-tree.ts";
+import { keyAt } from "../src/crl/crl.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
 import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
 import type { IssuerName } from "../src/issuers.ts";
@@ -19,7 +19,6 @@ import { memoryStore } from "../src/storage.ts";
 import { readCount } from "iamreal-protocol/counts.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
-import { poseidon } from "./bb.ts";
 import { type BackendOptions, FakeBackend } from "./fixtures/backend.ts";
 import { IDP } from "./fixtures/crls.ts";
 import { makeKey } from "./fixtures/der-build.ts";
@@ -123,7 +122,6 @@ async function setup(o: {
   const data = new FakeBackend({ files: crlFiles, clock: () => NOW });
   const signingCertificate = o.signer === "signing" ? w.signingCert : o.signer === "encryption" ? w.encryptionCert : undefined;
   const card = new FakeCard({ certificates: [w.encryptionCert, w.signingCert], signingKey: w.card.privateKey, pin: PIN, signingCertificate, readerName: o.readerName, ...o.card });
-  const p = await poseidon();
   const proveCalls: Record<string, unknown>[] = [];
   const prover: Prover = {
     ready: async () => {
@@ -203,11 +201,15 @@ async function setup(o: {
       card,
       prover,
       startTreeBuilder: async () => ({
-        build: (k, n, s) =>
-          buildWith([p.runner(), p.runner()], k, n, s).then((r) => {
-            now += o.takes?.tree ?? 0;
-            return r;
-          }),
+        build: async (keys, count, serial) => {
+          now += o.takes?.tree ?? 0;
+          for (let i = 0; i < count; i++) {
+            if (keyAt(keys, i) === serial) return { inTree: true, root: 1n };
+          }
+          // A flow test substitutes the absence proof alongside the prover.
+          // The browser test runs the real tree and prover against shared vectors.
+          return { inTree: false, proof: { root: 1n, siblings: Array<bigint>(128).fill(0n), isOld0: true, oldKey: 0n, oldValue: 0n } };
+        },
         close: () => undefined,
       }),
       onBackgroundStop: onStop,
@@ -2335,6 +2337,31 @@ describe("a resubmission answered challenge_used (a fake server)", () => {
 // The PIN is held until the second signature and no longer. Dropping it
 // before the submission (dropSecrets) would hide a flow that kept it through the proof.
 describe("the PIN after the second signature", () => {
+  test("dropped on delivery to the component while the signature reply is still pending", async () => {
+    const s = await setup({ echoPublicInputs: true });
+    const cq = await toChosen(s);
+    const sign = s.card.sign.bind(s.card);
+    let delivered!: () => void;
+    const sent = new Promise<void>((resolve) => { delivered = resolve; });
+    let release!: () => void;
+    const reply = new Promise<void>((resolve) => { release = resolve; });
+    s.card.sign = async (message, pin, onSent) => {
+      onSent?.();
+      delivered();
+      await reply;
+      return sign(message, pin);
+    };
+    const pending = s.flow.proceed(cq.accounts);
+    await sent;
+    try {
+      assert.equal(heldPin(s.flow), null);
+      assert.equal(s.backend.submissions.length, 0);
+    } finally {
+      release();
+      await pending;
+    }
+  });
+
   test("dropped as soon as the card signed the declaration code: not held while the proof is made", async () => {
     const s = await setup({ echoPublicInputs: true });
     const cq = await toChosen(s);

@@ -9,6 +9,7 @@ export interface Reactor extends WebAssembly.Exports {
   key_update(len: number): number;
   key_check(digest: number): number;
   prove_checked(bits: number, witness: number, wires: number, expected: number, publicCount: number): number;
+  proof_public_inputs(proof: number, len: number, out: number, count: number): number;
   tree(keys: number, count: number, output: number): number;
 }
 

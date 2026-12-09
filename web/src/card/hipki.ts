@@ -124,11 +124,11 @@ export class HipkiCard implements Card {
     this.busy = closed.then(() => { this.busy = null; });
   }
 
-  private request(body: string, onConnected?: () => void): Promise<string> {
+  private request(body: string, onConnected?: () => void, onSent?: () => void): Promise<string> {
     if (this.busy) return Promise.reject(new CardError("popup_blocked"));
     const popup = this.next ?? new Popup(this.origin);
     this.next = null;
-    const reply = popup.request(body, onConnected);
+    const reply = popup.request(body, onConnected, onSent);
     if (popup.opened) {
       const close = () => popup.close();
       this.waitForClose(reply.then(close, close));
@@ -149,22 +149,21 @@ export class HipkiCard implements Card {
     return this.reader;
   }
 
-  async sign(message: Uint8Array, pin: string): Promise<CardSignature> {
+  sign(message: Uint8Array, pin: string, onSent?: () => void): Promise<CardSignature> {
     const tbs = String.fromCharCode(...message);
     // Nothing is sent that the component could read differently from what
     // the flow meant: a message that is not 31 known characters, an empty
     // PIN, a PIN with characters it might decode.
     if (!MESSAGE_CHARS.test(tbs)) {
       this.release();
-      throw new CardError("card_error", "message_format");
+      return Promise.reject(new CardError("card_error", "message_format"));
     }
     if (!PIN_CHARS.test(pin) || PIN_UNSAFE.test(pin)) {
       this.release();
-      throw new CardError("card_error", pin === "" ? "no_pin" : "pin_characters");
+      return Promise.reject(new CardError("card_error", pin === "" ? "no_pin" : "pin_characters"));
     }
     // The request is built here and handed to the window; no field keeps it.
-    const reply = await this.request(JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin }));
-    return signatureOfReply(reply);
+    return this.request(JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin }), undefined, onSent).then(signatureOfReply);
   }
 }
 
@@ -225,8 +224,7 @@ class Popup {
   /**
    * Closes the window, and looks again later: Chrome does not always close a
    * window closed a few milliseconds after it was opened, while its first
-   * page is still loading in another process (this page's
-   * Document-Isolation-Policy puts the component's window in one). `closed`
+   * page is still loading in another process. `closed`
    * turns true, then false again, and the window stays on the screen. Each
    * look closes it again if it is still open.
    */
@@ -263,13 +261,15 @@ class Popup {
   /**
    * Waits until the window is ready, posts `body` to it, and resolves with
    * its reply. `onReady` is called when the window says it is ready (the
-   * component answered), just before `body` is posted.
+   * component answered), just before `body` is posted. `onSent` runs once
+   * `postMessage` succeeds.
    */
-  request(body: string, onReady?: () => void): Promise<string> {
+  request(body: string, onReady?: () => void, onSent?: () => void): Promise<string> {
     // Nothing is sent: the request never leaves this page.
     if (!this.win) return Promise.reject(new CardError("popup_blocked"));
     return new Promise<string>((resolve, reject) => {
       let payload: string | null = body;
+      body = "";
       let done = false;
       const finish = (err: CardError | null, text?: string): void => {
         if (done) return;
@@ -298,6 +298,7 @@ class Popup {
         }
         payload = null;
         replyTimer = setTimeout(() => finish(new CardError("card_error", "timeout")), REPLY_MS);
+        onSent?.();
       };
       this.waitingReply = (text) => finish(null, text);
       const readyTimer = setTimeout(

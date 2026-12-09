@@ -26,7 +26,6 @@ const good: ProofPage = {
     "spartan/browser_proof.wasm": 806_912,
     "spartan/card_proof_rs2048.wasm": 7_109_326,
     "spartan/card_proof_rs4096.wasm": 7_924_138,
-    "spartan/witness-calculator.js": 9_878,
   },
   code: `const component="http://localhost:61161";const data="https://test-data.iamreal.tw";const keys=["${G2}","${G3}"];const scopes=["iamreal:public:0_______________","iamreal-test:public:0__________"];const site="test.iamreal.tw";const app="https://test-app.iamreal.tw/";const mark=JSON.parse('{"sentence":"測試的證明紀錄　不定期清空，上次清空：","clearedOn":"${CLEARED_ON}","scope":"iamreal-test:public:0__________"}');// see https://www.w3.org/TR/wasm/`,
 };
@@ -57,7 +56,6 @@ test("a build with a file missing or empty, or a file that is no part of the pag
     ["a directory that is not the build's", withFiles((f) => (f["local/proof-log.db"] = 10)), /local\/proof-log\.db/],
     ["a page under assets/", withFiles((f) => (f["assets/other.html"] = 10)), /assets\/other\.html/],
     ["another kind of font under assets/", withFiles((f) => (f["assets/other.ttf"] = 10)), /assets\/other\.ttf/],
-    ["an empty witness calculator", withFiles((f) => (f["spartan/witness-calculator.js"] = 0)), /spartan\/witness-calculator\.js of the card proof page is not empty/],
   ];
   for (const [name, page, message] of cases) assert.throws(() => checkProofPage(page, "test", CLEARED_ON, APP_HOST), message, name);
 });

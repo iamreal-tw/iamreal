@@ -3,7 +3,7 @@
 import { fill } from "../../../src/ui/copy.ts";
 import { THREADS_NAME, EXAMPLE, EXAMPLE_NAME, THREADS, check } from "../tools/run.ts";
 import { at, A, count, K, C } from "../tools/copy.ts";
-import { main } from "../tools/cards.ts";
+import { dayOf, main } from "../tools/cards.ts";
 import { page, browser } from "../tools/browser.ts";
 import { setDay } from "../tools/days.ts";
 import { componentCount, cardStateCount, challengeCount, recordCount, refused } from "../tools/counts.ts";
@@ -12,16 +12,16 @@ import { watchList, lastCardProofGone } from "../tools/steps.ts";
 import { openEdit, typeRows, waitConfirm, waitAccounts, type AccountsSeen, waitDoneOrMessage } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { rewrite } from "../tools/intercept.ts";
-import { tryRecordStep } from "../tools/try-step.ts";
+import { tryRecordStep, tryStep } from "../tools/try-step.ts";
 import { checkReport } from "../tools/turned-away.ts";
-import { toAccounts, checkDeclared, checkRows, checkConfirm, finish } from "../tools/proof.ts";
+import { toAccounts, toAccountsWithPrior, checkDeclared, checkRows, checkConfirm, finish } from "../tools/proof.ts";
 
 // Day 1 -----------------------------------------------------------------------------
 
 await setDay(1);
 
-await tryRecordStep("a second platform added, with 上一步 back and forth", async () => {
-  const st = await toAccounts();
+await tryStep("a second platform added, with 上一步 back and forth", async () => {
+  const st = await toAccountsWithPrior({ last: dayOf(0), accounts: { [THREADS]: { name: "alicia", switches: 1 } } });
   checkDeclared("add", st, [[THREADS_NAME, at("alicia")]], 1);
   checkRows("add", (await openEdit()).rows, { [EXAMPLE]: [EXAMPLE_NAME, "", [A.row_unused]], [THREADS]: [THREADS_NAME, "alicia", [count(1)]] });
   const signs = componentCount();
@@ -40,6 +40,8 @@ await tryRecordStep("a second platform added, with 上一步 back and forth", as
   await page.clickButton(C.common.next);
   checkConfirm("add, again", await waitConfirm(), want, C.confirm.button_declare);
   check(componentCount() === signs && cardStateCount() === states && challengeCount() === challenges, "back and forth: no signature, no card-state, no challenge");
+});
+await tryRecordStep("a second platform is recorded", async () => {
   await finish({
     label: "add",
     button: C.confirm.button_declare,

@@ -61,9 +61,7 @@ import { unusedWindows } from "./after-the-pin.ts";
   // (rate limited, then the proof log overloaded; #32) stopped (each closed unused). The blocked clicks opened none. A PIN the bridge does not send: its
   // window is closed unused (and may not have loaded).
   check(
-    (CARD_PROOF_FLOW_PAUSE === null
-      ? popups.size === component.requests.length + (HALF === "2" ? 6 : 0) + unusedWindows
-      : popups.size >= component.requests.length) && unusedWindows <= 3,
+    popups.size === component.requests.length + (HALF === "2" ? 6 : 0) + unusedWindows && unusedWindows <= 3,
     `one component window per request (${popups.size} windows, ${component.requests.length} requests, ${unusedWindows} closed unused for a PIN not sent)`,
   );
   check(component.requests.every((r) => r.func !== "MakeSignature" || (r.pin ?? "") !== ""), "no signing request without a PIN");

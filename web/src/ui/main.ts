@@ -18,9 +18,10 @@ const onTiming = (step: string, ms: number): void => {
 endVisitorsVisit();
 // The page was opened: the first count of a card proof (spec/counts.md, `open`).
 pageCounts().step("open");
-// iPadOS can use a desktop user-agent while reporting a touch display.
+// iPadOS and Chrome on Android can send desktop user agents. Chrome in
+// Android desktop mode also reports Linux in its platform hints.
 const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
-  || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  || (navigator.maxTouchPoints > 1 && (navigator.platform === "MacIntel" || /\bLinux\b/i.test(navigator.userAgent)));
 const prover = startEngine((step, ms) => onTiming(`engine_${step}`, ms));
 // Come back to with the browser's back or forward, a page the browser kept whole is loaded again: the beginning, with
 // nothing of the card proof it was on (the PIN, the permit, the faces), and the end of the visit of the page between (above).

@@ -51,9 +51,10 @@ export interface Card {
   readCertificates(onConnected?: () => void): Promise<Uint8Array[]>;
   /**
    * The card's signing key signs exactly 31 bytes. Needs the PIN; the
-   * implementation passes it to the card and keeps no copy.
+   * implementation passes it to the card and keeps no copy. Calls `onSent`
+   * after delivery to the component, before waiting for the signature.
    */
-  sign(message: Uint8Array, pin: string): Promise<CardSignature>;
+  sign(message: Uint8Array, pin: string, onSent?: () => void): Promise<CardSignature>;
   /**
    * The name of the card reader the last readCertificates() read from, as
    * the card's reader names it; null if it did not say, or there was more

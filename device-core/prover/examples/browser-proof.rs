@@ -8,6 +8,8 @@ mod assignment;
 #[cfg(target_os = "wasi")]
 mod reactor {
     use crate::assignment::{Assignment, decode_wires, prove_assignment};
+    use bincode::Options;
+    use ff::PrimeField;
     use iamreal_device_checks::{
         field::Fe,
         issuers::IssuerName,
@@ -16,6 +18,7 @@ mod reactor {
         tree::{DEPTH, TreeResult, build_tree},
     };
     use sha2::{Digest, Sha256};
+    use spartan2::{provider::T256HyraxEngine, r1cs::SplitR1CSInstance};
     use std::cell::RefCell;
 
     struct KeyDownload {
@@ -152,6 +155,38 @@ mod reactor {
     #[unsafe(no_mangle)]
     extern "C" fn alloc(len: usize) -> *mut u8 {
         Box::into_raw(vec![0u8; len].into_boxed_slice()).cast()
+    }
+
+    /// Read the public values from the exact serialized proof returned to
+    /// the page. In the pinned bincode format the instance is the first
+    /// field of R1CSSNARK. This reads the statement, not the proof's validity.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn proof_public_inputs(
+        proof: *const u8,
+        len: usize,
+        out: *mut Fe,
+        count: usize,
+    ) -> bool {
+        // SAFETY: The page owns both disjoint allocations of these lengths.
+        let serialized = unsafe { std::slice::from_raw_parts(proof, len) };
+        let Ok(instance) = bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .with_limit(len as u64)
+            .deserialize_from::<_, SplitR1CSInstance<T256HyraxEngine>>(serialized)
+        else {
+            return false;
+        };
+        let values = instance.get_public_values();
+        if values.len() != count {
+            return false;
+        }
+        let out = unsafe { std::slice::from_raw_parts_mut(out, count) };
+        for (bytes, value) in out.iter_mut().zip(values) {
+            for (out, byte) in bytes.iter_mut().rev().zip(value.to_repr().as_ref()) {
+                *out = *byte;
+            }
+        }
+        true
     }
 
     /// Inputs are disjoint allocations from `alloc`, initialized by the

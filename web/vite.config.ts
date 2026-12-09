@@ -31,6 +31,7 @@
 //   YYYY-MM-DD: who builds for a deploy passes the one of the Worker's
 //   settings (worker/wrangler.jsonc). Without it this mode is not built.
 // - engine: the engine's own headless test page (test/e2e/run.ts, its root).
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,12 +41,33 @@ import { type Plugin, defineConfig } from "vite";
 import { type ProofLog, scopeOf } from "../protocol/src/scope.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const spartan = join(here, "spartan");
+const calculatorModule = "iamreal:witness-calculator";
+const reactorFile = join(spartan, "browser_proof.wasm");
+
+function witnessCalculator(): Plugin {
+  const id = `\0${calculatorModule}`;
+  return {
+    name: "iamreal-witness-calculator",
+    resolveId: (source) => source === calculatorModule ? id : undefined,
+    load(source) {
+      if (source !== id) return;
+      const calculator = join(spartan, "witness-calculator.js");
+      this.addWatchFile(calculator);
+      // Asset-free build tests still exercise the page and its bundle.
+      if (existsSync(calculator)) return readFileSync(calculator, "utf8");
+      if (existsSync(reactorFile)) this.error("spartan/witness-calculator.js is missing: run scripts/build-wasm.sh");
+      return 'export default () => { throw new Error("witness calculator unavailable"); }';
+    },
+  };
+}
+
 function ownOriginAssets(): Plugin {
   return {
     name: "iamreal-own-origin-assets",
     generateBundle() {
-      for (const f of ["browser_proof.wasm", "card_proof_rs2048.wasm", "card_proof_rs4096.wasm", "witness-calculator.js"]) {
-        const path = join(here, "spartan", f);
+      for (const f of ["browser_proof.wasm", "card_proof_rs2048.wasm", "card_proof_rs4096.wasm"]) {
+        const path = join(spartan, f);
         if (!existsSync(path)) {
           this.warn(`spartan/${f} is missing: run scripts/build-wasm.sh before serving the page`);
           continue;
@@ -122,13 +144,16 @@ export default defineConfig(({ mode }) => {
     base: pages ? "/proof/" : "/",
     plugins: [ownOriginAssets(), ...(Object.hasOwn(OTHER_TARGETS, mode) ? [otherTarget(OTHER_TARGETS[mode]!)] : []), ...(mode === "testsite" ? [testProofLogEntry()] : [])],
     // The JSON text, as a string in the script: JSON.stringify twice.
-    ...(mode === "testsite" && { define: { __IAMREAL_TEST_PROOF_LOG_MARK__: JSON.stringify(testProofLogMark()) } }),
+    define: {
+      __REACTOR_SHA256__: JSON.stringify(existsSync(reactorFile) ? createHash("sha256").update(readFileSync(reactorFile)).digest("hex") : ""),
+      ...(mode === "testsite" && { __IAMREAL_TEST_PROOF_LOG_MARK__: JSON.stringify(testProofLogMark()) }),
+    },
     build: {
       target: "es2022",
       assetsInlineLimit: 0,
       sourcemap: false,
       ...(pages && { rollupOptions: { input: { index: join(here, "index.html") } } }),
     },
-    worker: { format: "es" as const },
+    worker: { format: "es" as const, plugins: () => [witnessCalculator()] },
   };
 });

@@ -1,9 +1,10 @@
+import { bigintOfBytes } from "iamreal-protocol/bytes.ts";
 import type { Fetch } from "../api.ts";
 import type { CircuitName } from "../issuers.ts";
 import { CIRCUITS, fetchChecked } from "./artifacts.ts";
 import type { ProofRequest } from "./proof-worker.ts";
 import type { ProofResult, Prover, ThreadMode } from "./prover.ts";
-import { REACTOR_PATH } from "./wasm.ts";
+import { copyInto, REACTOR_PATH, startReactor } from "./wasm.ts";
 import type { WitnessRequest } from "./witness-worker.ts";
 import { workerCall, workerSession } from "./worker-call.ts";
 
@@ -14,14 +15,30 @@ interface EngineOptions {
 }
 
 let reactor: Promise<WebAssembly.Module> | undefined;
+declare const __REACTOR_SHA256__: string;
 
 /** Only the compiled module is shared. Each job gets its own linear memory. */
 export function reactorModule(fetch: Fetch): Promise<WebAssembly.Module> {
-  reactor ??= WebAssembly.compileStreaming(fetch(REACTOR_PATH)).catch((error) => {
-    reactor = undefined;
-    throw error;
-  });
+  reactor ??= fetchChecked(fetch, REACTOR_PATH, __REACTOR_SHA256__)
+    .then((bytes) => WebAssembly.compile(bytes as BufferSource))
+    .catch((error) => {
+      reactor = undefined;
+      throw error;
+    });
   return reactor;
+}
+
+async function proofPublicInputs(module: WebAssembly.Module, proof: Uint8Array, name: CircuitName): Promise<bigint[]> {
+  const { proofLength, publicInputCount } = CIRCUITS[name];
+  if (proof.length !== proofLength) return [];
+  // Use a fresh instance after closing the proving worker. The page reads
+  // the bytes it will send, without trusting side data from the worker.
+  const reactor = await startReactor(module);
+  const input = copyInto(reactor, proof);
+  const out = reactor.alloc(publicInputCount * 32) >>> 0;
+  if (!reactor.proof_public_inputs(input, proof.length, out, publicInputCount)) return [];
+  const bytes = new Uint8Array(reactor.memory.buffer, out, publicInputCount * 32);
+  return Array.from({ length: publicInputCount }, (_, i) => bigintOfBytes(bytes.subarray(i * 32, (i + 1) * 32)));
 }
 
 class Engine implements Prover {
@@ -83,6 +100,7 @@ class Engine implements Prover {
     this.keys.delete(signal);
     const { worker } = prepared;
     let witness: Uint8Array<ArrayBuffer> | undefined;
+    let proof: Uint8Array;
     try {
       const wasm = await this.circuit(name);
       witness = await this.time("witness", workerCall<Uint8Array<ArrayBuffer>>(
@@ -90,15 +108,17 @@ class Engine implements Prover {
         { wasm, inputs } satisfies WitnessRequest, [], signal,
       ));
       // The witness worker is gone before Spartan2 allocates its working memory.
-      const proof = await this.time("prove", worker.call<Uint8Array>(
+      proof = await this.time("prove", worker.call<Uint8Array>(
         { prove: { witness, expected } } satisfies ProofRequest, [witness.buffer],
       ));
-      // WASM compares the witness's public wires before it proves.
-      return { proof, publicInputs: expected };
     } finally {
       worker.close();
       if (witness?.byteLength) witness.fill(0);
     }
+    signal.throwIfAborted();
+    const module = await reactorModule(this.opts.fetch);
+    signal.throwIfAborted();
+    return { proof, publicInputs: await proofPublicInputs(module, proof, name) };
   }
 
 }

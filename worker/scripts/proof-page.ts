@@ -98,7 +98,6 @@ const NEEDED: readonly string[] = [
   "spartan/browser_proof.wasm",
   "spartan/card_proof_rs2048.wasm",
   "spartan/card_proof_rs4096.wasm",
-  "spartan/witness-calculator.js",
 ];
 /** What the build writes under assets/: scripts, a style sheet, the headings' typeface (the slices of design/fonts/web/). */
 const ASSET = /^assets\/[A-Za-z0-9_.-]+\.(js|css|wasm|woff2)$/;

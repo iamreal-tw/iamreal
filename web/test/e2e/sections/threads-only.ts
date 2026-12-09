@@ -123,9 +123,9 @@ await tryRecordStep("Threads only: first declaration accepted and linked from th
   });
 });
 
-await tryRecordStep("Threads only: step 5's button before midnight, the challenge after it: the component's window closed unused, the new date, then the record has it (#1031)", async () => {
+await tryStep("Threads only: an unused window closes when the challenge crosses midnight (#1031)", async () => {
   // The first signature is made 17 s before midnight; the wait for the second (IDLE_MS) ends as long after it.
-  await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -17_000) });
+  await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -17_000), declared: { account: "yui", age: 0, switches: 0 } });
   await page.clickButton(A.refresh);
   const want: [string, string, string, string[]][] = [[THREADS, THREADS_NAME, at("yui"), [K.unchanged]]];
   checkConfirm("the challenge over midnight, before", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
@@ -153,11 +153,14 @@ await tryRecordStep("Threads only: step 5's button before midnight, the challeng
   // The new confirmation screen is available only after the unused window closes.
   check(windows.opened === opened + 1 && (await tabsOpen()) === tabs, `the challenge over midnight: the window opened was closed (${windows.opened - opened} opened; ${tabs} tabs before, ${await tabsOpen()} after)`);
   check(componentCount("MakeSignature") === signs && (await recordCount()) === records, "the challenge over midnight: no second signature, nothing recorded");
+  await screenshot("single-5-confirm-challenge-midnight");
+});
+await tryRecordStep("Threads only: submit after the challenge crosses midnight (#1031)", async () => {
   await finish({ label: "one platform, the challenge over midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME });
 });
 
-await tryRecordStep("Threads only: step 5 before midnight, its button after it: the new date first, then the record has it (#1031)", async () => {
-  const st = await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -17_000) });
+await tryStep("Threads only: confirmation after midnight switches to the new date (#1031)", async () => {
+  const st = await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -17_000), declared: { account: "yui", age: 0, switches: 0 } });
   checkDeclared("one platform, before midnight", st, [["", at("yui")]], 0);
   await page.clickButton(A.refresh);
   const want: [string, string, string, string[]][] = [[THREADS, THREADS_NAME, at("yui"), [K.unchanged]]];
@@ -180,6 +183,8 @@ await tryRecordStep("Threads only: step 5 before midnight, its button after it: 
   check(componentCount("MakeSignature") === signs && challengeCount() === challenges && (await recordCount()) === records, "after midnight: no second signature, no challenge, nothing recorded");
   check(windows.opened === windowsBefore, "after midnight: no window of the component was opened");
   await screenshot("single-5-confirm-midnight");
+});
+await tryRecordStep("Threads only: submit on the newly confirmed date (#1031)", async () => {
   await finish({ label: "one platform, after midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME });
 });
 

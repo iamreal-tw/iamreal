@@ -21,7 +21,6 @@ const FILES: Readonly<Record<string, string>> = {
   "assets/index.js": "console.log('the page');",
   "circuits/card_proof_rs2048.json": "{}",
   "spartan/browser_proof.wasm": "\u0000asm",
-  "spartan/witness-calculator.js": "export default () => {};",
 };
 
 let worker: TestWorker;

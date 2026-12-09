@@ -46,7 +46,8 @@ export class FakeCard implements Card {
     return this.opts.readerName ?? null;
   }
 
-  async sign(message: Uint8Array, pin: string): Promise<CardSignature> {
+  async sign(message: Uint8Array, pin: string, onSent?: () => void): Promise<CardSignature> {
+    onSent?.();
     if (this.opts.noCard) throw new CardError("no_card");
     if (this.tries <= 0) throw new CardError("card_locked");
     if (pin !== this.opts.pin) {
