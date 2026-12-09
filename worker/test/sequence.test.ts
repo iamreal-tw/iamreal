@@ -248,7 +248,7 @@ describe(`a sequence of ${LENGTH} records of seed ${SEED}: Go's prooflog/ gives 
     writeFileSync(join(dir, "events.json"), JSON.stringify(sequence));
     assert.ok(hasGo, `go is not installed, and CI or IAMREAL_BB is set: this comparison must run here. ${kept()}`);
     const started = performance.now();
-    const run = spawnSync("go", ["test", "-count=1", "-run", "^TestSequenceAnswers$", "./prooflog"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_PROOF_LOG_SEQUENCE: dir }, encoding: "utf8" });
+    const run = spawnSync("go", ["test", "-tags", "iamrealnoir", "-count=1", "-run", "^TestSequenceAnswers$", "./prooflog"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_PROOF_LOG_SEQUENCE: dir }, encoding: "utf8" });
     goMs = performance.now() - started;
     assert.equal(run.status, 0, `${run.stdout}${run.stderr}\n${kept()}`);
     go = JSON.parse(readFileSync(join(dir, "answers.json"), "utf8")) as GoAnswers;

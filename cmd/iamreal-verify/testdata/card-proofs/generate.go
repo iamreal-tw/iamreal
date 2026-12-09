@@ -6,7 +6,7 @@
 // their roots, each made for a challenge the test has the Worker issue.
 // Run from the repository root:
 //
-//	go run ./cmd/iamreal-verify/testdata/card-proofs/generate.go -bb <bb> -crs <dir>
+//	go run -tags iamrealnoir ./cmd/iamreal-verify/testdata/card-proofs/generate.go -bb <bb> -crs <dir>
 //
 // The proofs are made by cmd/iamreal-verify/testdata/make-proofs.mjs, with
 // the test helpers of circuits/. The CRS directory needs the 2^18-point

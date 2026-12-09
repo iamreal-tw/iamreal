@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 // Reading a published log directory, its record hash lists and its

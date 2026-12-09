@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package verifier_test
 
 // Tests with real proofs (testdata/, see its README.md) and the bb executable.

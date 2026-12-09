@@ -19,17 +19,24 @@
 只執行這個程式庫裡的說明要求的指令，執行前先讓我看過。
 ```
 
-照這份說明做：「安裝」編譯指令、取得 `bb` 和通用參數；「下載」的指令自己下載證明紀錄和清冊存檔，預設就是完整重算。
+請先依「安裝」編譯指令及準備驗證金鑰，再依「下載」驗證證明紀錄。指令會下載所需的證明紀錄和清冊存檔，預設會完整重算。
 
 ## 安裝
 
-需要 Go 1.26、`bb` 6.0.0 和通用參數檔 `bn254_g1.dat`，取得方式見 `verifier/README.md`。
+需要 Go 1.26、Rust 1.99.1，以及[電路重建所需的工具](../../circuits/card-proof/README.md)。請在程式庫根目錄執行以下指令。重建需要至少 8 GiB 的磁碟空間，所指定的 `card-proof-build` 目錄須尚未存在。
 
-```
-go build -o iamreal-verify ./cmd/iamreal-verify
+```sh
+rustup toolchain install 1.99.1 --profile minimal
+CGO_ENABLED=0 go build -o iamreal-verify ./cmd/iamreal-verify
+cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+verifier/spartan-verify/rebuild-keys.sh "$PWD/card-proof-build"
+spartan="$PWD/verifier/spartan-verify/target/release/spartan-verify"
+keys="$PWD/card-proof-build/vk"
 ```
 
-如果只核對單一紀錄檔，只需要編譯 `iamreal-verify`。
+`-vk-dir` 指定存放驗證金鑰的目錄。每份金鑰須為未壓縮的二進位檔，檔名是[電路表](../../spec/proof-verification.md#circuits-and-proving-system)所列的 SHA-256，後接 `.vk`。如果已取得金鑰檔，可將它們存放在此目錄，省去重建步驟。驗證指令會核對載入的金鑰與電路表所列的摘要，並在同一次執行中重用已載入的金鑰。
+
+若只用 `verify-part` 檢查一筆紀錄是否在已公布的證明紀錄中，只需編譯 `iamreal-verify`。
 
 ## 下載
 
@@ -61,13 +68,11 @@ https://data.iamreal.tw/
 
 格式見 `spec/record.md`「The published proof log」、`spec/declaration-summary.md` 和 `spec/revocation-tree.md`「Archive index」「CRL patches」。
 
-**指令自己下載。** 如果沒有指定紀錄檔案，指令會從 `-data` 指定的網址下載資料（預設為 `https://data.iamreal.tw/`）。執行範例時，請依序輸入 bb 執行檔和通用參數目錄的路徑。
+**指令自己下載。** 如果沒有指定紀錄檔案，指令會從 `-data` 指定的網址下載資料（預設為 `https://data.iamreal.tw/`）。執行範例前，請依「安裝」設定 `spartan` 和 `keys`。
 
 ```
-read -r bb
-read -r crs
-iamreal-verify -bb "$bb" -crs "$crs"
-iamreal-verify -bb "$bb" -crs "$crs" -proof-log test -data https://test-data.iamreal.tw/
+./iamreal-verify -spartan-verify "$spartan" -vk-dir "$keys"
+./iamreal-verify -spartan-verify "$spartan" -vk-dir "$keys" -proof-log test -data https://test-data.iamreal.tw/
 ```
 
 - 先下載 `proof-log/fingerprints.jsonl`，從它說的公布筆數（最後一行的筆數；指紋檔有問題時見「紀錄目錄」）算出有哪些紀錄檔：筆數 n 時是檔名 0、1000、2000……小於 n 的每一個，再下載每一檔的雜湊清單。不需要列出目錄。指紋檔沒說公布了幾筆時（沒有這個檔、0 位元組、沒有一行照樣板寫），當成公布了 0 筆，不下載任何紀錄檔；指紋檔的問題照樣報出。
@@ -79,42 +84,40 @@ iamreal-verify -bb "$bb" -crs "$crs" -proof-log test -data https://test-data.iam
 - **用差異檔的清冊，先用 `HEAD` 問原檔在不在、多長、內容的 MD5。** 清冊存檔是原檔（差異檔不屬於它），所以每天的獨立驗證也要看得出原檔少了或壞了。原檔不在（`404`）時不下載差異檔，那一份不放進清冊存檔，和全部下載整份時一樣報「索引列了但目錄裡沒有」，結束碼 1。原檔的長度（`Content-Length`）和差異檔還原出來的不同時，在標準錯誤印一行（`iamreal-verify: <原檔的網址>: <原檔的長度> bytes, not the <還原出來的長度> its patch gives; downloading the CRL whole`），改下載那一份整份，整份的 SHA-256 不是檔名，就和全部下載整份時一樣報出來。長度一樣時再比 ETag：`ETag` 是引號裡 32 個十六進位數字（大小寫都算）時，當它是原檔內容的 MD5（R2 對單次上傳的檔是這樣：2026-11-28 對 `https://test-data.iamreal.tw/` 的 70 份清冊逐份下載比過，每一份都是；鏡像寫清冊都是單次上傳），和差異檔還原出來的內容的 MD5 不同時，同樣印一行（`iamreal-verify: <原檔的網址>: ETag "<ETag 的 MD5，小寫>", not the MD5 of what its patch gives, <還原出來的 MD5>; downloading the CRL whole`）、下載整份。`HEAD` 出錯或沒有長度時，同樣印一行（`iamreal-verify: <原檔的網址>: HEAD: <原因>; downloading the CRL whole`）、下載整份；這幾種結束碼都不因此變。ETag 不是這個樣子時（R2 多段上傳的檔是 32 個十六進位數字加 `-` 和段數，不是內容的 MD5：[R2 的說明「Upload objects」](https://developers.cloudflare.com/r2/objects/upload-objects/)；弱的 `W/`；別的伺服器自己的寫法）不比，只比長度，不印字：這時看不出原檔被換成一樣長、內容不同的檔。要確認每一份的內容而不靠 ETag，抄一份清冊存檔用本機目錄獨立驗證（讀整份），或比對抄本（ADR-0033）。MD5 在這裡只用來發現原檔和差異檔不同，不是安全上的檢查：清冊算不算數，照舊看 SHA-256 等於檔名。鏡像存的原檔照舊永久保存、鎖住（ADR-0033）。`HEAD` 不下載內容，但資料網域每一次約要 0.35 秒，所以照索引的順序一次問 8 個，在重建索引之前就先問，輪到那一份時答案通常已經在了（清冊照舊一份一份下載）。2026-11-28 在一台 M1 Max 上對測試網站（68 份清冊，66 份用差異檔）前後接著跑：先問 `HEAD` 54.0 秒，不問 `HEAD`（[#552](https://github.com/iamreal-tw/iamreal/pull/552)）56.0 秒，各跑一次，看不出差別；一個一個問是 80.6 秒。三次的標準輸出都相同。加上比 ETag 之後（同一天稍晚，70 份清冊、68 份用差異檔）58.5 秒，只比長度 55.8 秒，各跑一次；多的是 MD5 約 870 MB 的時間，輸出相同，沒有一份改下載整份。
 - 每一份整份下載的清冊核對內容的 SHA-256 等於檔名，不同時在標準錯誤印一行、不放進清冊存檔（重算時就成了「索引列了但目錄裡沒有」），結束碼是 1。
 - 不跟轉址：回 `3xx` 和 `200`、`404` 以外的狀態都是錯誤，結束碼 2（和過卡頁面一樣，`web/src/api.ts`）。
-- 每種檔有大小上限，超過是錯誤（結束碼 2），不會只讀一部分：紀錄檔是 1,000 行、每行不超過證明的 19,544 個字加 4 KiB；雜湊清單是 1,001 行；指紋檔 8 MiB（一天一行，夠 170 年以上）；卡片狀態檔 4 GiB（正式的證明紀錄裡用過 Threads 的卡片，一列最長 308 位元組，數字寫到格式的上限時 323；夠 1,320 萬張卡片以上）；宣告總覽 4 GiB（在 Threads 只有一段帳號的卡片，一列最長 230 位元組，每多一段帳號，一列最多增加 84 位元組；只有一段的卡片夠 1,860 萬張以上，六段的夠 660 萬張以上）；清冊存檔的索引 16 MiB；一份清冊 64 MiB（最大的 G2 約 17 MB）。卡片狀態檔的上限寫在 `cardstate.go`，宣告總覽的寫在 `summary.go`，其他的寫在 `source.go`。
+- 每種檔有大小上限，超過是錯誤（結束碼 2），不會只讀一部分：紀錄檔是 1,000 行、每行不超過證明的 150,672 個 base64 字元加 4 KiB；雜湊清單是 1,001 行；指紋檔 8 MiB（一天一行，夠 170 年以上）；卡片狀態檔 4 GiB（正式的證明紀錄裡用過 Threads 的卡片，一列最長 308 位元組，數字寫到格式的上限時 323；夠 1,320 萬張卡片以上）；宣告總覽 4 GiB（在 Threads 只有一段帳號的卡片，一列最長 230 位元組，每多一段帳號，一列最多增加 84 位元組；只有一段的卡片夠 1,860 萬張以上，六段的夠 660 萬張以上）；清冊存檔的索引 16 MiB；一份清冊 64 MiB（最大的 G2 約 17 MB）。卡片狀態檔的上限寫在 `cardstate.go`，宣告總覽的寫在 `summary.go`，其他的寫在 `source.go`。
 - 證明紀錄放在記憶體裡。清冊一份一份處理：下載一份（或它的差異檔，還原）、核對 SHA-256、算出它在索引裡的那一行，再處理下一份（[#439](https://github.com/iamreal-tw/iamreal/issues/439)）。記憶體裡除了正在處理的那一份，只多留上一份可用清冊（下一份的差異檔要從它還原），換到另一把金鑰時就放掉；磁碟上沒有清冊檔：一年的清冊存檔約 37 GB，不先整份抓下來。暫存目錄裡只有索引 `index.jsonl`，跑完刪掉，中途出錯或被中斷（`Ctrl-C`、`SIGTERM`）時也刪掉。
-- 所以標準錯誤上「downloading …」（清冊或差異檔的網址）和「CRL …」是一份接一份交錯的。`bb` 或通用參數檔有問題時，在下載任何一份清冊之前就報（下載索引之後）。
+- 所以標準錯誤上「downloading …」（清冊或差異檔的網址）和「CRL …」是一份接一份交錯的。指令在下載清冊原檔之前檢查 `spartan-verify` 的版本，並在首次驗證各電路的證明時核對該電路的驗證金鑰。
 - 2026-11-28 在一台 M1 Max 上對 `https://test-data.iamreal.tw/` 整份獨立驗證（0 筆紀錄、68 份清冊，G2、G3 各 34 份，整份共 874.8 MB），前後接著跑兩次：用差異檔 54.1 秒，下載 165.5 MB（兩把金鑰的第一份共 25.7 MB、66 個差異檔 139.8 MB），記憶體最高 378 MB；全部下載整份（改之前的指令）82.2 秒、355 MB。兩次的標準輸出逐位元組相同，結束碼都是 0，沒有一份改下載整份。66 個差異檔裡 43 個不到 22 KB（共 259 KB），另外 23 個是 1 到 16 MB：鏡像第一版找段落的方法做出來的，[#551](https://github.com/iamreal-tw/iamreal/pull/551) 修了，但已經寫出去的不會自己換掉（[清冊差異檔量到的](../../worker/docs/schedule.md#清冊差異檔量到的)）。差異檔都小的話（#551 量到同一份存檔的 66 對合計約 510 KB），下載量是兩份整份加這些，約 26 MB。
 - 2026-11-26 在一台 M1 Max 上對 `https://test-data.iamreal.tw/` 整份獨立驗證（1 筆紀錄、58 份清冊共 746 MB，還沒有差異檔）：74.7 秒，其中下載 40.1 秒、重建索引 32.6 秒，記憶體最高 370 MB。改成一份一份處理、重用雜湊（`crl/README.md`「重用雜湊」）之前同一份是 573.7 秒（下載 41.7 秒、重建索引 531 秒）、221 MB。
 - `-data` 也可以是本機的目錄，裡面照上面排（例如自己另外抄下來的一份）。讀本機目錄時每一份清冊都讀整份，不讀 `patches/`，抄的時候不用抄它。
 
 ## 用法
 
-從資料網域或本機目錄讀取時，請依序輸入 `bb` 執行檔的路徑、通用參數目錄的路徑，以及公布資料的網址或本機目錄路徑。
+從資料網域或本機目錄讀取時，請輸入公布資料的網址或本機目錄路徑。
 
 ```sh
-read -r bb
-read -r crs
 read -r data
-iamreal-verify -bb "$bb" -crs "$crs" -data "$data"
+./iamreal-verify -spartan-verify "$spartan" -vk-dir "$keys" -data "$data"
 ```
 
-若已設定上述 `bb` 和 `crs`，也可以另外輸入清冊存檔目錄和紀錄檔案的路徑。
+若紀錄檔與清冊存檔已保存在本機，請輸入清冊存檔目錄與紀錄檔的路徑。
 
 ```sh
 read -r archive
 read -r records
-iamreal-verify -bb "$bb" -crs "$crs" -crl-archive "$archive" "$records"
+./iamreal-verify -spartan-verify "$spartan" -vk-dir "$keys" -crl-archive "$archive" "$records"
 ```
 
 第一種讀 `-data` 底下的 `proof-log/` 和 `crl/`（見「下載」）。第二種讀本機的紀錄檔案（寫 `-` 時從標準輸入讀）或紀錄目錄（照下面「紀錄目錄」讀），清冊存檔另外給。兩種不能混用：給了紀錄檔案就不能給 `-data`，沒給紀錄檔案就不能給 `-crl-archive`。
 
 | 選項 | 預設 | 說明 |
 |---|---|---|
-| `-bb` | （必填） | `bb` 6.0.0 的路徑。版本不對就不執行 |
-| `-crs` | （必填） | 放 `bn254_g1.dat` 的目錄。SHA-256 不對就不執行 |
+| `-spartan-verify` | （必填） | `spartan-verify` 0.1.0 執行檔的路徑 |
+| `-vk-dir` | （必填） | 驗證金鑰目錄，金鑰以 SHA-256 加上 `.vk` 命名 |
 | `-data` | `https://data.iamreal.tw/` | 公布的檔案的網址（`http://` 或 `https://`）或本機目錄，沒給紀錄檔案時讀它 |
 | `-proof-log` | `production` | 照哪一份證明紀錄的表（接受的場合和平台）：`production`（正式的證明紀錄）或 `test`（測試的證明紀錄） |
 | `-recovery-fingerprints` | （無） | 復原時，指定獨立保存的完整指紋檔。 |
-| `-timeout` | `30s` | 一次 `bb verify` 最多跑多久，超過算證明不通過 |
+| `-timeout` | `30s` | 載入金鑰後，驗證一份證明可用的時間。逾時時該筆的證明驗證不通過 |
 | `-json` | 關 | 用 JSON 輸出 |
 | `-crl-archive` | （無） | 給紀錄檔案時，清冊存檔的目錄，裡面有清冊檔案和索引 `index.jsonl`。沒給時沒有任何樹根被承認（見下面） |
 | `-crl-trust-index` | 關 | 只讀索引，不拿清冊檔案重算（見下面） |
@@ -196,8 +199,6 @@ iamreal-verify verify-part -directory https://data.iamreal.tw/proof-log/ ./00000
 
 ## 輸出
 
-證明中只由亂數決定的欄位有重複時，請參閱[證明亂數的提醒](docs/proof-randomness.md)。
-
 文字輸出（`testdata/` 的測試的證明紀錄，`-proof-log test`）：
 
 ```
@@ -247,13 +248,13 @@ scope iamreal-test:public:0__________
 |---|---|
 | 0 | 檔案有效，每一筆都有效，包括有效且帳號已遮蔽的紀錄 |
 | 1 | 證明紀錄不成立（檔案或目錄壞掉）、有無效的紀錄、完整重算時清冊存檔的索引和清冊檔案不同（包括沒有索引、索引寫法不對；結果照重建的索引算），紀錄目錄的雜湊清單、`fingerprints.jsonl` 或遮蔽紀錄有問題，指紋檔最後一行那天沒有卡片狀態檔、卡片狀態檔壞掉、有一張卡片和重算的不同，或宣告總覽（有日期的那一份；`latest.jsonl` 不是任何一天的宣告總覽時）有一行和重算的結果不同 |
-| 2 | 沒辦法檢查（選項錯誤、讀不到檔案、`bb` 或通用參數不對、驗證器出錯、`-crl-trust-index` 時沒有索引或索引寫法不對、`-card-state` 指定的那天沒有卡片狀態檔、`-summary` 指定的那天沒有宣告總覽、指令自己的紀錄規則給出宣告總覽寫不出的結果） |
+| 2 | 沒辦法檢查（選項錯誤、讀不到檔案、`spartan-verify` 或驗證金鑰無法使用、驗證器出錯、`-crl-trust-index` 時沒有索引或索引寫法不對、`-card-state` 指定的那天沒有卡片狀態檔、`-summary` 指定的那天沒有宣告總覽、指令自己的紀錄規則給出宣告總覽寫不出的結果） |
 
 ## 測試
 
 ```
-go test ./cmd/iamreal-verify
-IAMREAL_BB=/path/to/bb go test -tags iamrealtest ./cmd/iamreal-verify   # 加上真證明的端到端測試
+go test -tags iamrealnoir ./cmd/iamreal-verify
+IAMREAL_BB=/path/to/bb go test -tags iamrealtest,iamrealnoir ./cmd/iamreal-verify   # 加上真證明的端到端測試
 ```
 
 整個 Go 模組的檢查（`go build`、`go vet`、`gofmt`、所有套件的測試）寫在 `verifier/README.md`「怎麼單獨執行」。
@@ -268,8 +269,8 @@ IAMREAL_BB=/path/to/bb go test -tags iamrealtest ./cmd/iamreal-verify   # 加上
 - `worker_directory_test.go`：讀後端（`worker/`）寫出來的紀錄目錄。平常跳過；`worker/test/proof-log-files.test.ts` 把後端搬到 R2 的紀錄檔和雜湊清單抄到一個目錄，設 `IAMREAL_WORKER_DIRECTORY` 指到它來跑這個測試，用假的驗證器和假的清冊存檔，把指令的 JSON 輸出和標準錯誤寫在那個目錄旁邊，由那邊核對（[寫滿的紀錄檔搬到 R2](../../worker/docs/submit-record.md#寫滿的紀錄檔搬到-r2)）。同一個檔的 `TestWorkerData` 是整條路的比對：`worker/test/publication-verify.test.ts` 把後端寫出來的整個資料儲存桶（紀錄目錄、指紋檔、卡片狀態檔、宣告總覽、清冊存檔）和假的內政部的發證金鑰抄到一個目錄，設 `IAMREAL_WORKER_DATA` 指到它；這個測試把那個目錄放在本機的 HTTP 伺服器，只給指令 `-proof-log test -data <網址>`，所以清冊照從網址讀的做法讀到鏡像寫的差異檔（`worker/` 那邊核對 G3 第一份整份、之後兩份用差異檔）；用假的驗證器（證明是佔位的位元組）和真的清冊存檔重建，把 JSON 輸出、標準錯誤和結束碼寫在那個目錄（[每天換日公布證明紀錄](../../worker/docs/submit-record.md#每天換日公布證明紀錄)）。
 - `cardstate_test.go`：5 筆的假紀錄目錄（指紋檔兩行：前一天 3 筆、最後一天 5 筆），卡片狀態檔從 `prooflog/` 算出來的狀態寫出。全部相同時通過，標準輸出和沒有卡片狀態檔時相同；一張卡片的 `switch_count` 不同、少了一張卡片的列時不通過，指出那張卡片和不同的項目；檔案最後多一段沒有 LF 的列報 `line`、同一張卡片兩列報 `order`，都附行號、不比對。`count` 5 的檔裡有 7 筆的列時，超過 `count` 的兩張不同（結束碼 1），訊息寫出列的 `last_seq` 和 `count`；指紋檔那一行說 7 筆、證明紀錄只有 5 筆時，第 6、7 筆的兩張跳過、不算不同（指紋檔的筆數超過證明紀錄另外報）；`-card-state` 指定前一天（3 筆）時，之後才有紀錄的兩張跳過。指紋檔最後一行那天沒有檔時不通過（結束碼 1）；指定的日期在指紋檔沒有那一行（不讀那個檔）、指紋檔同一天有兩行（不讀那個檔，指紋檔的問題照報）、沒有指紋檔時不比、不因此不通過；證明紀錄不成立時不讀。指定的那天沒有檔、日期不存在、和紀錄檔案一起給時結束碼 2。從網址讀時照檔名問到那一天的檔。
 - `summary_test.go`：`-data` 給 5 筆的假資料網域（指紋檔兩行：前一天 3 筆、最後一天 5 筆），宣告總覽用 `prooflog/` 從同樣的紀錄寫出，一張卡片一行。有日期的那一份和 `latest.jsonl` 都相同時通過，各印一行，標準輸出和沒有宣告總覽時相同；有日期的那一份改了一個字元、少了一行（中間的、最後的）、多了一行、最後一行沒有 LF 時不通過（結束碼 1），指出第一個不同的行號，一邊沒有那一行時說是哪一邊，並印出兩邊的那一行，沒有 LF 的那一行另外註明。`latest.jsonl` 還是前一天的宣告總覽、或不在時不比、不因此不通過，印出它是哪一天的；`latest.jsonl` 改了一個字元（不論是當天的還是前一天的宣告總覽改的）時不通過，指出第 1 行；那一天沒有宣告總覽、或用 `-summary` 指定前一天時不讀 `latest.jsonl`。`-summary` 指定前一天（3 筆）時比對那一天的宣告總覽；把 5 筆的宣告總覽當成 3 筆的宣告總覽時，第 4 行不同。預設的那一天沒有宣告總覽、指定的日期在指紋檔沒有那一行（不讀那個檔）、指紋檔同一天有兩行（不讀那個檔）、指紋檔那一行說 7 筆而證明紀錄只有 5 筆時不比、不因此不通過。指定的那天沒有宣告總覽、日期不存在、和紀錄目錄一起給時結束碼 2；給紀錄目錄、沒給 `-summary` 時不比。從網址讀時照檔名問到那一天的宣告總覽和 `latest.jsonl`。
-- `e2e_test.go`：同樣的案例，換成真的驗證器和 `bb`（每一筆的種類見 `testdata/README.md`）。測試的證明是用拋棄式的發證金鑰做的，要經由 `verifier.NewWithIssuers` 注入，這個函式只在建置標籤 `iamrealtest` 下存在（見 `verifier/README.md`「發證金鑰和測試金鑰」），所以要加 `-tags iamrealtest`；沒設 `IAMREAL_BB` 時跳過。另外確認用編進程式的發證金鑰時，三筆都是 `proof`。
+- `e2e_test.go`：同樣的案例，換成真的驗證器和 `bb`（每一筆的種類見 `testdata/README.md`）。測試的證明是用拋棄式的發證金鑰做的，要經由 `verifier.NewWithIssuers` 注入，這個函式只在建置標籤 `iamrealtest` 下存在（見 `verifier/README.md`「發證金鑰和測試金鑰」），所以要加 `-tags iamrealtest,iamrealnoir`；沒設 `IAMREAL_BB` 時跳過。另外確認用編進程式的發證金鑰時，三筆都是 `proof`。
 
 ### 只在測試建置裡的選項 `-test-issuers`
 
-加了建置標籤 `iamrealtest` 時（`testissuers.go`），多一個選項 `-test-issuers <目錄>`：目錄裡的 `issuer-G2.der`、`issuer-G3.der`（SubjectPublicKeyInfo）代替內政部的兩把發證金鑰，驗證明（經由 `verifier.NewWithIssuers`）和驗清冊都用它們。`worker/` 用真的證明走完整條路的測試（`worker/test/records-real.test.ts`，資料在 `testdata/card-proofs/`）用 `go build -tags iamrealtest` 建出這個指令，拿來獨立驗證後端公布的證明紀錄。照上面「安裝」建出來的執行檔沒有這個選項。
+加了建置標籤 `iamrealtest` 時（`testissuers.go`），多一個選項 `-test-issuers <目錄>`：目錄裡的 `issuer-G2.der`、`issuer-G3.der`（SubjectPublicKeyInfo）代替內政部的兩把發證金鑰，驗證明（經由 `verifier.NewWithIssuers`）和驗清冊都用它們。`worker/` 用真的證明走完整條路的測試（`worker/test/records-real.test.ts`，資料在 `testdata/card-proofs/`）用 `go build -tags iamrealtest,iamrealnoir` 建出這個指令，拿來獨立驗證後端公布的證明紀錄。照上面「安裝」建出來的執行檔沒有這個選項。

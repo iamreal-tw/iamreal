@@ -18,7 +18,7 @@ async function verifyDirectory(worker: Awaited<ReturnType<typeof startWorker>>, 
     mkdirSync(dirname(join(out, f.key)), { recursive: true });
     writeFileSync(join(out, f.key), f.bytes);
   }
-  const cmd = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
+  const cmd = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest,iamrealnoir", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
     cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8", timeout: 120000,
   });
   assert.equal(cmd.status, 0, cmd.stdout + cmd.stderr);

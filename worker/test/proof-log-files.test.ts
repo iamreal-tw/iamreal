@@ -229,7 +229,7 @@ describe("the 1,000th record fills a log file", () => {
         mkdirSync(dirname(join(out, "proof-log", name)), { recursive: true });
         writeFileSync(join(out, "proof-log", name), files.get(name)!.bytes);
       }
-      const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8" });
+      const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest,iamrealnoir", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8" });
       assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
       const said = readFileSync(join(out, "verify.txt"), "utf8");
       const verified = JSON.parse(readFileSync(join(out, "verify.json"), "utf8")) as {
