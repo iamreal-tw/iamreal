@@ -287,7 +287,20 @@ become, so that widening the rule from 3 days does not require updating
 installed apps.
 
 **The server**, when accepting a card proof, looks at the two newest CRLs of
-that issuer in the mirror (the usable ones with the highest `cRLNumber`):
+that issuer in the mirror, ordered by the archive index order below. For
+one issuer, compare the usable CRLs by numeric `cRLNumber` and then by the
+lowercase SHA-256 of their files. The greater one is newer, including when
+two files have the same number. The server uses that same order to prevent
+a delayed mirror notification from rolling intake back. It logs a
+same-number conflict with the issuer, number and file digests. The device
+still declines to choose when the highest number has different digests
+([`device-checks.md`](device-checks.md), "The CRL"). Possible server-policy
+changes for these conflicts are tracked in
+[#1357](https://github.com/iamreal-tw/iamreal/issues/1357). The shared
+[CRL index ordering vectors](vectors/crl-index-order.json) cover this
+ordering in the mirror and the Go index.
+
+Under that order:
 
 - it accepts the root of the newest one;
 - it accepts the root of the second newest one only if the challenge was

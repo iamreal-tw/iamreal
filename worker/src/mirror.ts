@@ -76,7 +76,7 @@
 //   signed, and its line in the index says that it is not usable.
 import { hexOf } from "iamreal-protocol/bytes.ts";
 import { type TreeKeys, readCrl } from "./crl.ts";
-import { CRL_TREE_ID, type IndexLine, type NewestCrls, type PatchPair, formatIndex, lineOf, newestCrls, patchPairs, readIndex, usable } from "./crl-index.ts";
+import { CRL_INDEX_KEY, CRL_TREE_ID, type CrlOrder, type IndexLine, type PatchPair, formatIndex, lineOf, patchPairs, readIndex, usable } from "./crl-index.ts";
 import { makePatch, patchName, restore } from "./crl-patch.ts";
 import type { IssuerKey, IssuerName } from "./issuers.ts";
 
@@ -165,13 +165,9 @@ export interface MirrorParts {
   readonly issuers: readonly IssuerKey[];
   readonly buildTree: (keys: TreeKeys) => Promise<Uint8Array>;
   /** Persist this issuer's pending build before calling the Container. */
-  readonly beginTree: (issuer: IssuerName, sha256: string) => Promise<void>;
-  /**
-   * Tells the proof log's object the newest usable CRLs the index lists. The
-   * mirror calls it only with what the index in the bucket holds at that
-   * moment.
-   */
-  readonly tell: (newest: NewestCrls, indexed: readonly string[]) => Promise<void>;
+  readonly beginTree: (issuer: IssuerName, candidate: CrlOrder) => Promise<void>;
+  /** Asks the proof log to read the current archive index. */
+  readonly tell: () => Promise<void>;
 }
 
 /**
@@ -205,7 +201,6 @@ const META_SHA256 = "sha256";
 const KEPT_HEADER = /^[\x20-\x7e]{1,256}$/;
 const keptHeader = (value: string | null | undefined): string | undefined => (typeof value === "string" && KEPT_HEADER.test(value) ? value : undefined);
 
-const INDEX_KEY = "crl/index.jsonl";
 /** Only roots from this tree algorithm can be given to the proof log. */
 const INDEX_TREE = { tree: CRL_TREE_ID };
 const FILE_KEY = /^crl\/([0-9a-f]{64})\.crl$/;
@@ -278,7 +273,7 @@ class ArchiveIndex {
   }
 
   async #read(): Promise<void> {
-    const object = await this.#bucket.get(INDEX_KEY);
+    const object = await this.#bucket.get(CRL_INDEX_KEY);
     this.#text = object === null ? undefined : await object.text();
     this.#etag = object?.etag;
     // Only the lines written as the spec writes them count (src/crl-index.ts, `readIndex`).
@@ -301,7 +296,7 @@ class ArchiveIndex {
       const onlyIf = this.#etag === undefined ? new Headers({ "If-None-Match": "*" }) : { etagMatches: this.#etag };
       let written: R2Object | null;
       try {
-        written = await this.#bucket.put(INDEX_KEY, text, { httpMetadata: { cacheControl: CACHE_MINUTE }, customMetadata: INDEX_TREE, onlyIf });
+        written = await this.#bucket.put(CRL_INDEX_KEY, text, { httpMetadata: { cacheControl: CACHE_MINUTE }, customMetadata: INDEX_TREE, onlyIf });
       } catch (e) {
         // A write that throws may have been done all the same. What the
         // bucket holds now is read again before anybody is told of it.
@@ -345,7 +340,7 @@ async function indexArchive(parts: MirrorParts, sources: readonly SourceResult[]
    */
   const elapsedMs = async (): Promise<number> => {
     try {
-      await parts.bucket.head(INDEX_KEY);
+      await parts.bucket.head(CRL_INDEX_KEY);
     } catch {
       // The index's own trouble is found where the index is read and written.
     }
@@ -357,7 +352,7 @@ async function indexArchive(parts: MirrorParts, sources: readonly SourceResult[]
     // Only what the bucket is known to hold is told (`ArchiveIndex`, `known`).
     if (!index.known) return;
     try {
-      await parts.tell(newestCrls(index.lines), index.lines.map((line) => line.sha256));
+      await parts.tell();
     } catch (e) {
       if (!untold) errors.push(`the proof log's object was not told: ${messageOf(e)}`);
       untold = true;
@@ -424,6 +419,14 @@ async function indexArchive(parts: MirrorParts, sources: readonly SourceResult[]
       await index.change((lines) => (lines.some((l) => l.sha256 === sha256) ? lines : [...lines, result.line]));
       files.push(result);
       indexedNow.add(sha256);
+      if (usable(result.line)) {
+        const { issuer, crlNumber } = result.line;
+        const others = index.lines.filter((line) => line.issuer === issuer && line.crlNumber === crlNumber && line.sha256 !== sha256 && usable(line));
+        if (others.length > 0) console.warn(JSON.stringify({
+          event: "crl_number_conflict", issuer, crl_number: crlNumber,
+          sha256, conflicting_sha256: others.map((line) => line.sha256),
+        }));
+      }
       await tell(index);
     } catch (e) {
       // This file's trouble alone: the next round tries it again.
@@ -488,7 +491,7 @@ async function indexFile(parts: MirrorParts, sha256: string): Promise<FileResult
   let root: Uint8Array | undefined;
   if (reading.keys !== undefined) {
     if (reading.issuer === "-") throw new Error("usable CRL has no issuer");
-    await parts.beginTree(reading.issuer, sha256);
+    await parts.beginTree(reading.issuer, { sha256, crlNumber: reading.crlNumber });
     root = await parts.buildTree(reading.keys);
   }
   return {
@@ -537,7 +540,7 @@ async function lastAnswers(bucket: R2Bucket): Promise<ReadonlyMap<string, LastAn
     if ((last.get(source)?.uploaded ?? -Infinity) <= uploaded) last.set(source, { sha256, etag, lastModified, uploaded });
   };
   try {
-    const index = await bucket.get(INDEX_KEY);
+    const index = await bucket.get(CRL_INDEX_KEY);
     const usable = new Set(readIndex(index === null ? "" : await index.text()).flatMap((line) => (line.root.startsWith("-") ? [] : [line.sha256])));
     const present = new Set<string>();
     const metadata: R2Object[] = [];

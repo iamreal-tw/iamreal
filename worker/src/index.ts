@@ -167,16 +167,16 @@ async function mirrorRound(env: Env): Promise<void> {
     catchUpMs: CRL_CATCH_UP_MS,
     issuers: ISSUERS,
     buildTree: crlTreeBuilderOf(env, CRL_TREE_TIMEOUT_MS),
-    beginTree: async (issuer, sha256) => {
+    beginTree: async (issuer, candidate) => {
       proofLogSettingsOf(env);
-      await proofLogOf(env).beginCrlTree(issuer, sha256);
+      await proofLogOf(env).beginCrlTree(issuer, candidate);
     },
-    tell: async (newest, indexed) => {
+    tell: async () => {
       // The settings are read where everything reads them, before the
       // object is asked: with settings that do not fit each other nothing
       // is told (settings.ts).
       proofLogSettingsOf(env);
-      await proofLogOf(env).setNewestCrls(newest, indexed);
+      await proofLogOf(env).syncCrlArchive();
     },
   });
   const round = await mirror.round();

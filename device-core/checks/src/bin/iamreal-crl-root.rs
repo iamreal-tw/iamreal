@@ -13,14 +13,15 @@ fn main() -> io::Result<()> {
     io::stdin()
         .take((MAX_BYTES + 1) as u64)
         .read_to_end(&mut input)?;
-    if input.len() > MAX_BYTES || !input.len().is_multiple_of(KEY_BYTES) {
+    let (frames, remainder) = input.as_chunks::<KEY_BYTES>();
+    if input.len() > MAX_BYTES || !remainder.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "invalid key frame",
         ));
     }
-    let mut keys: Vec<_> = input
-        .chunks_exact(KEY_BYTES)
+    let mut keys: Vec<_> = frames
+        .iter()
         .map(|chunk| Key::from_unsigned(chunk).expect("20-byte key"))
         .collect();
     let root = revocation_tree_root(&mut keys)

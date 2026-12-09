@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
-import type { KnownCrl } from "../src/crl-index.ts";
+import { type KnownCrl, formatIndex, newestCrls, readIndex } from "../src/crl-index.ts";
+import { TOM256_SCALAR_MODULUS } from "iamreal-protocol/field.ts";
 import { makeCrl } from "./crls.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { sha256Hex } from "./proofs.ts";
@@ -52,7 +53,7 @@ const knownRoot = (...serials: string[]): string => vectors.revocation_tree.case
 const ROOT_OF_5 = knownRoot("0x5");
 
 test("an unbuilt newer CRL stops record intake for its issuer until the next round succeeds", async (t) => {
-  let outage: "none" | "failed" | "disconnected" | "timeout" | "zero" = "none";
+  let outage: "none" | "failed" | "disconnected" | "timeout" | "zero" | "short" | "long" | "bom" | "modulus" | "partial" = "none";
   const nextRoot = knownRoot("0x2", "0x4", "0x5");
   const container = createServer(async (req, res) => {
     assert.equal(req.url, "/crl-tree");
@@ -63,6 +64,11 @@ test("an unbuilt newer CRL stops record intake for its issuer until the next rou
     if (outage === "disconnected") return res.destroy();
     if (outage === "failed") return res.writeHead(503).end();
     if (outage === "timeout") return;
+    if (outage === "partial") return void res.write(Buffer.from(nextRoot.slice(0, 32), "hex"));
+    if (outage === "short") return res.end(Buffer.alloc(31));
+    if (outage === "long") return res.end(Buffer.alloc(33));
+    if (outage === "bom") return res.end(Buffer.from(`efbbbf${nextRoot}`, "hex"));
+    if (outage === "modulus") return res.end(Buffer.from(TOM256_SCALAR_MODULUS.toString(16), "hex"));
     return res.end(outage === "zero" ? Buffer.alloc(32) : Buffer.from(nextRoot, "hex"));
   });
   await new Promise<void>((resolve) => container.listen(0, "127.0.0.1", resolve));
@@ -84,11 +90,23 @@ test("an unbuilt newer CRL stops record intake for its issuer until the next rou
   assert.equal(lineOf((await indexOf(worker)).lines, g3Old)?.root, ROOT_OF_5);
   assert.equal((await submit(worker, await sub(worker, newCard(), ROOT_OF_5, "threads:alice"))).status, 201);
 
+  const historical = makeCrl({ issuer: "G3", number: 0n, thisUpdate: THURSDAY, serials: [2n, 4n, 5n] });
+  await worker.putFile(nameOf(historical), historical);
+  outage = "failed";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal((await worker.runSchedule()).outcome, "exception");
+    assert.equal(lineOf((await indexOf(worker)).lines, historical), undefined);
+    assert.equal((await submit(worker, await sub(worker, newCard(), ROOT_OF_5, "threads:alice"))).status, 201);
+  }
+  await worker.deleteFile(nameOf(historical));
+  await round(worker);
+  assert.equal((await submit(worker, await sub(worker, newCard(), ROOT_OF_5, "threads:alice"))).status, 201);
+
   worker.moica.serve("G3", g3New);
-  for (const failure of ["failed", "disconnected", "timeout", "zero"] as const) {
+  for (const failure of ["failed", "disconnected", "timeout", "zero", "short", "long", "bom", "modulus", "partial"] as const) {
     outage = failure;
     assert.equal((await worker.runSchedule()).outcome, "exception", failure);
-    if (failure === "timeout") {
+    if (failure === "timeout" || failure === "partial") {
       assert.match(worker.logLines().join("\n"), /CRL tree build timed out/);
       await worker.proofLog.restart();
     }
@@ -105,6 +123,65 @@ test("an unbuilt newer CRL stops record intake for its issuer until the next rou
   await round(worker);
   assert.equal(lineOf((await indexOf(worker)).lines, g3New)?.root, nextRoot);
   assert.equal((await submit(worker, await sub(worker, newCard(), nextRoot, "threads:alice"))).status, 201);
+});
+
+test("a delayed round cannot replace the newest root after a same-number CRL is published", async (t) => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await worker.setClock(FRIDAY);
+  await worker.setVerifier("stand-in");
+  const [older, newer] = [[5n], [2n, 4n, 5n]]
+    .map((serials) => makeCrl({ issuer: "G3", number: 2n, thisUpdate: FRIDAY, serials }))
+    .sort((a, b) => sha256Hex(a).localeCompare(sha256Hex(b)));
+  worker.moica.serve("G2", makeCrl({ issuer: "G2", number: 1n, thisUpdate: FRIDAY }));
+  worker.moica.serve("G3", older!);
+  await round(worker);
+  const oldRoot = lineOf((await indexOf(worker)).lines, older!)!.root;
+
+  await worker.fetch("/__test/crl-listing", { method: "PUT", body: "hold" });
+  const delayed = worker.runSchedule();
+  try {
+    const deadline = Date.now() + 10_000;
+    while (await (await worker.fetch("/__test/crl-listing")).json() !== "held") {
+      assert.ok(Date.now() < deadline, "the older round read its snapshot");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    worker.moica.serve("G3", newer!);
+    await round(worker);
+  } finally {
+    await worker.fetch("/__test/crl-listing", { method: "PUT", body: "release" });
+    assert.equal((await delayed).outcome, "ok");
+  }
+  const newRoot = lineOf((await indexOf(worker)).lines, newer!)!.root;
+  assert.notEqual(newRoot, oldRoot);
+  assert.deepEqual((await worker.newestCrls()).G3.map((crl) => crl.root), [newRoot, oldRoot]);
+  const conflict = worker.logLines().find((line) => line.includes('"event":"crl_number_conflict"'));
+  assert.ok(conflict);
+  assert.deepEqual(JSON.parse(conflict), {
+    event: "crl_number_conflict", issuer: "G3", crl_number: "2",
+    sha256: sha256Hex(newer!), conflicting_sha256: [sha256Hex(older!)],
+  });
+
+  await worker.proofLog.restart();
+  await worker.setClock(new Date(FRIDAY.getTime() + 3 * 60_000));
+  assert.deepEqual(await submit(worker, await sub(worker, newCard(), oldRoot, "threads:alice")), {
+    status: 400, body: { error: "root" },
+  });
+  assert.equal((await submit(worker, await sub(worker, newCard(), newRoot, "threads:alice"))).status, 201);
+});
+
+test("shared CRL order vectors select the same newest two roots as the Go index", () => {
+  const vector = JSON.parse(readFileSync(new URL("../../spec/vectors/crl-index-order.json", import.meta.url), "utf8")) as {
+    index_lines: string[];
+    sorted_sha256: string[];
+    newest_roots: Record<"G2" | "G3", string[]>;
+  };
+  const lines = readIndex(vector.index_lines.join("\n") + "\n");
+  assert.deepEqual(readIndex(formatIndex(lines)).map((line) => line.sha256), vector.sorted_sha256);
+  const newest = newestCrls(lines);
+  for (const issuer of ["G2", "G3"] as const) {
+    assert.deepEqual(newest[issuer].map((line) => line.root), vector.newest_roots[issuer], issuer);
+  }
 });
 
 describe("a round of the mirror writes the archive and its index", () => {

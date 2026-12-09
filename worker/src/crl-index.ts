@@ -8,6 +8,9 @@ import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
 
 /** Marks archive and proof log roots built with the current tree algorithm. */
 export const CRL_TREE_ID = "poseidon7-tom256";
+export const CRL_INDEX_KEY = "crl/index.jsonl";
+
+export type CrlOrder = Pick<IndexLine, "crlNumber" | "sha256">;
 
 /** One line of the index. Every field is the text of the line; `-` stands for a missing value. */
 export interface IndexLine {
@@ -56,8 +59,10 @@ export function compareNumbers(a: string, b: string): number {
 
 const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The order of the index: by issuer, then CRL number as a number, then SHA-256. */
-const compareLines = (a: IndexLine, b: IndexLine): number => compareText(a.issuer, b.issuer) || compareNumbers(a.crlNumber, b.crlNumber) || compareText(a.sha256, b.sha256);
+/** The order of two CRLs of the same issuer, oldest first. */
+export const compareCrls = (a: CrlOrder, b: CrlOrder): number => compareNumbers(a.crlNumber, b.crlNumber) || compareText(a.sha256, b.sha256);
+
+const compareLines = (a: IndexLine, b: IndexLine): number => compareText(a.issuer, b.issuer) || compareCrls(a, b);
 
 /** The lines as an index file: sorted by issuer, then CRL number as a number, then SHA-256. */
 export function formatIndex(lines: readonly IndexLine[]): string {
@@ -112,9 +117,8 @@ export interface KnownCrl {
 
 /**
  * For each issuer key, its newest usable CRLs in the archive: at most two,
- * the newest first. "Newest" is by CRL number, as devices choose their CRL
- * (spec/revocation-tree.md, "Who checks what"); of two files with the same
- * number, the one later in the index is the newer.
+ * the newest first, using the same order as the archive index
+ * (spec/revocation-tree.md, "Who checks what").
  */
 export type NewestCrls = Readonly<Record<IssuerName, readonly KnownCrl[]>>;
 
@@ -126,13 +130,12 @@ export function newestOfEach(of: (issuer: IssuerName) => readonly KnownCrl[]): N
   return Object.fromEntries(ISSUER_NAMES.map((issuer) => [issuer, of(issuer)])) as NewestCrls;
 }
 
+/** The newest two usable index lines for an issuer, in intake order. */
+export function newestCrlLines(lines: readonly IndexLine[], issuer: IssuerName): IndexLine[] {
+  return lines.filter((l) => l.issuer === issuer && usable(l)).sort((a, b) => compareCrls(b, a)).slice(0, NEWEST);
+}
+
 /** The newest usable CRLs of each issuer key among the lines. */
 export function newestCrls(lines: readonly IndexLine[]): NewestCrls {
-  return newestOfEach((issuer) =>
-    lines
-      .filter((l) => l.issuer === issuer && usable(l))
-      .sort((a, b) => compareNumbers(b.crlNumber, a.crlNumber) || compareText(b.sha256, a.sha256))
-      .slice(0, NEWEST)
-      .map((l) => ({ root: l.root, crlNumber: l.crlNumber, crlDate: l.crlDate })),
-  );
+  return newestOfEach((issuer) => newestCrlLines(lines, issuer).map(({ root, crlNumber, crlDate }) => ({ root, crlNumber, crlDate })));
 }

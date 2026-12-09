@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { afterEach, test } from "node:test";
-import type { NewestCrls } from "../src/crl-index.ts";
+import { type NewestCrls, newestCrls, readIndex } from "../src/crl-index.ts";
 import { makeCrl, testIssuers } from "./crls.ts";
 import { sha256Hex } from "./proofs.ts";
 
@@ -32,7 +32,7 @@ interface Parts {
   readonly issuers: ReturnType<typeof testIssuers>;
   readonly buildTree: (keys: { words: Uint32Array }) => Promise<Uint8Array>;
   readonly beginTree: () => Promise<void>;
-  readonly tell: (newest: NewestCrls) => Promise<void>;
+  readonly tell: () => Promise<void>;
 }
 const MIRROR: string = "../src/mirror.ts";
 const { crlMirrorInWorker } = (await import(MIRROR)) as { crlMirrorInWorker: (parts: Parts) => Mirror };
@@ -111,7 +111,8 @@ function mirrorOver(bucket: Bucket, served: Record<string, Uint8Array>, told: { 
       digest[0] = 0;
       return digest;
     },
-    tell: async (newest) => {
+    tell: async () => {
+      const newest = newestCrls(readIndex(bucket.index()));
       const index = bucket.index();
       for (const crl of [...newest.G2, ...newest.G3]) if (!index.includes(`"root":"${crl.root}"`)) told.unlisted.push(`CRL number ${crl.crlNumber}`);
       told.known = newest;

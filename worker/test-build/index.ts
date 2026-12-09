@@ -156,6 +156,28 @@ const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
   },
 }) as unknown as Env["PROOF_CONTAINER"];
 
+// Hold one CRL listing after its round has read the index.
+let crlListing: "armed" | "held" | "off" = "off";
+function mirrorBucket(bucket: R2Bucket): R2Bucket {
+  return new Proxy(bucket, {
+    get(target, property) {
+      if (property === "list") return async (options: R2ListOptions) => {
+        if (options.prefix === "crl/" && crlListing === "armed") {
+          crlListing = "held";
+          const deadline = Date.now() + 15_000;
+          while (crlListing === "held") {
+            if (Date.now() > deadline) throw new Error("the test kept the CRL listing held");
+            await scheduler.wait(10);
+          }
+        }
+        return target.list(options);
+      };
+      const value = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 const testEnv = (env: Env): Env => ({
   ...env,
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
@@ -1246,12 +1268,17 @@ export default {
       await testProofLogOf(env).testSetBucketFault((await request.json()) as BucketFault);
       return done();
     }
+    if (route === "GET /__test/crl-listing") return json(crlListing);
+    if (route === "PUT /__test/crl-listing") {
+      crlListing = await request.text() === "hold" ? "armed" : "off";
+      return done();
+    }
     if (route === "GET /__test/newest-crls") return json(await proofLogOf(env).newestCrls());
     if (standIn && isApiPath(pathname)) return api(request, env, STAND_IN, (work) => ctx.waitUntil(work));
     return worker.fetch(request, env, ctx);
   },
   /** The schedule, with the settings the test replaced. */
   async scheduled(controller, deployedEnv): Promise<void> {
-    return worker.scheduled(controller, testEnv(deployedEnv));
+    return worker.scheduled(controller, testEnv({ ...deployedEnv, DATA: mirrorBucket(deployedEnv.DATA) }));
   },
 } satisfies ExportedHandler<Env>;
