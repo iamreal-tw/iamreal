@@ -644,23 +644,27 @@ export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
  * The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet, and
  * what it prints of the Worker's settings at Cloudflare without their values (`hidingRemoteValues`).
  */
-export const UPLOAD = hidingRemoteValues(
+const CONTAINER_UPLOAD = "set -e -o pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ ]]; image=\"iamreal-proof-verifier:$GITHUB_SHA\"; sed \"s|\\\"./container.Dockerfile\\\"|\\\"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/$image\\\"|\" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq \"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/$image\" wrangler-upload.jsonc; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push \"$image\" --env-file=/dev/null; ";
+export const UPLOAD = CONTAINER_UPLOAD + hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
-    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"').join(" ")}`,
-);
+    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc").join(" ")}`,
+).replace(/^set -o pipefail; /, "");
 
 /** The deploy workflow's jobs, exactly. */
 export const DEPLOY_JOBS: YamlMap = {
   build: {
     "runs-on": "ubuntu-24.04",
-    "timeout-minutes": "15",
+    "timeout-minutes": "45",
     steps: [
       step("actions/checkout"),
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
       { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
+      { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
+      { name: "Build the proof Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$GITHUB_SHA\" && docker save \"iamreal-proof-verifier:$GITHUB_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
+      { uses: uses("actions/upload-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
       step("actions/upload-artifact"),
       { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
     ],
@@ -679,6 +683,8 @@ export const DEPLOY_JOBS: YamlMap = {
       },
       step("actions/download-artifact"),
       { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
+      { uses: uses("actions/download-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}" } },
+      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar"' },
       {
         name: "Upload to iamreal-test",
         "working-directory": "worker",
@@ -1309,6 +1315,16 @@ export const GO_PATHS: readonly string[] = [
   "verifier/**",
   "spec/**",
   "design/copy/**",
+  "worker/container-verify.py",
+  "worker/container.Dockerfile",
+  "worker/container.Dockerfile.dockerignore",
+  "worker/scripts/build-container.ts",
+  "worker/src/proof-container.ts",
+  "worker/src/verify.ts",
+  "worker/test/check-container.sh",
+  "worker/test/container-verifier.test.ts",
+  "worker/test/records-spartan.test.ts",
+  "worker/wrangler.jsonc",
   "circuits/card-proof/**",
   "circuits/package.json",
   "protocol/package.json",

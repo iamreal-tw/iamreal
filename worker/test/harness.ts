@@ -316,11 +316,6 @@ export interface TestWorker {
    */
   setVerifier(which: "real" | "stand-in"): Promise<void>;
   /**
-   * Asks the Worker's proof verifier (src/in-worker.ts) through the test
-   * build's `POST /__test/verify`: true if the proof is accepted.
-   */
-  verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[]): Promise<boolean>;
-  /**
    * The object of a proof log that was cleared: one the settings named before
    * they were given another name (README.md, "清空測試的證明紀錄"). No request
    * reaches it any more; it is still there, with what it stored.
@@ -552,6 +547,8 @@ export type { BucketFault, CardToWrite, KeptRecords, RuleEvent, RuleStateAnswer,
 const DEPLOYED_PROOF_LOG_OBJECT = String(unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" }, { hideWarnings: true }).vars.PROOF_LOG_OBJECT_NAME);
 
 export interface StartOptions {
+  /** Loopback address of the verifier server for the real proof vectors. */
+  readonly proofContainerUrl?: string;
   /** How long the mirror waits for the fake MOICA, in milliseconds. The deployed build waits minutes (src/target.ts). */
   readonly crlTimeoutMs?: number;
   /**
@@ -785,6 +782,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   // running at once do not share the card proof page's files. The files of site/ in the repository (the style
   // sheet) are copied as they are.
   const run = mkdtempSync(join(WORKER_DIR, "test-output", "run-"));
+  copyFileSync(join(WORKER_DIR, "container.Dockerfile"), join(run, "container.Dockerfile"));
   if (options.rateLimits === undefined) copyFileSync(join(WORKER_DIR, "wrangler.jsonc"), join(run, "wrangler.jsonc"));
   else writeFileSync(join(run, "wrangler.jsonc"), withRateLimits(readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8"), options.rateLimits));
   cpSync(join(WORKER_DIR, "site"), join(run, "site"), { recursive: true, filter: (source) => source !== join(WORKER_DIR, "site", "proof") });
@@ -794,7 +792,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const server = createTestHarness({ root: run, workers: [{ configPath: "wrangler.jsonc", env: "test", prebuiltWorkerDir: dir }, ...(options.alongside ?? [])] });
   let url: URL;
   try {
-    buildWorker("test", dir, { moica: moica.origin, issuers: options.issuers ?? testIssuers(), crlTimeoutMs: options.crlTimeoutMs ?? 2000, crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS });
+    buildWorker("test", dir, { moica: moica.origin, proofContainerUrl: options.proofContainerUrl, issuers: options.issuers ?? testIssuers(), crlTimeoutMs: options.crlTimeoutMs ?? 2000, crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS });
     ({ url } = await server.listen());
   } catch (e) {
     await moica.close();
@@ -924,12 +922,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       const res = await send("/__test/verifier", { method: "PUT", body: which });
       if (res.status !== 204) throw new Error(`choosing the verifier: HTTP ${res.status}`);
     },
-    async verify(circuit, proof, publicInputs) {
-      const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
-      const res = await send("/__test/verify", { method: "POST", body: JSON.stringify({ circuit, proof: hex(proof), publicInputs: publicInputs.map(hex) }) });
-      if (res.status !== 200) throw new Error(`verifying: HTTP ${res.status} ${await res.text()}`);
-      return ((await res.json()) as { verified: boolean }).verified;
-    },
+
     async putFile(key, bytes, cacheControl, contentType) {
       await (await bindings()).DATA.put(key, bytes, { httpMetadata: { ...(cacheControl !== undefined && { cacheControl }), ...(contentType !== undefined && { contentType }) } });
     },

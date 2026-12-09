@@ -93,6 +93,7 @@ test("deploying is two commands: a build of the test environment, then an upload
     "--experimental-provision=false",
     "--env-file=/dev/null",
     "--dry-run",
+    "--containers-rollout=none",
     "--outdir",
     "/tmp/out",
   ]);
@@ -119,6 +120,7 @@ test("wrangler reads none of the .env files it would read by default", () => {
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "dotenv-"));
   try {
     copyFileSync(join(WORKER_DIR, "wrangler.jsonc"), join(dir, "wrangler.jsonc"));
+    copyFileSync(join(WORKER_DIR, "container.Dockerfile"), join(dir, "container.Dockerfile"));
     symlinkSync(join(WORKER_DIR, "node_modules"), join(dir, "node_modules"));
     mkdirSync(join(dir, "out"));
     // The directory wrangler.jsonc names for Static Assets has to be there for wrangler to start.
@@ -134,7 +136,7 @@ test("wrangler reads none of the .env files it would read by default", () => {
         ["upload", uploadArgs("out/index.js")],
       ] as const) {
         rmSync(marker, { force: true });
-        const r = spawnSync(join(dir, "node_modules", ".bin", "wrangler"), [...args, "--dry-run"], { cwd: dir, encoding: "utf8", env: wranglerEnv(process.env) });
+        const r = spawnSync(join(dir, "node_modules", ".bin", "wrangler"), [...args, "--dry-run", "--containers-rollout=none"], { cwd: dir, encoding: "utf8", env: wranglerEnv(process.env) });
         assert.equal(r.status, 0, `${what}, ${file}:\n${r.stdout}\n${r.stderr}`);
         if (existsSync(marker)) read.push(`${what} ${file}`);
       }
@@ -157,7 +159,7 @@ test("both ways of deploying build and check the card proof page before the Work
   const increasing = (at: readonly number[]): boolean => at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!));
 
   const local = statements("deploy-test.ts");
-  assert.ok(increasing(order(local, ["buildSite();", "buildDeploy(dir);", "deployTokenOf(", "spawnSync(WRANGLER"])), "deploy-test.ts: the page, the Worker's build, the token, the upload, in that order");
+  assert.ok(increasing(order(local, ["buildSite();", "buildDeploy(dir);", "await buildContainerImage(", "deployTokenOf(", '["containers", "push"'])), "deploy-test.ts: the page, the Worker's build, the token, the upload, in that order");
   assert.equal(local.split("buildSite();").length, 2, "deploy-test.ts builds the page once");
   // What it built is not left for a later upload to find.
   assert.match(local, /finally \{[\s\S]*?rmSync\(PROOF_DIR, \{ recursive: true, force: true \}\);/);

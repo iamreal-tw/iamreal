@@ -42,13 +42,12 @@ import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
 import { type AppDomain, appDomainProblem } from "../src/app-domain-setting.ts";
-import { CIRCUITS, CIRCUIT_NAMES } from "../src/circuits.ts";
 import { type FeedbackNotice, feedbackNoticeProblem } from "../src/feedback-notice-setting.ts";
 import { ADMIN_HOSTS } from "../src/headers.ts";
 import { ROUND_CPU_MS } from "../src/round-budget.ts";
 import { APP_STORE, GOOGLE_PLAY } from "../src/pages/face.ts";
 import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
-import { WASM_FILE, WASM_SHA256, vkFile } from "./engine-files.ts";
+import { WASM_FILE, WASM_SHA256 } from "./engine-files.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
 import { COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, MORE_FILE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
@@ -129,7 +128,7 @@ export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "__IAM
 
 /** The proof verifier's files, by the name they are imported by, and their SHA-256. */
 export function engineFiles(): Record<string, string> {
-  return { [WASM_FILE]: WASM_SHA256, ...Object.fromEntries(CIRCUIT_NAMES.map((circuit) => [vkFile(circuit), CIRCUITS[circuit].verificationKeySha256])) };
+  return { [WASM_FILE]: WASM_SHA256,  };
 }
 
 /**
@@ -234,8 +233,8 @@ export const PAGE_ADDRESSES: readonly string[] = [
 export function checkAddresses(b: BuildContents): void {
   assert.deepEqual(
     urlsIn(b.code),
-    [...addressesInCrlReadme(), ...PAGE_ADDRESSES].sort(),
-    "the only addresses in the deploy build are MOICA's two, the ones crl/README.md gives, and the ones the pages write",
+    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, "http://container", "http://container/health"].sort(),
+    "the deploy build may contact the internal Container, MOICA, and the page destinations",
   );
 }
 
@@ -299,19 +298,14 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 export function checkBindings(wranglerOutput: string): void {
   assert.deepEqual(
     bindingsIn(wranglerOutput),
-    { PROOF_LOG: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_CARD_FACE: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", RATE_FACE_PREVIEWS: "Rate Limit", RATE_CARD_PAGES: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOFS_SWITCH: "Durable Object", DISPLAY_STOPS: "Durable Object", FACES: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", FEEDBACK_MAIL: "Send Email", FEEDBACK_NOTICE: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
+    { PROOF_LOG: "Durable Object", PROOF_CONTAINER: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_CARD_FACE: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", RATE_FACE_PREVIEWS: "Rate Limit", RATE_CARD_PAGES: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOFS_SWITCH: "Durable Object", DISPLAY_STOPS: "Durable Object", FACES: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", FEEDBACK_MAIL: "Send Email", FEEDBACK_NOTICE: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
     "the deploy build's bindings",
   );
 }
 
-/**
- * The modules other than JavaScript are the proof verifier's files, each
- * with its SHA-256, no more and no fewer: the CRL mirror builds its trees
- * with the Poseidon2 of Barretenberg's module (src/index.ts), and the
- * verification keys come in with the same import (src/in-worker.ts).
- */
+/** Check the CRL mirror's Poseidon2 module and exclude other bundle modules. */
 export function checkEngineFiles(b: BuildContents): void {
-  assert.deepEqual(b.files, engineFiles(), "the deploy build's other modules are the proof verifier's files");
+  assert.deepEqual(b.files, engineFiles(), "the deploy build bundles only the CRL mirror's Poseidon2 module");
 }
 
 const WRANGLER_CONFIG = join(REPO, "worker", "wrangler.jsonc");

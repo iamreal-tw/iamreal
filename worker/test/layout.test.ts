@@ -6,8 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
-import { WASM_FILE, vkFile } from "../scripts/engine-files.ts";
-import { CIRCUIT_NAMES } from "../src/circuits.ts";
+import { WASM_FILE } from "../scripts/engine-files.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const pkg = JSON.parse(readFileSync(join(WORKER_DIR, "package.json"), "utf8")) as {
@@ -24,10 +23,10 @@ test("every development package is pinned to one exact version", () => {
   for (const [name, version] of Object.entries(pkg.devDependencies ?? {})) assert.match(version, /^\d+\.\d+\.\d+$/, name);
 });
 
-/** The proof verifier and the Poseidon2 hash: where they are wired to the module, and what that file wires together. */
-const ENGINE = ["in-worker.ts", "barretenberg.ts", "circuits.ts", "engine.ts", "verify.ts", "poseidon2.ts"];
-/** What a build writes into generated/: the module, and a key per circuit of src/circuits.ts. */
-const GENERATED = [WASM_FILE, ...CIRCUIT_NAMES.map(vkFile)].map((file) => `../generated/${file}`);
+/** The CRL mirror's Poseidon2 hash and its WASM module. */
+const ENGINE = ["in-worker.ts", "barretenberg.ts", "engine.ts", "poseidon2.ts"];
+/** The only generated module bundled into the Worker. */
+const GENERATED = [WASM_FILE].map((file) => `../generated/${file}`);
 
 test("the code that runs in the Worker imports its own files, protocol/, the face contract and the runtime; the proof verifier also msgpackr and its generated files", () => {
   const seen: string[] = [];
@@ -64,10 +63,10 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
   assert.deepEqual(pkg.imports, { "#target": "./src/target.ts" });
 });
 
-test("the proof verifier takes nothing from what the test build replaces", () => {
+test("the CRL mirror's Poseidon2 module takes nothing from what the test build replaces", () => {
   // The test build replaces `#target` and the entry point, nothing else
-  // (test/build.ts). The verifier's files import neither `#target` nor any
-  // file of src/ but each other, so the test build runs the same verifier
+  // (test/build.ts). The mirror's hashing files import neither `#target` nor any
+  // file of src/ but each other, so the test build runs the same hash
   // as the deployed one.
   const reachable = new Set<string>();
   const visit = (file: string): void => {
@@ -83,7 +82,7 @@ test("the proof verifier takes nothing from what the test build replaces", () =>
   };
   visit("in-worker.ts");
   assert.deepEqual([...reachable].sort(), [...ENGINE].sort());
-  // And it imports the module and the key of every circuit.
+  // And it imports the checked module.
   const wiring = readFileSync(join(WORKER_DIR, "src", "in-worker.ts"), "utf8");
   for (const specifier of GENERATED) assert.ok(wiring.includes(`from "${specifier}"`), `src/in-worker.ts does not import ${specifier}`);
 });

@@ -1,0 +1,12 @@
+**
+!worker/
+!worker/container-verify.py
+!worker/generated/
+!worker/generated/container-vk/
+!worker/generated/container-vk/*.vk
+!verifier/
+!verifier/spartan-verify/
+!verifier/spartan-verify/Cargo.toml
+!verifier/spartan-verify/Cargo.lock
+!verifier/spartan-verify/src/
+!verifier/spartan-verify/src/*.rs

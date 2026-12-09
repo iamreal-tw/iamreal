@@ -11,7 +11,7 @@
 //    directory by a wrangler dry run, with no token, then checked
 //    (deploy-build-checks.ts). `bundleWorker` under it is the only place a
 //    build of the Worker is made, the test build included (test/build.ts):
-//    what has to happen before bundling (now: the proof verifier's files,
+//    what has to happen before bundling (the mirror's Poseidon2 module,
 //    engine-files.ts) is done there and nowhere else.
 // 3. `uploadArgs(entry)`: wrangler uploads that directory as it is
 //    (`--no-bundle`), with the token. With it wrangler uploads the files
@@ -69,7 +69,7 @@ export function wranglerSafeFlags(): string[] {
 }
 
 /** The arguments after `wrangler` that bundle the deploy build into `outDir` and upload nothing. */
-export const buildArgs = (outDir: string): string[] => ["deploy", ...WRANGLER_ARGS, "--dry-run", "--outdir", outDir];
+export const buildArgs = (outDir: string): string[] => ["deploy", ...WRANGLER_ARGS, "--dry-run", "--containers-rollout=none", "--outdir", outDir];
 
 /**
  * The arguments after `wrangler` that upload a build made by `buildDeploy`:
@@ -77,14 +77,15 @@ export const buildArgs = (outDir: string): string[] => ["deploy", ...WRANGLER_AR
  * directory with it (Barretenberg's module, the verification keys), by its
  * rules for file types, and the bindings from wrangler.jsonc.
  */
-export const uploadArgs = (entry: string): string[] => ["deploy", entry, "--no-bundle", ...WRANGLER_ARGS];
+export const uploadArgs = (entry: string, config = "wrangler.jsonc"): string[] =>
+  ["deploy", entry, "--no-bundle", "--config", config, "--env", "test", ...wranglerSafeFlags()];
 
 /** wrangler under node_modules. */
 export const WRANGLER = join(WORKER_DIR, "node_modules", ".bin", "wrangler");
 
 /**
  * Makes a build of the Worker in `outDir` with `wrangler deploy --dry-run`,
- * after putting the proof verifier's files into `generated/` (their SHA-256
+ * after putting the mirror's Poseidon2 module into `generated/` (its SHA-256
  * checked: engine-files.ts). `entry` and `extraArgs` are the test build's
  * (test/build.ts); the deploy build has neither. Runs wrangler with no
  * token. Returns what wrangler printed (the bindings, among other things).
