@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { CardError } from "../src/card/card.ts";
 import { FakeCard } from "../src/card/fake.ts";
+import { HipkiCard } from "../src/card/hipki.ts";
 import { keyAt } from "../src/crl/crl.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
 import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
@@ -1337,9 +1338,9 @@ function assertNothingHeld(f: CardProofFlow, label: string): void {
 function countSigns(card: FakeCard): () => number {
   let n = 0;
   const original = card.sign.bind(card);
-  card.sign = (m, p) => {
+  card.sign = (m, p, delivery) => {
     n++;
-    return original(m, p);
+    return original(m, p, delivery);
   };
   return () => n;
 }
@@ -2004,9 +2005,9 @@ function holdSigns(card: FakeCard): () => void {
   let open!: () => void;
   const gate = new Promise<void>((r) => (open = r));
   const sign = card.sign.bind(card);
-  card.sign = async (m, p) => {
+  card.sign = async (m, p, delivery) => {
     await gate;
-    return sign(m, p);
+    return sign(m, p, delivery);
   };
   return open;
 }
@@ -2338,6 +2339,56 @@ describe("a resubmission answered challenge_used (a fake server)", () => {
 // The PIN is held until the second signature and no longer. Dropping it
 // before the submission (dropSecrets) would hide a flow that kept it through the proof.
 describe("the PIN after the second signature", () => {
+  for (const timerRuns of [true, false]) {
+    test(`component ready after the PIN deadline (${timerRuns ? "timer fired" : "timer delayed"}): no signature request`, async () => {
+      const s = await setup({ echoPublicInputs: true });
+      const cq = await toChosen(s);
+      const origin = "http://127.0.0.1:12345";
+      const bridge = new HipkiCard(origin);
+      const globals = globalThis as { window?: unknown };
+      const before = globals.window;
+      let receive!: (message: { origin: string; data: string }) => void;
+      let signalReady!: () => void;
+      const waiting = new Promise<void>((resolve) => { signalReady = resolve; });
+      let posted = 0;
+      let closed = false;
+      globals.window = {
+        open: () => ({
+          get closed() { return closed; },
+          close: () => { closed = true; },
+          postMessage: () => { posted++; },
+        }),
+        addEventListener: (_: string, listener: typeof receive) => { receive = listener; signalReady(); },
+        removeEventListener: () => undefined,
+      };
+      s.card.sign = bridge.sign.bind(bridge);
+      try {
+        s.advance(IDLE_MS - 1_000);
+        const proceeding = s.flow.proceed(cq.accounts);
+        const pending = stopOf(proceeding);
+        await waiting;
+        s.advance(2_000);
+        if (timerRuns) {
+          s.fireTimers();
+          assert.deepEqual(await settledWithin(proceeding), { code: "idle" }, "waiting is cancelled before the component becomes ready");
+          assert.equal(heldPin(s.flow), null);
+        }
+        // Keep a copy of the listener to model an already queued event.
+        receive({ origin, data: '{"func":"getTbs"}' });
+        if (posted !== 0) receive({ origin, data: '{"ret_code":1980760070,"last_error":160}' });
+        assert.equal(posted, 0, "a late readiness event cannot send the PIN");
+        assert.deepEqual(await pending, { code: "idle" });
+        assert.equal(heldPin(s.flow), null);
+        assert.deepEqual(s.idleStops, [{ code: "idle" }]);
+        assert.equal(requestsOn(s, "/api/v1/records"), 0);
+      } finally {
+        await bridge.release();
+        globals.window = before;
+      }
+      assert.equal(closed, true);
+    });
+  }
+
   test("dropped on delivery to the component while the signature reply is still pending", async () => {
     const s = await setup({ echoPublicInputs: true });
     const cq = await toChosen(s);
@@ -2346,8 +2397,9 @@ describe("the PIN after the second signature", () => {
     const sent = new Promise<void>((resolve) => { delivered = resolve; });
     let release!: () => void;
     const reply = new Promise<void>((resolve) => { release = resolve; });
-    s.card.sign = async (message, pin, onSent) => {
-      onSent?.();
+    s.card.sign = async (message, pin, delivery) => {
+      delivery?.beforeSend();
+      delivery?.onSent();
       delivered();
       await reply;
       return sign(message, pin);

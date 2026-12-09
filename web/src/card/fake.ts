@@ -2,7 +2,7 @@
 // the layout of a citizen's primary card (test/fixtures/certs.ts), and the
 // matching private key in WebCrypto. Never used with a real card, PIN or
 // certificate; the page never builds one (index.ts does not export it).
-import { type Card, CardError, type CardSignature } from "./card.ts";
+import { type Card, CardError, type CardSignature, type SignatureDelivery } from "./card.ts";
 
 export interface FakeCardOptions {
   /** What readCertificates returns, in order (for example a signing and an encryption certificate). */
@@ -46,8 +46,10 @@ export class FakeCard implements Card {
     return this.opts.readerName ?? null;
   }
 
-  async sign(message: Uint8Array, pin: string, onSent?: () => void): Promise<CardSignature> {
-    onSent?.();
+  async sign(message: Uint8Array, pin: string, delivery?: SignatureDelivery): Promise<CardSignature> {
+    delivery?.signal.throwIfAborted();
+    delivery?.beforeSend();
+    delivery?.onSent();
     if (this.opts.noCard) throw new CardError("no_card");
     if (this.tries <= 0) throw new CardError("card_locked");
     if (pin !== this.opts.pin) {

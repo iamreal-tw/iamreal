@@ -33,7 +33,7 @@
 // example checks `ret_code` and `last_error`; Chunghwa Telecom's client
 // library (ChtICToken.js and index.js in moda-gov-tw/TWDIW-official-app)
 // names the codes used below. README.md lists which behaviours were tested.
-import { type Card, CardError, type CardSignature } from "./card.ts";
+import { type Card, CardError, type CardSignature, type SignatureDelivery } from "./card.ts";
 
 /** How long the window has to say it is ready. A component that is not running never does. */
 export const READY_MS = 8_000;
@@ -124,11 +124,11 @@ export class HipkiCard implements Card {
     this.busy = closed.then(() => { this.busy = null; });
   }
 
-  private request(body: string, onConnected?: () => void, onSent?: () => void): Promise<string> {
+  private request(body: string, onConnected?: () => void, delivery?: SignatureDelivery): Promise<string> {
     if (this.busy) return Promise.reject(new CardError("popup_blocked"));
     const popup = this.next ?? new Popup(this.origin);
     this.next = null;
-    const reply = popup.request(body, onConnected, onSent);
+    const reply = popup.request(body, onConnected, delivery);
     if (popup.opened) {
       const close = () => popup.close();
       this.waitForClose(reply.then(close, close));
@@ -149,7 +149,7 @@ export class HipkiCard implements Card {
     return this.reader;
   }
 
-  sign(message: Uint8Array, pin: string, onSent?: () => void): Promise<CardSignature> {
+  sign(message: Uint8Array, pin: string, delivery?: SignatureDelivery): Promise<CardSignature> {
     const tbs = String.fromCharCode(...message);
     // Nothing is sent that the component could read differently from what
     // the flow meant: a message that is not 31 known characters, an empty
@@ -163,7 +163,7 @@ export class HipkiCard implements Card {
       return Promise.reject(new CardError("card_error", pin === "" ? "no_pin" : "pin_characters"));
     }
     // The request is built here and handed to the window; no field keeps it.
-    return this.request(JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin }), undefined, onSent).then(signatureOfReply);
+    return this.request(JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin }), undefined, delivery).then(signatureOfReply);
   }
 }
 
@@ -261,30 +261,33 @@ class Popup {
   /**
    * Waits until the window is ready, posts `body` to it, and resolves with
    * its reply. `onReady` is called when the window says it is ready (the
-   * component answered), just before `body` is posted. `onSent` runs once
-   * `postMessage` succeeds.
+   * component answered), just before `body` is posted. A signing request
+   * can be cancelled while it waits for the component to become ready.
    */
-  request(body: string, onReady?: () => void, onSent?: () => void): Promise<string> {
+  request(body: string, onReady?: () => void, delivery?: SignatureDelivery): Promise<string> {
     // Nothing is sent: the request never leaves this page.
     if (!this.win) return Promise.reject(new CardError("popup_blocked"));
     return new Promise<string>((resolve, reject) => {
       let payload: string | null = body;
       body = "";
       let done = false;
-      const finish = (err: CardError | null, text?: string): void => {
+      const finish = (err: unknown, text?: string): void => {
         if (done) return;
         done = true;
         payload = null;
         clearTimeout(readyTimer);
         clearTimeout(replyTimer);
         clearInterval(closedPoll);
+        delivery?.signal.removeEventListener("abort", abort);
         this.waitingReady = null;
         this.waitingReply = null;
-        if (err) reject(err);
+        if (err !== null) reject(err);
         else resolve(text!);
       };
+      const abort = () => finish(new CardError("card_error", "cancelled"));
       let replyTimer: ReturnType<typeof setTimeout> | undefined;
       const send = (): void => {
+        if (done) return;
         clearTimeout(readyTimer);
         try {
           onReady?.();
@@ -292,13 +295,20 @@ class Popup {
           // For the screen's progress only; the request goes on.
         }
         try {
+          delivery?.beforeSend();
+        } catch (e) {
+          return finish(e);
+        }
+        if (done) return;
+        try {
           this.win!.postMessage(payload, this.origin);
         } catch {
           return finish(new CardError("card_error", "post_failed"));
         }
         payload = null;
+        delivery?.signal.removeEventListener("abort", abort);
         replyTimer = setTimeout(() => finish(new CardError("card_error", "timeout")), REPLY_MS);
-        onSent?.();
+        delivery?.onSent();
       };
       this.waitingReply = (text) => finish(null, text);
       const readyTimer = setTimeout(
@@ -313,7 +323,9 @@ class Popup {
         clearInterval(closedPoll);
         setTimeout(() => finish(new CardError(this.ready ? "card_error" : "component_unreachable", this.ready ? "popup_closed" : "")), 1_000);
       }, 250);
-      if (this.ready) send();
+      delivery?.signal.addEventListener("abort", abort, { once: true });
+      if (delivery?.signal.aborted) abort();
+      else if (this.ready) send();
       else this.waitingReady = send;
     });
   }

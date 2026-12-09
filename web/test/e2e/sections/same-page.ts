@@ -8,7 +8,7 @@ import { main } from "../tools/cards.ts";
 import { PAGE, component } from "../tools/server.ts";
 import { browser, page } from "../tools/browser.ts";
 import { componentCount, challengeCount } from "../tools/counts.ts";
-import { step, waitStep, buttons, messageText, whereText, stepLine } from "../tools/screen.ts";
+import { open, step, waitStep, buttons, messageText, whereText, stepLine } from "../tools/screen.ts";
 import { readCard, items, readListShown, lastCardProofGone, pinGone } from "../tools/steps.ts";
 import { typeRows, waitConfirm } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
@@ -20,17 +20,20 @@ import { backAtTheBeginning, toAccounts, toRead, finish } from "../tools/proof.t
 const reactor = "/spartan/browser_proof.wasm";
 let samePage: { timeOrigin: number; wasmFetches: number } | null = null;
 const wasmFetchCount = () => browser.requests.filter((r) => r.url.endsWith(reactor)).length;
+const visit = () => page.eval<string | null>(`sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)})`);
 
 await tryRecordStep("back from the card's page: the beginning, with nothing of the card proof that was done", async () => {
   check((await page.eval<string>("location.pathname")).startsWith("/p/"), "the last card proof left the tab on the card's page");
   await page.eval("history.back()");
   await page.waitFor(`location.href === ${JSON.stringify(PAGE)} || null`, "the card proof page again");
   await backAtTheBeginning("back from the card's page");
-  const visit = () => page.eval<string | null>(`sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)})`);
   check((await visit()) === null, "back from the card's page: its visit ID is taken away (ADR-0039)");
-  // This Chrome may have loaded the page again or kept it whole. A page kept whole is loaded again by itself: the event the
-  // browser then sends it, sent here.
-  const wasmFetches = wasmFetchCount();
+});
+
+await tryStep("pageshow persisted reloads the page and drops the visit ID before reading a card", async () => {
+  const firstRequest = browser.requests.length;
+  await open();
+  // Send the event the browser sends when it restores the whole old page.
   await page.eval(`(() => {
     window.__kept = true;
     sessionStorage.setItem(${JSON.stringify(VISIT_ID_KEY)}, "0123456789abcdef0123456789abcdef");
@@ -38,7 +41,8 @@ await tryRecordStep("back from the card's page: the beginning, with nothing of t
   })()`);
   await page.waitFor(`window.__kept === undefined && !!${step("before")}`, "the page loaded again");
   check((await visit()) === null, "a page the browser kept whole: loaded again, the visit ID of the page between taken away");
-  check(wasmFetchCount() === wasmFetches, "a page reload waits for a card before loading the reactor");
+  const wasm = browser.requests.slice(firstRequest).filter(({ url }) => new URL(url).pathname.endsWith(".wasm"));
+  check(wasm.length === 0, `opening and reloading the page before reading a card made ${wasm.length} WASM requests`);
 });
 
 await tryStep("取消 on step 4", async () => {

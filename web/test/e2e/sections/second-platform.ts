@@ -3,7 +3,7 @@
 import { fill } from "../../../src/ui/copy.ts";
 import { THREADS_NAME, EXAMPLE, EXAMPLE_NAME, THREADS, check } from "../tools/run.ts";
 import { at, A, count, K, C } from "../tools/copy.ts";
-import { dayOf, main } from "../tools/cards.ts";
+import { DAILY_LIMIT, dayOf, main } from "../tools/cards.ts";
 import { page, browser } from "../tools/browser.ts";
 import { setDay } from "../tools/days.ts";
 import { componentCount, cardStateCount, challengeCount, recordCount, refused } from "../tools/counts.ts";
@@ -11,7 +11,8 @@ import { buttonTexts, waitStep, whereText, stepLine } from "../tools/screen.ts";
 import { watchList, lastCardProofGone } from "../tools/steps.ts";
 import { openEdit, typeRows, waitConfirm, waitAccounts, type AccountsSeen, waitDoneOrMessage } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
-import { rewrite } from "../tools/intercept.ts";
+import { intercept, rewrite } from "../tools/intercept.ts";
+import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
 import { tryRecordStep, tryStep } from "../tools/try-step.ts";
 import { checkReport } from "../tools/turned-away.ts";
 import { toAccounts, toAccountsWithPrior, checkDeclared, checkRows, checkConfirm, finish } from "../tools/proof.ts";
@@ -118,16 +119,19 @@ await tryRecordStep("one account withdrawal is recorded", async () => {
 
 // The card's state says 2 records today (the answer changed on its way); the
 // server finds the third already there when the list is sent.
-await tryRecordStep("the server finds 3 records today when the list is sent (daily_limit)", async () => {
-  const seen: any[] = [];
-  const undo = await rewrite("*/api/v1/card-state", (b) => void (b.proofs_on_last_date = 2), seen);
+await tryStep("daily_limit at submission: the error, request ID and fresh card read", async () => {
+  const seen: { proofs_on_last_date: number; daily_limit: number }[] = [];
   let st: AccountsSeen;
-  try {
-    st = await toAccounts();
-  } finally {
-    await undo();
+  if (CARD_PROOF_FLOW_PAUSE !== null) {
+    st = await toAccountsWithPrior({ last: dayOf(1), proofs: 2, accounts: { [EXAMPLE]: { name: "a-b", switches: 0, withdrawn: true }, [THREADS]: { name: "bob", switches: 2 } } });
+  } else {
+    const undo = await rewrite("*/api/v1/card-state", (b) => void (b.proofs_on_last_date = 2), seen);
+    try {
+      st = await toAccounts();
+    } finally {
+      await undo();
+    }
   }
-  check(seen.length === 1 && seen[0].proofs_on_last_date === 3, `the server's card-state said ${seen[0]?.proofs_on_last_date} record(s) today`);
   check(st.state === "declared", `step 4 with 2 records today: ${st.state}`);
   const before = await recordCount();
   await typeRows({ [EXAMPLE]: "a-b" });
@@ -141,13 +145,31 @@ await tryRecordStep("the server finds 3 records today when the list is sent (dai
     C.confirm.button_declare,
   );
   const signs = componentCount("MakeSignature");
-  await page.clickButton(C.confirm.button_declare);
-  const d = await waitDoneOrMessage();
+  const undo = CARD_PROOF_FLOW_PAUSE === null ? undefined : await intercept("*/api/v1/records", p =>
+    page.send("Fetch.fulfillRequest", {
+      requestId: p.requestId,
+      responseCode: 400,
+      responseHeaders: [
+        { name: "Content-Type", value: "application/json" },
+        { name: "X-Request-Id", value: "0123456789abcdef" },
+      ],
+      body: Buffer.from(JSON.stringify({ error: "daily_limit" })).toString("base64"),
+    }));
+  let d: Awaited<ReturnType<typeof waitDoneOrMessage>>;
+  try {
+    await page.clickButton(C.confirm.button_declare);
+    d = await waitDoneOrMessage();
+  } finally {
+    await undo?.();
+  }
   const id = await page.text("[data-request-id]");
-  check(!d.done && d.item === "submit" && d.message === `${fill(C.stops.daily_limit, { daily_limit: seen[0].daily_limit })}\n${fill(C.stops.request_id, { request_id: id })}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
+  check(!d.done && d.item === "submit" && d.message === `${fill(C.stops.daily_limit, { daily_limit: seen[0]?.daily_limit ?? DAILY_LIMIT })}\n${fill(C.stops.request_id, { request_id: id })}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
   await checkReport("daily_limit", id);
   const res = browser.responses.filter((r) => r.url.endsWith("/api/v1/records") && r.status === 400).at(-1);
-  check(/^[0-9a-f]{16}$/.test(id) && res?.headers["x-request-id"] === id && refused("daily_limit", id), `the request ID on the screen (${id}) is the response's, and the Worker answered it daily_limit`);
+  check(/^[0-9a-f]{16}$/.test(id) && res?.headers["x-request-id"] === id, `the request ID on the screen (${id}) is the response's`);
+  await tryRecordStep("the Worker refuses submission because it has three records today", async () => {
+    check(seen.length === 1 && seen[0]?.proofs_on_last_date === 3 && refused("daily_limit", id), "the Worker reported three stored records and refused the submission");
+  });
   check(componentCount("MakeSignature") === signs + 1, "the second signature, once");
   check((await recordCount()) === before, "nothing was appended");
   check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.read.read_again]), `stopped (the PIN dropped): 再讀一次卡片 only ${JSON.stringify(await buttonTexts())}`);

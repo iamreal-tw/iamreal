@@ -485,7 +485,6 @@ export class CardProofFlow {
   private firstSignedAt: number | null = null;
   private cancelIdleTimer: (() => void) | null = null;
   /** The card was asked for the second signature (the PIN went to it); the wait no longer applies. */
-  private secondSignAsked = false;
   /**
    * readCard() or confirmCard() is under way. Both wait without leaving
    * their phase, so the phase alone would let a second call in: the card
@@ -669,13 +668,8 @@ export class CardProofFlow {
       });
     this.cancelIdleTimer = set(this.idleMs, () => {
       this.cancelIdleTimer = null;
-      // Any step between the two signatures, while the server is asked for
-      // the card's state or the challenge too. Once the card was asked for
-      // the second signature, the PIN is with it already: the bridge's own
-      // limits end that step (src/card/hipki.ts), and the PIN is dropped
-      // when it ends. A blocked window brings proceed() back to "chosen",
-      // where it reads the clock itself.
-      if (!this.secondSignAsked) this.expireIdle();
+      // The second delivery cancels this timer after sending the request.
+      this.expireIdle();
     });
   }
 
@@ -683,7 +677,6 @@ export class CardProofFlow {
     this.cancelIdleTimer?.();
     this.cancelIdleTimer = null;
     this.firstSignedAt = null;
-    this.secondSignAsked = false;
   }
 
   private dropSecrets(): void {
@@ -1181,14 +1174,19 @@ export class CardProofFlow {
     this.checkIdle();
 
     let signed: CardSignature;
-    this.secondSignAsked = true;
     try {
-      signed = await this.deps.card.sign(code, this.pin!, () => {
-        this.pin = null;
-        this.stopIdleTimer();
+      signed = await this.deps.card.sign(code, this.pin!, {
+        signal: this.work.signal,
+        beforeSend: () => {
+          this.live();
+          this.checkIdle();
+        },
+        onSent: () => {
+          this.pin = null;
+          this.stopIdleTimer();
+        },
       });
     } catch (e) {
-      this.secondSignAsked = false;
       this.live();
       if (e instanceof CardError && e.code === "popup_blocked") {
         // Nothing reached the card. The flow is back where it was; the wait

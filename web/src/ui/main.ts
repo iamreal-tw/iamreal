@@ -20,6 +20,8 @@ endVisitorsVisit();
 pageCounts().step("open");
 // iPadOS and Chrome on Android can send desktop user agents. Chrome in
 // Android desktop mode also reports Linux in its platform hints.
+// A Linux desktop with the same user agent and multiple touch points also
+// gets the mobile instructions because these signals cannot distinguish it.
 const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
   || (navigator.maxTouchPoints > 1 && (navigator.platform === "MacIntel" || /\bLinux\b/i.test(navigator.userAgent)));
 const prover = startEngine((step, ms) => onTiming(`engine_${step}`, ms));

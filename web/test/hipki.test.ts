@@ -102,17 +102,17 @@ describe("MakeSignature", () => {
     try {
       const card = new HipkiCard(origin);
       const code = new TextEncoder().encode("A".repeat(31));
-      const sent = () => { events.push("delivered"); };
-      await assert.rejects(card.sign(code, "123456", sent), { code: "popup_blocked" });
+      const delivery = { signal: new AbortController().signal, beforeSend: () => { events.push("before send"); }, onSent: () => { events.push("delivered"); } };
+      await assert.rejects(card.sign(code, "123456", delivery), { code: "popup_blocked" });
       assert.equal(events.length, 0);
       blocked = false;
-      const reply = card.sign(code, "123456", sent).then(result => { events.push("reply"); return result; });
+      const reply = card.sign(code, "123456", delivery).then(result => { events.push("reply"); return result; });
       assert.equal(events.length, 0);
       receive({ origin, data: '{"func":"getTbs"}' });
-      assert.deepEqual(events, ["posted", "delivered"]);
+      assert.deepEqual(events, ["before send", "posted", "delivered"]);
       receive({ origin, data: JSON.stringify({ ret_code: 0, signature: b64(sig), certb64: b64(certA) }) });
       await reply;
-      assert.deepEqual(events, ["posted", "delivered", "reply"]);
+      assert.deepEqual(events, ["before send", "posted", "delivered", "reply"]);
       for (const delay of [100, 200, 700]) t.mock.timers.tick(delay);
       await card.release();
     } finally {
