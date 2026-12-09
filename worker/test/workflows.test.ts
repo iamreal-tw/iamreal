@@ -1367,8 +1367,9 @@ test("a part of the typescript check fails when one of its other checks does, an
 });
 
 test("every job of checks.yml uses the bb of bb.js 6.0.0: the SHA-256 it checks is that file's", () => {
-  const bb = join(REPO, "web", "node_modules", "@aztec-foundation", "bb.js", "build", "amd64-linux", "bb");
-  const pkg = JSON.parse(readFileSync(join(WORKER_DIR, "node_modules", "@aztec-foundation", "bb.js", "package.json"), "utf8")) as { version: string };
+  const bbPackage = join(REPO, "web", "node_modules", "@aztec-foundation", "bb.js");
+  const bb = join(bbPackage, "build", "amd64-linux", "bb");
+  const pkg = JSON.parse(readFileSync(join(bbPackage, "package.json"), "utf8")) as { version: string };
   assert.equal(pkg.version, "6.0.0");
   assert.equal(createHash("sha256").update(readFileSync(bb)).digest("hex"), BB_AMD64_LINUX_SHA256);
   assert.ok(realFiles()[C]!.includes(`run: ${CHECK_BB}`));
