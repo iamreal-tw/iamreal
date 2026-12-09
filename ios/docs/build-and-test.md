@@ -56,9 +56,8 @@ cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
   -p iamreal-device-checks --bin iamreal-crl-root
 cd web
 node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- \
-  xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
-  -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build \
-  -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws
+  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
+  -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build
 ```
 
 兩份過卡測試要同時跑時（各在自己的工作樹），各用一台模擬器：兩份都用 `name=iPhone 17` 指定時，會在同一台模擬器上安裝和執行 app，互相干擾。另外建一台，用它的識別碼指定：

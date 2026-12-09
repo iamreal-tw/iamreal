@@ -315,7 +315,7 @@ describe("the proof", () => {
     assert.equal(res.status, 500);
     assert.deepEqual(JSON.parse(await res.text()), { error: "internal" });
     const lines = worker.logLines().slice(before);
-    assert.deepEqual(lines.map((l) => JSON.parse(l)), [{ event: "internal_error", id: res.headers.get("X-Request-Id"), endpoint: "/api/v1/records", where: "verifier", error: "EngineError" }]);
+    assert.deepEqual(lines.map((l) => JSON.parse(l)), [{ event: "internal_error", id: res.headers.get("X-Request-Id"), endpoint: "/api/v1/records", where: "verifier", error: "Error" }]);
     assert.equal(await count(), 0);
     assert.equal((await state(s.scoped_id)).last_card_proof, null);
     await mustSubmit(worker, s, "threads first");
