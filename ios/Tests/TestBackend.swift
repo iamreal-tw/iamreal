@@ -23,12 +23,16 @@ struct TestBackend {
     /// Another card, of the same PIN; `expired`: the certificate it had before.
     let second: (certificates: [Data], expired: [Data], privateKey: Data)
 
-    static func load() throws -> TestBackend {
+    static func load(skipMessage: String = "no back end: run these tests through web/test/app-backend.ts") throws -> TestBackend {
         // Not a file of the repository: the script writes it for the length of its run.
         guard let file = try? Data(contentsOf: Repository.root.appendingPathComponent("web/test-output/app/backend.json")) else {
-            throw XCTSkip("no back end: run these tests through web/test/app-backend.ts (ios/README.md)")
+            throw XCTSkip(skipMessage)
         }
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: file) as? [String: Any])
+        return try decode(json)
+    }
+
+    static func decode(_ json: [String: Any]) throws -> TestBackend {
         let time = ISO8601DateFormatter()
         time.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let second = try XCTUnwrap(json["second"] as? [String: Any])

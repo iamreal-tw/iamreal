@@ -1071,11 +1071,20 @@ test("the iOS check requires every job to pass (#1034)", () => {
   }
 });
 
-test("the iOS check runs the card proof tests against the same checkout's Worker (#1129)", () => {
+test("the iOS check runs simulator proofs and screenshots while the Worker flow is paused (#1129)", () => {
   const steps = stepsOf(I, "ios-card-proof");
   const tests = steps.find((step) => step.run?.includes("test/app-backend.ts"));
   assert.ok(tests, "the card proof flow has a simulator test step");
-  assert.equal(tests.if, APP_ABI_GATE);
+  const workerPaused = "${{ false }}";
+  assert.equal(tests.if, workerPaused);
+  for (const step of steps.filter((step) => [
+    "Install pnpm", "Install the packages", "bb is the one of bb.js 6.0.0",
+  ].includes(String(step.name)) || step.uses?.startsWith("actions/setup-go@"))) {
+    assert.equal(step.if, workerPaused);
+  }
+  const paused = spawnSync(process.execPath, ["--experimental-strip-types", join(REPO, "web/test/app-backend.ts"), "first", "--", "/usr/bin/xcodebuild"], { encoding: "utf8" });
+  assert.equal(paused.status, 77);
+  assert.match(paused.stderr, /^SKIP .*#1324 and #1325/m);
   assert.equal(tests["working-directory"], "web");
   assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
   assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
@@ -1083,10 +1092,19 @@ test("the iOS check runs the card proof tests against the same checkout's Worker
   assert.ok(steps.some((step) => step.run?.endsWith("build build-for-testing")), "the flow builds its own test bundle");
   const masks = steps.find((step) => step.run?.includes("ios/test-proof-randomness.mjs"));
   assert.ok(masks, "the G2 and G3 mask checks run in the proof job");
-  assert.equal(masks.if, APP_ABI_GATE);
+  assert.equal(masks.if, undefined);
   const suite = stepsOf(I, "ios-tests");
-  assert.ok(suite.some((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test")), "the usual simulator suite runs separately");
-  assert.ok(suite.some((step) => (step.with as unknown as { name?: string })?.name === "screens-ios"), "the regular suite uploads its screenshots");
+  const simulatorTests = suite.find((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test"));
+  assert.ok(simulatorTests, "the usual simulator suite runs separately");
+  assert.equal(simulatorTests.if, undefined);
+  const screenshots = suite.find((step) => (step.with as unknown as { name?: string })?.name === "screens-ios");
+  assert.ok(screenshots, "the regular suite uploads its screenshots");
+  assert.equal(screenshots.if, undefined);
+  for (const job of ["ios-tests", "ios-builds", "ios-card-proof"]) {
+    const core = stepsOf(I, job).find((step) => step.run === "./build-core.sh simulator");
+    assert.ok(core, `${job} builds the simulator's core`);
+    assert.equal(core.if, undefined);
+  }
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   for (const event of ["pull_request", "push"]) {
@@ -1103,13 +1121,13 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
-    .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== APP_ABI_GATE);
+    .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
-    [APP_ABI_GATE + " && needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],
-    [APP_ABI_GATE + " && needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1"],
-    [APP_ABI_GATE + " && needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001"],
+    ["needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],
+    ["needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1"],
+    ["needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001"],
   ]);
-  const always = builds.filter((s) => s.if === APP_ABI_GATE).map((s) => s.run ?? "");
+  const always = builds.filter((s) => s.if === undefined).map((s) => s.run ?? "");
   assert.equal(always.filter((r) => /^xcodebuild .* -configuration Release build$/.test(r)).length, 1);
   assert.deepEqual(always.filter((r) => r.startsWith("./archive.sh ")).map((r) => r.includes("--test-app")), [false, true]);
   assert.match(readFileSync(join(REPO, "ios/archive.sh"), "utf8"), /^"\$here\/check-archive\.sh" /m);
@@ -1121,6 +1139,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
     [
       "ios/check-app.sh",
       "ios/check-app-test.sh",
+      "ios/check-proving-key.py",
       "ios/check-archive.sh",
       "ios/check-archive-test.sh",
       "ios/archive.sh",
@@ -1678,7 +1697,7 @@ test("the paths of checks-ios.yml hold every file of the repository the iOS test
   const check = readFileSync(join(REPO, "ios", "check-app.sh"), "utf8");
   for (const m of check.matchAll(/^\S+ ((?:web|verifier|design)\/\S+)$/gm)) read.add(m[1]!);
   for (const m of check.matchAll(/\$repo\/([A-Za-z0-9_.\/-]+)/g)) read.add(m[1]!);
-  assert.ok(read.has("spec/vectors/scope.json") && read.has("web/circuits/card_proof_rs2048.json") && read.has("design/copy/app.md") && read.has("design/fonts/GenRyuMin2TW-B.otf"), `the check read the sources: ${[...read].join(", ")}`);
+  assert.ok(read.has("spec/vectors/scope.json") && read.has("circuits/card-proof/artifacts.sha256") && read.has("design/copy/app.md") && read.has("design/fonts/GenRyuMin2TW-B.otf"), `the check read the sources: ${[...read].join(", ")}`);
   assert.deepEqual([...read].filter((p) => !matchesPaths(IOS_PATHS, p)), []);
 });
 
