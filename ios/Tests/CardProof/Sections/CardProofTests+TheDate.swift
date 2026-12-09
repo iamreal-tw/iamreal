@@ -10,7 +10,7 @@ extension CardProofTests {
     /// card is not asked to sign what no record can be made of.
     func testAChallengeOfAnotherDateStopsBeforeTheTap() async throws {
         // The phone is on the last day; the back end, whose challenge it is, on the one before.
-        try await backend.setClock(backend.start.addingTimeInterval(24 * 3600))
+        try await setBackendClock(backend.start.addingTimeInterval(24 * 3600))
         now = backend.start.addingTimeInterval(2 * 24 * 3600)
         let model = makeModel()
         try await tapCard(model)
@@ -30,14 +30,14 @@ extension CardProofTests {
         let (day, taiwan) = (24.0 * 3600, 8.0 * 3600)
         let lastDay = backend.start.addingTimeInterval(2 * day).timeIntervalSince1970 + taiwan
         now = Date(timeIntervalSince1970: (lastDay / day).rounded(.down) * day - taiwan - 60)
-        try await backend.setClock(now)
+        try await setBackendClock(now)
         let model = makeModel()
         try await toPIN(model)
         XCTAssertEqual(asked.asked["challenges"], 1, "the start's")
         let before = CardProofFlow.dateInTaiwan(now)
         // Well under the 3 minutes the start's challenge is held for.
         pass(2 * 60)
-        try await backend.setClock(now)
+        try await setBackendClock(now)
         XCTAssertNotEqual(CardProofFlow.dateInTaiwan(now), before)
         try await signs(model)
         XCTAssertEqual(model.screen.step, .confirm, "\(model.screen.texts)")
@@ -55,11 +55,11 @@ extension CardProofTests {
         let lastDay = backend.start.addingTimeInterval(2 * day).timeIntervalSince1970 + taiwan
         let midnight = Date(timeIntervalSince1970: (lastDay / day).rounded(.down) * day - taiwan)
         now = midnight.addingTimeInterval(-600)
-        try await backend.setClock(now)
+        try await setBackendClock(now)
         try await keepsTheCardsProof()
         for leaves in [false, true] {
             now = midnight.addingTimeInterval(-60)
-            try await backend.setClock(now)
+            try await setBackendClock(now)
             let before = CardProofFlow.dateInTaiwan(now)
             let model = makeModel(keeping: true)
             while let work = model.work { await work.value }
@@ -67,7 +67,7 @@ extension CardProofTests {
             try await start(.update, in: model)
             XCTAssertTrue(model.screen.texts.contains("\(before)（今天）"), "\(model.screen.texts)")
             pass(2 * 60)
-            try await backend.setClock(now)
+            try await setBackendClock(now)
             let after = CardProofFlow.dateInTaiwan(now)
             XCTAssertNotEqual(after, before)
             let taps = card.taps

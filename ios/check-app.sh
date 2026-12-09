@@ -246,7 +246,7 @@ while read -r want name; do
     *.dat) got=$(shasum -a 256 "$app/$name" 2>/dev/null | cut -d ' ' -f 1) ;;
     *.proving.key)
       name="$name.gz"
-      got=$(set -o pipefail; gzip -dc "$app/$name" 2>/dev/null | shasum -a 256 | cut -d ' ' -f 1) || got=
+      got=$(python3 "$here/check-proving-key.py" "$app/$name") || got=
       ;;
     *) continue ;;
   esac

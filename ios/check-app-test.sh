@@ -203,6 +203,10 @@ printf x > "$tmp/app/IamrealApp.app/card_proof_rs4096.proving.key.gz"
 expect "an invalid gzip stream" "card_proof_rs4096.proving.key.gz"
 
 copy
+gzip -n -c </dev/null >> "$tmp/app/IamrealApp.app/card_proof_rs4096.proving.key.gz"
+expect "another gzip member" "card_proof_rs4096.proving.key.gz"
+
+copy
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -dynamiclib -framework AppTrackingTransparency -o "$tmp/app/IamrealApp.app/Track.dylib" "$tmp/empty.c"
 expect "AppTrackingTransparency linked" "AppTrackingTransparency"
 

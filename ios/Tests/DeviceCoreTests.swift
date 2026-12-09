@@ -16,6 +16,13 @@ final class DeviceCoreTests: XCTestCase {
         XCTAssertNoThrow(try DeviceCore.selfCheck())
     }
 
+    func testTheAppBudgetSelectsThreadsBeforeProving() {
+        let low = DeviceCore.proofBudget(memoryAvailable: 2 * 1024 * 1024 * 1024, activeCPUs: 4)
+        let enough = DeviceCore.proofBudget(memoryAvailable: 3 * 1024 * 1024 * 1024, activeCPUs: 4)
+        XCTAssertEqual(idc_proof_threads(low), 1)
+        XCTAssertEqual(idc_proof_threads(enough), 4)
+    }
+
     func testTheScopeStringOfEachProofLog() throws {
         let scopes = try XCTUnwrap(try Repository.vectors("scope.json")["scopes"] as? [[String: Any]])
         var seen = 0

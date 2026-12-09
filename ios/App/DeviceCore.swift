@@ -43,6 +43,11 @@ enum DeviceCore {
         guard code == IDC_OK else { throw Failure(code: code) }
     }
 
+    /// The device's estimates in the form the core uses to select a thread count.
+    static func proofBudget(memoryAvailable: Int, activeCPUs: Int) -> idc_proof_budget {
+        idc_proof_budget(memory_available: UInt64(clamping: memoryAvailable), available_cpus: UInt32(clamping: activeCPUs))
+    }
+
     /// The scope string a card signs for `proofLog`: 31 bytes.
     static func scopeString(_ proofLog: ProofLog) throws -> Data {
         try output { idc_scope_string(proofLog.number, $0) }
@@ -252,9 +257,9 @@ enum DeviceCore {
 
         /// The body of POST /api/v1/records, with the proof. Takes seconds.
         func recordsRequest(_ files: ProofFiles, accounts: Data, challenge: Data, scopeSignature: Data, declarationCodeSignature: Data) throws -> Data {
-            let budget = idc_proof_budget(
-                memory_available: UInt64(os_proc_available_memory()),
-                available_cpus: UInt32(clamping: ProcessInfo.processInfo.activeProcessorCount)
+            let budget = DeviceCore.proofBudget(
+                memoryAvailable: os_proc_available_memory(),
+                activeCPUs: ProcessInfo.processInfo.activeProcessorCount
             )
             return try accounts.withUnsafeBytes { a in
                 try challenge.withUnsafeBytes { ch in

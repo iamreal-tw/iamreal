@@ -522,12 +522,11 @@ type Screens = keyof typeof SCREENS;
  */
 export const SCREENS_COMMENT_RUN =
   'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
-// Android ABI checks await #1321. iOS Worker-flow and screenshot steps await #1324 and #1325.
+// Android ABI checks await #1321.
 export const APP_ABI_GATE = "github.base_ref != 'integration/proof-migration'";
 const screensComment = (kind: Screens): YamlMap => ({
   needs: SCREENS[kind].job,
-  if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository"
-    + (kind === "ios" ? " && " + APP_ABI_GATE : ""),
+  if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "5",
   permissions: { "pull-requests": "write" },
@@ -628,6 +627,7 @@ export const IOS_REVERSE_TESTS = "reverse-tests";
 export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
   "ios/check-app.sh",
   "ios/check-app-test.sh",
+  "ios/check-proving-key.py",
   "ios/check-archive.sh",
   "ios/check-archive-test.sh",
   "ios/archive.sh",

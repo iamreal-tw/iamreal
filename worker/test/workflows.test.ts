@@ -1069,11 +1069,20 @@ test("the iOS check requires every job to pass (#1034)", () => {
   }
 });
 
-test("the iOS check runs the card proof tests against the same checkout's Worker (#1129)", () => {
+test("the iOS check runs simulator proofs and screenshots while the Worker flow is paused (#1129)", () => {
   const steps = stepsOf(I, "ios-card-proof");
   const tests = steps.find((step) => step.run?.includes("test/app-backend.ts"));
   assert.ok(tests, "the card proof flow has a simulator test step");
-  assert.equal(tests.if, APP_ABI_GATE);
+  const workerPaused = "${{ false }}";
+  assert.equal(tests.if, workerPaused);
+  for (const step of steps.filter((step) => [
+    "Install pnpm", "Install the packages", "bb is the one of bb.js 6.0.0",
+  ].includes(String(step.name)) || step.uses?.startsWith("actions/setup-go@"))) {
+    assert.equal(step.if, workerPaused);
+  }
+  const paused = spawnSync(process.execPath, ["--experimental-strip-types", join(REPO, "web/test/app-backend.ts"), "first", "--", "/usr/bin/xcodebuild"], { encoding: "utf8" });
+  assert.equal(paused.status, 77);
+  assert.match(paused.stderr, /^SKIP .*#1324 and #1325/m);
   assert.equal(tests["working-directory"], "web");
   assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
   assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
@@ -1088,7 +1097,7 @@ test("the iOS check runs the card proof tests against the same checkout's Worker
   assert.equal(simulatorTests.if, undefined);
   const screenshots = suite.find((step) => (step.with as unknown as { name?: string })?.name === "screens-ios");
   assert.ok(screenshots, "the regular suite uploads its screenshots");
-  assert.equal(screenshots.if, APP_ABI_GATE);
+  assert.equal(screenshots.if, undefined);
   for (const job of ["ios-tests", "ios-builds", "ios-card-proof"]) {
     const core = stepsOf(I, job).find((step) => step.run === "./build-core.sh simulator");
     assert.ok(core, `${job} builds the simulator's core`);
@@ -1110,7 +1119,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
-    .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== APP_ABI_GATE);
+    .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
     ["needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],
     ["needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1"],
@@ -1128,6 +1137,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
     [
       "ios/check-app.sh",
       "ios/check-app-test.sh",
+      "ios/check-proving-key.py",
       "ios/check-archive.sh",
       "ios/check-archive-test.sh",
       "ios/archive.sh",

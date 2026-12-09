@@ -15,7 +15,7 @@ xcodebuild test -project IamrealApp.xcodeproj -scheme IamrealApp \
 - `build-core.sh` 透過 `circuits/card-proof/rebuild.sh --artifacts-only` 重建並核對產物，接著針對 iOS 目標編譯見證程式和 GMP，並以 `cargo build --locked --release` 編出裝置核心。Xcode 從 `ios/build/core/` 讀原生輔助函式庫和附帶的證明產物，從 `device-core/target/` 讀 Rust 函式庫。
 - 模擬器和手機共用 `ios/build/core/circuit/` 的電路產物。可用 `IAMREAL_CARD_PROOF_BUILD` 指定另一份同樣格式的重建目錄，腳本仍會核對封裝的檔案。變更電路後，清掉原本的 `ios/build/core/circuit/` 再重跑。
 - `xcodebuild test` 建置 app、跑 `check-app.sh`、在模擬器上跑 `Tests/`。
-- 拉取請求的檢查（`.github/workflows/checks-ios.yml`）用 `rustup toolchain install` 裝 `rust-toolchain.toml` 的那一版，並跑上面的模擬器測試。證明遮罩檢查在另一台機器上執行。整合分支的 Worker 完整流程和截圖發布等 #1324、#1325。第三個工作用 `-configuration Release build` 建一次，最後照上傳的做法做正式 app 和測試 app 給手機的 archive、跑 `check-archive-test.sh`（[上傳到 TestFlight](upload-to-testflight.md)）。`check-app-test.sh` 和 `check-archive-test.sh` 在拉取請求上只有改到相關的檔才跑，合併後 `main` 上的檢查有跑的時候每次都跑（[`build-checks.md`](build-checks.md) 最後一段）。三個工作同時執行，全部通過才算通過；觸發條件見 `.github/docs/README.md`。runner、Xcode、模擬器的來源在 `.github/docs/README.md`。
+- 拉取請求的檢查（`.github/workflows/checks-ios.yml`）用 `rustup toolchain install` 裝 `rust-toolchain.toml` 的那一版，並跑上面的模擬器測試。證明遮罩檢查在另一台機器上執行。Worker 完整流程等 #1324、#1325；模擬器套件的截圖照常發布。第三個工作用 `-configuration Release build` 建一次，最後照上傳的做法做正式 app 和測試 app 給手機的 archive、跑 `check-archive-test.sh`（[上傳到 TestFlight](upload-to-testflight.md)）。`check-app-test.sh` 和 `check-archive-test.sh` 在拉取請求上只有改到相關的檔才跑，合併後 `main` 上的檢查有跑的時候每次都跑（[`build-checks.md`](build-checks.md) 最後一段）。三個工作同時執行，全部通過才算通過；觸發條件見 `.github/docs/README.md`。runner、Xcode、模擬器的來源在 `.github/docs/README.md`。
 
 照上傳的做法做給手機的 archive，再測 `check-archive.sh`（版本和 build 的數字是檢查用的那一組）：
 
@@ -43,14 +43,13 @@ node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
 
 ### 用假卡片過卡
 
-上面的 `xcodebuild test` 沒有後端，`CardProofTests` 的測試會跳過。要跑它們，由 `web/test/app-backend.ts` 起本機的 Worker 再跑同一道指令（另外需要 Node、pnpm、Go 和 `bb` 6.0.0；在程式庫根目錄先 `pnpm install --frozen-lockfile`）：
+上面的 `xcodebuild test` 會跑 51 個不需 Worker 收錄的 `CardProofTests`。它們使用 `Tests/FakeCard.swift` 和離線後端替身，實際執行裝置核心的檢查。假卡片和清冊在 `Tests/CardProof/Fixtures/offline.json`。清冊用 `spec/vectors/revocation-tree.json` 的 `g3-leaf` 序號，由測試發證金鑰重簽。需要重造夾具時，從程式庫根目錄執行：
 
+```sh
+node --experimental-strip-types web/test/generate/ios-card-proof.ts
 ```
-cd web
-IAMREAL_BB=<bb 的路徑> node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- \
-  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
-  -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build
-```
+
+需要 Worker 收錄並重驗證明紀錄的案例等 #1324、#1325。`web/test/app-backend.ts` 收到 iOS 測試指令時會印出跳過的原因並回傳 77。CI 也暫停這個步驟。
 
 兩份過卡測試要同時跑時（各在自己的工作樹），各用一台模擬器：兩份都用 `name=iPhone 17` 指定時，會在同一台模擬器上安裝和執行 app，互相干擾。另外建一台，用它的識別碼指定：
 
@@ -59,9 +58,9 @@ xcrun simctl create iamreal-iPhone17-2 "iPhone 17"     # 印出識別碼；只�
 xcrun simctl list devices | grep iamreal-iPhone17-2   # 之後用這個查
 ```
 
-在上面的指令裡，把 `-destination` 換成 `"id=<識別碼>"`。後端的埠由系統分配，`backend.json` 和 `-derivedDataPath` 都在各自的工作樹裡，兩份不共用埠和輸出的目錄。上面沒有後端的 `xcodebuild test` 也一樣用 `id=` 指定。
+在 `xcodebuild` 指令裡，把 `-destination` 換成 `"id=<識別碼>"`。後端的埠由系統分配，`backend.json` 和 `-derivedDataPath` 都在各自的工作樹裡，兩份不共用埠和輸出的目錄。上面沒有後端的 `xcodebuild test` 也一樣用 `id=` 指定。
 
-那個腳本做的事：產生測試的發證金鑰和一張假卡片，起 Worker 的測試建置（`worker/test/harness.ts`）和假的內政部，鏡像清冊，把位址、假卡片的憑證和金鑰寫到 `web/test-output/app/backend.json`，跑後面的指令；指令成功之後讓 Worker 公布證明紀錄，用 Go 的 `iamreal-verify`（`-tags iamrealtest`，原生的 `bb` 獨立驗證每一份證明）獨立驗證，並比對證明紀錄裡每一筆在 Threads 的種類是第一個參數寫的那幾種。腳本也上架兩張測試用的卡面（`測試卡面甲`、`測試卡面乙`，各在一個分類）和第二張假卡片（換新卡用，另有一張過期的憑證）。
+完整流程原本用該腳本產生測試的發證金鑰和一張假卡片，起 Worker 的測試建置（`worker/test/harness.ts`）和假的內政部，鏡像清冊，把位址、假卡片的憑證和金鑰寫到 `web/test-output/app/backend.json`，跑後面的指令；指令成功之後讓 Worker 公布證明紀錄，用 Go 的 `iamreal-verify`（`-tags iamrealtest`，原生的 `bb` 獨立驗證每一份證明）獨立驗證，並比對證明紀錄裡每一筆在 Threads 的種類是第一個參數寫的那幾種。腳本也上架兩張測試用的卡面（`測試卡面甲`、`測試卡面乙`，各在一個分類）和第二張假卡片（換新卡用，另有一張過期的憑證）。
 
 測試從畫面那一層操作（按畫面上有的按鈕、在欄位打字），「卡片」換成 `Tests/FakeCard.swift`，「後端」是真的 `HTTPBackend` 連本機的 Worker，核心、證明都是真的：
 
@@ -96,7 +95,7 @@ xcrun simctl list devices | grep iamreal-iPhone17-2   # 之後用這個查
 
 `ios/` 不引用 `worker/`：和那個腳本之間只有 `backend.json` 和 HTTP。
 
-**這套測試什麼時候跑**（#837）。`checks-ios` 觸發時，`ios-card-proof` 建置模擬器用的 app 和測試，跑完證明遮罩檢查後重用同一份建置，以同一份工作目錄的 Worker 跑 `testACardDeclaresComesAgainSwitchesAndWithdraws`。即使 Xcode 把這個案例算為跳過，`app-backend.ts` 也會因缺少預期的過卡紀錄而失敗。維護者的電腦每小時在最新的 `main` 上搭配假後端跑整套，再讀 GitHub 上 Android 那一套（`android/test/card-proof.ts`）在同一個提交的結果（#911），把兩個結果合起來，寫成那個提交的 commit status `full-flow`，失敗時開一張標籤是 `full-flow` 的 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交（[上傳到 TestFlight](upload-to-testflight.md)）。動到過卡核心的 PR（路徑列在 `CONTRIBUTING.md`「完成的定義」）照舊在合併之前用上面的指令跑。怎麼看一個提交的結果、怎麼在 `main` 上手動跑一次，見 [`.github/full-flow/README.md`](../../.github/full-flow/README.md)。
+`checks-ios` 的 `ios-tests` 跑離線的 `CardProofTests`，`ios-card-proof` 用獨立的測試行程驗兩代證明。需要 Worker 的 `testACardDeclaresComesAgainSwitchesAndWithdraws` 由 #1325 恢復，屆時會重用同一份測試建置。`app-backend.ts` 會核對實際收錄的過卡紀錄，少任何預期紀錄都會失敗。維護者的電腦怎麼跑 `main` 的完整流程、怎麼看 `full-flow` 結果，見 [`.github/full-flow/README.md`](../../.github/full-flow/README.md)。
 
 ```
 gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.context == "full-flow")][0] | {state, target_url}'

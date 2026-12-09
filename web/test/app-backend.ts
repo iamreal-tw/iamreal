@@ -63,7 +63,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
@@ -91,9 +91,9 @@ if (given === "" || command.length === 0) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
 }
-if (command[0] === "xcodebuild") {
-  console.log("SKIP iOS card proofs until the app and Worker Container are connected (#1320, #1324, #1325)");
-  process.exit(0);
+if (basename(command[0]!) === "xcodebuild") {
+  console.error("SKIP iOS Worker card proof flow pending #1324 and #1325");
+  process.exit(77);
 }
 const BB = process.env.IAMREAL_BB;
 if (BB === undefined) {
