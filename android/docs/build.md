@@ -1,19 +1,22 @@
 ## 怎麼單獨建置
 
-需要：JDK 17、Android SDK（`ANDROID_HOME` 指到它，上表的 NDK、build-tools、platform 裝好）、rustup、`curl`、一個 C 編譯器。Linux 另外要 LLVM 的 libc++（`libc++-dev`、`libc++abi-dev`）。不需要手機、卡片、後端、Node、Go。
+需要 JDK 17、Android SDK（`ANDROID_HOME` 指到它，裝好 NDK、build-tools、platform）、rustup，以及電路和原生見證程式的工具鏈。從程式庫根目錄執行。重建電路和金鑰須預留至少 8 GiB。已有重建輸出時，可用 `IAMREAL_CARD_PROOF_BUILD` 指到其絕對路徑。 [電路工具鏈](../../circuits/card-proof/README.md) · [原生見證程式](../../device-core/README.md#怎麼單獨建置和測試)
 
-```
-cd device-core && rustup target add aarch64-linux-android x86_64-linux-android && ./fetch-crs.sh && cd ../android
-./gradlew build
+```sh
+mkdir -p android/build
+circuits/card-proof/rebuild.sh "$PWD/android/build/card-proof"
+(cd device-core && rustup target add aarch64-linux-android x86_64-linux-android)
+cd android
+./gradlew build :app:lintRelease :app:lintTrial
 ```
 
 `build` 做的事：
 
-1. `build-native.sh` 編 `device-core/`（它會叫 `device-core/fetch-barretenberg.sh` 和 `fetch-zig.sh`，各自核對 SHA-256），連結 `.so`
+1. `build-native.sh` 編出 circom 見證程式和 Rust 核心，再用 NDK 連結 JNI 函式庫
 2. 做出四個安裝檔：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release-unsigned.apk`、`app/build/outputs/apk/trial/app-trial-unsigned.apk`（後兩個沒有簽章；簽章和上傳在 GitHub Actions，ADR-0036），和只給模擬器測試的 `app/build/outputs/apk/fake/app-fake.apk`（識別碼 `tw.iamreal.app.dev.fake`，不會上傳到任何地方）
-3. 跑單元測試、lint、上面的檢查
+3. 跑單元測試、debug 的 lint、上面的檢查
 
-拉取請求的檢查（`.github/workflows/checks.yml` 的 `android`）在 Linux 上跑的就是這幾行。
+拉取請求的檢查（`.github/workflows/checks.yml` 的 `android`）在 Linux 上跑的就是這幾行。`:app:lintRelease` 和 `:app:lintTrial` 讓正式 app 和測試 app 都產生各自的完整 lint 報告。有錯誤時建置會失敗。
 
 ### 測試
 
@@ -21,7 +24,7 @@ cd device-core && rustup target add aarch64-linux-android x86_64-linux-android &
 
 這台機器的函式庫是測試用的那一種（`build-native.sh` 的 `test-issuers`：`device-core/` 開 cargo feature `test-issuers`，多一個收測試發證金鑰開 session 的函式 `idc_testing_session_open`，其餘和 app 連結的相同）：標準答案裡的憑證是測試金鑰簽的，不是內政部簽的。`SessionTest` 用它拿 `circuit-inputs.json` 的一張卡片從 Kotlin 走完一次過卡在核心裡的每一步：檢查憑證、選清冊和檢查清冊、建樹、核對內建的檔案、查現況的請求和短編號、算證明和送出的請求，並跑 `list-consequence.json`、`card-status.json` 的每一案。`AnswerTest` 跑 `records-response.json` 的每一案：送出後後端的回應由核心讀（`idc_records_response`），app 拿到的 `seq`、雜湊、每個平台記成什麼、和確認畫面不同的平台，和標準答案相同。`RouteTest` 檢查每一種過卡走哪幾個畫面、畫面上寫第幾步和共幾步。`DoneViewTest` 檢查送出之後畫面上寫哪幾句（`design/copy/card-proof.json` 的哪幾個鍵）：掛到個人檔案、停用島民證明之後主畫面上的那兩句，超過一個平台時各不同的地方；以及對後端的回應：和確認時相同、讀不出每個平台記成什麼（「你的島民證明」標題上面說明原因的那一句）、別的卡片也宣告了同一個帳號、和確認時不同的每一種。後端是誠實的時候模擬器上遇不到最後一種，所以在這裡測。
 
-測到的：Kotlin 到 JNI 到核心這條路的每一個函式、代碼變成例外、傳進去的位元組呼叫後沒有被改、app 自己開的 session 不認測試金鑰。測不到的：Android 上的 `.so`（Zig 連結的那一個）和畫面。那兩樣由下面模擬器的測試看。
+測到的：Kotlin 到 JNI 到核心這條路的每一個函式、代碼變成例外、傳進去的位元組呼叫後沒有被改、app 自己開的 session 不認測試金鑰。測不到的：Android 上由 NDK 連結的 `.so`和畫面。那兩樣由下面模擬器的測試看。
 
 ### 模擬器上過一次卡
 
@@ -80,23 +83,26 @@ cd device-core && rustup target add aarch64-linux-android x86_64-linux-android &
   - 從送出成功的回應到這些請求全部送出的時間，第一次不超過 1 秒；需要取得卡的圖的過卡有四次，分在不同的份，其中最短的一次不超過 0.5 秒（八份都跑完之後由 `test/flow.ts` 核對）。伺服器畫圖的時間不計算在內。電腦忙只會讓時間變長，所以最短的一次最接近 app 自己花的時間；app 如果每次都多等，最短的一次也會變長
 - 每次過卡之後，測試等到 app 送出 `done` 那一筆使用統計才繼續：app 依序送出使用統計，收到前一筆的回應之後才送出下一筆；測試太早關掉 app 時，`done` 那一筆就不會送出
 - 人太多（ADR-0026，[#419](https://github.com/iamreal-tw/iamreal/issues/419)），在從主畫面更新的那一次：測試的伺服器把指定的請求照後端被擋時的樣子回（`429` `rate_limited` 或 `503` `busy`，`Retry-After`），不交給後端。這時手機上保存著島民證明。回到 app 時主畫面問的 `config` 被擋：主畫面照常，沒有人太多的那一句。按「更新島民證明」時的 `config?start` 被擋（`503` `busy`、`429` `rate_limited` 各一次）：停在主畫面，`before.busy` 在主要的按鈕「分享到 Threads」上面，app 沒有等卡片。開始的那一次有回應：用那一份往下，沒有再問 `config`。感應之前拿題目被擋：簽署的畫面寫 `stops.too_many`，app 沒有等卡片，也沒有交出 PIN；按「再試一次」，拿到題目之後才感應，不用重新輸入 PIN。卡片簽完後查現況被擋：停在清單的那一項，`stops.too_many`，按鈕是「再試一次」「上一步」，按「再試一次」就接著送出，卡片沒有再感應、沒有再交出 PIN。送出被擋：停在那一項，`stops.too_many`，按鈕是「再試一次」和「取消」，「再試一次」不再感應。整次過卡照樣只感應一次
-- 一份測試全過之後，`app-backend.ts` 讓 Worker 在下一個午夜公布這一份的證明紀錄，抄下資料桶，用 Go 的 `iamreal-verify`（帶 `iamrealtest` 標籤建置，才收測試的發證金鑰）和原生的 `bb` 獨立驗證：每一筆紀錄都有效，筆數和每一筆的種類正好是這一份該留下的（`test/parts.ts`），沒有留下紀錄的那幾份是零筆。一份證明紀錄裡最多三筆；同一份裡連續九筆（新宣告、再次過卡三筆、更換、新宣告、收回，以及遮蔽後的更換和收回）由 iOS 的過卡測試核對（[用假卡片過卡](../../ios/docs/build-and-test.md#用假卡片過卡)）；前一天到了一天的上限、隔天又能更新，也只有那一套走得到
+- 完整流程的一份測試全過後，`app-backend.ts` 讓 Worker 在下一個午夜公布這一份的證明紀錄，抄下資料桶，用 Go 的 `iamreal-verify`（帶 `iamrealtest` 標籤建置，才收測試的發證金鑰）和原生的 `spartan-verify` 獨立驗證：每一筆紀錄都有效，筆數和每一筆的種類正好是這一份該留下的（`test/parts.ts`）。一份證明紀錄裡最多三筆；同一份裡連續九筆（新宣告、再次過卡三筆、更換、新宣告、收回，以及遮蔽後的更換和收回）由 iOS 的過卡測試核對（[用假卡片過卡](../../ios/docs/build-and-test.md#用假卡片過卡)）；前一天到了一天的上限、隔天又能更新，也只有那一套走得到
 - 截圖留在 `test-output/part-<第幾份>/screens/`。加上 `IAMREAL_DESIGN_SCREENS=<目錄>` 時，另外在那個目錄拍 `design/screens/` 的那幾張（`app-splash-phone.png`、`app-faces-phone.png`、`app-faces-update-phone.png`、`card-proof-app-*`），大小照 `design/screens/README.md`：拍的時候把模擬器的螢幕暫時換成 390 dp 寬、一個像素一個 dp，拍完換回來。裁切用 macOS 的 `sips`，所以這個選項只在 Mac 上用。`pnpm screens android`（在 `web/`）帶著它跑一次，把「實作版（Android）」的那幾張放進 `design/screens/`；那幾張在版控裡，另開一個只換圖的 PR 提交（`design/screens/README.md`「哪些圖在版控裡」）
 - 測試有檢查失敗時，會把當時的螢幕截圖、`uiautomator` 讀到的內容、app 的視窗和畫面元件、logcat、測試的伺服器收到 app 每個請求和回應完的時刻（`requests.txt`；使用統計只寫種類和代碼，其他請求不寫內容）保存在 `test-failures/<測試開始的時刻（UTC）>/<第幾個失敗>/`。只保存前五個失敗，以及讓測試停下來的那一個。下一次跑測試時不會刪除這些檔案；有失敗的測試超過十次時，只保留最近十次的檔案
 - 電腦太忙時，模擬器裡的 Android 10 會停止繪製 app 的視窗（[#898](https://github.com/iamreal-tw/iamreal/issues/898)）。模擬器用電腦繪製畫面，電腦太忙時，app 等畫面緩衝區等到逾時，Android 10 畫下一個畫面時就可能放棄那個視窗，不再畫它；這時 `uiautomator` 只讀到一部分內容，等再久也讀不到其餘的部分。測試每次讀完畫面都檢查 logcat，看 app 的行程有沒有新增兩筆系統紀錄：`OpenGLRenderer` 的 `dequeueBuffer failed, error = -110`，接著是錯誤碼不是 `-110` 的 `reserveNext failed`。有這兩筆紀錄，而且 app 在前景時，測試把螢幕的高度改一個像素再改回來，讓視窗重新排版，核對 app 在那之後又畫了新的畫面，再重讀一次；app 沒有畫出新的畫面時，測試算失敗。畫面一直空白，但 logcat 沒有這兩筆紀錄時，測試照樣算失敗。視窗重新排版的次數印在 `card-proof.ts` 輸出的最後一行；超過一次時，`app-backend.ts` 在整個輸出的最後印一段 `WARNING`；這段警告不影響測試的結果。看到這段警告時，先確認電腦是不是太忙。要重現時，在 Mac 上用 `taskpolicy -b -p <模擬器的 PID>` 把模擬器降到背景的優先順序再跑測試，跑完用 `taskpolicy -B -p <模擬器的 PID>` 改回來
 
-開啟模擬器的指令見[模擬器](install-by-cable.md#模擬器)。
+開啟模擬器的指令見[模擬器](install-by-cable.md#模擬器)。先依本頁開頭重建電路與金鑰，再從程式庫根目錄執行。
 
-```
-(cd ../worker && pnpm install)                                                  # app-backend.ts 要它們的套件
-$ANDROID_HOME/emulator/emulator -avd iamreal-api29 -skin 1080x2280 -no-window &
-cd ../web && pnpm install
-IAMREAL_BB=<bb 6.0.0 的路徑> node --experimental-strip-types ../android/test/flow.ts
+```sh
+pnpm install --frozen-lockfile
+cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
+cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+export IAMREAL_CARD_PROOF_BUILD="$PWD/android/build/card-proof"
+export IAMREAL_SPARTAN_VERIFY="$PWD/verifier/spartan-verify/target/release/spartan-verify"
+cd web
+node --experimental-strip-types ../android/test/flow.ts
 ```
 
 只跑其中一份時，在最後加上第幾份（例如 `flow.ts 3`）。
 
-需要 Node 22、go、`bb` 6.0.0（`verifier/README.md`）、一個開著的模擬器。**測試只對模擬器下指令**：每一道 `adb` 都帶模擬器的序號（`test/emulator.ts`，不是 `emulator-<數字>` 的序號不收），接著線的手機不會被碰到。同時開著幾個模擬器時，用 `ANDROID_SERIAL=emulator-5556` 指定一台（`adb` 自己也認這個變數；原本的 `IAMREAL_EMULATOR` 也可以用）；指定的裝置不是開著的模擬器時，測試一開始就停。兩份測試可以同時跑：各在自己的工作樹、各指定一台模擬器（第二台怎麼開，見[模擬器](install-by-cable.md#模擬器)）。測試會改模擬器的網路、時鐘和螢幕密度，有時也會改螢幕大小，所以同一台模擬器一次只給一份測試用。GitHub 上的 `android-flow` 跑的也是這套測試（下面「這套測試什麼時候跑」）。
+需要 Node 22、Go、Python 3 和一個開著的模擬器。**測試只對模擬器下指令**：每一道 `adb` 都帶模擬器的序號（`test/emulator.ts`，不是 `emulator-<數字>` 的序號不收），接著線的手機不會被碰到。同時開著幾個模擬器時，用 `ANDROID_SERIAL=emulator-5556` 指定一台（`adb` 自己也認這個變數；原本的 `IAMREAL_EMULATOR` 也可以用）；指定的裝置不是開著的模擬器時，測試一開始就停。兩份測試可以同時跑：各在自己的工作樹、各指定一台模擬器（第二台怎麼開，見[模擬器](install-by-cable.md#模擬器)）。測試會改模擬器的網路、時鐘和螢幕密度，有時也會改螢幕大小，所以同一台模擬器一次只給一份測試用。GitHub 上的 `android-flow` 跑的也是這套測試（下面「這套測試什麼時候跑」）。
 
 **這套測試什麼時候跑**（#837、#911）。GitHub 上的 [`android-flow`](../../.github/workflows/android-flow.yml) 在兩種時候跑它：PR 動到這個 app、app 包進去的檔、`device-core/` 或這套測試時，和 `main` 每次合併之後。八份同時跑，約 14 分鐘，不是必要檢查，但是動到過卡核心的 PR（路徑列在 `CONTRIBUTING.md`「完成的定義」）要等它通過才合併。每一份的 log、截圖和失敗時留下的檔，在那次執行的 artifact `android-flow-<第幾份>` 裡，保存 14 天。`main` 上的結果由維護者的電腦讀，和電腦自己跑的 iOS 那一套合起來，寫成那個提交的 commit status `full-flow`，失敗時開一張標籤是 `full-flow` 的 issue；上傳 app 的工作流程只上傳 `full-flow` 成功的提交。怎麼看一個提交的結果、GitHub 上的測試不能用時怎麼退回全部在電腦上跑，見 [`.github/full-flow/README.md`](../../.github/full-flow/README.md)。
 
@@ -106,12 +112,24 @@ gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.c
 
 它不測的：會讓過卡停下來的每一種情況（[#171](https://github.com/iamreal-tw/iamreal/issues/171)），和真卡片的指令（維護者用真卡片照[真卡片的測試清單](card-reading.md#真卡片的測試清單)測）。
 
-### 證明的遮罩
+### 在模擬器跑不需收件的過卡段落
 
-在 `android/` 執行 `./gradlew :app:assembleFake` 之後，先設定 `ANDROID_HOME`，再從程式庫根目錄執行。將序號換成這次測試用的模擬器。
+完成上面的準備後，從 `web/` 執行。會用本機 Worker 提供假卡和假清冊，跑第 1、2、3、7 份中不需收件的段落。可以在命令尾端加份次，只跑那一份。
 
 ```sh
+IAMREAL_ANDROID_NO_RECORDS=1 node --experimental-strip-types ../android/test/flow.ts
+```
+
+### 在模擬器驗證證明
+
+先依上面的方式重建電路，然後從程式庫根目錄執行。序號要換成這次使用的模擬器。這個測試直接呼叫 app 的核心，使用 `spec/vectors/` 的假卡和假清冊。
+
+```sh
+export IAMREAL_CARD_PROOF_BUILD="$PWD/android/build/card-proof"
+cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+export IAMREAL_SPARTAN_VERIFY="$PWD/verifier/spartan-verify/target/release/spartan-verify"
+(cd android && ./gradlew :app:assembleFake)
 ANDROID_SERIAL=emulator-5554 node android/test/proof-randomness.mjs
 ```
 
-每份電路各重啟兩次測試用 app，使用同一份假憑證、簽章和清冊。測試走模擬器的 Android JNI 函式庫。CI 在第一份過卡測試之前執行。
+測試在兩個新行程各算一次，對照同一組公開輸入驗證兩份證明。G2、G3 各跑一組。

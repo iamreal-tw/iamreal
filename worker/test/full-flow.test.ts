@@ -473,13 +473,20 @@ test("full-flow: the real steps are each app's flow as its documents have it, ea
   const real = steps("id=A-SIMULATOR", { withAndroid: true });
   assert.deepEqual(real.map((s) => [s.name, s.after]), [["install", undefined], ["android-setup", "install"], ["android", "android-setup"], ["ios-setup", "install"], ["ios", "ios-setup"]]);
   const backend = (kinds: string): string[] => ["node", "--experimental-strip-types", "test/app-backend.ts", kinds, "--"];
+  const androidSetup = real.find((s) => s.name === "android-setup")!;
+  assert.match(androidSetup.command[2]!, /circuits\/card-proof\/rebuild\.sh/);
+  assert.match(androidSetup.command[2]!, /--bin iamreal-crl-root/);
+  assert.match(androidSetup.command[2]!, /verifier\/spartan-verify\/Cargo.toml/);
   const android = real.find((s) => s.name === "android")!;
-  assert.deepEqual([android.cwd, android.emulator, android.command], ["web", true, ["node", "--experimental-strip-types", "../android/test/flow.ts"]]);
+  assert.deepEqual([android.cwd, android.emulator, android.command.slice(0, 2)], ["web", true, ["bash", "-c"]]);
+  assert.match(android.command[2]!, /export IAMREAL_CARD_PROOF_BUILD=/);
+  assert.match(android.command[2]!, /export IAMREAL_SPARTAN_VERIFY=/);
+  assert.match(android.command[2]!, /exec node --experimental-strip-types \.\.\/android\/test\/flow\.ts$/);
   const ios = real.find((s) => s.name === "ios")!;
   assert.deepEqual([ios.cwd, ios.command], ["web", [...backend("first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", "id=A-SIMULATOR", "-derivedDataPath", "../ios/build"]]);
   // The two apps' documents give the same commands.
   const document = (app: string, file: string): string => readFileSync(join(import.meta.dirname, "..", "..", app, "docs", file), "utf8");
-  assert.ok(document("android", "build.md").includes(" node --experimental-strip-types ../android/test/flow.ts\n"));
+  assert.ok(document("android", "build.md").includes("\nnode --experimental-strip-types ../android/test/flow.ts\n"));
   assert.ok(document("ios", "build-and-test.md").includes("test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- \\\n  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp"));
 });
 

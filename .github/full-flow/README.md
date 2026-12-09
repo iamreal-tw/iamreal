@@ -43,7 +43,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
 | 步驟 | 指令 | 前一步 |
 |---|---|---|
 | `install` | 根目錄的 `pnpm install --frozen-lockfile` | |
-| `android-setup`（`--local-android`） | `device-core/` 的 `rustup target add aarch64-linux-android x86_64-linux-android`、`./fetch-crs.sh` | `install` |
+| `android-setup`（`--local-android`） | 安裝 Rust target、準備 Android 的電路與金鑰、建置 `iamreal-crl-root` 和 `spartan-verify` | `install` |
 | `android`（`--local-android`） | `web/` 的 `node --experimental-strip-types ../android/test/flow.ts`（測試的八份一份接一份，測試自己建置 `fake` 的安裝檔） | `android-setup` |
 | `ios-setup` | `device-core/` 的 `rustup target add aarch64-apple-ios-sim`，`ios/` 的 `./build-core.sh simulator`，再編本機的建樹與驗證指令 | `install` |
 | `ios` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test …`（`ios/` 的全部測試，包括 `CardProofTests`） | `ios-setup` |

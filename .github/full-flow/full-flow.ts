@@ -108,9 +108,15 @@ const backend = (kinds: string): string[] => ["node", "--experimental-strip-type
 const localAndroid: Step[] = [
   {
     name: "android-setup",
-    what: "Android：Rust 的 target 和參數檔（`device-core/fetch-crs.sh`）",
-    cwd: "device-core",
-    command: ["bash", "-c", "rustup target add aarch64-linux-android x86_64-linux-android && ./fetch-crs.sh"],
+    what: "Android：安裝 Rust target、準備電路與金鑰、建置建樹與驗證指令",
+    cwd: ".",
+    command: ["bash", "-c", [
+      "(cd device-core && rustup target add aarch64-linux-android x86_64-linux-android)",
+      'artifacts="${IAMREAL_CARD_PROOF_BUILD:-$PWD/android/build/card-proof}"',
+      'if [ ! -d "$artifacts" ]; then mkdir -p "$(dirname "$artifacts")" && circuits/card-proof/rebuild.sh "$artifacts"; fi',
+      "cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root",
+      "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml",
+    ].join(" && ")],
     after: "install",
   },
   {
@@ -118,7 +124,11 @@ const localAndroid: Step[] = [
     what: "Android：模擬器上的過卡測試（`android/test/flow.ts`）",
     cwd: "web",
     // Without a part: all of them, one after the other.
-    command: ["node", "--experimental-strip-types", "../android/test/flow.ts"],
+    command: ["bash", "-c", [
+      'export IAMREAL_CARD_PROOF_BUILD="${IAMREAL_CARD_PROOF_BUILD:-$PWD/../android/build/card-proof}"',
+      'export IAMREAL_SPARTAN_VERIFY="${IAMREAL_SPARTAN_VERIFY:-$PWD/../verifier/spartan-verify/target/release/spartan-verify}"',
+      "exec node --experimental-strip-types ../android/test/flow.ts",
+    ].join(" && ")],
     after: "android-setup",
     emulator: true,
   },

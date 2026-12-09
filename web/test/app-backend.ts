@@ -51,9 +51,10 @@
 //      pin           the card's PIN
 //      second        another card, of the same PIN: its certificates and private_key, and the certificates it had before, expired
 // 5. Runs the command. It must exit 0.
-// 6. Moves the Worker's clock to the midnight after the latest time it was
+// 6. In Android's no-records mode, checks the proof log stayed empty. Otherwise,
+//    moves the Worker's clock to the midnight after the latest time it was
 //    set to, has it publish the proof log, copies the bucket and runs
-//    cmd/iamreal-verify on it (built with the tags iamrealtest,iamrealnoir, for the
+//    cmd/iamreal-verify on it (built with the iamrealtest tag, for the
 //    throwaway issuer keys; the local Spartan2 verifier verifies
 //    every proof): the proof log is valid, every record is, and the kinds are
 //    <kinds>.
@@ -88,7 +89,8 @@ const split = process.argv.indexOf("--");
 const given = split === 3 ? process.argv[2]! : "";
 const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
-if (given === "" || command.length === 0) {
+const noRecords = process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
+if (given === "" || command.length === 0 || (noRecords && kinds.length !== 0)) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
 }
@@ -201,12 +203,12 @@ const keptFeedback = async (): Promise<string> => {
       }),
   );
 };
-const container = await startNativeContainer(out, {
+const container = noRecords ? undefined : await startNativeContainer(out, {
   artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
   verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
 });
 const front = await startWorkerSite({
-  proofContainerUrl: container.origin,
+  proofContainerUrl: container?.origin,
   issuers,
   settings: SETTINGS,
   own: async (req, res, path) => {
@@ -220,7 +222,7 @@ const front = await startWorkerSite({
     return true;
   },
 }).catch(async (error: unknown) => {
-  await container.close();
+  await container?.close();
   throw error;
 });
 // The tests' paths use it once the server is listening, after this line.
@@ -273,8 +275,11 @@ try {
     child.on("error", (e) => done(e.message));
     child.on("exit", (code, signal) => done(code ?? signal ?? "nothing"));
   });
-
-  if (check(ended === 0, `the command ended with ${ended}`)) {
+  const passed = check(ended === 0, `the command ended with ${ended}`);
+  if (passed && noRecords) {
+    check((await worker.proofLog.kept()).count === 0, "no record was accepted");
+  }
+  if (passed && container) {
     // 6. Published, and re-verified ---------------------------------------------------
     const midnight = new Date(Math.floor((clock.getTime() + TAIWAN_MS) / DAY_MS + 1) * DAY_MS - TAIWAN_MS + 5_000);
     await worker.setClock(midnight);
@@ -305,7 +310,7 @@ try {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {
   rmSync(join(out, "backend.json"), { force: true });
-  await Promise.all([front.close(), container.close()]);
+  await Promise.all([front.close(), container?.close()]);
 }
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);

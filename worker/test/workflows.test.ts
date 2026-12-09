@@ -20,7 +20,6 @@ import { unstable_readConfig } from "wrangler";
 import { WORKER_DIR } from "./build.ts";
 import {
   ACTIONS,
-  APP_ABI_GATE,
   ANDROID_FLOW_SCRIPTS,
   ANDROID_SDK_PARTS,
   BB_AMD64_LINUX_SHA256,
@@ -429,7 +428,7 @@ Object.assign(CHANGES, {
   "android-flow 4 on pull_request_target": [replace(F, "  pull_request:\n", "  pull_request_target:\n")],
   "android-flow 6 a path less": [replace(F, "      - device-core/**\n", "")],
   "android-flow 7 a token that can write the status itself": [replace(F, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  statuses: write\n")],
-  "android-flow 8 the job with a token that can write the status itself": [replace(F, "    timeout-minutes: 45\n", "    timeout-minutes: 45\n    permissions:\n      statuses: write\n")],
+  "android-flow 8 the job with a token that can write the status itself": [replace(F, "    timeout-minutes: 60\n", "    timeout-minutes: 60\n    permissions:\n      statuses: write\n")],
   "android-flow 9 a secret given to the flow": [replace(F, '          IAMREAL_SKIP_BUILD: "1"\n', `          IAMREAL_SKIP_BUILD: "1"\n          T: ${SECRET}\n`)],
   "android-flow 10 allowed to save caches": [replace(F, "cache-mode: read\n", "cache-mode: write\n")],
 });
@@ -567,28 +566,32 @@ test("android-flow.yml on main only when some paths change, the paths of its pul
   assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
 });
 
-test("Android integration PRs still run checks independent of the new ABI (#1321)", () => {
+test("every Android part runs the fake app's full flow against the local Worker", () => {
   const build = stepsOf(C, "android");
-  assert.deepEqual(build.filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), ["gradlew build"]);
-  const independent = build.find((step) => step.if === "github.base_ref == 'integration/proof-migration'");
-  assert.ok(independent?.run);
-  const tasks = independent.run.split(/\s+/);
-  for (const task of [":app:lint", ":app:lintVitalRelease", ":app:lintVitalTrial"]) {
-    assert.ok(tasks.includes(task), task);
+  const gradle = build.find((step) => step.name === "gradlew build");
+  assert.ok(gradle?.run);
+  assert.match(gradle.run, /\.\/gradlew --no-daemon build :app:lintRelease :app:lintTrial$/);
+  assert.equal(gradle.if, undefined);
+  const part = stepsOf(F, "part");
+  for (const name of ["Install pnpm", "Install the packages", "Build the app of the test (build type fake)",
+    "Start the emulator", "Build spartan-verify from this checkout", "Build the host CRL tree builder", "This part of the card proof flow"]) {
+    const step = part.find((step) => step.name === name);
+    assert.ok(step, name);
+    assert.equal(step.if, undefined, name);
   }
-  for (const variant of ["Debug", "Release", "Trial", "Fake"]) {
-    assert.ok(independent.run.includes(`:app:checkManifest${variant}`));
-    assert.ok(independent.run.includes(`:app:checkLibraries${variant}`));
-  }
-  assert.deepEqual(stepsOf(F, "part").filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), [
-    "Build the app of the test (build type fake)",
-    "This part of the card proof flow",
-  ]);
-  const flow = commandOf(F, "part", "This part of the card proof flow");
-  assert.match(flow, /then node \.\.\/android\/test\/proof-randomness\.mjs; fi; bash \.\.\/\.github\/workflows\/android-flow\.sh "\$RUNNER_TEMP\/flow\/flow\.log" \$\{\{ matrix\.part \}\}$/);
+  const verify = part.find((step) => step.name === "Verify both generations of proofs from the fake app");
+  assert.equal(verify?.if, "matrix.part == 1");
+  assert.match(verify?.run ?? "", /node android\/test\/proof-randomness\.mjs$/);
+  const flow = part.find((step) => step.name === "This part of the card proof flow")!;
+  assert.match(flow.run ?? "", /android-flow\.sh/);
+  assert.deepEqual(flow.env, {
+    IAMREAL_SKIP_BUILD: "1",
+    IAMREAL_CARD_PROOF_BUILD: "${{ runner.temp }}/card-proof",
+    IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
+  });
 });
 
-test("the Android flow still checks every part's result during integration (#1321)", () => {
+test("the Android flow still checks every part's result during integration", () => {
   const aggregate = jobsOf(F)["android-flow"]!;
   assert.equal(aggregate.needs, "part");
   assert.equal(aggregate.if, "always()");
@@ -604,10 +607,13 @@ test("the Android flow still checks every part's result during integration (#132
   for (const result of ["failure", "cancelled", "skipped", ""]) {
     assert.equal(check(result), 1, result);
   }
-  assert.deepEqual(steps.filter((step) => step.if !== undefined).map((step) => [step.if, step.name ?? step.uses?.split("@")[0]]), [
-    [APP_ABI_GATE, "actions/download-artifact"],
-    [APP_ABI_GATE, "The parts are the whole flow"],
-  ]);
+  const evidence = steps.find((step) => step.uses?.startsWith("actions/download-artifact@"));
+  assert.ok(evidence);
+  assert.equal(evidence.if, undefined);
+  const allParts = steps.find((step) => step.name === "The parts are the whole flow");
+  assert.ok(allParts);
+  assert.equal(allParts.if, undefined);
+  assert.match(allParts.run ?? "", /android\/test\/flow\.ts --all-of/);
 });
 
 test("a workflow of level two may have characters outside ASCII where YAML takes them as written; one of level one may not", () => {
@@ -878,7 +884,7 @@ const UPLOAD_ANDROID_CHANGES: Record<string, { changes: Change[]; problem: RegEx
     problem: /^upload-android\.yml: concurrency is not group upload-android/,
   },
   "263 a cache restored in the build job": {
-    changes: [replace(A, "      - name: Get the parameter files\n", "      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0\n        with:\n          path: ~/.gradle/caches\n          key: x\n      - name: Get the parameter files\n")],
+    changes: [replace(A, "      - name: Rebuild and check the G2 and G3 circuit artifacts\n", "      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0\n        with:\n          path: ~/.gradle/caches\n          key: x\n      - name: Rebuild and check the G2 and G3 circuit artifacts\n")],
     problem: /^upload-android\.yml: line \d+: uses actions\/cache\/restore: this workflow may use no cache/,
   },
   "264 a step of the upload job continuing when signing fails": {
@@ -2097,7 +2103,8 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
     ["the index of the description of the API, which test/docs-index.test.ts reads", ["docs/api/card-proof.md"], ["typescript"]],
     ["the description of the API that says where the card is on its image", ["docs/api/card-proof/face-preview.md"], ["typescript", "android"]],
     ["a specification", ["spec/record-rules.md"], ["go", "typescript", "device-core"]],
-    ["the circuits", ["web/circuits/x.json"], ["typescript", "device-core", "android"]],
+    ["the old browser circuits", ["web/circuits/x.json"], ["typescript", "device-core"]],
+    ["the circom circuit artifacts", ["circuits/card-proof/artifacts.sha256"], ["go", "typescript", "device-core", "android"]],
     ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], []],
     ["a document and the Worker", ["docs/b.md", "worker/src/x.ts"], ["typescript"]],
     ...ROOT_FILES.map((f): [string, Op[], string[]] => [`${f} at the root`, [f], ALL]),
@@ -2502,13 +2509,13 @@ test("the android check runs when anything it uses changes: every file and direc
     for (const m of text.matchAll(/\$here\/([A-Za-z0-9_./-]+)/g)) add(resolve(dirname(file), m[1]!));
     for (const m of text.matchAll(/\$core\/([A-Za-z0-9_./-]+)/g)) add(resolve(core, m[1]!));
   }
-  for (const p of ["device-core", "device-core/Cargo.lock", "device-core/fetch-barretenberg.sh", "web/circuits", "verifier/vk", "spec/vectors", "design/copy/app.md", "android/jni", "android/bundled.sha256"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
+  for (const p of ["device-core", "device-core/Cargo.lock", "device-core/prover/native", "circuits/card-proof/artifacts.sha256", "circuits/sha256.sh", "spec/vectors", "design/copy/app.md", "android/jni"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
   assert.deepEqual(
     [...named].filter((p) => !holds(list, p)),
     [],
   );
   // The app links device-core/ and bundles the files its proofs need: the whole of each.
-  for (const p of ["android/**", "device-core/**", "web/circuits/**", "verifier/vk/**"]) assert.ok(list.includes(p), p);
+  for (const p of ["android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "spec/proof-verification.md"]) assert.ok(list.includes(p), p);
 });
 
 // The check from outside Cloudflare (watch-test.yml, #53): what would let it hold a secret, write, use a cache,

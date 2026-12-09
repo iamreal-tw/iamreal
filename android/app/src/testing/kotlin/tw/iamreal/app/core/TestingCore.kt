@@ -3,8 +3,7 @@ package tw.iamreal.app.core
 import tw.iamreal.app.Environment
 
 /**
- * For tests only: the one function the library of the tests has besides
- * those of [DeviceCore] (android/build-native.sh, "test-issuers"). This file is
+ * For tests only: the JNI functions available besides those of [DeviceCore] (android/build-native.sh, "test-issuers"). This file is
  * compiled into the build type `fake` and the unit tests, and into no
  * installer that goes out (app/build.gradle.kts).
  */
@@ -19,6 +18,14 @@ object TestingCore {
         DeviceCore.selfCheck()
         return nativeSessionOpen(Environment.PROOF_LOG, issuersJson)
     }
+
+    /** Reads the core's choice using the same JNI budget conversion as a proof request. */
+    fun proofThreads(budget: ProofBudget): Int {
+        DeviceCore.selfCheck()
+        return nativeProofThreads(budget.availableBytes, budget.availableCpus)
+    }
+
+    private external fun nativeProofThreads(availableBytes: Long, availableCpus: Int): Int
 
     private external fun nativeSessionOpen(proofLog: Int, issuersJson: ByteArray): Long
 }
