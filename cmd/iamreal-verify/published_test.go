@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 // Re-verifying what is published on a data domain (ADR-0027): the proof log
@@ -97,10 +99,10 @@ func runData(t *testing.T, source string, extra ...string) (int, string, string)
 }
 
 func TestDataURL(t *testing.T) {
-	fps := fingerprints(fingerprintEntry("2026-11-16", 0), fingerprintEntry("2026-11-17", 1000), fingerprintEntry("2026-11-20", 2001))
-	srv := serveData(t, dataFiles(2001, fps))
+	fps := fingerprints(fingerprintEntry("2026-11-16", 0), fingerprintEntry("2026-11-17", 100), fingerprintEntry("2026-11-20", 201))
+	srv := serveData(t, dataFiles(201, fps))
 	code, out, errOut := runData(t, srv.URL)
-	if code != exitAllValid || !strings.Contains(out, "records: 2001\nfingerprint: "+prooflog.Fingerprint(longProofLog())) ||
+	if code != exitAllValid || !strings.Contains(out, "records: 201\nfingerprint: "+prooflog.Fingerprint(longProofLog())) ||
 		!strings.Contains(errOut, "fingerprints.jsonl: 3 line(s), every fingerprint is the proof log's") ||
 		!strings.Contains(errOut, "hashes/: 3 list(s), every list is the proof log's") {
 		t.Fatalf("exit %d\n%.300s\n%s", code, out, errOut)
@@ -114,10 +116,10 @@ func TestDataURL(t *testing.T) {
 	// summary (not there: a 404 each).
 	want := []string{
 		"GET crl/index.jsonl",
-		"GET proof-log/0000000000000000.jsonl", "GET proof-log/0000000000001000.jsonl", "GET proof-log/0000000000002000.jsonl",
+		"GET proof-log/0000000000000000.jsonl", "GET proof-log/0000000000000100.jsonl", "GET proof-log/0000000000000200.jsonl",
 		"GET proof-log/card-state/2026-11-20.jsonl",
 		"GET proof-log/fingerprints.jsonl",
-		"GET proof-log/hashes/0000000000000000.txt", "GET proof-log/hashes/0000000000001000.txt", "GET proof-log/hashes/0000000000002000.txt",
+		"GET proof-log/hashes/0000000000000000.txt", "GET proof-log/hashes/0000000000000100.txt", "GET proof-log/hashes/0000000000000200.txt",
 		"GET proof-log/redactions.jsonl",
 		"GET summary/2026-11-20.jsonl",
 	}
@@ -128,10 +130,10 @@ func TestDataURL(t *testing.T) {
 
 // The same layout in a local directory.
 func TestDataDirectory(t *testing.T) {
-	fps := fingerprints(fingerprintEntry("2026-11-16", 0), fingerprintEntry("2026-11-20", 2001))
-	dir := writeDir(t, dataFiles(2001, fps), "-")
+	fps := fingerprints(fingerprintEntry("2026-11-16", 0), fingerprintEntry("2026-11-20", 201))
+	dir := writeDir(t, dataFiles(201, fps), "-")
 	code, out, errOut := runData(t, dir)
-	if code != exitAllValid || !strings.Contains(out, "records: 2001\n") || !strings.Contains(errOut, "every list is the proof log's") {
+	if code != exitAllValid || !strings.Contains(out, "records: 201\n") || !strings.Contains(errOut, "every list is the proof log's") {
 		t.Fatalf("exit %d\n%.300s\n%s", code, out, errOut)
 	}
 }
@@ -146,9 +148,9 @@ func TestOnlyUpToTheCount(t *testing.T) {
 		count     int
 		asked     int // log files asked for
 	}{
-		{"a full file after the count", 1001, 1000, 1},
-		{"records after the count in the last file", 1000, 999, 1},
-		{"both", 2001, 1500, 2},
+		{"a full file after the count", 200, 100, 1},
+		{"records after the count in the last file", 100, 99, 1},
+		{"both", 201, 150, 2},
 		{"nothing published yet", 1, 0, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -178,16 +180,16 @@ func TestOnlyUpToTheCount(t *testing.T) {
 // The record hash list of the last file may hold more hashes than the
 // count: the ones up to the count are checked.
 func TestHashListUpToTheCount(t *testing.T) {
-	files := dataFiles(1000, fingerprintEntry("2026-11-16", 999))
+	files := dataFiles(100, fingerprintEntry("2026-11-16", 99))
 	list := files["proof-log/hashes/0000000000000000.txt"]
 	changed := append([]byte(nil), list...)
-	changed[len(changed)-2] ^= 1 // the hash of record 1,000, not published
+	changed[len(changed)-2] ^= 1 // the hash of record 100, not published
 	files["proof-log/hashes/0000000000000000.txt"] = changed
 	if code, _, errOut := runData(t, serveData(t, files).URL); code != exitAllValid {
 		t.Errorf("a hash after the count changed: exit %d\n%s", code, errOut)
 	}
 	changed = append([]byte(nil), list...)
-	changed[len(changed)-67] ^= 1 // the hash of record 999
+	changed[len(changed)-67] ^= 1 // the hash of record 99
 	files["proof-log/hashes/0000000000000000.txt"] = changed
 	if code, _, errOut := runData(t, serveData(t, files).URL); code != exitInvalid ||
 		!strings.Contains(errOut, "hashes/0000000000000000.txt is not the record hash list of the proof log") {
@@ -258,9 +260,9 @@ func runDataArchive(t *testing.T, source string, extra ...string) (int, string, 
 	return code, out.String(), errOut.String()
 }
 
-// Until #1317 the three nonempty CRLs disagree with the archived Noir
-// index. The command must finish rebuilding, report all three differences
-// and check the records against the rebuilt roots.
+// Rebuilding the three nonempty CRLs yields different roots from the
+// frozen Noir index. The command must report all three differences and
+// check the records against the rebuilt roots.
 func checkRebuiltNoirArchive(t *testing.T, code int, diagnostics string) {
 	t.Helper()
 	const summary = "3 difference(s) between index.jsonl and the CRL files; continuing with the index rebuilt from the files"

@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { EMPTY_FINGERPRINT, LINES_PER_FILE, type ProofLogRecord, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, proofLogFileName } from "iamreal-protocol/record.ts";
-import { scopedIdText } from "iamreal-protocol/noir-scoped-id.ts";
-import { CIRCUITS } from "../src/circuits.ts";
+import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { IssuerName } from "../src/issuers.ts";
 import { makeCrl } from "./crls.ts";
 import type { TestWorker } from "./harness.ts";
@@ -67,7 +67,7 @@ export function list(...accounts: string[]): SubmittedAccount[] {
 
 /** A new random scoped ID, in its one spelling. */
 export function newCard(): string {
-  return scopedIdText(BigInt(`0x${randomBytes(31).toString("hex")}`)); // below 2^248, so below p
+  return scopedIdText(BigInt(`0x${randomBytes(31).toString("hex")}`));
 }
 
 /** The `circuit` field of a record of an issuer key: the SHA-256 of its circuit's verification key. */
@@ -80,8 +80,8 @@ export const circuitOf = (issuer: IssuerName): string => (issuer === "G2" ? CIRC
  * accepts one whose first byte is 3 with the Worker's clock a millisecond
  * later than it was.
  */
-export function proofText(first: 0 | 1 | 2 | 3, second = 0): string {
-  const bytes = Buffer.alloc(14656);
+export function proofText(first: 0 | 1 | 2 | 3, second = 0, issuer: IssuerName = "G3"): string {
+  const bytes = Buffer.alloc(issuer === "G2" ? CIRCUITS.card_proof_rs2048.proofLength : CIRCUITS.card_proof_rs4096.proofLength);
   bytes[0] = first;
   bytes[1] = second;
   return bytes.toString("base64");
@@ -205,7 +205,7 @@ export const HASH_LIST_TYPE = "text/plain; charset=utf-8";
  *
  *   - the object's stored records begin right after a number of full files
  *     (none, for a proof log that has not filled one), and each of those files
- *     is in the bucket with 1,000 lines, next to its record hash list;
+ *     is in the bucket with LINES_PER_FILE lines, next to its record hash list;
  *   - every line, of a file or stored, is a well-formed line of a log
  *     file of `kind` ("Check a line"), and the `seq`s are 1, 2, 3 and so
  *     on, in the line and in the stored row;

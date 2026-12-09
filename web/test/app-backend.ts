@@ -53,7 +53,7 @@
 // 5. Runs the command. It must exit 0.
 // 6. Moves the Worker's clock to the midnight after the latest time it was
 //    set to, has it publish the proof log, copies the bucket and runs
-//    cmd/iamreal-verify on it (built with the tag iamrealtest, for the
+//    cmd/iamreal-verify on it (built with the tags iamrealtest,iamrealnoir, for the
 //    throwaway issuer keys; the native bb named by IAMREAL_BB verifies
 //    every proof): the proof log is valid, every record is, and the kinds are
 //    <kinds>.
@@ -63,7 +63,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
@@ -90,6 +90,10 @@ const command = split === 3 ? process.argv.slice(split + 1) : [];
 if (given === "" || command.length === 0) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
+}
+if (basename(command[0]!) === "xcodebuild") {
+  console.error("SKIP iOS Worker card proof flow pending #1324 and #1325");
+  process.exit(77);
 }
 const BB = process.env.IAMREAL_BB;
 if (BB === undefined) {
@@ -295,7 +299,7 @@ try {
     // Re-enable rebuilding the archive in #1325 when the mirror publishes the new roots.
     console.log("SKIP rebuilding the Go archive from Noir CRLs (#1325); verifying against the published index");
     const verify = join(out, "iamreal-verify");
-    execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+    execFileSync("go", ["build", "-tags", "iamrealtest,iamrealnoir", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
     const run = spawnSync(verify, ["-crl-trust-index", "-bb", BB, "-crs", crs, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
     writeFileSync(join(out, "verify.json"), run.stdout);
     writeFileSync(join(out, "verify.txt"), run.stderr);

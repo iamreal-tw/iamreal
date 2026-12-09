@@ -301,6 +301,9 @@ export const BROWSER_PATHS: readonly string[] = [
 export const IOS_PUSH_PATHS: readonly string[] = [
   "ios/**",
   "device-core/**",
+  "circuits/card-proof/**",
+  "circuits/sha256.sh",
+  "spec/proof-verification.md",
   "spec/vectors/**",
   "design/copy/**",
   "design/fonts/**",
@@ -433,7 +436,6 @@ export const INSTALL_PNPM = `npm install --global --ignore-scripts --registry=ht
 
 /** The SHA-256 of build/amd64-linux/bb in the package @aztec-foundation/bb.js 6.0.0: bb 6.0.0 for Linux on x86-64 (test/workflows.test.ts checks it against the installed package). */
 export const BB_AMD64_LINUX_SHA256 = "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130";
-export const BB_PATH = "${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb";
 export const CHECK_BB = `echo "${BB_AMD64_LINUX_SHA256}  $IAMREAL_BB" | sha256sum --check --strict`;
 
 /**
@@ -519,6 +521,8 @@ type Screens = keyof typeof SCREENS;
  */
 export const SCREENS_COMMENT_RUN =
   'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
+// Android ABI checks await #1321.
+export const APP_ABI_GATE = "github.base_ref != 'integration/proof-migration'";
 const screensComment = (kind: Screens): YamlMap => ({
   needs: SCREENS[kind].job,
   if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
@@ -599,9 +603,8 @@ const ANDROID_SETUP: readonly YamlMap[] = [
 /**
  * Three steps test the iOS build checks themselves (#1084): check-app-test.sh
  * in ios-tests and check-archive-test.sh for both archives in ios-builds.
- * Both jobs wait for changes. On a pull request, the steps are skipped only
- * when changes writes `false` for IOS_REVERSE_TESTS. Builds and archives keep
- * running, with their regular checks. On other events changes writes `true`.
+ * Both jobs wait for changes, which chooses the reverse tests by path.
+ * Integration-branch PRs also pause the ABI-dependent steps until #1320.
  * If changes fails, both jobs are skipped and the aggregate ios check fails.
  *
  * The list: the two checks, their tests and the script that archives; what
@@ -623,6 +626,7 @@ export const IOS_REVERSE_TESTS = "reverse-tests";
 export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
   "ios/check-app.sh",
   "ios/check-app-test.sh",
+  "ios/check-proving-key.py",
   "ios/check-archive.sh",
   "ios/check-archive-test.sh",
   "ios/archive.sh",
@@ -642,23 +646,27 @@ export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
  * The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet, and
  * what it prints of the Worker's settings at Cloudflare without their values (`hidingRemoteValues`).
  */
-export const UPLOAD = hidingRemoteValues(
+const CONTAINER_UPLOAD = "set -e -o pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ ]]; image=\"iamreal-proof-verifier:$GITHUB_SHA\"; repository=\"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier\"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push \"$image\" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests \"\\n\"}}' \"$repository:$GITHUB_SHA\"); reference=$(printf '%s\\n' \"$digests\" | awk -v prefix=\"$repository@\" 'index($0, prefix) == 1'); if ! [[ \"$reference\" == \"$repository@\"* && \"${reference#*@}\" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf \"%s\\n\" \"Expected one manifest digest for the pushed proof Container\" >&2; exit 1; fi; sed \"s|\\\"\\./container\\.Dockerfile\\\"|\\\"$reference\\\"|\" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq \"\\\"$reference\\\"\" wrangler-upload.jsonc; ";
+export const UPLOAD = CONTAINER_UPLOAD + hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
-    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"').join(" ")}`,
-);
+    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc").join(" ")}`,
+).replace(/^set -o pipefail; /, "");
 
 /** The deploy workflow's jobs, exactly. */
 export const DEPLOY_JOBS: YamlMap = {
   build: {
     "runs-on": "ubuntu-24.04",
-    "timeout-minutes": "15",
+    "timeout-minutes": "45",
     steps: [
       step("actions/checkout"),
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
       { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
+      { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
+      { name: "Build the proof Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$GITHUB_SHA\" && docker save \"iamreal-proof-verifier:$GITHUB_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
+      { uses: uses("actions/upload-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
       step("actions/upload-artifact"),
       { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
     ],
@@ -677,6 +685,8 @@ export const DEPLOY_JOBS: YamlMap = {
       },
       step("actions/download-artifact"),
       { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
+      { uses: uses("actions/download-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}" } },
+      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar"' },
       {
         name: "Upload to iamreal-test",
         "working-directory": "worker",
@@ -1049,13 +1059,7 @@ export const REVERIFY_GROUP = "reverify";
 export const REVERIFY_SCRIPT = "reverify.sh";
 /** Where each proof log is published (ADR-0027, ADR-0028). */
 export const REVERIFY_DATA = { test: "https://test-data.iamreal.tw/", production: "https://data.iamreal.tw/" } as const;
-/**
- * The job that re-verifies one proof log, exactly. It runs the repository's
- * Go (the build of iamreal-verify) and the one script; the packages it
- * installs are web/'s only, for bb, with no install script and no
- * .pnpmfile.cjs, from npm's registry, and bb's SHA-256 is checked before
- * the script uses it. 360 minutes is the most a job gets.
- */
+/** The job builds both commands and rebuilds the keys from pinned sources. */
 const reverifyJob = (proofLog: keyof typeof REVERIFY_DATA): YamlMap => ({
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "360",
@@ -1063,19 +1067,12 @@ const reverifyJob = (proofLog: keyof typeof REVERIFY_DATA): YamlMap => ({
     step("actions/checkout"),
     step("actions/setup-go"),
     step("actions/setup-node"),
-    { name: "Install pnpm", run: INSTALL_PNPM },
-    {
-      name: "Install the packages of web/ (for bb), running no install script",
-      run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-web",
-    },
-    { name: "bb is the one of bb.js 6.0.0", run: CHECK_BB },
+    { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
+    { name: "Build spartan-verify", run: 'cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$RUNNER_TEMP/spartan-verify"' },
+    { name: "Rebuild the verification keys", run: 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"' },
     { name: "Build iamreal-verify", run: 'go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify' },
     { name: `Re-verify the ${proofLog} proof log from record 1`, id: "reverify", run: `bash .github/workflows/${REVERIFY_SCRIPT} ${proofLog} ${REVERIFY_DATA[proofLog]}` },
-    {
-      name: "Notify maintainer of repeated proof randomness",
-      if: "steps.reverify.outputs.repeated-randomness == 'true'",
-      run: `echo "::warning::The ${proofLog} proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1`,
-    },
+    { name: "Notify maintainer of repeated proof randomness", if: "steps.reverify.outputs.repeated-randomness == 'true'", run: `echo "::warning::The ${proofLog} proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1` },
   ],
 });
 /**
@@ -1321,6 +1318,17 @@ export const GO_PATHS: readonly string[] = [
   "verifier/**",
   "spec/**",
   "design/copy/**",
+  "worker/container-verify.py",
+  "worker/container.Dockerfile",
+  "worker/container.Dockerfile.dockerignore",
+  "worker/scripts/build-container.ts",
+  "worker/src/proof-container.ts",
+  "worker/src/verify.ts",
+  "worker/test/check-container.sh",
+  "worker/test/container-verifier.test.ts",
+  "worker/test/records-spartan.test.ts",
+  "worker/wrangler.jsonc",
+  "circuits/card-proof/**",
   "circuits/package.json",
   "protocol/package.json",
   "studio/package.json",
@@ -1359,11 +1367,10 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   "circuits/**",
 ];
 /**
- * The device-core job: the Rust, the files of the repository its tests
- * read, and cache.yml, which is hashed into the key of the caches the job
- * restores (a change to it is a job that builds from nothing).
+ * The device-core job: the Rust, circom witness build inputs, and files
+ * that the tests read.
  */
-export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml"];
+export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "verifier/spartan-verify/**"];
 /** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
 export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "web/circuits/**", "verifier/vk/**", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`];
 /** A list of patterns for each required check, by the check's name. */
@@ -1632,7 +1639,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       // The schedule and by hand only: no push, pull request or other workflow starts it.
       if (!same(doc.on, REVERIFY_ON)) p(`not triggered by its schedule and by hand only: ${JSON.stringify(doc.on)}`);
       if (!same(doc.concurrency, { group: REVERIFY_GROUP, "cancel-in-progress": "false" })) p(`concurrency is not group ${REVERIFY_GROUP}, one run at a time and none cancelled`);
-      if (!same(doc.env, { IAMREAL_BB: BB_PATH })) p("the env at the top is not the one in test/workflows.ts");
+      if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, REVERIFY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }

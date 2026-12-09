@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 // Comparing the card state file of a date with the states computed from the

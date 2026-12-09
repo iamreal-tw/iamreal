@@ -143,10 +143,10 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * whose records this object therefore no longer keeps (spec/record.md, "The
  * published proof log"). `records_before` is the number of records before the
  * file, the number in its name; `fingerprint_after` the proof log fingerprint
- * at its end, `fingerprint(records_before + 1000)`, which is the first line
+ * at its end, `fingerprint(records_before + LINES_PER_FILE)`, which is the first line
  * of the next file's record hash list; `file_sha256` the SHA-256 of the
  * file's bytes as they were written and read back. The files are those of
- * `records_before` 0, 1000, 2000 and so on, without a gap, and the rows of
+ * `records_before` 0, 100, 200 and so on, without a gap, and the rows of
  * `records` begin right after the last of them. The table came after the
  * others, with SCHEMA_VERSION unchanged.
  *
@@ -1906,7 +1906,7 @@ export class ProofLog extends DurableObject<Env> {
   /**
    * The number of records before the first log file that is full and
    * still in this object, or null if the object keeps no full file: its
-   * rows of `records` begin at that file, and the proof log has all 1,000
+   * rows of `records` begin at that file, and the proof log has all the
    * records of it.
    */
   #firstFullFile(): number | null {
@@ -1964,7 +1964,7 @@ export class ProofLog extends DurableObject<Env> {
    * Moves one full log file, the one that follows the first `before`
    * records: writes the file and its record hash list to the data bucket,
    * each read back and compared byte for byte, and only then deletes the
-   * file's 1,000 records here (spec/record.md, "The published proof log").
+   * file's records here (spec/record.md, "The published proof log").
    *
    * - The log file is written before its list: at no moment does the
    *   bucket hold a list without a log file (spec/record.md, "Record
@@ -2334,7 +2334,7 @@ export class ProofLog extends DurableObject<Env> {
   /**
    * Writes the last log file of the first `count` records, which is not
    * full, and its record hash list, over those of the day before; nothing
-   * if `count` ends a full file. The file is at most 999 lines and is
+   * if `count` ends a full file. The file is at most 99 lines and is
    * built whole in one buffer, which is let go before the card state file
    * is written. Records after `count` may be written meanwhile and are not
    * in it.

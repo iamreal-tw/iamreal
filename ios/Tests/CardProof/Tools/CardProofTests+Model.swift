@@ -12,7 +12,7 @@ extension CardProofTests {
     /// screen is the introduction whatever was done before.
     func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false, expectNoProof: Bool = false) -> CardProofModel {
         let backend = self.backend!
-        let asked = CountingBackend(HTTPBackend(site: backend.origin, publicFiles: backend.origin))
+        let asked = CountingBackend(backendClient)
         // Until the app asked for the card, the server sends no other answer (Asking).
         let hold: @MainActor (String) async -> Void = { [unowned self] what in
             await self.askings.last?.hold(what)
@@ -35,7 +35,7 @@ extension CardProofTests {
             }
         }
         let kept = keeping ? KeptProofs(store: keptStore, backend: RecordingPages(
-                backend: HTTPBackend(site: backend.origin, publicFiles: backend.origin),
+                backend: backendClient,
                 recorder: Recorder(asked: { [unowned self] in
                     self.pagesAsked.append($0)
                     self.askings.last?.asked($0)
@@ -59,7 +59,7 @@ extension CardProofTests {
             storePage: storePage,
             kept: kept,
             faces: RecordingFaces(
-                backend: HTTPBackend(site: backend.origin, publicFiles: backend.origin),
+                backend: backendClient,
                 recorder: Recorder(asked: { [unowned self] in
                     self.facesAsked.append($0)
                     if $0.hasPrefix("card-face"), let once = self.whileChoosing {
@@ -79,7 +79,7 @@ extension CardProofTests {
 
     /// What a flow is made with, the back end the one of the model made last.
     func flowDependencies(card: Card? = nil) -> CardProofFlow.Dependencies {
-        if asked == nil { asked = CountingBackend(HTTPBackend(site: backend.origin, publicFiles: backend.origin)) }
+        if asked == nil { asked = CountingBackend(backendClient) }
         let asked = self.asked!
         return CardProofFlow.Dependencies(
             proofLog: .test,
@@ -92,7 +92,7 @@ extension CardProofTests {
             counts: Counts(Counts.Dependencies(
                 send: { [unowned self] body in
                     if let count = (try? JSONSerialization.jsonObject(with: body)) as? [String: String] { self.countsSent.append(count) }
-                    // On to the Worker, which takes it as from the app.
+                    // Send the count to the backend used by this test.
                     Task { await asked.count(body) }
                 },
                 clock: { [unowned self] in self.now },

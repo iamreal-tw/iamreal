@@ -4,7 +4,7 @@
 // throwaway issuer keys, and a test log whose records carry real proofs
 // against the roots of those CRLs. Run from the repository root:
 //
-//	go run ./cmd/iamreal-verify/testdata/generate.go -bb <bb> -crs <dir>
+//	go run -tags iamrealnoir ./cmd/iamreal-verify/testdata/generate.go -bb <bb> -crs <dir>
 //
 // The CRS directory needs the 2^18-point bn254_g1.dat that bb prove reads.
 // Each run makes new keys, so every file changes. The private keys are not

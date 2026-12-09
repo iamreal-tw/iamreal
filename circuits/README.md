@@ -33,6 +33,7 @@ RSA、SHA-256、DER 效期、找出卡片公鑰及檢查金鑰用途的零件取
 | `fuzz/` | 隨機差異測試，手動跑。見裡面的 `README.md` |
 | `results/equivalence.md` | 逐案比對表：每一案在兩個電路的結果，開頭寫怎麼判斷「行為相同」 |
 | `results/counterfactual.md` | Noir 電路的反事實測試 2026-11-16 那次的結果 |
+| `sha256.sh` | 算 SHA-256；`noir/`、`device-core/`、`ios/` 的 shell 腳本都用它（JavaScript 的用 `node:crypto`） |
 | `REVIEWER-GUIDE.md` | 給審查電路的人的英文導讀：從哪裡讀起、兩份電路的關係、還沒檢查的地方 |
 
 ### 授權

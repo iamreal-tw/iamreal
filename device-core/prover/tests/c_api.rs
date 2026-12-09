@@ -80,7 +80,7 @@ fn the_version_of_the_c_functions() {
 }
 
 #[test]
-fn the_linked_barretenberg_passes_the_self_check() {
+fn the_field_arithmetic_passes_the_self_check() {
     assert_eq!(idc_self_check(), IDC_OK);
 }
 
@@ -287,4 +287,25 @@ fn an_error_leaves_the_output_empty_whatever_it_held() {
     };
     assert_eq!(unsafe { idc_scope_string(9, &mut out) }, IDC_ERR_ARGUMENT);
     assert!(out.ptr.is_null() && out.len == 0);
+}
+#[test]
+fn proof_thread_count_uses_the_local_memory_budget() {
+    use iamreal_device_core::{IdcProofBudget, idc_proof_threads};
+
+    let parallel_budget = 2560 * 1024 * 1024;
+    for (memory_available, available_cpus, expected) in [
+        (0, 4, 1),
+        (parallel_budget - 1, 32, 1),
+        (parallel_budget, 0, 1),
+        (parallel_budget, 4, 4),
+        (parallel_budget, u32::MAX, 6),
+    ] {
+        assert_eq!(
+            idc_proof_threads(IdcProofBudget {
+                memory_available,
+                available_cpus
+            }),
+            expected
+        );
+    }
 }

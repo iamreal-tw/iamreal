@@ -455,7 +455,7 @@ one `LF` (`0x0A`).
 | Field | Format |
 |---|---|
 | `scope_string` | One of the accepted scopes of this proof log ([`scope.md`](scope.md)) |
-| `scoped_id` | 52 characters, in the one accepted spelling ([`scoped-id.md`](scoped-id.md)) |
+| `scoped_id` | The canonical spelling of a value below 2^248 ([`scoped-id.md`](scoped-id.md)) |
 | `last_seq` | The `seq` of the card's last valid record: a decimal integer from `1` to `9007199254740991` (2^53 − 1), without leading zeros |
 | `last_card_proof` | The item of that name ("State"): a date, `YYYY-MM-DD`, as in a challenge ([`challenge.md`](challenge.md)): a year from `2000` to `2049`, a date that exists. Never `null`: a card with a row has a valid record |
 | `slots` | The slots of the card, below |

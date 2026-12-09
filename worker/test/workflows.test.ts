@@ -20,6 +20,7 @@ import { unstable_readConfig } from "wrangler";
 import { WORKER_DIR } from "./build.ts";
 import {
   ACTIONS,
+  APP_ABI_GATE,
   ANDROID_FLOW_SCRIPTS,
   ANDROID_SDK_PARTS,
   BB_AMD64_LINUX_SHA256,
@@ -126,7 +127,7 @@ const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SECRET = "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}";
 const UPLOAD_ENV = `        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}\n          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}\n`;
 const INSTALL_WRANGLER = "        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker\n";
-const UPLOAD_RUN = "        run: set -o pipefail; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy";
+const UPLOAD_RUN = "        run: set -e -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
@@ -188,7 +189,7 @@ const CHANGES: Record<string, Change[]> = {
   "23 the deploy job checks out another ref": [replace(D, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      - name: Install wrangler", "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          ref: some-other-branch\n      - name: Install wrangler")],
   "24 the build job rewrites index.js before handing it on": [replace(D, "      - uses: actions/upload-artifact@", '      - run: node scripts/anything.js > "$RUNNER_TEMP/worker-build/index.js"\n      - uses: actions/upload-artifact@')],
   "25 the artifact of another run, with github.token": [replace(D, "          path: ${{ runner.temp }}/worker-build\n      # The card proof page, to", "          path: ${{ runner.temp }}/worker-build\n          run-id: 123\n          github-token: ${{ github.token }}\n      # The card proof page, to")],
-  "25a the card proof page of another run": [replace(D, "          path: worker/site/proof\n      # The build's", "          path: worker/site/proof\n          run-id: 123\n          github-token: ${{ github.token }}\n      # The build's")],
+  "25a the card proof page of another run": [replace(D, "          path: worker/site/proof\n      - uses: actions/download-artifact@", "          path: worker/site/proof\n          run-id: 123\n          github-token: ${{ github.token }}\n      - uses: actions/download-artifact@")],
   "25b the deploy job uploads without the card proof page the build job checked": [replace(D, "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        with:\n          name: proof-page\n          path: worker/site/proof\n", "")],
   "25c the build job hands on a page from another directory": [replace(D, "          name: proof-page\n          path: worker/site/proof\n          if-no-files-found: error\n", "          name: proof-page\n          path: web/dist\n          if-no-files-found: error\n")],
 
@@ -299,7 +300,7 @@ const CHANGES: Record<string, Change[]> = {
   "331 the studio's deploy sharing the back end's concurrency group": [replace(S, "  group: deploy-studio-test\n", "  group: deploy-test\n")],
   "332 the studio's deploy job without the build job": [replace(S, "  deploy:\n    needs: build\n", "  deploy:\n")],
   "334 the studio's upload going on when wrangler fails": [replace(S, "--env-file=/dev/null 2>&1", "--env-file=/dev/null || true 2>&1")],
-  "420 the upload without pipefail, so that a failed upload is a step that passed": [replace(D, "run: set -o pipefail; ", "run: ")],
+  "420 the upload without pipefail, so that a failed upload is a step that passed": [replace(D, "run: set -e -o pipefail; ", "run: set -e; ")],
   "421 the studio's upload without pipefail": [replace(S, "else set -o pipefail; ", "else ")],
   "422 the upload printing the values of the Worker's settings at Cloudflare": [(f) => void (f[D] = f[D]!.replace(/ 2>&1 \| awk '.*'\n$/, "\n"))],
   "423 the studio's upload printing them": [(f) => void (f[S] = f[S]!.replace(/ 2>&1 \| awk '.*'; fi\n$/, "; fi\n"))],
@@ -437,6 +438,7 @@ Object.assign(CHANGES, {
 // that can only read, the command and the address written in test/workflows.ts.
 const R = "reverify.yml";
 const REVERIFY_RUN = "        run: bash .github/workflows/reverify.sh test https://test-data.iamreal.tw/\n";
+const REVERIFY_NOTIFY = "      - name: Notify maintainer of repeated proof randomness\n";
 Object.assign(CHANGES, {
   "reverify 1 triggered by a push to main too": [replace(R, "  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n    branches:\n      - main\n")],
   "reverify 2 triggered by a pull request too": [replace(R, "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n")],
@@ -449,11 +451,12 @@ Object.assign(CHANGES, {
   "reverify 9 a cache action in a job": [replace(R, "      - name: Build iamreal-verify\n", `      - uses: actions/cache@${ACTIONS["actions/cache"]!.sha} # ${ACTIONS["actions/cache"]!.version}\n        with:\n          path: ~/go\n          key: go\n      - name: Build iamreal-verify\n`)],
   "reverify 10 another address": [replace(R, REVERIFY_RUN, "        run: bash .github/workflows/reverify.sh test https://example.invalid/\n")],
   "reverify 11 the script's result ignored": [replace(R, REVERIFY_RUN, "        run: bash .github/workflows/reverify.sh test https://test-data.iamreal.tw/ || true\n")],
-  "reverify 12 bb not checked": [replace(R, `      - name: bb is the one of bb.js 6.0.0\n        run: ${CHECK_BB}\n`, "")],
-  "reverify 13 the packages installed with their install scripts": [replace(R, "        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-web\n", "        run: pnpm install --frozen-lockfile\n")],
+  "reverify 12 verification keys not rebuilt": [replace(R, '      - name: Rebuild the verification keys\n        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"\n', "")],
+  "reverify 13 unlocked verifier build": [replace(R, "cargo +1.99.1 build --locked --release", "cargo +1.99.1 build --release")],
   "reverify 14 a run cancelling the one before": [replace(R, "  group: reverify\n  cancel-in-progress: false\n", "  group: reverify\n  cancel-in-progress: true\n")],
   "reverify 15 an action at a tag": [replace(R, `      - uses: actions/setup-go@${ACTIONS["actions/setup-go"]!.sha} # ${ACTIONS["actions/setup-go"]!.version}\n`, "      - uses: actions/setup-go@v7\n")],
   "reverify 16 the production proof log running before its site is there": [replace(R, "  production:\n    if: false\n", "  production:\n")],
+  "reverify 17 the notification runs even without a warning": [replace(R, REVERIFY_NOTIFY + "        if: steps.reverify.outputs.repeated-randomness == 'true'\n", REVERIFY_NOTIFY)],
 });
 
 const OC = OFFSITE_COPY_WORKFLOW;
@@ -562,6 +565,49 @@ test("android-flow.yml on main only when some paths change, the paths of its pul
   const paths = /\n  pull_request:\n(    paths:\n(?:      - .*\n)+)/.exec(files[F]!)![1]!;
   files[F] = files[F]!.replace(FLOW_PUSH, `${FLOW_PUSH}${paths}`);
   assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
+});
+
+test("Android integration PRs still run checks independent of the new ABI (#1321)", () => {
+  const build = stepsOf(C, "android");
+  assert.deepEqual(build.filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), ["gradlew build"]);
+  const independent = build.find((step) => step.if === "github.base_ref == 'integration/proof-migration'");
+  assert.ok(independent?.run);
+  const tasks = independent.run.split(/\s+/);
+  for (const task of [":app:lint", ":app:lintVitalRelease", ":app:lintVitalTrial"]) {
+    assert.ok(tasks.includes(task), task);
+  }
+  for (const variant of ["Debug", "Release", "Trial", "Fake"]) {
+    assert.ok(independent.run.includes(`:app:checkManifest${variant}`));
+    assert.ok(independent.run.includes(`:app:checkLibraries${variant}`));
+  }
+  assert.deepEqual(stepsOf(F, "part").filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), [
+    "Build the app of the test (build type fake)",
+    "This part of the card proof flow",
+  ]);
+  const flow = commandOf(F, "part", "This part of the card proof flow");
+  assert.match(flow, /then node \.\.\/android\/test\/proof-randomness\.mjs; fi; bash \.\.\/\.github\/workflows\/android-flow\.sh "\$RUNNER_TEMP\/flow\/flow\.log" \$\{\{ matrix\.part \}\}$/);
+});
+
+test("the Android flow still checks every part's result during integration (#1321)", () => {
+  const aggregate = jobsOf(F)["android-flow"]!;
+  assert.equal(aggregate.needs, "part");
+  assert.equal(aggregate.if, "always()");
+  const steps = stepsOf(F, "android-flow");
+  const status = steps[0]!;
+  assert.equal(status.name, "Every part passed");
+  assert.equal(status.if, undefined);
+  assert.deepEqual(status.env, { RESULT: "${{ needs.part.result }}" });
+  const check = (result: string) => spawnSync("bash", ["-e", "-c", status.run!], {
+    env: { PATH: process.env.PATH ?? "", RESULT: result },
+  }).status;
+  assert.equal(check("success"), 0);
+  for (const result of ["failure", "cancelled", "skipped", ""]) {
+    assert.equal(check(result), 1, result);
+  }
+  assert.deepEqual(steps.filter((step) => step.if !== undefined).map((step) => [step.if, step.name ?? step.uses?.split("@")[0]]), [
+    [APP_ABI_GATE, "actions/download-artifact"],
+    [APP_ABI_GATE, "The parts are the whole flow"],
+  ]);
 });
 
 test("a workflow of level two may have characters outside ASCII where YAML takes them as written; one of level one may not", () => {
@@ -1025,11 +1071,20 @@ test("the iOS check requires every job to pass (#1034)", () => {
   }
 });
 
-test("the iOS check runs the card proof tests against the same checkout's Worker (#1129)", () => {
+test("the iOS check runs simulator proofs and screenshots while the Worker flow is paused (#1129)", () => {
   const steps = stepsOf(I, "ios-card-proof");
   const tests = steps.find((step) => step.run?.includes("test/app-backend.ts"));
   assert.ok(tests, "the card proof flow has a simulator test step");
-  assert.equal(tests.if, undefined);
+  const workerPaused = "${{ false }}";
+  assert.equal(tests.if, workerPaused);
+  for (const step of steps.filter((step) => [
+    "Install pnpm", "Install the packages", "bb is the one of bb.js 6.0.0",
+  ].includes(String(step.name)) || step.uses?.startsWith("actions/setup-go@"))) {
+    assert.equal(step.if, workerPaused);
+  }
+  const paused = spawnSync(process.execPath, ["--experimental-strip-types", join(REPO, "web/test/app-backend.ts"), "first", "--", "/usr/bin/xcodebuild"], { encoding: "utf8" });
+  assert.equal(paused.status, 77);
+  assert.match(paused.stderr, /^SKIP .*#1324 and #1325/m);
   assert.equal(tests["working-directory"], "web");
   assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
   assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
@@ -1039,8 +1094,17 @@ test("the iOS check runs the card proof tests against the same checkout's Worker
   assert.ok(masks, "the G2 and G3 mask checks run in the proof job");
   assert.equal(masks.if, undefined);
   const suite = stepsOf(I, "ios-tests");
-  assert.ok(suite.some((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test")), "the usual simulator suite runs separately");
-  assert.ok(suite.some((step) => (step.with as unknown as { name?: string })?.name === "screens-ios"), "the regular suite uploads its screenshots");
+  const simulatorTests = suite.find((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test"));
+  assert.ok(simulatorTests, "the usual simulator suite runs separately");
+  assert.equal(simulatorTests.if, undefined);
+  const screenshots = suite.find((step) => (step.with as unknown as { name?: string })?.name === "screens-ios");
+  assert.ok(screenshots, "the regular suite uploads its screenshots");
+  assert.equal(screenshots.if, undefined);
+  for (const job of ["ios-tests", "ios-builds", "ios-card-proof"]) {
+    const core = stepsOf(I, job).find((step) => step.run === "./build-core.sh simulator");
+    assert.ok(core, `${job} builds the simulator's core`);
+    assert.equal(core.if, undefined);
+  }
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   for (const event of ["pull_request", "push"]) {
@@ -1057,7 +1121,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
-    .filter((s) => s.if !== undefined && s.if !== "failure()");
+    .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
     ["needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],
     ["needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1"],
@@ -1075,6 +1139,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
     [
       "ios/check-app.sh",
       "ios/check-app-test.sh",
+      "ios/check-proving-key.py",
       "ios/check-archive.sh",
       "ios/check-archive-test.sh",
       "ios/archive.sh",
@@ -1632,7 +1697,7 @@ test("the paths of checks-ios.yml hold every file of the repository the iOS test
   const check = readFileSync(join(REPO, "ios", "check-app.sh"), "utf8");
   for (const m of check.matchAll(/^\S+ ((?:web|verifier|design)\/\S+)$/gm)) read.add(m[1]!);
   for (const m of check.matchAll(/\$repo\/([A-Za-z0-9_.\/-]+)/g)) read.add(m[1]!);
-  assert.ok(read.has("spec/vectors/scope.json") && read.has("web/circuits/card_proof_rs2048.json") && read.has("design/copy/app.md") && read.has("design/fonts/GenRyuMin2TW-B.otf"), `the check read the sources: ${[...read].join(", ")}`);
+  assert.ok(read.has("spec/vectors/scope.json") && read.has("circuits/card-proof/artifacts.sha256") && read.has("design/copy/app.md") && read.has("design/fonts/GenRyuMin2TW-B.otf"), `the check read the sources: ${[...read].join(", ")}`);
   assert.deepEqual([...read].filter((p) => !matchesPaths(IOS_PATHS, p)), []);
 });
 
@@ -1792,48 +1857,133 @@ test(".github/workflows/ holds the workflows and the scripts they run", () => {
   for (const f of SCRIPTS) assert.equal(/[^\x20-\x7e\n]/.exec(readFileSync(join(WORKFLOWS_DIR, f), "utf8")), null, f);
 });
 
-test("reverify.sh: prints how many records and how long, each record that is not valid, and ends with iamreal-verify's exit code", (t) => {
+test("reverify.sh: prints the record count, time, invalid records, and diagnostic result", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-reverify-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  // In place of iamreal-verify: writes its arguments and the bytes of the file it is given as the
-  // common reference string, then what the test tells it to.
+  // Record the arguments and simulate iamreal-verify's output and exit status.
   const fake = join(dir, "fake-verify");
-  writeFileSync(fake, '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$RUNNER_TEMP/args"\ncp "$4/bn254_g1.dat" "$RUNNER_TEMP/crs-seen"\ncat "$FAKE_STDOUT"\necho "iamreal-verify: $FAKE_STDERR" >&2\nexit "$FAKE_EXIT"\n', { mode: 0o755 });
+  writeFileSync(fake, '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$RUNNER_TEMP/args"\ncat "$FAKE_STDOUT"\necho "iamreal-verify: $FAKE_STDERR" >&2\nexit "$FAKE_EXIT"\n', { mode: 0o755 });
+  writeFileSync(join(dir, "grep"), `#!/usr/bin/env bash
+export PATH=$REAL_PATH
+for file; do :; done
+if [[ "$file" == "$RUNNER_TEMP/reverify-test.stderr.txt" ]]; then
+  case $DIAGNOSTICS_READ in
+    missing) rm "$file" ;;
+    truncated)
+      sed '$d' "$file" > "$file.truncated" && mv "$file.truncated" "$file"
+      ;;
+    error)
+      grep "$@"
+      echo "grep: simulated diagnostics read failure" >&2
+      exit 2
+      ;;
+  esac
+fi
+exec grep "$@"
+`, { mode: 0o755 });
   const stepOutput = join(dir, "github-output");
-  const run = (stdout: string, stderr: string, exit: number, args = ["test", "https://test-data.iamreal.tw/"]) => {
+  const run = (stdout: string, stderr: string, exit: number, { diagnosticsRead = "", args = ["test", "https://test-data.iamreal.tw/"] } = {}) => {
     writeFileSync(join(dir, "stdout"), stdout);
     writeFileSync(stepOutput, "");
     return spawnSync("bash", [join(WORKFLOWS_DIR, REVERIFY_SCRIPT), ...args], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH, RUNNER_TEMP: dir, IAMREAL_BB: "/the/bb", IAMREAL_VERIFY: fake, FAKE_STDOUT: join(dir, "stdout"), FAKE_STDERR: stderr, FAKE_EXIT: String(exit), GITHUB_OUTPUT: stepOutput },
+      env: { PATH: `${dir}:${process.env.PATH}`, REAL_PATH: process.env.PATH, DIAGNOSTICS_READ: diagnosticsRead, RUNNER_TEMP: dir, IAMREAL_VERIFY: fake, FAKE_STDOUT: join(dir, "stdout"), FAKE_STDERR: stderr, FAKE_EXIT: String(exit), GITHUB_OUTPUT: stepOutput },
     });
   };
   const state = "\nscope iamreal-test:public:0__________\n  cards:\n    E59ECJ4HET5FATK5W27W376YSBYA54YAQMTWD2AXHH8BQB9A74J0  last card proof 2026-11-25  ordinal 1\n      threads alice\n";
 
   // It passed: the count, the fingerprint and the time; not the list of every record and card.
-  const passed = run(`log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 valid threads refresh\n${state}`, "every fingerprint is the proof log's", 0);
+  const counts = "proof randomness: 2 verified, 2 checked, 0 retransmitted, 0 incomplete";
+  const summary = `${counts}, 0 warnings`;
+  const repeatedSummary = `${counts}, 1 warnings`;
+  const passed = run(`log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 valid threads refresh\n${state}`, `every fingerprint is the proof log's\niamreal-verify: ${summary}\n\n`, 0);
   assert.equal(passed.status, 0, passed.stderr);
   assert.match(passed.stdout, new RegExp(`^log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\nreverify: the test proof log at https://test-data\\.iamreal\\.tw/ passed: exit code 0, \\d+ seconds\n$`));
   assert.match(passed.stderr, /every fingerprint is the proof log's/);
   assert.equal(readFileSync(stepOutput, "utf8"), "");
-  // What iamreal-verify was asked: the test proof log's table, the public address, bb, and the 64 bytes of the reference string.
-  assert.deepEqual(readFileSync(join(dir, "args"), "utf8").split("\n").slice(0, 8), ["-bb", "/the/bb", "-crs", join(dir, "crs"), "-proof-log", "test", "-data", "https://test-data.iamreal.tw/"]);
-  assert.equal(createHash("sha256").update(readFileSync(join(dir, "crs-seen"))).digest("hex"), "d6ba9329f8932c12192b37849f772104d20048f76434a3290512d9d814e4116f");
+  assert.deepEqual(readFileSync(join(dir, "args"), "utf8").split("\n").slice(0, 8), [
+    "-spartan-verify", join(dir, "spartan-verify/release/spartan-verify"), "-vk-dir", join(dir, "card-proof/vk"),
+    "-proof-log", "test", "-data", "https://test-data.iamreal.tw/",
+  ]);
 
-  const warning = "warning: repeated proof randomness: Gemini in records 1, 2";
-  const repeated = run("log file: valid\nrecords: 2\nfingerprint: ab\n", warning, 0);
+  const warning = "warning: repeated proof randomness: ipa_proof_outer.delta in records 1, 2";
+  const batch = "log file: valid\nrecords: 2\nfingerprint: ab\n";
+  const repeated = run(batch, `${warning}\niamreal-verify: ${repeatedSummary}`, 0);
   assert.equal(repeated.status, 0);
   assert.match(repeated.stdout, /passed: exit code 0/);
   assert.ok(repeated.stderr.includes(warning));
   assert.equal(readFileSync(stepOutput, "utf8"), "repeated-randomness=true\n");
 
+  const lateDiagnostics = run(batch, `${summary}\niamreal-verify: diagnostics after the summary`, 0);
+  assert.equal(lateDiagnostics.status, 2, lateDiagnostics.stdout);
+  assert.match(lateDiagnostics.stdout, /proof randomness check incomplete/);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+
+  const truncated = run(batch, `${warning}\niamreal-verify: ${repeatedSummary}`, 0, { diagnosticsRead: "truncated" });
+  assert.equal(truncated.status, 2, truncated.stdout);
+  assert.match(truncated.stdout, /proof randomness check incomplete/);
+  assert.ok(truncated.stderr.includes(repeatedSummary));
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+
+  for (const mismatchedWarnings of [repeatedSummary, `${warning}\niamreal-verify: ${summary}`]) {
+    const mismatched = run(batch, mismatchedWarnings, 0);
+    assert.equal(mismatched.status, 2, mismatched.stdout);
+    assert.match(mismatched.stdout, /proof randomness check incomplete/);
+    assert.equal(readFileSync(stepOutput, "utf8"), "");
+  }
+
+  const replayed = run(batch, "proof randomness: 2 verified, 1 checked, 1 retransmitted, 0 incomplete, 0 warnings", 0);
+  assert.equal(replayed.status, 0, replayed.stderr);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+  const emptyBatch = "log file: valid\nrecords: 0\nfingerprint: ab\n";
+  const emptySummary = "proof randomness: 0 verified, 0 checked, 0 retransmitted, 0 incomplete, 0 warnings";
+  const empty = run(emptyBatch, emptySummary, 0);
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+
+  for (const [diagnosticsRead, stdout, stderr] of [
+    ["missing", batch, summary],
+    ["error", batch, `${warning}\niamreal-verify: ${repeatedSummary}`],
+    ["error", emptyBatch, emptySummary],
+  ] as const) {
+    const unreadDiagnostics = run(stdout, stderr, 0, { diagnosticsRead });
+    assert.equal(unreadDiagnostics.status, 2, `diagnostics ${diagnosticsRead}: ${unreadDiagnostics.stdout}\n${unreadDiagnostics.stderr}`);
+    assert.match(unreadDiagnostics.stdout, /could not be checked \(proof randomness check incomplete; see diagnostics above\): exit code 2/);
+    assert.equal(readFileSync(stepOutput, "utf8"), "");
+  }
+  for (const badSummary of [
+    "",
+    counts,
+    "proof randomness: 1 verified, 2 checked, 0 retransmitted, 0 incomplete, 0 warnings",
+    "proof randomness: 2 verified, 1 checked, 0 retransmitted, 0 incomplete, 0 warnings",
+    "proof randomness: 2 verified, 1 checked, 0 retransmitted, 1 incomplete, 0 warnings",
+    `${summary}\niamreal-verify: ${summary}`,
+  ]) {
+    const uncheckedSummary = run(batch, badSummary, 0);
+    assert.equal(uncheckedSummary.status, 2, `diagnostics ${JSON.stringify(badSummary)}: ${uncheckedSummary.stdout}\n${uncheckedSummary.stderr}`);
+    assert.match(uncheckedSummary.stdout, /could not be checked \(proof randomness check incomplete; see diagnostics above\): exit code 2/);
+    assert.equal(readFileSync(stepOutput, "utf8"), "");
+  }
+  const emptyWithoutSummary = run(emptyBatch, "", 0);
+  assert.equal(emptyWithoutSummary.status, 2, emptyWithoutSummary.stdout);
+  assert.match(emptyWithoutSummary.stdout, /proof randomness check incomplete/);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+
+  const incomplete = "proof randomness check incomplete for record 3";
+  const unchecked = run("log file: valid\nrecords: 3\nfingerprint: ab\n", `${incomplete}\niamreal-verify: ${warning}`, 0);
+  assert.equal(unchecked.status, 2);
+  assert.match(unchecked.stdout, /could not be checked \(proof randomness check incomplete; see diagnostics above\): exit code 2/);
+  assert.ok(unchecked.stderr.includes(incomplete));
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+
   // A record that is not valid: which, and why; the job fails.
-  const invalid = run(`log file: valid\nrecords: 3\nfingerprint: ${"cd".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 invalid proof (bb verify failed)\n  3 invalid daily_limit\n${state}`, `${warning}\ncard-state/2026-11-26.jsonl: card x is different`, 1);
+  const invalid = run(`log file: valid\nrecords: 3\nfingerprint: ${"cd".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 invalid proof (spartan-verify rejected)\n  3 invalid daily_limit\n${state}`, `${warning}\niamreal-verify: ${incomplete}\ncard-state/2026-11-26.jsonl: card x is different`, 1);
   assert.equal(invalid.status, 1);
   assert.match(invalid.stdout, /^records: 3\n/m);
-  assert.match(invalid.stdout, /^  2 invalid proof \(bb verify failed\)\n  3 invalid daily_limit\nreverify: the test proof log at \S+ DID NOT PASS .*: exit code 1, \d+ seconds\n$/m);
+  assert.match(invalid.stdout, /^  2 invalid proof \(spartan-verify rejected\)\n  3 invalid daily_limit\nreverify: the test proof log at \S+ DID NOT PASS .*: exit code 1, \d+ seconds\n$/m);
   assert.doesNotMatch(invalid.stdout, /1 valid|scope|alice/);
   assert.match(invalid.stderr, /card x is different/);
+  assert.ok(invalid.stderr.includes(incomplete));
   assert.equal(readFileSync(stepOutput, "utf8"), "");
 
   // A proof log that is broken: the line and the code.
@@ -1842,21 +1992,21 @@ test("reverify.sh: prints how many records and how long, each record that is not
   assert.match(broken.stdout, /^log file: broken at line 1001: directory \(a file is missing\)\nreverify: .* DID NOT PASS/);
 
   // It could not be checked: said as that, and the job fails too, so that someone looks.
-  const unread = run("", "proof-log/fingerprints.jsonl: 503", 2, ["production", "https://data.iamreal.tw/"]);
+  const unread = run("", "proof-log/fingerprints.jsonl: 503", 2, { args: ["production", "https://data.iamreal.tw/"] });
   assert.equal(unread.status, 2);
   assert.match(unread.stdout, /^reverify: the production proof log at https:\/\/data\.iamreal\.tw\/ could not be checked \(not a failure of the proof log; the next run starts over\): exit code 2, \d+ seconds\n$/);
   assert.match(unread.stderr, /fingerprints\.jsonl: 503/);
 
   // It did not run to its end (here: no such file): not said to be one of the two above.
-  const missing = spawnSync("bash", [join(WORKFLOWS_DIR, REVERIFY_SCRIPT), "test", "https://test-data.iamreal.tw/"], { encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir, IAMREAL_BB: "/the/bb", IAMREAL_VERIFY: join(dir, "none") } });
+  const missing = spawnSync("bash", [join(WORKFLOWS_DIR, REVERIFY_SCRIPT), "test", "https://test-data.iamreal.tw/"], { encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir, IAMREAL_VERIFY: join(dir, "none") } });
   assert.equal(missing.status, 127);
   assert.match(missing.stdout, /did not run to its end .*: exit code 127, \d+ seconds\n$/);
   // Without what it reads from the environment it stops as "could not be checked", not as a proof log that did not pass.
-  assert.equal(spawnSync("bash", [join(WORKFLOWS_DIR, REVERIFY_SCRIPT), "test", "https://test-data.iamreal.tw/"], { encoding: "utf8", env: { PATH: process.env.PATH, IAMREAL_BB: "/the/bb" } }).status, 2);
+  assert.equal(spawnSync("bash", [join(WORKFLOWS_DIR, REVERIFY_SCRIPT), "test", "https://test-data.iamreal.tw/"], { encoding: "utf8", env: { PATH: process.env.PATH } }).status, 2);
 
   // Without its two arguments it does not run iamreal-verify.
   rmSync(join(dir, "args"));
-  assert.equal(spawnSync("bash", [join(WORKFLOWS_DIR, REVERIFY_SCRIPT), "test"], { encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir, IAMREAL_BB: "/the/bb", IAMREAL_VERIFY: fake } }).status, 2);
+  assert.equal(spawnSync("bash", [join(WORKFLOWS_DIR, REVERIFY_SCRIPT), "test"], { encoding: "utf8", env: { PATH: process.env.PATH, RUNNER_TEMP: dir, IAMREAL_VERIFY: fake } }).status, 2);
   assert.ok(!existsSync(join(dir, "args")));
 });
 
@@ -2225,7 +2375,7 @@ test("the typescript check runs when anything it uses changes: every file and di
   const list = CHECK_PATHS.typescript!;
   const { paths, goPackages } = namedByTypeScript(trackedFiles("protocol", "worker", "studio", "web"));
   for (const p of ["protocol", "spec/vectors", "design/copy", "crl/testdata", "web/docs/page-headers.md", "crl/README.md", "android/gradle/wrapper", "ios/Tests", ".github/workflows", "circuits"]) assert.ok(paths.has(p), `the check found ${p}: ${[...paths].join(", ")}`);
-  assert.ok(goPackages.has("./verifier") && goPackages.has("./cmd/iamreal-crl") && goPackages.has("./prooflog"), `the check read the Go commands: ${[...goPackages].join(", ")}`);
+  assert.ok(goPackages.has("./cmd/iamreal-verify") && goPackages.has("./cmd/iamreal-crl") && goPackages.has("./prooflog"), `the check read the Go commands: ${[...goPackages].join(", ")}`);
   assert.deepEqual(
     [...paths].filter((p) => !holds(list, p)),
     [],
@@ -2271,9 +2421,8 @@ test(
  * first `{`), `vectors("<name>")` (spec/vectors/), `.join("../...")` from
  * the crate's directory (CARGO_MANIFEST_DIR) and `include_str!`,
  * `include_bytes!` from the file's; in a Cargo.toml, `path = "..."`.
- * Not seen: a path put together any other way, what a build script or a
- * macro of a dependency reads, and what the two fetch scripts download
- * (they check a SHA-256 kept in device-core/).
+ * Not seen: a path put together any other way, or what a build script or
+ * a macro of a dependency reads.
  */
 function namedByDeviceCore(): Set<string> {
   const paths = new Set<string>();
@@ -2302,7 +2451,7 @@ function namedByDeviceCore(): Set<string> {
 test("the device-core check runs when anything it uses changes: every file and directory its sources name is in its list", () => {
   const list = CHECK_PATHS["device-core"]!;
   const named = namedByDeviceCore();
-  for (const p of ["spec/vectors", "spec/record-rules.md", "crl/testdata", "web/circuits", "verifier/vk", "device-core/checks", "device-core/include"]) {
+  for (const p of ["spec/vectors", "spec/record-rules.md", "spec/proof-verification.md", "crl/testdata", "circuits/card-proof/artifacts.sha256", "device-core/checks", "device-core/include"]) {
     assert.ok([...named].some((x) => x === p || x.startsWith(`${p}/`)), `the check found ${p}: ${[...named].join(", ")}`);
   }
   assert.deepEqual(
@@ -2310,6 +2459,28 @@ test("the device-core check runs when anything it uses changes: every file and d
     [],
   );
   assert.ok(list.includes("device-core/**"));
+  assert.ok(list.includes("verifier/spartan-verify/**"));
+});
+
+test("the device-core check verifies C proofs using both rebuilt circuits and this checkout's spartan-verify (#1319)", () => {
+  const steps = stepsOf(C, "device-core");
+  const proofSteps = steps.filter((step) => step.name && [
+    "Rebuild and check the G2 and G3 circuit artifacts",
+    "Build the native circom witness calculators",
+    "Build spartan-verify from this checkout",
+    "cargo test, including C proofs for G2 and G3",
+  ].includes(step.name));
+  assert.deepEqual(proofSteps.map((step) => [step.if, step.run]), [
+    [undefined, 'circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"'],
+    [undefined, 'device-core/prover/native/build.sh "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/card-proof/native"'],
+    [undefined, "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml"],
+    [undefined, "cargo test --locked --release -- --test-threads=1"],
+  ]);
+  assert.deepEqual(proofSteps.at(-1)!.env, {
+    IAMREAL_CARD_PROOF_BUILD: "${{ runner.temp }}/card-proof",
+    IAMREAL_NATIVE_WITNESS_DIR: "${{ runner.temp }}/card-proof/native",
+    IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
+  });
 });
 
 test("the android check runs when anything it uses changes: every file and directory its Gradle scripts and build-native.sh name is in its list, with all of android/ and device-core/", () => {

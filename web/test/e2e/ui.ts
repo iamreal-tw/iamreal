@@ -98,7 +98,32 @@
 //              before it left (the card's records, the day), and begins
 //              with the half and the day it is in when they change
 
-await import("./tools/run.ts");
+import type { Browser } from "./cdp.ts";
+import { CARD_PROOF_FLOW_PAUSE } from "./skip-flow.ts";
+import { HALF, check, failures } from "./tools/run.ts";
+
+/** Each half runs one build check. Neither needs a card or a proof. */
+async function checkBuild(browser: Browser): Promise<void> {
+  const build = HALF === "1" ? await import("./sections/production-build.ts") : await import("./sections/test-site-build.ts");
+  console.log(`\n== ${build.name}`);
+  try {
+    await build.checkBuild(browser);
+  } catch (e) {
+    check(false, `${build.name}: ${e instanceof Error ? e.stack : String(e)}`);
+  }
+}
+
+if (CARD_PROOF_FLOW_PAUSE !== null) {
+  console.log(`SKIP ${CARD_PROOF_FLOW_PAUSE}`);
+  const { browser } = await import("./tools/browser.ts");
+  try {
+    await checkBuild(browser);
+  } finally {
+    await browser.close();
+  }
+  process.exit(failures ? 1 : 0);
+}
+
 await import("./tools/copy.ts");
 await import("./tools/cards.ts");
 await import("./tools/server.ts");
@@ -135,8 +160,7 @@ await import("./sections/storage.ts");
 await import("./sections/older-crl.ts");
 await import("./sections/connections.ts");
 await import("./sections/opened-by-another-site.ts");
-await import("./sections/production-build.ts");
-await import("./sections/test-site-build.ts");
+await checkBuild((await import("./tools/browser.ts")).browser);
 await import("./sections/the-end.ts");
 
 export {};

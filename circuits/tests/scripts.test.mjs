@@ -35,18 +35,18 @@ const copy = (dir, ...paths) => {
   }
 };
 
-describe("noir/sha256.sh", () => {
+describe("sha256.sh", () => {
   it("prints the SHA-256 of a file, and nothing else", () => {
     const f = join(fresh(), "abc");
     writeFileSync(f, "abc");
-    const r = run(join(ROOT, "noir", "sha256.sh"), [f]);
+    const r = run(join(ROOT, "sha256.sh"), [f]);
     assert.equal(r.status, 0, r.stderr);
     // FIPS 180-2, appendix B.1.
     assert.equal(r.stdout, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n");
   });
 
   it("fails for a file that is not there", () => {
-    const r = run(join(ROOT, "noir", "sha256.sh"), [join(fresh(), "missing")]);
+    const r = run(join(ROOT, "sha256.sh"), [join(fresh(), "missing")]);
     assert.notEqual(r.status, 0);
     assert.equal(r.stdout, "");
   });

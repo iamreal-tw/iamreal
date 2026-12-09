@@ -37,8 +37,8 @@ compare() {
     echo "not published: $1"
     return
   fi
-  expected=$("$here/sha256.sh" "$root/$1")
-  actual=$("$here/sha256.sh" "$2")
+  expected=$("$here/../sha256.sh" "$root/$1")
+  actual=$("$here/../sha256.sh" "$2")
   if cmp -s "$root/$1" "$2"; then
     echo "same: $1 (sha256 $actual)"
   else
@@ -50,7 +50,7 @@ compare() {
 # frozen <name in frozen.sha256> <rebuilt file>
 frozen() {
   expected=$(awk -v name="$1" '$2 == name { print $1 }' "$here/frozen.sha256")
-  actual=$("$here/sha256.sh" "$2")
+  actual=$("$here/../sha256.sh" "$2")
   if [ -n "$expected" ] && [ "$expected" = "$actual" ]; then
     echo "frozen: $1 (sha256 $actual)"
   else

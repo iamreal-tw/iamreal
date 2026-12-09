@@ -30,7 +30,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CIRCUIT_NAMES } from "../src/circuits.ts";
+import { CIRCUIT_NAMES } from "iamreal-protocol/circuits.ts";
 import { DATA_ORIGINS } from "../src/headers.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import type { ProofLogKind } from "./site-files.ts";

@@ -16,11 +16,11 @@ use iamreal_device_core::artifacts::{self, Artifacts};
 use iamreal_device_core::session::{self, Trust};
 use iamreal_device_core::{
     IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_REFUSED, IDC_OK, IDC_PROOF_LOG_PRODUCTION,
-    IDC_PROOF_LOG_TEST, IdcBuf, idc_buf_free, idc_check_challenge, idc_session_add_certificate,
-    idc_session_build_tree, idc_session_card_state_request, idc_session_check_artifacts,
-    idc_session_check_certificates, idc_session_check_challenge, idc_session_check_crl,
-    idc_session_check_date, idc_session_choose_crl, idc_session_close, idc_session_open,
-    idc_session_records_request, idc_testing_session_open,
+    IDC_PROOF_LOG_TEST, IdcBuf, IdcProofBudget, idc_buf_free, idc_check_challenge,
+    idc_session_add_certificate, idc_session_build_tree, idc_session_card_state_request,
+    idc_session_check_artifacts, idc_session_check_certificates, idc_session_check_challenge,
+    idc_session_check_crl, idc_session_check_date, idc_session_choose_crl, idc_session_close,
+    idc_session_open, idc_session_records_request, idc_testing_session_open,
 };
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -137,14 +137,10 @@ impl Session {
         status(unsafe {
             idc_session_check_artifacts(
                 self.0,
-                files.circuit.as_ptr(),
-                files.circuit.len(),
-                files.verification_key.as_ptr(),
-                files.verification_key.len(),
-                files.crs_g1.as_ptr(),
-                files.crs_g1.len(),
-                files.crs_g2.as_ptr(),
-                files.crs_g2.len(),
+                files.witness_data.as_ptr(),
+                files.witness_data.len(),
+                files.proving_key.as_ptr(),
+                files.proving_key.len(),
             )
         })
     }
@@ -183,14 +179,14 @@ impl Session {
         let code = unsafe {
             idc_session_records_request(
                 self.0,
-                files.circuit.as_ptr(),
-                files.circuit.len(),
-                files.verification_key.as_ptr(),
-                files.verification_key.len(),
-                files.crs_g1.as_ptr(),
-                files.crs_g1.len(),
-                files.crs_g2.as_ptr(),
-                files.crs_g2.len(),
+                files.witness_data.as_ptr(),
+                files.witness_data.len(),
+                files.proving_key.as_ptr(),
+                files.proving_key.len(),
+                IdcProofBudget {
+                    memory_available: 0,
+                    available_cpus: 0,
+                },
                 accounts.as_ptr(),
                 accounts.len(),
                 challenge.as_ptr(),
@@ -387,61 +383,47 @@ fn a_config_whose_age_bound_is_not_read_stops_before_any_crl_is_used() {
     }
 }
 
-/// The four files an app carries, for one circuit.
+/// Small stand-ins for the files. These tests stop before proving.
 #[derive(Clone)]
 struct Files {
-    circuit: Vec<u8>,
-    verification_key: Vec<u8>,
-    crs_g1: Vec<u8>,
-    crs_g2: Vec<u8>,
+    witness_data: Vec<u8>,
+    proving_key: Vec<u8>,
 }
 
-/// The circuit and its key are the files of this repository. The common
-/// reference string (8 MiB) is not in the repository: these tests stand
-/// two short files in for it, and a session that expects their hashes.
 fn files_of(circuit: &str) -> (Files, Artifacts) {
     let files = Files {
-        circuit: repo_file(&format!("web/circuits/{circuit}.json")),
-        verification_key: repo_file(&format!("verifier/vk/{circuit}.vk")),
-        crs_g1: b"in place of the points of G1".to_vec(),
-        crs_g2: b"in place of the point of G2".to_vec(),
+        witness_data: format!("{circuit} witness data").into_bytes(),
+        proving_key: format!("{circuit} proving key").into_bytes(),
     };
-    let expected = Artifacts {
-        crs_g1: sha256(&files.crs_g1),
-        crs_g2: sha256(&files.crs_g2),
-        ..artifacts::BUILT_IN
+    let mut expected = artifacts::BUILT_IN;
+    let slot = if circuit == "card_proof_rs2048" {
+        &mut expected.rs2048
+    } else {
+        &mut expected.rs4096
     };
+    slot.witness_data = sha256(&files.witness_data);
+    slot.proving_key = sha256(&files.proving_key);
     (files, expected)
 }
 
 #[test]
-fn the_files_written_into_the_core_are_the_ones_of_this_repository() {
+fn the_proof_keys_match_the_published_digests() {
+    let keys = String::from_utf8(repo_file("circuits/card-proof/artifacts.sha256")).unwrap();
+    let spec = String::from_utf8(repo_file("spec/proof-verification.md")).unwrap();
     let built_in = artifacts::BUILT_IN;
-    for (circuit, files) in [
+    for (name, files) in [
         ("card_proof_rs2048", built_in.rs2048),
         ("card_proof_rs4096", built_in.rs4096),
     ] {
-        assert_eq!(
-            sha256(&repo_file(&format!("web/circuits/{circuit}.json"))),
-            files.circuit,
-            "{circuit}"
+        assert!(
+            keys.lines()
+                .any(|line| line == format!("{}  {name}.proving.key", hex(&files.proving_key)))
         );
-        assert_eq!(
-            sha256(&repo_file(&format!("verifier/vk/{circuit}.vk"))),
-            files.verification_key,
-            "{circuit}"
+        assert!(
+            spec.lines()
+                .any(|line| line.contains(name) && line.contains(&hex(&files.verification_key)))
         );
     }
-    // The common reference string: the hashes fetch-crs.sh checks.
-    let list = String::from_utf8(repo_file("device-core/crs.sha256")).unwrap();
-    let expected: Vec<String> = [
-        (built_in.crs_g1, "bn254_g1_compressed_2p18.dat"),
-        (built_in.crs_g2, "bn254_g2.dat"),
-    ]
-    .iter()
-    .map(|(hash, name)| format!("{}  {name}", hex(hash)))
-    .collect();
-    assert_eq!(list.lines().collect::<Vec<_>>(), expected);
 }
 
 /// One case of circuit-inputs.json: a certificate, the CRL its path was
@@ -464,6 +446,7 @@ struct Card {
 fn cards() -> Vec<Card> {
     let v = vectors("circuit-inputs.json");
     let trees = vectors("revocation-tree.json");
+    let circom = vectors("circuit-inputs-circom.json");
     cases(&v, "cases")
         .iter()
         .map(|case| {
@@ -483,6 +466,10 @@ fn cards() -> Vec<Card> {
                 "G2" => 18,
                 _ => 35,
             };
+            let expected = cases(&circom, "cases")
+                .iter()
+                .find(|c| c["crl"] == case["crl"])
+                .unwrap();
             let (files, artifacts) = files_of(text(case, "circuit"));
             Card {
                 label: text(case, "label").to_string(),
@@ -497,7 +484,7 @@ fn cards() -> Vec<Card> {
                 scope_string: text(case, "scope_string").to_string(),
                 scope_signature: unhex(text(case, "scope_signature")),
                 other_signature: unhex(text(case, "declaration_code_signature")),
-                scoped_id: common::fe(case["public_inputs"][limbs + 2].as_str().unwrap()),
+                scoped_id: common::fe(expected["public_inputs"][limbs + 2].as_str().unwrap()),
                 files,
                 artifacts,
             }
@@ -561,8 +548,7 @@ fn a_session_that_passed_every_check_gives_the_card_state_request() {
         let request = session
             .card_state_request(card.now, &card.scope_signature)
             .unwrap();
-        let scoped_id =
-            iamreal_device_checks::noir_scoped_id::scoped_id_text(&card.scoped_id).unwrap();
+        let scoped_id = iamreal_device_checks::scoped_id::scoped_id_text(&card.scoped_id).unwrap();
         assert_eq!(
             request,
             json!({ "scope_string": card.scope_string, "scoped_id": scoped_id }),
@@ -581,7 +567,7 @@ fn a_session_that_passed_every_check_gives_the_card_state_request() {
 }
 
 #[test]
-fn without_every_check_passed_no_scoped_id_is_computed() {
+fn without_every_check_passed_no_card_state_request_is_returned() {
     for card in &cards() {
         let refused = |session: &Session, what: &str| {
             assert_eq!(
@@ -653,20 +639,9 @@ fn without_every_check_passed_no_scoped_id_is_computed() {
 fn files_that_are_not_the_ones_written_into_the_core_are_refused() {
     for card in &cards() {
         type Change = fn(&mut Files);
-        let changes: [(&str, Change); 5] = [
-            ("the circuit", |f| f.circuit[100] ^= 1),
-            ("the verification key", |f| f.verification_key[0] ^= 1),
-            ("the points of G1", |f| f.crs_g1.push(0)),
-            ("the point of G2", |f| f.crs_g2.clear()),
-            ("the other circuit's files", |f| {
-                let other = if f.circuit.len() < 700_000 {
-                    "card_proof_rs4096"
-                } else {
-                    "card_proof_rs2048"
-                };
-                f.circuit = repo_file(&format!("web/circuits/{other}.json"));
-                f.verification_key = repo_file(&format!("verifier/vk/{other}.vk"));
-            }),
+        let changes: [(&str, Change); 2] = [
+            ("witness data", |f| f.witness_data[0] ^= 1),
+            ("proving key", |f| f.proving_key[0] ^= 1),
         ];
         for (what, change) in changes {
             let session = card.session();
@@ -702,7 +677,7 @@ fn files_that_are_not_the_ones_written_into_the_core_are_refused() {
 }
 
 #[test]
-fn the_core_as_an_app_gets_it_expects_the_real_common_reference_string() {
+fn the_core_as_an_app_gets_it_expects_the_published_artifacts() {
     // With the hashes written into the core, the stand-in files fail.
     let card = &cards()[0];
     let session = Session::trusting(card.proof_log, &card.issuers, artifacts::BUILT_IN);

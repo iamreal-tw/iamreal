@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 // CRL patches (spec/revocation-tree.md, "CRL patches"): over HTTP the

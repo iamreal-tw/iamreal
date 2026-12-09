@@ -1,25 +1,18 @@
 // The record's line, its hash and the proof log fingerprint (spec/record.md)
-// against spec/vectors/record.json, the file the Go tests read.
+// against spec/vectors/record-circom.json.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { describe, test } from "node:test";
 import { sha256Hex } from "../src/bytes.ts";
 import { parseDay } from "../src/date.ts";
 import { EMPTY_FINGERPRINT, FINGERPRINT_VERSION, FINGERPRINT_FILE_NAME, LINES_PER_FILE, accountsText, fieldsProblem, fingerprintLine, hashList, hashListName, nextFingerprint, readRecordLine, recordHash, recordLine, proofLogFileName } from "../src/record.ts";
-import { vectors } from "./vectors.ts";
-
-const v = vectors("record.json");
-
-/** A text of the vectors with its tokens (`@PROOF1@`, …) replaced by the strings they stand for. */
-function filled(text: string): string {
-  for (const [token, value] of Object.entries(v.tokens as Record<string, string>)) text = text.split(token).join(value);
-  return text;
-}
+import { filled, recordVectors as v } from "./record-vectors.ts";
 
 /** A record of the vectors, its keys as the specification spells them, as this implementation takes it. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const recordOf = (r: any) => ({ seq: r.seq, scopeString: r.scope_string, scopedId: r.scoped_id, accounts: r.accounts, challenge: r.challenge, issuer: r.issuer, smtRoot: r.smt_root, circuit: r.circuit, proof: filled(r.proof) });
 
-describe("record.json", () => {
+describe("record-circom.json", () => {
   test("the version of the fingerprint and the fingerprint of the empty proof log", () => {
     assert.equal(FINGERPRINT_VERSION, v.fingerprint_version);
     assert.equal(EMPTY_FINGERPRINT, v.empty_fingerprint);
@@ -51,12 +44,12 @@ describe("record.json", () => {
     }
   });
 
-  test("the Noir root format at the field boundaries", () => {
+  test("the Tom-256 root format at the field boundaries", () => {
     const log = v.proof_logs[0];
     const fields = recordOf(log.records[0].record);
     for (const c of v.smt_root_format) {
       const problem = fieldsProblem(log.proof_log, { ...fields, smtRoot: c.smt_root });
-      assert.equal(problem, c.noir_well_formed ? null : "smt_root", c.name);
+      assert.equal(problem, c.well_formed ? null : "smt_root", c.name);
     }
   });
 
@@ -65,33 +58,36 @@ describe("record.json", () => {
   }
 });
 
-describe("record.json, the log directory of a generated proof log", () => {
+describe("record-circom.json, the log directory of a generated proof log", () => {
   const g = v.generated_proof_log;
   const lineOf = (seq: number): string => filled(g.line_template.split("@SEQ@").join(String(seq)));
 
-  test("a full file has 1,000 lines", () => assert.equal(LINES_PER_FILE, 1000));
+  test("a full file has 100 lines", () => assert.equal(LINES_PER_FILE, 100));
 
   for (const d of g.directories) {
     test(`${d.name}: the name and the bytes of each log file and of each record hash list`, async () => {
       // The proof log's lines, record hashes and fingerprints, from the line the vectors generate it from.
-      const lines: string[] = [];
+      const files = [];
+      let file = createHash("sha256");
       const hashes: string[] = [];
       const fingerprints = [EMPTY_FINGERPRINT];
       for (let seq = 1; seq <= d.count; seq++) {
         const record = readRecordLine(d.proof_log, lineOf(seq));
         assert.notEqual(record, null);
-        lines.push(recordLine(record!));
+        file.update(recordLine(record!));
+        if (seq % LINES_PER_FILE === 0 || seq === d.count) {
+          const before = Math.floor((seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
+          files.push({ name: proofLogFileName(before), first_seq: before + 1, lines: seq - before, sha256: file.digest("hex") });
+          file = createHash("sha256");
+        }
         hashes.push(await recordHash(record!));
         fingerprints.push(await nextFingerprint(fingerprints[seq - 1]!, hashes[seq - 1]!));
       }
       assert.equal(fingerprints[d.count], d.fingerprint);
-      const files = [];
       const lists = [];
       for (let before = 0; before < d.count; before += LINES_PER_FILE) {
         const end = Math.min(before + LINES_PER_FILE, d.count);
-        const file = lines.slice(before, end).join("");
         const list = hashList(fingerprints[before]!, hashes.slice(before, end));
-        files.push({ name: proofLogFileName(before), first_seq: before + 1, lines: end - before, sha256: await sha256Hex(new TextEncoder().encode(file)) });
         const listLines = list.split("\n");
         assert.equal(listLines.pop(), "", "a list ends with LF");
         lists.push({ name: hashListName(before), lines: listLines.length, first_line: listLines[0], last_line: listLines.at(-1), sha256: await sha256Hex(new TextEncoder().encode(list)) });
@@ -108,7 +104,7 @@ describe("record.json, the log directory of a generated proof log", () => {
   });
 });
 
-describe("record.json, the fingerprint file", () => {
+describe("record-circom.json, the fingerprint file", () => {
   test("the line of each generated log directory, published once on 2026-11-16 with every record", () => {
     for (const d of v.generated_proof_log.directories) {
       assert.equal(d.fingerprint_file.name, FINGERPRINT_FILE_NAME);
@@ -139,7 +135,7 @@ describe("record.json, the fingerprint file", () => {
 });
 
 describe("redactions.json", () => {
-  for (const form of vectors("redactions.json").record_forms) {
+  for (const form of v.record_forms) {
     test(`the ${form.proof_log} record keeps its hash and fingerprint`, async () => {
       for (const line of [form.full, form.redacted]) {
         const record = readRecordLine(form.proof_log, filled(line));

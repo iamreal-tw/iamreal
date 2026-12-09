@@ -50,8 +50,8 @@ func ParseScopedID(s string) (Field, error) {
 // NoirScopedIDText writes a Noir scoped ID in its text form: the 32 little-endian
 // bytes of the field element in base32 (spec/scoped-id.md, "Text form").
 func NoirScopedIDText(f Field) (string, error) {
-	if err := CheckField(f); err != nil {
-		return "", fmt.Errorf("scoped_id: %w", err)
+	if f.BigInt().Cmp(noirFieldModulus) >= 0 {
+		return "", fmt.Errorf("scoped_id: not below the Noir field modulus")
 	}
 	return EncodeBase32(reverse(f[:])), nil
 }
@@ -66,8 +66,8 @@ func ParseNoirScopedID(s string) (Field, error) {
 		return f, fmt.Errorf("scoped_id: %w", err)
 	}
 	copy(f[:], reverse(le))
-	if err := CheckField(f); err != nil {
-		return f, fmt.Errorf("scoped_id: %w", err)
+	if f.BigInt().Cmp(noirFieldModulus) >= 0 {
+		return f, fmt.Errorf("scoped_id: not below the Noir field modulus")
 	}
 	return f, nil
 }

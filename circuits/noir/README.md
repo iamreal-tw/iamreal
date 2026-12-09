@@ -32,7 +32,6 @@
 | `rebuild.sh`、`frozen.sha256` | **重建並比對**：見下面 |
 | `fetch-nargo.sh`、`nargo.sha256` | 下載釘住的 `nargo`，核對 SHA-256 |
 | `find-bb.sh`、`bb.sha256` | 找到 `@aztec-foundation/bb.js` 附的 `bb`，核對 SHA-256 |
-| `sha256.sh` | 這裡的 shell 腳本算 SHA-256 都用它（JavaScript 的用 `node:crypto`） |
 
 測試電路的 JavaScript 在上一層的 `tests/`（見 [`../README.md`](../README.md)「測試」），套件裝在上一層（`../package.json`）。
 

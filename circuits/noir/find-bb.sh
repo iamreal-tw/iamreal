@@ -25,7 +25,7 @@ want=${line%% *}
 
 bb=$(cd "$here/.." && pwd)/node_modules/@aztec-foundation/bb.js/build/$platform/bb
 [ -x "$bb" ] || { echo "find-bb: no $bb; run pnpm install first" >&2; exit 1; }
-got=$("$here/sha256.sh" "$bb")
+got=$("$here/../sha256.sh" "$bb")
 if [ "$got" != "$want" ]; then
   echo "find-bb: the SHA-256 of $bb is $got, not the one in bb.sha256 ($want)" >&2
   exit 1

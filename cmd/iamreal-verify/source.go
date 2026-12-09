@@ -36,18 +36,17 @@ const defaultData = "https://data.iamreal.tw/"
 // The largest file of each kind the command reads. A larger one is an
 // error, not read in part.
 const (
-	// maxLine is the longest line of a log file: the proof, 19,544
-	// characters (the base64 of verifier.ProofLength bytes), and 4 KiB
-	// for every other field and the template. Today they take under 1 KB
+	// maxLine is the longest line of a log file: the longest proof
+	// in base64 plus 4 KiB for every other field and the template. Today they take under 1 KB
 	// with both proof logs' platform tables (spec/record.md, "Fields"); the
 	// rest leaves room for platforms added later.
-	maxLine = (verifier.ProofLength+2)/3*4 + 4<<10
-	// maxProofLogFile is a full log file of maxLine lines.
+	maxLine = (verifier.MaxProofLength+2)/3*4 + 4<<10
+	// maxProofLogFile is the size of a full file of maxLine-byte records.
 	maxProofLogFile = prooflog.LinesPerFile * maxLine
 	// The append-only redaction history has its own read budget (spec/record.md).
 	maxRedactionHistory = 64 << 20
-	// maxHashList is a full record hash list: 1,001 lines of 64 hex
-	// digits and LF (spec/record.md, "Record hash lists").
+	// maxHashList is a full record hash list: one fingerprint and one
+	// hash per record, each 64 hex digits and LF (spec/record.md, "Record hash lists").
 	maxHashList = (prooflog.LinesPerFile + 1) * 65
 	// maxFingerprintFile: a line is at most 128 bytes (a count of 16
 	// digits), one line per day; 8 MiB holds more than 170 years.

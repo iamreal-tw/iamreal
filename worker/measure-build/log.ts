@@ -11,10 +11,10 @@
 // production one (ADR-0028).
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { type Day, formatDay } from "iamreal-protocol/date.ts";
-import { scopedIdText } from "iamreal-protocol/noir-scoped-id.ts";
+import { scopedIdText } from "iamreal-protocol/scoped-id.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import { LINES_PER_FILE, type ProofLogRecord, fingerprintLine, nextFingerprint, proofLogFileName, readRecordLine, recordHash, recordLine } from "iamreal-protocol/record.ts";
-import { CIRCUITS, PROOF_LENGTH } from "../src/circuits.ts";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { FINGERPRINT_FILE, PROOF_LOG_DIRECTORY } from "../src/proof-log-files.ts";
 
 /** The root every made-up record names, and the CRL the writes of the measurement are given (measure-build/index.ts). */
@@ -50,18 +50,18 @@ export function madeUpFields(challenge: string): Omit<ProofLogRecord, "seq"> {
     issuer: "G3",
     smtRoot: MEASURE_ROOT,
     circuit: CIRCUITS.card_proof_rs4096.verificationKeySha256,
-    proof: base64(randomBytes(PROOF_LENGTH)),
+    proof: base64(randomBytes(CIRCUITS.card_proof_rs4096.proofLength)),
   };
 }
 
 /**
  * The log file of the made-up proof log that begins after `before` records
- * (a multiple of 1,000), full, every record dated `day`, and the proof log
+ * (a multiple of LINES_PER_FILE), full, every record dated `day`, and the proof log
  * fingerprint after it. `fingerprintBefore` is the one after the file
  * before it (64 zeros before the first).
  */
 export async function madeUpLogFile(before: number, fingerprintBefore: string, day: Day): Promise<{ key: string; text: string; fingerprintAfter: string }> {
-  if (!Number.isSafeInteger(before) || before < 0 || before % LINES_PER_FILE !== 0) throw new Error("a log file begins after a multiple of 1,000 records");
+  if (!Number.isSafeInteger(before) || before < 0 || before % LINES_PER_FILE !== 0) throw new Error(`a log file begins after a multiple of ${LINES_PER_FILE} records`);
   const lines: string[] = [];
   let fingerprint = fingerprintBefore;
   for (let n = 1; n <= LINES_PER_FILE; n++) {
