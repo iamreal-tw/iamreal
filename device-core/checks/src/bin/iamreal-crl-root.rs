@@ -3,7 +3,7 @@
 
 use std::io::{self, Read, Write};
 
-use iamreal_device_checks::{key::Key, poseidon7::Poseidon7, tree::build_part};
+use iamreal_device_checks::{key::Key, tree::revocation_tree_root};
 
 const KEY_BYTES: usize = 20;
 const MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -23,7 +23,7 @@ fn main() -> io::Result<()> {
         .chunks_exact(KEY_BYTES)
         .map(|chunk| Key::from_unsigned(chunk).expect("20-byte key"))
         .collect();
-    let tree = build_part(&mut keys, 0, None, &mut Poseidon7)
+    let root = revocation_tree_root(&mut keys)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "could not build tree"))?;
-    io::stdout().write_all(&tree.root)
+    io::stdout().write_all(&root)
 }
