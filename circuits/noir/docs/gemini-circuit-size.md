@@ -3,9 +3,9 @@
 在程式庫根目錄執行。把路徑換成這次重編的電路檔。
 
 ```sh
-bb="$(circuits/find-bb.sh)"
-"$bb" gates -b circuits/target/card_proof_rs2048.json -t noir-recursive
-"$bb" gates -b circuits/target/card_proof_rs4096.json -t noir-recursive
+bb="$(circuits/noir/find-bb.sh)"
+"$bb" gates -b circuits/noir/target/card_proof_rs2048.json -t noir-recursive
+"$bb" gates -b circuits/noir/target/card_proof_rs4096.json -t noir-recursive
 ```
 
 將兩份 `circuit_size` 寫進 PR。#993 記錄的大小是 `card_proof_rs2048` 198,784 列、`card_proof_rs4096` 232,239 列。

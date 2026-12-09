@@ -2,12 +2,12 @@
 # Builds deliberately broken copies of the Noir circuits, one check removed
 # each, under $FUZZ_WORK/mutants/<name>/target. The fuzzer must report every
 # one. FUZZ_WORK is a directory outside the repository (inside it, nargo finds
-# circuits/Nargo.toml and builds the real circuits instead); by default
+# circuits/noir/Nargo.toml and builds the real circuits instead); by default
 # circuits-fuzz in the system's temporary directory. Uses the nargo of
 # fetch-nargo.sh, and stops if that fails. Exits 1 if a mutant does not
 # compile.
 set -eu
-SRC=$(cd "$(dirname "$0")/../.." && pwd)
+SRC=$(cd "$(dirname "$0")/../../noir" && pwd)
 W=${FUZZ_WORK:-${TMPDIR:-/tmp}/circuits-fuzz}
 nargo=$("$SRC/fetch-nargo.sh")
 PATH=$(dirname "$nargo"):$PATH
@@ -35,7 +35,7 @@ mk no-yy50 lib/src/der.nr "assert(tbs[offset] < 53);" ""
 mk no-oldkey-ne lib/src/smt.nr "assert(is_old0 | (old_key != key));" ""
 mk no-scope-kind lib/src/lib.nr 'assert(is_scope_kind(scope[0]), "not a scope string");' ""
 mk subject-81-any lib/src/der.nr "assert(!is_long | (b2 >= 128));" ""
-# Added with the fixes after the AI-assisted review (circuits/REVIEW.md). The
+# Added with the fixes after the AI-assisted review (circuits/noir/REVIEW.md). The
 # card proof still rejects a short key (the library checks it again); the
 # certificate part alone must not accept.
 mk no-key-top-bit lib/src/der.nr "assert(modulus[0] >= 0x80);" ""

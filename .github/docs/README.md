@@ -86,13 +86,13 @@ PR 的 iOS 篩選排除已確認只供訪客頁面或管理介面使用的呈現
 
 **`checks-circuits.yml`**（#247，ADR-0038）：改電路的 PR 自動確認四件事，和 `circuits/README.md` 寫給人手動跑的是同一串指令：
 
-- **重編的結果就是提交的檔。** `circuits/rebuild.sh` 用釘住的 `nargo` 重編兩份電路、用 `bb` 寫出驗證金鑰，和 `web/circuits/`、`verifier/vk/` 逐位元組比對；對不上的印出檔名和兩邊的 SHA-256，工作失敗。
-- **電路的測試通過。** `nargo test --workspace`，和 `circuits/` 的 `pnpm test`。
-- **和 circom 的逐案比對沒有新的差異。** circom 的見證產生器由 `circuits/build-circom.sh` 從 `iamreal-tw/zkID` 釘在 `circuits/zkid-commit` 的提交建出來。這一步要求 `pnpm test` 寫出的比對表 `circuits/out/equivalence.md` 和提交的 `circuits/results/equivalence.md` 逐位元組相同（`diff -u`），再把整張表印在紀錄裡。提交的表每一案都有 circom 的結果（`workflows.test.ts` 檢查），所以 circom 沒建起來、那一欄變成 `not run` 時，這一步失敗；有意改變電路接受什麼的 PR，要在同一個 PR 更新那張表。
+- **凍結的 Noir 電路重編的結果就是提交和凍結的檔。** `circuits/noir/rebuild.sh` 用凍結的 `nargo` 重編兩份電路、用 `bb` 寫出驗證金鑰，和 `web/circuits/`、`verifier/vk/` 逐位元組比對，SHA-256 和 `circuits/noir/frozen.sha256` 比對；對不上的印出檔名和兩邊的 SHA-256，工作失敗。
+- **電路的測試通過。** `circuits/noir/` 的 `nargo test --workspace`，和 `circuits/` 的 `pnpm test`。
+- **circom 和凍結的 Noir 電路逐案比對沒有新的差異。** circom 的見證產生器是下一點的 `circuits/card-proof/rebuild.sh` 建出來的。這一步要求 `pnpm test` 寫出的比對表 `circuits/out/equivalence.md` 和提交的 `circuits/results/equivalence.md` 逐位元組相同（`diff -u`），再把整張表印在紀錄裡。提交的表每一案都有 circom 的結果（`workflows.test.ts` 檢查），所以 circom 沒建起來、那一欄變成 `not run` 時，這一步失敗；有意改變電路接受什麼的 PR，要在同一個 PR 更新那張表。
 
-- **circom 過卡電路與 Spartan2 金鑰可以重建。** `circuits/card-proof/rebuild.sh` 從固定提交編譯兩代電路，核對 R1CS、見證 WASM 和兩把金鑰的 SHA-256，並用兩代各兩份假卡證明查驗長度與公開輸入。
+- **circom 過卡電路與 Spartan2 金鑰可以重建。** 這一步在逐案比對之前。 `circuits/card-proof/rebuild.sh` 從固定提交編譯兩代電路，核對 R1CS、見證 WASM 和兩把金鑰的 SHA-256，並用兩代各兩份假卡證明查驗長度與公開輸入。
 
-Noir 對照使用的預編工具先核對 SHA-256，雜湊都在 `circuits/` 裡、只寫一次：`nargo` 1.0.0（`circuits/fetch-nargo.sh`，照 `circuits/nargo.sha256`）、`circom` 2.2.3（`circuits/fetch-circom.sh`，照 `circuits/circom.sha256`，從 [iden3/circom 的 release](https://github.com/iden3/circom/releases/tag/v2.2.3) 下載 `circom-linux-amd64`）。`bb` 是 `@aztec-foundation/bb.js` 6.0.0 附的，由 `circuits/find-bb.sh` 照 `circuits/bb.sha256` 核對，所以這個工作沒有其他工作那一步 `sha256sum --check`。`build-circom.sh` 照 zkID 那個提交的 `yarn.lock` 安裝它的 JavaScript 套件、不跑安裝腳本，用的 yarn 1.22.22 是它 `package.json` 的 `packageManager` 寫的，由 corepack 照那裡的雜湊核對。另外兩樣是下載了不核對雜湊、但錯了會被比對抓到的：`nargo` 照 `circuits/lib/Nargo.toml` 的標籤抓 Noir 的函式庫（標籤被移到內容不同的提交時，重編的電路檔就不同），`bb` 下載它的通用參數（不同時，寫出的驗證金鑰就不同）。CI 步驟見 [checks-circuits.yml](../workflows/checks-circuits.yml)。
+Noir 對照使用的預編工具先核對 SHA-256，雜湊都在 `circuits/noir/` 裡、只寫一次：`nargo` 1.0.0（`circuits/noir/fetch-nargo.sh`，照 `circuits/noir/nargo.sha256`）。`bb` 是 `@aztec-foundation/bb.js` 6.0.0 附的，由 `circuits/noir/find-bb.sh` 照 `circuits/noir/bb.sha256` 核對，所以這個工作沒有其他工作那一步 `sha256sum --check`。另外兩樣是下載了不核對雜湊、但錯了會被比對抓到的：`nargo` 照 `circuits/noir/lib/Nargo.toml` 的標籤抓 Noir 的函式庫（標籤被移到內容不同的提交時，重編的電路檔就不同），`bb` 下載它的通用參數（不同時，寫出的驗證金鑰就不同）。CI 步驟見 [checks-circuits.yml](../workflows/checks-circuits.yml)。
 
 **`checks-circuits.yml` 的 `paths`**：`circuits/`；重建比對的對象 `web/circuits/`、`verifier/vk/`，和重建時用的 `web/scripts/strip-circuit.mjs`；電路的測試讀的 `spec/vectors/poseidon2.json`、`spec/vectors/declaration-code.json`；套件（`pnpm-lock.yaml`、`pnpm-workspace.yaml`，和 workspace 其他三個套件的 `package.json`：這個工作在根目錄跑 `pnpm install --frozen-lockfile`，pnpm 拿 lockfile 和每個套件的 `package.json` 比對）；根目錄那七個檔（`ROOT_FILES_PATHS`，和必要檢查的清單同一份）：例如加一個 `.pnpmfile.cjs` 就能改變 `@aztec-foundation/bb.js` 解析到什麼，`bb` 正是從那裡來的，加一個 `.gitattributes` 就能改變取出來的 `web/circuits/`、`verifier/vk/`，也就是 `rebuild.sh` 逐位元組比對的檔；和這個工作流程檔自己。`workflows.test.ts` 讀 `circuits/` 每個進版本控制的檔，找出寫到 `circuits/` 以外的路徑，確認都在清單裡：JavaScript 的 `join(ROOT, …)`（`ROOT` 是 `circuits/`）、`join(dirname(fileURLToPath(import.meta.url)), …)`、相對路徑的 import，shell 腳本的 `$root/…` 和 `rebuild.sh` 的 `compare "…"`，`Nargo.toml` 的 `path = "…"`。看不到的：用其他方式拼出來的路徑，`nargo`、`bb`、circom 自己讀的東西，和 zkID 那個提交裡的檔。
 

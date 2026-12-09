@@ -1,148 +1,158 @@
-// The case-by-case comparison (ADR-0012). Every case goes to three circuits:
+// The case-by-case comparison (ADR-0012): every case becomes a whole card
+// proof, the case's part as the case says and the rest honest, and goes to
+// both card proof circuits:
 //
-//   part        the Noir comparison circuit (comparison/) of the same shape as
-//               the circom circuit: the certificate part or one signature part
-//   card proof  the card proof circuit, with the rest of a card proof honest
-//   circom      the circom circuit (one signature circuit, run for both kinds)
+//   Noir    the frozen Noir card proof (noir/card_proof_rs2048, _rs4096)
+//   circom  the circom card proof (card-proof/card_proof_rs2048, _rs4096)
 //
-// All three must agree with the expected accept / reject, except the intended
-// differences (ADR-0013: circom has no kind check) and one part-level
-// difference (circom checks the card key's length in its certificate part
-// only). Writes the table to out/equivalence.md.
+// Both must agree with the expected accept / reject. The three intended
+// differences (the scoped ID, the revocation tree's hash, the field) are in
+// the values, not in the verdicts: each side gets the values its own
+// specification computes, and an accepting side must output them. Writes the
+// table to out/equivalence.md.
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { buildCases, CODE, NOW, SCOPE } from "./cases.mjs";
-import { buildTbs, spkiOfModulus } from "./lib/cert.mjs";
+import { buildTbs, serialOf, signWith, spkiOfModulus } from "./lib/cert.mjs";
+import { cardCircomAvailable, circomCardInputs, pack31, poseidon7, runCardCircom, scopedIdV2 } from "./lib/circom.mjs";
 import { chunkedHash, loadPoseidon2 } from "./lib/hashes.mjs";
-import {
-  chainCase, circomChainInputs, circomSigInputs, limbs, noirCardProofInputs, noirChainInputs, noirSigInputs, sigCase,
-} from "./lib/inputs.mjs";
-import { circomAvailable, ROOT, runCircom, runNoir } from "./lib/run.mjs";
-
-const PART = { chain2048: "cert_chain_rs2048", chain4096: "cert_chain_rs4096", scope: "user_sig_scope", code: "user_sig_code" };
-const CARD_PROOF = { chain2048: "card_proof_rs2048", chain4096: "card_proof_rs4096", scope: "card_proof_rs2048", code: "card_proof_rs2048" };
-const CIRCOM = { chain2048: "certChainRS2048", chain4096: "certChainRS4096", scope: "userSigRS2048", code: "userSigRS2048" };
-const isSig = (kind) => kind === "scope" || kind === "code";
+import { chainCase, limbs, noirCardProofInputs } from "./lib/inputs.mjs";
+import { ROOT, runNoir } from "./lib/run.mjs";
+import { Smt } from "./lib/smt.mjs";
 
 const { cases, ca, user } = buildCases();
 const rows = [];
-const commits = new Map(); // case index -> { noir, circom } pk_commit
+let poseidon2;
+before(async () => {
+  poseidon2 = await loadPoseidon2();
+});
 
 const verdict = (r) => (r === null ? "n/a" : r.ok ? "accept" : "reject");
+const bitsOf = (c) => (c.kind === "chain4096" ? 4096 : 2048);
 
-/** The card proof inputs for a case: the case's part, and the rest honest. */
-function cardProofInputs(c) {
-  if (c.noCardProof) return null; // an accepted certificate whose key cannot sign (see the case's note)
-  if (c.kind === "chain2048" || c.kind === "chain4096") {
-    return noirCardProofInputs({ chain: c, key: user, scope: SCOPE, code: CODE });
+/**
+ * The revocation proof of `serial` over `revoked`, as a tree over `hash`.
+ * When the list holds the serial there is no such proof: the proof for the
+ * list without it, under the root of the whole list.
+ */
+function revocationProof(hash, revoked, serial) {
+  const tree = new Smt(hash.hash2, hash.hash3);
+  for (const s of revoked) if (s !== serial) tree.insert(s);
+  const proof = tree.proveAbsent(serial);
+  if (revoked.includes(serial)) {
+    tree.insert(serial);
+    proof.root = tree.root();
   }
-  if (c.message.length !== 31) return null; // not expressible: the input is 31 bytes
-  // A key that is not 2048 bits long has no SPKI Node would export in the
-  // pinned layout; write its modulus into the 256 bytes instead.
-  const chain = chainCase({
-    ca, tbs: buildTbs({ spki: c.key.bits === 2048 ? c.key.spki : spkiOfModulus(c.key.modulus) }), currentTime: NOW,
-  });
-  const position = c.kind === "scope"
-    ? { scope: c.message, scopeSignature: c.signature, shiftScope: c.shiftLimb, code: CODE }
-    : { scope: SCOPE, code: c.message, codeSignature: c.signature, shiftCode: c.shiftLimb };
-  return noirCardProofInputs({ chain, key: c.key, ...position });
+  return proof;
 }
 
-async function runCase(c, index) {
-  let part = null;
-  let cardProof = null;
-  if (!c.noirNotApplicable) {
-    const partInputs = isSig(c.kind) ? noirSigInputs(c, c.kind === "code" ? "declaration_code" : "scope") : noirChainInputs(c);
-    if (partInputs !== null) part = await runNoir(PART[c.kind], partInputs);
-    const cardInputs = cardProofInputs(c);
-    if (cardInputs !== null) cardProof = await runNoir(CARD_PROOF[c.kind], cardInputs);
-  }
-  let circom = null;
-  if (circomAvailable(CIRCOM[c.kind])) {
-    const circomInputs = isSig(c.kind) ? circomSigInputs(c) : circomChainInputs(c);
-    // No inputs: the case does not fit the circuit, so no proof can exist.
-    circom = circomInputs === null ? { ok: false, error: "no valid inputs" } : await runCircom(CIRCOM[c.kind], circomInputs);
-  }
-  if (part?.ok) {
-    commits.set(index, { noir: isSig(c.kind) ? part.returnValue.pk_commit : part.returnValue, circom: circom?.witness?.[1] });
-  }
-  return { part, cardProof, circom };
+/** The card's messages and signatures for a case: the case's own, the rest honest. */
+function messages(c) {
+  if (c.kind === "scope") return { scope: c.message, scopeSignature: c.signature, shiftScope: c.shiftLimb, code: CODE };
+  if (c.kind === "code") return { scope: SCOPE, code: c.message, codeSignature: c.signature, shiftCode: c.shiftLimb };
+  return { scope: SCOPE, code: CODE };
 }
 
-describe("circom and Noir agree on every case", () => {
-  cases.forEach((c, index) => {
+/**
+ * The two card proofs' inputs for a case, or null on a side where the case
+ * cannot be put (see the case's note).
+ */
+function cardProofs(c) {
+  if (c.noCardProof) return { noir: null, circom: null }; // an accepted certificate whose key cannot sign
+  if (c.kind === "link") return cardProofs({ ...c.chain, kind: "chain2048" });
+  const msg = messages(c);
+  if (msg.scope.length !== 31 || msg.code.length !== 31) return { noir: null, circom: null }; // the input is 31 bytes
+  let chain = c;
+  let key = user;
+  if (c.kind === "scope" || c.kind === "code") {
+    // A key that is not 2048 bits long has no SPKI Node would export in the
+    // pinned layout; write its modulus into the 256 bytes instead.
+    key = c.key;
+    chain = chainCase({ ca, tbs: buildTbs({ spki: key.bits === 2048 ? key.spki : spkiOfModulus(key.modulus) }), currentTime: NOW });
+  }
+  const serial = serialOf(chain.tbs);
+  let circomSmt;
+  if (c.revoked) {
+    chain = { ...chain, smt: revocationProof(poseidon2, c.revoked, serial) };
+    circomSmt = revocationProof(poseidon7, c.revoked, serial);
+  }
+  const noir = noirCardProofInputs({ chain, key, ...msg });
+  const circom = circomCardInputs(noir, { serial: c.serialNumber, smt: circomSmt });
+  return { noir: c.noirNotApplicable ? null : noir, circom, bits: c.kind === "chain4096" ? 4096 : 2048, msg, key };
+}
+
+describe("the circom and the Noir card proof agree on every case", () => {
+  cases.forEach((c) => {
     it(`${c.source}: ${c.expect ? "accepts" : "rejects"} ${c.title}`, async () => {
-      if (c.kind === "link") {
-        const chain = await runCase({ ...c.chain, kind: "chain2048" }, -1);
-        const scope = await runCase({ ...c.sig, kind: "scope" }, -1);
-        const code = await runCase({ ...c.code, kind: "code" }, -1);
-        const same = chain.part.returnValue === scope.part.returnValue.pk_commit
-          && chain.part.returnValue === code.part.returnValue.pk_commit;
-        const circomSame = chain.circom && scope.circom ? chain.circom.witness[1] === scope.circom.witness[1] : null;
-        rows.push([c.source, c.title, "same", same ? "same" : "DIFFERENT", "n/a",
-          circomSame === null ? "not run" : circomSame ? "same" : "DIFFERENT",
-          "the card proof circuit has no pk_commit: the key never leaves it"]);
-        assert.equal(same, true);
-        if (circomSame !== null) assert.equal(circomSame, true);
-        return;
-      }
-
-      const { part, cardProof, circom } = await runCase(c, index);
+      const inputs = cardProofs(c);
+      const bits = inputs.bits ?? bitsOf(c);
+      const noir = inputs.noir === null ? null : await runNoir(`card_proof_rs${bits}`, inputs.noir);
+      const circomRun = cardCircomAvailable(bits);
+      const circom = inputs.circom === null || !circomRun ? null : await runCardCircom(bits, inputs.circom);
       const expected = c.expect ? "accept" : "reject";
-      const circomExpected = (c.circomExpect ?? c.expect) ? "accept" : "reject";
-      rows.push([c.source, c.title, expected, verdict(part), verdict(cardProof), circom ? verdict(circom) : "not run",
-        c.noirNotApplicable ?? (c.intended ? `intended difference: ${c.intended}`
-          : c.partLevel ? `part-level difference: ${c.partLevel}` : c.note ?? "")]);
+      rows.push([c.source, c.title, expected, verdict(noir),
+        inputs.circom !== null && !circomRun ? "not run" : verdict(circom), c.noirNotApplicable ?? c.note ?? ""]);
 
-      for (const r of [part, cardProof]) if (r !== null) assert.equal(verdict(r), expected, r.error);
-      if (circom) assert.equal(verdict(circom), circomExpected, circom.error);
+      if (noir !== null) assert.equal(verdict(noir), expected, noir.error);
+      if (circom !== null) assert.equal(verdict(circom), expected, circom.error);
 
-      if (c.sameCommitAs !== undefined) {
-        const ref = commits.get(c.sameCommitAs);
-        const mine = commits.get(index);
-        assert.equal(mine.noir, ref.noir);
-        if (circom) assert.equal(mine.circom, ref.circom);
+      // An accepting side outputs the values its own specification computes.
+      // circom takes them as public inputs (circomCardInputs computed them),
+      // so its accepting is the check; Noir returns them.
+      if (noir?.ok) {
+        const scopeSignature = BigInt(inputs.noir.scope_signature.reduce((a, l, i) => a + (BigInt(l) << BigInt(120 * i)), 0n));
+        assert.equal(BigInt(noir.returnValue.nullifier), chunkedHash(poseidon2, limbs(scopeSignature, 120, 18)));
+        assert.equal(BigInt(noir.returnValue.scope_packed), pack31(inputs.msg.scope));
+        assert.equal(BigInt(noir.returnValue.declaration_code_packed), pack31(inputs.msg.code));
       }
     });
   });
 
+  it("each side's revocation root is its own hash's", () => {
+    const c = cases.find((x) => x.revoked);
+    const serial = serialOf(c.tbs);
+    const noir = revocationProof(poseidon2, c.revoked, serial).root;
+    const circom = revocationProof(poseidon7, c.revoked, serial).root;
+    assert.notEqual(noir, circom);
+    assert.equal(BigInt(cardProofs(c).circom.smt_root), circom);
+    assert.equal(BigInt(cardProofs(c).noir.smt_root), noir);
+  });
+
+  it("the honest card's scoped IDs: Poseidon2 for Noir, the v2 SHA-256 for circom", async () => {
+    const signature = signWith(user, SCOPE);
+    const { noir, circom } = cardProofs(cases.find((x) => x.kind === "link"));
+    assert.equal(BigInt(circom.nullifier), scopedIdV2(signature));
+    const r = await runNoir("card_proof_rs2048", noir);
+    assert.equal(BigInt(r.returnValue.nullifier), chunkedHash(poseidon2, limbs(signature, 120, 18)));
+  });
+
   after(() => {
     // worker/test/workflows.test.ts reads results/equivalence.md by this layout (the third line
-    // "<n> cases;", the circom column sixth): change one, change the other.
-    const head = ["circom test file", "case", "expected", "Noir part", "Noir card proof", "circom", "note"];
+    // "<n> cases;", the circom column fifth): change one, change the other.
+    const head = ["PSE test file", "case", "expected", "Noir", "circom", "note"];
     const line = (cells) => `| ${head.map((_, i) => cells[i] ?? "").join(" | ")} |`;
-    const differs = (r) => [r[3], r[4], r[5]].some((v) => !["n/a", "not run", r[2]].includes(v));
-    const intended = rows.filter((r) => differs(r) && (r[6] ?? "").startsWith("intended difference"));
-    const partLevel = rows.filter((r) => differs(r) && (r[6] ?? "").startsWith("part-level difference"));
-    const disagree = rows.filter((r) => differs(r) && !intended.includes(r) && !partLevel.includes(r));
+    const both = rows.filter((r) => r[3] !== "n/a" && !["n/a", "not run"].includes(r[4]));
+    const disagree = rows.filter((r) => [r[3], r[4]].some((v) => !["n/a", "not run", r[2]].includes(v)));
     const text = [
       "# Case-by-case comparison",
       "",
-      `${rows.length} cases; ${intended.length} intended difference(s), ${partLevel.length} part-level difference(s), ${disagree.length} other disagreement(s).`,
+      `${rows.length} cases; ${both.length} run on both sides, ${disagree.length} disagreement(s).`,
       "",
-      "- `Noir part`: the comparison circuit in `comparison/` that has the shape of the circom",
-      "  circuit: the certificate part (`cert_chain_rs2048`, `cert_chain_rs4096`) or one of the",
-      "  two signature parts (`user_sig_scope`, `user_sig_code`).",
-      "- `Noir card proof`: the card proof circuit (`card_proof_rs2048`, `card_proof_rs4096`),",
-      "  given the case's part and an honest rest of a card proof.",
-      "- `n/a`: the case cannot be expressed in this circuit (see note). `not run`: the circom",
-      "  witness generators were not found.",
+      "Each case is made into a whole card proof (its own part as the case says, the rest honest)",
+      "and given to both card proof circuits, the same bytes on both sides:",
       "",
-      "Intended differences (ADR-0013): the Noir circuits check the first signed byte (scope",
-      "string or declaration code); the circom circuit is one signature circuit with no such check.",
+      "- `Noir`: the frozen Noir card proof (`noir/card_proof_rs2048`, `noir/card_proof_rs4096`).",
+      "- `circom`: the circom card proof (`card-proof/card_proof_rs2048`, `card-proof/card_proof_rs4096`).",
+      "- `n/a`: the case cannot be put into that card proof (see note). `not run`: the circom",
+      "  witness generators were not found (`CARD_PROOF_BUILD`).",
       "",
-      "Part-level difference: a signature by a card key that is not 2048 bits long. The Noir",
-      "signature part rejects it by itself. circom's signature circuit does not look at the key",
-      "length; its certificate circuit does, and the key commitment ties the two, so circom",
-      "rejects the same card over its three proofs. The table shows both halves.",
-      "",
-      "\"Same behaviour\" (ADR-0012) is judged over the whole card proof: what the Noir card proof",
-      "accepts against what circom accepts over all of its proofs together. The two split the",
-      "statement into different parts, so which part rejects an input can differ without any",
-      "card being treated differently. A part-level difference is listed here and needs no ADR;",
-      "a difference in the whole card proof is either intended (with an ADR) or a bug.",
+      "\"Same behaviour\" (ADR-0012) is the same accept or reject. The three intended differences,",
+      "the scoped ID, the revocation tree's hash and the field, are in the values each side is",
+      "given and outputs, not in the verdicts: the Noir side gets and returns the Poseidon2 values",
+      "over BN254's scalar field, the circom side the v2 SHA-256 scoped ID and the Poseidon x^7",
+      "tree over Tom-256's scalar field, each computed outside the circuit from its specification.",
       "",
       line(head),
       line(head.map(() => "---")),
@@ -151,27 +161,5 @@ describe("circom and Noir agree on every case", () => {
     ].join("\n");
     mkdirSync(join(ROOT, "out"), { recursive: true });
     writeFileSync(join(ROOT, "out", "equivalence.md"), text);
-  });
-});
-
-// The comparison circuits' own outputs. Only the comparison needs them.
-describe("comparison circuits", () => {
-  it("pk_commit is the hash chain over the 18 modulus limbs and pk_blind", async () => {
-    const poseidon2 = await loadPoseidon2();
-    const r = await runNoir("cert_chain_rs2048", noirChainInputs(chainCase({ ca, tbs: buildTbs({ spki: user.spki }), currentTime: NOW })));
-    assert.equal(BigInt(r.returnValue), chunkedHash(poseidon2, [...limbs(user.modulus, 120, 18), 12345n]));
-  });
-
-  it("user_sig_code outputs the packed declaration code and no nullifier", async () => {
-    const r = await runNoir("user_sig_code", noirSigInputs(sigCase({ key: user, message: CODE }), "declaration_code"));
-    assert.equal(BigInt(r.returnValue.declaration_code_packed), BigInt("0x" + Buffer.from(CODE).reverse().toString("hex")));
-    assert.deepEqual(Object.keys(r.returnValue).sort(), ["declaration_code_packed", "pk_commit"]);
-  });
-
-  it("user_sig_scope gives the nullifier the card proof circuit gives", async () => {
-    const part = await runNoir("user_sig_scope", noirSigInputs(sigCase({ key: user, message: SCOPE })));
-    const chain = chainCase({ ca, tbs: buildTbs({ spki: user.spki }), currentTime: NOW });
-    const whole = await runNoir("card_proof_rs2048", noirCardProofInputs({ chain, key: user, scope: SCOPE, code: CODE }));
-    assert.equal(part.returnValue.nullifier, whole.returnValue.nullifier);
   });
 });

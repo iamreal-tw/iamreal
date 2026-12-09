@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { FUZZ, loadPool, NOIR_ROOT } from "./lib/common.mjs";
+import { FUZZ, loadPool, NOIR } from "./lib/common.mjs";
 import { genCase } from "./lib/gen.mjs";
 import { runCase, Runners } from "./lib/exec.mjs";
 
@@ -27,9 +27,9 @@ if (res.verdict !== "accept") process.exit(0);
 const dir = join(FUZZ, "proofs", `${a.circuit}-${Date.now()}`);
 mkdirSync(dir, { recursive: true });
 writeFileSync(join(dir, "witness.gz"), res.witness);
-const bb = execFileSync(join(NOIR_ROOT, "find-bb.sh")).toString().trim(); // checked against bb.sha256
-const B = join(NOIR_ROOT, "target", `${a.circuit}.json`);
-const crs = join(NOIR_ROOT, ".crs");
+const bb = execFileSync(join(NOIR, "find-bb.sh")).toString().trim(); // checked against bb.sha256
+const B = join(NOIR, "target", `${a.circuit}.json`);
+const crs = join(NOIR, ".crs");
 const vkDir = join(dir, "vk");
 mkdirSync(vkDir);
 const sh = (args) => execFileSync(bb, args, { stdio: ["ignore", "pipe", "pipe"] }).toString();

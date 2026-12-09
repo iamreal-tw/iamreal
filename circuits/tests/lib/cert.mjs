@@ -2,9 +2,10 @@
 // vary one DER field at a time. No real certificate is involved.
 //
 // Ported from wallet-unit-poc/circom/tests/common/testCert.ts of PSE zkID
-// (https://github.com/iamreal-tw/zkID at the commit in circuits/zkid-commit;
-// MIT License, Copyright (c) 2026 Ethereum Foundation), so that the circom
-// circuit and the Noir circuits are tested against the same bytes.
+// (https://github.com/iamreal-tw/zkID at commit
+// e95abdf5800529a2f33c0fad2a2ac3ffeb08cfda; MIT License, Copyright (c) 2026
+// Ethereum Foundation), so that the circom and the Noir circuits are tested
+// against the same bytes.
 import { constants, createHash, generateKeyPairSync, sign } from "node:crypto";
 
 export function tlv(tag, content) {

@@ -403,6 +403,7 @@ export const CIRCUITS_PATHS: readonly string[] = [
   "spec/vectors/circuit-inputs-circom.json",
   "spec/vectors/scoped-id.json",
   "spec/vectors/revocation-tree-poseidon7.json",
+  "spec/vectors/poseidon7.json",
   "spec/vectors/poseidon7-t3.txt",
   "spec/vectors/poseidon7-t4.txt",
   "web/scripts/strip-circuit.mjs",

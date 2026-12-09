@@ -1,6 +1,7 @@
 #!/bin/sh
-# Rebuilds the two card proof circuits from the source here and compares
-# them, byte for byte, with what the repository publishes:
+# Rebuilds the two frozen Noir card proof circuits from the source here,
+# with the frozen nargo and bb, and compares them with what they were when
+# they were frozen:
 #
 #   1. nargo (fetch-nargo.sh) compiles card_proof_rs2048 and card_proof_rs4096
 #   2. web/scripts/strip-circuit.mjs keeps noir_version, abi and bytecode,
@@ -8,18 +9,21 @@
 #   3. each is compared with web/circuits/<circuit>.json
 #   4. bb (find-bb.sh) writes its verification key with -t noir-recursive
 #   5. each key is compared with verifier/vk/<circuit>.vk
+#   6. the SHA-256 of each rebuilt file is compared with frozen.sha256
 #
 # Every file is compared, and each one that differs is named with the
 # SHA-256 of the committed file (expected) and of the rebuilt one (actual);
-# then the command exits 1. It compares the files themselves, not a table
-# of hashes. Needs `pnpm install` first. nargo fetches the Noir libraries
-# into ~/nargo, and bb its common reference string into .crs/.
+# then the command exits 1. Steps 3 and 5 compare the files the product
+# still publishes; step 6, the hashes recorded at the freeze, which stay
+# after the product no longer publishes them. Needs `pnpm install` first.
+# nargo fetches the Noir libraries into ~/nargo, and bb its common
+# reference string into .crs/.
 #
 #   ./rebuild.sh
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/.." && pwd)
+root=$(cd "$here/../.." && pwd)
 nargo=$("$here/fetch-nargo.sh")
 bb=$("$here/find-bb.sh")
 
@@ -39,6 +43,18 @@ compare() {
   fi
 }
 
+# frozen <name in frozen.sha256> <rebuilt file>
+frozen() {
+  expected=$(awk -v name="$1" '$2 == name { print $1 }' "$here/frozen.sha256")
+  actual=$("$here/sha256.sh" "$2")
+  if [ -n "$expected" ] && [ "$expected" = "$actual" ]; then
+    echo "frozen: $1 (sha256 $actual)"
+  else
+    echo "DIFFERENT: $1: expected sha256 ${expected:-(none)} (frozen.sha256), actual sha256 $actual (rebuilt)" >&2
+    failed=1
+  fi
+}
+
 "$nargo" --version
 "$bb" --version
 mkdir -p "$here/.crs"
@@ -46,13 +62,15 @@ for circuit in card_proof_rs2048 card_proof_rs4096; do
   (cd "$here" && "$nargo" compile --force --package "$circuit")
   node "$root/web/scripts/strip-circuit.mjs" "$here/target/$circuit.json" "$work/$circuit.json"
   compare "web/circuits/$circuit.json" "$work/$circuit.json"
+  frozen "$circuit.json" "$work/$circuit.json"
   "$bb" write_vk -b "$work/$circuit.json" -o "$work/vk-$circuit" -c "$here/.crs" -t noir-recursive >"$work/bb.log" 2>&1 \
     || { cat "$work/bb.log" >&2; echo "rebuild: bb write_vk failed for $circuit" >&2; exit 1; }
   compare "verifier/vk/$circuit.vk" "$work/vk-$circuit/vk"
+  frozen "$circuit.vk" "$work/vk-$circuit/vk"
 done
 
 if [ "$failed" != 0 ]; then
   echo "rebuild: the rebuilt files differ from the committed ones" >&2
   exit 1
 fi
-echo "rebuild: the two circuits and the two verification keys are the committed ones"
+echo "rebuild: the two circuits and the two verification keys are the committed and the frozen ones"
