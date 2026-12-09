@@ -59,6 +59,14 @@ test("the shared Android flow passes each part's planned record kinds to the pro
     ["none", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "1"],
     ["first,refresh,refresh,withdraw", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "2"],
   ]);
+  const independent = spawnSync(process.execPath, start.command.slice(1), {
+    cwd: join(dir, start.cwd),
+    encoding: "utf8",
+    env: { ...process.env, IAMREAL_ANDROID_NO_RECORDS: "1" },
+  });
+  assert.equal(independent.status, 0, independent.stderr || independent.stdout);
+  const independentCalls = independent.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line));
+  assert.deepEqual(independentCalls, calls.slice(0, 1));
 });
 
 test("integration runs the existing sections that need no accepted records", () => {
