@@ -134,7 +134,8 @@ export async function pinAndTap(held?: string): Promise<void> {
   emulator.type(PIN);
   await waitNode((n) => n.id === "pin" && n.text.length === PIN.length, "the masked PIN is in the field");
   hideKeyboard();
-  await waitNode((n) => signButton(n) && n.enabled, "signing is ready");
+  // A display notice can push the signing button below the visible screen.
+  if (!field("sign").enabled) await waitNode((n) => signButton(n) && n.enabled, "signing is ready");
   pressSign();
   await hold(held ?? (await card()));
 }
