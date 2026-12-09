@@ -8,6 +8,7 @@ import org.junit.rules.TemporaryFolder
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
+import tw.iamreal.app.card.PinSource
 import tw.iamreal.app.card.TapCancel
 import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.core.TestingCore
@@ -171,13 +172,13 @@ abstract class VectorCardProofFixture {
             return use(object : CardConnection {
                 override fun readCertificates() = listOf(certificate.copyOf())
 
-                override fun sign(message: ByteArray, pin: ByteArray): ByteArray {
-                    pinsHanded++
+                override fun sign(message: ByteArray, pin: PinSource): ByteArray {
+                    pin.take { pinsHanded++ }
                     return (if (message.contentEquals(DeviceCore.scopeString())) scopeSignature else codeSignature).copyOf()
                 }
 
-                override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
-                    pinsHanded++
+                override fun signTwo(first: ByteArray, second: ByteArray, pin: PinSource): Pair<ByteArray, ByteArray> {
+                    pin.take { pinsHanded++ }
                     declarationCodes += second.copyOf()
                     return (scopeSignature.copyOf() to codeSignature.copyOf()).also { signedBytes = it }
                 }
@@ -204,7 +205,15 @@ abstract class VectorCardProofFixture {
      * A card proof against [server], its `config` without the mark asked as the app asks it; [started], the start's of a card
      * proof before it; [clock], the phone's ([now] by default); [forward], the one that only goes forward.
      */
-    protected fun flow(server: Server, card: Card, started: ByteArray? = null, clock: () -> Long = { now }, forward: () -> Long = clock) = CardProof(
+    protected fun flow(
+        server: Server,
+        card: Card,
+        started: ByteArray? = null,
+        clock: () -> Long = { now },
+        forward: () -> Long = clock,
+        scheduleHeld: (Long, (() -> Unit)?) -> Unit = { _, _ -> },
+        heldExpired: (CardProof) -> Unit = {},
+    ) = CardProof(
         object : CardProof.Deps {
             override fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray {
                 proofRequests++
@@ -218,6 +227,8 @@ abstract class VectorCardProofFixture {
             override fun proofFiles(issuer: String) = testProofFiles(issuer, proofCache.root)
             override fun now() = clock()
             override fun elapsed() = forward()
+            override fun scheduleHeld(ms: Long, look: (() -> Unit)?) = scheduleHeld.invoke(ms, look)
+            override fun heldExpired(f: CardProof) = heldExpired.invoke(f)
             override val appBuild = 1
             override val crlNumbers = object : CardProof.CrlNumbers {
                 private val numbers = mutableMapOf<String, String>()

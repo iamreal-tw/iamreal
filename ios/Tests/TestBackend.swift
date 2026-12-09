@@ -193,10 +193,13 @@ final class CountingBackend: Backend {
         await hold?("crl")
         return answer
     }
+    /// Called before the app's `card-state` request is passed to the backend.
+    var beforeCardState: (@MainActor () -> Void)?
     /// Changes the server's answer to `card-state`: for a card's state the test back end cannot make without
     /// records a test does not want in the proof log (3 records today).
     var cardStateAnswer: ((Data) throws -> Data)?
     func cardState(_ body: Data) async throws -> Data {
+        await beforeCardState?()
         try request("card-state")
         let answer = try await backend.cardState(body)
         await hold?("card-state")

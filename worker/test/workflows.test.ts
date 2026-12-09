@@ -1068,15 +1068,28 @@ test("the iOS check requires every job to pass (#1034)", () => {
   }
 });
 
+test("the iOS check runs Worker feedback without requiring proof records", () => {
+  const steps = stepsOf(I, "ios-card-proof");
+  const feedback = steps.find((step) => step.run?.includes("FeedbackTests/testAFeedbackReachesTheBackEndAsShown"));
+  assert.ok(feedback, "the existing feedback test must run with a Worker");
+  assert.equal(feedback.if, undefined);
+  assert.equal(feedback["working-directory"], "web");
+  assert.match(feedback.run!, /^node --experimental-strip-types test\/app-backend\.ts none -- xcodebuild test-without-building /);
+  for (const name of ["Install pnpm", "Install the packages"]) {
+    const i = steps.findIndex((step) => step.name === name);
+    assert.ok(i >= 0 && i < steps.indexOf(feedback));
+    assert.equal(steps[i]!.if, undefined);
+  }
+});
+
 test("the iOS check runs simulator proofs and screenshots while the Worker flow is paused (#1129)", () => {
   const steps = stepsOf(I, "ios-card-proof");
-  const tests = steps.find((step) => step.run?.includes("test/app-backend.ts"));
+  const tests = steps.find((step) => step.run?.includes("CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws"));
   assert.ok(tests, "the card proof flow has a simulator test step");
   const workerPaused = "${{ false }}";
   assert.equal(tests.if, workerPaused);
-  for (const step of steps.filter((step) => [
-    "Install pnpm", "Install the packages", "bb is the one of bb.js 6.0.0",
-  ].includes(String(step.name)) || step.uses?.startsWith("actions/setup-go@"))) {
+  for (const step of steps.filter((step) =>
+    step.name === "bb is the one of bb.js 6.0.0" || step.uses?.startsWith("actions/setup-go@"))) {
     assert.equal(step.if, workerPaused);
   }
   const paused = spawnSync(process.execPath, ["--experimental-strip-types", join(REPO, "web/test/app-backend.ts"), "first", "--", "/usr/bin/xcodebuild"], { encoding: "utf8" });

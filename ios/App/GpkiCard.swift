@@ -7,7 +7,7 @@ import Security
 /// NFC (NFCCard.swift), or a card simulated in Tests/.
 protocol APDUTransport {
     /// Sends one whole command APDU; the response's data and status word.
-    func send(_ apdu: [UInt8]) async throws -> (data: [UInt8], sw: UInt16)
+    @MainActor func send(_ apdu: [UInt8]) async throws -> (data: [UInt8], sw: UInt16)
 }
 
 /// A citizen digital certificate card, as the commands of the upstream file
@@ -73,7 +73,7 @@ final class GpkiCard: CardConnection {
 
     /// The PIN to the card, then the card's signature of `message`
     /// (RSASSA-PKCS1-v1_5 with SHA-256), in one secure channel.
-    func sign(_ message: Data, pin: PIN) async throws -> Data {
+    func sign(_ message: Data, pin: PinSource) async throws -> Data {
         try await signEach([message], pin: pin, triesChannel: false)[0]
     }
 
@@ -82,7 +82,7 @@ final class GpkiCard: CardConnection {
     /// spec/card-channel.md, `sign_two`. The channel is tried with two
     /// encrypted commands before the PIN goes, as the Android app does on
     /// every tap (issue #365): a card that does not take them gets no PIN.
-    func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data) {
+    func signTwo(_ first: Data, _ second: Data, pin: PinSource) async throws -> (Data, Data) {
         // The caller compares the certificates with those it showed before the PIN goes: on a connection that read none, nothing is sent.
         guard certificatesRead else { throw CardFailure.failed(code: "certificates_not_read") }
         let signed = try await signEach([first, second], pin: pin, triesChannel: true)
@@ -96,11 +96,10 @@ final class GpkiCard: CardConnection {
     /// second signature. Nil otherwise.
     private(set) var refusedAfterPIN: UInt16?
 
-    private func signEach(_ messages: [Data], pin: PIN, triesChannel: Bool) async throws -> [Data] {
+    private func signEach(_ messages: [Data], pin: PinSource, triesChannel: Bool) async throws -> [Data] {
         // A connection sends one PIN: after one went, whatever came of it, no other goes.
         guard !pinSent else { throw CardFailure.failed(code: "pin_sent") }
-        // A PIN no card takes is not sent (the screen does not let one through).
-        guard CardChannel.cardTakes(pin) else { throw CardFailure.failed(code: "pin_format") }
+        guard pin.cardTakesPIN else { throw CardFailure.failed(code: "pin_format") }
         signing()
         try await connect()
         let keyRef = try await signingKeyRef()
@@ -140,18 +139,18 @@ final class GpkiCard: CardConnection {
         return signatures
     }
 
-    /// The PIN to the card: what it answered (SW1 SW2). `pin` is
-    /// overwritten before it goes, encrypted for the channel by then. Sent
+    /// The PIN to the card: what it answered (SW1 SW2). The plaintext
+    /// is overwritten before the encrypted command is sent. Sent
     /// once as it is, whatever the card answers: not again with another
     /// length (6Cxx), no GET RESPONSE.
-    private func verify(_ session: CardChannel.Session, _ pin: PIN) async throws -> UInt16 {
-        var command: [UInt8]
-        do {
-            defer { pin.clear() }
+    @MainActor
+    private func verify(_ session: CardChannel.Session, _ pin: PinSource) async throws -> UInt16 {
+        try Self.goesOn()
+        var command = try pin.take { pin in
             guard var block = CardChannel.pinBlock(pin) else { throw CardFailure.failed(code: "pin_format") }
             defer { CardChannel.wipe(&block) }
             let (header, body) = try session.wrap(cla: 0x00, ins: 0x20, p1: 0x00, p2: 0x01, data: block, encrypt: true)
-            command = Self.apdu(header[0], 0x20, 0x00, 0x01, body, le: 0)
+            return Self.apdu(header[0], 0x20, 0x00, 0x01, body, le: 0)
         }
         defer { CardChannel.wipe(&command) }
         // Nothing is waited for between this and the command.

@@ -3,6 +3,7 @@ package tw.iamreal.app.fake
 import org.json.JSONObject
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
+import tw.iamreal.app.card.PinSource
 import tw.iamreal.app.card.CardException
 import tw.iamreal.app.card.TapCancel
 import java.io.IOException
@@ -134,22 +135,24 @@ internal class FakeCard(private val side: TestSide) : Card {
                 return card.getJSONArray("certificates").let { list -> (0 until list.length()).map { decode.decode(list.getString(it)) } }
             }
 
-            override fun sign(message: ByteArray, pin: ByteArray): ByteArray {
+            override fun sign(message: ByteArray, pin: PinSource): ByteArray {
                 verify(pin)
                 return signVerified(message)
             }
 
-            override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
+            override fun signTwo(first: ByteArray, second: ByteArray, pin: PinSource): Pair<ByteArray, ByteArray> {
                 verify(pin)
                 val one = signVerified(first)
                 return one to signVerified(second)
             }
 
-            private fun verify(pin: ByteArray) {
+            private fun verify(pin: PinSource) {
+                if (cancel.isCancelled) throw CardException(CardException.Reason.CANCELLED)
+                val matches = pin.take { it.contentEquals(card.getString("pin").toByteArray()) }
                 side.get("/__test/pin")
                 if (leaves == "pin") throw CardException(CardException.Reason.PIN_MAYBE_SENT)
                 if (card.optBoolean("locked")) throw CardException(CardException.Reason.LOCKED)
-                if (!pin.contentEquals(card.getString("pin").toByteArray())) {
+                if (!matches) {
                     val left = if (card.isNull("tries_left")) null else card.getInt("tries_left")
                     throw if (left == 0) CardException(CardException.Reason.LOCKED, triesLeft = 0) else CardException(CardException.Reason.PIN_INCORRECT, triesLeft = left)
                 }

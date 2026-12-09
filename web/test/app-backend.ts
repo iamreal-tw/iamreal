@@ -51,7 +51,7 @@
 //      pin           the card's PIN
 //      second        another card, of the same PIN: its certificates and private_key, and the certificates it had before, expired
 // 5. Runs the command. It must exit 0.
-// 6. In Android’s no-records mode, checks the proof log stayed empty. Otherwise,
+// 6. In no-records mode, checks the proof log stayed empty. Otherwise,
 //    moves the Worker’s clock to the midnight after the latest time it was
 //    set to, has it publish the proof log, copies the bucket and runs
 //    cmd/iamreal-verify on it (built with the tags iamrealtest,iamrealnoir, for the
@@ -88,12 +88,14 @@ const split = process.argv.indexOf("--");
 const given = split === 3 ? process.argv[2]! : "";
 const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
-const noRecords = process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
+const ios = basename(command[0] ?? "") === "xcodebuild";
+const iosWithoutRecords = ios && given === "none";
+const noRecords = iosWithoutRecords || process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
 if (given === "" || command.length === 0 || (noRecords && kinds.length !== 0)) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
 }
-if (basename(command[0]!) === "xcodebuild") {
+if (ios && !iosWithoutRecords) {
   console.error("SKIP iOS Worker card proof flow pending #1324 and #1325");
   process.exit(77);
 }
@@ -199,25 +201,23 @@ const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
     return check(round.outcome === "ok", `the Worker's schedule mirrored ${body}'s CRL number ${crlNumbers[body]} (${round.outcome})`) ? 204 : 500;
   },
 };
-/** GET /__app-test/feedback (3.): each feedback kept, and its screenshots. */
-const keptFeedback = async (): Promise<string> => {
+/** Each feedback kept, and its screenshots, as read by GET /__app-test/feedback (3.). */
+const keptFeedback = async () => {
   const kept = (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
-  return JSON.stringify(
-    kept
-      .filter((o) => o.key.endsWith(".json") && !o.key.endsWith("/state.json"))
-      .map((o) => {
-        const own = `${o.key.slice(0, -".json".length)}/`;
-        const screenshots = kept.filter((s) => s.key.startsWith(own) && s.contentType?.startsWith("image/") === true).sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
-        return { key: o.key, feedback: o.entry, screenshots: screenshots.map((s) => ({ type: s.contentType, base64: b64(s.bytes) })) };
-      }),
-  );
+  return kept
+    .filter((o) => o.key.endsWith(".json") && !o.key.endsWith("/state.json"))
+    .map((o) => {
+      const own = `${o.key.slice(0, -".json".length)}/`;
+      const screenshots = kept.filter((s) => s.key.startsWith(own) && s.contentType?.startsWith("image/") === true).sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+      return { key: o.key, feedback: o.entry, screenshots: screenshots.map((s) => ({ type: s.contentType, base64: b64(s.bytes) })) };
+    });
 };
 const front = await startWorkerSite({
   issuers,
   settings: SETTINGS,
   own: async (req, res, path) => {
     if (req.method === "GET" && path === "/__app-test/feedback") {
-      res.writeHead(200, { "Content-Type": "application/json" }).end(await keptFeedback());
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(await keptFeedback()));
       return true;
     }
     const answer = APP_TEST[path];
@@ -229,8 +229,7 @@ const front = await startWorkerSite({
 // The tests' paths use it once the server is listening, after this line.
 const worker = front.worker;
 
-try {
-  await worker.setClock(start);
+async function prepareCardProofs(): Promise<void> {
   worker.moica.serve("G2", crls.G2);
   worker.moica.serve("G3", crls.G3);
   const round = await worker.runSchedule();
@@ -260,6 +259,12 @@ try {
     }
   }
   console.log("the local CRL index and both CRL files are ready");
+}
+
+try {
+  await worker.setClock(start);
+  // The iOS feedback test only needs the Worker and its feedback storage.
+  if (!iosWithoutRecords) await prepareCardProofs();
 
   // 4. What the tests read ---------------------------------------------------------
   writeFileSync(
@@ -278,6 +283,10 @@ try {
   });
   rmSync(join(out, "backend.json"));
   const passed = check(ended === 0, `the command ended with ${ended}`);
+  if (passed && iosWithoutRecords) {
+    // XCTest also exits 0 when the feedback case was skipped.
+    check((await keptFeedback()).some(({ screenshots }) => screenshots.length > 0), "the iOS feedback test stored feedback with a screenshot");
+  }
   if (passed && noRecords) {
     check((await worker.proofLog.kept()).count === 0, "no record was accepted");
   }

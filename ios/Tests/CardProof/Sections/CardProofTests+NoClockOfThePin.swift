@@ -30,6 +30,30 @@ extension CardProofTests {
         XCTAssertEqual(card.pinsReceived, 1)
     }
 
+    func testThePINFieldIsClearedAfterTheFirstTwoSignatures() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toPIN(model, typing: "alice")
+        let typed = backend.pin
+        var sawVERIFY = false
+        card.onceAccepted = {
+            await MainActor.run {
+                sawVERIFY = true
+                XCTAssertEqual(model.pinText, typed, "the card has not yet answered VERIFY")
+            }
+        }
+        var askedForState = false
+        asked.beforeCardState = { [unowned model] in
+            askedForState = true
+            XCTAssertTrue(model.pinText.isEmpty, "the PIN field must be empty before asking for the card's state")
+        }
+
+        try await signs(model)
+        XCTAssertTrue(sawVERIFY)
+        XCTAssertTrue(askedForState)
+        XCTAssertEqual(model.screen.step, .confirm)
+    }
+
     /// The PIN kept on the accounts for another tap goes with the card's signatures, five minutes after the card signed, and the
     /// home screen says why until the next card proof starts. The phone's clock set back gives them no more time: the other
     /// clock runs on.
@@ -407,6 +431,29 @@ extension CardProofTests {
         try await press("更新島民證明", in: model)
         XCTAssertEqual(card.pinsReceived, pins, "the PIN went to the card again")
         XCTAssertEqual(model.screen.step, .home)
+        XCTAssertEqual(model.screen.warnings, [Self.expiredBeforeConfirmation])
+    }
+
+    /// The card and its credentials are ready in time, but channel setup takes the tap past the deadline.
+    func testAnotherTapCrossesTheDeadlineAfterTheCertificatesWereChecked() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        asked.cardStateAnswer = cardHas("alice")
+        try await tapCard(model)
+        pass(4 * 60 + 20)
+        card.onceRead = { [unowned self] in await MainActor.run { self.pass(34) } }
+        var reachedChannel = false
+        card.onceHanded = { [unowned self] in
+            await MainActor.run {
+                reachedChannel = true
+                self.pass(6)
+            }
+        }
+        try await press("更新島民證明", in: model)
+        XCTAssertTrue(reachedChannel)
+        XCTAssertEqual(card.pinsReceived, 1)
+        XCTAssertFalse(model.holdsPIN)
+        XCTAssertFalse(model.holdsSignatures)
         XCTAssertEqual(model.screen.warnings, [Self.expiredBeforeConfirmation])
     }
 
