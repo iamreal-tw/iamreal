@@ -22,27 +22,6 @@ func TestSpartanProofVectors(t *testing.T) {
 	if binary == "" || keyDir == "" {
 		t.Skip("set IAMREAL_SPARTAN_VERIFY and IAMREAL_SPARTAN_KEY_DIR")
 	}
-	read := func(name string) []byte {
-		t.Helper()
-		data, err := os.ReadFile(filepath.Join("..", "spec", "vectors", "spartan-verify", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return data
-	}
-	var fixture struct {
-		Seq         uint64
-		ScopeString string `json:"scope_string"`
-		ScopedID    string `json:"scoped_id"`
-		Challenge   string
-		Issuer      string
-		SMTRoot     string `json:"smt_root"`
-		Circuit     string
-		Accounts    []struct{ Platform, Username, Salt string }
-	}
-	if err := json.Unmarshal(read("record.json"), &fixture); err != nil {
-		t.Fatal(err)
-	}
 	var cardFixtures struct {
 		Issuers []struct{ Issuer, Modulus string }
 	}
@@ -60,6 +39,37 @@ func TestSpartanProofVectors(t *testing.T) {
 			t.Fatal("invalid issuer modulus in vector")
 		}
 		moduli[issuer.Issuer] = modulus
+	}
+	t.Run("G2", func(t *testing.T) {
+		testSpartanProofVectors(t, binary, keyDir, "", verifier.Test, moduli)
+	})
+	t.Run("G3", func(t *testing.T) {
+		testSpartanProofVectors(t, binary, keyDir, "g3-", verifier.Production, moduli)
+	})
+}
+
+func testSpartanProofVectors(t *testing.T, binary, keyDir, prefix string, proofLog verifier.ProofLog, moduli map[string]*big.Int) {
+	t.Helper()
+	read := func(name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("..", "spec", "vectors", "spartan-verify", prefix+name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	var fixture struct {
+		Seq         uint64
+		ScopeString string `json:"scope_string"`
+		ScopedID    string `json:"scoped_id"`
+		Challenge   string
+		Issuer      string
+		SMTRoot     string `json:"smt_root"`
+		Circuit     string
+		Accounts    []struct{ Platform, Username, Salt string }
+	}
+	if err := json.Unmarshal(read("record.json"), &fixture); err != nil {
+		t.Fatal(err)
 	}
 	loadedKeys := t.TempDir()
 	keyName := fixture.Circuit + ".vk"
@@ -88,7 +98,7 @@ func TestSpartanProofVectors(t *testing.T) {
 	for _, a := range fixture.Accounts {
 		record.Accounts = append(record.Accounts, verifier.Account{Platform: a.Platform, Username: a.Username, Salt: a.Salt})
 	}
-	parsed, err := verifier.ParseLine(record.Line(), verifier.Test)
+	parsed, err := verifier.ParseLine(record.Line(), proofLog)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,13 +117,19 @@ func TestSpartanProofVectors(t *testing.T) {
 	if err := os.Remove(keyPath); err != nil {
 		t.Fatal(err)
 	}
+	record.Proof = base64.StdEncoding.EncodeToString(read("independent.proof"))
+	if err := v.VerifyRecord(&record); err != nil {
+		t.Fatalf("independent proof: %v", err)
+	}
+	if fixture.Issuer == "G3" {
+		return
+	}
 	for _, tc := range []struct {
 		name, file string
 		wantValid  bool
 	}{
 		{"changed bit", "changed-bit.proof", false},
 		{"short", "short.proof", false},
-		{"independent proof", "independent.proof", true},
 		{"reuse key", "valid.proof", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

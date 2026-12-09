@@ -24,7 +24,8 @@
 # fingerprint) and each record that is not valid.
 #
 # Ends with iamreal-verify's exit code, or 2 if the verifier passed but
-# saving its diagnostics or signaling the warning failed:
+# the randomness check was incomplete, or saving or signaling its
+# diagnostics failed:
 #   0  it passed
 #   1  it did not pass: the maintainer does what ADR-0025 says
 #   2  it could not be checked (a file could not be read): not a failure of
@@ -60,16 +61,28 @@ seconds=$(( $(date +%s) - start ))
 head -n 3 "$out"
 grep -E '^  [0-9]+ invalid ' "$out" || true
 
-# Keep the verifier's passing verdict and let a separate step notify the maintainer.
-if [ "$code" -eq 0 ] && [ -n "${GITHUB_OUTPUT:-}" ] &&
-   grep -q '^iamreal-verify: warning: repeated proof randomness: ' "$diagnostics"; then
-  printf 'repeated-randomness=true\n' >> "$GITHUB_OUTPUT" || code=2
+# An incomplete randomness check takes precedence over a repetition warning.
+incomplete=false
+if [ "$code" -eq 0 ]; then
+  if grep -q '^iamreal-verify: proof randomness check incomplete for record ' "$diagnostics"; then
+    code=2
+    incomplete=true
+  elif [ -n "${GITHUB_OUTPUT:-}" ] &&
+       grep -q '^iamreal-verify: warning: repeated proof randomness: ' "$diagnostics"; then
+    printf 'repeated-randomness=true\n' >> "$GITHUB_OUTPUT" || code=2
+  fi
 fi
 
 case $code in
   0) verdict="passed" ;;
   1) verdict="DID NOT PASS (the lines above say which record or file, and what; ADR-0025 says what the maintainer does)" ;;
-  2) verdict="could not be checked (not a failure of the proof log; the next run starts over)" ;;
+  2)
+    if [ "$incomplete" = true ]; then
+      verdict="could not be checked (proof randomness check incomplete; see the records above)"
+    else
+      verdict="could not be checked (not a failure of the proof log; the next run starts over)"
+    fi
+    ;;
   *) verdict="did not run to its end (iamreal-verify was not found or was stopped; nothing is known about the proof log)" ;;
 esac
 echo "reverify: the $proof_log proof log at $data $verdict: exit code $code, $seconds seconds"

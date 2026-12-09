@@ -6,7 +6,9 @@
 iamreal-verify: warning: repeated proof randomness: comm_W_rest[0] in records 1, 3, 4
 ```
 
-同一份證明可能重送。證明位元組完全相同時，只用第一次出現的序號參與比對，因為重送沒有重新抽亂數。兩份證明可以有相同的公開輸入，例如同一組假卡測試重算兩次。公開輸入、Fiat–Shamir 挑戰、遮罩內積、各輪多項式、末端求值，以及 IPA 的 `z_vec`、`z_delta` 都有公開資料、見證或抄本導出的成分，這個檢查不逐一比較。提醒不影響單筆紀錄的效力、指令的結束碼或 JSON 輸出。每日重驗若通過但有提醒，工作會在通知步驟失敗。[每日重驗的處理方式](../../../.github/docs/reverify.md)
+同一份證明可能重送。證明位元組完全相同時，只用第一次出現的序號參與比對，因為重送沒有重新抽亂數。兩份證明可以有相同的公開輸入，例如同一組假卡測試重算兩次。公開輸入、Fiat–Shamir 挑戰、遮罩內積、各輪多項式、末端求值，以及 IPA 的 `z_vec`、`z_delta` 都有公開資料、見證或抄本導出的成分，這個檢查不逐一比較。
+
+標準錯誤會列出通過 Rust 驗證的紀錄有幾筆完成亂數檢查、幾筆重送、幾筆未完成。已通過 Rust 驗證而無法取出欄位時，另印出 `proof randomness check incomplete for record` 和紀錄序號。診斷保留指令的結束碼和 JSON 輸出。每日重驗若通過但亂數檢查未完成，腳本以結束碼 2 回報。檢查完成且發現重複時，工作會在通知步驟失敗。[每日重驗的處理方式](../../../.github/docs/reverify.md)
 
 ## 檢查的欄位
 
@@ -31,7 +33,9 @@ iamreal-verify: warning: repeated proof randomness: comm_W_rest[0] in records 1,
 
 兩代電路用同一個 `R1CSSNARK` 結構，依宣告順序以 bincode 1.3.3 固定整數格式寫出。向量長度和 `usize` 欄位各佔 8 位元組，採小端序。空的 `Option` 佔 1 位元組，值是 0。Tom-256 壓縮群點佔 33 位元組，純量佔 32 位元組。[證明結構](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/zk_spartan.rs#L160-L176) · [群點編碼](https://github.com/privacy-ethereum/halo2curves/blob/4b7a69e6a3f1878b150c212d73ec82a3210c29f9/src/derive/curve.rs#L185-L216) · [Tom-256 的旗標](https://github.com/privacy-ethereum/halo2curves/blob/4b7a69e6a3f1878b150c212d73ec82a3210c29f9/src/t256/curve.rs#L76-L89) · [驗證器的 bincode 設定](../../../verifier/spartan-verify/src/main.rs)
 
-從 `U` 讀 2,048 列的見證承諾，略過公開輸入（G2 有 23 項，G3 有 40 項）。接著外層 sumcheck 有 21 輪，每輪存 3 個係數，內層有 22 輪，每輪存 2 個係數。每層後依序是 IPA 證明和公開實例，其中 `z_vec` 與 `b_vec` 的長度都是該層的輪數乘每輪的係數數量。最後的見證 IPA 有 1,024 項 `z_vec`。比對前會核對兩代電路的證明長度、空欄位及向量長度。密碼學驗證由 `spartan-verify` 執行。[公開實例的結構](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/r1cs/mod.rs#L480-L496) · [壓縮係數](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/polys/univariate.rs#L23-L32) · [IPA 的序列化欄位](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/provider/pcs/ipa.rs#L119-L130)
+Go 依向量的長度前綴和 `Option` 標籤定位欄位，讀取範圍限在證明的位元組內。`U` 的 `num_shared`、`num_precommitted` 和 `num_rest` 各佔固定的 8 位元組。定位時直接跳過這 24 個位元組。Rust 會依驗證金鑰核對承諾和公開輸入的形狀，並從驗證金鑰決定 sumcheck 的輪數。[公開實例的結構與核對](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/r1cs/mod.rs#L480-L496) · [Rust 驗證入口](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/zk_spartan.rs#L254-L283)
+
+兩代假卡向量各存 2,048 列的見證承諾。G2 有 23 項公開輸入，G3 有 40 項。外層 sumcheck 有 21 輪，每輪存 3 個係數。內層有 22 輪，每輪存 2 個係數。每層後依序是 IPA 證明和公開實例，其中 `z_vec` 與 `b_vec` 的長度都是該層的輪數乘每輪的係數數量。最後的見證 IPA 有 1,024 項 `z_vec`。[假卡向量](../../../spec/vectors/spartan-verify/README.md) · [壓縮係數](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/polys/univariate.rs#L23-L32) · [IPA 的序列化欄位](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/provider/pcs/ipa.rs#L119-L130)
 
 以 `iamrealnoir` 建置的對照指令仍依[凍結格式的欄位](../../../spec/vectors/proof-randomness.json)比對 Gemini、Libra commitment 和 Libra:Sum。
 

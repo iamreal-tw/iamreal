@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -17,8 +18,6 @@ import (
 const (
 	spartanScalarBytes = 32
 	spartanPointBytes  = 33
-	spartanHyraxCols   = 1024
-	spartanWitnessRows = 2048
 )
 
 // The order here matches the serialized IPA arguments and instances.
@@ -45,7 +44,7 @@ type proofLayout struct {
 }
 
 func (p *proofLayout) take(n int) []byte {
-	if n > len(p.rest) {
+	if p.bad || n > len(p.rest) {
 		p.bad = true
 		return nil
 	}
@@ -54,70 +53,85 @@ func (p *proofLayout) take(n int) []byte {
 	return b
 }
 
-func (p *proofLayout) expectUint(want uint64) {
-	if b := p.take(8); b == nil || binary.LittleEndian.Uint64(b) != want {
-		p.bad = true
+// count bounds a length by the remaining bytes before converting it to int.
+func (p *proofLayout) count(minElemBytes int) int {
+	b := p.take(8)
+	if b == nil {
+		return 0
 	}
+	count := binary.LittleEndian.Uint64(b)
+	if count > uint64(len(p.rest)/minElemBytes) {
+		p.bad = true
+		return 0
+	}
+	return int(count)
 }
 
-func (p *proofLayout) vector(count, elemBytes int) []byte {
-	p.expectUint(uint64(count))
-	return p.take(count * elemBytes)
+func (p *proofLayout) vector(elemBytes int) []byte {
+	return p.take(p.count(elemBytes) * elemBytes)
 }
 
-func (p *proofLayout) expectAbsent() {
-	if b := p.take(1); b == nil || b[0] != 0 {
+func (p *proofLayout) present() bool {
+	b := p.take(1)
+	if b == nil || b[0] > 1 {
 		p.bad = true
+		return false
 	}
+	return b[0] == 1
 }
 
 // readSpartanRandomness follows R1CSSNARK in Spartan2 at 0578977f. See
-// docs/proof-randomness.md for the field order, sizes and expected dimensions.
-func readSpartanRandomness(proof []byte, circuit verifier.Circuit) (spartanRandomness, bool) {
+// docs/proof-randomness.md for the field order and sizes.
+func readSpartanRandomness(proof []byte) (spartanRandomness, bool) {
 	var fields spartanRandomness
-	if len(proof) != circuit.ProofLength {
-		return fields, false
-	}
 	p := proofLayout{rest: proof}
 
-	// SplitR1CSInstance: the two optional commitments are absent.
-	p.expectAbsent() // comm_W_shared
-	p.expectAbsent() // comm_W_precommitted
-	rows := p.vector(spartanWitnessRows, spartanPointBytes)
-	p.expectUint(0) // num_shared
-	p.expectUint(0) // num_precommitted
-	p.expectUint(spartanWitnessRows * spartanHyraxCols)
-	p.expectAbsent() // blind_vars
-	p.vector(circuit.PublicInputCount(), spartanScalarBytes)
-	p.expectUint(0) // challenges
+	if p.present() {
+		p.vector(spartanPointBytes) // comm_W_shared
+	}
+	if p.present() {
+		p.vector(spartanPointBytes) // comm_W_precommitted
+	}
+	rows := p.vector(spartanPointBytes) // comm_W_rest
+	p.take(3 * 8)                       // num_shared, num_precommitted, num_rest
+	if p.present() {                    // blind_vars
+		for range 4 {
+			// bellpepper-core AllocatedNum: Option<Scalar> then Variable(Index).
+			if p.present() {
+				p.take(spartanScalarBytes)
+			}
+			p.take(4 + 8) // fixed-int enum discriminant and usize index
+		}
+	}
+	p.vector(spartanScalarBytes) // public_values
+	p.vector(spartanScalarBytes) // challenges
 
 	next := 0
 	save := func(size int) {
 		copy(fields.ipa[next][:], p.take(size))
 		next++
 	}
-	ipa := func(size int) {
-		save(spartanPointBytes)            // delta
-		save(spartanPointBytes)            // beta
-		p.vector(size, spartanScalarBytes) // z_vec
-		p.take(spartanScalarBytes)         // z_delta
-		save(spartanScalarBytes)           // z_beta
+	ipa := func() {
+		save(spartanPointBytes)      // delta
+		save(spartanPointBytes)      // beta
+		p.vector(spartanScalarBytes) // z_vec
+		p.take(spartanScalarBytes)   // z_delta
+		save(spartanScalarBytes)     // z_beta
 	}
-	sumcheck := func(rounds, degree int) {
-		p.expectUint(uint64(rounds))
-		for range rounds {
-			p.vector(degree, spartanScalarBytes) // compressed round coefficients
+	sumcheck := func() {
+		for range p.count(8) { // each round begins with its coefficient count
+			p.vector(spartanScalarBytes) // compressed round coefficients
 		}
-		ipa(rounds * degree)
-		save(spartanPointBytes)                     // comm_a_vec
-		p.vector(rounds*degree, spartanScalarBytes) // b_vec
-		p.take(spartanScalarBytes)                  // c
+		ipa()
+		save(spartanPointBytes)      // comm_a_vec
+		p.vector(spartanScalarBytes) // b_vec
+		p.take(spartanScalarBytes)   // c
 	}
-	sumcheck(21, 3)
+	sumcheck()                     // sc_proof_outer and its IPA
 	p.take(3 * spartanScalarBytes) // claims_outer
-	sumcheck(22, 2)
-	p.take(spartanScalarBytes) // eval_W
-	ipa(spartanHyraxCols)      // eval_arg.ipa
+	sumcheck()                     // sc_proof_inner and its IPA
+	p.take(spartanScalarBytes)     // eval_W
+	ipa()                          // eval_arg.ipa
 
 	if p.bad || len(p.rest) != 0 {
 		return spartanRandomness{}, false
@@ -127,41 +141,80 @@ func readSpartanRandomness(proof []byte, circuit verifier.Circuit) (spartanRando
 	return fields, true
 }
 
-func reportProofDiagnostics(w io.Writer, records []*verifier.Record) {
-	// Record parsing requires canonical base64, so equal proof strings carry
-	// the same bytes. Compare only the first occurrence of each proof.
-	seenProofs := make(map[string]struct{})
-	var proofs []spartanRandomness
-	for _, record := range records {
-		if _, ok := seenProofs[record.Proof]; ok {
-			continue
+type proofDiagnostics struct {
+	proofVerifier
+	seen            map[string]struct{}
+	proofs          []spartanRandomness
+	checked         int
+	retransmissions int
+	incomplete      []uint64
+}
+
+func (d *proofDiagnostics) VerifyRecord(record *verifier.Record) error {
+	err := d.proofVerifier.VerifyRecord(record)
+	var rejected *verifier.Rejection
+	if err != nil && !errors.As(err, &rejected) {
+		return err
+	}
+	d.inspect(record, err == nil)
+	return err
+}
+
+func (d *proofDiagnostics) inspect(record *verifier.Record, verified bool) {
+	// Canonical base64 lets us identify byte-for-byte retransmissions.
+	if _, ok := d.seen[record.Proof]; ok {
+		if verified {
+			d.retransmissions++
 		}
-		circuit, ok := verifier.LookupCircuit(record.Circuit)
-		if !ok {
-			continue
-		}
-		proof, err := record.ProofBytes()
-		if err != nil {
-			continue
-		}
-		if fields, ok := readSpartanRandomness(proof, circuit); ok {
-			seenProofs[record.Proof] = struct{}{}
+		return
+	}
+	if proof, err := record.ProofBytes(); err == nil {
+		if fields, ok := readSpartanRandomness(proof); ok {
+			if d.seen == nil {
+				d.seen = make(map[string]struct{})
+			}
+			d.seen[record.Proof] = struct{}{}
 			fields.seq = record.Seq
-			proofs = append(proofs, fields)
+			d.proofs = append(d.proofs, fields)
+			if verified {
+				d.checked++
+			}
+			return
 		}
 	}
+	if verified {
+		d.incomplete = append(d.incomplete, record.Seq)
+	}
+}
+
+func (d *proofDiagnostics) report(w io.Writer, _ bool) {
+	d.seen = nil // The proof strings are no longer needed.
+	for _, seq := range d.incomplete {
+		fmt.Fprintf(w, "iamreal-verify: proof randomness check incomplete for record %d\n", seq)
+	}
+	if total := d.checked + d.retransmissions + len(d.incomplete); total > 0 {
+		fmt.Fprintf(w, "iamreal-verify: proof randomness: %d verified, %d checked, %d retransmitted, %d incomplete\n",
+			total, d.checked, d.retransmissions, len(d.incomplete))
+	}
+	proofs := d.proofs
+	d.proofs = nil
 	if len(proofs) < 2 {
 		return
 	}
 
 	// Compare one field at a time to reuse a single index across all rows.
 	first := make(map[[spartanPointBytes]byte]uint64, len(proofs))
-	warn := func(name string, value func(*spartanRandomness) [spartanPointBytes]byte) {
+	warn := func(name string, value func(*spartanRandomness) []byte) {
 		clear(first)
 		repeats := make(map[uint64][]uint64)
 		for i := range proofs {
 			proof := &proofs[i]
-			key := value(proof)
+			field := value(proof)
+			if field == nil {
+				continue
+			}
+			var key [spartanPointBytes]byte
+			copy(key[:], field)
 			if seq, ok := first[key]; ok {
 				repeats[seq] = append(repeats[seq], proof.seq)
 			} else {
@@ -181,12 +234,19 @@ func reportProofDiagnostics(w io.Writer, records []*verifier.Record) {
 			fmt.Fprintf(w, "iamreal-verify: warning: repeated proof randomness: %s in records %s\n", name, strings.Join(numbers, ", "))
 		}
 	}
-	for row := range spartanWitnessRows {
-		warn(fmt.Sprintf("comm_W_rest[%d]", row), func(p *spartanRandomness) [spartanPointBytes]byte {
-			return [spartanPointBytes]byte(p.rows[row*spartanPointBytes:])
+	var rowBytes int
+	for i := range proofs {
+		rowBytes = max(rowBytes, len(proofs[i].rows))
+	}
+	for offset := 0; offset < rowBytes; offset += spartanPointBytes {
+		warn(fmt.Sprintf("comm_W_rest[%d]", offset/spartanPointBytes), func(p *spartanRandomness) []byte {
+			if offset >= len(p.rows) {
+				return nil
+			}
+			return p.rows[offset : offset+spartanPointBytes]
 		})
 	}
 	for i, name := range spartanIPAFields {
-		warn(name, func(p *spartanRandomness) [spartanPointBytes]byte { return p.ipa[i] })
+		warn(name, func(p *spartanRandomness) []byte { return p.ipa[i][:] })
 	}
 }

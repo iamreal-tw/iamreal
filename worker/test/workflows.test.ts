@@ -1829,13 +1829,21 @@ test("reverify.sh: prints how many records and how long, each record that is not
   assert.ok(repeated.stderr.includes(warning));
   assert.equal(readFileSync(stepOutput, "utf8"), "repeated-randomness=true\n");
 
+  const incomplete = "proof randomness check incomplete for record 3";
+  const unchecked = run("log file: valid\nrecords: 3\nfingerprint: ab\n", `${incomplete}\niamreal-verify: ${warning}`, 0);
+  assert.equal(unchecked.status, 2);
+  assert.match(unchecked.stdout, /could not be checked \(proof randomness check incomplete; see the records above\): exit code 2/);
+  assert.ok(unchecked.stderr.includes(incomplete));
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+
   // A record that is not valid: which, and why; the job fails.
-  const invalid = run(`log file: valid\nrecords: 3\nfingerprint: ${"cd".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 invalid proof (spartan-verify rejected)\n  3 invalid daily_limit\n${state}`, `${warning}\ncard-state/2026-11-26.jsonl: card x is different`, 1);
+  const invalid = run(`log file: valid\nrecords: 3\nfingerprint: ${"cd".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 invalid proof (spartan-verify rejected)\n  3 invalid daily_limit\n${state}`, `${warning}\niamreal-verify: ${incomplete}\ncard-state/2026-11-26.jsonl: card x is different`, 1);
   assert.equal(invalid.status, 1);
   assert.match(invalid.stdout, /^records: 3\n/m);
   assert.match(invalid.stdout, /^  2 invalid proof \(spartan-verify rejected\)\n  3 invalid daily_limit\nreverify: the test proof log at \S+ DID NOT PASS .*: exit code 1, \d+ seconds\n$/m);
   assert.doesNotMatch(invalid.stdout, /1 valid|scope|alice/);
   assert.match(invalid.stderr, /card x is different/);
+  assert.ok(invalid.stderr.includes(incomplete));
   assert.equal(readFileSync(stepOutput, "utf8"), "");
 
   // A proof log that is broken: the line and the code.

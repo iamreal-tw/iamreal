@@ -320,28 +320,27 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	}
 	var rep *prooflog.Report
 	var history *prooflog.Redactions
+	diagnostics := proofDiagnostics{proofVerifier: v}
 	if pub != nil {
 		history = pub.history
 	}
 	if pub != nil && pub.broken != nil {
 		rep = &prooflog.Report{Broken: pub.broken}
-	} else if rep, err = prooflog.CheckRedactions(proofLogFile, r, v, crls, history); err != nil {
+	} else if rep, err = prooflog.CheckRedactions(proofLogFile, r, &diagnostics, crls, history); err != nil {
+		diagnostics.report(stderr, false)
 		fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 		return exitError
 	}
 	if pub != nil {
 		rep.PendingRedactions = pub.pending
 	}
+	diagnostics.report(stderr, rep.Broken == nil)
 	// The record hash lists and the fingerprint file of a valid proof log
 	// directory: each is checked against the records; every problem is
 	// reported.
 	var dirProblems []string
-	var records []*verifier.Record
-	if rep.Broken == nil {
-		records, _, _ = prooflog.ReadFile(proofLogFile, r) // valid: Check read it
-		reportProofDiagnostics(stderr, records)
-	}
 	if pub != nil && rep.Broken == nil {
+		records, _, _ := prooflog.ReadFile(proofLogFile, r) // valid: Check read it
 		listProblems, lists, err := checkHashLists(dirSrc, pub, records)
 		if err != nil {
 			fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)

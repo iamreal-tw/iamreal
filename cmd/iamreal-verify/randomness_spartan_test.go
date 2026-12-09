@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -19,10 +20,11 @@ type acceptRandomnessFixture struct{}
 
 func (acceptRandomnessFixture) VerifyRecord(*verifier.Record) error { return nil }
 
-func TestSpartanProofRandomnessWarnings(t *testing.T) {
+func randomnessFixtures(t *testing.T, prefix, proofLog string) ([]byte, []byte, func(*testing.T, ...[]byte) string) {
+	t.Helper()
 	read := func(name string) []byte {
 		t.Helper()
-		data, err := os.ReadFile(filepath.Join("..", "..", "spec", "vectors", "spartan-verify", name))
+		data, err := os.ReadFile(filepath.Join("..", "..", "spec", "vectors", "spartan-verify", prefix+name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,8 +41,7 @@ func TestSpartanProofRandomnessWarnings(t *testing.T) {
 		line = base64.StdEncoding.AppendEncode(line, proof)
 		return append(line, '"', '}', '\n')
 	}
-	const prefix = "iamreal-verify: warning: repeated proof randomness: "
-	check := func(t *testing.T, proofs ...[]byte) []string {
+	check := func(t *testing.T, proofs ...[]byte) string {
 		t.Helper()
 		var log []byte
 		for i, proof := range proofs {
@@ -51,7 +52,7 @@ func TestSpartanProofRandomnessWarnings(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out, stderr bytes.Buffer
-		args := []string{"-proof-log", "test", "-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-json", path}
+		args := []string{"-proof-log", proofLog, "-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-json", path}
 		// No archive is supplied. The root verdict stays invalid even when a
 		// warning is printed for the structurally valid log.
 		code := run(args, &out, &stderr, deps{
@@ -60,21 +61,29 @@ func TestSpartanProofRandomnessWarnings(t *testing.T) {
 		if code != exitInvalid || !json.Valid(out.Bytes()) || strings.Contains(out.String(), "randomness") {
 			t.Fatalf("exit %d\n%s\n%s", code, &out, &stderr)
 		}
-		var warnings []string
-		for _, line := range strings.Split(stderr.String(), "\n") {
-			if field, ok := strings.CutPrefix(line, prefix); ok {
-				warnings = append(warnings, field)
-			}
-		}
-		return warnings
+		return stderr.String()
 	}
+	return first, independent, check
+}
 
-	t.Run("independent proofs and a retransmission", func(t *testing.T) {
-		if warnings := check(t, first, independent, first); len(warnings) != 0 {
-			t.Fatalf("unexpected warnings: %q", warnings)
+func randomnessWarnings(stderr string) []string {
+	const prefix = "iamreal-verify: warning: repeated proof randomness: "
+	var warnings []string
+	for _, line := range strings.Split(stderr, "\n") {
+		if field, ok := strings.CutPrefix(line, prefix); ok {
+			warnings = append(warnings, field)
 		}
-	})
+	}
+	return warnings
+}
 
+func TestSpartanProofRandomnessWarnings(t *testing.T) {
+	first, independent, check := randomnessFixtures(t, "", "test")
+	diagnostics := check(t, first, independent, first)
+	if !strings.Contains(diagnostics, "proof randomness: 3 verified, 2 checked, 1 retransmitted, 0 incomplete") ||
+		len(randomnessWarnings(diagnostics)) != 0 {
+		t.Fatalf("unexpected diagnostics:\n%s", diagnostics)
+	}
 	// Byte ranges in the pinned G2 serialization. Copy one field at a time,
 	// leaving the rest of the independently generated proof intact.
 	for _, field := range []struct {
@@ -99,18 +108,58 @@ func TestSpartanProofRandomnessWarnings(t *testing.T) {
 			repeated := bytes.Clone(independent)
 			end := field.start + field.size
 			copy(repeated[field.start:end], first[field.start:end])
-			warnings := check(t, first, first, repeated)
+			warnings := randomnessWarnings(check(t, first, first, repeated))
 			if want := field.name + " in records 1, 3"; len(warnings) != 1 || warnings[0] != want {
 				t.Fatalf("warnings: %q, want %q", warnings, want)
 			}
 		})
 	}
 
+	t.Run("redundant split counts do not hide repeated fields", func(t *testing.T) {
+		repeated := changeSplitCounts(independent)
+		copy(repeated[72717:72750], first[72717:72750]) // ipa_instance_outer.comm_a_vec
+		diagnostics := check(t, first, repeated)
+		warnings := randomnessWarnings(diagnostics)
+		if want := "ipa_instance_outer.comm_a_vec in records 1, 2"; len(warnings) != 1 || warnings[0] != want {
+			t.Fatalf("warnings: %q, want %q\n%s", warnings, want, diagnostics)
+		}
+	})
+
 	t.Run("malformed vectors", func(t *testing.T) {
 		malformed := bytes.Clone(first)
 		malformed[9] = 0xff // impossible commitment count
-		if warnings := check(t, first, malformed); len(warnings) != 0 {
-			t.Fatalf("unexpected warnings: %q", warnings)
+		diagnostics := check(t, first, malformed)
+		if len(randomnessWarnings(diagnostics)) != 0 ||
+			!strings.Contains(diagnostics, "proof randomness check incomplete for record 2\n") ||
+			!strings.Contains(diagnostics, "proof randomness: 2 verified, 1 checked, 0 retransmitted, 1 incomplete") {
+			t.Fatalf("unexpected diagnostics:\n%s", diagnostics)
 		}
 	})
+}
+
+// These three fixed-width fields are metadata. They have no effect on
+// verification or on the position of subsequent fields.
+func changeSplitCounts(proof []byte) []byte {
+	changed := bytes.Clone(proof)
+	for _, offset := range []int{67594, 67602, 67610} {
+		binary.LittleEndian.PutUint64(changed[offset:], 17)
+	}
+	return changed
+}
+
+func TestSpartanProofRandomnessG3(t *testing.T) {
+	first, independent, check := randomnessFixtures(t, "g3-", "production")
+	diagnostics := check(t, first, independent, first)
+	if !strings.Contains(diagnostics, "proof randomness: 3 verified, 2 checked, 1 retransmitted, 0 incomplete") ||
+		len(randomnessWarnings(diagnostics)) != 0 {
+		t.Fatalf("unexpected diagnostics:\n%s", diagnostics)
+	}
+
+	repeated := bytes.Clone(independent)
+	copy(repeated[80097:80130], first[80097:80130]) // eval_arg.ipa.delta
+	diagnostics = check(t, first, first, repeated)
+	warnings := randomnessWarnings(diagnostics)
+	if want := "eval_arg.ipa.delta in records 1, 3"; len(warnings) != 1 || warnings[0] != want {
+		t.Fatalf("warnings: %q, want %q\n%s", warnings, want, diagnostics)
+	}
 }

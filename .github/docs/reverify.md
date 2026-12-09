@@ -32,6 +32,7 @@ iamreal-verify -spartan-verify <執行檔> -vk-dir <驗證金鑰目錄> -proof-l
 |---|---|---|
 | `passed` | 0 | 有重複亂數的提醒時，照下方步驟查 |
 | `DID NOT PASS` | 1 | 往上看是哪一筆、哪一項，照下一張表 |
+| `could not be checked (proof randomness check incomplete; see the records above)` | 2 | 往上找 `proof randomness check incomplete for record` 列出的紀錄序號，查獨立驗證指令讀證明欄位的問題 |
 | `could not be checked` | 2 | 下載不到檔這一類：不算沒有通過（ADR-0025），下一次排程會從頭再做一次；連著幾天都這樣才要查 |
 | `did not run to its end` | 其他 | `iamreal-verify` 沒跑完（被停掉、超過工作的上限）：對證明紀錄什麼都還不知道，手動再觸發一次 |
 

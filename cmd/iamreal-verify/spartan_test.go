@@ -144,6 +144,17 @@ func TestSpartanCommand(t *testing.T) {
 		}
 	})
 
+	t.Run("changed split counts still verify and are diagnosed", func(t *testing.T) {
+		proof := read("spartan-verify/valid.proof")
+		line := bytes.Replace(originalLine, base64.StdEncoding.AppendEncode(nil, proof),
+			base64.StdEncoding.AppendEncode(nil, changeSplitCounts(proof)), 1)
+		exit, out, diagnostics := verify(t, line, archiveDir, index[0], false)
+		if exit != exitAllValid || !strings.Contains(out, "  1 valid threads first\n") ||
+			!strings.Contains(diagnostics, "proof randomness: 1 verified, 1 checked, 0 retransmitted, 0 incomplete") {
+			t.Fatalf("exit %d\n%s\n%s", exit, out, diagnostics)
+		}
+	})
+
 	const validRecord = "  1 valid threads first\n"
 	const unknownRoot = "  1 invalid root\n"
 	wrongRoot := index[0]
