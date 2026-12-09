@@ -196,16 +196,17 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * newest_crls: for each issuer key, its newest usable CRLs as the CRL mirror
  * last told them (src/mirror.ts): `place` 0 is the newest. `root` is the
  * root of the CRL's tree, 64 lowercase hex digits; `crl_number` its
- * cRLNumber in decimal; `crl_date` its CRL date, `YYYY-MM-DD`. The table
- * came after the others, with SCHEMA_VERSION unchanged: an object that was
- * made without it gets it, empty, when it next starts.
+ * cRLNumber in decimal; `crl_date` its CRL date, `YYYY-MM-DD`; `sha256` the
+ * file's digest (empty for a cached CRL whose digest the old build did not
+ * store). An object made without this table gets it, empty, when it next
+ * starts. SCHEMA_VERSION is unchanged.
  *
- * crl_arrivals: when each CRL among the newest was first told to the object
- * (`setNewestCrls`), in milliseconds since the epoch on the object's clock;
- * a CRL is its issuer key, `crl_number` and `root`, as in `newest_crls`. A
- * row is written once and not changed: told again, a CRL keeps its first
- * time. Every row of `newest_crls` has one. A row is deleted
- * CRL_ARRIVAL_KEPT_MS after its time, unless its CRL is among the newest.
+ * crl_file_arrivals: when each CRL among the newest was first told to the
+ * object, in milliseconds since the epoch on the object's clock, keyed by
+ * issuer and the file's SHA-256. A row is written once and not changed:
+ * told again, a file keeps its first time. Every row of `newest_crls` has
+ * one. A row is deleted CRL_ARRIVAL_KEPT_MS after its time, unless its CRL
+ * is among the newest.
  * The table came after the others, with SCHEMA_VERSION unchanged: an object
  * made without it gets it when it next starts, with the time of that start
  * for the CRLs it holds then.
@@ -290,6 +291,7 @@ const TABLES: readonly string[] = [
      root       TEXT    NOT NULL,
      crl_number TEXT    NOT NULL,
      crl_date   TEXT    NOT NULL,
+     sha256     TEXT    NOT NULL DEFAULT '',
      PRIMARY KEY (issuer, place)
    ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS crl_tree_pending (
@@ -297,12 +299,11 @@ const TABLES: readonly string[] = [
      issuer     TEXT NOT NULL,
      crl_number TEXT NOT NULL
    ) WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS crl_arrivals (
+  `CREATE TABLE IF NOT EXISTS crl_file_arrivals (
      issuer     TEXT    NOT NULL,
-     crl_number TEXT    NOT NULL,
-     root       TEXT    NOT NULL,
+     sha256     TEXT    NOT NULL,
      first_ms   INTEGER NOT NULL,
-     PRIMARY KEY (issuer, crl_number, root)
+     PRIMARY KEY (issuer, sha256)
    ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS published (
      date        TEXT    PRIMARY KEY,
@@ -713,16 +714,25 @@ export class ProofLog extends DurableObject<Env> {
       if (this.#paused) sql.exec("DELETE FROM retries WHERE work IN ('views', 'publication', 'summary')");
       // The proof log is published from the date after this one on (`#dailyPublication`); on an object that has the row this changes nothing.
       sql.exec("INSERT OR IGNORE INTO first_day (id, date) VALUES (1, ?)", formatDay(taiwanDay(now().getTime())));
-      // Roots kept by a pre-Spartan2 Worker must be rebuilt from the archive.
       this.ctx.storage.transactionSync(() => {
-        if (ctx.storage.kv.get("crl-tree") === CRL_TREE_ID) return;
-        sql.exec("DELETE FROM newest_crls");
-        sql.exec("DELETE FROM crl_arrivals");
-        ctx.storage.kv.put("crl-tree", CRL_TREE_ID);
+        if (sql.exec("SELECT 1 FROM pragma_table_info('newest_crls') WHERE name = 'sha256'").toArray().length === 0) {
+          sql.exec("ALTER TABLE newest_crls ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''");
+          // The previous build saved the newest digest separately when it wrote the snapshot.
+          for (const issuer of ISSUER_NAMES) {
+            const latest = this.#latestCrlOrder(issuer);
+            if (latest) sql.exec("UPDATE newest_crls SET sha256 = ? WHERE issuer = ? AND place = 0 AND crl_number = ?", latest.sha256, issuer, latest.crlNumber);
+          }
+        }
+        // Roots kept by a pre-Spartan2 Worker must be rebuilt from the archive.
+        if (ctx.storage.kv.get("crl-tree") !== CRL_TREE_ID) {
+          sql.exec("DELETE FROM newest_crls");
+          sql.exec("DELETE FROM crl_file_arrivals");
+          ctx.storage.kv.put("crl-tree", CRL_TREE_ID);
+        }
+        // Legacy timestamps keyed by root cannot be attributed to a file. Count an untracked CRL
+        // as first told now so an in-flight card proof can still use the second newest root.
+        sql.exec("INSERT OR IGNORE INTO crl_file_arrivals (issuer, sha256, first_ms) SELECT issuer, sha256, ? FROM newest_crls", now().getTime());
       });
-      // The CRLs it holds count as first told now, on an object made before `crl_arrivals`: a card proof under way
-      // when the build came keeps the second newest CRL's root. On any other object every one has its row already.
-      sql.exec("INSERT OR IGNORE INTO crl_arrivals (issuer, crl_number, root, first_ms) SELECT issuer, crl_number, root, ? FROM newest_crls", now().getTime());
       // An object that starts has its alarm set, once the constructor has returned (`timedWork` is a subclass's to
       // override): the daily publication is due at a time of day, whether or not anything is asked of the object.
       ctx.waitUntil(Promise.resolve().then(() => this.#setAlarmWithoutFailing()));
@@ -1408,22 +1418,23 @@ export class ProofLog extends DurableObject<Env> {
     sql.exec("DELETE FROM newest_crls");
     for (const issuer of ISSUER_NAMES) {
       for (const [place, crl] of newest[issuer].entries()) {
-        sql.exec("INSERT INTO newest_crls (issuer, place, root, crl_number, crl_date) VALUES (?, ?, ?, ?, ?)", issuer, place, crl.root, crl.crlNumber, crl.crlDate);
+        sql.exec("INSERT INTO newest_crls (issuer, place, root, crl_number, crl_date, sha256) VALUES (?, ?, ?, ?, ?, ?)",
+          issuer, place, crl.root, crl.crlNumber, crl.crlDate, crl.sha256);
         // Told again, a CRL keeps its first time.
-        sql.exec("INSERT OR IGNORE INTO crl_arrivals (issuer, crl_number, root, first_ms) VALUES (?, ?, ?, ?)", issuer, crl.crlNumber, crl.root, time);
+        sql.exec("INSERT OR IGNORE INTO crl_file_arrivals (issuer, sha256, first_ms) VALUES (?, ?, ?)", issuer, crl.sha256, time);
       }
     }
     sql.exec(
-      `DELETE FROM crl_arrivals WHERE first_ms < ? AND NOT EXISTS
-         (SELECT 1 FROM newest_crls n WHERE n.issuer = crl_arrivals.issuer AND n.crl_number = crl_arrivals.crl_number AND n.root = crl_arrivals.root)`,
+      `DELETE FROM crl_file_arrivals WHERE first_ms < ? AND NOT EXISTS
+         (SELECT 1 FROM newest_crls n WHERE n.issuer = crl_file_arrivals.issuer AND n.sha256 = crl_file_arrivals.sha256)`,
       time - CRL_ARRIVAL_KEPT_MS,
     );
   }
 
-  /** When a CRL among the newest was first told to the object. Every one has its row (`crl_arrivals`). */
+  /** When a CRL among the newest was first told to the object. Every one has its row. */
   #firstTold(issuer: IssuerName, crl: KnownCrl): number {
     const row = this.ctx.storage.sql
-      .exec<{ first_ms: number }>("SELECT first_ms FROM crl_arrivals WHERE issuer = ? AND crl_number = ? AND root = ?", issuer, crl.crlNumber, crl.root)
+      .exec<{ first_ms: number }>("SELECT first_ms FROM crl_file_arrivals WHERE issuer = ? AND sha256 = ?", issuer, crl.sha256)
       .toArray()[0];
     if (row === undefined) throw new Error("a CRL among the newest without the time it was first told");
     return row.first_ms;
@@ -1440,9 +1451,9 @@ export class ProofLog extends DurableObject<Env> {
     this.#checkTables();
     return newestOfEach((issuer) =>
       this.ctx.storage.sql
-        .exec<{ root: string; crl_number: string; crl_date: string }>("SELECT root, crl_number, crl_date FROM newest_crls WHERE issuer = ? ORDER BY place", issuer)
+        .exec<{ root: string; crl_number: string; crl_date: string; sha256: string }>("SELECT root, crl_number, crl_date, sha256 FROM newest_crls WHERE issuer = ? ORDER BY place", issuer)
         .toArray()
-        .map((row) => ({ root: row.root, crlNumber: row.crl_number, crlDate: row.crl_date })),
+        .map((row) => ({ root: row.root, crlNumber: row.crl_number, crlDate: row.crl_date, sha256: row.sha256 })),
     );
   }
 

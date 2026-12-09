@@ -408,6 +408,31 @@ describe("the CRLs", () => {
     await wantError(worker, await sub(worker, newCard(), a, "threads:alice"), 400, "root");
   });
 
+  test("a same-number CRL that repeats an older root starts its own two-minute grace period", async () => {
+    await fresh();
+    const r1 = "01".repeat(32);
+    const r2 = "02".repeat(32);
+    const crl = (root: string, sha256: string) => ({ root, sha256, crlNumber: "1", crlDate: "2026-11-20" });
+    const a = crl(r1, "a".repeat(64));
+    const b = crl(r2, "b".repeat(64));
+    const c = crl(r1, "c".repeat(64));
+    await worker.proofLog.setNewestCrls({ G2: [], G3: [a] });
+    await worker.setClock(later(3 * MINUTE));
+    await worker.proofLog.setNewestCrls({ G2: [], G3: [b, a] });
+    const arrived = 4 * MINUTE;
+    await worker.setClock(later(arrived));
+    await worker.proofLog.setNewestCrls({ G2: [], G3: [c, b] });
+
+    await worker.setClock(later(arrived + 1000));
+    await mustSubmit(worker, await sub(worker, newCard(), r2, "threads:alice"), "threads first");
+    await worker.setClock(later(arrived + GRACE));
+    await worker.proofLog.restart();
+    await mustSubmit(worker, await sub(worker, newCard(), r2, "threads:alice"), "threads first");
+    await worker.setClock(later(arrived + GRACE + 1));
+    await wantError(worker, await sub(worker, newCard(), r2, "threads:alice"), 400, "root");
+    await mustSubmit(worker, await sub(worker, newCard(), r1, "threads:alice"), "threads first");
+  });
+
   test("two rounds of the mirror at once, the slower one telling an older pair: once the newest is told again, it has its first time, and the older ones are not taken for new", async () => {
     await fresh();
     await crlA();

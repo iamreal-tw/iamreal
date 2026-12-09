@@ -150,7 +150,7 @@ async function door(request: Request, env: MeasureEnv, pathname: string, url: UR
     case "GET /__measure/short-ids":
       return json(await log.measureShortIds(Math.min(10_000, Math.max(1, Number(url.searchParams.get("n") ?? "100") || 100))));
     case "POST /__measure/crls": {
-      const crl = { root: MEASURE_ROOT, crlNumber: "1", crlDate: formatDay(taiwanDay(Date.now())) };
+      const crl = { root: MEASURE_ROOT, crlNumber: "1", crlDate: formatDay(taiwanDay(Date.now())), sha256: MEASURE_ROOT };
       await log.setNewestCrls({ G2: [crl], G3: [crl] });
       return json({ ok: true });
     }

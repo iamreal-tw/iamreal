@@ -665,9 +665,13 @@ export class ProofLog extends DeployedProofLog {
     sql.exec("INSERT INTO ballots_counted VALUES (1, '2026-12-02')");
   }
 
-  /** Drops the table of when each CRL was first told: the object is then as one made by a build that did not have it yet. */
+  /** Restores the layout of a build that did not keep CRL arrivals or file digests. */
   testDropCrlArrivals(): void {
-    this.ctx.storage.sql.exec("DROP TABLE crl_arrivals");
+    this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      sql.exec("DROP TABLE crl_file_arrivals");
+      sql.exec("ALTER TABLE newest_crls DROP COLUMN sha256");
+    });
   }
 
   /**

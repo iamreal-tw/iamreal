@@ -106,11 +106,9 @@ export function readIndex(text: string): IndexLine[] {
 }
 
 /** A usable CRL as the proof log's object keeps it. */
-export interface KnownCrl {
+export interface KnownCrl extends CrlOrder {
   /** The root of its tree: 64 lowercase hex digits, as a record's `smt_root`. */
   readonly root: string;
-  /** `cRLNumber`, in decimal. */
-  readonly crlNumber: string;
   /** The CRL date: `thisUpdate` as a date in Taiwan, `YYYY-MM-DD`. */
   readonly crlDate: string;
 }
@@ -137,5 +135,5 @@ export function newestCrlLines(lines: readonly IndexLine[], issuer: IssuerName):
 
 /** The newest usable CRLs of each issuer key among the lines. */
 export function newestCrls(lines: readonly IndexLine[]): NewestCrls {
-  return newestOfEach((issuer) => newestCrlLines(lines, issuer).map(({ root, crlNumber, crlDate }) => ({ root, crlNumber, crlDate })));
+  return newestOfEach((issuer) => newestCrlLines(lines, issuer).map(({ root, crlNumber, crlDate, sha256 }) => ({ root, crlNumber, crlDate, sha256 })));
 }

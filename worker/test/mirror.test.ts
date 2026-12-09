@@ -343,13 +343,13 @@ describe("the proof log's Durable Object keeps the two newest usable CRLs of eac
     assert.deepEqual(await worker.newestCrls(), { G2: [], G3: [] });
   });
 
-  test("after a round: each key's CRL, with its root, number and date", async () => {
+  test("after a round: each key's CRL, with its root, number, date and file digest", async () => {
     worker.moica.serve("G2", G2_3);
     worker.moica.serve("G3", G3_5);
     await round(worker);
     assert.deepEqual(await worker.newestCrls(), {
-      G2: [{ root: "0".repeat(64), crlNumber: "3", crlDate: "2026-11-20" }],
-      G3: [{ root: ROOT_OF_5, crlNumber: "5", crlDate: "2026-11-18" }],
+      G2: [{ root: "0".repeat(64), crlNumber: "3", crlDate: "2026-11-20", sha256: sha256Hex(G2_3) }],
+      G3: [{ root: ROOT_OF_5, crlNumber: "5", crlDate: "2026-11-18", sha256: sha256Hex(G3_5) }],
     });
   });
 
@@ -360,8 +360,8 @@ describe("the proof log's Durable Object keeps the two newest usable CRLs of eac
     }
     assert.equal(await rootOf(G3_99), "-not_usable_collision");
     const expected: KnownCrl[] = [
-      { root: await rootOf(G3_7), crlNumber: "7", crlDate: "2026-11-20" },
-      { root: await rootOf(G3_6), crlNumber: "6", crlDate: "2026-11-19" },
+      { root: await rootOf(G3_7), crlNumber: "7", crlDate: "2026-11-20", sha256: sha256Hex(G3_7) },
+      { root: await rootOf(G3_6), crlNumber: "6", crlDate: "2026-11-19", sha256: sha256Hex(G3_6) },
     ];
     assert.deepEqual((await worker.newestCrls()).G3, expected);
     assert.equal(new Set([ROOT_OF_5, ...expected.map((c) => c.root)]).size, 3);
