@@ -1,6 +1,14 @@
 # circuits/：電路的原始碼
 
-過卡時算證明的電路，用 Noir 寫，用 Barretenberg 的 UltraHonk 算證明和驗證。每次過卡算一份證明（ADR-0013）；發證金鑰有 2048 和 4096 位元兩種，各編一份電路。PSE 的 circom 電路留作對照，同一批測試案例兩邊逐案比對（ADR-0012）。放在這個程式庫的理由在 ADR-0038。
+## circom 過卡電路
+
+G2 和 G3 各驗一份證明。兩條電路共用 [card.circom](card-proof/card.circom)，以 120 位元為一段，分別讀 18 或 35 段發證金鑰。編譯用 [circom `ad44e915`](https://github.com/iden3/circom/tree/ad44e915a12bb047b05745c2884aad9cc8326bc6)，出證與驗證用 [Spartan2 `0578977f`](https://github.com/0xVikasRushi/Spartan2/tree/0578977f51cf0989dc90ec4fec5a951e5cec7fe8)。[重建步驟](card-proof/README.md)會從原始碼重產兩代的金鑰，用假卡出證，逐欄核對公開輸入。
+
+RSA、SHA-256、DER 效期、找出卡片公鑰及檢查金鑰用途的零件取自 [PSE zkID `81b26d0c899ceb5e2435714c1b6804e2bc5e0c50`](https://github.com/ethereum/zkID/tree/81b26d0c899ceb5e2435714c1b6804e2bc5e0c50/wallet-unit-poc/circom/circuits)。本專案在一份電路內驗憑證與卡片的兩個簽章，共用憑證中的公鑰。電路從 DER 長度計算 SHA-256 填充，檢查國民正卡的延伸欄位、模數位數、三個簽章的每段位數與整數小於模數，以及兩段文字的種類，從場合簽章算 v2 匿名編號。清冊用七次方 Poseidon；128 個兄弟節點的最後一個必須是零，分支使用序號最低的 127 個位元。
+
+## Noir 對照電路
+
+以下是先前的過卡電路，用 Noir 寫，用 Barretenberg 的 UltraHonk 算證明和驗證。每次過卡算一份證明（ADR-0013）；發證金鑰有 2048 和 4096 位元兩種，各編一份電路。PSE 的 circom 電路留作對照，同一批測試案例兩邊逐案比對（ADR-0012）。放在這個程式庫的理由在 ADR-0038。
 
 給審查電路的人的英文導讀：[`REVIEWER-GUIDE.md`](REVIEWER-GUIDE.md)。
 
@@ -18,7 +26,8 @@
 
 | 路徑 | 內容 |
 |---|---|
-| `card_proof_rs2048/`、`card_proof_rs4096/` | **要上線的兩份電路**，只有進入點，內容全在 `lib/` |
+| [card-proof/](card-proof/) | G2、G3 的 circom 入口、見證與 Spartan2 重建指令 |
+| `card_proof_rs2048/`、`card_proof_rs4096/` | 凍結的 Noir 對照入口，共用 `lib/` 的實作 |
 | `lib/src/lib.nr` | `card_proof`：把下面各部分接起來。這一層沒有 circom 的對照 |
 | `lib/src/certificate.nr` | 憑證的部分：發證金鑰的簽章、憑證的結構、廢止清冊 |
 | `lib/src/der.nr` | 從憑證開頭照 DER 結構走：版本、序號、簽章演算法、發證者、效期、主體、公鑰、金鑰用途、正卡。所有位置由結構決定 |

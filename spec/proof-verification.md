@@ -15,12 +15,8 @@ issuer's RSA key size (ADR-0013).
 
 | Circuit | `issuer` | Public inputs | Proof length (decoded bytes) | Verification key SHA-256 (`circuit`) |
 |---|---|---:|---:|---|
-| `card_proof_rs2048` | `G2` | 23 | Pending | Pending |
-| `card_proof_rs4096` | `G3` | 40 | Pending | Pending |
-
-Only a completed row identifies an accepted circuit. The circuit build in
-[#1315](https://github.com/iamreal-tw/iamreal/issues/1315) supplies the
-exact proof length and verification key digest for each row.
+| `card_proof_rs2048` | `G2` | 23 | 112459 | `0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1` |
+| `card_proof_rs4096` | `G3` | 40 | 113003 | `fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35` |
 
 The proof and verification key each use the fixed binary serialization of
 their respective types in the [pinned Spartan2 revision](https://github.com/0xVikasRushi/Spartan2/tree/0578977f51cf0989dc90ec4fec5a951e5cec7fe8).
@@ -31,9 +27,8 @@ serialized verification key, written as 64 lowercase hex digits.
 
 ## Source and rebuilding
 
-The [circuit build](https://github.com/iamreal-tw/iamreal/issues/1315)
-will provide the circom sources and a command in [circuits/](../circuits/)
-to rebuild the circuit and keys with the pinned tools (ADR-0038). Whether the
+The [rebuild command](../circuits/card-proof/README.md) compiles the circom
+sources and regenerates both keys using the pinned tools (ADR-0038). Whether the
 verification key comes from that build or from the data domain (ADR-0027),
 hash its serialized bytes and compare the result with the selected row
 before using the key.

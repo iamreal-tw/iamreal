@@ -37,6 +37,13 @@ on:
       - verifier/vk/**
       - spec/vectors/poseidon2.json
       - spec/vectors/declaration-code.json
+      - spec/proof-verification.md
+      - spec/vectors/circuit-inputs.json
+      - spec/vectors/circuit-inputs-circom.json
+      - spec/vectors/scoped-id.json
+      - spec/vectors/revocation-tree-poseidon7.json
+      - spec/vectors/poseidon7-t3.txt
+      - spec/vectors/poseidon7-t4.txt
       - web/scripts/strip-circuit.mjs
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
@@ -68,9 +75,8 @@ concurrency:
 jobs:
   circuits:
     runs-on: ubuntu-24.04
-    # The first run on GitHub (2026-11-21, #262) took about 8.5 minutes, 4 of them building circom:
-    # 30 is about 3.5 times that, the limit of the other jobs.
-    timeout-minutes: 30
+    # Allow time to build the pinned Rust tools and both proving keys from source.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,3 +111,7 @@ jobs:
       - name: The comparison's table is the committed one, every case run against circom
         working-directory: circuits
         run: diff -u results/equivalence.md out/equivalence.md && cat out/equivalence.md
+      - name: Install the pinned Rust compiler for circom and Spartan2
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Rebuild Spartan2 keys and verify the G2 and G3 public test cards
+        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"

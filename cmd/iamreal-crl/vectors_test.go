@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -178,8 +179,11 @@ func samePathShape(t *testing.T, got, want vectorPath) {
 func samePathHashes(t *testing.T, got, want vectorPath) {
 	t.Helper()
 	sameNumber(t, "smt_root", got.Root, want.Root)
+	if len(got.Siblings) != crl.Depth || len(want.Siblings) != crl.Depth {
+		t.Fatalf("expected %d siblings: prove gives %d, vector gives %d", crl.Depth, len(got.Siblings), len(want.Siblings))
+	}
 	for i := range got.Siblings {
-		sameNumber(t, "smt_siblings", got.Siblings[i], want.Siblings[i])
+		sameNumber(t, fmt.Sprintf("smt_siblings[%d]", i), got.Siblings[i], want.Siblings[i])
 	}
 }
 
@@ -232,6 +236,29 @@ func TestVectorsCircuitInputsPaths(t *testing.T) {
 	if !reflect.DeepEqual(v.Issuers, tree.Issuers) {
 		t.Fatal("the two files have different test issuers")
 	}
+	var circom struct {
+		Cases []struct {
+			CRL    string   `json:"crl"`
+			Inputs []string `json:"public_inputs"`
+		} `json:"cases"`
+	}
+	loadVectors(t, "circuit-inputs-circom.json", &circom)
+	inputs := make(map[string][]string)
+	for _, c := range circom.Cases {
+		if _, exists := inputs[c.CRL]; exists {
+			t.Fatalf("duplicate circom case for %q", c.CRL)
+		}
+		inputs[c.CRL] = c.Inputs
+	}
+	for _, name := range []string{"g2-leaf", "g2-empty", "g3-leaf", "g3-empty"} {
+		if _, ok := inputs[name]; !ok {
+			t.Fatalf("missing circom case for %q", name)
+		}
+	}
+	limbs := make(map[string]int)
+	for _, issuer := range tree.Issuers {
+		limbs[issuer.Issuer] = (issuer.Bits + 119) / 120
+	}
 	keys := keyFiles(t, tree.Issuers)
 	for _, c := range v.Cases {
 		t.Run(c.Label, func(t *testing.T) {
@@ -253,12 +280,31 @@ func TestVectorsCircuitInputsPaths(t *testing.T) {
 			}
 			samePathShape(t, got, c.Path)
 			t.Run("root and sibling hashes", func(t *testing.T) {
-				if pathNumber(t, c.Path.Root).Sign() != 0 {
-					t.Skip("nonempty circuit-inputs.json roots use Noir; re-enable with the new circuit in #1315")
+				var expected *vectorPath
+				for _, row := range tree.Cases {
+					if row.CRL == c.CRL && !row.InTree && pathNumber(t, row.Serial).Cmp(cert.SerialNumber) == 0 {
+						if expected != nil || row.Path == nil {
+							t.Fatalf("expected one absence path for %s serial %x", c.CRL, cert.SerialNumber)
+						}
+						expected = row.Path
+					}
 				}
-				samePathHashes(t, got, c.Path)
+				if expected == nil {
+					t.Fatalf("missing Poseidon7 path for %s serial %x", c.CRL, cert.SerialNumber)
+				}
+				samePathHashes(t, got, *expected)
+				k := limbs[c.Issuer]
+				public := inputs[c.CRL]
+				if k == 0 || len(public) != k+5 {
+					t.Fatalf("%s: got %d public inputs, expected %d + 5", c.CRL, len(public), k)
+				}
+				sameNumber(t, "circom public smt_root", got.Root, public[k])
+				delete(inputs, c.CRL)
 			})
 		})
+	}
+	for name := range inputs {
+		t.Errorf("circom inputs without matching fake card for %q", name)
 	}
 }
 
