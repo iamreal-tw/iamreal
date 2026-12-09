@@ -11,7 +11,7 @@ import { buttonTexts, waitStep, whereText, stepLine } from "../tools/screen.ts";
 import { watchList, lastCardProofGone } from "../tools/steps.ts";
 import { openEdit, typeRows, waitConfirm, waitAccounts, type AccountsSeen, waitDoneOrMessage } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
-import { intercept, rewrite } from "../tools/intercept.ts";
+import { rewrite } from "../tools/intercept.ts";
 import { tryStep } from "../tools/try-step.ts";
 import { checkReport } from "../tools/turned-away.ts";
 import { toAccounts, checkDeclared, checkRows, checkConfirm, finish } from "../tools/proof.ts";
@@ -140,31 +140,14 @@ await tryStep("daily_limit at submission: the error, request ID and fresh card r
     C.confirm.button_declare,
   );
   const signs = componentCount("MakeSignature");
-  const undo = await intercept("*/api/v1/records", p =>
-    page.send("Fetch.fulfillRequest", {
-      requestId: p.requestId,
-      responseCode: 400,
-      responseHeaders: [
-        { name: "Content-Type", value: "application/json" },
-        { name: "X-Request-Id", value: "0123456789abcdef" },
-      ],
-      body: Buffer.from(JSON.stringify({ error: "daily_limit" })).toString("base64"),
-    }));
-  let d: Awaited<ReturnType<typeof waitDoneOrMessage>>;
-  try {
-    await page.clickButton(C.confirm.button_declare);
-    d = await waitDoneOrMessage();
-  } finally {
-    await undo();
-  }
+  await page.clickButton(C.confirm.button_declare);
+  const d = await waitDoneOrMessage();
   const id = await page.text("[data-request-id]");
   check(!d.done && d.item === "submit" && d.message === `${fill(C.stops.daily_limit, { daily_limit: seen[0]?.daily_limit ?? DAILY_LIMIT })}\n${fill(C.stops.request_id, { request_id: id })}`, `the server's daily_limit, under 送出: ${JSON.stringify(d.message)} (${d.item})`);
   await checkReport("daily_limit", id);
   const res = browser.responses.filter((r) => r.url.endsWith("/api/v1/records") && r.status === 400).at(-1);
   check(/^[0-9a-f]{16}$/.test(id) && res?.headers["x-request-id"] === id, `the request ID on the screen (${id}) is the response's`);
-  await tryStep("the Worker refuses submission because it has three records today", async () => {
-    check(seen.length === 1 && seen[0]?.proofs_on_last_date === 3 && refused("daily_limit", id), "the Worker reported three stored records and refused the submission");
-  });
+  check(seen.length === 1 && seen[0]?.proofs_on_last_date === 3 && refused("daily_limit", id), "the Worker reported three stored records and refused the submission");
   check(componentCount("MakeSignature") === signs + 1, "the second signature, once");
   check((await recordCount()) === before, "nothing was appended");
   check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.read.read_again]), `stopped (the PIN dropped): 再讀一次卡片 only ${JSON.stringify(await buttonTexts())}`);
