@@ -2,7 +2,7 @@
 // the layout of a citizen's primary card (test/fixtures/certs.ts), and the
 // matching private key in WebCrypto. Never used with a real card, PIN or
 // certificate; the page never builds one (index.ts does not export it).
-import { type Card, CardError, type CardSignature, type SignatureDelivery } from "./card.ts";
+import { type Card, CardError, type CardSignature } from "./card.ts";
 
 export interface FakeCardOptions {
   /** What readCertificates returns, in order (for example a signing and an encryption certificate). */
@@ -46,19 +46,21 @@ export class FakeCard implements Card {
     return this.opts.readerName ?? null;
   }
 
-  async sign(message: Uint8Array, pin: string, delivery?: SignatureDelivery): Promise<CardSignature> {
-    delivery?.signal.throwIfAborted();
-    delivery?.beforeSend();
-    delivery?.onSent();
+  async sign(message: Uint8Array, takePin: () => string | null, signal: AbortSignal): Promise<CardSignature> {
+    signal.throwIfAborted();
     if (this.opts.noCard) throw new CardError("no_card");
     if (this.tries <= 0) throw new CardError("card_locked");
-    if (pin !== this.opts.pin) {
-      this.tries--;
-      if (this.tries <= 0) throw new CardError("card_locked");
-      throw new CardError("pin_incorrect", "", this.opts.silentTries ? null : this.tries);
+    if (message.length !== 31) throw new CardError("card_error", "the card signs 31 bytes");
+    {
+      const pin = takePin();
+      if (pin === null) throw new CardError("card_error", "pin_expired");
+      if (pin !== this.opts.pin) {
+        this.tries--;
+        if (this.tries <= 0) throw new CardError("card_locked");
+        throw new CardError("pin_incorrect", "", this.opts.silentTries ? null : this.tries);
+      }
     }
     this.tries = this.opts.triesLeft ?? 3;
-    if (message.length !== 31) throw new CardError("card_error", "the card signs 31 bytes");
     this.signed.push(message.slice());
     const signature = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", this.opts.signingKey, message as BufferSource));
     return { signature, certificate: this.opts.signingCertificate?.slice() ?? null };

@@ -81,7 +81,7 @@ describe("GetUserCert", () => {
 describe("MakeSignature", () => {
   const sig = new Uint8Array(256).fill(7);
 
-  test("reports delivery after posting and before the component replies", async (t) => {
+  test("takes the PIN only when the component is ready to receive it", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const origin = "http://127.0.0.1:12345";
     const global = globalThis as { window?: unknown };
@@ -94,7 +94,11 @@ describe("MakeSignature", () => {
       open: () => blocked ? null : {
         get closed() { return closed; },
         close: () => { closed = true; },
-        postMessage: () => events.push("posted"),
+        postMessage: (body: string, target: string) => {
+          assert.equal(target, origin);
+          assert.deepEqual(JSON.parse(body), { func: "MakeSignature", tbs: "A".repeat(31), hashAlgorithm: "SHA256", signatureType: "PKCS1", pin: "123456" });
+          events.push("posted");
+        },
       },
       addEventListener: (_: string, listener: typeof receive) => { receive = listener; },
       removeEventListener: () => undefined,
@@ -102,17 +106,18 @@ describe("MakeSignature", () => {
     try {
       const card = new HipkiCard(origin);
       const code = new TextEncoder().encode("A".repeat(31));
-      const delivery = { signal: new AbortController().signal, beforeSend: () => { events.push("before send"); }, onSent: () => { events.push("delivered"); } };
-      await assert.rejects(card.sign(code, "123456", delivery), { code: "popup_blocked" });
+      const signal = new AbortController().signal;
+      const takePin = () => { events.push("taken"); return "123456"; };
+      await assert.rejects(card.sign(code, takePin, signal), { code: "popup_blocked" });
       assert.equal(events.length, 0);
       blocked = false;
-      const reply = card.sign(code, "123456", delivery).then(result => { events.push("reply"); return result; });
+      const reply = card.sign(code, takePin, signal).then(result => { events.push("reply"); return result; });
       assert.equal(events.length, 0);
       receive({ origin, data: '{"func":"getTbs"}' });
-      assert.deepEqual(events, ["before send", "posted", "delivered"]);
+      assert.deepEqual(events, ["taken", "posted"]);
       receive({ origin, data: JSON.stringify({ ret_code: 0, signature: b64(sig), certb64: b64(certA) }) });
       await reply;
-      assert.deepEqual(events, ["before send", "posted", "delivered", "reply"]);
+      assert.deepEqual(events, ["taken", "posted", "reply"]);
       for (const delay of [100, 200, 700]) t.mock.timers.tick(delay);
       await card.release();
     } finally {

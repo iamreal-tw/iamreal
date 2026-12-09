@@ -82,6 +82,7 @@ import { encodeBase32 } from "iamreal-protocol/base32.ts";
 //                    date, an account or anything read from the card
 import { type AcceptedKind, type CardStateResponse, type ReadSlot, type Config, type Fetch, NOTHING_TOLD, type PlatformRow, ServerError, type Submission, requestCardState, requestChallenge, requestConfig, submitRecord } from "./api.ts";
 import { type Card, CardError, type CardErrorCode, type CardSignature } from "./card/card.ts";
+import { PinHolder } from "./card/pin-holder.ts";
 import { type CardCertificate, type CertificateProblem, cardKey, selectCertificate } from "./certificate.ts";
 import type { TreeBuilder } from "./crl/build.ts";
 import { type RevocationProblem, RevocationError, crlMaxAge, loadCrl } from "./crl/revocation.ts";
@@ -205,7 +206,7 @@ export interface FlowDeps {
   onBackgroundStop?: (stop: Stop) => void;
   /** Step timings in milliseconds, for progress display and measurements. Stays on the device. */
   onTiming?: (step: string, ms: number) => void;
-  /** Called once if the flow stops because IDLE_MS passed after the first signature (`idle`). */
+  /** Called once when the wait ends (`idle`), so the screen can leave the flow. */
   onIdle?: (stop: Stop) => void;
   /** Each thing the flow has done, for the screen's lists (Progress). Not called once the flow stopped. Stays on the device. */
   onProgress?: (step: Progress) => void;
@@ -470,7 +471,7 @@ export class CardProofFlow {
   private cert: CardCertificate | null = null;
   private cardPublicKey: CryptoKey | null = null;
   private background: Background | null = null;
-  private pin: string | null = null;
+  private readonly pinHolder: PinHolder;
   private scopeSignature: Uint8Array | null = null;
   private codeSignature: Uint8Array | null = null;
   private state: CardStateResponse | null = null;
@@ -484,7 +485,6 @@ export class CardProofFlow {
   /** When the first signature was made (deps.clock), and the timer that ends the wait for the second. */
   private firstSignedAt: number | null = null;
   private cancelIdleTimer: (() => void) | null = null;
-  /** The card was asked for the second signature (the PIN went to it); the wait no longer applies. */
   /**
    * readCard() or confirmCard() is under way. Both wait without leaving
    * their phase, so the phase alone would let a second call in: the card
@@ -503,6 +503,9 @@ export class CardProofFlow {
     this.scopeStringValue = scopeOf(deps.proofLog);
     this.scopeBytes = new TextEncoder().encode(this.scopeStringValue);
     this.idleMs = deps.idleMs ?? IDLE_MS;
+    // The PIN held for the second signature uses elapsed time since the
+    // first verified signature, with the clock at zero until then.
+    this.pinHolder = new PinHolder(() => this.firstSignedAt === null ? 0 : deps.clock() - this.firstSignedAt);
   }
 
   get phase(): Phase {
@@ -629,18 +632,19 @@ export class CardProofFlow {
     return this.firstSignedAt !== null && this.deps.clock() - this.firstSignedAt >= this.idleMs;
   }
 
-  /** The wait for the second signature is over: everything is dropped, and the caller is told. */
-  private expireIdle(): void {
-    if (this.stopped) return;
-    this.end({ code: "idle" });
-    this.deps.onIdle?.(this.stopped!);
+  /** Stops a step at the deadline and tells the screen if its timer has yet to run. */
+  private expireIdle(): never {
+    const notify = this.cancelIdleTimer !== null;
+    const stop = { code: "idle" } as const;
+    this.end(stop);
+    if (notify) this.deps.onIdle?.(stop);
+    throw new FlowStop(this.stopped!);
   }
 
   /** Throws `idle` (and ends the flow) if the wait for the second signature is over. */
   private checkIdle(): void {
     if (!this.idleExpired()) return;
     this.expireIdle();
-    throw new FlowStop(this.stopped!);
   }
 
   /**
@@ -668,8 +672,8 @@ export class CardProofFlow {
       });
     this.cancelIdleTimer = set(this.idleMs, () => {
       this.cancelIdleTimer = null;
-      // The second delivery cancels this timer after sending the request.
-      this.expireIdle();
+      this.pinHolder.clear();
+      this.deps.onIdle?.({ code: "idle" });
     });
   }
 
@@ -681,7 +685,7 @@ export class CardProofFlow {
 
   private dropSecrets(): void {
     this.stopIdleTimer();
-    this.pin = null;
+    this.pinHolder.clear();
     wipe(this.scopeSignature);
     wipe(this.codeSignature);
     this.scopeSignature = null;
@@ -696,7 +700,8 @@ export class CardProofFlow {
   }
 
   /** Drops everything. The flow cannot continue. */
-  cancel(): void {
+  cancel(reason: "state" | "idle" = "state"): void {
+    if (reason === "idle") return this.end({ code: "idle" });
     if (!this.stopped) this.stopped = { code: "state" };
     this.phaseValue = "stopped";
     this.work.abort();
@@ -930,8 +935,10 @@ export class CardProofFlow {
   async confirmCard(pin: string): Promise<CardStatus> {
     this.expect("checking", "ready_for_pin");
     return this.once(() => {
+      this.pinHolder.put(pin, Infinity);
+      pin = "";
       this.reached("pin");
-      return this.confirmCardStep(pin);
+      return this.confirmCardStep();
     });
   }
 
@@ -942,17 +949,29 @@ export class CardProofFlow {
     return this.once(() => this.cardStateNow());
   }
 
-  private async confirmCardStep(pin: string): Promise<CardStatus> {
+  private async confirmCardStep(): Promise<CardStatus> {
     // Nothing is signed, and no request carries the scoped ID, before these pass.
     await this.checksDone();
     let signed: CardSignature;
+    let firstTaken = false;
     try {
-      signed = await this.deps.card.sign(this.scopeBytes, pin);
+      signed = await this.deps.card.sign(this.scopeBytes, () => {
+        if (firstTaken) return null;
+        firstTaken = true;
+        const pin = this.pinHolder.take();
+        // Keep the second use in the holder. The clock starts when the
+        // first signature has been verified. Any failure clears it.
+        if (pin !== null) this.pinHolder.put(pin, this.idleMs);
+        return pin;
+      }, this.work.signal);
     } catch (e) {
       this.live();
       // A blocked window does not end the flow: nothing reached the card, and the
       // screen asks again. Nothing is kept, the PIN included.
-      if (e instanceof CardError && e.code === "popup_blocked") this.again(cardStop(e));
+      if (e instanceof CardError && e.code === "popup_blocked") {
+        this.pinHolder.clear();
+        this.again(cardStop(e));
+      }
       // A wrong PIN ends it, like any other answer of the card (#951): the card is
       // read again, and its name seen again, before another PIN goes to it.
       this.fail(cardStop(e));
@@ -966,7 +985,6 @@ export class CardProofFlow {
       wipe(sig);
       this.fail({ code: "card_signature" });
     }
-    this.pin = pin;
     this.scopeSignature = sig;
     this.reached("scope_signed");
     // The wait for the second signature starts now (IDLE_MS).
@@ -1175,31 +1193,23 @@ export class CardProofFlow {
 
     let signed: CardSignature;
     try {
-      signed = await this.deps.card.sign(code, this.pin!, {
-        signal: this.work.signal,
-        beforeSend: () => {
-          this.live();
-          this.checkIdle();
-        },
-        onSent: () => {
-          this.pin = null;
-          this.stopIdleTimer();
-        },
-      });
+      signed = await this.deps.card.sign(code, () => {
+        const pin = this.pinHolder.take();
+        if (pin !== null) this.stopIdleTimer();
+        return pin;
+      }, this.work.signal);
     } catch (e) {
       this.live();
+      if (e instanceof CardError && e.detail === "pin_expired") this.expireIdle();
+      this.checkIdle();
       if (e instanceof CardError && e.code === "popup_blocked") {
         // Nothing reached the card. The flow is back where it was; the wait
         // for the second signature still counts from the first.
         this.phaseValue = "chosen";
-        this.checkIdle();
         this.again(cardStop(e));
       }
       this.fail(cardStop(e));
     }
-    // A successful reply also establishes that the request was delivered.
-    this.pin = null;
-    this.stopIdleTimer();
     this.live(signed.signature, signed.certificate);
     this.checkSigner(signed);
     const sig = signed.signature;

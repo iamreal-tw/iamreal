@@ -10,6 +10,7 @@ import { describe, test } from "node:test";
 import { CardError } from "../src/card/card.ts";
 import { FakeCard } from "../src/card/fake.ts";
 import { HipkiCard } from "../src/card/hipki.ts";
+import { PinHolder } from "../src/card/pin-holder.ts";
 import { keyAt } from "../src/crl/crl.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
 import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
@@ -215,7 +216,10 @@ async function setup(o: {
         close: () => undefined,
       }),
       onBackgroundStop: onStop,
-      onIdle: (s) => idleStops.push(s),
+      onIdle: (s) => {
+        idleStops.push(s);
+        flow.cancel("idle");
+      },
       onProgress: (p) => progress.push(p),
       counts,
       setTimer: (ms, f) => {
@@ -312,8 +316,8 @@ function refused(f: () => unknown): Stop | null {
 /** The rows of a consequence, in short. */
 const rowsOf = (cq: Consequence) => cq.rows.map((r) => [r.platform, r.kind, r.username, r.current, r.previous, r.switchesLeftAfter]);
 
-/** The flow's PIN, for tests only (it is private). */
-const heldPin = (f: CardProofFlow): unknown => (f as unknown as { pin: unknown }).pin;
+/** Probe only after the flow should have cleared the holder. */
+const takeHeldPin = (f: CardProofFlow): string | null => (f as unknown as { pinHolder: PinHolder }).pinHolder.take();
 
 async function stopOf(p: Promise<unknown>): Promise<Stop> {
   try {
@@ -1117,19 +1121,18 @@ describe("the PIN, the card and the windows", () => {
     const cq = pick(s, { threads: "alice" });
     await s.flow.proceed(cq.accounts);
     assert.equal(s.card.signed.length, 2);
-    assert.equal(heldPin(s.flow), null, "the PIN is dropped after the second signature");
+    assert.equal(takeHeldPin(s.flow), null, "the PIN is dropped after the second signature");
 
     // The timer fires: the PIN, the certificate and the signature are dropped; the screen is told.
     const t = await setup();
     await toStatus(t);
-    assert.equal(heldPin(t.flow), PIN, "held between the two signatures");
     const n = t.backend.log.length;
     t.advance(IDLE_MS);
     t.fireTimers();
     assert.deepEqual(t.flow.stop, { code: "idle" });
     assert.deepEqual(t.idleStops, [{ code: "idle" }]);
     assert.equal(t.flow.phase, "stopped");
-    assert.equal(heldPin(t.flow), null);
+    assert.equal(takeHeldPin(t.flow), null);
     const held = t.flow as unknown as { cert: unknown; scopeSignature: unknown };
     assert.equal(held.cert, null);
     assert.equal(held.scopeSignature, null);
@@ -1145,11 +1148,11 @@ describe("the PIN, the card and the windows", () => {
     assert.deepEqual(await stopOf(u.flow.proceed(cqu.accounts)), { code: "idle" });
     assert.deepEqual(u.idleStops, [{ code: "idle" }]);
     assert.equal(u.card.signed.length, 1);
-    assert.equal(heldPin(u.flow), null);
+    assert.equal(takeHeldPin(u.flow), null);
   });
 
   test("cancel (取消 on steps 4 and 5): the PIN, the certificate and the signature are dropped, as when the wait runs out", async () => {
-    type Held = { pin: unknown; cert: { der: Uint8Array; tbs: Uint8Array; issuerSignature: Uint8Array } | null; scopeSignature: Uint8Array | null; chosen: unknown };
+    type Held = { cert: { der: Uint8Array; tbs: Uint8Array; issuerSignature: Uint8Array } | null; scopeSignature: Uint8Array | null; chosen: unknown };
     for (const where of ["status_known", "chosen"] as const) {
       const s = await setup();
       await toStatus(s);
@@ -1162,7 +1165,7 @@ describe("the PIN, the card and the windows", () => {
       const n = s.backend.log.length;
       s.flow.cancel();
       assert.equal(s.flow.phase, "stopped", where);
-      assert.equal(heldPin(s.flow), null, `${where}: the PIN`);
+      assert.equal(takeHeldPin(s.flow), null, `${where}: the PIN`);
       assert.equal(held.cert, null, `${where}: the certificate`);
       assert.equal(held.scopeSignature, null, `${where}: the signature`);
       assert.equal(held.chosen, null, `${where}: the list`);
@@ -1194,7 +1197,7 @@ describe("the PIN, the card and the windows", () => {
     assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "card", card: "popup_blocked" });
     assert.equal(first.blocked(), 1);
     assert.equal(s.flow.stop, null);
-    assert.equal(heldPin(s.flow), null, "the PIN is not kept after a blocked window");
+    assert.equal(takeHeldPin(s.flow), null, "the PIN is not kept after a blocked window");
     assertNoCardState(s);
     await s.flow.confirmCard(PIN);
     const cq = pick(s, { threads: "alice" });
@@ -1232,7 +1235,7 @@ describe("the PIN, the card and the windows", () => {
     const stop = { code: "card", card: "pin_incorrect", triesLeft: 2 };
     assert.deepEqual(await stopOf(s.flow.confirmCard("000000")), stop);
     assert.deepEqual(s.flow.stop, stop);
-    assert.equal(heldPin(s.flow), null);
+    assert.equal(takeHeldPin(s.flow), null);
     assert.equal(s.card.signed.length, 0);
     // The card's state was not asked, and nothing was submitted.
     assert.deepEqual(s.backend.log.filter((r) => r.path.includes("card-state") || r.path === "/api/v1/records"), []);
@@ -1271,7 +1274,7 @@ describe("the PIN, the card and the windows", () => {
     const stop = { code: "card", card: "pin_incorrect", triesLeft: 2 };
     assert.deepEqual(await stopOf(s.flow.proceed(s.flow.choose(listOf(status, { threads: "alice" })).accounts)), stop);
     assert.deepEqual(s.flow.stop, stop);
-    assert.equal(heldPin(s.flow), null);
+    assert.equal(takeHeldPin(s.flow), null);
     assert.equal(s.backend.submissions.length, 0);
   });
 
@@ -1322,13 +1325,13 @@ async function untilRequested(s: Setup, path: string, count = 1): Promise<void> 
   assert.ok(got(), `fewer than ${count} requests on ${path}`);
 }
 
-type Held = { pin: unknown; cert: unknown; scopeSignature: unknown; codeSignature: unknown };
+type Held = { cert: unknown; scopeSignature: unknown; codeSignature: unknown };
 const held = (f: CardProofFlow): Held => f as unknown as Held;
 
 /** Nothing secret is left on the flow object. */
 function assertNothingHeld(f: CardProofFlow, label: string): void {
   const h = held(f);
-  assert.equal(h.pin, null, `${label}: the PIN`);
+  assert.equal(takeHeldPin(f), null, `${label}: the PIN`);
   assert.equal(h.cert, null, `${label}: the certificate`);
   assert.equal(h.scopeSignature, null, `${label}: the first signature`);
   assert.equal(h.codeSignature, null, `${label}: the second signature`);
@@ -1338,9 +1341,9 @@ function assertNothingHeld(f: CardProofFlow, label: string): void {
 function countSigns(card: FakeCard): () => number {
   let n = 0;
   const original = card.sign.bind(card);
-  card.sign = (m, p, delivery) => {
+  card.sign = (m, takePin, signal) => {
     n++;
-    return original(m, p, delivery);
+    return original(m, takePin, signal);
   };
   return () => n;
 }
@@ -1458,8 +1461,8 @@ describe("cancel() while a step waits: nothing is written, nothing is sent", () 
     await s.flow.checksDone();
     const sign = s.card.sign.bind(s.card);
     const returned: { signature: Uint8Array; certificate: Uint8Array | null }[] = [];
-    s.card.sign = async (m, p) => {
-      const r = await sign(m, p);
+    s.card.sign = async (m, takePin, signal) => {
+      const r = await sign(m, takePin, signal);
       s.flow.cancel();
       returned.push(r);
       return r;
@@ -1967,8 +1970,8 @@ describe("what the flow wipes besides its own fields", () => {
     s.card.readCertificates = async () => (ders = await read());
     const sign = s.card.sign.bind(s.card);
     const reported: Uint8Array[] = [];
-    s.card.sign = async (m, p) => {
-      const r = await sign(m, p);
+    s.card.sign = async (m, takePin, signal) => {
+      const r = await sign(m, takePin, signal);
       reported.push(r.certificate!);
       return r;
     };
@@ -2005,9 +2008,9 @@ function holdSigns(card: FakeCard): () => void {
   let open!: () => void;
   const gate = new Promise<void>((r) => (open = r));
   const sign = card.sign.bind(card);
-  card.sign = async (m, p, delivery) => {
+  card.sign = async (m, takePin, signal) => {
     await gate;
-    return sign(m, p, delivery);
+    return sign(m, takePin, signal);
   };
   return open;
 }
@@ -2048,7 +2051,6 @@ describe("a step called again while it is under way", () => {
       const status = await first;
       assert.equal(status.slots.length, 2);
       assert.equal(s.flow.phase, "status_known");
-      assert.equal(heldPin(s.flow), PIN, "the first's PIN is held, as after any first signature");
       assert.equal(signs(), 1, "the card was asked once");
       assert.equal(s.card.signed.length, 1, "the card signed once");
       assert.equal(requestsOn(s, "/api/v1/card-state"), 1, "one card-state");
@@ -2339,9 +2341,9 @@ describe("a resubmission answered challenge_used (a fake server)", () => {
 // The PIN is held until the second signature and no longer. Dropping it
 // before the submission (dropSecrets) would hide a flow that kept it through the proof.
 describe("the PIN after the second signature", () => {
-  for (const timerRuns of [true, false]) {
-    test(`component ready after the PIN deadline (${timerRuns ? "timer fired" : "timer delayed"}): no signature request`, async () => {
-      const s = await setup({ echoPublicInputs: true });
+  for (const timing of ["timer fired before readiness", "timer delayed beyond readiness", "reply held after delivery"] as const) {
+    test(`the PIN at component delivery: ${timing}`, async () => {
+      const s = await setup();
       const cq = await toChosen(s);
       const origin = "http://127.0.0.1:12345";
       const bridge = new HipkiCard(origin);
@@ -2352,6 +2354,8 @@ describe("the PIN after the second signature", () => {
       const waiting = new Promise<void>((resolve) => { signalReady = resolve; });
       let posted = 0;
       let closed = false;
+      const ready = () => receive({ origin, data: '{"func":"getTbs"}' });
+      const reply = () => receive({ origin, data: '{"ret_code":1980760070,"last_error":160}' });
       globals.window = {
         open: () => ({
           get closed() { return closed; },
@@ -2361,59 +2365,55 @@ describe("the PIN after the second signature", () => {
         addEventListener: (_: string, listener: typeof receive) => { receive = listener; signalReady(); },
         removeEventListener: () => undefined,
       };
-      s.card.sign = bridge.sign.bind(bridge);
+      let takes = 0;
+      s.card.sign = (message, takePin, signal) => {
+        assert.equal(typeof takePin, "function", "the bridge receives a PIN supplier while waiting");
+        return bridge.sign(message, () => {
+          takes++;
+          return takePin();
+        }, signal);
+      };
       try {
         s.advance(IDLE_MS - 1_000);
         const proceeding = s.flow.proceed(cq.accounts);
         const pending = stopOf(proceeding);
         await waiting;
+        assert.equal(takes, 0, "the bridge has not obtained the PIN before readiness");
+        if (timing === "reply held after delivery") {
+          ready();
+          assert.equal(takes, 1);
+          assert.equal(posted, 1);
+          assert.equal(takeHeldPin(s.flow), null, "the request went out and the PIN is gone while the reply is held");
+          s.advance(2_000);
+          s.fireTimers();
+          assert.deepEqual(s.idleStops, [], "the wait ended when the request was delivered");
+          reply();
+          assert.deepEqual(await pending, { code: "card", card: "pin_incorrect" });
+          assert.equal(requestsOn(s, "/api/v1/records"), 0);
+          return;
+        }
         s.advance(2_000);
-        if (timerRuns) {
+        if (timing === "timer fired before readiness") {
           s.fireTimers();
           assert.deepEqual(await settledWithin(proceeding), { code: "idle" }, "waiting is cancelled before the component becomes ready");
-          assert.equal(heldPin(s.flow), null);
+          assert.equal(takeHeldPin(s.flow), null);
         }
         // Keep a copy of the listener to model an already queued event.
-        receive({ origin, data: '{"func":"getTbs"}' });
-        if (posted !== 0) receive({ origin, data: '{"ret_code":1980760070,"last_error":160}' });
+        ready();
+        if (posted !== 0) reply();
         assert.equal(posted, 0, "a late readiness event cannot send the PIN");
+        assert.equal(takes, timing === "timer fired before readiness" ? 0 : 1);
         assert.deepEqual(await pending, { code: "idle" });
-        assert.equal(heldPin(s.flow), null);
+        assert.equal(takeHeldPin(s.flow), null);
         assert.deepEqual(s.idleStops, [{ code: "idle" }]);
         assert.equal(requestsOn(s, "/api/v1/records"), 0);
       } finally {
         await bridge.release();
         globals.window = before;
+        assert.equal(closed, true);
       }
-      assert.equal(closed, true);
     });
   }
-
-  test("dropped on delivery to the component while the signature reply is still pending", async () => {
-    const s = await setup({ echoPublicInputs: true });
-    const cq = await toChosen(s);
-    const sign = s.card.sign.bind(s.card);
-    let delivered!: () => void;
-    const sent = new Promise<void>((resolve) => { delivered = resolve; });
-    let release!: () => void;
-    const reply = new Promise<void>((resolve) => { release = resolve; });
-    s.card.sign = async (message, pin, delivery) => {
-      delivery?.beforeSend();
-      delivery?.onSent();
-      delivered();
-      await reply;
-      return sign(message, pin);
-    };
-    const pending = s.flow.proceed(cq.accounts);
-    await sent;
-    try {
-      assert.equal(heldPin(s.flow), null);
-      assert.equal(s.backend.submissions.length, 0);
-    } finally {
-      release();
-      await pending;
-    }
-  });
 
   test("dropped as soon as the card signed the declaration code: not held while the proof is made", async () => {
     const s = await setup({ echoPublicInputs: true });
@@ -2421,7 +2421,7 @@ describe("the PIN after the second signature", () => {
     let pinWhileProving: unknown = "prove() not called";
     const prove = s.prover.prove;
     s.prover.prove = async (name, inputs, expected, signal) => {
-      pinWhileProving = heldPin(s.flow);
+      pinWhileProving = takeHeldPin(s.flow);
       return prove(name, inputs, expected, signal);
     };
     await s.flow.proceed(cq.accounts);
@@ -2433,7 +2433,7 @@ describe("the PIN after the second signature", () => {
     const cq = await toChosen(s);
     await stopOf(s.flow.proceed(cq.accounts));
     assert.equal(s.flow.phase, "submit_failed");
-    assert.equal(heldPin(s.flow), null);
+    assert.equal(takeHeldPin(s.flow), null);
   });
 });
 

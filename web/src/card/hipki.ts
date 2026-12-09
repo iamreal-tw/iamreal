@@ -33,7 +33,7 @@
 // example checks `ret_code` and `last_error`; Chunghwa Telecom's client
 // library (ChtICToken.js and index.js in moda-gov-tw/TWDIW-official-app)
 // names the codes used below. README.md lists which behaviours were tested.
-import { type Card, CardError, type CardSignature, type SignatureDelivery } from "./card.ts";
+import { type Card, CardError, type CardSignature } from "./card.ts";
 
 /** How long the window has to say it is ready. A component that is not running never does. */
 export const READY_MS = 8_000;
@@ -124,11 +124,11 @@ export class HipkiCard implements Card {
     this.busy = closed.then(() => { this.busy = null; });
   }
 
-  private request(body: string, onConnected?: () => void, delivery?: SignatureDelivery): Promise<string> {
+  private request(body: () => string, onConnected?: () => void, signal?: AbortSignal): Promise<string> {
     if (this.busy) return Promise.reject(new CardError("popup_blocked"));
     const popup = this.next ?? new Popup(this.origin);
     this.next = null;
-    const reply = popup.request(body, onConnected, delivery);
+    const reply = popup.request(body, onConnected, signal);
     if (popup.opened) {
       const close = () => popup.close();
       this.waitForClose(reply.then(close, close));
@@ -138,7 +138,7 @@ export class HipkiCard implements Card {
 
   async readCertificates(onConnected?: () => void): Promise<Uint8Array[]> {
     this.reader = null;
-    const reply = await this.request(JSON.stringify({ func: "GetUserCert" }), onConnected);
+    const reply = await this.request(() => JSON.stringify({ func: "GetUserCert" }), onConnected);
     const certificates = certificatesOfReply(reply);
     this.reader = readerOfReply(reply);
     return certificates;
@@ -149,21 +149,21 @@ export class HipkiCard implements Card {
     return this.reader;
   }
 
-  sign(message: Uint8Array, pin: string, delivery?: SignatureDelivery): Promise<CardSignature> {
+  sign(message: Uint8Array, takePin: () => string | null, signal: AbortSignal): Promise<CardSignature> {
     const tbs = String.fromCharCode(...message);
-    // Nothing is sent that the component could read differently from what
-    // the flow meant: a message that is not 31 known characters, an empty
-    // PIN, a PIN with characters it might decode.
     if (!MESSAGE_CHARS.test(tbs)) {
       this.release();
       return Promise.reject(new CardError("card_error", "message_format"));
     }
-    if (!PIN_CHARS.test(pin) || PIN_UNSAFE.test(pin)) {
-      this.release();
-      return Promise.reject(new CardError("card_error", pin === "" ? "no_pin" : "pin_characters"));
-    }
-    // The request is built here and handed to the window; no field keeps it.
-    return this.request(JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin }), undefined, delivery).then(signatureOfReply);
+    return this.request(() => {
+      const pin = takePin();
+      if (pin === null) throw new CardError("card_error", "pin_expired");
+      // A character the component decodes differently could cost a PIN try.
+      if (!PIN_CHARS.test(pin) || PIN_UNSAFE.test(pin)) {
+        throw new CardError("card_error", pin === "" ? "no_pin" : "pin_characters");
+      }
+      return JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin });
+    }, undefined, signal).then(signatureOfReply);
   }
 }
 
@@ -259,26 +259,22 @@ class Popup {
   }
 
   /**
-   * Waits until the window is ready, posts `body` to it, and resolves with
-   * its reply. `onReady` is called when the window says it is ready (the
-   * component answered), just before `body` is posted. A signing request
-   * can be cancelled while it waits for the component to become ready.
+   * Builds and posts the body when the window is ready and resolves with
+   * its reply. `onReady` is for progress. The wait before delivery can be
+   * cancelled without building a body.
    */
-  request(body: string, onReady?: () => void, delivery?: SignatureDelivery): Promise<string> {
+  request(buildBody: () => string, onReady?: () => void, signal?: AbortSignal): Promise<string> {
     // Nothing is sent: the request never leaves this page.
     if (!this.win) return Promise.reject(new CardError("popup_blocked"));
     return new Promise<string>((resolve, reject) => {
-      let payload: string | null = body;
-      body = "";
       let done = false;
       const finish = (err: unknown, text?: string): void => {
         if (done) return;
         done = true;
-        payload = null;
         clearTimeout(readyTimer);
         clearTimeout(replyTimer);
         clearInterval(closedPoll);
-        delivery?.signal.removeEventListener("abort", abort);
+        signal?.removeEventListener("abort", abort);
         this.waitingReady = null;
         this.waitingReply = null;
         if (err !== null) reject(err);
@@ -294,21 +290,22 @@ class Popup {
         } catch {
           // For the screen's progress only; the request goes on.
         }
+        if (done) return;
+        let body: string;
         try {
-          delivery?.beforeSend();
+          body = buildBody();
         } catch (e) {
           return finish(e);
         }
         if (done) return;
         try {
-          this.win!.postMessage(payload, this.origin);
+          this.win!.postMessage(body, this.origin);
         } catch {
           return finish(new CardError("card_error", "post_failed"));
         }
-        payload = null;
-        delivery?.signal.removeEventListener("abort", abort);
+        body = "";
+        signal?.removeEventListener("abort", abort);
         replyTimer = setTimeout(() => finish(new CardError("card_error", "timeout")), REPLY_MS);
-        delivery?.onSent();
       };
       this.waitingReply = (text) => finish(null, text);
       const readyTimer = setTimeout(
@@ -323,8 +320,8 @@ class Popup {
         clearInterval(closedPoll);
         setTimeout(() => finish(new CardError(this.ready ? "card_error" : "component_unreachable", this.ready ? "popup_closed" : "")), 1_000);
       }, 250);
-      delivery?.signal.addEventListener("abort", abort, { once: true });
-      if (delivery?.signal.aborted) abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) abort();
       else if (this.ready) send();
       else this.waitingReady = send;
     });

@@ -42,15 +42,6 @@ export interface CardSignature {
   certificate: Uint8Array | null;
 }
 
-export interface SignatureDelivery {
-  /** Cancels the wait before the request is delivered. */
-  signal: AbortSignal;
-  /** May throw to prevent delivery, even if the component just became ready. */
-  beforeSend(): void;
-  /** Called synchronously after delivery, before waiting for the reply. */
-  onSent(): void;
-}
-
 export interface Card {
   /**
    * The certificates on the card, DER. No PIN. `onConnected` is called once
@@ -59,10 +50,11 @@ export interface Card {
    */
   readCertificates(onConnected?: () => void): Promise<Uint8Array[]>;
   /**
-   * The card's signing key signs exactly 31 bytes. Needs the PIN; the
-   * implementation passes it to the card and keeps no copy.
+   * The card's signing key signs exactly 31 bytes. Call takePin once, only
+   * when able to send the signing request synchronously. A null PIN stops
+   * delivery. The signal cancels the wait before delivery.
    */
-  sign(message: Uint8Array, pin: string, delivery?: SignatureDelivery): Promise<CardSignature>;
+  sign(message: Uint8Array, takePin: () => string | null, signal: AbortSignal): Promise<CardSignature>;
   /**
    * The name of the card reader the last readCertificates() read from, as
    * the card's reader names it; null if it did not say, or there was more
