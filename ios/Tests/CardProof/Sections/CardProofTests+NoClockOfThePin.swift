@@ -30,6 +30,25 @@ extension CardProofTests {
         XCTAssertEqual(card.pinsReceived, 1)
     }
 
+    func testThePINFieldIsClearedAfterTheFirstTwoSignatures() async throws {
+        try await onTheLastDay()
+        let model = makeModel()
+        try await toPIN(model, typing: "alice")
+        let typed = backend.pin
+        var sawVERIFY = false
+        card.onceAccepted = {
+            await MainActor.run {
+                sawVERIFY = true
+                XCTAssertEqual(model.pinText, typed, "the card has not yet answered VERIFY")
+            }
+        }
+
+        try await signs(model)
+        XCTAssertTrue(sawVERIFY)
+        XCTAssertEqual(model.screen.step, .confirm)
+        XCTAssertTrue(model.pinText.isEmpty, "the field is cleared once both signatures are ready")
+    }
+
     /// The PIN kept on the accounts for another tap goes with the card's signatures, five minutes after the card signed, and the
     /// home screen says why until the next card proof starts. The phone's clock set back gives them no more time: the other
     /// clock runs on.

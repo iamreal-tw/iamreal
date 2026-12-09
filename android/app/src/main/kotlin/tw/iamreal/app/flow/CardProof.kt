@@ -1231,6 +1231,15 @@ class CardProof(
         }
     }
 
+    /** Takes ownership on the caller's thread, before the signing step is queued. */
+    internal fun <T> preparePinStep(pin: TypedPin?, sign: () -> T): () -> T {
+        if (pin != null) synchronized(this) {
+            if (ended) pin.wipe()
+            else pins.put(pin)
+        }
+        return sign
+    }
+
     /** No tap follows with this PIN: it is not needed again. The signatures stay until [declare], [cancel] or [IDLE_MS] after the tap. */
     fun pinDone() {
         pins.clear()
@@ -1240,9 +1249,8 @@ class CardProof(
      * The cardholder left the app (issue #947): the PIN is overwritten at once, whatever is going on. A tap that did not hand it to a card
      * ends as one cancelled on its panel, and the card proof goes on with a PIN typed again; what the card has signed stays.
      */
-    fun forgetPin(pending: TypedPin? = null) {
+    fun forgetPin() {
         tapCancel?.cancel()
-        pending?.wipe()
         pinDone()
     }
 

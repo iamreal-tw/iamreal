@@ -49,7 +49,7 @@ node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
 node --experimental-strip-types web/test/generate/ios-card-proof.ts
 ```
 
-需要 Worker 收錄並重驗證明紀錄的案例等 #1324、#1325。`web/test/app-backend.ts` 收到 iOS 測試指令時會印出跳過的原因並回傳 77。CI 也暫停這個步驟。 完整流程的指令保留如下：
+需要 Worker 收錄並重驗證明紀錄的案例等 #1324、#1325。這些指令會回傳 77，CI 也暫停該步驟。意見回饋測試用 `app-backend.ts none -- xcodebuild … -only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown` 跑，Worker 只需處理回饋。完整過卡流程的指令保留如下：
 
 ```sh
 cd web
@@ -103,7 +103,7 @@ xcrun simctl list devices | grep iamreal-iPhone17-2   # 之後用這個查
 
 `ios/` 不引用 `worker/`：和那個腳本之間只有 `backend.json` 和 HTTP。
 
-`checks-ios` 的 `ios-tests` 跑離線的 `CardProofTests`，`ios-card-proof` 用獨立的測試行程驗兩代證明。需要 Worker 的 `testACardDeclaresComesAgainSwitchesAndWithdraws` 由 #1325 恢復，屆時會重用同一份測試建置。`app-backend.ts` 會核對實際收錄的過卡紀錄，少任何預期紀錄都會失敗。維護者的電腦怎麼跑 `main` 的完整流程、怎麼看 `full-flow` 結果，見 [`.github/full-flow/README.md`](../../.github/full-flow/README.md)。
+`checks-ios` 的 `ios-tests` 跑離線的 `CardProofTests`，`ios-card-proof` 用獨立的測試行程驗兩代證明，也用本機 Worker 跑意見回饋測試。需要 Worker 的 `testACardDeclaresComesAgainSwitchesAndWithdraws` 由 #1325 恢復，屆時會重用同一份測試建置。`app-backend.ts` 會核對實際收錄的過卡紀錄，少任何預期紀錄都會失敗。維護者的電腦怎麼跑 `main` 的完整流程、怎麼看 `full-flow` 結果，見 [`.github/full-flow/README.md`](../../.github/full-flow/README.md)。
 
 ```
 gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.context == "full-flow")][0] | {state, target_url}'

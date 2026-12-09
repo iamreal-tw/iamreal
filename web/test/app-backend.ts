@@ -51,7 +51,7 @@
 //      pin           the card's PIN
 //      second        another card, of the same PIN: its certificates and private_key, and the certificates it had before, expired
 // 5. Runs the command. It must exit 0.
-// 6. In Android’s no-records mode, checks the proof log stayed empty. Otherwise,
+// 6. In no-records mode, checks the proof log stayed empty. Otherwise,
 //    moves the Worker’s clock to the midnight after the latest time it was
 //    set to, has it publish the proof log, copies the bucket and runs
 //    cmd/iamreal-verify on it (built with the tags iamrealtest,iamrealnoir, for the
@@ -88,12 +88,14 @@ const split = process.argv.indexOf("--");
 const given = split === 3 ? process.argv[2]! : "";
 const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
-const noRecords = process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
+const ios = basename(command[0] ?? "") === "xcodebuild";
+const iosWithoutRecords = ios && given === "none";
+const noRecords = iosWithoutRecords || process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
 if (given === "" || command.length === 0 || (noRecords && kinds.length !== 0)) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
 }
-if (basename(command[0]!) === "xcodebuild") {
+if (ios && !iosWithoutRecords) {
   console.error("SKIP iOS Worker card proof flow pending #1324 and #1325");
   process.exit(77);
 }
@@ -229,8 +231,7 @@ const front = await startWorkerSite({
 // The tests' paths use it once the server is listening, after this line.
 const worker = front.worker;
 
-try {
-  await worker.setClock(start);
+async function prepareCardProofs(): Promise<void> {
   worker.moica.serve("G2", crls.G2);
   worker.moica.serve("G3", crls.G3);
   const round = await worker.runSchedule();
@@ -260,6 +261,12 @@ try {
     }
   }
   console.log("the local CRL index and both CRL files are ready");
+}
+
+try {
+  await worker.setClock(start);
+  // The iOS feedback test only needs the Worker and its feedback storage.
+  if (!iosWithoutRecords) await prepareCardProofs();
 
   // 4. What the tests read ---------------------------------------------------------
   writeFileSync(

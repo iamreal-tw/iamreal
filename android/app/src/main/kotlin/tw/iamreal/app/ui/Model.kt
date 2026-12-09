@@ -625,9 +625,6 @@ internal class Model(
     /** The app was left while a tap with the PIN, or what comes before or after it, was under way ([left]): the PIN is gone, whatever it stops at. */
     private var pinLeft = false
 
-    /** The PIN of the last tap, as it was handed to the flow: [left] overwrites it also before the flow has it. */
-    private var pinHanded: TypedPin? = null
-
     /** The card proof ended while the PIN was asked for: the only way on ([pinEndAfter]). Null while it goes on. */
     var pinEnded: PinEnd? by mutableStateOf(null)
         private set
@@ -1258,7 +1255,6 @@ internal class Model(
             step = Step.PIN
             return
         }
-        pinHanded = typed
         val list = listBefore()
         var doneCount = 0
         pinMessage = null
@@ -1277,7 +1273,7 @@ internal class Model(
         signedList = list.filterValues { it.isNotEmpty() }
         step(
             f,
-            {
+            f.preparePinStep(typed) {
                 f.signBoth(typed, list, events(f) { item ->
                     doneCount = tapList.after(item) ?: doneCount
                     readItems = items(tapList.size, doneCount, true)
@@ -1362,7 +1358,6 @@ internal class Model(
         // The PIN the flow kept since the card signed, when the field holds none.
         if (f.pinKept && pin.length == 0) return tapAgain(f, null)
         val typed = typedPin() ?: return
-        pinHanded = typed
         tapAgain(f, typed)
     }
 
@@ -1377,7 +1372,7 @@ internal class Model(
         pinBusy = true
         step(
             f,
-            { f.signAgain(typed, events(f) {}) },
+            f.preparePinStep(typed) { f.signAgain(typed, events(f) {}) },
             {
                 pinBusy = false
                 pinKept = false
@@ -1410,11 +1405,7 @@ internal class Model(
         if (!busy && pin.length == 0 && flow?.pinKept != true) return
         pinLeft = busy
         pin.clear()
-        val pending = pinHanded
-        pinHanded = null
-        val current = flow
-        if (current == null) pending?.wipe()
-        else current.forgetPin(pending)
+        flow?.forgetPin()
         when {
             // What the tap comes to says where to go on.
             busy -> {}

@@ -523,6 +523,34 @@ class OneTapTest : VectorCardProofFixture() {
     }
 
     @Test
+    fun `ending a card proof wipes a retyped PIN before the queued tap runs`() {
+        for (expires in listOf(true, false)) {
+            val card = VectorCard()
+            var clock = now
+            val flow = flow(server(), card, clock = { clock })
+            flow.connected()
+            flow.signBoth(typed(), alice, events)
+            flow.pinDone()
+            flow.choose(mapOf("threads" to "bob"))
+
+            val retyped = typed(typing = 2)
+            val queued = flow.preparePinStep(retyped) { flow.signAgain(retyped, events) }
+            assertFalse(retyped.gone)
+            if (expires) {
+                clock += CardProof.IDLE_MS
+                assertTrue(flow.expireIfHeldTooLong())
+            } else {
+                flow.cancel()
+            }
+
+            assertTrue("expires=$expires: the queued PIN must be wiped before the worker runs", retyped.gone)
+            assertTrue(retyped.bytes.all { it == 0.toByte() })
+            stopOf(queued)
+            assertEquals(1, card.pinsHanded)
+        }
+    }
+
+    @Test
     fun `the flow wipes the retry PIN when the app leaves during VERIFY`() {
         val server = server()
         server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
