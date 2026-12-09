@@ -1392,6 +1392,15 @@ test("deploying runs no command of the repository: the wrangler configuration ha
   assert.equal(config.build.command, undefined);
 });
 
+test("the proof and CRL tree objects have room for two instances in the same Container application", () => {
+  const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" });
+  assert.equal(config.containers.length, 1);
+  const [application] = config.containers;
+  assert.equal(application!.class_name, "ProofContainer");
+  assert.equal(application!.max_instances, 2);
+  assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 });
+});
+
 test("the Gradle wrapper of android/ is the one of the Gradle it names: its jar and the distribution's SHA-256 are the published ones", () => {
   const wrapper = join(REPO, "android", "gradle", "wrapper");
   assert.equal(createHash("sha256").update(readFileSync(join(wrapper, "gradle-wrapper.jar"))).digest("hex"), GRADLE_WRAPPER_JAR_SHA256);

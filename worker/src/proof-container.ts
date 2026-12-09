@@ -8,7 +8,7 @@ const START_TIMEOUT_MS = 20_000;
 const VERIFY_TIMEOUT_MS = 35_000;
 const TREE_PORT_TIMEOUT_MS = 45_000;
 
-/** This object owns the Container. It has no path from the public router. */
+/** Each named object manages its own private instance of the proof image. */
 export class ProofContainer extends DurableObject<Env> {
   private starting?: Promise<void>;
   private listening = false;
@@ -60,5 +60,5 @@ export function proofVerifierOf(env: Env): ProofVerifier {
 }
 
 export function crlTreeBuilderOf(env: Env, timeoutMs: number) {
-  return containerTreeBuilder((request) => env.PROOF_CONTAINER.getByName("proof").fetch(request), timeoutMs);
+  return containerTreeBuilder((request) => env.PROOF_CONTAINER.getByName("crl-tree").fetch(request), timeoutMs);
 }

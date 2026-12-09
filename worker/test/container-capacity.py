@@ -1,8 +1,9 @@
-"""Measure fake proofs and optional CRL building on the shared HTTP server."""
+"""Measure fake proofs and concurrent CRL building on separate instances."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException
 import json
 from pathlib import Path
@@ -19,16 +20,23 @@ STAGGER_S = 0.05
 TIMEOUT_S = 35
 
 
-def measure(port, families, frames):
+@dataclass(frozen=True)
+class Server:
+    port: int
+    pid: int | None = None
+    container: str | None = None
+
+
+def measure(port, families, frames, tree_build=None):
     start_together = Barrier(len(families))
 
     def verify(index, family):
         conn = HTTPConnection("127.0.0.1", port, timeout=TIMEOUT_S)
         start_together.wait()
-        # Start each connection slightly later than the one before it to
-        # exercise alternating keys while the earlier requests are in flight.
+        # Give the submissions a consistent order while they overlap.
         sleep(index * STAGGER_S)
         start = perf_counter()
+        building_at_start = tree_build is not None and not tree_build.done()
         try:
             conn.request("POST", f"/verify/{DIGESTS[family]}", frames[family])
             response = conn.getresponse()
@@ -37,50 +45,66 @@ def measure(port, families, frames):
             outcome = type(error).__name__
         finally:
             conn.close()
-        return {"family": family, "seconds": round(perf_counter() - start, 3), "outcome": outcome}
+        elapsed = perf_counter() - start
+        result = {"family": family, "seconds": round(elapsed, 3), "outcome": outcome}
+        if tree_build is not None:
+            result["started_while_building"] = building_at_start
+            result["within_deadline"] = elapsed < TIMEOUT_S
+        return result
 
     with ThreadPoolExecutor(max_workers=len(families)) as clients:
         jobs = [clients.submit(verify, index, family) for index, family in enumerate(families)]
         return [job.result() for job in jobs]
 
 
-def tree(port, keys):
+def tree(port, keys, body_sent):
     conn = HTTPConnection("127.0.0.1", port, timeout=60)
     start = perf_counter()
     try:
         conn.request("POST", "/crl-tree", keys)
+        body_sent.set()
         response = conn.getresponse()
         body = response.read(33)
         outcome = "built" if response.status == 200 and len(body) == 32 and any(body) else f"unexpected HTTP {response.status}"
     except (OSError, HTTPException) as error:
         outcome = type(error).__name__
     finally:
+        body_sent.set()
         conn.close()
     return {"seconds": round(perf_counter() - start, 3), "outcome": outcome}
 
 
-def with_tree(port, families, frames, keys, native_pid):
-    cold, warm = measure(port, ["G3"], frames)[0], measure(port, ["G3"], frames)[0]
-    peak_kib = 0
+def with_tree(verifier, builder, families, frames, keys):
+    assert verifier.port != builder.port
+    pids = {"proof": verifier.pid, "crl_tree": builder.pid} if verifier.pid is not None else {}
+    peaks = dict.fromkeys(pids.values(), 0)
     done = Event()
 
     def sample_memory():
-        nonlocal peak_kib
         while not done.is_set():
             rows = subprocess.check_output(["ps", "-axo", "pid=,ppid=,rss="], text=True)
-            rss = sum(memory for pid, parent, memory in (map(int, row.split()) for row in rows.splitlines())
-                      if pid == native_pid or parent == native_pid)
-            peak_kib = max(peak_kib, rss)
+            usage = dict.fromkeys(peaks, 0)
+            for pid, parent, rss in (map(int, row.split()) for row in rows.splitlines()):
+                owner = pid if pid in usage else parent
+                if owner in usage:
+                    usage[owner] += rss
+            for pid, rss in usage.items():
+                peaks[pid] = max(peaks[pid], rss)
             done.wait(0.05)
 
-    sampler = Thread(target=sample_memory) if native_pid is not None else None
+    sampler = Thread(target=sample_memory) if pids else None
     if sampler is not None:
         sampler.start()
     try:
+        cold = measure(verifier.port, ["G3"], frames)[0]
+        warm = measure(verifier.port, ["G3"], frames)[0]
         with ThreadPoolExecutor(max_workers=1) as client:
-            building = client.submit(tree, port, keys)
+            body_sent = Event()
+            building = client.submit(tree, builder.port, keys, body_sent)
+            if not body_sent.wait(10):
+                raise RuntimeError("The CRL tree request body was not sent")
             sleep(0.2)
-            proofs = measure(port, families, frames)
+            proofs = measure(verifier.port, families, frames, building)
             build = building.result()
     finally:
         done.set()
@@ -88,8 +112,15 @@ def with_tree(port, families, frames, keys, native_pid):
             sampler.join()
     result = {"cold_proof": cold, "warm_proof": warm, "tree": build, "requests": proofs}
     if sampler is not None:
-        result["peak_rss_mib"] = round(peak_kib / 1024, 1)
+        result["peak_rss_mib"] = {name: round(peaks[pid] / 1024, 1) for name, pid in pids.items()}
+    if verifier.container:
+        result["cgroup_peak_mib"] = {"proof": cgroup_peak_mib(verifier), "crl_tree": cgroup_peak_mib(builder)}
     return result
+
+
+def cgroup_peak_mib(server):
+    peak = subprocess.check_output(["docker", "exec", server.container, "cat", "/sys/fs/cgroup/memory.peak"], text=True)
+    return round(int(peak) / 1024**2, 1)
 
 
 def local_port(text):
@@ -108,7 +139,7 @@ def native_server(args):
         command += ["--tree-builder", args.tree_builder.resolve()]
     with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as process:
         try:
-            yield local_port(process.stdout.readline()), process.pid, None
+            yield Server(local_port(process.stdout.readline()), pid=process.pid)
         finally:
             process.terminate()
             try:
@@ -138,7 +169,7 @@ def docker_server(image):
             sleep(0.2)
         else:
             raise RuntimeError("The test Container did not become ready")
-        yield port, None, container
+        yield Server(port, container=container)
     finally:
         subprocess.run(["docker", "rm", "-f", container], stdout=subprocess.DEVNULL, check=True)
 
@@ -163,6 +194,8 @@ def main():
         for family, bits in (("G2", "2048"), ("G3", "4096"))
     }
     tree_keys = args.tree_keys.read_bytes() if args.tree_keys else None
+    start = docker_server if args.image else native_server
+    settings = args.image if args.image else args
     for count in args.concurrency:
         patterns = ("grouped", "alternating") if count == 4 else ("alternating",)
         for pattern in (("tree",) if tree_keys is not None else patterns):
@@ -171,13 +204,22 @@ def main():
                 families.sort()
             if pattern == "tree":
                 families = ["G3"] * (count - 1) + ["G2"]
-            with (docker_server(args.image) if args.image else native_server(args)) as (port, native_pid, container):
-                result = ({"requests": measure(port, families, frames)} if tree_keys is None
-                          else with_tree(port, families, frames, tree_keys, native_pid))
-                if container:
-                    peak = subprocess.check_output(["docker", "exec", container, "cat", "/sys/fs/cgroup/memory.peak"], text=True)
-                    result["cgroup_peak_mib"] = round(int(peak) / 1024**2, 1)
+            with start(settings) as verifier:
+                if tree_keys is None:
+                    result = {"requests": measure(verifier.port, families, frames)}
+                    if verifier.container:
+                        result["cgroup_peak_mib"] = cgroup_peak_mib(verifier)
+                else:
+                    with start(settings) as builder:
+                        result = with_tree(verifier, builder, families, frames, tree_keys)
                 print(json.dumps({"pattern": pattern, **result}), flush=True)
+                if tree_keys is not None and (
+                    result["tree"]["outcome"] != "built"
+                    or any(result[key]["outcome"] != "valid" for key in ("cold_proof", "warm_proof"))
+                    or not all(proof["outcome"] == "valid" and proof["within_deadline"] and proof["started_while_building"]
+                               for proof in result["requests"])
+                ):
+                    raise SystemExit("The tree and the overlapping proofs must all succeed within their deadlines")
 
 
 if __name__ == "__main__":

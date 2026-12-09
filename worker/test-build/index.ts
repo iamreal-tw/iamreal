@@ -142,7 +142,9 @@ const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
     return {
       async fetch(request: Request): Promise<Response> {
         const path = new URL(request.url).pathname;
-        const origin = __IAMREAL_TEST_PROOF_CONTAINER__ || (path === "/crl-tree" ? __IAMREAL_TEST_MOICA__ : "");
+        const tree = path === "/crl-tree";
+        if (name !== (tree ? "crl-tree" : "proof")) throw new Error(`Unexpected Container ${name} for ${path}`);
+        const origin = __IAMREAL_TEST_PROOF_CONTAINER__ || (tree ? __IAMREAL_TEST_MOICA__ : "");
         if (!origin) return binding.getByName(name).fetch(request);
         return fetch(new URL(path, origin), {
           method: request.method,

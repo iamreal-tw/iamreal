@@ -152,7 +152,7 @@ jobs:
         run: cargo +1.99.1 test --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
       - name: Test the Linux proof Container with one vCPU and 2 GiB
         run: node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" iamreal-proof-verifier:ci && worker/test/check-container.sh iamreal-proof-verifier:ci "$RUNNER_TEMP/card-proof/4096/empty"
-      - name: Record queue timings for a G2-size synthetic CRL with concurrent proofs
+      - name: Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL
         run: node --experimental-strip-types worker/test/container-capacity-fixture.ts "$RUNNER_TEMP/tree.bin" && python3 worker/test/container-capacity.py "$RUNNER_TEMP/card-proof" 4 --image iamreal-proof-verifier:ci --tree-keys "$RUNNER_TEMP/tree.bin"
       - name: Test the Go verifier against the shared proof vectors
         env:
