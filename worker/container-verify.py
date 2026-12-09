@@ -8,6 +8,7 @@ from pathlib import Path
 import signal
 import struct
 import subprocess
+import sys
 from threading import Timer
 
 # spec/proof-verification.md. Each entry is (proof bytes, public input count).
@@ -18,9 +19,10 @@ CIRCUITS = {
 
 
 class Verifier:
-    def __init__(self, command, keys):
+    def __init__(self, command, keys, verdict_timeout):
         self.command = command
         self.keys = keys
+        self.verdict_timeout = verdict_timeout
         self.child = None
         self.digest = None
 
@@ -68,7 +70,7 @@ class Verifier:
                 if self.exchange(20) != b"ready\n":
                     raise OSError("spartan-verify failed to load the key")
                 self.digest = digest
-            verdict = self.exchange(10, struct.pack(">II", proof_bytes, input_count) + body)
+            verdict = self.exchange(self.verdict_timeout, struct.pack(">II", proof_bytes, input_count) + body)
             if verdict not in (b"valid\n", b"invalid\n"):
                 raise OSError("spartan-verify returned no verdict")
             return verdict
@@ -122,7 +124,9 @@ class ProofHandler(BaseHTTPRequestHandler):
             return
         try:
             verdict = self.server.verifier.verify(digest, body)
-        except OSError:
+        except OSError as error:
+            if self.server.report_verifier_errors:
+                print(f"Local verifier: {error}", file=sys.stderr, flush=True)
             self.reply(503)
             return
         self.reply(200, verdict)
@@ -169,11 +173,16 @@ def main():
     parser.add_argument("--verifier", default="/usr/local/bin/spartan-verify")
     parser.add_argument("--keys", type=Path, default=Path("/app/vk"))
     parser.add_argument("--tree-builder", default="/usr/local/bin/iamreal-crl-root")
+    parser.add_argument("--verdict-timeout", type=int, default=10)
+    parser.add_argument("--report-verifier-errors", action="store_true")
     args = parser.parse_args()
+    if args.verdict_timeout < 1:
+        parser.error("--verdict-timeout must be positive")
     signal.signal(signal.SIGTERM, stop)
     # HTTPServer serializes warm-process requests, including key changes.
     with HTTPServer((args.listen, args.port), ProofHandler) as server:
-        server.verifier = Verifier(args.verifier, args.keys)
+        server.verifier = Verifier(args.verifier, args.keys, args.verdict_timeout)
+        server.report_verifier_errors = args.report_verifier_errors
         server.tree_builder = args.tree_builder
         try:
             print(server.server_port, flush=True)

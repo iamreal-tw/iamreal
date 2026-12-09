@@ -64,7 +64,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
@@ -207,6 +207,9 @@ const keptFeedback = async (): Promise<string> => {
 const container = noRecords ? undefined : await startNativeContainer(out, {
   artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
   verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
+  // The verifier shares the iOS simulator's runner in this functional test.
+  // Linux image tests exercise the deployed deadline with CPU isolation.
+  verdictTimeoutSeconds: basename(command[0]!) === "xcodebuild" ? 20 : undefined,
 });
 const front = await startWorkerSite({
   proofContainerUrl: container?.origin,

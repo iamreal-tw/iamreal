@@ -7,7 +7,7 @@ import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { WORKER_DIR } from "./build.ts";
 import { CRL_ROOT_COMMAND } from "./harness.ts";
 
-export async function startNativeContainer(out: string, inputs: { artifacts?: string; verifier?: string } = {}) {
+export async function startNativeContainer(out: string, inputs: { artifacts?: string; verifier?: string; verdictTimeoutSeconds?: number } = {}) {
   const artifacts = inputs.artifacts ?? process.env.IAMREAL_CARD_PROOF_BUILD;
   const command = inputs.verifier ?? process.env.IAMREAL_SPARTAN_VERIFY;
   if (!artifacts || !command) throw new Error("Set IAMREAL_CARD_PROOF_BUILD and IAMREAL_SPARTAN_VERIFY");
@@ -18,10 +18,12 @@ export async function startNativeContainer(out: string, inputs: { artifacts?: st
     symlinkSync(resolve(artifacts, row.issuer === "G2" ? "2048" : "4096", "verifying.key"), join(keys, `${row.verificationKeySha256}.vk`));
   }
 
-  const child = spawn("python3", ["-I", join(WORKER_DIR, "container-verify.py"),
+  const args = ["-I", join(WORKER_DIR, "container-verify.py"),
     "--listen", "127.0.0.1", "--port", "0", "--verifier", verifier,
-    "--keys", keys, "--tree-builder", CRL_ROOT_COMMAND,
-  ], { stdio: ["ignore", "pipe", "inherit"] });
+    "--keys", keys, "--tree-builder", CRL_ROOT_COMMAND, "--report-verifier-errors",
+  ];
+  if (inputs.verdictTimeoutSeconds !== undefined) args.push("--verdict-timeout", String(inputs.verdictTimeoutSeconds));
+  const child = spawn("python3", args, { stdio: ["ignore", "pipe", "inherit"] });
   const ended = new Promise<void>((resolve) => child.once("close", () => resolve()));
   const close = async (): Promise<void> => {
     child.kill();
@@ -29,7 +31,7 @@ export async function startNativeContainer(out: string, inputs: { artifacts?: st
   };
   const stdout = createInterface({ input: child.stdout });
   const port = await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("The native Container server did not start")), 10_000);
+    const timer = setTimeout(() => reject(new Error("The native Container server did not start")), 30_000);
     stdout.once("line", (line) => resolve(Number(line)));
     child.once("error", reject);
     void ended.then(() => reject(new Error("The native Container server exited")));
