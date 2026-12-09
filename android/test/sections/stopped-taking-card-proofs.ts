@@ -2,7 +2,7 @@
 import { toBackend } from "../tools/backend.ts";
 import { say } from "../tools/copy.ts";
 import { bringBack } from "../tools/phone.ts";
-import { APP, NO_RECORDS, check, emulator } from "../tools/run.ts";
+import { APP, check, emulator } from "../tools/run.ts";
 import { field, press, shot, shows, textsOf, toTop, visible, waitText, wholeScreen } from "../tools/screen.ts";
 import { designShot } from "../tools/screenshots.ts";
 import { away, failNext, pinsHanded, server, turnAway, waitingTaps } from "../tools/server.ts";
@@ -97,11 +97,6 @@ export async function stoppedTakingCardProofs(): Promise<void> {
   await pinAndTap();
   await waitText(say("app_sign.confirm_title"), "the confirmation", 120_000);
   await setPaused(true);
-  if (NO_RECORDS) {
-    // The Worker still parses submissions as Noir. Exercise the same refusal
-    // as the proxy already does for the redacted-account response below.
-    failNext.set("POST /api/v1/records", { status: 503, code: "paused", requestId: "5d0b7e3a9c2f4e61" });
-  }
   emulator.tap(field("declare"));
   await stepFiveStopped(say("progress.submit"), "records paused");
 

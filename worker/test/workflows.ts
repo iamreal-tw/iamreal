@@ -510,7 +510,7 @@ type Screens = keyof typeof SCREENS;
  */
 export const SCREENS_COMMENT_RUN =
   'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
-// Android ABI checks await #1321.
+// The full Worker-backed Android flow awaits #1324 and #1325.
 export const APP_ABI_GATE = "github.base_ref != 'integration/proof-migration'";
 const screensComment = (kind: Screens): YamlMap => ({
   needs: SCREENS[kind].job,
