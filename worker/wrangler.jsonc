@@ -75,7 +75,7 @@
         "class_name": "ProofContainer",
         "image": "./container.Dockerfile",
         "image_build_context": "..",
-        "instance_type": { "vcpu": 1, "memory_mib": 2048, "disk_mb": 4000 },
+        "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 4000 },
         "max_instances": 1
       }],
       // The CRL mirror, every hour.
