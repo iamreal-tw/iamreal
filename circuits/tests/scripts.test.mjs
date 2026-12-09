@@ -110,7 +110,9 @@ writeFileSync(join(out, "results", seed, "w" + arg("--id") + ".jsonl"), "{}\\n".
 if (named(${JSON.stringify(caught)})) writeFileSync(join(out, "findings", seed + "-1.json"), "{}");
 `);
     const work = fresh();
-    for (const m of ["mutant-a", "mutant-b"]) mkdirSync(join(work, "mutants", m, "target"), { recursive: true });
+    // mutant-old is left from an earlier make-mutants.sh: not in the list, never caught.
+    for (const m of ["mutant-a", "mutant-b", "mutant-old"]) mkdirSync(join(work, "mutants", m, "target"), { recursive: true });
+    writeFileSync(join(work, "mutants.list"), "mutant-a\nmutant-b\n");
     return { script: join(src, "fuzz/selftest/run-mutants.sh"), env: { FUZZ_WORK: work } };
   }
 

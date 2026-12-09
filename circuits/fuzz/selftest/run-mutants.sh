@@ -2,9 +2,10 @@
 # Self-test of the fuzzer. Runs Noir-only cases (no circom) against the real
 # circuits and against each mutant (selftest/make-mutants.sh): N random cases
 # plus 40 cases of each focused mutation. The real circuits must give no
-# finding; each mutant must give at least one. Exits 1 if either does not hold,
-# if a worker exits with an error, if a round ran fewer cases than that, or if
-# there is no mutant (make-mutants.sh first). A worker that hangs has no
+# finding; each mutant must give at least one. Runs the mutants the last
+# make-mutants.sh listed in $FUZZ_WORK/mutants.list. Exits 1 if either does
+# not hold, if a worker exits with an error, if a round ran fewer cases than
+# that, or if there is no mutant (make-mutants.sh first). A worker that hangs has no
 # timeout: stop it, and the round fails; run again.
 set -u
 F=$(cd "$(dirname "$0")/.." && pwd)
@@ -46,10 +47,12 @@ run() {
 failed=0
 run baseline "$F/../noir/target"
 mutants=0
-for m in "$W"/mutants/*/; do
-  [ -d "$m" ] || continue
-  mutants=$((mutants + 1))
-  run "$(basename "$m")" "$m/target"
-done
-[ "$mutants" != 0 ] || { echo "run-mutants: no mutant in $W/mutants; run make-mutants.sh first" >&2; failed=1; }
+if [ -f "$W/mutants.list" ]; then
+  while read -r name; do
+    [ -n "$name" ] || continue
+    mutants=$((mutants + 1))
+    run "$name" "$W/mutants/$name/target"
+  done < "$W/mutants.list"
+fi
+[ "$mutants" != 0 ] || { echo "run-mutants: no mutant in $W/mutants.list; run make-mutants.sh first" >&2; failed=1; }
 exit "$failed"

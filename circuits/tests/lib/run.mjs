@@ -27,6 +27,23 @@ export class ExecutorError extends Error {}
 
 export const firstLine = (error) => String(error?.message ?? error).split("\n")[0];
 
+// What noirc_abi's encoder says when a value does not fit the circuit's
+// parameters (its messages, at @noir-lang/noirc_abi 1.0.0). Anything else it
+// throws is a fault of the encoder.
+const NOIR_ABI = /^(Expected argument `[^`]*`, but none was found|The value passed for parameter `[^`]*` (is invalid|does not match the specified type)|Numeric input `[^`]*` is not a safe integer)/;
+
+/**
+ * Reject or executor error, for what executeNoir caught: `stage` "abi" for
+ * the encoder, "execute" for the ACVM. The ACVM's execution errors carry the
+ * call stack of the failing assertion or constraint, as noir_js passes them on.
+ */
+export function classifyNoirError(stage, error) {
+  const isError = error instanceof Error && !(error instanceof WebAssembly.RuntimeError);
+  if (stage === "abi" && isError && NOIR_ABI.test(error.message)) return { verdict: "reject", layer: "abi" };
+  if (stage === "execute" && isError && "callStack" in error && "rawAssertionPayload" in error) return { verdict: "reject", layer: "constraint" };
+  return { verdict: "error" };
+}
+
 /** A compiled Noir circuit, ready for executeNoir. */
 export function loadNoir(path) {
   const compiled = JSON.parse(readFileSync(path, "utf8"));
@@ -38,22 +55,22 @@ export function loadNoir(path) {
  * returnValue, witness } or { ok: false, verdict: "reject", layer:
  * "abi" | "constraint", error }; throws an ExecutorError otherwise.
  */
-export async function executeNoir(circuit, inputs) {
+export async function executeNoir(circuit, inputs, encode = abi.abiEncode) {
+  const failed = (stage, error) => {
+    const c = classifyNoirError(stage, error);
+    if (c.verdict === "error") throw new ExecutorError(`noir_js (${stage}): ${firstLine(error)}`, { cause: error });
+    return { ok: false, ...c, error: firstLine(error) };
+  };
   try {
-    abi.abiEncode(circuit.abi, inputs);
+    encode(circuit.abi, inputs);
   } catch (error) {
-    return { ok: false, verdict: "reject", layer: "abi", error: firstLine(error) };
+    return failed("abi", error);
   }
   try {
     const { returnValue, witness } = await circuit.noir.execute(inputs);
     return { ok: true, verdict: "accept", returnValue, witness };
   } catch (error) {
-    // The ACVM's execution errors carry the call stack of the failing
-    // assertion or constraint, as noir_js passes them on.
-    if (error && typeof error === "object" && "callStack" in error && "rawAssertionPayload" in error) {
-      return { ok: false, verdict: "reject", layer: "constraint", error: firstLine(error) };
-    }
-    throw new ExecutorError(`noir_js: ${firstLine(error)}`, { cause: error });
+    return failed("execute", error);
   }
 }
 

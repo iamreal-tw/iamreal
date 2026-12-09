@@ -5,7 +5,8 @@
 # circuits/noir/Nargo.toml and builds the real circuits instead); by default
 # circuits-fuzz in the system's temporary directory. Uses the nargo of
 # fetch-nargo.sh, and stops if that fails. Exits 1 if a mutant does not
-# compile.
+# compile. Writes the names it built to $FUZZ_WORK/mutants.list, which
+# run-mutants.sh runs: a mutant left from an earlier version is not run.
 set -eu
 SRC=$(cd "$(dirname "$0")/../../noir" && pwd)
 W=${FUZZ_WORK:-${TMPDIR:-/tmp}/circuits-fuzz}
@@ -13,6 +14,8 @@ nargo=$("$SRC/fetch-nargo.sh")
 PATH=$(dirname "$nargo"):$PATH
 export PATH
 failed=0
+mkdir -p "$W"
+: > "$W/mutants.list"
 mk() {
   name=$1; file=$2; from=$3; to=$4
   d=$W/mutants/$name
@@ -26,7 +29,7 @@ s = open(p).read()
 assert s.count(a) == 1, (p, a)
 open(p, "w").write(s.replace(a, b))
 PY
-  if (cd "$d" && nargo compile >/dev/null 2>&1); then echo "$name compiled"; else echo "$name FAILED"; failed=1; fi
+  if (cd "$d" && nargo compile >/dev/null 2>&1); then echo "$name compiled"; echo "$name" >> "$W/mutants.list"; else echo "$name FAILED"; failed=1; fi
 }
 mk no-keyusage lib/src/der.nr "expect(tbs, exponent + 77, KEY_USAGE);" ""
 mk no-end-bound lib/src/der.nr "assert(exponent + 168 <= tbs_len);" ""

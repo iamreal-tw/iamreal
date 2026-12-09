@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { FUZZ } from "./lib/common.mjs";
+import { resolve, tally } from "./lib/summary.mjs";
 
 const seeds = process.argv.slice(2);
 const lines = [];
@@ -18,10 +19,14 @@ for (const seed of seeds) {
     for (const l of readFileSync(join(dir, f), "utf8").trim().split("\n")) if (l) lines.push({ ...JSON.parse(l), seed });
   }
 }
+// Every count below is over the record that counts for each case (lib/summary.mjs).
+const resolved = resolve(lines);
+const t = tally(resolved);
+const records = [...resolved.latest.values()];
 const inc = (o, k, n = 1) => (o[k] = (o[k] ?? 0) + n);
 const fam = {}, mut = {}, verdicts = {}, confusion = {}, ms = {}, errs = {}, reasons = {};
 const groups = new Map();
-for (const l of lines) {
+for (const l of records) {
   inc(fam, l.family);
   inc(mut, `${l.family} ${l.mutation.split(" ")[0]}${l.family === "chain" && /^(time|smt|key|serial|names|keyusage|holder|sig)$/.test(l.mutation.split(" ")[0]) ? " " + l.mutation.split(" ")[1] : ""}`);
   inc(ms, l.family, l.ms);
@@ -46,13 +51,12 @@ const show = (title, o) => {
   console.log(`\n## ${title}\n`);
   for (const [k, v] of Object.entries(o).sort()) console.log(`${String(v).padStart(7)}  ${k}`);
 };
-console.log(`# ${seeds.join(", ")}: ${lines.length} cases, wall ${((last - first) / 60000).toFixed(1)} min`);
-// A case run again (`--case`, or a resumed worker) counts once: its last run.
-const latest = new Map(lines.map((l) => [`${l.seed ?? ""}:${l.index}`, l]));
-const runs = [...latest.values()];
-const executorErrors = runs.filter((l) => l.rows.some((r) => r.verdict === "error"));
-console.log(`\n${latest.size} distinct cases; ${runs.filter((l) => l.compared).length} where both circuits gave a verdict on the same inputs;`);
-console.log(`${executorErrors.length} with an executor error${executorErrors.length ? ": " + executorErrors.map((l) => l.index).join(", ") : ""}.`);
+const list = (keys) => (keys.length ? ": " + keys.map((k) => k.split(":")[1]).join(", ") : "");
+console.log(`# ${seeds.join(", ")}: ${lines.length} records, wall ${((last - first) / 60000).toFixed(1)} min`);
+console.log(`\n${t.distinct} distinct cases; ${t.compared.length} compared (both circuits judged the same inputs, and every other run of the case was judged);`);
+console.log(`${t.disagree.length} where both judged and differ${list(t.disagree)};`);
+console.log(`${t.unresolved.length} with an executor error or a reject the fuzzer has no reason to cause, to run again${list(t.unresolved)};`);
+console.log(`${t.pending.length} pending: the latest records disagree${list(t.pending)}.`);
 show("families", fam);
 show("mean ms per case (one worker)", Object.fromEntries(Object.entries(ms).map(([k, v]) => [k, Math.round(v / fam[k])])));
 show("mutations", mut);
@@ -60,7 +64,7 @@ show("verdicts", verdicts);
 show("expected vs got", confusion);
 show("reject reasons", errs);
 show("reference verdict reasons (first failing check; ok = accept)", reasons);
-console.log(`\n## findings (${[...groups.values()].reduce((s, g) => s + g.length, 0)} issues in ${lines.filter((l) => l.issues.length).length} cases)\n`);
+console.log(`\n## findings (${[...groups.values()].reduce((s, g) => s + g.length, 0)} issues in ${records.filter((l) => l.issues.length).length} cases)\n`);
 for (const [k, v] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
   console.log(`${String(v.length).padStart(6)}  ${k}\n        e.g. ${v.slice(0, 4).join(", ")}`);
 }

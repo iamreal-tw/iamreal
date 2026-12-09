@@ -305,25 +305,27 @@ async function cardOfCard(rn, c, pool) {
 const SCOPED_ID_CONTROL = 8;
 
 /**
- * Runs `c` and returns { rows, issues, inputs, ref, compared }. A row per
- * run: circuit, expected, verdict ("accept", "reject", or "error" for an
- * executor error), error. An issue is any verdict that differs from the
- * reference or from the other circuit's, any executor error, or any Noir
- * output that differs from the value computed outside the circuits.
- * `compared`: both circuits gave a verdict on the same inputs.
+ * Runs `c` and returns { rows, issues, inputs, ref, pairCompared, compared }.
+ * A row per run: circuit, expected, verdict ("accept", "reject", or "error"
+ * for an executor error), layer, error. An issue is any verdict that
+ * differs from the reference or from the other circuit's, any executor
+ * error, or any Noir output that differs from the value computed outside
+ * the circuits. `pairCompared`: both circuits gave a verdict on the same
+ * inputs. `compared`: that, and every other run of the case (Noir alone
+ * with a generated redc, circom with another scoped ID) gave one too.
  */
 export async function runCase(rn, c, pool) {
   const rows = [];
   const issues = [];
   const inputs = {};
   const add = (circuit, expected, res, why) => {
-    rows.push({ circuit, expected, verdict: res?.verdict ?? "n/a", error: res?.error, why });
+    rows.push({ circuit, expected, verdict: res?.verdict ?? "n/a", layer: res?.layer, error: res?.error, why });
     if (res?.verdict === "error") issues.push(`${circuit}: executor error ${res.error}`);
     else if (res && expected !== "any" && res.verdict !== expected) issues.push(`${circuit}: expected ${expected} (${why}), got ${res.verdict}${res.error ? ` [${res.error}]` : ""}`);
   };
 
   const card = await (c.family === "chain" ? cardOfChain : c.family === "sig" ? cardOfSig : cardOfCard)(rn, c, pool);
-  if (!card.noir) return { rows, issues, inputs, ref: { reason: card.why }, compared: false };
+  if (!card.noir) return { rows, issues, inputs, ref: { reason: card.why }, pairCompared: false, compared: false };
   const expected = card.ok ? "accept" : "reject";
   const name = `card_proof_rs${card.bits}`;
 
@@ -352,12 +354,13 @@ export async function runCase(rn, c, pool) {
   } else if (rn.useCircom) {
     rows.push({ circuit: "circom", expected, verdict: "n/a", why: "no circom input: tbs_len" });
   }
-  const verdicts = ["accept", "reject"];
-  const compared = resCircom !== null && verdicts.includes(resNoir.verdict) && verdicts.includes(resCircom.verdict);
-  if (compared && resNoir.verdict !== resCircom.verdict) {
+  const judged = (v) => v === "accept" || v === "reject";
+  const pairCompared = resCircom !== null && judged(resNoir.verdict) && judged(resCircom.verdict);
+  if (pairCompared && resNoir.verdict !== resCircom.verdict) {
     issues.push(`Noir and circom disagree: ${resNoir.verdict} vs ${resCircom.verdict}`);
   }
-  return { rows, issues, inputs, ref: { reason: card.why, serial: String(card.serial) }, compared };
+  const compared = pairCompared && rows.every((r) => r.verdict === "n/a" || judged(r.verdict));
+  return { rows, issues, inputs, ref: { reason: card.why, serial: String(card.serial) }, pairCompared, compared };
 }
 
 /** Noir returns its scoped ID (Poseidon2 over BN254) and the two packed messages. */

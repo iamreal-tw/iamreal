@@ -133,7 +133,8 @@ export function circomCardInputs(noir, { serial, smt } = {}) {
 // files) the circom column is "not run".
 const BUILD = process.env.CARD_PROOF_BUILD;
 const require = createRequire(import.meta.url);
-const calculators = new Map();
+/** The loaded witness generators, by bits. Tests may put a stand-in in it. */
+export const circomCalculators = new Map();
 
 const dirOf = (bits) => join(BUILD ?? "", String(bits), `card_proof_rs${bits}_js`);
 
@@ -147,6 +148,13 @@ export function cardCircomAvailable(bits = 2048) {
 const CIRCOM_CONSTRAINT = /^(Error: )?Assert Failed\./;
 const CIRCOM_ABI = /^(Error: )?(Signal .* not found|Not enough values for input signal|Too many values for input signal|Not all inputs have been set|Input signal array access exceeds the size)/;
 
+/** Reject (by a constraint or the ABI) or executor error, for a message of the witness generator. */
+export function classifyCircomError(message) {
+  if (CIRCOM_CONSTRAINT.test(message)) return { verdict: "reject", layer: "constraint" };
+  if (CIRCOM_ABI.test(message)) return { verdict: "reject", layer: "abi" };
+  return { verdict: "error" };
+}
+
 /**
  * Runs the witness generator of `card_proof_rs<bits>` (every `===` of the
  * circuit is checked as it goes). Returns { ok: true, verdict: "accept" } or
@@ -156,19 +164,19 @@ const CIRCOM_ABI = /^(Error: )?(Signal .* not found|Not enough values for input 
  * generator again.
  */
 export async function runCardCircom(bits, inputs) {
-  if (!calculators.has(bits)) {
+  if (!circomCalculators.has(bits)) {
     const dir = dirOf(bits);
     const builder = require(join(dir, "witness_calculator.js"));
-    calculators.set(bits, await builder(readFileSync(join(dir, `card_proof_rs${bits}.wasm`))));
+    circomCalculators.set(bits, await builder(readFileSync(join(dir, `card_proof_rs${bits}.wasm`))));
   }
   try {
-    await calculators.get(bits).calculateWTNSBin(inputs, true);
+    await circomCalculators.get(bits).calculateWTNSBin(inputs, true);
     return { ok: true, verdict: "accept" };
   } catch (error) {
     const message = firstLine(error);
-    if (CIRCOM_CONSTRAINT.test(message)) return { ok: false, verdict: "reject", layer: "constraint", error: message };
-    if (CIRCOM_ABI.test(message)) return { ok: false, verdict: "reject", layer: "abi", error: message };
-    calculators.delete(bits);
+    const c = classifyCircomError(message);
+    if (c.verdict === "reject") return { ok: false, ...c, error: message };
+    circomCalculators.delete(bits);
     throw new ExecutorError(`circom witness generator: ${message}`, { cause: error });
   }
 }
