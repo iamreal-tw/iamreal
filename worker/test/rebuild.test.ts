@@ -656,12 +656,14 @@ test("a rebuild keeps the pending action of the second full shard until the swap
   const root = await publishG3(worker);
   await fillTo(root, LINES_PER_FILE);
   await worker.proofLog.runAlarm();
-  const cards = await fillTo(root, 2 * LINES_PER_FILE);
+  const card = newCard();
+  await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+  await fillTo(root, 2 * LINES_PER_FILE);
   const origin = "https://" + ADMIN.host;
   const jwt = await accessJwt(maintainer, maintainerClaims(tw("2026-11-20", "12:00:00")));
   const post = (step: string, confirmation = "") => worker.fetch(origin + "/admin/redactions/" + step, {
     method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ scoped_id: cards[0]!, username: "alice", reason: "law", confirmation }).toString(),
+    body: new URLSearchParams({ scoped_id: card, username: "alice", reason: "law", confirmation }).toString(),
   });
   const preview = await post("preview");
   const html = await preview.text();
