@@ -23,13 +23,17 @@ export function rowStatus(row) {
   return layer === "constraint" ? "judged" : "unsure";
 }
 
-const outcome = (l) => JSON.stringify(l.rows.map((r) => [r.circuit, r.verdict]));
+// Everything in a record that changes what the case counts as: each run's
+// verdict and status, and the findings.
+const outcome = (l) => JSON.stringify([l.rows.map((r) => [r.circuit, r.verdict, rowStatus(r)]), [...(l.issues ?? [])].sort()]);
 
 /**
  * The record that counts for each case (seed and index): the one with the
  * latest `at`; a record without one (written before `at` was) is older
- * than any with one. When the latest are several and say different things,
- * the case is pending. Returns { latest: Map(key, record), pending: [key] }.
+ * than any with one. When the latest are several and differ in anything
+ * that changes how the case counts, the case is pending, and all of them
+ * are kept. Returns { latest: Map(key, record), pending: [key],
+ * conflicts: Map(key, [record]) }.
  */
 export function resolve(lines) {
   const groups = new Map();
@@ -39,32 +43,57 @@ export function resolve(lines) {
     groups.get(key).push(l);
   }
   const latest = new Map();
-  const pending = [];
+  const conflicts = new Map();
   for (const [key, group] of groups) {
     const top = Math.max(...group.map((l) => l.at ?? -1));
     const candidates = group.filter((l) => (l.at ?? -1) === top);
-    if (new Set(candidates.map(outcome)).size > 1) pending.push(key);
+    if (new Set(candidates.map(outcome)).size > 1) conflicts.set(key, candidates);
     else latest.set(key, candidates[candidates.length - 1]);
   }
-  return { latest, pending };
+  return { latest, pending: [...conflicts.keys()], conflicts };
+}
+
+/** Whether a run is one of the compared pair: Noir's or circom's card proof, as generated for both. */
+const isMain = (row) => /^(circom )?card_proof_rs\d+$/.test(row.circuit);
+const judged = (v) => v === "accept" || v === "reject";
+
+/**
+ * How one case counts; the runner (exec.mjs) and the summary both use it.
+ * `pairCompared`, both circuits judged the same inputs; `compared`, that and
+ * every other run of the case was judged too; `unresolved`, a run is in
+ * error or unsure (a fresh run decides it); `disagree`, the pair accepts
+ * and rejects, whatever the reject's layer.
+ */
+export function judgeCase(rows) {
+  const status = rows.map(rowStatus);
+  const main = rows.filter(isMain);
+  const pairCompared = main.length === 2 && main.every((r) => rowStatus(r) === "judged");
+  const unresolved = status.some((s) => s === "error" || s === "unsure");
+  const disagree = main.length === 2 && main.every((r) => judged(r.verdict)) && main[0].verdict !== main[1].verdict;
+  return { pairCompared, compared: pairCompared && !unresolved, unresolved, disagree };
 }
 
 /**
- * Counts over the records that count, all on the same footing: `compared`,
- * cases where both circuits judged the same inputs and every other run of
- * the case was judged too; `unresolved`, cases with a row in error or
- * unsure (a fresh run decides them); `disagree`, cases where both judged
- * and differ.
+ * Counts over the records that count, all on the same footing (judgeCase).
  */
 export function tally({ latest, pending }) {
   const compared = [], unresolved = [], disagree = [];
   for (const [key, l] of latest) {
-    const status = l.rows.map(rowStatus);
-    const main = l.rows.map((r, i) => [r, status[i]]).filter(([r]) => /^(circom )?card_proof_rs\d+$/.test(r.circuit));
-    const pair = main.length === 2 && main.every(([, s]) => s === "judged");
-    if (status.some((s) => s === "error" || s === "unsure")) unresolved.push(key);
-    else if (pair) compared.push(key);
-    if (pair && main[0][0].verdict !== main[1][0].verdict) disagree.push(key);
+    const c = judgeCase(l.rows);
+    if (c.unresolved) unresolved.push(key);
+    else if (c.compared) compared.push(key);
+    if (c.disagree) disagree.push(key);
   }
   return { distinct: latest.size + pending.length, compared, unresolved, disagree, pending };
+}
+
+/**
+ * Every finding of the records that count, and of every record of a pending
+ * case: a finding never drops out because a record of the same time won.
+ */
+export function findings({ latest, conflicts }) {
+  const out = [];
+  for (const [key, l] of latest) for (const issue of l.issues ?? []) out.push({ key, record: l, issue });
+  for (const [key, group] of conflicts) for (const l of group) for (const issue of l.issues ?? []) out.push({ key, record: l, issue });
+  return out;
 }

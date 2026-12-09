@@ -2,7 +2,7 @@
 // (fuzz/lib/summary.mjs, used by fuzz/summarize.mjs).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { resolve, rowStatus, tally } from "../fuzz/lib/summary.mjs";
+import { findings, judgeCase, resolve, rowStatus, tally } from "../fuzz/lib/summary.mjs";
 
 const noir = (verdict, extra = {}) => ({ circuit: "card_proof_rs2048", verdict, ...extra });
 const circom = (verdict, extra = {}) => ({ circuit: "circom card_proof_rs2048", verdict, ...extra });
@@ -60,5 +60,31 @@ describe("resolve and tally", () => {
   it("both judged and differ is a disagreement", () => {
     assert.deepEqual(count([record([noir("reject", { layer: "constraint" }), circom("accept")])]),
       { distinct: 1, compared: 1, unresolved: 0, disagree: 1, pending: 0 });
+  });
+
+  it("records of the same time that differ in a row's layer or in a finding leave the case pending, in either order", () => {
+    const constraint = record([noir("reject", { layer: "constraint" }), circom("reject", { layer: "constraint" })], { at: 3, issues: [] });
+    const abi = record([noir("reject", { layer: "abi" }), circom("reject", { layer: "constraint" })], { at: 3, issues: [] });
+    for (const lines of [[constraint, abi], [abi, constraint]]) {
+      assert.deepEqual(count(lines), { distinct: 1, compared: 0, unresolved: 0, disagree: 0, pending: 1 });
+    }
+    const clean = record([noir("accept"), circom("accept")], { at: 4, issues: [] });
+    const found = record([noir("accept"), circom("accept")], { at: 4, issues: ["card_proof_rs2048: scope_packed"] });
+    for (const lines of [[clean, found], [found, clean]]) {
+      assert.deepEqual(count(lines), { distinct: 1, compared: 0, unresolved: 0, disagree: 0, pending: 1 });
+      assert.deepEqual(findings(resolve(lines)), [{ key: "s:7", record: found, issue: "card_proof_rs2048: scope_packed" }]);
+    }
+  });
+});
+
+describe("judgeCase", () => {
+  it("a run with a reject the fuzzer has no reason to cause keeps the case from being compared, as in the summary", () => {
+    const rows = [noir("accept"), circom("accept"), { circuit: "circom card_proof_rs2048 (another scoped ID)", verdict: "reject", layer: "abi" }];
+    assert.deepEqual(judgeCase(rows), { pairCompared: true, compared: false, unresolved: true, disagree: false });
+    assert.deepEqual(count([record(rows)]), { distinct: 1, compared: 0, unresolved: 1, disagree: 0, pending: 0 });
+  });
+
+  it("a reject and an accept differ even when the reject is not a constraint's", () => {
+    assert.equal(judgeCase([noir("reject", { layer: "abi" }), circom("accept")]).disagree, true);
   });
 });

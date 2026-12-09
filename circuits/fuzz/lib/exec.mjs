@@ -11,6 +11,7 @@ import { bigToBytes, chunked, CIRCUITS, limbs, NOIR, rngFor, signStd } from "./c
 import { genChain, genMessage, manualSpki, nonCanonical } from "./gen.mjs";
 import { is2048, isCodeKind, isScopeKind, MAX_TBS_LEN, rsaVerify, walk } from "./oracle.mjs";
 import { buildProof, smtExpect } from "./smt.mjs";
+import { judgeCase } from "./summary.mjs";
 
 const require = createRequire(join(CIRCUITS, "package.json"));
 const { BarretenbergSync } = await import(pathToFileURL(require.resolve("@aztec-foundation/bb.js")).href);
@@ -354,12 +355,9 @@ export async function runCase(rn, c, pool) {
   } else if (rn.useCircom) {
     rows.push({ circuit: "circom", expected, verdict: "n/a", why: "no circom input: tbs_len" });
   }
-  const judged = (v) => v === "accept" || v === "reject";
-  const pairCompared = resCircom !== null && judged(resNoir.verdict) && judged(resCircom.verdict);
-  if (pairCompared && resNoir.verdict !== resCircom.verdict) {
-    issues.push(`Noir and circom disagree: ${resNoir.verdict} vs ${resCircom.verdict}`);
-  }
-  const compared = pairCompared && rows.every((r) => r.verdict === "n/a" || judged(r.verdict));
+  // Counted as the summary counts it (lib/summary.mjs).
+  const { pairCompared, compared, disagree } = judgeCase(rows);
+  if (disagree) issues.push(`Noir and circom disagree: ${resNoir.verdict} vs ${resCircom.verdict}`);
   return { rows, issues, inputs, ref: { reason: card.why, serial: String(card.serial) }, pairCompared, compared };
 }
 
