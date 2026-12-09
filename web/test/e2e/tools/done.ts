@@ -433,7 +433,7 @@ export async function cardFaceNow(sid: string): Promise<{ face: string | null; v
 
 /** On step 7: 複製連結, the links, the QR code; and the page itself, still the card proof page. */
 export async function hangActions(): Promise<void> {
-  check(await page.eval<boolean>("crossOriginIsolated"), `the page on ${PAGE_ORIGIN} is cross-origin isolated`);
+  check(!(await page.eval<boolean>("crossOriginIsolated")), `the page on ${PAGE_ORIGIN} runs without cross-origin isolation`);
   // 複製連結: the whole https:// address of the card's page, to the clipboard.
   const link = await page.text("[data-link]");
   await page.clickButton(C.hang.copy);

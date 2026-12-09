@@ -40,6 +40,7 @@ export const COMPONENT_ORIGIN = "http://localhost:61161";
  * The page's Content-Security-Policy allows it in `connect-src` (README.md).
  */
 export const DATA_ORIGIN = "https://data.iamreal.tw";
+export const PROVING_KEY_ORIGIN = DATA_ORIGIN;
 
 /** How long the PIN, the certificate and the first signature wait for the second signature (5 minutes). */
 export const IDLE_LIMIT_MS: number = IDLE_MS;

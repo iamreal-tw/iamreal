@@ -30,7 +30,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CIRCUIT_NAMES } from "iamreal-protocol/circuits.ts";
 import { DATA_ORIGINS } from "../src/headers.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import type { ProofLogKind } from "./site-files.ts";
@@ -41,16 +40,10 @@ const WEB_DIR = join(WORKER_DIR, "..", "web");
 /** Where a deploy has the page: site/proof/ beside wrangler.jsonc. */
 export const PROOF_DIR = join(WORKER_DIR, "site", "proof");
 
-/**
- * Has web/crs/ hold the common reference string the page proves with: runs
- * web/scripts/fetch-crs.mjs, which checks each of the two files against its
- * SHA-256 and downloads the ones that are missing or differ (from Aztec's
- * CDN: the one request a deploy build sends, and only then). Throws if a
- * file cannot be had with its SHA-256.
- */
-export function fetchCrs(): void {
-  const r = spawnSync(process.execPath, [join(WEB_DIR, "scripts", "fetch-crs.mjs")], { cwd: WEB_DIR, encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`web/scripts/fetch-crs.mjs:\n${r.stdout}\n${r.stderr}${r.error ? `\n${r.error.message}` : ""}`);
+/** Builds the pinned Spartan2 reactor and circom witness calculators. */
+export function prepareProofWasm(): void {
+  const r = spawnSync("sh", [join(WEB_DIR, "scripts", "build-wasm.sh")], { cwd: WEB_DIR, stdio: "inherit" });
+  if (r.status !== 0) throw new Error("web/scripts/build-wasm.sh failed", { cause: r.error });
 }
 
 /** A build of the page, as the checks look at it. */
@@ -102,13 +95,11 @@ export function readProofPage(dir: string): ProofPage | null {
 /** The files the page cannot do without, besides its scripts under assets/ (web/vite.config.ts). */
 const NEEDED: readonly string[] = [
   "index.html",
-  "bb/barretenberg.wasm.gz",
-  "bb/barretenberg-threads.wasm.gz",
-  ...CIRCUIT_NAMES.map((circuit) => `circuits/${circuit}.json`),
-  "crs/bn254_g1_compressed_2p18.dat",
-  "crs/bn254_g2.dat",
+  "spartan/browser_proof.wasm",
+  "spartan/card_proof_rs2048.wasm",
+  "spartan/card_proof_rs4096.wasm",
 ];
-/** What the build writes under assets/: scripts, a style sheet, Noir's WebAssembly, the headings' typeface (the slices of design/fonts/web/). */
+/** What the build writes under assets/: scripts, a style sheet, the headings' typeface (the slices of design/fonts/web/). */
 const ASSET = /^assets\/[A-Za-z0-9_.-]+\.(js|css|wasm|woff2)$/;
 /** MOICA's component on the cardholder's computer (web/src/target.ts). */
 const COMPONENT = "http://localhost:61161";
@@ -153,7 +144,7 @@ export function checkProofPage(page: ProofPage | null, kind: ProofLogKind, clear
     // connect to its own origin and the data domain only.
     assert.ok(!/localhost|127\.0\.0\.1|iamreal/.test(address), `the card proof page names ${address}`);
   }
-  assert.ok(addresses.has(dataOrigin), `the card proof page takes the CRL archive from ${dataOrigin}`);
+  assert.ok(addresses.has(dataOrigin), `the card proof page uses the data origin ${dataOrigin}`);
   // The app domain's link whole, as the QR code and the phone's button hold it: no path (web/src/target-test-site.ts).
   if (appOrigin !== null) {
     const escaped = appOrigin.replaceAll(".", "\\.");

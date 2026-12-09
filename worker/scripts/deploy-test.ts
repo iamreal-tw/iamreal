@@ -6,10 +6,8 @@
 // The same three steps as the workflow (deploy.ts):
 //
 // 1. `buildSite`: the card proof page, the test site's build of web/, into
-//    site/proof/, checked; before it, the common reference string checked
-//    against its SHA-256, and downloaded if web/crs/ has none. The
-//    directory is removed again when this ends, uploaded or not: it is not
-//    in the repository.
+//    site/proof/, checked after building the browser's pinned WASM.
+//    The directory is removed when this ends.
 // 2. `buildDeploy`: the deploy build into a temporary directory, checked.
 //    All of this runs before the deploy token is read. wrangler runs twice:
 //    - as a command, to bundle: a child process whose environment has no

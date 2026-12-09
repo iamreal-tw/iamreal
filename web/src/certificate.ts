@@ -1,5 +1,5 @@
 // The cardholder's certificate, checked on the device before any PIN is
-// asked: the same structural walk as the circuit (circuits/lib/src/der.nr at
+// asked: the same structural walk as the circuit (circuits/noir/lib/src/der.nr at
 // the repository's root, ADR-0008 to ADR-0011), validity on today's date in
 // Taiwan, and MOICA's signature (spec/issuers.md). A card that cannot pass
 // is told so here, and the reason goes back to the caller only (ADR-0016).
@@ -46,7 +46,7 @@ export interface CardCertificate {
   name: string;
 }
 
-// The byte strings der.nr pins (circuits/lib/src/der.nr).
+// The byte strings der.nr pins (circuits/noir/lib/src/der.nr).
 const hex = (s: string): Uint8Array => Uint8Array.from(s.match(/../g)!.map((b) => parseInt(b, 16)));
 export const MAX_TBS_LEN = 1536;
 export const MAX_SIGNED_LEN = MAX_TBS_LEN - 9;

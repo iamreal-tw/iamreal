@@ -26,7 +26,7 @@ const pauseCopy = readFileSync(new URL("../../../../design/copy/card-proof/1-bef
   .split("### 人太多的時候")[0]!;
 const [, ordinaryPause, , proofIncident] = pauseCopy.split("```").map((block) => block.trim());
 
-await tryStep("card proofs stopped: step 1 says so before a card is read; stopped on the way, under the server's item; resumed, a card proof is made", async () => {
+await tryStep("card proofs stopped: step 1 says so before a card is read; stopped on the way, under the server's item", async () => {
   component.card = pausedCard.spec();
   try {
     // Stopped before the page opens: step 1 asks config, and its sentence takes the place of 下一步.
@@ -96,16 +96,20 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     await screenshot("paused-5-progress");
     await page.clickButton(A.restart);
     await waitStep("before", "回到開頭");
-
-    // Resumed: a card proof is made as ever.
-    await setPaused(false);
-    await toAccounts();
-    await typeRows({ [THREADS]: "pia" });
-    await waitConfirm();
-    await page.clickButton(C.confirm.button_declare);
-    const ok = await waitDoneOrMessage();
-    check(ok.done && (await recordCount()) === records + 1, `resumed: the card proof is made, one record more (${ok.message})`);
   } finally {
     await setPaused(false);
   }
+});
+
+await tryStep("card proofs resumed and the Worker writes a record", async () => {
+  component.card = pausedCard.spec();
+  // Resumed: a card proof is made as ever.
+  await setPaused(false);
+  await toAccounts();
+  await typeRows({ [THREADS]: "pia" });
+  await waitConfirm();
+  await page.clickButton(C.confirm.button_declare);
+  const records = await recordCount();
+  const ok = await waitDoneOrMessage();
+  check(ok.done && (await recordCount()) === records + 1, `resumed: the card proof is made, one record more (${ok.message})`);
 });

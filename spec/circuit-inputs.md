@@ -87,6 +87,21 @@ the original scope signature using [Scoped ID](scoped-id.md). The shared
 expected answers for these algorithms come from the [tree migration](https://github.com/iamreal-tw/iamreal/issues/1312)
 and [scoped ID migration](https://github.com/iamreal-tw/iamreal/issues/1311).
 
+The [frozen fixture generator](https://github.com/iamreal-tw/iamreal/blob/1f47960f0cbfa6bee171da45df0dc9b7a3ad165c/web/test/generate/circuit-inputs.ts)
+produces both `circuit-inputs.json` and `revocation-tree.json`. In a separate
+checkout of `1f47960f0cbfa6bee171da45df0dc9b7a3ad165c`, use Node 22.23.4 and
+pnpm 10.16.1. The checkout includes the compiled Noir circuits. Run from
+its root:
+
+```sh
+pnpm install --frozen-lockfile
+cd web
+node --experimental-strip-types test/generate/circuit-inputs.ts
+```
+
+The generator uses fresh test keys, so certificates, CRL bytes and signatures
+change on each run. The fixed serials produce the same Noir roots and paths.
+
 The [circom public inputs](vectors/circuit-inputs-circom.json) give the
 complete ordered list for each of the four test-card cases, keyed by CRL.
 Each hex string encodes one 32-byte big-endian field element.

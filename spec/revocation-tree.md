@@ -455,7 +455,8 @@ signed synthetic CRLs and their issuer keys. Rebuild each named CRL and
 compare its root and paths against
 [`revocation-tree-poseidon7.json`](vectors/revocation-tree-poseidon7.json).
 A serial in the tree has no absence path. The source fixture also holds
-the frozen Noir answers.
+the frozen Noir answers. See [Circuit inputs](circuit-inputs.md#test-vectors)
+for the pinned source and instructions for regenerating the signed fixtures.
 [`vectors/record-rules.json`](vectors/record-rules.json): records whose root
 is or is not recognized.
 [`../crl/testdata/`](../crl/testdata): synthetic CRLs, with whether each is

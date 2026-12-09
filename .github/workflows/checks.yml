@@ -71,7 +71,7 @@ env:
   # bb 6.0.0, the native executable that comes in the package
   # @aztec-foundation/bb.js 6.0.0 (pnpm-lock.yaml), for Linux on x86-64. Each
   # job checks its SHA-256 before using it (the value: worker/test/workflows.ts).
-  IAMREAL_BB: ${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
+  IAMREAL_BB: ${{ github.workspace }}/circuits/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
   # wrangler sends Cloudflare no usage report and asks npm for no newer version (worker/README.md, on packages).
   WRANGLER_SEND_METRICS: "false"
   WRANGLER_HIDE_BANNER: "true"
@@ -327,8 +327,8 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.android == 'true')
     runs-on: ubuntu-24.04
-    # A cold build compiles the native variants before lint can finish.
-    timeout-minutes: 40
+    # Rebuilding the circuits and running Gradle without caches can take over 30 minutes.
+    timeout-minutes: 45
     steps:
       - name: The changes job succeeded
         env:

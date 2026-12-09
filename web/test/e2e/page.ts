@@ -4,14 +4,12 @@
 // one engine, ADR-0013), then reports what happened to the test server.
 import { dataOriginFetch, sameOriginFetch } from "../../src/api.ts";
 import { FakeCard } from "../../src/card/fake.ts";
-import { startTreeBuilder, treeWorkerCount } from "../../src/crl/parallel.ts";
+import { startTreeBuilder } from "../../src/crl/wasm-tree.ts";
 import { cardProofCounts } from "../../src/counts.ts";
 import { CardProofFlow, FlowStop } from "../../src/flow.ts";
 import type { IssuerKey } from "../../src/issuers.ts";
-import { BB_WASM_PATH } from "../../src/index.ts";
 import { proofEngine } from "../../src/prover/engine.ts";
 import type { Choice } from "../../src/flow.ts";
-import { noirInputs, type RandomnessFixture } from "./randomness-inputs.ts";
 import { localStorageStore } from "../../src/storage.ts";
 
 const t0 = performance.now();
@@ -26,10 +24,11 @@ interface Fixture {
   certificates: string[];
   cardKeyPkcs8: string;
   pin: string;
+  clock: number;
   issuers: { name: "G2" | "G3"; modulus: string; bits: 2048 | 4096 }[];
   /** Per card proof, the rows the cardholder changes (platform: account, "" for none); the others stay as they are. */
   runs: Record<string, string>[];
-  maxThreads?: number;
+  cancelWitness?: boolean;
 }
 
 const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -46,16 +45,17 @@ async function storageContents() {
 }
 
 async function main() {
-  const wasmPath = new URL(BB_WASM_PATH, location.origin).href;
   const fx: Fixture = await (await sameOriginFetch("/__fixture.json")).json();
   // Start the engine first, as the page does when it opens.
   const prover = proofEngine({
     fetch: sameOriginFetch,
-    wasmPath,
-    maxThreads: fx.maxThreads,
+    dataOrigin: "",
     onTiming: (step, ms) => timings.push({ step: `engine_${step}`, ms: Math.round(ms), run: -1 }),
   });
-  const engineReady = prover.ready().then((mode) => ({ mode, ms: Math.round(performance.now() - t0) }));
+  const engineReady = prover.ready().then(
+    (mode) => ({ mode, ms: Math.round(performance.now() - t0) }),
+    () => null,
+  );
 
   const issuers: IssuerKey[] = fx.issuers.map((i) => ({ name: i.name, modulus: BigInt("0x" + i.modulus), bits: i.bits }));
   const signingKey = await crypto.subtle.importKey("pkcs8", b64(fx.cardKeyPkcs8), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
@@ -63,7 +63,7 @@ async function main() {
   const counts = cardProofCounts({
     fetch: sameOriginFetch,
     storage: localStorage,
-    clock: () => Date.now(),
+    clock: () => fx.clock,
     random: (bytes) => crypto.getRandomValues(bytes as Uint8Array<ArrayBuffer>),
     userAgent: navigator.userAgent,
   });
@@ -80,11 +80,11 @@ async function main() {
         fetch: sameOriginFetch,
         // The test's server plays the data domain too: the page's own origin.
         dataFetch: dataOriginFetch(""),
-        clock: () => Date.now(),
+        clock: () => fx.clock,
         store: localStorageStore(),
         card,
         prover,
-        startTreeBuilder: () => startTreeBuilder(treeWorkerCount(navigator.hardwareConcurrency ?? 1), wasmPath),
+        startTreeBuilder: () => startTreeBuilder(sameOriginFetch),
         onTiming,
         counts,
       },
@@ -99,10 +99,11 @@ async function main() {
       const entries: Choice = Object.fromEntries(status.slots.filter((s) => s.row !== null).map((s) => [s.platform, s.platform in r ? r[s.platform]! : (s.current ?? "")]));
       // The screen shows the list to be signed, and the cardholder confirms it.
       const consequence = flow.choose(entries);
+      if (fx.cancelWitness) window.addEventListener("test-witness-received", () => flow.cancel(), { once: true });
       const done = await flow.proceed(consequence.accounts);
       results.push({ ok: true, name: read.name, status, consequence, done, ms: Math.round(performance.now() - start), signed: card.signed.length });
     } catch (e) {
-      results.push({ ok: false, stop: e instanceof FlowStop ? e.stop : String(e), ms: Math.round(performance.now() - start) });
+      results.push({ ok: false, stop: e instanceof FlowStop ? e.stop : String(e), signed: card.signed.length, ms: Math.round(performance.now() - start) });
     }
   }
   return {
@@ -117,15 +118,7 @@ async function main() {
   };
 }
 
-const report = (body: unknown) =>
-  fetch("/__report", { method: "POST", body: JSON.stringify(body, (_k, v) => (typeof v === "bigint" ? v.toString() : v)) });
-
-async function makeRandomnessProof() {
-  const fixture: RandomnessFixture = await (await sameOriginFetch("/__fixture.json")).json();
-  const wasmPath = new URL(BB_WASM_PATH, location.origin).href;
-  const prover = proofEngine({ fetch: sameOriginFetch, wasmPath });
-  const { proof, publicInputs } = await prover.prove(fixture.circuit, noirInputs(fixture));
-  return { proof: btoa(String.fromCharCode(...proof)), publicInputs, mode: await prover.ready(), violations };
-}
-
-(location.search === "?randomness" ? makeRandomnessProof() : main()).then(report, (e) => report({ error: e instanceof Error ? `${e.message}\n${e.stack}` : String(e), violations }));
+main().then(
+  report => Object.assign(window, { iamrealProofReport: report }),
+  e => Object.assign(window, { iamrealProofReport: { error: String(e), violations } }),
+);

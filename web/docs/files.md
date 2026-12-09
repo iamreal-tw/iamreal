@@ -13,13 +13,13 @@
 | `src/certificate.ts`、`src/der.ts` | 讀憑證、照電路的走法預先檢查、選出要用的那一張、驗發證金鑰的章 |
 | `src/issuers.ts` | G2、G3 的發證金鑰，WebCrypto 的 RSA 驗章 |
 | `src/crl/` | 讀清冊並判斷可不可用、從鏡像找清冊並檢查、樹、建樹的 worker |
-| `src/prover/` | 證明引擎（bb.js、Noir）、電路的輸入、電路和通用參數的雜湊 |
+| `src/prover/` | Spartan2 與 Circom Worker、電路輸入、證明金鑰的雜湊 |
 | `src/api.ts` | 和後端之間的請求，嚴格讀回應 |
 | `src/card/` | 卡片的介面、元件的橋接（`hipki.ts`）、假卡片 |
 | `src/storage.ts` | 儲存：清冊編號（另一樣是 `src/counts.ts` 的過卡裝置編號） |
 | `src/counts.ts` | 使用統計（[使用統計](counts.md)）：停止原因對到哪個代碼、過卡裝置編號和嘗試編號、瀏覽器和系統的類別、送出 |
 | `circuits/` | 編譯好的電路，見裡面的 `README.md` |
-| `scripts/` | 下載通用參數、從 `nargo` 的輸出寫出 `circuits/` 的檔案、在本機整條跑（`local.ts`） |
+| `scripts/` | `build-wasm.sh` 建置網頁證明器與見證計算器。下載通用參數和整理 Noir 產物的腳本供凍結版測試使用 |
 | `test/` | 測試；`test/fixtures/` 是測試金鑰做的憑證、清冊和假伺服器（Node 裡的測試用）；`test/generate/` 從它們產生 `spec/vectors/` 的標準答案（不是測試，`pnpm test` 不跑）；`test/e2e/` 是無頭瀏覽器的測試、假元件、Worker 前面扮演資料網域的小服務（`worker-site.ts`）、量測。無頭瀏覽器的測試引用 `worker/test/` 的測試工具來啟動 Worker |
 
-執行時的外部依賴只有 `@aztec-foundation/bb.js` 6.0.0 和 `@noir-lang/noir_js` 1.0.0（和 `circuits/` 釘的相同），另外引用這個程式庫的 `protocol/`（workspace，沒有外部依賴）。開發用的只有 Vite、TypeScript 和 `@types/node`。全部是精確版本，根目錄的 `pnpm-workspace.yaml` 設了不安裝發布未滿 7 天的版本，鎖檔是根目錄的 `pnpm-lock.yaml`。沒有介面框架；DER 自己解析。
+瀏覽器的程式依賴此程式庫的 `protocol/`、`device-core/prover` 建出的 WASM 和固定版 Circom 產物。Vite、TypeScript、`@types/node` 的版本鎖在根目錄的 `pnpm-lock.yaml`。

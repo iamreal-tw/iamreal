@@ -16,7 +16,7 @@
 | | 先前私有程式庫的提交 | 驗證金鑰的 SHA-256 | 電路大小 |
 |---|---|---|---|
 | 兩輪檢查看的版本 | `6833fda` | RS2048 `8d6b595d0b065400242a9ac74d5395133bba9f52b865b6e12c4781439f2830e0`，RS4096 `08af97afe566b28cda5d59701eb5b9216ded2208b2d7526ffc4fc7ad7feaa940` | 198,780；232,236 |
-| 修正後，也就是這個目錄的電路 | 修正在 `4aed01f`；搬進來的 `497b610` 和它的電路原始碼只差一行註解 | RS2048 `816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac8`，RS4096 `bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2`，和 [`verifier/vk/`](../verifier/vk/) 相同 | 198,784；232,239 |
+| 修正後，也就是這個目錄的電路 | 修正在 `4aed01f`；搬進來的 `497b610` 和它的電路原始碼只差一行註解 | RS2048 `816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac8`，RS4096 `bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2`，和 [`verifier/vk/`](../../verifier/vk/) 相同 | 198,784；232,239 |
 
 兩輪檢查看的版本，就是這個目錄的電路拿掉第 1、2 項的修改：除了註解，兩個版本的電路原始碼只差在 `lib/src/rsa.nr`、`lib/src/der.nr` 的這兩項修改。把這兩項改回去重建，可以和上表修正前的驗證金鑰比對。
 
@@ -51,7 +51,7 @@
 
 ### 隨機差異測試（第一輪的 a6）
 
-每一筆隨機產生一張憑證和簽章（合法的，和各種壞掉的），同時餵給 Noir 的正式電路、`comparison/` 裡和 circom 同形狀的部分、circom 的電路，再和一份照 ADR 另外寫的參考判斷比對。只到執行器層級。程式在 [`fuzz/`](fuzz/README.md)；每一筆的原始結果沒有搬進來。
+每一筆隨機產生一張憑證和簽章（合法的，和各種壞掉的），同時餵給 Noir 的正式電路、`comparison/` 裡和 circom 同形狀的部分、circom 的電路，再和一份照 ADR 另外寫的參考判斷比對。只到執行器層級。程式在 [`fuzz/`](../fuzz/README.md)；每一筆的原始結果沒有搬進來。
 
 - 24,783 筆，8 個行程跑 150 分鐘。沒有任何一筆是參考判斷拒絕、而 Noir 的任何一個電路接受。接受的每一筆，輸出都和電路外算的值相同。
 - 和 circom 不一致的只有三類：種類檢查（有意的差異，ADR-0013）；卡片金鑰不是剛好 2048 位元（第 2 項）；circom 的見證產生器在長時間執行的行程裡偶爾記憶體不足的 4 筆，單獨重跑都和 Noir 相同。
@@ -77,7 +77,7 @@
 
 照兩輪的結果改了電路（第 1、2 項）、補了測試（第 3 到 5 項），然後：
 
-- 逐案比對 110 案（[`results/equivalence.md`](results/equivalence.md)）：修正前就有的 101 案，結果逐列相同；新增 9 案。結果是 29 個有意的差異、1 個單一部分的差異（`part-level difference`，第 2 項）、0 個其他。
+- 逐案比對 110 案（[`results/equivalence.md`](https://github.com/iamreal-tw/iamreal/blob/f0d17103bd06c56aa02406ec5eecf66c88a89531/circuits/results/equivalence.md)）：修正前就有的 101 案，結果逐列相同；新增 9 案。結果是 29 個有意的差異、1 個單一部分的差異（`part-level difference`，第 2 項）、0 個其他。
 - 隨機差異測試：第一輪的種子重跑前 10,400 筆、新的種子 10,400 筆，都含 circom；另外 2,000 筆只跑新的案例類別。Noir 沒有任何一筆在參考判斷拒絕時接受。第一輪那 10,400 筆裡，10,316 筆和第一輪是同一案（另外 84 筆換成新的案例類別），這些案的整份證明的判斷沒有任何一筆改變。
 - 反事實測試：在電路的副本裡拿掉一行檢查、重編，確認對應的測試會失敗。17 個變體、33 項檢查、0 項和預期不同。
 - 從乾淨的 clone 照說明重新下載工具和函式庫，編出相同的兩把驗證金鑰。
@@ -87,7 +87,7 @@
 另一個 AI 工作階段檢查修正。做修正的和檢查修正的是同一個模型（Claude Fable 5.2），只是不同的工作階段。
 
 - 修正前後的 ACIR 當成圖比對：修正後等於修正前加上 `modulus[0] >= 0x80` 的 4 個 opcode，而這一條在修正前已經被函式庫的最高位檢查蘊含。所以電路接受的東西不變。這是從約束得出的，不是抽樣。
-- 修正後的電路重跑 110 案逐案比對，含 circom 那一欄：結果和 [`results/equivalence.md`](results/equivalence.md) 逐字相同。其中模數第一個位元組 `0x80`（接受）和 `0x7f`（拒絕）兩個邊界案例，Noir 和 circom 的憑證部分都照預期。
+- 修正後的電路重跑 110 案逐案比對，含 circom 那一欄：結果和 [`results/equivalence.md`](https://github.com/iamreal-tw/iamreal/blob/f0d17103bd06c56aa02406ec5eecf66c88a89531/circuits/results/equivalence.md) 逐字相同。其中模數第一個位元組 `0x80`（接受）和 `0x7f`（拒絕）兩個邊界案例，Noir 和 circom 的憑證部分都照預期。
 - 同樣的 110 案餵給修正前編出來的電路：整份證明那一欄全部相同。
 - 隨機差異測試的 10,400 筆，對修正前和修正後各跑一次（不含 circom）：整份證明的判斷改變 0 個。
 - 反事實測試裡我們自己加的三行另外手做一次；庫裡的腳本完整重跑。
@@ -103,13 +103,13 @@
 
 匿名編號是卡片對場合字串的簽章逐段（每段 120 位元）的雜湊。電路原本只要求簽章的整數小於模數，沒有要求每一段都在範圍內；同一個整數換一種分段寫法（一段加 2^120、下一段減 1），雜湊就不同，是另一個匿名編號。正式電路擋得住，但擋住它的是 `noir-bignum` 乘法內部對運算元的範圍檢查，函式庫的文件把這寫成呼叫的人該先做好的前提（[`noir-bignum` v0.11.0-1 的 `expressions.nr`](https://github.com/zkpassport/noir-bignum/blob/d177cfb7959f2a0c93555ece9d6764521df1cca3/src/fns/expressions.nr#L643-L647)）。在函式庫的副本裡只拿掉那幾行，同一張卡片在同一個場合做得出好幾個不同的匿名編號，`bb verify` 通過（b3、b6）。升級函式庫時這幾行可能不見，而不會有任何錯誤。
 
-處理：改了。[`lib/src/rsa.nr`](lib/src/rsa.nr) 的 `canonical_signature` 用 `RuntimeBigNum::from_array` 檢查每一段的範圍，再要求整數小於模數；發證者的簽章和卡片的兩個簽章都經過它。`rsa.nr` 裡說錯的註解一起改正。測試：[`tests/card_proof.test.mjs`](tests/card_proof.test.mjs) 的 `[limbs]`，[`tests/library-guarantees.test.mjs`](tests/library-guarantees.test.mjs) 的 `[G1-own]`、`[G1-e2e]`。
+處理：改了。[`lib/src/rsa.nr`](lib/src/rsa.nr) 的 `canonical_signature` 用 `RuntimeBigNum::from_array` 檢查每一段的範圍，再要求整數小於模數；發證者的簽章和卡片的兩個簽章都經過它。`rsa.nr` 裡說錯的註解一起改正。測試：[`tests/card_proof.test.mjs`](../tests/card_proof.test.mjs) 的 `[limbs]`，[`tests/library-guarantees.test.mjs`](../tests/library-guarantees.test.mjs) 的 `[G1-own]`、`[G1-e2e]`。
 
 **2. 卡片金鑰剛好 2048 位元，只靠函式庫的檢查**（a3、a6）
 
 憑證裡釘死的標頭只固定了模數的長度欄位；較短的金鑰在前面補 0，也寫得進同樣的 256 個位元組。擋住它的是 `noir-bignum` 建立金鑰參數時的最高位檢查；在副本裡拿掉那一行就被接受。不影響匿名編號的唯一性，要內政部簽出這種憑證才會發生。隨機差異測試也撞到它：比對用的 Noir 憑證部分和 circom 都接受這種憑證，Noir 的簽章部分和正式電路拒絕，是一個沒寫進文件的差異。
 
-處理：改了。[`lib/src/der.nr`](lib/src/der.nr) 讀完模數後要求 `modulus[0] >= 0x80`（ADR-0009）。測試：`tests/card_proof.test.mjs` 的 `[key-2048]`，`tests/library-guarantees.test.mjs` 的 `[G3-part]`、`[G3-card]`。對照用的 circom 電路的憑證部分也加了同一條檢查（[`iamreal-tw/zkID` 的 `e95abdf`](https://github.com/iamreal-tw/zkID/commit/e95abdf5800529a2f33c0fad2a2ac3ffeb08cfda)），所以 Noir 的整份證明和 circom 的三份證明合起來都拒絕。circom 的簽章部分單獨看仍然接受這把金鑰；逐案比對以整份證明（circom 是三份證明合起來）判斷行為是否相同，這一案記成「單一部分的差異」（[`results/equivalence.md`](results/equivalence.md)）。
+處理：改了。[`lib/src/der.nr`](lib/src/der.nr) 讀完模數後要求 `modulus[0] >= 0x80`（ADR-0009）。測試：`tests/card_proof.test.mjs` 的 `[key-2048]`，`tests/library-guarantees.test.mjs` 的 `[G3-part]`、`[G3-card]`。對照用的 circom 電路的憑證部分也加了同一條檢查（[`iamreal-tw/zkID` 的 `e95abdf`](https://github.com/iamreal-tw/zkID/commit/e95abdf5800529a2f33c0fad2a2ac3ffeb08cfda)），所以 Noir 的整份證明和 circom 的三份證明合起來都拒絕。circom 的簽章部分單獨看仍然接受這把金鑰；逐案比對以整份證明（circom 是三份證明合起來）判斷行為是否相同，這一案記成「單一部分的差異」（[`results/equivalence.md`](https://github.com/iamreal-tw/iamreal/blob/f0d17103bd06c56aa02406ec5eecf66c88a89531/circuits/results/equivalence.md)）。
 
 ### 測試：補了
 
@@ -117,19 +117,19 @@
 
 測試的預期值原本都是執行時用 bb.js 算的。函式庫升級時如果改了雜湊的包法，電路和 bb.js 會一起變，匿名編號和廢止清冊的樹根全部換掉，測試照樣通過。匿名編號的算法上線後不動（ADR-0012），這需要一份寫死的答案。
 
-處理：改了。標準答案在 [`spec/vectors/poseidon2.json`](../spec/vectors/poseidon2.json)，[`tests/vectors.test.mjs`](tests/vectors.test.mjs) 要求電路和 bb.js 都算出同樣的值。修正的檢查用兩套不含 Barretenberg 的實作重算過。
+處理：改了。標準答案在 [`spec/vectors/poseidon2.json`](../../spec/vectors/poseidon2.json)，[`tests/vectors.test.mjs`](../tests/vectors.test.mjs) 要求電路和 bb.js 都算出同樣的值。修正的檢查用兩套不含 Barretenberg 的實作重算過。
 
 **4. 升級函式庫時可能默默失效的保證**（b3）
 
 除了第 1、2 項，還有幾項保證靠函式庫裡的某一行：發證金鑰每一段的範圍和長度、「小於模數」是嚴格的、`sha256_var` 拒絕超過緩衝區的長度、Poseidon2 的包法。現在都成立，但升級時那一行不見，不會有任何測試失敗。
 
-處理：改了。[`tests/library-guarantees.test.mjs`](tests/library-guarantees.test.mjs) 每一項一個「那一行不見就會失敗」的測試；[`tests/counterfactual/run.mjs`](tests/counterfactual/run.mjs) 在副本裡逐一拿掉那幾行，確認對應的測試真的失敗，結果在 [`results/counterfactual.md`](results/counterfactual.md)。有一項寫不出這種測試：`noir_rsa` 在比對位元組之前要求 `sig^e` 是標準寫法的那一行。PKCS#1 v1.5 把 256 個位元組全部釘死，`sig^e` 只可能是一個整數，所以沒有只有那一行擋得住的輸入；修正的檢查用實驗和論證確認了這一點。
+處理：改了。[`tests/library-guarantees.test.mjs`](../tests/library-guarantees.test.mjs) 每一項一個「那一行不見就會失敗」的測試；[`tests/counterfactual/run.mjs`](../tests/counterfactual/run.mjs) 在副本裡逐一拿掉那幾行，確認對應的測試真的失敗，結果在 [`results/counterfactual.md`](../results/counterfactual.md)。有一項寫不出這種測試：`noir_rsa` 在比對位元組之前要求 `sig^e` 是標準寫法的那一行。PKCS#1 v1.5 把 256 個位元組全部釘死，`sig^e` 只可能是一個整數，所以沒有只有那一行擋得住的輸入；修正的檢查用實驗和論證確認了這一點。
 
 **5. 隨機差異測試對場合字串種類檢查的覆蓋很薄**（第一輪重跑突變體時發現）
 
 拿掉場合字串的種類檢查之後，針對性的案例只有「兩個簽章互換種類」，而宣告碼那一邊的種類檢查照樣擋下它。這個突變體只靠少數隨機案例抓到（一次 480 筆裡 2 筆，另一次 320 筆裡 0 筆）。
 
-處理：改了。[隨機差異測試](fuzz/README.md)加了一類案例：場合字串用大寫英文字母開頭、卡片也簽了它、宣告碼照常，只有 `S` 開頭的該被接受。加了之後，同一個突變體在 560 筆裡被抓到 37 筆。
+處理：改了。[隨機差異測試](../fuzz/README.md)加了一類案例：場合字串用大寫英文字母開頭、卡片也簽了它、宣告碼照常，只有 `S` 開頭的該被接受。加了之後，同一個突變體在 560 筆裡被抓到 37 筆。
 
 **6. 一個測試的名字和它測到的不一樣**（修正的檢查）
 
@@ -143,7 +143,7 @@
 
 在主體目錄屬性後面再放一個加密用途的金鑰用途、第二個帶 `cardHolderRank = mobile` 的主體目錄屬性、`basicConstraints CA:TRUE` 等，都被接受。
 
-處理：沒改。內政部簽發的憑證在主體目錄屬性之後本來就還有其他延伸欄位（ADR-0010），電路不能一律拒絕。要內政部簽出違反 RFC 5280 或格式文件的憑證才有後果。這個依賴寫在 ADR-0010、ADR-0011，和 [`spec/proof-verification.md`](../spec/proof-verification.md)「What a proof guarantees」。
+處理：沒改。內政部簽發的憑證在主體目錄屬性之後本來就還有其他延伸欄位（ADR-0010），電路不能一律拒絕。要內政部簽出違反 RFC 5280 或格式文件的憑證才有後果。這個依賴寫在 ADR-0010、ADR-0011，和 [`spec/proof-verification.md`](../../spec/proof-verification.md)「What a proof guarantees」。
 
 **8. 延伸欄位的兩個長度欄位不讀**（b2，`bb verify` 層級）
 
@@ -155,13 +155,13 @@
 
 電路把序號的內容位元組當成無號的大端整數讀。如果建樹的一方用不同的讀法（照有號整數讀負的序號，或只存低 128 位元），已廢止的憑證可以過卡。另外，樹只用鍵的最低 127 位元決定位置：序號超過 16 個位元組時，兩張已廢止的憑證最低 127 位元可能相同，這時最低 127 位元也和它們相同、沒被廢止的憑證做不出證明（執行器層級）。這只會讓該過的卡過不了，不會讓已廢止的過得了。
 
-處理：電路沒改（circom 的版本也照無號讀）。鍵的規則寫在 [`spec/revocation-tree.md`](../spec/revocation-tree.md)：內容位元組的無號大端整數，不截斷；清冊上有負的序號、不是最短編碼的序號、超過 20 個位元組的序號，或兩個不同的鍵最低 127 位元相同時，不建樹。
+處理：電路沒改（circom 的版本也照無號讀）。鍵的規則寫在 [`spec/revocation-tree.md`](../../spec/revocation-tree.md)：內容位元組的無號大端整數，不截斷；清冊上有負的序號、不是最短編碼的序號、超過 20 個位元組的序號，或兩個不同的鍵最低 127 位元相同時，不建樹。
 
 **10. 效期的 12 個數字不檢查是不是日期**（b2，`bb verify` 層級）
 
 `269999999999` 這種值也照數字比大小。
 
-處理：沒改。效期是內政部簽在憑證裡的，`current_time` 由驗證的人從題目的日期重算（[`spec/challenge.md`](../spec/challenge.md)），兩邊都是真的日期時，照數字比和照日期比結果相同。
+處理：沒改。效期是內政部簽在憑證裡的，`current_time` 由驗證的人從題目的日期重算（[`spec/challenge.md`](../../spec/challenge.md)），兩邊都是真的日期時，照數字比和照日期比結果相同。
 
 **11. 一張卡片一個匿名編號，前提是持卡人選不了自己的金鑰**（a1 讀過；b6，`bb verify` 層級）
 
@@ -176,12 +176,12 @@
 | # | 問題 | 找到的 | 處理 |
 |---|---|---|---|
 | 12 | 廢止清冊的樹根由後端提供時，一次過卡回答「這張卡在不在某個集合裡」；用二分法，32 個嫌疑人 5 次就能指出持卡人。偽造的樹根下做出的證明，`bb verify` 照樣通過 | a5；b5 | 裝置從鏡像下載內政部簽過章的清冊，自己驗章、建樹（ADR-0015、ADR-0016） |
-| 13 | 場合字串由後端決定時，後端拿到持卡人在別的場合的匿名編號 | a5；b5 | 場合字串寫死在裝置的程式裡（ADR-0016、[`spec/scope.md`](../spec/scope.md)） |
+| 13 | 場合字串由後端決定時，後端拿到持卡人在別的場合的匿名編號 | a5；b5 | 場合字串寫死在裝置的程式裡（ADR-0016、[`spec/scope.md`](../../spec/scope.md)） |
 | 14 | `current_time` 由後端決定時，約 28 次過卡二分出憑證的生效時刻到秒 | a5；b5 | 裝置用自己的時鐘，題目的日期不是今天就不過卡（ADR-0016、`spec/challenge.md`） |
-| 15 | 同一把驗證金鑰也接受非零知識的證明（換一個驗證設定）。非零知識的證明不隱藏見證；b5 推論發證單位能從它認出是哪張憑證，最後一步沒有實際做出來 | a4、a5；b4、b5 | 驗證的人先檢查證明剛好 14,656 個位元組，只用 `-t noir-recursive` 驗，不換設定重試（`spec/proof-verification.md` 的第 2、4 項檢查）；網頁版寫死零知識的設定（[`web/src/prover/prover.ts`](../web/src/prover/prover.ts)） |
+| 15 | 同一把驗證金鑰也接受非零知識的證明（換一個驗證設定）。非零知識的證明不隱藏見證；b5 推論發證單位能從它認出是哪張憑證，最後一步沒有實際做出來 | a4、a5；b4、b5 | 驗證的人先檢查證明剛好 14,656 個位元組，只用 `-t noir-recursive` 驗，不換設定重試（`spec/proof-verification.md` 的第 2、4 項檢查）；網頁版寫死零知識的設定（[`web/src/prover/prover.ts`](../../web/src/prover/prover.ts)） |
 | 16 | `bb verify` 接受同一份證明的多種檔案寫法（二進位，和多種 JSON 寫法） | b4 | 只有二進位一種寫法，驗證的人自己從紀錄寫出檔案（`spec/proof-verification.md`「Encoding」） |
 | 17 | Barretenberg 的原生驗證器遇到刻意做壞的證明，可能丟出例外或中止，而不是回傳失敗（公告 [GHSA-73xc-j27q-wg75](https://github.com/AztecProtocol/aztec-packages/security/advisories/GHSA-73xc-j27q-wg75)） | b3 | 成功以外的結果一律當成拒絕，在子行程裡跑（`spec/proof-verification.md` 的第 5 項檢查） |
-| 18 | 持卡人能對同一組公開輸入做出任意多份有效的證明；bb.js 收的匿名編號有多種十六進位寫法 | b4；b6 | 不用證明的位元組去重：一個題目只能用一次，紀錄只有一種寫法（ADR-0014、[`spec/record.md`](../spec/record.md)、[`spec/record-rules.md`](../spec/record-rules.md)） |
+| 18 | 持卡人能對同一組公開輸入做出任意多份有效的證明；bb.js 收的匿名編號有多種十六進位寫法 | b4；b6 | 不用證明的位元組去重：一個題目只能用一次，紀錄只有一種寫法（ADR-0014、[`spec/record.md`](../../spec/record.md)、[`spec/record-rules.md`](../../spec/record-rules.md)） |
 | 19 | 樹根要和發證金鑰配對、要夠新：已廢止的憑證配另一把發證金鑰的樹根或舊的樹根，照樣過卡（`bb verify` 層級） | a4；b2、b6 | 每把發證金鑰一棵樹，樹根要對得上那把金鑰簽的清冊，並限制紀錄的日期（ADR-0015、`spec/revocation-tree.md`） |
 | 20 | 公開輸入看得出憑證由哪一把發證金鑰簽；第二代簽發的卡片展期後換成第三代，證明紀錄裡看得出它展期過 | a5 讀過；b5 | 設計本身的性質，寫在 ADR-0004，連同電路不為此改的理由 |
 | 21 | 能讓卡片簽章一次的人算得出這張卡片的匿名編號；任何能要求卡片簽它指定內容的網站也做得到，包括用自然人憑證登入的政府網站。匿名編號只有持卡人算得出來，前提是卡片的金鑰分解不了；網頁版的簽章經過內政部的元件 | 第一輪讀過；b5 | 設計本身的前提，寫在 ADR-0004 |

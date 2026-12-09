@@ -1373,7 +1373,7 @@ test("a part of the typescript check fails when one of its other checks does, an
 });
 
 test("every job of checks.yml uses the bb of bb.js 6.0.0: the SHA-256 it checks is that file's", () => {
-  const bbPackage = join(REPO, "web", "node_modules", "@aztec-foundation", "bb.js");
+  const bbPackage = join(REPO, "circuits", "node_modules", "@aztec-foundation", "bb.js");
   const bb = join(bbPackage, "build", "amd64-linux", "bb");
   const pkg = JSON.parse(readFileSync(join(bbPackage, "package.json"), "utf8")) as { version: string };
   assert.equal(pkg.version, "6.0.0");
@@ -1779,28 +1779,28 @@ function namedByCircuits(): Set<string> {
 
 test("the paths of checks-circuits.yml hold every file of the repository the rebuild and the tests of circuits/ use", () => {
   const named = namedByCircuits();
-  for (const p of ["spec/vectors/poseidon2.json", "spec/vectors/declaration-code.json", "web/scripts/strip-circuit.mjs", "web/circuits", "verifier/vk", "circuits/lib", "circuits/tests/lib/run.mjs"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
+  for (const p of ["spec/vectors/poseidon2.json", "spec/vectors/declaration-code.json", "web/circuits", "verifier/vk", "circuits/noir/lib", "circuits/tests/lib/run.mjs", "spec/vectors/poseidon7-t3.txt"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
   const missing = (list: readonly string[]): string[] => [...named].filter((p) => !holds(list, p));
   assert.deepEqual(missing(CIRCUITS_PATHS), []);
   // And a list without one of them is caught.
-  assert.deepEqual(missing(CIRCUITS_PATHS.filter((p) => p !== "web/scripts/strip-circuit.mjs")), ["web/scripts/strip-circuit.mjs"]);
+  assert.deepEqual(missing(CIRCUITS_PATHS.filter((p) => p !== "spec/vectors/poseidon7-t3.txt")), ["spec/vectors/poseidon7-t3.txt"]);
   // What is installed, and the workflow itself.
   for (const p of ["pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/checks-circuits.yml"]) assert.ok(CIRCUITS_PATHS.includes(p), p);
 });
 
 test("the committed comparison table has a circom verdict for every case: checks-circuits.yml requires the run's table to be this one, so a run whose circom column says \"not run\" fails", () => {
   // circuits/tests/equivalence.test.mjs writes the table: a header row, a row of ---, then one row per
-  // case, the circom column sixth.
+  // case, the circom column fifth. "n/a": the case cannot be a card proof (its note says why).
   const table = readFileSync(join(REPO, "circuits", "results", "equivalence.md"), "utf8");
   const rows = table
     .split("\n")
     .filter((l) => l.startsWith("| "))
     .map((l) => l.slice(2, -2).split(" | "));
-  assert.equal(rows[0]![5], "circom");
-  const verdicts = rows.slice(2).map((r) => r[5]!);
+  assert.equal(rows[0]![4], "circom");
+  const verdicts = rows.slice(2).map((r) => r[4]!);
   assert.equal(String(verdicts.length), /^(\d+) cases;/m.exec(table)?.[1], "one row per case");
   assert.deepEqual(
-    verdicts.filter((v) => !["accept", "reject", "same"].includes(v)),
+    verdicts.filter((v) => !["accept", "reject", "n/a"].includes(v)),
     [],
   );
 });

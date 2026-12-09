@@ -37,9 +37,9 @@ import { unusedWindows } from "./after-the-pin.ts";
   // The faces' thumbnails too, at the paths the list of faces gives (your island proof).
   const thumbnails = new Set(((await (await worker.fetch("/api/v1/faces")).json()) as { faces: { thumbnail: string }[] }).faces.map((f) => f.thumbnail));
   // And the card's page, asked for again before it is opened (renewPage).
-  const elsewhere = own.filter((p) => p !== "/proof" && !/^\/p\/[0-9A-Z]{10}$/.test(p) && !p.startsWith("/proof/") && !p.startsWith("/api/") && !p.startsWith("/crl/") && !thumbnails.has(p));
+  const elsewhere = own.filter((p) => p !== "/proof" && !/^\/p\/[0-9A-Z]{10}$/.test(p) && !p.startsWith("/proof/") && !p.startsWith("/api/") && !p.startsWith("/crl/") && !p.startsWith("/proving-keys/") && !thumbnails.has(p));
   check(
-    own.includes("/proof") && own.some((p) => p.startsWith("/proof/assets/")) && own.some((p) => p.startsWith("/proof/circuits/")) && own.some((p) => p.startsWith("/proof/crs/")) && own.some((p) => p.startsWith("/proof/bb/")) && elsewhere.length === 0,
+    own.includes("/proof") && own.some((p) => p.startsWith("/proof/assets/")) && own.some((p) => p.startsWith("/proof/spartan/")) && elsewhere.length === 0,
     `the page's own requests: /proof and its files under /proof/, the API, the CRLs, the faces' thumbnails and the card's page only ${JSON.stringify([...new Set(elsewhere)].slice(0, 5))}`,
   );
   const previewRequests = browser.requests.filter((r) => previewSessions.has(r.sessionId));
@@ -51,8 +51,7 @@ import { unusedWindows } from "./after-the-pin.ts";
     windowCalls.every((c) => c.url === COMPONENT + "/popupForm" || c.url === "about:blank" || (c.url === threadsUrl("alice") && c.features === "noopener,noreferrer")),
     `every window.open of the page: the component's window, the preview, or the tab to share from (${windowCalls.length} calls)`,
   );
-  const workers = browser.requests.filter((r) => r.targetType === "worker").length;
-  check(workers > 0, `the requests of the workers were seen too (${workers})`);
+  check(browser.requests.some((r) => r.url.includes("tree-worker")), "the tree worker was loaded");
   const csp = browser.logs.filter((l) => /Content Security Policy/i.test(l.text));
   check(csp.length === 0, `no Content-Security-Policy violation ${JSON.stringify(csp.slice(0, 3))}`);
   // In the second half, six windows had no request: the silent component's, and the five opened for the second

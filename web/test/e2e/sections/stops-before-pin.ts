@@ -49,7 +49,7 @@ const tests: [string, FakeCardSpec | null, string, string, Parameters<typeof sto
     "server",
     {
       setup: () =>
-        intercept("*/circuits/card_proof_rs4096.json", (p) =>
+        intercept("*/spartan/card_proof_rs4096.wasm", (p) =>
           page.send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from("{}").toString("base64") }),
         ),
       screenshot: "stop-2-artifact",

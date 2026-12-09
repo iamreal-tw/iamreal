@@ -31,7 +31,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkClearedOn, checkDeployBuild, checkProofPages, configuredClearedOn, configuredProofPages } from "./deploy-build-checks.ts";
-import { PROOF_DIR, buildProofPage, fetchCrs } from "./proof-page.ts";
+import { PROOF_DIR, buildProofPage, prepareProofWasm } from "./proof-page.ts";
 
 export const WORKER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -112,16 +112,13 @@ const DEPLOYED_ENV = "test";
  * (emptied first: whatever a computer had there is gone) and checks it;
  * throws if a check fails. The date beside the page's mark of a test
  * log is `TEST_PROOF_LOG_CLEARED_ON` of wrangler.jsonc, checked to be a
- * date before the build is given it. Before the build it has the common
- * reference string checked against its SHA-256, and downloaded if this
- * checkout has none (`fetchCrs`): the same on a computer and in the
- * workflow. It runs web/'s build and reads wrangler.jsonc; it has no token,
- * and that download is the only request it sends.
+ * date before the build is given it. Before the page build it compiles the
+ * pinned WASM and checks the two witness calculator digests.
  */
 export function buildSite(): void {
   const configured = configuredClearedOn();
   checkClearedOn(configured);
-  fetchCrs();
+  prepareProofWasm();
   buildProofPage(PROOF_DIR, configured[DEPLOYED_ENV]!.clearedOn as string);
   checkProofPages(configuredProofPages());
 }

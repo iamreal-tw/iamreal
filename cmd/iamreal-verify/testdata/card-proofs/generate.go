@@ -141,9 +141,9 @@ func main() {
 		os.Exit(2)
 	}
 	// Before anything is written: an empty or missing bb is what
-	// $(circuits/find-bb.sh) gives when its SHA-256 check fails.
+	// $(circuits/noir/find-bb.sh) gives when its SHA-256 check fails.
 	if fi, err := os.Stat(*bb); err != nil || !fi.Mode().IsRegular() {
-		log.Fatalf("bb %q is not a file (see the message of circuits/find-bb.sh)", *bb)
+		log.Fatalf("bb %q is not a file (see the message of circuits/noir/find-bb.sh)", *bb)
 	}
 	// Compare the single-leaf Noir vector before replacing any fixture (#1317).
 	key, _ := crl.KeyFromInt(big.NewInt(5))

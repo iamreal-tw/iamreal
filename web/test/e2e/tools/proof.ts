@@ -256,10 +256,9 @@ export function checkConfirm(label: string, c: ConfirmSeen, want: [platform: str
 }
 
 /** From step 5: the last click, in progress, the steps after the submission, to the card's page. */
-export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { button: string; dropFirstSubmission?: boolean; blockClick?: boolean; screenshots?: string; submissions?: Record<string, unknown>[] }): Promise<DoneSeen | null> {
+export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { button: string; dropFirstSubmission?: boolean; screenshots?: string; submissions?: Record<string, unknown>[] }): Promise<DoneSeen | null> {
   let seen: DoneSeen | null = null;
   const stored = await storageNow();
-  if (o.blockClick) await blockedClick(o.button, "blocked window, the second signature");
   // The request bodies of the submission, as the page sent them.
   const undoCapture = o.submissions
     ? await intercept("*/api/v1/records", async (p) => {
@@ -304,7 +303,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     await page.waitFor<boolean>(`document.querySelector('[data-item="compute"]')?.dataset.state === "now" || !!(${AFTER_SUBMISSION}) || null`, "computing", 120_000);
     await noLinkOut("in progress");
     const threadsUsed = Number(await page.waitFor<string>(`document.querySelector('[data-list="progress"]')?.dataset.threads`, "the engine's threads", 30_000).catch(() => "0"));
-    check(threadsUsed > 1, `in progress: a multithreaded proof (${threadsUsed} threads)`);
+    check(threadsUsed === 1, `in progress: the prover uses ${threadsUsed} thread`);
     if (o.screenshots) await screenshot(`${o.screenshots}-5-progress`);
     const d = await waitDoneOrMessage();
     seen = d.done ? await readDone() : null;

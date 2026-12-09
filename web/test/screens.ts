@@ -30,7 +30,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import type { Page } from "./e2e/cdp.ts";
-import { CARD_PROOF_FLOW_PAUSE } from "./e2e/skip-flow.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(web, "..");
@@ -313,10 +312,8 @@ function run(cwd: string, command: string, args: readonly string[], env: Readonl
 }
 const node = (cwd: string, args: readonly string[], env?: Readonly<Record<string, string>>): void => run(cwd, process.execPath, ["--experimental-strip-types", ...args], env);
 
-/** The build checks still take the production's first screen while the card proof flow is paused. */
 function expectedScreens(group: Group): string[] {
-  if (group === "card-proof" && CARD_PROOF_FLOW_PAUSE !== null) return ["card-proof-web-1-before-desktop.png"];
-  return listed().filter((l) => l.group === group).map((l) => l.file);
+  return listed().filter(({ group: listedGroup }) => listedGroup === group).map(({ file }) => file);
 }
 
 /** Copies the group's files from where a test left them. `from` gives a file's name there. */
@@ -381,7 +378,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { groups, out, lastRun } = readArgs(process.argv.slice(2));
   mkdirSync(out, { recursive: true });
   for (const group of groups) {
-    if (group === "card-proof" && CARD_PROOF_FLOW_PAUSE !== null) console.log(`SKIP screenshots of the paused ${CARD_PROOF_FLOW_PAUSE}`);
     const files = expectedScreens(group);
     // What an earlier run left is not what this one took.
     for (const file of files) rmSync(join(out, file), { force: true });

@@ -25,7 +25,7 @@ import { type Account, type SaltedAccount, validCommitment } from "iamreal-proto
 import { type Day, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
 import { type CardState, type Kind, MAX_SWITCHES, type SlotState, isDeclaredValue, possibleLastCardProof, possibleSlot } from "iamreal-protocol/record-rules.ts";
-import { parseScopedId } from "iamreal-protocol/noir-scoped-id.ts";
+import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { isAnyUsername, isPlatformId, parseUsernameFormat } from "iamreal-protocol/username-format.ts";
 
 /** The time limit of a request with a small JSON answer (see above). */

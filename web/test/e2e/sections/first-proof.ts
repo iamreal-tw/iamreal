@@ -4,14 +4,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COPY, fill } from "../../../src/ui/copy.ts";
 import { sleep } from "../cdp.ts";
-import { ISOLATION_HEADERS, OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "../headers.ts";
+import { OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "../headers.ts";
 import { check, EXAMPLE, EXAMPLE_NAME, THREADS, THREADS_NAME, inThisHalf, web } from "../tools/run.ts";
 import { A, C, at, K, count } from "../tools/copy.ts";
 import { main, DAILY_LIMIT } from "../tools/cards.ts";
 import { component, PAGE_ORIGIN, PAGE } from "../tools/server.ts";
 import { page, previews, browser, windowCalls, threadsUrl } from "../tools/browser.ts";
 import { componentCount, challengeCount } from "../tools/counts.ts";
-import { messageText, step, whereText, stepLine } from "../tools/screen.ts";
+import { blockedClick, messageText, step, whereText, stepLine } from "../tools/screen.ts";
 import { rowsOnScreen, typeRows, waitConfirm, type AccountsSeen, openEdit, waitAccounts } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { rewrite } from "../tools/intercept.ts";
@@ -75,12 +75,20 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   check((await whereText()).includes(stepLine(5)), "step 5: 第 5 步，共 7 步");
   checkConfirm("first", c, [[THREADS, THREADS_NAME, at("alice"), [K.first]]], C.confirm.button_declare);
   await screenshot("first-5-confirm");
+});
+
+await tryStep("a blocked window on the second signature", async () => {
+  const signs = componentCount("MakeSignature");
+  await blockedClick(C.confirm.button_declare, "blocked window, the second signature");
+  check(componentCount("MakeSignature") === signs, "a blocked second window sends no signature request");
+});
+
+await tryStep("first declaration accepted, faces and profile link", async () => {
   await finish({
     label: "first",
     button: C.confirm.button_declare,
     card: [[THREADS_NAME, at("alice")]],
     record: [[THREADS_NAME, at("alice"), [K.first]]],
-    blockClick: true,
     screenshots: "first",
     faces: chooseFaces,
     last: hangActions,
@@ -91,25 +99,28 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
 if (inThisHalf()) {
   const doc = browser.responses.find((r) => r.url === PAGE);
   check(doc?.headers["content-security-policy"] === TEST_SITE_CONTENT_SECURITY_POLICY && readFileSync(join(web, "docs", "page-headers.md"), "utf8").includes(TEST_SITE_CONTENT_SECURITY_POLICY), `the page's Content-Security-Policy: ${doc?.headers["content-security-policy"]}`);
-  check(doc?.headers["document-isolation-policy"] === ISOLATION_HEADERS["Document-Isolation-Policy"], `the page's Document-Isolation-Policy: ${doc?.headers["document-isolation-policy"]}`);
+  check(doc?.headers["document-isolation-policy"] === undefined, `the page's Document-Isolation-Policy: ${doc?.headers["document-isolation-policy"]}`);
   check(doc?.headers["cross-origin-opener-policy"] === OPENER_HEADERS["Cross-Origin-Opener-Policy"], `the page's Cross-Origin-Opener-Policy: ${doc?.headers["cross-origin-opener-policy"]}`);
   const api = browser.responses.find((r) => r.url.endsWith("/api/v1/card-state"));
   check(/^[0-9a-f]{16}$/.test(api?.headers["x-request-id"] ?? ""), `an API response carries X-Request-Id ${api?.headers["x-request-id"]}`);
 }
 
-await tryStep("card proof again, nothing changed (the first submission dropped, then 再試一次)", async () => {
-  const linkedDesignerFace = "glass-day";
+const linkedDesignerFace = "glass-day";
+await tryStep("show the current declaration, edit and go back, then confirm an unchanged list", async () => {
   // The server's table names the platforms otherwise: the screen writes the page's own names (src/platforms.ts).
   const seenConfig: any[] = [];
-  const undoConfig = await rewrite("*/api/v1/config", (b) => void b.platforms.forEach((r: Record<string, string>) => (r.display_name = "Not " + r.display_name)), seenConfig);
+  const undoConfig = await rewrite("*/api/v1/config", (b) => {
+    b.platforms.forEach((r: Record<string, string>) => { r.display_name = "Not " + r.display_name; });
+  }, seenConfig);
   let st: AccountsSeen;
   try {
+
     await page.goto(`${PAGE}#face=${linkedDesignerFace}`);
     st = await toAccounts({ screenshots: "refresh", samePage: true });
   } finally {
     await undoConfig();
   }
-  check(seenConfig.length === 2 && !st.main.includes("Not "), "the server's display names are not shown; the page's own are (config asked by step 1, whether card proofs are stopped, and by step 2)");
+  check(seenConfig.filter(b => Array.isArray((b as { platforms?: unknown }).platforms)).length === 2 && !st.main.includes("Not "), "the server's display names are not shown; the page's own are (config asked by step 1, whether card proofs are stopped, and by step 2)");
   checkDeclared("refresh", st, [[THREADS_NAME, at("alice")]], 0);
   // 修改帳號清單: each row with its counts, how to change the list; 上一步 goes back.
   const edit = await openEdit();
@@ -124,6 +135,9 @@ await tryStep("card proof again, nothing changed (the first submission dropped, 
   await page.clickButton(A.refresh);
   checkConfirm("refresh", await waitConfirm(), [[THREADS, THREADS_NAME, at("alice"), [K.unchanged]]], C.confirm.button_refresh);
   await screenshot("refresh-5-confirm");
+
+});
+await tryStep("write the unchanged list (the first submission dropped, then 再試一次)", async () => {
   await finish({
     label: "refresh",
     button: C.confirm.button_refresh,
@@ -136,12 +150,14 @@ await tryStep("card proof again, nothing changed (the first submission dropped, 
 });
 
 // Another account on the day of the first declaration is a switch like any other (ADR-0018).
-await tryStep("a switch on the day of the first declaration (@alice to @alicia: one switch used)", async () => {
+await tryStep("confirm a switch on the day of the first declaration (@alice to @alicia)", async () => {
   await toAccounts();
   await typeRows({ [THREADS]: "alicia" });
   const c = await waitConfirm();
   checkConfirm("same-day switch", c, [[THREADS, THREADS_NAME, at("alicia"), [fill(K.switch, { previous: at("alice") }), fill(C.confirm.uses_switch, { switches_left: 4 })]]], C.confirm.button_declare);
   await screenshot("same-day-switch-5-confirm");
+});
+await tryStep("a switch on the day of the first declaration is recorded", async () => {
   await finish({
     label: "same-day switch",
     button: C.confirm.button_declare,

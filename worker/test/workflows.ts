@@ -283,7 +283,8 @@ export const BROWSER_PATHS: readonly string[] = [
   "go.sum",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
-  "circuits/package.json",
+  "circuits/**",
+  "device-core/**",
   ...ROOT_FILES_PATHS,
   ".github/workflows/browser-fonts.sh",
   ".github/workflows/checks-browser.yml",
@@ -386,9 +387,8 @@ export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
  * The paths whose change runs the circuits' check (checks-circuits.yml),
  * exactly (#247): the circuits' source, scripts and tests (circuits/, its
  * package.json among them), the files the rebuild compares with
- * (web/circuits/, verifier/vk/) and strips with
- * (web/scripts/strip-circuit.mjs), the vectors the tests read
- * (spec/vectors/poseidon2.json, spec/vectors/declaration-code.json), what is installed (the lockfile, the
+ * (web/circuits/, verifier/vk/), the vectors the tests read
+ * (spec/vectors/), what is installed (the lockfile, the
  * workspace, and the package.json of the workspace's other packages, which
  * `pnpm install --frozen-lockfile` compares the lockfile with too), the
  * files at the root that change every check once added (ROOT_FILES_PATHS:
@@ -408,9 +408,9 @@ export const CIRCUITS_PATHS: readonly string[] = [
   "spec/vectors/circuit-inputs-circom.json",
   "spec/vectors/scoped-id.json",
   "spec/vectors/revocation-tree-poseidon7.json",
+  "spec/vectors/poseidon7.json",
   "spec/vectors/poseidon7-t3.txt",
   "spec/vectors/poseidon7-t4.txt",
-  "web/scripts/strip-circuit.mjs",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "protocol/package.json",

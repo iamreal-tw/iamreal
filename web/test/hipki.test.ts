@@ -81,6 +81,50 @@ describe("GetUserCert", () => {
 describe("MakeSignature", () => {
   const sig = new Uint8Array(256).fill(7);
 
+  test("takes the PIN only when the component is ready to receive it", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const origin = "http://127.0.0.1:12345";
+    const global = globalThis as { window?: unknown };
+    const before = global.window;
+    const events: string[] = [];
+    let receive!: (message: { origin: string; data: string }) => void;
+    let blocked = true;
+    let closed = false;
+    global.window = {
+      open: () => blocked ? null : {
+        get closed() { return closed; },
+        close: () => { closed = true; },
+        postMessage: (body: string, target: string) => {
+          assert.equal(target, origin);
+          assert.deepEqual(JSON.parse(body), { func: "MakeSignature", tbs: "A".repeat(31), hashAlgorithm: "SHA256", signatureType: "PKCS1", pin: "123456" });
+          events.push("posted");
+        },
+      },
+      addEventListener: (_: string, listener: typeof receive) => { receive = listener; },
+      removeEventListener: () => undefined,
+    };
+    try {
+      const card = new HipkiCard(origin);
+      const code = new TextEncoder().encode("A".repeat(31));
+      const signal = new AbortController().signal;
+      const takePin = () => { events.push("taken"); return "123456"; };
+      await assert.rejects(card.sign(code, takePin, signal), { code: "popup_blocked" });
+      assert.equal(events.length, 0);
+      blocked = false;
+      const reply = card.sign(code, takePin, signal).then(result => { events.push("reply"); return result; });
+      assert.equal(events.length, 0);
+      receive({ origin, data: '{"func":"getTbs"}' });
+      assert.deepEqual(events, ["taken", "posted"]);
+      receive({ origin, data: JSON.stringify({ ret_code: 0, signature: b64(sig), certb64: b64(certA) }) });
+      await reply;
+      assert.deepEqual(events, ["taken", "posted", "reply"]);
+      for (const delay of [100, 200, 700]) t.mock.timers.tick(delay);
+      await card.release();
+    } finally {
+      global.window = before;
+    }
+  });
+
   test("the signature and the certificate that made it", () => {
     const r = signatureOfReply(JSON.stringify({ func: "sign", ret_code: 0, last_error: 0, signature: b64(sig), certb64: b64(certA), cardSN: "X" }));
     assert.deepEqual(r, { signature: sig, certificate: certA });

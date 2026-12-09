@@ -1,0 +1,78 @@
+import { bytesOfHex, concatBytes } from "iamreal-protocol/bytes.ts";
+import { fieldBytes } from "iamreal-protocol/field.ts";
+import { dataOriginFetch, FILE_TIMEOUT_MS } from "../api.ts";
+import type { CircuitName } from "../issuers.ts";
+import { ArtifactError, CIRCUITS, provingKeyPath } from "./artifacts.ts";
+import { copyInto, type Reactor, startReactor } from "./wasm.ts";
+import type { Reply } from "./worker-call.ts";
+
+export type ProofRequest =
+  | { prepare: { name: CircuitName; module: WebAssembly.Module; dataOrigin: string } }
+  | { prove: { witness: Uint8Array<ArrayBuffer>; expected: bigint[] } };
+
+let prepared: { name: CircuitName; reactor: Reactor } | undefined;
+
+async function downloadKey(reactor: Reactor, name: CircuitName, origin: string): Promise<void> {
+  const path = provingKeyPath(name);
+  const { keyBytes } = CIRCUITS[name];
+  try {
+    const response = await dataOriginFetch(origin)(path, { method: "GET", signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
+    if (!response.ok || !response.body) throw new Error("missing key");
+    const reader = response.body.pipeThrough(new DecompressionStream("gzip")).getReader();
+    try {
+      const key = reactor.key_alloc(keyBytes) >>> 0;
+      let received = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value.length > keyBytes - received) throw new Error("oversized key");
+        new Uint8Array(reactor.memory.buffer, key + received, value.length).set(value);
+        if (!reactor.key_update(value.length)) throw new Error("could not hash key chunk");
+        received += value.length;
+      }
+      if (received !== keyBytes) throw new Error("truncated key");
+      const digest = copyInto(reactor, bytesOfHex(CIRCUITS[name].keySha256));
+      if (!reactor.key_check(digest)) throw new Error("proving key digest differs");
+    } finally {
+      void reader.cancel().catch(() => {});
+    }
+  } catch {
+    throw new ArtifactError(path, "could not load proving key");
+  }
+}
+
+self.onmessage = async ({ data }: MessageEvent<ProofRequest>) => {
+  const send = (reply: Reply<Uint8Array | null>, transfer: Transferable[] = []) => self.postMessage(reply, { transfer });
+  if ("prepare" in data) {
+    const { name, module, dataOrigin } = data.prepare;
+    try {
+      const reactor = await startReactor(module);
+      await downloadKey(reactor, name, dataOrigin);
+      prepared = { name, reactor };
+      send({ result: null });
+    } catch (error) {
+      send({ error: true, ...(error instanceof ArtifactError && { artifact: error.path }) });
+    }
+    return;
+  }
+
+  const { witness, expected } = data.prove;
+  try {
+    if (!prepared) throw new Error("key not ready");
+    const { name, reactor } = prepared;
+    prepared = undefined;
+    const circuit = CIRCUITS[name];
+    if (witness.length % 32 || expected.length !== circuit.publicInputCount) throw new Error("incomplete assignment");
+    const assignment = copyInto(reactor, witness);
+    witness.fill(0);
+    const publicInputs = copyInto(reactor, concatBytes(...expected.map(fieldBytes)));
+    const proofPtr = reactor.prove_checked(circuit.bits, assignment, witness.length / 32, publicInputs, expected.length) >>> 0;
+    if (!proofPtr) throw new Error("prover rejected assignment");
+    const proof = new Uint8Array(reactor.memory.buffer, proofPtr, circuit.proofLength).slice();
+    send({ result: proof }, [proof.buffer]);
+  } catch {
+    send({ error: true });
+  } finally {
+    witness.fill(0);
+  }
+};

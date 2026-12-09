@@ -5,6 +5,10 @@
 //
 //   node run.mjs --seed S [--start 0 --step 1 --count N --id 0 --until T]
 //   node run.mjs --seed S --case I [--verbose]       # one case, printed
+//   node run.mjs --seed S --case I --record          # and appended to results/<seed>/rerun.jsonl
+//
+// Every line carries `at`, when its case finished (epoch ms): summarize.mjs
+// takes the latest line of a case.
 //   node run.mjs ... --only chain|sig|card           # one family
 //   node run.mjs ... --noir-target DIR --no-circom   # run against other Noir artifacts
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -17,7 +21,7 @@ import { runCase, Runners } from "./lib/exec.mjs";
 const { values: a } = parseArgs({ options: {
   seed: { type: "string", default: "1" }, start: { type: "string", default: "0" }, step: { type: "string", default: "1" },
   count: { type: "string", default: "1000000000" }, id: { type: "string", default: "0" }, until: { type: "string" },
-  case: { type: "string" }, mutation: { type: "string" }, verbose: { type: "boolean", default: false }, only: { type: "string" },
+  case: { type: "string" }, record: { type: "boolean", default: false }, mutation: { type: "string" }, verbose: { type: "boolean", default: false }, only: { type: "string" },
   "noir-target": { type: "string" }, "no-circom": { type: "boolean", default: false }, out: { type: "string" },
 } });
 
@@ -40,11 +44,12 @@ async function one(index) {
   try {
     out = await runCase(rn, c, pool);
   } catch (e) {
-    out = { rows: [], issues: [`harness exception: ${e.stack}`], inputs: {} };
+    out = { rows: [], issues: [`harness exception: ${e.stack}`], inputs: {}, pairCompared: false, compared: false };
   }
   const ms = Math.round(performance.now() - t0);
   const line = { index, family: c.family, mutation: c.mutation, position: c.position, bits: c.bits ?? c.chain?.bits,
-    rows: out.rows.map(({ circuit, expected, verdict, error }) => ({ circuit, expected, verdict, error })), issues: out.issues, ref: out.ref, ms };
+    rows: out.rows.map(({ circuit, expected, verdict, layer, error }) => ({ circuit, expected, verdict, layer, error })), issues: out.issues, ref: out.ref,
+    pairCompared: out.pairCompared, compared: out.compared, ms, at: Date.now() };
   if (out.issues.length) {
     const { tbs, ...rest } = c;
     writeFileSync(join(findDir, `${a.seed}-${index}.json`), JSON.stringify(ser({ case: { ...rest, tbs: c.tbs?.toString("hex") }, ...line, inputs: out.inputs }), null, 1));
@@ -54,6 +59,7 @@ async function one(index) {
 
 if (a.case !== undefined) {
   const line = await one(Number(a.case));
+  if (a.record) appendFileSync(join(resDir, "rerun.jsonl"), JSON.stringify(line) + "\n");
   console.log(JSON.stringify(line, null, a.verbose ? 1 : 0));
   process.exit(0);
 }

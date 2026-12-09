@@ -28,7 +28,7 @@
 
   ```
   pnpm install
-  circuits/rebuild.sh
+  circuits/noir/rebuild.sh
   ```
 
   它用釘住的 `nargo`、`bb`（先核對 SHA-256）從 `circuits/` 重編兩份電路，照上面拿掉三個欄位以外的，和這裡的檔逐位元組比對；再從重編的電路寫出驗證金鑰，和 `verifier/vk/` 逐位元組比對。對不上的，印出檔名、提交的檔和重編的檔的 SHA-256，結束碼非零。步驟見根目錄 [`circuits/README.md`](../../circuits/README.md#重建並比對)「重建並比對」。

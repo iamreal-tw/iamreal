@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { build } from "vite";
 import { FakeComponent } from "../fake-component.ts";
+import { serveProvingKeys } from "../proving-key-files.ts";
 import { startNativeContainer } from "../../../../worker/test/native-container.ts";
 import { startWorkerSite } from "../worker-site.ts";
 import { darkPicture, lightPicture } from "../../../../worker/test/face-pictures.ts";
@@ -14,8 +15,10 @@ import { issuers, crls, AHEAD } from "./cards.ts";
 
 // The first half alone has a proof log to re-verify.
 export const verifyBin = join(out, "iamreal-verify");
-if (HALF === "1") console.log("building iamreal-verify (tag iamrealtest: it takes the test's issuer keys)");
-if (HALF === "1") execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+if (HALF === "1") {
+  console.log("building iamreal-verify with the iamrealtest tag for the test issuer keys");
+  execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+}
 // 3. The component, before the page: its address goes into the page's build.
 export const component = new FakeComponent();
 export const COMPONENT = await component.start();
@@ -37,7 +40,7 @@ await build({
 
 console.log("starting the Worker (test build) with that page");
 export const container = await startNativeContainer(out);
-export const site = await startWorkerSite({ proofFiles: dist, issuers, proofContainerUrl: container.origin }).catch(async (error: unknown) => {
+export const site = await startWorkerSite({ proofFiles: dist, issuers, own: serveProvingKeys, proofContainerUrl: container.origin }).catch(async (error: unknown) => {
   await container.close();
   throw error;
 });
