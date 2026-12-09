@@ -24,6 +24,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
+import tw.iamreal.app.core.ProofBudget
+import tw.iamreal.app.core.ProofFiles
 import tw.iamreal.app.Wiring
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.backend.ServerException
@@ -335,7 +337,8 @@ internal class PinField {
  */
 internal class Model(
     private val wiring: Wiring,
-    private val bundled: (String) -> ByteArray,
+    private val proofFiles: (String) -> ProofFiles,
+    private val proofBudget: () -> ProofBudget,
     private val crlNumbers: CardProof.CrlNumbers,
     val copy: Copy,
     /** design/motion/hang.json, as the installer carries it: read when a card proof first gets to step 6. */
@@ -779,7 +782,8 @@ internal class Model(
             override val card = wiring.card
             override fun config() = awaitConfig()
             override fun openSession() = wiring.openSession()
-            override fun bundled(name: String) = this@Model.bundled(name)
+            override fun proofFiles(issuer: String) = this@Model.proofFiles(issuer)
+            override fun proofBudget() = this@Model.proofBudget()
             override fun now() = System.currentTimeMillis()
             override fun elapsed() = SystemClock.elapsedRealtime()
             override val appBuild = wiring.appBuild

@@ -12,6 +12,8 @@ import tw.iamreal.app.card.CardException
 import tw.iamreal.app.card.TapCancel
 import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.core.DeviceCoreException
+import tw.iamreal.app.core.ProofBudget
+import tw.iamreal.app.core.ProofFiles
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.concurrent.ExecutionException
@@ -117,10 +119,13 @@ class CardProof(
         fun openSession(): Long
 
         fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray =
-            DeviceCore.sessionRecordsRequest(session, files.circuit, files.verificationKey, files.crsG1, files.crsG2, accounts, challenge, scope, code)
+            DeviceCore.sessionRecordsRequest(session, files, proofBudget(), accounts, challenge, scope, code)
 
-        /** A file the installer carries (README.md, "內建的檔案"). */
-        fun bundled(name: String): ByteArray
+        /** The proof files for the certificate's issuer (ADR-0035). */
+        fun proofFiles(issuer: String): ProofFiles
+
+        /** Sampled immediately before giving the proof request to the core. */
+        fun proofBudget(): ProofBudget = ProofBudget()
 
         /** The phone's clock, in milliseconds since 1970. */
         fun now(): Long
@@ -660,8 +665,8 @@ class CardProof(
             live()
             attempt.took("tree", deps.elapsed() - treeFrom)
             attempt.step("tree")
-            val files = proofFiles()
-            DeviceCore.sessionCheckArtifacts(session, files.circuit, files.verificationKey, files.crsG1, files.crsG2)
+            val files = deps.proofFiles(issuer)
+            DeviceCore.sessionCheckArtifacts(session, files)
         } catch (e: DeviceCoreException) {
             live()
             // The files are not the ones written into the core, or the core failed.
@@ -673,14 +678,6 @@ class CardProof(
         attempt.step("engine")
         // Every check that needs no signature has passed.
         attempt.step("checked")
-    }
-
-    /** The four files of a proof for the certificate's issuer key, as the installer carries them (ADR-0035). */
-    class ProofFiles(val circuit: ByteArray, val verificationKey: ByteArray, val crsG1: ByteArray, val crsG2: ByteArray)
-
-    private fun proofFiles(): ProofFiles {
-        val circuit = if (issuer == "G2") "card_proof_rs2048" else "card_proof_rs4096"
-        return ProofFiles(deps.bundled("$circuit.json"), deps.bundled("$circuit.vk"), deps.bundled(CRS_G1), deps.bundled(CRS_G2))
     }
 
     /** The certificate is still valid and the CRL not too old on today's date, or the card proof stops. */
@@ -1262,8 +1259,13 @@ class CardProof(
         }
 
         val provedFrom = deps.elapsed()
+        val files = try {
+            deps.proofFiles(issuer)
+        } catch (_: DeviceCoreException) {
+            fail(Stop("artifact"))
+        }
+        live()
         val record = try {
-            val files = proofFiles()
             deps.recordsRequest(
                 session, files,
                 accounts, challenge.toByteArray(), scopeSignature ?: throw Stop("cancelled"), codeSignature ?: throw Stop("cancelled"),
@@ -1478,8 +1480,6 @@ class CardProof(
             }
         }
 
-        private const val CRS_G1 = "bn254_g1_compressed_2p18.dat"
-        private const val CRS_G2 = "bn254_g2.dat"
     }
 }
 

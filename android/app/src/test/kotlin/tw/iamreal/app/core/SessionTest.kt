@@ -6,8 +6,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -20,8 +23,8 @@ import java.util.Base64
 class SessionTest {
     private fun vectors(name: String) = JSONObject(File(System.getProperty("iamreal.vectors"), name).readText())
 
-    private fun bundled(name: String): ByteArray = System.getProperty("iamreal.bundled").split(File.pathSeparator)
-        .map { File(it, name) }.first { it.isFile }.readBytes()
+    @get:Rule
+    val cache = TemporaryFolder()
 
     private fun unhex(s: String): ByteArray = s.removePrefix("0x").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
@@ -50,16 +53,13 @@ class SessionTest {
     private val case = inputs.getJSONArray("cases").objects().first { it.getString("scope_string") == String(DeviceCore.scopeString(), Charsets.US_ASCII) }
     private val issuers = JSONArray(inputs.getJSONArray("issuers").objects().map { JSONObject().put("issuer", it.getString("issuer")).put("modulus", it.getString("modulus").removePrefix("0x")) })
     private val certificate = unhex(case.getString("certificate"))
-    private val today = case.getLong("current_time").toString().let { "20${it.substring(0, 2)}-${it.substring(2, 4)}-${it.substring(4, 6)}" }
+    private val today = (case.getLong("current_time") / 1_000_000).toString().let { "20${it.substring(0, 2)}-${it.substring(2, 4)}-${it.substring(4, 6)}" }
     private val now = noon(today)
 
     @Test
     fun `a card proof with a card of the vectors gives the card-state request and the record the vectors expect`() {
         val crl = unhex(vectors("revocation-tree.json").getJSONArray("crls").objects().first { it.getString("name") == case.getString("crl") }.getString("crl"))
-        val circuit = bundled(case.getString("circuit") + ".json")
-        val key = bundled(case.getString("circuit") + ".vk")
-        val g1 = bundled("bn254_g1_compressed_2p18.dat")
-        val g2 = bundled("bn254_g2.dat")
+        val files = testProofFiles(case.getString("issuer"), cache.root)
         val scopeSignature = unhex(case.getString("scope_signature"))
         val codeSignature = unhex(case.getString("declaration_code_signature"))
         // The list and the challenge the card of the vectors signed the declaration code of.
@@ -87,9 +87,10 @@ class SessionTest {
             // Not before the tree and the files.
             assertEquals(DeviceCoreException.REFUSED, assertThrows(DeviceCoreException::class.java) { DeviceCore.sessionCardStateRequest(session, now, scopeSignature) }.code)
             DeviceCore.sessionBuildTree(session)
-            // The files in another order are not the files.
-            assertEquals(DeviceCoreException.INPUT, assertThrows(DeviceCoreException::class.java) { DeviceCore.sessionCheckArtifacts(session, key, circuit, g1, g2) }.code)
-            DeviceCore.sessionCheckArtifacts(session, circuit, key, g1, g2)
+            val wrongWitness = ProofFiles(ByteBuffer.allocateDirect(1).asReadOnlyBuffer(), files.compressedKey, files.keySize, cache.root)
+            assertEquals(DeviceCoreException.INPUT, assertThrows(DeviceCoreException::class.java) { DeviceCore.sessionCheckArtifacts(session, wrongWitness) }.code)
+            DeviceCore.sessionCheckArtifacts(session, files)
+            assertTrue(cache.root.listFiles()!!.isEmpty())
             assertTrue(json(DeviceCore.sessionCheckDate(session, now)).getBoolean("ok"))
 
             val cardState = json(DeviceCore.sessionCardStateRequest(session, now, scopeSignature))
@@ -106,7 +107,7 @@ class SessionTest {
 
             val record = json(
                 DeviceCore.sessionRecordsRequest(
-                    session, circuit, key, g1, g2,
+                    session, files, ProofBudget(),
                     declared.getJSONArray("accounts").toString().toByteArray(), declared.getString("challenge").toByteArray(),
                     scopeSignature, codeSignature,
                 ),
@@ -115,8 +116,11 @@ class SessionTest {
             assertEquals(declared.getString("challenge"), record.getString("challenge"))
             assertEquals(canonical(declared.getJSONArray("accounts")), canonical(record.getJSONArray("accounts")))
             assertEquals(case.getString("issuer"), record.getString("issuer"))
-            assertEquals(case.getJSONObject("path").getString("smt_root").removePrefix("0x"), record.getString("smt_root"))
-            assertEquals(14_656, Base64.getDecoder().decode(record.getString("proof")).size)
+            val publicInputs = vectors("circuit-inputs-circom.json").getJSONArray("cases").objects()
+                .first { it.getString("crl") == case.getString("crl") }.getJSONArray("public_inputs")
+            assertEquals(publicInputs.getString(publicInputs.length() - 5).removePrefix("0x"), record.getString("smt_root"))
+            assertEquals(113_003, Base64.getDecoder().decode(record.getString("proof")).size)
+            assertTrue(cache.root.listFiles()!!.isEmpty())
         } finally {
             DeviceCore.sessionClose(session)
         }

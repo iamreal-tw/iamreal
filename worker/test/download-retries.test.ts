@@ -1,10 +1,10 @@
 // The two lines the workflows hold that try a download again (#825), run as
 // a step runs them (bash -e), with apt-get, curl, sudo, timeout and sleep
-// replaced by stand-ins: APT_INSTALL_LIBCXX, which installs libc++, and
+// replaced by stand-ins: APT_INSTALL_ANDROID_NATIVE, which installs the native build prerequisites, and
 // WAIT_FOR_GITHUB, the first step of the iOS check. The lines are in the
 // steps, not in a script: the first runs in an upload on a commit that may
 // not have the script (test/workflows.ts), the second before the checkout.
-// APT_INSTALL_LIBCXX is the line of test/workflows.ts, which the uploads'
+// APT_INSTALL_ANDROID_NATIVE is the line of test/workflows.ts, which the uploads'
 // jobs hold exactly (test/workflows.test.ts); WAIT_FOR_GITHUB is read from
 // checks-ios.yml.
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
-import { APT_INSTALL_LIBCXX, jobsIn } from "./workflows.ts";
+import { APT_INSTALL_ANDROID_NATIVE, jobsIn } from "./workflows.ts";
 
 /** The first step of the jobs of the iOS check that run on a macOS machine, as checks-ios.yml has it. */
 const WAIT_FOR_GITHUB = ((): string => {
@@ -62,15 +62,15 @@ function runLine(line: string, failing: string, failures: number, only = "") {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-test("APT_INSTALL_LIBCXX: apt-get that works is run once, update then install, each stopped after two minutes", () => {
-  const r = runLine(APT_INSTALL_LIBCXX, "apt-get", 0);
+test("APT_INSTALL_ANDROID_NATIVE: apt-get that works is run once, update then install, each stopped after two minutes", () => {
+  const r = runLine(APT_INSTALL_ANDROID_NATIVE, "apt-get", 0);
   assert.equal(r.status, 0);
-  assert.deepEqual(r.calls, ["timeout 120", "apt-get update", "timeout 120", "apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev"]);
+  assert.deepEqual(r.calls, ["timeout 120", "apt-get update", "timeout 120", "apt-get install --yes --no-install-recommends m4 zlib1g-dev"]);
   assert.equal(r.stdout, "");
 });
 
-test("APT_INSTALL_LIBCXX: an install that fails once is run again, update too, after 30 seconds, and the step passes", () => {
-  const r = runLine(APT_INSTALL_LIBCXX, "apt-get", 1, "install");
+test("APT_INSTALL_ANDROID_NATIVE: an install that fails once is run again, update too, after 30 seconds, and the step passes", () => {
+  const r = runLine(APT_INSTALL_ANDROID_NATIVE, "apt-get", 1, "install");
   assert.equal(r.status, 0);
   assert.equal(r.count("apt-get update"), 2);
   assert.equal(r.count("apt-get install"), 2);
@@ -78,16 +78,16 @@ test("APT_INSTALL_LIBCXX: an install that fails once is run again, update too, a
   assert.equal(r.stdout, "::warning::apt-get failed, attempt 1 of 4\n");
 });
 
-test("APT_INSTALL_LIBCXX: an update that fails is run again, and nothing is installed from the lists it left", () => {
-  const r = runLine(APT_INSTALL_LIBCXX, "apt-get", 2);
+test("APT_INSTALL_ANDROID_NATIVE: an update that fails is run again, and nothing is installed from the lists it left", () => {
+  const r = runLine(APT_INSTALL_ANDROID_NATIVE, "apt-get", 2);
   assert.equal(r.status, 0);
   assert.equal(r.count("apt-get update"), 3);
   assert.equal(r.count("apt-get install"), 1);
   assert.deepEqual(r.slept, ["30", "60"]);
 });
 
-test("APT_INSTALL_LIBCXX: four tries at most, waiting 30, 60 and 90 seconds; then the step fails", () => {
-  const r = runLine(APT_INSTALL_LIBCXX, "apt-get", 99, "install");
+test("APT_INSTALL_ANDROID_NATIVE: four tries at most, waiting 30, 60 and 90 seconds; then the step fails", () => {
+  const r = runLine(APT_INSTALL_ANDROID_NATIVE, "apt-get", 99, "install");
   assert.equal(r.status, 1);
   assert.equal(r.count("apt-get install"), 4);
   assert.deepEqual(r.slept, ["30", "60", "90"]);

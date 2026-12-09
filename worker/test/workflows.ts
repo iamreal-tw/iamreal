@@ -447,7 +447,7 @@ export const GRADLE_RETRY_SCRIPT = "gradle-retry.sh";
 /** How a job runs the Gradle wrapper of the repository, with the runner's JDK 17, through GRADLE_RETRY_SCRIPT, with these arguments after --no-daemon. */
 export const gradlewThroughRetry = (args: string): string => `JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/${GRADLE_RETRY_SCRIPT} ./gradlew --no-daemon ${args}`;
 /**
- * How a job installs libc++ (#825): apt-get, run again when it fails, four
+ * How an Android job installs native build prerequisites (#825): apt-get, run again when it fails, four
  * times at most with a wait of 30, 60 and 90 seconds between, each apt-get
  * stopped after two minutes, so that four tries end well inside the job's
  * 30 minutes (on 2026-12-01 Ubuntu's archive answered 503 after three
@@ -456,8 +456,8 @@ export const gradlewThroughRetry = (args: string): string => `JAVA_HOME="$JAVA_H
  * a commit that may be older than main (testedParts, below) and may not
  * have the script. test/download-retries.test.ts runs the line, with apt-get replaced.
  */
-export const APT_INSTALL_LIBCXX =
-  'for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1';
+export const APT_INSTALL_ANDROID_NATIVE =
+  'for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends m4 zlib1g-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1';
 /** How that job gets the NDK, the platform and the build tools android/app/build.gradle.kts names, with the SDK manager the runner has. */
 export const ANDROID_SDK_PARTS = '$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null';
 /**
@@ -594,10 +594,11 @@ const CACHE_ACTION = { read: "actions/cache/restore", write: "actions/cache" } a
  * android-flow.yml have the same steps, each in its own file.
  */
 const ANDROID_SETUP: readonly YamlMap[] = [
-  { name: "Install libc++ (Barretenberg's static library is built with it)", run: APT_INSTALL_LIBCXX },
+  step("actions/setup-node"),
+  { name: "Install the native witness build prerequisites", run: APT_INSTALL_ANDROID_NATIVE },
   { name: "Install the Rust of rust-toolchain.toml, with the targets of Android", "working-directory": "device-core", run: "rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android" },
   { name: "Install the parts of the Android SDK that android/app/build.gradle.kts names", run: ANDROID_SDK_PARTS },
-  { name: "Get the parameter files", "working-directory": "device-core", run: "./fetch-crs.sh" },
+  { name: "Rebuild and check the G2 and G3 circuit artifacts", run: 'mkdir -p android/build && circuits/card-proof/rebuild.sh "$PWD/android/build/card-proof"' },
 ];
 /**
  * Three steps test the iOS build checks themselves (#1084): check-app-test.sh
@@ -1353,7 +1354,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
  */
 export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "verifier/spartan-verify/**"];
 /** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
-export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "web/circuits/**", "verifier/vk/**", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`];
+export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "spec/proof-verification.md", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`];
 /** A list of patterns for each required check, by the check's name. */
 export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */
@@ -1503,6 +1504,7 @@ export const ANDROID_FLOW_SCRIPTS: readonly string[] = ["android-emulator.sh", "
 export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
 export const ANDROID_FLOW_PATHS: readonly string[] = [
   ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
+  "verifier/spartan-verify/**",
   "web/test/app-backend.ts",
   "web/test/e2e/redacted-slot.ts",
   "worker/test/access.ts",

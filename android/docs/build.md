@@ -1,15 +1,18 @@
 ## 怎麼單獨建置
 
-需要：JDK 17、Android SDK（`ANDROID_HOME` 指到它，上表的 NDK、build-tools、platform 裝好）、rustup、`curl`、一個 C 編譯器。Linux 另外要 LLVM 的 libc++（`libc++-dev`、`libc++abi-dev`）。不需要手機、卡片、後端、Node、Go。
+需要 JDK 17、Android SDK（`ANDROID_HOME` 指到它，裝好 NDK、build-tools、platform）、rustup，以及電路和原生見證程式的工具鏈。從程式庫根目錄執行。重建電路和金鑰須預留至少 8 GiB。已有重建輸出時，可用 `IAMREAL_CARD_PROOF_BUILD` 指到其絕對路徑。 [電路工具鏈](../../circuits/card-proof/README.md) · [原生見證程式](../../device-core/README.md#怎麼單獨建置和測試)
 
-```
-cd device-core && rustup target add aarch64-linux-android x86_64-linux-android && ./fetch-crs.sh && cd ../android
+```sh
+mkdir -p android/build
+circuits/card-proof/rebuild.sh "$PWD/android/build/card-proof"
+(cd device-core && rustup target add aarch64-linux-android x86_64-linux-android)
+cd android
 ./gradlew build
 ```
 
 `build` 做的事：
 
-1. `build-native.sh` 編 `device-core/`（它會叫 `device-core/fetch-barretenberg.sh` 和 `fetch-zig.sh`，各自核對 SHA-256），連結 `.so`
+1. `build-native.sh` 編出 circom 見證程式和 Rust 核心，再用 NDK 連結 JNI 函式庫
 2. 做出四個安裝檔：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release-unsigned.apk`、`app/build/outputs/apk/trial/app-trial-unsigned.apk`（後兩個沒有簽章；簽章和上傳在 GitHub Actions，ADR-0036），和只給模擬器測試的 `app/build/outputs/apk/fake/app-fake.apk`（識別碼 `tw.iamreal.app.dev.fake`，不會上傳到任何地方）
 3. 跑單元測試、lint、上面的檢查
 
@@ -21,7 +24,7 @@ cd device-core && rustup target add aarch64-linux-android x86_64-linux-android &
 
 這台機器的函式庫是測試用的那一種（`build-native.sh` 的 `test-issuers`：`device-core/` 開 cargo feature `test-issuers`，多一個收測試發證金鑰開 session 的函式 `idc_testing_session_open`，其餘和 app 連結的相同）：標準答案裡的憑證是測試金鑰簽的，不是內政部簽的。`SessionTest` 用它拿 `circuit-inputs.json` 的一張卡片從 Kotlin 走完一次過卡在核心裡的每一步：檢查憑證、選清冊和檢查清冊、建樹、核對內建的檔案、查現況的請求和短編號、算證明和送出的請求，並跑 `list-consequence.json`、`card-status.json` 的每一案。`AnswerTest` 跑 `records-response.json` 的每一案：送出後後端的回應由核心讀（`idc_records_response`），app 拿到的 `seq`、雜湊、每個平台記成什麼、和確認畫面不同的平台，和標準答案相同。`RouteTest` 檢查每一種過卡走哪幾個畫面、畫面上寫第幾步和共幾步。`DoneViewTest` 檢查送出之後畫面上寫哪幾句（`design/copy/card-proof.json` 的哪幾個鍵）：掛到個人檔案、停用島民證明之後主畫面上的那兩句，超過一個平台時各不同的地方；以及對後端的回應：和確認時相同、讀不出每個平台記成什麼（「你的島民證明」標題上面說明原因的那一句）、別的卡片也宣告了同一個帳號、和確認時不同的每一種。後端是誠實的時候模擬器上遇不到最後一種，所以在這裡測。
 
-測到的：Kotlin 到 JNI 到核心這條路的每一個函式、代碼變成例外、傳進去的位元組呼叫後沒有被改、app 自己開的 session 不認測試金鑰。測不到的：Android 上的 `.so`（Zig 連結的那一個）和畫面。那兩樣由下面模擬器的測試看。
+測到的：Kotlin 到 JNI 到核心這條路的每一個函式、代碼變成例外、傳進去的位元組呼叫後沒有被改、app 自己開的 session 不認測試金鑰。測不到的：Android 上由 NDK 連結的 `.so`和畫面。那兩樣由下面模擬器的測試看。
 
 ### 模擬器上過一次卡
 
@@ -106,12 +109,16 @@ gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.c
 
 它不測的：會讓過卡停下來的每一種情況（[#171](https://github.com/iamreal-tw/iamreal/issues/171)），和真卡片的指令（維護者用真卡片照[真卡片的測試清單](card-reading.md#真卡片的測試清單)測）。
 
-### 證明的遮罩
+### 在模擬器驗證證明
 
-在 `android/` 執行 `./gradlew :app:assembleFake` 之後，先設定 `ANDROID_HOME`，再從程式庫根目錄執行。將序號換成這次測試用的模擬器。
+先依上面的方式重建電路，然後從程式庫根目錄執行。序號要換成這次使用的模擬器。這個測試直接呼叫 app 的核心，使用 `spec/vectors/` 的假卡和假清冊。
 
 ```sh
+export IAMREAL_CARD_PROOF_BUILD="$PWD/android/build/card-proof"
+cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+export IAMREAL_SPARTAN_VERIFY="$PWD/verifier/spartan-verify/target/release/spartan-verify"
+(cd android && ./gradlew :app:assembleFake)
 ANDROID_SERIAL=emulator-5554 node android/test/proof-randomness.mjs
 ```
 
-每份電路各重啟兩次測試用 app，使用同一份假憑證、簽章和清冊。測試走模擬器的 Android JNI 函式庫。CI 在第一份過卡測試之前執行。
+測試在兩個新行程各算一次，對照同一組公開輸入驗證兩份證明。G2、G3 各跑一組。需要 Worker 收件的完整流程在整合分支等 #1324、#1325。

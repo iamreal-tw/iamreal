@@ -3,12 +3,16 @@ package tw.iamreal.app.flow
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
 import tw.iamreal.app.card.TapCancel
 import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.core.TestingCore
+import tw.iamreal.app.core.ProofFiles
+import tw.iamreal.app.core.testProofFiles
 import java.io.BufferedInputStream
 import java.io.File
 import java.net.InetAddress
@@ -28,8 +32,8 @@ import kotlin.concurrent.thread
 abstract class VectorCardProofFixture {
     protected fun vectors(name: String) = JSONObject(File(System.getProperty("iamreal.vectors"), name).readText())
 
-    protected fun bundled(name: String): ByteArray = System.getProperty("iamreal.bundled").split(File.pathSeparator)
-        .map { File(it, name) }.first { it.isFile }.readBytes()
+    @get:Rule
+    val proofCache = TemporaryFolder()
 
     protected fun unhex(s: String): ByteArray = s.removePrefix("0x").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
@@ -202,7 +206,7 @@ abstract class VectorCardProofFixture {
      */
     protected fun flow(server: Server, card: Card, started: ByteArray? = null, clock: () -> Long = { now }, forward: () -> Long = clock) = CardProof(
         object : CardProof.Deps {
-            override fun recordsRequest(session: Long, files: CardProof.ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray {
+            override fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray {
                 proofRequests++
                 return super.recordsRequest(session, files, accounts, challenge, scope, code)
             }
@@ -211,7 +215,7 @@ abstract class VectorCardProofFixture {
             override val card = card
             override fun config() = backend.config()
             override fun openSession() = TestingCore.sessionOpen(issuers.toString().toByteArray())
-            override fun bundled(name: String) = this@VectorCardProofFixture.bundled(name)
+            override fun proofFiles(issuer: String) = testProofFiles(issuer, proofCache.root)
             override fun now() = clock()
             override fun elapsed() = forward()
             override val appBuild = 1
