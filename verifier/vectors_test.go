@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package verifier_test
 
 // Tests against the test vectors of spec/vectors/. Every case of every file

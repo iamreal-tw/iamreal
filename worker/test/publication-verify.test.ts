@@ -150,7 +150,7 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
       }
       mkdirSync(join(out, "issuers"));
       for (const issuer of ["G2", "G3"] as const) writeFileSync(join(out, "issuers", `issuer-${issuer}.der`), testIssuerSpki(issuer));
-      const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerData$", "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DATA: out }, encoding: "utf8" });
+      const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest,iamrealnoir", "-run", "^TestWorkerData$", "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DATA: out }, encoding: "utf8" });
       assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
       for (const before of [0, 1000, 2000]) {
         const key = `proof-log/${hashListName(before)}`;

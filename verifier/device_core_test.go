@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package verifier_test
 
 // The requests device-core/ made (device-core/prover/tests/proof.rs), each

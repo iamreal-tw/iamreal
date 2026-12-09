@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package prooflog_test
 
 // The answers for worker/'s comparison of a long sequence of records

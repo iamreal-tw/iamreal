@@ -73,7 +73,7 @@ func validateOwnerSettings(data []byte) error {
 		_, dateErr := verifier.ParseDate(row.Date)
 		var idErr error
 		if row.Only != nil {
-			_, idErr = verifier.ParseNoirScopedID(*row.Only)
+			_, idErr = verifier.ParseRecordScopedID(*row.Only)
 		}
 		if err != nil || !bytes.Equal(line, append(canonical, '\n')) || row.Platform != platform.ID || !platform.ValidUsername(row.Username) || row.Username <= previous || dateErr != nil || idErr != nil {
 			return invalidCopyf("%s line %d: invalid setting", ownerSettingsFile, i+1)

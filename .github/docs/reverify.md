@@ -1,9 +1,9 @@
 ## 每天的獨立驗證（#421）
 
-`workflows/reverify.yml` 是 ADR-0025 說的維護者每天的獨立驗證，測試的證明紀錄也跑一份（ADR-0028）。它和任何人自己做的獨立驗證是同一支指令、同一份公開的檔：建置這個程式庫的 `iamreal-verify`（[`cmd/iamreal-verify/README.md`](../../cmd/iamreal-verify/README.md)），用 `@aztec-foundation/bb.js` 6.0.0 附的原生 `bb`（先核對 SHA-256），由同目錄的 [`workflows/reverify.sh`](../workflows/reverify.sh) 對公開的網址跑一次：
+`workflows/reverify.yml` 按 ADR-0025 每天獨立驗證證明紀錄。測試的證明紀錄也執行一次（ADR-0028）。工作流程建置 `iamreal-verify` 和 `spartan-verify`，從固定版本的原始碼重建驗證金鑰，再由 [reverify.sh](../workflows/reverify.sh) 讀取公布的紀錄。命令列參數與 [獨立驗證的說明](../../cmd/iamreal-verify/README.md) 相同。
 
 ```
-iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://test-data.iamreal.tw/
+iamreal-verify -spartan-verify <執行檔> -vk-dir <驗證金鑰目錄> -proof-log test -data https://test-data.iamreal.tw/
 ```
 
 **它做什麼。** `iamreal-verify` 預設的讀法一次做完 ADR-0025 的四件事，再比一份宣告總覽：
@@ -16,7 +16,7 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
 | 卡片狀態檔 | 指紋檔最後一行那天的 `card-state/<日期>.jsonl`，和從證明紀錄算出來的逐張比 |
 | （ADR-0025 沒有這一項）宣告總覽 | 指紋檔最後一行那天的 `summary/<日期>.jsonl` 和 `summary/latest.jsonl`，各自和從證明紀錄寫出的宣告總覽逐行比（[#666](https://github.com/iamreal-tw/iamreal/issues/666)）。那一天沒有宣告總覽時不比，不算沒有通過：後端寫不成宣告總覽時，照樣公布指紋檔當天的那一行（`spec/declaration-summary.md`） |
 
-- **每次從第 1 筆整份獨立驗證，沒有進度檔，也不碰快取**（[#413](https://github.com/iamreal-tw/iamreal/issues/413)）。驗一筆約 12 ms（[#16](https://github.com/iamreal-tw/iamreal/issues/16)），十萬筆約 20 分鐘。
+- **每次從第 1 筆整份獨立驗證，沒有進度檔，也不碰快取**（[#413](https://github.com/iamreal-tw/iamreal/issues/413)）。同一行程重用已載入的驗證金鑰。
 - **執行紀錄裡看得到的**：`iamreal-verify` 在標準錯誤印的每一行（讀哪個網址、公布了幾筆、每一份清冊、雜湊清單、指紋檔、卡片狀態檔、宣告總覽的結果，和每一個問題）；標準輸出的前三行（證明紀錄成立時是成立、筆數、指紋；不成立時只有一行，寫壞在第幾行、哪一個代碼）和每一筆無效的紀錄（第幾筆、哪一個代碼）。每一筆有效的紀錄和每張卡片的現況不印：它們在公開的證明紀錄裡，印出來只會讓執行紀錄跟著筆數變長。最後一行是結果和這一次跑了幾秒：
 
   ```
@@ -24,22 +24,18 @@ iamreal-verify -bb <bb> -crs <通用參數目錄> -proof-log test -data https://
   ```
 
 - **什麼時候跑**：排程是 UTC 16:30，台灣時間 00:30。後端在台灣的日期換了之後公布那一天的指紋（[每天換日公布證明紀錄](../../worker/docs/submit-record.md#每天換日公布證明紀錄)）。獨立驗證比公布早跑到時，核對到前一天那一行為止，照樣有結果。GitHub 的排程在尖峰時會延後；公開的程式庫 60 天沒有活動，排程會被停掉（[schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)），要到 Actions 的頁面重新打開。排程只在 `main` 上的那一份工作流程檔跑。手動觸發：Actions 頁面的「Run workflow」，或 `gh workflow run reverify.yml`。
-- **它拿不到什麼**：沒有任何 secret，`GITHUB_TOKEN` 只能讀，沒有快取。它停不了過卡，也改不了後端的任何東西（ADR-0025：停止收過卡由維護者手動做）。套件只裝 `web/` 的（`bb` 在那裡），不跑安裝腳本、不讀 `.pnpmfile.cjs`、只從 npm 的 registry 裝。兩個工作整個寫死在 `worker/test/workflows.ts`（`REVERIFY_JOBS`），觸發的方式、網址、少了核對 `bb`、多了任何一步，規則都擋；`reverify.sh` 的測試在 `workflows.test.ts`，把 `iamreal-verify` 換成一個照樣印字、照樣回結束碼的替身。
+- **它拿不到什麼**：沒有任何 secret，`GITHUB_TOKEN` 只能讀，沒有快取。它停不了過卡，也改不了後端的任何東西（ADR-0025：停止收過卡由維護者手動做）。工作流程的觸發方式、步驟和網址由 `worker/test/workflows.ts` 的 `REVERIFY_JOBS` 檢查。
 
 **沒過時。** 結束碼不是 0，工作就失敗。照 `reverify.sh` 印的最後一行分：
 
 | 最後一行 | 結束碼 | 維護者做什麼 |
 |---|---|---|
-| `passed` | 0 | 有重複亂數的提醒時，照下方步驟查 |
+| `passed` | 0 | — |
 | `DID NOT PASS` | 1 | 往上看是哪一筆、哪一項，照下一張表 |
 | `could not be checked` | 2 | 下載不到檔這一類：不算沒有通過（ADR-0025），下一次排程會從頭再做一次；連著幾天都這樣才要查 |
 | `did not run to its end` | 其他 | `iamreal-verify` 沒跑完（被停掉、超過工作的上限）：對證明紀錄什麼都還不知道，手動再觸發一次 |
 
-工作在 `reverify.sh` 之前就失敗（裝套件、`bb` 的 SHA-256 不對、編不過）時沒有這一行，那是工作流程自己的問題，和證明紀錄無關。
-
-**收到重複亂數的提醒時。** 獨立驗證通過、但執行紀錄裡有 `warning: repeated proof randomness` 時，驗證步驟仍會印出 `passed: exit code 0`。接下來的 `Notify maintainer of repeated proof randomness` 步驟會讓工作失敗，透過既有的 GitHub 通知信提醒維護者。收信設定見[通知信寄給誰](outside-check.md#通知信寄給誰)。
-
-照提醒列出的紀錄序號，在同一場合內比對匿名編號。若只涉及一張卡片，先查重複是否集中在該卡片的幾筆紀錄。若涉及多張卡片，優先查算證明的軟體及受影響的版本。不同場合的匿名編號無法用來判定是否為同一張卡片。單憑這個提醒不停止收過卡。若驗證步驟本身回報 `DID NOT PASS`，照下表處理。
+工作流程若在執行 `reverify.sh` 前因建置失敗或金鑰摘要不符而中止，執行紀錄會顯示對應步驟的錯誤。
 
 `DID NOT PASS` 時，照 ADR-0025「沒有通過時」的表：
 

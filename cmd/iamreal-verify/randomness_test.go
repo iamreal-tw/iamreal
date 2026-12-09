@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 import (

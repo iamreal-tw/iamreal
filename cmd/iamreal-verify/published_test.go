@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 // Re-verifying what is published on a data domain (ADR-0027): the proof log
@@ -258,9 +260,9 @@ func runDataArchive(t *testing.T, source string, extra ...string) (int, string, 
 	return code, out.String(), errOut.String()
 }
 
-// Until #1317 the three nonempty CRLs disagree with the archived Noir
-// index. The command must finish rebuilding, report all three differences
-// and check the records against the rebuilt roots.
+// Rebuilding the three nonempty CRLs yields different roots from the
+// frozen Noir index. The command must report all three differences and
+// check the records against the rebuilt roots.
 func checkRebuiltNoirArchive(t *testing.T, code int, diagnostics string) {
 	t.Helper()
 	const summary = "3 difference(s) between index.jsonl and the CRL files; continuing with the index rebuilt from the files"

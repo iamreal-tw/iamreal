@@ -14,8 +14,8 @@ import { issuers, crls, AHEAD } from "./cards.ts";
 
 // The first half alone has a proof log to re-verify.
 export const verifyBin = join(out, "iamreal-verify");
-if (HALF === "1") console.log("building iamreal-verify (tag iamrealtest: it takes the test's issuer keys)");
-if (HALF === "1") execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+if (HALF === "1") console.log("building iamreal-verify (tags iamrealtest,iamrealnoir: it takes the test's issuer keys)");
+if (HALF === "1") execFileSync("go", ["build", "-tags", "iamrealtest,iamrealnoir", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
 export const crsDir = join(out, "crs");
 mkdirSync(crsDir);
 // bb verify reads only the first G1 point, (1, 2) (spec/proof-verification.md, "The CRS").
