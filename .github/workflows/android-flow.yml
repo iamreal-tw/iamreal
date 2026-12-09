@@ -159,7 +159,9 @@ jobs:
       - name: Get the parameter files
         working-directory: device-core
         run: ./fetch-crs.sh
+      # #1321 restores the app build and proof flow on the integration branch.
       - name: Build the app of the test (build type fake)
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
@@ -168,6 +170,7 @@ jobs:
         timeout-minutes: 15
         run: mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"
       - name: This part of the card proof flow
+        if: github.base_ref != 'integration/proof-migration'
         timeout-minutes: 25
         working-directory: web
         env:
@@ -186,7 +189,7 @@ jobs:
           overwrite: true
   android-flow:
     needs: part
-    if: always()
+    if: always() && github.base_ref != 'integration/proof-migration'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

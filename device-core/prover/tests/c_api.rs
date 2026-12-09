@@ -290,11 +290,22 @@ fn an_error_leaves_the_output_empty_whatever_it_held() {
 }
 #[test]
 fn proof_thread_count_uses_the_local_memory_budget() {
-    use iamreal_device_core::idc_proof_threads;
+    use iamreal_device_core::{IdcProofBudget, idc_proof_threads};
 
     let parallel_budget = 2560 * 1024 * 1024;
-    assert_eq!(idc_proof_threads(0), 1);
-    assert_eq!(idc_proof_threads(parallel_budget - 1), 1);
-    let cores = std::thread::available_parallelism().map_or(1, |count| count.get());
-    assert_eq!(idc_proof_threads(parallel_budget), cores.min(6) as u32);
+    for (memory_available, available_cpus, expected) in [
+        (0, 4, 1),
+        (parallel_budget - 1, 32, 1),
+        (parallel_budget, 0, 1),
+        (parallel_budget, 4, 4),
+        (parallel_budget, u32::MAX, 6),
+    ] {
+        assert_eq!(
+            idc_proof_threads(IdcProofBudget {
+                memory_available,
+                available_cpus
+            }),
+            expected
+        );
+    }
 }

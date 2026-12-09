@@ -242,8 +242,8 @@ jobs:
           key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'device-core/checks/**', 'device-core/prover/**') }}
       - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
         run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
-      - name: Install GMP and zlib for the host witness and key loader
-        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libgmp-dev zlib1g-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
+      - name: Install m4 and zlib for the host witness and key loader
+        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends m4 zlib1g-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
       - name: Install the Rust of rust-toolchain.toml
         working-directory: device-core
         run: rustup toolchain install
@@ -334,7 +334,15 @@ jobs:
       - name: Get the parameter files
         working-directory: device-core
         run: ./fetch-crs.sh
+      # #1321 restores the APK, JNI and JVM test build on the integration branch.
+      - name: Android lint, manifest and dependency checks during integration
+        if: github.base_ref == 'integration/proof-migration'
+        working-directory: android
+        env:
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:lint :app:checkManifestDebug :app:checkManifestRelease :app:checkManifestTrial :app:checkManifestFake :app:checkLibrariesDebug :app:checkLibrariesRelease :app:checkLibrariesTrial :app:checkLibrariesFake
       - name: gradlew build
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}

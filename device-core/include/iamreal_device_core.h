@@ -31,7 +31,7 @@ extern "C" {
 #endif
 
 /* The version of these functions. It goes up when one changes or goes away. */
-#define IDC_ABI_VERSION 7
+#define IDC_ABI_VERSION 8
 
 /* The function did what it is for. */
 #define IDC_OK 0
@@ -72,9 +72,15 @@ void idc_buf_free(idc_buf *buf);
 /* Checks a Poseidon7 known answer: IDC_OK or IDC_ERR_INTERNAL. */
 int32_t idc_self_check(void);
 
-/* The prover's thread count for the device's local available-memory
- * estimate, in bytes. Give zero when the estimate is unavailable. */
-uint32_t idc_proof_threads(uint64_t memory_available);
+/* The app estimates available memory in bytes and available CPU count.
+ * Give zero for an unavailable estimate. */
+typedef struct {
+  uint64_t memory_available;
+  uint32_t available_cpus;
+} idc_proof_budget;
+
+/* The prover's thread count for the local resource estimates. */
+uint32_t idc_proof_threads(idc_proof_budget budget);
 
 /* The scope string a card signs for `proof_log` (spec/scope.md): 31 bytes in
  * *out. */
@@ -467,8 +473,7 @@ int32_t idc_session_card_state_request(idc_session session, int64_t now,
  * certificate and path.
  *   witness_data, proving_key:
  *                 the same artifacts as step 4, checked again before use
- *   memory_available:
- *                 local available-memory estimate in bytes, or zero
+ *   budget:       local memory and CPU estimates
  *   accounts_json: the whole list the card declares, as for
  *                 idc_declaration_code
  *   challenge:    the challenge as the server issued it, which
@@ -503,7 +508,7 @@ int32_t idc_session_card_state_request(idc_session session, int64_t now,
 int32_t idc_session_records_request(idc_session session,
                                     const uint8_t *witness_data, size_t witness_data_len,
                                     const uint8_t *proving_key, size_t proving_key_len,
-                                    uint64_t memory_available,
+                                    idc_proof_budget budget,
                                     const uint8_t *accounts_json, size_t accounts_json_len,
                                     const uint8_t *challenge, size_t challenge_len,
                                     const uint8_t *scope_signature, size_t scope_signature_len,

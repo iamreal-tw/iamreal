@@ -20,6 +20,7 @@ import { unstable_readConfig } from "wrangler";
 import { WORKER_DIR } from "./build.ts";
 import {
   ACTIONS,
+  APP_ABI_GATE,
   ANDROID_FLOW_SCRIPTS,
   ANDROID_SDK_PARTS,
   BB_AMD64_LINUX_SHA256,
@@ -564,6 +565,22 @@ test("android-flow.yml on main only when some paths change, the paths of its pul
   assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
 });
 
+test("Android integration PRs still run checks independent of the new ABI (#1321)", () => {
+  const build = stepsOf(C, "android");
+  assert.deepEqual(build.filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), ["gradlew build"]);
+  const independent = build.find((step) => step.if === "github.base_ref == 'integration/proof-migration'");
+  assert.ok(independent?.run?.includes(":app:lint"));
+  for (const variant of ["Debug", "Release", "Trial", "Fake"]) {
+    assert.ok(independent.run.includes(`:app:checkManifest${variant}`));
+    assert.ok(independent.run.includes(`:app:checkLibraries${variant}`));
+  }
+  assert.deepEqual(stepsOf(F, "part").filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), [
+    "Build the app of the test (build type fake)",
+    "This part of the card proof flow",
+  ]);
+  assert.equal(jobsOf(F)["android-flow"]!.if, "always() && " + APP_ABI_GATE);
+});
+
 test("a workflow of level two may have characters outside ASCII where YAML takes them as written; one of level one may not", () => {
   const files = realFiles();
   files[C] = files[C]!.replace("\njobs:\n", "\n# 檢查\njobs:\n");
@@ -1029,7 +1046,7 @@ test("the iOS check runs the card proof tests against the same checkout's Worker
   const steps = stepsOf(I, "ios-card-proof");
   const tests = steps.find((step) => step.run?.includes("test/app-backend.ts"));
   assert.ok(tests, "the card proof flow has a simulator test step");
-  assert.equal(tests.if, undefined);
+  assert.equal(tests.if, APP_ABI_GATE);
   assert.equal(tests["working-directory"], "web");
   assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
   assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
@@ -1037,7 +1054,7 @@ test("the iOS check runs the card proof tests against the same checkout's Worker
   assert.ok(steps.some((step) => step.run?.endsWith("build build-for-testing")), "the flow builds its own test bundle");
   const masks = steps.find((step) => step.run?.includes("ios/test-proof-randomness.mjs"));
   assert.ok(masks, "the G2 and G3 mask checks run in the proof job");
-  assert.equal(masks.if, undefined);
+  assert.equal(masks.if, APP_ABI_GATE);
   const suite = stepsOf(I, "ios-tests");
   assert.ok(suite.some((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test")), "the usual simulator suite runs separately");
   assert.ok(suite.some((step) => (step.with as unknown as { name?: string })?.name === "screens-ios"), "the regular suite uploads its screenshots");
@@ -1057,13 +1074,13 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
-    .filter((s) => s.if !== undefined && s.if !== "failure()");
+    .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== APP_ABI_GATE);
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
-    ["needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],
-    ["needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1"],
-    ["needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001"],
+    [APP_ABI_GATE + " && needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],
+    [APP_ABI_GATE + " && needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1"],
+    [APP_ABI_GATE + " && needs.changes.outputs.reverse-tests != 'false'", "./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001"],
   ]);
-  const always = builds.filter((s) => s.if === undefined).map((s) => s.run ?? "");
+  const always = builds.filter((s) => s.if === APP_ABI_GATE).map((s) => s.run ?? "");
   assert.equal(always.filter((r) => /^xcodebuild .* -configuration Release build$/.test(r)).length, 1);
   assert.deepEqual(always.filter((r) => r.startsWith("./archive.sh ")).map((r) => r.includes("--test-app")), [false, true]);
   assert.match(readFileSync(join(REPO, "ios/archive.sh"), "utf8"), /^"\$here\/check-archive\.sh" /m);

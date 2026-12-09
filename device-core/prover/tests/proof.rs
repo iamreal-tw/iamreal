@@ -13,7 +13,7 @@ use iamreal_device_checks::scope::ProofLog;
 use iamreal_device_core::artifacts;
 use iamreal_device_core::session::{self, Trust};
 use iamreal_device_core::{
-    IDC_ERR_INPUT, IDC_ERR_INTERNAL, IDC_ERR_REFUSED, IDC_OK, IdcBuf, idc_buf_free,
+    IDC_ERR_INPUT, IDC_ERR_INTERNAL, IDC_ERR_REFUSED, IDC_OK, IdcBuf, IdcProofBudget, idc_buf_free,
     idc_proof_threads, idc_session_add_certificate, idc_session_build_tree,
     idc_session_card_state_request, idc_session_check_artifacts, idc_session_check_certificates,
     idc_session_check_challenge, idc_session_check_crl, idc_session_choose_crl, idc_session_close,
@@ -70,6 +70,7 @@ unsafe extern "C" {
         out: *mut Mapping,
     ) -> i32;
     fn iamreal_key_unmap(key: *mut Mapping);
+    fn iamreal_key_cleanup(dir: *const std::ffi::c_char) -> i32;
 }
 
 impl Mapping {
@@ -167,7 +168,7 @@ impl Session {
         &self,
         files: &Artifacts<'_>,
         d: &Declaration<'_>,
-        memory_available: u64,
+        budget: IdcProofBudget,
     ) -> Result<Value, i32> {
         let mut out = empty();
         let code = unsafe {
@@ -177,7 +178,7 @@ impl Session {
                 files.witness.len(),
                 files.key.as_ptr(),
                 files.key.len(),
-                memory_available,
+                budget,
                 d.accounts.as_ptr(),
                 d.accounts.len(),
                 d.challenge.as_ptr(),
@@ -467,7 +468,24 @@ fn key_mapping_has_no_directory_entry_on_success_failure_or_cancellation() {
 }
 
 #[test]
-#[ignore = "requires the generated keys, native witness data and spartan-verify"]
+fn startup_removes_only_empty_key_leftovers() {
+    let temp = tempfile::tempdir().unwrap();
+    let orphan = temp.path().join("iamreal-key-A1b2C3");
+    let nonempty = temp.path().join("iamreal-key-B1c2D3");
+    let other = temp.path().join("another-file");
+    let symlink = temp.path().join("iamreal-key-C1d2E3");
+    std::fs::File::create(&orphan).unwrap();
+    std::fs::File::create(&other).unwrap();
+    std::fs::write(&nonempty, b"unrelated data").unwrap();
+    std::os::unix::fs::symlink(&other, &symlink).unwrap();
+
+    let name = std::ffi::CString::new(temp.path().as_os_str().as_encoded_bytes()).unwrap();
+    assert_eq!(unsafe { iamreal_key_cleanup(name.as_ptr()) }, 0);
+    assert!(!orphan.exists());
+    assert!(other.exists() && nonempty.exists() && symlink.is_symlink());
+}
+
+#[test]
 fn fake_cards_produce_spartan_proofs_via_c() {
     let build = PathBuf::from(std::env::var_os("IAMREAL_CARD_PROOF_BUILD").unwrap());
     let verifier = PathBuf::from(std::env::var_os("IAMREAL_SPARTAN_VERIFY").unwrap());
@@ -489,14 +507,19 @@ fn fake_cards_produce_spartan_proofs_via_c() {
             let state = session
                 .card_state_request(card.now, &card.scope_signature)
                 .unwrap();
-            let memory_available = if card.name.ends_with("-empty") {
-                0
+            let (memory_available, expected_threads) = if card.name.ends_with("-empty") {
+                (0, 1)
             } else {
-                u64::MAX
+                (u64::MAX, 6)
             };
-            let threads = idc_proof_threads(memory_available);
+            let budget = IdcProofBudget {
+                memory_available,
+                available_cpus: 6,
+            };
+            let threads = idc_proof_threads(budget);
+            assert_eq!(threads, expected_threads);
             let request = session
-                .records_request(&files, &card.declaration(), memory_available)
+                .records_request(&files, &card.declaration(), budget)
                 .unwrap_or_else(|code| panic!("{}: error {code}", card.label));
             let encoded = text(&request, "proof");
             let proof = base64::engine::general_purpose::STANDARD
@@ -533,7 +556,7 @@ fn fake_cards_produce_spartan_proofs_via_c() {
                 "ready\nvalid\ninvalid\n"
             );
             assert_eq!(
-                session.records_request(&files, &card.declaration(), memory_available),
+                session.records_request(&files, &card.declaration(), budget),
                 Err(IDC_ERR_REFUSED),
             );
             println!(
@@ -572,7 +595,14 @@ fn records_request_waits_for_checks_even_with_valid_card_signatures() {
             Err(IDC_ERR_REFUSED)
         );
         assert_eq!(
-            session.records_request(&files, &card.declaration(), 0),
+            session.records_request(
+                &files,
+                &card.declaration(),
+                IdcProofBudget {
+                    memory_available: 0,
+                    available_cpus: 0
+                }
+            ),
             Err(IDC_ERR_REFUSED)
         );
     }
@@ -586,26 +616,158 @@ fn records_request_waits_for_checks_even_with_valid_card_signatures() {
         key: b"changed after the check",
     };
     assert_eq!(
-        session.records_request(&corrupt, &card.declaration(), 0),
+        session.records_request(
+            &corrupt,
+            &card.declaration(),
+            IdcProofBudget {
+                memory_available: 0,
+                available_cpus: 0
+            }
+        ),
         Err(IDC_ERR_INPUT)
     );
     assert_eq!(
-        session.records_request(&files, &card.declaration(), 0),
+        session.records_request(
+            &files,
+            &card.declaration(),
+            IdcProofBudget {
+                memory_available: 0,
+                available_cpus: 0
+            }
+        ),
         Err(IDC_ERR_REFUSED)
     );
 
-    // Force the witness calculator to reject an authenticated fixture.
+    // A test session's digest cannot authenticate data for the native calculator.
     let session = card.session_with(expected, &files, None);
     assert_eq!(
         session.check_challenge(card.now, &card.challenge),
         Ok(json!({"ok":true})),
     );
     assert_eq!(
-        session.records_request(&files, &card.declaration(), 0),
+        session.records_request(
+            &files,
+            &card.declaration(),
+            IdcProofBudget {
+                memory_available: 0,
+                available_cpus: 0
+            }
+        ),
         Err(IDC_ERR_INTERNAL),
     );
     assert_eq!(
         session.check_challenge(card.now, &card.challenge),
         Err(IDC_ERR_REFUSED),
     );
+}
+
+const PROOF_CHILD: &str = "IAMREAL_TEST_PROOF_CHILD";
+
+fn g2_empty_proof(build: &Path, scratch: &Path) -> Vec<u8> {
+    let path = build.join("2048");
+    let (gzip, len) = gzip_file(&path.join("proving.key"));
+    let key = Mapping::new(scratch, &gzip, len).unwrap();
+    drop(gzip);
+    let witness = std::fs::read(path.join("card_proof_rs2048_cpp/card_proof_rs2048.dat")).unwrap();
+    let files = Artifacts {
+        witness: &witness,
+        key: key.bytes(),
+    };
+    let card = cards()
+        .into_iter()
+        .find(|card| card.name == "g2-empty")
+        .unwrap();
+    let session = card.passed(&files);
+    let budget = IdcProofBudget {
+        memory_available: 0,
+        available_cpus: 0,
+    };
+    let request = session
+        .records_request(&files, &card.declaration(), budget)
+        .unwrap();
+    base64::engine::general_purpose::STANDARD
+        .decode(text(&request, "proof"))
+        .unwrap()
+}
+
+fn hyrax_rows(
+    proof: &[u8],
+) -> spartan2::provider::pcs::hyrax_pc::HyraxCommitment<spartan2::provider::T256HyraxEngine> {
+    // The pinned Spartan2 proof starts with U: its optional shared and
+    // precommitted commitments are absent. The next field is comm_W_rest.
+    assert_eq!(&proof[..2], &[0, 0]);
+    bincode::deserialize_from(&proof[2..]).unwrap()
+}
+
+#[test]
+fn proof_masks_change_across_processes_and_proving_is_quiet() {
+    let build = PathBuf::from(std::env::var_os("IAMREAL_CARD_PROOF_BUILD").unwrap());
+    if let Some(mode) = std::env::var_os(PROOF_CHILD) {
+        if mode != "control" {
+            let proof_path = PathBuf::from(mode);
+            let proof = g2_empty_proof(&build, proof_path.parent().unwrap());
+            std::fs::write(proof_path, proof).unwrap();
+        }
+        // Both child modes leave before libtest prints timing and results.
+        std::process::exit(0);
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let run = |mode: &std::ffi::OsStr| {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "proof_masks_change_across_processes_and_proving_is_quiet",
+                "--format",
+                "terse",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(PROOF_CHILD, mode)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            output.stderr.is_empty(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output.stdout
+    };
+    let control = run(std::ffi::OsStr::new("control"));
+    let proof = |name| {
+        let path = temp.path().join(name);
+        assert_eq!(run(path.as_os_str()), control);
+        std::fs::read(path).unwrap()
+    };
+    let first = proof("first.proof");
+    let second = proof("second.proof");
+    let first_rows = hyrax_rows(&first).comm;
+    let second_rows = hyrax_rows(&second).comm;
+    assert_eq!(first_rows.len(), 2048);
+    assert_eq!(first_rows.len(), second_rows.len());
+    assert!(first_rows.iter().zip(second_rows).all(|(a, b)| *a != b));
+
+    let card = cards()
+        .into_iter()
+        .find(|card| card.name == "g2-empty")
+        .unwrap();
+    let digest = hex(&artifacts::BUILT_IN.rs2048.verification_key);
+    let verifier = PathBuf::from(std::env::var_os("IAMREAL_SPARTAN_VERIFY").unwrap());
+    for proof in [&first, &second] {
+        assert_eq!(
+            verifier_answers(
+                &verifier,
+                &build.join("2048/verifying.key"),
+                &digest,
+                proof,
+                &card.public_inputs
+            ),
+            "ready\nvalid\ninvalid\n"
+        );
+    }
 }

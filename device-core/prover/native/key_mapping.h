@@ -14,6 +14,10 @@ typedef struct {
     size_t len;
 } iamreal_key_mapping;
 
+/* Removes this app's empty leftovers from its private temp directory.
+ * Call at startup, before starting any key maps in that directory. */
+int iamreal_key_cleanup(const char *dir);
+
 /* Decompresses one gzip member into an anonymous temporary file in dir.
  * The caller supplies the expected uncompressed length. Returns zero on
  * success, an errno value otherwise. out must be empty on entry. */

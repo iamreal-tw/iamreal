@@ -1,5 +1,6 @@
 // Included once per generated circuit. Headers shared by the two
 // calculators are included before the anonymous namespace.
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstdio>
@@ -124,6 +125,18 @@ extern "C" int WITNESS_FUNCTION(
         reader.read(witness_map.data(), witness_map.size());
         reader.read(constants.data(), constants.size());
         reader.read(ids.data(), ids.size());
+
+        // The generated calculator indexes its signal array directly.
+        const u64 signal_start = get_main_input_signal_start();
+        const u64 signal_end = signal_start + get_main_input_signal_no();
+        for (const auto& entry : input_map) {
+            if (entry.signalid == 0) continue;
+            if (entry.signalid < signal_start || entry.signalid >= signal_end
+                || entry.signalsize > signal_end - entry.signalid) return 2;
+        }
+        if (std::any_of(witness_map.begin(), witness_map.end(), [](u64 wire) {
+                return wire >= get_total_signal_no();
+            })) return 2;
 
         Circom_Circuit circuit{};
         circuit.InputHashMap = input_map.data();

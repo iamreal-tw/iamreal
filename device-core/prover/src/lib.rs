@@ -15,7 +15,9 @@ macro_rules! for_tests {
         mod $name;
     )*};
 }
-for_tests!(artifacts, hashes, proof, quiet, session, witness);
+for_tests!(artifacts, hashes, quiet, session);
+mod proof;
+mod witness;
 
 use iamreal_device_checks::challenge::parse_challenge;
 use iamreal_device_checks::counts;
@@ -37,7 +39,7 @@ use crate::server_state::{read_card_state, read_platforms};
 
 /// The version of the C functions: the number the header gives as
 /// `IDC_ABI_VERSION`. It goes up when a function changes or goes away.
-pub const IDC_ABI_VERSION: u32 = 7;
+pub const IDC_ABI_VERSION: u32 = 8;
 
 /// The function did what it is for.
 pub const IDC_OK: i32 = 0;
@@ -179,10 +181,18 @@ pub extern "C" fn idc_self_check() -> i32 {
     })
 }
 
-/// Proving threads for the app's estimate of available local memory.
+/// Local resource estimates supplied by the app. Zero means unknown.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct IdcProofBudget {
+    pub memory_available: u64,
+    pub available_cpus: u32,
+}
+
+/// Proving threads for the app's local resource estimates.
 #[unsafe(no_mangle)]
-pub extern "C" fn idc_proof_threads(memory_available: u64) -> u32 {
-    proof::threads(memory_available) as u32
+pub extern "C" fn idc_proof_threads(budget: IdcProofBudget) -> u32 {
+    proof::threads(budget)
 }
 
 /// The scope string a card signs for `proof_log`: 31 bytes in `*out`.
@@ -1251,8 +1261,8 @@ pub unsafe extern "C" fn idc_session_card_state_request(
     })
 }
 
-/// See [`session::records_request`]. It makes the proof: seconds, on as
-/// many threads as the device has cores. Call it from a background thread.
+/// See [`session::records_request`]. It makes a proof using the supplied
+/// device budget. Call it from a background thread.
 ///
 /// # Safety
 /// Each pointer points to as many bytes as its length says; `out` is null
@@ -1264,7 +1274,7 @@ pub unsafe extern "C" fn idc_session_records_request(
     witness_data_len: usize,
     proving_key: *const u8,
     proving_key_len: usize,
-    memory_available: u64,
+    budget: IdcProofBudget,
     accounts_json: *const u8,
     accounts_json_len: usize,
     challenge: *const u8,
@@ -1295,7 +1305,7 @@ pub unsafe extern "C" fn idc_session_records_request(
         session::records_request(
             session,
             &files,
-            memory_available,
+            budget,
             &accounts(&list),
             challenge,
             scope_signature,

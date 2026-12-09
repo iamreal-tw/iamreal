@@ -2,8 +2,8 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-if [ "$#" -ne 2 ]; then
-    echo "usage: $0 <circom build directory> <new output directory>" >&2
+if [ "$#" -lt 2 ]; then
+    echo "usage: $0 <circom build directory> <new output directory> [GMP configure arguments]" >&2
     exit 2
 fi
 build=$(cd "$1" && pwd)
@@ -12,13 +12,10 @@ out=$(cd "$2" && pwd)
 CXX=${CXX:-c++}
 CC=${CC:-cc}
 AR=${AR:-ar}
-if [ -n "${GMP_PREFIX:-}" ]; then
-    gmp="$GMP_PREFIX/lib/libgmp.a"
-    set -- "-I$GMP_PREFIX/include"
-else
-    gmp=$("$CC" -print-file-name=libgmp.a)
-    set --
-fi
+export CC CXX AR
+shift 2
+"$here/build-gmp.sh" "$out/gmp" "$@"
+gmp="$out/gmp/install"
 
 # GMP uses unsigned long for a limb on some targets whose uint64_t is
 # unsigned long long. Use the GMP limb type throughout the generated field.
@@ -35,13 +32,13 @@ for bits in 2048 4096; do
     src="$build/$bits/$name"_cpp
     python3 "$here/prepare.py" "$src" > "$out/$name.cpp"
     "$CXX" -std=c++17 -O2 -fPIC -Wno-address-of-packed-member \
-        -I"$here" -I"$out" -I"$src" "$@" \
+        -I"$here" -I"$out" -I"$src" -I"$gmp/include" \
         -c "$out/$name.cpp" -o "$out/$name.o"
 done
 "$CXX" -std=c++17 -O2 -fPIC -Wno-address-of-packed-member \
-    "$@" -c "$out/fr.cpp" -o "$out/fr.o"
+    -I"$gmp/include" -c "$out/fr.cpp" -o "$out/fr.o"
 "$AR" rcs "$out/libiamreal_witness.a" "$out/card_proof_rs2048.o" "$out/card_proof_rs4096.o" "$out/fr.o"
-cp "$gmp" "$out/libgmp.a"
+cp "$gmp/lib/libgmp.a" "$out/libgmp.a"
 "$CC" -std=c11 -O2 -fPIC -Wall -Wextra -Werror \
     -c "$here/key_mapping.c" -o "$out/key_mapping.o"
 "$AR" rcs "$out/libiamreal_key_mapping.a" "$out/key_mapping.o"

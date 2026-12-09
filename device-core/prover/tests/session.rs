@@ -16,11 +16,11 @@ use iamreal_device_core::artifacts::{self, Artifacts};
 use iamreal_device_core::session::{self, Trust};
 use iamreal_device_core::{
     IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_REFUSED, IDC_OK, IDC_PROOF_LOG_PRODUCTION,
-    IDC_PROOF_LOG_TEST, IdcBuf, idc_buf_free, idc_check_challenge, idc_session_add_certificate,
-    idc_session_build_tree, idc_session_card_state_request, idc_session_check_artifacts,
-    idc_session_check_certificates, idc_session_check_challenge, idc_session_check_crl,
-    idc_session_check_date, idc_session_choose_crl, idc_session_close, idc_session_open,
-    idc_session_records_request, idc_testing_session_open,
+    IDC_PROOF_LOG_TEST, IdcBuf, IdcProofBudget, idc_buf_free, idc_check_challenge,
+    idc_session_add_certificate, idc_session_build_tree, idc_session_card_state_request,
+    idc_session_check_artifacts, idc_session_check_certificates, idc_session_check_challenge,
+    idc_session_check_crl, idc_session_check_date, idc_session_choose_crl, idc_session_close,
+    idc_session_open, idc_session_records_request, idc_testing_session_open,
 };
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -183,7 +183,10 @@ impl Session {
                 files.witness_data.len(),
                 files.proving_key.as_ptr(),
                 files.proving_key.len(),
-                0,
+                IdcProofBudget {
+                    memory_available: 0,
+                    available_cpus: 0,
+                },
                 accounts.as_ptr(),
                 accounts.len(),
                 challenge.as_ptr(),

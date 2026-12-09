@@ -49,7 +49,7 @@ use crate::artifacts::{self, Artifacts};
 use crate::hashes::Sha2;
 use crate::proof::prove;
 use crate::witness;
-use crate::{IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_INTERNAL, IDC_ERR_REFUSED};
+use crate::{IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_INTERNAL, IDC_ERR_REFUSED, IdcProofBudget};
 
 /// What a session checks against. An app's sessions use [`Trust::built_in`]
 /// and nothing else; tests put test keys here.
@@ -776,7 +776,7 @@ struct Proved {
 fn prove_signed(
     session: &mut Session,
     files: &Files<'_>,
-    memory_available: u64,
+    budget: IdcProofBudget,
     challenge: &[u8],
     scope_signature: &[u8],
     code_signature: &[u8],
@@ -852,14 +852,18 @@ fn prove_signed(
     // The checks of the certificate and the tree leave no other case.
     let inputs = inputs.ok_or(IDC_ERR_INTERNAL)?;
     let expected = inputs.expected_public_inputs(&id);
-    let proof = prove(
-        issuer,
-        files.witness_data,
-        files.proving_key,
-        memory_available,
-        witness::Input { card: &inputs, serial: passed.certificate.serial().to_fe(), scoped_id: id },
-        &expected,
-    )?;
+    // An unwind in the prover spends the challenge without poisoning the
+    // session lock. The prover only borrows the checked inputs here.
+    let proof = crate::quiet::guarded(|| {
+        prove(
+            issuer,
+            files.witness_data,
+            files.proving_key,
+            budget,
+            witness::Input { card: &inputs, serial: passed.certificate.serial().to_fe(), scoped_id: id },
+            &expected,
+        )
+    })?;
     Ok(Proved {
         scope,
         scoped_id: scoped_id_text(&id).ok_or(IDC_ERR_INTERNAL)?,
@@ -913,7 +917,7 @@ fn text(bytes: &[u8]) -> Result<&str, i32> {
 pub fn records_request(
     handle: u64,
     files: &Files<'_>,
-    memory_available: u64,
+    budget: IdcProofBudget,
     accounts: &[Account<'_>],
     challenge: &[u8],
     scope_signature: &[u8],
@@ -923,7 +927,7 @@ pub fn records_request(
         let proved = prove_signed(
             session,
             files,
-            memory_available,
+            budget,
             challenge,
             scope_signature,
             declaration_code_signature,

@@ -53,7 +53,7 @@ Android 開它的是只給模擬器測試的建置（build type `fake`）和 JVM
 
 ### 算證明
 
-`idc_session_records_request` 收見證資料、證明金鑰、可用記憶體的估計值、帳號清單、題目和卡片的兩個簽章，回 `POST /api/v1/records` 的內容（`spec/record.md` 的欄位，沒有 `seq`）。它照這個順序做，哪一步不過就停：
+`idc_session_records_request` 收見證資料、證明金鑰、可用記憶體和 CPU 數的估計值、帳號清單、題目和卡片的兩個簽章，回 `POST /api/v1/records` 的內容（`spec/record.md` 的欄位，沒有 `seq`）。它照這個順序做，哪一步不過就停：
 
 1. session 四步都通過，而且題目就是 `idc_session_check_challenge` 最後收下的那一個，否則 `IDC_ERR_REFUSED`。
 2. 兩份資料再核對一次 SHA-256（ADR-0035）：第 4 步核對過之後核心沒有留下它們，這裡收到的是另一次交進來的位元組。不對是 `IDC_ERR_INPUT`，而且第 4 步要重新通過。
@@ -64,11 +64,11 @@ Android 開它的是只給模擬器測試的建置（build type `fake`）和 JVM
 
 **一個題目只算一次證明**（`spec/device-checks.md`「One proof for the card's signatures」，ADR-0016）。第 4 步的兩個簽章驗過之後，這個題目就用掉了，不管第 5、6 步有沒有做出證明：同一個 session 再呼叫一次是 `IDC_ERR_REFUSED`，`idc_session_check_challenge` 也不再收這個題目（`IDC_ERR_REFUSED`），重做前面哪一步都一樣。要再算一次就要新的題目，宣告碼跟著不同，卡片要重新簽章。簽章不對（第 4 步的 `IDC_ERR_INPUT`）什麼都沒有算，題目不算用掉。核心擋的是同一個 session 裡的第二次；app 另開一個 session 再拿同一組簽章來，核心認不出來，那要靠 app 的流程在失敗時停下、丟掉簽章（`ios/App/CardProofFlow.swift`、Android 的流程），和上面「關卡擋的是寫錯順序」同一個道理。送出沒有回應時，app 重送的是這個函式回過的那一份內容，不再呼叫它。
 
-核心在算證明前設定 Rayon 執行緒數。app 在裝置上估算此行程可以再用多少記憶體，以位元組傳入。低於 2.5 GiB 或無法估計時用單執行緒，達到門檻時最多用六個執行緒。門檻參照一般金鑰載入時量到約 2 GiB 的峰值，並保留餘量，待 #1326 實機校正。算證明失敗就結束這次過卡。[公開量測](../docs/research/proof-migration-measurements-2026-12-08.md) · [#1326](https://github.com/iamreal-tw/iamreal/issues/1326)
+核心在算證明前設定 Rayon 執行緒數。app 傳入裝置可用的 CPU 數與此行程可再使用的記憶體位元組數。任一估計值未知時傳零。低於 2.5 GiB 或無法估計時用單執行緒，達到門檻時最多用六個執行緒。門檻參照一般金鑰載入時量到約 2 GiB 的峰值，並保留餘量，待 #1326 實機校正。算證明失敗就結束這次過卡。[公開量測](../docs/research/proof-migration-measurements-2026-12-08.md) · [#1326](https://github.com/iamreal-tw/iamreal/issues/1326)
 
 ### 金鑰的暫存和清除
 
-app 可用 `prover/native/key_mapping.h` 的函式載入公用的證明金鑰。它在 app 指定的暫存目錄建立檔案，立即解除檔名連結，串流解壓，核對解壓後的長度，再做唯讀對映並關閉檔案描述元。app 把對映的位元組交給 C 函式，等借用它的呼叫都返回，再用 `iamreal_key_unmap` 釋放。過卡失敗或取消也走同一個釋放步驟。Spartan2 在算證明時從對映的位元組反序列化工作用金鑰。
+app 啟動後、開始任何對映前，呼叫 `iamreal_key_cleanup` 清除上次中止遺留的空暫存檔。之後用 `prover/native/key_mapping.h` 的函式從 app 的私有暫存目錄載入公用的證明金鑰。載入器建立檔案，立即解除檔名連結，串流解壓，核對解壓後的長度，再做唯讀對映並關閉檔案描述元。app 把對映的位元組交給 C 函式，等借用它的呼叫都返回，再用 `iamreal_key_unmap` 釋放。過卡失敗或取消也走同一個釋放步驟。Spartan2 在算證明時從對映的位元組反序列化工作用金鑰。
 
 `idc_session_close` 釋放核心持有的憑證和路徑。如果同一個 session 的呼叫還在執行，呼叫返回後才釋放。Rust 的配置器在釋放前覆寫緩衝區，見證程式同樣清除自己的訊號陣列。呼叫端清除自己的憑證、簽章和 PIN。執行緒堆疊和 GMP 的暫存配置由各自的執行環境管理。
 
@@ -125,7 +125,7 @@ Android 另外有一層 JNI，把這些 C 函式包成 Kotlin 呼叫得到的函
 | `idc_abi_version` | 連結進來的函式庫的 `IDC_ABI_VERSION` |
 | `idc_buf_free` | 把 `idc_buf` 還給核心 |
 | `idc_self_check` | 核對七次方 Poseidon 的一組標準答案 |
-| `idc_proof_threads` | 查詢給定裝置記憶體預算時會選擇的執行緒數 |
+| `idc_proof_threads` | 查詢給定裝置記憶體預算和 CPU 數時會選擇的執行緒數 |
 | `idc_scope_string` | 這份證明紀錄的場合字串（31 個位元組），卡片第一次簽的就是它 |
 | `idc_salt_accounts` | 呼叫端為每次過卡的每個帳號各向系統安全亂數來源取 16 個位元組，透過 `random` 陣列交給核心。不得由簽章、卡片資料或時間導出，不寫入診斷紀錄，不跨帳號或過卡重用。長度錯誤、全零或同一份清單裡重複回 `IDC_ERR_SALT`。核心將位元組編成 `salt`，同一份清單用於簽署和送出；重送已簽好的紀錄保留原值 |
 | `idc_declaration_code` | 帳號清單和題目的宣告碼（31 個位元組），卡片第二次簽的就是它。清單沒照平台排序、同一個平台兩次、題目不是唯一的寫法，都是 `IDC_ERR_INPUT` |
@@ -143,7 +143,7 @@ Android 另外有一層 JNI，把這些 C 函式包成 Kotlin 呼叫得到的函
 
 ## 怎麼單獨建置和測試
 
-Rust 版本釘在 `rust-toolchain.toml`，Spartan2 的提交和 Rust 套件版本在 Cargo 檔內。主機建置需要 Rust、Python 3.11、C/C++ 工具鏈、GMP 靜態函式庫和 zlib。
+Rust 版本釘在 `rust-toolchain.toml`，Spartan2 的提交和 Rust 套件版本在 Cargo 檔內。主機建置需要 Rust、Python 3.11、C/C++ 工具鏈、m4、make 和 zlib。GMP 從 [GNU 的 6.3.0 原始碼封存](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) 靜態編譯。封存的 SHA-256 釘在 `prover/native/build-gmp.sh`。
 
 在程式庫根目錄執行。選兩個尚未存在的輸出目錄，並預留至少 8 GiB。重建指令核對電路和金鑰，測試使用它產生的兩代證明金鑰和見證資料。
 
@@ -151,15 +151,16 @@ Rust 版本釘在 `rust-toolchain.toml`，Spartan2 的提交和 Rust 套件版�
 export IAMREAL_CARD_PROOF_BUILD=/tmp/iamreal-card-proof
 export IAMREAL_NATIVE_WITNESS_DIR=/tmp/iamreal-native-witness
 circuits/card-proof/rebuild.sh "$IAMREAL_CARD_PROOF_BUILD"
-GMP_PREFIX="$(brew --prefix gmp)" device-core/prover/native/build.sh \
+device-core/prover/native/build.sh \
   "$IAMREAL_CARD_PROOF_BUILD" "$IAMREAL_NATIVE_WITNESS_DIR"
 cd device-core
+# Set IAMREAL_SPARTAN_VERIFY to the absolute path of the built verifier.
 cargo fmt --check
 cargo clippy --locked --release --all-targets -- -D warnings
 cargo test --locked --release
 ```
 
-Linux 用系統的 `libgmp-dev` 和 `zlib1g-dev` 時可省略 `GMP_PREFIX`。交叉建置時以 `CC`、`CXX`、`AR` 和 `GMP_PREFIX` 指定目標平台的工具與靜態函式庫。編 app 時用一般的 `cargo build --locked --release`，測試才開測試發證金鑰的 feature。保留 `strip = "debuginfo"` 與 `panic = "unwind"`，分別供 app 連結 C 函式和核心接住 panic。
+Linux 用系統的 `m4` 和 `zlib1g-dev`。已有原始碼封存時可用 `GMP_SOURCE_ARCHIVE` 交給建置程式，仍核對同一個 SHA-256。交叉建置時以 `CC`、`CXX`、`AR` 指定目標工具，並在輸出目錄參數後傳入 GMP 的 `--host` 等交叉建置參數。編 app 時用一般的 `cargo build --locked --release`，測試才開測試發證金鑰的 feature。保留 `strip = "debuginfo"` 與 `panic = "unwind"`，分別供 app 連結 C 函式和核心接住 panic。
 
 只測不帶原生函式庫的檢查：
 
@@ -170,7 +171,7 @@ cargo test --locked -p iamreal-device-checks
 從 C 函式算出兩代假卡證明後，交給 `spartan-verify` 核對。先建置該指令，將 `IAMREAL_SPARTAN_VERIFY` 設為執行檔的絕對路徑，再執行：
 
 ```sh
-cargo test --locked --release -p iamreal-device-core --test proof -- --include-ignored
+cargo test --locked --release -p iamreal-device-core --test proof
 ```
 
 ### 讀清冊的記憶體
@@ -206,5 +207,5 @@ for f in DIR/*.crl; do /usr/bin/time -l target/release/examples/crl_size "$f"; d
 
 - `checks/tests/` 從 `spec/vectors/` 讀算法、憑證和清冊的標準答案。樹的測試把四執行緒和單執行緒的結果與同一份標準答案比對。
 - `prover/tests/session.rs` 走 C 函式，核對檢查的順序，以及何時能拿到查現況的請求。
-- `prover/tests/proof.rs` 用 `circuit-inputs.json` 的假卡與 `circuit-inputs-circom.json` 的公開輸入，驗證兩代電路的證明和單執行緒路徑。暫存測試涵蓋成功、解壓失敗及取消。
+- `prover/tests/proof.rs` 用 `circuit-inputs.json` 的假卡與 `circuit-inputs-circom.json` 的公開輸入，驗證兩代電路的單執行緒與多執行緒證明。同一組輸入在兩個新行程算證明，逐一比對 Hyrax 的列承諾，並檢查出證時沒有額外輸出。暫存測試涵蓋成功、解壓失敗、取消及啟動時清理空檔案。
 - `prover/tests/c_link.rs` 用公開標頭檔編譯、連結和執行 C 程式。

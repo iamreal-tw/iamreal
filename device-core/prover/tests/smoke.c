@@ -75,7 +75,7 @@ int main(void) {
     if (idc_session_build_tree(session) != IDC_ERR_REFUSED) return 16;
     if (idc_session_check_artifacts(session, NULL, 0, NULL, 0) != IDC_ERR_REFUSED) return 17;
     /* Nor a proof. */
-    if (idc_session_records_request(session, NULL, 0, NULL, 0, 0, (const uint8_t *)signed_accounts,
+    if (idc_session_records_request(session, NULL, 0, NULL, 0, (idc_proof_budget){0}, (const uint8_t *)signed_accounts,
                                     strlen(signed_accounts), (const uint8_t *)challenge, strlen(challenge), signature,
                                     sizeof signature, signature, sizeof signature, &out) != IDC_ERR_REFUSED) return 18;
     if (out.ptr != NULL || out.len != 0) return 19;
