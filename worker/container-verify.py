@@ -6,6 +6,7 @@ import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 import signal
+from socketserver import TCPServer
 import struct
 import subprocess
 import sys
@@ -82,6 +83,13 @@ class Verifier:
 KEY_BYTES = 20
 MAX_TREE_BYTES = 32 * 1024 * 1024
 TREE_TIMEOUT_SECONDS = 40
+
+
+class ProofServer(HTTPServer):
+    def server_bind(self):
+        # This private listener binds a numeric address and needs no reverse DNS.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class ProofHandler(BaseHTTPRequestHandler):
@@ -180,7 +188,7 @@ def main():
         parser.error("--verdict-timeout must be positive")
     signal.signal(signal.SIGTERM, stop)
     # HTTPServer serializes warm-process requests, including key changes.
-    with HTTPServer((args.listen, args.port), ProofHandler) as server:
+    with ProofServer((args.listen, args.port), ProofHandler) as server:
         server.verifier = Verifier(args.verifier, args.keys, args.verdict_timeout)
         server.report_verifier_errors = args.report_verifier_errors
         server.tree_builder = args.tree_builder
