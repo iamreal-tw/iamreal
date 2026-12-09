@@ -27,7 +27,7 @@ test("the Worker verifies a Spartan2 proof before giving it the first record num
 
   const withProof = (name: string): Submission => ({ ...fields, proof: readFileSync(new URL(name, vectors)).toString("base64") });
   const changed = await submit(worker, withProof("changed-bit.proof"));
-  assert.deepEqual(changed, { status: 400, body: { error: "proof" } });
+  assert.deepEqual(changed, { status: 400, body: { error: "proof" } }, worker.logLines().join("\n"));
   const changedAccount = { ...withProof("valid.proof"), accounts: fields.accounts.map((account) => ({ ...account, username: "alice_" })) };
   assert.deepEqual(await submit(worker, changedAccount), { status: 400, body: { error: "proof" } });
   const submitted = await submit(worker, withProof("valid.proof"));

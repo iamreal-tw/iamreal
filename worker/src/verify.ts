@@ -26,7 +26,7 @@ export function containerVerifier(send: (request: Request) => Promise<Response>)
         method: "POST",
         body,
         headers: { "Content-Type": "application/octet-stream" },
-        redirect: "error",
+        redirect: "manual",
       }));
       if (response.status !== 200) {
         await response.body?.cancel();

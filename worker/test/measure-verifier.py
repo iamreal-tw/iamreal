@@ -1,4 +1,18 @@
-"""Measure key load to ready and verification with the same loaded key."""
+"""Measure key load to ready and verification with the same loaded key.
+
+December 9, 2026, macOS arm64, one Rayon thread and warm filesystem cache.
+Each family used three fresh processes and five checks per process of the
+same valid proof.
+
+Family  Load to ready (s)  Verify (s)  Peak RSS (GiB)
+G2      4.98 to 5.35      0.71 to 1.03       1.14
+G3      6.06 to 6.50      0.81 to 1.25       1.35
+
+Load includes spawning the verifier, hashing the key, decoding it and
+computing its transcript digest. Verify includes the framed CLI round trip.
+These timings cover the native verifier. Container cold starts have their
+own timing.
+"""
 
 import argparse
 import hashlib

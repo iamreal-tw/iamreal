@@ -1137,9 +1137,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
             challenge,
             issuer: "G3",
             smt_root: "0".repeat(64),
-            circuit: CIRCUITS.card_proof_rs4096.verificationKeySha256,
-            // Placeholder bytes: no proof for the real verifier, and rejected by the stand-in (first byte 1).
-            proof: Buffer.concat([Buffer.from([1]), Buffer.alloc(CIRCUITS.card_proof_rs4096.proofLength - 1)]).toString("base64"),
+            // A challenge lookup happens before circuit selection. An unknown
+            // digest avoids invoking the Container for a known challenge.
+            circuit: "0".repeat(64),
+            proof: Buffer.alloc(CIRCUITS.card_proof_rs4096.proofLength, 1).toString("base64"),
           };
           const res = await send("/api/v1/records", { method: "POST", body: JSON.stringify(body) });
           const { error } = (await res.json()) as { error?: string };

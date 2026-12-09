@@ -28,7 +28,7 @@ export class ProofContainer extends DurableObject<Env> {
       method: request.method,
       headers: { "Content-Type": "application/octet-stream" },
       body: await request.arrayBuffer(),
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
     });
   }
@@ -41,7 +41,7 @@ export class ProofContainer extends DurableObject<Env> {
     // A Container is marked running before its HTTP server binds the port.
     do {
       try {
-        const health = await port.fetch("http://container/health", { signal: AbortSignal.timeout(500) });
+        const health = await port.fetch("http://container/health", { redirect: "manual", signal: AbortSignal.timeout(500) });
         await health.body?.cancel();
         if (health.status === 200) return;
       } catch {

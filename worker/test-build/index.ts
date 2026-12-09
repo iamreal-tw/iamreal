@@ -145,7 +145,7 @@ const testProofContainer = {
           method: request.method,
           headers: request.headers,
           body: await request.arrayBuffer(),
-          redirect: "error",
+          redirect: "manual",
         });
       },
     };

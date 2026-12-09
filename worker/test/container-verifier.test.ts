@@ -16,6 +16,7 @@ test("the verifier sends the circuit digest, proof and big-endian public inputs 
   const verifier = containerVerifier(async (request) => {
     assert.equal(new URL(request.url).pathname, `/verify/${record.circuit}`);
     assert.equal(request.method, "POST");
+    assert.equal(request.redirect, "manual");
     assert.deepEqual(Buffer.from(await request.arrayBuffer()), Buffer.concat([proof("valid.proof"), proof("public-inputs.bin")]));
     return new Response("valid\n");
   });
@@ -38,7 +39,7 @@ test("the Worker distinguishes a rejection from an absent or malformed verdict",
   const fields = inputs("public-inputs.bin");
   const rejecting = containerVerifier(async () => new Response("invalid\n"));
   assert.equal(await rejecting.verify(circuit, valid, fields), false);
-  for (const [body, status] of [["valid\n", 503], ["valid\nmore", 200], ["", 200]] as const) {
+  for (const [body, status] of [["valid\n", 503], ["valid\n", 302], ["valid\nmore", 200], ["", 200]] as const) {
     const verifier = containerVerifier(async () => new Response(body, { status }));
     await assert.rejects(verifier.verify(circuit, valid, fields));
   }
