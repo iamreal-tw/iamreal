@@ -777,14 +777,13 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const moica = await FakeMoica.start();
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "worker-"));
-  // The Worker runs from a copy of wrangler.jsonc (byte for byte, unless the test asked for other per-IP limits) in a directory of this test's own: the
-  // configuration is the deployed one, and "assets.directory" (./site) is then this test's, so that tests
-  // running at once do not share the card proof page's files. The files of site/ in the repository (the style
-  // sheet) are copied as they are.
+  // The assets resolve beside the copy. Only the Container tests start an
+  // image, separately, with rebuilt keys. Most suites use the stand-in.
   const run = mkdtempSync(join(WORKER_DIR, "test-output", "run-"));
   copyFileSync(join(WORKER_DIR, "container.Dockerfile"), join(run, "container.Dockerfile"));
-  if (options.rateLimits === undefined) copyFileSync(join(WORKER_DIR, "wrangler.jsonc"), join(run, "wrangler.jsonc"));
-  else writeFileSync(join(run, "wrangler.jsonc"), withRateLimits(readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8"), options.rateLimits));
+  const configured = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8")
+    .replace(/^\{/m, '{\n  "dev": { "enable_containers": false },');
+  writeFileSync(join(run, "wrangler.jsonc"), options.rateLimits === undefined ? configured : withRateLimits(configured, options.rateLimits));
   cpSync(join(WORKER_DIR, "site"), join(run, "site"), { recursive: true, filter: (source) => source !== join(WORKER_DIR, "site", "proof") });
   if (options.proofFiles !== undefined) cpSync(options.proofFiles, join(run, "site", "proof"), { recursive: true });
   // site/_headers in the repository is a test log's site's; a production log's has its own.
