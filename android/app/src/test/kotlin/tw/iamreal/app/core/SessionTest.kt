@@ -57,6 +57,16 @@ class SessionTest {
     private val now = noon(today)
 
     @Test
+    fun `the proof budget crosses JNI without truncating memory or CPU counts`() {
+        val parallelThreshold = 2_684_354_560L
+        assertEquals(1, TestingCore.proofThreads(ProofBudget()))
+        assertEquals(1, TestingCore.proofThreads(ProofBudget(parallelThreshold - 1, 4)))
+        assertEquals(4, TestingCore.proofThreads(ProofBudget(parallelThreshold, 4)))
+        assertEquals(6, TestingCore.proofThreads(ProofBudget(parallelThreshold, 12)))
+        assertEquals(1, TestingCore.proofThreads(ProofBudget(parallelThreshold, -1)))
+    }
+
+    @Test
     fun `a card proof with a card of the vectors gives the card-state request and the record the vectors expect`() {
         val crl = unhex(vectors("revocation-tree.json").getJSONArray("crls").objects().first { it.getString("name") == case.getString("crl") }.getString("crl"))
         val files = testProofFiles(case.getString("issuer"), cache.root)

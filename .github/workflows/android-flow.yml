@@ -11,7 +11,8 @@
 # part passed and what they went through, as each wrote it down, is every
 # section of the flow once (android/test/flow.ts, --all-of): a part that
 # failed, was cancelled, was skipped or is not in the list below is no pass.
-# On integration PRs, the fake app builds and proves on the emulator.
+# On integration PRs, the fake app proves on the emulator and the sections
+# that need no accepted records run against the local Worker test harness.
 # The Worker-backed flow and its evidence await #1324 and #1325.
 #
 # On a pull request that changes the app, the core it links, the test or
@@ -124,10 +125,10 @@ jobs:
           package-manager-cache: false
       # The legacy Worker harness is used only by the backend-dependent flow.
       - name: Install pnpm
-        if: github.base_ref != 'integration/proof-migration'
+        if: github.base_ref != 'integration/proof-migration' || contains(fromJSON('[1,2,3,7]'), matrix.part)
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - name: Install the packages
-        if: github.base_ref != 'integration/proof-migration'
+        if: github.base_ref != 'integration/proof-migration' || contains(fromJSON('[1,2,3,7]'), matrix.part)
         run: pnpm install --frozen-lockfile
       - name: bb is the one of bb.js 6.0.0
         if: github.base_ref != 'integration/proof-migration'
@@ -160,7 +161,7 @@ jobs:
       - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
         run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
       - name: Install the native witness build prerequisites
-        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends m4 zlib1g-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
+        run: sh android/install-ci-host-deps.sh
       - name: Install the Rust of rust-toolchain.toml, with the targets of Android
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android
@@ -175,6 +176,7 @@ jobs:
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:assembleFake
       - name: Start the emulator
+        if: github.base_ref != 'integration/proof-migration' || contains(fromJSON('[1,2,3,7]'), matrix.part)
         timeout-minutes: 15
         run: mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"
       - name: Build spartan-verify from this checkout
@@ -188,6 +190,14 @@ jobs:
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
           IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
         run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" node android/test/proof-randomness.mjs
+      - name: Run the sections that require no accepted records
+        if: github.base_ref == 'integration/proof-migration' && contains(fromJSON('[1,2,3,7]'), matrix.part)
+        timeout-minutes: 25
+        working-directory: web
+        env:
+          IAMREAL_ANDROID_NO_RECORDS: "1"
+          IAMREAL_SKIP_BUILD: "1"
+        run: export ANDROID_HOME="$RUNNER_TEMP/emulator/sdk"; bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
       # The Worker must accept Spartan2 proofs and serve the new tree (#1324, #1325).
       - name: This part of the card proof flow
         if: github.base_ref != 'integration/proof-migration'

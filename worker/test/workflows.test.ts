@@ -572,8 +572,6 @@ test("Android builds and independently verifies the fake app's proofs on integra
   assert.equal(gradle.if, undefined);
   const part = stepsOf(F, "part");
   assert.deepEqual(part.filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), [
-    "Install pnpm",
-    "Install the packages",
     "bb is the one of bb.js 6.0.0",
     "This part of the card proof flow",
   ]);

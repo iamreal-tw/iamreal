@@ -91,6 +91,12 @@ export const PARTS: readonly (readonly SectionName[])[] = [
   ["updateWithAnotherCard", "newCard", "withdrawal", "reminderComes"],
 ];
 
+/** Sections that can start and finish without any record being accepted. */
+export const NO_RECORD_PARTS = PARTS.map((part) => part.filter((name) => {
+  const section: Section = SECTIONS[name];
+  return section.from === "new" && section.to === "new" && !section.leaves?.length;
+}));
+
 /** A part's own island proof, for sections that begin with one: not a section, so that it is in none of the counts of the whole flow. */
 export const OWN: Proof = { name: "own", kind: "first", cardFirst: true, asks: "page and image" };
 

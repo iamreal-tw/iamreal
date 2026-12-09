@@ -436,6 +436,13 @@ JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeSessionCa
   return result(env, code, &out);
 }
 
+static idc_proof_budget proof_budget(jlong available_memory, jint available_cpus) {
+  return (idc_proof_budget){
+    .memory_available = available_memory > 0 ? (uint64_t)available_memory : 0,
+    .available_cpus = available_cpus > 0 ? (uint32_t)available_cpus : 0,
+  };
+}
+
 JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeSessionRecordsRequest(
     JNIEnv *env, jobject self, jlong session, jobject witness_data, jobject compressed_key, jint key_size, jstring directory,
     jlong available_memory, jint available_cpus,
@@ -450,10 +457,7 @@ JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeSessionRe
     iamreal_key_unmap(&key);
     return NULL;
   }
-  idc_proof_budget budget = {
-    .memory_available = available_memory > 0 ? (uint64_t)available_memory : 0,
-    .available_cpus = available_cpus > 0 ? (uint32_t)available_cpus : 0,
-  };
+  idc_proof_budget budget = proof_budget(available_memory, available_cpus);
   idc_buf out = {NULL, 0};
   int32_t code = idc_session_records_request((idc_session)session, witness.data, witness.len, key.data, key.len, budget,
                                              in[0].ptr, in[0].len, in[1].ptr, in[1].len, in[2].ptr, in[2].len, in[3].ptr, in[3].len,
@@ -464,6 +468,13 @@ JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeSessionRe
 }
 
 #ifdef IDC_TESTING
+JNIEXPORT jint JNICALL Java_tw_iamreal_app_core_TestingCore_nativeProofThreads(JNIEnv *env, jobject self,
+                                                                              jlong available_memory, jint available_cpus) {
+  (void)env;
+  (void)self;
+  return (jint)idc_proof_threads(proof_budget(available_memory, available_cpus));
+}
+
 /* Only in the library of the tests (build-native.sh, "test-issuers"): a session that trusts the issuer keys given, for a fake card. */
 JNIEXPORT jlong JNICALL Java_tw_iamreal_app_core_TestingCore_nativeSessionOpen(JNIEnv *env, jobject self, jint proof_log, jbyteArray issuers_json) {
   (void)self;

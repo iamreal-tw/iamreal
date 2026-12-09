@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
-import { type Done, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
+import { type Done, NO_RECORD_PARTS, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
 import { WORKER_DIR } from "./build.ts";
 import { ANDROID_FLOW_COPY, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, jobsIn, matchesPaths, type Yaml } from "./workflows.ts";
 
@@ -44,6 +44,7 @@ test("the shared Android flow passes each part's planned record kinds to the pro
   // Stand-ins for the flow's plan and backend. The backend reports the arguments it would verify.
   writeFileSync(join(android, "parts.ts"), `
     export const PARTS = [["withoutProofs"], ["withProofs"]];
+    export const NO_RECORD_PARTS = [["withoutProofs"], []];
     export const plan = ([section]) => ({
       proofs: (section === "withProofs" ? ["first", "refresh", "refresh", "withdraw"] : []).map((kind) => ({ kind })),
     });
@@ -58,6 +59,21 @@ test("the shared Android flow passes each part's planned record kinds to the pro
     ["none", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "1"],
     ["first,refresh,refresh,withdraw", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "2"],
   ]);
+});
+
+test("integration runs the existing sections that need no accepted records", () => {
+  assert.deepEqual(NO_RECORD_PARTS.flat(), [
+    "interruptions", "anotherCardThenCancel", "noSecureChannel", "noClockOfThePin", "leavingTheApp",
+    "oldVersionAndNoNfc", "feedbackForms", "stoppedTakingCardProofs",
+  ]);
+  const parts = NO_RECORD_PARTS.flatMap((sections, i) => sections.length ? [i + 1] : []);
+  for (const sections of NO_RECORD_PARTS) assert.deepEqual(plan(sections).proofs, []);
+  const workflow = readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8");
+  const steps = jobsIn(workflow).part!.steps as { name?: string; if?: string; env?: Record<string, Yaml> }[];
+  const conditions = `contains(fromJSON('${JSON.stringify(parts)}'), matrix.part)`;
+  const run = steps.find((step) => step.env?.IAMREAL_ANDROID_NO_RECORDS === "1");
+  assert.equal(run?.if, `github.base_ref == 'integration/proof-migration' && ${conditions}`);
+  assert.equal(steps.find((step) => step.name === "Start the emulator")?.if, `github.base_ref != 'integration/proof-migration' || ${conditions}`);
 });
 
 test("every section runs once and the parts cover both paths from a visible receipt", () => {
