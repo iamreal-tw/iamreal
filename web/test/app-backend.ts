@@ -201,7 +201,10 @@ const keptFeedback = async (): Promise<string> => {
       }),
   );
 };
-const container = await startNativeContainer(out);
+const container = await startNativeContainer(out, {
+  artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
+  verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
+});
 const front = await startWorkerSite({
   proofContainerUrl: container.origin,
   issuers,
