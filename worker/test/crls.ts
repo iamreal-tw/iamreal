@@ -93,6 +93,8 @@ export interface TestCrl {
   readonly thisUpdate: Date;
   /** The revoked serial numbers; none by default. */
   readonly serials?: readonly bigint[];
+  /** Include a keyCompromise reason extension on each revoked certificate. */
+  readonly entryReasons?: boolean;
   /** Extensions of the CRL after cRLNumber, each a whole `Extension` in DER. */
   readonly moreExtensions?: readonly Uint8Array[];
 }
@@ -100,7 +102,9 @@ export interface TestCrl {
 /** A complete CRL (RFC 5280 section 5) in DER, signed by a test issuer key. */
 export function makeCrl(c: TestCrl): Uint8Array {
   const name = der(0x30, der(0x31, der(0x30, oid(0x55, 0x04, 0x03), der(0x0c, Buffer.from(`Test issuer ${c.issuer}`)))));
-  const revoked = (c.serials ?? []).map((serial) => der(0x30, integer(serial), utcTime(c.thisUpdate)));
+  const revokedAt = utcTime(c.thisUpdate);
+  const extensions = c.entryReasons ? [der(0x30, der(0x30, oid(0x55, 0x1d, 0x15), der(0x04, der(0x0a, Uint8Array.of(1)))))] : [];
+  const revoked = (c.serials ?? []).map((serial) => der(0x30, integer(serial), revokedAt, ...extensions));
   const tbs = der(
     0x30,
     integer(1n), // v2
@@ -108,7 +112,7 @@ export function makeCrl(c: TestCrl): Uint8Array {
     name,
     utcTime(c.thisUpdate),
     utcTime(new Date(c.thisUpdate.getTime() + 36 * 3600 * 1000)),
-    ...(revoked.length > 0 ? [der(0x30, ...revoked)] : []),
+    ...(revoked.length > 0 ? [der(0x30, Buffer.concat(revoked))] : []),
     der(0xa0, der(0x30, der(0x30, oid(0x55, 0x1d, 0x14), der(0x04, integer(c.number))), ...(c.moreExtensions ?? []))),
   );
   const signature = sign("sha256", tbs, keys()[c.issuer].privateKey);

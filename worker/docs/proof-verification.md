@@ -48,8 +48,7 @@ for bits in 2048 4096; do
   python3 worker/test/measure-verifier.py "$verifier" "$key" "${digest%% *}" "$fixture"
 done
 
-python3 worker/test/measure-container.py "$verifier" "$keys" \
-  "$build/card-proof/2048/empty" "$build/card-proof/4096/empty" 2 4 6 8
+python3 worker/test/measure-container.py "$build/card-proof" 2 4 6 8 --verifier "$verifier"
 ```
 
 要用和 CI 一樣的 Docker 資源限制驗證向量、假卡寫入及與 Go 的清冊索引逐位元組比對，先建映像，再啟動測試。這兩步只用本機 Docker。 [Linux 映像測試](../test/check-container.sh)
@@ -57,4 +56,37 @@ python3 worker/test/measure-container.py "$verifier" "$keys" \
 ```sh
 node --experimental-strip-types worker/scripts/build-container.ts "$keys" iamreal-proof-verifier:check
 worker/test/check-container.sh iamreal-proof-verifier:check "$build/card-proof/4096/empty"
+```
+
+### 建樹時送出證明
+
+2026-12-09 在 macOS arm64 量測三輪。測試金鑰簽出一份 340,000 筆、16,659,075 位元組的 G2 假清冊。鏡像用的讀取程式驗章、整理並打包成 6,800,000 位元組，原生 Node 耗時約 0.25 秒。每輪重新啟動 Python HTTP 服務，先驗一份 G3 假卡證明載入金鑰，再驗同一份證明。送出建樹後 200 毫秒開始送出證明，每隔 50 毫秒送出一筆，順序是三筆 G3 和一筆 G2。
+
+| 量測項目 | 三輪範圍 |
+|---|---:|
+| G3 首筆，含載入金鑰 | 6.12–6.40 秒 |
+| G3 金鑰已載入 | 0.76–0.78 秒 |
+| 建樹請求往返 | 24.62–24.80 秒 |
+| 建樹後三筆 G3 各自的請求往返 | 25.19–26.77 秒 |
+| 最後一筆 G2，含換金鑰 | 31.79–32.20 秒 |
+| HTTP 服務與子行程合計峰值 RSS，每 50 毫秒取樣 | 1,193.0–1,193.3 MiB |
+
+十二筆證明都有有效判定。第一筆排隊的 G3 比暖金鑰單筆多等約 24.5 秒，最後一筆離 Worker 的 35 秒轉送時限約 3 秒。原生量測的檔案快取已暖。Linux CI 也用同一個測試映像、1 vCPU／2 GiB 和同一份假清冊規模量測四筆併發，記錄 cgroup 記憶體峰值，其中包含檔案快取。Cloudflare 映像啟動與實際綁定的排隊時間需由部署環境觀察。
+
+重跑時先照上一節重建金鑰及建置映像，再產生假清冊的建樹輸入。下列命令只經本機 loopback。
+
+```sh
+node --experimental-strip-types worker/test/measure-crl.ts "$build/tree.bin"
+python3 worker/test/measure-container.py "$build/card-proof" 4 \
+  --image iamreal-proof-verifier:check --tree-keys "$build/tree.bin"
+```
+
+用原生指令量測時，沿用上面的 `verifier`，另建本機的建樹指令。
+
+```sh
+cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
+  -p iamreal-device-checks --bin iamreal-crl-root
+python3 worker/test/measure-container.py "$build/card-proof" 4 4 4 \
+  --verifier "$verifier" --tree-builder device-core/target/release/iamreal-crl-root \
+  --tree-keys "$build/tree.bin"
 ```
