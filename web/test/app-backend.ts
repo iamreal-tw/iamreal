@@ -67,6 +67,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
 import { makeCrl } from "./fixtures/crls.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
@@ -260,6 +261,23 @@ try {
   }
   console.log("the local CRL index and both CRL files are ready");
 
+  if (container) {
+    // Both fake cards use G3. Load the key while preparing the test server so
+    // cold verifier setup does not compete with the simulator's first proof.
+    const g3 = CIRCUITS.card_proof_rs4096;
+    const began = performance.now();
+    const probe = await fetch(`${container.origin}/verify/${g3.verificationKeySha256}`, {
+      method: "POST",
+      body: new Uint8Array(g3.proofLength + 32 * g3.publicInputCount),
+      redirect: "error",
+      signal: AbortSignal.timeout(35_000),
+    });
+    const verdict = await probe.text();
+    const elapsed = Math.round(performance.now() - began);
+    if (probe.status !== 200 || verdict !== "invalid\n") throw new Error(`the local G3 verifier did not reject the startup probe (HTTP ${probe.status} after ${elapsed} ms)`);
+    console.log(`the local G3 verifier rejected the startup probe after ${elapsed} ms`);
+  }
+
   // 4. What the tests read ---------------------------------------------------------
   writeFileSync(
     join(out, "backend.json"),
@@ -309,6 +327,9 @@ try {
 } catch (e) {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {
+  if (failures !== 0) {
+    for (const line of worker.logLines()) if (line.includes('"event":"internal_error"')) console.error(line);
+  }
   rmSync(join(out, "backend.json"), { force: true });
   await Promise.all([front.close(), container?.close()]);
 }
