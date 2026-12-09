@@ -108,8 +108,6 @@ jobs:
           - 8
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,11 +165,12 @@ jobs:
       - name: Install the parts of the Android SDK that android/app/build.gradle.kts names
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
       - name: Rebuild and check the G2 and G3 circuit artifacts
-        run: circuits/card-proof/rebuild.sh "$IAMREAL_CARD_PROOF_BUILD"
+        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
       - name: Build the app of the test (build type fake)
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:assembleFake
       - name: Start the emulator
         timeout-minutes: 15
@@ -185,6 +184,7 @@ jobs:
         if: matrix.part == 1
         env:
           ANDROID_SERIAL: emulator-5554
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
           IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
         run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" node android/test/proof-randomness.mjs
       # The Worker must accept Spartan2 proofs and serve the new tree (#1324, #1325).

@@ -103,8 +103,6 @@ jobs:
   cache-android:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -148,11 +146,12 @@ jobs:
       - name: Install the parts of the Android SDK that android/app/build.gradle.kts names
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
       - name: Rebuild and check the G2 and G3 circuit artifacts
-        run: circuits/card-proof/rebuild.sh "$IAMREAL_CARD_PROOF_BUILD"
+        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
       - name: gradlew build
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build
       - name: Leave Gradle's lock files and gc.properties out of the cache
         run: find "$HOME/.gradle/caches" -type f \( -name "*.lock" -o -name gc.properties \) -delete
