@@ -254,7 +254,7 @@ func TestDataTempDirOnInterrupt(t *testing.T) {
 		t.Skip("builds the command")
 	}
 	cmd := filepath.Join(t.TempDir(), "iamreal-verify")
-	if out, err := exec.Command("go", "build", "-o", cmd, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-tags", "iamrealnoir", "-o", cmd, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	files := testDataDomain(t)
