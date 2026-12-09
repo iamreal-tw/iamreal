@@ -662,21 +662,23 @@ fn records_request_waits_for_checks_even_with_valid_card_signatures() {
 }
 
 const PROOF_CHILD: &str = "IAMREAL_TEST_PROOF_CHILD";
+const PROOF_CARD: &str = "IAMREAL_TEST_PROOF_CARD";
+const RANDOMNESS_CASES: [(&str, &str, IssuerName); 2] = [
+    ("g2-empty", "2048", IssuerName::G2),
+    ("g3-empty", "4096", IssuerName::G3),
+];
 
-fn g2_empty_proof(build: &Path, scratch: &Path) -> Vec<u8> {
-    let path = build.join("2048");
+fn empty_card_proof(build: &Path, scratch: &Path, bits: &str, card: &Card) -> Vec<u8> {
+    let path = build.join(bits);
     let (gzip, len) = gzip_file(&path.join("proving.key"));
     let key = Mapping::new(scratch, &gzip, len).unwrap();
     drop(gzip);
-    let witness = std::fs::read(path.join("card_proof_rs2048_cpp/card_proof_rs2048.dat")).unwrap();
+    let name = format!("card_proof_rs{bits}");
+    let witness = std::fs::read(path.join(format!("{name}_cpp/{name}.dat"))).unwrap();
     let files = Artifacts {
         witness: &witness,
         key: key.bytes(),
     };
-    let card = cards()
-        .into_iter()
-        .find(|card| card.name == "g2-empty")
-        .unwrap();
     let session = card.passed(&files);
     let budget = IdcProofBudget {
         memory_available: 0,
@@ -705,7 +707,16 @@ fn proof_masks_change_across_processes_and_proving_is_quiet() {
     if let Some(mode) = std::env::var_os(PROOF_CHILD) {
         if mode != "control" {
             let proof_path = PathBuf::from(mode);
-            let proof = g2_empty_proof(&build, proof_path.parent().unwrap());
+            let card_name = std::env::var(PROOF_CARD).unwrap();
+            let (_, bits, _) = RANDOMNESS_CASES
+                .into_iter()
+                .find(|(name, _, _)| *name == card_name)
+                .unwrap();
+            let card = cards()
+                .into_iter()
+                .find(|card| card.name == card_name)
+                .unwrap();
+            let proof = empty_card_proof(&build, proof_path.parent().unwrap(), bits, &card);
             std::fs::write(proof_path, proof).unwrap();
         }
         // Both child modes leave before libtest prints timing and results.
@@ -713,7 +724,7 @@ fn proof_masks_change_across_processes_and_proving_is_quiet() {
     }
 
     let temp = tempfile::tempdir().unwrap();
-    let run = |mode: &std::ffi::OsStr| {
+    let run = |mode: &std::ffi::OsStr, card_name: &str| {
         let output = Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
@@ -724,6 +735,7 @@ fn proof_masks_change_across_processes_and_proving_is_quiet() {
                 "--test-threads=1",
             ])
             .env(PROOF_CHILD, mode)
+            .env(PROOF_CARD, card_name)
             .output()
             .unwrap();
         assert!(
@@ -738,36 +750,35 @@ fn proof_masks_change_across_processes_and_proving_is_quiet() {
         );
         output.stdout
     };
-    let control = run(std::ffi::OsStr::new("control"));
-    let proof = |name| {
-        let path = temp.path().join(name);
-        assert_eq!(run(path.as_os_str()), control);
-        std::fs::read(path).unwrap()
-    };
-    let first = proof("first.proof");
-    let second = proof("second.proof");
-    let first_rows = hyrax_rows(&first).comm;
-    let second_rows = hyrax_rows(&second).comm;
-    assert_eq!(first_rows.len(), 2048);
-    assert_eq!(first_rows.len(), second_rows.len());
-    assert!(first_rows.iter().zip(second_rows).all(|(a, b)| *a != b));
-
-    let card = cards()
-        .into_iter()
-        .find(|card| card.name == "g2-empty")
-        .unwrap();
-    let digest = hex(&artifacts::BUILT_IN.rs2048.verification_key);
+    let control = run(std::ffi::OsStr::new("control"), "");
+    let cards = cards();
     let verifier = PathBuf::from(std::env::var_os("IAMREAL_SPARTAN_VERIFY").unwrap());
-    for proof in [&first, &second] {
-        assert_eq!(
-            verifier_answers(
-                &verifier,
-                &build.join("2048/verifying.key"),
-                &digest,
-                proof,
-                &card.public_inputs
-            ),
-            "ready\nvalid\ninvalid\n"
+    for (card_name, bits, issuer) in RANDOMNESS_CASES {
+        let proof = |name| {
+            let path = temp.path().join(format!("{card_name}-{name}.proof"));
+            assert_eq!(run(path.as_os_str(), card_name), control, "{card_name}");
+            std::fs::read(path).unwrap()
+        };
+        let first = proof("first");
+        let second = proof("second");
+        let first_rows = hyrax_rows(&first).comm;
+        let second_rows = hyrax_rows(&second).comm;
+        assert_eq!(first_rows.len(), 2048);
+        assert_eq!(first_rows.len(), second_rows.len());
+        assert!(
+            first_rows.iter().zip(second_rows).all(|(a, b)| *a != b),
+            "{card_name}"
         );
+
+        let card = cards.iter().find(|card| card.name == card_name).unwrap();
+        let digest = hex(&artifacts::BUILT_IN.circuit_of(issuer).verification_key);
+        let key = build.join(bits).join("verifying.key");
+        for proof in [&first, &second] {
+            assert_eq!(
+                verifier_answers(&verifier, &key, &digest, proof, &card.public_inputs),
+                "ready\nvalid\ninvalid\n",
+                "{card_name}"
+            );
+        }
     }
 }

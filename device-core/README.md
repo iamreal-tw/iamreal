@@ -207,5 +207,5 @@ for f in DIR/*.crl; do /usr/bin/time -l target/release/examples/crl_size "$f"; d
 
 - `checks/tests/` 從 `spec/vectors/` 讀算法、憑證和清冊的標準答案。樹的測試把四執行緒和單執行緒的結果與同一份標準答案比對。
 - `prover/tests/session.rs` 走 C 函式，核對檢查的順序，以及何時能拿到查現況的請求。
-- `prover/tests/proof.rs` 用 `circuit-inputs.json` 的假卡與 `circuit-inputs-circom.json` 的公開輸入，驗證兩代電路的單執行緒與多執行緒證明。同一組輸入在兩個新行程算證明，逐一比對 Hyrax 的列承諾，並檢查出證時沒有額外輸出。暫存測試涵蓋成功、解壓失敗、取消及啟動時清理空檔案。
+- `prover/tests/proof.rs` 用 `circuit-inputs.json` 的假卡與 `circuit-inputs-circom.json` 的公開輸入，驗證兩代電路的單執行緒與多執行緒證明。每一代都把同一組輸入在兩個新行程算證明，逐一比對 Hyrax 的列承諾，並檢查出證時沒有額外輸出。暫存測試涵蓋成功、解壓失敗、取消及啟動時清理空檔案。
 - `prover/tests/c_link.rs` 用公開標頭檔編譯、連結和執行 C 程式。
