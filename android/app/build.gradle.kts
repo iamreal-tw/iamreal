@@ -225,8 +225,8 @@ android {
     }
 
     androidResources {
-        // Both assets must be directly mappable from the APK.
-        noCompress += listOf("dat", "gz")
+        // Both assets must be directly mappable. The asset packager unwraps files ending in .gz.
+        noCompress += listOf("dat", "gzip")
     }
 
     packaging {
@@ -330,7 +330,7 @@ object Hashes {
             .mapNotNull { (hash, name) ->
                 when {
                     name.endsWith(".dat") -> name to hash
-                    name.endsWith(".proving.key") -> "$name.gz" to hash
+                    name.endsWith(".proving.key") -> "$name.gzip" to hash
                     else -> null
                 }
             }.toMap()
@@ -377,7 +377,7 @@ abstract class BundleFiles : DefaultTask() {
         for ((asset, hash) in Hashes.readBundled(lists.files)) {
             val name = asset.substringBefore('.')
             val bits = name.substringAfterLast("rs")
-            val gzip = asset.endsWith(".gz")
+            val gzip = asset.endsWith(".gzip")
             val source = sourceDir.resolve("$bits/" + if (gzip) "proving.key" else "${name}_cpp/$asset")
             if (!source.isFile) throw GradleException("Missing $source. Run circuits/card-proof/rebuild.sh first.")
             val dest = dir.resolve(asset)
@@ -624,7 +624,7 @@ abstract class CheckApk : DefaultTask() {
                 val entry = zip.getEntry("${top}assets/$name")
                 if (top.isEmpty() && entry.method != ZipEntry.STORED) problems += "assets/$name is not directly mappable"
                 zip.getInputStream(entry).buffered().use { stream ->
-                    val actual = if (name.endsWith(".gz")) {
+                    val actual = if (name.endsWith(".gzip")) {
                         GZIPInputStream(stream).use(Hashes::sha256)
                     } else {
                         Hashes.sha256(stream)

@@ -20,7 +20,7 @@ class ProofFiles(
             }
             val name = "card_proof_rs$bits"
             return try {
-                ProofFiles(bundled("$name.dat"), bundled("$name.proving.key.gz"), keySize, cacheDirectory)
+                ProofFiles(bundled("$name.dat"), bundled("$name.proving.key.gzip"), keySize, cacheDirectory)
             } catch (_: IOException) {
                 throw DeviceCoreException(DeviceCoreException.INPUT)
             }
