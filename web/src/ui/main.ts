@@ -1,5 +1,4 @@
-// The page (index.html): starts the one proof engine as the page opens
-// (ADR-0013), then the screens, with MOICA's component as the card.
+// The card proof page, with MOICA's component as the card on a desktop.
 import "./style.css";
 import { HipkiCard } from "../card/hipki.ts";
 import { endVisitorsVisit, pageCounts, startEngine } from "../index.ts";
@@ -19,10 +18,16 @@ const onTiming = (step: string, ms: number): void => {
 endVisitorsVisit();
 // The page was opened: the first count of a card proof (spec/counts.md, `open`).
 pageCounts().step("open");
+// iPadOS and Chrome on Android can send desktop user agents. Chrome in
+// Android desktop mode also reports Linux in its platform hints.
+// A Linux desktop with the same user agent and multiple touch points also
+// gets the mobile instructions because these signals cannot distinguish it.
+const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+  || (navigator.maxTouchPoints > 1 && (navigator.platform === "MacIntel" || /\bLinux\b/i.test(navigator.userAgent)));
 const prover = startEngine((step, ms) => onTiming(`engine_${step}`, ms));
 // Come back to with the browser's back or forward, a page the browser kept whole is loaded again: the beginning, with
 // nothing of the card proof it was on (the PIN, the permit, the faces), and the end of the visit of the page between (above).
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
-startApp({ root: document.getElementById("app")!, prover, card: new HipkiCard(COMPONENT_ORIGIN), appLink: APP_LINK, onTiming });
+startApp({ root: document.getElementById("app")!, prover, card: new HipkiCard(COMPONENT_ORIGIN), appLink: APP_LINK, mobile, onTiming });

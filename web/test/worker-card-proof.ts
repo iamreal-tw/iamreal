@@ -95,16 +95,17 @@ import { COPY } from "../src/ui/copy.ts";
 import { Browser, type Page, sleep } from "./e2e/cdp.ts";
 import { facesLoaded } from "./e2e/faces.ts";
 import { FakeComponent } from "./e2e/fake-component.ts";
-import { startWorkerSite } from "./e2e/worker-site.ts";
+import { serveProvingKeys } from "./e2e/proving-key-files.ts";
+import { localProofContainer, startWorkerSite } from "./e2e/worker-site.ts";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
 import { makeCrl } from "./fixtures/crls.ts";
 import { EXIF_CAMERA, holds, jpegMarkers, jpegSize, pngSize, withExifPlace } from "./fixtures/exif.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
 
-import { skipFlow } from "./e2e/skip-flow.ts";
-
-skipFlow("waiting for the web card proof and its Worker Container (#1323, #1324, #1325)");
+import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
+import { mustSubmit, sub } from "../../worker/test/records.ts";
+import { CARD_PROOF_FLOW_PAUSE } from "./e2e/skip-flow.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
@@ -174,7 +175,10 @@ await build({
 });
 
 console.log("starting the Worker (test build) with that page");
-const site = await startWorkerSite({ proofFiles: dist, issuers });
+const site = await startWorkerSite({
+  proofFiles: dist, issuers, own: serveProvingKeys,
+  ...(CARD_PROOF_FLOW_PAUSE === null && { proofContainerUrl: localProofContainer() }),
+});
 const { worker } = site;
 let browser: Browser | undefined;
 
@@ -208,7 +212,7 @@ try {
   await page.goto(`${ORIGIN}/proof`);
   await waitStep("before", "step 1");
   check((await where()).includes(stepLine(1)), `step 1 (開始之前): "${await where()}"`);
-  check(await page.eval<boolean>("crossOriginIsolated"), "the page is cross-origin isolated: the Worker sent the headers it needs");
+  check(!(await page.eval<boolean>("crossOriginIsolated")), "the page runs without cross-origin isolation");
   await page.clickButton(C.common.next);
   await waitStep("read", "step 2");
   check((await where()).includes(stepLine(2)), "step 2 (讀取卡片)");
@@ -236,28 +240,38 @@ try {
   await waitStep("confirm", "step 5");
   check((await where()).includes(stepLine(5)), "step 5 (確認)");
   await page.waitFor(`!!document.querySelector('[data-confirm-sign]:enabled') || null`, "step 5: the account display lookup has completed");
-  await page.clickButton(C.confirm.button_declare);
-  await waitStep("your-card", "step 6", 180_000);
-  check((await where()).includes(stepLine(6)), "step 6 (你的島民證明): the Worker verified the proof and wrote the record");
-  await facesLoaded(page, "step 6: the faces and the card");
-  await page.waitFor(`!!document.querySelector('[data-share]') || null`, "step 6: sharing is available");
-  // Pressed after the card proof was done: each is a count of its own (spec/counts.md, "Actions of a card proof"), read in 9.
-  // The share opens Threads in a new tab: the click is real, the tab is not opened (nothing here goes past localhost).
-  await page.eval(`document.addEventListener("click", (e) => { if (e.target.closest("[data-share]")) e.preventDefault(); }, true)`);
-  await page.click("main a[data-share]");
-  // No face pressed: 下一步 chooses nothing.
-  await page.clickButton(C.common.next);
-  await waitStep("hang", "step 7");
-  check((await where()).includes(stepLine(7)), "step 7 (掛上去)");
-  const hang = await page.text();
-  const short = /iamreal\.tw\/p\/([0-9A-Z]{10})/.exec(hang)?.[1] ?? "";
-  check(short !== "", `step 7 gives the card's link: iamreal.tw/p/${short}`);
-  await page.clickButton(C.hang.copy);
-  await page.clickButton(C.common.done);
-  const landed = await page.waitFor<string>(`(location.pathname.startsWith("/p/") && document.readyState === "complete" && location.pathname) || null`, "the card's page", 30_000);
-  check(landed === `/p/${short}` && (await page.text()).includes("@alice"), `完成 opens the card's page in this tab: ${landed}`);
-  const records = component.requests.filter((r) => r.func === "MakeSignature").length;
-  check(records === 2, `the card signed twice (${records})`);
+  let short = CARD_A;
+  if (CARD_PROOF_FLOW_PAUSE === null) {
+    await page.clickButton(C.confirm.button_declare);
+    await waitStep("your-card", "step 6", 180_000);
+    check((await where()).includes(stepLine(6)), "step 6 (你的島民證明): the Worker verified the proof and wrote the record");
+    await facesLoaded(page, "step 6: the faces and the card");
+    await page.waitFor(`!!document.querySelector('[data-share]') || null`, "step 6: sharing is available");
+    // Pressed after the card proof was done: each is a count of its own (spec/counts.md, "Actions of a card proof"), read in 9.
+    // The share opens Threads in a new tab: the click is real, the tab is not opened (nothing here goes past localhost).
+    await page.eval(`document.addEventListener("click", (e) => { if (e.target.closest("[data-share]")) e.preventDefault(); }, true)`);
+    await page.click("main a[data-share]");
+    // No face pressed: 下一步 chooses nothing.
+    await page.clickButton(C.common.next);
+    await waitStep("hang", "step 7");
+    check((await where()).includes(stepLine(7)), "step 7 (掛上去)");
+    const hang = await page.text();
+    short = /iamreal\.tw\/p\/([0-9A-Z]{10})/.exec(hang)?.[1] ?? "";
+    check(short !== "", `step 7 gives the card's link: iamreal.tw/p/${short}`);
+    await page.clickButton(C.hang.copy);
+    await page.clickButton(C.common.done);
+    const landed = await page.waitFor<string>(`(location.pathname.startsWith("/p/") && document.readyState === "complete" && location.pathname) || null`, "the card's page", 30_000);
+    check(landed === `/p/${short}` && (await page.text()).includes("@alice"), `完成 opens the card's page in this tab: ${landed}`);
+    const records = component.requests.filter((r) => r.func === "MakeSignature").length;
+    check(records === 2, `the card signed twice (${records})`);
+  } else {
+    console.log(`SKIP accepting this card proof, steps 6 and 7, and counting their actions (${CARD_PROOF_FLOW_PAUSE})`);
+    // Seed a visitor fixture independently of the browser's submission.
+    await worker.setVerifier("stand-in");
+    const mirrored = index.trim().split("\n").map(line => JSON.parse(line) as { issuer: string; root: string });
+    const g3 = mirrored.find(entry => entry.issuer === "G3")!;
+    await mustSubmit(worker, await sub(worker, cardStarting(short), g3.root, "threads:alice"), "threads first");
+  }
 
   // 6. The pages -----------------------------------------------------------------
   const screens = join(out, "screens");
@@ -665,15 +679,17 @@ try {
   );
   check(all.every((c) => !(c.visit_id !== undefined && c.device_id !== undefined)) && all.some((c) => c.event === "step" && c.device_id !== undefined) && all.some((c) => c.visit_id !== undefined), "the visitors' counts carry no card proof device ID, and the card proof's no visit ID");
   check(!JSON.stringify(all).includes("secret"), "nothing of an address's query or of the Referer's path is in a count");
-  // The two pressed after the card proof was done (5.): one each, with the attempt ID of the card proof that was done, and only the members of a card proof's count.
-  const doneAttempt = all.find((c) => c.event === "step" && c.step === "done")?.attempt_id;
-  const afterDone = all.filter((c) => c.event === "action" && c.action?.startsWith("done_") === true);
-  const members = ["client", "event", "action", "device_id", "attempt_id", "browser", "os", "browser_version", "os_version", "reader"];
-  check(
-    JSON.stringify(afterDone.map((c) => c.action).sort()) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
-      afterDone.every((c) => c.attempt_id === doneAttempt && c.client === "web" && Object.keys(c).every((k) => members.includes(k))),
-    `分享到 Threads on step 6 and 複製連結 on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
-  );
+  if (CARD_PROOF_FLOW_PAUSE === null) {
+    // The two pressed after the card proof was done (5.): one each, with the attempt ID of the card proof that was done, and only the members of a card proof's count.
+    const doneAttempt = all.find((c) => c.event === "step" && c.step === "done")?.attempt_id;
+    const afterDone = all.filter((c) => c.event === "action" && c.action?.startsWith("done_") === true);
+    const members = ["client", "event", "action", "device_id", "attempt_id", "browser", "os", "browser_version", "os_version", "reader"];
+    check(
+      JSON.stringify(afterDone.map((c) => c.action).sort()) === JSON.stringify(["done_copy_link", "done_share_threads"]) &&
+        afterDone.every((c) => c.attempt_id === doneAttempt && c.client === "web" && Object.keys(c).every((k) => members.includes(k))),
+      `分享到 Threads on step 6 and 複製連結 on step 7: one count each, with the attempt ID of the card proof that was done, and no member but a card proof's: ${JSON.stringify(afterDone)}`,
+    );
+  }
   const ofVisit = (id: string | null): Record<string, string>[] => all.filter((c) => c.visit_id === id);
   const first = ofVisit(before);
   check(

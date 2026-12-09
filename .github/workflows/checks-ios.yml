@@ -325,7 +325,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     env:
-      IAMREAL_BB: ${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/arm64-macos/bb
+      IAMREAL_BB: ${{ github.workspace }}/worker/node_modules/@aztec-foundation/bb.js/build/arm64-macos/bb
       WRANGLER_SEND_METRICS: "false"
       WRANGLER_HIDE_BANNER: "true"
     steps:

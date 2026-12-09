@@ -72,7 +72,7 @@
 //    (the sentence that says so), and an answer lost after the server appended the
 //    record (challenge_used, then the card's state shows the list); a
 //    platform table with Threads only (steps 5 and 7 name the one platform).
-// 6. Checks the response headers, that the page is cross-origin isolated,
+// 6. Checks the response headers, that the page runs without cross-origin isolation,
 //    that no Content-Security-Policy was violated, that the page and its
 //    workers connected to nothing but their own origin (the component's
 //    window aside), and that the browser's storage holds the CRL numbers
@@ -99,8 +99,7 @@
 //              with the half and the day it is in when they change
 
 import type { Browser } from "./cdp.ts";
-import { CARD_PROOF_FLOW_PAUSE } from "./skip-flow.ts";
-import { HALF, check, failures } from "./tools/run.ts";
+import { HALF, check } from "./tools/run.ts";
 
 /** Each half runs one build check. Neither needs a card or a proof. */
 async function checkBuild(browser: Browser): Promise<void> {
@@ -111,17 +110,6 @@ async function checkBuild(browser: Browser): Promise<void> {
   } catch (e) {
     check(false, `${build.name}: ${e instanceof Error ? e.stack : String(e)}`);
   }
-}
-
-if (CARD_PROOF_FLOW_PAUSE !== null) {
-  console.log(`SKIP ${CARD_PROOF_FLOW_PAUSE}`);
-  const { browser } = await import("./tools/browser.ts");
-  try {
-    await checkBuild(browser);
-  } finally {
-    await browser.close();
-  }
-  process.exit(failures ? 1 : 0);
 }
 
 await import("./tools/copy.ts");

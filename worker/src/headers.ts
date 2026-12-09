@@ -114,7 +114,7 @@ export const ADMIN_SITE_FILE_HEADERS: Readonly<Record<string, string>> = {
 /**
  * Sent with every file of the card proof page (/proof and under /proof/) of
  * a site of that kind of proof log, besides EVERY_RESPONSE: the pages, their
- * scripts and workers, the circuits and the CRS. Static Assets sends them,
+ * scripts, workers and WASM. Static Assets sends them,
  * by site/_headers; nothing of the Worker's code does. The page may connect
  * to its own origin and to its proof log's data domain, so the two kinds
  * differ in that one address. web/README.md, "頁面需要的標頭", explains each
@@ -124,7 +124,6 @@ export const ADMIN_SITE_FILE_HEADERS: Readonly<Record<string, string>> = {
 export function proofPageHeaders(kind: ProofLogKind): Readonly<Record<string, string>> {
   return {
     "Content-Security-Policy": `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' ${DATA_ORIGINS[kind]}; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
-    "Document-Isolation-Policy": "isolate-and-credentialless",
     "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
   };
 }

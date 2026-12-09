@@ -89,7 +89,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  IAMREAL_BB: ${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
+  IAMREAL_BB: ${{ github.workspace }}/worker/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
   WRANGLER_SEND_METRICS: "false"
   WRANGLER_HIDE_BANNER: "true"
 

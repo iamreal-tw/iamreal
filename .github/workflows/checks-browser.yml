@@ -51,7 +51,8 @@ on:
       - go.sum
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
-      - circuits/package.json
+      - circuits/**
+      - device-core/**
       - .npmrc
       - .pnpmfile.cjs
       - package.json
@@ -79,7 +80,8 @@ on:
       - go.sum
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
-      - circuits/package.json
+      - circuits/**
+      - device-core/**
       - .npmrc
       - .pnpmfile.cjs
       - package.json
@@ -107,7 +109,7 @@ concurrency:
 
 env:
   # bb 6.0.0, as in checks.yml; the job checks its SHA-256 before using it.
-  IAMREAL_BB: ${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
+  IAMREAL_BB: ${{ github.workspace }}/worker/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
 
 jobs:
   # The three tests in three parts at the same time, each on a machine of its
@@ -155,16 +157,25 @@ jobs:
           key: browser-fonts-ubuntu-24.04-${{ hashFiles('.github/workflows/browser-fonts.sh') }}
       - name: Install a typeface with Chinese, for the screens
         run: bash .github/workflows/browser-fonts.sh install
-      # The common reference string the page proves with, checked against its SHA-256 (web/README.md).
-      - name: web/ fetch-crs
-        working-directory: web
-        run: pnpm fetch-crs
+      - name: Install the pinned Rust toolchain
+        working-directory: device-core
+        run: rustup toolchain install
+      - name: Rebuild the fake-card test artifacts
+        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - name: Build the browser WASM
+        env:
+          IAMREAL_CIRCOM_ARTIFACTS: ${{ runner.temp }}/card-proof
+        run: sh web/scripts/build-wasm.sh
+      - name: Build the independent verifier
+        if: contains(matrix.tests, 'test:e2e')
+        run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
       - name: The tests of this part, one after the other
         working-directory: web
         env:
           TESTS: ${{ matrix.tests }}
+          IAMREAL_CIRCOM_ARTIFACTS: ${{ runner.temp }}/card-proof
         run: for test in $TESTS; do pnpm run "$test" || exit 1; done
-      # Each UI half runs a build check and takes screenshots during the card proof pause (#1323, #1324, #1325).
+      # The UI halves and the visitor/feedback tests take the screenshots.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-web-part-${{ strategy.job-index }}
@@ -216,7 +227,7 @@ jobs:
           merge-multiple: true
       - name: The screens of design/screens/README.md, with the ones the tests above took
         working-directory: web
-        # screens.ts checks the images expected in the current UI mode (#1323, #1324, #1325).
+        # screens.ts checks the images expected in the current UI mode (#1324, #1325).
         run: pnpm screens web --last-run --out "$RUNNER_TEMP/screens-web"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

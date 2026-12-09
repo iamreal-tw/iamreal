@@ -4,10 +4,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
-import { THREADS, EXAMPLE, out, BB, check, SCOPE } from "../tools/run.ts";
+import { THREADS, EXAMPLE, out, check, SCOPE, repo } from "../tools/run.ts";
 import { issuersDir, dayOf } from "../tools/cards.ts";
-import { worker, verifyBin, crsDir } from "../tools/server.ts";
-import { tryStep, shown } from "../tools/try-step.ts";
+import { worker, verifyBin } from "../tools/server.ts";
+import { tryRecordStep, shown } from "../tools/try-step.ts";
 import { doneScreens } from "../tools/done.ts";
 
 // 5. Snapshot and re-verification -----------------------------------------------
@@ -28,7 +28,7 @@ const KINDS: [string, string][][] = [
   [[EXAMPLE, "refresh"], [THREADS, "switch"]],
   [[EXAMPLE, "refresh"], [THREADS, "switch"]],
 ];
-await tryStep("the proof log published, and iamreal-verify", async () => {
+await tryRecordStep("the proof log published, and iamreal-verify", async () => {
   // The Worker publishes the proof log when the date changes in Taiwan (the last log file and its hash list, the
   // card state file, a line of the fingerprint file): its alarm rang by itself after the clock moved to this
   // day, on which nothing was written yet. Run here once more, so that the publication of this day is done
@@ -42,9 +42,10 @@ await tryStep("the proof log published, and iamreal-verify", async () => {
     writeFileSync(join(data, f.key), f.bytes);
   }
   check(doneScreens === KINDS.length, `the screens showed ${doneScreens} card proofs done`);
-  // Re-enable rebuilding the archive in #1325 when the mirror publishes the new roots.
-  console.log("SKIP rebuilding the Go archive from Noir CRLs (#1325); verifying against the published index");
-  const v = JSON.parse(execFileSync(verifyBin, ["-crl-trust-index", "-bb", BB, "-crs", crsDir, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { stdio: ["ignore", "pipe", "pipe"] }).toString());
+  const spartanVerify = process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "verifier", "spartan-verify", "target", "release", "spartan-verify");
+  const keys = process.env.IAMREAL_SPARTAN_KEY_DIR;
+  if (!keys) throw new Error("set IAMREAL_SPARTAN_KEY_DIR to the rebuilt verifier keys");
+  const v = JSON.parse(execFileSync(verifyBin, ["-spartan-verify", spartanVerify, "-vk-dir", keys, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { stdio: ["ignore", "pipe", "pipe"] }).toString());
   writeFileSync(join(out, "verify.json"), JSON.stringify(v, null, 2));
   const kinds = v.results.map((r: { valid: boolean; kinds?: { platform: string; kind: string }[] }) => (r.valid ? r.kinds!.map((k) => [k.platform, k.kind]) : null));
   check(v.valid === true && v.results.every((r: { valid: boolean }) => r.valid) && JSON.stringify(kinds) === JSON.stringify(KINDS), `iamreal-verify: valid, every record valid, the kinds the screens showed: ${JSON.stringify(kinds)}`);

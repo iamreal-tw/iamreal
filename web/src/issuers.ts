@@ -6,9 +6,10 @@
 // verifier/'s tests inject theirs; the production entry point (index.ts)
 // passes MOICA_ISSUERS and nothing else.
 import { bytesOfBigint } from "iamreal-protocol/bytes.ts";
+import type { CircuitName } from "iamreal-protocol/circuits.ts";
 
 export type IssuerName = "G2" | "G3";
-export type CircuitName = "card_proof_rs2048" | "card_proof_rs4096";
+export type { CircuitName };
 
 export interface IssuerKey {
   readonly name: IssuerName;

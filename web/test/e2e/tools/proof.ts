@@ -15,7 +15,8 @@ import { waitStep, step1Links, whereText, stepLine, buttonTexts, open, blockedCl
 import { items, READ_KEYS, readListShown, readCard, listsSeen, listInOrder, confirmPin, pinGone, lastCardProofGone } from "./steps.ts";
 import { type AccountsSeen, waitAccounts, type RowSeen, type ConfirmSeen, waitDoneOrMessage, AFTER_SUBMISSION } from "./accounts.ts";
 import { screenshot } from "./screenshots.ts";
-import { intercept } from "./intercept.ts";
+import { intercept, rewrite } from "./intercept.ts";
+import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
 import { shown } from "./try-step.ts";
 import { checkReport } from "./turned-away.ts";
 import { type DoneExpected, type DoneOptions, type DoneSeen, storageNow, tally, previewsInAll, chosenInAll, doneSeen, checkDone, cardFaceNow, lastTimings } from "./done.ts";
@@ -52,6 +53,27 @@ export async function toRead(o: { screenshots?: string } = {}): Promise<void> {
     "step 2: before 讀取卡片 is pressed, the buttons are seen without scrolling",
   );
   if (o.screenshots) await screenshot(`${o.screenshots}-2-read`);
+}
+
+/** Give UI-only checks the state their earlier integrated submissions would have created. */
+export async function toAccountsWithPrior(o: {
+  last: string;
+  proofs?: number;
+  accounts: Record<string, { name: string; switches: number; withdrawn?: boolean }>;
+  screenshots?: string;
+}): Promise<AccountsSeen> {
+  const undo = CARD_PROOF_FLOW_PAUSE === null ? undefined : await rewrite("*/api/v1/card-state", (body) => {
+    body.last_card_proof = o.last;
+    body.proofs_on_last_date = o.proofs ?? 1;
+    for (const [platform, { name, switches, withdrawn }] of Object.entries(o.accounts)) {
+      body.platforms[platform] = { current: withdrawn ? null : name, last_declared: name, switch_count: switches };
+    }
+  });
+  try {
+    return await toAccounts({ screenshots: o.screenshots });
+  } finally {
+    await undo?.();
+  }
 }
 
 /** The page's clock, until it is set again, as if it were `ms` after the midnight in Taiwan that ends the test's day `n` (before it: negative). */
@@ -256,10 +278,9 @@ export function checkConfirm(label: string, c: ConfirmSeen, want: [platform: str
 }
 
 /** From step 5: the last click, in progress, the steps after the submission, to the card's page. */
-export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { button: string; dropFirstSubmission?: boolean; blockClick?: boolean; screenshots?: string; submissions?: Record<string, unknown>[] }): Promise<DoneSeen | null> {
+export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { button: string; dropFirstSubmission?: boolean; screenshots?: string; submissions?: Record<string, unknown>[] }): Promise<DoneSeen | null> {
   let seen: DoneSeen | null = null;
   const stored = await storageNow();
-  if (o.blockClick) await blockedClick(o.button, "blocked window, the second signature");
   // The request bodies of the submission, as the page sent them.
   const undoCapture = o.submissions
     ? await intercept("*/api/v1/records", async (p) => {
@@ -304,7 +325,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     await page.waitFor<boolean>(`document.querySelector('[data-item="compute"]')?.dataset.state === "now" || !!(${AFTER_SUBMISSION}) || null`, "computing", 120_000);
     await noLinkOut("in progress");
     const threadsUsed = Number(await page.waitFor<string>(`document.querySelector('[data-list="progress"]')?.dataset.threads`, "the engine's threads", 30_000).catch(() => "0"));
-    check(threadsUsed > 1, `in progress: a multithreaded proof (${threadsUsed} threads)`);
+    check(threadsUsed === 1, `in progress: the prover uses ${threadsUsed} thread`);
     if (o.screenshots) await screenshot(`${o.screenshots}-5-progress`);
     const d = await waitDoneOrMessage();
     seen = d.done ? await readDone() : null;
