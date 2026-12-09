@@ -164,7 +164,7 @@ jobs:
         env:
           TESTS: ${{ matrix.tests }}
         run: for test in $TESTS; do pnpm run "$test" || exit 1; done
-      # For the job below, which puts them together.
+      # Each UI half runs a build check and takes screenshots during the card proof pause (#1323, #1324, #1325).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-web-part-${{ strategy.job-index }}
@@ -216,6 +216,7 @@ jobs:
           merge-multiple: true
       - name: The screens of design/screens/README.md, with the ones the tests above took
         working-directory: web
+        # screens.ts checks the images expected in the current UI mode (#1323, #1324, #1325).
         run: pnpm screens web --last-run --out "$RUNNER_TEMP/screens-web"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

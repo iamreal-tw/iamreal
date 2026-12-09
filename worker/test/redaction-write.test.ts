@@ -1,18 +1,17 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { rewriteAccount } from "../src/redaction-write.ts";
 import { accountCommitment } from "iamreal-protocol/declaration-code.ts";
 import type { ProofLog } from "iamreal-protocol/scope.ts";
 import { readRecordLine, recordHash } from "iamreal-protocol/record.ts";
 
-const vectors = (name: string) => JSON.parse(readFileSync(new URL(`../../spec/vectors/${name}.json`, import.meta.url), "utf8"));
-const proof = vectors("record").tokens["@PROOF1@"];
-const forms: { proof_log: ProofLog; full: string; redacted: string; record_hash: string }[] = vectors("redactions").record_forms;
+import { filled, recordVectors } from "../../protocol/test/record-vectors.ts";
+
+const forms: { proof_log: ProofLog; full: string; redacted: string; record_hash: string }[] = recordVectors.record_forms;
 for (const form of forms) {
   test(`only the selected account changes spelling in the ${form.proof_log} record`, async () => {
-    const full = form.full.replace("@PROOF1@", proof);
-    const hidden = form.redacted.replace("@PROOF1@", proof);
+    const full = filled(form.full);
+    const hidden = filled(form.redacted);
     const record = readRecordLine(form.proof_log, full)!;
     const entry = record.accounts.find(a => a.platform === "threads")!;
     assert.ok("salt" in entry);
@@ -33,7 +32,7 @@ for (const form of forms) {
 
 test("interleaved restorations of two platforms preserve the other opening and record hash", async () => {
   const form = forms.find(f => f.proof_log === "test")!;
-  const full = form.full.replace("@PROOF1@", proof);
+  const full = filled(form.full);
   const record = readRecordLine("test", full)!;
   let line = full;
   for (const [index, action] of [[0, "redact"], [1, "redact"], [0, "restore"], [1, "restore"]] as const) {

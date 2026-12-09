@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { EMPTY_FINGERPRINT, LINES_PER_FILE, hashList, hashListName, nextFingerprint, recordHash, proofLogFileName } from "iamreal-protocol/record.ts";
 import { WORKER_DIR } from "./build.ts";
-import { type StoredFile, type TestWorker, startWorker } from "./harness.ts";
+import { type StoredFile, type StoredProofLog, type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, cardStarting } from "./pages.ts";
 import { DAY_MS, HASH_LIST_TYPE, HOUR, IMMUTABLE, PROOF_LOG_FILE_TYPE, START, type Submission, TEST_SCOPE, cardState, checkProofLog, freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, submit, tw } from "./records.ts";
 
@@ -94,11 +94,20 @@ describe("the 1,000th record fills a log file", () => {
     const state = await cardState(worker, card);
     const cardPage = await page(`/p/${CARD_A}`);
 
-    await fillTo(root, LINES_PER_FILE);
-    const full = (await worker.proofLog.stored()).records;
+    // Wait for the alarm to start the move, and hold its first bucket write until the stored rows have been read.
+    let full: StoredProofLog["records"];
+    let home: Awaited<ReturnType<typeof page>>;
+    await worker.proofLog.setBucketFault({ key: FILE, how: "put waits" });
+    try {
+      await fillTo(root, LINES_PER_FILE);
+      await worker.proofLog.untilWriteWaits();
+      ({ records: full } = await worker.proofLog.stored());
+      home = await page("/");
+    } finally {
+      await worker.proofLog.setBucketFault(null);
+    }
     assert.equal(full.length, LINES_PER_FILE);
     assert.deepEqual(full.slice(0, -1), before.records);
-    const home = await page("/");
 
     // Nothing asks for the move: the record that fills the file sets the object's alarm, and the alarm moves it.
     const files = await untilDirectoryIs([proofLogFileName(0), hashListName(0)]);
@@ -211,8 +220,7 @@ describe("the 1,000th record fills a log file", () => {
   const hasGo = spawnSync("go", ["version"]).status === 0;
   const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_BB);
 
-  test("a second file follows the first, and Go's iamreal-verify reads the directory the Worker wrote", { skip: !hasGo && !goRequired ? "go is not installed" : false }, async () => {
-    assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this must run here");
+  test("a second file follows the first", async (t) => {
     await fillTo(root, 2 * LINES_PER_FILE + 1);
     const names = [proofLogFileName(0), proofLogFileName(LINES_PER_FILE), hashListName(0), hashListName(LINES_PER_FILE)];
     const files = await untilDirectoryIs(names);
@@ -221,52 +229,56 @@ describe("the 1,000th record fills a log file", () => {
     assert.equal(records.length, 2 * LINES_PER_FILE + 1);
     assert.deepEqual((await worker.proofLog.stored()).records.map((row) => row.seq), [2 * LINES_PER_FILE + 1]);
 
-    // The bucket's log directory, copied to a directory of its own.
-    mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
-    const out = mkdtempSync(join(WORKER_DIR, "test-output", "directory-"));
-    try {
-      for (const name of names) {
-        mkdirSync(dirname(join(out, "proof-log", name)), { recursive: true });
-        writeFileSync(join(out, "proof-log", name), files.get(name)!.bytes);
-      }
-      const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest,iamrealnoir", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8" });
-      assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-      const said = readFileSync(join(out, "verify.txt"), "utf8");
-      const verified = JSON.parse(readFileSync(join(out, "verify.json"), "utf8")) as {
-        valid: boolean;
-        fingerprint: string;
-        results: { seq: number; valid: boolean }[];
-        state: { scope_string: string; cards: { scoped_id: string; last_card_proof: string; accounts: unknown }[] }[];
-        ordinals: { scope_string: string; scoped_id: string; ordinal: number }[];
-      };
+    await t.test("Go's iamreal-verify reads the directory the Worker wrote", async () => {
+      if (!hasGo && !goRequired) return;
+      assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this must run here");
+      // The bucket's log directory, copied to a directory of its own.
+      mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
+      const out = mkdtempSync(join(WORKER_DIR, "test-output", "directory-"));
+      try {
+        for (const name of names) {
+          mkdirSync(dirname(join(out, "proof-log", name)), { recursive: true });
+          writeFileSync(join(out, "proof-log", name), files.get(name)!.bytes);
+        }
+        const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8" });
+        assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+        const said = readFileSync(join(out, "verify.txt"), "utf8");
+        const verified = JSON.parse(readFileSync(join(out, "verify.json"), "utf8")) as {
+          valid: boolean;
+          fingerprint: string;
+          results: { seq: number; valid: boolean }[];
+          state: { scope_string: string; cards: { scoped_id: string; last_card_proof: string; accounts: unknown }[] }[];
+          ordinals: { scope_string: string; scoped_id: string; ordinal: number }[];
+        };
 
-      // The directory is a valid proof log of the records of its two files, each one valid, with the fingerprint they give.
-      let fingerprint = EMPTY_FINGERPRINT;
-      for (const record of records.slice(0, 2 * LINES_PER_FILE)) fingerprint = await nextFingerprint(fingerprint, await recordHash(record));
-      assert.equal(verified.valid, true);
-      assert.equal(verified.fingerprint, fingerprint);
-      assert.deepEqual(verified.results.map((r) => [r.seq, r.valid]), Array.from({ length: 2 * LINES_PER_FILE }, (_, i) => [i + 1, true]));
-      // Both lists are the proof log's; the one thing the command misses is the fingerprint file, which is published once a day.
-      assert.match(said, /hashes\/: 2 list\(s\), every list is the proof log's/);
-      assert.deepEqual(said.split("\n").filter((line) => /missing|not the record hash list|has no log file|broken/.test(line)), ["iamreal-verify: fingerprints.jsonl is missing"]);
-      // What Go computes of the card that has four records is what the back end answers for it.
-      const cards = verified.state.find((scope) => scope.scope_string === TEST_SCOPE)!.cards;
-      // The card that has four records, and the three that have two.
-      assert.equal(cards.length, 2 * LINES_PER_FILE - 6);
-      const state = await cardState(worker, card);
-      assert.deepEqual(cards.find((c) => c.scoped_id === card), { scoped_id: card, last_card_proof: state.last_card_proof, accounts: [{ platform: "threads", username: "alice" }] });
-      // Every card's ordinal Go computes is the one the pages read (src/views.ts, view_ordinals); the record after the
-      // two files, not in the directory, is no card's first. And the page of the card writes Go's number.
-      const views = (await worker.proofLog.views()).view_ordinals!.map((row) => ({ scope_string: row.scope_string, scoped_id: row.scoped_id, ordinal: row.ordinal }));
-      assert.equal(verified.ordinals.length, cards.length);
-      assert.deepEqual(verified.ordinals, views.slice(0, verified.ordinals.length));
-      const ordinal = verified.ordinals.find((o) => o.scoped_id === card)!.ordinal;
-      const page = await (await worker.fetch(`/p/${card.slice(0, 10)}`)).text();
-      assert.ok(page.includes(`<p class="card-ordinal">第 ${ordinal.toLocaleString("en-US")} 張</p>`), `the page of ${card} writes 第 ${ordinal} 張`);
-      rmSync(out, { recursive: true, force: true });
-    } catch (e) {
-      throw new Error(`${e instanceof Error ? e.message : String(e)}\nThe directory and what Go printed are kept in ${out}`, { cause: e });
-    }
+        // The directory is a valid proof log of the records of its two files, each one valid, with the fingerprint they give.
+        let fingerprint = EMPTY_FINGERPRINT;
+        for (const record of records.slice(0, 2 * LINES_PER_FILE)) fingerprint = await nextFingerprint(fingerprint, await recordHash(record));
+        assert.equal(verified.valid, true);
+        assert.equal(verified.fingerprint, fingerprint);
+        assert.deepEqual(verified.results.map((r) => [r.seq, r.valid]), Array.from({ length: 2 * LINES_PER_FILE }, (_, i) => [i + 1, true]));
+        // Both lists are the proof log's; the one thing the command misses is the fingerprint file, which is published once a day.
+        assert.match(said, /hashes\/: 2 list\(s\), every list is the proof log's/);
+        assert.deepEqual(said.split("\n").filter((line) => /missing|not the record hash list|has no log file|broken/.test(line)), ["iamreal-verify: fingerprints.jsonl is missing"]);
+        // What Go computes of the card that has four records is what the back end answers for it.
+        const cards = verified.state.find((scope) => scope.scope_string === TEST_SCOPE)!.cards;
+        // The card that has four records, and the three that have two.
+        assert.equal(cards.length, 2 * LINES_PER_FILE - 6);
+        const state = await cardState(worker, card);
+        assert.deepEqual(cards.find((c) => c.scoped_id === card), { scoped_id: card, last_card_proof: state.last_card_proof, accounts: [{ platform: "threads", username: "alice" }] });
+        // Every card's ordinal Go computes is the one the pages read (src/views.ts, view_ordinals); the record after the
+        // two files, not in the directory, is no card's first. And the page of the card writes Go's number.
+        const views = (await worker.proofLog.views()).view_ordinals!.map((row) => ({ scope_string: row.scope_string, scoped_id: row.scoped_id, ordinal: row.ordinal }));
+        assert.equal(verified.ordinals.length, cards.length);
+        assert.deepEqual(verified.ordinals, views.slice(0, verified.ordinals.length));
+        const ordinal = verified.ordinals.find((o) => o.scoped_id === card)!.ordinal;
+        const page = await (await worker.fetch(`/p/${card.slice(0, 10)}`)).text();
+        assert.ok(page.includes(`<p class="card-ordinal">第 ${ordinal.toLocaleString("en-US")} 張</p>`), `the page of ${card} writes 第 ${ordinal} 張`);
+        rmSync(out, { recursive: true, force: true });
+      } catch (e) {
+        throw new Error(`${e instanceof Error ? e.message : String(e)}\nThe directory and what Go printed are kept in ${out}`, { cause: e });
+      }
+    });
   });
 
   test("views that could not be filled from the bucket are tried again after 1, 2, 4, then 5 minutes each, one filling at a time; once filled, a failure is a first one again", async () => {

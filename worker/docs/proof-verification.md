@@ -1,17 +1,10 @@
 ## 驗證證明
 
-照 ADR-0023 和 [#16](https://github.com/iamreal-tw/iamreal/issues/16) 的結論，在 Worker 裡用 Barretenberg 的 WASM 驗（[`spec/proof-verification.md`](../../spec/proof-verification.md)）。
+Worker 在 [`src/record-proof.ts`](../src/record-proof.ts) 照[證明驗證規格](../../spec/proof-verification.md)核對 circom 電路的驗證金鑰摘要、發證者和證明長度，重建 Tom-256 的公開輸入，才呼叫 [`ProofVerifier`](../src/verify.ts)。用假卡標準答案核對公開輸入的測試在 [`test/record-proof.test.ts`](../test/record-proof.test.ts)。
 
-### 介面
+整合分支的 Container 驗證由 #1324 接上。這段期間，套裝裡的 Noir 驗證器會拒絕 circom 證明。驗證器跑不起來時，送件回 `500`，證明紀錄不會寫入。
 
-[`src/verify.ts`](../src/verify.ts) 的 `ProofVerifier`，後端只經過它驗證；測試在 [`test/verify.test.ts`](../test/verify.test.ts) 和 [`test/engine.test.ts`](../test/engine.test.ts)。
-
-- 在 Worker 裡驗的那一個是 [`src/in-worker.ts`](../src/in-worker.ts) 的 `proofVerifier`。之後改走 Containers 跑原生的 `bb`，換掉的是它，其他程式不動。
-- **跑不起來不是拒絕，也不是通過。** 驗證器自己跑不起來（WASM 實例化失敗、載入通用參數失敗）時 `verify` 丟例外（`EngineError`，`notStarted` 是 `true`），不回任何結果；那和證明無關，沒有任何輸入會造成它。呼叫的人不可以把它當成通過：送出一筆時這一筆不接受、不寫入，回 `500`，是後端自己的錯誤，不是 `proof` 這個拒絕代碼。
-
-### 呼叫 WASM 之前的檢查
-
-和 Go 的 [`verifier/verify.go`](../../verifier/verify.go) 在呼叫 `bb` 之前做的相同，不通過就不問 WASM。在這幾種輸入上，WASM 和原生的 `bb` 出錯的方式不同（#16），所以兩邊都不問。
+### Noir 驗證器的建置與測試
 
 ### 丟例外就換實例
 
@@ -29,7 +22,7 @@ WASM 丟出任何例外都算拒絕，並丟掉那個實例，下一筆重新實
 | `card_proof_rs2048.vk.bin` | [`verifier/vk/card_proof_rs2048.vk`](../../verifier/vk)，Go 的驗證器編進去的同一個檔 | `816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac8` |
 | `card_proof_rs4096.vk.bin` | [`verifier/vk/card_proof_rs4096.vk`](../../verifier/vk) | `bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2` |
 
-- 驗證金鑰在程式庫裡只有 `verifier/vk/` 那一份；`generated/` 裡的是每次建置時抄的，檔名加 `.bin` 是為了讓 wrangler 照預設的規則把它當成位元組載入，設定檔不用改。兩個 SHA-256 和 `spec/proof-verification.md` 的表相同（[`test/engine-files.test.ts`](../test/engine-files.test.ts) 核對）。
+- 驗證金鑰在程式庫裡只有 `verifier/vk/` 那一份；`generated/` 裡的是每次建置時抄的，檔名加 `.bin` 是為了讓 wrangler 照預設的規則把它當成位元組載入，設定檔不用改。[`test/engine-files.test.ts`](../test/engine-files.test.ts) 核對這兩個 Noir 金鑰的摘要。
 - 自己核對 WASM 的 SHA-256：在這個目錄 `node --experimental-strip-types -e 'import("./scripts/engine-files.ts").then((m) => m.prepareEngineFiles())' && shasum -a 256 generated/barretenberg.wasm`。
 - bb.js 只用到這一個檔，它的程式沒有進 Worker。載入程式是自己寫的（[`src/barretenberg.ts`](../src/barretenberg.ts)）：bb.js 是抓位元組來編譯（`WebAssembly.compile`），Workers 不允許：Cloudflare 的文件把 `WebAssembly.compile`、`WebAssembly.compileStreaming`、收位元組的 `WebAssembly.instantiate`、`WebAssembly.instantiateStreaming` 和 `eval()`、`new Function` 列在一起，寫「For security reasons, the following are not allowed」（[JavaScript and web standards](https://developers.cloudflare.com/workers/runtime-apis/web-standards/)，2026-11-20 讀的）。這裡是把 WASM 當模組引用，執行環境給的是編好的模組（[WebAssembly in JavaScript](https://developers.cloudflare.com/workers/runtime-apis/webassembly/javascript/)）。
 - 通用參數不下載：G1 的第一個點 `(1, 2)` 和 G2 的那一個點寫在載入程式裡。G2 那 128 個位元組和 `https://crs.aztec-cdn.foundation/g2.dat` 相同（bb.js 6.0.0 的 `src/crs/net_crs.ts` 下載的網址；2026-11-20 抓下來逐位元組對過，SHA-256 `01797bfc4de5a96f0e516a9ea4537d18786dc30cb991aca4274c95822b69c32f`）。WASM 自己核對這兩個點，不對就中止（#16），所以寫錯的後果是什麼都驗不過，不是驗錯。

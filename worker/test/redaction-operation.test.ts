@@ -5,33 +5,35 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { promisify } from "node:util";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { hashListName, proofLogFileName } from "iamreal-protocol/record.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { WORKER_DIR } from "./build.ts";
 import { startWorker } from "./harness.ts";
 import { BAD_PROOF, wantError, cardState, freshProofLog, mustSubmit, newCard, publishCrl, sub, tw } from "./records.ts";
 
-async function verifyDirectory(worker: Awaited<ReturnType<typeof startWorker>>, expected?: { seqs: number[]; redacted: boolean }) {
-  const out = mkdtempSync(join(WORKER_DIR, "test-output", "redacted-"));
-  for (const f of await worker.files()) {
-    mkdirSync(dirname(join(out, f.key)), { recursive: true });
-    writeFileSync(join(out, f.key), f.bytes);
-  }
-  const cmd = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest,iamrealnoir", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
-    cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8", timeout: 120000,
-  });
-  assert.equal(cmd.status, 0, cmd.stdout + cmd.stderr);
-  const result = JSON.parse(readFileSync(join(out, "verify.json"), "utf8"));
-  if (expected) {
-    assert.deepEqual(result.results.map((row: { seq: number }) => row.seq), expected.seqs);
-    for (const row of result.results) {
-      assert.equal(row.valid, true);
-      assert.equal(row.kinds[0].redacted === true, expected.redacted);
+async function verifyDirectory(t: TestContext, worker: Awaited<ReturnType<typeof startWorker>>, expected?: { seqs: number[]; redacted: boolean }) {
+  await t.test("Go verifies the redacted directory", async () => {
+    const out = mkdtempSync(join(WORKER_DIR, "test-output", "redacted-"));
+    for (const f of await worker.files()) {
+      mkdirSync(dirname(join(out, f.key)), { recursive: true });
+      writeFileSync(join(out, f.key), f.bytes);
     }
-  }
-  assert.equal(result.valid, true, JSON.stringify(result));
-  assert.equal(readFileSync(join(out, "verify.code"), "utf8").trim(), "0", "Go must accept the entire directory");
+    const cmd = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
+      cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8", timeout: 120000,
+    });
+    assert.equal(cmd.status, 0, cmd.stdout + cmd.stderr);
+    const result = JSON.parse(readFileSync(join(out, "verify.json"), "utf8"));
+    if (expected) {
+      assert.deepEqual(result.results.map((row: { seq: number }) => row.seq), expected.seqs);
+      for (const row of result.results) {
+        assert.equal(row.valid, true);
+        assert.equal(row.kinds[0].redacted === true, expected.redacted);
+      }
+    }
+    assert.equal(result.valid, true, JSON.stringify(result));
+    assert.equal(readFileSync(join(out, "verify.code"), "utf8").trim(), "0", "Go must accept the entire directory");
+  });
 }
 
 test("a maintainer redacts and restores exactly the confirmed records", async (t) => {
@@ -110,7 +112,7 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
     if (file.key.startsWith("proof-log/") || file.key.startsWith("summary/")) assert.ok(!new TextDecoder().decode(file.bytes).includes('"alice"'), file.key);
     if (file.key.includes("/hashes/") || file.key.endsWith("/fingerprints.jsonl")) assert.deepEqual(file.bytes, before.find(f => f.key === file.key)!.bytes);
   }
-  await verifyDirectory(worker);
+  await verifyDirectory(t, worker);
   const page = await worker.fetch("/api/v1/card-page", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ short_id: card.slice(0, 10) }) });
   const snapshot = await page.json() as { cards: { redacted_seq: number; switches_left: number; account: string | null }[] };
@@ -208,7 +210,7 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.equal(repeated.status, 200, await repeated.text());
   assert.deepEqual((await worker.files("proof-log/redactions.jsonl"))[0]!.bytes, restoredHistory);
   for (const f of before) assert.deepEqual((await worker.files(f.key))[0]!.bytes, f.bytes, f.key);
-  await verifyDirectory(worker);
+  await verifyDirectory(t, worker);
   const again = await post("confirm", { confirmation });
   assert.equal(again.status, 409, await again.text());
   const renewed = /name="confirmation" value="([a-f0-9]{64})"/.exec(await (await post("preview", {})).text())![1]!;
@@ -397,7 +399,7 @@ for (const scenario of ["restore", "mixed", "loss"] as const) test("unpublished 
     assert.equal(line.seq, seq);
     if (scenario === "mixed") assert.ok(line.accounts[0].commitment);
     else assert.equal(line.accounts[0].username, "bob");
-    if (scenario === "loss") await verifyDirectory(worker);
+    if (scenario === "loss") await verifyDirectory(t, worker);
     if (scenario === "mixed") {
       // A dated PUT succeeds while the replacement of latest fails.
       const earlier = new TextDecoder().decode((await worker.files("summary/2027-01-01.jsonl"))[0]!.bytes);
@@ -408,7 +410,7 @@ for (const scenario of ["restore", "mixed", "loss"] as const) test("unpublished 
       const fingerprints = new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes);
       const fixed = JSON.parse(fingerprints.trimEnd().split("\n").at(-1)!);
       assert.deepEqual([fixed.count, fixed.redactions], [seq, 2]);
-      await verifyDirectory(worker, { seqs: [first, seq], redacted: true });
+      await verifyDirectory(t, worker, { seqs: [first, seq], redacted: true });
       const dated = (await worker.files("summary/2027-01-04.jsonl"))[0];
       assert.ok(dated, worker.logLines().filter(l => l.includes("event")).slice(-10).join("\n"));
       assert.equal(JSON.parse(new TextDecoder().decode(dated.bytes)).last_card_proof, "2027-01-01");
@@ -423,7 +425,7 @@ for (const scenario of ["restore", "mixed", "loss"] as const) test("unpublished 
       assert.equal(restored.status, 200, await restored.text());
       const latest = new TextDecoder().decode((await worker.files("summary/latest.jsonl"))[0]!.bytes);
       assert.equal(latest, earlier.replace('"username":null', '"username":"alice"'));
-      await verifyDirectory(worker, { seqs: [first, seq], redacted: false });
+      await verifyDirectory(t, worker, { seqs: [first, seq], redacted: false });
     }
     return;
   }
@@ -435,7 +437,7 @@ for (const scenario of ["restore", "mixed", "loss"] as const) test("unpublished 
   ]);
   const [shard] = await worker.files("proof-log/" + proofLogFileName(0));
   assert.ok(new TextDecoder().decode(shard!.bytes).includes('"alice"'));
-  await verifyDirectory(worker);
+  await verifyDirectory(t, worker);
 });
 
 for (const key of [proofLogFileName(0), hashListName(0), "card-state/2026-11-21.jsonl", "fingerprints.jsonl"]) {
@@ -551,10 +553,10 @@ test("three actions survive an object rebuild and delayed first publication", as
   const last = JSON.parse(text(file!.bytes).trim().split("\n").at(-1)!);
   assert.equal(last.redactions, 3);
   assert.equal(last.redactions_hash, createHash("sha256").update(audit.bytes).digest("hex"));
-  await verifyDirectory(worker, { seqs: [seq], redacted: true });
+  await verifyDirectory(t, worker, { seqs: [seq], redacted: true });
   jwt = await accessJwt(key, maintainerClaims(tw("2026-11-22", "00:00:10")));
   await post("restore", { reason: "error", openings: JSON.stringify([{ seq, history: 3, salt: submission.accounts[0]!.salt }]) });
-  await verifyDirectory(worker, { seqs: [seq], redacted: false });
+  await verifyDirectory(t, worker, { seqs: [seq], redacted: false });
   const newRoot = await publishCrl(worker, { issuer: "G3", number: 2, thisUpdate: tw("2026-11-22", "00:00:00") });
   const again = await mustSubmit(worker, await sub(worker, card, newRoot, "threads:alice"), "threads refresh");
   assert.equal(again.seq, seq + 1);
@@ -622,5 +624,5 @@ for (const scenario of [
     assert.equal(line.redactions, 1);
     assert.equal(line.redactions_hash, digest);
   }
-  await verifyDirectory(worker, { seqs: [seq], redacted: true });
+  await verifyDirectory(t, worker, { seqs: [seq], redacted: true });
 });

@@ -47,7 +47,7 @@ func (h *history) open(platform string) int {
 // records are read. A kind on a platform that the rules never give there
 // (spec/declaration-summary.md, "A card's history") is an error, as are
 // records of more than one scope string, whose summary is not specified
-// ("One scope string").
+// ("One scope string") and scoped IDs outside their format.
 func DeclarationSummary(records []*verifier.Record, results []RecordResult) ([]byte, error) {
 	if len(results) != len(records) {
 		return nil, fmt.Errorf("%d records and %d results", len(records), len(results))
@@ -74,6 +74,9 @@ func DeclarationSummary(records []*verifier.Record, results []RecordResult) ([]b
 		}
 		h := cards[r.ScopedID]
 		if h == nil {
+			if _, err := verifier.ParseRecordScopedID(r.ScopedID); err != nil {
+				return nil, fmt.Errorf("seq %d: %w", r.Seq, err)
+			}
 			h = &history{scopedID: r.ScopedID, first: d, spans: map[string][]span{}}
 			cards[r.ScopedID] = h
 			order = append(order, h)

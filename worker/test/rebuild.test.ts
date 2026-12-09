@@ -277,7 +277,7 @@ describe("an object that has nothing", () => {
     assert.deepEqual([latest.date, latest.redactions, latest.redactions_hash], ["2026-11-22", 0, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]);
   });
 
-  test("a bucket with a declared redaction rebuilds its card state and publishes the next day", async () => {
+  test("a bucket with a declared redaction rebuilds its card state and publishes the next day", async (t) => {
     await freshProofLog(worker);
     await worker.setClock(tw("2026-11-16", "12:00:00"));
     const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
@@ -313,25 +313,27 @@ describe("an object that has nothing", () => {
       const fp = files.find(f => f.key === "proof-log/fingerprints.jsonl")!;
       const latest = JSON.parse(new TextDecoder().decode(fp.bytes).trimEnd().split("\n").at(-1)!);
       assert.deepEqual([latest.date, latest.redactions], [date, fixed]);
-      if (!hasGo && !process.env.CI && !process.env.IAMREAL_BB) return;
-      const parent = join(WORKER_DIR, "test-output");
-      mkdirSync(parent, { recursive: true });
-      const out = mkdtempSync(join(parent, "redactions-"));
-      try {
-        for (const file of files) {
-          mkdirSync(dirname(join(out, file.key)), { recursive: true });
-          writeFileSync(join(out, file.key), file.bytes);
+      await t.test(`Go verifies the directory on ${date}`, () => {
+        if (!hasGo && !process.env.CI && !process.env.IAMREAL_BB) return;
+        const parent = join(WORKER_DIR, "test-output");
+        mkdirSync(parent, { recursive: true });
+        const out = mkdtempSync(join(parent, "redactions-"));
+        try {
+          for (const file of files) {
+            mkdirSync(dirname(join(out, file.key)), { recursive: true });
+            writeFileSync(join(out, file.key), file.bytes);
+          }
+          const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
+            cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8",
+          });
+          assert.equal(run.status, 0, run.stdout + run.stderr);
+          const result = JSON.parse(readFileSync(join(out, "verify.json"), "utf8"));
+          assert.equal(result.valid, code === undefined, JSON.stringify(result));
+          assert.equal(result.code, code);
+        } finally {
+          rmSync(out, { recursive: true, force: true });
         }
-        const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest,iamrealnoir", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
-          cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8",
-        });
-        assert.equal(run.status, 0, run.stdout + run.stderr);
-        const result = JSON.parse(readFileSync(join(out, "verify.json"), "utf8"));
-        assert.equal(result.valid, code === undefined, JSON.stringify(result));
-        assert.equal(result.code, code);
-      } finally {
-        rmSync(out, { recursive: true, force: true });
-      }
+      });
     }
     await midnight("2026-11-22");
     await checkDirectory("2026-11-22", 0, "redactions");
@@ -654,12 +656,14 @@ test("a rebuild keeps the pending action of the second full shard until the swap
   const root = await publishG3(worker);
   await fillTo(root, LINES_PER_FILE);
   await worker.proofLog.runAlarm();
-  const cards = await fillTo(root, 2 * LINES_PER_FILE);
+  const card = newCard();
+  await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+  await fillTo(root, 2 * LINES_PER_FILE);
   const origin = "https://" + ADMIN.host;
   const jwt = await accessJwt(maintainer, maintainerClaims(tw("2026-11-20", "12:00:00")));
   const post = (step: string, confirmation = "") => worker.fetch(origin + "/admin/redactions/" + step, {
     method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ scoped_id: cards[0]!, username: "alice", reason: "law", confirmation }).toString(),
+    body: new URLSearchParams({ scoped_id: card, username: "alice", reason: "law", confirmation }).toString(),
   });
   const preview = await post("preview");
   const html = await preview.text();

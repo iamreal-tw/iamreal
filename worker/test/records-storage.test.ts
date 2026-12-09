@@ -96,7 +96,7 @@ describe("records submitted at once", () => {
 
 describe("an object that is stopped between every two writes", () => {
   /** Fixed cards and fixed challenges, so that two runs write the same records. */
-  const CARDS = ["QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880", "00001W4KYQGM74BGQ5WMHT1K51ENH0C1PS2N1E19M0RY2WJECGR0", "0400000000000000000000000000000000000000000000000000"];
+  const CARDS = ["7K2Q9FM4XD000000000000000000000000000000000000000000", "00001W4KYQ000000000000000000000000000000000000000000", "0400000000000000000000000000000000000000000000000000"];
   /** Each step: the day, the card, its list. Among them every kind, a switch on the day of the first, a sixth switch, an empty list and a fourth record of a date. */
   const STEPS: [number, number, string[]][] = [
     [0, 0, ["threads:a"]],
