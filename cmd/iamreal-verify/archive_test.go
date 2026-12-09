@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 // The test log and CRL archive of testdata/ (see its README.md) with the

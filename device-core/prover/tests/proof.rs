@@ -8,7 +8,7 @@
 //!
 //! With `IAMREAL_BB` naming a bb 6.0.0 executable, each proof is also
 //! verified by `bb verify` under the key in `verifier/vk/`, and by the Go
-//! verifier (`go test ./verifier -run TestDeviceCoreRequests`, which
+//! verifier (`go test -tags iamrealnoir ./verifier -run TestDeviceCoreRequests`, which
 //! needs `go`). Without it those two are not run.
 
 mod common;
@@ -515,6 +515,8 @@ fn a_session_that_passed_every_check_gives_the_request_with_a_proof_that_verifie
     let go = Command::new("go")
         .args([
             "test",
+            "-tags",
+            "iamrealnoir",
             "./verifier",
             "-count=1",
             "-run",

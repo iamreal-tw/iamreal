@@ -322,7 +322,7 @@ describe("an object that has nothing", () => {
           mkdirSync(dirname(join(out, file.key)), { recursive: true });
           writeFileSync(join(out, file.key), file.bytes);
         }
-        const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
+        const run = spawnSync("go", ["test", "-count=1", "-tags", "iamrealtest,iamrealnoir", "-run", "^TestWorkerDirectory$", "./cmd/iamreal-verify"], {
           cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_WORKER_DIRECTORY: join(out, "proof-log") }, encoding: "utf8",
         });
         assert.equal(run.status, 0, run.stdout + run.stderr);

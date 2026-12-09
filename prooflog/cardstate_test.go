@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package prooflog_test
 
 // Tests against spec/vectors/card-state-file.json: reading and writing the

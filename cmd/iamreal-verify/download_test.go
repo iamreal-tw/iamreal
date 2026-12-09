@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 // What can go wrong between the command and a data domain: files that grow

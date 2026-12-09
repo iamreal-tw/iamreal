@@ -1,0 +1,27 @@
+# Spartan2 證明驗證指令
+
+用同一把驗證金鑰驗證多份證明，可核對兩個呼叫端對證明與公開輸入的判定。建置時使用鎖檔中的 Spartan2 提交和 bincode 版本。
+
+```sh
+cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+```
+
+## 呼叫方式
+
+```text
+spartan-verify KEY SHA256 PROOF_BYTES PUBLIC_INPUT_COUNT
+```
+
+`KEY` 是未壓縮的驗證金鑰。從 [電路表](../../spec/proof-verification.md#circuits-and-proving-system) 取得 `SHA256`、證明的位元組數及公開輸入個數。行程核對讀入的金鑰與指定的 SHA-256，載入後在標準輸出寫入一行 `ready`。啟動失敗時會將錯誤寫入標準錯誤，並以非零狀態結束。
+
+每次請求寫入兩個大端序的 32 位元無號整數，依序為證明的位元組數、公開輸入個數。接著寫入證明及 [公開輸入的編碼](../../spec/proof-verification.md#encoding)。每次讀完一個請求，標準輸出會回覆一行 `valid` 或 `invalid`，並立即送出。請等到收到回覆再送下一個請求。標準輸入結束時，行程正常結束。未讀完整的請求會讓行程以非零狀態結束。
+
+## 重跑標準答案
+
+從程式庫根目錄執行。重建需要 [電路工具鏈](../../circuits/card-proof/README.md)。
+
+```sh
+verifier/spartan-verify/rebuild-keys.sh "$PWD/card-proof-build"
+export IAMREAL_SPARTAN_VECTOR_KEY="$PWD/card-proof-build/2048/verifying.key"
+cargo +1.99.1 test --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+```

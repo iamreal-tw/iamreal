@@ -93,7 +93,7 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       CHECKS: "go typescript device-core android"
-      GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
+      GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** circuits/card-proof/** circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
       TYPESCRIPT_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes protocol/** worker/** studio/** web/** design/** docs/api/card-proof.md docs/api/card-proof/** docs/developers.md docs/playbooks/restore-redacted-account.md spec/** cmd/** crl/** prooflog/** verifier/** android/** ios/** device-core/** .github/workflows/** .github/full-flow/** .github/docs/** circuits/**"
       DEVICE_CORE_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes device-core/** spec/** crl/testdata/** web/circuits/** verifier/vk/** .github/workflows/cache.yml"
       ANDROID_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes android/** device-core/** web/circuits/** verifier/vk/** spec/vectors/** design/fonts/** design/copy/** design/motion/** design/screens/proof-og-image.png docs/api/card-proof/** .github/workflows/cache.yml .github/workflows/gradle-retry.sh"
@@ -133,11 +133,27 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: bb is the one of bb.js 6.0.0
         run: echo "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130  $IAMREAL_BB" | sha256sum --check --strict
-      - run: go build ./...
+      - run: CGO_ENABLED=0 go build ./...
       - run: go vet -tags iamrealtest ./...
+      - run: go vet -tags iamrealtest,iamrealnoir ./...
       - name: gofmt -l . prints nothing
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
-      - run: go test -count=1 -tags iamrealtest ./...
+      - run: go test -count=1 -tags iamrealtest,iamrealnoir ./...
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Rebuild the Spartan2 verification keys
+        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"
+      - name: Test spartan-verify against the shared proof vectors
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify
+          IAMREAL_SPARTAN_VECTOR_KEY: ${{ runner.temp }}/card-proof/2048/verifying.key
+        run: cargo +1.99.1 test --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+      - name: Test the Go verifier against the shared proof vectors
+        env:
+          CGO_ENABLED: "0"
+          IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
+          IAMREAL_SPARTAN_KEY_DIR: ${{ runner.temp }}/card-proof/vk
+        run: go test -count=1 -tags iamrealtest ./verifier ./cmd/iamreal-verify
 
   # The typescript check, in three parts at the same time, each on a machine of
   # its own (#1070). A part runs its share of worker/'s test files

@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 // Re-verifying what is published on a data domain (ADR-0027): the proof log

@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package prooflog_test
 
 // The rules applied one record at a time (Rules) give the same results as

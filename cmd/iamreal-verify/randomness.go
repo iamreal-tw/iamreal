@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 import (
@@ -51,4 +53,8 @@ func warnRepeatedRandomness(w io.Writer, records []*verifier.Record) {
 			fmt.Fprintf(w, "iamreal-verify: warning: repeated proof randomness: %s in records %s\n", group.name, strings.Join(seqs, ", "))
 		}
 	}
+}
+
+func reportProofDiagnostics(w io.Writer, records []*verifier.Record) {
+	warnRepeatedRandomness(w, records)
 }
