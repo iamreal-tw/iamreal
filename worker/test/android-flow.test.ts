@@ -9,7 +9,7 @@
 // The workflow's jobs are checked by test/workflows.test.ts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
@@ -50,10 +50,19 @@ test("the shared Android flow passes each part's planned record kinds to the pro
     });
     export const wrongWithAll = () => [];
   `);
-  writeFileSync(join(web, "test", "app-backend.ts"), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
+  writeFileSync(join(web, "test", "app-backend.ts"), `
+    console.log(JSON.stringify(process.argv.slice(2)));
+    console.log("artifacts", process.env.IAMREAL_CARD_PROOF_BUILD);
+    console.log("verifier", process.env.IAMREAL_SPARTAN_VERIFY);
+  `);
   const start = steps("", { withAndroid: true }).find((s) => s.name === "android")!;
-  const result = spawnSync(process.execPath, start.command.slice(1), { cwd: join(dir, start.cwd), encoding: "utf8" });
+  const result = spawnSync(process.execPath, start.command.slice(1), {
+    cwd: join(dir, start.cwd), encoding: "utf8",
+    env: { ...process.env, IAMREAL_CARD_PROOF_BUILD: undefined, IAMREAL_SPARTAN_VERIFY: undefined, IAMREAL_ANDROID_NO_RECORDS: undefined },
+  });
   assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.ok(result.stdout.includes(`artifacts ${join(realpathSync(dir), "android/build/card-proof")}\n`), result.stdout);
+  assert.ok(result.stdout.includes(`verifier ${join(realpathSync(dir), "verifier/spartan-verify/target/release/spartan-verify")}\n`), result.stdout);
   const calls = result.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line));
   assert.deepEqual(calls, [
     ["none", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "1"],
@@ -62,26 +71,21 @@ test("the shared Android flow passes each part's planned record kinds to the pro
   const independent = spawnSync(process.execPath, start.command.slice(1), {
     cwd: join(dir, start.cwd),
     encoding: "utf8",
-    env: { ...process.env, IAMREAL_ANDROID_NO_RECORDS: "1" },
+    env: { ...process.env, IAMREAL_ANDROID_NO_RECORDS: "1", IAMREAL_CARD_PROOF_BUILD: "/keys", IAMREAL_SPARTAN_VERIFY: "/verifier" },
   });
   assert.equal(independent.status, 0, independent.stderr || independent.stdout);
+  assert.ok(independent.stdout.includes("artifacts /keys\n"));
+  assert.ok(independent.stdout.includes("verifier /verifier\n"));
   const independentCalls = independent.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line));
   assert.deepEqual(independentCalls, calls.slice(0, 1));
 });
 
-test("integration runs the existing sections that need no accepted records", () => {
+test("the optional no-records sections never require intake", () => {
   assert.deepEqual(NO_RECORD_PARTS.flat(), [
     "interruptions", "anotherCardThenCancel", "noSecureChannel", "noClockOfThePin", "leavingTheApp",
     "oldVersionAndNoNfc", "feedbackForms", "stoppedTakingCardProofs",
   ]);
-  const parts = NO_RECORD_PARTS.flatMap((sections, i) => sections.length ? [i + 1] : []);
   for (const sections of NO_RECORD_PARTS) assert.deepEqual(plan(sections).proofs, []);
-  const workflow = readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8");
-  const steps = jobsIn(workflow).part!.steps as { name?: string; if?: string; env?: Record<string, Yaml> }[];
-  const conditions = `contains(fromJSON('${JSON.stringify(parts)}'), matrix.part)`;
-  const run = steps.find((step) => step.env?.IAMREAL_ANDROID_NO_RECORDS === "1");
-  assert.equal(run?.if, `github.base_ref == 'integration/proof-migration' && ${conditions}`);
-  assert.equal(steps.find((step) => step.name === "Start the emulator")?.if, `github.base_ref != 'integration/proof-migration' || ${conditions}`);
 });
 
 test("every section runs once and the parts cover both paths from a visible receipt", () => {

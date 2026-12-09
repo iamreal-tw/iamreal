@@ -478,10 +478,7 @@ test("full-flow: the real steps are each app's flow as its documents have it, ea
   assert.match(androidSetup.command[2]!, /--bin iamreal-crl-root/);
   assert.match(androidSetup.command[2]!, /verifier\/spartan-verify\/Cargo.toml/);
   const android = real.find((s) => s.name === "android")!;
-  assert.deepEqual([android.cwd, android.emulator, android.command.slice(0, 2)], ["web", true, ["bash", "-c"]]);
-  assert.match(android.command[2]!, /export IAMREAL_CARD_PROOF_BUILD=/);
-  assert.match(android.command[2]!, /export IAMREAL_SPARTAN_VERIFY=/);
-  assert.match(android.command[2]!, /exec node --experimental-strip-types \.\.\/android\/test\/flow\.ts$/);
+  assert.deepEqual([android.cwd, android.emulator, android.command], ["web", true, ["node", "--experimental-strip-types", "../android/test/flow.ts"]]);
   const ios = real.find((s) => s.name === "ios")!;
   assert.deepEqual([ios.cwd, ios.command], ["web", [...backend("first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw"), "xcodebuild", "test", "-project", "../ios/IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-destination", "id=A-SIMULATOR", "-derivedDataPath", "../ios/build"]]);
   // The two apps' documents give the same commands.

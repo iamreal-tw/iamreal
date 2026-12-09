@@ -124,11 +124,7 @@ const localAndroid: Step[] = [
     what: "Android：模擬器上的過卡測試（`android/test/flow.ts`）",
     cwd: "web",
     // Without a part: all of them, one after the other.
-    command: ["bash", "-c", [
-      'export IAMREAL_CARD_PROOF_BUILD="${IAMREAL_CARD_PROOF_BUILD:-$PWD/../android/build/card-proof}"',
-      'export IAMREAL_SPARTAN_VERIFY="${IAMREAL_SPARTAN_VERIFY:-$PWD/../verifier/spartan-verify/target/release/spartan-verify}"',
-      "exec node --experimental-strip-types ../android/test/flow.ts",
-    ].join(" && ")],
+    command: ["node", "--experimental-strip-types", "../android/test/flow.ts"],
     after: "android-setup",
     emulator: true,
   },
