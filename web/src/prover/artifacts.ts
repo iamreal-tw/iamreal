@@ -8,7 +8,7 @@ import type { CircuitName } from "../issuers.ts";
 
 /**
  * web/circuits/README.md: the circuits compiled from circuits/ at the
- * repository's root, stripped; circuits/rebuild.sh checks that they match.
+ * repository's root, stripped; circuits/noir/rebuild.sh checks that they match.
  */
 export const CIRCUITS: Readonly<Record<CircuitName, { path: string; sha256: string; vkSha256: string; publicInputs: number }>> =
   Object.freeze({

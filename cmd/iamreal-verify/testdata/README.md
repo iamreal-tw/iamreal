@@ -40,14 +40,14 @@ git worktree add --detach ../iamreal-noir-fixtures 73085d1cf731393a011700a39caf8
 cd ../iamreal-noir-fixtures
 ```
 
-需要 `circuits/` 的測試程式（`tests/lib/`）和公布的電路檔（`web/circuits/`，`circuits/rebuild.sh` 從原始碼重編、逐位元組比對的那兩個檔）、`bb` 6.0.0、放 2^18 個點 `bn254_g1.dat` 的通用參數目錄（`bb prove` 要用）。在程式庫的根目錄：
+需要 `circuits/` 的測試程式（`tests/lib/`）和公布的電路檔（`web/circuits/`，`circuits/noir/rebuild.sh` 從原始碼重編、逐位元組比對的那兩個檔）、`bb` 6.0.0、放 2^18 個點 `bn254_g1.dat` 的通用參數目錄（`bb prove` 要用）。在程式庫的根目錄：
 
 ```
 pnpm install
-bb=$(circuits/find-bb.sh)
+bb=$(circuits/noir/find-bb.sh)
 go run ./cmd/iamreal-verify/testdata/generate.go -bb "$bb" -crs <通用參數目錄>
 ```
 
-`circuits/find-bb.sh` 印出 `@aztec-foundation/bb.js` 6.0.0 附的 `bb`，印之前核對過 SHA-256；核對不過時它說明原因、什麼都不印，產生器拿到空的 `bb` 就停下來，不寫任何檔。`generate.go` 產生兩把發證金鑰，簽三份清冊，寫出索引；把私鑰、每筆紀錄的帳號清單和要用的序號交給 `make-proofs.mjs`（放在暫存目錄，結束時刪掉）。`make-proofs.mjs` 自己照 `spec/declaration-code.md` 算宣告碼（`circuits/` 不算宣告碼，它的測試讀 `spec/vectors/declaration-code.json` 的標準答案），`generate.go` 再確認和 `verifier.DeclarationCode` 算出的相同。`make-proofs.mjs` 用 `circuits/tests/lib/` 做卡片的憑證、用它的參考樹從序號自己建樹、算證明，和 `verifier/testdata/make-proofs.mjs` 同樣的做法，不寫任何東西到 `circuits/`、`web/circuits/` 裡；它要求這兩個目錄沒有未提交的修改，`circuits-commit` 記的是當時這個程式庫的提交。`generate.go` 再確認 `circuits/` 的參考樹和 `crl/` 算出的樹根相同，組成證明紀錄，確認每一行都是測試的證明紀錄裡格式正確的紀錄。
+`circuits/noir/find-bb.sh` 印出 `@aztec-foundation/bb.js` 6.0.0 附的 `bb`，印之前核對過 SHA-256；核對不過時它說明原因、什麼都不印，產生器拿到空的 `bb` 就停下來，不寫任何檔。`generate.go` 產生兩把發證金鑰，簽三份清冊，寫出索引；把私鑰、每筆紀錄的帳號清單和要用的序號交給 `make-proofs.mjs`（放在暫存目錄，結束時刪掉）。`make-proofs.mjs` 自己照 `spec/declaration-code.md` 算宣告碼（`circuits/` 不算宣告碼，它的測試讀 `spec/vectors/declaration-code.json` 的標準答案），`generate.go` 再確認和 `verifier.DeclarationCode` 算出的相同。`make-proofs.mjs` 用 `circuits/tests/lib/` 做卡片的憑證、用它的參考樹從序號自己建樹、算證明，和 `verifier/testdata/make-proofs.mjs` 同樣的做法，不寫任何東西到 `circuits/`、`web/circuits/` 裡；它要求這兩個目錄沒有未提交的修改，`circuits-commit` 記的是當時這個程式庫的提交。`generate.go` 再確認 `circuits/` 的參考樹和 `crl/` 算出的樹根相同，組成證明紀錄，確認每一行都是測試的證明紀錄裡格式正確的紀錄。
 
 每次執行的金鑰、題目和證明都不同，測試照樣通過。

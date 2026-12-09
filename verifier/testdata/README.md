@@ -21,15 +21,15 @@
 
 ## 怎麼產生的
 
-用 `circuits/` 的測試程式（`tests/lib/`）和公布的電路檔（`web/circuits/`，`circuits/rebuild.sh` 從原始碼重編、逐位元組比對的那兩個檔），`bb` 6.0.0。在程式庫的根目錄：
+用 `circuits/` 的測試程式（`tests/lib/`）和公布的電路檔（`web/circuits/`，`circuits/noir/rebuild.sh` 從原始碼重編、逐位元組比對的那兩個檔），`bb` 6.0.0。在程式庫的根目錄：
 
 ```
 pnpm install
-bb=$(circuits/find-bb.sh)
+bb=$(circuits/noir/find-bb.sh)
 node verifier/testdata/make-proofs.mjs "$bb" <通用參數目錄> verifier/testdata
 ```
 
-`circuits/find-bb.sh` 印出 `@aztec-foundation/bb.js` 6.0.0 附的 `bb`，印之前核對過 SHA-256；核對不過時它說明原因、什麼都不印，產生器拿到空的 `bb` 就停下來，不寫任何檔。宣告碼由 `make-proofs.mjs` 自己照 `spec/declaration-code.md` 算（`circuits/` 不算宣告碼，它的測試讀 `spec/vectors/declaration-code.json` 的標準答案）；`proof_test.go` 再確認和 `verifier.DeclarationCode` 相同。`make-proofs.mjs` 不寫任何東西到 `circuits/`、`web/circuits/` 裡。它要求這兩個目錄沒有未提交的修改，在 `circuits_commit` 記下當時這個程式庫的提交，並檢查兩種設定寫出的驗證金鑰都等於 `spec/record.md` 的 SHA-256。`bb prove` 需要 2^18 個點的通用參數（第一次執行時 `bb` 會下載到指定的目錄）。
+`circuits/noir/find-bb.sh` 印出 `@aztec-foundation/bb.js` 6.0.0 附的 `bb`，印之前核對過 SHA-256；核對不過時它說明原因、什麼都不印，產生器拿到空的 `bb` 就停下來，不寫任何檔。宣告碼由 `make-proofs.mjs` 自己照 `spec/declaration-code.md` 算（`circuits/` 不算宣告碼，它的測試讀 `spec/vectors/declaration-code.json` 的標準答案）；`proof_test.go` 再確認和 `verifier.DeclarationCode` 相同。`make-proofs.mjs` 不寫任何東西到 `circuits/`、`web/circuits/` 裡。它要求這兩個目錄沒有未提交的修改，在 `circuits_commit` 記下當時這個程式庫的提交，並檢查兩種設定寫出的驗證金鑰都等於 `spec/record.md` 的 SHA-256。`bb prove` 需要 2^18 個點的通用參數（第一次執行時 `bb` 會下載到指定的目錄）。
 
 每次執行的金鑰都不同，所以重新產生會得到不同的證明和 `proofs.json`，測試照樣通過。
 

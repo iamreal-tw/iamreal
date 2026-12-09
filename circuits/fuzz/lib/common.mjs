@@ -1,5 +1,6 @@
 // Shared pieces of the randomized differential test: a seeded PRNG, the key
-// pool, raw RSA, the circom side's Poseidon over secq256r1, limb helpers.
+// pool, raw RSA, limb helpers. The circom side's values are computed by
+// ../../tests/lib/circom.mjs.
 // Everything here is synthetic; no real certificate or key is involved.
 import { constants, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, privateEncrypt, sign } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -7,12 +8,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const FUZZ = join(dirname(fileURLToPath(import.meta.url)), "..");
-// circuits/: its compiled circuits (target/), its packages (node_modules/),
-// its test cases; and the circom build of build-circom.sh, as the tests use it.
-export const NOIR_ROOT = join(FUZZ, "..");
-export const CIRCOM_BUILD = process.env.ZKID_CIRCOM_BUILD
-  ?? join(NOIR_ROOT, ".zkID", "wallet-unit-poc", "circom", "build");
-export const CIRCOM_SRC = process.env.ZKID_CIRCOM_SRC ?? join(CIRCOM_BUILD, "..", "circuits");
+// circuits/: its packages (node_modules/) and its test cases; circuits/noir/:
+// the frozen Noir circuits, compiled to target/.
+export const CIRCUITS = join(FUZZ, "..");
+export const NOIR = join(CIRCUITS, "noir");
 
 // ---------------------------------------------------------------- PRNG
 /** sfc32 seeded from sha256 of the parts: every case has its own stream. */
@@ -147,49 +146,6 @@ export function rsaVerify(modulus, signature, message) {
 export function limbs(value, bits, count) {
   const mask = (1n << BigInt(bits)) - 1n;
   return Array.from({ length: count }, (_, i) => (value >> BigInt(bits * i)) & mask);
-}
-
-// ---------------------------------------------------------------- PoseidonP256 (circom side)
-let P256 = null;
-/** The circom circuit's Poseidon, parsed from its constants file, over `prime`. */
-export function loadPoseidonP256(prime) {
-  if (P256) return P256;
-  const src = readFileSync(join(CIRCOM_SRC, "components", "poseidonP256Constants.circom"), "utf8");
-  const grab = (fn) => {
-    const body = src.slice(src.indexOf(`function ${fn}()`));
-    const end = body.indexOf("\n}");
-    return body.slice(0, end);
-  };
-  const vec = (fn) => {
-    const out = [];
-    for (const m of grab(fn).matchAll(/C\[(\d+)\] = (\d+);/g)) out[+m[1]] = BigInt(m[2]);
-    return out;
-  };
-  const mat = (fn) => {
-    const out = [];
-    for (const m of grab(fn).matchAll(/M\[(\d+)\]\[(\d+)\] = (\d+);/g)) (out[+m[1]] ??= [])[+m[2]] = BigInt(m[3]);
-    return out;
-  };
-  const params = { 3: { C: vec("POSEIDON_P256_C_3"), M: mat("POSEIDON_P256_M_3"), RP: 57 }, 4: { C: vec("POSEIDON_P256_C_4"), M: mat("POSEIDON_P256_M_4"), RP: 56 } };
-  const p = prime;
-  const pow5 = (x) => { const x2 = (x * x) % p; return (((x2 * x2) % p) * x) % p; };
-  const hash = (inputs) => {
-    const t = inputs.length + 1;
-    const { C, M, RP } = params[t];
-    let state = [0n, ...inputs.map((x) => ((x % p) + p) % p)];
-    const total = 8 + RP;
-    for (let r = 0; r < total; r++) {
-      const full = r < 4 || r >= 4 + RP;
-      const s = state.map((x, j) => {
-        const y = (x + C[r * t + j]) % p;
-        return full || j === 0 ? pow5(y) : y;
-      });
-      state = M.map((row) => row.reduce((acc, m, j) => (acc + m * s[j]) % p, 0n));
-    }
-    return state[0];
-  };
-  P256 = { hash2: (a, b) => hash([a, b]), hash3: (a, b, c) => hash([a, b, c]), prime };
-  return P256;
 }
 
 export const chunked = (h, inputs) => inputs.reduce((s, x) => h.hash2(s, x), 0n);
