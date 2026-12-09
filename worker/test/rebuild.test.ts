@@ -145,16 +145,18 @@ describe("a proof log with full files in the data bucket", () => {
   test("crossing a file boundary and a date: a step for the file and a step for the records the object keeps; broken off between them, everything is as it was and the pages answer; the next alarm goes on, also after the object started again; a row that was wrong is right again", async () => {
     await freshProofLog(worker);
     const root = await publishG3(worker);
-    const cards = await fillTo(root, 990);
+    const firstDayCount = LINES_PER_FILE - 10;
+    const cards = await fillTo(root, firstDayCount);
     await midnight("2026-11-21");
     await day(worker, 1);
     cards.push(...(await fillTo(root, LINES_PER_FILE + 5)));
     // The full file is moved to the bucket by the alarm; the object keeps the five records after it.
     await worker.proofLog.runAlarm();
     assert.deepEqual(await worker.proofLog.kept(), { count: 5, first: LINES_PER_FILE + 1, last: LINES_PER_FILE + 5 });
-    const some = [cards[0]!, cards[500]!, cards[989]!, cards[990]!, cards.at(-1)!];
+    const brokenCard = cards[Math.floor(firstDayCount / 2)]!;
+    const some = [cards[0]!, brokenCard, cards[firstDayCount - 1]!, cards[firstDayCount]!, cards.at(-1)!];
     const before = await computed(some);
-    await worker.proofLog.breakCard(cards[500]!);
+    await worker.proofLog.breakCard(brokenCard);
 
     assert.equal(await begin("two-steps"), true);
     await worker.proofLog.runAlarm();
