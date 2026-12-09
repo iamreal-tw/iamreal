@@ -1,7 +1,7 @@
 // A log file that is full moves to the data bucket (ADR-0027,
 // spec/record.md "The published proof log"), seen through the Worker's HTTP and
-// the files of the simulated R2 bucket (test/harness.ts): once the 1,000th
-// record is written, the file and its record hash list are in the bucket,
+// the files of the simulated R2 bucket (test/harness.ts): once the record that fills
+// a file is written, the file and its record hash list are in the bucket,
 // byte for byte what the records give, and the object no longer keeps those
 // records; the proof log goes on as before. A file that could not be written,
 // or that did not read back as it was written, stays in the object and is
@@ -70,15 +70,15 @@ async function untilDirectoryIs(names: readonly string[]): Promise<Map<string, S
 /** How many times the object has said that it could not move a full file. */
 const notMoved = (): number => worker.logLines().filter((line) => line.includes('"full_file_not_moved"')).length;
 
-// The tests of this group go on from each other, on one proof log: filling a file takes a thousand records.
-describe("the 1,000th record fills a log file", () => {
+// The tests of this group go on from each other, on one proof log.
+describe("the 100th record fills a log file", () => {
   const card = cardStarting(CARD_A);
   // Three cards that declare in the first file and change their list in the second: a switch on the day of the first, a
   // switch the day after, a withdrawal.
   const [sameDay, switches, withdraws] = [newCard(), newCard(), newCard()];
   let root: string;
 
-  test("the file and its record hash list are in the bucket, the object keeps none of its records, and the proof log goes on", async () => {
+  test("the file and its record hash list are in the bucket, the object keeps none of its records, and the proof log goes on", async (t) => {
     await freshProofLog(worker);
     // The records are dated 2026-11-16, the date of the CRL the fake archive of Go's tests knows every root by (below).
     root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00"), serials: [11, 12] });
@@ -89,7 +89,7 @@ describe("the 1,000th record fills a log file", () => {
     assert.deepEqual([...(await directory()).keys()], [], "a file that is not full is not in the bucket");
     assert.equal((await checkProofLog(worker)).length, LINES_PER_FILE - 1);
 
-    // What the object stores of the 999 records, and what the card and its page are before the file is full.
+    // What the object stores of the records before the file fills, and what the card and its page are before the file is full.
     const before = await worker.proofLog.stored();
     const state = await cardState(worker, card);
     const cardPage = await page(`/p/${CARD_A}`);
@@ -106,19 +106,23 @@ describe("the 1,000th record fills a log file", () => {
     } finally {
       await worker.proofLog.setBucketFault(null);
     }
-    assert.equal(full.length, LINES_PER_FILE);
+    assert.equal(full.length, 100);
     assert.deepEqual(full.slice(0, -1), before.records);
 
     // Nothing asks for the move: the record that fills the file sets the object's alarm, and the alarm moves it.
     const files = await untilDirectoryIs([proofLogFileName(0), hashListName(0)]);
     const file = files.get(proofLogFileName(0))!;
     const hashes = files.get(hashListName(0))!;
+    // Cloudflare Workers limit each isolate to 128 MB. A full file of
+    // 100 G3 records with placeholder proofs is about 15 MB on disk.
+    assert.ok(file.bytes.length >= 15_000_000 && file.bytes.length < 16_000_000, `full G3 file: ${file.bytes.length} bytes`);
+    t.diagnostic(`full G3 file: ${file.bytes.length} bytes`);
     assert.equal(text(file), full.map((row) => row.line).join(""), "the log file is the stored lines, one after the other");
     assert.equal(text(hashes), hashList(EMPTY_FINGERPRINT, full.map((row) => row.record_hash)), "the record hash list is the fingerprint before the file and the stored record hashes");
     assert.deepEqual([file.cacheControl, hashes.cacheControl], [HOUR, IMMUTABLE]);
     assert.deepEqual([file.contentType, hashes.contentType], [PROOF_LOG_FILE_TYPE, HASH_LIST_TYPE]);
 
-    // The object keeps none of the 1,000, and still says what the proof log is as a whole.
+    // The object keeps none of the file's records, and still says what the proof log is as a whole.
     await worker.proofLog.runAlarm(); // waits for the move that put the list there, if it is still deleting
     // A full file written by an earlier build gains the new header on the hourly schedule.
     await worker.putFile(FILE, file.bytes, IMMUTABLE, PROOF_LOG_FILE_TYPE);
@@ -134,7 +138,7 @@ describe("the 1,000th record fills a log file", () => {
     assert.deepEqual(moved.proofLog, { count: LINES_PER_FILE, fingerprint: full.at(-1)!.fingerprint });
     assert.equal(notMoved(), 0);
 
-    // The card and the pages are as they were; the 1,001st record is written as any other.
+    // The card and the pages are as they were; the first record of the next file is written as any other.
     assert.deepEqual(await cardState(worker, card), { ...state, count: LINES_PER_FILE });
     assert.deepEqual(await page(`/p/${CARD_A}`), cardPage);
     assert.deepEqual(await page("/"), home);

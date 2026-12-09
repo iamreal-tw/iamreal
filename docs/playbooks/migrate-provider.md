@@ -25,7 +25,7 @@
    count=$(printf '%s\n' "$published" | jq -er '.count')
    curl -fsSI --max-time 30 "$data/proof-log/card-state/$date.jsonl"
    if [ "$count" -gt 0 ]; then
-     last_file=$(printf '%016d.jsonl' "$(( (count - 1) / 1000 * 1000 ))")
+     last_file=$(printf '%016d.jsonl' "$(( (count - 1) / 100 * 100 ))")
      curl -fsSI --max-time 30 "$data/proof-log/$last_file"
    fi
    ```

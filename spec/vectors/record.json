@@ -799,24 +799,24 @@
         "fingerprint": "ac0b232b267b3a5ccc6665ee89ce5c3efd2415e2eda540513b7183257bde56dd"
       },
       {
-        "count": 999,
-        "fingerprint": "e66439f75165b4530457a2310ecb7b9fd5e8ad43b8c2bedf8d6d1d46e1d8c524"
+        "count": 99,
+        "fingerprint": "809d74786562898631709ada980f12b6f13a7eb1b3415a35a5e302a298615e91"
       },
       {
-        "count": 1000,
-        "fingerprint": "e35a1c00ff620c1ff95547697098acf5640aadb4c323d3a3b67ae997da29ed7c"
+        "count": 100,
+        "fingerprint": "37e9499fd0aed14cb81fc9deb6c6097d6729259fe0f10751dd47287aeed8c4ce"
       },
       {
-        "count": 1001,
-        "fingerprint": "d99a4a546e6cadeeefffcc3f5cf54395e6cd38cc0a8da17c13a581638050736e"
+        "count": 101,
+        "fingerprint": "f952ee21710741f63aca5b56b5103334dc934eb0b479a45cc30b81c21c489997"
       },
       {
-        "count": 2000,
-        "fingerprint": "6d665aacf4a27dff8a80b942b00e7d1dba8894ebe1e357a84d977405a02ab2c0"
+        "count": 200,
+        "fingerprint": "2e2dc63643239bb4510f85146b8628657942b691eb26fee5ab58e60d14bb2d81"
       },
       {
-        "count": 2001,
-        "fingerprint": "41783c686fb958e70b6e6bd8965a9295b7e668652a4fcf86d4827cdb501d98e6"
+        "count": 201,
+        "fingerprint": "2058e1b568a5b0c6321400f05865350400108b3514cdf2ebf77bf8869f818561"
       }
     ],
     "directories": [
@@ -860,123 +860,123 @@
         }
       },
       {
-        "name": "1000 records",
+        "name": "100 records",
         "proof_log": "production",
-        "count": 1000,
+        "count": 100,
         "files": [
           {
             "name": "0000000000000000.jsonl",
             "first_seq": 1,
-            "lines": 1000,
-            "sha256": "c9db3af6a624a7fb96e965707968e548d785a7b8ffce5be742b04a3b6dab539d"
+            "lines": 100,
+            "sha256": "23be3820f98d73ebafa5ddecab53bc91e15b30664fc7db1bc28871fb8bb882c4"
           }
         ],
         "hash_lists": [
           {
             "name": "hashes/0000000000000000.txt",
-            "lines": 1001,
+            "lines": 101,
             "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
-            "last_line": "3646a6c9eef997759d2fe9f83819cf4a2cb2e56e4e93ed28f1155d26acea9102",
-            "sha256": "7beac94c677a6746533e6895f50052ad4678d262d6276a721afbb6295393f078"
+            "last_line": "58af8d17c920079c54875b68b8ebcf860f13692817a141f9e37f692559f8aac6",
+            "sha256": "01ab9834b88004986037ce428a96b890b3e897685ffcf5d32cac8431d39e6b83"
           }
         ],
-        "fingerprint": "e35a1c00ff620c1ff95547697098acf5640aadb4c323d3a3b67ae997da29ed7c",
+        "fingerprint": "37e9499fd0aed14cb81fc9deb6c6097d6729259fe0f10751dd47287aeed8c4ce",
         "fingerprint_file": {
           "name": "fingerprints.jsonl",
-          "content": "{\"date\":\"2026-11-16\",\"count\":1000,\"fingerprint\":\"e35a1c00ff620c1ff95547697098acf5640aadb4c323d3a3b67ae997da29ed7c\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
+          "content": "{\"date\":\"2026-11-16\",\"count\":100,\"fingerprint\":\"37e9499fd0aed14cb81fc9deb6c6097d6729259fe0f10751dd47287aeed8c4ce\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
         }
       },
       {
-        "name": "1001 records",
+        "name": "101 records",
         "proof_log": "production",
-        "count": 1001,
+        "count": 101,
         "files": [
           {
             "name": "0000000000000000.jsonl",
             "first_seq": 1,
-            "lines": 1000,
-            "sha256": "c9db3af6a624a7fb96e965707968e548d785a7b8ffce5be742b04a3b6dab539d"
+            "lines": 100,
+            "sha256": "23be3820f98d73ebafa5ddecab53bc91e15b30664fc7db1bc28871fb8bb882c4"
           },
           {
-            "name": "0000000000001000.jsonl",
-            "first_seq": 1001,
+            "name": "0000000000000100.jsonl",
+            "first_seq": 101,
             "lines": 1,
-            "sha256": "d02d743ce46df376d4745c850f2d8891f031ea64e0a4e6e4534847ef4f247596"
+            "sha256": "b4f9684b9a16d428958b9d04a03af2d0ec70d0d8e7e6df7f98553916004199b4"
           }
         ],
         "hash_lists": [
           {
             "name": "hashes/0000000000000000.txt",
-            "lines": 1001,
+            "lines": 101,
             "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
-            "last_line": "3646a6c9eef997759d2fe9f83819cf4a2cb2e56e4e93ed28f1155d26acea9102",
-            "sha256": "7beac94c677a6746533e6895f50052ad4678d262d6276a721afbb6295393f078"
+            "last_line": "58af8d17c920079c54875b68b8ebcf860f13692817a141f9e37f692559f8aac6",
+            "sha256": "01ab9834b88004986037ce428a96b890b3e897685ffcf5d32cac8431d39e6b83"
           },
           {
-            "name": "hashes/0000000000001000.txt",
+            "name": "hashes/0000000000000100.txt",
             "lines": 2,
-            "first_line": "e35a1c00ff620c1ff95547697098acf5640aadb4c323d3a3b67ae997da29ed7c",
-            "last_line": "9fe02249e2d1383006d64b0b3ae054cfb64fa89e81c7e201fda556cc0752ec54",
-            "sha256": "b433a9f16c2c3f1733d5a1d213c30f03af0d6311af69b113033dee9e78d48866"
+            "first_line": "37e9499fd0aed14cb81fc9deb6c6097d6729259fe0f10751dd47287aeed8c4ce",
+            "last_line": "3920d3d735762f7b7ff3c951647911aee11a420f96ae0ea7af02745d45d9a547",
+            "sha256": "ce18db44069b709556530e8d3f464e075a7eb50fffbb55de7a02a2c8f5684ea1"
           }
         ],
-        "fingerprint": "d99a4a546e6cadeeefffcc3f5cf54395e6cd38cc0a8da17c13a581638050736e",
+        "fingerprint": "f952ee21710741f63aca5b56b5103334dc934eb0b479a45cc30b81c21c489997",
         "fingerprint_file": {
           "name": "fingerprints.jsonl",
-          "content": "{\"date\":\"2026-11-16\",\"count\":1001,\"fingerprint\":\"d99a4a546e6cadeeefffcc3f5cf54395e6cd38cc0a8da17c13a581638050736e\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
+          "content": "{\"date\":\"2026-11-16\",\"count\":101,\"fingerprint\":\"f952ee21710741f63aca5b56b5103334dc934eb0b479a45cc30b81c21c489997\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
         }
       },
       {
-        "name": "2001 records",
+        "name": "201 records",
         "proof_log": "production",
-        "count": 2001,
+        "count": 201,
         "files": [
           {
             "name": "0000000000000000.jsonl",
             "first_seq": 1,
-            "lines": 1000,
-            "sha256": "c9db3af6a624a7fb96e965707968e548d785a7b8ffce5be742b04a3b6dab539d"
+            "lines": 100,
+            "sha256": "23be3820f98d73ebafa5ddecab53bc91e15b30664fc7db1bc28871fb8bb882c4"
           },
           {
-            "name": "0000000000001000.jsonl",
-            "first_seq": 1001,
-            "lines": 1000,
-            "sha256": "e6cbe63ab6dabdb948bc8d20242c5ae777ea8d7a136936082a4a8b3539665636"
+            "name": "0000000000000100.jsonl",
+            "first_seq": 101,
+            "lines": 100,
+            "sha256": "8e81d4c5326209f0ce222d8a711ee464c789142e77cb3559fa795acabe3b6d58"
           },
           {
-            "name": "0000000000002000.jsonl",
-            "first_seq": 2001,
+            "name": "0000000000000200.jsonl",
+            "first_seq": 201,
             "lines": 1,
-            "sha256": "ef6d624c3efb0c0a0e9a4cf8d6d3aaa948dfc888eb7e7bef7f3aaf1e32992af4"
+            "sha256": "54b5af450fbefa0183d7fc8143a8860e94d8a90f4abb539e48c8727636a7dc2c"
           }
         ],
         "hash_lists": [
           {
             "name": "hashes/0000000000000000.txt",
-            "lines": 1001,
+            "lines": 101,
             "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
-            "last_line": "3646a6c9eef997759d2fe9f83819cf4a2cb2e56e4e93ed28f1155d26acea9102",
-            "sha256": "7beac94c677a6746533e6895f50052ad4678d262d6276a721afbb6295393f078"
+            "last_line": "58af8d17c920079c54875b68b8ebcf860f13692817a141f9e37f692559f8aac6",
+            "sha256": "01ab9834b88004986037ce428a96b890b3e897685ffcf5d32cac8431d39e6b83"
           },
           {
-            "name": "hashes/0000000000001000.txt",
-            "lines": 1001,
-            "first_line": "e35a1c00ff620c1ff95547697098acf5640aadb4c323d3a3b67ae997da29ed7c",
-            "last_line": "beffd3499639f95451706cb32dc02d5762fd7a67c27cd9dcd50082c99fc0a1f5",
-            "sha256": "de77f7df420a83966a3ed4f6eae8422277f694a5bfc768974cff26bc344a1a0c"
+            "name": "hashes/0000000000000100.txt",
+            "lines": 101,
+            "first_line": "37e9499fd0aed14cb81fc9deb6c6097d6729259fe0f10751dd47287aeed8c4ce",
+            "last_line": "97316424b46609e322899e285a5c3fc05e2d40c58ae775e1f2cd1528f3eb6d70",
+            "sha256": "835e5323d82b57e51a83b1cf182aedfda5b1524798880c41afff49fd37744f39"
           },
           {
-            "name": "hashes/0000000000002000.txt",
+            "name": "hashes/0000000000000200.txt",
             "lines": 2,
-            "first_line": "6d665aacf4a27dff8a80b942b00e7d1dba8894ebe1e357a84d977405a02ab2c0",
-            "last_line": "1f1e3b0a83550411c53cbc1bfaa34183a493d42a99e7625384896aae0c87a549",
-            "sha256": "f7f720d6d5e9b1815a95c043e41219052f68a642cd13de66df12de6e33f8a4f8"
+            "first_line": "2e2dc63643239bb4510f85146b8628657942b691eb26fee5ab58e60d14bb2d81",
+            "last_line": "b5f207a1245c8e1f0e4f18945bbde6fd36c6b4f037ae35ce628acfce4ad9b3f4",
+            "sha256": "06433523880b8030fd0c140387a9aae832de30aad3065c151d56f65c307a2efb"
           }
         ],
-        "fingerprint": "41783c686fb958e70b6e6bd8965a9295b7e668652a4fcf86d4827cdb501d98e6",
+        "fingerprint": "2058e1b568a5b0c6321400f05865350400108b3514cdf2ebf77bf8869f818561",
         "fingerprint_file": {
           "name": "fingerprints.jsonl",
-          "content": "{\"date\":\"2026-11-16\",\"count\":2001,\"fingerprint\":\"41783c686fb958e70b6e6bd8965a9295b7e668652a4fcf86d4827cdb501d98e6\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
+          "content": "{\"date\":\"2026-11-16\",\"count\":201,\"fingerprint\":\"2058e1b568a5b0c6321400f05865350400108b3514cdf2ebf77bf8869f818561\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
         }
       }
     ]

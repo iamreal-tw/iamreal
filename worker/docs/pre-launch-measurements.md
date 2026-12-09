@@ -10,7 +10,7 @@
 
 | | 大小 | 推到更多的時候 |
 |---|---|---|
-| 紀錄檔的一行（`proof-log/0000000000000000.jsonl`，2 行 39,918 個位元組） | 19,959 個位元組。`proof` 一個欄位是 19,544 個字元（base64，14,658 個位元組），其他欄位合起來約 400 | 一檔 1,000 筆約 20 MB；十萬筆的證明紀錄約 2 GB |
+| 紀錄檔的一行（`proof-log/0000000000000000.jsonl`，2 行 39,918 個位元組） | 19,959 個位元組。`proof` 一個欄位是 19,544 個字元（base64，14,658 個位元組），其他欄位合起來約 400 | 這次量測使用 Noir 的證明。依量到的一行大小換算，100 筆約 2 MB，十萬筆約 2 GB |
 | 卡片狀態檔的一行（`proof-log/card-state/2026-11-27.jsonl`） | 302 個位元組，一個 Threads 名額 | 十萬張約 30 MB。本機量的 20 萬張是 68.7 MB（三張有一張多一個名額，[每天換日公布證明紀錄](submit-record.md#每天換日公布證明紀錄)「大小的上限」），對得上 |
 
 **一筆連線紀錄的物件**（照 `src/connection-log.ts` 的格式算，請求編號 16 個十六進位數字）：成功的約 190 個位元組（IPv4，帶過卡裝置編號）、約 215（IPv6），沒帶過卡裝置編號少 30；沒成功的多一份內文，一次送出的內文約 20 KB，最多 64 KiB。Cloudflare 上實際的大小在下面「維護者用真卡片過卡時看的」第 8 步看。
@@ -19,7 +19,7 @@
 
 - 一個 Durable Object：「An individual Object has a soft limit of 1,000 requests per second.」；SQLite 的物件「Storage per Durable Object | 10 GB」；一列「Maximum string, `BLOB` or table row size | 8 MB」（[Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/)）
 - R2：「Maximum concurrent writes to the same object name (key) | 1 per second」（[R2 limits](https://developers.cloudflare.com/r2/platform/limits/)）；不同的鍵沒有寫每秒的上限
-- 照這些推的（還沒量，量了換掉）：一筆紀錄只在物件裡留到搬檔（最多約 2,000 筆、40 MB），長期留在物件裡的是卡片狀態表和衍生表，一張卡片幾百個位元組到 1 KB 上下，千萬張以下碰不到 10 GB。每秒 1,000 個請求是頁面的讀取和寫入**合起來**的軟上限，做的事越多越低（ADR-0026），實際的數字要負載才量得到
+- 照這些推的（還沒量，量了換掉）：一筆紀錄在搬檔核對後從物件刪除（以 G3 的證明估算，兩個滿檔共 200 筆，約 30 MB），長期留在物件裡的是卡片狀態表和衍生表，一張卡片幾百個位元組到 1 KB 上下，千萬張以下碰不到 10 GB。每秒 1,000 個請求是頁面的讀取和寫入**合起來**的軟上限，做的事越多越低（ADR-0026），實際的數字要負載才量得到
 
 **往返的時間從開發用的電腦量不準**：那台電腦送的請求進的是一個不在台灣附近的 Cloudflare 機房（回應的 `cf-ray` 結尾），三種請求（`/faq`、`/`、`/api/v1/fingerprint`）各 20 次，TLS 之後到第一個位元組的中位數都在 154 到 165 ms 之間，分不出問不問 Durable Object。負載要從進台灣附近機房的網路送，先看 `cf-ray`。
 

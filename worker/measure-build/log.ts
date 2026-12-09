@@ -56,12 +56,12 @@ export function madeUpFields(challenge: string): Omit<ProofLogRecord, "seq"> {
 
 /**
  * The log file of the made-up proof log that begins after `before` records
- * (a multiple of 1,000), full, every record dated `day`, and the proof log
+ * (a multiple of LINES_PER_FILE), full, every record dated `day`, and the proof log
  * fingerprint after it. `fingerprintBefore` is the one after the file
  * before it (64 zeros before the first).
  */
 export async function madeUpLogFile(before: number, fingerprintBefore: string, day: Day): Promise<{ key: string; text: string; fingerprintAfter: string }> {
-  if (!Number.isSafeInteger(before) || before < 0 || before % LINES_PER_FILE !== 0) throw new Error("a log file begins after a multiple of 1,000 records");
+  if (!Number.isSafeInteger(before) || before < 0 || before % LINES_PER_FILE !== 0) throw new Error(`a log file begins after a multiple of ${LINES_PER_FILE} records`);
   const lines: string[] = [];
   let fingerprint = fingerprintBefore;
   for (let n = 1; n <= LINES_PER_FILE; n++) {
