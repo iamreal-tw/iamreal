@@ -182,8 +182,11 @@ test("android-emulator.sh: everything it downloads has a SHA-256, and the port i
   assert.equal(script.match(/\bcurl\b/g)!.length, 1);
   assert.ok(script.indexOf("curl ") < script.indexOf("sha256sum --check --strict") && script.indexOf("sha256sum --check --strict") < script.indexOf("unzip "));
   const port = /^port=(\d+)$/m.exec(script)![1]!;
-  const steps = jobsIn(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8")).part!.steps as { env?: Record<string, Yaml> }[];
-  assert.deepEqual(steps.flatMap((s) => (s.env?.ANDROID_SERIAL === undefined ? [] : [s.env.ANDROID_SERIAL])), [`emulator-${port}`]);
+  const part = jobsIn(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8")).part!;
+  const env = part.env as Record<string, Yaml>;
+  assert.equal(env.ANDROID_SERIAL, `emulator-${port}`);
+  const steps = part.steps as { env?: Record<string, Yaml> }[];
+  for (const step of steps) assert.equal(step.env?.ANDROID_SERIAL, undefined);
 });
 
 test("android-emulator.sh recovers when adbd loses the first root request", (t) => {

@@ -108,6 +108,8 @@ jobs:
           - 8
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      ANDROID_SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,7 +185,6 @@ jobs:
       - name: Verify both generations of proofs from the fake app
         if: matrix.part == 1
         env:
-          ANDROID_SERIAL: emulator-5554
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
           IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
         run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" node android/test/proof-randomness.mjs
@@ -193,7 +194,6 @@ jobs:
         timeout-minutes: 25
         working-directory: web
         env:
-          ANDROID_SERIAL: emulator-5554
           IAMREAL_SKIP_BUILD: "1"
         run: export ANDROID_HOME="$RUNNER_TEMP/emulator/sdk"; bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
       - name: The screens and the logs the test left, beside the two logs
