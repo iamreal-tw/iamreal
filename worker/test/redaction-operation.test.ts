@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { promisify } from "node:util";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { hashListName, proofLogFileName } from "iamreal-protocol/record.ts";
+import { LINES_PER_FILE, hashListName, proofLogFileName } from "iamreal-protocol/record.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { WORKER_DIR } from "./build.ts";
 import { startWorker } from "./harness.ts";
@@ -260,7 +260,7 @@ test("rollover publishes the matching prefix and a restarted job completes both 
   const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
   const card = newCard();
   await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
-  for (let remaining = 999; remaining > 0; remaining -= 20) {
+  for (let remaining = LINES_PER_FILE - 1; remaining > 0; remaining -= 20) {
     const batch = [];
     for (let i = 0; i < Math.min(20, remaining); i++) batch.push(sub(worker, newCard(), root, "threads:bob"));
     await Promise.all((await Promise.all(batch)).map(s => mustSubmit(worker, s, "threads first")));
@@ -280,7 +280,7 @@ test("rollover publishes the matching prefix and a restarted job completes both 
   const html = await (await post("preview")).text();
   const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(html)![1]!;
   const full = "proof-log/" + proofLogFileName(0);
-  const partial = "proof-log/" + proofLogFileName(1000);
+  const partial = "proof-log/" + proofLogFileName(LINES_PER_FILE);
   await worker.proofLog.setBucketFault({ key: full, how: "put fails" });
   assert.equal((await post("confirm", { confirmation })).status, 500);
   const audit = (await worker.files("proof-log/redactions.jsonl"))[0]!.bytes;

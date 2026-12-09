@@ -21,17 +21,6 @@ import (
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
-var proofLogs = map[string]verifier.ProofLog{"production": verifier.Production, "test": verifier.Test}
-
-func proofLogOf(t *testing.T, name string) verifier.ProofLog {
-	t.Helper()
-	r, ok := proofLogs[name]
-	if !ok {
-		t.Fatalf("proof log %q", name)
-	}
-	return r
-}
-
 func TestVectorsRecordFiles(t *testing.T) {
 	var v struct {
 		Tokens map[string]string `json:"tokens"`

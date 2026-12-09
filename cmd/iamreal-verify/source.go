@@ -45,8 +45,8 @@ const (
 	maxProofLogFile = prooflog.LinesPerFile * maxLine
 	// The append-only redaction history has its own read budget (spec/record.md).
 	maxRedactionHistory = 64 << 20
-	// maxHashList is a full record hash list: 1,001 lines of 64 hex
-	// digits and LF (spec/record.md, "Record hash lists").
+	// maxHashList is a full record hash list: one fingerprint and one
+	// hash per record, each 64 hex digits and LF (spec/record.md, "Record hash lists").
 	maxHashList = (prooflog.LinesPerFile + 1) * 65
 	// maxFingerprintFile: a line is at most 128 bytes (a count of 16
 	// digits), one line per day; 8 MiB holds more than 170 years.

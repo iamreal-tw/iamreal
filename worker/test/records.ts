@@ -205,7 +205,7 @@ export const HASH_LIST_TYPE = "text/plain; charset=utf-8";
  *
  *   - the object's stored records begin right after a number of full files
  *     (none, for a proof log that has not filled one), and each of those files
- *     is in the bucket with 1,000 lines, next to its record hash list;
+ *     is in the bucket with LINES_PER_FILE lines, next to its record hash list;
  *   - every line, of a file or stored, is a well-formed line of a log
  *     file of `kind` ("Check a line"), and the `seq`s are 1, 2, 3 and so
  *     on, in the line and in the stored row;

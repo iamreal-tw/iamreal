@@ -140,7 +140,7 @@ export function nextFingerprint(fingerprint: string, recordHashOfNext: string): 
 }
 
 /** A full file of the log directory has this many lines (spec/record.md, "The published proof log"). */
-export const LINES_PER_FILE = 1000;
+export const LINES_PER_FILE = 100;
 
 /** `before`, the number of records before a log file, as the 16 digits of its name. */
 function fileNumber(before: number): string {

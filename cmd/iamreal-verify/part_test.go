@@ -20,7 +20,7 @@ func TestVerifyPartCommand(t *testing.T) {
 		parts[1].HashList.Name:     parts[1].HashList.Data,
 		parts[0].ProofLogFile.Name: parts[0].ProofLogFile.Data,
 		parts[1].ProofLogFile.Name: parts[1].ProofLogFile.Data,
-	}, fingerprints(fingerprintEntry("2026-11-17", 999), fingerprintEntry("2026-11-18", before+1)))
+	}, fingerprints(fingerprintEntry("2026-11-17", 99), fingerprintEntry("2026-11-18", before+1)))
 	for _, tc := range []struct {
 		name   string
 		before uint64
@@ -59,8 +59,8 @@ func TestReviewFivePublicationBoundary(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	status := run([]string{"verify-part", "-directory", dir, filepath.Join(local, part.ProofLogFile.Name)}, &out, &errOut, deps{})
-	if status != exitInvalid || !strings.Contains(errOut.String(), "got 999 records, but hashes/") ||
-		!strings.Contains(errOut.String(), "lists 1000 records") {
+	if status != exitInvalid || !strings.Contains(errOut.String(), "got 99 records, but hashes/") ||
+		!strings.Contains(errOut.String(), "lists 100 records") {
 		t.Fatalf("exit %d, want rejection of a short candidate; stdout=%s stderr=%s", status, &out, &errOut)
 	}
 }

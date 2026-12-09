@@ -213,7 +213,7 @@ async function isBytes(stream: ReadableStream<Uint8Array>, bytes: Uint8Array): P
  * The lines of a full log file as the bucket has it, each with its LF:
  * the file that follows the first `before` records, whose bytes have this
  * SHA-256. Throws if the file is not there, is not those bytes, or is not
- * 1,000 lines.
+ * LINES_PER_FILE lines.
  */
 export async function readFullFile(bucket: FileBucket, before: number, sha256: string): Promise<string[]> {
   const key = PROOF_LOG_DIRECTORY + proofLogFileName(before);

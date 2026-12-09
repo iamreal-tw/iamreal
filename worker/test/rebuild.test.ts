@@ -142,7 +142,7 @@ describe("a proof log the object keeps whole", () => {
 });
 
 describe("a proof log with full files in the data bucket", () => {
-  test("crossing 1,000 records and a date: a step for the file and a step for the records the object keeps; broken off between them, everything is as it was and the pages answer; the next alarm goes on, also after the object started again; a row that was wrong is right again", async () => {
+  test("crossing a file boundary and a date: a step for the file and a step for the records the object keeps; broken off between them, everything is as it was and the pages answer; the next alarm goes on, also after the object started again; a row that was wrong is right again", async () => {
     await freshProofLog(worker);
     const root = await publishG3(worker);
     const cards = await fillTo(root, 990);
@@ -175,7 +175,7 @@ describe("a proof log with full files in the data bucket", () => {
     const root = await publishG3(worker);
     const cards = await fillTo(root, LINES_PER_FILE + 2);
     await worker.proofLog.runAlarm();
-    const some = [cards[0]!, cards[999]!, cards.at(-1)!];
+    const some = [cards[0]!, cards[LINES_PER_FILE - 1]!, cards.at(-1)!];
     const before = await computed(some);
     const key = `proof-log/${proofLogFileName(0)}`;
     const file = (await worker.files("proof-log/")).find((f) => f.key === key)!;
@@ -385,7 +385,7 @@ describe("an object that has nothing", () => {
     await mustSubmit(worker, await sub(worker, cards[1]!, root, "threads:bob"), "threads switch");
     await midnight("2026-11-22");
     await day(worker, 2);
-    const some = [cards[0]!, cards[1]!, cards[999]!, cards.at(-1)!];
+    const some = [cards[0]!, cards[1]!, cards[LINES_PER_FILE - 1]!, cards.at(-1)!];
     const before = await computed(some);
     const stored = await worker.proofLog.stored();
     const kept = await worker.proofLog.kept();
