@@ -3,8 +3,9 @@
 // A test sends it HTTP requests, runs its schedule, reads the files it wrote
 // to the simulated R2 bucket, and sets its clock. Nothing here needs a
 // Cloudflare account, and nothing sends a request to MOICA.
+import { spawn } from "node:child_process";
 import { copyFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { Agent, type Server, createServer, request as httpRequest } from "node:http";
+import { Agent, type IncomingMessage, type Server, type ServerResponse, createServer, request as httpRequest } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -23,6 +24,26 @@ import { WORKER_DIR, buildWorker } from "./build.ts";
 import { testIssuers } from "./crls.ts";
 
 export { testIssuers } from "./crls.ts";
+
+/** The same Rust binary built into the image. Ordinary Worker tests need no Docker. */
+export const CRL_ROOT_COMMAND = process.env.IAMREAL_CRL_ROOT ?? join(WORKER_DIR, "../device-core/target/release/iamreal-crl-root");
+
+function sendTreeRoot(req: IncomingMessage, res: ServerResponse): void {
+  const child = spawn(CRL_ROOT_COMMAND, { stdio: ["pipe", "pipe", "ignore"] });
+  const chunks: Buffer[] = [];
+  child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+  child.on("error", () => res.writeHead(503).end("Build iamreal-crl-root before running the mirror tests"));
+  child.stdin.on("error", () => {}); // The exit status is the verdict.
+  child.on("close", (code) => {
+    if (res.writableEnded) return;
+    if (code !== 0) res.writeHead(503).end();
+    else res.end(Buffer.concat(chunks));
+  });
+  res.on("close", () => {
+    if (!res.writableFinished) child.kill();
+  });
+  req.pipe(child.stdin);
+}
 
 /** The cron expression of the test environment (wrangler.jsonc). */
 export const HOURLY = "0 * * * *";
@@ -66,6 +87,7 @@ export class FakeMoica {
     const moica = new FakeMoica(server);
     server.on("request", (req, res) => {
       const path = req.url ?? "";
+      if (req.method === "POST" && path === "/crl-tree") return sendTreeRoot(req, res);
       const issuer = (Object.keys(TEST_CRL_PATHS) as IssuerName[]).find((i) => TEST_CRL_PATHS[i] === path);
       moica.requests.push({ issuer, path, userAgent: req.headers["user-agent"], headers: req.headers });
       const answer = moica.#answers.get(path);
@@ -144,7 +166,7 @@ export interface StoredFile {
 
 /** What the tests use of an R2 bucket binding. */
 interface Bucket {
-  put(key: string, value: Uint8Array | string, options?: { httpMetadata?: { cacheControl?: string; contentType?: string } }): Promise<unknown>;
+  put(key: string, value: Uint8Array | string, options?: { httpMetadata?: { cacheControl?: string; contentType?: string }; customMetadata?: Record<string, string> }): Promise<unknown>;
   delete(key: string): Promise<void>;
   list(options?: { prefix?: string; cursor?: string }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
   get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer>; httpMetadata?: { cacheControl?: string; contentType?: string }; uploaded: Date; etag: string } | null>;
@@ -167,7 +189,7 @@ export interface TestWorker {
    * `Cache-Control` and the `Content-Type` the file carries; without
    * them, none.
    */
-  putFile(key: string, bytes: Uint8Array | string, cacheControl?: string, contentType?: string): Promise<void>;
+  putFile(key: string, bytes: Uint8Array | string, cacheControl?: string, contentType?: string, customMetadata?: Record<string, string>): Promise<void>;
   deleteFile(key: string): Promise<void>;
   /**
    * The objects of the connection log's bucket (ADR-0022), in the order of
@@ -551,6 +573,8 @@ export interface StartOptions {
   readonly proofContainerUrl?: string;
   /** How long the mirror waits for the fake MOICA, in milliseconds. The deployed build waits minutes (src/target.ts). */
   readonly crlTimeoutMs?: number;
+  /** Override the build deadline to exercise timeout without a minute-long wait. */
+  readonly crlTreeTimeoutMs?: number;
   /**
    * Settings of the environment to start with in place of wrangler.jsonc's:
    * which proof log (`PROOF_LOG_KIND`) and the name of its object
@@ -791,7 +815,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const server = createTestHarness({ root: run, workers: [{ configPath: "wrangler.jsonc", env: "test", prebuiltWorkerDir: dir }, ...(options.alongside ?? [])] });
   let url: URL;
   try {
-    buildWorker("test", dir, { moica: moica.origin, proofContainerUrl: options.proofContainerUrl, issuers: options.issuers ?? testIssuers(), crlTimeoutMs: options.crlTimeoutMs ?? 2000, crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS });
+    buildWorker("test", dir, { moica: moica.origin, proofContainerUrl: options.proofContainerUrl, crlTreeTimeoutMs: options.crlTreeTimeoutMs, issuers: options.issuers ?? testIssuers(), crlTimeoutMs: options.crlTimeoutMs ?? 2000, crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS });
     ({ url } = await server.listen());
   } catch (e) {
     await moica.close();
@@ -922,8 +946,8 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       if (res.status !== 204) throw new Error(`choosing the verifier: HTTP ${res.status}`);
     },
 
-    async putFile(key, bytes, cacheControl, contentType) {
-      await (await bindings()).DATA.put(key, bytes, { httpMetadata: { ...(cacheControl !== undefined && { cacheControl }), ...(contentType !== undefined && { contentType }) } });
+    async putFile(key, bytes, cacheControl, contentType, customMetadata) {
+      await (await bindings()).DATA.put(key, bytes, { ...(customMetadata && { customMetadata }), httpMetadata: { ...(cacheControl !== undefined && { cacheControl }), ...(contentType !== undefined && { contentType }) } });
     },
     async deleteFile(key) {
       await (await bindings()).DATA.delete(key);

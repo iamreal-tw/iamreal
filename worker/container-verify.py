@@ -1,10 +1,11 @@
-"""Private HTTP transport for the spartan-verify framed protocol."""
+"""Private HTTP transport for proof verification and revocation tree building."""
 
 import argparse
 from contextlib import suppress
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+import signal
 import struct
 import subprocess
 from threading import Timer
@@ -76,7 +77,12 @@ class Verifier:
             raise
 
 
-class VerifyHandler(BaseHTTPRequestHandler):
+KEY_BYTES = 20
+MAX_TREE_BYTES = 32 * 1024 * 1024
+TREE_TIMEOUT_SECONDS = 40
+
+
+class ProofHandler(BaseHTTPRequestHandler):
     def setup(self):
         self.request.settimeout(10)
         super().setup()
@@ -96,6 +102,9 @@ class VerifyHandler(BaseHTTPRequestHandler):
         self.reply(200 if self.path == "/health" else 404)
 
     def do_POST(self):
+        if self.path == "/crl-tree":
+            self.build_tree()
+            return
         path = self.path.split("/")
         if len(path) != 3 or path[1] != "verify" or path[2] not in CIRCUITS:
             self.reply(404)
@@ -119,16 +128,53 @@ class VerifyHandler(BaseHTTPRequestHandler):
         self.reply(200, verdict)
 
 
+    def build_tree(self):
+        lengths = self.headers.get_all("Content-Length")
+        if (not lengths or len(lengths) != 1
+                or not lengths[0].isascii() or not lengths[0].isdecimal()
+                or len(lengths[0]) > len(str(MAX_TREE_BYTES))
+                or self.headers.get("Transfer-Encoding") is not None):
+            self.reply(400)
+            return
+        size = int(lengths[0])
+        if size > MAX_TREE_BYTES or size % KEY_BYTES:
+            self.reply(400)
+            return
+        keys = self.rfile.read(size)
+        if len(keys) != size:
+            self.reply(400)
+            return
+        try:
+            result = subprocess.run(
+                [self.server.tree_builder], input=keys, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=TREE_TIMEOUT_SECONDS, check=True,
+            )
+        except (OSError, subprocess.SubprocessError):
+            self.reply(503)
+            return
+        if len(result.stdout) != 32:
+            self.reply(503)
+            return
+        self.reply(200, result.stdout)
+
+
+def stop(_signal, _frame):
+    raise SystemExit(0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--listen", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--verifier", default="/usr/local/bin/spartan-verify")
     parser.add_argument("--keys", type=Path, default=Path("/app/vk"))
+    parser.add_argument("--tree-builder", default="/usr/local/bin/iamreal-crl-root")
     args = parser.parse_args()
+    signal.signal(signal.SIGTERM, stop)
     # HTTPServer serializes warm-process requests, including key changes.
-    with HTTPServer((args.listen, args.port), VerifyHandler) as server:
+    with HTTPServer((args.listen, args.port), ProofHandler) as server:
         server.verifier = Verifier(args.verifier, args.keys)
+        server.tree_builder = args.tree_builder
         try:
             print(server.server_port, flush=True)
             server.serve_forever()

@@ -11,10 +11,7 @@
 //    directory is removed again when this ends, uploaded or not: it is not
 //    in the repository.
 // 2. `buildDeploy`: the deploy build into a temporary directory, checked.
-//    Before it, the mirror's Poseidon2 module is checked against its
-//    SHA-256 (engine-files.ts); a mismatch stops the deploy
-//    there. All of this is done before `.env.local` is read, so the token
-//    is not in this process yet. wrangler runs twice in it:
+//    All of this runs before the deploy token is read. wrangler runs twice:
 //    - as a command, to bundle: a child process whose environment has no
 //      token and none of the shell's `CLOUDFLARE_*`, `CF_*`, `WRANGLER_*`
 //      (deploy.ts, `wranglerEnv`);

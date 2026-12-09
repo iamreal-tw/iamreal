@@ -100,7 +100,7 @@ final class CardProofTests: XCTestCase {
     /// cardholder starts it (#736, 定了的, 9 to 14), and goes through the
     /// screens of that route.
     func testACardDeclaresComesAgainSwitchesAndWithdraws() async throws {
-        let worker = try TestBackend.load(skipMessage: "Worker proof log flow pending #1324 and #1325")
+        let worker = try TestBackend.load()
         offline = nil
         try openFixture(worker)
         try await backend.setClock(now)

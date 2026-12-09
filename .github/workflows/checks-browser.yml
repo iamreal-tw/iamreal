@@ -42,6 +42,7 @@ on:
       - design/**
       - spec/**
       - worker/**
+      - device-core/**
       - studio/**
       - verifier/**
       - prooflog/**
@@ -70,6 +71,7 @@ on:
       - design/**
       - spec/**
       - worker/**
+      - device-core/**
       - studio/**
       - verifier/**
       - prooflog/**
@@ -159,12 +161,15 @@ jobs:
       - name: web/ fetch-crs
         working-directory: web
         run: pnpm fetch-crs
+      - name: Build the CRL tree builder for the Worker tests
+        if: matrix.tests == 'test:e2e test:worker'
+        run: rustup toolchain install 1.99.1 --profile minimal && cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       - name: The tests of this part, one after the other
         working-directory: web
         env:
           TESTS: ${{ matrix.tests }}
         run: for test in $TESTS; do pnpm run "$test" || exit 1; done
-      # Each UI half runs a build check and takes screenshots during the card proof pause (#1323, #1324, #1325).
+      # Each UI half runs a build check and takes screenshots during the card proof pause (#1323).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-web-part-${{ strategy.job-index }}
@@ -214,9 +219,11 @@ jobs:
           pattern: screens-web-part-*
           path: web/test-output
           merge-multiple: true
+      - name: Build the CRL tree builder for visitor screenshots
+        run: rustup toolchain install 1.99.1 --profile minimal && cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       - name: The screens of design/screens/README.md, with the ones the tests above took
         working-directory: web
-        # screens.ts checks the images expected in the current UI mode (#1323, #1324, #1325).
+        # screens.ts checks the images expected in the current UI mode (#1323).
         run: pnpm screens web --last-run --out "$RUNNER_TEMP/screens-web"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

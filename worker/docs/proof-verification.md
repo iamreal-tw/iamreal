@@ -52,7 +52,7 @@ python3 worker/test/measure-container.py "$verifier" "$keys" \
   "$build/card-proof/2048/empty" "$build/card-proof/4096/empty" 2 4 6 8
 ```
 
-要用和 CI 一樣的 Docker 資源限制驗證向量及寫入，先建映像，再啟動測試。這兩步只用本機 Docker。 [Linux 映像測試](../test/check-container.sh)
+要用和 CI 一樣的 Docker 資源限制驗證向量、假卡寫入及與 Go 的清冊索引逐位元組比對，先建映像，再啟動測試。這兩步只用本機 Docker。 [Linux 映像測試](../test/check-container.sh)
 
 ```sh
 node --experimental-strip-types worker/scripts/build-container.ts "$keys" iamreal-proof-verifier:check

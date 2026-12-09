@@ -12,7 +12,7 @@
 # section of the flow once (android/test/flow.ts, --all-of): a part that
 # failed, was cancelled, was skipped or is not in the list below is no pass.
 # On integration PRs, it still requires every part to pass. The proof flow
-# and its evidence await the Android app and Worker Containers (#1321, #1324, #1325).
+# and its evidence await the Android client migration (#1348).
 #
 # On a pull request that changes the app, the core it links, the test or
 # what starts it (ANDROID_FLOW_PATHS of worker/test/workflows.ts). It is no
@@ -161,7 +161,7 @@ jobs:
       - name: Get the parameter files
         working-directory: device-core
         run: ./fetch-crs.sh
-      # #1321 restores the app build on the integration branch.
+      # #1348 restores the migrated app build and flow on the integration branch.
       - name: Build the app of the test (build type fake)
         if: github.base_ref != 'integration/proof-migration'
         working-directory: android

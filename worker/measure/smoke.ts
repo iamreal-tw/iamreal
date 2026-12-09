@@ -11,7 +11,6 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { unstable_startWorker } from "wrangler";
 import { WORKER_DIR } from "../scripts/deploy.ts";
-import { prepareEngineFiles } from "../scripts/engine-files.ts";
 import { writeMeasureConfig } from "./config.ts";
 
 mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
@@ -19,7 +18,6 @@ const dir = mkdtempSync(join(WORKER_DIR, "test-output", "measure-"));
 const key = randomBytes(32).toString("hex");
 let status = 1;
 try {
-  prepareEngineFiles();
   // Only here is the key a plain setting: on Cloudflare it is the secret the maintainer sets (deploy.ts, `secret`).
   const config = writeMeasureConfig(join(dir, "config"), { MEASURE_KEY: key });
   // wrangler compares the configuration with worker-configuration.d.ts of its working directory, made for the test environment.

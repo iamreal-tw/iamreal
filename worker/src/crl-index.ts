@@ -6,6 +6,9 @@ import { hexOf } from "iamreal-protocol/bytes.ts";
 import type { CrlReading } from "./crl.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
 
+/** Marks archive and proof log roots built with the current tree algorithm. */
+export const CRL_TREE_ID = "poseidon7-tom256";
+
 /** One line of the index. Every field is the text of the line; `-` stands for a missing value. */
 export interface IndexLine {
   readonly issuer: IssuerName | "-";

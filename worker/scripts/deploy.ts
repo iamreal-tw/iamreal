@@ -10,9 +10,7 @@
 // 2. `buildDeploy(outDir)`: the deploy build of the Worker, bundled into a
 //    directory by a wrangler dry run, with no token, then checked
 //    (deploy-build-checks.ts). `bundleWorker` under it is the only place a
-//    build of the Worker is made, the test build included (test/build.ts):
-//    what has to happen before bundling (the mirror's Poseidon2 module,
-//    engine-files.ts) is done there and nowhere else.
+//    build of the Worker is made, the test build included (test/build.ts).
 // 3. `uploadArgs(entry)`: wrangler uploads that directory as it is
 //    (`--no-bundle`), with the token. With it wrangler uploads the files
 //    of Static Assets, which are not in that directory: it reads them from
@@ -33,7 +31,6 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkClearedOn, checkDeployBuild, checkProofPages, configuredClearedOn, configuredProofPages } from "./deploy-build-checks.ts";
-import { prepareEngineFiles } from "./engine-files.ts";
 import { PROOF_DIR, buildProofPage, fetchCrs } from "./proof-page.ts";
 
 export const WORKER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -73,9 +70,7 @@ export const buildArgs = (outDir: string): string[] => ["deploy", ...WRANGLER_AR
 
 /**
  * The arguments after `wrangler` that upload a build made by `buildDeploy`:
- * `entry` is its `index.js`. wrangler takes the other modules of the
- * directory with it (Barretenberg's module, the verification keys), by its
- * rules for file types, and the bindings from wrangler.jsonc.
+ * `entry` is its `index.js`. wrangler takes the bindings from the selected configuration.
  */
 export const uploadArgs = (entry: string, config = "wrangler.jsonc"): string[] =>
   ["deploy", entry, "--no-bundle", "--config", config, "--env", "test", ...wranglerSafeFlags()];
@@ -94,13 +89,11 @@ export const WRANGLER = join(WORKER_DIR, "node_modules", ".bin", "wrangler");
 
 /**
  * Makes a build of the Worker in `outDir` with `wrangler deploy --dry-run`,
- * after putting the mirror's Poseidon2 module into `generated/` (its SHA-256
- * checked: engine-files.ts). `entry` and `extraArgs` are the test build's
+ * without building the Container image. `entry` and `extraArgs` are the test build's
  * (test/build.ts); the deploy build has neither. Runs wrangler with no
  * token. Returns what wrangler printed (the bindings, among other things).
  */
 export function bundleWorker(outDir: string, test?: { entry: string; extraArgs: readonly string[] }): string {
-  prepareEngineFiles();
   const args = buildArgs(outDir);
   if (test) {
     args.splice(1, 0, test.entry);

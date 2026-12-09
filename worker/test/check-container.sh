@@ -11,6 +11,6 @@ if ! curl --silent --show-error --fail --max-time 1 --retry 10 --retry-all-error
     docker logs "$id" >&2
     exit 1
 fi
-for test in container-verifier records-spartan; do
+for test in container-verifier crl-testdata records-spartan; do
     node --experimental-strip-types --test --test-concurrency=1 "worker/test/$test.test.ts"
 done

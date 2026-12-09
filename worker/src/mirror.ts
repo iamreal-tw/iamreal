@@ -7,9 +7,9 @@
 //    the file is the one it has, and MOICA says so without sending it
 //    (`lastAnswers`).
 // 2. Gives every file of the archive that the index does not list its line:
-//    reads it, checks the signature and, if it is a usable CRL, builds its
-//    tree (src/crl.ts, src/crl-tree.ts). Usable or not, every file gets a
-//    line. `crl/index.jsonl` is written again after each file.
+//    reads it, checks the signature and, if it is a usable CRL, asks the Container to build its
+//    tree (src/crl.ts, src/container-tree.ts). Every file that was classified
+//    or built gets a line. `crl/index.jsonl` is written again after each file.
 // 3. After each time the index is written, and once at the start, tells the
 //    proof log's object which are the two newest usable CRLs of each issuer
 //    key that the index lists.
@@ -49,9 +49,8 @@
 // it is replaced only if it is still the object that was read, so two
 // rounds at once do not lose each other's lines (`ArchiveIndex`).
 //
-// The rest of the Worker knows the mirror as `CrlMirror`. This one does the
-// work in the Worker; if it outgrows a Worker's limits, another takes its
-// place (ADR-0023).
+// Before starting a tree, the mirror blocks that issuer in the proof log.
+// It can take records again once the index lists the completed tree.
 //
 // What the first step stores is whatever a complete answer with status 200
 // held, CRL or not. A 304 to a request that carried a condition stores
@@ -76,12 +75,10 @@
 //   complete answer, and they are stored. Such a file is not a CRL MOICA
 //   signed, and its line in the index says that it is not usable.
 import { hexOf } from "iamreal-protocol/bytes.ts";
-import { readCrl } from "./crl.ts";
-import { type IndexLine, type NewestCrls, type PatchPair, formatIndex, lineOf, newestCrls, patchPairs, readIndex } from "./crl-index.ts";
+import { type TreeKeys, readCrl } from "./crl.ts";
+import { CRL_TREE_ID, type IndexLine, type NewestCrls, type PatchPair, formatIndex, lineOf, newestCrls, patchPairs, readIndex, usable } from "./crl-index.ts";
 import { makePatch, patchName, restore } from "./crl-patch.ts";
-import { treeRoot } from "./crl-tree.ts";
 import type { IssuerKey, IssuerName } from "./issuers.ts";
-import type { Poseidon2Hash } from "./poseidon2.ts";
 
 /** Where MOICA publishes the complete CRL of one issuer key. */
 export interface CrlSource {
@@ -104,15 +101,10 @@ export type FileResult =
   | {
       readonly result: "indexed";
       readonly line: IndexLine;
-      /** Elements of `revokedCertificates`, keys of the tree, and Poseidon2 hashes the tree took. */
+      /** Elements of `revokedCertificates` and distinct keys of the tree. */
       readonly entries: number;
       readonly keys: number;
-      readonly hashes: number;
-      /**
-       * Milliseconds: getting the file and reading it, signature included;
-       * then building the tree. Too little on Cloudflare, where the clock
-       * stands still while code runs (`indexFile`).
-       */
+      /** Milliseconds for reading and checking the file, then building its tree. */
       readonly readMs: number;
       readonly treeMs: number;
     }
@@ -171,14 +163,15 @@ export interface MirrorParts {
   readonly catchUpMs: number;
   /** The issuer keys a CRL's signature is checked against, in order. */
   readonly issuers: readonly IssuerKey[];
-  /** The hash the trees are built with. */
-  readonly hash: Poseidon2Hash;
+  readonly buildTree: (keys: TreeKeys) => Promise<Uint8Array>;
+  /** Persist this issuer's pending build before calling the Container. */
+  readonly beginTree: (issuer: IssuerName, sha256: string) => Promise<void>;
   /**
    * Tells the proof log's object the newest usable CRLs the index lists. The
    * mirror calls it only with what the index in the bucket holds at that
    * moment.
    */
-  readonly tell: (newest: NewestCrls) => Promise<void>;
+  readonly tell: (newest: NewestCrls, indexed: readonly string[]) => Promise<void>;
 }
 
 /**
@@ -213,6 +206,8 @@ const KEPT_HEADER = /^[\x20-\x7e]{1,256}$/;
 const keptHeader = (value: string | null | undefined): string | undefined => (typeof value === "string" && KEPT_HEADER.test(value) ? value : undefined);
 
 const INDEX_KEY = "crl/index.jsonl";
+/** Only roots from this tree algorithm can be given to the proof log. */
+const INDEX_TREE = { tree: CRL_TREE_ID };
 const FILE_KEY = /^crl\/([0-9a-f]{64})\.crl$/;
 const SOURCE_METADATA = "crl/source/";
 const PATCHES = "crl/patches/";
@@ -230,12 +225,9 @@ export const MAX_CRL_BYTES = 32 * 1024 * 1024;
 /** How often writing the index is tried again when another writer got there first. */
 const INDEX_ATTEMPTS = 5;
 
-/** Lets whatever else waits in this isolate run. */
-const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** The mirror that does all its work in the Worker. */
+/** The Worker mirrors the files and delegates tree building. */
 export function crlMirrorInWorker(parts: MirrorParts): CrlMirror {
   return {
     async round() {
@@ -273,6 +265,7 @@ class ArchiveIndex {
   /** The object's bytes as text and its ETag; `undefined` if there is no index. */
   #text: string | undefined;
   #etag: string | undefined;
+  #currentTree = false;
 
   private constructor(bucket: R2Bucket) {
     this.#bucket = bucket;
@@ -289,7 +282,8 @@ class ArchiveIndex {
     this.#text = object === null ? undefined : await object.text();
     this.#etag = object?.etag;
     // Only the lines written as the spec writes them count (src/crl-index.ts, `readIndex`).
-    this.lines = readIndex(this.#text ?? "");
+    this.#currentTree = object === null || object.customMetadata?.tree === INDEX_TREE.tree;
+    this.lines = readIndex(this.#text ?? "").filter((line) => this.#currentTree || !usable(line));
     this.known = true;
   }
 
@@ -302,12 +296,12 @@ class ArchiveIndex {
     for (let attempt = 0; attempt < INDEX_ATTEMPTS; attempt++) {
       const lines = change(this.lines);
       const text = formatIndex(lines);
-      if (text === this.#text) return;
+      if (text === this.#text && this.#currentTree) return;
       // Written only over the object that was read, or only if there is still none.
       const onlyIf = this.#etag === undefined ? new Headers({ "If-None-Match": "*" }) : { etagMatches: this.#etag };
       let written: R2Object | null;
       try {
-        written = await this.#bucket.put(INDEX_KEY, text, { httpMetadata: { cacheControl: CACHE_MINUTE }, onlyIf });
+        written = await this.#bucket.put(INDEX_KEY, text, { httpMetadata: { cacheControl: CACHE_MINUTE }, customMetadata: INDEX_TREE, onlyIf });
       } catch (e) {
         // A write that throws may have been done all the same. What the
         // bucket holds now is read again before anybody is told of it.
@@ -319,6 +313,7 @@ class ArchiveIndex {
         this.lines = readIndex(text);
         this.#text = text;
         this.#etag = written.etag;
+        this.#currentTree = true;
         return;
       }
       await this.#read();
@@ -342,12 +337,10 @@ async function indexArchive(parts: MirrorParts, sources: readonly SourceResult[]
    * (https://developers.cloudflare.com/workers/runtime-apis/performance/),
    * it "returns the time of the last I/O"
    * (https://developers.cloudflare.com/workers/reference/security-model/;
-   * both read on 2026-11-20). In the local workerd it advances regardless,
-   * so no test here can see the difference. A tree is seconds of
-   * computing with no I/O, so the clock is read only after a request to
+   * both read on 2026-11-20). In the local workerd it advances regardless.
+   * The clock is read after a request to
    * the bucket made for this purpose, the cheapest there is. It does not
-   * rely on what else the loop did just before: a file that failed after
-   * its tree was built leaves no I/O behind it. If that request fails,
+   * rely on what else the loop did just before. If that request fails,
    * the clock is read all the same, and may show too little.
    */
   const elapsedMs = async (): Promise<number> => {
@@ -364,7 +357,7 @@ async function indexArchive(parts: MirrorParts, sources: readonly SourceResult[]
     // Only what the bucket is known to hold is told (`ArchiveIndex`, `known`).
     if (!index.known) return;
     try {
-      await parts.tell(newestCrls(index.lines));
+      await parts.tell(newestCrls(index.lines), index.lines.map((line) => line.sha256));
     } catch (e) {
       if (!untold) errors.push(`the proof log's object was not told: ${messageOf(e)}`);
       untold = true;
@@ -483,11 +476,8 @@ async function fileBytes(bucket: R2Bucket, sha256: string): Promise<Uint8Array> 
 /**
  * Reads one file of the archive and gives its line of the index.
  *
- * `readMs` and `treeMs` are right in the local workerd only. On Cloudflare
- * the clock does not advance while code runs (`indexArchive`, `elapsedMs`),
- * and both are read after computing, with no I/O in between: there they
- * may show far too little, down to 0. What a round used on Cloudflare is
- * the CPU time the dashboard shows for the invocation.
+ * The build time includes the Container request. On Cloudflare the read
+ * time can undercount time spent reading and checking the CRL in the Worker.
  */
 async function indexFile(parts: MirrorParts, sha256: string): Promise<FileResult & { result: "indexed" }> {
   const started = Date.now();
@@ -495,13 +485,17 @@ async function indexFile(parts: MirrorParts, sha256: string): Promise<FileResult
   // The line's SHA-256 is of the bytes, as it is for anyone who rebuilds the index from the files.
   const reading = await readCrl(await fileBytes(parts.bucket, sha256), parts.issuers);
   const read = Date.now();
-  const tree = reading.keys === undefined ? undefined : await treeRoot(reading.keys, parts.hash, pause);
+  let root: Uint8Array | undefined;
+  if (reading.keys !== undefined) {
+    if (reading.issuer === "-") throw new Error("usable CRL has no issuer");
+    await parts.beginTree(reading.issuer, sha256);
+    root = await parts.buildTree(reading.keys);
+  }
   return {
     result: "indexed",
-    line: lineOf(sha256, reading, tree?.root),
+    line: lineOf(sha256, reading, root),
     entries: reading.entries,
     keys: reading.keys?.count ?? 0,
-    hashes: tree?.hashes ?? 0,
     readMs: read - started,
     treeMs: Date.now() - read,
   };

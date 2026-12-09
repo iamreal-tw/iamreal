@@ -53,7 +53,6 @@ import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
 import { FACES_KEY, type FaceFields, type Setting } from "../src/face-list.ts";
 import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
-import { EngineError } from "../src/engine.ts";
 import { ForStudio } from "../src/for-studio.ts";
 import worker from "../src/index.ts";
 import type { FileBucket } from "../src/proof-log-files.ts";
@@ -136,27 +135,32 @@ const feedbackMail = {
 
 declare const __IAMREAL_TEST_PROOF_CONTAINER__: string;
 
-const testProofContainer = {
-  getByName() {
+declare const __IAMREAL_TEST_MOICA__: string;
+
+const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
+  getByName(name: string) {
     return {
       async fetch(request: Request): Promise<Response> {
-        const target = new URL(new URL(request.url).pathname, __IAMREAL_TEST_PROOF_CONTAINER__);
-        return fetch(target, {
+        const path = new URL(request.url).pathname;
+        const origin = __IAMREAL_TEST_PROOF_CONTAINER__ || (path === "/crl-tree" ? __IAMREAL_TEST_MOICA__ : "");
+        if (!origin) return binding.getByName(name).fetch(request);
+        return fetch(new URL(path, origin), {
           method: request.method,
           headers: request.headers,
           body: await request.arrayBuffer(),
           redirect: "manual",
+          signal: request.signal,
         });
       },
     };
   },
-} as unknown as Env["PROOF_CONTAINER"];
+}) as unknown as Env["PROOF_CONTAINER"];
 
 const testEnv = (env: Env): Env => ({
   ...env,
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
-  ...(__IAMREAL_TEST_PROOF_CONTAINER__ && { PROOF_CONTAINER: testProofContainer }),
+  PROOF_CONTAINER: testProofContainer(env.PROOF_CONTAINER),
   ...(connectionLogFails !== false && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG, connectionLogFails) }),
   ...(proofLogOverloaded && { PROOF_LOG: overloadedNamespace(env.PROOF_LOG) as Env["PROOF_LOG"] }),
   FEEDBACK_MAIL: feedbackMail,
@@ -174,7 +178,7 @@ const testEnv = (env: Env): Env => ({
 const STAND_IN: ApiParts = {
   verifier: {
     async verify(_circuit, proof) {
-      if (proof[0] === 2) throw new EngineError("the stand-in verifier does not start on this proof", true);
+      if (proof[0] === 2) throw new Error("the stand-in verifier does not start on this proof");
       if (proof[0] === 3) setTestClock(now().getTime() + 1);
       return proof[0] !== 1;
     },

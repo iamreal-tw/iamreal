@@ -3,11 +3,14 @@
 // what the proof log's Durable Object then knows of the archive. The CRLs are
 // signed by the test's issuer keys (test/crls.ts).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
 import type { KnownCrl } from "../src/crl-index.ts";
 import { makeCrl } from "./crls.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { sha256Hex } from "./proofs.ts";
+import { newCard, sub, submit } from "./records.ts";
 
 interface Line {
   readonly issuer: string;
@@ -42,7 +45,67 @@ async function round(worker: TestWorker): Promise<void> {
 // 2026-11-19 16:00 UTC is 2026-11-20 in Taiwan.
 const THURSDAY = new Date("2026-11-19T15:59:59Z");
 const FRIDAY = new Date("2026-11-19T16:00:00Z");
-const ROOT_OF_5 = "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32"; // spec/vectors/poseidon2.json, revocation_tree: the tree of the one serial 0x5
+const vectors = JSON.parse(readFileSync(new URL("../../spec/vectors/poseidon7.json", import.meta.url), "utf8")) as {
+  revocation_tree: { cases: { serials: string[]; root: string }[] };
+};
+const knownRoot = (...serials: string[]): string => vectors.revocation_tree.cases.find((c) => c.serials.join(",") === serials.join(","))!.root.slice(2);
+const ROOT_OF_5 = knownRoot("0x5");
+
+test("an unbuilt newer CRL stops record intake for its issuer until the next round succeeds", async (t) => {
+  let outage: "none" | "failed" | "disconnected" | "timeout" | "zero" = "none";
+  const nextRoot = knownRoot("0x2", "0x4", "0x5");
+  const container = createServer(async (req, res) => {
+    assert.equal(req.url, "/crl-tree");
+    let size = 0;
+    for await (const chunk of req) size += chunk.length;
+    if (size === 0) return res.end(Buffer.alloc(32));
+    if (size === 20) return res.end(Buffer.from(ROOT_OF_5, "hex"));
+    if (outage === "disconnected") return res.destroy();
+    if (outage === "failed") return res.writeHead(503).end();
+    if (outage === "timeout") return;
+    return res.end(outage === "zero" ? Buffer.alloc(32) : Buffer.from(nextRoot, "hex"));
+  });
+  await new Promise<void>((resolve) => container.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    container.closeAllConnections();
+    return new Promise<void>((resolve) => container.close(() => resolve()));
+  });
+  const address = container.address();
+  assert.ok(address && typeof address !== "string");
+  const worker = await startWorker({ proofContainerUrl: `http://127.0.0.1:${address.port}`, crlTreeTimeoutMs: 1000 });
+  t.after(() => worker.close());
+  await worker.setClock(FRIDAY);
+  await worker.setVerifier("stand-in");
+  const g3Old = makeCrl({ issuer: "G3", number: 1n, thisUpdate: THURSDAY, serials: [5n] });
+  const g3New = makeCrl({ issuer: "G3", number: 2n, thisUpdate: FRIDAY, serials: [2n, 4n, 5n] });
+  worker.moica.serve("G2", makeCrl({ issuer: "G2", number: 1n, thisUpdate: FRIDAY }));
+  worker.moica.serve("G3", g3Old);
+  await round(worker);
+  assert.equal(lineOf((await indexOf(worker)).lines, g3Old)?.root, ROOT_OF_5);
+  assert.equal((await submit(worker, await sub(worker, newCard(), ROOT_OF_5, "threads:alice"))).status, 201);
+
+  worker.moica.serve("G3", g3New);
+  for (const failure of ["failed", "disconnected", "timeout", "zero"] as const) {
+    outage = failure;
+    assert.equal((await worker.runSchedule()).outcome, "exception", failure);
+    if (failure === "timeout") {
+      assert.match(worker.logLines().join("\n"), /CRL tree build timed out/);
+      await worker.proofLog.restart();
+    }
+    assert.ok((await worker.files("crl/")).some((f) => f.key === nameOf(g3New)), failure);
+    assert.equal(lineOf((await indexOf(worker)).lines, g3New), undefined, failure);
+    for (const root of [ROOT_OF_5, "0".repeat(64)]) {
+      assert.deepEqual(await submit(worker, await sub(worker, newCard(), root, "threads:alice")), {
+        status: 503, body: { error: "crl_stale" },
+      }, failure);
+    }
+  }
+
+  outage = "none";
+  await round(worker);
+  assert.equal(lineOf((await indexOf(worker)).lines, g3New)?.root, nextRoot);
+  assert.equal((await submit(worker, await sub(worker, newCard(), nextRoot, "threads:alice"))).status, 201);
+});
 
 describe("a round of the mirror writes the archive and its index", () => {
   let worker: TestWorker;

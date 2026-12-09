@@ -5,13 +5,12 @@
 // domain's two files and page (app-domain.ts), the admin (admin/), the
 // object of the list of faces (faces.ts), and the one thing the designers'
 // studio may ask (for-studio.ts), which no domain leads to.
-import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, ISSUERS, now } from "#target";
+import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, CRL_TREE_TIMEOUT_MS, ISSUERS, now } from "#target";
 import { admin, isAdminHost, isAdminPath, notOnThisDomain } from "./admin/index.ts";
 import { clearLeftOver } from "./admin/feedback-store.ts";
 import { api, isApiPath } from "./api.ts";
 import { cardFacesOf } from "./card-faces.ts";
 import { appDomain, isAppDomainHost } from "./app-domain.ts";
-import { poseidon2Hash } from "./in-worker.ts";
 import { checkIssuerTable } from "./issuers.ts";
 import { CONNECTION_LOG_PREFIX, OLDEST_KEY, isOverdue, oldestDay, oldestFile } from "./connection-log.ts";
 import { COUNT_TOTALS_OLDEST_KEY, DAY_TOTALS_PREFIX, type TotalsProofLog, countTotals } from "./count-totals.ts";
@@ -24,7 +23,7 @@ import { type CrlMirror, crlMirrorInWorker } from "./mirror.ts";
 import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { proofLogSettingsOf } from "./settings.ts";
-import { proofVerifierOf } from "./proof-container.ts";
+import { crlTreeBuilderOf, proofVerifierOf } from "./proof-container.ts";
 import { type VisitorParts, visitor } from "./visitor.ts";
 
 export { CardProofsSwitch } from "./card-proofs-switch.ts";
@@ -167,13 +166,17 @@ async function mirrorRound(env: Env): Promise<void> {
     timeoutMs: CRL_TIMEOUT_MS,
     catchUpMs: CRL_CATCH_UP_MS,
     issuers: ISSUERS,
-    hash: poseidon2Hash,
-    tell: async (newest) => {
+    buildTree: crlTreeBuilderOf(env, CRL_TREE_TIMEOUT_MS),
+    beginTree: async (issuer, sha256) => {
+      proofLogSettingsOf(env);
+      await proofLogOf(env).beginCrlTree(issuer, sha256);
+    },
+    tell: async (newest, indexed) => {
       // The settings are read where everything reads them, before the
       // object is asked: with settings that do not fit each other nothing
       // is told (settings.ts).
       proofLogSettingsOf(env);
-      await proofLogOf(env).setNewestCrls(newest);
+      await proofLogOf(env).setNewestCrls(newest, indexed);
     },
   });
   const round = await mirror.round();
@@ -184,7 +187,7 @@ async function mirrorRound(env: Env): Promise<void> {
     if (f.result === "failed") console.log(JSON.stringify({ event: "crl_index", at, ...f }));
     else {
       const { issuer, crlNumber, crlDate, sha256, root } = f.line;
-      console.log(JSON.stringify({ event: "crl_index", at, result: f.result, sha256, issuer, crl_number: crlNumber, crl_date: crlDate, root, entries: f.entries, keys: f.keys, hashes: f.hashes, read_ms: f.readMs, tree_ms: f.treeMs }));
+      console.log(JSON.stringify({ event: "crl_index", at, result: f.result, sha256, issuer, crl_number: crlNumber, crl_date: crlDate, root, entries: f.entries, keys: f.keys, read_ms: f.readMs, tree_ms: f.treeMs }));
     }
   }
   for (const p of round.patches) console.log(JSON.stringify({ event: "crl_patch", at, ...p }));

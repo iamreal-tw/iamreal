@@ -22,7 +22,16 @@ test("the Worker verifies a Spartan2 proof before giving it the first record num
   });
   t.after(() => worker.close());
   await worker.setClock(new Date("2026-11-16T04:00:00Z"));
-  await worker.proofLog.setNewestCrls({ G2: [{ root: fields.smt_root, crlNumber: "1", crlDate: "2026-11-16" }], G3: [] });
+  const { crls } = JSON.parse(readFileSync(new URL("../revocation-tree.json", vectors), "utf8")) as {
+    crls: { name: string; crl: string }[];
+  };
+  for (const [issuer, name] of [["G2", "g2-empty"], ["G3", "g3-leaf"]] as const) {
+    const fixture = crls.find((crl) => crl.name === name);
+    assert.ok(fixture, name);
+    worker.moica.serve(issuer, Buffer.from(fixture.crl, "hex"));
+  }
+  assert.equal((await worker.runSchedule()).outcome, "ok", worker.logLines().join("\n"));
+  assert.ok((await worker.newestCrls()).G2.some((crl) => crl.root === fields.smt_root));
   assert.equal(await worker.issueChallenge("000102030405060708090a0b0c0d0e0f"), fields.challenge);
 
   const withProof = (name: string): Submission => ({ ...fields, proof: readFileSync(new URL(name, vectors)).toString("base64") });

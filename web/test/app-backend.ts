@@ -54,7 +54,7 @@
 // 6. Moves the Worker's clock to the midnight after the latest time it was
 //    set to, has it publish the proof log, copies the bucket and runs
 //    cmd/iamreal-verify on it (built with the tags iamrealtest,iamrealnoir, for the
-//    throwaway issuer keys; the native bb named by IAMREAL_BB verifies
+//    throwaway issuer keys; the local Spartan2 verifier verifies
 //    every proof): the proof log is valid, every record is, and the kinds are
 //    <kinds>.
 //
@@ -63,13 +63,14 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
 import { makeCrl } from "./fixtures/crls.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
+import { startNativeContainer } from "../../worker/test/native-container.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
 import { redactThreads, threadsState } from "./e2e/redacted-slot.ts";
 import { startWorkerSite } from "./e2e/worker-site.ts";
@@ -91,16 +92,6 @@ if (given === "" || command.length === 0) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
 }
-if (basename(command[0]!) === "xcodebuild") {
-  console.error("SKIP iOS Worker card proof flow pending #1324 and #1325");
-  process.exit(77);
-}
-const BB = process.env.IAMREAL_BB;
-if (BB === undefined) {
-  console.error("IAMREAL_BB is not set: the bb 6.0.0 that iamreal-verify verifies the proofs with (verifier/README.md)");
-  process.exit(2);
-}
-
 let failures = 0;
 const check = (ok: boolean, what: string): boolean => {
   console.log(`${ok ? "ok    " : "FAIL  "} ${what}`);
@@ -210,7 +201,9 @@ const keptFeedback = async (): Promise<string> => {
       }),
   );
 };
+const container = await startNativeContainer(out);
 const front = await startWorkerSite({
+  proofContainerUrl: container.origin,
   issuers,
   settings: SETTINGS,
   own: async (req, res, path) => {
@@ -223,6 +216,9 @@ const front = await startWorkerSite({
     res.writeHead(await answer(await bodyOf(req))).end();
     return true;
   },
+}).catch(async (error: unknown) => {
+  await container.close();
+  throw error;
 });
 // The tests' paths use it once the server is listening, after this line.
 const worker = front.worker;
@@ -274,7 +270,7 @@ try {
     child.on("error", (e) => done(e.message));
     child.on("exit", (code, signal) => done(code ?? signal ?? "nothing"));
   });
-  rmSync(join(out, "backend.json"));
+
   if (check(ended === 0, `the command ended with ${ended}`)) {
     // 6. Published, and re-verified ---------------------------------------------------
     const midnight = new Date(Math.floor((clock.getTime() + TAIWAN_MS) / DAY_MS + 1) * DAY_MS - TAIWAN_MS + 5_000);
@@ -289,18 +285,11 @@ try {
     mkdirSync(issuersDir);
     writeFileSync(join(issuersDir, "issuer-G2.der"), issuerKeys.G2.spki);
     writeFileSync(join(issuersDir, "issuer-G3.der"), issuerKeys.G3.spki);
-    // bb verify reads only the first G1 point of the CRS, (1, 2) (spec/proof-verification.md, "The CRS").
-    const crs = join(out, "crs");
-    mkdirSync(crs);
-    const point = Buffer.alloc(64);
-    point[31] = 1;
-    point[63] = 2;
-    writeFileSync(join(crs, "bn254_g1.dat"), point);
-    // Re-enable rebuilding the archive in #1325 when the mirror publishes the new roots.
-    console.log("SKIP rebuilding the Go archive from Noir CRLs (#1325); verifying against the published index");
     const verify = join(out, "iamreal-verify");
-    execFileSync("go", ["build", "-tags", "iamrealtest,iamrealnoir", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
-    const run = spawnSync(verify, ["-crl-trust-index", "-bb", BB, "-crs", crs, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
+    execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+    const run = spawnSync(verify, ["-spartan-verify", container.verifier, "-vk-dir", container.keys,
+      "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
+    if (run.error) throw run.error;
     writeFileSync(join(out, "verify.json"), run.stdout);
     writeFileSync(join(out, "verify.txt"), run.stderr);
     if (check(run.status === 0, `iamreal-verify ended with ${run.status}${run.status === 0 ? "" : `: ${run.stderr.slice(-2000)}`}`)) {
@@ -312,7 +301,8 @@ try {
 } catch (e) {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {
-  await front.close();
+  rmSync(join(out, "backend.json"), { force: true });
+  await Promise.all([front.close(), container.close()]);
 }
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);

@@ -6,4 +6,4 @@
 
 怎麼換：[`test/build.ts`](../test/build.ts) 經由 [`scripts/deploy.ts`](../scripts/deploy.ts) 的 `bundleWorker` 跑 `wrangler deploy --dry-run`，用 `--alias` 把 `#target` 指到 `test-build/target.ts`，進入點換成 `test-build/index.ts`，金鑰和網址用 `--define` 帶進去。wrangler 的設定檔和部署的指令裡沒有這些參數，所以部署的建置拿到的一定是 `src/target.ts`。
 
-**驗證證明的程式兩種建置相同，測試專用的建置預設用的也是真的那一個；它另外能在測試明確要求時（`PUT /__test/verifier`）把 `records` 用的驗證器換成替身，替身進不了部署的那一包。** 測試專用的建置換掉的只有 `#target` 和進入點；驗證證明和 Poseidon2 的六個檔（`src/in-worker.ts` 和它引用的 `src/verify.ts`、`src/poseidon2.ts`、`src/engine.ts`、`src/barretenberg.ts`、`src/circuits.ts`）不引用 `#target`，也不引用 `src/` 裡這六個以外的檔（[`test/layout.test.ts`](../test/layout.test.ts) 檢查）。
+測試建置也透過 Container 的 HTTP 介面驗證和建樹。測試可在 loopback 啟動同一個服務，單獨測紀錄規則時則可用 `PUT /__test/verifier` 換成替身。部署用的 Worker 只有 Durable Object 的綁定，替換的入口只在測試建置。 [測試工具](../test/harness.ts)

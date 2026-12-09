@@ -38,7 +38,7 @@ const LAST_PUBLISHED = LAST_FILE_BEFORE + 3;
 const MINUTE = "public, max-age=60";
 
 describe("a proof log published over three days, re-verified by Go's iamreal-verify as it runs by default", { skip: !hasGo && !goRequired ? "go is not installed" : false }, () => {
-  test("it passes: every record valid, every fingerprint and list the proof log's, every card of the card state file the same", async (t) => {
+  test("it passes: every record valid, every fingerprint and list the proof log's, every card of the card state file the same", async () => {
     assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this must run here");
     await freshProofLog(worker);
     const root = await publishG3(worker);
@@ -171,21 +171,8 @@ describe("a proof log published over three days, re-verified by Go's iamreal-ver
       // The fingerprint file, the lists, the CRL archive rebuilt from its CRLs, and the card state file of the last line's date.
       assert.match(said, /fingerprints\.jsonl: 3 line\(s\), every fingerprint is the proof log's/);
       assert.match(said, /hashes\/: 3 list\(s\), every list is the proof log's/);
-      const rebuilt = readFileSync(join(out, "rebuilt.txt"), "utf8");
+      const rebuilt = readFileSync(join(out, "verify.txt"), "utf8");
       assert.match(rebuilt, /rebuilding/);
-      // Until #1325 the three published CRLs have Noir roots. A completed
-      // default run rejects those roots after checking the entire publication.
-      assert.equal(readFileSync(join(out, "rebuilt.code"), "utf8"), "1", rebuilt);
-      assert.match(rebuilt, /3 difference\(s\) between index\.jsonl and the CRL files; continuing with the index rebuilt from the files/);
-      const report = JSON.parse(readFileSync(join(out, "rebuilt.json"), "utf8")) as {
-        fingerprint: string; results: { seq: number; valid: boolean; reason: string }[];
-      };
-      assert.equal(report.fingerprint, fingerprint);
-      assert.deepEqual(report.results.map(r => [r.seq, r.valid, r.reason]), Array.from({ length: LAST_PUBLISHED }, (_, i) => [i + 1, false, "root"]));
-      // Re-enable in #1325 when nonempty mirror roots match the rebuilt archive.
-      await t.test("rebuilt roots verify the published records", { skip: "the mirror publishes Noir roots (#1325)" }, () => {
-        assert.equal(readFileSync(join(out, "rebuilt.code"), "utf8"), "0", rebuilt);
-      });
       // The CRL archive read as from the data domain: the first CRL of G3 downloaded whole, the two after it given by
       // the CRL patches the mirror wrote (spec/revocation-tree.md, "CRL patches"), none of them refused.
       const downloaded = rebuilt.split("\n").filter((line) => line.startsWith("iamreal-verify: downloading ") && line.includes("/crl/"));

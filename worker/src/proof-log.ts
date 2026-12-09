@@ -55,7 +55,7 @@ import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
 import { dropRetiredTables } from "./retired-tables.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
-import { type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
+import { CRL_TREE_ID, type KnownCrl, type NewestCrls, newestOfEach } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
 import type { CardsOfAccount, CardsOfShortId, Counts, LogPart } from "./page-data.ts";
 import {
@@ -291,6 +291,10 @@ const TABLES: readonly string[] = [
      crl_number TEXT    NOT NULL,
      crl_date   TEXT    NOT NULL,
      PRIMARY KEY (issuer, place)
+   ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS crl_tree_pending (
+     sha256     TEXT PRIMARY KEY,
+     issuer     TEXT NOT NULL
    ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS crl_arrivals (
      issuer     TEXT    NOT NULL,
@@ -708,6 +712,13 @@ export class ProofLog extends DurableObject<Env> {
       if (this.#paused) sql.exec("DELETE FROM retries WHERE work IN ('views', 'publication', 'summary')");
       // The proof log is published from the date after this one on (`#dailyPublication`); on an object that has the row this changes nothing.
       sql.exec("INSERT OR IGNORE INTO first_day (id, date) VALUES (1, ?)", formatDay(taiwanDay(now().getTime())));
+      // Roots kept by a pre-Spartan2 Worker must be rebuilt from the archive.
+      this.ctx.storage.transactionSync(() => {
+        if (ctx.storage.kv.get("crl-tree") === CRL_TREE_ID) return;
+        sql.exec("DELETE FROM newest_crls");
+        sql.exec("DELETE FROM crl_arrivals");
+        ctx.storage.kv.put("crl-tree", CRL_TREE_ID);
+      });
       // The CRLs it holds count as first told now, on an object made before `crl_arrivals`: a card proof under way
       // when the build came keeps the second newest CRL's root. On any other object every one has its row already.
       sql.exec("INSERT OR IGNORE INTO crl_arrivals (issuer, crl_number, root, first_ms) SELECT issuer, crl_number, root, ? FROM newest_crls", now().getTime());
@@ -1072,7 +1083,8 @@ export class ProofLog extends DurableObject<Env> {
   #crlDatesOf(issuer: IssuerName, smtRoot: string, issuedMs: number): Day[] | "crl_stale" | "root" {
     const known = this.newestCrls()[issuer];
     const newest = known.map((crl) => ({ root: crl.root, date: crlDay(crl.crlDate) }));
-    if (newest.length === 0 || taiwanDay(now().getTime()) > newest[0]!.date + CRL_MAX_AGE_DAYS) return "crl_stale";
+    const pending = this.ctx.storage.sql.exec("SELECT 1 FROM crl_tree_pending WHERE issuer = ? LIMIT 1", issuer).toArray().length > 0;
+    if (pending || newest.length === 0 || taiwanDay(now().getTime()) > newest[0]!.date + CRL_MAX_AGE_DAYS) return "crl_stale";
     const secondNewestUntilMs = this.#firstTold(issuer, known[0]!) + CRL_SWITCH_GRACE_MS;
     const acceptable = issuedMs <= secondNewestUntilMs ? newest : newest.slice(0, 1);
     if (!acceptable.some((crl) => crl.root === smtRoot)) return "root";
@@ -1335,6 +1347,12 @@ export class ProofLog extends DurableObject<Env> {
     return { card: stored?.card ?? null, proofsOnLastDate: stored?.proofsOnLastDate ?? 0, count: this.#proofLogRow().count };
   }
 
+  /** Keep the issuer closed across restarts until the mirror reports the indexed CRL. */
+  beginCrlTree(issuer: IssuerName, sha256: string): void {
+    this.#checkTables();
+    this.ctx.storage.sql.exec("INSERT OR IGNORE INTO crl_tree_pending (sha256, issuer) VALUES (?, ?)", sha256, issuer);
+  }
+
   /**
    * Replaces what the object knows of the CRL archive: for each issuer key,
    * its newest usable CRLs, the newest first. Called by the CRL mirror, each
@@ -1342,12 +1360,16 @@ export class ProofLog extends DurableObject<Env> {
    * (src/crl-index.ts, `newestCrls`, which is where "newest" and how many
    * are decided).
    */
-  setNewestCrls(newest: NewestCrls): void {
+  setNewestCrls(newest: NewestCrls, indexed: readonly string[] = []): void {
     this.#checkTables();
     const time = now().getTime();
     const sql = this.ctx.storage.sql;
     this.ctx.storage.transactionSync(() => {
       sql.exec("DELETE FROM newest_crls");
+      const indexedSet = new Set(indexed);
+      for (const { sha256 } of sql.exec<{ sha256: string }>("SELECT sha256 FROM crl_tree_pending")) {
+        if (indexedSet.has(sha256)) sql.exec("DELETE FROM crl_tree_pending WHERE sha256 = ?", sha256);
+      }
       for (const issuer of ISSUER_NAMES) {
         for (const [place, crl] of newest[issuer].entries()) {
           sql.exec("INSERT INTO newest_crls (issuer, place, root, crl_number, crl_date) VALUES (?, ?, ?, ?, ?)", issuer, place, crl.root, crl.crlNumber, crl.crlDate);

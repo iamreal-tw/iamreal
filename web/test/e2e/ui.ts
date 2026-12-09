@@ -5,7 +5,7 @@
 // is built or started; the one Go program here is iamreal-verify, which
 // re-verifies what the Worker published.
 //
-//   IAMREAL_BB=/path/to/bb node --experimental-strip-types test/e2e/ui.ts [1|2]
+//   node --experimental-strip-types test/e2e/ui.ts [1|2]
 //
 // In two halves, each with a back end, a component and a browser of its own,
 // so that the workflow can run them at the same time (#1034,

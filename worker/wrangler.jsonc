@@ -70,6 +70,7 @@
       // admin's domain test-admin.iamreal.tw (ADMIN below), which are set in the dashboard (ADR-0029).
       "workers_dev": false,
       "preview_urls": false,
+      // Verification and CRL tree builds share this private Container.
       "containers": [{
         "class_name": "ProofContainer",
         "image": "./container.Dockerfile",

@@ -30,7 +30,8 @@ interface Parts {
   readonly timeoutMs: number;
   readonly catchUpMs: number;
   readonly issuers: ReturnType<typeof testIssuers>;
-  readonly hash: (inputs: readonly Uint8Array[]) => Uint8Array;
+  readonly buildTree: (keys: { words: Uint32Array }) => Promise<Uint8Array>;
+  readonly beginTree: () => Promise<void>;
   readonly tell: (newest: NewestCrls) => Promise<void>;
 }
 const MIRROR: string = "../src/mirror.ts";
@@ -59,10 +60,10 @@ class Bucket {
   index(): string {
     return new TextDecoder().decode(this.objects.get(INDEX)?.bytes ?? new Uint8Array());
   }
-  async get(key: string): Promise<{ etag: string; text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> } | null> {
+  async get(key: string): Promise<{ etag: string; customMetadata?: Record<string, string>; text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> } | null> {
     const object = this.objects.get(key);
     if (!object) return null;
-    return { etag: object.etag, text: async () => new TextDecoder().decode(object.bytes), arrayBuffer: async () => object.bytes.slice().buffer as ArrayBuffer };
+    return { etag: object.etag, customMetadata: object.customMetadata, text: async () => new TextDecoder().decode(object.bytes), arrayBuffer: async () => object.bytes.slice().buffer as ArrayBuffer };
   }
   async head(key: string): Promise<object | null> {
     return this.objects.get(key) ?? null;
@@ -104,10 +105,9 @@ function mirrorOver(bucket: Bucket, served: Record<string, Uint8Array>, told: { 
     timeoutMs: 5000,
     catchUpMs: 60_000,
     issuers: testIssuers(),
-    hash: (inputs) => {
-      const h = createHash("sha256");
-      for (const input of inputs) h.update(input);
-      const digest = new Uint8Array(h.digest());
+    beginTree: async () => {},
+    buildTree: async ({ words }) => {
+      const digest = new Uint8Array(createHash("sha256").update(words).digest());
       digest[0] = 0;
       return digest;
     },

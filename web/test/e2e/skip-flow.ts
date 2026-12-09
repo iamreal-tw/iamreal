@@ -1,5 +1,5 @@
-/** Remove the pause once both the web prover and the Worker Container are ready. */
-export const CARD_PROOF_FLOW_PAUSE: string | null = "card proof flow awaits the web prover and Worker Container (#1323, #1324, #1325)";
+/** Remove the pause once the web prover is ready. */
+export const CARD_PROOF_FLOW_PAUSE: string | null = "card proof flow awaits the web prover (#1323)";
 
 /** Reports a temporary skip before a flow starts its test servers. */
 export function skipFlow(reason: string): void {

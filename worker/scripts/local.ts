@@ -35,7 +35,6 @@ import { unstable_startWorker } from "wrangler";
 import { runSiteCheck } from "../test/site-check.ts";
 import { WORKER_DIR } from "./deploy.ts";
 import { prepareContainerKeys } from "./build-container.ts";
-import { prepareEngineFiles } from "./engine-files.ts";
 import { fetchCrs } from "./proof-page.ts";
 
 const WEB_DIR = join(WORKER_DIR, "..", "web");
@@ -64,7 +63,6 @@ const built = spawnSync(vite, ["build", "--mode", "localcard", "--outDir", join(
 if (built.status !== 0) throw new Error("vite build --mode localcard in web/ failed");
 
 console.log("3/5 the Worker (local-build/index.ts, wrangler.jsonc's test environment)");
-prepareEngineFiles();
 mkdirSync(join(data, "state"), { recursive: true });
 // The assets resolve beside this copy. Docker's inputs still come from this checkout.
 const configuration = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8")

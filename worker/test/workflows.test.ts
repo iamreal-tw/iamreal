@@ -1071,20 +1071,17 @@ test("the iOS check requires every job to pass (#1034)", () => {
   }
 });
 
-test("the iOS check runs simulator proofs and screenshots while the Worker flow is paused (#1129)", () => {
+test("the iOS check runs simulator proofs against the Worker and re-verifies the published log", () => {
   const steps = stepsOf(I, "ios-card-proof");
   const tests = steps.find((step) => step.run?.includes("test/app-backend.ts"));
   assert.ok(tests, "the card proof flow has a simulator test step");
-  const workerPaused = "${{ false }}";
-  assert.equal(tests.if, workerPaused);
-  for (const step of steps.filter((step) => [
-    "Install pnpm", "Install the packages", "bb is the one of bb.js 6.0.0",
-  ].includes(String(step.name)) || step.uses?.startsWith("actions/setup-go@"))) {
-    assert.equal(step.if, workerPaused);
+  assert.equal(tests.if, undefined);
+  for (const name of ["Install pnpm", "Install the packages", "Build the host CRL tree builder"]) {
+    const step = steps.find((candidate) => candidate.name === name);
+    assert.ok(step, name);
+    assert.equal(step.if, undefined);
   }
-  const paused = spawnSync(process.execPath, ["--experimental-strip-types", join(REPO, "web/test/app-backend.ts"), "first", "--", "/usr/bin/xcodebuild"], { encoding: "utf8" });
-  assert.equal(paused.status, 77);
-  assert.match(paused.stderr, /^SKIP .*#1324 and #1325/m);
+  assert.ok(steps.some((step) => step.uses?.startsWith("actions/setup-go@") && step.if === undefined));
   assert.equal(tests["working-directory"], "web");
   assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
   assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
@@ -1370,8 +1367,7 @@ test("a part of the typescript check fails when one of its other checks does, an
 });
 
 test("every job of checks.yml uses the bb of bb.js 6.0.0: the SHA-256 it checks is that file's", () => {
-  // The package is installed for worker/ too (its devDependency), with every platform's bb in it.
-  const bb = join(WORKER_DIR, "node_modules", "@aztec-foundation", "bb.js", "build", "amd64-linux", "bb");
+  const bb = join(REPO, "web", "node_modules", "@aztec-foundation", "bb.js", "build", "amd64-linux", "bb");
   const pkg = JSON.parse(readFileSync(join(WORKER_DIR, "node_modules", "@aztec-foundation", "bb.js", "package.json"), "utf8")) as { version: string };
   assert.equal(pkg.version, "6.0.0");
   assert.equal(createHash("sha256").update(readFileSync(bb)).digest("hex"), BB_AMD64_LINUX_SHA256);
@@ -2093,8 +2089,8 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
     ["the page's document whose headers worker/'s tests read", ["web/docs/page-headers.md"], ["typescript"]],
     ["the app for Android", ["android/app/x.kt"], ["typescript", "android"]],
     ["the app for iOS", ["ios/x.swift"], ["typescript"]],
-    ["the Rust core", ["device-core/checks/src/x.rs"], ["typescript", "device-core", "android"]],
-    ["a file of the Rust core deleted", [remove("device-core/gone.rs")], ["typescript", "device-core", "android"]],
+    ["the Rust core", ["device-core/checks/src/x.rs"], ["go", "typescript", "device-core", "android"]],
+    ["a file of the Rust core deleted", [remove("device-core/gone.rs")], ["go", "typescript", "device-core", "android"]],
     ["a Go file moved out to docs/: it counts under its old name", [move("crl/old.go", "docs/old.go")], ["go", "typescript"]],
     ["the copy", ["design/copy/app.md"], ["go", "typescript", "android"]],
     ["the index of the description of the API, which test/docs-index.test.ts reads", ["docs/api/card-proof.md"], ["typescript"]],

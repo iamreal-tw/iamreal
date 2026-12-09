@@ -1,12 +1,8 @@
-// worker/ refers to protocol/ and the shared face contract
-// (CLAUDE.md, the table of directories and #1233), and its packages are pinned. The
-// proof verifier adds one package, msgpackr (#59), and the files a build
-// writes into generated/ (scripts/engine-files.ts).
+// Worker imports follow the directory boundaries in CLAUDE.md.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
-import { WASM_FILE } from "../scripts/engine-files.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const pkg = JSON.parse(readFileSync(join(WORKER_DIR, "package.json"), "utf8")) as {
@@ -15,20 +11,15 @@ const pkg = JSON.parse(readFileSync(join(WORKER_DIR, "package.json"), "utf8")) a
   imports?: Record<string, string>;
 };
 
-test("the only packages the Worker's code depends on are protocol/ and msgpackr", () => {
-  assert.deepEqual(pkg.dependencies, { "iamreal-protocol": "workspace:*", msgpackr: "1.12.1" });
+test("the only packages the Worker's code depends on are protocol/", () => {
+  assert.deepEqual(pkg.dependencies, { "iamreal-protocol": "workspace:*" });
 });
 
 test("every development package is pinned to one exact version", () => {
   for (const [name, version] of Object.entries(pkg.devDependencies ?? {})) assert.match(version, /^\d+\.\d+\.\d+$/, name);
 });
 
-/** The CRL mirror's Poseidon2 hash and its WASM module. */
-const ENGINE = ["in-worker.ts", "barretenberg.ts", "engine.ts", "poseidon2.ts"];
-/** The only generated module bundled into the Worker. */
-const GENERATED = [WASM_FILE].map((file) => `../generated/${file}`);
-
-test("the code that runs in the Worker imports its own files, protocol/, the face contract and the runtime; the proof verifier also msgpackr and its generated files", () => {
+test("the code that runs in the Worker imports its own files, protocol/, the face contract and the runtime", () => {
   const seen: string[] = [];
   // src/pages/ and src/admin/ are the directories under src/: the files of each import each other and the files of src/
   // above them; the admin's import the pages' escaping too. src/pages/privacy/ is the words of the privacy statement's
@@ -51,41 +42,17 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
                 : dir === "src/admin"
                   ? /^(\.\.?|\.\.\/pages)\/[a-z0-9-]+\.ts$/
                   : /^\.\/[a-z0-9-]+\.ts$|^\.\.\/src\/[a-z0-9-]+\.ts$/;
-        const engines = dir === "src" && ((file === "barretenberg.ts" && specifier === "msgpackr") || (file === "in-worker.ts" && GENERATED.includes(specifier)));
         const faceContract = specifier.startsWith("../") && join(dir, specifier) === "../design/face-contract.json";
-        assert.ok(engines || faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
+        assert.ok(faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
       }
     }
   }
   const directories = readdirSync(join(WORKER_DIR, "src"), { withFileTypes: true, recursive: true }).filter((e) => e.isDirectory()).map((e) => relative(join(WORKER_DIR, "src"), join(e.parentPath, e.name)));
   assert.deepEqual(directories.sort(), ["admin", "pages", join("pages", "privacy")], "the directories under src/ that the check reads");
-  assert.ok(seen.includes("#target") && seen.some((s) => s.startsWith("iamreal-protocol/")) && seen.includes("msgpackr"), "the check read the imports");
+  assert.ok(seen.includes("#target") && seen.some((s) => s.startsWith("iamreal-protocol/")), "the check read the imports");
   assert.deepEqual(pkg.imports, { "#target": "./src/target.ts" });
 });
 
-test("the CRL mirror's Poseidon2 module takes nothing from what the test build replaces", () => {
-  // The test build replaces `#target` and the entry point, nothing else
-  // (test/build.ts). The mirror's hashing files import neither `#target` nor any
-  // file of src/ but each other, so the test build runs the same hash
-  // as the deployed one.
-  const reachable = new Set<string>();
-  const visit = (file: string): void => {
-    if (reachable.has(file)) return;
-    reachable.add(file);
-    const source = readFileSync(join(WORKER_DIR, "src", file), "utf8");
-    for (const m of source.matchAll(/\bfrom\s+"([^"]+)"/g)) {
-      const specifier = m[1]!;
-      assert.notEqual(specifier, "#target", `src/${file} imports #target`);
-      const own = /^\.\/([a-z0-9-]+\.ts)$/.exec(specifier);
-      if (own) visit(own[1]!);
-    }
-  };
-  visit("in-worker.ts");
-  assert.deepEqual([...reachable].sort(), [...ENGINE].sort());
-  // And it imports the checked module.
-  const wiring = readFileSync(join(WORKER_DIR, "src", "in-worker.ts"), "utf8");
-  for (const specifier of GENERATED) assert.ok(wiring.includes(`from "${specifier}"`), `src/in-worker.ts does not import ${specifier}`);
-});
 
 test("src/round-budget.ts imports nothing", () => {
   // The checks of the configuration read the mirror's numbers from it, in
