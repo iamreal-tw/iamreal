@@ -39,7 +39,7 @@
   },
   "choose": {
     "mobile_title": "請改用 app 或電腦",
-    "mobile_app": "手機請使用「島民證明」app。",
+    "mobile_reader_title": "請改用電腦",
     "title": "你要用什麼裝置讀卡？",
     "by_phone": "用手機（不用讀卡機）",
     "by_phone_what": "用手機感應自然人憑證。需要有 NFC 的 iPhone 或 Android 手機。",

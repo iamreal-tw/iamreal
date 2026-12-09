@@ -67,7 +67,8 @@ export async function checkBuild(browser: Browser): Promise<void> {
     await prod.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
     await prod.goto(prodUrl);
     await prod.waitFor(step("mobile"), "the production build's phone screen");
-    check((await prod.text()).includes(C.choose.mobile_title) && (await prod.text()).includes(C.choose.mobile_app), "phone: use the app or open this page on a computer");
+    check((await prod.text("main h1")) === C.choose.mobile_reader_title && (await prod.text()).includes("iamreal.tw/proof"), "phone without an app domain: open this page on a computer");
+    check(!(await prod.text("main")).includes("app") && !(await prod.eval<boolean>(`!!document.querySelector('[data-app-link]')`)), "phone without an app domain: only the computer instructions");
     check(!(await prod.eval<boolean>(`!!document.querySelector("main button")`)), "phone: no reader path");
     await screenshot("mobile-browser", prod);
     await prod.send("Emulation.setUserAgentOverride", {

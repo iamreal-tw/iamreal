@@ -8,7 +8,7 @@ import { A, C, at, K, count } from "../tools/copy.ts";
 import { AHEAD, makeCard, dayOf } from "../tools/cards.ts";
 import { component, worker } from "../tools/server.ts";
 import { page, windows } from "../tools/browser.ts";
-import { day, nextPagesOn, setDay } from "../tools/days.ts";
+import { day, nextPagesOn, setDay, today } from "../tools/days.ts";
 import { componentCount, recordCount, popupCount, challengeCount } from "../tools/counts.ts";
 import { messageText, step, waitStep } from "../tools/screen.ts";
 import { type AccountsSeen, typeRows, waitConfirm, waitAccounts, rowsOnScreen } from "../tools/accounts.ts";
@@ -156,7 +156,9 @@ await tryStep("Threads only: an unused window closes when the challenge crosses 
   await screenshot("single-5-confirm-challenge-midnight");
 });
 await tryRecordStep("Threads only: submit after the challenge crosses midnight (#1031)", async () => {
-  await finish({ label: "one platform, the challenge over midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME });
+  const submissions: Record<string, unknown>[] = [];
+  await finish({ label: "one platform, the challenge over midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, submissions });
+  check(submissions.length === 1 && String(submissions[0]?.challenge).startsWith(`${today()}.`), "the accepted proof used the new day's challenge");
 });
 
 await tryStep("Threads only: confirmation after midnight switches to the new date (#1031)", async () => {
@@ -185,7 +187,9 @@ await tryStep("Threads only: confirmation after midnight switches to the new dat
   await screenshot("single-5-confirm-midnight");
 });
 await tryRecordStep("Threads only: submit on the newly confirmed date (#1031)", async () => {
-  await finish({ label: "one platform, after midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME });
+  const submissions: Record<string, unknown>[] = [];
+  await finish({ label: "one platform, after midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, submissions });
+  check(submissions.length === 1 && String(submissions[0]?.challenge).startsWith(`${today()}.`), "the accepted proof used the newly confirmed date");
 });
 
 await tryStep("Threads only, declared: 更新島民證明 (the list as it is), 上一步 and again", async () => {

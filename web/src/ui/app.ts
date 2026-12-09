@@ -1863,10 +1863,8 @@ export function startApp(o: AppOptions): void {
     putUp(true, el(
       "section",
       { class: "step", attrs: { "data-step": "mobile" } },
-      el("h1", {}, c.mobile_title),
-      link === null
-        ? el("p", { class: "lead" }, c.mobile_app)
-        : el("a", { class: "btn", attrs: { href: link, "data-app-link": "" } }, c.use_app),
+      el("h1", {}, link === null ? c.mobile_reader_title : c.mobile_title),
+      link === null ? null : el("a", { class: "btn", attrs: { href: link, "data-app-link": "" } }, c.use_app),
       el("p", { class: "lead" }, say(chooseView().readerOnComputer)),
     ));
     return;

@@ -11,6 +11,7 @@ import { readCard, confirmPin, pinGone } from "../tools/steps.ts";
 import { waitAccounts, typeRows, waitConfirm, waitDoneOrMessage } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { intercept } from "../tools/intercept.ts";
+import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
 import { tryStep, tryRecordStep } from "../tools/try-step.ts";
 import { tooManyOn, tooMany, checkNoReport } from "../tools/turned-away.ts";
 import { toAccounts } from "../tools/proof.ts";
@@ -120,21 +121,30 @@ await tryStep("too many people at the submission: 再試一次 sends the same re
   await typeRows({ [THREADS]: "ren" });
   await waitConfirm();
   const records = await recordCount();
-  const submit = await tooManyOn("*/api/v1/records", 503, "busy");
+  const submitted: string[] = [];
+  const undo = await intercept("*/api/v1/records", async (p) => {
+    const { postData } = await page.send("Network.getRequestPostData", { requestId: p.networkId });
+    submitted.push(postData);
+    if (submitted.length === 1 || CARD_PROOF_FLOW_PAUSE !== null) await tooMany(p, 503, "busy");
+    else await page.send("Fetch.continueRequest", { requestId: p.requestId });
+  });
   try {
     await page.clickButton(C.confirm.button_declare);
     const d = await waitDoneOrMessage();
     check(!d.done && d.item === "submit" && d.message.startsWith(C.stops.too_many), `the submission busy: under 送出 "${d.message}" (${d.item})`);
     await checkNoReport("too many");
     check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.read.read_again, C.progress.retry]), `the submission busy: 再讀一次卡片 and 再試一次 ${JSON.stringify(await buttonTexts())}`);
+    const signs = componentCount("MakeSignature");
+    await page.clickButton(C.progress.retry);
+    const ok = await waitDoneOrMessage();
+    check(submitted.length === 2 && typeof submitted[0] === "string" && submitted[0] === submitted[1], "再試一次 sends the same record bytes");
+    check(componentCount("MakeSignature") === signs, "再試一次 never signs again");
+    if (CARD_PROOF_FLOW_PAUSE !== null) check(!ok.done && ok.item === "submit" && (await recordCount()) === records, "the isolated retry stops at the fake refusal");
     await tryRecordStep("retry the same submission and write a proof after rate limiting", async () => {
-      const signs = componentCount("MakeSignature");
-      await page.clickButton(C.progress.retry);
-      const ok = await waitDoneOrMessage();
-      check(ok.done && (await recordCount()) === records + 1 && componentCount("MakeSignature") === signs, `再試一次: the same record, one record more, nothing signed again (${ok.message})`);
+      check(ok.done && (await recordCount()) === records + 1, `再試一次: one record more (${ok.message})`);
     });
   } finally {
-    await submit.undo();
+    await undo();
   }
 });
 

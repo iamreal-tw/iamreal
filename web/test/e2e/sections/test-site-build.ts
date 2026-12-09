@@ -151,12 +151,15 @@ export async function checkBuild(browser: Browser): Promise<void> {
     await tab.send("Emulation.clearDeviceMetricsOverride");
     await tab.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 14) Mobile Chrome/130.0.0.0" });
     await tab.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
+    const mobileRequests = browser.requests.length;
     await tab.goto(`${testSite.origin}/proof`);
     await tab.waitFor(step("mobile"), "the test site's phone screen");
-    check((await tab.text()).includes(C.choose.mobile_title), "phone: use the app or open the site on a computer");
-    check(await tab.eval<string>(`document.querySelector("[data-app-link]")?.href`) === "https://test-app.iamreal.tw/", "phone: the app link uses the test site's app origin");
+    check((await tab.text("main h1")) === C.choose.mobile_title && (await tab.text()).includes("test.iamreal.tw/proof"), "phone with an app domain: use the app or open the site on a computer");
+    check(await tab.eval<string>(`document.querySelector("[data-app-link]")?.href`) === "https://test-app.iamreal.tw/" && (await tab.text("[data-app-link]")) === C.choose.use_app, "phone: the app button uses the test site's app origin");
+    check(!(await tab.eval<boolean>(`!!document.querySelector("main button")`)), "phone with an app domain: no reader path");
     await screenshot("testsite-mobile-browser", tab);
     await sleep(1000);
+    check(browser.requests.slice(mobileRequests).every(r => !/\.wasm(?:$|\?)|\/popupForm/.test(r.url)), "phone: no WASM or component requests");
     const requests = browser.requests.filter((r) => r.sessionId === tab.sessionId || browser.sessions.get(r.sessionId)?.url.startsWith(testSite.origin)).map((r) => r.url);
     check(requests.length > 0 && requests.every((u) => u.startsWith("about:") || new URL(u).origin === testSite.origin), `the test site's build's step 1 asked for nothing outside its own origin ${JSON.stringify(requests.filter((u) => !u.startsWith(testSite.origin)).slice(0, 5))}`);
     check(componentRequests.length === 0, `the test site's build's step 1 asked nothing of the component ${JSON.stringify(componentRequests)}`);

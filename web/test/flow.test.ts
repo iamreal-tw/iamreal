@@ -202,6 +202,7 @@ async function setup(o: {
       prover,
       startTreeBuilder: async () => ({
         build: async (keys, count, serial) => {
+          await Promise.resolve();
           now += o.takes?.tree ?? 0;
           for (let i = 0; i < count; i++) {
             if (keyAt(keys, i) === serial) return { inTree: true, root: 1n };

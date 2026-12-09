@@ -56,12 +56,14 @@ const rootVectors: { name: string; root: string }[] = JSON.parse(
 ).crls;
 
 type Scenario = "good" | "repeat" | "replaced" | "no-entropy" | "cancel-witness" | "bad-key" | "stalled-key" | "bad-reactor";
-const cases: { name: IssuerName; scenario: Scenario }[] = (issuers as IssuerName[]).map(name => ({ name, scenario: "good" }));
+const cases: { name: IssuerName; scenario: Scenario }[] = (issuers as IssuerName[]).flatMap(name => [
+  { name, scenario: "good" }, { name, scenario: "repeat" },
+]);
 const testIssuer = cases[0]!.name;
-for (const scenario of ["repeat", "replaced", "no-entropy", "cancel-witness", "bad-key", "stalled-key", "bad-reactor"] as const) cases.push({ name: testIssuer, scenario });
+for (const scenario of ["replaced", "no-entropy", "cancel-witness", "bad-key", "stalled-key", "bad-reactor"] as const) cases.push({ name: testIssuer, scenario });
 const worlds = new Map<IssuerName, Awaited<ReturnType<typeof makeWorld>>>();
+const first = new Map<IssuerName, Submission>();
 const clock = Date.now();
-let first: Submission | undefined;
 
 for (const { name, scenario } of cases) {
   const world = worlds.get(name) ?? await makeWorld({ issuer: name });
@@ -144,7 +146,7 @@ for (const { name, scenario } of cases) {
             bytes = Buffer.concat([Buffer.from('const timeout = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = () => timeout(2000);\n'), bytes]);
           }
           if (scenario === "replaced") {
-            const proof = JSON.stringify(first!.proof);
+            const proof = JSON.stringify(first.get(name)!.proof);
             bytes = Buffer.concat([Buffer.from(`
               const post = self.postMessage.bind(self);
               self.postMessage = (message, options) => {
@@ -275,9 +277,9 @@ for (const { name, scenario } of cases) {
     ], { input: concatBytes(frame(publicInputs), frame(badInputs)), encoding: "utf8", timeout: 120_000 });
     assert.equal(verdicts, "ready\nvalid\ninvalid\n");
     console.log(`ok ${name}: spartan-verify accepted the browser proof and rejected a changed declaration code`);
-    if (name === testIssuer && scenario === "good") first = record;
+    if (scenario === "good") first.set(name, record);
     if (scenario === "repeat") {
-      const { proof: _first, ...same } = first!;
+      const { proof: _first, ...same } = first.get(name)!;
       const { proof: _second, ...alsoSame } = record;
       assert.deepEqual(alsoSame, same);
       assertFreshProofRandomness(Buffer.from(_first, "base64"), proof);
