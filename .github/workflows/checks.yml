@@ -374,7 +374,7 @@ jobs:
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
-        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:lint :app:checkManifestDebug :app:checkManifestRelease :app:checkManifestTrial :app:checkManifestFake :app:checkLibrariesDebug :app:checkLibrariesRelease :app:checkLibrariesTrial :app:checkLibrariesFake
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:lint :app:lintVitalRelease :app:lintVitalTrial :app:checkManifestDebug :app:checkManifestRelease :app:checkManifestTrial :app:checkManifestFake :app:checkLibrariesDebug :app:checkLibrariesRelease :app:checkLibrariesTrial :app:checkLibrariesFake
       - name: gradlew build
         if: github.base_ref != 'integration/proof-migration'
         working-directory: android

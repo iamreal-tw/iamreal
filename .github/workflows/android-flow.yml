@@ -11,6 +11,8 @@
 # part passed and what they went through, as each wrote it down, is every
 # section of the flow once (android/test/flow.ts, --all-of): a part that
 # failed, was cancelled, was skipped or is not in the list below is no pass.
+# On integration PRs, it still requires every part to pass. The proof
+# flow evidence is checked when the ABI-dependent flow resumes (#1321).
 #
 # On a pull request that changes the app, the core it links, the test or
 # what starts it (ANDROID_FLOW_PATHS of worker/test/workflows.ts). It is no
@@ -189,7 +191,7 @@ jobs:
           overwrite: true
   android-flow:
     needs: part
-    if: always() && github.base_ref != 'integration/proof-migration'
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -205,8 +207,10 @@ jobs:
           node-version: 22.23.4
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.base_ref != 'integration/proof-migration'
         with:
           pattern: android-flow-*
           path: ${{ runner.temp }}/parts
       - name: The parts are the whole flow
+        if: github.base_ref != 'integration/proof-migration'
         run: node --experimental-strip-types android/test/flow.ts --all-of "$RUNNER_TEMP/parts"

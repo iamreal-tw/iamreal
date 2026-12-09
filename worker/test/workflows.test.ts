@@ -570,7 +570,10 @@ test("Android integration PRs still run checks independent of the new ABI (#1321
   assert.deepEqual(build.filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), ["gradlew build"]);
   const independent = build.find((step) => step.if === "github.base_ref == 'integration/proof-migration'");
   assert.ok(independent?.run);
-  assert.ok(independent.run.includes(":app:lint"));
+  const tasks = independent.run.split(/\s+/);
+  for (const task of [":app:lint", ":app:lintVitalRelease", ":app:lintVitalTrial"]) {
+    assert.ok(tasks.includes(task), task);
+  }
   for (const variant of ["Debug", "Release", "Trial", "Fake"]) {
     assert.ok(independent.run.includes(`:app:checkManifest${variant}`));
     assert.ok(independent.run.includes(`:app:checkLibraries${variant}`));
@@ -579,7 +582,28 @@ test("Android integration PRs still run checks independent of the new ABI (#1321
     "Build the app of the test (build type fake)",
     "This part of the card proof flow",
   ]);
-  assert.equal(jobsOf(F)["android-flow"]!.if, "always() && " + APP_ABI_GATE);
+});
+
+test("the Android flow still checks every part's result during integration (#1321)", () => {
+  const aggregate = jobsOf(F)["android-flow"]!;
+  assert.equal(aggregate.needs, "part");
+  assert.equal(aggregate.if, "always()");
+  const steps = stepsOf(F, "android-flow");
+  const status = steps[0]!;
+  assert.equal(status.name, "Every part passed");
+  assert.equal(status.if, undefined);
+  assert.deepEqual(status.env, { RESULT: "${{ needs.part.result }}" });
+  const check = (result: string) => spawnSync("bash", ["-e", "-c", status.run!], {
+    env: { PATH: process.env.PATH ?? "", RESULT: result },
+  }).status;
+  assert.equal(check("success"), 0);
+  for (const result of ["failure", "cancelled", "skipped", ""]) {
+    assert.equal(check(result), 1, result);
+  }
+  assert.deepEqual(steps.filter((step) => step.if !== undefined).map((step) => [step.if, step.name ?? step.uses?.split("@")[0]]), [
+    [APP_ABI_GATE, "actions/download-artifact"],
+    [APP_ABI_GATE, "The parts are the whole flow"],
+  ]);
 });
 
 test("a workflow of level two may have characters outside ASCII where YAML takes them as written; one of level one may not", () => {

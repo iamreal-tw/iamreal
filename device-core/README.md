@@ -66,6 +66,16 @@ Android 開它的是只給模擬器測試的建置（build type `fake`）和 JVM
 
 核心在算證明前設定 Rayon 執行緒數。app 傳入裝置可用的 CPU 數與此行程可再使用的記憶體位元組數。任一估計值未知時傳零。低於 2.5 GiB 或無法估計時用單執行緒，達到門檻時最多用六個執行緒。門檻參照一般金鑰載入時量到約 2 GiB 的峰值，並保留餘量，待 #1326 實機校正。算證明失敗就結束這次過卡。[公開量測](../docs/research/proof-migration-measurements-2026-12-08.md) · [#1326](https://github.com/iamreal-tw/iamreal/issues/1326)
 
+Android 與 Linux 建置對 Spartan2 的 `OsRng` 所用的 `getrandom` 0.2.17 啟用 `linux_disable_fallback`。取亂數只走 `getrandom` 系統呼叫。系統無法提供亂數時，`OsRng::fill_bytes` 會 panic，核心在 `session::prove_signed` 接住並回 `IDC_ERR_INTERNAL`。此時原題目已消耗，證明與送出的請求都不會產生。[系統呼叫實作](https://docs.rs/crate/getrandom/0.2.17/source/src/linux_android.rs) · [OsRng 實作](https://docs.rs/crate/rand_core/0.6.4/source/src/os.rs)
+
+在 `device-core/` 執行下列指令可核對兩個 target 都啟用了這個 feature。
+
+```sh
+for target in aarch64-linux-android x86_64-unknown-linux-gnu; do
+  cargo tree --locked -p iamreal-device-core --target "$target" -e features -i getrandom@0.2.17
+done
+```
+
 ### 金鑰的暫存和清除
 
 app 啟動後、開始任何對映前，呼叫 `iamreal_key_cleanup` 清除上次中止遺留的空暫存檔。之後用 `prover/native/key_mapping.h` 的函式從 app 的私有暫存目錄載入公用的證明金鑰。載入器建立檔案，立即解除檔名連結，串流解壓，核對解壓後的長度，再做唯讀對映並關閉檔案描述元。app 把對映的位元組交給 C 函式，等借用它的呼叫都返回，再用 `iamreal_key_unmap` 釋放。過卡失敗或取消也走同一個釋放步驟。Spartan2 在算證明時從對映的位元組反序列化工作用金鑰。
