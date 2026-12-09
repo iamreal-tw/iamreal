@@ -32,7 +32,7 @@ import { Browser } from "./cdp.ts";
 import { CONTENT_SECURITY_POLICY } from "./headers.ts";
 import { assertFreshProofRandomness } from "./spartan-randomness.ts";
 import { CARD_PROOF_FLOW_PAUSE } from "./skip-flow.ts";
-import { startWorkerSite } from "./worker-site.ts";
+import { localProofContainer, startWorkerSite } from "./worker-site.ts";
 import { serveProvingKeys } from "./proving-key-files.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -226,7 +226,8 @@ for (const { name, scenario } of cases) {
       continue;
     }
     if (scenario === "cancel-witness") {
-      assert.deepEqual(result.results[0], { ok: false, stop: { code: "state" }, signed: 2 });
+      const { ok, stop, signed } = result.results[0]!;
+      assert.deepEqual({ ok, stop, signed }, { ok: false, stop: { code: "state" }, signed: 2 });
       assert.equal(backend.log.some(r => r.path === "/api/v1/records"), false);
       assert.equal(keyDownloads, 1);
       assert.deepEqual(await page.eval<string[]>("window.proofWorkerEvents.filter(e => !e.startsWith('tree-'))"),
@@ -292,10 +293,6 @@ if (CARD_PROOF_FLOW_PAUSE) console.log(`SKIP ${CARD_PROOF_FLOW_PAUSE}`);
 else await checkWorkerRecords();
 
 async function checkWorkerRecords(): Promise<void> {
-  const proofContainerUrl = process.env.IAMREAL_PROOF_CONTAINER_URL;
-  if (!proofContainerUrl || !/^http:\/\/127\.0\.0\.1:\d+$/.test(proofContainerUrl) || new URL(proofContainerUrl).port === "61161") {
-    throw new Error("set IAMREAL_PROOF_CONTAINER_URL to the local test verifier");
-  }
   const issuerKeys = await testIssuerKeys();
   const testIssuers = (["G2", "G3"] as const).map(name => {
     const { bits, modulus } = issuerKeys[name];
@@ -307,7 +304,7 @@ async function checkWorkerRecords(): Promise<void> {
   let fixture: string;
   const site = await startWorkerSite({
     issuers: testIssuers,
-    proofContainerUrl,
+    proofContainerUrl: localProofContainer(),
     async own(req, res, path) {
       if (await serveProvingKeys(req, res, path)) return true;
       if (path === "/__fixture.json") {

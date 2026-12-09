@@ -96,7 +96,7 @@ import { Browser, type Page, sleep } from "./e2e/cdp.ts";
 import { facesLoaded } from "./e2e/faces.ts";
 import { FakeComponent } from "./e2e/fake-component.ts";
 import { serveProvingKeys } from "./e2e/proving-key-files.ts";
-import { startWorkerSite } from "./e2e/worker-site.ts";
+import { localProofContainer, startWorkerSite } from "./e2e/worker-site.ts";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
 import { makeCrl } from "./fixtures/crls.ts";
 import { EXIF_CAMERA, holds, jpegMarkers, jpegSize, pngSize, withExifPlace } from "./fixtures/exif.ts";
@@ -175,7 +175,10 @@ await build({
 });
 
 console.log("starting the Worker (test build) with that page");
-const site = await startWorkerSite({ proofFiles: dist, issuers, own: serveProvingKeys });
+const site = await startWorkerSite({
+  proofFiles: dist, issuers, own: serveProvingKeys,
+  ...(CARD_PROOF_FLOW_PAUSE === null && { proofContainerUrl: localProofContainer() }),
+});
 const { worker } = site;
 let browser: Browser | undefined;
 

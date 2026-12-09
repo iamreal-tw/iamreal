@@ -31,7 +31,7 @@ pnpm --dir web test:worker
 | `test/list-consequence.test.ts` | `spec/vectors/list-consequence.json` 的每一案：`requestConfig` 讀平台表、`requestCardState` 讀現況（只留頁面有自己那一份的平台）、`consequenceOfChoice`（`src/flow.ts`）算清單在每個平台上的後果，和標準答案相同。`device-core/` 讀同一份 |
 | `test/card-status.test.ts` | `spec/vectors/card-status.json` 的每一案：同樣讀平台表和現況，`statusOf`（`src/flow.ts`）算出「你的帳號」那個畫面要的現況（後端今天是不是已經不收這張卡片、後端一天的上限、每一列還剩幾次、原樣保留的帳號），上次過卡到今天幾天用 `daysBetween`（`src/ui/messages.ts`），和標準答案相同。`device-core/` 讀同一份 |
 | `test/records-response.test.ts` | `spec/vectors/records-response.json` 的每一案：`submitRecord`（`src/api.ts`）讀送出後後端回的 201（`seq`、`record_hash`、`ordinal`、`kinds`、`account_cards`），`mismatchesOf`（`src/flow.ts`）比對確認畫面那幾列，和標準答案相同。`device-core/` 讀同一份 |
-| `test/crl.test.ts` | `spec/vectors/poseidon2.json`（`hash_2`、`hash_3`、匿名編號、廢止清冊的樹和「不在樹裡」的證明，分 1、2、4 份建）；`spec/vectors/revocation-tree.json`（整份清冊可用、樹根，清冊裡每個序號的路徑或「在樹裡」，分 1、2、4 份建）；`crl/testdata/` 的每一份清冊，可不可用、原因代碼、編號、清冊日期、樹根都和 `crl/testdata/expected.json`（Go 的結果）相同；`crl/testdata/times/` 的每一份（時間的各種寫法），哪些收、哪些是 `not_usable_der`，收的 `thisUpdate` 和清冊日期和 `times/expected.json` 相同（最後十六份不是時間：延伸欄位的 OID，規格「Object identifiers」；元素後面多了東西）；時間欄位寫成 30 萬個字元的清冊是 `not_usable_der`，不是丟出別種例外（[#227](https://github.com/iamreal-tw/iamreal/issues/227)）；分份建樹和一次建的結果相同 |
+| `test/crl.test.ts` | 對共同向量驗清冊、核對清冊中的序號；依 Go 測試用的清冊檢查可用性、原因、編號和日期。網頁的實際樹根由瀏覽器測試驗算，凍結的 Noir 輸入由 `circuits/tests/card-proof-vectors.test.mjs` 驗算。 |
 | `test/device-checks.test.ts` | `spec/vectors/device-checks.json`（`spec/device-checks.md`）：選憑證和檢查憑證（`src/certificate.ts` 的 `selectCertificate`），每一案的結果是選出的憑證和讀到的值，或原因；`crl_max_age_days` 哪些值讀得懂、清冊多舊算過期的 `L`、從索引選哪個檔、鏡像給的清冊用不用（`src/api.ts` 的 `requestConfig`，`src/crl/revocation.ts` 的 `crlMaxAge`、`chooseFromIndex`、`loadCrl`），每一案的結果是用的清冊或原因，和之後記住的編號。標準答案由 `test/generate/device-checks.ts` 用 `test/fixtures/` 產生，每一案的結果手寫在產生器裡（見 `spec/device-checks.md`「Test vectors」） |
 | `test/circuit-inputs.test.ts` | `spec/vectors/circuit-inputs.json`：每一案的憑證通過檢查、選到的電路，Circom 的輸入依 `circuit-inputs-circom.json` 和 `revocation-tree-poseidon7.json` 驗算 |
 | `test/certificate.test.ts` | 照電路的走法預先檢查憑證時，每一次讀取都在 TBS 裡面（標準答案表達不了的部分） |
@@ -68,7 +68,7 @@ node --experimental-strip-types test/generate/records-response.ts
 
 `test/e2e/run.ts` 用假卡、已簽章的假清冊和本機 API 跑過卡流程。測試從送出的紀錄重建公開輸入，交給本樹的 `spartan-verify`。原始輸入應驗過，改了宣告碼應驗不過。可以在指令後加 `G2` 或 `G3` 單獨驗一代。
 
-目前用假 API 接住紀錄。由 Worker 驗證、寫入及公布紀錄的案例等 #1324、#1325；PIN、取消、錯誤畫面、可獨立取得的截圖照常測試。
+目前用假 API 接住紀錄。由 Worker 驗證、寫入及公布紀錄的案例等 #1324、#1325。解除 `test/e2e/skip-flow.ts` 的暫停後，用 `IAMREAL_PROOF_CONTAINER_URL` 指到本機測試 Container 的 `http://127.0.0.1:<埠>`，用 `IAMREAL_SPARTAN_KEY_DIR` 指到 `verifier/spartan-verify/rebuild-keys.sh` 產生的 `vk/`。PIN、取消、錯誤畫面、可獨立取得的截圖照常測試。
 
 ### 畫面、橋接和後端（`pnpm test:ui`）
 

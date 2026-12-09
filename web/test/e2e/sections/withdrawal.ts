@@ -5,20 +5,21 @@ import { EXAMPLE, EXAMPLE_NAME, THREADS, THREADS_NAME, check } from "../tools/ru
 import { A, count, at, K, C } from "../tools/copy.ts";
 import { PAGE_ORIGIN } from "../tools/server.ts";
 import { browser, page } from "../tools/browser.ts";
+import { dayOf } from "../tools/cards.ts";
 import { setDay } from "../tools/days.ts";
 import { messageText } from "../tools/screen.ts";
 import { openEdit, typeRows, waitConfirm } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
-import { tryRecordStep } from "../tools/try-step.ts";
+import { tryRecordStep, tryStep } from "../tools/try-step.ts";
 import { lastLanded, NO_ACCOUNT } from "../tools/done.ts";
-import { toAccounts, checkRows, checkConfirm, finish, checkAccountsNotes } from "../tools/proof.ts";
+import { toAccountsWithPrior, checkRows, checkConfirm, finish, checkAccountsNotes } from "../tools/proof.ts";
 
 // Day 2 -----------------------------------------------------------------------------
 
 await setDay(2);
 
-await tryRecordStep("everything withdrawn", async () => {
-  const st = await toAccounts();
+await tryStep("confirm everything withdrawn", async () => {
+  await toAccountsWithPrior({ last: dayOf(1), accounts: { [EXAMPLE]: { name: "a-b", switches: 0, withdrawn: true }, [THREADS]: { name: "bob", switches: 2 } } });
   checkRows("withdraw all", (await openEdit()).rows, {
     [EXAMPLE]: [EXAMPLE_NAME, "", [fill(A.row_withdrawn, { last_declared: "a-b" }), count(0)]],
     [THREADS]: [THREADS_NAME, "bob", [count(2)]],
@@ -27,6 +28,8 @@ await tryRecordStep("everything withdrawn", async () => {
   await typeRows({ [THREADS]: "" });
   checkConfirm("withdraw all", await waitConfirm(), [[THREADS, THREADS_NAME, at("bob"), [K.withdraw]]], C.confirm.button_withdraw_all);
   await screenshot("withdraw-all-5-confirm");
+});
+await tryRecordStep("everything withdrawn and the card's page changes", async () => {
   // The cardholder looks at their page just before: the browser keeps it for 60 seconds, as it was.
   const before = await browser.newPage();
   await before.send("Page.enable");
@@ -38,8 +41,8 @@ await tryRecordStep("everything withdrawn", async () => {
   check((await page.text("h1")) === NO_ACCOUNT, `everything withdrawn: the card's page as it is now, not as the browser kept it, "${await page.text("h1")}"`);
 });
 
-await tryRecordStep("no account now: an empty list is refused; both declared again (not switches)", async () => {
-  const st = await toAccounts();
+await tryStep("no account now: refuse empty list, then confirm both declarations again", async () => {
+  const st = await toAccountsWithPrior({ last: dayOf(2), accounts: { [EXAMPLE]: { name: "a-b", switches: 0, withdrawn: true }, [THREADS]: { name: "bob", switches: 2, withdrawn: true } } });
   check(JSON.stringify(st.lead) === JSON.stringify([A.nothing_now, A.fill_one]), `step 4: ${JSON.stringify(st.lead)}`);
   checkAccountsNotes("nothing", st, "nothing");
   checkRows("nothing", st.rows, {
@@ -60,6 +63,8 @@ await tryRecordStep("no account now: an empty list is refused; both declared aga
     C.confirm.button_declare,
   );
   await screenshot("again-5-confirm");
+});
+await tryRecordStep("both accounts are recorded as declarations again", async () => {
   await finish({
     label: "both again",
     button: C.confirm.button_declare,

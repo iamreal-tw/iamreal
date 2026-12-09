@@ -16,6 +16,7 @@ import { blockedClick, messageText, step, whereText, stepLine } from "../tools/s
 import { rowsOnScreen, typeRows, waitConfirm, type AccountsSeen, openEdit, waitAccounts } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { rewrite } from "../tools/intercept.ts";
+import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
 import { tryStep, tryRecordStep } from "../tools/try-step.ts";
 import { hangActions } from "../tools/done.ts";
 import { chooseFaces } from "../tools/faces.ts";
@@ -106,19 +107,29 @@ if (inThisHalf()) {
   check(/^[0-9a-f]{16}$/.test(api?.headers["x-request-id"] ?? ""), `an API response carries X-Request-Id ${api?.headers["x-request-id"]}`);
 }
 
-await tryRecordStep("card proof again, nothing changed (the first submission dropped, then 再試一次)", async () => {
-  const linkedDesignerFace = "glass-day";
+const linkedDesignerFace = "glass-day";
+await tryStep("show the current declaration, edit and go back, then confirm an unchanged list", async () => {
   // The server's table names the platforms otherwise: the screen writes the page's own names (src/platforms.ts).
   const seenConfig: any[] = [];
-  const undoConfig = await rewrite("*/api/v1/config", (b) => void b.platforms.forEach((r: Record<string, string>) => (r.display_name = "Not " + r.display_name)), seenConfig);
+  const paths = ["*/api/v1/config"];
+  if (CARD_PROOF_FLOW_PAUSE !== null) paths.push("*/api/v1/card-state");
+  const undoConfig = await rewrite(paths, (b, url) => {
+    if (url.endsWith("/config")) b.platforms.forEach((r: Record<string, string>) => { r.display_name = "Not " + r.display_name; });
+    else {
+      b.last_card_proof = today();
+      b.proofs_on_last_date = 1;
+      b.platforms[THREADS] = { current: "alice", last_declared: "alice", switch_count: 0 };
+    }
+  }, seenConfig);
   let st: AccountsSeen;
   try {
+    if (CARD_PROOF_FLOW_PAUSE !== null) await page.goto("about:blank");
     await page.goto(`${PAGE}#face=${linkedDesignerFace}`);
     st = await toAccounts({ screenshots: "refresh", samePage: true });
   } finally {
     await undoConfig();
   }
-  check(seenConfig.length === 2 && !st.main.includes("Not "), "the server's display names are not shown; the page's own are (config asked by step 1, whether card proofs are stopped, and by step 2)");
+  check(seenConfig.filter(b => Array.isArray((b as { platforms?: unknown }).platforms)).length === 2 && !st.main.includes("Not "), "the server's display names are not shown; the page's own are (config asked by step 1, whether card proofs are stopped, and by step 2)");
   checkDeclared("refresh", st, [[THREADS_NAME, at("alice")]], 0);
   // 修改帳號清單: each row with its counts, how to change the list; 上一步 goes back.
   const edit = await openEdit();
@@ -133,6 +144,9 @@ await tryRecordStep("card proof again, nothing changed (the first submission dro
   await page.clickButton(A.refresh);
   checkConfirm("refresh", await waitConfirm(), [[THREADS, THREADS_NAME, at("alice"), [K.unchanged]]], C.confirm.button_refresh);
   await screenshot("refresh-5-confirm");
+  if (CARD_PROOF_FLOW_PAUSE !== null) await page.eval("history.replaceState(null, '', location.pathname)");
+});
+await tryRecordStep("write the unchanged list (the first submission dropped, then 再試一次)", async () => {
   await finish({
     label: "refresh",
     button: C.confirm.button_refresh,
@@ -145,12 +159,14 @@ await tryRecordStep("card proof again, nothing changed (the first submission dro
 });
 
 // Another account on the day of the first declaration is a switch like any other (ADR-0018).
-await tryRecordStep("a switch on the day of the first declaration (@alice to @alicia: one switch used)", async () => {
-  await toAccounts();
+await tryStep("confirm a switch on the day of the first declaration (@alice to @alicia)", async () => {
+  await toAccountsWithPrior({ last: today(), proofs: 2, accounts: { [THREADS]: { name: "alice", switches: 0 } } });
   await typeRows({ [THREADS]: "alicia" });
   const c = await waitConfirm();
   checkConfirm("same-day switch", c, [[THREADS, THREADS_NAME, at("alicia"), [fill(K.switch, { previous: at("alice") }), fill(C.confirm.uses_switch, { switches_left: 4 })]]], C.confirm.button_declare);
   await screenshot("same-day-switch-5-confirm");
+});
+await tryRecordStep("a switch on the day of the first declaration is recorded", async () => {
   await finish({
     label: "same-day switch",
     button: C.confirm.button_declare,

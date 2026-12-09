@@ -59,17 +59,18 @@ export async function toRead(o: { screenshots?: string } = {}): Promise<void> {
 export async function toAccountsWithPrior(o: {
   last: string;
   proofs?: number;
-  accounts: Record<string, { name: string; switches: number }>;
+  accounts: Record<string, { name: string; switches: number; withdrawn?: boolean }>;
+  screenshots?: string;
 }): Promise<AccountsSeen> {
   const undo = CARD_PROOF_FLOW_PAUSE === null ? undefined : await rewrite("*/api/v1/card-state", (body) => {
     body.last_card_proof = o.last;
     body.proofs_on_last_date = o.proofs ?? 1;
-    for (const [platform, { name, switches }] of Object.entries(o.accounts)) {
-      body.platforms[platform] = { current: name, last_declared: name, switch_count: switches };
+    for (const [platform, { name, switches, withdrawn }] of Object.entries(o.accounts)) {
+      body.platforms[platform] = { current: withdrawn ? null : name, last_declared: name, switch_count: switches };
     }
   });
   try {
-    return await toAccounts();
+    return await toAccounts({ screenshots: o.screenshots });
   } finally {
     await undo?.();
   }
@@ -277,10 +278,9 @@ export function checkConfirm(label: string, c: ConfirmSeen, want: [platform: str
 }
 
 /** From step 5: the last click, in progress, the steps after the submission, to the card's page. */
-export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { button: string; dropFirstSubmission?: boolean; blockClick?: boolean; screenshots?: string; submissions?: Record<string, unknown>[] }): Promise<DoneSeen | null> {
+export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { button: string; dropFirstSubmission?: boolean; screenshots?: string; submissions?: Record<string, unknown>[] }): Promise<DoneSeen | null> {
   let seen: DoneSeen | null = null;
   const stored = await storageNow();
-  if (o.blockClick) await blockedClick(o.button, "blocked window, the second signature");
   // The request bodies of the submission, as the page sent them.
   const undoCapture = o.submissions
     ? await intercept("*/api/v1/records", async (p) => {

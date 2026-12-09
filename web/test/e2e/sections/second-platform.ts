@@ -57,8 +57,8 @@ await tryRecordStep("a second platform is recorded", async () => {
   });
 });
 
-await tryRecordStep("a switch on Threads (@alicia to @bob)", async () => {
-  await toAccounts();
+await tryStep("confirm a switch on Threads (@alicia to @bob)", async () => {
+  await toAccountsWithPrior({ last: dayOf(1), accounts: { [EXAMPLE]: { name: "a-b", switches: 0 }, [THREADS]: { name: "alicia", switches: 1 } } });
   await typeRows({ [THREADS]: "bob" });
   checkConfirm(
     "switch",
@@ -70,6 +70,8 @@ await tryRecordStep("a switch on Threads (@alicia to @bob)", async () => {
     C.confirm.button_declare,
   );
   await screenshot("switch-5-confirm");
+});
+await tryRecordStep("a switch on Threads is recorded (@alicia to @bob)", async () => {
   await finish({
     label: "switch",
     button: C.confirm.button_declare,
@@ -85,8 +87,8 @@ await tryRecordStep("a switch on Threads (@alicia to @bob)", async () => {
   });
 });
 
-await tryRecordStep("one account withdrawn (the test-example row emptied)", async () => {
-  const st = await toAccounts({ screenshots: "withdraw-one" });
+await tryStep("confirm one account withdrawn (the test-example row emptied)", async () => {
+  await toAccountsWithPrior({ last: dayOf(1), accounts: { [EXAMPLE]: { name: "a-b", switches: 0 }, [THREADS]: { name: "bob", switches: 2 } }, screenshots: "withdraw-one" });
   checkRows("withdraw one", (await openEdit()).rows, { [EXAMPLE]: [EXAMPLE_NAME, "a-b", [count(0)]], [THREADS]: [THREADS_NAME, "bob", [count(2)]] });
   await typeRows({ [EXAMPLE]: "" });
   checkConfirm(
@@ -99,6 +101,8 @@ await tryRecordStep("one account withdrawn (the test-example row emptied)", asyn
     C.confirm.button_declare,
   );
   await screenshot("withdraw-one-5-confirm");
+});
+await tryRecordStep("one account withdrawal is recorded", async () => {
   await finish({
     label: "withdraw one",
     button: C.confirm.button_declare,

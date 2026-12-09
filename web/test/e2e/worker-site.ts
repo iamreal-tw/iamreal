@@ -35,6 +35,15 @@ import { type StartOptions, type TestSettings, type TestWorker, startWorker } fr
 
 export type { TestWorker };
 
+/** The real container verifier is supplied when the integrated proof tests run. */
+export function localProofContainer(): string {
+  const origin = process.env.IAMREAL_PROOF_CONTAINER_URL;
+  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || new URL(origin).port === "61161") {
+    throw new Error("set IAMREAL_PROOF_CONTAINER_URL to the local test verifier");
+  }
+  return origin;
+}
+
 /** The paths of the data domain (docs/api/card-proof.md, "Public files"): the CRL archive and the log directory. */
 const DATA_PATHS = /^\/(crl|proof-log)\//;
 
