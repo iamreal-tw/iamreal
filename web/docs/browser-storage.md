@@ -7,4 +7,4 @@
 
 憑證、簽章、PIN、匿名編號、帳號名稱都不存。嘗試編號只在記憶體裡。
 
-bb.js 平常會把通用參數存在 IndexedDB；這裡不用 bb.js 自己的下載（`skipSrsInit`），所以它不會存。無頭瀏覽器的測試在流程跑完後檢查：`localStorage` 只有清冊編號和過卡裝置編號，`sessionStorage`、IndexedDB、Cache Storage、cookie 都是空的。
+證明金鑰只在證明 Worker 的 WASM 記憶體裡，出證後終止該 Worker。無頭瀏覽器的測試在流程跑完後檢查：`localStorage` 只有清冊編號和過卡裝置編號，`sessionStorage`、IndexedDB、Cache Storage、cookie 都是空的。

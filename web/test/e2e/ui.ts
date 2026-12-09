@@ -99,8 +99,7 @@
 //              with the half and the day it is in when they change
 
 import type { Browser } from "./cdp.ts";
-import { CARD_PROOF_FLOW_PAUSE } from "./skip-flow.ts";
-import { HALF, check, failures } from "./tools/run.ts";
+import { HALF, check } from "./tools/run.ts";
 
 /** Each half runs one build check. Neither needs a card or a proof. */
 async function checkBuild(browser: Browser): Promise<void> {
@@ -111,17 +110,6 @@ async function checkBuild(browser: Browser): Promise<void> {
   } catch (e) {
     check(false, `${build.name}: ${e instanceof Error ? e.stack : String(e)}`);
   }
-}
-
-if (CARD_PROOF_FLOW_PAUSE !== null) {
-  console.log(`SKIP ${CARD_PROOF_FLOW_PAUSE}`);
-  const { browser } = await import("./tools/browser.ts");
-  try {
-    await checkBuild(browser);
-  } finally {
-    await browser.close();
-  }
-  process.exit(failures ? 1 : 0);
 }
 
 await import("./tools/copy.ts");

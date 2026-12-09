@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { extname, join } from "node:path";
 import { build } from "vite";
 import { type Browser, sleep } from "../cdp.ts";
-import { CONTENT_SECURITY_POLICY, ISOLATION_HEADERS, OPENER_HEADERS } from "../headers.ts";
+import { CONTENT_SECURITY_POLICY, OPENER_HEADERS } from "../headers.ts";
 import { out, web, check } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
 import { step, step1LinksOn } from "../tools/screen-copy.ts";
@@ -35,7 +35,7 @@ export async function checkBuild(browser: Browser): Promise<void> {
       res.writeHead(404).end();
       return;
     }
-    res.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CONTENT_SECURITY_POLICY, ...ISOLATION_HEADERS, ...OPENER_HEADERS }).end(body);
+    res.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CONTENT_SECURITY_POLICY, ...OPENER_HEADERS }).end(body);
   });
   await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
   const prodUrl = `http://localhost:${(site.address() as AddressInfo).port}/proof`;
@@ -63,6 +63,13 @@ export async function checkBuild(browser: Browser): Promise<void> {
     await screenshot("single-1-before", prod);
     await prod.eval(`document.querySelectorAll('details').forEach((d) => (d.open = true))`);
     await screenshot("single-1-before-open", prod);
+    await prod.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1" });
+    await prod.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
+    await prod.goto(prodUrl);
+    await prod.waitFor(step("mobile"), "the production build's phone screen");
+    check((await prod.text()).includes(C.choose.mobile_title) && (await prod.text()).includes(C.choose.mobile_app), "phone: use the app or open this page on a computer");
+    check(!(await prod.eval<boolean>(`!!document.querySelector("main button")`)), "phone: no reader path");
+    await screenshot("mobile-browser", prod);
     await sleep(1000);
     check(componentRequests.length === 0, `the production build's step 1 asked nothing of the component ${JSON.stringify(componentRequests)}`);
   } finally {

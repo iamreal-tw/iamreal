@@ -15,7 +15,7 @@ import { confirmPin, pinGone, foundOnPage, items, watchList } from "../tools/ste
 import { waitAccounts, typeRows, waitConfirm, waitDoneOrMessage } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { rewrite, intercept } from "../tools/intercept.ts";
-import { tryStep } from "../tools/try-step.ts";
+import { tryStep, tryRecordStep } from "../tools/try-step.ts";
 import { checkReport } from "../tools/turned-away.ts";
 import { toPin } from "../tools/proof.ts";
 
@@ -179,6 +179,8 @@ await tryStep("the challenge expired when sent (challenge_unknown): 再讀一次
     }),
   );
   await page.clickButton(C.confirm.button_declare);
+  await page.waitFor(`document.querySelector('[data-item="compute"][data-state="now"]') || null`, "computing the proof");
+  await screenshot("independent-5-progress");
   const d = await waitDoneOrMessage();
   await undo();
   check(!d.done && d.item === "submit" && d.message === C.stops.challenge_expired, `the challenge expired, under 送出: "${d.message}" (${d.item})`);
@@ -223,7 +225,7 @@ await tryStep("a refused account shows the reason after submission", async () =>
   await waitStep("read", "a new attempt starts without leaving the flow");
 });
 
-await tryStep("a redacted current account is replaced and withdrawn in the proof log", async () => {
+await tryRecordStep("a redacted current account is replaced and withdrawn in the proof log", async () => {
   const card = await makeCard({ serial: "1990567890abcdef1234567890abcdef" });
   const before = (await worker.proofLog.views()).view_cards!;
   await toPin(card.spec());

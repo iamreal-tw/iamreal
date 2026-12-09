@@ -12,7 +12,7 @@ import { watchList, lastCardProofGone } from "../tools/steps.ts";
 import { openEdit, typeRows, waitConfirm, waitAccounts, type AccountsSeen, waitDoneOrMessage } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { rewrite } from "../tools/intercept.ts";
-import { tryStep } from "../tools/try-step.ts";
+import { tryRecordStep } from "../tools/try-step.ts";
 import { checkReport } from "../tools/turned-away.ts";
 import { toAccounts, checkDeclared, checkRows, checkConfirm, finish } from "../tools/proof.ts";
 
@@ -20,7 +20,7 @@ import { toAccounts, checkDeclared, checkRows, checkConfirm, finish } from "../t
 
 await setDay(1);
 
-await tryStep("a second platform added, with 上一步 back and forth", async () => {
+await tryRecordStep("a second platform added, with 上一步 back and forth", async () => {
   const st = await toAccounts();
   checkDeclared("add", st, [[THREADS_NAME, at("alicia")]], 1);
   checkRows("add", (await openEdit()).rows, { [EXAMPLE]: [EXAMPLE_NAME, "", [A.row_unused]], [THREADS]: [THREADS_NAME, "alicia", [count(1)]] });
@@ -55,7 +55,7 @@ await tryStep("a second platform added, with 上一步 back and forth", async ()
   });
 });
 
-await tryStep("a switch on Threads (@alicia to @bob)", async () => {
+await tryRecordStep("a switch on Threads (@alicia to @bob)", async () => {
   await toAccounts();
   await typeRows({ [THREADS]: "bob" });
   checkConfirm(
@@ -83,7 +83,7 @@ await tryStep("a switch on Threads (@alicia to @bob)", async () => {
   });
 });
 
-await tryStep("one account withdrawn (the test-example row emptied)", async () => {
+await tryRecordStep("one account withdrawn (the test-example row emptied)", async () => {
   const st = await toAccounts({ screenshots: "withdraw-one" });
   checkRows("withdraw one", (await openEdit()).rows, { [EXAMPLE]: [EXAMPLE_NAME, "a-b", [count(0)]], [THREADS]: [THREADS_NAME, "bob", [count(2)]] });
   await typeRows({ [EXAMPLE]: "" });
@@ -112,7 +112,7 @@ await tryStep("one account withdrawn (the test-example row emptied)", async () =
 
 // The card's state says 2 records today (the answer changed on its way); the
 // server finds the third already there when the list is sent.
-await tryStep("the server finds 3 records today when the list is sent (daily_limit)", async () => {
+await tryRecordStep("the server finds 3 records today when the list is sent (daily_limit)", async () => {
   const seen: any[] = [];
   const undo = await rewrite("*/api/v1/card-state", (b) => void (b.proofs_on_last_date = 2), seen);
   let st: AccountsSeen;

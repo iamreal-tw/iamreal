@@ -10,14 +10,14 @@ import { waitStep, buttons } from "../tools/screen.ts";
 import { pinGone, readListShown } from "../tools/steps.ts";
 import { typeRows, waitConfirm, waitDoneOrMessage } from "../tools/accounts.ts";
 import { rewrite, intercept } from "../tools/intercept.ts";
-import { tryStep } from "../tools/try-step.ts";
+import { tryStep, tryRecordStep } from "../tools/try-step.ts";
 import { tally, previewsInAll, checkDone, doneSeen } from "../tools/done.ts";
 import { permitExpired, pickForNext } from "../tools/faces.ts";
 import { toAccounts, finish } from "../tools/proof.ts";
 
 // Other cards: the same account declared by two cards; answers the page cannot read, or never got.
 const other = await makeCard({ serial: "0990567890abcdef1234567890abcdef" });
-await tryStep("one card declares @zoe (account_cards 1): no sentence about other cards", async () => {
+await tryRecordStep("one card declares @zoe (account_cards 1): no sentence about other cards", async () => {
   component.card = fresh.spec();
   const st = await toAccounts();
   check(st.state === "never", `a new card: ${st.state}`);
@@ -25,7 +25,7 @@ await tryStep("one card declares @zoe (account_cards 1): no sentence about other
   await waitConfirm();
   await finish({ label: "@zoe, one card", button: C.confirm.button_declare, card: [[THREADS_NAME, at("zoe")]], record: [[THREADS_NAME, at("zoe"), [K.first]]], faces: permitExpired });
 });
-await tryStep("a second card declares @zoe (account_cards 2): the sentence about other cards", async () => {
+await tryRecordStep("a second card declares @zoe (account_cards 2): the sentence about other cards", async () => {
   component.card = other.spec();
   await toAccounts();
   await typeRows({ [EXAMPLE]: "z-1", [THREADS]: "zoe" });
@@ -49,13 +49,14 @@ await tryStep("a second card declares @zoe (account_cards 2): the sentence about
 });
 await tryStep("the card refuses the PIN at the second signature: back to step 2 with the same sentences, nothing submitted", async () => {
   component.card = other.spec();
-  await toAccounts();
-  await page.clickButton(A.refresh);
+  const accounts = await toAccounts();
+  if (accounts.state === "never") await typeRows({ [THREADS]: "alice" });
+  else await page.clickButton(A.refresh);
   await waitConfirm();
   const records = await recordCount();
   // The card in the reader now takes another PIN (as a card changed between the two signatures): it refuses the one the page kept.
   component.card = { ...other.spec(), pin: "999999" };
-  await page.clickButton(C.confirm.button_refresh);
+  await page.clickButton(accounts.state === "never" ? C.confirm.button_declare : C.confirm.button_refresh);
   await waitStep("read", "the second signature, wrong PIN: back to step 2");
   const m = await page.waitFor<string>(`document.querySelector('[data-message]')?.innerText`, "the wrong PIN's message");
   check(m === [C.read.pin_incorrect, C.read.pin_tries_2, C.read.pin_check].join("\n"), `the second signature, wrong PIN: "${m}"`);
@@ -64,7 +65,7 @@ await tryStep("the card refuses the PIN at the second signature: back to step 2 
   check((await recordCount()) === records, "the second signature, wrong PIN: no record was written");
   component.card = other.spec();
 });
-await tryStep("the answer's kinds the page cannot read: the sentence that says so", async () => {
+await tryRecordStep("the answer's kinds the page cannot read: the sentence that says so", async () => {
   component.card = other.spec();
   await toAccounts();
   await page.clickButton(A.refresh);
@@ -88,7 +89,7 @@ await tryStep("the answer's kinds the page cannot read: the sentence that says s
   check(seen.length === 1 && Array.isArray(seen[0].kinds), "the server's answer had kinds; the page got a kind it does not know");
 });
 
-await tryStep("a 201 whose body the page cannot read: a card proof done, not a failure", async () => {
+await tryRecordStep("a 201 whose body the page cannot read: a card proof done, not a failure", async () => {
   component.card = other.spec();
   await toAccounts();
   await page.clickButton(A.refresh);
@@ -111,7 +112,7 @@ await tryStep("a 201 whose body the page cannot read: a card proof done, not a f
   }
 });
 
-await tryStep("the answer to the submission lost, the record appended: 再試一次 gets challenge_used, the card's state shows the list (the real server)", async () => {
+await tryRecordStep("the answer to the submission lost, the record appended: 再試一次 gets challenge_used, the card's state shows the list (the real server)", async () => {
   component.card = fresh.spec();
   await toAccounts();
   await page.clickButton(A.refresh);
@@ -151,7 +152,7 @@ await tryStep("the answer to the submission lost, the record appended: 再試一
 
 // The card's state says the account is @zoe.tw (changed on its way): step 5 says @zoe.tw is withdrawn, the proof log
 // records @zoe. With everything withdrawn there is no island proof to say it on: one screen does, then the card's page.
-await tryStep("everything withdrawn, recorded otherwise than step 5 said: one screen says so, then the card's page", async () => {
+await tryRecordStep("everything withdrawn, recorded otherwise than step 5 said: one screen says so, then the card's page", async () => {
   component.card = fresh.spec();
   const undo = await rewrite("*/api/v1/card-state", (b) => {
     b.platforms.threads.current = "zoe.tw";

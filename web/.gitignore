@@ -1,5 +1,6 @@
 dist/
-# Barretenberg's common reference string: fetched by scripts/fetch-crs.mjs, checked by SHA-256.
+# Browser prover and witness calculators, built by scripts/build-wasm.sh.
+spartan/
 crs/
 # Test runs: fixtures, proofs, browser profiles.
 test-output/

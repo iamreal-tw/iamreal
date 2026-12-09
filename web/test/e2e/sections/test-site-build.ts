@@ -6,7 +6,7 @@ import { build } from "vite";
 import { fill } from "../../../src/ui/copy.ts";
 import { qrCode } from "../../../src/ui/qr.ts";
 import { type Browser, type Page, sleep } from "../cdp.ts";
-import { ISOLATION_HEADERS, OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "../headers.ts";
+import { OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "../headers.ts";
 import { startWorkerSite } from "../worker-site.ts";
 import { check, out, web, repo, SCOPE } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
@@ -136,12 +136,12 @@ export async function checkBuild(browser: Browser): Promise<void> {
     const doc = browser.responses.filter((r) => r.url === `${testSite.origin}/proof`).at(-1);
     check(
       doc?.headers["content-security-policy"] === TEST_SITE_CONTENT_SECURITY_POLICY &&
-        doc.headers["document-isolation-policy"] === ISOLATION_HEADERS["Document-Isolation-Policy"] &&
+        doc.headers["document-isolation-policy"] === undefined &&
         doc.headers["cross-origin-opener-policy"] === OPENER_HEADERS["Cross-Origin-Opener-Policy"] &&
         doc.headers["x-robots-tag"] === "noindex",
       `the test site's headers on the page: ${JSON.stringify(doc?.headers)}`,
     );
-    check(await tab.eval<boolean>("crossOriginIsolated"), "the test site's build is cross-origin isolated");
+    check(!(await tab.eval<boolean>("crossOriginIsolated")), "the test site runs without cross-origin isolation");
     // Threads only, as the production build (#309): step 1 of one platform.
     check(!(await tab.eval<boolean>(`!!document.querySelector('[data-one-proof]')`)), "the test site's build's step 1 is the one of one platform: no sentence of what the proof lists");
     check(!(await tab.text()).includes(C.before.listed_together), "the test site's build's step 1 does not say the accounts are listed together");
@@ -149,6 +149,13 @@ export async function checkBuild(browser: Browser): Promise<void> {
     await tab.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
     await screenshot("testsite-1-before-phone", tab);
     await tab.send("Emulation.clearDeviceMetricsOverride");
+    await tab.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 14) Mobile Chrome/130.0.0.0" });
+    await tab.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
+    await tab.goto(`${testSite.origin}/proof`);
+    await tab.waitFor(step("mobile"), "the test site's phone screen");
+    check((await tab.text()).includes(C.choose.mobile_title), "phone: use the app or open the site on a computer");
+    check(await tab.eval<string>(`document.querySelector("[data-app-link]")?.href`) === "https://test-app.iamreal.tw/", "phone: the app link uses the test site's app origin");
+    await screenshot("testsite-mobile-browser", tab);
     await sleep(1000);
     const requests = browser.requests.filter((r) => r.sessionId === tab.sessionId || browser.sessions.get(r.sessionId)?.url.startsWith(testSite.origin)).map((r) => r.url);
     check(requests.length > 0 && requests.every((u) => u.startsWith("about:") || new URL(u).origin === testSite.origin), `the test site's build's step 1 asked for nothing outside its own origin ${JSON.stringify(requests.filter((u) => !u.startsWith(testSite.origin)).slice(0, 5))}`);

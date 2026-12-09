@@ -304,7 +304,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     await page.waitFor<boolean>(`document.querySelector('[data-item="compute"]')?.dataset.state === "now" || !!(${AFTER_SUBMISSION}) || null`, "computing", 120_000);
     await noLinkOut("in progress");
     const threadsUsed = Number(await page.waitFor<string>(`document.querySelector('[data-list="progress"]')?.dataset.threads`, "the engine's threads", 30_000).catch(() => "0"));
-    check(threadsUsed > 1, `in progress: a multithreaded proof (${threadsUsed} threads)`);
+    check(threadsUsed === 1, `in progress: the prover uses ${threadsUsed} thread`);
     if (o.screenshots) await screenshot(`${o.screenshots}-5-progress`);
     const d = await waitDoneOrMessage();
     seen = d.done ? await readDone() : null;

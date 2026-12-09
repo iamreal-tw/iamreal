@@ -2,26 +2,26 @@
 
 import { VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
 import { sleep } from "../cdp.ts";
-import { check, PIN, IDLE_MS, EXAMPLE_NAME, THREADS_NAME } from "../tools/run.ts";
+import { check, PIN, IDLE_MS, EXAMPLE_NAME, THREADS_NAME, THREADS } from "../tools/run.ts";
 import { C, A, at, K } from "../tools/copy.ts";
 import { main } from "../tools/cards.ts";
-import { PAGE } from "../tools/server.ts";
+import { PAGE, component } from "../tools/server.ts";
 import { browser, page } from "../tools/browser.ts";
 import { componentCount, challengeCount } from "../tools/counts.ts";
 import { step, waitStep, buttons, messageText, whereText, stepLine } from "../tools/screen.ts";
 import { readCard, items, readListShown, lastCardProofGone, pinGone } from "../tools/steps.ts";
-import { waitConfirm } from "../tools/accounts.ts";
+import { typeRows, waitConfirm } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
-import { tryStep } from "../tools/try-step.ts";
+import { tryStep, tryRecordStep } from "../tools/try-step.ts";
 import { backAtTheBeginning, toAccounts, toRead, finish } from "../tools/proof.ts";
 
 // From here to the card proof after the PIN's wait ran out, one page load: 取消, 上一步 and
 // the wait start the next card proof on the same page, with the same proof engine (ADR-0013).
-const crsG1 = "/crs/bn254_g1_compressed_2p18.dat";
-let samePage: { timeOrigin: number; crsFetches: number } | null = null;
-const crsFetchCount = () => browser.requests.filter((r) => r.url.endsWith(crsG1)).length;
+const reactor = "/spartan/browser_proof.wasm";
+let samePage: { timeOrigin: number; wasmFetches: number } | null = null;
+const wasmFetchCount = () => browser.requests.filter((r) => r.url.endsWith(reactor)).length;
 
-await tryStep("back from the card's page: the beginning, with nothing of the card proof that was done", async () => {
+await tryRecordStep("back from the card's page: the beginning, with nothing of the card proof that was done", async () => {
   check((await page.eval<string>("location.pathname")).startsWith("/p/"), "the last card proof left the tab on the card's page");
   await page.eval("history.back()");
   await page.waitFor(`location.href === ${JSON.stringify(PAGE)} || null`, "the card proof page again");
@@ -30,7 +30,7 @@ await tryStep("back from the card's page: the beginning, with nothing of the car
   check((await visit()) === null, "back from the card's page: its visit ID is taken away (ADR-0039)");
   // This Chrome may have loaded the page again or kept it whole. A page kept whole is loaded again by itself: the event the
   // browser then sends it, sent here.
-  const crsFetches = crsFetchCount();
+  const wasmFetches = wasmFetchCount();
   await page.eval(`(() => {
     window.__kept = true;
     sessionStorage.setItem(${JSON.stringify(VISIT_ID_KEY)}, "0123456789abcdef0123456789abcdef");
@@ -38,13 +38,14 @@ await tryStep("back from the card's page: the beginning, with nothing of the car
   })()`);
   await page.waitFor(`window.__kept === undefined && !!${step("before")}`, "the page loaded again");
   check((await visit()) === null, "a page the browser kept whole: loaded again, the visit ID of the page between taken away");
-  for (let i = 0; i < 100 && crsFetchCount() === crsFetches; i++) await sleep(100);
+  check(wasmFetchCount() === wasmFetches, "a page reload waits for a card before loading the reactor");
 });
 
 await tryStep("取消 on step 4", async () => {
-  const crsFetches = crsFetchCount();
+  const wasmFetches = wasmFetchCount();
+  component.card = main.spec();
   await toAccounts();
-  samePage = { timeOrigin: await page.eval<number>("performance.timeOrigin"), crsFetches };
+  samePage = { timeOrigin: await page.eval<number>("performance.timeOrigin"), wasmFetches };
   const signs = componentCount("MakeSignature");
   const challenges = challengeCount();
   await page.clickButton(C.common.cancel);
@@ -80,9 +81,10 @@ await tryStep("step 3's 上一步: step 2 again, the card read again", async () 
 });
 
 await tryStep("the PIN's wait runs out: back to step 1", async () => {
-  await toAccounts({ samePage: true });
+  const accounts = await toAccounts({ samePage: true });
   const signs = componentCount("MakeSignature");
-  await page.clickButton(A.refresh);
+  if (accounts.state === "never") await typeRows({ [THREADS]: "alice" });
+  else await page.clickButton(A.refresh);
   await waitConfirm();
   const t0 = Date.now();
   await waitStep("before", "step 1, after the wait", IDLE_MS + 15_000);
@@ -96,14 +98,14 @@ await tryStep("the PIN's wait runs out: back to step 1", async () => {
   check(componentCount("MakeSignature") === signs, "no second signature");
 });
 
-await tryStep("the same page after 取消, 上一步 and the wait: a card proof", async () => {
+await tryRecordStep("the same page after 取消, 上一步 and the wait: a card proof", async () => {
   await toAccounts({ samePage: true });
   await page.clickButton(A.refresh);
   await waitConfirm();
-  let load = { timeOrigin: 0, engineStarts: 0 };
+  let timeOrigin = 0;
   await finish({
     last: async () => {
-      load = await page.eval(`({ timeOrigin: performance.timeOrigin, engineStarts: performance.getEntriesByName("iamreal:engine_engine_total").length })`);
+      timeOrigin = await page.eval<number>("performance.timeOrigin");
     },
     label: "refresh, same page",
     button: C.confirm.button_refresh,
@@ -116,9 +118,9 @@ await tryStep("the same page after 取消, 上一步 and the wait: a card proof"
       [THREADS_NAME, at("dave"), [K.unchanged]],
     ],
   });
-  // One page load, one proof engine: the CRS was fetched once, the engine started once.
+  // The browser compiles the reactor once per page.
   check(
-    samePage !== null && load.timeOrigin === samePage.timeOrigin && crsFetchCount() === samePage.crsFetches + 1 && load.engineStarts === 1,
-    `one page load, one proof engine: CRS fetched ${crsFetchCount() - (samePage?.crsFetches ?? 0)} time(s), engine started ${load.engineStarts} time(s)`,
+    samePage !== null && timeOrigin === samePage.timeOrigin && wasmFetchCount() === samePage.wasmFetches + 1,
+    `one page load, one proof engine: reactor fetched ${wasmFetchCount() - (samePage?.wasmFetches ?? 0)} time(s)`,
   );
 });

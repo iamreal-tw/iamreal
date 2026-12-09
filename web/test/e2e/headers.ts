@@ -16,13 +16,6 @@ export const CONTENT_SECURITY_POLICY = policy("https://data.iamreal.tw");
 export const TEST_SITE_CONTENT_SECURITY_POLICY = policy("https://test-data.iamreal.tw");
 
 /**
- * Cross-origin isolation for multithreaded proving in Chromium. Unlike COOP
- * `same-origin`, it leaves the page able to talk to the window of MOICA's
- * component.
- */
-export const ISOLATION_HEADERS: Record<string, string> = { "Document-Isolation-Policy": "isolate-and-credentialless" };
-
-/**
  * A page that opened this one (window.open) loses its hold on it; the
  * windows this page opens itself (the component's) keep theirs, so the
  * component can still post its reply (README.md, "Cross-Origin-Opener-Policy").

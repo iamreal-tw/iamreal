@@ -30,6 +30,7 @@ export const COMPONENT_ORIGIN = "http://localhost:61161";
 
 /** The local server serves the CRL archive itself: the page's own origin. */
 export const DATA_ORIGIN = "";
+export const PROVING_KEY_ORIGIN = "https://test-data.iamreal.tw";
 
 export const IDLE_LIMIT_MS: number = IDLE_MS;
 

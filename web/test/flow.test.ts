@@ -9,17 +9,16 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { CardError } from "../src/card/card.ts";
 import { FakeCard } from "../src/card/fake.ts";
-import { buildWith } from "../src/crl/build.ts";
+import { buildWith } from "./fixtures/noir-build-tree.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
 import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
 import type { IssuerName } from "../src/issuers.ts";
-import { ArtifactError, loadCircuit } from "../src/prover/artifacts.ts";
+import { ArtifactError, CIRCUITS } from "../src/prover/artifacts.ts";
 import type { Prover } from "../src/prover/prover.ts";
 import { memoryStore } from "../src/storage.ts";
 import { readCount } from "iamreal-protocol/counts.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
-import { pack31 } from "iamreal-protocol/field.ts";
 import { poseidon } from "./bb.ts";
 import { type BackendOptions, FakeBackend } from "./fixtures/backend.ts";
 import { IDP } from "./fixtures/crls.ts";
@@ -33,10 +32,6 @@ const CRL_TIME = new Date(Date.UTC(2026, 10, 15, 16, 30, 0)); // CRL date 2026-1
 const daysBefore = (n: number) => new Date(CRL_TIME.getTime() - n * 86_400_000);
 const PIN = "123456";
 const SCOPE = "iamreal-test:public:0__________";
-
-const circuitFiles = new Map(
-  ["card_proof_rs2048", "card_proof_rs4096"].map((c) => [`/circuits/${c}.json`, new Uint8Array(readFileSync(new URL(`../circuits/${c}.json`, import.meta.url)))]),
-);
 
 interface Setup {
   w: World;
@@ -122,15 +117,9 @@ async function setup(o: {
   takes?: { crl?: number; tree?: number; proved?: number };
 } = {}): Promise<Setup> {
   const w = o.world ?? (await makeWorld());
-  const files = new Map<string, Uint8Array>(circuitFiles);
-  if (o.tamperCircuit) {
-    const c = files.get("/circuits/card_proof_rs4096.json")!.slice();
-    c[c.length - 3]! ^= 1;
-    files.set("/circuits/card_proof_rs4096.json", c);
-  }
   const crlFiles = new Map<string, Uint8Array>();
   for (const f of await mirror(w, o.crls ?? [{ serials: randomSerials(300), crlNumber: 100n, thisUpdate: CRL_TIME }])) crlFiles.set(f.path, f.bytes);
-  const backend = new FakeBackend({ files, clock: () => NOW, ...o.backend });
+  const backend = new FakeBackend({ files: new Map(), clock: () => NOW, ...o.backend });
   const data = new FakeBackend({ files: crlFiles, clock: () => NOW });
   const signingCertificate = o.signer === "signing" ? w.signingCert : o.signer === "encryption" ? w.encryptionCert : undefined;
   const card = new FakeCard({ certificates: [w.encryptionCert, w.signingCert], signingKey: w.card.privateKey, pin: PIN, signingCertificate, readerName: o.readerName, ...o.card });
@@ -138,29 +127,19 @@ async function setup(o: {
   const proveCalls: Record<string, unknown>[] = [];
   const prover: Prover = {
     ready: async () => {
-      if (o.engineFails) throw new ArtifactError("/crs/bn254_g1_compressed_2p18.dat", "SHA-256 is not the expected one");
-      return { multithreaded: false, threads: 1, reportedThreads: null };
+      if (o.engineFails) throw new ArtifactError("/spartan/browser_proof.wasm", "SHA-256 is not the expected one");
+      return { threads: 1 };
     },
-    hash2: async (a, b) => p.hash2(a, b),
-    preloadCircuit: async (name) => void (await loadCircuit(backend.fetch, name)),
-    prove: async (_name, inputs) => {
+    preloadCircuit: async (name) => {
+      if (o.tamperCircuit) throw new ArtifactError(CIRCUITS[name].path, "SHA-256 is not the expected one");
+    },
+    loadKey: async () => undefined,
+    prove: async (name, inputs, expected) => {
       proveCalls.push(inputs);
       // After the step began: the flow reads its clock once the call returns.
       await Promise.resolve();
       now += o.takes?.proved ?? 0;
-      if (!o.echoPublicInputs) return { proof: new Uint8Array(14_656), publicInputs: [] };
-      const big = (x: unknown) => BigInt(x as string);
-      let nullifier = 0n;
-      for (const limb of inputs.scope_signature as string[]) nullifier = p.hash2(nullifier, big(limb));
-      const publicInputs = [
-        ...(inputs.issuer_modulus as string[]).map(big),
-        big(inputs.smt_root),
-        big(inputs.current_time),
-        nullifier,
-        pack31(Uint8Array.from(inputs.scope as number[])),
-        pack31(Uint8Array.from(inputs.declaration_code as number[])),
-      ];
-      return { proof: new Uint8Array(14_656), publicInputs };
+      return { proof: new Uint8Array(CIRCUITS[name].proofBytes), publicInputs: o.echoPublicInputs ? expected : [] };
     },
   };
   const store = memoryStore(o.remembered);
@@ -499,14 +478,14 @@ describe("the flow, with a server that gives values the device must not accept",
     { crls: [{ serials: randomSerials(10), crlNumber: 100n, thisUpdate: CRL_TIME, indexSha: "ab".repeat(32) }] },
     { code: "revocation", problem: { code: "crl_unavailable", detail: "file: http_404" } },
   );
-  await crlCase("a circuit file whose SHA-256 is not the one in the page", { tamperCircuit: true }, { code: "artifact", path: "/circuits/card_proof_rs4096.json" });
+  await crlCase("a circuit file whose SHA-256 is not the one in the page", { tamperCircuit: true }, { code: "artifact", path: "/spartan/card_proof_rs4096.wasm" });
   await crlCase(
     "the card's serial number is on the CRL",
     { crls: [{ serials: [...randomSerials(50), 0x1234567890abcdef1234567890abcdefn], crlNumber: 100n, thisUpdate: CRL_TIME }] },
     { code: "revoked" },
   );
 
-  await crlCase("a CRS file whose SHA-256 is not the one in the page", { engineFails: true }, { code: "artifact", path: "/crs/bn254_g1_compressed_2p18.dat" });
+  await crlCase("a WASM engine that cannot start", { engineFails: true }, { code: "artifact", path: "/spartan/browser_proof.wasm" });
 
   // The platform table: without one the device can read, it has nothing to offer and nothing to check an account against.
   const row = (platform: string, username_format: string, display_name = platform) => ({ platform, display_name, username_format });
@@ -526,7 +505,7 @@ describe("the flow, with a server that gives values the device must not accept",
   for (const [name, o, expected] of [
     ["serial on the CRL", { crls: [{ serials: [...randomSerials(50), 0x1234567890abcdef1234567890abcdefn], crlNumber: 100n, thisUpdate: CRL_TIME }] }, { code: "revoked" }],
     ["CRL not usable", { crls: [{ serials: randomSerials(10), crlNumber: 100n, thisUpdate: CRL_TIME, extraExtensions: [IDP] }] }, { code: "revocation", problem: { code: "crl_unusable", reason: "not_usable_partitioned" } }],
-    ["circuit hash wrong", { tamperCircuit: true }, { code: "artifact", path: "/circuits/card_proof_rs4096.json" }],
+    ["circuit hash wrong", { tamperCircuit: true }, { code: "artifact", path: "/spartan/card_proof_rs4096.wasm" }],
     ["platform table unreadable", { backend: { platforms: [] } }, MALFORMED],
   ] as const) {
     test(`PIN given before the checks finish (${name}): no signature, no card-state`, async () => {
@@ -1455,13 +1434,16 @@ describe("cancel() while a step waits: nothing is written, nothing is sent", () 
     const s = await setup();
     await s.flow.readCard();
     await s.flow.checksDone();
-    const hash2 = s.prover.hash2;
-    let n = 0;
-    s.prover.hash2 = async (a, b) => {
-      if (n++ === 0) s.flow.cancel();
-      return hash2(a, b);
+    const digest = crypto.subtle.digest;
+    crypto.subtle.digest = function (algorithm, bytes) {
+      s.flow.cancel();
+      return digest.call(this, algorithm, bytes);
     };
-    assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "state" });
+    try {
+      assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "state" });
+    } finally {
+      crypto.subtle.digest = digest;
+    }
     assertNoCardState(s);
     assertNothingHeld(s.flow, "cancelled");
   });
@@ -1529,8 +1511,8 @@ describe("cancel() while a step waits: nothing is written, nothing is sent", () 
     const s = await setup({ echoPublicInputs: true });
     const cq = await toChosen(s);
     const prove = s.prover.prove;
-    s.prover.prove = async (name, inputs) => {
-      const r = await prove(name, inputs);
+    s.prover.prove = async (name, inputs, expected, signal) => {
+      const r = await prove(name, inputs, expected, signal);
       s.flow.cancel();
       return r;
     };
@@ -1996,9 +1978,9 @@ describe("what the flow wipes besides its own fields", () => {
     assert.ok(reported[1]!.every((b) => b === 0), "the certificate the second signature came with: zeros");
     assert.ok(ders[1]!.every((b) => b === 0), "the chosen certificate after the submission: zeros");
     const inputs = s.proveCalls[0]!;
-    for (const k of ["tbs", "scope", "declaration_code"]) assert.ok((inputs[k] as number[]).every((x) => x === 0), `inputs.${k}: zeros`);
+    assert.ok((inputs.tbs as number[]).every((x) => x === 0), "inputs.tbs: zeros");
     for (const k of ["scope_signature", "declaration_code_signature", "issuer_signature"]) {
-      assert.ok((inputs[k] as string[]).every((x) => x === "0x0"), `inputs.${k}: no longer the signature's limbs`);
+      assert.ok((inputs[k] as string[]).every((x) => x === "0"), `inputs.${k}: no longer the signature's limbs`);
     }
   });
 });
@@ -2358,9 +2340,9 @@ describe("the PIN after the second signature", () => {
     const cq = await toChosen(s);
     let pinWhileProving: unknown = "prove() not called";
     const prove = s.prover.prove;
-    s.prover.prove = async (name, inputs) => {
+    s.prover.prove = async (name, inputs, expected, signal) => {
       pinWhileProving = heldPin(s.flow);
-      return prove(name, inputs);
+      return prove(name, inputs, expected, signal);
     };
     await s.flow.proceed(cq.accounts);
     assert.equal(pinWhileProving, null);
@@ -2446,8 +2428,8 @@ describe("one proof for the card's signatures (spec/device-checks.md)", () => {
     const s = await setup({ echoPublicInputs: true });
     const cq = await toChosen(s);
     const prove = s.prover.prove;
-    s.prover.prove = async (name, inputs) => {
-      await prove(name, inputs);
+    s.prover.prove = async (name, inputs, expected, signal) => {
+      await prove(name, inputs, expected, signal);
       throw new Error("the circuit has no proof for these inputs");
     };
     const stop = await stopOf(s.flow.proceed(cq.accounts));

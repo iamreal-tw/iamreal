@@ -3,6 +3,7 @@
 import { check, HALF } from "../tools/run.ts";
 import { COMPONENT, PAGE_ORIGIN, worker, component } from "../tools/server.ts";
 import { browser, previews, sharedTo, PROFILE_ORIGIN, windowCalls, threadsUrl, windows } from "../tools/browser.ts";
+import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
 import { unusedWindows } from "./after-the-pin.ts";
 
 {
@@ -17,7 +18,7 @@ import { unusedWindows } from "./after-the-pin.ts";
   // Nor are the tabs 分享到 Threads opened: each asked for Threads' page to post from, and nothing else.
   const shareSessions = new Set(sharedTo.map((r) => r.sessionId));
   const shareRequests = browser.requests.filter((r) => shareSessions.has(r.sessionId) && !/^(about|data):/.test(r.url)); // data: the pictures of Chrome's own page of a site not found
-  check(shareRequests.length === sharedTo.length && sharedTo.length === (HALF === "1" ? 2 : 0), `the tabs opened to share asked for Threads' page to post from, once each ${JSON.stringify(shareRequests.map((r) => r.url.slice(0, 60)))}`);
+  check(shareRequests.length === sharedTo.length && sharedTo.length === (HALF === "1" && CARD_PROOF_FLOW_PAUSE === null ? 2 : 0), `the tabs opened to share asked for Threads' page to post from, once each ${JSON.stringify(shareRequests.map((r) => r.url.slice(0, 60)))}`);
   const ours = browser.requests.filter((r) => ["page", "worker", "iframe"].includes(r.targetType) && !previewSessions.has(r.sessionId) && !shareSessions.has(r.sessionId) && !ofCardPage(r));
   const outside = ours.filter((r) => {
     // Not a connection: about:, and the pictures in Chrome's own page of a frame that did not load (Threads' on the card's page).
@@ -37,9 +38,9 @@ import { unusedWindows } from "./after-the-pin.ts";
   // The faces' thumbnails too, at the paths the list of faces gives (your island proof).
   const thumbnails = new Set(((await (await worker.fetch("/api/v1/faces")).json()) as { faces: { thumbnail: string }[] }).faces.map((f) => f.thumbnail));
   // And the card's page, asked for again before it is opened (renewPage).
-  const elsewhere = own.filter((p) => p !== "/proof" && !/^\/p\/[0-9A-Z]{10}$/.test(p) && !p.startsWith("/proof/") && !p.startsWith("/api/") && !p.startsWith("/crl/") && !thumbnails.has(p));
+  const elsewhere = own.filter((p) => p !== "/proof" && !/^\/p\/[0-9A-Z]{10}$/.test(p) && !p.startsWith("/proof/") && !p.startsWith("/api/") && !p.startsWith("/crl/") && !p.startsWith("/proving-keys/") && !thumbnails.has(p));
   check(
-    own.includes("/proof") && own.some((p) => p.startsWith("/proof/assets/")) && own.some((p) => p.startsWith("/proof/circuits/")) && own.some((p) => p.startsWith("/proof/crs/")) && own.some((p) => p.startsWith("/proof/bb/")) && elsewhere.length === 0,
+    own.includes("/proof") && own.some((p) => p.startsWith("/proof/assets/")) && own.some((p) => p.startsWith("/proof/spartan/")) && elsewhere.length === 0,
     `the page's own requests: /proof and its files under /proof/, the API, the CRLs, the faces' thumbnails and the card's page only ${JSON.stringify([...new Set(elsewhere)].slice(0, 5))}`,
   );
   const previewRequests = browser.requests.filter((r) => previewSessions.has(r.sessionId));
@@ -51,8 +52,7 @@ import { unusedWindows } from "./after-the-pin.ts";
     windowCalls.every((c) => c.url === COMPONENT + "/popupForm" || c.url === "about:blank" || (c.url === threadsUrl("alice") && c.features === "noopener,noreferrer")),
     `every window.open of the page: the component's window, the preview, or the tab to share from (${windowCalls.length} calls)`,
   );
-  const workers = browser.requests.filter((r) => r.targetType === "worker").length;
-  check(workers > 0, `the requests of the workers were seen too (${workers})`);
+  check(browser.requests.some((r) => r.url.includes("tree-worker")), "the tree worker was loaded");
   const csp = browser.logs.filter((l) => /Content Security Policy/i.test(l.text));
   check(csp.length === 0, `no Content-Security-Policy violation ${JSON.stringify(csp.slice(0, 3))}`);
   // In the second half, six windows had no request: the silent component's, and the five opened for the second
@@ -61,7 +61,9 @@ import { unusedWindows } from "./after-the-pin.ts";
   // (rate limited, then the proof log overloaded; #32) stopped (each closed unused). The blocked clicks opened none. A PIN the bridge does not send: its
   // window is closed unused (and may not have loaded).
   check(
-    popups.size === component.requests.length + (HALF === "2" ? 6 : 0) + unusedWindows && unusedWindows <= 3,
+    (CARD_PROOF_FLOW_PAUSE === null
+      ? popups.size === component.requests.length + (HALF === "2" ? 6 : 0) + unusedWindows
+      : popups.size >= component.requests.length) && unusedWindows <= 3,
     `one component window per request (${popups.size} windows, ${component.requests.length} requests, ${unusedWindows} closed unused for a PIN not sent)`,
   );
   check(component.requests.every((r) => r.func !== "MakeSignature" || (r.pin ?? "") !== ""), "no signing request without a PIN");

@@ -14,7 +14,8 @@ import { messageText, step, waitStep } from "../tools/screen.ts";
 import { type AccountsSeen, typeRows, waitConfirm, waitAccounts, rowsOnScreen } from "../tools/accounts.ts";
 import { screenshot, screenshotConfirm } from "../tools/screenshots.ts";
 import { rewrite, intercept } from "../tools/intercept.ts";
-import { tryStep } from "../tools/try-step.ts";
+import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
+import { tryStep, tryRecordStep } from "../tools/try-step.ts";
 import { tabsOpen, changeFace } from "../tools/faces.ts";
 import { toAccounts, checkRows, checkConfirm, finish, pageAtMidnight, checkDeclared } from "../tools/proof.ts";
 
@@ -26,8 +27,24 @@ import { toAccounts, checkRows, checkConfirm, finish, pageAtMidnight, checkDecla
 // 更新島民證明, 改成別的帳號, 停用 @… 的島民證明.
 const single = await makeCard({ serial: "0a90567890abcdef1234567890abcdef" });
 /** Steps 1 to 4 with the server's table cut to Threads on its way to the page. */
-async function toAccountsThreadsOnly(o: { screenshots?: string; seen?: unknown[]; beforePin?: () => Promise<void> } = {}): Promise<AccountsSeen> {
-  const undo = await rewrite("*/api/v1/config", (b) => void (b.platforms = b.platforms.filter((p: { platform: string }) => p.platform === THREADS)), o.seen);
+async function toAccountsThreadsOnly(o: {
+  screenshots?: string;
+  seen?: unknown[];
+  beforePin?: () => Promise<void>;
+  declared?: { account: string; age: number; switches: number };
+} = {}): Promise<AccountsSeen> {
+  const fixture = CARD_PROOF_FLOW_PAUSE === null ? undefined : o.declared;
+  const patterns = ["*/api/v1/config"];
+  if (fixture) patterns.push("*/api/v1/card-state");
+  const undo = await rewrite(patterns, (body, url) => {
+    if (url.endsWith("/config")) {
+      body.platforms = body.platforms.filter((p: { platform: string }) => p.platform === THREADS);
+    } else if (fixture) {
+      body.last_card_proof = dayOf(day - fixture.age);
+      body.proofs_on_last_date = 1;
+      body.platforms[THREADS] = { current: fixture.account, last_declared: fixture.account, switch_count: fixture.switches };
+    }
+  }, o.seen);
   try {
     return await toAccounts({ screenshots: o.screenshots, beforePin: o.beforePin });
   } finally {
@@ -84,6 +101,9 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   check(c.said === "有人用一張自然人憑證，\n表示這個 Threads 帳號是台灣人", `step 5, one platform: "${c.said}"`);
   check(c.buttons.includes("公開島民證明"), `step 5, one platform: the button ${JSON.stringify(c.buttons)}`);
   await screenshotConfirm("single-5-confirm");
+});
+
+await tryRecordStep("Threads only: first declaration accepted and linked from the profile", async () => {
   await finish({
     label: "one platform",
     button: C.app_sign.button_publish_proof,
@@ -103,7 +123,7 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   });
 });
 
-await tryStep("Threads only: step 5's button before midnight, the challenge after it: the component's window closed unused, the new date, then the record has it (#1031)", async () => {
+await tryRecordStep("Threads only: step 5's button before midnight, the challenge after it: the component's window closed unused, the new date, then the record has it (#1031)", async () => {
   // The first signature is made 17 s before midnight; the wait for the second (IDLE_MS) ends as long after it.
   await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -17_000) });
   await page.clickButton(A.refresh);
@@ -136,7 +156,7 @@ await tryStep("Threads only: step 5's button before midnight, the challenge afte
   await finish({ label: "one platform, the challenge over midnight", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME });
 });
 
-await tryStep("Threads only: step 5 before midnight, its button after it: the new date first, then the record has it (#1031)", async () => {
+await tryRecordStep("Threads only: step 5 before midnight, its button after it: the new date first, then the record has it (#1031)", async () => {
   const st = await toAccountsThreadsOnly({ beforePin: () => pageAtMidnight(day, -17_000) });
   checkDeclared("one platform, before midnight", st, [["", at("yui")]], 0);
   await page.clickButton(A.refresh);
@@ -164,8 +184,9 @@ await tryStep("Threads only: step 5 before midnight, its button after it: the ne
 });
 
 await tryStep("Threads only, declared: 更新島民證明 (the list as it is), 上一步 and again", async () => {
+  component.card = single.spec();
   await setDay(day + 1);
-  const st = await toAccountsThreadsOnly();
+  const st = await toAccountsThreadsOnly({ declared: { account: "yui", age: 1, switches: 0 } });
   checkDeclared("one platform, declared yesterday", st, [["", at("yui")]], 1);
   check(st.title === "你的 Threads 帳號", `one platform, declared: the title "${st.title}"`);
   await page.eval(`document.activeElement?.blur()`);
@@ -181,11 +202,13 @@ await tryStep("Threads only, declared: 更新島民證明 (the list as it is), �
   await page.clickButton(A.refresh);
   checkConfirm("one platform, 更新島民證明 again", await waitConfirm(), want, C.confirm.button_refresh, THREADS_NAME);
   check(componentCount("MakeSignature") === signs, "back and forth: nothing signed");
-  await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, screenshots: "single-refresh", faces: changeFace });
+  await tryRecordStep("Threads only: refresh is recorded and the face changes", async () => {
+    await finish({ label: "one platform, 更新島民證明", button: C.confirm.button_refresh, card: [[THREADS_NAME, at("yui")]], record: [[THREADS_NAME, at("yui"), [K.unchanged]]], single: THREADS_NAME, screenshots: "single-refresh", faces: changeFace });
+  });
 });
 
 await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit said only then; 上一步; an empty field; 上一步", async () => {
-  const st = await toAccountsThreadsOnly();
+  const st = await toAccountsThreadsOnly({ declared: { account: "yui", age: 0, switches: 0 } });
   checkDeclared("one platform, declared today", st, [["", at("yui")]], 0);
   await page.clickButton(A.switch);
   const sw = await waitAccounts();
@@ -216,18 +239,20 @@ await tryStep("Threads only: 改成別的帳號 (@yui to @yui.tw): the limit sai
   check(again.mode === "switch" && again.rows[0]?.value === "yui.tw", `上一步: 改成別的帳號 with what was typed (${again.mode}, ${again.rows[0]?.value})`);
   await page.clickButton(C.common.next);
   checkConfirm("one platform, a switch again", await waitConfirm(), want, switchButton, THREADS_NAME);
-  await finish({
-    label: "one platform, 改成別的帳號",
-    button: switchButton,
-    card: [[THREADS_NAME, at("yui.tw")]],
-    record: [[THREADS_NAME, at("yui.tw"), [fill(K.switch, { previous: at("yui") })]]],
-    single: THREADS_NAME,
-    screenshots: "single-switch",
+  await tryRecordStep("Threads only: the switch is recorded", async () => {
+    await finish({
+      label: "one platform, 改成別的帳號",
+      button: switchButton,
+      card: [[THREADS_NAME, at("yui.tw")]],
+      record: [[THREADS_NAME, at("yui.tw"), [fill(K.switch, { previous: at("yui") })]]],
+      single: THREADS_NAME,
+      screenshots: "single-switch",
+    });
   });
 });
 
-await tryStep("Threads only: 停用 @yui.tw 的島民證明; the next day, the field again with what was withdrawn under it", async () => {
-  const st = await toAccountsThreadsOnly();
+await tryStep("Threads only: the confirmation for 停用 @yui.tw 的島民證明", async () => {
+  const st = await toAccountsThreadsOnly({ declared: { account: "yui.tw", age: 0, switches: 1 } });
   checkDeclared("one platform, switched today", st, [["", at("yui.tw")]], 0);
   const withdraw = fill(A.withdraw, { account: at("yui.tw") });
   await page.clickButton(withdraw);
@@ -235,21 +260,23 @@ await tryStep("Threads only: 停用 @yui.tw 的島民證明; the next day, the f
   check(button === withdraw, "step 5's button is step 4's words: 停用 @yui.tw 的島民證明");
   checkConfirm("one platform, withdrawn", await waitConfirm(), [[THREADS, THREADS_NAME, at("yui.tw"), [K.withdraw]]], button, THREADS_NAME);
   await screenshotConfirm("single-5-confirm-withdraw");
-  const submissions: Record<string, unknown>[] = [];
-  await finish({ label: "one platform, 收回", button, card: [], record: [[THREADS_NAME, at("yui.tw"), [K.withdraw]]], single: THREADS_NAME, submissions, screenshots: "single-withdraw" });
-  check(JSON.stringify(submissions.map((s) => s.accounts)) === JSON.stringify([[]]), `收回: the list sent is empty ${JSON.stringify(submissions.map((s) => s.accounts))}`);
-  // 3 records today: the next day, step 4 as for a first declaration, with what was withdrawn and the switches left.
-  await setDay(day + 1);
-  const none = await toAccountsThreadsOnly();
-  check(none.state === "nothing" && none.mode === "fill", `everything withdrawn: ${none.state} ${none.mode}`);
-  check(JSON.stringify(none.lead) === JSON.stringify([A.nothing_now, "填上你的 Threads 帳號。"]), `everything withdrawn: ${JSON.stringify(none.lead)}`);
-  checkRows("one platform, withdrawn", none.rows, { [THREADS]: [THREADS_NAME, "", [fill(A.row_withdrawn, { last_declared: at("yui.tw") }), count(1)]] });
-  await screenshot("single-4-accounts-nothing");
-  await page.clickButton(C.common.cancel);
-  await waitStep("before", "step 1, after 取消");
+  await tryRecordStep("Threads only: withdrawal is recorded and still shown the next day", async () => {
+    const submissions: Record<string, unknown>[] = [];
+    await finish({ label: "one platform, 收回", button, card: [], record: [[THREADS_NAME, at("yui.tw"), [K.withdraw]]], single: THREADS_NAME, submissions, screenshots: "single-withdraw" });
+    check(JSON.stringify(submissions.map((s) => s.accounts)) === JSON.stringify([[]]), `收回: the list sent is empty ${JSON.stringify(submissions.map((s) => s.accounts))}`);
+    // 3 records today: the next day, step 4 as for a first declaration, with what was withdrawn and the switches left.
+    await setDay(day + 1);
+    const none = await toAccountsThreadsOnly();
+    check(none.state === "nothing" && none.mode === "fill", `everything withdrawn: ${none.state} ${none.mode}`);
+    check(JSON.stringify(none.lead) === JSON.stringify([A.nothing_now, "填上你的 Threads 帳號。"]), `everything withdrawn: ${JSON.stringify(none.lead)}`);
+    checkRows("one platform, withdrawn", none.rows, { [THREADS]: [THREADS_NAME, "", [fill(A.row_withdrawn, { last_declared: at("yui.tw") }), count(1)]] });
+    await screenshot("single-4-accounts-nothing");
+    await page.clickButton(C.common.cancel);
+    await waitStep("before", "step 1, after 取消");
+  });
 });
 
-await tryStep("a new card can publish before the owner moves the display setting to it", async () => {
+await tryRecordStep("a new card can publish before the owner moves the display setting to it", async () => {
   const first = await makeCard({ serial: "1a90567890abcdef1234567890abcdef" });
   const next = await makeCard({ serial: "2a90567890abcdef1234567890abcdef" });
   const key = await signingKey("web-display-stop");

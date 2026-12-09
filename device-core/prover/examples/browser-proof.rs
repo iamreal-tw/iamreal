@@ -1,5 +1,5 @@
-//! One proof per fresh browser page. The harness owns the inputs and copies
-//! the output before discarding the reactor and its linear memory.
+//! Browser reactor for the single-threaded WASI target. The proof worker
+//! discards the instance and its entire linear memory after one attempt.
 
 #[cfg(target_os = "wasi")]
 #[path = "../src/proof/assignment.rs"]
@@ -8,7 +8,146 @@ mod assignment;
 #[cfg(target_os = "wasi")]
 mod reactor {
     use crate::assignment::{Assignment, decode_wires, prove_assignment};
-    use iamreal_device_checks::{field::Fe, issuers::IssuerName};
+    use iamreal_device_checks::{
+        field::Fe,
+        issuers::IssuerName,
+        key::Key,
+        poseidon7::Poseidon7,
+        tree::{DEPTH, TreeResult, build_tree},
+    };
+    use sha2::{Digest, Sha256};
+    use std::cell::RefCell;
+
+    struct KeyDownload {
+        bytes: Box<[u8]>,
+        hash: Option<Sha256>,
+        received: usize,
+        verified: bool,
+    }
+
+    thread_local! {
+        static KEY: RefCell<Option<KeyDownload>> = const { RefCell::new(None) };
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn key_alloc(len: usize) -> *mut u8 {
+        KEY.with_borrow_mut(|slot| {
+            let mut bytes = vec![0u8; len].into_boxed_slice();
+            let ptr = bytes.as_mut_ptr();
+            *slot = Some(KeyDownload {
+                bytes,
+                hash: Some(Sha256::new()),
+                received: 0,
+                verified: false,
+            });
+            ptr
+        })
+    }
+
+    // JS has written the next decompressed chunk directly into the key.
+    #[unsafe(no_mangle)]
+    extern "C" fn key_update(len: usize) -> bool {
+        KEY.with_borrow_mut(|slot| {
+            let Some(key) = slot else { return false };
+            let Some(chunk) = key
+                .bytes
+                .get(key.received..)
+                .and_then(|rest| rest.get(..len))
+            else {
+                return false;
+            };
+            let Some(hash) = &mut key.hash else {
+                return false;
+            };
+            hash.update(chunk);
+            key.received += len;
+            true
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn key_check(digest: *const [u8; 32]) -> bool {
+        // SAFETY: The worker wrote 32 bytes at digest before calling.
+        let digest = unsafe { &*digest };
+        KEY.with_borrow_mut(|slot| {
+            let Some(key) = slot else { return false };
+            let Some(hash) = key.hash.take() else {
+                return false;
+            };
+            key.verified = key.received == key.bytes.len() && hash.finalize().as_slice() == digest;
+            key.verified
+        })
+    }
+
+    /// The worker owns the input allocations and discards the instance after
+    /// reading the returned proof. A failure consumes the key as well.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn prove_checked(
+        bits: u32,
+        witness: *mut Fe,
+        wire_count: usize,
+        expected: *mut Fe,
+        public_count: usize,
+    ) -> *mut u8 {
+        let Some(key) = KEY.with_borrow_mut(Option::take) else {
+            return std::ptr::null_mut();
+        };
+        if !key.verified {
+            return std::ptr::null_mut();
+        }
+        let len = key.bytes.len();
+        // SAFETY: The worker allocated and filled exactly these lengths.
+        unsafe {
+            prove(
+                bits,
+                Box::into_raw(key.bytes).cast(),
+                len,
+                witness,
+                wire_count,
+                expected,
+                public_count,
+            )
+        }
+    }
+
+    /// The input is a stream of 20-byte little-endian keys followed by the
+    /// target in big-endian. The output is the root and absence path in
+    /// 32-byte big-endian field elements. Status 2 means the card is revoked.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn tree(input: *const u8, count: usize, output: *mut Fe) -> u32 {
+        const KEY_BYTES: usize = 20;
+        // SAFETY: The single-call tree worker allocates both disjoint
+        // buffers with these exact lengths.
+        let input = unsafe { std::slice::from_raw_parts(input, (count + 1) * KEY_BYTES) };
+        let (keys, target) = input.split_at(count * KEY_BYTES);
+        let keys: Vec<_> = keys
+            .chunks_exact(KEY_BYTES)
+            .map(|bytes| {
+                let mut be = [0; KEY_BYTES];
+                for (out, &byte) in be.iter_mut().rev().zip(bytes) {
+                    *out = byte;
+                }
+                Key::from_unsigned(&be).expect("20 bytes")
+            })
+            .collect();
+        let target = Key::from_unsigned(target).expect("20 bytes");
+        let output = unsafe { std::slice::from_raw_parts_mut(output, DEPTH + 4) };
+        match build_tree(&keys, target, 0, &mut Poseidon7) {
+            Ok(TreeResult::Absent(path)) => {
+                output[0] = path.root;
+                output[1..=DEPTH].copy_from_slice(&path.siblings);
+                output[DEPTH + 1] = path.old_key;
+                output[DEPTH + 2] = path.old_value;
+                output[DEPTH + 3][31] = u8::from(path.is_old0);
+                1
+            }
+            Ok(TreeResult::InTree { root }) => {
+                output[0] = root;
+                2
+            }
+            Err(_) => 0,
+        }
+    }
 
     #[unsafe(no_mangle)]
     extern "C" fn alloc(len: usize) -> *mut u8 {
@@ -17,7 +156,7 @@ mod reactor {
 
     /// Inputs are disjoint allocations from `alloc`, initialized by the
     /// harness. This call takes ownership of all three allocations.
-    #[unsafe(no_mangle)]
+    #[cfg_attr(feature = "browser-bench", unsafe(no_mangle))]
     unsafe extern "C" fn prove(
         bits: u32,
         key: *mut u8,

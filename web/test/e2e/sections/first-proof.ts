@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COPY, fill } from "../../../src/ui/copy.ts";
 import { sleep } from "../cdp.ts";
-import { ISOLATION_HEADERS, OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "../headers.ts";
+import { OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "../headers.ts";
 import { check, EXAMPLE, EXAMPLE_NAME, THREADS, THREADS_NAME, inThisHalf, web } from "../tools/run.ts";
 import { A, C, at, K, count } from "../tools/copy.ts";
 import { main, DAILY_LIMIT } from "../tools/cards.ts";
@@ -15,7 +15,7 @@ import { messageText, step, whereText, stepLine } from "../tools/screen.ts";
 import { rowsOnScreen, typeRows, waitConfirm, type AccountsSeen, openEdit, waitAccounts } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { rewrite } from "../tools/intercept.ts";
-import { tryStep } from "../tools/try-step.ts";
+import { tryStep, tryRecordStep } from "../tools/try-step.ts";
 import { hangActions } from "../tools/done.ts";
 import { chooseFaces } from "../tools/faces.ts";
 import { toAccounts, checkAccountsNotes, checkRows, checkConfirm, finish, checkDeclared, lastLine, backAtTheBeginning } from "../tools/proof.ts";
@@ -75,6 +75,9 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
   check((await whereText()).includes(stepLine(5)), "step 5: 第 5 步，共 7 步");
   checkConfirm("first", c, [[THREADS, THREADS_NAME, at("alice"), [K.first]]], C.confirm.button_declare);
   await screenshot("first-5-confirm");
+});
+
+await tryRecordStep("first declaration accepted, faces and profile link", async () => {
   await finish({
     label: "first",
     button: C.confirm.button_declare,
@@ -91,13 +94,13 @@ await tryStep("a first declaration of one platform (a wrong PIN first; a blocked
 if (inThisHalf()) {
   const doc = browser.responses.find((r) => r.url === PAGE);
   check(doc?.headers["content-security-policy"] === TEST_SITE_CONTENT_SECURITY_POLICY && readFileSync(join(web, "docs", "page-headers.md"), "utf8").includes(TEST_SITE_CONTENT_SECURITY_POLICY), `the page's Content-Security-Policy: ${doc?.headers["content-security-policy"]}`);
-  check(doc?.headers["document-isolation-policy"] === ISOLATION_HEADERS["Document-Isolation-Policy"], `the page's Document-Isolation-Policy: ${doc?.headers["document-isolation-policy"]}`);
+  check(doc?.headers["document-isolation-policy"] === undefined, `the page's Document-Isolation-Policy: ${doc?.headers["document-isolation-policy"]}`);
   check(doc?.headers["cross-origin-opener-policy"] === OPENER_HEADERS["Cross-Origin-Opener-Policy"], `the page's Cross-Origin-Opener-Policy: ${doc?.headers["cross-origin-opener-policy"]}`);
   const api = browser.responses.find((r) => r.url.endsWith("/api/v1/card-state"));
   check(/^[0-9a-f]{16}$/.test(api?.headers["x-request-id"] ?? ""), `an API response carries X-Request-Id ${api?.headers["x-request-id"]}`);
 }
 
-await tryStep("card proof again, nothing changed (the first submission dropped, then 再試一次)", async () => {
+await tryRecordStep("card proof again, nothing changed (the first submission dropped, then 再試一次)", async () => {
   const linkedDesignerFace = "glass-day";
   // The server's table names the platforms otherwise: the screen writes the page's own names (src/platforms.ts).
   const seenConfig: any[] = [];
@@ -136,7 +139,7 @@ await tryStep("card proof again, nothing changed (the first submission dropped, 
 });
 
 // Another account on the day of the first declaration is a switch like any other (ADR-0018).
-await tryStep("a switch on the day of the first declaration (@alice to @alicia: one switch used)", async () => {
+await tryRecordStep("a switch on the day of the first declaration (@alice to @alicia: one switch used)", async () => {
   await toAccounts();
   await typeRows({ [THREADS]: "alicia" });
   const c = await waitConfirm();
@@ -151,7 +154,7 @@ await tryStep("a switch on the day of the first declaration (@alice to @alicia: 
   });
 });
 
-await tryStep("3 records today: step 4 keeps the list, says so, and offers the card's page, 重新放上連結 and 回到開頭", async () => {
+await tryRecordStep("3 records today: step 4 keeps the list, says so, and offers the card's page, 重新放上連結 and 回到開頭", async () => {
   const st = await toAccounts();
   check(st.state === "daily_limit" && st.mode === "declared" && JSON.stringify(st.lead) === JSON.stringify([A.declared_now]) && st.last === lastLine(0), `step 4: ${st.state} ${JSON.stringify(st.lead)} ${st.last}`);
   check(JSON.stringify(st.current) === JSON.stringify([[THREADS_NAME, at("alicia")]]), `3 records today: what the card declares ${JSON.stringify(st.current)}`);

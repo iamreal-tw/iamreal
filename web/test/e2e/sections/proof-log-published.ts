@@ -7,7 +7,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { THREADS, EXAMPLE, out, BB, check, SCOPE } from "../tools/run.ts";
 import { issuersDir, dayOf } from "../tools/cards.ts";
 import { worker, verifyBin, crsDir } from "../tools/server.ts";
-import { tryStep, shown } from "../tools/try-step.ts";
+import { tryRecordStep, shown } from "../tools/try-step.ts";
 import { doneScreens } from "../tools/done.ts";
 
 // 5. Snapshot and re-verification -----------------------------------------------
@@ -28,7 +28,7 @@ const KINDS: [string, string][][] = [
   [[EXAMPLE, "refresh"], [THREADS, "switch"]],
   [[EXAMPLE, "refresh"], [THREADS, "switch"]],
 ];
-await tryStep("the proof log published, and iamreal-verify", async () => {
+await tryRecordStep("the proof log published, and iamreal-verify", async () => {
   // The Worker publishes the proof log when the date changes in Taiwan (the last log file and its hash list, the
   // card state file, a line of the fingerprint file): its alarm rang by itself after the clock moved to this
   // day, on which nothing was written yet. Run here once more, so that the publication of this day is done

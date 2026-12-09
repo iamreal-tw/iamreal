@@ -97,7 +97,7 @@ test("a production build holds nothing of the tests, and signs the public proof 
 
 test("the local build (pnpm local): MOICA's keys and component, nothing of the tests, the test log's scope string, Threads only", async () => {
   const code = await codeOf("localcard");
-  realCardOnly(code, "localcard", null);
+  realCardOnly(code, "localcard", "https://test-data.iamreal.tw");
   // The proof log of src/target-local.ts: the test one. Both scope strings are in the table of
   // protocol/src/scope.ts; the target picks the test one (checked in Node below).
   assert.ok(code.includes("iamreal-test:public:0__________"), "the test log's scope string");
@@ -171,6 +171,7 @@ test("the local target signs the test log's scope string; the production target 
   // The CRL archive: on the data domain (ADR-0027); the local build's on the local server, its own origin.
   assert.equal(production.DATA_ORIGIN, "https://data.iamreal.tw");
   assert.equal(local.DATA_ORIGIN, "");
+  assert.equal(local.PROVING_KEY_ORIGIN, "https://test-data.iamreal.tw");
   // Threads only in every build of a real card (#309); test-example is the headless tests' (test/e2e/target.ts).
   assert.deepEqual(local.PRESENTATIONS.map((p) => p.platform), ["threads"]);
   assert.deepEqual(production.PRESENTATIONS.map((p) => p.platform), ["threads"]);

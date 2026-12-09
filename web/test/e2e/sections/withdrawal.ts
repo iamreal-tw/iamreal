@@ -9,7 +9,7 @@ import { setDay } from "../tools/days.ts";
 import { messageText } from "../tools/screen.ts";
 import { openEdit, typeRows, waitConfirm } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
-import { tryStep } from "../tools/try-step.ts";
+import { tryRecordStep } from "../tools/try-step.ts";
 import { lastLanded, NO_ACCOUNT } from "../tools/done.ts";
 import { toAccounts, checkRows, checkConfirm, finish, checkAccountsNotes } from "../tools/proof.ts";
 
@@ -17,7 +17,7 @@ import { toAccounts, checkRows, checkConfirm, finish, checkAccountsNotes } from 
 
 await setDay(2);
 
-await tryStep("everything withdrawn", async () => {
+await tryRecordStep("everything withdrawn", async () => {
   const st = await toAccounts();
   checkRows("withdraw all", (await openEdit()).rows, {
     [EXAMPLE]: [EXAMPLE_NAME, "", [fill(A.row_withdrawn, { last_declared: "a-b" }), count(0)]],
@@ -38,7 +38,7 @@ await tryStep("everything withdrawn", async () => {
   check((await page.text("h1")) === NO_ACCOUNT, `everything withdrawn: the card's page as it is now, not as the browser kept it, "${await page.text("h1")}"`);
 });
 
-await tryStep("no account now: an empty list is refused; both declared again (not switches)", async () => {
+await tryRecordStep("no account now: an empty list is refused; both declared again (not switches)", async () => {
   const st = await toAccounts();
   check(JSON.stringify(st.lead) === JSON.stringify([A.nothing_now, A.fill_one]), `step 4: ${JSON.stringify(st.lead)}`);
   checkAccountsNotes("nothing", st, "nothing");

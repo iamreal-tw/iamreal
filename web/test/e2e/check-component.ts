@@ -1,7 +1,7 @@
 // Can a page on http://localhost, sent with the server's page headers, be
 // cross-origin isolated and still talk to MOICA's real component? Opens a
 // page on http://localhost:PORT with the Content-Security-Policy,
-// Document-Isolation-Policy and Cross-Origin-Opener-Policy the server
+// Cross-Origin-Opener-Policy the server
 // sends (README.md, "頁面需要的標頭"; ./headers.ts), clicks its one button
 // (a real mouse event), which opens the component's window and sends it
 // CheckEnvir, the component's environment check, and nothing else: no
@@ -16,7 +16,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Browser } from "./cdp.ts";
-import { CONTENT_SECURITY_POLICY, ISOLATION_HEADERS, OPENER_HEADERS } from "./headers.ts";
+import { CONTENT_SECURITY_POLICY, OPENER_HEADERS } from "./headers.ts";
 
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "test-output", "check-component");
 mkdirSync(out, { recursive: true });
@@ -61,7 +61,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
 const server = createServer((req, res) => {
   res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
-  for (const [k, v] of Object.entries({ ...ISOLATION_HEADERS, ...OPENER_HEADERS })) res.setHeader(k, v);
+  for (const [k, v] of Object.entries({ ...OPENER_HEADERS })) res.setHeader(k, v);
   if (req.url === "/") return res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(HTML);
   if (req.url === "/probe.js") return res.writeHead(200, { "Content-Type": "text/javascript" }).end(PROBE);
   res.writeHead(404).end();

@@ -4,7 +4,9 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "vite";
+import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
 import { FakeComponent } from "../fake-component.ts";
+import { serveProvingKeys } from "../proving-key-files.ts";
 import { startWorkerSite } from "../worker-site.ts";
 import { darkPicture, lightPicture } from "../../../../worker/test/face-pictures.ts";
 import { out, HALF, repo, web, IDLE_MS } from "./run.ts";
@@ -14,8 +16,8 @@ import { issuers, crls, AHEAD } from "./cards.ts";
 
 // The first half alone has a proof log to re-verify.
 export const verifyBin = join(out, "iamreal-verify");
-if (HALF === "1") console.log("building iamreal-verify (tags iamrealtest,iamrealnoir: it takes the test's issuer keys)");
-if (HALF === "1") execFileSync("go", ["build", "-tags", "iamrealtest,iamrealnoir", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+if (HALF === "1" && CARD_PROOF_FLOW_PAUSE === null) console.log("building iamreal-verify (tags iamrealtest,iamrealnoir: it takes the test's issuer keys)");
+if (HALF === "1" && CARD_PROOF_FLOW_PAUSE === null) execFileSync("go", ["build", "-tags", "iamrealtest,iamrealnoir", "-o", verifyBin, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
 export const crsDir = join(out, "crs");
 mkdirSync(crsDir);
 // bb verify reads only the first G1 point, (1, 2) (spec/proof-verification.md, "The CRS").
@@ -44,7 +46,7 @@ await build({
 });
 
 console.log("starting the Worker (test build) with that page");
-export const site = await startWorkerSite({ proofFiles: dist, issuers });
+export const site = await startWorkerSite({ proofFiles: dist, issuers, own: serveProvingKeys });
 export const { worker } = site;
 /**
  * The list of faces the screens of faces show (docs/api/card-proof.md,

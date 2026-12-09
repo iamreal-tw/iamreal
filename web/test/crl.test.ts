@@ -7,13 +7,13 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import { describe, test } from "node:test";
 import { bytesOfHex, sha256Hex } from "iamreal-protocol/bytes.ts";
-import { buildWith } from "../src/crl/build.ts";
+import { buildWith } from "./fixtures/noir-build-tree.ts";
 import { KEY_WORDS, Unusable, parseCrl, usableCrl, wordsOfKey } from "../src/crl/crl.ts";
-import { type TreeResult, buildPart, checkAbsence } from "../src/crl/tree.ts";
+import { type TreeResult, buildPart, checkAbsence } from "./fixtures/noir-tree.ts";
 import { DerError, TAG, children, readTlv, whole } from "../src/der.ts";
 import { importRsaKey } from "../src/issuers.ts";
 import { formatDay, taiwanDayOfSeconds } from "iamreal-protocol/date.ts";
-import { scopedId, signatureLimbs } from "../src/prover/noir-scoped-id.ts";
+import { scopedId, signatureLimbs } from "./fixtures/noir-scoped-id.ts";
 import { poseidon } from "./bb.ts";
 import { repoFile, vectors } from "./vectors.ts";
 

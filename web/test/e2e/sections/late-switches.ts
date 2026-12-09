@@ -10,7 +10,7 @@ import { step } from "../tools/screen.ts";
 import { openEdit, typeRows, waitConfirm, rowsOnScreen, waitDoneOrMessage } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { rewrite } from "../tools/intercept.ts";
-import { tryStep } from "../tools/try-step.ts";
+import { tryRecordStep } from "../tools/try-step.ts";
 import { checkReport } from "../tools/turned-away.ts";
 import { toAccounts, checkRows, checkConfirm, finish, backAtTheBeginning } from "../tools/proof.ts";
 
@@ -43,12 +43,12 @@ async function lateSwitch(label: string, from: string, to: string, used: number)
 }
 
 await setDay(6);
-await tryStep("the fourth switch, accepted by default (@dave to @erin)", () => lateSwitch("the fourth switch", "dave", "erin", 3));
+await tryRecordStep("the fourth switch, accepted by default (@dave to @erin)", () => lateSwitch("the fourth switch", "dave", "erin", 3));
 await setDay(7);
-await tryStep("the fifth switch (@erin to @frank)", () => lateSwitch("the fifth switch", "erin", "frank", 4));
+await tryRecordStep("the fifth switch (@erin to @frank)", () => lateSwitch("the fifth switch", "erin", "frank", 4));
 await setDay(8);
 
-await tryStep("5 switches: step 4 says none is left; another account typed anyway is refused; a sixth refused by the record rules (switch_limit)", async () => {
+await tryRecordStep("5 switches: step 4 says none is left; another account typed anyway is refused; a sixth refused by the record rules (switch_limit)", async () => {
   const st = await toAccounts();
   checkRows("five switches", (await openEdit()).rows, { [EXAMPLE]: [EXAMPLE_NAME, "a-b", [count(0)]], [THREADS]: [THREADS_NAME, "frank", [count(5), A.row_can_clear]] });
   await screenshot("used-up-4-accounts");

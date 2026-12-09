@@ -2,8 +2,8 @@
 // the proof uses (ADR-0015), not a second one to keep in step with the
 // circuit. Node values stay 32-byte arrays; no bigint per hash.
 import { bigintOfBytes, bytesOfBigint } from "iamreal-protocol/bytes.ts";
-import { KEY_WORDS } from "./crl.ts";
-import type { TreeHasher } from "./tree.ts";
+import { KEY_WORDS } from "../../src/crl/crl.ts";
+import type { TreeHasher } from "./noir-tree.ts";
 
 /** What the tree needs from a BarretenbergSync. */
 export interface SyncPoseidon2 {

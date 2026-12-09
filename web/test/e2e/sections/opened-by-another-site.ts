@@ -58,7 +58,7 @@ await tryStep("a page on another site opens this page (Cross-Origin-Opener-Polic
     await ours.waitFor(step("before"), "step 1 in the page the other site opened");
 
     // 1. The page is still cross-origin isolated.
-    check(await ours.eval<boolean>("crossOriginIsolated"), "opened by another site: the page is cross-origin isolated");
+    check(!(await ours.eval<boolean>("crossOriginIsolated")), "opened by another site: the page runs without cross-origin isolation");
     // 2. The page has no opener.
     check(await ours.eval<boolean>("window.opener === null"), "opened by another site: the page's window.opener is null");
     // 3. The opener's handle on the page is cut. Chrome tells the opener a moment after the page is there, so this

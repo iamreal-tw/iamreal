@@ -18,24 +18,28 @@
 // (cmd/iamreal-crl/vectors_test.go).
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { Noir } from "@noir-lang/noir_js";
+import { createRequire } from "node:module";
+// @ts-expect-error The frozen circuit tools are JavaScript.
+import { noirCardProofInputs } from "../../../circuits/tests/lib/inputs.mjs";
 import { asciiBytes, hexOf } from "iamreal-protocol/bytes.ts";
 import { currentTime } from "iamreal-protocol/challenge.ts";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { type SaltedAccount, declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
-import { scopedId } from "../../src/prover/noir-scoped-id.ts";
+import { scopedId } from "../fixtures/noir-scoped-id.ts";
 import { checkCertificate } from "../../src/certificate.ts";
-import { buildWith } from "../../src/crl/build.ts";
+import { buildWith } from "../fixtures/noir-build-tree.ts";
 import { usableCrl } from "../../src/crl/crl.ts";
-import { type AbsenceProof, checkAbsence } from "../../src/crl/tree.ts";
+import { type AbsenceProof, checkAbsence } from "../fixtures/noir-tree.ts";
 import type { IssuerName } from "../../src/issuers.ts";
-import { circuitInputs, circuitOf, expectedPublicInputs } from "../../src/prover/inputs.ts";
+import { circuitOf, expectedPublicInputs } from "../../src/prover/inputs.ts";
 import { poseidon } from "../bb.ts";
 import { makeCrl } from "../fixtures/crls.ts";
 import { signWith } from "../fixtures/der-build.ts";
 import { type World, makeWorld, randomSerials } from "../fixtures/world.ts";
 
+const require = createRequire(new URL("../../../circuits/package.json", import.meta.url));
+const { Noir } = require("@noir-lang/noir_js");
 const GENERATED_BY = "web/test/generate/circuit-inputs.ts";
 const field = (x: bigint): string => "0x" + x.toString(16).padStart(64, "0");
 const repo = (path: string): URL => new URL(`../../../${path}`, import.meta.url);
@@ -184,14 +188,19 @@ async function circuitCase(label: string, world: World, crlName: string, stateme
   const scopeSignature = await signWith(world.card, scope);
   const declarationCodeSignature = await signWith(world.card, code);
   const ct = currentTime(day);
-  const inputs = circuitInputs({ cert, tree, currentTime: ct, scope, scopeSignature, declarationCode: code, declarationCodeSignature });
+  const bigint = (bytes: Uint8Array) => BigInt("0x" + Buffer.from(bytes).toString("hex"));
+  const inputs = noirCardProofInputs({
+    chain: { ca: cert.issuer, tbs: Buffer.from(cert.tbs), currentTime: ct, smt: tree, signature: bigint(cert.issuerSignature) },
+    key: world.card, scope, code,
+    scopeSignature: bigint(scopeSignature), codeSignature: bigint(declarationCodeSignature),
+  });
   const id = await scopedId(scopeSignature, hash2);
   const expected = expectedPublicInputs(cert, tree.root, ct, id, scope, code);
   const circuit = circuitOf(cert);
 
   // The circuit accepts the map, and computes the same public outputs.
   const compiled = JSON.parse(readFileSync(new URL(`../../circuits/${circuit}.json`, import.meta.url), "utf8"));
-  const { returnValue } = await new Noir(compiled).execute(inputs as Parameters<Noir["execute"]>[0]);
+  const { returnValue } = await new Noir(compiled).execute(inputs);
   const out = returnValue as { nullifier: string; scope_packed: string; declaration_code_packed: string };
   assert.deepEqual([out.nullifier, out.scope_packed, out.declaration_code_packed].map((x) => BigInt(x)), expected.slice(-3));
 

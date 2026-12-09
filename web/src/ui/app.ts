@@ -112,6 +112,7 @@ export interface AppOptions {
    * step 1; without, at step 1.
    */
   appLink: string | null;
+  mobile: boolean;
   /** Step timings, for measurements (they stay on the page). */
   onTiming?: (step: string, ms: number) => void;
 }
@@ -1856,6 +1857,20 @@ export function startApp(o: AppOptions): void {
     );
   }
 
+  if (o.mobile) {
+    const c = COPY.choose;
+    const link = o.appLink;
+    putUp(true, el(
+      "section",
+      { class: "step", attrs: { "data-step": "mobile" } },
+      el("h1", {}, c.mobile_title),
+      link === null
+        ? el("p", { class: "lead" }, c.mobile_app)
+        : el("a", { class: "btn", attrs: { href: link, "data-app-link": "" } }, c.use_app),
+      el("p", { class: "lead" }, say(chooseView().readerOnComputer)),
+    ));
+    return;
+  }
   if (o.appLink === null) before();
   else chooseWay(o.appLink);
 }

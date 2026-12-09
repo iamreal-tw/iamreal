@@ -1,11 +1,14 @@
-// bb.js in Node for tests: one BarretenbergSync on WebAssembly (not the
-// native binary), the same code the page's workers run.
-import { BackendType, BarretenbergSync } from "@aztec-foundation/bb.js";
-import { inlineRunner } from "../src/crl/build.ts";
-import { bytesHasher, syncHash } from "../src/crl/hasher.ts";
+// Poseidon2 for the frozen Noir vectors. Use the circuit test package's
+// pinned dependency, which is absent from the browser build.
+import { createRequire } from "node:module";
+import { inlineRunner } from "./fixtures/noir-build-tree.ts";
+import { bytesHasher, type SyncPoseidon2, syncHash } from "./fixtures/noir-hasher.ts";
 
-let bb: Promise<BarretenbergSync> | null = null;
-export const syncBb = (): Promise<BarretenbergSync> => (bb ??= BarretenbergSync.new({ backend: BackendType.Wasm, threads: 1 }));
+const require = createRequire(new URL("../../circuits/package.json", import.meta.url));
+const { BackendType, BarretenbergSync } = require("@aztec-foundation/bb.js");
+
+let bb: Promise<SyncPoseidon2> | undefined;
+const syncBb = (): Promise<SyncPoseidon2> => (bb ??= BarretenbergSync.new({ backend: BackendType.Wasm, threads: 1 }));
 
 export async function poseidon() {
   const b = await syncBb();
