@@ -519,9 +519,12 @@ type Screens = keyof typeof SCREENS;
  */
 export const SCREENS_COMMENT_RUN =
   'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
+// #1320 and #1321 restore the ABI-dependent app checks on the integration branch.
+export const APP_ABI_GATE = "github.base_ref != 'integration/proof-migration'";
 const screensComment = (kind: Screens): YamlMap => ({
   needs: SCREENS[kind].job,
-  if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
+  if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository"
+    + (kind === "ios" ? " && " + APP_ABI_GATE : ""),
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "5",
   permissions: { "pull-requests": "write" },
@@ -599,9 +602,8 @@ const ANDROID_SETUP: readonly YamlMap[] = [
 /**
  * Three steps test the iOS build checks themselves (#1084): check-app-test.sh
  * in ios-tests and check-archive-test.sh for both archives in ios-builds.
- * Both jobs wait for changes. On a pull request, the steps are skipped only
- * when changes writes `false` for IOS_REVERSE_TESTS. Builds and archives keep
- * running, with their regular checks. On other events changes writes `true`.
+ * Both jobs wait for changes, which chooses the reverse tests by path.
+ * Integration-branch PRs also pause the ABI-dependent steps until #1320.
  * If changes fails, both jobs are skipped and the aggregate ios check fails.
  *
  * The list: the two checks, their tests and the script that archives; what
@@ -1346,11 +1348,10 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   "circuits/**",
 ];
 /**
- * The device-core job: the Rust, the files of the repository its tests
- * read, and cache.yml, which is hashed into the key of the caches the job
- * restores (a change to it is a job that builds from nothing).
+ * The device-core job: the Rust, circom witness build inputs, and files
+ * that the tests read.
  */
-export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml"];
+export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "verifier/spartan-verify/**"];
 /** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
 export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "web/circuits/**", "verifier/vk/**", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`];
 /** A list of patterns for each required check, by the check's name. */

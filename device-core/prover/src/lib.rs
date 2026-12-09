@@ -1,15 +1,4 @@
-//! The half of `device-core/` that links Barretenberg (ADR-0034), and the C
-//! functions the Android and iOS apps call. The functions are declared in
-//! `include/iamreal_device_core.h`; the conventions they follow are in
-//! `device-core/README.md`, "C 函式的慣例".
-//!
-//! Nothing here does I/O: bytes in, bytes out. No function takes a PIN.
-//!
-//! Without the feature `testing`, the C functions are all this crate
-//! gives: Poseidon2 is not one of them, and the one that computes a
-//! scoped ID takes a session that passed every check (ADR-0034, "核心擋住
-//! 的順序"). The feature is for this crate's tests, which need Poseidon2
-//! and the tree by themselves and a session that trusts test keys.
+//! C entry points for the device core. The caller owns all file and network I/O.
 
 mod alloc;
 mod json;
@@ -26,28 +15,21 @@ macro_rules! for_tests {
         mod $name;
     )*};
 }
-for_tests!(
-    artifacts,
-    hashes,
-    noir_scoped_id,
-    proof,
-    quiet,
-    session,
-    tree,
-    witness
-);
+for_tests!(artifacts, hashes, quiet, session);
+mod proof;
+mod witness;
 
 use iamreal_device_checks::challenge::parse_challenge;
 use iamreal_device_checks::counts;
 use iamreal_device_checks::date::Date;
 use iamreal_device_checks::declaration_code::{Account, declaration_code};
 use iamreal_device_checks::field::fe_of_u64;
-use iamreal_device_checks::hash::Poseidon2;
 use iamreal_device_checks::list_consequence::{Consequence, ReadState, list_consequence};
-use iamreal_device_checks::noir_scoped_id::parse_scoped_id;
 use iamreal_device_checks::record_rules::{self, Reason};
 use iamreal_device_checks::scope::{ProofLog, scope_string};
+use iamreal_device_checks::scoped_id::parse_scoped_id;
 use iamreal_device_checks::scoped_id::short_id;
+use iamreal_device_checks::tree::TreeHash;
 use iamreal_device_checks::username_format::{is_any_username, is_platform_id};
 use serde_json::json;
 
@@ -57,7 +39,7 @@ use crate::server_state::{read_card_state, read_platforms};
 
 /// The version of the C functions: the number the header gives as
 /// `IDC_ABI_VERSION`. It goes up when a function changes or goes away.
-pub const IDC_ABI_VERSION: u32 = 6;
+pub const IDC_ABI_VERSION: u32 = 8;
 
 /// The function did what it is for.
 pub const IDC_OK: i32 = 0;
@@ -66,7 +48,7 @@ pub const IDC_OK: i32 = 0;
 pub const IDC_ERR_ARGUMENT: i32 = 1;
 /// The bytes passed in are not what the function reads.
 pub const IDC_ERR_INPUT: i32 = 2;
-/// The core failed: a panic, or Barretenberg did not answer.
+/// The core failed: a panic, or the prover failed.
 pub const IDC_ERR_INTERNAL: i32 = 3;
 /// The session has not passed the checks this function needs first.
 pub const IDC_ERR_REFUSED: i32 = 4;
@@ -181,29 +163,36 @@ pub unsafe extern "C" fn idc_buf_free(buf: *mut IdcBuf) {
     iamreal_device_checks::wipe(&mut bytes);
 }
 
-/// Poseidon2(1, 2). The test below reads it against the second case of
-/// `hash_2` in spec/vectors/poseidon2.json; it is written out here because
-/// the library reads no file.
-const SELF_CHECK_HASH: [u8; 32] = [
-    0x03, 0x86, 0x82, 0xaa, 0x1c, 0xb5, 0xae, 0x4e, 0x0a, 0x3f, 0x13, 0xda, 0x43, 0x2a, 0x95, 0xc7,
-    0x7c, 0x5c, 0x11, 0x1f, 0x6f, 0x03, 0x0f, 0xaf, 0x9c, 0xad, 0x64, 0x1c, 0xe1, 0xed, 0x73, 0x83,
-];
+/// Poseidon7(1, 2) from the shared vectors.
+const SELF_CHECK_HASH: [u8; 32] = iamreal_device_checks::hex::bytes_of_hex(
+    b"b89e04a2e3d9bd1e9642356c0d877effc4797bee9b850f97d65bfc30a11a4796",
+);
 
-/// Checks that the Barretenberg linked into this library answers and
-/// computes the Poseidon2 of spec/scoped-id.md: `IDC_OK`, or
-/// `IDC_ERR_INTERNAL`. For an app's start and for build checks; it takes
-/// no input.
+/// Checks the field arithmetic with a known Poseidon7 answer.
 #[unsafe(no_mangle)]
 pub extern "C" fn idc_self_check() -> i32 {
     code(|| {
-        let hash = hashes::Barretenberg::new()
-            .and_then(|mut bb| bb.poseidon2(&[fe_of_u64(1), fe_of_u64(2)]));
+        let hash = iamreal_device_checks::poseidon7::Poseidon7.hash(&[fe_of_u64(1), fe_of_u64(2)]);
         if hash == Ok(SELF_CHECK_HASH) {
             Ok(())
         } else {
             Err(IDC_ERR_INTERNAL)
         }
     })
+}
+
+/// Local resource estimates supplied by the app. Zero means unknown.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct IdcProofBudget {
+    pub memory_available: u64,
+    pub available_cpus: u32,
+}
+
+/// Proving threads for the app's local resource estimates.
+#[unsafe(no_mangle)]
+pub extern "C" fn idc_proof_threads(budget: IdcProofBudget) -> u32 {
+    proof::threads(budget)
 }
 
 /// The scope string a card signs for `proof_log`: 31 bytes in `*out`.
@@ -1001,7 +990,7 @@ pub unsafe extern "C" fn idc_session_open(proof_log: u32, out: *mut u64) -> i32 
 /// `issuer` is `G2` or `G3`, each at most once, at least one; `modulus` is
 /// the key's RSA modulus, big-endian. `IDC_ERR_INPUT` for anything else.
 ///
-/// The feature adds this function and nothing else: Poseidon2, the tree
+/// The feature adds this function and nothing else: the prover, the tree
 /// and the session's own functions stay out of reach, as without it. The
 /// library of an app that goes out is built without the feature and has no
 /// such function (README.md, "檢查都通過了").
@@ -1187,26 +1176,20 @@ pub extern "C" fn idc_session_build_tree(session: u64) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn idc_session_check_artifacts(
     session: u64,
-    circuit: *const u8,
-    circuit_len: usize,
-    verification_key: *const u8,
-    verification_key_len: usize,
-    crs_g1: *const u8,
-    crs_g1_len: usize,
-    crs_g2: *const u8,
-    crs_g2_len: usize,
+    witness_data: *const u8,
+    witness_data_len: usize,
+    proving_key: *const u8,
+    proving_key_len: usize,
 ) -> i32 {
     code(|| {
         // SAFETY: the caller's promise.
-        let (circuit, verification_key, crs_g1, crs_g2) = unsafe {
-            (
-                input(circuit, circuit_len)?,
-                input(verification_key, verification_key_len)?,
-                input(crs_g1, crs_g1_len)?,
-                input(crs_g2, crs_g2_len)?,
-            )
+        let files = unsafe {
+            session::Files {
+                witness_data: input(witness_data, witness_data_len)?,
+                proving_key: input(proving_key, proving_key_len)?,
+            }
         };
-        session::check_artifacts(session, circuit, verification_key, crs_g1, crs_g2)
+        session::check_artifacts(session, &files)
     })
 }
 
@@ -1278,8 +1261,8 @@ pub unsafe extern "C" fn idc_session_card_state_request(
     })
 }
 
-/// See [`session::records_request`]. It makes the proof: seconds, on as
-/// many threads as the device has cores. Call it from a background thread.
+/// See [`session::records_request`]. It makes a proof using the supplied
+/// device budget. Call it from a background thread.
 ///
 /// # Safety
 /// Each pointer points to as many bytes as its length says; `out` is null
@@ -1287,14 +1270,11 @@ pub unsafe extern "C" fn idc_session_card_state_request(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn idc_session_records_request(
     session: u64,
-    circuit: *const u8,
-    circuit_len: usize,
-    verification_key: *const u8,
-    verification_key_len: usize,
-    crs_g1: *const u8,
-    crs_g1_len: usize,
-    crs_g2: *const u8,
-    crs_g2_len: usize,
+    witness_data: *const u8,
+    witness_data_len: usize,
+    proving_key: *const u8,
+    proving_key_len: usize,
+    budget: IdcProofBudget,
     accounts_json: *const u8,
     accounts_json_len: usize,
     challenge: *const u8,
@@ -1310,10 +1290,8 @@ pub unsafe extern "C" fn idc_session_records_request(
         let (files, accounts_json, challenge, scope_signature, declaration_code_signature) = unsafe {
             (
                 session::Files {
-                    circuit: input(circuit, circuit_len)?,
-                    verification_key: input(verification_key, verification_key_len)?,
-                    crs_g1: input(crs_g1, crs_g1_len)?,
-                    crs_g2: input(crs_g2, crs_g2_len)?,
+                    witness_data: input(witness_data, witness_data_len)?,
+                    proving_key: input(proving_key, proving_key_len)?,
                 },
                 input(accounts_json, accounts_json_len)?,
                 input(challenge, challenge_len)?,
@@ -1327,6 +1305,7 @@ pub unsafe extern "C" fn idc_session_records_request(
         session::records_request(
             session,
             &files,
+            budget,
             &accounts(&list),
             challenge,
             scope_signature,
@@ -1340,9 +1319,9 @@ mod tests {
     #[test]
     fn the_hash_of_the_self_check_is_the_one_of_the_vectors() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../spec/vectors/poseidon2.json");
+            .join("../../spec/vectors/poseidon7.json");
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        let case = &v["hash_2"][1];
+        let case = &v["hashes"][1];
         let one_two: Vec<&str> = case["inputs"]
             .as_array()
             .unwrap()

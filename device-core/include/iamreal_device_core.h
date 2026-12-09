@@ -31,7 +31,7 @@ extern "C" {
 #endif
 
 /* The version of these functions. It goes up when one changes or goes away. */
-#define IDC_ABI_VERSION 6
+#define IDC_ABI_VERSION 8
 
 /* The function did what it is for. */
 #define IDC_OK 0
@@ -42,7 +42,7 @@ extern "C" {
 #define IDC_ERR_INPUT 2
 #define IDC_ERR_SALT 5
 #define IDC_ERR_UNKNOWN_REDACTED_PLATFORM 6
-/* The core failed: a panic, or Barretenberg did not answer. */
+/* The core failed: a panic, or the prover failed. */
 #define IDC_ERR_INTERNAL 3
 /* The session has not passed the checks this function needs first. */
 #define IDC_ERR_REFUSED 4
@@ -69,9 +69,18 @@ uint32_t idc_abi_version(void);
  * with the same buf does nothing. buf may be NULL. */
 void idc_buf_free(idc_buf *buf);
 
-/* Checks that the Barretenberg linked into the library answers and computes
- * the Poseidon2 of spec/scoped-id.md: IDC_OK or IDC_ERR_INTERNAL. */
+/* Checks a Poseidon7 known answer: IDC_OK or IDC_ERR_INTERNAL. */
 int32_t idc_self_check(void);
+
+/* The app estimates available memory in bytes and available CPU count.
+ * Give zero for an unavailable estimate. */
+typedef struct {
+  uint64_t memory_available;
+  uint32_t available_cpus;
+} idc_proof_budget;
+
+/* The prover's thread count for the local resource estimates. */
+uint32_t idc_proof_threads(idc_proof_budget budget);
 
 /* The scope string a card signs for `proof_log` (spec/scope.md): 31 bytes in
  * *out. */
@@ -402,17 +411,13 @@ int32_t idc_session_check_crl(idc_session session,
  * when it is built: call it from a background thread. */
 int32_t idc_session_build_tree(idc_session session);
 
-/* Step 4 (ADR-0035): the files the app carries are the ones whose SHA-256
- * is written into the core: the compiled circuit of the certificate's
- * issuer (card_proof_rs2048 for G2, card_proof_rs4096 for G3), its
- * verification key, the points of G1 and the point of G2 of the common
- * reference string. The core keeps none of them. IDC_ERR_INPUT when any
- * is another file. */
+/* Step 4 (ADR-0035): checks the circom witness data and the uncompressed
+ * proving key for the certificate's issuer against their fixed SHA-256.
+ * Pointers may refer to read-only mappings. The caller keeps ownership.
+ * IDC_ERR_INPUT when either artifact differs. */
 int32_t idc_session_check_artifacts(idc_session session,
-                                    const uint8_t *circuit, size_t circuit_len,
-                                    const uint8_t *verification_key, size_t verification_key_len,
-                                    const uint8_t *crs_g1, size_t crs_g1_len,
-                                    const uint8_t *crs_g2, size_t crs_g2_len);
+                                    const uint8_t *witness_data, size_t witness_data_len,
+                                    const uint8_t *proving_key, size_t proving_key_len);
 
 /* The date conditions again, on the date of `now`: the certificate is
  * still valid and the CRL that passed is no older than the bound it was
@@ -466,11 +471,9 @@ int32_t idc_session_card_state_request(idc_session session, int64_t now,
 /* The body of POST /api/v1/records in *out: the fields of a record except
  * seq (spec/record.md), with the proof, made here from the session's
  * certificate and path.
- *   circuit, verification_key, crs_g1, crs_g2:
- *                 the four files of step 4, passed again: the core kept
- *                 none of them, and checks their SHA-256 again before it
- *                 uses them. The first proof of the process hands the
- *                 common reference string to Barretenberg, which keeps it.
+ *   witness_data, proving_key:
+ *                 the same artifacts as step 4, checked again before use
+ *   budget:       local memory and CPU estimates
  *   accounts_json: the whole list the card declares, as for
  *                 idc_declaration_code
  *   challenge:    the challenge as the server issued it, which
@@ -479,11 +482,9 @@ int32_t idc_session_card_state_request(idc_session session, int64_t now,
  *                 the card's signatures over idc_scope_string and over
  *                 idc_declaration_code of this list and challenge (256
  *                 bytes each)
- * The proof takes seconds, on as many threads as the device has cores, and
- * several hundred MiB (issue #88): call it from a background thread. One
- * proof is made at a time; a second call waits. The core compares the
- * proof's public inputs with the ones it expects and returns nothing if
- * any differs.
+ * Call from a background thread. The core uses the local estimate to
+ * choose the thread count before starting. One proof runs at a time.
+ * Public inputs from the witness must match the expected record.
  *
  * One proof for the card's signatures (spec/device-checks.md): once the
  * two signatures are found to be the card's, the challenge is spent,
@@ -503,13 +504,11 @@ int32_t idc_session_card_state_request(idc_session session, int64_t now,
  * message, or the circuit has no proof for these inputs.
  * The core keeps no copy of either signature: its own copies, the
  * circuit's inputs and the witness are overwritten before the call
- * returns. What Barretenberg (C++) copied of the witness is not reached
- * (device-core/README.md, "清掉"). The caller overwrites its own. */
+ * returns. The caller overwrites its own. */
 int32_t idc_session_records_request(idc_session session,
-                                    const uint8_t *circuit, size_t circuit_len,
-                                    const uint8_t *verification_key, size_t verification_key_len,
-                                    const uint8_t *crs_g1, size_t crs_g1_len,
-                                    const uint8_t *crs_g2, size_t crs_g2_len,
+                                    const uint8_t *witness_data, size_t witness_data_len,
+                                    const uint8_t *proving_key, size_t proving_key_len,
+                                    idc_proof_budget budget,
                                     const uint8_t *accounts_json, size_t accounts_json_len,
                                     const uint8_t *challenge, size_t challenge_len,
                                     const uint8_t *scope_signature, size_t scope_signature_len,

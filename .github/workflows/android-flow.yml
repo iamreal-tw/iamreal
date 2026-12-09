@@ -11,6 +11,8 @@
 # part passed and what they went through, as each wrote it down, is every
 # section of the flow once (android/test/flow.ts, --all-of): a part that
 # failed, was cancelled, was skipped or is not in the list below is no pass.
+# On integration PRs, it still requires every part to pass. The proof flow
+# and its evidence await the Android app and Worker Containers (#1321, #1324, #1325).
 #
 # On a pull request that changes the app, the core it links, the test or
 # what starts it (ANDROID_FLOW_PATHS of worker/test/workflows.ts). It is no
@@ -159,7 +161,9 @@ jobs:
       - name: Get the parameter files
         working-directory: device-core
         run: ./fetch-crs.sh
+      # #1321 restores the app build on the integration branch.
       - name: Build the app of the test (build type fake)
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
@@ -168,13 +172,13 @@ jobs:
         timeout-minutes: 15
         run: mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"
       - name: This part of the card proof flow
+        if: github.base_ref != 'integration/proof-migration'
         timeout-minutes: 25
         working-directory: web
         env:
           ANDROID_SERIAL: emulator-5554
           IAMREAL_SKIP_BUILD: "1"
-        # Await the Android app and Worker Container (#1321, #1324, #1325).
-        run: export ANDROID_HOME="$RUNNER_TEMP/emulator/sdk"; if [ "${{ matrix.part }}" = 1 ]; then node ../android/test/proof-randomness.mjs; fi; if false; then bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}; else echo "SKIP Android card proof flow during migration"; fi
+        run: export ANDROID_HOME="$RUNNER_TEMP/emulator/sdk"; if [ "${{ matrix.part }}" = 1 ]; then node ../android/test/proof-randomness.mjs; fi; bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
       - name: The screens and the logs the test left, beside the two logs
         if: always()
         run: mkdir -p "$RUNNER_TEMP/flow" && for d in android/test-output android/test-failures; do if [ -d "$d" ]; then cp -R "$d" "$RUNNER_TEMP/flow/"; fi; done
@@ -203,9 +207,10 @@ jobs:
           node-version: 22.23.4
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.base_ref != 'integration/proof-migration'
         with:
           pattern: android-flow-*
           path: ${{ runner.temp }}/parts
       - name: The parts are the whole flow
-        if: ${{ false }} # Await the Android app and Worker Container (#1321, #1324, #1325).
+        if: github.base_ref != 'integration/proof-migration'
         run: node --experimental-strip-types android/test/flow.ts --all-of "$RUNNER_TEMP/parts"

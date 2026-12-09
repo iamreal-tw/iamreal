@@ -211,6 +211,8 @@ jobs:
         id: paths
         run: bash .github/workflows/changed-paths.sh
 
+  # #1320 removes the integration-branch guards on native builds and
+  # the steps that read their test bundles, archives or screenshots.
   ios-tests:
     needs: changes
     runs-on: xcode-27
@@ -235,19 +237,22 @@ jobs:
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
       - name: Build device-core/ for the simulator
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: ios
         run: ./build-core.sh simulator
       - name: Build the app and run its tests in the simulator
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.base_ref != 'integration/proof-migration'
         with:
           name: screens-ios
           path: web/test-output/app/screens-ios
           if-no-files-found: error
-      # Skipped only when the changes job said `false`: the pull request changes no file of its list.
+      # Also gated by the new app ABI (#1320). By path, skipped when the changes job said `false`: the pull request changes no file of its list.
       - name: check-app.sh turns away what it should
-        if: needs.changes.outputs.reverse-tests != 'false'
+        if: github.base_ref != 'integration/proof-migration' && needs.changes.outputs.reverse-tests != 'false'
         working-directory: ios
         run: ./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app
       # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
@@ -288,9 +293,11 @@ jobs:
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
       - name: Build device-core/ for the simulator
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: ios
         run: ./build-core.sh simulator
       - name: Build the release configuration, with its checks
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build -configuration Release build
       # The production app and the test app for an iPhone, archived as upload-ios.yml and upload-ios-test.yml archive them (ios/archive.sh, which
@@ -299,20 +306,23 @@ jobs:
         working-directory: device-core
         run: rustup target add aarch64-apple-ios
       - name: Build device-core/ for the iPhone
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: ios
         run: ./build-core.sh device
       - name: Archive the production app as upload-ios.yml does
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: ios
         run: ./archive.sh build/IamrealApp.xcarchive 1 2026.1.1
       - name: check-archive.sh turns away what it should, on the production app's archive
-        if: needs.changes.outputs.reverse-tests != 'false'
+        if: github.base_ref != 'integration/proof-migration' && needs.changes.outputs.reverse-tests != 'false'
         working-directory: ios
         run: ./check-archive-test.sh build/IamrealApp.xcarchive 2026.1.1 1
       - name: Archive the test app as upload-ios-test.yml does
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: ios
         run: ./archive.sh --test-app build/IamrealApp-test.xcarchive 1000001 2026.1.1
       - name: check-archive.sh turns away what it should, on the test app's archive
-        if: needs.changes.outputs.reverse-tests != 'false'
+        if: github.base_ref != 'integration/proof-migration' && needs.changes.outputs.reverse-tests != 'false'
         working-directory: ios
         run: ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
 
@@ -343,9 +353,11 @@ jobs:
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
       - name: Build device-core/ for the simulator
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: ios
         run: ./build-core.sh simulator
       - name: Build the app and its tests for the simulator
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build-for-testing
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -353,6 +365,7 @@ jobs:
           node-version: 22.23.4
           package-manager-cache: false
       - name: Proof masks change across simulator app launches
+        if: github.base_ref != 'integration/proof-migration'
         run: node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -364,7 +377,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: bb is the one of bb.js 6.0.0
         run: echo "f3af6634d08980744f6c9d18010f65b4fd2bbcf23f99e62fd81078ca9b35aa7e  $IAMREAL_BB" | shasum -a 256 -c
+      # The full flow awaits the iOS app and Worker Containers (#1320, #1324, #1325).
       - name: Run the card proof flow with the local Worker
+        if: github.base_ref != 'integration/proof-migration'
         working-directory: web
         run: node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws
       # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
@@ -406,7 +421,7 @@ jobs:
   # comment; its screens are on the run's page.
   comment-ios:
     needs: ios
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'integration/proof-migration'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

@@ -1,6 +1,6 @@
 [package]
 name = "iamreal-device-core"
-description = "The half of device-core/ that links Barretenberg, and the C functions the apps call"
+description = "Spartan2 proving and the C functions the apps call"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +13,7 @@ crate-type = ["staticlib", "rlib"]
 
 [features]
 # For this directory's tests only: makes `pub` what lets a caller open a
-# session that trusts other issuer keys, and reach Poseidon2 and the tree
+# session that trusts other issuer keys, and reach the prover and tree
 # without a session. The library the apps link is built without it, so
 # Rust code that depends on this crate gets the C functions and nothing
 # else, unless it turns this feature on itself (README.md, "檢查都通過了").
@@ -27,15 +27,23 @@ test-issuers = []
 
 [dependencies]
 iamreal-device-checks = { path = "../checks" }
-acvm.workspace = true
-barretenberg-rs.workspace = true
 base64.workspace = true
-bn254_blackbox_solver.workspace = true
-flate2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+bellpepper-core = "=0.4.0"
+bincode = "=1.3.3"
+ff = "=0.13.1"
+rayon = "=1.12.0"
+spartan2 = { git = "https://github.com/0xVikasRushi/Spartan2.git", rev = "0578977f51cf0989dc90ec4fec5a951e5cec7fe8", default-features = false }
+
+[target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
+# Apply this feature to the getrandom version used by Spartan2's OsRng.
+# On either target the core may use the getrandom syscall only.
+getrandom = { version = "=0.2.17", features = ["linux_disable_fallback"] }
 
 [dev-dependencies]
 # The tests of tests/ are built against the library with both features.
 iamreal-device-core = { path = ".", features = ["testing", "test-issuers"] }
+flate2.workspace = true
+tempfile = "=3.27.0"
