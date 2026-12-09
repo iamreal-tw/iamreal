@@ -220,7 +220,8 @@ test("android-emulator.sh recovers when adbd loses the first root request", (t) 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const path of [bin, join(sdk, "emulator"), join(sdk, "platform-tools")]) mkdirSync(path, { recursive: true });
   const executable = (path: string, source: string) => writeFileSync(path, `#!/bin/bash\n${source}\n`, { mode: 0o755 });
-  for (const command of ["sudo", "unzip", "sha256sum", "sleep"]) executable(join(bin, command), "exit 0");
+  for (const command of ["sudo", "unzip", "sleep"]) executable(join(bin, command), "exit 0");
+  executable(join(bin, "sha256sum"), "cat >/dev/null");
   executable(join(bin, "curl"), 'while [ "$1" != --output ]; do shift; done; touch "$2"');
   executable(join(bin, "timeout"), `
     case "$1 $2" in
