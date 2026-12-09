@@ -7,7 +7,12 @@ import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { WORKER_DIR } from "./build.ts";
 import { CRL_ROOT_COMMAND } from "./harness.ts";
 
-export async function startNativeContainer(out: string, inputs: { artifacts?: string; verifier?: string; verdictTimeoutSeconds?: number } = {}) {
+export async function startNativeContainer(out: string, inputs: {
+  artifacts?: string;
+  verifier?: string;
+  verdictTimeoutSeconds?: number;
+  verifierThreads?: number;
+} = {}) {
   const artifacts = inputs.artifacts ?? process.env.IAMREAL_CARD_PROOF_BUILD;
   const command = inputs.verifier ?? process.env.IAMREAL_SPARTAN_VERIFY;
   if (!artifacts || !command) throw new Error("Set IAMREAL_CARD_PROOF_BUILD and IAMREAL_SPARTAN_VERIFY");
@@ -23,6 +28,7 @@ export async function startNativeContainer(out: string, inputs: { artifacts?: st
     "--keys", keys, "--tree-builder", CRL_ROOT_COMMAND, "--report-verifier-errors",
   ];
   if (inputs.verdictTimeoutSeconds !== undefined) args.push("--verdict-timeout", String(inputs.verdictTimeoutSeconds));
+  if (inputs.verifierThreads !== undefined) args.push("--verifier-threads", String(inputs.verifierThreads));
   const child = spawn("python3", args, { stdio: ["ignore", "pipe", "inherit"] });
   const ended = new Promise<void>((resolve) => child.once("close", () => resolve()));
   const close = async (): Promise<void> => {

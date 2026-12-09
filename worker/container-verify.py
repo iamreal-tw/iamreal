@@ -20,10 +20,11 @@ CIRCUITS = {
 
 
 class Verifier:
-    def __init__(self, command, keys, verdict_timeout):
+    def __init__(self, command, keys, verdict_timeout, threads):
         self.command = command
         self.keys = keys
         self.verdict_timeout = verdict_timeout
+        self.threads = str(threads)
         self.child = None
         self.digest = None
 
@@ -66,7 +67,7 @@ class Verifier:
                     stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL,
-                    env=dict(os.environ, RAYON_NUM_THREADS="1"),
+                    env=dict(os.environ, RAYON_NUM_THREADS=self.threads),
                 )
                 if self.exchange(20) != b"ready\n":
                     raise OSError("spartan-verify failed to load the key")
@@ -182,14 +183,17 @@ def main():
     parser.add_argument("--keys", type=Path, default=Path("/app/vk"))
     parser.add_argument("--tree-builder", default="/usr/local/bin/iamreal-crl-root")
     parser.add_argument("--verdict-timeout", type=int, default=10)
+    parser.add_argument("--verifier-threads", type=int, default=1)
     parser.add_argument("--report-verifier-errors", action="store_true")
     args = parser.parse_args()
     if args.verdict_timeout < 1:
         parser.error("--verdict-timeout must be positive")
+    if args.verifier_threads < 1:
+        parser.error("--verifier-threads must be positive")
     signal.signal(signal.SIGTERM, stop)
     # HTTPServer serializes warm-process requests, including key changes.
     with ProofServer((args.listen, args.port), ProofHandler) as server:
-        server.verifier = Verifier(args.verifier, args.keys, args.verdict_timeout)
+        server.verifier = Verifier(args.verifier, args.keys, args.verdict_timeout, args.verifier_threads)
         server.report_verifier_errors = args.report_verifier_errors
         server.tree_builder = args.tree_builder
         try:

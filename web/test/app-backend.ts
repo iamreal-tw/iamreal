@@ -204,12 +204,13 @@ const keptFeedback = async (): Promise<string> => {
       }),
   );
 };
+const onIosSimulator = basename(command[0]!) === "xcodebuild";
 const container = noRecords ? undefined : await startNativeContainer(out, {
   artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
   verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
-  // The verifier shares the iOS simulator's runner in this functional test.
-  // Linux image tests exercise the deployed deadline with CPU isolation.
-  verdictTimeoutSeconds: basename(command[0]!) === "xcodebuild" ? 20 : undefined,
+  // The functional iOS verifier shares the simulator's host. The Linux
+  // image tests exercise the deployed CPU limit and verifier deadline.
+  ...(onIosSimulator ? { verdictTimeoutSeconds: 20, verifierThreads: 4 } : {}),
 });
 const front = await startWorkerSite({
   proofContainerUrl: container?.origin,
