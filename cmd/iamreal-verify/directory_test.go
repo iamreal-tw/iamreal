@@ -440,7 +440,9 @@ func TestRecoveryEarlierPublicationWithRedactions(t *testing.T) {
 	// Re-enable archive rebuilding in #1317 when these proofs use the new roots.
 	status := run([]string{"-crl-trust-index", "-bb", "bb", "-crs", "crs", "-proof-log", "test", "-crl-archive", "testdata/archive", "-recovery-fingerprints", filepath.Join(independent, fingerprintsFileName), dir}, &out, &diagnostics, d)
 	msg := diagnostics.String()
-	if status != 0 || !strings.Contains(msg, "independent redaction prefix checked: 3 lines") {
+	// Recovery checks the prefix before rejecting the fixture's Noir card state file.
+	if status != exitInvalid || !strings.Contains(msg, "independent redaction prefix checked: 3 lines") ||
+		!strings.Contains(msg, "card-state/2026-11-24.jsonl: broken at line 1: line (scoped_id: value exceeds 248 bits)") {
 		t.Fatalf("exit %d: %s %s", status, msg, out.String())
 	}
 }

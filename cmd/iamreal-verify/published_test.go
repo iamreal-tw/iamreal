@@ -204,10 +204,26 @@ func testDataDomain(t *testing.T) map[string][]byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	records, fp, broken := prooflog.ReadFile(proofLogFile, verifier.Test)
+	records, _, broken := prooflog.ReadFile(proofLogFile, verifier.Test)
 	if broken != nil || len(records) != 3 {
 		t.Fatal(broken)
 	}
+	// This data-domain fixture uses a stand-in verifier. Give each fake card
+	// a scoped ID in the published format while keeping its records together.
+	ids := map[string]string{}
+	for _, r := range records {
+		if _, exists := ids[r.ScopedID]; !exists {
+			var value verifier.Field
+			value[len(value)-1] = byte(len(ids) + 1)
+			id, err := verifier.ScopedIDText(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids[r.ScopedID] = id
+		}
+		r.ScopedID = ids[r.ScopedID]
+	}
+	fp := prooflog.Fingerprint(records)
 	files := map[string][]byte{}
 	for _, p := range prooflog.DirectoryFiles(records) {
 		files["proof-log/"+p.ProofLogFile.Name] = p.ProofLogFile.Data
