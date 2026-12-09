@@ -376,7 +376,7 @@ final class CardProofFlow {
     /// The name on the card checked last, masked; empty when there is none to say.
     private(set) var maskedName = ""
     private var files: DeviceCore.ProofFiles?
-    private var pin: PIN?
+    private let pins: PinHolder
     private var scopeSignature: Secret?
     private var codeSignature: Secret?
     private var recoveringPlatform: String?
@@ -408,8 +408,6 @@ final class CardProofFlow {
     }
 
     private var held: Held?
-    /// When the card signed first: the wait for the confirmation counts from here, whatever comes between.
-    private var firstSignedAt: HeldSince?
     private var submission: Data?
 
     /// `config` is the body of GET /api/v1/config, fetched when the app
@@ -423,6 +421,7 @@ final class CardProofFlow {
 
     init(_ deps: Dependencies, config: Data, attempt: Counts.Attempt? = nil) throws {
         self.deps = deps
+        pins = PinHolder(lifetime: Self.heldSeconds, clock: { deps.moment })
         self.config = config
         self.attempt = attempt
         guard let body = try? JSONSerialization.jsonObject(with: config) as? [String: Any],
@@ -459,7 +458,7 @@ final class CardProofFlow {
     }
 
     /// Whether this flow has a PIN: the tap for another list needs one typed again when not.
-    var holdsPIN: Bool { pin.map { !$0.isEmpty } ?? false }
+    var holdsPIN: Bool { pins.pin.map { !$0.isEmpty } ?? false }
 
     /// The card signed: what follows asks its state, or another signature, never that tap again.
     var signed: Bool { scopeSignature != nil }
@@ -484,7 +483,7 @@ final class CardProofFlow {
     }
 
     /// A panel is up, or about to be, and no card came yet.
-    private(set) var waitsForCard = false
+    private var waitsForCard = false
     /// Called once a card is at the phone, at each tap.
     var cardCame: (() -> Void)?
 
@@ -503,7 +502,35 @@ final class CardProofFlow {
 
     /// The seconds the card's signatures may still wait for the
     /// confirmation; nil when there are none, and once it was pressed.
-    var heldFor: TimeInterval? { firstSignedAt?.left(of: Self.heldSeconds, at: deps.moment) }
+    private var heldFor: TimeInterval? { pins.remaining }
+    private var heldWatch: Task<Void, Never>?
+    var heldExpired: (() -> Void)?
+
+    /// Rechecks on return to the foreground as well as on the flow's timer.
+    @discardableResult
+    func expireIfHeldTooLong() -> Bool {
+        guard Self.over(heldFor, waits: waitsForCard) else { return false }
+        attempt?.stop("idle")
+        end()
+        heldExpired?()
+        return true
+    }
+
+    private func watchHeld() {
+        heldWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let left = self?.heldFor else { return }
+                try? await Task.sleep(nanoseconds: UInt64(min(left, 1) * 1_000_000_000))
+                if Task.isCancelled || self?.expireIfHeldTooLong() != false { return }
+            }
+        }
+    }
+
+    private func releaseHeld() {
+        heldWatch?.cancel()
+        heldWatch = nil
+        pins.reset()
+    }
 
     // Before the first screen ------------------------------------------------------
 
@@ -615,7 +642,7 @@ final class CardProofFlow {
     }
 
     private func downloadCRL(_ session: DeviceCore.Session) async throws -> Data {
-        let end = firstSignedAt != nil ? deps.beginCRLDownload() : nil
+        let end = heldFor != nil ? deps.beginCRLDownload() : nil
         defer { end?() }
         let unavailable = Stop.revocation(problem: "crl_unavailable", days: nil)
         let answer = try? await deps.backend.crlIndex()
@@ -708,7 +735,7 @@ final class CardProofFlow {
             throw Stop.state
         }
         // From now on whatever ends the flow clears it, also while this waits for the network.
-        hold(pin)
+        pins.put(pin)
         let list = Self.list(of: entries)
         await takeAsked()
         try live()
@@ -749,7 +776,8 @@ final class CardProofFlow {
         signedRecordAccounts = salted
         intended = entries
         // The wait for the confirmation starts now, the checks that follow in it.
-        firstSignedAt = deps.moment
+        pins.signed()
+        watchHeld()
         phase = .checking
         progress(.signed)
 
@@ -903,17 +931,10 @@ final class CardProofFlow {
 
     // A tap with the PIN -------------------------------------------------------------
 
-    /// The PIN of the next tap; the one before it, if another, is cleared.
-    private func hold(_ pin: PIN) {
-        if self.pin !== pin { self.pin?.clear() }
-        self.pin = pin
-    }
-
     /// No tap follows with this PIN: it is not needed again. The signatures
     /// stay until the proof, the end of the flow, or `heldSeconds` after the card signed.
     func pinDone() {
-        pin?.clear()
-        pin = nil
+        pins.clear()
     }
 
     /// The app was left (issue #947): the PIN goes at once, whatever is
@@ -929,13 +950,12 @@ final class CardProofFlow {
     /// A tap with the PIN, 1 or 3. Once a card came, `check` looks at its
     /// certificates, or the PIN is not sent: it throws the CardFailure of
     /// another card, or why the flow ended. Then `signing` has the card
-    /// sign, with a copy of the PIN for this tap: a panel can wait for a card
-    /// longer than what is held may be, and the PIN can be cleared or the card proof
-    /// given up meanwhile, so all of it is looked at again once a card came. A PIN the card refuses, a card that takes none, and
+    /// sign, taking the PIN only when the VERIFY command can be sent.
+    /// A PIN the card refuses, a card that takes none, and
     /// what cannot be tapped again end the flow; otherwise the same tap can
     /// be made again, with this PIN unless the card may have counted it
     /// wrong or answered what is not known (it is then cleared).
-    private func withPIN<T>(_ pin: PIN, tap: Int, check: @escaping ([Data]) throws -> Void, _ signing: @escaping (CardConnection, PIN) async throws -> T) async throws -> T {
+    private func withPIN<T>(_ pin: PIN, tap: Int, check: @escaping ([Data]) throws -> Void, _ signing: @escaping (CardConnection, PinSource) async throws -> T) async throws -> T {
         try mayBeSent(pin)
         if Self.over(heldFor, waits: true) { throw fail(Stop.heldTooLong) }
         // A task of its own: broken off when the app is left, and what follows the tap is not.
@@ -949,7 +969,7 @@ final class CardProofFlow {
         return try await withTaskCancellationHandler { try await tapping.value } onCancel: { tapping.cancel() }
     }
 
-    private func tapWithPIN<T>(_ pin: PIN, tap: Int, check: @escaping ([Data]) throws -> Void, _ signing: @escaping (CardConnection, PIN) async throws -> T) async throws -> T {
+    private func tapWithPIN<T>(_ pin: PIN, tap: Int, check: @escaping ([Data]) throws -> Void, _ signing: @escaping (CardConnection, PinSource) async throws -> T) async throws -> T {
         var refusal: PINRefusal?
         // Why the PIN was not sent though a card came: a tap ends with a CardFailure, whatever its body threw.
         var withheld: Error?
@@ -959,7 +979,6 @@ final class CardProofFlow {
                 self.cardCame?()
                 var now = try await connection.certificates()
                 defer { for i in now.indices { Self.wipe(&now[i]) } }
-                // Nothing is waited for from here to the copy: the PIN that may be sent is the one copied.
                 do {
                     try self.mayBeSent(pin)
                     try check(now)
@@ -967,10 +986,12 @@ final class CardProofFlow {
                     if !(error is CardFailure) { withheld = error }
                     throw error
                 }
-                let handed = pin.copy()
-                defer { handed.clear() }
                 do {
-                    return try await signing(connection, handed)
+                    return try await signing(connection, self.pins.source(for: pin))
+                } catch is PinHolder.Expired {
+                    let stop = self.fail(Stop.heldTooLong)
+                    withheld = stop
+                    throw stop
                 } catch {
                     refusal = connection.pinRefusal
                     throw error
@@ -1014,7 +1035,7 @@ final class CardProofFlow {
         try live()
         try checkHeld()
         // Cleared since the tap was asked for: the app was left (issue #947). The tap ends as one cancelled on its panel.
-        guard !pin.isEmpty else { throw Stop.card(.cancelled) }
+        guard pins.pin === pin, !pin.isEmpty else { throw Stop.card(.cancelled) }
     }
 
     /// What is held has been held too long (`heldSeconds`): the flow is over.
@@ -1239,9 +1260,9 @@ final class CardProofFlow {
             typed?.clear()
             throw Stop.state
         }
-        if let typed { hold(typed) }
+        if let typed { pins.put(typed) }
         try checkHeld()
-        guard let pin, !pin.isEmpty else { throw Stop.state }
+        guard let pin = pins.pin, !pin.isEmpty else { throw Stop.state }
         let code: Data
         let salted: Data
         do {
@@ -1264,6 +1285,7 @@ final class CardProofFlow {
         codeSignature = Secret(signature)
         signedAccounts = chosen.consequence.accounts
         signedRecordAccounts = salted
+        pinDone()
     }
 
     /// The confirmation: the proof of the two signatures the card made, and
@@ -1280,8 +1302,7 @@ final class CardProofFlow {
         try checkHeld()
         guard let session, let files, let chosen, let challenge, let scopeSignature, let codeSignature else { throw fail(Stop.state) }
         // Confirmed in time: nothing waits for the cardholder from here on.
-        pinDone()
-        firstSignedAt = nil
+        releaseHeld()
         phase = .proving
         // What the list does is not worked out again after midnight: since
         // version 3 of the record rules (ADR-0018) no event rule reads the
@@ -1422,6 +1443,7 @@ final class CardProofFlow {
     private func end() {
         phase = .stopped
         dropSecrets()
+        breakOff?()
         cardState = nil
         chosen = nil
         challenge = nil
@@ -1433,8 +1455,7 @@ final class CardProofFlow {
     /// The PIN, the certificate, the signatures, and the core's session
     /// with its own copies.
     private func dropSecrets() {
-        pinDone()
-        firstSignedAt = nil
+        releaseHeld()
         signedAccounts = nil
         signedRecordAccounts = nil
         intended = nil

@@ -9,6 +9,7 @@ import tw.iamreal.app.faces.CardKey
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
 import tw.iamreal.app.card.CardException
+import tw.iamreal.app.card.PinSource
 import tw.iamreal.app.card.TapCancel
 import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.core.DeviceCoreException
@@ -143,6 +144,10 @@ class CardProof(
 
         /** A clock that only goes forward, in milliseconds: how long a timed step took. */
         fun elapsed(): Long = System.nanoTime() / 1_000_000
+
+        /** Replace the deadline callback on the app's thread, or remove it when [look] is null. */
+        fun scheduleHeld(ms: Long, look: (() -> Unit)?) {}
+        fun heldExpired(f: CardProof) {}
     }
 
     /** The highest CRL number the phone has used, per issuer key (spec/device-checks.md): stored by the app, with the card proof device ID. */
@@ -337,7 +342,7 @@ class CardProof(
     @Volatile var maskedName = ""
         private set
 
-    @Volatile private var pin: TypedPin? = null
+    private val pins = PinHolder(IDLE_MS, ::moment)
     private var scopeSignature: ByteArray? = null
 
     /** The card's signature of the declaration code of [signedAccountsJson] with [signedChallenge]. */
@@ -369,8 +374,6 @@ class CardProof(
 
     /** The challenge [connect] asked for, which the first screen does not wait for. */
     private var asking: FutureTask<Held?>? = null
-
-    @Volatile private var firstSignedAt: Moment? = null
 
     /** This card proof's counts. */
     private val attempt = deps.attempt
@@ -508,7 +511,24 @@ class CardProof(
     fun idleExpired(): Boolean = heldFor() == 0L
 
     /** How long the card's signatures may still wait for the confirmation, and a PIN kept with them; null before the tap and once it was pressed. */
-    fun heldFor(): Long? = firstSignedAt?.left(IDLE_MS, moment())
+    fun heldFor(): Long? = pins.remaining()
+
+    @Volatile private var waitingForCard = false
+    private val heldWatch = HeldWatch(::heldFor, { waitingForCard }, deps::scheduleHeld, ::expireIfHeldTooLong)
+
+    /** The flow cancels the tap and clears private data before it tells the screen. */
+    fun expireIfHeldTooLong(): Boolean {
+        val tap = synchronized(this) {
+            if (!over(heldFor(), waits = waitingForCard)) return false
+            val active = tapCancel
+            drop()
+            active
+        }
+        attempt.stop("idle")
+        tap?.cancel()
+        deps.heldExpired(this)
+        return true
+    }
 
     private fun checkIdle() {
         if (idleExpired()) fail(Stop("idle"))
@@ -699,9 +719,13 @@ class CardProof(
             tapCancel = null
             throw pinGone()
         }
+        waitingForCard = true
         events.tap(Tap.WAITING)
         try {
-            return deps.card.tap(cancel, use)
+            return deps.card.tap(cancel) { connection ->
+                waitingForCard = false
+                use(connection)
+            }
         } catch (e: CardException) {
             // A card that left is an action, not a reason (spec/counts.md, "Actions of a card proof").
             if (e.reason == CardException.Reason.DROPPED) attempt.tapDropped(number)
@@ -711,6 +735,7 @@ class CardProof(
             val accepted = if (pin != null && acceptedTyping == pin.typing) mapOf("pin_accepted" to "true") else emptyMap()
             throw Stop("card", mapOf("reason" to e.reason.name) + left + accepted)
         } finally {
+            waitingForCard = false
             tapCancel = null
             events.tap(null)
         }
@@ -720,12 +745,12 @@ class CardProof(
      * One tap that has the card sign, with the PIN sent once. [check] says whether the card the certificates were read from may have it: what
      * it throws is the tap's end, and no PIN was sent.
      */
-    private fun <T> withPin(events: Events, number: Int, pin: TypedPin, check: (List<ByteArray>) -> Unit, signing: (CardConnection, ByteArray) -> T): T {
+    private fun <T> withPin(events: Events, number: Int, pin: TypedPin, check: (List<ByteArray>) -> Unit, signing: (CardConnection, PinSource) -> T): T {
         if (over(heldFor(), waits = true)) fail(Stop("idle"))
         return tap(events, number, pin) { connection -> signWith(connection, events, pin, check, signing) }
     }
 
-    private fun <T> signWith(connection: CardConnection, events: Events, pin: TypedPin, check: (List<ByteArray>) -> Unit, signing: (CardConnection, ByteArray) -> T): T {
+    private fun <T> signWith(connection: CardConnection, events: Events, pin: TypedPin, check: (List<ByteArray>) -> Unit, signing: (CardConnection, PinSource) -> T): T {
         events.tap(Tap.READING)
         val read = connection.readCertificates()
         try {
@@ -734,20 +759,18 @@ class CardProof(
         } finally {
             for (c in read) c.fill(0)
         }
-        // The card gets a copy of this tap's own: cancel(), from another thread, overwrites the one kept here,
-        // and a card must never be handed a PIN that is half zeros.
-        val handed = pin.copy() ?: throw pinGone()
         return try {
             live()
             events.tap(Tap.SIGNING)
-            signing(connection, handed).also { events.tap(Tap.SIGNED) }
+            signing(connection, pins.source(pin)).also { events.tap(Tap.SIGNED) }
+        } catch (_: PinHolder.Expired) {
+            fail(Stop("idle"))
         } catch (e: CardException) {
             // Whether the card took this PIN before is looked at before this tap adds to it.
             val accepted = acceptedTyping == pin.typing
             throw if (e.reason == CardException.Reason.PIN_MAYBE_SENT && accepted) CardException(CardException.Reason.DROPPED) else e
         } finally {
             if (connection.pinAccepted) acceptedTyping = pin.typing
-            handed.fill(0)
         }
     }
 
@@ -850,8 +873,7 @@ class CardProof(
         } finally {
             // Not signed: the screen's field has it still, for the next tap.
             if (scopeSignature == null) {
-                if (this.pin === pin) this.pin = null
-                pin.wipe()
+                pins.clear(pin)
             }
         }
     }
@@ -860,7 +882,7 @@ class CardProof(
         val config = config
         if (config == null || scopeSignature != null || ended) throw Stop("state")
         // From now on whatever ends the card proof overwrites it, also while this waits for the network.
-        keep { this.pin = pin }
+        keep { pins.put(pin) }
         attempt.step("pin")
         checkMinApp(config)
         val accounts = accountsJson(entries.filterValues { it.isNotEmpty() })
@@ -907,7 +929,8 @@ class CardProof(
                 signedRecordAccounts = salted
                 intended = entries
                 // The wait for the confirmation starts now.
-                firstSignedAt = moment()
+                pins.signed()
+                heldWatch.start()
             }
         } catch (e: Stop) {
             signatures.first.fill(0)
@@ -1165,8 +1188,7 @@ class CardProof(
         } finally {
             // Not signed: the screen's field has it still, for the next tap, and it can be corrected there.
             if (pin != null && !signed) {
-                if (this.pin === pin) this.pin = null
-                pin.wipe()
+                pins.clear(pin)
             }
         }
     }
@@ -1187,13 +1209,10 @@ class CardProof(
             fail(Stop.core(e))
         }
         if (typed != null) {
-            keep {
-                pin?.wipe()
-                pin = typed
-            }
+            keep { pins.put(typed) }
         }
         val signature = try {
-            withPin(events, 3, pin ?: throw Stop("state"), { if (!isChosen(it)) throw Stop("other_card") }) { connection, handed -> connection.sign(code, handed) }
+            withPin(events, 3, pins.pin ?: throw Stop("state"), { if (!isChosen(it)) throw Stop("other_card") }) { connection, handed -> connection.sign(code, handed) }
         } catch (e: Stop) {
             if (e.code == "card" && e.values["reason"] in ENDS_AT_PIN_TAP) fail(e)
             throw e
@@ -1204,6 +1223,7 @@ class CardProof(
                 codeSignature = signature
                 signedAccountsJson = accounts
                 signedRecordAccounts = salted
+                pinDone()
             }
         } catch (e: Stop) {
             signature.fill(0)
@@ -1213,24 +1233,24 @@ class CardProof(
 
     /** No tap follows with this PIN: it is not needed again. The signatures stay until [declare], [cancel] or [IDLE_MS] after the tap. */
     fun pinDone() {
-        pin?.wipe()
-        pin = null
+        pins.clear()
     }
 
     /**
      * The cardholder left the app (issue #947): the PIN is overwritten at once, whatever is going on. A tap that did not hand it to a card
      * ends as one cancelled on its panel, and the card proof goes on with a PIN typed again; what the card has signed stays.
      */
-    fun forgetPin() {
-        pinDone()
+    fun forgetPin(pending: TypedPin? = null) {
         tapCancel?.cancel()
+        pending?.wipe()
+        pinDone()
     }
 
     /** The card signed: what follows asks its state, or another signature, never both again. */
     val signed: Boolean get() = scopeSignature != null
 
     /** Whether a PIN is kept: [signAgain] needs one typed again when not. */
-    val pinKept: Boolean get() = pin != null
+    val pinKept: Boolean get() = pins.pin?.gone == false
 
     /** The confirmation: the proof of the two signatures the card made, and the submission. No card. */
     fun declare(events: Events): Done = counting { declareSteps(events) }
@@ -1241,11 +1261,12 @@ class CardProof(
         // Only the list the card signed is sent.
         if (needsTap) throw Stop("state")
         attempt.step("confirmed")
-        checkIdle()
-        config?.let(::checkMinApp)
-        pinDone()
-        // Confirmed in time: nothing waits for the cardholder from here on, and the proof has no 5 minutes ([heldFor]).
-        firstSignedAt = null
+        // Once confirmed, the proof has no five-minute deadline.
+        keep {
+            checkIdle()
+            config?.let(::checkMinApp)
+            releaseHeld()
+        }
         // What the list does is not worked out again after midnight: since version 3 of the record rules (ADR-0018)
         // no event rule reads the date, and a new day only lifts the day's limit.
         val accounts = signedRecordAccounts ?: throw Stop("cancelled")
@@ -1358,9 +1379,13 @@ class CardProof(
         unsent = null
     }
 
+    private fun releaseHeld() {
+        pins.reset()
+        deps.scheduleHeld(0, null)
+    }
+
     private fun dropSecrets() {
-        pinDone()
-        firstSignedAt = null
+        releaseHeld()
         scopeSignature?.fill(0)
         scopeSignature = null
         codeSignature?.fill(0)

@@ -9,6 +9,7 @@ import org.junit.Test
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
 import tw.iamreal.app.card.CardException
+import tw.iamreal.app.card.PinSource
 import tw.iamreal.app.core.DeviceCore
 import tw.iamreal.app.card.TapCancel
 import tw.iamreal.app.ui.Copy
@@ -42,12 +43,12 @@ class OneTapTest : VectorCardProofFixture() {
             use(object : CardConnection by c {
                 override val pinAccepted get() = accepts
 
-                override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
+                override fun signTwo(first: ByteArray, second: ByteArray, pin: PinSource): Pair<ByteArray, ByteArray> {
                     refusal()?.let { throw it }
                     return c.signTwo(first, second, pin)
                 }
 
-                override fun sign(message: ByteArray, pin: ByteArray): ByteArray {
+                override fun sign(message: ByteArray, pin: PinSource): ByteArray {
                     refusal()?.let { throw it }
                     return c.sign(message, pin)
                 }
@@ -260,7 +261,7 @@ class OneTapTest : VectorCardProofFixture() {
 
                 override fun readCertificates() = certificates(tap)?.let { listOf(it.copyOf()) } ?: c.readCertificates()
 
-                override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
+                override fun signTwo(first: ByteArray, second: ByteArray, pin: PinSource): Pair<ByteArray, ByteArray> {
                     refusal(tap)?.let { throw it }
                     return c.signTwo(first, second, pin)
                 }
@@ -375,8 +376,8 @@ class OneTapTest : VectorCardProofFixture() {
                 return use(object : CardConnection {
                     override val pinAccepted = false
                     override fun readCertificates() = listOf(unhex(inputs.getJSONArray("cases").objects().first { !unhex(it.getString("certificate")).contentEquals(certificate) }.getString("certificate")))
-                    override fun sign(message: ByteArray, pin: ByteArray): ByteArray = throw AssertionError("one tap")
-                    override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray) = throw CardException(CardException.Reason.PIN_MAYBE_SENT)
+                    override fun sign(message: ByteArray, pin: PinSource): ByteArray = throw AssertionError("one tap")
+                    override fun signTwo(first: ByteArray, second: ByteArray, pin: PinSource) = throw CardException(CardException.Reason.PIN_MAYBE_SENT)
                 })
             }
         }
@@ -439,7 +440,7 @@ class OneTapTest : VectorCardProofFixture() {
                 use(object : CardConnection by c {
                     override val pinAccepted get() = accepts
 
-                    override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
+                    override fun signTwo(first: ByteArray, second: ByteArray, pin: PinSource): Pair<ByteArray, ByteArray> {
                         refusal?.let { throw it }
                         return c.signTwo(first, second, pin)
                     }
@@ -456,6 +457,103 @@ class OneTapTest : VectorCardProofFixture() {
         // One character changed, whatever way the field was open again (取消 of the panel as the card signed, 上一步): nothing is known of it.
         assertEquals(CardException.Reason.PIN_MAYBE_SENT.name, stopOf { f.signBoth(typed("654321", typing = 2), alice, events) }.values["reason"])
         f.cancel()
+    }
+
+    @Test
+    fun `a tap started in time takes no PIN when VERIFY is ready after the deadline`() {
+        for (atReading in listOf(true, false)) {
+            val server = server()
+            server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
+            val inner = VectorCard()
+            var clock = now
+            val card = object : Card {
+                override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T = inner.tap(cancel) { connection ->
+                    use(object : CardConnection by connection {
+                        override fun readCertificates() = connection.readCertificates().also {
+                            if (inner.taps == 2) clock = now + CardProof.IDLE_MS + if (atReading) 1 else -1
+                        }
+
+                        override fun sign(message: ByteArray, pin: PinSource): ByteArray {
+                            // Cross after the flow has checked the card, with the screen's callback still pending.
+                            clock = now + CardProof.IDLE_MS + 1
+                            return connection.sign(message, pin)
+                        }
+                    })
+                }
+            }
+            val flow = flow(server, card, clock = { clock }, forward = { clock })
+            flow.connected()
+            val typed = typed()
+            flow.signBoth(typed, alice, events)
+            flow.choose(mapOf("threads" to "bob"))
+            clock += 269_000
+            assertEquals("idle", stopOf { flow.signAgain(null, events) }.code)
+            assertEquals(2, inner.taps)
+            assertEquals(1, inner.pinsHanded)
+            assertTrue(typed.gone)
+            assertFalse(flow.pinKept)
+            assertFalse(flow.signed)
+        }
+    }
+
+    @Test
+    fun `expiry clears private data before it notifies the screen`() {
+        val card = VectorCard()
+        val typed = typed()
+        var clock = now
+        var deadlineCallback: (() -> Unit)? = null
+        var notified = 0
+        val flow = flow(
+            server(), card,
+            clock = { clock },
+            scheduleHeld = { _, look -> deadlineCallback = look },
+            heldExpired = {
+                assertTrue(typed.gone)
+                assertFalse(it.pinKept)
+                assertFalse(it.signed)
+                notified++
+            },
+        )
+        flow.connected()
+        flow.signBoth(typed, alice, events)
+        clock += CardProof.IDLE_MS
+        requireNotNull(deadlineCallback).invoke()
+        assertEquals(1, notified)
+        assertNull(deadlineCallback)
+    }
+
+    @Test
+    fun `the flow wipes the retry PIN when the app leaves during VERIFY`() {
+        val server = server()
+        server.answers = { request, _ -> if (request == states) Answer(200, stateWith("bob")) else null }
+        val inner = VectorCard()
+        val typed = typed()
+        lateinit var flow: CardProof
+        val card = object : Card {
+            override fun <T> tap(cancel: TapCancel, use: (CardConnection) -> T): T = inner.tap(cancel) { connection ->
+                use(object : CardConnection by connection {
+                    override fun sign(message: ByteArray, pin: PinSource): ByteArray {
+                        val copy = pin.take { it }
+                        // The handoff is complete and the fake has not returned VERIFY's answer.
+                        assertTrue(copy.all { it == 0.toByte() })
+                        assertFalse(typed.gone)
+                        flow.forgetPin()
+                        assertTrue(cancel.isCancelled)
+                        assertTrue(typed.gone)
+                        assertTrue(copy.all { it == 0.toByte() })
+                        throw CardException(CardException.Reason.CANCELLED)
+                    }
+                })
+            }
+        }
+        flow = flow(server, card)
+        flow.connected()
+        flow.signBoth(typed, alice, events)
+        flow.choose(mapOf("threads" to "bob"))
+        assertEquals("CANCELLED", stopOf { flow.signAgain(null, events) }.values["reason"])
+        assertFalse(flow.pinKept)
+        assertTrue(flow.signed)
+        flow.cancel()
     }
 
     @Test

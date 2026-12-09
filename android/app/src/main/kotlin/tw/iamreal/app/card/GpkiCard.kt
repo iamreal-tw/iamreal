@@ -56,13 +56,13 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
     }
 
     /** Only after [readCertificates] went to its end on this connection: the caller compares the certificates before the PIN goes. */
-    override fun sign(message: ByteArray, pin: ByteArray): ByteArray {
+    override fun sign(message: ByteArray, pin: PinSource): ByteArray {
         verify(pin)
         return signVerified(message)
     }
 
     /** One VERIFY, then the two signings in the same session: the commands of spec/card-channel.md, `sign_two`. */
-    override fun signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> {
+    override fun signTwo(first: ByteArray, second: ByteArray, pin: PinSource): Pair<ByteArray, ByteArray> {
         verify(pin)
         val one = signVerified(first)
         try {
@@ -74,28 +74,25 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
     }
 
     /**
-     * Sends the PIN, once. Any answer but success ends the tap: with a wrong PIN, the tries the card says are
-     * left (63CX); 63C0 is the wrong PIN that locked the card, 6983 a card locked before. [pin] is overwritten once the card answered.
+     * Takes the PIN and builds VERIFY just before handing it to the transport. Plaintext is
+     * overwritten before transceive can block. Any answer but success ends the tap.
      */
-    private fun verify(pin: ByteArray) = try {
-        sendPin(pin)
-    } finally {
-        pin.fill(0)
-    }
-
-    private fun sendPin(pin: ByteArray) {
+    private fun verify(pin: PinSource) {
         if (!ready || pinSent) fail(CardException.Reason.OTHER)
-        val s = session ?: fail(CardException.Reason.OTHER)
-        // A PIN no card takes is not sent: it would only cost a try.
-        val block = SecureChannel.pinBlock(pin) ?: fail(CardException.Reason.PIN_INCORRECT)
-        val wrapped = try {
-            s.wrap(0x00, 0x20, 0x00, 0x01, block, true)
-        } finally {
-            block.fill(0)
+        if (cancel.isCancelled) fail(CardException.Reason.CANCELLED)
+        val session = session ?: fail(CardException.Reason.OTHER)
+        val command = pin.take { bytes ->
+            val block = SecureChannel.pinBlock(bytes) ?: fail(CardException.Reason.PIN_INCORRECT)
+            try {
+                val wrapped = session.wrap(0x00, 0x20, 0x00, 0x01, block, true)
+                apdu(wrapped.header[0].toInt() and 0xFF, 0x20, 0x00, 0x01, wrapped.body, 0)
+            } finally {
+                block.fill(0)
+            }
         }
-        // Sent once as it is, whatever the card answers: no 6CXX, no GET RESPONSE. A card that left on the way may have taken it.
+        // Send once as is: no 6CXX and no GET RESPONSE. A card lost on the way may have taken it.
         pinSent = true
-        val answer = send(apdu(wrapped.header[0].toInt() and 0xFF, 0x20, 0x00, 0x01, wrapped.body, 0), CardException.Reason.PIN_MAYBE_SENT)
+        val answer = send(command, CardException.Reason.PIN_MAYBE_SENT)
         when {
             answer.sw == 0x9000 -> pinAccepted = true
             answer.sw == 0x6983 -> fail(CardException.Reason.LOCKED)
@@ -317,8 +314,8 @@ internal class GpkiCard(private val transceive: (ByteArray) -> ByteArray, privat
     }
 
     private fun send(command: ByteArray, whenLost: CardException.Reason): Response {
-        if (cancel.isCancelled) fail(CardException.Reason.CANCELLED)
         val answer = try {
+            if (cancel.isCancelled) fail(CardException.Reason.CANCELLED)
             transceive(command)
         } catch (e: IOException) {
             fail(whenLost)

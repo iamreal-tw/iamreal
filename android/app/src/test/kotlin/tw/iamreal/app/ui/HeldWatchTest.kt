@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.iamreal.app.flow.CardProof
+import tw.iamreal.app.flow.HeldWatch
 
 /**
  * What ends a card proof when the card's signatures have waited for the confirmation for 5 minutes (issues #949, #947), whatever is
@@ -24,6 +25,7 @@ class HeldWatchTest {
     private val watch = HeldWatch({ until?.let { (it - now).coerceAtLeast(0) } }, { waits }, { ms, f -> next = f?.let { now + ms to it } }) {
         ended.add(now)
         until = null
+        true
     }
 
     private fun pass(ms: Long) {
