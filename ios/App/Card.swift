@@ -25,10 +25,9 @@ protocol CardConnection {
     /// The certificates on the card (DER), in the card's order. No PIN.
     func certificates() async throws -> [Data]
     /// Sends the PIN to the card and has it sign `message` (RSA PKCS #1
-    /// v1.5 with SHA-256): 256 bytes. `pin` is overwritten once the card
-    /// has answered it, here and in `signTwo`; its caller overwrites it in
-    /// any case.
-    func sign(_ message: Data, pin: PIN) async throws -> Data
+    /// v1.5 with SHA-256): 256 bytes. Takes the PIN at VERIFY, once the
+    /// card and secure channel are ready.
+    func sign(_ message: Data, pin: PinSource) async throws -> Data
     /// Sends the PIN to the card once and has it sign `first`, then
     /// `second`, in this one connection (spec/card-channel.md, `sign_two`):
     /// the two signatures, in that order. Both or neither: when the card
@@ -36,7 +35,7 @@ protocol CardConnection {
     /// is not sent a second time whatever the card answers. Only on a
     /// connection whose `certificates()` were read; a connection sends one
     /// PIN, so after `sign` or `signTwo` sent one, neither sends another.
-    func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data)
+    func signTwo(_ first: Data, _ second: Data, pin: PinSource) async throws -> (Data, Data)
     /// What the card answered to the PIN of this connection, when it
     /// refused it; nil when it did not, and from a card that does not say.
     var pinRefusal: PINRefusal? { get }

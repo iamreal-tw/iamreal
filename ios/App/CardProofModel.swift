@@ -178,8 +178,6 @@ final class CardProofModel: ObservableObject {
     /// What the server's lowest version says of this build, as the config
     /// last said. Until the config answers: as if it were not too old.
     private var version = MinApp.ok
-    /// Looks again at what is held when its time is over (watchHeld).
-    private var watch: Task<Void, Never>?
     /// Why the card proof before ended on the home screen, or did not start: what it held was held too long, the card refused the PIN, the
     /// server could not be asked. Said until the next one starts.
     private var ended: Notice?
@@ -397,7 +395,7 @@ final class CardProofModel: ObservableObject {
 
     func perform(_ action: Action) {
         // The signatures have been held for five minutes: back to the start, whatever was pressed.
-        if endIfHeldTooLong() { return }
+        if flow?.expireIfHeldTooLong() == true { return }
         switch action {
         case .start(let intent):
             // Not from a screen that stands in the place of the home screen.
@@ -720,6 +718,12 @@ final class CardProofModel: ObservableObject {
     /// The flow of the card proof that begins.
     private func take(_ flow: CardProofFlow) {
         self.flow = flow
+        flow.heldExpired = { [weak self, weak flow] in
+            guard let self, let flow, self.flow === flow else { return }
+            self.dropWork()
+            self.flow = nil
+            self.endOnHome(.heldTooLong)
+        }
         flow.cardCame = { [weak self, weak flow] in
             guard let self, let flow, self.flow === flow else { return }
             self.cardCame = true
@@ -798,46 +802,6 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    // What is held for five minutes at most ------------------------------------------------
-
-    /// The seconds the card's signatures may still wait for the
-    /// confirmation, from the tap (issue #949). Nil when there are none: the
-    /// PIN has no clock (issue #947).
-    private var heldFor: TimeInterval? { flow?.heldFor }
-
-    /// Looks at the signatures once a second, as long as there are any: a
-    /// panel may open or close, the system may hold the app meanwhile, and
-    /// the phone's clock may be set.
-    private func watchHeld() {
-        watch?.cancel()
-        watch = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let left = self?.heldFor else { return }
-                try? await Task.sleep(nanoseconds: UInt64(min(left, 1) * 1_000_000_000))
-                if self?.endIfHeldTooLong() == true { return }
-            }
-        }
-    }
-
-    /// The signatures have waited for five minutes, or a panel still waits
-    /// for a card half a minute before (`CardProofFlow.over`): they are
-    /// dropped with the card proof, and a PIN kept with them, and the home
-    /// screen says why (card-proof.md, app：每個畫面). Whatever is under way is broken off:
-    /// the system's panel closes, and an answer that still comes is no
-    /// one's. Nothing is held any more once the confirmation was pressed.
-    /// True when it did so.
-    @discardableResult
-    private func endIfHeldTooLong() -> Bool {
-        guard CardProofFlow.over(heldFor, waits: flow?.waitsForCard == true) else { return false }
-        workNumber += 1
-        work?.cancel()
-        work = nil
-        attempt?.stop("idle")
-        ended = screens.heldTooLongNote(hadConfirmation: confirmShown != nil)
-        goHome()
-        return true
-    }
-
     /// How much of the app the cardholder sees (IamrealApp, the scene's phase).
     enum Seen {
         case front
@@ -896,8 +860,7 @@ final class CardProofModel: ObservableObject {
     func cameBack() {
         // The system does not run the app's clock while it is held in the background, nor while the phone sleeps: what is left
         // is counted from now.
-        if endIfHeldTooLong() { return }
-        watchHeld()
+        if flow?.expireIfHeldTooLong() == true { return }
         // The system's panel covered the confirmation, or another app did: it is seen only now.
         if screen.step == .confirm { confirmShown = deps.flow.elapsed() }
         // The maintainer may have stopped card proofs, or resumed them, meanwhile.
@@ -1038,7 +1001,7 @@ final class CardProofModel: ObservableObject {
             guard number == self.workNumber else { return }
             self.work = nil
             // The five minutes may have ended meanwhile.
-            if !self.endIfHeldTooLong() { self.watchHeld() }
+            self.flow?.expireIfHeldTooLong()
         }
     }
 
@@ -1053,8 +1016,6 @@ final class CardProofModel: ObservableObject {
     private func dropPIN() {
         flow?.cancel()
         flow = nil
-        watch?.cancel()
-        watch = nil
         pin?.clear()
         pin = nil
         pinText = ""
@@ -1410,7 +1371,6 @@ final class CardProofModel: ObservableObject {
                     // The PIN is the flow's alone from here on, and what the card signed is held for five minutes.
                     self.pinText = ""
                     self.reached = self.tapList.signed
-                    self.watchHeld()
                     // The app was left as the card signed.
                     if self.leftWithPIN, self.signsDirectly { return self.giveUpLeft() }
                 case .checked: self.reached = self.tapList.checked

@@ -1077,20 +1077,26 @@ test("the iOS check requires every job to pass (#1034)", () => {
   }
 });
 
-test("the iOS check runs simulator proofs against the Worker and re-verifies the published log", () => {
+test("the iOS check runs card proofs and feedback in one Worker session and re-verifies the published log", () => {
   const steps = stepsOf(I, "ios-card-proof");
-  const tests = steps.find((step) => step.run?.includes("test/app-backend.ts"));
+  const tests = steps.find((step) => step.run?.includes("CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws"));
+  const feedbackTest = "-only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown";
   assert.ok(tests, "the card proof flow has a simulator test step");
   assert.equal(tests.if, undefined);
+  assert.deepEqual(steps.filter((step) => step.run?.includes(feedbackTest)), [tests], "feedback runs in the card proof step only");
   for (const name of ["Install pnpm", "Install the packages", "Build the host CRL tree builder"]) {
     const step = steps.find((candidate) => candidate.name === name);
     assert.ok(step, name);
     assert.equal(step.if, undefined);
+    assert.ok(steps.indexOf(step) < steps.indexOf(tests), name);
   }
   assert.ok(steps.some((step) => step.uses?.startsWith("actions/setup-go@") && step.if === undefined));
   assert.equal(tests["working-directory"], "web");
   assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
-  assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
+  assert.deepEqual(tests.run!.match(/-only-testing:\S+/g), [
+    "-only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws",
+    feedbackTest,
+  ]);
   assert.doesNotMatch(tests.run!, /-skip-testing/);
   assert.ok(steps.some((step) => step.run?.endsWith("build build-for-testing")), "the flow builds its own test bundle");
   const masks = steps.find((step) => step.run?.includes("ios/test-proof-randomness.mjs"));

@@ -67,25 +67,31 @@ class GpkiCardTest {
     }
 
     @Test
-    fun `the PIN handed over is overwritten once the card answered it - before the card signs, and when it refuses it`() {
+    fun `the PIN handed over is overwritten before VERIFY waits for the card`() {
         val zeros = List<Byte>(6) { 0 }
         for (answer in listOf(0x9000, 0x63C2)) {
             val card = SimulatedCard(pinAnswer = answer)
             val handed = "123456".toByteArray()
             // The PIN as it is at each command after the card has had it.
             val after = mutableListOf<List<Byte>>()
+            var verifyCommand: ByteArray? = null
             try {
                 GpkiCard({ command ->
+                    if (command[1] == 0x20.toByte()) {
+                        assertEquals(zeros, handed.toList())
+                        verifyCommand = command
+                    }
                     if (card.pinsReceived > 0) after.add(handed.toList())
                     card.transceive(command)
                 }, TapCancel()).use {
                     it.readCertificates()
-                    it.signTwo(message, second, handed)
+                    it.signTwo(message, second, PinSource(Any()) { handed })
                 }
             } catch (e: CardException) {
                 assertEquals(CardException.Reason.PIN_INCORRECT, e.reason)
             }
             assertEquals("%x".format(answer), zeros, handed.toList())
+            assertTrue("the encrypted command is wiped after transceive", requireNotNull(verifyCommand).all { it == 0.toByte() })
             assertEquals("%x: whether the card signed".format(answer), answer == 0x9000, after.isNotEmpty())
             assertTrue("%x".format(answer), after.all { it == zeros })
         }
@@ -554,3 +560,10 @@ private class SimulatedCard(
         fun hex(b: ByteArray): String = b.joinToString("") { "%02x".format(it) }
     }
 }
+
+// Fixed input for the command-vector tests. The flow supplies a deadline-aware source.
+private fun GpkiCard.sign(message: ByteArray, pin: ByteArray): ByteArray =
+    sign(message, PinSource(Any()) { pin.copyOf() })
+
+private fun GpkiCard.signTwo(first: ByteArray, second: ByteArray, pin: ByteArray): Pair<ByteArray, ByteArray> =
+    signTwo(first, second, PinSource(Any()) { pin.copyOf() })

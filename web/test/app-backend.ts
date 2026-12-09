@@ -50,7 +50,8 @@
 //      private_key   the card's key (PKCS #1 RSAPrivateKey, DER, base64)
 //      pin           the card's PIN
 //      second        another card, of the same PIN: its certificates and private_key, and the certificates it had before, expired
-// 5. Runs the command. It must exit 0.
+// 5. Runs the command. It must exit 0. The iOS run must also leave one
+//    feedback entry with a screenshot.
 // 6. In Android's no-records mode, checks the proof log stayed empty. Otherwise,
 //    moves the Worker's clock to the midnight after the latest time it was
 //    set to, has it publish the proof log, copies the bucket and runs
@@ -90,7 +91,8 @@ const split = process.argv.indexOf("--");
 const given = split === 3 ? process.argv[2]! : "";
 const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
-const noRecords = process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
+const onIosSimulator = basename(command[0] ?? "") === "xcodebuild";
+const noRecords = !onIosSimulator && process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
 if (given === "" || command.length === 0 || (noRecords && kinds.length !== 0)) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
@@ -191,20 +193,17 @@ const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
     return check(round.outcome === "ok", `the Worker's schedule mirrored ${body}'s CRL number ${crlNumbers[body]} (${round.outcome})`) ? 204 : 500;
   },
 };
-/** GET /__app-test/feedback (3.): each feedback kept, and its screenshots. */
-const keptFeedback = async (): Promise<string> => {
+/** Each feedback kept, and its screenshots, as read by GET /__app-test/feedback (3.). */
+const keptFeedback = async () => {
   const kept = (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
-  return JSON.stringify(
-    kept
-      .filter((o) => o.key.endsWith(".json") && !o.key.endsWith("/state.json"))
-      .map((o) => {
-        const own = `${o.key.slice(0, -".json".length)}/`;
-        const screenshots = kept.filter((s) => s.key.startsWith(own) && s.contentType?.startsWith("image/") === true).sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
-        return { key: o.key, feedback: o.entry, screenshots: screenshots.map((s) => ({ type: s.contentType, base64: b64(s.bytes) })) };
-      }),
-  );
+  return kept
+    .filter((o) => o.key.endsWith(".json") && !o.key.endsWith("/state.json"))
+    .map((o) => {
+      const own = `${o.key.slice(0, -".json".length)}/`;
+      const screenshots = kept.filter((s) => s.key.startsWith(own) && s.contentType?.startsWith("image/") === true).sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+      return { key: o.key, feedback: o.entry, screenshots: screenshots.map((s) => ({ type: s.contentType, base64: b64(s.bytes) })) };
+    });
 };
-const onIosSimulator = basename(command[0]!) === "xcodebuild";
 const container = noRecords ? undefined : await startNativeContainer(out, {
   artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
   verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
@@ -218,7 +217,7 @@ const front = await startWorkerSite({
   settings: SETTINGS,
   own: async (req, res, path) => {
     if (req.method === "GET" && path === "/__app-test/feedback") {
-      res.writeHead(200, { "Content-Type": "application/json" }).end(await keptFeedback());
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(await keptFeedback()));
       return true;
     }
     const answer = APP_TEST[path];
@@ -298,6 +297,11 @@ try {
     child.on("exit", (code, signal) => done(code ?? signal ?? "nothing"));
   });
   const passed = check(ended === 0, `the command ended with ${ended}`);
+  if (passed && onIosSimulator) {
+    // XCTest can exit successfully after skipping the case.
+    const feedback = await keptFeedback();
+    check(feedback.length === 1 && feedback[0]?.screenshots.length === 1, "the iOS feedback test stored exactly one feedback with a screenshot");
+  }
   if (passed && noRecords) {
     check((await worker.proofLog.kept()).count === 0, "no record was accepted");
   }

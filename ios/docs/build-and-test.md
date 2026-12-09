@@ -49,7 +49,7 @@ node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
 node --experimental-strip-types web/test/generate/ios-card-proof.ts
 ```
 
-完整流程需要 Go 和根目錄的 pnpm 套件。先依上節建好模擬器和驗證指令，再從程式庫根目錄建本機的建樹指令。假卡流程以 loopback 啟動映像使用的 HTTP 服務。
+完整流程需要 Go 和根目錄的 pnpm 套件。先依上節建好模擬器和驗證指令，再從程式庫根目錄建本機的建樹指令。假卡過卡和意見回饋共用同一個本機 Worker，驗證和建樹走映像使用的 HTTP 服務。
 
 ```sh
 cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
@@ -104,7 +104,7 @@ xcrun simctl list devices | grep iamreal-iPhone17-2   # 之後用這個查
 
 `ios/` 不引用 `worker/`：和那個腳本之間只有 `backend.json` 和 HTTP。
 
-`checks-ios` 的 `ios-tests` 跑離線的 `CardProofTests`，`ios-card-proof` 用獨立的測試行程驗兩代證明。需要 Worker 的 `testACardDeclaresComesAgainSwitchesAndWithdraws` 重用同一份測試建置。`app-backend.ts` 會核對實際收錄的過卡紀錄，少任何預期紀錄都會失敗。維護者的電腦怎麼跑 `main` 的完整流程、怎麼看 `full-flow` 結果，見 [`.github/full-flow/README.md`](../../.github/full-flow/README.md)。
+`checks-ios` 的 `ios-tests` 跑離線的 `CardProofTests`，`ios-card-proof` 用獨立的測試行程驗兩代證明。需要 Worker 的完整過卡和 `testAFeedbackReachesTheBackEndAsShown` 在同一次測試執行中重用已建好的 App。`app-backend.ts` 會核對九筆過卡紀錄，並要求 Worker 實際存下一則附有一張截圖的回饋。跳過回饋測試會讓這項檢查失敗。維護者的電腦怎麼跑 `main` 的完整流程、怎麼看 `full-flow` 結果，見 [`.github/full-flow/README.md`](../../.github/full-flow/README.md)。
 
 ```
 gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.context == "full-flow")][0] | {state, target_url}'
