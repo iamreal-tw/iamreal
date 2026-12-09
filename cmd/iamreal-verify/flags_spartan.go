@@ -4,7 +4,6 @@ package main
 
 import (
 	"flag"
-	"io"
 	"time"
 
 	"github.com/iamreal-tw/iamreal/verifier"
@@ -30,6 +29,3 @@ func (f verifierFlags) ready() bool { return *f.command != "" && *f.keys != "" }
 func (f verifierFlags) config() verifier.Config {
 	return verifier.Config{SpartanVerify: *f.command, KeyDir: *f.keys, Timeout: *f.timeout}
 }
-
-// The Noir randomness offsets are specific to the frozen proof format.
-func reportProofDiagnostics(io.Writer, []*verifier.Record) {}

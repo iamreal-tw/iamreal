@@ -30,12 +30,15 @@ iamreal-verify -spartan-verify <執行檔> -vk-dir <驗證金鑰目錄> -proof-l
 
 | 最後一行 | 結束碼 | 維護者做什麼 |
 |---|---|---|
-| `passed` | 0 | — |
+| `passed` | 0 | 有重複亂數的提醒時，照下方步驟查 |
 | `DID NOT PASS` | 1 | 往上看是哪一筆、哪一項，照下一張表 |
+| `could not be checked (proof randomness check incomplete; see diagnostics above)` | 2 | 往上查診斷檔的讀寫錯誤，核對末行摘要的紀錄筆數和警告行數。若有 `proof randomness check incomplete for record`，用列出的序號查證明欄位 |
 | `could not be checked` | 2 | 下載不到檔這一類：不算沒有通過（ADR-0025），下一次排程會從頭再做一次；連著幾天都這樣才要查 |
 | `did not run to its end` | 其他 | `iamreal-verify` 沒跑完（被停掉、超過工作的上限）：對證明紀錄什麼都還不知道，手動再觸發一次 |
 
 工作流程若在執行 `reverify.sh` 前因建置失敗或金鑰摘要不符而中止，執行紀錄會顯示對應步驟的錯誤。
+
+**收到重複亂數的提醒時。** 獨立驗證通過、亂數檢查完成，且標準錯誤有 `warning: repeated proof randomness` 時，驗證步驟印出 `passed: exit code 0`。接下來的 `Notify maintainer of repeated proof randomness` 步驟會讓工作失敗，由 GitHub 寄通知信給維護者。依提醒列出的欄位和紀錄序號查證明器的亂數來源。若出現 `DID NOT PASS`，照下表處理。[提醒的欄位和比對範圍](../../cmd/iamreal-verify/docs/proof-randomness.md) · [通知信寄給誰](outside-check.md#通知信寄給誰)
 
 `DID NOT PASS` 時，照 ADR-0025「沒有通過時」的表：
 

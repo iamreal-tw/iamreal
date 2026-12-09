@@ -55,6 +55,21 @@ func warnRepeatedRandomness(w io.Writer, records []*verifier.Record) {
 	}
 }
 
-func reportProofDiagnostics(w io.Writer, records []*verifier.Record) {
-	warnRepeatedRandomness(w, records)
+type proofDiagnostics struct {
+	proofVerifier
+	records []*verifier.Record
 }
+
+func (d *proofDiagnostics) VerifyRecord(record *verifier.Record) error {
+	d.records = append(d.records, record)
+	return d.proofVerifier.VerifyRecord(record)
+}
+
+func (d *proofDiagnostics) report(w io.Writer, wellFormedLog bool) {
+	if wellFormedLog {
+		warnRepeatedRandomness(w, d.records)
+	}
+	d.records = nil
+}
+
+func (*proofDiagnostics) summarize(io.Writer) {}
