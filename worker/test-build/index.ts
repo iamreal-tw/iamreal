@@ -10,18 +10,14 @@
 //   the object are given. wrangler.jsonc is not touched: the deployed
 //   settings are the ones the deploy build reads.
 // - Which proof verifier `records` asks. A test worker starts with the one
-//   the deployed Worker has (src/in-worker.ts), and the tests about proofs
+//   the deployed Worker has (src/proof-container.ts), and the tests about proofs
 //   keep it. A proof takes a real card's keys and seconds to make, so the
 //   tests about everything else (the challenge, the CRLs, the record rules,
 //   the write) switch to a stand-in that judges a proof by its first byte
 //   (and on one value of it moves the clock, as a verification that took time),
 //   as the Go backend's tests do (e159ab9:server/harness_test.go, fakeProofs). The
 //   stand-in is behind the same interface the deployed Worker names its
-//   verifier by (src/index.ts, `API_PARTS`).
-// - A door to the proof verifier itself, for inputs no record can carry
-//   (public inputs that are not a record's), and one to what the proof log's
-//   object knows of the CRL archive. Both call what the deployed Worker has;
-//   nothing of them is replaced here.
+//   verifier by (src/index.ts).
 // - Doors to the proof log's object, for what no request can do. The object of
 //   the test build is the deployed one (src/proof-log.ts) with methods added:
 //   run its alarm now and read when it is set for; give it a second piece
@@ -60,7 +56,6 @@ import type { NewestCrls } from "../src/crl-index.ts";
 import { EngineError } from "../src/engine.ts";
 import { ForStudio } from "../src/for-studio.ts";
 import worker from "../src/index.ts";
-import { proofVerifier } from "../src/in-worker.ts";
 import type { FileBucket } from "../src/proof-log-files.ts";
 import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogOf } from "../src/proof-log.ts";
 import { slotOfJson } from "../src/slot-json.ts";
@@ -139,10 +134,29 @@ const feedbackMail = {
   },
 } as unknown as Env["FEEDBACK_MAIL"];
 
+declare const __IAMREAL_TEST_PROOF_CONTAINER__: string;
+
+const testProofContainer = {
+  getByName() {
+    return {
+      async fetch(request: Request): Promise<Response> {
+        const target = new URL(new URL(request.url).pathname, __IAMREAL_TEST_PROOF_CONTAINER__);
+        return fetch(target, {
+          method: request.method,
+          headers: request.headers,
+          body: await request.arrayBuffer(),
+          redirect: "manual",
+        });
+      },
+    };
+  },
+} as unknown as Env["PROOF_CONTAINER"];
+
 const testEnv = (env: Env): Env => ({
   ...env,
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
+  ...(__IAMREAL_TEST_PROOF_CONTAINER__ && { PROOF_CONTAINER: testProofContainer }),
   ...(connectionLogFails !== false && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG, connectionLogFails) }),
   ...(proofLogOverloaded && { PROOF_LOG: overloadedNamespace(env.PROOF_LOG) as Env["PROOF_LOG"] }),
   FEEDBACK_MAIL: feedbackMail,
@@ -153,7 +167,7 @@ const testEnv = (env: Env): Env => ({
 /**
  * The stand-in verifier: it looks at nothing but the proof's first byte. 0
  * is accepted, 1 is rejected, and on 2 it cannot run, as the Worker's
- * verifier when Barretenberg does not start (src/engine.ts). 3 is accepted
+ * verifier when its Container does not start. 3 is accepted
  * after the test clock is moved one millisecond on: a verification that
  * took time, for the challenge that expires during it.
  */
@@ -193,6 +207,7 @@ type FailingWrite = keyof typeof FAILING_WRITES;
 
 /** The site-wide limit's object: the deployed one, as it is. */
 export { ForStudio };
+export { ProofContainer } from "../src/proof-container.ts";
 export { Starts } from "../src/starts.ts";
 
 /**
@@ -1226,10 +1241,6 @@ export default {
     if (route === "PUT /__test/proof-log/bucket-fault") {
       await testProofLogOf(env).testSetBucketFault((await request.json()) as BucketFault);
       return done();
-    }
-    if (route === "POST /__test/verify") {
-      const { circuit, proof, publicInputs } = (await request.json()) as { circuit: string; proof: string; publicInputs: string[] };
-      return json({ verified: await proofVerifier.verify(circuit, bytesOfHex(proof), publicInputs.map(bytesOfHex)) });
     }
     if (route === "GET /__test/newest-crls") return json(await proofLogOf(env).newestCrls());
     if (standIn && isApiPath(pathname)) return api(request, env, STAND_IN, (work) => ctx.waitUntil(work));

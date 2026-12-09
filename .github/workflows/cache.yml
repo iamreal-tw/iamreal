@@ -174,11 +174,11 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/registry
-          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target
-          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
       - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
         run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target

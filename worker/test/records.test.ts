@@ -298,8 +298,7 @@ describe("the proof", () => {
       const s = await sub(worker, newCard(), root, "threads:alice");
       await wantError(worker, { ...s, circuit: "0".repeat(64) }, 400, "proof", "no such circuit");
       await wantError(worker, { ...s, circuit: circuitOf("G2") }, 400, "proof", "the other issuer's circuit");
-      await wantError(worker, s, 400, "proof", "placeholder bytes are no proof");
-      for (let i = 0; i < 2; i++) await wantError(worker, s, 400, "proof");
+      for (let i = 0; i < 3; i++) await wantError(worker, s, 500, "internal", "the test Worker has no Container");
       await wantError(worker, s, 400, "challenge_attempts");
     } finally {
       await worker.setVerifier("stand-in");
@@ -706,10 +705,10 @@ describe("which verifier `records` asks in the test build", () => {
   });
   after(() => own.close());
 
-  test("the deployed one, unless a test asks for the stand-in: placeholder bytes the stand-in accepts are proof", async () => {
+  test("the default verifier refuses writes when the Container is unavailable", async () => {
     await freshProofLog(own);
     const root = await publishG3(own);
-    await wantError(own, await sub(own, newCard(), root, "threads:alice"), 400, "proof");
+    await wantError(own, await sub(own, newCard(), root, "threads:alice"), 500, "internal");
     assert.equal((await checkProofLog(own)).length, 0);
   });
 
@@ -721,7 +720,7 @@ describe("which verifier `records` asks in the test build", () => {
     await own.restart();
     // The clock and the settings went with the restart: the same again, on a new proof log.
     await freshProofLog(own);
-    await wantError(own, await sub(own, newCard(), await publishG3(own), "threads:alice"), 400, "proof");
+    await wantError(own, await sub(own, newCard(), await publishG3(own), "threads:alice"), 500, "internal");
     assert.equal((await checkProofLog(own)).length, 0);
   });
 });

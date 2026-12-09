@@ -24,7 +24,8 @@
 # fingerprint) and each record that is not valid.
 #
 # Ends with iamreal-verify's exit code, or 2 if the verifier passed but
-# saving its diagnostics failed:
+# the randomness check was incomplete, or saving or signaling its
+# diagnostics failed:
 #   0  it passed
 #   1  it did not pass: the maintainer does what ADR-0025 says
 #   2  it could not be checked (a file could not be read): not a failure of
@@ -52,18 +53,70 @@ start=$(date +%s)
 "$verify" -spartan-verify "$spartan" -vk-dir "$keys" -proof-log "$proof_log" -data "$data" 2>&1 > "$out" | tee "$diagnostics" >&2
 status=( "${PIPESTATUS[@]}" )
 code=${status[0]}
+incomplete=false
 if [ "$code" -eq 0 ] && [ "${status[1]}" -ne 0 ]; then
   code=2
+  incomplete=true
 fi
 seconds=$(( $(date +%s) - start ))
 
 head -n 3 "$out"
 grep -E '^  [0-9]+ invalid ' "$out" || true
 
+# Return whether to signal a repetition, after checking the whole diagnostics
+# file and accounting for every record in a successful run.
+read_randomness_diagnostics() {
+  local first_line records_line records messages line last= summary= warnings=0
+  # These bounds keep the sum of two counters within signed 64-bit arithmetic.
+  local decimal='(0|[1-9][0-9]{0,17})'
+  local summary_pattern="^iamreal-verify: proof randomness: $decimal verified, $decimal checked, $decimal retransmitted, $decimal incomplete, $decimal warnings$"
+
+  { IFS= read -r first_line && IFS= read -r records_line; } < "$out" || return 2
+  [ "$first_line" = "log file: valid" ] || return 2
+  [[ $records_line =~ ^records:\ $decimal$ ]] || return 2
+  records=${BASH_REMATCH[1]}
+
+  # Read every nonempty line so the final summary cannot hide a truncated tail.
+  # grep without -q reports I/O errors even after a match.
+  messages=$(grep -a '.' "$diagnostics") || return 2
+  while IFS= read -r line; do
+    last=$line
+    case "$line" in
+      "iamreal-verify: proof randomness check incomplete for record "*) return 2 ;;
+      "iamreal-verify: warning: repeated proof randomness: "*) warnings=$((warnings + 1)) ;;
+      "iamreal-verify: proof randomness: "*)
+        [ -z "$summary" ] || return 2
+        summary=$line
+        ;;
+    esac
+  done <<< "$messages"
+
+  [[ $last == "$summary" && $summary =~ $summary_pattern ]] || return 2
+  [[ ${BASH_REMATCH[1]} == "$records" && ${BASH_REMATCH[4]} == 0 && ${BASH_REMATCH[5]} == "$warnings" ]] || return 2
+  (( BASH_REMATCH[2] + BASH_REMATCH[3] == records )) || return 2
+  printf '%s\n' "$warnings"
+}
+
+# An incomplete randomness check takes precedence over a repetition warning.
+if [ "$code" -eq 0 ]; then
+  if ! warnings=$(read_randomness_diagnostics); then
+    code=2
+    incomplete=true
+  elif [ "$warnings" -gt 0 ] && [ -n "${GITHUB_OUTPUT:-}" ]; then
+    printf 'repeated-randomness=true\n' >> "$GITHUB_OUTPUT" || code=2
+  fi
+fi
+
 case $code in
   0) verdict="passed" ;;
   1) verdict="DID NOT PASS (the lines above say which record or file, and what; ADR-0025 says what the maintainer does)" ;;
-  2) verdict="could not be checked (not a failure of the proof log; the next run starts over)" ;;
+  2)
+    if [ "$incomplete" = true ]; then
+      verdict="could not be checked (proof randomness check incomplete; see diagnostics above)"
+    else
+      verdict="could not be checked (not a failure of the proof log; the next run starts over)"
+    fi
+    ;;
   *) verdict="did not run to its end (iamreal-verify was not found or was stopped; nothing is known about the proof log)" ;;
 esac
 echo "reverify: the $proof_log proof log at $data $verdict: exit code $code, $seconds seconds"

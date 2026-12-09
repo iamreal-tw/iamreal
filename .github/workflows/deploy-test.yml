@@ -4,29 +4,11 @@
 # file's two jobs, exactly, and worker/test/workflows.test.ts checks this
 # file against them.
 #
-# "build" has no token. It runs the repository's code: scripts/build-deploy.ts
-# builds the card proof page (web/'s build for the test site, after it
-# downloads the common reference string and checks it against its SHA-256)
-# into worker/site/proof/ and checks it, makes the deploy build of the
-# Worker the way `pnpm run deploy:test` does (the proof verifier's files
-# checked against their SHA-256, then a wrangler dry run) and checks it,
-# then hands both on as artifacts.
-#
-# "deploy" uploads the Worker's build as it is, and with it the files of
-# worker/site/ (Static Assets; worker/README.md, "Static Assets"): the
-# style sheet, copy.js, _headers and _redirects from its own checkout, and under
-# proof/ the card proof page "build" handed on. Only its last step has the token
-# (the repository's CLOUDFLARE_API_TOKEN_TEST and CLOUDFLARE_ACCOUNT_ID).
-# Before that step the job runs the pinned actions, npm installing pnpm
-# before the repository is checked out, and pnpm installing the packages
-# of the lockfile with no install script and no .pnpmfile.cjs; it runs no
-# script of the repository. What it still trusts: the pinned actions;
-# pnpm 10.16.1 as npm's registry serves it (no hash is checked); the
-# packages of pnpm-lock.yaml, wrangler among them, as pnpm-workspace.yaml
-# and the lockfile describe them; wrangler.jsonc, which wrangler reads
-# when it uploads (it has no build command: wrangler would run it); and
-# worker/site/, which it uploads ("build" checked the four files of the
-# repository at the same commit, and the page it handed on).
+# The build job has no Cloudflare token. It checks the Worker and proof
+# page, rebuilds the public keys, and builds and saves the Container image.
+# The deploy job uses those artifacts. Only the final step has the token:
+# it pushes the prebuilt image and uploads the prebuilt Worker against that
+# image. The generated wrangler config only substitutes the image reference.
 name: deploy-test
 
 on:
@@ -49,7 +31,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +46,15 @@ jobs:
       - name: Build the card proof page and the Worker, and check both builds
         working-directory: worker
         run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Build the proof Container
+        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" && node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" "iamreal-proof-verifier:$GITHUB_SHA" && docker save "iamreal-proof-verifier:$GITHUB_SHA" -o "$RUNNER_TEMP/proof-container.tar"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: proof-container
+          path: ${{ runner.temp }}/proof-container.tar
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: worker-build
@@ -103,6 +94,12 @@ jobs:
         with:
           name: proof-page
           path: worker/site/proof
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proof-container
+          path: ${{ runner.temp }}
+      - name: Load the prebuilt proof Container
+        run: docker load -i "$RUNNER_TEMP/proof-container.tar"
       # The build's index.js and the modules next to it, as they are (--no-bundle), with the
       # bindings of wrangler.jsonc. The arguments are uploadArgs of worker/scripts/deploy.ts;
       # --env-file=/dev/null keeps wrangler from loading a .env file of the checkout.
@@ -115,4 +112,4 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: set -o pipefail; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/worker-build/index.js" --no-bundle --config wrangler.jsonc --env test --experimental-provision=false --env-file=/dev/null 2>&1 | awk '!hidden && /differs from the remote configuration/ { hidden = 1; print; fflush(); next } !hidden { print; fflush(); next } { gsub(/\033\[[0-9;]*m/, "") } /^ *Uploading the Worker will override the remote configuration/ { hidden = 0; print; fflush(); next } { if ($0 ~ /^[ +~-]*$/ || $0 ~ /^[ +~-]*([A-Za-z0-9_.-]+:[ ])?[{[]$/ || $0 ~ /^[ +~-]*[]}],?$/) print; else if (match($0, /^[ +~-]*[A-Za-z0-9_.-]+:[ ]/)) print substr($0, 1, RLENGTH) "(value not shown)"; else print "  (line not shown)"; fflush() }'
+        run: set -e -o pipefail; [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]; image="iamreal-proof-verifier:$GITHUB_SHA"; repository="registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push "$image" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests "\n"}}' "$repository:$GITHUB_SHA"); reference=$(printf '%s\n' "$digests" | awk -v prefix="$repository@" 'index($0, prefix) == 1'); if ! [[ "$reference" == "$repository@"* && "${reference#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf "%s\n" "Expected one manifest digest for the pushed proof Container" >&2; exit 1; fi; sed "s|\"\./container\.Dockerfile\"|\"$reference\"|" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq "\"$reference\"" wrangler-upload.jsonc; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/worker-build/index.js" --no-bundle --config wrangler-upload.jsonc --env test --experimental-provision=false --env-file=/dev/null 2>&1 | awk '!hidden && /differs from the remote configuration/ { hidden = 1; print; fflush(); next } !hidden { print; fflush(); next } { gsub(/\033\[[0-9;]*m/, "") } /^ *Uploading the Worker will override the remote configuration/ { hidden = 0; print; fflush(); next } { if ($0 ~ /^[ +~-]*$/ || $0 ~ /^[ +~-]*([A-Za-z0-9_.-]+:[ ])?[{[]$/ || $0 ~ /^[ +~-]*[]}],?$/) print; else if (match($0, /^[ +~-]*[A-Za-z0-9_.-]+:[ ]/)) print substr($0, 1, RLENGTH) "(value not shown)"; else print "  (line not shown)"; fflush() }'

@@ -200,7 +200,7 @@ The origins and publication guarantees are in
 ```text
 proof-log/
   0000000000000000.jsonl
-  0000000000001000.jsonl
+  0000000000000100.jsonl
   redactions.jsonl
   fingerprints.jsonl
   hashes/
@@ -243,19 +243,19 @@ when changing a committed path.
 ## The published proof log
 
 The proof log is published as a directory of files. A full file of
-1,000 records is about 150 MB, mostly base64 proof text. Where the
+100 G3 records is about 15 MB, mostly base64 proof text. Where the
 directory is published is not part of this specification (ADR-0027).
 
-**Log directory.** The log file cut every 1,000 lines:
+**Log directory.** The log file cut every 100 lines:
 
 - Each file is named by the number of records before it, written as 16
   decimal digits with leading zeros, followed by `.jsonl`:
-  `0000000000000000.jsonl` holds `seq` 1 to 1,000,
-  `0000000000001000.jsonl` holds `seq` 1,001 to 2,000, and so on. `seq`
+  `0000000000000000.jsonl` holds `seq` 1 to 100,
+  `0000000000000100.jsonl` holds `seq` 101 to 200, and so on. `seq`
   still starts at 1, so a file named `b` starts with the record of `seq`
   `b + 1`.
-- Every file holds exactly 1,000 lines, except the last, which holds 1 to
-  1,000. There is no empty file. A proof log with no records has no such file.
+- Every file holds exactly 100 lines, except the last, which holds 1 to
+  100. There is no empty file. A proof log with no records has no such file.
 - The log file is these files concatenated in name order. Everything in
   this document and in [`record-rules.md`](record-rules.md) applies to that
   concatenation.
@@ -268,7 +268,7 @@ like a malformed line; a re-verifier reports it with the code `directory`.
 
 **Record hash lists.** The subdirectory `hashes/` holds one record hash list
 for each log file, with the same number in its name and `.txt` in place
-of `.jsonl`: `hashes/0000000000000000.txt`, `hashes/0000000000001000.txt`,
+of `.jsonl`: `hashes/0000000000000000.txt`, `hashes/0000000000000100.txt`,
 and so on. The list of the log file named `b`, which holds k lines, is
 these lines, each followed by one `LF`:
 
@@ -282,7 +282,7 @@ record_hash(b + k)
 Each value is 64 lowercase hex digits. The first line is the proof log
 fingerprint at the end of the file before (64 zeros for the first file), so
 it is the fingerprint the fingerprint file gives for `count` `b`, if it has
-a line with that count. A list has k + 1 lines; a full one (1,001 lines)
+a line with that count. A list has k + 1 lines; a full one (101 lines)
 never changes, including when accounts in the log file are redacted or restored. There is no list without a log
 file.
 
@@ -304,7 +304,7 @@ uses one of these templates followed by LF, with the same byte-for-byte
 check as a record. An empty log has zero bytes. The Go directory verifier reads up to 64 MiB
 of history to bound the memory used for a download. This budget holds over
 300,000 redact/restore pairs of the initial Threads templates at seq 1
-and can grow independently of the 1,000-record file size.
+and can grow independently of the 100-record file size.
 
 ```
 {"date":"DATE","action":"redact","seq":SEQ,"platform":"PLATFORM","reason":"REASON","kind":"KIND"}
@@ -471,9 +471,9 @@ apply the [record rules](record-rules.md#when-proofs-can-no-longer-be-trusted).
   `prev` key of a draft before ADR-0021;
 - log files that are valid or broken, with the reason and, for a valid
   one, its proof log fingerprint;
-- `generated_proof_log`: a proof log of 2,001 records generated from one line,
+- `generated_proof_log`: a proof log of 201 records generated from one line,
   the fingerprint at the counts where files begin and end, and proof log
-  directories of 0, 1, 1,000, 1,001 and 2,001 records: the name, first
+  directories of 0, 1, 100, 101 and 201 records: the name, first
   `seq`, number of lines and SHA-256 of each log file, and the same for
   each record hash list with its first and last line, and the name and
   content of the fingerprint file of the directory published once, on

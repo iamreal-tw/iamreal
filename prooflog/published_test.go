@@ -1,8 +1,8 @@
-//go:build iamrealnoir
+//go:build !iamrealnoir
 
 package prooflog_test
 
-// Tests against spec/vectors/record.json: the proof log fingerprint
+// Tests against spec/vectors/record-circom.json: the proof log fingerprint
 // ("fingerprint_version", "empty_fingerprint", the fingerprint of every
 // record of "proof logs"), the record hash list of each of "proof logs", and the
 // log directories of "generated_proof_log".
@@ -20,9 +20,13 @@ import (
 )
 
 type publishedVectors struct {
-	Tokens             map[string]string `json:"tokens"`
-	FingerprintVersion string            `json:"fingerprint_version"`
-	EmptyFingerprint   string            `json:"empty_fingerprint"`
+	Tokens map[string]struct {
+		Block  string
+		Repeat int
+		Suffix string
+	} `json:"tokens"`
+	FingerprintVersion string `json:"fingerprint_version"`
+	EmptyFingerprint   string `json:"empty_fingerprint"`
 	ProofLogs          []struct {
 		ProofLog string `json:"proof_log"`
 		Records  []struct {
@@ -65,13 +69,15 @@ type publishedVectors struct {
 func loadPublished(t *testing.T) *publishedVectors {
 	t.Helper()
 	var v publishedVectors
-	load(t, "record.json", &v)
+	load(t, "record-circom.json", &v)
 	return &v
 }
 
 func (v *publishedVectors) sub(s string) string {
 	for k, val := range v.Tokens {
-		s = strings.ReplaceAll(s, k, val)
+		if strings.Contains(s, k) {
+			s = strings.ReplaceAll(s, k, strings.Repeat(val.Block, val.Repeat)+val.Suffix)
+		}
 	}
 	return s
 }
@@ -81,8 +87,9 @@ func (v *publishedVectors) generated(t *testing.T, n int) []*verifier.Record {
 	t.Helper()
 	r := proofLogOf(t, v.Generated.ProofLog)
 	out := make([]*verifier.Record, 0, n)
+	template := v.sub(v.Generated.LineTemplate)
 	for seq := 1; seq <= n; seq++ {
-		line := strings.Replace(v.sub(v.Generated.LineTemplate), "@SEQ@", strconv.Itoa(seq), 1)
+		line := strings.Replace(template, "@SEQ@", strconv.Itoa(seq), 1)
 		rec, err := verifier.ParseLine([]byte(line), r)
 		if err != nil {
 			t.Fatalf("generated record %d: %v", seq, err)
@@ -132,7 +139,7 @@ func TestVectorsFingerprint(t *testing.T) {
 			}
 		})
 	}
-	all := v.generated(t, 2001)
+	all := v.generated(t, v.Generated.Fingerprints[len(v.Generated.Fingerprints)-1].Count)
 	for _, c := range v.Generated.Fingerprints {
 		t.Run(fmt.Sprintf("generated/%d", c.Count), func(t *testing.T) {
 			if got := prooflog.Fingerprint(all[:c.Count]); got != c.Fingerprint {
@@ -152,7 +159,7 @@ func names(parts []prooflog.DirectoryPart) []string {
 
 func TestVectorsDirectory(t *testing.T) {
 	v := loadPublished(t)
-	all := v.generated(t, 2001)
+	all := v.generated(t, v.Generated.Directories[len(v.Generated.Directories)-1].Count)
 	for _, d := range v.Generated.Directories {
 		t.Run(d.Name, func(t *testing.T) {
 			parts := prooflog.DirectoryFiles(all[:d.Count])

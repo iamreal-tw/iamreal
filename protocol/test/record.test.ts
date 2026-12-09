@@ -62,7 +62,7 @@ describe("record-circom.json, the log directory of a generated proof log", () =>
   const g = v.generated_proof_log;
   const lineOf = (seq: number): string => filled(g.line_template.split("@SEQ@").join(String(seq)));
 
-  test("a full file has 1,000 lines", () => assert.equal(LINES_PER_FILE, 1000));
+  test("a full file has 100 lines", () => assert.equal(LINES_PER_FILE, 100));
 
   for (const d of g.directories) {
     test(`${d.name}: the name and the bytes of each log file and of each record hash list`, async () => {

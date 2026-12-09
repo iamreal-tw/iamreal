@@ -39,8 +39,8 @@ func proofLogFilesAsked(srv *dataServer) []string {
 // records; its list, fetched after, has grown with the day's new records.
 // Only the list's lines up to the count are checked (user story 25).
 func TestHashListGrewAfterTheFile(t *testing.T) {
-	files := dataFiles(500, fingerprintEntry("2026-11-16", 500))
-	files["proof-log/hashes/0000000000000000.txt"] = dataFiles(1000, "")["proof-log/hashes/0000000000000000.txt"]
+	files := dataFiles(50, fingerprintEntry("2026-11-16", 50))
+	files["proof-log/hashes/0000000000000000.txt"] = dataFiles(100, "")["proof-log/hashes/0000000000000000.txt"]
 	if code, _, errOut := runData(t, serveData(t, files).URL); code != exitAllValid {
 		t.Errorf("exit %d\n%s", code, errOut)
 	}
@@ -64,7 +64,7 @@ func TestDataWithoutACount(t *testing.T) {
 		{"empty", "", exitAllValid, "fingerprints.jsonl: 0 line(s), every fingerprint is the proof log's"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			files := dataFiles(1001, c.fps)
+			files := dataFiles(101, c.fps)
 			if c.fps == "-" {
 				delete(files, "proof-log/"+fingerprintsFileName)
 			}
@@ -93,13 +93,13 @@ func TestDataTooLarge(t *testing.T) {
 		name string
 		edit func(map[string][]byte)
 	}{
-		{"a record hash list of more than 1,001 lines", func(f map[string][]byte) {
-			f["proof-log/hashes/0000000000000000.txt"] = bytes.Repeat([]byte(prooflog.EmptyFingerprint+"\n"), 1002)
+		{"a record hash list of more than 101 lines", func(f map[string][]byte) {
+			f["proof-log/hashes/0000000000000000.txt"] = bytes.Repeat([]byte(prooflog.EmptyFingerprint+"\n"), 102)
 		}},
 		{"a fingerprint file larger than its limit", func(f map[string][]byte) {
 			f["proof-log/"+fingerprintsFileName] = bytes.Repeat([]byte(fingerprintEntry("2026-11-16", 1)), maxFingerprintFile/100)
 		}},
-		{"a log file larger than 1,000 lines can be", func(f map[string][]byte) {
+		{"a log file larger than 100 lines can be", func(f map[string][]byte) {
 			f["proof-log/0000000000000000.jsonl"] = bytes.Repeat([]byte{'x'}, maxProofLogFile+1)
 		}},
 	} {
@@ -156,10 +156,10 @@ func TestDataCRLNotItsName(t *testing.T) {
 // directory, given as the log directory or with -data. Over HTTP there
 // is no listing.
 func TestHashListWithoutAProofLogFile(t *testing.T) {
-	files := dataFiles(1001, fingerprintEntry("2026-11-16", 1001))
-	files["proof-log/hashes/0000000000002000.txt"] = []byte(prooflog.EmptyFingerprint + "\n")
+	files := dataFiles(101, fingerprintEntry("2026-11-16", 101))
+	files["proof-log/hashes/0000000000000200.txt"] = []byte(prooflog.EmptyFingerprint + "\n")
 	dir := writeDir(t, files, "-")
-	const want = "hashes/0000000000002000.txt has no log file"
+	const want = "hashes/0000000000000200.txt has no log file"
 	if code, _, errOut := runDir(t, filepath.Join(dir, "proof-log")); code != exitInvalid || !strings.Contains(errOut, want) {
 		t.Errorf("log directory: exit %d\n%s", code, errOut)
 	}
@@ -171,7 +171,7 @@ func TestHashListWithoutAProofLogFile(t *testing.T) {
 	}
 	// A list after the count whose log file is there (a full file not
 	// published yet) has a log file.
-	files = dataFiles(2000, fingerprintEntry("2026-11-16", 1000))
+	files = dataFiles(200, fingerprintEntry("2026-11-16", 100))
 	if code, _, errOut := runData(t, writeDir(t, files, "-")); code != exitAllValid {
 		t.Errorf("a list after the count: exit %d\n%s", code, errOut)
 	}
