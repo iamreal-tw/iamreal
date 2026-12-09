@@ -6,6 +6,7 @@ set -eu
 bits=${1:?issuer RSA bits}
 case "$bits" in 2048|4096) ;; *) exit 2 ;; esac
 out=${2:?output directory}
+shift 2
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
@@ -18,4 +19,4 @@ cp "$here"/*.circom "$stage/"
 python3 "$here/parameters.py" > "$stage/tree-parameters.circom"
 cp -R "$INCLUDES/circomlib" "$INCLUDES/@zk-email" "$stage/"
 cd "$stage"
-"$CIRCOM" "card_proof_rs$bits.circom" --prime secq256r1 --O2 -l "$stage" --r1cs --wasm -o "$out"
+"$CIRCOM" "card_proof_rs$bits.circom" --prime secq256r1 --O2 -l "$stage" --r1cs --wasm -o "$out" "$@"

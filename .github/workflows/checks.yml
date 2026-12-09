@@ -95,7 +95,7 @@ jobs:
       CHECKS: "go typescript device-core android"
       GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
       TYPESCRIPT_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes protocol/** worker/** studio/** web/** design/** docs/api/card-proof.md docs/api/card-proof/** docs/developers.md docs/playbooks/restore-redacted-account.md spec/** cmd/** crl/** prooflog/** verifier/** android/** ios/** device-core/** .github/workflows/** .github/full-flow/** .github/docs/** circuits/**"
-      DEVICE_CORE_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes device-core/** spec/** crl/testdata/** web/circuits/** verifier/vk/** .github/workflows/cache.yml"
+      DEVICE_CORE_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes device-core/** spec/** crl/testdata/** web/circuits/** verifier/vk/** .github/workflows/cache.yml circuits/card-proof/** circuits/fetch-circom.sh circuits/circom.sha256 circuits/sha256.sh"
       ANDROID_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes android/** device-core/** web/circuits/** verifier/vk/** spec/vectors/** design/fonts/** design/copy/** design/motion/** design/screens/proof-og-image.png docs/api/card-proof/** .github/workflows/cache.yml .github/workflows/gradle-retry.sh"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -216,21 +216,9 @@ jobs:
           RESULT: ${{ needs.typescript-parts.result }}
         run: echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]
 
-  # device-core/: the Rust core of the apps. It installs no package of npm and
-  # uses no bb: the Barretenberg it links is the static library that
-  # fetch-barretenberg.sh downloads and checks against barretenberg.sha256.
-  # The proofs its tests make are verified by that library; IAMREAL_BB is
-  # emptied for cargo test, so that they are not also handed to a bb this job
-  # never installed. fetch-crs.sh downloads the common reference string the
-  # proofs need and checks it against crs.sha256.
-  # cargo's registry and target/ are restored from the caches cache.yml saved
-  # on main, for exactly the files hashed in the keys (no restore-keys); with
-  # no cache the job builds everything, as before. The key of target/ hashes
-  # device-core/'s own sources too, and the step after the caches gives them
-  # an old time, so that cargo builds nothing when they are the ones cache.yml
-  # built from (#838). apt-get is run again, four
-  # times at most, when Ubuntu's archive does not answer (#825); the two
-  # scripts that download have curl try again (.github/docs/README.md).
+  # device-core/: build the native circom witness calculators for the
+  # host and test the Rust checks, prover and C ABI. Real proof tests
+  # also use rebuilt keys and the independent verifier (device-core/README.md).
   device-core:
     needs: changes
     if: always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.device-core == 'true')
@@ -254,23 +242,22 @@ jobs:
           key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'device-core/checks/**', 'device-core/prover/**') }}
       - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
         run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
-      - name: Install libc++ (Barretenberg's static library is built with it)
-        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
+      - name: Install GMP and zlib for the host witness and key loader
+        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libgmp-dev zlib1g-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
       - name: Install the Rust of rust-toolchain.toml
         working-directory: device-core
         run: rustup toolchain install
+      - name: Build the native circom witness calculators
+        run: device-core/prover/native/build-ci.sh "$RUNNER_TEMP/card-proof" && echo "IAMREAL_NATIVE_WITNESS_DIR=$RUNNER_TEMP/card-proof/native" >> "$GITHUB_ENV"
       - name: cargo fmt --check
         working-directory: device-core
         run: cargo fmt --check
       - name: cargo clippy
         working-directory: device-core
-        run: BB_LIB_DIR="$(./fetch-barretenberg.sh)" && export BB_LIB_DIR && cargo clippy --locked --release --all-targets -- -D warnings
-      - name: Fetch the common reference string
-        working-directory: device-core
-        run: ./fetch-crs.sh
+        run: cargo clippy --locked --release --all-targets -- -D warnings
       - name: cargo test
         working-directory: device-core
-        run: BB_LIB_DIR="$(./fetch-barretenberg.sh)" && export BB_LIB_DIR && IAMREAL_BB= cargo test --locked --release
+        run: cargo test --locked --release
 
   # android/: the Android app. The native library is device-core/ and the JNI
   # layer, linked by the Zig that android/fetch-zig.sh downloads and checks

@@ -29,6 +29,7 @@ def check(bits, build):
     artifacts = {
         f"{name}.r1cs": digests[f"{name}.r1cs"],
         f"{name}_js/{name}.wasm": digests[f"{name}.wasm"],
+        f"{name}_cpp/{name}.dat": digests[f"{name}.dat"],
         "proving.key": digests[f"{name}.proving.key"],
         "verifying.key": vk,
     }
@@ -39,7 +40,7 @@ def check(bits, build):
     for case in ("leaf", "empty"):
         if (build / case / "card.proof").stat().st_size != int(size):
             raise ValueError(f"{name} {case}: unexpected proof length")
-    print(f"{name}: R1CS, WASM, keys and both {size}-byte proof lengths match")
+    print(f"{name}: R1CS, WASM, witness data, keys and both {size}-byte proof lengths match")
 
 
 if __name__ == "__main__":

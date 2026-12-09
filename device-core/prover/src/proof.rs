@@ -1,155 +1,140 @@
-//! The proof: Barretenberg's UltraHonk, with the one set of settings a
-//! record is verified under (spec/proof-verification.md): zero knowledge,
-//! Poseidon2 transcript. No caller and no server chooses them.
+//! Spartan2 proving against a checked, serialized Tom-256 proving key.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
-use barretenberg_rs::generated_types::{CircuitInput, ProofSystemSettings};
-use barretenberg_rs::{BarretenbergApi, backends::FfiBackend};
-use iamreal_device_checks::field::Fe;
+use bellpepper_core::{ConstraintSystem, SynthesisError, num::AllocatedNum};
+use bincode::Options;
+use ff::{Field, PrimeField};
+use iamreal_device_checks::{field::Fe, issuers::IssuerName};
+use spartan2::{
+    provider::T256HyraxEngine,
+    traits::{Engine, circuit::SpartanCircuit, snark::R1CSSNARKTrait},
+    zk_spartan::{R1CSSNARK, SpartanProverKey},
+};
 
-/// The length of a proof (spec/record.md).
-pub const PROOF_LENGTH: usize = 14_656;
-/// The points of G1 in the file the app carries: 2^18, 32 bytes each.
-const CRS_POINTS: u32 = 1 << 18;
+use crate::{IDC_ERR_INTERNAL, witness};
 
-/// Barretenberg made no proof.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ProofFailed;
+type Scalar = <T256HyraxEngine as Engine>::Scalar;
+type Snark = R1CSSNARK<T256HyraxEngine>;
 
-/// A proof and the public inputs it carries, in the circuit's order.
-pub struct Proof {
-    pub proof: Vec<u8>,
-    pub public_inputs: Vec<Fe>,
-}
+// Headroom over the roughly 2 GiB peak measured with the ordinary key
+// loader. See docs/research/proof-migration-measurements-2026-12-08.md.
+// Calibrate on phones in #1326. The app supplies local process headroom.
+const PARALLEL_BUDGET: u64 = 2560 * 1024 * 1024;
 
-fn settings() -> ProofSystemSettings {
-    ProofSystemSettings {
-        ipa_accumulation: false,
-        oracle_hash_type: "poseidon2".to_string(),
-        disable_zk: false,
-        optimized_solidity_verifier: false,
+// The pinned Spartan2's bellpepper/zk_r1cs.rs appends these random
+// assignments to the circom wires, both in the key shape and when proving.
+const SPARTAN_BLINDING_WIRES: usize = 4;
+
+pub fn threads(memory_available: u64) -> usize {
+    if memory_available < PARALLEL_BUDGET {
+        return 1;
     }
+    std::thread::available_parallelism().map_or(1, |count| count.get().min(6))
 }
 
-// Two things of Barretenberg 6.0.0 that its msgpack interface (`bbapi`)
-// does not reach. The names are the ones in the static library that
-// fetch-barretenberg.sh checks; a library without them does not link.
-unsafe extern "C" {
-    /// `bb::set_parallel_for_concurrency(size_t)`: how many threads the
-    /// calling thread's work is split over (common/thread.cpp).
-    #[link_name = "_ZN2bb28set_parallel_for_concurrencyEm"]
-    fn bb_set_parallel_for_concurrency(count: usize);
-    /// `bb::get_num_cpus()`: that number.
-    #[cfg(feature = "testing")]
-    #[link_name = "_ZN2bb12get_num_cpusEv"]
-    fn bb_get_num_cpus() -> usize;
-    /// `LogLevel bb_log_level` (common/log.hpp): an `int`, 0 is silent.
-    static mut bb_log_level: i32;
-}
+// Separate card-proof sessions must not allocate their working sets at once.
+static PROVER: Mutex<()> = Mutex::new(());
 
-/// The number of threads the core has Barretenberg prove with: the cores
-/// this process may use.
-pub fn threads() -> usize {
-    std::thread::available_parallelism().map_or(1, |n| n.get())
-}
-
-/// The number of threads Barretenberg splits this thread's work over.
-/// For this directory's tests.
-#[cfg(feature = "testing")]
-pub fn barretenberg_threads() -> usize {
-    // SAFETY: reads a thread-local of Barretenberg.
-    unsafe { bb_get_num_cpus() }
-}
-
-/// Before a proof, on the thread that makes it:
-///
-/// - Barretenberg proves on as many threads as there are cores. The core
-///   sets the number itself and does not leave it to Barretenberg (issue
-///   #88). The setting is the calling thread's, so it is set every time,
-///   and no environment variable is written.
-/// - Barretenberg logs nothing. It would write a line for each step to
-///   stderr, which on a phone is the system log. The level is the
-///   process's, and is written once.
-fn configure() {
-    static QUIET: std::sync::Once = std::sync::Once::new();
-    // SAFETY: writes an `int`, once, and nothing else in the core writes
-    // it. Barretenberg reads it without a lock before it logs, also on
-    // other threads (a tree being built): such a read sees the level
-    // before or after this write, and either is a level it accepts.
-    QUIET.call_once(|| unsafe { bb_log_level = 0 });
-    // SAFETY: sets a thread-local of Barretenberg.
-    unsafe { bb_set_parallel_for_concurrency(threads()) };
-}
-
-/// Barretenberg keeps the common reference string for the whole process.
-/// One proof at a time: a second caller waits. The value says whether
-/// the reference string was handed over.
-static PROVER: Mutex<bool> = Mutex::new(false);
-
-/// Proves `witness` for the circuit `bytecode` with the verification key
-/// `verification_key`. `crs_g1` and `crs_g2` are the common reference
-/// string; the caller has checked the SHA-256 of all four files. They are
-/// handed to Barretenberg the first time, and it keeps them.
 pub fn prove(
-    bytecode: &[u8],
-    verification_key: &[u8],
-    witness: &[u8],
-    crs_g1: &[u8],
-    crs_g2: &[u8],
-) -> Result<Proof, ProofFailed> {
-    let mut initialized = PROVER.lock().unwrap_or_else(PoisonError::into_inner);
-    configure();
-    let backend = FfiBackend::new().map_err(|_| ProofFailed)?;
-    let mut api = BarretenbergApi::new(backend);
-    if !*initialized {
-        api.srs_init_srs(crs_g1, CRS_POINTS, crs_g2)
-            .map_err(|_| ProofFailed)?;
-        *initialized = true;
+    issuer: IssuerName,
+    witness_data: &[u8],
+    proving_key: &[u8],
+    memory_available: u64,
+    input: witness::Input<'_>,
+    expected: &[Fe],
+) -> Result<Vec<u8>, i32> {
+    let _guard = PROVER.lock().map_err(|_| IDC_ERR_INTERNAL)?;
+    let wires = witness::calculate(issuer, witness_data, input)?;
+    let wires = wires.into_iter().map(|bytes| {
+        Option::<Scalar>::from(Scalar::from_repr(bytes.into())).ok_or(IDC_ERR_INTERNAL)
+    }).collect::<Result<Vec<_>, _>>()?;
+
+    let (one, assignments) = wires.split_first().ok_or(IDC_ERR_INTERNAL)?;
+    let (public, private) = assignments.split_at_checked(expected.len()).ok_or(IDC_ERR_INTERNAL)?;
+    if *one != Scalar::ONE || !public.iter().zip(expected).all(|(actual, expected)| {
+        actual.to_repr().as_ref().iter().rev().eq(expected)
+    }) {
+        return Err(IDC_ERR_INTERNAL);
     }
-    let response = api
-        .circuit_prove(
-            CircuitInput {
-                name: String::new(),
-                bytecode: bytecode.to_vec(),
-                verification_key: verification_key.to_vec(),
-            },
-            witness,
-            settings(),
-        )
-        .map_err(|_| ProofFailed)?;
-    let proof: Vec<u8> = response.proof.concat();
-    let public_inputs = response
-        .public_inputs
-        .iter()
-        .map(|x| Fe::try_from(x.as_slice()).map_err(|_| ProofFailed))
-        .collect::<Result<Vec<Fe>, ProofFailed>>()?;
-    if proof.len() != PROOF_LENGTH {
-        return Err(ProofFailed);
-    }
-    Ok(Proof {
-        proof,
-        public_inputs,
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads(memory_available))
+        .spawn_handler(|thread| {
+            std::thread::Builder::new().spawn(move || {
+                let _quiet = crate::quiet::enter();
+                thread.run();
+            }).map(|_| ())
+        })
+        .build().map_err(|_| IDC_ERR_INTERNAL)?;
+
+    pool.install(|| {
+        // The key has already been authenticated against its complete digest.
+        let key: SpartanProverKey<T256HyraxEngine> = bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .deserialize(proving_key)
+            .map_err(|_| IDC_ERR_INTERNAL)?;
+        let [_, shared, precommitted, rest, _, _, _, _, num_public, challenges] = key.sizes();
+        if (shared, precommitted, rest, num_public, challenges)
+            != (0, 0, private.len() + SPARTAN_BLINDING_WIRES, public.len(), 0)
+        {
+            return Err(IDC_ERR_INTERNAL);
+        }
+        let circuit = Assignment { public, private };
+        let prep = Snark::prep_prove(&key, circuit, false).map_err(|_| IDC_ERR_INTERNAL)?;
+        let proof = Snark::prove(&key, circuit, &prep, false).map_err(|_| IDC_ERR_INTERNAL)?;
+        let bytes = bincode::serialize(&proof).map_err(|_| IDC_ERR_INTERNAL)?;
+        let expected_len = match issuer {
+            IssuerName::G2 => 112_459,
+            IssuerName::G3 => 113_003,
+        };
+        if bytes.len() != expected_len {
+            return Err(IDC_ERR_INTERNAL);
+        }
+        Ok(bytes)
     })
 }
 
-/// Whether Barretenberg accepts `proof` with `public_inputs` under
-/// `verification_key`, with the same settings. For this directory's tests.
-#[cfg(feature = "testing")]
-pub fn verify(
-    verification_key: &[u8],
-    public_inputs: &[Fe],
-    proof: &[u8],
-) -> Result<bool, ProofFailed> {
-    let backend = FfiBackend::new().map_err(|_| ProofFailed)?;
-    let mut api = BarretenbergApi::new(backend);
-    let response = api
-        .circuit_verify(
-            verification_key,
-            public_inputs.iter().map(|x| x.to_vec()).collect(),
-            proof.chunks(32).map(<[u8]>::to_vec).collect(),
-            settings(),
-        )
-        .map_err(|_| ProofFailed)?;
-    Ok(response.verified)
+// Circom's first wire is the implicit constant one. Then come the public
+// wires, followed by auxiliary wires in R1CS order. The authenticated key
+// already contains the constraints.
+#[derive(Clone, Copy)]
+struct Assignment<'a> {
+    public: &'a [Scalar],
+    private: &'a [Scalar],
+}
+
+impl SpartanCircuit<T256HyraxEngine> for Assignment<'_> {
+    fn public_values(&self) -> Result<Vec<Scalar>, SynthesisError> {
+        Ok(self.public.to_vec())
+    }
+
+    fn shared<CS: ConstraintSystem<Scalar>>(
+        &self, _: &mut CS,
+    ) -> Result<Vec<AllocatedNum<Scalar>>, SynthesisError> {
+        Ok(Vec::new())
+    }
+
+    fn precommitted<CS: ConstraintSystem<Scalar>>(
+        &self, _: &mut CS, _: &[AllocatedNum<Scalar>],
+    ) -> Result<Vec<AllocatedNum<Scalar>>, SynthesisError> {
+        Ok(Vec::new())
+    }
+
+    fn num_challenges(&self) -> usize {
+        0
+    }
+
+    fn synthesize<CS: ConstraintSystem<Scalar>>(
+        &self, cs: &mut CS, _: &[AllocatedNum<Scalar>], _: &[AllocatedNum<Scalar>],
+        _: Option<&[Scalar]>,
+    ) -> Result<(), SynthesisError> {
+        for value in self.public {
+            cs.alloc_input(|| "public wire", || Ok(*value))?;
+        }
+        for value in self.private {
+            cs.alloc(|| "private wire", || Ok(*value))?;
+        }
+        Ok(())
+    }
 }

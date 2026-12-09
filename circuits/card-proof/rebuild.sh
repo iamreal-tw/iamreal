@@ -16,7 +16,7 @@ for bits in 2048 4096; do
     issuer=g2
     if [ "$bits" = 4096 ]; then issuer=g3; fi
     build="$out/$bits"
-    "$here/compile.sh" "$bits" "$build"
+    "$here/compile.sh" "$bits" "$build" --c --no_asm
     cp "$here/witness.cjs" "$build/"
     "$driver" setup "$bits" "$build" "$out/setup"
     for path in leaf empty; do

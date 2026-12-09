@@ -2271,9 +2271,8 @@ test(
  * first `{`), `vectors("<name>")` (spec/vectors/), `.join("../...")` from
  * the crate's directory (CARGO_MANIFEST_DIR) and `include_str!`,
  * `include_bytes!` from the file's; in a Cargo.toml, `path = "..."`.
- * Not seen: a path put together any other way, what a build script or a
- * macro of a dependency reads, and what the two fetch scripts download
- * (they check a SHA-256 kept in device-core/).
+ * Not seen: a path put together any other way, or what a build script or
+ * a macro of a dependency reads.
  */
 function namedByDeviceCore(): Set<string> {
   const paths = new Set<string>();
@@ -2302,7 +2301,7 @@ function namedByDeviceCore(): Set<string> {
 test("the device-core check runs when anything it uses changes: every file and directory its sources name is in its list", () => {
   const list = CHECK_PATHS["device-core"]!;
   const named = namedByDeviceCore();
-  for (const p of ["spec/vectors", "spec/record-rules.md", "crl/testdata", "web/circuits", "verifier/vk", "device-core/checks", "device-core/include"]) {
+  for (const p of ["spec/vectors", "spec/record-rules.md", "spec/proof-verification.md", "crl/testdata", "circuits/card-proof/artifacts.sha256", "device-core/checks", "device-core/include"]) {
     assert.ok([...named].some((x) => x === p || x.startsWith(`${p}/`)), `the check found ${p}: ${[...named].join(", ")}`);
   }
   assert.deepEqual(

@@ -1,5 +1,5 @@
 //! `idc_short_id`, called the way an app calls it: the short ID of a scoped
-//! ID (spec/scoped-id.md), against spec/vectors/scoped-id-noir.json.
+//! ID (spec/scoped-id.md), against spec/vectors/scoped-id.json.
 
 mod common;
 
@@ -25,7 +25,7 @@ fn short_id(scoped_id: &[u8]) -> Result<String, i32> {
 
 #[test]
 fn the_short_id_of_every_scoped_id_of_the_vectors() {
-    let v = vectors("scoped-id-noir.json");
+    let v = vectors("scoped-id.json");
     let cases = v["encoding"].as_array().unwrap();
     assert!(cases.len() >= 3);
     for c in cases {

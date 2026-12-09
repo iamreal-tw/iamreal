@@ -1,15 +1,10 @@
 //! Memory this library gives back is overwritten with zeros first.
 //!
 //! The core wipes what it holds of a certificate or a signature when it
-//! is done with it (`iamreal_device_checks::wipe`). That does not reach
-//! the copies made on the way by code that is not ours: `barretenberg-rs`
-//! copies the inputs of a Poseidon2 into vectors and a message buffer and
-//! drops them as they are, and `serde_json` does the same with the name
-//! it writes. Every allocation of the Rust in this library goes through
-//! the allocator below, so those copies are zeros once they are freed.
-//!
-//! What it does not reach: memory Barretenberg (C++) allocates for itself,
-//! and the stack (README, "清掉").
+//! is done with it (`iamreal_device_checks::wipe`). Rust dependencies
+//! also allocate copies, such as the prover's witness and JSON strings.
+//! The allocator below clears every Rust allocation before releasing it.
+//! The native witness calculator clears its signal array separately.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{Ordering, compiler_fence};
