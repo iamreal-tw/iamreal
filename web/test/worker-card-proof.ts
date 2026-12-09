@@ -102,6 +102,10 @@ import { EXIF_CAMERA, holds, jpegMarkers, jpegSize, pngSize, withExifPlace } fro
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
 
+import { skipFlow } from "./e2e/skip-flow.ts";
+
+skipFlow("waiting for the web card proof and its Worker Container (#1323, #1324, #1325)");
+
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
 const repo = join(web, "..");

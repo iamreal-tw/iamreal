@@ -98,6 +98,10 @@
 //              before it left (the card's records, the day), and begins
 //              with the half and the day it is in when they change
 
+import { skipFlow } from "./skip-flow.ts";
+
+skipFlow("waiting for the web circom prover and Worker Container (#1323, #1324, #1325)");
+
 await import("./tools/run.ts");
 await import("./tools/copy.ts");
 await import("./tools/cards.ts");

@@ -26,8 +26,7 @@ import { type Day, formatDay } from "iamreal-protocol/date.ts";
 import { EMPTY_REDACTIONS, EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT, MAX_SWITCHES } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
-import { parseScopedId } from "iamreal-protocol/noir-scoped-id.ts";
-import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
+import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
 import { POLITICS_CATEGORY } from "iamreal-protocol/face-categories.ts";
 import { type CardFaces, cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
@@ -52,8 +51,11 @@ import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import type { ProofVerifier } from "./verify.ts";
 
-/** The largest request body read, in bytes: a longer one is `malformed`. */
+/** The default request body limit in bytes. A longer body is `malformed`. */
 export const MAX_BODY_BYTES = 64 * 1024;
+
+/** A record request has room for the base64 proof and its other fields. */
+const MAX_RECORD_BODY_BYTES = 163_840;
 
 /** The largest count read, in bytes: the longest the table allows is under a third of it. */
 export const MAX_COUNT_BYTES = 2048;
@@ -259,7 +261,7 @@ async function postChallenge(_request: Request, env: Env): Promise<Reply> {
  */
 async function postRecord(request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
   const { kind, cardProofsPauseReason } = settings(env);
-  const text = await readBody(request);
+  const text = await readBody(request, MAX_RECORD_BODY_BYTES);
   if (text === null) return MALFORMED;
   const submission = readSubmission(kind, text);
   if (typeof submission === "string") return fail(400, submission);

@@ -703,12 +703,28 @@ export class ProofLog extends DeployedProofLog {
   }
 
   /** The rows of `records`, in the order of `seq`, and the count and the proof log fingerprint of the row of `proof_log`, as they are stored. */
-  testStored(): StoredProofLog {
+  testStored(): Response {
     const sql = this.ctx.storage.sql;
-    return {
-      records: sql.exec<{ seq: number; line: string; record_hash: string; fingerprint: string }>("SELECT seq, line, record_hash, fingerprint FROM records ORDER BY seq").toArray(),
-      proofLog: sql.exec<{ count: number; fingerprint: string }>("SELECT count, fingerprint FROM proof_log WHERE id = 1").one(),
-    };
+    const proofLog = sql.exec<{ count: number; fingerprint: string }>("SELECT count, fingerprint FROM proof_log WHERE id = 1").one();
+    const rows = sql.exec<StoredProofLog["records"][number]>("SELECT seq, line, record_hash, fingerprint FROM records ORDER BY seq");
+    const encoder = new TextEncoder();
+    let separator = "";
+    // A full shard exceeds the size of a serialized RPC value. Send the rows as a response body.
+    return new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(`{"proofLog":${JSON.stringify(proofLog)},"records":[`));
+      },
+      pull(controller) {
+        const row = rows.next();
+        if (row.done) {
+          controller.enqueue(encoder.encode("]}"));
+          controller.close();
+          return;
+        }
+        controller.enqueue(encoder.encode(separator + JSON.stringify(row.value)));
+        separator = ",";
+      },
+    }), { headers: { "Content-Type": "application/json" } });
   }
 
   /**
@@ -1182,7 +1198,7 @@ export default {
     if (route === "POST /__test/proof-log/rebuild") return json({ begun: await testProofLogOf(env).testBeginRebuild(((await request.json()) as { token: string }).token) });
     if (route === "GET /__test/proof-log/rebuild") return json(await testProofLogOf(env).rebuildStatus());
     if (route === "GET /__test/proof-log/card-page-reads") return json(await testProofLogOf(env).testTakeCardPageReads());
-    if (route === "GET /__test/proof-log/stored") return json(await testProofLogOf(env).testStored());
+    if (route === "GET /__test/proof-log/stored") return testProofLogOf(env).testStored();
     if (route === "GET /__test/proof-log/kept") return json(await testProofLogOf(env).testKept());
     if (route === "GET /__test/proof-log/tables") return json(await testProofLogOf(env).testTables());
     if (route === "GET /__test/proof-log/face-permits") return json(await testProofLogOf(env).testFacePermits());

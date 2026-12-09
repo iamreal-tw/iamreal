@@ -54,9 +54,11 @@ line can be read in two ways.
 
 For line format, the decoded length `L` must be one of the lengths ever
 listed for this proof log in the [circuit table](proof-verification.md#circuits-and-proving-system).
-The base64 string has exactly `4 × ceil(L / 3)` characters. This set of
-lengths only grows. The format check uses the same set for every digest
-and issuer. A length outside the set makes the line malformed.
+The initial table contains the two circom circuits. The 14,656-byte
+Noir proof length is outside this set. The base64 string has exactly
+`4 × ceil(L / 3)` characters. The format check uses the same set for every
+digest and issuer. A length outside the set makes the line malformed.
+After launch the set of lengths only grows.
 
 Every format is printable ASCII without `"`, `\` or any control character;
 `accounts` contains `"` only where its own template puts them.
@@ -484,12 +486,14 @@ Every proof log, line, file and directory has a `proof_log`, `production` or
 ([`scope.md`](scope.md)). The same line can be well formed for one proof log
 and malformed for the other.
 
-The full-line fixtures above use the proof lengths and circuit IDs from
-the Noir circuits. The valid sample roots use the BN254 field. Placeholder
-proof bytes exercise line format, hashes and fingerprints. Replace each token such as `@PROOF1@`
-with its value in `tokens` before testing.
+[Circom record fixtures](vectors/record-circom.json) cover the same format,
+hashes and fingerprints with the circom proof lengths and key digests.
+They add a G2 line and rejection cases for the Noir proof length and a
+scoped ID equal to 2^248. Proof tokens expand to the given ASCII block
+repeated the given number of times, followed by the suffix. The Noir
+fixtures remain available to the Go tests during [their migration](https://github.com/iamreal-tw/iamreal/issues/1317).
 
-The same file supplies two sets of cases for the parser migrations in
+`record.json` also supplies two sets of cases for the parser migrations in
 [Go](https://github.com/iamreal-tw/iamreal/issues/1317) and
 [TypeScript](https://github.com/iamreal-tw/iamreal/issues/1318).
 

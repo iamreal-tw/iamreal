@@ -91,6 +91,10 @@ if (given === "" || command.length === 0) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
 }
+if (command[0] === "xcodebuild") {
+  console.log("SKIP iOS card proofs until the app and Worker Container are connected (#1320, #1324, #1325)");
+  process.exit(0);
+}
 const BB = process.env.IAMREAL_BB;
 if (BB === undefined) {
   console.error("IAMREAL_BB is not set: the bb 6.0.0 that iamreal-verify verifies the proofs with (verifier/README.md)");

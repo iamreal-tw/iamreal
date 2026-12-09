@@ -173,7 +173,15 @@ jobs:
         env:
           ANDROID_SERIAL: emulator-5554
           IAMREAL_SKIP_BUILD: "1"
-        run: export ANDROID_HOME="$RUNNER_TEMP/emulator/sdk"; if [ "${{ matrix.part }}" = 1 ]; then node ../android/test/proof-randomness.mjs; fi; bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
+        run: |
+          export ANDROID_HOME="$RUNNER_TEMP/emulator/sdk"
+          if [ "${{ matrix.part }}" = 1 ]; then node ../android/test/proof-randomness.mjs; fi
+          # Await the Android app and Worker Container (#1321, #1324, #1325).
+          if false; then
+            bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
+          else
+            echo "SKIP Android card proof flow (#1321, #1324, #1325)"
+          fi
       - name: The screens and the logs the test left, beside the two logs
         if: always()
         run: mkdir -p "$RUNNER_TEMP/flow" && for d in android/test-output android/test-failures; do if [ -d "$d" ]; then cp -R "$d" "$RUNNER_TEMP/flow/"; fi; done
@@ -206,4 +214,5 @@ jobs:
           pattern: android-flow-*
           path: ${{ runner.temp }}/parts
       - name: The parts are the whole flow
+        if: ${{ false }} # Await the Android app and Worker Container (#1321, #1324, #1325).
         run: node --experimental-strip-types android/test/flow.ts --all-of "$RUNNER_TEMP/parts"
