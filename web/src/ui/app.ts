@@ -286,11 +286,7 @@ export function startApp(o: AppOptions): void {
       startConfig,
       redactedChoice,
       onTiming: o.onTiming,
-      onIdle: (stop) => {
-        if (flow !== f) return;
-        f.cancel("idle");
-        before(stopMessage(stop));
-      },
+      onIdle: (stop) => flow === f && before(stopMessage(stop)),
       onProgress: (step) => flow === f && onProgress?.(step),
     });
     flow = f;

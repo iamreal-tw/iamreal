@@ -206,7 +206,7 @@ export interface FlowDeps {
   onBackgroundStop?: (stop: Stop) => void;
   /** Step timings in milliseconds, for progress display and measurements. Stays on the device. */
   onTiming?: (step: string, ms: number) => void;
-  /** Called once when the wait ends (`idle`), so the screen can leave the flow. */
+  /** Notifies the screen once, after an idle flow has stopped and cleared its secrets. */
   onIdle?: (stop: Stop) => void;
   /** Each thing the flow has done, for the screen's lists (Progress). Not called once the flow stopped. Stays on the device. */
   onProgress?: (step: Progress) => void;
@@ -632,19 +632,19 @@ export class CardProofFlow {
     return this.firstSignedAt !== null && this.deps.clock() - this.firstSignedAt >= this.idleMs;
   }
 
-  /** Stops a step at the deadline and tells the screen if its timer has yet to run. */
-  private expireIdle(): never {
-    const notify = this.cancelIdleTimer !== null;
+  /** Ends the flow at the deadline before notifying the screen. */
+  private expireIdle(): Stop {
+    if (this.stopped) return this.stopped;
     const stop = { code: "idle" } as const;
     this.end(stop);
-    if (notify) this.deps.onIdle?.(stop);
-    throw new FlowStop(this.stopped!);
+    this.deps.onIdle?.(stop);
+    return stop;
   }
 
   /** Throws `idle` (and ends the flow) if the wait for the second signature is over. */
   private checkIdle(): void {
     if (!this.idleExpired()) return;
-    this.expireIdle();
+    throw new FlowStop(this.expireIdle());
   }
 
   /**
@@ -670,11 +670,7 @@ export class CardProofFlow {
         const t = setTimeout(f, ms);
         return () => clearTimeout(t);
       });
-    this.cancelIdleTimer = set(this.idleMs, () => {
-      this.cancelIdleTimer = null;
-      this.pinHolder.clear();
-      this.deps.onIdle?.({ code: "idle" });
-    });
+    this.cancelIdleTimer = set(this.idleMs, () => this.expireIdle());
   }
 
   private stopIdleTimer(): void {
@@ -700,8 +696,7 @@ export class CardProofFlow {
   }
 
   /** Drops everything. The flow cannot continue. */
-  cancel(reason: "state" | "idle" = "state"): void {
-    if (reason === "idle") return this.end({ code: "idle" });
+  cancel(): void {
     if (!this.stopped) this.stopped = { code: "state" };
     this.phaseValue = "stopped";
     this.work.abort();
@@ -1200,7 +1195,7 @@ export class CardProofFlow {
       }, this.work.signal);
     } catch (e) {
       this.live();
-      if (e instanceof CardError && e.detail === "pin_expired") this.expireIdle();
+      if (e instanceof CardError && e.detail === "pin_expired") throw new FlowStop(this.expireIdle());
       this.checkIdle();
       if (e instanceof CardError && e.code === "popup_blocked") {
         // Nothing reached the card. The flow is back where it was; the wait

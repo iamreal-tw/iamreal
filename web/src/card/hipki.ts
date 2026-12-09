@@ -82,10 +82,17 @@ const MESSAGE_CHARS = /^[A-Za-z0-9:_.-]{31}$/;
 /**
  * Chunghwa's library writes `+` as `%2B` in the request, which suggests the
  * component decodes the request like a URL; a PIN with `+` or `%` might
- * reach the card changed and use up a try. Such a PIN is not sent.
+ * reach the card changed and use up a try. Check character codes so the
+ * input never becomes part of the engine's legacy RegExp match state.
  */
-const PIN_CHARS = /^[\x21-\x7e]+$/;
-const PIN_UNSAFE = /[+%]/;
+function supportedPin(pin: string): boolean {
+  if (pin.length === 0) return false;
+  for (let i = 0; i < pin.length; i++) {
+    const ch = pin.charCodeAt(i);
+    if (ch < 0x21 || ch > 0x7e || ch === 0x2b || ch === 0x25) return false;
+  }
+  return true;
+}
 
 export class HipkiCard implements Card {
   private readonly origin: string;
@@ -158,8 +165,7 @@ export class HipkiCard implements Card {
     return this.request(() => {
       const pin = takePin();
       if (pin === null) throw new CardError("card_error", "pin_expired");
-      // A character the component decodes differently could cost a PIN try.
-      if (!PIN_CHARS.test(pin) || PIN_UNSAFE.test(pin)) {
+      if (!supportedPin(pin)) {
         throw new CardError("card_error", pin === "" ? "no_pin" : "pin_characters");
       }
       return JSON.stringify({ func: "MakeSignature", tbs, hashAlgorithm: "SHA256", signatureType: "PKCS1", pin });

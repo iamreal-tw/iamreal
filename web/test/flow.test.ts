@@ -106,6 +106,7 @@ async function setup(o: {
   signer?: "signing" | "encryption";
   /** The flow's clock at the start; NOW by default. */
   start?: number;
+  omitOnIdle?: boolean;
   /** What becomes of a count the page sends: answered (by default), refused by the network, or never answered. */
   countsAre?: "answered" | "failing" | "held";
   /** The card reader's name the card reports; none by default. */
@@ -216,10 +217,7 @@ async function setup(o: {
         close: () => undefined,
       }),
       onBackgroundStop: onStop,
-      onIdle: (s) => {
-        idleStops.push(s);
-        flow.cancel("idle");
-      },
+      ...(o.omitOnIdle ? {} : { onIdle: (s: Stop) => idleStops.push(s) }),
       onProgress: (p) => progress.push(p),
       counts,
       setTimer: (ms, f) => {
@@ -1149,6 +1147,25 @@ describe("the PIN, the card and the windows", () => {
     assert.deepEqual(u.idleStops, [{ code: "idle" }]);
     assert.equal(u.card.signed.length, 1);
     assert.equal(takeHeldPin(u.flow), null);
+  });
+
+  test("the deadline stops the flow and wipes its secrets without an onIdle callback", async () => {
+    const s = await setup({ omitOnIdle: true });
+    await toStatus(s);
+    const { cert, scopeSignature } = s.flow as unknown as {
+      cert: { der: Uint8Array; tbs: Uint8Array; issuerSignature: Uint8Array };
+      scopeSignature: Uint8Array;
+    };
+    const secretBytes = [cert.der, cert.tbs, cert.issuerSignature, scopeSignature];
+    assert.ok(secretBytes.every((bytes) => bytes.some((b) => b !== 0)));
+
+    s.advance(IDLE_MS);
+    s.fireTimers();
+
+    assert.deepEqual(s.flow.stop, { code: "idle" });
+    assert.equal(s.flow.phase, "stopped");
+    assertNothingHeld(s.flow, "the deadline passed");
+    assert.ok(secretBytes.every((bytes) => bytes.every((b) => b === 0)));
   });
 
   test("cancel (取消 on steps 4 and 5): the PIN, the certificate and the signature are dropped, as when the wait runs out", async () => {
@@ -2381,6 +2398,10 @@ describe("the PIN after the second signature", () => {
         assert.equal(takes, 0, "the bridge has not obtained the PIN before readiness");
         if (timing === "reply held after delivery") {
           ready();
+          const pinInMatchState = [
+            RegExp.$_, RegExp.lastMatch, RegExp.lastParen, RegExp.leftContext, RegExp.rightContext,
+            RegExp.$1, RegExp.$2, RegExp.$3, RegExp.$4, RegExp.$5, RegExp.$6, RegExp.$7, RegExp.$8, RegExp.$9,
+          ].some((text) => text.includes(PIN));
           assert.equal(takes, 1);
           assert.equal(posted, 1);
           assert.equal(takeHeldPin(s.flow), null, "the request went out and the PIN is gone while the reply is held");
@@ -2389,6 +2410,7 @@ describe("the PIN after the second signature", () => {
           assert.deepEqual(s.idleStops, [], "the wait ended when the request was delivered");
           reply();
           assert.deepEqual(await pending, { code: "card", card: "pin_incorrect" });
+          assert.equal(pinInMatchState, false, "RegExp match state held no PIN before the reply");
           assert.equal(requestsOn(s, "/api/v1/records"), 0);
           return;
         }
