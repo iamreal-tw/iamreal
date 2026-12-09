@@ -21,39 +21,33 @@ type Key = SpartanVerifierKey<T256HyraxEngine>;
 
 const FIELD_BYTES: usize = 32;
 
-struct HashedReader<R> {
-    input: R,
-    hash: Sha256,
-}
-
-impl<R: Read> Read for HashedReader<R> {
-    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        let len = self.input.read(bytes)?;
-        self.hash.update(&bytes[..len]);
-        Ok(len)
-    }
-}
+// Both card verification keys fit in this limit. The snapshot is held only
+// until deserialization, so the transcript digest and verification can reuse
+// its memory.
+const MAX_KEY_BYTES: u64 = 1 << 30;
 
 fn load_key(path: &Path, expected_sha256: &str) -> Result<Key, Box<dyn Error>> {
-    let file = File::open(path)?;
+    let mut file = File::open(path)?;
     let size = file.metadata()?.len();
-    let mut source = BufReader::with_capacity(
-        64 * 1024,
-        HashedReader {
-            input: file,
-            hash: Sha256::new(),
-        },
-    );
-    let key: Key = bincode::DefaultOptions::new()
-        .with_fixint_encoding()
-        .with_limit(size)
-        .deserialize_from(&mut source)?;
-    if source.read(&mut [0])? != 0 {
-        return Err("verification key has trailing bytes".into());
+    if size > MAX_KEY_BYTES {
+        return Err("verification key exceeds 1 GiB".into());
     }
-    if format!("{:x}", source.into_inner().hash.finalize()) != expected_sha256 {
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(size as usize)?;
+    bytes.resize(size as usize, 0);
+    file.read_exact(&mut bytes)?;
+    if file.read(&mut [0])? != 0 {
+        return Err("verification key changed size while being read".into());
+    }
+    if format!("{:x}", Sha256::digest(&bytes)) != expected_sha256 {
         return Err("verification key SHA-256 mismatch".into());
     }
+
+    let key: Key = bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .reject_trailing_bytes()
+        .deserialize(&bytes)?;
+    drop(bytes);
     key.digest()?;
     Ok(key)
 }

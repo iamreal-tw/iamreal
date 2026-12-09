@@ -214,7 +214,7 @@ func copyTestArchive(t *testing.T) string {
 
 func skipNoirRootComparison(t *testing.T) {
 	t.Helper()
-	t.Skip("the published fixtures carry Noir roots; re-enable in #1317 with the new verifier fixtures")
+	t.Skip("the frozen fixtures retain their Noir roots; TestSpartanCommand checks the rebuilt Spartan2 roots")
 }
 
 // runArchiveCases runs every case with the proof verifier mk makes.

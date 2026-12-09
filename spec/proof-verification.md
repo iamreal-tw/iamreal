@@ -86,9 +86,9 @@ The independent Go verifier performs the same checks before calling
    values without reducing them modulo `p`.
 
 The caller supplies the selected digest and the path to the uncompressed
-key. `spartan-verify` checks the bytes it loads against that digest before
-using the key. It verifies the decoded proof and compares the public values
-returned by Spartan2 with the expected inputs, element for element in
+key. `spartan-verify` checks the key bytes against that digest before
+deserializing those same bytes. It verifies the decoded proof and compares
+the public values returned by Spartan2 with the expected inputs, element for element in
 order, including their count. Only a successful verification and an exact
 match yield acceptance. A malformed input, mismatch, error, crash or
 timeout cannot count as success. The backend appends a record only after

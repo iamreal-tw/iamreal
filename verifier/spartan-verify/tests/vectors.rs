@@ -53,3 +53,21 @@ fn verifies_the_shared_vectors_in_one_process() {
     drop(requests);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn rejects_a_malformed_key_with_the_wrong_digest_before_decoding() {
+    let malformed_key =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/vectors/spartan-verify/short.proof");
+    let output = Command::new(env!("CARGO_BIN_EXE_spartan-verify"))
+        .arg(malformed_key)
+        .args([VK_SHA256, "112459", "23"])
+        .output()
+        .unwrap();
+
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stderr).unwrap(),
+        "spartan-verify: verification key SHA-256 mismatch\n"
+    );
+}

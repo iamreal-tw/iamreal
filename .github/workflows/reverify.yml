@@ -69,6 +69,7 @@ jobs:
       - name: Re-verify the test proof log from record 1
         id: reverify
         run: bash .github/workflows/reverify.sh test https://test-data.iamreal.tw/
+      # Spartan2 proof randomness diagnostics are tracked in #1341.
 
   # The production proof log. Not run until its site is there: delete the
   # line `if: false` then.
@@ -99,3 +100,4 @@ jobs:
       - name: Re-verify the production proof log from record 1
         id: reverify
         run: bash .github/workflows/reverify.sh production https://data.iamreal.tw/
+      # Spartan2 proof randomness diagnostics are tracked in #1341.
