@@ -21,7 +21,7 @@ import { poseidon2On } from "../src/poseidon2.ts";
 import { WORKER_DIR } from "./build.ts";
 import { makeCrl } from "./crls.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { bytes32, sha256Hex, testProof } from "./proofs.ts";
+import { bytes32, sha256Hex } from "./proofs.ts";
 
 interface HashCase {
   readonly inputs: string[];
@@ -96,18 +96,5 @@ describe("the hash in the local workerd, as the CRL mirror uses it", () => {
     const cases = vectors.revocation_tree.cases;
     assert.ok(cases.some((c) => c.serials.length === 0) && cases.some((c) => c.serials.length === 1) && cases.some((c) => c.serials.length > 1));
     for (const [i, c] of cases.entries()) assert.equal(await rootOf(crlOf(c.serials, BigInt(i))), field(c.root), `case ${i}`);
-  });
-
-  test("hashing and verifying share one engine: each works after the other, and after a proof that makes it throw", async () => {
-    const p = testProof("card_proof_rs2048");
-    const c = vectors.revocation_tree.cases.findLast((c) => c.serials.length > 1)!;
-    const throwing = p.proof.slice();
-    throwing.fill(0xff, 0, 32);
-    assert.equal(await rootOf(crlOf(c.serials, 100n)), field(c.root));
-    assert.equal(await worker.verify(p.circuit, p.proof, p.publicInputs), true);
-    assert.equal(await rootOf(crlOf(c.serials, 101n)), field(c.root));
-    assert.equal(await worker.verify(p.circuit, throwing, p.publicInputs), false);
-    assert.equal(await rootOf(crlOf(c.serials, 102n)), field(c.root));
-    assert.equal(await worker.verify(p.circuit, p.proof, p.publicInputs), true);
   });
 });
