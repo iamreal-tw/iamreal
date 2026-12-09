@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { EMPTY_FINGERPRINT, LINES_PER_FILE, hashList, hashListName, nextFingerprint, recordHash, proofLogFileName } from "iamreal-protocol/record.ts";
 import { WORKER_DIR } from "./build.ts";
-import { type StoredFile, type TestWorker, startWorker } from "./harness.ts";
+import { type StoredFile, type StoredProofLog, type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, cardStarting } from "./pages.ts";
 import { DAY_MS, HASH_LIST_TYPE, HOUR, IMMUTABLE, PROOF_LOG_FILE_TYPE, START, type Submission, TEST_SCOPE, cardState, checkProofLog, freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, submit, tw } from "./records.ts";
 
@@ -94,11 +94,20 @@ describe("the 1,000th record fills a log file", () => {
     const state = await cardState(worker, card);
     const cardPage = await page(`/p/${CARD_A}`);
 
-    await fillTo(root, LINES_PER_FILE);
-    const full = (await worker.proofLog.stored()).records;
+    // Wait for the alarm to start the move, and hold its first bucket write until the stored rows have been read.
+    let full: StoredProofLog["records"];
+    let home: Awaited<ReturnType<typeof page>>;
+    await worker.proofLog.setBucketFault({ key: FILE, how: "put waits" });
+    try {
+      await fillTo(root, LINES_PER_FILE);
+      await worker.proofLog.untilWriteWaits();
+      ({ records: full } = await worker.proofLog.stored());
+      home = await page("/");
+    } finally {
+      await worker.proofLog.setBucketFault(null);
+    }
     assert.equal(full.length, LINES_PER_FILE);
     assert.deepEqual(full.slice(0, -1), before.records);
-    const home = await page("/");
 
     // Nothing asks for the move: the record that fills the file sets the object's alarm, and the alarm moves it.
     const files = await untilDirectoryIs([proofLogFileName(0), hashListName(0)]);
