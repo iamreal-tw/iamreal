@@ -15,13 +15,18 @@ shift
 version=6.3.0
 archive="$work/gmp-$version.tar.xz"
 expected=a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898
+
+download_gmp() {
+    curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+        --retry 2 --retry-delay 5 --retry-all-errors --connect-timeout 30 \
+        --speed-limit 1024 --speed-time 60 --output "$archive" "$1"
+}
+
 if [ -n "${GMP_SOURCE_ARCHIVE:-}" ]; then
     cp "$GMP_SOURCE_ARCHIVE" "$archive"
 else
-    curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
-        --retry 5 --retry-delay 5 --retry-all-errors --connect-timeout 30 \
-        --speed-limit 1024 --speed-time 60 \
-        --output "$archive" "https://ftp.gnu.org/gnu/gmp/gmp-$version.tar.xz"
+    download_gmp "https://ftp.gnu.org/gnu/gmp/gmp-$version.tar.xz" ||
+        download_gmp "https://gmplib.org/download/gmp/gmp-$version.tar.xz"
 fi
 if [ "$("$sha256" "$archive")" != "$expected" ]; then
     echo "GMP $version source checksum differs from the pinned checksum" >&2
