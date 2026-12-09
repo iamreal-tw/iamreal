@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 // The published proof log of spec/vectors/record.json through the command:

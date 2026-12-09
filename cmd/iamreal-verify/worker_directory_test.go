@@ -1,3 +1,5 @@
+//go:build !iamrealnoir
+
 package main
 
 // Reading a log directory that the back end wrote (worker/, the full
@@ -25,7 +27,7 @@ import (
 )
 
 // TestWorkerDirectory runs the command, with the fake verifier and archive
-// of main_test.go, on the log directory named by
+// of stand_in_test.go, on the log directory named by
 // IAMREAL_WORKER_DIRECTORY, as a test log, and writes its JSON output to
 // verify.json and what it printed for people to verify.txt, both next to
 // the directory. It is skipped without the variable. The records of the
@@ -37,11 +39,13 @@ func TestWorkerDirectory(t *testing.T) {
 	if dir == "" {
 		t.Skip("IAMREAL_WORKER_DIRECTORY is not set: worker/test/proof-log-files.test.ts sets it")
 	}
-	code, out, errOut := runDir(t, dir, "-proof-log", "test", "-json")
+	var out, errOut bytes.Buffer
+	args := []string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-crl-archive", "archive", "-proof-log", "test", "-json"}
+	code := run(append(args, dir), &out, &errOut, fakeDeps(allVerify{}, everyRoot{}))
 	if code == exitError {
-		t.Fatalf("the check could not be made: %s", errOut)
+		t.Fatalf("the check could not be made: %s", errOut.String())
 	}
-	for name, text := range map[string]string{"verify.json": out, "verify.txt": errOut, "verify.code": strconv.Itoa(code)} {
+	for name, text := range map[string]string{"verify.json": out.String(), "verify.txt": errOut.String(), "verify.code": strconv.Itoa(code)} {
 		if err := os.WriteFile(filepath.Join(filepath.Dir(dir), name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +71,7 @@ func TestWorkerDirectory(t *testing.T) {
 // whole.
 //
 // The records carry placeholder proofs, so the proof verifier is the fake
-// one of main_test.go, which accepts every record. Everything else is the
+// one of stand_in_test.go, which accepts every record. Everything else is the
 // command's own: the record rules, the fingerprints, the lists, the
 // comparison of the card state file, the CRL archive and its dates.
 func TestWorkerData(t *testing.T) {
@@ -108,7 +112,7 @@ func runOnWorkerData(t *testing.T, dir, prefix string, flags ...string) {
 	defer srv.Close()
 	var out, errOut bytes.Buffer
 	mk := func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }
-	code := run(append([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-json"}, append(flags, "-data", srv.URL+"/")...),
+	code := run(append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-proof-log", "test", "-json"}, append(flags, "-data", srv.URL+"/")...),
 		&out, &errOut, deps{mk, openArchive(func() ([]crl.NamedKey, error) { return keys, nil })})
 	for name, text := range map[string]string{prefix + ".json": out.String(), prefix + ".txt": errOut.String(), prefix + ".code": strconv.Itoa(code)} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {

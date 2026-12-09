@@ -1,9 +1,6 @@
 package verifier
 
 import (
-	"crypto/sha256"
-	"embed"
-	"encoding/hex"
 	"fmt"
 	"math/big"
 )
@@ -22,18 +19,15 @@ type Issuer struct {
 // Circuit is one row of the accepted circuits (spec/record.md, "Accepted
 // circuits"; spec/proof-verification.md, "Circuits and proving system").
 type Circuit struct {
-	Name     string
-	Issuer   string // the only issuer whose records use this circuit
-	Limbs    int    // K, the number of 120-bit limbs of issuer_modulus
-	VKSHA256 string // the record's `circuit` field
-	vk       []byte
+	Name        string
+	Issuer      string // the only issuer whose records use this circuit
+	ProofLength int    // decoded bytes
+	Limbs       int    // K, the number of 120-bit limbs of issuer_modulus
+	VKSHA256    string // the record's `circuit` field
 }
 
 // PublicInputCount returns the number of public inputs of the circuit: K + 5.
 func (c Circuit) PublicInputCount() int { return c.Limbs + 5 }
-
-// VerificationKey returns a copy of the circuit's verification key.
-func (c Circuit) VerificationKey() []byte { return append([]byte(nil), c.vk...) }
 
 func mustModulus(hexDigits string) *big.Int {
 	m, ok := new(big.Int).SetString(hexDigits, 16)
@@ -85,28 +79,7 @@ var productionIssuers = []Issuer{
 	},
 }
 
-//go:embed vk/card_proof_rs2048.vk vk/card_proof_rs4096.vk
-var vkFiles embed.FS
-
-// acceptedCircuits is the table of spec/record.md. When a circuit changes, a
-// row is added; old rows stay.
-var acceptedCircuits = []Circuit{
-	{Name: "card_proof_rs2048", Issuer: "G2", Limbs: 18, VKSHA256: "816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac8"},
-	{Name: "card_proof_rs4096", Issuer: "G3", Limbs: 35, VKSHA256: "bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2"},
-}
-
 func init() {
-	for i := range acceptedCircuits {
-		c := &acceptedCircuits[i]
-		vk, err := vkFiles.ReadFile("vk/" + c.Name + ".vk")
-		if err != nil {
-			panic(err)
-		}
-		if sum := sha256.Sum256(vk); hex.EncodeToString(sum[:]) != c.VKSHA256 {
-			panic(fmt.Sprintf("verification key of %s does not match its SHA-256", c.Name))
-		}
-		c.vk = vk
-	}
 	for _, is := range productionIssuers {
 		if is.Modulus.BitLen() != is.ModulusBits {
 			panic("issuer " + is.Name + ": modulus size")

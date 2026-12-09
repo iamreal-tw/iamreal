@@ -31,7 +31,8 @@ const rowOf = (c: Json): CardRow => ({
 /** The bytes of a file of the vectors: the UTF-8 encoding of `content`, or the bytes `content_hex` spells. */
 const bytesOf = (f: Json): Uint8Array => (f.content_hex === undefined ? new TextEncoder().encode(f.content) : Uint8Array.from(f.content_hex.match(/../g) ?? [], (h: string) => Number.parseInt(h, 16)));
 
-const validFiles: Json[] = v.files.filter((f: Json) => f.valid);
+const files: Json[] = [...v.files, ...v.scoped_id_format];
+const validFiles: Json[] = files.filter((f: Json) => f.valid);
 
 describe("card-state-file.json: the version of the rules its files were computed by", () => {
   test("it is the version of record-rules.json and of this implementation", () => {
@@ -98,11 +99,11 @@ describe("card-state-file.json: reading", () => {
     });
   }
 
-  const broken: Json[] = v.files.filter((f: Json) => !f.valid);
+  const broken: Json[] = files.filter((f) => !f.valid);
   test("the vectors have broken files of both codes, and files that are not UTF-8", () => {
     assert.ok(broken.some((f) => f.code === "line") && broken.some((f) => f.code === "order"));
     assert.ok(broken.some((f) => f.content_hex !== undefined));
-    for (const f of v.files) assert.equal(f.content === undefined, f.content_hex !== undefined, f.name);
+    for (const f of files) assert.equal(f.content === undefined, f.content_hex !== undefined, f.name);
   });
   test("a byte order mark is not dropped: the file as bytes, not as decoded text", () => {
     const f = validFiles.find((k) => k.name === "one card, one slot")!;

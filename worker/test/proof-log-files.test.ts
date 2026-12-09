@@ -229,7 +229,7 @@ describe("the 1,000th record fills a log file", () => {
     assert.equal(records.length, 2 * LINES_PER_FILE + 1);
     assert.deepEqual((await worker.proofLog.stored()).records.map((row) => row.seq), [2 * LINES_PER_FILE + 1]);
 
-    await t.test("Go's iamreal-verify reads the directory the Worker wrote", { skip: "Go still reads the Noir record format (#1317)" }, async () => {
+    await t.test("Go's iamreal-verify reads the directory the Worker wrote", async () => {
       if (!hasGo && !goRequired) return;
       assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this must run here");
       // The bucket's log directory, copied to a directory of its own.

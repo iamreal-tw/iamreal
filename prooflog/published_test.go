@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package prooflog_test
 
 // Tests against spec/vectors/record.json: the proof log fingerprint

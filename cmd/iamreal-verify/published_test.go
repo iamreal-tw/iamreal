@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package main
 
 // Re-verifying what is published on a data domain (ADR-0027): the proof log
@@ -204,26 +206,10 @@ func testDataDomain(t *testing.T) map[string][]byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	records, _, broken := prooflog.ReadFile(proofLogFile, verifier.Test)
+	records, fp, broken := prooflog.ReadFile(proofLogFile, verifier.Test)
 	if broken != nil || len(records) != 3 {
 		t.Fatal(broken)
 	}
-	// This data-domain fixture uses a stand-in verifier. Give each fake card
-	// a scoped ID in the published format while keeping its records together.
-	ids := map[string]string{}
-	for _, r := range records {
-		if _, exists := ids[r.ScopedID]; !exists {
-			var value verifier.Field
-			value[len(value)-1] = byte(len(ids) + 1)
-			id, err := verifier.ScopedIDText(value)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ids[r.ScopedID] = id
-		}
-		r.ScopedID = ids[r.ScopedID]
-	}
-	fp := prooflog.Fingerprint(records)
 	files := map[string][]byte{}
 	for _, p := range prooflog.DirectoryFiles(records) {
 		files["proof-log/"+p.ProofLogFile.Name] = p.ProofLogFile.Data
@@ -274,9 +260,9 @@ func runDataArchive(t *testing.T, source string, extra ...string) (int, string, 
 	return code, out.String(), errOut.String()
 }
 
-// Until #1317 the three nonempty CRLs disagree with the archived Noir
-// index. The command must finish rebuilding, report all three differences
-// and check the records against the rebuilt roots.
+// Rebuilding the three nonempty CRLs yields different roots from the
+// frozen Noir index. The command must report all three differences and
+// check the records against the rebuilt roots.
 func checkRebuiltNoirArchive(t *testing.T, code int, diagnostics string) {
 	t.Helper()
 	const summary = "3 difference(s) between index.jsonl and the CRL files; continuing with the index rebuilt from the files"

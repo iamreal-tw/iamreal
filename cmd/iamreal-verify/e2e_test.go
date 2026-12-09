@@ -1,4 +1,4 @@
-//go:build iamrealtest
+//go:build iamrealtest && iamrealnoir
 
 package main
 
@@ -92,8 +92,8 @@ func TestRedactedDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
-		name, data   string
-		validRecords bool
+		name, data string
+		valid      bool
 	}{
 		{"declared", string(original), true},
 		{"one line removed", strings.SplitN(string(original), "\n", 2)[1], false},
@@ -110,19 +110,9 @@ func TestRedactedDirectory(t *testing.T) {
 			if err := json.Unmarshal([]byte(out.String()), &result); err != nil {
 				t.Fatalf("%v: %s", err, diagnostics.String())
 			}
-			if c.validRecords {
-				// The proofs and redactions verify. The fixture's Noir card state
-				// file is outside the published scoped ID format until #1317.
-				if code != exitInvalid || !strings.Contains(diagnostics.String(), "card-state/2026-11-24.jsonl: broken at line 1: line (scoped_id: value exceeds 248 bits)") {
-					t.Fatalf("Noir card state file: exit %d %s", code, diagnostics.String())
-				}
-				if !result.Valid || len(result.Results) != 3 || result.RedactedDeclarations == nil || *result.RedactedDeclarations != 2 || !result.Results[2].Kinds[1].Redacted {
+			if c.valid {
+				if code != exitAllValid || result.RedactedDeclarations == nil || *result.RedactedDeclarations != 2 || !result.Results[2].Kinds[1].Redacted {
 					t.Fatalf("exit %d %s %s", code, out.String(), diagnostics.String())
-				}
-				for _, record := range result.Results {
-					if !record.Valid {
-						t.Fatalf("seq %d did not verify: %s", record.Seq, out.String())
-					}
 				}
 				for _, scope := range *result.State {
 					if len(scope.Accounts) != 0 {

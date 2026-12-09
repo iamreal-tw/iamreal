@@ -13,7 +13,7 @@ import { startWorker } from "./harness.ts";
 import { BAD_PROOF, wantError, cardState, freshProofLog, mustSubmit, newCard, publishCrl, sub, tw } from "./records.ts";
 
 async function verifyDirectory(t: TestContext, worker: Awaited<ReturnType<typeof startWorker>>, expected?: { seqs: number[]; redacted: boolean }) {
-  await t.test("Go verifies the redacted directory", { skip: "Go still reads the Noir record format (#1317)" }, async () => {
+  await t.test("Go verifies the redacted directory", async () => {
     const out = mkdtempSync(join(WORKER_DIR, "test-output", "redacted-"));
     for (const f of await worker.files()) {
       mkdirSync(dirname(join(out, f.key)), { recursive: true });

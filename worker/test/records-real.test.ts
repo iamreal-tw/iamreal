@@ -137,7 +137,7 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
       point[63] = 2;
       writeFileSync(join(out, "crs", "bn254_g1.dat"), point);
       const command = join(out, "iamreal-verify");
-      const build = spawnSync("go", ["build", "-tags", "iamrealtest", "-o", command, "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), encoding: "utf8" });
+      const build = spawnSync("go", ["build", "-tags", "iamrealtest,iamrealnoir", "-o", command, "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), encoding: "utf8" });
       assert.equal(build.status, 0, build.stderr);
       const verify = () => {
         // Re-enable archive rebuilding in #1325 when the mirror publishes the new roots.

@@ -112,7 +112,7 @@ exec "$IAMREAL_COMPARE_BB" "$@"
 `,
   );
   chmodSync(script, 0o755);
-  const go = spawnSync("go", ["test", "-count=1", "./verifier"], {
+  const go = spawnSync("go", ["test", "-tags", "iamrealnoir", "-count=1", "./verifier"], {
     cwd: REPO,
     encoding: "utf8",
     env: { ...process.env, IAMREAL_BB: script, IAMREAL_COMPARE_BB: BB!, IAMREAL_COMPARE_RECORDED: recorded },

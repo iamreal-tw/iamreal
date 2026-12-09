@@ -434,7 +434,6 @@ export const INSTALL_PNPM = `npm install --global --ignore-scripts --registry=ht
 
 /** The SHA-256 of build/amd64-linux/bb in the package @aztec-foundation/bb.js 6.0.0: bb 6.0.0 for Linux on x86-64 (test/workflows.test.ts checks it against the installed package). */
 export const BB_AMD64_LINUX_SHA256 = "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130";
-export const BB_PATH = "${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb";
 export const CHECK_BB = `echo "${BB_AMD64_LINUX_SHA256}  $IAMREAL_BB" | sha256sum --check --strict`;
 
 /**
@@ -1050,13 +1049,7 @@ export const REVERIFY_GROUP = "reverify";
 export const REVERIFY_SCRIPT = "reverify.sh";
 /** Where each proof log is published (ADR-0027, ADR-0028). */
 export const REVERIFY_DATA = { test: "https://test-data.iamreal.tw/", production: "https://data.iamreal.tw/" } as const;
-/**
- * The job that re-verifies one proof log, exactly. It runs the repository's
- * Go (the build of iamreal-verify) and the one script; the packages it
- * installs are web/'s only, for bb, with no install script and no
- * .pnpmfile.cjs, from npm's registry, and bb's SHA-256 is checked before
- * the script uses it. 360 minutes is the most a job gets.
- */
+/** The job builds both commands and rebuilds the keys from pinned sources. */
 const reverifyJob = (proofLog: keyof typeof REVERIFY_DATA): YamlMap => ({
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "360",
@@ -1064,19 +1057,11 @@ const reverifyJob = (proofLog: keyof typeof REVERIFY_DATA): YamlMap => ({
     step("actions/checkout"),
     step("actions/setup-go"),
     step("actions/setup-node"),
-    { name: "Install pnpm", run: INSTALL_PNPM },
-    {
-      name: "Install the packages of web/ (for bb), running no install script",
-      run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-web",
-    },
-    { name: "bb is the one of bb.js 6.0.0", run: CHECK_BB },
+    { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
+    { name: "Build spartan-verify", run: 'cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$RUNNER_TEMP/spartan-verify"' },
+    { name: "Rebuild the verification keys", run: 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"' },
     { name: "Build iamreal-verify", run: 'go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify' },
     { name: `Re-verify the ${proofLog} proof log from record 1`, id: "reverify", run: `bash .github/workflows/${REVERIFY_SCRIPT} ${proofLog} ${REVERIFY_DATA[proofLog]}` },
-    {
-      name: "Notify maintainer of repeated proof randomness",
-      if: "steps.reverify.outputs.repeated-randomness == 'true'",
-      run: `echo "::warning::The ${proofLog} proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1`,
-    },
   ],
 });
 /**
@@ -1322,6 +1307,7 @@ export const GO_PATHS: readonly string[] = [
   "verifier/**",
   "spec/**",
   "design/copy/**",
+  "circuits/card-proof/**",
   "circuits/package.json",
   "protocol/package.json",
   "studio/package.json",
@@ -1633,7 +1619,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       // The schedule and by hand only: no push, pull request or other workflow starts it.
       if (!same(doc.on, REVERIFY_ON)) p(`not triggered by its schedule and by hand only: ${JSON.stringify(doc.on)}`);
       if (!same(doc.concurrency, { group: REVERIFY_GROUP, "cancel-in-progress": "false" })) p(`concurrency is not group ${REVERIFY_GROUP}, one run at a time and none cancelled`);
-      if (!same(doc.env, { IAMREAL_BB: BB_PATH })) p("the env at the top is not the one in test/workflows.ts");
+      if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, REVERIFY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }

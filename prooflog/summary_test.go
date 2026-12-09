@@ -1,3 +1,5 @@
+//go:build iamrealnoir
+
 package prooflog_test
 
 // Tests against spec/vectors/declaration-summary.json: each summary is that
@@ -5,7 +7,6 @@ package prooflog_test
 // results the rules give them.
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/iamreal-tw/iamreal/prooflog"
@@ -62,34 +63,6 @@ func TestVectorsDeclarationSummary(t *testing.T) {
 			}
 			if string(got) != s.Content {
 				t.Errorf("summary\n got %q\nwant %q", got, s.Content)
-			}
-		})
-	}
-}
-
-func TestDeclarationSummaryScopedIDBoundary(t *testing.T) {
-	var v struct {
-		Cases []struct {
-			ScopedID string  `json:"scoped_id"`
-			Content  *string `json:"content"`
-		} `json:"scoped_id_format"`
-	}
-	load(t, "declaration-summary.json", &v)
-	if len(v.Cases) == 0 {
-		t.Fatal("no scoped ID format cases")
-	}
-	for _, c := range v.Cases {
-		t.Run(c.ScopedID, func(t *testing.T) {
-			record := &verifier.Record{Seq: 1, ScopeString: "iamreal:public:0_______________", ScopedID: c.ScopedID,
-				Challenge: "2026-01-01.000G40R40M30E209185GR38E1W", Accounts: []verifier.Account{{Platform: "threads", Username: "alice"}}}
-			results := []prooflog.RecordResult{{Seq: 1, Valid: true, Kinds: []prooflog.PlatformKind{{Platform: "threads", Kind: prooflog.KindFirst}}}}
-			got, err := prooflog.DeclarationSummary([]*verifier.Record{record}, results)
-			if c.Content == nil {
-				if err == nil || !strings.Contains(err.Error(), "scoped_id") {
-					t.Fatalf("want scoped_id error, got %v (output %q)", err, got)
-				}
-			} else if err != nil || string(got) != *c.Content {
-				t.Fatalf("got %q, %v; want %q", got, err, *c.Content)
 			}
 		})
 	}

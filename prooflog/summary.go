@@ -74,7 +74,7 @@ func DeclarationSummary(records []*verifier.Record, results []RecordResult) ([]b
 		}
 		h := cards[r.ScopedID]
 		if h == nil {
-			if _, err := verifier.ParseScopedID(r.ScopedID); err != nil {
+			if _, err := verifier.ParseRecordScopedID(r.ScopedID); err != nil {
 				return nil, fmt.Errorf("seq %d: %w", r.Seq, err)
 			}
 			h = &history{scopedID: r.ScopedID, first: d, spans: map[string][]span{}}

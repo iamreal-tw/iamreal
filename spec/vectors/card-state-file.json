@@ -2,7 +2,7 @@
   "spec": "card-state-file",
   "status": "draft",
   "rules_version": 4,
-  "note": "For spec/record-rules.md, \"The card state file\". `rules_version` is the version number of the rules the files with `record_rules_case` were computed by; when it goes up, they are computed again. `files`: card state files, valid or broken. `content` is the whole file as text; the file is the UTF-8 encoding of it (only broken files have a character outside ASCII). A file whose bytes are not UTF-8 has `content_hex` in place of `content`: its bytes as lowercase hex digits. `proof_log` says whose accepted scopes and platform table the file is read with (spec/scope.md). A valid file has `cards`: the rows as states, in the order of the file, each with the items of spec/record-rules.md, \"State\", and `last_seq`; `slots` has exactly the slots the row lists, so a platform that is not there is in the initial state, and null means none. Reading `content` gives `cards`; writing `cards`, given in any order and with or without slots in the initial state, gives `content`. A broken file has the number of the first line that fails (counting from 1) and the code. A valid file with `record_rules_case` is the final state of the case of that name in record-rules.json: its cards are that case's cards with `accounts` left out, the slots in the initial state left out, and `last_seq` the `seq` of the card's last valid result; `count` is the number of the case's events, the count the file would be published for. `rules_leave` false marks a file whose rows are well formed but are not states the rules leave. `comparisons`: a re-verifier's comparison (\"Comparing\"). `content` is a valid file, `count` the count of the fingerprint line of its date, `verified` the number of records the re-verifier has applied the rules to, `computed` its cards with a valid record among them, in the form of `cards`. `outcomes` has every card of the file or of `computed`, in the order of a file's rows, as `same`, `skipped` or `different`; `passes` is false if any is `different`. No implementation in this repository's TypeScript reads `comparisons`.",
+  "note": "For spec/record-rules.md, \"The card state file\". `rules_version` is the version number of the rules the files with `record_rules_case` were computed by; when it goes up, they are computed again. `files`: card state files, valid or broken. `content` is the whole file as text; the file is the UTF-8 encoding of it (only broken files have a character outside ASCII). A file whose bytes are not UTF-8 has `content_hex` in place of `content`: its bytes as lowercase hex digits. `proof_log` says whose accepted scopes and platform table the file is read with (spec/scope.md). A valid file has `cards`: the rows as states, in the order of the file, each with the items of spec/record-rules.md, \"State\", and `last_seq`; `slots` has exactly the slots the row lists, so a platform that is not there is in the initial state, and null means none. Reading `content` gives `cards`; writing `cards`, given in any order and with or without slots in the initial state, gives `content`. A broken file has the number of the first line that fails (counting from 1) and the code. A valid file with `record_rules_case` is the final state of the case of that name in record-rules.json: its cards are that case's cards with `accounts` left out, the slots in the initial state left out, and `last_seq` the `seq` of the card's last valid result; `count` is the number of the case's events, the count the file would be published for. `rules_leave` false marks a file whose rows are well formed but are not states the rules leave. `comparisons`: a re-verifier's comparison (\"Comparing\"). `content` is a valid file, `count` the count of the fingerprint line of its date, `verified` the number of records the re-verifier has applied the rules to, `computed` its cards with a valid record among them, in the form of `cards`. `outcomes` has every card of the file or of `computed`, in the order of a file's rows, as `same`, `skipped` or `different`; `passes` is false if any is `different`. `scoped_id_format` uses the same file cases to check the 248-bit boundary. No implementation in this repository's TypeScript reads `comparisons`.",
   "files": [
     {
       "name": "no card: the empty file",
@@ -31,35 +31,6 @@
         }
       ],
       "content": "{\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SN000000000000000000000000000000000000000000\",\"last_seq\":1,\"last_card_proof\":\"2026-11-04\",\"slots\":{\"threads\":{\"current\":\"alice\",\"last_declared\":\"alice\",\"switch_count\":0}}}\n"
-    },
-    {
-      "name": "scoped ID equal to 2^248 minus one",
-      "proof_log": "production",
-      "valid": true,
-      "cards": [
-        {
-          "scope_string": "iamreal:public:0_______________",
-          "scoped_id": "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZW00",
-          "last_seq": 1,
-          "last_card_proof": "2026-11-04",
-          "slots": {
-            "threads": {
-              "current": "alice",
-              "last_declared": "alice",
-              "switch_count": 0
-            }
-          }
-        }
-      ],
-      "content": "{\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZW00\",\"last_seq\":1,\"last_card_proof\":\"2026-11-04\",\"slots\":{\"threads\":{\"current\":\"alice\",\"last_declared\":\"alice\",\"switch_count\":0}}}\n"
-    },
-    {
-      "name": "scoped ID equal to 2^248",
-      "proof_log": "production",
-      "valid": false,
-      "line": 1,
-      "code": "line",
-      "content": "{\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"000000000000000000000000000000000000000000000000000G\",\"last_seq\":1,\"last_card_proof\":\"2026-11-04\",\"slots\":{\"threads\":{\"current\":\"alice\",\"last_declared\":\"alice\",\"switch_count\":0}}}\n"
     },
     {
       "name": "one card after a switch: the row of the proposal on the issue",
@@ -1239,6 +1210,37 @@
       "content": "{\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"QSP7N676SN000000000000000000000000000000000000000000\",\"last_seq\":1,\"last_card_proof\":\"2026-11-04\",\"slots\":{\"threads\":{\"current\":\"alice\",\"last_declared\":\"alice\",\"switch_count\":\"0\"}}}\n",
       "line": 1,
       "code": "line"
+    }
+  ],
+  "scoped_id_format": [
+    {
+      "name": "scoped ID equal to 2^248 minus one",
+      "proof_log": "production",
+      "valid": true,
+      "cards": [
+        {
+          "scope_string": "iamreal:public:0_______________",
+          "scoped_id": "ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZW00",
+          "last_seq": 1,
+          "last_card_proof": "2026-11-04",
+          "slots": {
+            "threads": {
+              "current": "alice",
+              "last_declared": "alice",
+              "switch_count": 0
+            }
+          }
+        }
+      ],
+      "content": "{\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZW00\",\"last_seq\":1,\"last_card_proof\":\"2026-11-04\",\"slots\":{\"threads\":{\"current\":\"alice\",\"last_declared\":\"alice\",\"switch_count\":0}}}\n"
+    },
+    {
+      "name": "scoped ID equal to 2^248",
+      "proof_log": "production",
+      "valid": false,
+      "line": 1,
+      "code": "line",
+      "content": "{\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"000000000000000000000000000000000000000000000000000G\",\"last_seq\":1,\"last_card_proof\":\"2026-11-04\",\"slots\":{\"threads\":{\"current\":\"alice\",\"last_declared\":\"alice\",\"switch_count\":0}}}\n"
     }
   ],
   "comparisons": [

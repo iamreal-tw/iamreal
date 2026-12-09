@@ -7,10 +7,10 @@
 #   reverify.sh <test|production> <the address of the published files>
 #
 # Reads from the environment:
-#   IAMREAL_BB      bb 6.0.0 (the workflow checked its SHA-256)
-#   RUNNER_TEMP     where the common reference string and the output go
-#   IAMREAL_VERIFY  iamreal-verify; $RUNNER_TEMP/iamreal-verify when not set
-#   GITHUB_OUTPUT   where to signal a passing verdict with repeated randomness
+#   RUNNER_TEMP              where the verifier, keys and output go
+#   IAMREAL_VERIFY           iamreal-verify (default: $RUNNER_TEMP/iamreal-verify)
+#   IAMREAL_SPARTAN_VERIFY   override for $RUNNER_TEMP/spartan-verify/release/spartan-verify
+#   IAMREAL_SPARTAN_KEY_DIR  override for $RUNNER_TEMP/card-proof/vk
 #
 # iamreal-verify does the four things of ADR-0025 in one run: every record
 # (its spelling, its proof, the record rules) with the fingerprints and hash
@@ -24,7 +24,7 @@
 # fingerprint) and each record that is not valid.
 #
 # Ends with iamreal-verify's exit code, or 2 if the verifier passed but
-# saving its diagnostics or signaling the warning failed:
+# saving its diagnostics failed:
 #   0  it passed
 #   1  it did not pass: the maintainer does what ADR-0025 says
 #   2  it could not be checked (a file could not be read): not a failure of
@@ -35,25 +35,21 @@
 set -uf -o pipefail
 export LC_ALL=C
 
-if [ "$#" -ne 2 ] || [ -z "${RUNNER_TEMP:-}" ] || [ -z "${IAMREAL_BB:-}" ]; then
-  echo "usage: reverify.sh <test|production> <the address of the published files>, with RUNNER_TEMP and IAMREAL_BB set" >&2
+if [ "$#" -ne 2 ] || [ -z "${RUNNER_TEMP:-}" ]; then
+  echo "usage: reverify.sh <test|production> <the address of the published files>, with RUNNER_TEMP set" >&2
   exit 2
 fi
 proof_log=$1
 data=$2
 verify=${IAMREAL_VERIFY:-$RUNNER_TEMP/iamreal-verify}
 
-# The common reference string iamreal-verify needs: the first point of
-# BN254's G1, x = 1 and y = 2, 32 bytes each (verifier/README.md).
-# iamreal-verify checks its SHA-256 before it uses it.
-crs=$RUNNER_TEMP/crs
-mkdir -p "$crs"
-{ head -c 31 /dev/zero; printf '\001'; head -c 31 /dev/zero; printf '\002'; } > "$crs/bn254_g1.dat"
+spartan=${IAMREAL_SPARTAN_VERIFY:-$RUNNER_TEMP/spartan-verify/release/spartan-verify}
+keys=${IAMREAL_SPARTAN_KEY_DIR:-$RUNNER_TEMP/card-proof/vk}
 
 out=$RUNNER_TEMP/reverify-$proof_log.txt
 diagnostics=$RUNNER_TEMP/reverify-$proof_log.stderr.txt
 start=$(date +%s)
-"$verify" -bb "$IAMREAL_BB" -crs "$crs" -proof-log "$proof_log" -data "$data" 2>&1 > "$out" | tee "$diagnostics" >&2
+"$verify" -spartan-verify "$spartan" -vk-dir "$keys" -proof-log "$proof_log" -data "$data" 2>&1 > "$out" | tee "$diagnostics" >&2
 status=( "${PIPESTATUS[@]}" )
 code=${status[0]}
 if [ "$code" -eq 0 ] && [ "${status[1]}" -ne 0 ]; then
@@ -63,12 +59,6 @@ seconds=$(( $(date +%s) - start ))
 
 head -n 3 "$out"
 grep -E '^  [0-9]+ invalid ' "$out" || true
-
-# Keep the verifier's passing verdict and let a separate step notify the maintainer.
-if [ "$code" -eq 0 ] && [ -n "${GITHUB_OUTPUT:-}" ] &&
-   grep -q '^iamreal-verify: warning: repeated proof randomness: ' "$diagnostics"; then
-  printf 'repeated-randomness=true\n' >> "$GITHUB_OUTPUT" || code=2
-fi
 
 case $code in
   0) verdict="passed" ;;

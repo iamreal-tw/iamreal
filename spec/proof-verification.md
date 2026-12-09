@@ -85,11 +85,10 @@ The independent Go verifier performs the same checks before calling
    `0 <= x < p` for each input before encoding it. Reject out-of-range
    values without reducing them modulo `p`.
 
-When loading the key, the Container or the independent verifier checks its
-bytes against the selected digest. Both pass the checked key, decoded
-proof and expected input bytes to `spartan-verify`.
-It verifies the proof under that key and compares the public values
-returned by Spartan2 with the expected inputs, element for element in
+The caller supplies the selected digest and the path to the uncompressed
+key. `spartan-verify` checks the key bytes against that digest before
+deserializing those same bytes. It verifies the decoded proof and compares
+the public values returned by Spartan2 with the expected inputs, element for element in
 order, including their count. Only a successful verification and an exact
 match yield acceptance. A malformed input, mismatch, error, crash or
 timeout cannot count as success. The backend appends a record only after
@@ -126,9 +125,11 @@ inputs built as above:
 It says nothing about the challenge or the accounts by itself; see "Public
 inputs".
 
-## Open items
+## Test vectors
 
-The [verification command and vectors](https://github.com/iamreal-tw/iamreal/issues/1317)
-will include a proof made with test keys and its expected public inputs.
-The unchanged pair must verify. Changing one proof bit, substituting one
-public input, or supplying a proof of the wrong length must each fail.
+The [proof verification vectors](vectors/spartan-verify/README.md) contain
+one real G2 proof made with test issuer and card keys and its expected
+public inputs. The unchanged pair must verify. Changing one proof bit,
+substituting one public input, or supplying a proof of the wrong length
+must each fail. For the command's streaming interface, see the
+[spartan-verify README](../verifier/spartan-verify/README.md).
