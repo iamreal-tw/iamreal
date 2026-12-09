@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
-import { type Done, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
+import { type Done, NO_RECORD_PARTS, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
 import { WORKER_DIR } from "./build.ts";
 import { ANDROID_FLOW_COPY, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, jobsIn, matchesPaths, type Yaml } from "./workflows.ts";
 
@@ -44,6 +44,7 @@ test("the shared Android flow passes each part's planned record kinds to the pro
   // Stand-ins for the flow's plan and backend. The backend reports the arguments it would verify.
   writeFileSync(join(android, "parts.ts"), `
     export const PARTS = [["withoutProofs"], ["withProofs"]];
+    export const NO_RECORD_PARTS = [["withoutProofs"], []];
     export const plan = ([section]) => ({
       proofs: (section === "withProofs" ? ["first", "refresh", "refresh", "withdraw"] : []).map((kind) => ({ kind })),
     });
@@ -58,6 +59,29 @@ test("the shared Android flow passes each part's planned record kinds to the pro
     ["none", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "1"],
     ["first,refresh,refresh,withdraw", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "2"],
   ]);
+  const independent = spawnSync(process.execPath, start.command.slice(1), {
+    cwd: join(dir, start.cwd),
+    encoding: "utf8",
+    env: { ...process.env, IAMREAL_ANDROID_NO_RECORDS: "1" },
+  });
+  assert.equal(independent.status, 0, independent.stderr || independent.stdout);
+  const independentCalls = independent.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line));
+  assert.deepEqual(independentCalls, calls.slice(0, 1));
+});
+
+test("integration runs the existing sections that need no accepted records", () => {
+  assert.deepEqual(NO_RECORD_PARTS.flat(), [
+    "interruptions", "anotherCardThenCancel", "noSecureChannel", "noClockOfThePin", "leavingTheApp",
+    "oldVersionAndNoNfc", "feedbackForms", "stoppedTakingCardProofs",
+  ]);
+  const parts = NO_RECORD_PARTS.flatMap((sections, i) => sections.length ? [i + 1] : []);
+  for (const sections of NO_RECORD_PARTS) assert.deepEqual(plan(sections).proofs, []);
+  const workflow = readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8");
+  const steps = jobsIn(workflow).part!.steps as { name?: string; if?: string; env?: Record<string, Yaml> }[];
+  const conditions = `contains(fromJSON('${JSON.stringify(parts)}'), matrix.part)`;
+  const run = steps.find((step) => step.env?.IAMREAL_ANDROID_NO_RECORDS === "1");
+  assert.equal(run?.if, `github.base_ref == 'integration/proof-migration' && ${conditions}`);
+  assert.equal(steps.find((step) => step.name === "Start the emulator")?.if, `github.base_ref != 'integration/proof-migration' || ${conditions}`);
 });
 
 test("every section runs once and the parts cover both paths from a visible receipt", () => {
@@ -182,8 +206,11 @@ test("android-emulator.sh: everything it downloads has a SHA-256, and the port i
   assert.equal(script.match(/\bcurl\b/g)!.length, 1);
   assert.ok(script.indexOf("curl ") < script.indexOf("sha256sum --check --strict") && script.indexOf("sha256sum --check --strict") < script.indexOf("unzip "));
   const port = /^port=(\d+)$/m.exec(script)![1]!;
-  const steps = jobsIn(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8")).part!.steps as { env?: Record<string, Yaml> }[];
-  assert.deepEqual(steps.flatMap((s) => (s.env?.ANDROID_SERIAL === undefined ? [] : [s.env.ANDROID_SERIAL])), [`emulator-${port}`]);
+  const part = jobsIn(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8")).part!;
+  const env = part.env as Record<string, Yaml>;
+  assert.equal(env.ANDROID_SERIAL, `emulator-${port}`);
+  const steps = part.steps as { env?: Record<string, Yaml> }[];
+  for (const step of steps) assert.equal(step.env?.ANDROID_SERIAL, undefined);
 });
 
 test("android-emulator.sh recovers when adbd loses the first root request", (t) => {
@@ -193,7 +220,8 @@ test("android-emulator.sh recovers when adbd loses the first root request", (t) 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const path of [bin, join(sdk, "emulator"), join(sdk, "platform-tools")]) mkdirSync(path, { recursive: true });
   const executable = (path: string, source: string) => writeFileSync(path, `#!/bin/bash\n${source}\n`, { mode: 0o755 });
-  for (const command of ["sudo", "unzip", "sha256sum", "sleep"]) executable(join(bin, command), "exit 0");
+  for (const command of ["sudo", "unzip", "sleep"]) executable(join(bin, command), "exit 0");
+  executable(join(bin, "sha256sum"), "cat >/dev/null");
   executable(join(bin, "curl"), 'while [ "$1" != --output ]; do shift; done; touch "$2"');
   executable(join(bin, "timeout"), `
     case "$1 $2" in

@@ -10,9 +10,14 @@ import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.Handle
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.DigestInputStream
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import javax.inject.Inject
 import javax.xml.parsers.DocumentBuilderFactory
@@ -22,12 +27,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The lowest Android the app runs on: API 29 (Android 10). Barretenberg's
-// library for Android keeps its thread-local variables the way Android
-// supports from API 29 on (README.md, "minSdk").
+// The lowest Android the app runs on: API 29 (Android 10).
 val minApi = 29
-// The files every installer carries, each with its SHA-256: the circuits and their keys, and the parameter files.
-val bundledLists = files(rootProject.file("bundled.sha256"), rootProject.file("../device-core/crs.sha256"))
+val circuitManifest = rootProject.file("../circuits/card-proof/artifacts.sha256")
+val cardProofBuild = providers.environmentVariable("IAMREAL_CARD_PROOF_BUILD")
+    .map(rootProject::file).orElse(rootProject.layout.buildDirectory.dir("card-proof").map { it.asFile })
 // The build type of the emulator test (README.md, "模擬器上過一次卡"): a fake card, the library of the
 // tests, a server on this machine. It is installed next to the app under its own identifier and goes nowhere.
 val fakeBuild = "fake"
@@ -221,8 +225,8 @@ android {
     }
 
     androidResources {
-        // The parameter file is random points: nothing to gain from compressing it.
-        noCompress += "dat"
+        // Both assets must be directly mappable. The asset packager unwraps files ending in .gz.
+        noCompress += listOf("dat", "gzip")
     }
 
     packaging {
@@ -274,6 +278,7 @@ abstract class BuildNative : DefaultTask() {
     @get:Input abstract val testing: Property<Boolean>
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
     @get:Internal abstract val script: RegularFileProperty
+    @get:Internal abstract val circuitBuild: DirectoryProperty
     @get:OutputDirectory abstract val out: DirectoryProperty
     @get:Inject abstract val exec: ExecOperations
 
@@ -282,6 +287,7 @@ abstract class BuildNative : DefaultTask() {
         for (abi in abis.get()) {
             exec.exec {
                 environment("ANDROID_NDK_ROOT", ndk.get())
+                environment("IAMREAL_CARD_PROOF_BUILD", circuitBuild.get().asFile.path)
                 commandLine(listOf(script.get().asFile.path, abi, api.get().toString(), out.get().dir(abi).asFile.path) + if (testing.get()) listOf("test-issuers") else emptyList())
             }
         }
@@ -292,6 +298,7 @@ abstract class BuildNative : DefaultTask() {
 abstract class BuildNativeHost : DefaultTask() {
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
     @get:Internal abstract val script: RegularFileProperty
+    @get:Internal abstract val circuitBuild: DirectoryProperty
     @get:OutputDirectory abstract val out: DirectoryProperty
     @get:Inject abstract val exec: ExecOperations
 
@@ -299,22 +306,34 @@ abstract class BuildNativeHost : DefaultTask() {
     fun build() {
         exec.exec {
             environment("JAVA_HOME", System.getProperty("java.home"))
+            environment("IAMREAL_CARD_PROOF_BUILD", circuitBuild.get().asFile.path)
             commandLine(script.get().asFile.path, "host", out.get().asFile.path)
         }
     }
 }
 
-/** The SHA-256 of files, and `bundled.sha256` read. */
+/** The digests of the uncompressed files the installer carries. */
 object Hashes {
-    fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-
-    /** Lists in the format of `sha256sum`, as name to SHA-256. */
-    fun readBundled(lists: Iterable<File>): Map<String, String> =
-        lists.flatMap { it.readLines() }.filter { it.isNotBlank() }.associate {
-            val (hash, name) = it.split("  ", limit = 2)
-            name to hash
+    fun sha256(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val block = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(block)
+            if (read < 0) break
+            digest.update(block, 0, read)
         }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun readBundled(lists: Iterable<File>): Map<String, String> =
+        lists.flatMap { it.readLines() }.map { it.split("  ", limit = 2) }
+            .mapNotNull { (hash, name) ->
+                when {
+                    name.endsWith(".dat") -> name to hash
+                    name.endsWith(".proving.key") -> "$name.gzip" to hash
+                    else -> null
+                }
+            }.toMap()
 }
 
 /** The methods a dex file calls or defines, each as the class's descriptor and the method's name: `Ljava/io/PrintStream;` to `println`. */
@@ -342,10 +361,11 @@ object Dex {
     }
 }
 
-/** Copies the bundled files into `out`, each only after its SHA-256 is the one in the lists. */
+/** Packages the witness data and gzip keys after checking the uncompressed hashes. */
 abstract class BundleFiles : DefaultTask() {
     @get:InputFiles abstract val lists: ConfigurableFileCollection
-    @get:InputFiles abstract val from: ConfigurableFileCollection
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val artifacts: ConfigurableFileCollection
+    @get:Internal abstract val circuitBuild: DirectoryProperty
     @get:OutputDirectory abstract val out: DirectoryProperty
 
     @TaskAction
@@ -353,11 +373,26 @@ abstract class BundleFiles : DefaultTask() {
         val dir = out.get().asFile
         dir.deleteRecursively()
         dir.mkdirs()
-        for ((name, hash) in Hashes.readBundled(lists.files)) {
-            val source = from.files.map { it.resolve(name) }.firstOrNull { it.isFile }
-                ?: throw GradleException("$name is in none of ${from.files} (the parameter files: device-core/fetch-crs.sh)")
-            if (Hashes.sha256(source.readBytes()) != hash) throw GradleException("the SHA-256 of $source is not the listed one")
-            source.copyTo(dir.resolve(name))
+        val sourceDir = circuitBuild.get().asFile
+        for ((asset, hash) in Hashes.readBundled(lists.files)) {
+            val name = asset.substringBefore('.')
+            val bits = name.substringAfterLast("rs")
+            val gzip = asset.endsWith(".gzip")
+            val source = sourceDir.resolve("$bits/" + if (gzip) "proving.key" else "${name}_cpp/$asset")
+            if (!source.isFile) throw GradleException("Missing $source. Run circuits/card-proof/rebuild.sh first.")
+            val dest = dir.resolve(asset)
+            source.inputStream().buffered().use { input ->
+                val output = dest.outputStream().buffered()
+                val digest = MessageDigest.getInstance("SHA-256")
+                DigestInputStream(input, digest).use { checked ->
+                    output.use {
+                        if (gzip) GZIPOutputStream(it).use { zipped -> checked.copyTo(zipped) }
+                        else checked.copyTo(it)
+                    }
+                }
+                val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                if (actual != hash) throw GradleException("The SHA-256 of $source is not the listed one")
+            }
         }
     }
 }
@@ -585,7 +620,17 @@ abstract class CheckApk : DefaultTask() {
             val assets = names.filter { it.startsWith("assets/") }.map { it.removePrefix("assets/") }.sorted()
             if (assets != bundled.keys.sorted()) problems += "the bundled files are $assets, not ${bundled.keys.sorted()}"
             for (name in assets) {
-                if (bundled[name] != null && Hashes.sha256(read("assets/$name")) != bundled[name]) problems += "the SHA-256 of assets/$name is not the listed one"
+                val expected = bundled[name] ?: continue
+                val entry = zip.getEntry("${top}assets/$name")
+                if (top.isEmpty() && entry.method != ZipEntry.STORED) problems += "assets/$name is not directly mappable"
+                zip.getInputStream(entry).buffered().use { stream ->
+                    val actual = if (name.endsWith(".gzip")) {
+                        GZIPInputStream(stream).use(Hashes::sha256)
+                    } else {
+                        Hashes.sha256(stream)
+                    }
+                    if (actual != expected) problems += "the uncompressed SHA-256 of assets/$name is not the listed one"
+                }
             }
 
             // design/'s files are in the resources as they are in the repository, byte for byte. Found by their
@@ -656,18 +701,28 @@ val designResources = mapOf(
 )
 
 val core = rootProject.file("../device-core")
+val generations = listOf(2048, 4096)
+fun witnessPath(bits: Int) = "$bits/card_proof_rs${bits}_cpp"
+val proofAssets = layout.buildDirectory.dir("proof-assets")
+val bundleProofFiles = tasks.register<BundleFiles>("bundleProofFiles") {
+    lists.from(circuitManifest)
+    artifacts.from(cardProofBuild.map { dir ->
+        generations.flatMap { bits -> listOf(dir.resolve("$bits/proving.key"), dir.resolve("${witnessPath(bits)}/card_proof_rs$bits.dat")) }
+    })
+    circuitBuild.set(project.layout.dir(cardProofBuild))
+    out = proofAssets
+}
 val nativeSources = files(
     rootProject.file("build-native.sh"),
-    rootProject.file("fetch-zig.sh"),
-    rootProject.file("zig.sha256"),
     rootProject.file("jni"),
     core.resolve("Cargo.toml"),
     core.resolve("Cargo.lock"),
     core.resolve("rust-toolchain.toml"),
-    core.resolve("barretenberg.sha256"),
-    core.resolve("fetch-barretenberg.sh"),
     core.resolve(".cargo/config.toml"),
     core.resolve("include"),
+    core.resolve("prover/native"),
+    rootProject.file("../circuits/sha256.sh"),
+    cardProofBuild.map { dir -> generations.map { bits -> dir.resolve(witnessPath(bits)) } },
     fileTree(core.resolve("checks")) { include("Cargo.toml", "build.rs", "src/**") },
     fileTree(core.resolve("prover")) { include("Cargo.toml", "build.rs", "src/**") },
 )
@@ -676,6 +731,7 @@ val buildNativeHost = tasks.register<BuildNativeHost>("buildNativeHost") {
     usesService(nativeBuilds)
     sources.from(nativeSources)
     script = rootProject.file("build-native.sh")
+    circuitBuild.set(project.layout.dir(cardProofBuild))
     out = layout.buildDirectory.dir("native/host")
 }
 
@@ -707,15 +763,11 @@ androidComponents {
             usesService(nativeBuilds)
             sources.from(nativeSources)
             script = rootProject.file("build-native.sh")
+            circuitBuild.set(project.layout.dir(cardProofBuild))
         }
         variant.sources.jniLibs!!.addGeneratedSourceDirectory(native, BuildNative::out)
 
-        val bundle = tasks.register<BundleFiles>("bundleFiles$name") {
-            lists.from(bundledLists)
-            // Where each file comes from: the circuits the page uses, the verifier's keys, the parameter files device-core/fetch-crs.sh checked.
-            from.from(rootProject.file("../web/circuits"), rootProject.file("../verifier/vk"), rootProject.file("../device-core/vendor/crs"))
-        }
-        variant.sources.assets!!.addGeneratedSourceDirectory(bundle, BundleFiles::out)
+        variant.sources.assets!!.addGeneratedSourceDirectory(bundleProofFiles, BundleFiles::out)
 
         val copyDesign = tasks.register<CopyDesign>("copyDesign$name") {
             resources = designResources
@@ -738,7 +790,7 @@ androidComponents {
         val checkApk = tasks.register<CheckApk>("checkApk$name") {
             design.from(designResources.values)
             apks = variant.artifacts.get(SingleArtifact.APK)
-            lists.from(bundledLists)
+            lists.from(circuitManifest)
             abis = variantAbis
             silent = toGooglePlay
             id = variantId
@@ -767,7 +819,7 @@ androidComponents {
         val checkBundle = tasks.register<CheckApk>("checkBundle$name") {
             design.from(designResources.values)
             aab = variant.artifacts.get(SingleArtifact.BUNDLE)
-            lists.from(bundledLists)
+            lists.from(circuitManifest)
             abis = variantAbis
             silent = toGooglePlay
             id = variantId
@@ -794,8 +846,8 @@ tasks.withType<Test>().configureEach {
     inputs.files(buildNativeHost)
     systemProperty("java.library.path", layout.buildDirectory.dir("native/host").get().asFile.path)
     systemProperty("iamreal.vectors", rootProject.file("../spec/vectors").path)
-    // The files an installer carries, where bundleFiles takes them from.
-    systemProperty("iamreal.bundled", listOf("../web/circuits", "../verifier/vk", "../device-core/vendor/crs").joinToString(File.pathSeparator) { rootProject.file(it).path })
+    inputs.files(bundleProofFiles)
+    systemProperty("iamreal.bundled", proofAssets.get().asFile.path)
     systemProperty("iamreal.copy", rootProject.file("../design/copy").path)
     // The name under the icon of each app (ADR-0036): the production app's in main/, the test app's in trial/, the development build's in debug/.
     systemProperty("iamreal.strings.production", file("src/main/res/values/strings.xml").path)

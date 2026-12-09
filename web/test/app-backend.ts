@@ -51,7 +51,8 @@
 //      pin           the card's PIN
 //      second        another card, of the same PIN: its certificates and private_key, and the certificates it had before, expired
 // 5. Runs the command. It must exit 0.
-// 6. Moves the Worker's clock to the midnight after the latest time it was
+// 6. In Android’s no-records mode, checks the proof log stayed empty. Otherwise,
+//    moves the Worker’s clock to the midnight after the latest time it was
 //    set to, has it publish the proof log, copies the bucket and runs
 //    cmd/iamreal-verify on it (built with the tags iamrealtest,iamrealnoir, for the
 //    throwaway issuer keys; the native bb named by IAMREAL_BB verifies
@@ -87,7 +88,8 @@ const split = process.argv.indexOf("--");
 const given = split === 3 ? process.argv[2]! : "";
 const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
-if (given === "" || command.length === 0) {
+const noRecords = process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
+if (given === "" || command.length === 0 || (noRecords && kinds.length !== 0)) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
 }
@@ -96,7 +98,7 @@ if (basename(command[0]!) === "xcodebuild") {
   process.exit(77);
 }
 const BB = process.env.IAMREAL_BB;
-if (BB === undefined) {
+if (!noRecords && BB === undefined) {
   console.error("IAMREAL_BB is not set: the bb 6.0.0 that iamreal-verify verifies the proofs with (verifier/README.md)");
   process.exit(2);
 }
@@ -275,7 +277,11 @@ try {
     child.on("exit", (code, signal) => done(code ?? signal ?? "nothing"));
   });
   rmSync(join(out, "backend.json"));
-  if (check(ended === 0, `the command ended with ${ended}`)) {
+  const passed = check(ended === 0, `the command ended with ${ended}`);
+  if (passed && noRecords) {
+    check((await worker.proofLog.kept()).count === 0, "no record was accepted");
+  }
+  if (passed && !noRecords) {
     // 6. Published, and re-verified ---------------------------------------------------
     const midnight = new Date(Math.floor((clock.getTime() + TAIWAN_MS) / DAY_MS + 1) * DAY_MS - TAIWAN_MS + 5_000);
     await worker.setClock(midnight);
@@ -300,7 +306,7 @@ try {
     console.log("SKIP rebuilding the Go archive from Noir CRLs (#1325); verifying against the published index");
     const verify = join(out, "iamreal-verify");
     execFileSync("go", ["build", "-tags", "iamrealtest,iamrealnoir", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
-    const run = spawnSync(verify, ["-crl-trust-index", "-bb", BB, "-crs", crs, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
+    const run = spawnSync(verify, ["-crl-trust-index", "-bb", BB!, "-crs", crs, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
     writeFileSync(join(out, "verify.json"), run.stdout);
     writeFileSync(join(out, "verify.txt"), run.stderr);
     if (check(run.status === 0, `iamreal-verify ended with ${run.status}${run.status === 0 ? "" : `: ${run.stderr.slice(-2000)}`}`)) {

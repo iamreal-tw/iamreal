@@ -2,6 +2,7 @@
 // whether the parts together are the whole flow (#1034). Run from web/:
 //
 //   IAMREAL_BB=<bb 6.0.0> node --experimental-strip-types ../android/test/flow.ts [<part>]
+//   IAMREAL_ANDROID_NO_RECORDS=1 node --experimental-strip-types ../android/test/flow.ts [<part>]
 //   node --experimental-strip-types ../android/test/flow.ts --all-of <directory>
 //
 // With a part, that one; without, all of them one after the other, and then
@@ -21,20 +22,27 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Done, PARTS, plan, wrongWithAll } from "./parts.ts";
+import { type Done, NO_RECORD_PARTS, PARTS, plan, wrongWithAll } from "./parts.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..", "..", "web");
 const out = join(here, "..", "test-output");
+const noRecords = process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
+const parts = noRecords ? NO_RECORD_PARTS : PARTS;
 
 /** The command of a part, run in web/. */
 const command = (part: number): string[] => {
-  const kinds = plan(PARTS[part - 1]!).proofs.map((p) => p.kind).join(",") || "none";
+  const kinds = plan(parts[part - 1]!).proofs.map((p) => p.kind).join(",") || "none";
   return ["--experimental-strip-types", "test/app-backend.ts", kinds, "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", String(part)];
 };
 
 function run(part: number): boolean {
-  console.log(`\n=== part ${part} of ${PARTS.length}: ${PARTS[part - 1]!.join(", ")}`);
+  const sections = parts[part - 1]!;
+  if (sections.length === 0) {
+    console.error(`part ${part} has no sections that run without records`);
+    return false;
+  }
+  console.log(`\n=== part ${part} of ${PARTS.length}: ${sections.join(", ")}`);
   const began = Date.now();
   const r = spawnSync("node", command(part), { cwd: web, stdio: "inherit" });
   console.log(`=== part ${part} of ${PARTS.length} ended with ${r.status ?? r.signal ?? r.error?.message} after ${Math.round((Date.now() - began) / 1000)} seconds`);
@@ -62,6 +70,10 @@ if (args.length > 1 || (args.length === 1 && !PARTS.some((_, i) => String(i + 1)
   process.exit(2);
 }
 if (args.length === 1) process.exit(run(Number(args[0])) ? 0 : 1);
+if (noRecords) {
+  const passed = parts.flatMap((sections, index) => sections.length === 0 ? [] : [run(index + 1)]);
+  process.exit(passed.every(Boolean) ? 0 : 1);
+}
 
 // All of them. The parts of a run before are not this one's; what else is in test-output/ stays.
 for (const d of existsSync(out) ? readdirSync(out) : []) if (/^part-\d+$/.test(d)) rmSync(join(out, d), { recursive: true });

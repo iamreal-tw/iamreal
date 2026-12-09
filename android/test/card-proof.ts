@@ -166,7 +166,7 @@ import { APP_COPY, weeksAfter } from "./tools/copy.ts";
 import { countsChecked } from "./tools/counts.ts";
 import { HANDLE, island, ownProof, shortIds } from "./tools/island.ts";
 import { KEPT_IMAGE, KEPT_PREFS, REMINDER_FILE, keptFiles, reminderNames, reminderStored } from "./tools/kept.ts";
-import { APP, DEVICE_PORT, PART, PLAN, android, check, emulator, failures, out, saveFailure } from "./tools/run.ts";
+import { APP, DEVICE_PORT, NO_RECORDS, PART, PLAN, android, check, emulator, failures, out, saveFailure } from "./tools/run.ts";
 import { DENSITY, DESIGN_SCREENS, STATUS_BAR, demoStatusBar, designCapture, designSize, testSize } from "./tools/screenshots.ts";
 import { asked, askings, askingsChecked, front, server, userAgents, waitingTaps } from "./tools/server.ts";
 
@@ -298,7 +298,7 @@ try {
 }
 
 // With every check passed, app-backend.ts goes on to iamreal-verify. What this part went through is read with the other parts' (flow.ts, --all-of).
-if (failures === 0) {
+if (failures === 0 && !NO_RECORDS) {
   const done: Done = { part: PART, sections: gone, asked: askings.map((a) => ({ proof: a.proof, image: a.image, ms: a.ms! })), lostWindows: emulator.lostWindows };
   writeFileSync(join(out, "done.json"), `${JSON.stringify(done)}\n`);
 }

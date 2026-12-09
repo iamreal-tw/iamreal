@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Emulator, sleep } from "../emulator.ts";
-import { PARTS, type SectionName, plan } from "../parts.ts";
+import { NO_RECORD_PARTS, PARTS, type SectionName, plan } from "../parts.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const android = join(here, "..", ".."); // this file is in android/test/tools/
@@ -14,9 +14,11 @@ if (process.argv.length !== 3 || PARTS[PART - 1] === undefined) {
   console.error(`usage: card-proof.ts <part, 1 to ${PARTS.length}>, as the command of web/test/app-backend.ts: flow.ts runs it so`);
   process.exit(2);
 }
-export const PLAN = plan(PARTS[PART - 1]!);
-export const SECTIONS_HERE: readonly SectionName[] = PARTS[PART - 1]!;
-export const out = join(android, "test-output", `part-${PART}`);
+export const NO_RECORDS = process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
+export const SECTIONS_HERE: readonly SectionName[] = (NO_RECORDS ? NO_RECORD_PARTS : PARTS)[PART - 1]!;
+if (SECTIONS_HERE.length === 0) throw new Error(`part ${PART} has no sections that run without records`);
+export const PLAN = plan(SECTIONS_HERE);
+export const out = join(android, "test-output", `part-${PART}${NO_RECORDS ? "-no-records" : ""}`);
 /** What is kept of this run's failures: a directory of its own, which the next run leaves there. The newest ten runs that failed stay. */
 const failuresDir = join(android, "test-failures");
 const thisRunsFailures = join(failuresDir, new Date().toISOString().slice(0, 19).replaceAll(":", "-"));
