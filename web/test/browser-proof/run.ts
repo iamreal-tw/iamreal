@@ -9,14 +9,15 @@ import { pipeline } from "node:stream/promises";
 import { clearInterval, clearTimeout, setInterval, setTimeout } from "node:timers";
 import { setTimeout as delay } from "node:timers/promises";
 import { Browser, CHROME } from "../e2e/cdp.ts";
+import { launchSafari, SafariSessionError, watchSafariRss } from "./safari.ts";
 
 const here = import.meta.dirname;
 const root = resolve(here, "../../..");
 const [buildDir, proverPath, verifier, choice = "both", repetitions = "3"] = process.argv.slice(2);
 const trials = Number(repetitions);
-if (!buildDir || !proverPath || !verifier || !["chrome", "firefox", "both"].includes(choice)
+if (!buildDir || !proverPath || !verifier || !["chrome", "firefox", "safari", "both"].includes(choice)
     || !Number.isSafeInteger(trials) || trials < 1) {
-  throw new Error("Usage: run.ts CIRCUIT_BUILD PROVER_WASM SPARTAN_VERIFY [chrome|firefox|both] [trials]");
+  throw new Error("Usage: run.ts CIRCUIT_BUILD PROVER_WASM SPARTAN_VERIFY [chrome|firefox|safari|both] [trials]");
 }
 const engines = choice === "both" ? ["chrome", "firefox"] : [choice];
 const circuitRoot = resolve(buildDir);
@@ -111,8 +112,12 @@ function treeRssKiB(pid: number): number {
 type Assets = Awaited<ReturnType<typeof prepare>>;
 type Result = { proof: Buffer; metrics: Record<string, number> } | Error;
 
-async function measure(engine: string, temp: string, assets: Assets) {
+async function measure(engine: string, temp: string, assets: Assets, trialMetrics: {
+  peakRssKiB?: number;
+  browserVersion?: string;
+}) {
   let stage = "loading modules and fixture";
+  let pageRequested = false;
   let finish!: (result: Result) => void;
   const result = new Promise<Result>(resolve => { finish = resolve; });
   const resources = new Map([
@@ -141,6 +146,14 @@ async function measure(engine: string, temp: string, assets: Assets) {
       response.setHeader("Content-Security-Policy",
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'");
       if (request.method === "GET") {
+        if (url === "/" && engine === "safari") {
+          if (pageRequested) {
+            finish(new Error(`Safari reloaded the benchmark page while ${stage}`));
+            response.writeHead(409).end();
+            return;
+          }
+          pageRequested = true;
+        }
         const resource = resources.get(url);
         if (resource) {
           response.setHeader("Content-Type", resource[0]);
@@ -186,11 +199,15 @@ async function measure(engine: string, temp: string, assets: Assets) {
 
   let chrome: Browser | undefined;
   let fox: ReturnType<typeof spawn> | undefined;
+  let safari: Awaited<ReturnType<typeof launchSafari>> | undefined;
+  let stopSafariRss: ReturnType<typeof watchSafariRss> | undefined;
   let sampler: NodeJS.Timeout | undefined;
-  let peakRssKiB = 0;
-  const sample = (pid: number) => {
+  const recordRss = (rss: number) => {
+    if (rss) trialMetrics.peakRssKiB = Math.max(trialMetrics.peakRssKiB ?? 0, rss);
+  };
+  const sample = (readRss: () => number) => {
     try {
-      peakRssKiB = Math.max(peakRssKiB, treeRssKiB(pid));
+      recordRss(readRss());
     } catch (error) {
       finish(new Error(`RSS sampling failed: ${String(error)}`));
     }
@@ -213,10 +230,11 @@ async function measure(engine: string, temp: string, assets: Assets) {
       if (typeof pid !== "number" || !Number.isInteger(pid)) {
         throw new Error("Chrome did not report its browser PID");
       }
-      sample(pid);
-      sampler = setInterval(sample, 100, pid);
+      const readRss = () => treeRssKiB(pid);
+      sample(readRss);
+      sampler = setInterval(sample, 100, readRss);
       void tab.send("Page.navigate", { url }).catch(error => finish(error));
-    } else {
+    } else if (engine === "firefox") {
       const profile = mkdtempSync(join(temp, "firefox-"));
       writeFileSync(join(profile, "user.js"), [
         'user_pref("network.proxy.type", 1);',
@@ -229,12 +247,18 @@ async function measure(engine: string, temp: string, assets: Assets) {
       fox = spawn(firefox, ["--headless", "--no-remote", "--profile", profile, url], { stdio: "ignore" });
       fox.once("error", error => finish(error));
       fox.once("exit", (status, signal) => finish(new Error(`Firefox exited while ${stage}: ${signal ?? status}`)));
-      if (fox.pid !== undefined) sampler = setInterval(sample, 100, fox.pid);
+      const pid = fox.pid;
+      if (pid !== undefined) sampler = setInterval(sample, 100, () => treeRssKiB(pid));
+    } else {
+      safari = await launchSafari();
+      trialMetrics.browserVersion = safari.version;
+      stopSafariRss = watchSafariRss(recordRss, finish);
+      void safari.navigate(url).catch(error => finish(new Error(`${stage}: ${String(error)}`)));
     }
     const outcome = await result;
     if (outcome instanceof Error) throw outcome;
-    if (!peakRssKiB) throw new Error("No RSS samples from the browser");
-    return { ...outcome, peakRssKiB };
+    if (!trialMetrics.peakRssKiB) throw new Error("No RSS samples from the browser");
+    return outcome;
   } finally {
     clearTimeout(timeout);
     clearInterval(sampler);
@@ -246,22 +270,32 @@ async function measure(engine: string, temp: string, assets: Assets) {
         await closed;
       }
     }
-    await chrome?.close();
-    server.close();
-    server.closeAllConnections();
+    try {
+      await chrome?.close();
+      try {
+        await stopSafariRss?.();
+      } finally {
+        await safari?.close();
+      }
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
   }
 }
 
 const temp = mkdtempSync(join(tmpdir(), "iamreal-browser-proof-"));
 let failed = false;
 try {
-  for (const [bits, issuer] of [[2048, "G2"], [4096, "G3"]] as const) {
+  cases: for (const [bits, issuer] of [[2048, "G2"], [4096, "G3"]] as const) {
     const assets = await prepare(bits, issuer, temp);
     for (const engine of engines) {
       for (let trial = 1; trial <= trials; trial++) {
+        const loadBefore = await waitForLoad();
+        const started = performance.now();
+        const trialMetrics = {};
         try {
-          const loadBefore = await waitForLoad();
-          const { proof, metrics, peakRssKiB } = await measure(engine, temp, assets);
+          const { proof, metrics } = await measure(engine, temp, assets, trialMetrics);
           const loadAfter = loadavg();
           const header = Buffer.alloc(8);
           header.writeUInt32BE(proof.length);
@@ -270,11 +304,14 @@ try {
             assets.vk, assets.vkDigest, String(assets.proofBytes), String(assets.publicCount),
           ], { input: Buffer.concat([header, proof, assets.expected]), encoding: "utf8" });
           if (output !== "ready\nvalid\n") throw new Error("Native verifier rejected browser proof");
-          console.log(JSON.stringify({ engine, issuer, trial, ...metrics, peakRssKiB,
+          console.log(JSON.stringify({ engine, issuer, trial, ...metrics, ...trialMetrics,
             loadBefore, loadAfter, verified: true }));
         } catch (error) {
           failed = true;
-          console.log(JSON.stringify({ engine, issuer, trial, error: String(error) }));
+          console.log(JSON.stringify({ engine, issuer, trial, ...trialMetrics,
+            elapsedMs: performance.now() - started, loadBefore, loadAfter: loadavg(),
+            verified: false, error: String(error) }));
+          if (error instanceof SafariSessionError) break cases;
         }
       }
     }

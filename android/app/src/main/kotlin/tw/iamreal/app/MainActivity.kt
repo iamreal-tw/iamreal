@@ -29,6 +29,9 @@ import androidx.compose.ui.platform.ComposeView
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import androidx.activity.result.PickVisualMediaRequest
+import tw.iamreal.app.core.DeviceCore
+import tw.iamreal.app.core.androidProofBudget
+import tw.iamreal.app.core.androidProofFiles
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.faces.linkedFace
 import tw.iamreal.app.feedback.Device
@@ -344,7 +347,8 @@ class MainActivity : ComponentActivity() {
         /** The one card proof of this process. */
         private fun model(context: Context): Model = model ?: Model(
             wiring(context),
-            bundled = { name -> context.assets.open(name).use { it.readBytes() } },
+            proofFiles = { issuer -> androidProofFiles(context, issuer) },
+            proofBudget = { androidProofBudget(context) },
             crlNumbers = StoredCrlNumbers(context),
             copy = Copy(context.resources.openRawResource(R.raw.card_proof_copy).use { String(it.readBytes(), Charsets.UTF_8) }),
             hangMotion = { context.resources.openRawResource(R.raw.hang_motion).use { String(it.readBytes(), Charsets.UTF_8) } },
@@ -352,7 +356,10 @@ class MainActivity : ComponentActivity() {
             deviceIdStore = StoredDeviceId(context),
             appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "",
             keptStorage = StoredProof(context),
-        ).also { model = it }
+        ).also {
+            DeviceCore.cleanProofCache(context.cacheDir)
+            model = it
+        }
 
         private var feedback: FeedbackModel? = null
 

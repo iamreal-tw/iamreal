@@ -12,14 +12,17 @@
  * - Any code but IDC_OK becomes a DeviceCoreException that carries the
  *   code and nothing else.
  *
- * Only idc_ functions are called here. Nothing here logs, opens a file or
- * a socket, or takes a PIN.
+ * The public witness data and gzip key are read-only buffers mapped from
+ * the installer. The key mapping helper unpacks the latter. No sockets,
+ * logs, or PINs.
  */
+#include <errno.h>
 #include <jni.h>
 #include <stdint.h>
 #include <stdlib.h>
 
 #include "iamreal_device_core.h"
+#include "key_mapping.h"
 #ifdef IDC_TESTING
 #include "iamreal_device_core_testing.h"
 #endif
@@ -64,6 +67,11 @@ static int copy_in(JNIEnv *env, jbyteArray array, copy *out) {
     return 0;
   }
   (*env)->GetByteArrayRegion(env, array, 0, len, (jbyte *)p);
+  if ((*env)->ExceptionCheck(env)) {
+    wipe(p, (size_t)len);
+    free(p);
+    return 0;
+  }
   out->ptr = p;
   out->len = (size_t)len;
   return 1;
@@ -335,15 +343,57 @@ JNIEXPORT void JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeSessionBuildTre
   if (code != IDC_OK) throw_code(env, code);
 }
 
-JNIEXPORT void JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeSessionCheckArtifacts(JNIEnv *env, jobject self, jlong session,
-                                                                                      jbyteArray circuit, jbyteArray verification_key,
-                                                                                      jbyteArray crs_g1, jbyteArray crs_g2) {
+typedef struct {
+  const uint8_t *data;
+  size_t len;
+} public_bytes;
+
+static int public_buffer(JNIEnv *env, jobject buffer, public_bytes *out) {
+  if (buffer != NULL) {
+    void *data = (*env)->GetDirectBufferAddress(env, buffer);
+    jlong len = (*env)->GetDirectBufferCapacity(env, buffer);
+    if (data != NULL && len > 0 && (uint64_t)len <= SIZE_MAX) {
+      *out = (public_bytes){data, (size_t)len};
+      return 1;
+    }
+  }
+  throw_code(env, IDC_ERR_ARGUMENT);
+  return 0;
+}
+
+static int map_key(JNIEnv *env, jstring directory, jobject compressed, jint key_size, iamreal_key_mapping *key) {
+  if (directory == NULL || key_size <= 0) {
+    throw_code(env, IDC_ERR_ARGUMENT);
+    return 0;
+  }
+  public_bytes gzip;
+  if (!public_buffer(env, compressed, &gzip)) return 0;
+  const char *dir = (*env)->GetStringUTFChars(env, directory, NULL);
+  if (dir == NULL) return 0;
+  int error = iamreal_key_map(dir, gzip.data, gzip.len, (size_t)key_size, key);
+  (*env)->ReleaseStringUTFChars(env, directory, dir);
+  if (error != 0) throw_code(env, error == EINVAL ? IDC_ERR_INPUT : IDC_ERR_INTERNAL);
+  return error == 0;
+}
+
+JNIEXPORT void JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeCleanProofCache(JNIEnv *env, jobject self, jstring directory) {
   (void)self;
-  copy in[4];
-  if (!copy_all(env, 4, (jbyteArray[]){circuit, verification_key, crs_g1, crs_g2}, in)) return;
-  int32_t code = idc_session_check_artifacts((idc_session)session, in[0].ptr, in[0].len, in[1].ptr, in[1].len, in[2].ptr, in[2].len, in[3].ptr,
-                                             in[3].len);
-  copy_free_all(4, in);
+  const char *dir = (*env)->GetStringUTFChars(env, directory, NULL);
+  if (dir == NULL) return;
+  // An inaccessible cache is handled when a card proof tries to map its key.
+  (void)iamreal_key_cleanup(dir);
+  (*env)->ReleaseStringUTFChars(env, directory, dir);
+}
+
+JNIEXPORT void JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeSessionCheckArtifacts(
+    JNIEnv *env, jobject self, jlong session, jobject witness_data, jobject compressed_key, jint key_size, jstring directory) {
+  (void)self;
+  public_bytes witness;
+  if (!public_buffer(env, witness_data, &witness)) return;
+  iamreal_key_mapping key = {0};
+  if (!map_key(env, directory, compressed_key, key_size, &key)) return;
+  int32_t code = idc_session_check_artifacts((idc_session)session, witness.data, witness.len, key.data, key.len);
+  iamreal_key_unmap(&key);
   if (code != IDC_OK) throw_code(env, code);
 }
 
@@ -386,24 +436,45 @@ JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeSessionCa
   return result(env, code, &out);
 }
 
+static idc_proof_budget proof_budget(jlong available_memory, jint available_cpus) {
+  return (idc_proof_budget){
+    .memory_available = available_memory > 0 ? (uint64_t)available_memory : 0,
+    .available_cpus = available_cpus > 0 ? (uint32_t)available_cpus : 0,
+  };
+}
+
 JNIEXPORT jbyteArray JNICALL Java_tw_iamreal_app_core_DeviceCore_nativeSessionRecordsRequest(
-    JNIEnv *env, jobject self, jlong session, jbyteArray circuit, jbyteArray verification_key, jbyteArray crs_g1, jbyteArray crs_g2,
+    JNIEnv *env, jobject self, jlong session, jobject witness_data, jobject compressed_key, jint key_size, jstring directory,
+    jlong available_memory, jint available_cpus,
     jbyteArray accounts_json, jbyteArray challenge, jbyteArray scope_signature, jbyteArray declaration_code_signature) {
   (void)self;
-  copy in[8];
-  if (!copy_all(env, 8,
-                (jbyteArray[]){circuit, verification_key, crs_g1, crs_g2, accounts_json, challenge, scope_signature, declaration_code_signature},
-                in))
+  public_bytes witness;
+  if (!public_buffer(env, witness_data, &witness)) return NULL;
+  iamreal_key_mapping key = {0};
+  if (!map_key(env, directory, compressed_key, key_size, &key)) return NULL;
+  copy in[4];
+  if (!copy_all(env, 4, (jbyteArray[]){accounts_json, challenge, scope_signature, declaration_code_signature}, in)) {
+    iamreal_key_unmap(&key);
     return NULL;
+  }
+  idc_proof_budget budget = proof_budget(available_memory, available_cpus);
   idc_buf out = {NULL, 0};
-  int32_t code = idc_session_records_request((idc_session)session, in[0].ptr, in[0].len, in[1].ptr, in[1].len, in[2].ptr, in[2].len, in[3].ptr,
-                                             in[3].len, in[4].ptr, in[4].len, in[5].ptr, in[5].len, in[6].ptr, in[6].len, in[7].ptr, in[7].len,
+  int32_t code = idc_session_records_request((idc_session)session, witness.data, witness.len, key.data, key.len, budget,
+                                             in[0].ptr, in[0].len, in[1].ptr, in[1].len, in[2].ptr, in[2].len, in[3].ptr, in[3].len,
                                              &out);
-  copy_free_all(8, in);
+  copy_free_all(4, in);
+  iamreal_key_unmap(&key);
   return result(env, code, &out);
 }
 
 #ifdef IDC_TESTING
+JNIEXPORT jint JNICALL Java_tw_iamreal_app_core_TestingCore_nativeProofThreads(JNIEnv *env, jobject self,
+                                                                              jlong available_memory, jint available_cpus) {
+  (void)env;
+  (void)self;
+  return (jint)idc_proof_threads(proof_budget(available_memory, available_cpus));
+}
+
 /* Only in the library of the tests (build-native.sh, "test-issuers"): a session that trusts the issuer keys given, for a fake card. */
 JNIEXPORT jlong JNICALL Java_tw_iamreal_app_core_TestingCore_nativeSessionOpen(JNIEnv *env, jobject self, jint proof_log, jbyteArray issuers_json) {
   (void)self;

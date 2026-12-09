@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
+import tw.iamreal.app.core.ProofFiles
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
@@ -35,7 +36,7 @@ class PausedTest {
             override val card = card
             override fun config() = config
             override fun openSession(): Long = fail("no session before the card is read").let { 0L }
-            override fun bundled(name: String): ByteArray = fail("no file before the card is read").let { ByteArray(0) }
+            override fun proofFiles(issuer: String): ProofFiles = throw AssertionError("no file before the card is read")
             // A moment the core takes (2027): the minimum app version is read before the card too.
             override fun now() = 1_800_000_000_000L
             override val appBuild = 1
