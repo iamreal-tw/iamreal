@@ -12,7 +12,7 @@ final class DeviceCoreTests: XCTestCase {
         XCTAssertEqual(DeviceCore.headerABIVersion, version)
     }
 
-    func testBarretenbergAnswers() throws {
+    func testTheCoreMatchesThePoseidonKnownAnswer() throws {
         XCTAssertNoThrow(try DeviceCore.selfCheck())
     }
 

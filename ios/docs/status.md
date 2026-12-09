@@ -102,7 +102,7 @@
 | `Config/Shared.xcconfig`、`Config/Test.xcconfig` | 最低的 iOS 版本、只做 iPhone、連結哪一份核心；三種 app 的識別碼和測試網站的環境 |
 | `Config/Info.plist`、`Config/IamrealApp.entitlements`、`Config/IamrealAppDev.entitlements` | 讀卡要的宣告（[讀卡的宣告](nfc-declarations.md)）和 app 網域（[app 網域](app-domain.md)）。`Info.plist` 的其他項目照專案檔的設定產生，和這個檔合在一起；entitlement 檔正式 app 和測試 app 用第一個，開發用 build 用第二個 |
 | `IamrealApp.xcodeproj` | 手寫的 Xcode 專案，兩個 target：`IamrealApp`、`IamrealAppTests`。`App/`、`Tests/` 是跟著資料夾走的群組，加檔案不用改專案檔 |
-| `build-core.sh` | 編 `device-core/` 給 iOS 用，並下載、核對 Barretenberg 的靜態函式庫和參數檔 |
+| `build-core.sh` | 編譯 iOS 核心及見證程式，核對並封裝兩代證明產物 |
 | `check-app.sh`、`check-app-test.sh` | 建置時的檢查，和它自己的測試 |
 | `archive.sh`、`check-archive.sh`、`check-archive-test.sh`、`ExportOptions.plist` | 上傳到 TestFlight 的 archive、對它的檢查和檢查的測試、簽章和上傳的設定（[上傳到 TestFlight](upload-to-testflight.md)） |
 | `Tests/` | 在模擬器上跑的測試，包含假卡片（`Tests/FakeCard.swift`） |

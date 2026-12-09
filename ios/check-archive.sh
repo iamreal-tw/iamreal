@@ -89,9 +89,8 @@ if [ -d "$app" ]; then
   extra=$(cd "$app" && find . -mindepth 1 | sed 's|^\./||' | grep -v -x -F \
     -e IamrealApp -e Info.plist -e PkgInfo \
     -e Assets.car -e AppIcon60x60@2x.png -e AppIcon76x76@2x~ipad.png \
-    -e card_proof_rs2048.json -e card_proof_rs4096.json \
-    -e card_proof_rs2048.vk -e card_proof_rs4096.vk \
-    -e bn254_g1_compressed_2p18.dat -e bn254_g2.dat \
+    -e card_proof_rs2048.dat -e card_proof_rs4096.dat \
+    -e card_proof_rs2048.proving.key.gz -e card_proof_rs4096.proving.key.gz \
     -e card-proof.json -e app.json -e GenRyuMin2TW-B.otf -e hang.json -e sense.json -e proof-og-image.png \
     -e PrivacyInfo.xcprivacy || true)
   [ -z "$extra" ] || problem "the app holds what it should not: $(printf '%s\n' "$extra" | head -n 3 | tr '\n' ' ')"

@@ -657,9 +657,18 @@ final class CardProofFlow {
         try live()
         attempt?.took("tree", seconds: Date().timeIntervalSince(from))
         attempt?.step("tree")
-        let files = try deps.proofFiles(issuer)
+        let load = deps.proofFiles
+        let files: DeviceCore.ProofFiles
         do {
-            try await Self.background { try session.checkArtifacts(files) }
+            files = try await Self.background {
+                let files = try load(issuer)
+                try session.checkArtifacts(files)
+                return files
+            }
+        } catch is BundledFile.Missing {
+            throw Stop.artifact
+        } catch is ProvingKey.Failure {
+            throw Stop.artifact
         } catch let failure as DeviceCore.Failure where failure.code == IDC_ERR_INPUT {
             throw Stop.artifact
         }
