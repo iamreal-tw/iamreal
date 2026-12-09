@@ -164,8 +164,9 @@ jobs:
         env:
           TESTS: ${{ matrix.tests }}
         run: for test in $TESTS; do pnpm run "$test" || exit 1; done
-      # For the job below, which puts them together.
+      # The skipped card-proof UI parts produce no screenshots during migration (#1323, #1324, #1325).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.tests == 'test:e2e test:worker'
         with:
           name: screens-web-part-${{ strategy.job-index }}
           path: web/test-output/**/screens/*.png
@@ -216,7 +217,8 @@ jobs:
           merge-multiple: true
       - name: The screens of design/screens/README.md, with the ones the tests above took
         working-directory: web
-        run: pnpm screens web --last-run --out "$RUNNER_TEMP/screens-web"
+        # Include card-proof again when the UI flow resumes (#1323, #1324, #1325).
+        run: pnpm screens pages studio maintainer --last-run --out "$RUNNER_TEMP/screens-web"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-web
