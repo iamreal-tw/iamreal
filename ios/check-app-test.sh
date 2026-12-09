@@ -103,16 +103,16 @@ plutil -replace UIDeviceFamily -json '[1,2]' "$tmp/app/IamrealApp.app/Info.plist
 expect "an app for the iPad too" "UIDeviceFamily"
 
 copy
-rm "$tmp/app/IamrealApp.app/card_proof_rs4096.json"
-expect "a circuit left out" "card_proof_rs4096.json"
+rm "$tmp/app/IamrealApp.app/card_proof_rs4096.dat"
+expect "witness data left out" "card_proof_rs4096.dat"
 
 copy
-printf x >> "$tmp/app/IamrealApp.app/card_proof_rs2048.vk"
-expect "another verification key" "card_proof_rs2048.vk"
+printf x | gzip -c > "$tmp/app/IamrealApp.app/card_proof_rs2048.proving.key.gz"
+expect "another proving key" "card_proof_rs2048.proving.key.gz"
 
 copy
-printf x >> "$tmp/app/IamrealApp.app/bn254_g2.dat"
-expect "another CRS" "bn254_g2.dat"
+printf x >> "$tmp/app/IamrealApp.app/card_proof_rs2048.dat"
+expect "another witness file" "card_proof_rs2048.dat"
 
 copy
 printf x >> "$tmp/app/IamrealApp.app/GenRyuMin2TW-B.otf"
@@ -199,8 +199,12 @@ copy
 expect "another environment" "IAMREAL_ENV_PRODUCTION" IAMREAL_ENVIRONMENT=IAMREAL_ENV_PRODUCTION
 
 copy
-printf x >> "$tmp/app/IamrealApp.app/bn254_g1_compressed_2p18.dat"
-expect "another G1 of the CRS" "bn254_g1_compressed_2p18.dat"
+printf x > "$tmp/app/IamrealApp.app/card_proof_rs4096.proving.key.gz"
+expect "an invalid gzip stream" "card_proof_rs4096.proving.key.gz"
+
+copy
+gzip -n -c </dev/null >> "$tmp/app/IamrealApp.app/card_proof_rs4096.proving.key.gz"
+expect "another gzip member" "card_proof_rs4096.proving.key.gz"
 
 copy
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -dynamiclib -framework AppTrackingTransparency -o "$tmp/app/IamrealApp.app/Track.dylib" "$tmp/empty.c"

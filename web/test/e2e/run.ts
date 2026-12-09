@@ -157,7 +157,7 @@ for (const { name, badKey } of cases) {
     assert.equal(backend.submissions.length, 1);
     const record = backend.submissions[0] as unknown as Submission;
     assert.equal(record.issuer, name);
-    assert.equal(record.circuit, circuit.vkSha256);
+    assert.equal(record.circuit, circuit.verificationKeySha256);
     assert.equal(`0x${record.smt_root}`, rootVectors.find(root => root.name === vectorName)!.root);
     assert.deepEqual(record.accounts.map(({ platform, username }) => ({ platform, username })), [{ platform: "threads", username: "alice" }]);
     const code = await declarationCode(record.scope_string, record.accounts, record.challenge);
@@ -170,8 +170,8 @@ for (const { name, badKey } of cases) {
       pack31(code),
     ];
     const proof = Buffer.from(record.proof, "base64");
-    assert.equal(proof.length, circuit.proofBytes);
-    assert.equal(publicInputs.length, circuit.publicInputs);
+    assert.equal(proof.length, circuit.proofLength);
+    assert.equal(publicInputs.length, circuit.publicInputCount);
     const header = Buffer.alloc(8);
     header.writeUInt32BE(proof.length);
     header.writeUInt32BE(publicInputs.length, 4);
@@ -179,7 +179,7 @@ for (const { name, badKey } of cases) {
     const badInputs = [...publicInputs.slice(0, -1), publicInputs.at(-1)! ^ 1n];
     const verdicts: string = execFileSync(verify, [
       join(artifacts, String(issuer.bits), "verifying.key"),
-      circuit.vkSha256, String(circuit.proofBytes), String(circuit.publicInputs),
+      circuit.verificationKeySha256, String(circuit.proofLength), String(circuit.publicInputCount),
     ], { input: concatBytes(frame(publicInputs), frame(badInputs)), encoding: "utf8", timeout: 120_000 });
     assert.equal(verdicts, "ready\nvalid\ninvalid\n");
     console.log(`ok ${name}: spartan-verify accepted the browser proof and rejected a changed declaration code`);

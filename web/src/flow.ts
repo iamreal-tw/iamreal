@@ -1239,8 +1239,8 @@ export class CardProofFlow {
     }
     this.live();
     if (
-      proof.proof.length !== CIRCUITS[circuit].proofBytes ||
-      proof.publicInputs.length !== CIRCUITS[circuit].publicInputs ||
+      proof.proof.length !== CIRCUITS[circuit].proofLength ||
+      proof.publicInputs.length !== CIRCUITS[circuit].publicInputCount ||
       proof.publicInputs.length !== expected.length ||
       proof.publicInputs.some((x, i) => x !== expected[i])
     ) {
@@ -1254,7 +1254,7 @@ export class CardProofFlow {
       challenge: challengeText,
       issuer: cert.issuer.name,
       smt_root: bytesToHex(bytesOfBigint(bg.tree.root, 32)),
-      circuit: CIRCUITS[circuit].vkSha256,
+      circuit: CIRCUITS[circuit].verificationKeySha256,
       proof: base64(proof.proof),
     };
     // The proof holds everything the server needs; the certificate and the

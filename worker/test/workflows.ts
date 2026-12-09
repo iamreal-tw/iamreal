@@ -302,6 +302,9 @@ export const BROWSER_PATHS: readonly string[] = [
 export const IOS_PUSH_PATHS: readonly string[] = [
   "ios/**",
   "device-core/**",
+  "circuits/card-proof/**",
+  "circuits/sha256.sh",
+  "spec/proof-verification.md",
   "spec/vectors/**",
   "design/copy/**",
   "design/fonts/**",
@@ -520,12 +523,11 @@ type Screens = keyof typeof SCREENS;
  */
 export const SCREENS_COMMENT_RUN =
   'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
-// #1320 and #1321 restore the ABI-dependent app checks on the integration branch.
+// Android ABI checks await #1321.
 export const APP_ABI_GATE = "github.base_ref != 'integration/proof-migration'";
 const screensComment = (kind: Screens): YamlMap => ({
   needs: SCREENS[kind].job,
-  if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository"
-    + (kind === "ios" ? " && " + APP_ABI_GATE : ""),
+  if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "5",
   permissions: { "pull-requests": "write" },
@@ -626,6 +628,7 @@ export const IOS_REVERSE_TESTS = "reverse-tests";
 export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
   "ios/check-app.sh",
   "ios/check-app-test.sh",
+  "ios/check-proving-key.py",
   "ios/check-archive.sh",
   "ios/check-archive-test.sh",
   "ios/archive.sh",
@@ -645,23 +648,27 @@ export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
  * The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet, and
  * what it prints of the Worker's settings at Cloudflare without their values (`hidingRemoteValues`).
  */
-export const UPLOAD = hidingRemoteValues(
+const CONTAINER_UPLOAD = "set -e -o pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ ]]; image=\"iamreal-proof-verifier:$GITHUB_SHA\"; repository=\"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier\"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push \"$image\" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests \"\\n\"}}' \"$repository:$GITHUB_SHA\"); reference=$(printf '%s\\n' \"$digests\" | awk -v prefix=\"$repository@\" 'index($0, prefix) == 1'); if ! [[ \"$reference\" == \"$repository@\"* && \"${reference#*@}\" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf \"%s\\n\" \"Expected one manifest digest for the pushed proof Container\" >&2; exit 1; fi; sed \"s|\\\"\\./container\\.Dockerfile\\\"|\\\"$reference\\\"|\" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq \"\\\"$reference\\\"\" wrangler-upload.jsonc; ";
+export const UPLOAD = CONTAINER_UPLOAD + hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
-    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"').join(" ")}`,
-);
+    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc").join(" ")}`,
+).replace(/^set -o pipefail; /, "");
 
 /** The deploy workflow's jobs, exactly. */
 export const DEPLOY_JOBS: YamlMap = {
   build: {
     "runs-on": "ubuntu-24.04",
-    "timeout-minutes": "15",
+    "timeout-minutes": "45",
     steps: [
       step("actions/checkout"),
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
       { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
+      { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
+      { name: "Build the proof Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$GITHUB_SHA\" && docker save \"iamreal-proof-verifier:$GITHUB_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
+      { uses: uses("actions/upload-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
       step("actions/upload-artifact"),
       { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
     ],
@@ -680,6 +687,8 @@ export const DEPLOY_JOBS: YamlMap = {
       },
       step("actions/download-artifact"),
       { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
+      { uses: uses("actions/download-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}" } },
+      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar"' },
       {
         name: "Upload to iamreal-test",
         "working-directory": "worker",
@@ -1311,6 +1320,16 @@ export const GO_PATHS: readonly string[] = [
   "verifier/**",
   "spec/**",
   "design/copy/**",
+  "worker/container-verify.py",
+  "worker/container.Dockerfile",
+  "worker/container.Dockerfile.dockerignore",
+  "worker/scripts/build-container.ts",
+  "worker/src/proof-container.ts",
+  "worker/src/verify.ts",
+  "worker/test/check-container.sh",
+  "worker/test/container-verifier.test.ts",
+  "worker/test/records-spartan.test.ts",
+  "worker/wrangler.jsonc",
   "circuits/card-proof/**",
   "circuits/package.json",
   "protocol/package.json",

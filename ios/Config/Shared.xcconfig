@@ -1,9 +1,7 @@
 // Settings that hold for every build of the app, whatever the environment.
 
-// The lowest iOS the app runs on: the higher of what Barretenberg's
-// prebuilt iOS library needs (15.0, its LC_BUILD_VERSION) and what reading
-// an ISO 7816 card over NFC needs (13.0). README.md says how to check the
-// number. build-core.sh reads this line for the Rust build.
+// The app and both native libraries target the same minimum iOS.
+// build-core.sh reads this setting for Rust and the C/C++ build.
 IPHONEOS_DEPLOYMENT_TARGET = 15.0
 
 // iPhone only: no iPad interface, and not offered to a Mac or a Vision Pro
@@ -15,7 +13,7 @@ SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
 SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO
 
 // Where build-core.sh leaves the static library of device-core/. There is
-// no prebuilt Barretenberg for the simulator of an Intel Mac.
+// no build for the simulator of an Intel Mac.
 IAMREAL_RUST_TARGET[sdk=iphoneos*] = aarch64-apple-ios
 IAMREAL_RUST_TARGET[sdk=iphonesimulator*] = aarch64-apple-ios-sim
 EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
@@ -23,7 +21,8 @@ IAMREAL_CORE_LIBRARY = $(SRCROOT)/../device-core/target/$(IAMREAL_RUST_TARGET)/r
 
 // The header of the core's C functions, for App/Bridge.h. The tests need
 // it too: they import the app's module, which carries the bridging header.
-HEADER_SEARCH_PATHS = $(SRCROOT)/../device-core/include
+HEADER_SEARCH_PATHS = "$(SRCROOT)/../device-core/include" "$(SRCROOT)/../device-core/prover/native"
+IAMREAL_KEY_MAPPING_LIBRARY = $(SRCROOT)/build/core/native/$(IAMREAL_RUST_TARGET)/libiamreal_key_mapping.a
 
 // The Debug configuration for the simulator, which the tests run in, links
 // the library of the tests instead (build-core.sh): it has

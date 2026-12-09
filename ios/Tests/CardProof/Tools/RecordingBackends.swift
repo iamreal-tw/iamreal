@@ -36,7 +36,7 @@ enum Answers {
 
 /// The server's requests of choosing a face, through to it, each told by its name and, for a face, its code.
 struct RecordingFaces: FaceBackend {
-    let backend: HTTPBackend
+    let backend: FaceBackend
     let recorder: Recorder
     var fails: @MainActor () -> Bool = { false }
 
@@ -75,7 +75,7 @@ struct RecordingFaces: FaceBackend {
 
 /// The server's two requests of a kept island proof, through to it, each told by its name as it is asked.
 struct RecordingPages: CardPageBackend {
-    let backend: HTTPBackend
+    let backend: CardPageBackend
     let recorder: Recorder
     let fails: @MainActor () -> Bool
     let redacted: @MainActor () -> Bool

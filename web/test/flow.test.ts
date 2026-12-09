@@ -139,7 +139,7 @@ async function setup(o: {
       // After the step began: the flow reads its clock once the call returns.
       await Promise.resolve();
       now += o.takes?.proved ?? 0;
-      return { proof: new Uint8Array(CIRCUITS[name].proofBytes), publicInputs: o.echoPublicInputs ? expected : [] };
+      return { proof: new Uint8Array(CIRCUITS[name].proofLength), publicInputs: o.echoPublicInputs ? expected : [] };
     },
   };
   const store = memoryStore(o.remembered);

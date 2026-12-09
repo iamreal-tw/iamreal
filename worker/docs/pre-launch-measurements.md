@@ -41,7 +41,7 @@
 
 過卡之後馬上：
 
-5. **驗一筆證明的 CPU 時間**：Workers & Pages → `iamreal-test` → Metrics，時間範圍縮到過卡的那幾分鐘，看「CPU Time per execution」的 P999：那幾分鐘裡最重的就是送出那一筆，頁面、`config`、使用統計都在 1 ms 上下。本機約 15 ms（[量到的](proof-verification.md#量到的)）。第 4 步記到每一行的 CPU 時間的話，以那個為準
+5. **送出請求的 CPU 時間**記下第 4 步看到的 Worker CPU 時間。Container 內的驗證分開量，送出請求的牆上時間會包含等待驗證。 [載入金鑰與驗一份證明](proof-verification.md#載入金鑰與驗一份證明)
 6. **寫入一筆要多久**：同一頁的「Wall time per execution」P999；Durable Objects → 證明紀錄的那個 namespace → Metrics 有牆上時間或 CPU 時間的話也記。看有沒有比其他送出久很多的一筆（停頓）
 7. **每筆寫入動到幾列**：同一個 namespace 的 Metrics，看過卡那一小時的 rows written、rows read（SQLite 計費用的數字）。那一小時物件做的事是發題目、計次、寫入、alarm 刪過期的題目；寫入的交易寫 `records`、`cards` 各 1 列，`proof_log` 更新 2 次，衍生表的列，`challenges` 1 列，加上它們的索引。儀表板上沒有這兩個數字的話，等臨時的 Worker 那一次量（下一節）
 8. **一筆連線紀錄的物件多大**：R2 → `iamreal-test-logs` → Objects → `connection/<UTC 的日期>/`，列表上每一筆有大小，不用打開、不用建權杖。成功的那一筆應該約 190 個位元組；2026-11-27 那一筆約 20 KB

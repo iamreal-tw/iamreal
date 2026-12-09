@@ -62,13 +62,13 @@ self.onmessage = async ({ data }: MessageEvent<ProofRequest>) => {
     const { name, reactor } = prepared;
     prepared = undefined;
     const circuit = CIRCUITS[name];
-    if (witness.length % 32 || expected.length !== circuit.publicInputs) throw new Error("incomplete assignment");
+    if (witness.length % 32 || expected.length !== circuit.publicInputCount) throw new Error("incomplete assignment");
     const assignment = copyInto(reactor, witness);
     witness.fill(0);
     const publicInputs = copyInto(reactor, concatBytes(...expected.map(fieldBytes)));
     const proofPtr = reactor.prove_checked(circuit.bits, assignment, witness.length / 32, publicInputs, expected.length) >>> 0;
     if (!proofPtr) throw new Error("prover rejected assignment");
-    const proof = new Uint8Array(reactor.memory.buffer, proofPtr, circuit.proofBytes).slice();
+    const proof = new Uint8Array(reactor.memory.buffer, proofPtr, circuit.proofLength).slice();
     send({ result: proof }, [proof.buffer]);
   } catch {
     send({ error: true });

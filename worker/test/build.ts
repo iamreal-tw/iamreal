@@ -8,8 +8,8 @@
 //   src/target.ts; the fake MOICA's address, the wait for it and the test's
 //   issuer keys come in as `--define`.
 //
-// Both start, as deploying does, by putting the proof verifier's files into
-// `generated/` after checking their SHA-256 (scripts/engine-files.ts):
+// Both start, as deploying does, by putting the CRL mirror's WASM module into
+// `generated/` after checking its SHA-256 (scripts/engine-files.ts):
 // `bundleWorker` does that before every build.
 //
 // test/bundle.test.ts checks that the deploy build holds nothing of the
@@ -22,6 +22,7 @@ export { WORKER_DIR };
 export interface TestBuildValues {
   /** The fake MOICA's origin. */
   readonly moica: string;
+  readonly proofContainerUrl?: string;
   readonly issuers: readonly IssuerKey[];
   /** How long the mirror waits for the fake MOICA, in milliseconds. */
   readonly crlTimeoutMs: number;
@@ -39,6 +40,8 @@ export function buildWorker(kind: "deploy" | "test", outDir: string, values?: Te
     extraArgs: [
       "--alias",
       "#target:./test-build/target.ts",
+      "--define",
+      `__IAMREAL_TEST_PROOF_CONTAINER__:${JSON.stringify(values!.proofContainerUrl ?? "")}`,
       "--define",
       `__IAMREAL_TEST_MOICA__:${JSON.stringify(values!.moica)}`,
       "--define",

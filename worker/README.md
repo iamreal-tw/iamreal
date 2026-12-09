@@ -6,7 +6,7 @@
 
 ## 單獨執行
 
-需要 Node 22 和 pnpm。不需要 Cloudflare 的帳號。有些測試另外要 Go：和原生 `bb` 逐案比對（`test/compare.test.ts`，另要 `IAMREAL_BB`，見[和原生的 `bb verify` 逐案比對](docs/proof-verification.md#和原生的-bb-verify-逐案比對)），`test/workflows.test.ts` 裡檢查 `web/` 瀏覽器測試的 `paths` 清單的那一項（`.github/docs/README.md`），紀錄規則跟 Go 的 `prooflog/` 逐筆比對（`test/sequence.test.ts`，見[紀錄規則和 Go 的 `prooflog/` 逐筆比對](docs/submit-record.md#紀錄規則和-go-的-prooflog-逐筆比對)），和 Go 的 `iamreal-verify` 讀 Worker 寫出來的紀錄目錄（`test/proof-log-files.test.ts`，見[寫滿的紀錄檔搬到 R2](docs/submit-record.md#寫滿的紀錄檔搬到-r2)）。第一項沒設 `IAMREAL_BB` 時跳過；後三項沒有 `go` 時跳過，但設了 `CI` 或 `IAMREAL_BB` 時沒有 `go` 是失敗（GitHub Actions 會設 `CI`），這樣 CI 上不會悄悄跳過。在程式庫的根目錄 `pnpm install`，然後在這個目錄：
+需要 Node 22、pnpm 和 Python 3。瀏覽器測試的路徑清單、紀錄規則和 Go 的逐筆比對，以及用 Go 讀取 Worker 寫出的紀錄，都需要 Go。Container 的向量及假卡寫入測試需要 Docker 和重建的驗證金鑰。在程式庫根目錄安裝套件，再到這個目錄執行。 [驗證證明的重跑步驟](docs/proof-verification.md#重跑)
 
 ```sh
 pnpm dev         # 在本機的 workerd 啟動 Worker
@@ -46,7 +46,7 @@ pnpm typecheck   # 型別檢查
 
 ## 驗證證明
 
-記錄 WASM 檔和驗證金鑰從哪裡來、怎麼和原生的 `bb verify` 逐案比對，以及量測的結果。見 [`docs/proof-verification.md`](docs/proof-verification.md)。
+記錄 Container 載入金鑰、驗證與混合送出的量測結果，以及怎麼重跑。 [驗證證明](docs/proof-verification.md)
 
 ## 設定檔
 

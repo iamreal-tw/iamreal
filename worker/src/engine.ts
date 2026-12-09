@@ -1,8 +1,7 @@
 // The keeping of one Barretenberg instance: started when first needed,
 // dropped as soon as it throws or answers something unexpected, so that the
-// next command gets a fresh one (#16). The proof verifier (src/verify.ts)
-// and the Poseidon2 hash (src/poseidon2.ts) share one `Engine`;
-// src/in-worker.ts makes it, over the WebAssembly module.
+// next command gets a fresh one (#16). The CRL mirror uses this engine for
+// Poseidon2, over the WebAssembly module wired in src/in-worker.ts.
 
 /** What an `Engine` keeps: something that answers commands. `Barretenberg` (src/barretenberg.ts) is the one in the Worker. */
 export interface Instance {

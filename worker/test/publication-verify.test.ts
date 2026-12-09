@@ -8,7 +8,7 @@
 //
 // The records carry placeholder proofs (the stand-in verifier here, the
 // fake one of cmd/iamreal-verify's tests there): proofs are compared
-// elsewhere (compare.test.ts, records-real.test.ts). Everything else is
+// elsewhere (container-verifier.test.ts, records-spartan.test.ts). Everything else is
 // each side's own.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

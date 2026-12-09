@@ -12,7 +12,7 @@ const b64 = (hex) => Buffer.from(hex.replace(/^0x/, ""), "hex").toString("base64
 
 export const circuits = ["card_proof_rs2048", "card_proof_rs4096"];
 
-export function nativeProofFixture(circuit) {
+export function nativeProofFixture(circuit, { spartan = false } = {}) {
   const card = cases.find((c) => c.circuit === circuit && c.scope_string.startsWith("iamreal-test:"));
   assert.ok(card, `no test-log case for ${circuit}`);
   const declaration = declarations.find((d) => d.declaration_code === card.declaration_code && d.scope_string === card.scope_string);
@@ -20,7 +20,10 @@ export function nativeProofFixture(circuit) {
   const { issuer } = card;
   const challenge = declaration.challenge;
   const sha256 = createHash("sha256").update(Buffer.from(crl, "hex")).digest("hex");
-  const root = card.path.smt_root.slice(2);
+  const publicInputs = spartan
+    ? vector("circuit-inputs-circom").cases.find((c) => c.crl === card.crl).public_inputs
+    : undefined;
+  const root = (publicInputs?.at(-5) ?? card.path.smt_root).slice(2);
   const index = JSON.stringify({ issuer, crl_number: "1", sha256, root }) + "\n";
   return {
     circuit,
@@ -31,6 +34,7 @@ export function nativeProofFixture(circuit) {
     crl: b64(crl),
     index,
     root,
+    publicInputs,
     config: JSON.stringify({ crl_max_age_days: 7, platforms: [] }),
     accounts: JSON.stringify(declaration.accounts),
     challenge,

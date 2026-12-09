@@ -28,11 +28,12 @@
 // hosts are the pinned circuit toolchain downloads and the
 // mirror's download of MOICA's two CRLs.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { unstable_startWorker } from "wrangler";
 import { runSiteCheck } from "../test/site-check.ts";
 import { WORKER_DIR } from "./deploy.ts";
+import { prepareContainerKeys } from "./build-container.ts";
 import { prepareEngineFiles } from "./engine-files.ts";
 import { prepareProofWasm } from "./proof-page.ts";
 
@@ -45,6 +46,10 @@ const opt = (name: string, def: string): string => {
 const port = Number(opt("--port", "8080"));
 const data = resolve(opt("--data", join(WORKER_DIR, "local")));
 if (data === resolve(WEB_DIR, "local")) throw new Error("web/local/ is the Go back end's proof log: give another --data");
+
+const keys = process.env.IAMREAL_SPARTAN_KEY_DIR;
+if (!keys) throw new Error("Set IAMREAL_SPARTAN_KEY_DIR to the vk/ directory from verifier/spartan-verify/rebuild-keys.sh");
+await prepareContainerKeys(resolve(keys));
 
 console.log("1/5 the browser WASM (web/scripts/build-wasm.sh)");
 prepareProofWasm();
@@ -60,13 +65,16 @@ if (built.status !== 0) throw new Error("vite build --mode localcard in web/ fai
 console.log("3/5 the Worker (local-build/index.ts, wrangler.jsonc's test environment)");
 prepareEngineFiles();
 mkdirSync(join(data, "state"), { recursive: true });
-// A copy of wrangler.jsonc, byte for byte, beside the site: its "assets.directory" (./site) is then DIR/site.
-copyFileSync(join(WORKER_DIR, "wrangler.jsonc"), join(data, "wrangler.jsonc"));
+// The assets resolve beside this copy. Docker's inputs still come from this checkout.
+const configuration = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8")
+  .replace('"./container.Dockerfile"', JSON.stringify(join(WORKER_DIR, "container.Dockerfile")))
+  .replace('"image_build_context": ".."', `"image_build_context": ${JSON.stringify(join(WORKER_DIR, ".."))}`);
+writeFileSync(join(data, "wrangler.jsonc"), configuration);
 const worker = await unstable_startWorker({
   config: join(data, "wrangler.jsonc"),
   env: "test",
   entrypoint: join(WORKER_DIR, "local-build", "index.ts"),
-  dev: { persist: join(data, "state"), server: { hostname: "127.0.0.1", port }, inspector: false, watch: false, logLevel: "log", testScheduled: true },
+  dev: { enableContainers: true, persist: join(data, "state"), server: { hostname: "127.0.0.1", port }, inspector: false, watch: false, logLevel: "log", testScheduled: true },
 });
 await worker.ready;
 
