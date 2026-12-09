@@ -14,7 +14,7 @@ import { type Day, formatDay, parseDay } from "./date.ts";
 import { platformsOf } from "./platforms.ts";
 import type { Kind } from "./record-rules.ts";
 import type { ProofLog } from "./scope.ts";
-import { parseScopedId } from "./noir-scoped-id.ts";
+import { parseScopedId } from "./scoped-id.ts";
 
 /**
  * What a valid record did on one platform, as the summary reads it: the

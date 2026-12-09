@@ -49,6 +49,10 @@ import { assertProofRandomness } from "../fixtures/proof-randomness.mjs";
 import { checkCliRandomness, randomnessCases } from "./randomness.ts";
 import { startWorkerSite } from "./worker-site.ts";
 
+import { skipFlow } from "./skip-flow.ts";
+
+skipFlow("waiting for the web circom prover (#1323)");
+
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..", "..");
 const repo = join(web, "..");

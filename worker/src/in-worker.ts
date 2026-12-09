@@ -25,7 +25,7 @@ const VERIFICATION_KEYS: Readonly<Record<CircuitName, Uint8Array>> = {
   card_proof_rs4096: new Uint8Array(vk4096),
 };
 
-/** The verifier that runs in the Worker (src/verify.ts, `ProofVerifier`). */
+/** The Noir adapter rejects circom proofs by length until the Container verifier lands in #1324. */
 export const proofVerifier: ProofVerifier = proofVerifierOn(engine, VERIFICATION_KEYS);
 
 /** The Poseidon2 hash that runs in the Worker (src/poseidon2.ts, `Poseidon2Hash`). */

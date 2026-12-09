@@ -66,7 +66,7 @@ modulus and binary encoding are in [Proof verification](proof-verification.md#pu
 | `K+3` | `scope` packed ([`scope.md`](scope.md)) |
 | `K+4` | `declaration_code` packed ([`declaration-code.md`](declaration-code.md)) |
 
-The Noir reference circuit uses the [Noir scoped ID](scoped-id.md#noir-records)
+The Noir reference circuit uses the [Noir scoped ID](scoped-id.md#frozen-noir-reference-circuit)
 at the same index.
 
 The device compares the proof's public inputs with this list and

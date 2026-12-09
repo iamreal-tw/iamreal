@@ -582,6 +582,8 @@ test("Android integration PRs still run checks independent of the new ABI (#1321
     "Build the app of the test (build type fake)",
     "This part of the card proof flow",
   ]);
+  const flow = commandOf(F, "part", "This part of the card proof flow");
+  assert.match(flow, /then node \.\.\/android\/test\/proof-randomness\.mjs; fi; bash \.\.\/\.github\/workflows\/android-flow\.sh "\$RUNNER_TEMP\/flow\/flow\.log" \$\{\{ matrix\.part \}\}$/);
 });
 
 test("the Android flow still checks every part's result during integration (#1321)", () => {

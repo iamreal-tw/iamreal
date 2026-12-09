@@ -1,5 +1,5 @@
-// The accepted circuits (spec/proof-verification.md, "Circuits and proving
-// system"): the one list of their names in worker/. The verifier
+// The Noir verifier artifacts bundled until #1324. The circom record
+// format uses the circuit table in protocol/src/circuits.ts. The verifier
 // (src/verify.ts), the build step that checks the keys
 // (scripts/engine-files.ts) and the tests all read it.
 //

@@ -4,12 +4,13 @@
 // again and comparing bytes.
 import { byBytes, sha256Hex } from "./bytes.ts";
 import { parseChallenge } from "./challenge.ts";
+import { CIRCUITS } from "./circuits.ts";
 import { type Day, formatDay } from "./date.ts";
 import { accountCommitment, type PublishedAccount, validCommitment, validSalt } from "./declaration-code.ts";
-import { P } from "./field.ts";
+import { parseFieldHex } from "./field.ts";
 import { platformsOf } from "./platforms.ts";
 import { type ProofLog, lookupScope } from "./scope.ts";
-import { parseScopedId } from "./noir-scoped-id.ts";
+import { parseScopedId } from "./scoped-id.ts";
 
 /** The version tag of the record hash. */
 export const RECORD_VERSION = "iamreal-record-v1";
@@ -21,10 +22,8 @@ export const EMPTY_FINGERPRINT = "0".repeat(64);
 export const EMPTY_REDACTIONS = { redactions: 0, redactions_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" } as const;
 /** The largest `seq`: 2^53 − 1. */
 export const MAX_SEQ = Number.MAX_SAFE_INTEGER;
-/** A proof is exactly this many bytes. */
-export const PROOF_LENGTH = 14656;
-/** A proof in a record: standard base64 with padding of PROOF_LENGTH bytes. */
-export const PROOF_TEXT_LENGTH = 19544;
+const PROOF_LENGTHS = new Set<number>(Object.values(CIRCUITS).map((row) => row.proofLength));
+const PROOF_TEXT_LENGTHS = new Set([...PROOF_LENGTHS].map((length) => 4 * Math.ceil(length / 3)));
 
 /** An account of a record's list. */
 export type RecordAccount = PublishedAccount;
@@ -52,21 +51,21 @@ const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
 /**
  * The bytes of a proof written as in a record, or null if `text` is not the
- * one base64 spelling of exactly PROOF_LENGTH bytes: another length, a
+ * canonical base64 spelling of a listed proof length: another length, a
  * character outside the alphabet, no padding, or unused bits that are not
  * zero.
  */
 export function decodeProof(text: string): Uint8Array | null {
-  if (text.length !== PROOF_TEXT_LENGTH || !BASE64.test(text)) return null;
+  if (!PROOF_TEXT_LENGTHS.has(text.length) || !BASE64.test(text)) return null;
   let binary: string;
   try {
     binary = atob(text);
   } catch {
     return null;
   }
-  if (binary.length !== PROOF_LENGTH || btoa(binary) !== text) return null;
-  const out = new Uint8Array(PROOF_LENGTH);
-  for (let i = 0; i < PROOF_LENGTH; i++) out[i] = binary.charCodeAt(i);
+  if (!PROOF_LENGTHS.has(binary.length) || btoa(binary) !== text) return null;
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
   return out;
 }
 
@@ -108,8 +107,8 @@ export function fieldsProblem(proofLog: ProofLog, fields: RecordFields): string 
   if (accountsProblem(proofLog, fields.accounts) !== null) return "accounts";
   if (parseChallenge(fields.challenge) === null) return "challenge";
   if (fields.issuer !== "G2" && fields.issuer !== "G3") return "issuer";
-  if (!LOWER_HEX_64.test(fields.smtRoot) || BigInt(`0x${fields.smtRoot}`) >= P) return "smt_root";
-  if (!LOWER_HEX_64.test(fields.circuit)) return "circuit";
+  if (parseFieldHex(fields.smtRoot) === null) return "smt_root";
+  if (fields.circuit.length !== 64 || !LOWER_HEX_64.test(fields.circuit)) return "circuit";
   if (decodeProof(fields.proof) === null) return "proof";
   return null;
 }

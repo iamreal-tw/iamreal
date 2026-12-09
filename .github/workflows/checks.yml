@@ -155,7 +155,7 @@ jobs:
           CGO_ENABLED: "0"
           IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
           IAMREAL_SPARTAN_KEY_DIR: ${{ runner.temp }}/card-proof/vk
-        run: go test -count=1 -tags iamrealtest ./verifier ./cmd/iamreal-verify
+        run: go test -count=1 -tags iamrealtest ./verifier ./cmd/iamreal-verify ./prooflog
 
   # The typescript check, in three parts at the same time, each on a machine of
   # its own (#1070). A part runs its share of worker/'s test files

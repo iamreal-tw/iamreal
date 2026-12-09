@@ -11,7 +11,7 @@ import { setImmediate } from "node:timers/promises";
 import * as zlib from "node:zlib";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
-import { CIRCUITS } from "../src/circuits.ts";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting, Step } from "../src/face-list.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
@@ -496,10 +496,7 @@ export interface TestWorker {
     stored(): Promise<StoredProofLog>;
     /**
      * How many records the object keeps, and the first and the last `seq`
-     * among them (test build, `GET /__test/proof-log/kept`): for a proof log
-     * that keeps more than `stored()` can answer with, which is some 1,600
-     * records (test-build/card-door.ts, `KeptRecords`, says what is known
-     * of that limit).
+     * among them (test build, `GET /__test/proof-log/kept`), without reading the records.
      */
     kept(): Promise<KeptRecords>;
     /** The names of the tables of the object's SQLite, in byte order (test build, `GET /__test/proof-log/tables`). */
@@ -1150,7 +1147,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
             smt_root: "0".repeat(64),
             circuit: CIRCUITS.card_proof_rs4096.verificationKeySha256,
             // Placeholder bytes: no proof for the real verifier, and rejected by the stand-in (first byte 1).
-            proof: Buffer.concat([Buffer.from([1]), Buffer.alloc(14655)]).toString("base64"),
+            proof: Buffer.concat([Buffer.from([1]), Buffer.alloc(CIRCUITS.card_proof_rs4096.proofLength - 1)]).toString("base64"),
           };
           const res = await send("/api/v1/records", { method: "POST", body: JSON.stringify(body) });
           const { error } = (await res.json()) as { error?: string };

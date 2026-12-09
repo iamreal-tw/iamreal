@@ -377,6 +377,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: bb is the one of bb.js 6.0.0
         run: echo "f3af6634d08980744f6c9d18010f65b4fd2bbcf23f99e62fd81078ca9b35aa7e  $IAMREAL_BB" | shasum -a 256 -c
+      # The full flow awaits the iOS app and Worker Containers (#1320, #1324, #1325).
       - name: Run the card proof flow with the local Worker
         if: github.base_ref != 'integration/proof-migration'
         working-directory: web
