@@ -50,7 +50,7 @@ for bits in 2048 4096; do
   python3 worker/test/measure-verifier.py "$verifier" "$key" "${digest%% *}" "$fixture"
 done
 
-python3 worker/test/measure-container.py "$build/card-proof" 2 4 6 8 --verifier "$verifier"
+python3 worker/test/container-capacity.py "$build/card-proof" 2 4 6 8 --verifier "$verifier"
 ```
 
 要用和 CI 一樣的 Docker 資源限制驗證向量、假卡寫入及與 Go 的清冊索引逐位元組比對，先建映像，再啟動測試。這兩步只用本機 Docker。 [Linux 映像測試](../test/check-container.sh)
@@ -78,8 +78,8 @@ worker/test/check-container.sh iamreal-proof-verifier:check "$build/card-proof/4
 重跑時先照上一節重建金鑰及建置映像，再產生假清冊的建樹輸入。下列命令只經本機 loopback。
 
 ```sh
-node --experimental-strip-types worker/test/measure-crl.ts "$build/tree.bin"
-python3 worker/test/measure-container.py "$build/card-proof" 4 \
+node --experimental-strip-types worker/test/container-capacity-fixture.ts "$build/tree.bin"
+python3 worker/test/container-capacity.py "$build/card-proof" 4 \
   --image iamreal-proof-verifier:check --tree-keys "$build/tree.bin"
 ```
 
@@ -88,7 +88,7 @@ python3 worker/test/measure-container.py "$build/card-proof" 4 \
 ```sh
 cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
   -p iamreal-device-checks --bin iamreal-crl-root
-python3 worker/test/measure-container.py "$build/card-proof" 4 4 4 \
+python3 worker/test/container-capacity.py "$build/card-proof" 4 4 4 \
   --verifier "$verifier" --tree-builder device-core/target/release/iamreal-crl-root \
   --tree-keys "$build/tree.bin"
 ```
