@@ -25,7 +25,7 @@ RSA、SHA-256、DER 效期、找出卡片公鑰及檢查金鑰用途的零件取
 | 路徑 | 內容 |
 |---|---|
 | [card-proof/](card-proof/) | G2、G3 的 circom 入口、見證與 Spartan2 重建指令 |
-| [noir/](noir/README.md) | 凍結的 Noir 對照電路、它的 `nargo`、`bb` 和重建指令 |
+| [noir/](noir/README.md) | 凍結的 Noir 對照電路、它的 `nargo`、`bb` 和重建指令；凍結在提交 [`f0d17103`](https://github.com/iamreal-tw/iamreal/tree/f0d17103bd06c56aa02406ec5eecf66c88a89531/circuits/noir) |
 | `tests/` | 電路的測試和逐案比對，見下面「測試」 |
 | `tests/lib/circom.mjs` | circom 過卡電路的輸入（從 Noir 的輸入轉過去）、照規格算的值（v2 匿名編號、七次方 Poseidon 的樹）、執行見證產生器 |
 | `tests/counterfactual/` | 反事實測試，只測 Noir 電路：見 [`noir/README.md`](noir/README.md)「反事實測試」 |
