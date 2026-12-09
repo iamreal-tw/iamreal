@@ -6,7 +6,7 @@
 // e95abdf5800529a2f33c0fad2a2ac3ffeb08cfda; MIT License, Copyright (c) 2026
 // Ethereum Foundation), so that the circom and the Noir circuits are tested
 // against the same bytes.
-import { constants, createHash, generateKeyPairSync, sign } from "node:crypto";
+import { checkPrimeSync, constants, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 
 export function tlv(tag, content) {
   const len = content.length;
@@ -114,6 +114,51 @@ export function makeKey(modulusLength = 2048) {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength, publicExponent: 65537 });
   const modulus = BigInt("0x" + Buffer.from(publicKey.export({ format: "jwk" }).n, "base64url").toString("hex"));
   return { privateKey, modulus, bits: modulusLength, spki: publicKey.export({ format: "der", type: "spki" }) };
+}
+
+const isqrt = (n) => {
+  let x = 1n << BigInt((n.toString(2).length >> 1) + 1);
+  for (;;) {
+    const y = (x + n / x) >> 1n;
+    if (y >= x) return x;
+    x = y;
+  }
+};
+const modInverse = (a, m) => {
+  let [r0, r1, s0, s1] = [a % m, m, 1n, 0n];
+  while (r1 !== 0n) {
+    const q = r0 / r1;
+    [r0, r1, s0, s1] = [r1, r0 - q * r1, s1, s0 - q * s1];
+  }
+  return ((s0 % m) + m) % m;
+};
+const nextPrime = (n) => {
+  let p = n | 1n;
+  while (!checkPrimeSync(p) || (p - 1n) % 65537n === 0n) p += 2n;
+  return p;
+};
+const b64 = (x) => Buffer.from(x.toString(16).padStart(Math.ceil(x.toString(16).length / 2) * 2, "0"), "hex").toString("base64url");
+
+/**
+ * A 2048-bit RSA key (exponent 65537) whose modulus starts with the byte
+ * `firstByte` (0x80 to 0xff), with its private key: two primes around the
+ * square root of a modulus that starts with that byte.
+ */
+export function makeKeyWithFirstByte(firstByte) {
+  const low = BigInt(firstByte) << 2040n;
+  for (;;) {
+    const p = nextPrime(isqrt(low + (1n << 2039n)) + BigInt("0x" + randomBytes(100).toString("hex")));
+    const q = nextPrime((low + (1n << 2038n)) / p + 1n);
+    const n = p * q;
+    if (n >> 2040n !== BigInt(firstByte)) continue;
+    const e = 65537n;
+    const d = modInverse(e, (p - 1n) * (q - 1n));
+    const jwk = { kty: "RSA", n: b64(n), e: b64(e), d: b64(d), p: b64(p), q: b64(q),
+      dp: b64(d % (p - 1n)), dq: b64(d % (q - 1n)), qi: b64(modInverse(q, p)) };
+    const privateKey = createPrivateKey({ key: jwk, format: "jwk" });
+    const spki = createPublicKey(privateKey).export({ format: "der", type: "spki" });
+    return { privateKey, modulus: n, bits: 2048, spki };
+  }
 }
 
 /**

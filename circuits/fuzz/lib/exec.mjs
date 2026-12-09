@@ -2,18 +2,17 @@
 // card proof and on the circom card proof, and compares both verdicts with
 // the reference and with each other, and Noir's outputs with the values
 // computed outside the circuits.
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BN254, cardCircomAvailable, circomCardInputs, P256, pack31, poseidon7, runCardCircom, serialAt } from "../../tests/lib/circom.mjs";
+import { executeNoir, ExecutorError, loadNoir } from "../../tests/lib/run.mjs";
 import { bigToBytes, chunked, CIRCUITS, limbs, NOIR, rngFor, signStd } from "./common.mjs";
 import { genChain, genMessage, manualSpki, nonCanonical } from "./gen.mjs";
 import { is2048, isCodeKind, isScopeKind, MAX_TBS_LEN, rsaVerify, walk } from "./oracle.mjs";
 import { buildProof, smtExpect } from "./smt.mjs";
 
 const require = createRequire(join(CIRCUITS, "package.json"));
-const { Noir } = await import(pathToFileURL(require.resolve("@noir-lang/noir_js")).href);
 const { BarretenbergSync } = await import(pathToFileURL(require.resolve("@aztec-foundation/bb.js")).href);
 
 
@@ -34,21 +33,23 @@ export class Runners {
       throw new Error("no circom witness generators: set CARD_PROOF_BUILD (README.md), or run with --no-circom");
     }
   }
+  // Each returns { verdict: "accept" | "reject" | "error", error }: "error" is
+  // the executor's (tests/lib/run.mjs), not a verdict of the circuit.
   async runNoir(name, inputs) {
-    if (!this.noir.has(name)) this.noir.set(name, new Noir(JSON.parse(readFileSync(join(this.noirTarget, `${name}.json`), "utf8"))));
-    try {
-      const { returnValue, witness } = await this.noir.get(name).execute(inputs);
-      return { verdict: "accept", returnValue, witness };
-    } catch (e) {
-      const msg = String(e.message ?? e).split("\n")[0];
-      // ABI encoding errors mean the value cannot be given at all: also a reject.
-      return { verdict: "reject", error: msg, abi: !/Circuit execution failed|Failed constraint|assert|Cannot satisfy/i.test(msg) };
-    }
+    if (!this.noir.has(name)) this.noir.set(name, loadNoir(join(this.noirTarget, `${name}.json`)));
+    return settle(() => executeNoir(this.noir.get(name), inputs));
   }
   async runCircom(bits, inputs) {
-    const r = await runCardCircom(bits, inputs);
-    if (r.ok) return { verdict: "accept" };
-    return { verdict: "reject", error: r.error, harness: !/Assert Failed/.test(r.error) };
+    return settle(() => runCardCircom(bits, inputs));
+  }
+}
+
+async function settle(run) {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof ExecutorError) return { verdict: "error", error: e.message };
+    throw e;
   }
 }
 
@@ -187,7 +188,7 @@ function cardExpect(certOk, m, scope, scopeSig, code, codeSig, canon = true) {
  * The card proof a case is turned into: the Noir inputs, what the circom
  * side needs besides (serial, revocation proof; null when the case cannot be
  * put to circom), the reference verdict, and what Noir must output.
- * `noirAny`: the reference allows either Noir verdict (completeness only).
+ * `noirOnly`: a run on Noir alone, for an input circom does not have.
  */
 async function cardOfChain(rn, c, pool) {
   const p = prepareChain(rn, c, pool);
@@ -279,20 +280,37 @@ async function cardOfCard(rn, c, pool) {
   }
   Object.assign(over, { scope, code, scopeSig, codeSig });
   const ce = cardExpect(p.certOk, parts.readModulus, scope, scopeSig, code, codeSig, canon);
+  const noir = cardInputs(p.noir, parts, over);
+  // redc is an input of the Noir circuit alone: it only feeds the Noir
+  // library's unconstrained computation, and circom has none. A case that
+  // changes it runs on Noir as generated (any verdict when the rest is
+  // valid), and is compared with circom on the same inputs with the right
+  // redc.
+  const redcCase = c.mutation === "card-redc" || c.mutation === "issuer-redc";
+  const K = ch.bits === 2048 ? 18 : 35;
   return {
-    bits: ch.bits, noir: cardInputs(p.noir, parts, over), circom: circomExpressible ? { serial: p.serial, smt: p.smtCircom } : null,
+    bits: ch.bits, circom: circomExpressible ? { serial: p.serial, smt: p.smtCircom } : null,
+    noir: redcCase
+      ? { ...noir, issuer_redc: limbs(redc(ch.issuerModulus, ch.bits), 120, K).map(hex), card_redc: limbs(redc(parts.readModulus, 2048), 120, 18).map(hex) }
+      : noir,
+    noirOnly: redcCase ? { inputs: noir, expected: ce.ok ? "any" : "reject", what: "redc as generated" } : null,
     ok: ce.ok, why: `${ce.reason}; cert: ${p.reason}`, out: [scope, scopeSig, code], serial: p.serial,
-    // redc only feeds the Noir library's unconstrained computation.
-    noirAny: ce.ok && (c.mutation === "card-redc" || c.mutation === "issuer-redc"),
   };
 }
 
 // ---------------------------------------------------------------- run one case
+// One accepted case in SCOPED_ID_CONTROL is run on circom again with another
+// scoped ID in the v2 range: it must be rejected, or circom would not be
+// checking the public scoped ID against the scope signature.
+const SCOPED_ID_CONTROL = 8;
+
 /**
- * Runs `c` and returns { rows, issues, inputs, ref }. A row per circuit:
- * name, expected, verdict, error. An issue is any verdict that differs from
- * the reference or from the other circuit's, or any Noir output that
- * differs from the value computed outside the circuits.
+ * Runs `c` and returns { rows, issues, inputs, ref, compared }. A row per
+ * run: circuit, expected, verdict ("accept", "reject", or "error" for an
+ * executor error), error. An issue is any verdict that differs from the
+ * reference or from the other circuit's, any executor error, or any Noir
+ * output that differs from the value computed outside the circuits.
+ * `compared`: both circuits gave a verdict on the same inputs.
  */
 export async function runCase(rn, c, pool) {
   const rows = [];
@@ -300,18 +318,23 @@ export async function runCase(rn, c, pool) {
   const inputs = {};
   const add = (circuit, expected, res, why) => {
     rows.push({ circuit, expected, verdict: res?.verdict ?? "n/a", error: res?.error, why });
-    if (res && expected !== "any" && res.verdict !== expected) issues.push(`${circuit}: expected ${expected} (${why}), got ${res.verdict}${res.error ? ` [${res.error}]` : ""}`);
-    if (res?.harness) issues.push(`${circuit}: harness error ${res.error}`);
+    if (res?.verdict === "error") issues.push(`${circuit}: executor error ${res.error}`);
+    else if (res && expected !== "any" && res.verdict !== expected) issues.push(`${circuit}: expected ${expected} (${why}), got ${res.verdict}${res.error ? ` [${res.error}]` : ""}`);
   };
 
   const card = await (c.family === "chain" ? cardOfChain : c.family === "sig" ? cardOfSig : cardOfCard)(rn, c, pool);
-  if (!card.noir) return { rows, issues, inputs, ref: { reason: card.why } };
+  if (!card.noir) return { rows, issues, inputs, ref: { reason: card.why }, compared: false };
   const expected = card.ok ? "accept" : "reject";
   const name = `card_proof_rs${card.bits}`;
 
+  if (card.noirOnly) {
+    const label = `${name} (${card.noirOnly.what})`;
+    inputs[label] = card.noirOnly.inputs;
+    add(label, card.noirOnly.expected, await rn.runNoir(name, card.noirOnly.inputs), card.why);
+  }
   inputs[name] = card.noir;
   const resNoir = await rn.runNoir(name, card.noir);
-  add(name, card.noirAny ? "any" : expected, resNoir, card.why);
+  add(name, expected, resNoir, card.why);
   if (resNoir.verdict === "accept") checkCardOutputs(rn, resNoir, ...card.out, issues, name);
 
   let resCircom = null;
@@ -320,13 +343,21 @@ export async function runCase(rn, c, pool) {
     inputs[circomName] = circomCardInputs(card.noir, card.circom);
     resCircom = await rn.runCircom(card.bits, inputs[circomName]);
     add(circomName, expected, resCircom, card.why);
+    if (resCircom.verdict === "accept" && c.index % SCOPED_ID_CONTROL === 0) {
+      const label = `circom ${name} (another scoped ID)`;
+      const nullifier = BigInt(inputs[circomName].nullifier);
+      inputs[label] = { ...inputs[circomName], nullifier: ((nullifier + 1n) % (1n << 248n)).toString() };
+      add(label, "reject", await rn.runCircom(card.bits, inputs[label]), "the scoped ID of another signature");
+    }
   } else if (rn.useCircom) {
     rows.push({ circuit: "circom", expected, verdict: "n/a", why: "no circom input: tbs_len" });
   }
-  if (resCircom && !card.noirAny && resNoir.verdict !== resCircom.verdict) {
+  const verdicts = ["accept", "reject"];
+  const compared = resCircom !== null && verdicts.includes(resNoir.verdict) && verdicts.includes(resCircom.verdict);
+  if (compared && resNoir.verdict !== resCircom.verdict) {
     issues.push(`Noir and circom disagree: ${resNoir.verdict} vs ${resCircom.verdict}`);
   }
-  return { rows, issues, inputs, ref: { reason: card.why, serial: String(card.serial) } };
+  return { rows, issues, inputs, ref: { reason: card.why, serial: String(card.serial) }, compared };
 }
 
 /** Noir returns its scoped ID (Poseidon2 over BN254) and the two packed messages. */

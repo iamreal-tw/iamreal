@@ -35,8 +35,9 @@ mk no-yy50 lib/src/der.nr "assert(tbs[offset] < 53);" ""
 mk no-oldkey-ne lib/src/smt.nr "assert(is_old0 | (old_key != key));" ""
 mk no-scope-kind lib/src/lib.nr 'assert(is_scope_kind(scope[0]), "not a scope string");' ""
 mk subject-81-any lib/src/der.nr "assert(!is_long | (b2 >= 128));" ""
-# Added with the fixes after the AI-assisted review (circuits/noir/REVIEW.md). The
-# card proof still rejects a short key (the library checks it again); the
-# certificate part alone must not accept.
-mk no-key-top-bit lib/src/der.nr "assert(modulus[0] >= 0x80);" ""
+# No mutant drops der.nr's `assert(modulus[0] >= 0x80);`: the whole card proof
+# still rejects a short key (the library checks it again), and the fuzzer runs
+# whole card proofs only. The counterfactual test own_top_bit
+# (tests/counterfactual/run.mjs) drops it and checks that the certificate part
+# alone then accepts.
 exit "$failed"

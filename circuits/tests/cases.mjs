@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   AUTHORITY_KEY_ID, buildTbs, cardHolderRank, CERT_POLICIES, keyUsage, KEY_USAGE_ENCRYPTION,
-  KEY_USAGE_SIGNING, makeKey, name, opaqueExtension, SUBJECT_DIR_ATTRS, SUBJECT_KEY_ID,
+  KEY_USAGE_SIGNING, makeKey, makeKeyWithFirstByte, name, opaqueExtension, SUBJECT_DIR_ATTRS, SUBJECT_KEY_ID,
   serialOf, spkiOfModulus, subjectDirectoryAttributes, subjectOfLength, truncate,
 } from "./lib/cert.mjs";
 import { chainCase, sigCase } from "./lib/inputs.mjs";
@@ -180,10 +180,21 @@ export function buildCases() {
     add(src, `forged serialNumber = ${forged} (${what})`, "chain2048", false,
       { ...chain(), serialNumber: forged }, { noirNotApplicable: "the Noir circuit has no serial-number input" });
   }
+  {
+    // The same forgeries where they would matter: the card's own serial is on
+    // the revocation list, and circom is given the forged serial with its
+    // proof of absence. The Noir circuit reads the revoked serial itself.
+    const c = chain();
+    for (const [forged, what] of [[2n, "version INTEGER"], [65537n, "RSA exponent INTEGER"]]) {
+      add(src, `forged serialNumber = ${forged} (${what}), the card's own serial revoked`, "chain2048", false,
+        { ...c, serialNumber: forged, revoked: [serialOf(c.tbs)] },
+        { note: "Noir: the serial it reads is revoked; circom: the forged serial is not the TBS's" });
+    }
+  }
   add(src, "baseline: canonical 31-byte payload", "scope", true, sigCase({ key: user, message: SCOPE }));
   add(src, "a 32-byte payload (appended tail)", "scope", false,
     sigCase({ key: user, message: Buffer.concat([SCOPE, Buffer.from([0x42])]) }),
-    { note: "not a card proof on either side: the signed message is a fixed 31-byte input" });
+    { note: "both card proofs take 31 bytes: given the first 31 with the signature over all 32" });
 
   // --- userSigRS2048.test.ts
   src = "userSigRS2048";
@@ -252,8 +263,10 @@ export function buildCases() {
       chain({ spki: spkiOfModulus(makeKey(1024).modulus) }));
     const top = Buffer.from(spki.subarray(33, 33 + 256));
     const withFirstByte = (b) => spkiOfModulus(BigInt("0x" + Buffer.concat([Buffer.from([b]), top.subarray(1)]).toString("hex")));
-    add(src, "a subject key whose first modulus byte is 0x80", "chain2048", true, chain({ spki: withFirstByte(0x80) }),
-      { note: "no card proof: nobody holds the private key of this modulus", noCardProof: true });
+    // A key made with that first byte, so the card proof's signatures are its own.
+    const key80 = makeKeyWithFirstByte(0x80);
+    add(src, "a subject key whose first modulus byte is 0x80", "chain2048", true,
+      { ...chain({ spki: key80.spki }), cardKey: key80 });
     add(src, "a subject key whose first modulus byte is 0x7f", "chain2048", false, chain({ spki: withFirstByte(0x7f) }));
     // A valid signature by that key, in a card proof whose certificate
     // carries the key.

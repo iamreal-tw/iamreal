@@ -33,8 +33,9 @@
 在這個目錄：
 
 ```
-CARD_PROOF_BUILD="$HOME/card-proof-build" ./campaign.sh main1 8 150   # 種子 main1、8 個行程、150 分鐘
-node summarize.mjs main1                  # 統計
+export CARD_PROOF_BUILD="$HOME/card-proof-build"   # 下面每一行跑 circom 的都要
+./campaign.sh main1 8 150                 # 種子 main1、8 個行程、150 分鐘
+node summarize.mjs main1                  # 統計：不重複的案數、兩邊實際比較判斷的案數、執行器出錯的案
 
 node run.mjs --seed main1 --case 1234 --verbose                # 重跑一案
 node run.mjs --seed X --only chain --mutation smt --count 50   # 只跑某一類
@@ -55,9 +56,13 @@ node selftest/oracle-vs-handwritten.mjs   # 參考判斷對逐案比對的預期
 
 每一案做成一整份過卡證明：`chain` 類的憑證配上卡片照實簽的兩段字，`sig` 類的簽章配上一張照實的、帶那把金鑰的憑證和另一段照實簽的字，`card` 類照它的變造。參考判斷算出這份過卡證明「應該」接受或拒絕，再看：
 
-1. 兩個電路的判斷都和參考判斷相同（例外：`card` 類改了 `redc` 而其他都合法時，Noir 那邊的參考判斷是「都可以」，因為 `redc` 只影響不受約束的計算；circom 沒有 `redc` 的輸入）。
-2. 兩個電路的判斷相同。
-3. Noir 接受時，輸出和電路外照它的規格算的值相同：匿名編號（標準簽章的 Poseidon2 雜湊鏈）、場合字串和宣告碼的打包值。circom 那邊的匿名編號、清冊的樹根是公開輸入，由電路外照它的規格算好再給（v2 的 SHA-256、七次方 Poseidon），接受就代表相同。廢止清冊兩邊用同一份名單、同一種變造，各自用自己的雜湊建樹。
+1. 兩個電路的判斷都和參考判斷相同。
+2. 兩個電路的判斷相同。只有兩邊對同一份輸入都給出判斷的案才算「兩邊實際比較」（結果裡的 `compared`）。
+3. 判斷分三種：接受；拒絕（約束不成立，或輸入放不進電路的參數）；執行器出錯（例如 wasm 的 `memory access out of bounds`）。執行器出錯不算拒絕：那一列記成 `error`、記一個問題，那一案不算兩邊實際比較。
+4. Noir 接受時，輸出和電路外照它的規格算的值相同：匿名編號（標準簽章的 Poseidon2 雜湊鏈）、場合字串和宣告碼的打包值。circom 那邊的匿名編號、清冊的樹根是公開輸入，由電路外照它的規格算好再給（v2 的 SHA-256、七次方 Poseidon），接受就代表相同。廢止清冊兩邊用同一份名單、同一種變造，各自用自己的雜湊建樹。
+5. 每 8 案取 1 案（案號是 8 的倍數），circom 接受時，把匿名編號換成 v2 範圍內的另一個值再跑一次，必須拒絕：確認 circom 真的拿公開的匿名編號和場合簽章比對。
+
+`card` 類的 `card-redc`、`issuer-redc` 改的是只有 Noir 有的參數（`redc` 只餵給函式庫不受約束的計算）。這種案在 Noir 上照產生的值跑一次，另記一列，其他都合法時判斷都可以；和 circom 比較的那一列用同一份輸入配上正確的 `redc`。
 
 兩種案例只有 Noir 那邊放得進去，circom 那一欄是 `n/a`：`card` 類的 `tbs-len-short`、`tbs-len-long`（Noir 另外收一個簽過的長度；circom 從 DER 的開頭讀長度，沒有這個輸入）。訊息不是 31 個位元組、或金鑰放不進憑證的 256 個位元組的 `sig` 類，兩邊都放不進過卡證明，不跑。
 
@@ -69,4 +74,4 @@ node selftest/oracle-vs-handwritten.mjs   # 參考判斷對逐案比對的預期
 
 - 只到執行器層級：Noir 是 `noir_js` 的 `execute`，circom 是見證產生器（含 `===` 的檢查）。執行器拒絕，代表誠實的見證產生不出來，不代表約束系統沒有解；不受約束的計算（Noir 的 brillig、circom 的 `<--`）被惡意的證明者換掉的情況不在範圍內。
 - 證明只在 `prove.mjs` 走過，不是每一案都走。
-- circom 的 wasm 見證產生器在長時間執行的行程裡偶爾丟出 `RuntimeError: memory access out of bounds`。同一案在新的行程重跑結果正常。看到這個錯誤時，先用 `--case` 在新行程重跑再判斷。
+- circom 的 wasm 見證產生器在長時間執行的行程裡偶爾丟出 `RuntimeError: memory access out of bounds`。出錯後下一案會重新載入見證產生器。同一案在新的行程重跑結果正常：用 `--case` 在新行程重跑，取得兩邊的判斷。`--case` 的結果不寫回原本的結果檔，重跑的結論另外記。

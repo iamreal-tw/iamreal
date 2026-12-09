@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { ROOT } from "./run.mjs";
+import { ExecutorError, firstLine, ROOT } from "./run.mjs";
 
 /** The circom circuit's field: Tom-256's scalar field, P-256's base field. */
 export const P256 = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
@@ -141,9 +141,19 @@ export function cardCircomAvailable(bits = 2048) {
   return BUILD !== undefined && existsSync(join(dirOf(bits), `card_proof_rs${bits}.wasm`));
 }
 
+// What the witness generator throws when an `===` or an `assert` fails, and
+// when the inputs do not fit the circuit's input signals (the ABI). It wraps
+// errors thrown while it sets the inputs in another Error, hence `Error: `.
+const CIRCOM_CONSTRAINT = /^(Error: )?Assert Failed\./;
+const CIRCOM_ABI = /^(Error: )?(Signal .* not found|Not enough values for input signal|Too many values for input signal|Not all inputs have been set|Input signal array access exceeds the size)/;
+
 /**
  * Runs the witness generator of `card_proof_rs<bits>` (every `===` of the
- * circuit is checked as it goes). Returns { ok } or { ok: false, error }.
+ * circuit is checked as it goes). Returns { ok: true, verdict: "accept" } or
+ * { ok: false, verdict: "reject", layer: "abi" | "constraint", error };
+ * throws an ExecutorError (tests/lib/run.mjs) otherwise, such as the wasm's
+ * `memory access out of bounds`. After one, the next run loads the
+ * generator again.
  */
 export async function runCardCircom(bits, inputs) {
   if (!calculators.has(bits)) {
@@ -153,8 +163,12 @@ export async function runCardCircom(bits, inputs) {
   }
   try {
     await calculators.get(bits).calculateWTNSBin(inputs, true);
-    return { ok: true };
+    return { ok: true, verdict: "accept" };
   } catch (error) {
-    return { ok: false, error: String(error.message ?? error).split("\n")[0] };
+    const message = firstLine(error);
+    if (CIRCOM_CONSTRAINT.test(message)) return { ok: false, verdict: "reject", layer: "constraint", error: message };
+    if (CIRCOM_ABI.test(message)) return { ok: false, verdict: "reject", layer: "abi", error: message };
+    calculators.delete(bits);
+    throw new ExecutorError(`circom witness generator: ${message}`, { cause: error });
   }
 }

@@ -55,7 +55,7 @@ CARD_PROOF_BUILD="$HOME/card-proof-build" pnpm test      # 全部的 JavaScript 
 
 `pnpm test` 跑的：
 
-- `tests/equivalence.test.mjs`：**逐案比對**。PSE zkID 的 circom 測試的每一個案例（`tests/cases.mjs`，改用自製的金鑰和憑證），加上這裡新增的案例。每一案做成一整份過卡證明（案例改的那部分照案例，其餘照實），同一份位元組同時餵給 Noir 和 circom 的過卡電路，兩邊都要和預期的接受或拒絕相同。Noir 那邊接受時，輸出要和電路外照它的規格算的值相同；circom 那邊的匿名編號和清冊的樹根是公開輸入，由電路外照規格算好再給，接受就代表相同。結果寫到 `out/equivalence.md`；提交的紀錄是 `results/equivalence.md`。表的開頭一行是案數、兩邊都跑的案數，和判斷不是預期的案數；有一邊放不進過卡證明的案例標 `n/a`，註明原因。
+- `tests/equivalence.test.mjs`：**逐案比對**。PSE zkID 的 circom 測試的每一個案例（`tests/cases.mjs`，改用自製的金鑰和憑證），加上這裡新增的案例。每一案做成一整份過卡證明（案例改的那部分照案例，其餘照實），同一份位元組同時餵給 Noir 和 circom 的過卡電路，兩邊都要和預期的接受或拒絕相同。Noir 那邊接受時，輸出要和電路外照它的規格算的值相同；circom 那邊的匿名編號和清冊的樹根是公開輸入，由電路外照規格算好再給，接受就代表相同。結果寫到 `out/equivalence.md`；提交的紀錄是 `results/equivalence.md`。表的開頭一行是案數、兩邊都跑的案數，和判斷不是預期的案數；有一邊放不進過卡證明的案例標 `n/a`，註明原因。判斷只有接受和拒絕（約束不成立，或輸入放不進電路的參數）；執行器出錯（例如 circom 的 wasm 越界）不算拒絕，那一案失敗。circom 的匿名編號是公開輸入，所以另有一個測試給它 v2 範圍內的另一個值，必須拒絕。
 - `tests/circom-vectors.test.mjs`：`tests/lib/circom.mjs` 算的七次方 Poseidon、清冊的樹和 v2 匿名編號，和 `spec/vectors/` 的標準答案（Go、Rust 讀的同一份）相同。逐案比對給 circom 那邊的值都是它算的。
 - `tests/scripts.test.mjs`：這裡的 shell 腳本在出錯時會停下來，不刪不是自己建的東西。
 - 只測 Noir 電路的 `tests/card_proof.test.mjs`、`tests/vectors.test.mjs`、`tests/library-guarantees.test.mjs`：見 [`noir/README.md`](noir/README.md)「測試」。

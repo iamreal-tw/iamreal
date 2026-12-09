@@ -29,7 +29,10 @@ before(async () => {
   poseidon2 = await loadPoseidon2();
 });
 
-const verdict = (r) => (r === null ? "n/a" : r.ok ? "accept" : "reject");
+// runNoir and runCardCircom return "accept" or "reject" and throw on an
+// executor error (tests/lib/run.mjs), so an executor error fails the case.
+const verdict = (r) => (r === null ? "n/a" : r.verdict);
+const pick = ({ verdict, layer }) => ({ verdict, layer });
 const bitsOf = (c) => (c.kind === "chain4096" ? 4096 : 2048);
 
 /**
@@ -48,10 +51,15 @@ function revocationProof(hash, revoked, serial) {
   return proof;
 }
 
-/** The card's messages and signatures for a case: the case's own, the rest honest. */
+/**
+ * The card's messages and signatures for a case: the case's own, the rest
+ * honest. Both card proofs take a 31-byte message: a longer one is given as
+ * its first 31 bytes, with the signature over the whole.
+ */
 function messages(c) {
-  if (c.kind === "scope") return { scope: c.message, scopeSignature: c.signature, shiftScope: c.shiftLimb, code: CODE };
-  if (c.kind === "code") return { scope: SCOPE, code: c.message, codeSignature: c.signature, shiftCode: c.shiftLimb };
+  const own = c.message?.subarray(0, 31);
+  if (c.kind === "scope") return { scope: own, scopeSignature: c.signature, shiftScope: c.shiftLimb, code: CODE };
+  if (c.kind === "code") return { scope: SCOPE, code: own, codeSignature: c.signature, shiftCode: c.shiftLimb };
   return { scope: SCOPE, code: CODE };
 }
 
@@ -60,12 +68,11 @@ function messages(c) {
  * cannot be put (see the case's note).
  */
 function cardProofs(c) {
-  if (c.noCardProof) return { noir: null, circom: null }; // an accepted certificate whose key cannot sign
   if (c.kind === "link") return cardProofs({ ...c.chain, kind: "chain2048" });
   const msg = messages(c);
   if (msg.scope.length !== 31 || msg.code.length !== 31) return { noir: null, circom: null }; // the input is 31 bytes
   let chain = c;
-  let key = user;
+  let key = c.cardKey ?? user;
   if (c.kind === "scope" || c.kind === "code") {
     // A key that is not 2048 bits long has no SPKI Node would export in the
     // pinned layout; write its modulus into the 256 bytes instead.
@@ -76,7 +83,8 @@ function cardProofs(c) {
   let circomSmt;
   if (c.revoked) {
     chain = { ...chain, smt: revocationProof(poseidon2, c.revoked, serial) };
-    circomSmt = revocationProof(poseidon7, c.revoked, serial);
+    // A forged serial comes with its own proof of absence.
+    circomSmt = revocationProof(poseidon7, c.revoked, c.serialNumber ?? serial);
   }
   const noir = noirCardProofInputs({ chain, key, ...msg });
   const circom = circomCardInputs(noir, { serial: c.serialNumber, smt: circomSmt });
@@ -111,7 +119,7 @@ describe("the circom and the Noir card proof agree on every case", () => {
   });
 
   it("each side's revocation root is its own hash's", () => {
-    const c = cases.find((x) => x.revoked);
+    const c = cases.find((x) => x.revoked && x.serialNumber === undefined);
     const serial = serialOf(c.tbs);
     const noir = revocationProof(poseidon2, c.revoked, serial).root;
     const circom = revocationProof(poseidon7, c.revoked, serial).root;
@@ -127,6 +135,29 @@ describe("the circom and the Noir card proof agree on every case", () => {
     const r = await runNoir("card_proof_rs2048", noir);
     assert.equal(BigInt(r.returnValue.nullifier), chunkedHash(poseidon2, limbs(signature, 120, 18)));
   });
+
+  it("an input the circuit cannot hold is a reject at the ABI on both sides, not an executor error", async () => {
+    const { noir, circom } = cardProofs(cases.find((x) => x.kind === "link"));
+    const { scope, ...noScope } = noir;
+    assert.deepEqual(pick(await runNoir("card_proof_rs2048", noScope)), { verdict: "reject", layer: "abi" });
+    if (!cardCircomAvailable(2048)) return;
+    const { nullifier, ...noNullifier } = circom;
+    assert.deepEqual(pick(await runCardCircom(2048, noNullifier)), { verdict: "reject", layer: "abi" });
+  });
+
+  // circom takes the scoped ID as a public input; that it accepts the one
+  // its specification computes shows nothing unless it rejects another.
+  for (const bits of [2048, 4096]) {
+    it(`circom ${bits}: the honest card with its scoped ID is accepted, with another scoped ID rejected`, { skip: !cardCircomAvailable(bits) && "no CARD_PROOF_BUILD" }, async () => {
+      const honest = cases.find((x) => x.kind === (bits === 2048 ? "link" : "chain4096") && x.expect && !x.revoked);
+      const { circom } = cardProofs(honest);
+      assert.equal((await runCardCircom(bits, circom)).verdict, "accept");
+      // Another value in the v2 range: the scoped ID of another signature.
+      const other = scopedIdV2(signWith(user, CODE));
+      assert.notEqual(other, BigInt(circom.nullifier));
+      assert.equal((await runCardCircom(bits, { ...circom, nullifier: other.toString() })).verdict, "reject");
+    });
+  }
 
   after(() => {
     // worker/test/workflows.test.ts reads results/equivalence.md by this layout (the third line
@@ -147,6 +178,8 @@ describe("the circom and the Noir card proof agree on every case", () => {
       "- `circom`: the circom card proof (`card-proof/card_proof_rs2048`, `card-proof/card_proof_rs4096`).",
       "- `n/a`: the case cannot be put into that card proof (see note). `not run`: the circom",
       "  witness generators were not found (`CARD_PROOF_BUILD`).",
+      "- `reject` is a constraint that fails, or a value the circuit's inputs cannot hold. An error",
+      "  of the executor (noir_js, the witness generator) is not a verdict: it fails the comparison.",
       "",
       "\"Same behaviour\" (ADR-0012) is the same accept or reject. The three intended differences,",
       "the scoped ID, the revocation tree's hash and the field, are in the values each side is",

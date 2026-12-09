@@ -44,7 +44,7 @@ run() {
   fi
 }
 failed=0
-run baseline "$F/../target"
+run baseline "$F/../noir/target"
 mutants=0
 for m in "$W"/mutants/*/; do
   [ -d "$m" ] || continue

@@ -135,7 +135,7 @@ if (named(${JSON.stringify(caught)})) writeFileSync(join(out, "findings", seed +
   });
 
   it("exits non-zero when the workers of the real circuits crash at once, though nothing is found", () => {
-    const { script, env } = setUp({ caught: ["mutant-a", "mutant-b"], crash: ["/fuzz/../target"] });
+    const { script, env } = setUp({ caught: ["mutant-a", "mutant-b"], crash: ["/fuzz/../noir/target"] });
     const r = run(script, ["4"], env);
     assert.notEqual(r.status, 0, r.stdout);
     assert.match(r.stdout + r.stderr, /baseline/);

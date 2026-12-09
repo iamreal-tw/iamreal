@@ -15,7 +15,7 @@ for (const seed of seeds) {
     const st = statSync(join(dir, f));
     first = Math.min(first, st.birthtimeMs);
     last = Math.max(last, st.mtimeMs);
-    for (const l of readFileSync(join(dir, f), "utf8").trim().split("\n")) if (l) lines.push(JSON.parse(l));
+    for (const l of readFileSync(join(dir, f), "utf8").trim().split("\n")) if (l) lines.push({ ...JSON.parse(l), seed });
   }
 }
 const inc = (o, k, n = 1) => (o[k] = (o[k] ?? 0) + n);
@@ -47,6 +47,12 @@ const show = (title, o) => {
   for (const [k, v] of Object.entries(o).sort()) console.log(`${String(v).padStart(7)}  ${k}`);
 };
 console.log(`# ${seeds.join(", ")}: ${lines.length} cases, wall ${((last - first) / 60000).toFixed(1)} min`);
+// A case run again (`--case`, or a resumed worker) counts once: its last run.
+const latest = new Map(lines.map((l) => [`${l.seed ?? ""}:${l.index}`, l]));
+const runs = [...latest.values()];
+const executorErrors = runs.filter((l) => l.rows.some((r) => r.verdict === "error"));
+console.log(`\n${latest.size} distinct cases; ${runs.filter((l) => l.compared).length} where both circuits gave a verdict on the same inputs;`);
+console.log(`${executorErrors.length} with an executor error${executorErrors.length ? ": " + executorErrors.map((l) => l.index).join(", ") : ""}.`);
 show("families", fam);
 show("mean ms per case (one worker)", Object.fromEntries(Object.entries(ms).map(([k, v]) => [k, Math.round(v / fam[k])])));
 show("mutations", mut);

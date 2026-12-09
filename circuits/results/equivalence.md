@@ -1,6 +1,6 @@
 # Case-by-case comparison
 
-113 cases; 109 run on both sides, 0 with a verdict other than the expected one.
+115 cases; 113 run on both sides, 0 with a verdict other than the expected one.
 
 Each case is made into a whole card proof (its own part as the case says, the rest honest)
 and given to both card proof circuits, the same bytes on both sides:
@@ -9,6 +9,8 @@ and given to both card proof circuits, the same bytes on both sides:
 - `circom`: the circom card proof (`card-proof/card_proof_rs2048`, `card-proof/card_proof_rs4096`).
 - `n/a`: the case cannot be put into that card proof (see note). `not run`: the circom
   witness generators were not found (`CARD_PROOF_BUILD`).
+- `reject` is a constraint that fails, or a value the circuit's inputs cannot hold. An error
+  of the executor (noir_js, the witness generator) is not a verdict: it fails the comparison.
 
 "Same behaviour" (ADR-0012) is the same accept or reject. The three intended differences,
 the scoped ID, the revocation tree's hash and the field, are in the values each side is
@@ -70,8 +72,10 @@ tree over Tom-256's scalar field, each computed outside the circuit from its spe
 | auditV2Regression | baseline: the honest witness | accept | accept | accept |  |
 | auditV2Regression | forged serialNumber = 2 (version INTEGER) | reject | n/a | reject | the Noir circuit has no serial-number input |
 | auditV2Regression | forged serialNumber = 65537 (RSA exponent INTEGER) | reject | n/a | reject | the Noir circuit has no serial-number input |
+| auditV2Regression | forged serialNumber = 2 (version INTEGER), the card's own serial revoked | reject | reject | reject | Noir: the serial it reads is revoked; circom: the forged serial is not the TBS's |
+| auditV2Regression | forged serialNumber = 65537 (RSA exponent INTEGER), the card's own serial revoked | reject | reject | reject | Noir: the serial it reads is revoked; circom: the forged serial is not the TBS's |
 | auditV2Regression | baseline: canonical 31-byte payload | accept | accept | accept |  |
-| auditV2Regression | a 32-byte payload (appended tail) | reject | n/a | n/a | not a card proof on either side: the signed message is a fixed 31-byte input |
+| auditV2Regression | a 32-byte payload (appended tail) | reject | reject | reject | both card proofs take 31 bytes: given the first 31 with the signature over all 32 |
 | userSigRS2048 | valid user signature inputs | accept | accept | accept |  |
 | userSigRS2048 | any value for the per-session challenge | accept | accept | accept | neither card proof has a challenge input (ADR-0013): the same card proof as the case above |
 | pk_commit_linking | the certificate part and both signature parts give the same pk_commit | accept | accept | accept |  |
@@ -86,7 +90,7 @@ tree over Tom-256's scalar field, each computed outside the circuit from its spe
 | (new) | the issuer signature in a non-canonical limb encoding (same integer), 4096-bit issuer key | reject | reject | reject |  |
 | (new) | a 2047-bit subject key written into 256 modulus bytes | reject | reject | reject |  |
 | (new) | a 1024-bit subject key written into 256 modulus bytes | reject | reject | reject |  |
-| (new) | a subject key whose first modulus byte is 0x80 | accept | n/a | n/a | no card proof: nobody holds the private key of this modulus |
+| (new) | a subject key whose first modulus byte is 0x80 | accept | accept | accept |  |
 | (new) | a subject key whose first modulus byte is 0x7f | reject | reject | reject |  |
 | (new) | a signature by a 2047-bit key | reject | reject | reject |  |
 | (kind) | as the scope string: a signature over a declaration code | reject | reject | reject |  |

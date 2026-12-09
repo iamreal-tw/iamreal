@@ -40,11 +40,12 @@ async function one(index) {
   try {
     out = await runCase(rn, c, pool);
   } catch (e) {
-    out = { rows: [], issues: [`harness exception: ${e.stack}`], inputs: {} };
+    out = { rows: [], issues: [`harness exception: ${e.stack}`], inputs: {}, compared: false };
   }
   const ms = Math.round(performance.now() - t0);
   const line = { index, family: c.family, mutation: c.mutation, position: c.position, bits: c.bits ?? c.chain?.bits,
-    rows: out.rows.map(({ circuit, expected, verdict, error }) => ({ circuit, expected, verdict, error })), issues: out.issues, ref: out.ref, ms };
+    rows: out.rows.map(({ circuit, expected, verdict, error }) => ({ circuit, expected, verdict, error })), issues: out.issues, ref: out.ref,
+    compared: out.compared, ms };
   if (out.issues.length) {
     const { tbs, ...rest } = c;
     writeFileSync(join(findDir, `${a.seed}-${index}.json`), JSON.stringify(ser({ case: { ...rest, tbs: c.tbs?.toString("hex") }, ...line, inputs: out.inputs }), null, 1));

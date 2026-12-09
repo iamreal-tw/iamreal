@@ -91,12 +91,18 @@ agree with them, mistakes included. The Noir circuit was written separately.
   of the revocation tree (Poseidon with x^7 in circom, Poseidon2 in Noir) and
   the field (Tom-256's scalar field in circom, BN254's in Noir). They change
   the values, not which cards are accepted: in the comparison each side is
-  given, and must output, the values its own specification computes.
+  given, and must output, the values its own specification computes. Since
+  circom takes the scoped ID as a public input, the comparison and the
+  random test also give it another value in the v2 range, which it must
+  reject.
 - **The case-by-case comparison**: [`results/equivalence.md`](results/equivalence.md)
   (in English). Every test case of PSE's circom tests, rebuilt on throwaway
   keys, plus the cases added here, made into a whole card proof. Its opening
-  paragraph gives the number of cases and of disagreements; its header
-  explains how "same behaviour" is judged.
+  paragraph gives the number of cases, of cases run on both sides and of
+  verdicts other than the expected one; its header explains how "same
+  behaviour" is judged. A verdict is an accept or a reject (a constraint
+  that fails, or an input the circuit cannot hold); an error of the executor
+  is neither, and fails the comparison.
 - **The random differential test** ([`fuzz/`](fuzz/README.md)): random
   certificates and signatures, valid and broken, made into card proofs and
   given to both circuits and to a reference judgment written from the ADRs.
@@ -133,7 +139,10 @@ the verifier, the revocation-tree builder, the backend), not on the circuit.
   checks every `===` as it goes. A rejection there means an honest prover
   cannot make a witness, not that the constraint system has no solution; a
   malicious prover who changes what circom computes with `<--`, or Noir's
-  unconstrained functions, is outside it.
+  unconstrained functions, is outside it. Noir's `issuer_redc` and
+  `card_redc` feed only such functions and have no circom counterpart: the
+  random test runs a changed one on Noir alone, and compares the two
+  circuits on the same inputs with the right one.
 
 For the Noir reference, what [`noir/REVIEW.md`](noir/REVIEW.md) lists under
 "修正之後還沒重新檢查的部分" and "沒有檢查的範圍", plus one item from
