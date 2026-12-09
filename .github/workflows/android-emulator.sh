@@ -54,7 +54,8 @@ hw.lcd.density=160
 hw.lcd.height=640
 hw.lcd.width=320
 hw.mainKeys=yes
-hw.ramSize=2G
+# A 2 GiB emulator can kill the instrumented prover while it is working.
+hw.ramSize=4G
 image.sysdir.1=system-images/android-29/default/x86_64/
 tag.display=Default Android System Image
 tag.id=default

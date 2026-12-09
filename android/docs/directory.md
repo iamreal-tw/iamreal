@@ -19,7 +19,5 @@
 | `test/` | 模擬器上過卡的測試（Node），見[模擬器上過一次卡](build.md#模擬器上過一次卡)；它也拍商店頁的截圖（[商店頁的圖片](store-images.md)）。畫 app 的圖示、商店頁的圖示和主題圖片的 `AppIcon.java`（[圖示](icon.md)） |
 | `jni/` | JNI 那一層（C）：把 `idc_` 的 C 函式包成 Kotlin 呼叫得到的函式。照 `device-core/README.md`「C 函式的慣例」釋放和清除；只呼叫 `idc_` 開頭的函式 |
 | `build-native.sh` | 編 `device-core/` 的靜態函式庫，和 JNI 那一層連結成 `libiamreal_device_core_jni.so` |
-| `fetch-zig.sh`、`zig.sha256` | 下載 Zig 0.15.1，核對 SHA-256 |
-| `bundled.sha256` | 包進安裝檔的電路檔和驗證金鑰的 SHA-256。參數檔的在 `device-core/crs.sha256`，由 `device-core/fetch-crs.sh` 下載（和 iOS 共用） |
 | `app/build.gradle.kts` | 識別碼、build 號碼、`minSdk`、函式庫和內建的檔案怎麼進安裝檔、建置時的檢查 |
 | `gradle/verification-metadata.xml` | Gradle 下載的每個外掛和程式庫的 SHA-256 |

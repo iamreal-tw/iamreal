@@ -1,5 +1,7 @@
 package tw.iamreal.app.core
 
+import java.io.File
+import java.nio.ByteBuffer
 import tw.iamreal.app.Environment
 
 /**
@@ -19,7 +21,7 @@ object DeviceCore {
         System.loadLibrary("iamreal_device_core_jni")
     }
 
-    /** Checks that the Barretenberg linked into the library answers and computes the Poseidon2 of spec/scoped-id.md. */
+    /** Checks a Poseidon7 known answer. */
     fun selfCheck() = nativeSelfCheck()
 
     /** The scope string a card signs first (spec/scope.md): 31 bytes. */
@@ -135,9 +137,12 @@ object DeviceCore {
     /** Step 3: builds the revocation tree. Returns when it is built: for a background thread. */
     fun sessionBuildTree(session: Long) = nativeSessionBuildTree(session)
 
-    /** Step 4: the files the app carries are the ones written into the core. Throws with [DeviceCoreException.INPUT] if one is not. */
-    fun sessionCheckArtifacts(session: Long, circuit: ByteArray, verificationKey: ByteArray, crsG1: ByteArray, crsG2: ByteArray) =
-        nativeSessionCheckArtifacts(session, circuit, verificationKey, crsG1, crsG2)
+    /** Removes empty key files left by a process that ended before unlinking them. Call at startup. */
+    fun cleanProofCache(directory: File) = nativeCleanProofCache(directory.path)
+
+    /** Step 4: checks the app's circom witness data and proving key against the core's hashes. */
+    fun sessionCheckArtifacts(session: Long, files: ProofFiles) =
+        nativeSessionCheckArtifacts(session, files.witnessData, files.compressedKey, files.keySize, files.cacheDirectory.path)
 
     /** The date conditions again, on the date of [now]. JSON. */
     fun sessionCheckDate(session: Long, now: Long): ByteArray = nativeSessionCheckDate(session, now)
@@ -157,20 +162,20 @@ object DeviceCore {
         nativeSessionCardStateRequest(session, now, scopeSignature)
 
     /**
-     * The body of `POST /api/v1/records`, with the proof made here. Takes seconds and several hundred
-     * MiB: for a background thread. Throws with [DeviceCoreException.REFUSED] unless every check passed.
+     * The body of `POST /api/v1/records`, with the proof made here. Takes seconds and uses native memory: for a background thread. Throws with [DeviceCoreException.REFUSED] unless every check passed.
      */
     fun sessionRecordsRequest(
         session: Long,
-        circuit: ByteArray,
-        verificationKey: ByteArray,
-        crsG1: ByteArray,
-        crsG2: ByteArray,
+        files: ProofFiles,
+        budget: ProofBudget,
         accountsJson: ByteArray,
         challenge: ByteArray,
         scopeSignature: ByteArray,
         declarationCodeSignature: ByteArray,
-    ): ByteArray = nativeSessionRecordsRequest(session, circuit, verificationKey, crsG1, crsG2, accountsJson, challenge, scopeSignature, declarationCodeSignature)
+    ): ByteArray = nativeSessionRecordsRequest(
+        session, files.witnessData, files.compressedKey, files.keySize, files.cacheDirectory.path,
+        budget.availableBytes, budget.availableCpus, accountsJson, challenge, scopeSignature, declarationCodeSignature,
+    )
 
     private external fun nativeSelfCheck()
 
@@ -210,7 +215,9 @@ object DeviceCore {
 
     private external fun nativeSessionBuildTree(session: Long)
 
-    private external fun nativeSessionCheckArtifacts(session: Long, circuit: ByteArray, verificationKey: ByteArray, crsG1: ByteArray, crsG2: ByteArray)
+    private external fun nativeCleanProofCache(directory: String)
+
+    private external fun nativeSessionCheckArtifacts(session: Long, witnessData: ByteBuffer, compressedKey: ByteBuffer, keySize: Int, directory: String)
 
     private external fun nativeSessionCheckDate(session: Long, now: Long): ByteArray
 
@@ -222,10 +229,12 @@ object DeviceCore {
 
     private external fun nativeSessionRecordsRequest(
         session: Long,
-        circuit: ByteArray,
-        verificationKey: ByteArray,
-        crsG1: ByteArray,
-        crsG2: ByteArray,
+        witnessData: ByteBuffer,
+        compressedKey: ByteBuffer,
+        keySize: Int,
+        directory: String,
+        availableBytes: Long,
+        availableCpus: Int,
         accountsJson: ByteArray,
         challenge: ByteArray,
         scopeSignature: ByteArray,
