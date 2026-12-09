@@ -1,6 +1,6 @@
 # Case-by-case comparison
 
-113 cases; 109 run on both sides, 0 disagreement(s).
+113 cases; 109 run on both sides, 0 with a verdict other than the expected one.
 
 Each case is made into a whole card proof (its own part as the case says, the rest honest)
 and given to both card proof circuits, the same bytes on both sides:

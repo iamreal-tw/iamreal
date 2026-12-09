@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { cardCircomAvailable, circomCardInputs, P256, poseidon7, runCardCircom } from "../../tests/lib/circom.mjs";
+import { BN254, cardCircomAvailable, circomCardInputs, P256, pack31, poseidon7, runCardCircom, serialAt } from "../../tests/lib/circom.mjs";
 import { bigToBytes, chunked, CIRCUITS, limbs, NOIR, rngFor, signStd } from "./common.mjs";
 import { genChain, genMessage, manualSpki, nonCanonical } from "./gen.mjs";
 import { is2048, isCodeKind, isScopeKind, MAX_TBS_LEN, rsaVerify, walk } from "./oracle.mjs";
@@ -16,7 +16,6 @@ const require = createRequire(join(CIRCUITS, "package.json"));
 const { Noir } = await import(pathToFileURL(require.resolve("@noir-lang/noir_js")).href);
 const { BarretenbergSync } = await import(pathToFileURL(require.resolve("@aztec-foundation/bb.js")).href);
 
-export const BN254 = 21888242871839275222246405745257275088548364400416711303968929903677763358721n;
 
 // ---------------------------------------------------------------- runners
 export class Runners {
@@ -55,7 +54,6 @@ export class Runners {
 
 // ---------------------------------------------------------------- helpers
 const hex = (x) => "0x" + x.toString(16);
-const pack31 = (m) => m.subarray(0, 31).reduce((acc, b, i) => acc + (BigInt(b) << BigInt(8 * i)), 0n);
 const redc = (n, bits) => (1n << BigInt(2 * bits + 6)) / n;
 const fits = (x, bits) => x >= 0n && x < 1n << BigInt(bits);
 
@@ -68,13 +66,6 @@ function sigLimbs(sig, bits, count, mut) {
     L = nonCanonical(L, bits, i, mut.m) ?? nonCanonical(L, bits, (i + 1) % (count - 1), mut.m) ?? L;
   }
   return L;
-}
-
-/** Serial as the honest prover reads it: the Noir circuit reads these bytes, the circom one takes them as its input. */
-function serialOf(tbs) {
-  const sl = tbs[10];
-  if (tbs[9] !== 0x02 || !(sl >= 1 && sl <= 20) || tbs.length < 11 + sl) return 0n;
-  return BigInt("0x" + tbs.subarray(11, 11 + sl).toString("hex"));
 }
 
 /** Revocation list for a case: random serials, neighbours of the case's serial, maybe the serial. */
@@ -121,7 +112,7 @@ function noirSmt(p) {
 export function prepareChain(rn, c, pool, { tbsBytes, tbsLen, issuerRedcOverride } = {}) {
   const K = c.bits === 2048 ? 18 : 35;
   const signed = tbsBytes ? Buffer.from(tbsBytes.subarray(0, tbsLen)) : c.tbs;
-  const serial = serialOf(signed);
+  const serial = serialAt(signed);
   c.smtPlan.revoked = revokedList(c, serial);
   const proofN = buildProof(rn.p2, serial, c.smtPlan);
   const smtCircom = buildProof(rn.p7, serial, c.smtPlan);

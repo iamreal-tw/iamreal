@@ -91,21 +91,6 @@ export function sigCase({ key, message, pkBlind = 12345n, challenge = 42n, signa
 }
 
 /**
- * Inputs of the comparison circuits `comparison/user_sig_*`. `messageName` is
- * the circuit's name for the signed bytes: `scope` or `declaration_code`.
- */
-export function noirSigInputs(c, messageName = "scope") {
-  if (c.message.length !== 31) return null; // not expressible: the input is 31 bytes
-  return {
-    [messageName]: Array.from(c.message),
-    user_modulus: limbs(c.key.modulus, 120, 18).map(hexOf),
-    user_redc: limbs(redc(c.key.modulus, 2048), 120, 18).map(hexOf),
-    user_signature: signatureLimbs(c.signature, c.key.modulus, 120, 18, c.shiftLimb).map(hexOf),
-    pk_blind: hexOf(c.pkBlind),
-  };
-}
-
-/**
  * Inputs of the card proof circuit: the certificate case `chain` plus the card
  * key's signatures over `scope` and `code`. Overrides: `scopeSignature`,
  * `codeSignature` (integers); `shiftScope`, `shiftCode`: give that signature

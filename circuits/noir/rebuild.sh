@@ -4,8 +4,7 @@
 # they were frozen:
 #
 #   1. nargo (fetch-nargo.sh) compiles card_proof_rs2048 and card_proof_rs4096
-#   2. web/scripts/strip-circuit.mjs keeps noir_version, abi and bytecode,
-#      as for web/circuits/
+#   2. only noir_version, abi and bytecode are kept, as web/circuits/ has them
 #   3. each is compared with web/circuits/<circuit>.json
 #   4. bb (find-bb.sh) writes its verification key with -t noir-recursive
 #   5. each key is compared with verifier/vk/<circuit>.vk
@@ -14,8 +13,8 @@
 # Every file is compared, and each one that differs is named with the
 # SHA-256 of the committed file (expected) and of the rebuilt one (actual);
 # then the command exits 1. Steps 3 and 5 compare the files the product
-# still publishes; step 6, the hashes recorded at the freeze, which stay
-# after the product no longer publishes them. Needs `pnpm install` first.
+# still publishes, and are skipped once it no longer does; step 6, the
+# hashes recorded at the freeze. Needs `pnpm install` first.
 # nargo fetches the Noir libraries into ~/nargo, and bb its common
 # reference string into .crs/.
 #
@@ -32,7 +31,12 @@ trap 'rm -rf "$work"' EXIT
 failed=0
 
 # compare <committed file, from the repository's root> <rebuilt file>
+# Skipped once the product no longer publishes the file; frozen() still runs.
 compare() {
+  if [ ! -e "$root/$1" ]; then
+    echo "not published: $1"
+    return
+  fi
   expected=$("$here/sha256.sh" "$root/$1")
   actual=$("$here/sha256.sh" "$2")
   if cmp -s "$root/$1" "$2"; then
@@ -60,7 +64,14 @@ frozen() {
 mkdir -p "$here/.crs"
 for circuit in card_proof_rs2048 card_proof_rs4096; do
   (cd "$here" && "$nargo" compile --force --package "$circuit")
-  node "$root/web/scripts/strip-circuit.mjs" "$here/target/$circuit.json" "$work/$circuit.json"
+  # Kept here rather than taken from web/, so the rebuild does not depend on
+  # the product: only noir_version, abi and bytecode.
+  node -e '
+    const fs = require("node:fs");
+    const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    for (const k of ["noir_version", "abi", "bytecode"]) if (!(k in c)) throw new Error("no " + k);
+    fs.writeFileSync(process.argv[2], JSON.stringify({ noir_version: c.noir_version, abi: c.abi, bytecode: c.bytecode }));
+  ' "$here/target/$circuit.json" "$work/$circuit.json"
   compare "web/circuits/$circuit.json" "$work/$circuit.json"
   frozen "$circuit.json" "$work/$circuit.json"
   "$bb" write_vk -b "$work/$circuit.json" -o "$work/vk-$circuit" -c "$here/.crs" -t noir-recursive >"$work/bb.log" 2>&1 \

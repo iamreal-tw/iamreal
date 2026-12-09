@@ -1702,11 +1702,11 @@ function namedByCircuits(): Set<string> {
 
 test("the paths of checks-circuits.yml hold every file of the repository the rebuild and the tests of circuits/ use", () => {
   const named = namedByCircuits();
-  for (const p of ["spec/vectors/poseidon2.json", "spec/vectors/declaration-code.json", "web/scripts/strip-circuit.mjs", "web/circuits", "verifier/vk", "circuits/noir/lib", "circuits/tests/lib/run.mjs", "spec/vectors/poseidon7-t3.txt"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
+  for (const p of ["spec/vectors/poseidon2.json", "spec/vectors/declaration-code.json", "web/circuits", "verifier/vk", "circuits/noir/lib", "circuits/tests/lib/run.mjs", "spec/vectors/poseidon7-t3.txt"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
   const missing = (list: readonly string[]): string[] => [...named].filter((p) => !holds(list, p));
   assert.deepEqual(missing(CIRCUITS_PATHS), []);
   // And a list without one of them is caught.
-  assert.deepEqual(missing(CIRCUITS_PATHS.filter((p) => p !== "web/scripts/strip-circuit.mjs")), ["web/scripts/strip-circuit.mjs"]);
+  assert.deepEqual(missing(CIRCUITS_PATHS.filter((p) => p !== "spec/vectors/poseidon7-t3.txt")), ["spec/vectors/poseidon7-t3.txt"]);
   // What is installed, and the workflow itself.
   for (const p of ["pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/checks-circuits.yml"]) assert.ok(CIRCUITS_PATHS.includes(p), p);
 });

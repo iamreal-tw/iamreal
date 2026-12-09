@@ -23,7 +23,7 @@
 | `run.mjs` | 工作行程；一案一行寫到 `results/<seed>/w<id>.jsonl`，有問題的案例把全部輸入寫到 `findings/<seed>-<index>.json` |
 | `campaign.sh` | 平行跑一輪，記錄寫到 `logs/` |
 | `summarize.mjs` | 統計 |
-| `prove.mjs` | 用 `bb prove` / `bb verify` 確認 Noir 的一個判斷（`bb` 是 `../find-bb.sh` 找到的那一個） |
+| `prove.mjs` | 用 `bb prove` / `bb verify` 確認 Noir 的一個判斷（`bb` 是 `../noir/find-bb.sh` 找到的那一個） |
 | `selftest/` | 測試程式本身的檢查：故意拿掉一項檢查的 Noir 電路（突變體），測試必須抓到；參考判斷和逐案比對手寫的預期相同 |
 
 `keys/`、`results/`、`findings/`、`logs/`、`proofs/` 都是執行時寫的，不進版本控制。

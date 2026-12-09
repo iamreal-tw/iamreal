@@ -2,7 +2,7 @@
 
 先前上線用的過卡電路，用 Noir 寫，用 Barretenberg 的 UltraHonk 算證明和驗證。每次過卡算一份證明（ADR-0013）；發證金鑰有 2048 和 4096 位元兩種，各編一份電路。現在它不再是產品的電路，只當 circom 過卡電路（[`../card-proof/`](../card-proof/)）的對照：同一批輸入餵給兩邊，接受或拒絕要相同（ADR-0012；比對在 [`../tests/equivalence.test.mjs`](../tests/equivalence.test.mjs) 和 [`../fuzz/`](../fuzz/README.md)）。
 
-**凍結在提交 [`f0d17103bd06c56aa02406ec5eecf66c88a89531`](https://github.com/iamreal-tw/iamreal/tree/f0d17103bd06c56aa02406ec5eecf66c88a89531/circuits/noir)**：那個提交把電路原樣搬進這個目錄，連同釘住的 `nargo` 1.0.0、`bb` 6.0.0 和函式庫。之後電路的原始碼、工具、函式庫都不再改；改了，下面「重建並比對」的雜湊就對不上。
+**凍結在提交 [`f0d17103bd06c56aa02406ec5eecf66c88a89531`](https://github.com/iamreal-tw/iamreal/tree/f0d17103bd06c56aa02406ec5eecf66c88a89531/circuits/noir)**：那個提交把電路原樣搬進這個目錄，連同釘住的 `nargo` 1.0.0、`bb` 6.0.0 和函式庫。之後電路的原始碼、`nargo` 和 `bb` 的版本、函式庫都不再改；改了，下面「重建並比對」的雜湊就對不上。之後只改了圍繞的腳本和說明（路徑、和凍結時的雜湊比對）。
 
 這個目錄讓人檢查兩件事：
 
@@ -91,11 +91,11 @@ pnpm install       # 在程式庫的根目錄跑也可以；bb 和測試用的�
 
 1. `fetch-nargo.sh` 下載 `nargo` 到 `.tools/`，SHA-256 和 `nargo.sha256` 不同就停下來；`find-bb.sh` 找到 `bb`，SHA-256 和 `bb.sha256` 不同就停下來
 2. 用 `nargo compile` 編 `card_proof_rs2048`、`card_proof_rs4096`
-3. 用 `web/scripts/strip-circuit.mjs` 只留 `noir_version`、`abi`、`bytecode`（`web/circuits/README.md`），和 `web/circuits/` 的檔逐位元組比對
+3. 只留 `noir_version`、`abi`、`bytecode`（和 `web/circuits/` 的檔一樣，`web/circuits/README.md`），和 `web/circuits/` 的檔逐位元組比對
 4. 用 `bb write_vk -t noir-recursive` 從重編的電路寫出驗證金鑰，和 `verifier/vk/` 的檔逐位元組比對
 5. 重編的兩個電路檔和兩把驗證金鑰，SHA-256 和 `frozen.sha256` 比對
 
-第 3、4 步比的是產品現在還在發布的檔；第 5 步比的是凍結時記下的雜湊，產品不再發布這些檔之後照樣能比。對不上的，印出檔名、預期的和重編的 SHA-256，結束碼是 1。全部相同時印：
+第 3、4 步比的是產品現在還在發布的檔，產品不再發布之後印 `not published` 跳過；第 5 步比的是凍結時記下的雜湊，一直都比。對不上的，印出檔名、預期的和重編的 SHA-256，結束碼是 1。全部相同時印：
 
 ```
 same: web/circuits/card_proof_rs2048.json (sha256 8bd668a500df0109111e91ecac6c14554d2d9875b13cf8b9edf7bc194bf73de5)

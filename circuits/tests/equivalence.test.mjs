@@ -80,7 +80,7 @@ function cardProofs(c) {
   }
   const noir = noirCardProofInputs({ chain, key, ...msg });
   const circom = circomCardInputs(noir, { serial: c.serialNumber, smt: circomSmt });
-  return { noir: c.noirNotApplicable ? null : noir, circom, bits: c.kind === "chain4096" ? 4096 : 2048, msg, key };
+  return { noir: c.noirNotApplicable ? null : noir, circom, bits: bitsOf(c), msg, key };
 }
 
 describe("the circom and the Noir card proof agree on every case", () => {
@@ -102,7 +102,7 @@ describe("the circom and the Noir card proof agree on every case", () => {
       // circom takes them as public inputs (circomCardInputs computed them),
       // so its accepting is the check; Noir returns them.
       if (noir?.ok) {
-        const scopeSignature = BigInt(inputs.noir.scope_signature.reduce((a, l, i) => a + (BigInt(l) << BigInt(120 * i)), 0n));
+        const scopeSignature = inputs.noir.scope_signature.reduce((a, l, i) => a + (BigInt(l) << BigInt(120 * i)), 0n);
         assert.equal(BigInt(noir.returnValue.nullifier), chunkedHash(poseidon2, limbs(scopeSignature, 120, 18)));
         assert.equal(BigInt(noir.returnValue.scope_packed), pack31(inputs.msg.scope));
         assert.equal(BigInt(noir.returnValue.declaration_code_packed), pack31(inputs.msg.code));
@@ -134,11 +134,11 @@ describe("the circom and the Noir card proof agree on every case", () => {
     const head = ["PSE test file", "case", "expected", "Noir", "circom", "note"];
     const line = (cells) => `| ${head.map((_, i) => cells[i] ?? "").join(" | ")} |`;
     const both = rows.filter((r) => r[3] !== "n/a" && !["n/a", "not run"].includes(r[4]));
-    const disagree = rows.filter((r) => [r[3], r[4]].some((v) => !["n/a", "not run", r[2]].includes(v)));
+    const unexpected = rows.filter((r) => [r[3], r[4]].some((v) => !["n/a", "not run", r[2]].includes(v)));
     const text = [
       "# Case-by-case comparison",
       "",
-      `${rows.length} cases; ${both.length} run on both sides, ${disagree.length} disagreement(s).`,
+      `${rows.length} cases; ${both.length} run on both sides, ${unexpected.length} with a verdict other than the expected one.`,
       "",
       "Each case is made into a whole card proof (its own part as the case says, the rest honest)",
       "and given to both card proof circuits, the same bytes on both sides:",
