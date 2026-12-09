@@ -298,15 +298,16 @@ jobs:
   # Gradle is the one gradle-wrapper.properties
   # names, checked against the SHA-256 written there; every plugin and library
   # Gradle downloads is checked against android/gradle/verification-metadata.xml.
-  # `build` assembles both installers, runs the unit tests on the JVM against
-  # the same Rust, runs lint, and checks what was built (android/README.md).
+  # `build` assembles the installers, runs the JVM tests and debug lint, and
+  # checks what was built (android/README.md). Run full lint explicitly for
+  # release and trial so their reports also gate the build.
   # Gradle runs through gradle-retry.sh, which runs it again, four runs at
   # most, when it failed resolving a plugin or a library (#573). When
   # ~/.gradle/caches was restored (the step gradle-caches says cache-hit),
   # the script first runs Gradle with --offline, which asks no repository for
   # anything, and goes on with the network only if the cache lacks something
-  # (#825). apt-get is run again too, four times at most, each stopped after
-  # two minutes, when Ubuntu's archive does not answer (#825).
+  # (#825). install-ci-host-deps.sh retries the pinned Ubuntu archive downloads
+  # with curl and checks every SHA-256 before installing.
   # cargo's registry, the three directories of device-core/target/ it builds
   # into, and Gradle's caches and wrapper are restored from the caches
   # cache.yml saved on main, for exactly the files hashed in the keys (no
@@ -376,4 +377,4 @@ jobs:
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
-        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build :app:lintRelease :app:lintTrial

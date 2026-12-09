@@ -571,6 +571,7 @@ test("Android builds and independently verifies the fake app's proofs on integra
   const build = stepsOf(C, "android");
   const gradle = build.find((step) => step.name === "gradlew build");
   assert.ok(gradle?.run);
+  assert.match(gradle.run, /\.\/gradlew --no-daemon build :app:lintRelease :app:lintTrial$/);
   assert.equal(gradle.if, undefined);
   const part = stepsOf(F, "part");
   assert.deepEqual(part.filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), [

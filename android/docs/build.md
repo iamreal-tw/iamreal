@@ -7,16 +7,16 @@ mkdir -p android/build
 circuits/card-proof/rebuild.sh "$PWD/android/build/card-proof"
 (cd device-core && rustup target add aarch64-linux-android x86_64-linux-android)
 cd android
-./gradlew build
+./gradlew build :app:lintRelease :app:lintTrial
 ```
 
 `build` 做的事：
 
 1. `build-native.sh` 編出 circom 見證程式和 Rust 核心，再用 NDK 連結 JNI 函式庫
 2. 做出四個安裝檔：`app/build/outputs/apk/debug/app-debug.apk`、`app/build/outputs/apk/release/app-release-unsigned.apk`、`app/build/outputs/apk/trial/app-trial-unsigned.apk`（後兩個沒有簽章；簽章和上傳在 GitHub Actions，ADR-0036），和只給模擬器測試的 `app/build/outputs/apk/fake/app-fake.apk`（識別碼 `tw.iamreal.app.dev.fake`，不會上傳到任何地方）
-3. 跑單元測試、lint、上面的檢查
+3. 跑單元測試、debug 的 lint、上面的檢查
 
-拉取請求的檢查（`.github/workflows/checks.yml` 的 `android`）在 Linux 上跑的就是這幾行。
+拉取請求的檢查（`.github/workflows/checks.yml` 的 `android`）在 Linux 上跑的就是這幾行。`:app:lintRelease` 和 `:app:lintTrial` 讓正式 app 和測試 app 都產生各自的完整 lint 報告。有錯誤時建置會失敗。
 
 ### 測試
 
