@@ -53,22 +53,60 @@ start=$(date +%s)
 "$verify" -spartan-verify "$spartan" -vk-dir "$keys" -proof-log "$proof_log" -data "$data" 2>&1 > "$out" | tee "$diagnostics" >&2
 status=( "${PIPESTATUS[@]}" )
 code=${status[0]}
+incomplete=false
 if [ "$code" -eq 0 ] && [ "${status[1]}" -ne 0 ]; then
   code=2
+  incomplete=true
 fi
 seconds=$(( $(date +%s) - start ))
 
 head -n 3 "$out"
 grep -E '^  [0-9]+ invalid ' "$out" || true
 
+# Return whether to signal a repetition, after checking the whole diagnostics
+# file and accounting for every record in a successful run.
+read_randomness_diagnostics() {
+  local first_line records_line records messages line summary= repeated=false
+  # These bounds keep the sum of two counters within signed 64-bit arithmetic.
+  local decimal='(0|[1-9][0-9]{0,17})'
+  local summary_pattern="^iamreal-verify: proof randomness: $decimal verified, $decimal checked, $decimal retransmitted, $decimal incomplete$"
+
+  { IFS= read -r first_line && IFS= read -r records_line; } < "$out" || return 2
+  [ "$first_line" = "log file: valid" ] || return 2
+  [[ $records_line =~ ^records:\ $decimal$ ]] || return 2
+  records=${BASH_REMATCH[1]}
+
+  # grep without -q reads to EOF and reports an I/O error even after a match.
+  messages=$(grep -aE '^iamreal-verify: (proof randomness: |proof randomness check incomplete for record |warning: repeated proof randomness: )' "$diagnostics")
+  case $? in
+    0|1) ;;
+    *) return 2 ;;
+  esac
+  while IFS= read -r line; do
+    case "$line" in
+      "iamreal-verify: proof randomness check incomplete for record "*) return 2 ;;
+      "iamreal-verify: warning: repeated proof randomness: "*) repeated=true ;;
+      "iamreal-verify: proof randomness: "*)
+        [ -z "$summary" ] || return 2
+        summary=$line
+        ;;
+    esac
+  done <<< "$messages"
+
+  if [ "$records" != 0 ] || [ -n "$summary" ]; then
+    [[ $summary =~ $summary_pattern ]] || return 2
+    [[ ${BASH_REMATCH[1]} == "$records" && ${BASH_REMATCH[4]} == 0 ]] || return 2
+    (( BASH_REMATCH[2] + BASH_REMATCH[3] == records )) || return 2
+  fi
+  printf '%s\n' "$repeated"
+}
+
 # An incomplete randomness check takes precedence over a repetition warning.
-incomplete=false
 if [ "$code" -eq 0 ]; then
-  if grep -q '^iamreal-verify: proof randomness check incomplete for record ' "$diagnostics"; then
+  if ! repeated=$(read_randomness_diagnostics); then
     code=2
     incomplete=true
-  elif [ -n "${GITHUB_OUTPUT:-}" ] &&
-       grep -q '^iamreal-verify: warning: repeated proof randomness: ' "$diagnostics"; then
+  elif [ "$repeated" = true ] && [ -n "${GITHUB_OUTPUT:-}" ]; then
     printf 'repeated-randomness=true\n' >> "$GITHUB_OUTPUT" || code=2
   fi
 fi
@@ -78,7 +116,7 @@ case $code in
   1) verdict="DID NOT PASS (the lines above say which record or file, and what; ADR-0025 says what the maintainer does)" ;;
   2)
     if [ "$incomplete" = true ]; then
-      verdict="could not be checked (proof randomness check incomplete; see the records above)"
+      verdict="could not be checked (proof randomness check incomplete; see diagnostics above)"
     else
       verdict="could not be checked (not a failure of the proof log; the next run starts over)"
     fi

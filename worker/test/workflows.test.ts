@@ -1794,25 +1794,41 @@ test(".github/workflows/ holds the workflows and the scripts they run", () => {
   for (const f of SCRIPTS) assert.equal(/[^\x20-\x7e\n]/.exec(readFileSync(join(WORKFLOWS_DIR, f), "utf8")), null, f);
 });
 
-test("reverify.sh: prints how many records and how long, each record that is not valid, and ends with iamreal-verify's exit code", (t) => {
+test("reverify.sh: prints the record count, time, invalid records, and diagnostic result", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-reverify-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // Record the arguments and simulate iamreal-verify's output and exit status.
   const fake = join(dir, "fake-verify");
   writeFileSync(fake, '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$RUNNER_TEMP/args"\ncat "$FAKE_STDOUT"\necho "iamreal-verify: $FAKE_STDERR" >&2\nexit "$FAKE_EXIT"\n', { mode: 0o755 });
+  writeFileSync(join(dir, "grep"), `#!/usr/bin/env bash
+export PATH=$REAL_PATH
+for file; do :; done
+if [[ "$file" == "$RUNNER_TEMP/reverify-test.stderr.txt" ]]; then
+  case $DIAGNOSTICS_READ in
+    missing) rm "$file" ;;
+    error)
+      grep "$@"
+      echo "grep: simulated diagnostics read failure" >&2
+      exit 2
+      ;;
+  esac
+fi
+exec grep "$@"
+`, { mode: 0o755 });
   const stepOutput = join(dir, "github-output");
-  const run = (stdout: string, stderr: string, exit: number, args = ["test", "https://test-data.iamreal.tw/"]) => {
+  const run = (stdout: string, stderr: string, exit: number, { diagnosticsRead = "", args = ["test", "https://test-data.iamreal.tw/"] } = {}) => {
     writeFileSync(join(dir, "stdout"), stdout);
     writeFileSync(stepOutput, "");
     return spawnSync("bash", [join(WORKFLOWS_DIR, REVERIFY_SCRIPT), ...args], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH, RUNNER_TEMP: dir, IAMREAL_VERIFY: fake, FAKE_STDOUT: join(dir, "stdout"), FAKE_STDERR: stderr, FAKE_EXIT: String(exit), GITHUB_OUTPUT: stepOutput },
+      env: { PATH: `${dir}:${process.env.PATH}`, REAL_PATH: process.env.PATH, DIAGNOSTICS_READ: diagnosticsRead, RUNNER_TEMP: dir, IAMREAL_VERIFY: fake, FAKE_STDOUT: join(dir, "stdout"), FAKE_STDERR: stderr, FAKE_EXIT: String(exit), GITHUB_OUTPUT: stepOutput },
     });
   };
   const state = "\nscope iamreal-test:public:0__________\n  cards:\n    E59ECJ4HET5FATK5W27W376YSBYA54YAQMTWD2AXHH8BQB9A74J0  last card proof 2026-11-25  ordinal 1\n      threads alice\n";
 
   // It passed: the count, the fingerprint and the time; not the list of every record and card.
-  const passed = run(`log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 valid threads refresh\n${state}`, "every fingerprint is the proof log's", 0);
+  const summary = "proof randomness: 2 verified, 2 checked, 0 retransmitted, 0 incomplete";
+  const passed = run(`log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 valid threads refresh\n${state}`, `${summary}\niamreal-verify: every fingerprint is the proof log's`, 0);
   assert.equal(passed.status, 0, passed.stderr);
   assert.match(passed.stdout, new RegExp(`^log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\nreverify: the test proof log at https://test-data\\.iamreal\\.tw/ passed: exit code 0, \\d+ seconds\n$`));
   assert.match(passed.stderr, /every fingerprint is the proof log's/);
@@ -1823,16 +1839,48 @@ test("reverify.sh: prints how many records and how long, each record that is not
   ]);
 
   const warning = "warning: repeated proof randomness: ipa_proof_outer.delta in records 1, 2";
-  const repeated = run("log file: valid\nrecords: 2\nfingerprint: ab\n", warning, 0);
+  const batch = "log file: valid\nrecords: 2\nfingerprint: ab\n";
+  const repeated = run(batch, `${summary}\niamreal-verify: ${warning}`, 0);
   assert.equal(repeated.status, 0);
   assert.match(repeated.stdout, /passed: exit code 0/);
   assert.ok(repeated.stderr.includes(warning));
   assert.equal(readFileSync(stepOutput, "utf8"), "repeated-randomness=true\n");
 
+  const replayed = run(batch, "proof randomness: 2 verified, 1 checked, 1 retransmitted, 0 incomplete", 0);
+  assert.equal(replayed.status, 0, replayed.stderr);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+  const emptyBatch = "log file: valid\nrecords: 0\nfingerprint: ab\n";
+  const empty = run(emptyBatch, "", 0);
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
+
+  for (const [diagnosticsRead, stdout, stderr] of [
+    ["missing", batch, summary],
+    ["error", batch, `${summary}\niamreal-verify: ${warning}`],
+    ["error", emptyBatch, ""],
+  ] as const) {
+    const unreadDiagnostics = run(stdout, stderr, 0, { diagnosticsRead });
+    assert.equal(unreadDiagnostics.status, 2, `diagnostics ${diagnosticsRead}: ${unreadDiagnostics.stdout}\n${unreadDiagnostics.stderr}`);
+    assert.match(unreadDiagnostics.stdout, /could not be checked \(proof randomness check incomplete; see diagnostics above\): exit code 2/);
+    assert.equal(readFileSync(stepOutput, "utf8"), "");
+  }
+  for (const badSummary of [
+    "",
+    "proof randomness: 1 verified, 2 checked, 0 retransmitted, 0 incomplete",
+    "proof randomness: 2 verified, 1 checked, 0 retransmitted, 0 incomplete",
+    "proof randomness: 2 verified, 1 checked, 0 retransmitted, 1 incomplete",
+    `${summary}\niamreal-verify: ${summary}`,
+  ]) {
+    const uncheckedSummary = run(batch, badSummary, 0);
+    assert.equal(uncheckedSummary.status, 2, `diagnostics ${JSON.stringify(badSummary)}: ${uncheckedSummary.stdout}\n${uncheckedSummary.stderr}`);
+    assert.match(uncheckedSummary.stdout, /could not be checked \(proof randomness check incomplete; see diagnostics above\): exit code 2/);
+    assert.equal(readFileSync(stepOutput, "utf8"), "");
+  }
+
   const incomplete = "proof randomness check incomplete for record 3";
   const unchecked = run("log file: valid\nrecords: 3\nfingerprint: ab\n", `${incomplete}\niamreal-verify: ${warning}`, 0);
   assert.equal(unchecked.status, 2);
-  assert.match(unchecked.stdout, /could not be checked \(proof randomness check incomplete; see the records above\): exit code 2/);
+  assert.match(unchecked.stdout, /could not be checked \(proof randomness check incomplete; see diagnostics above\): exit code 2/);
   assert.ok(unchecked.stderr.includes(incomplete));
   assert.equal(readFileSync(stepOutput, "utf8"), "");
 
@@ -1852,7 +1900,7 @@ test("reverify.sh: prints how many records and how long, each record that is not
   assert.match(broken.stdout, /^log file: broken at line 1001: directory \(a file is missing\)\nreverify: .* DID NOT PASS/);
 
   // It could not be checked: said as that, and the job fails too, so that someone looks.
-  const unread = run("", "proof-log/fingerprints.jsonl: 503", 2, ["production", "https://data.iamreal.tw/"]);
+  const unread = run("", "proof-log/fingerprints.jsonl: 503", 2, { args: ["production", "https://data.iamreal.tw/"] });
   assert.equal(unread.status, 2);
   assert.match(unread.stdout, /^reverify: the production proof log at https:\/\/data\.iamreal\.tw\/ could not be checked \(not a failure of the proof log; the next run starts over\): exit code 2, \d+ seconds\n$/);
   assert.match(unread.stderr, /fingerprints\.jsonl: 503/);
