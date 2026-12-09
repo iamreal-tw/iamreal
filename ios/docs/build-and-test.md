@@ -49,7 +49,15 @@ node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
 node --experimental-strip-types web/test/generate/ios-card-proof.ts
 ```
 
-需要 Worker 收錄並重驗證明紀錄的案例等 #1324、#1325。`web/test/app-backend.ts` 收到 iOS 測試指令時會印出跳過的原因並回傳 77。CI 也暫停這個步驟。
+需要 Worker 收錄並重驗證明紀錄的案例等 #1324、#1325。`web/test/app-backend.ts` 收到 iOS 測試指令時會印出跳過的原因並回傳 77。CI 也暫停這個步驟。 完整流程的指令保留如下：
+
+```sh
+cd web
+node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- \
+  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
+  -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build
+```
+
 
 兩份過卡測試要同時跑時（各在自己的工作樹），各用一台模擬器：兩份都用 `name=iPhone 17` 指定時，會在同一台模擬器上安裝和執行 app，互相干擾。另外建一台，用它的識別碼指定：
 
