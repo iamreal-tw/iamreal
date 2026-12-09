@@ -4,7 +4,7 @@
 //   node make-proofs.mjs <bb> <crs dir> <out dir>
 //
 // It uses the test helpers of circuits/ (tests/lib/) and the published
-// circuits (web/circuits/, which circuits/rebuild.sh rebuilds from the
+// circuits (web/circuits/, which circuits/noir/rebuild.sh rebuilds from the
 // source). Nothing is written into circuits/ or web/circuits/. The private
 // keys are not kept.
 import { execFileSync } from "node:child_process";
@@ -15,10 +15,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 if (process.argv.length !== 5) throw new Error("usage: node make-proofs.mjs <bb> <crs dir> <out dir>");
-// An empty bb is what $(circuits/find-bb.sh) gives when its SHA-256 check
+// An empty bb is what $(circuits/noir/find-bb.sh) gives when its SHA-256 check
 // fails; stop here rather than at the first proof.
 if (!process.argv[2] || !statSync(process.argv[2], { throwIfNoEntry: false })?.isFile()) {
-  throw new Error(`bb "${process.argv[2]}" is not a file (see the message of circuits/find-bb.sh)`);
+  throw new Error(`bb "${process.argv[2]}" is not a file (see the message of circuits/noir/find-bb.sh)`);
 }
 const [bb, crs, out] = process.argv.slice(2).map((p) => resolve(p));
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");

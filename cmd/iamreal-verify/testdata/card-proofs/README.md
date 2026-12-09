@@ -55,11 +55,11 @@ git worktree add --detach ../iamreal-noir-fixtures 73085d1cf731393a011700a39caf8
 cd ../iamreal-noir-fixtures
 ```
 
-需要 `circuits/` 的測試程式（`tests/lib/`）和公布的電路檔（`web/circuits/`，`circuits/rebuild.sh` 從原始碼重編、逐位元組比對的那兩個檔）、`bb` 6.0.0、放 2^18 個點 `bn254_g1.dat` 的通用參數目錄（`bb prove` 要用）。在程式庫的根目錄：
+需要 `circuits/` 的測試程式（`tests/lib/`）和公布的電路檔（`web/circuits/`，`circuits/noir/rebuild.sh` 從原始碼重編、逐位元組比對的那兩個檔）、`bb` 6.0.0、放 2^18 個點 `bn254_g1.dat` 的通用參數目錄（`bb prove` 要用）。在程式庫的根目錄：
 
 ```
 pnpm install
-bb=$(circuits/find-bb.sh)
+bb=$(circuits/noir/find-bb.sh)
 go run ./cmd/iamreal-verify/testdata/card-proofs/generate.go -bb "$bb" -crs <通用參數目錄>
 ```
 

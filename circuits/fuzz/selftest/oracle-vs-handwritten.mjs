@@ -3,16 +3,17 @@
 // case it can express must get the same accept / reject.
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { NOIR_ROOT } from "../lib/common.mjs";
+import { CIRCUITS } from "../lib/common.mjs";
 import { isCodeKind, isScopeKind, rsaVerify, walk, is2048 } from "../lib/oracle.mjs";
 
-const { buildCases } = await import(pathToFileURL(join(NOIR_ROOT, "tests", "cases.mjs")).href);
+const { buildCases } = await import(pathToFileURL(join(CIRCUITS, "tests", "cases.mjs")).href);
 const { cases } = buildCases();
 let same = 0, differ = 0, skipped = 0;
 for (const c of cases) {
   let got;
   if (c.kind === "chain2048" || c.kind === "chain4096") {
     if (c.serialNumber !== undefined) { skipped++; continue; } // circom-only input
+    if (c.revoked !== undefined) { skipped++; continue; } // the reference judges revocation lists in lib/smt.mjs
     got = walk(c.tbs, c.currentTime).ok && rsaVerify(c.ca.modulus, c.signature, c.tbs) && !c.shiftLimb;
   } else if (c.kind === "scope" || c.kind === "code") {
     if (c.message.length !== 31) { got = false; }

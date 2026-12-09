@@ -1,5 +1,5 @@
 #!/bin/sh
-# Use the same image and resource limits as the Worker Container.
+# Test the deployed image under a 2 GiB cap. Cloudflare deploys it with 3 GiB.
 set -eu
 image=${1:?supply the verifier image tag}
 export IAMREAL_SPARTAN_G3_FIXTURE=${2:?supply the rebuilt G3 fixture directory}

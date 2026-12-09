@@ -1,26 +1,27 @@
-// Turns a generated case into the inputs of each circuit, runs them, and
-// compares every verdict and output with the reference and with each other.
-import { existsSync, readFileSync } from "node:fs";
+// Turns a generated case into a whole card proof, runs it on the frozen Noir
+// card proof and on the circom card proof, and compares both verdicts with
+// the reference and with each other, and Noir's outputs with the values
+// computed outside the circuits.
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { bigToBytes, chunked, CIRCOM_BUILD, limbs, loadPoseidonP256, NOIR_ROOT, rngFor, signStd } from "./common.mjs";
+import { BN254, cardCircomAvailable, circomCardInputs, P256, pack31, poseidon7, runCardCircom, serialAt } from "../../tests/lib/circom.mjs";
+import { executeNoir, ExecutorError, loadNoir } from "../../tests/lib/run.mjs";
+import { bigToBytes, chunked, CIRCUITS, limbs, NOIR, rngFor, signStd } from "./common.mjs";
 import { genChain, genMessage, manualSpki, nonCanonical } from "./gen.mjs";
-import { is2048, isCodeKind, isScopeKind, MAX_SIGNED_LEN, MAX_TBS_LEN, rsaVerify, walk } from "./oracle.mjs";
-import { buildProof, DEPTH, smtExpect } from "./smt.mjs";
+import { is2048, isCodeKind, isScopeKind, MAX_TBS_LEN, rsaVerify, walk } from "./oracle.mjs";
+import { buildProof, smtExpect } from "./smt.mjs";
+import { judgeCase } from "./summary.mjs";
 
-const require = createRequire(join(NOIR_ROOT, "package.json"));
-const { Noir } = await import(pathToFileURL(require.resolve("@noir-lang/noir_js")).href);
+const require = createRequire(join(CIRCUITS, "package.json"));
 const { BarretenbergSync } = await import(pathToFileURL(require.resolve("@aztec-foundation/bb.js")).href);
 
-export const BN254 = 21888242871839275222246405745257275088548364400416711303968929903677763358721n;
 
 // ---------------------------------------------------------------- runners
 export class Runners {
-  constructor({ noirTarget = join(NOIR_ROOT, "target"), circom = true } = {}) {
+  constructor({ noirTarget = join(NOIR, "target"), circom = true } = {}) {
     this.noirTarget = noirTarget;
     this.noir = new Map();
-    this.circom = new Map();
     this.useCircom = circom;
   }
   async init() {
@@ -28,64 +29,45 @@ export class Runners {
     const toB = (x) => Buffer.from(x.toString(16).padStart(64, "0"), "hex");
     const h = (xs) => BigInt("0x" + Buffer.from(bb.poseidon2Hash({ inputs: xs.map(toB) }).hash).toString("hex"));
     this.p2 = { hash2: (a, b) => h([a, b]), hash3: (a, b, c) => h([a, b, c]), prime: BN254 };
-    if (this.useCircom) {
-      const c = await this.circomCalc("userSigRS2048");
-      this.p256 = loadPoseidonP256(c.prime);
+    this.p7 = { ...poseidon7, prime: P256 };
+    if (this.useCircom && !(cardCircomAvailable(2048) && cardCircomAvailable(4096))) {
+      throw new Error("no circom witness generators: set CARD_PROOF_BUILD (README.md), or run with --no-circom");
     }
   }
+  // Each returns { verdict: "accept" | "reject" | "error", error }: "error" is
+  // the executor's (tests/lib/run.mjs), not a verdict of the circuit.
   async runNoir(name, inputs) {
-    if (!this.noir.has(name)) this.noir.set(name, new Noir(JSON.parse(readFileSync(join(this.noirTarget, `${name}.json`), "utf8"))));
-    try {
-      const { returnValue, witness } = await this.noir.get(name).execute(inputs);
-      return { verdict: "accept", returnValue, witness };
-    } catch (e) {
-      const msg = String(e.message ?? e).split("\n")[0];
-      // ABI encoding errors mean the value cannot be given at all: also a reject.
-      return { verdict: "reject", error: msg, abi: !/Circuit execution failed|Failed constraint|assert|Cannot satisfy/i.test(msg) };
-    }
+    if (!this.noir.has(name)) this.noir.set(name, loadNoir(join(this.noirTarget, `${name}.json`)));
+    return settle(() => executeNoir(this.noir.get(name), inputs));
   }
-  async circomCalc(name) {
-    if (!this.circom.has(name)) {
-      const dir = join(CIRCOM_BUILD, name, `${name}_js`);
-      const builder = require(join(dir, "witness_calculator.js"));
-      this.circom.set(name, await builder(readFileSync(join(dir, `${name}.wasm`))));
-    }
-    return this.circom.get(name);
+  async runCircom(bits, inputs) {
+    return settle(() => runCardCircom(bits, inputs));
   }
-  async runCircom(name, inputs) {
-    const calc = await this.circomCalc(name);
-    try {
-      const witness = await calc.calculateWitness(inputs, true);
-      return { verdict: "accept", witness };
-    } catch (e) {
-      const msg = String(e.message ?? e).split("\n")[0];
-      return { verdict: "reject", error: msg, harness: !/Assert Failed/.test(msg) };
-    }
+}
+
+async function settle(run) {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof ExecutorError) return { verdict: "error", error: e.message };
+    throw e;
   }
 }
 
 // ---------------------------------------------------------------- helpers
 const hex = (x) => "0x" + x.toString(16);
-const pack31 = (m) => m.subarray(0, 31).reduce((acc, b, i) => acc + (BigInt(b) << BigInt(8 * i)), 0n);
 const redc = (n, bits) => (1n << BigInt(2 * bits + 6)) / n;
 const fits = (x, bits) => x >= 0n && x < 1n << BigInt(bits);
 
-function sigLimbs(sig, bits, count, mut, circomSide) {
+function sigLimbs(sig, bits, count, mut) {
   let L = limbs(sig, bits, count);
   const top = sig >> BigInt(bits * count);
   if (top > 0n) L[count - 1] += top << BigInt(bits); // keep the integer, overflow the top limb
   if (mut) {
-    const i = circomSide ? Math.min(mut.i, count - 2) : Math.min(mut.i, count - 2);
+    const i = Math.min(mut.i, count - 2);
     L = nonCanonical(L, bits, i, mut.m) ?? nonCanonical(L, bits, (i + 1) % (count - 1), mut.m) ?? L;
   }
   return L;
-}
-
-/** Serial as the honest prover reads it (both circuits use the same bytes). */
-function serialOf(tbs) {
-  const sl = tbs[10];
-  if (tbs[9] !== 0x02 || !(sl >= 1 && sl <= 20) || tbs.length < 11 + sl) return 0n;
-  return BigInt("0x" + tbs.subarray(11, 11 + sl).toString("hex"));
 }
 
 /** Revocation list for a case: random serials, neighbours of the case's serial, maybe the serial. */
@@ -121,33 +103,21 @@ function revokedList(c, serial) {
 function noirSmt(p) {
   return { smt_root: hex(p.root), smt_siblings: p.siblings.map(hex), smt_old_key: hex(p.oldKey), smt_old_value: hex(p.oldValue), smt_is_old0: p.isOld0 };
 }
-function circomSmt(p) {
-  return { smtRoot: String(p.root), smtSiblings: p.siblings.map(String), smtOldKey: String(p.oldKey), smtOldValue: String(p.oldValue), smtIsOld0: p.isOld0 ? "1" : "0" };
-}
-
-function sha256Pad(message, maxLength) {
-  const paddedLength = Math.ceil((message.length + 9) / 64) * 64;
-  const out = Buffer.alloc(maxLength);
-  message.copy(out);
-  out[message.length] = 0x80;
-  out.writeBigUInt64BE(BigInt(message.length) * 8n, paddedLength - 8);
-  return [out, paddedLength];
-}
-
 // ---------------------------------------------------------------- chain
 /**
- * Everything a certificate case needs on both sides: circuit inputs, and the
- * reference verdict. `tbsBytes` is the 1536-byte array the Noir circuits get,
- * `tbsLen` the length they are told; `signed` is what that length covers.
+ * Everything a certificate case needs on both sides: the Noir certificate
+ * inputs, the circom side's revocation proof (the same plan over Poseidon
+ * x^7), and the reference verdict. `tbsBytes` is the 1536-byte array both
+ * circuits get, `tbsLen` the length the Noir circuit is told; `signed` is
+ * what that length covers.
  */
 export function prepareChain(rn, c, pool, { tbsBytes, tbsLen, issuerRedcOverride } = {}) {
   const K = c.bits === 2048 ? 18 : 35;
-  const K121 = c.bits === 2048 ? 17 : 34;
   const signed = tbsBytes ? Buffer.from(tbsBytes.subarray(0, tbsLen)) : c.tbs;
-  const serial = serialOf(signed);
+  const serial = serialAt(signed);
   c.smtPlan.revoked = revokedList(c, serial);
   const proofN = buildProof(rn.p2, serial, c.smtPlan);
-  const proofC = rn.useCircom ? buildProof(rn.p256, serial, c.smtPlan) : null;
+  const smtCircom = buildProof(rn.p7, serial, c.smtPlan);
   const honest = buildProof(rn.p2, serial, { ...c.smtPlan, mut: "none", revoked: c.smtPlan.revoked.filter((k) => k !== serial) });
   const smtOk = smtExpect(serial, c.smtPlan, honest);
 
@@ -168,7 +138,7 @@ export function prepareChain(rn, c, pool, { tbsBytes, tbsLen, issuerRedcOverride
         g.copy(arr, c.tbs.length, c.tbs.length);
       }
     }
-    const sigL = sigLimbs(c.signature, 120, K, c.sigLimbsMut, false);
+    const sigL = sigLimbs(c.signature, 120, K, c.sigLimbsMut);
     noir = {
       tbs: Array.from(arr),
       tbs_len: tbsLen ?? c.tbs.length,
@@ -178,24 +148,8 @@ export function prepareChain(rn, c, pool, { tbsBytes, tbsLen, issuerRedcOverride
       ...noirSmt(proofN),
       current_time: hex(c.now),
     };
-    if (sigL.some((l) => l >= 1n << 128n)) noir.abiOverflow = true;
   }
-  let circom = null;
-  if (rn.useCircom && signed.length + 9 <= MAX_TBS_LEN && !tbsBytes) {
-    const [padded, paddedLength] = sha256Pad(signed, MAX_TBS_LEN);
-    circom = {
-      issuerTbs: Array.from(padded).map(String),
-      issuerTbsLength: String(paddedLength),
-      actualIssuerTbsLength: String(signed.length),
-      issuerRsaModulus: limbs(c.issuerModulus, 121, K121).map(String),
-      issuerRsaSignature: sigLimbs(c.signature, 121, K121, c.sigLimbsMut, true).map(String),
-      serialNumber: String(serial),
-      ...circomSmt(proofC),
-      currentTime: String(c.now),
-      pkBlind: String(c.pkBlind),
-    };
-  }
-  return { noir, circom, ref, certOk, reason, serial, signed, smtOk };
+  return { noir, smtCircom, ref, certOk, reason, serial, signed, smtOk };
 }
 
 /** The card's two messages and signatures for a certificate case. */
@@ -216,7 +170,7 @@ function cardInputs(chainNoir, parts, over = {}) {
     scope: Array.from(over.scope ?? parts.scope),
     scope_signature: (over.scopeSigLimbs ?? sigLimbs(over.scopeSig ?? parts.scopeSig, 120, 18)).map(hex),
     declaration_code: Array.from(over.code ?? parts.code),
-    declaration_code_signature: sigLimbs(over.codeSig ?? parts.codeSig, 120, 18).map(hex),
+    declaration_code_signature: (over.codeSigLimbs ?? sigLimbs(over.codeSig ?? parts.codeSig, 120, 18)).map(hex),
   };
 }
 
@@ -224,176 +178,60 @@ function cardExpect(certOk, m, scope, scopeSig, code, codeSig, canon = true) {
   const checks = [
     [certOk, "certificate"], [is2048(m), "card key not 2048 bits"], [isScopeKind(scope[0]), "scope kind"],
     [rsaVerify(m, scopeSig, scope), "scope signature"], [isCodeKind(code[0]), "code kind"],
-    [rsaVerify(m, codeSig, code), "code signature"], [canon, "non-canonical scope limbs"],
+    [rsaVerify(m, codeSig, code), "code signature"], [canon, "non-canonical signature limbs"],
   ];
   const bad = checks.find(([ok]) => !ok);
   return { ok: !bad, reason: bad ? bad[1] : "ok" };
 }
 
-const stripNoir = (o) => { if (!o) return o; const { abiOverflow, ...rest } = o; return rest; };
-
-// ---------------------------------------------------------------- run one case
+// ---------------------------------------------------------------- one card proof per case
 /**
- * Runs `c` and returns { rows, findings }. A row per circuit: name, expected,
- * verdict, error. A finding is any verdict that differs from what is expected
- * (or between Noir and circom), or any output that differs from the value
- * computed outside the circuits.
+ * The card proof a case is turned into: the Noir inputs, what the circom
+ * side needs besides (serial, revocation proof; null when the case cannot be
+ * put to circom), the reference verdict, and what Noir must output.
+ * `noirOnly`: a run on Noir alone, for an input circom does not have.
  */
-export async function runCase(rn, c, pool) {
-  const rows = [];
-  const issues = [];
-  const inputs = {};
-  const add = (circuit, expected, res, why) => {
-    rows.push({ circuit, expected, verdict: res?.verdict ?? "n/a", error: res?.error, why });
-    if (res && expected !== "any" && res.verdict !== expected) issues.push(`${circuit}: expected ${expected} (${why}), got ${res.verdict}${res.error ? ` [${res.error}]` : ""}`);
-    if (res?.harness) issues.push(`${circuit}: harness error ${res.error}`);
+async function cardOfChain(rn, c, pool) {
+  const p = prepareChain(rn, c, pool);
+  if (!p.noir) return { why: "TBS longer than the buffer: no card proof" };
+  const parts = cardParts(c, pool, p.ref, rngFor(c.seed, c.index, "card"));
+  const ce = cardExpect(p.certOk, parts.readModulus, parts.scope, parts.scopeSig, parts.code, parts.codeSig);
+  return {
+    bits: c.bits, noir: cardInputs(p.noir, parts), circom: { serial: p.serial, smt: p.smtCircom },
+    ok: ce.ok, why: `${ce.reason}; cert: ${p.reason}`, out: [parts.scope, parts.scopeSig, parts.code], serial: p.serial,
   };
+}
 
-  if (c.family === "chain") {
-    const p = prepareChain(rn, c, pool);
-    const exp = p.certOk ? "accept" : "reject";
-    const part = c.bits === 2048 ? "cert_chain_rs2048" : "cert_chain_rs4096";
-    let resPart = null, resCard = null, resCircom = null;
-    if (p.noir) {
-      inputs[part] = { ...stripNoir(p.noir), pk_blind: hex(c.pkBlind) };
-      resPart = await rn.runNoir(part, inputs[part]);
-      add(part, exp, resPart, p.reason);
-      if (resPart.verdict === "accept" && p.ref.ok) {
-        const want = chunked(rn.p2, [...limbs(BigInt("0x" + p.ref.modulus.toString("hex")), 120, 18), c.pkBlind]);
-        if (BigInt(resPart.returnValue) !== want) issues.push(`${part}: pk_commit is not the commitment to the structural key`);
-      }
-      const parts = cardParts(c, pool, p.ref, rngFor(c.seed, c.index, "card"));
-      const card = c.bits === 2048 ? "card_proof_rs2048" : "card_proof_rs4096";
-      inputs[card] = cardInputs(stripNoir(p.noir), parts);
-      const ce = cardExpect(p.certOk, parts.readModulus, parts.scope, parts.scopeSig, parts.code, parts.codeSig);
-      resCard = await rn.runNoir(card, inputs[card]);
-      add(card, ce.ok ? "accept" : "reject", resCard, ce.reason);
-      if (resCard.verdict === "accept") checkCardOutputs(rn, resCard, parts.scope, parts.scopeSig, parts.code, issues, card);
-    }
-    if (p.circom) {
-      const name = c.bits === 2048 ? "certChainRS2048" : "certChainRS4096";
-      inputs[name] = p.circom;
-      resCircom = await rn.runCircom(name, p.circom);
-      add(name, exp, resCircom, p.reason);
-      if (resCircom.verdict === "accept" && p.ref.ok) {
-        const want = chunked(rn.p256, [...limbs(BigInt("0x" + p.ref.modulus.toString("hex")), 121, 17), c.pkBlind]);
-        if (resCircom.witness[1] !== want) issues.push(`${name}: pkCommit is not the commitment to the structural key`);
-      }
-    } else if (rn.useCircom) {
-      rows.push({ circuit: "circom", expected: exp, verdict: "n/a", why: "TBS does not fit the circom buffer" });
-      if (exp === "accept") issues.push("circom: an acceptable TBS that circom cannot take");
-    }
-    if (resPart && resCircom && resPart.verdict !== resCircom.verdict) issues.push(`Noir part and circom disagree: ${resPart.verdict} vs ${resCircom.verdict}`);
-    return { rows, issues, inputs, ref: { reason: p.reason, serial: String(p.serial) } };
-  }
+async function cardOfSig(rn, c, pool) {
+  const canon = !c.sigLimbsMut;
+  // Only a 31-byte message, under a key that fits the 256 modulus bytes of
+  // a certificate, can be part of a card proof.
+  if (c.message.length !== 31 || !fits(c.modulus, 2048)) return { why: "not expressible: message length or key size" };
+  const L = sigLimbs(c.signature, 120, 18, c.sigLimbsMut);
+  const chain = genChain(rngFor(c.seed, c.index, "chain"), pool, "none", { spki: manualSpki(bigToBytes(c.modulus, 256)), subjectKey: c.keyRef });
+  const pc = prepareChain(rn, chain, pool);
+  if (!pc.noir) return { why: "not expressible: certificate longer than the buffer" };
+  const key = pool[c.keyRef.group][c.keyRef.idx];
+  const other = genMessage(rngFor(c.seed, c.index, "other"), c.position === "scope" ? "code" : "scope");
+  const otherSig = signStd(key, other);
+  const over = c.position === "scope"
+    ? { scope: c.message, scopeSigLimbs: L, code: other, codeSig: otherSig }
+    : { scope: other, scopeSig: otherSig, code: c.message, codeSigLimbs: L };
+  const sc = c.position === "scope" ? [c.message, c.signature, other, otherSig] : [other, otherSig, c.message, c.signature];
+  const ce = cardExpect(pc.certOk, c.modulus, sc[0], sc[1], sc[2], sc[3], canon);
+  return {
+    bits: chain.bits, noir: cardInputs(pc.noir, { readModulus: c.modulus }, over), circom: { serial: pc.serial, smt: pc.smtCircom },
+    ok: ce.ok, why: `${ce.reason}; cert: ${pc.reason}`, out: [sc[0], sc[1], sc[2]], serial: pc.serial,
+  };
+}
 
-  if (c.family === "sig") {
-    const canon = !c.sigLimbsMut;
-    const valid = rsaVerify(c.modulus, c.signature, c.message) && canon;
-    const kindOk = c.position === "scope" ? isScopeKind(c.message[0]) : isCodeKind(c.message[0]);
-    const why = !canon ? "non-canonical limbs" : !valid ? "signature" : !is2048(c.modulus) ? "key not 2048 bits" : !kindOk ? "kind" : "ok";
-    const noirExp = c.message.length === 31 && valid && is2048(c.modulus) && kindOk;
-    const circomExp = c.message.length === 31 && valid;
-    const part = c.position === "scope" ? "user_sig_scope" : "user_sig_code";
-    let resPart = null, resCircom = null, keyChain = null;
-    if (c.message.length === 31 && fits(c.modulus, 2160)) {
-      const L = sigLimbs(c.signature, 120, 18, c.sigLimbsMut, false);
-      inputs[part] = {
-        [c.position === "scope" ? "scope" : "declaration_code"]: Array.from(c.message),
-        user_modulus: limbs(c.modulus, 120, 18).map(hex),
-        user_redc: limbs(redc(c.modulus, 2048), 120, 18).map(hex),
-        user_signature: L.map(hex),
-        pk_blind: hex(c.pkBlind),
-      };
-      resPart = await rn.runNoir(part, inputs[part]);
-      add(part, noirExp ? "accept" : "reject", resPart, why);
-      if (resPart.verdict === "accept") {
-        const rv = resPart.returnValue;
-        if (BigInt(rv.pk_commit) !== chunked(rn.p2, [...limbs(c.modulus, 120, 18), c.pkBlind])) issues.push(`${part}: pk_commit`);
-        if (c.position === "scope") {
-          if (BigInt(rv.nullifier) !== chunked(rn.p2, limbs(c.signature, 120, 18))) issues.push(`${part}: nullifier is not the hash of the canonical signature`);
-          if (BigInt(rv.scope_packed) !== pack31(c.message)) issues.push(`${part}: scope_packed`);
-        } else if (BigInt(rv.declaration_code_packed) !== pack31(c.message)) issues.push(`${part}: declaration_code_packed`);
-      }
-
-      // The same signature inside a whole card proof, the rest honest.
-      if (fits(c.modulus, 2048)) {
-        const r = rngFor(c.seed, c.index, "chain");
-        const spki = manualSpki(bigToBytes(c.modulus, 256));
-        const chain = genChain(r, pool, "none", { spki, subjectKey: c.keyRef });
-        const pc = prepareChain(rn, chain, pool);
-        keyChain = { chain, pc };
-        const key = pool[c.keyRef.group][c.keyRef.idx];
-        const other = genMessage(rngFor(c.seed, c.index, "other"), c.position === "scope" ? "code" : "scope");
-        const otherSig = signStd(key, other);
-        const parts = { readModulus: c.modulus };
-        const over = c.position === "scope"
-          ? { scope: c.message, scopeSigLimbs: L, code: other, codeSig: otherSig }
-          : { scope: other, scopeSig: otherSig, code: c.message, codeSig: c.signature };
-        const card = chain.bits === 2048 ? "card_proof_rs2048" : "card_proof_rs4096";
-        if (pc.noir) {
-          const ci = cardInputs(stripNoir(pc.noir), parts, over);
-          if (c.position === "code") ci.declaration_code_signature = L.map(hex);
-          inputs[card] = ci;
-          const sc = c.position === "scope" ? [c.message, c.signature, other, otherSig] : [other, otherSig, c.message, c.signature];
-          const ce = cardExpect(pc.certOk, c.modulus, sc[0], sc[1], sc[2], sc[3], canon);
-          const res = await rn.runNoir(card, ci);
-          add(card, ce.ok ? "accept" : "reject", res, `${ce.reason}; cert: ${pc.reason}`);
-          if (res.verdict === "accept") checkCardOutputs(rn, res, sc[0], sc[1], sc[2], issues, card);
-        }
-      }
-    }
-    if (rn.useCircom && c.message.length + 9 <= MAX_TBS_LEN && fits(c.modulus, 17 * 121)) {
-      const [padded] = sha256Pad(c.message, MAX_TBS_LEN);
-      inputs.userSigRS2048 = {
-        tbs: Array.from(padded).map(String),
-        userPkLimbs: limbs(c.modulus, 121, 17).map(String),
-        userRsaSignature: sigLimbs(c.signature, 121, 17, c.sigLimbsMut, true).map(String),
-        pkBlind: String(c.pkBlind),
-        challenge: String(c.challenge),
-      };
-      resCircom = await rn.runCircom("userSigRS2048", inputs.userSigRS2048);
-      add("userSigRS2048", circomExp ? "accept" : "reject", resCircom, why);
-      if (resCircom.verdict === "accept") {
-        const w = resCircom.witness;
-        if (w[1] !== chunked(rn.p256, [...limbs(c.modulus, 121, 17), c.pkBlind])) issues.push("userSigRS2048: pkCommit");
-        if (w[2] !== chunked(rn.p256, limbs(c.signature, 121, 17))) issues.push("userSigRS2048: nullifier is not the hash of the canonical signature");
-        if (w[3] !== pack31(c.message)) issues.push("userSigRS2048: appIdPacked");
-      }
-    }
-    if (resPart && resCircom && resPart.verdict !== resCircom.verdict) {
-      const intended = valid && is2048(c.modulus) && !kindOk; // ADR-0013 kind check, circom has none
-      // A valid signature by a key that is not 2048 bits long: the Noir
-      // signature part rejects it by itself; circom's signature circuit does
-      // not look at the key length and leaves that to its certificate circuit
-      // (the key commitment ties the two). So here circom's certificate
-      // circuit must reject an otherwise valid certificate carrying this key.
-      const keyLength = valid && !is2048(c.modulus) && resPart.verdict === "reject" && resCircom.verdict === "accept";
-      // The certificate made for the card proof above may be too long for
-      // circom's buffer (or the modulus too wide for the card proof): make
-      // another one for this check.
-      for (let j = 0; keyLength && !keyChain?.pc.circom && j < 20 && fits(c.modulus, 2048); j++) {
-        const chain = genChain(rngFor(c.seed, c.index, "key-length", j), pool, "none",
-          { spki: manualSpki(bigToBytes(c.modulus, 256)), subjectKey: c.keyRef });
-        keyChain = { chain, pc: prepareChain(rn, chain, pool) };
-      }
-      if (intended) rows.push({ circuit: "note", verdict: "intended difference: kind check" });
-      else if (keyLength && keyChain?.pc.circom) {
-        const name = keyChain.chain.bits === 2048 ? "certChainRS2048" : "certChainRS4096";
-        inputs[name] = keyChain.pc.circom;
-        const resCert = await rn.runCircom(name, keyChain.pc.circom);
-        add(name, "reject", resCert, `certificate carrying this key; ${keyChain.pc.reason}`);
-        if (resCert.verdict === "reject") rows.push({ circuit: "note", verdict: "part-level difference: circom checks the key length in its certificate circuit" });
-        else issues.push("circom accepts a card key that is not 2048 bits long in both its signature and its certificate circuit");
-      } else issues.push(`Noir part and circom disagree: ${resPart.verdict} vs ${resCircom.verdict}`);
-    }
-    return { rows, issues, inputs, ref: { reason: why } };
-  }
-
-  // ---- card: whole card proofs, Noir only
+async function cardOfCard(rn, c, pool) {
   const ch = c.chain;
   const r = rngFor(c.seed, c.index, "cardmut");
   let tbsBytes = null, tbsLen = null, issuerRedcOverride = null;
+  // The Noir circuit is told the signed length (tbs_len); the circom circuit
+  // reads it from the DER header. Lying about tbs_len has no circom input.
+  const circomExpressible = c.mutation !== "tbs-len-short" && c.mutation !== "tbs-len-long";
   if (c.mutation === "tbs-len-short" || c.mutation === "tbs-len-long" || c.mutation === "garbage-after-len") {
     tbsBytes = Buffer.alloc(MAX_TBS_LEN);
     if (ch.tbs.length <= MAX_TBS_LEN) ch.tbs.copy(tbsBytes);
@@ -419,7 +257,7 @@ export async function runCase(rn, c, pool) {
   }
   if (c.mutation === "issuer-redc") issuerRedcOverride = limbs(r.big(ch.bits + 6), 120, ch.bits === 2048 ? 18 : 35);
   const p = prepareChain(rn, ch, pool, { tbsBytes, tbsLen, issuerRedcOverride });
-  if (!p.noir) return { rows, issues, inputs, ref: { reason: "not expressible" } };
+  if (!p.noir) return { why: "not expressible" };
   const parts = cardParts(ch, pool, p.ref, rngFor(c.seed, c.index, "card"));
   const key = parts.key;
   let { scope, code, scopeSig, codeSig } = parts;
@@ -442,17 +280,88 @@ export async function runCase(rn, c, pool) {
     }
   }
   Object.assign(over, { scope, code, scopeSig, codeSig });
-  const card = ch.bits === 2048 ? "card_proof_rs2048" : "card_proof_rs4096";
-  inputs[card] = cardInputs(stripNoir(p.noir), parts, over);
   const ce = cardExpect(p.certOk, parts.readModulus, scope, scopeSig, code, codeSig, canon);
-  let expected = ce.ok ? "accept" : "reject";
-  if (ce.ok && (c.mutation === "card-redc" || c.mutation === "issuer-redc")) expected = "any"; // completeness only
-  const res = await rn.runNoir(card, inputs[card]);
-  add(card, expected, res, `${ce.reason}; cert: ${p.reason}`);
-  if (res.verdict === "accept") checkCardOutputs(rn, res, scope, scopeSig, code, issues, card);
-  return { rows, issues, inputs, ref: { reason: ce.reason, cert: p.reason } };
+  const noir = cardInputs(p.noir, parts, over);
+  // redc is an input of the Noir circuit alone: it only feeds the Noir
+  // library's unconstrained computation, and circom has none. A case that
+  // changes it runs on Noir as generated (any verdict when the rest is
+  // valid), and is compared with circom on the same inputs with the right
+  // redc.
+  const redcCase = c.mutation === "card-redc" || c.mutation === "issuer-redc";
+  const K = ch.bits === 2048 ? 18 : 35;
+  return {
+    bits: ch.bits, circom: circomExpressible ? { serial: p.serial, smt: p.smtCircom } : null,
+    noir: redcCase
+      ? { ...noir, issuer_redc: limbs(redc(ch.issuerModulus, ch.bits), 120, K).map(hex), card_redc: limbs(redc(parts.readModulus, 2048), 120, 18).map(hex) }
+      : noir,
+    noirOnly: redcCase ? { inputs: noir, expected: ce.ok ? "any" : "reject", what: "redc as generated" } : null,
+    ok: ce.ok, why: `${ce.reason}; cert: ${p.reason}`, out: [scope, scopeSig, code], serial: p.serial,
+  };
 }
 
+// ---------------------------------------------------------------- run one case
+// One accepted case in SCOPED_ID_CONTROL is run on circom again with another
+// scoped ID in the v2 range: it must be rejected, or circom would not be
+// checking the public scoped ID against the scope signature.
+const SCOPED_ID_CONTROL = 8;
+
+/**
+ * Runs `c` and returns { rows, issues, inputs, ref, pairCompared, compared }.
+ * A row per run: circuit, expected, verdict ("accept", "reject", or "error"
+ * for an executor error), layer, error. An issue is any verdict that
+ * differs from the reference or from the other circuit's, any executor
+ * error, or any Noir output that differs from the value computed outside
+ * the circuits. `pairCompared`: both circuits gave a verdict on the same
+ * inputs. `compared`: that, and every other run of the case (Noir alone
+ * with a generated redc, circom with another scoped ID) gave one too.
+ */
+export async function runCase(rn, c, pool) {
+  const rows = [];
+  const issues = [];
+  const inputs = {};
+  const add = (circuit, expected, res, why) => {
+    rows.push({ circuit, expected, verdict: res?.verdict ?? "n/a", layer: res?.layer, error: res?.error, why });
+    if (res?.verdict === "error") issues.push(`${circuit}: executor error ${res.error}`);
+    else if (res && expected !== "any" && res.verdict !== expected) issues.push(`${circuit}: expected ${expected} (${why}), got ${res.verdict}${res.error ? ` [${res.error}]` : ""}`);
+  };
+
+  const card = await (c.family === "chain" ? cardOfChain : c.family === "sig" ? cardOfSig : cardOfCard)(rn, c, pool);
+  if (!card.noir) return { rows, issues, inputs, ref: { reason: card.why }, pairCompared: false, compared: false };
+  const expected = card.ok ? "accept" : "reject";
+  const name = `card_proof_rs${card.bits}`;
+
+  if (card.noirOnly) {
+    const label = `${name} (${card.noirOnly.what})`;
+    inputs[label] = card.noirOnly.inputs;
+    add(label, card.noirOnly.expected, await rn.runNoir(name, card.noirOnly.inputs), card.why);
+  }
+  inputs[name] = card.noir;
+  const resNoir = await rn.runNoir(name, card.noir);
+  add(name, expected, resNoir, card.why);
+  if (resNoir.verdict === "accept") checkCardOutputs(rn, resNoir, ...card.out, issues, name);
+
+  let resCircom = null;
+  if (rn.useCircom && card.circom) {
+    const circomName = `circom ${name}`;
+    inputs[circomName] = circomCardInputs(card.noir, card.circom);
+    resCircom = await rn.runCircom(card.bits, inputs[circomName]);
+    add(circomName, expected, resCircom, card.why);
+    if (resCircom.verdict === "accept" && c.index % SCOPED_ID_CONTROL === 0) {
+      const label = `circom ${name} (another scoped ID)`;
+      const nullifier = BigInt(inputs[circomName].nullifier);
+      inputs[label] = { ...inputs[circomName], nullifier: ((nullifier + 1n) % (1n << 248n)).toString() };
+      add(label, "reject", await rn.runCircom(card.bits, inputs[label]), "the scoped ID of another signature");
+    }
+  } else if (rn.useCircom) {
+    rows.push({ circuit: "circom", expected, verdict: "n/a", why: "no circom input: tbs_len" });
+  }
+  // Counted as the summary counts it (lib/summary.mjs).
+  const { pairCompared, compared, disagree } = judgeCase(rows);
+  if (disagree) issues.push(`Noir and circom disagree: ${resNoir.verdict} vs ${resCircom.verdict}`);
+  return { rows, issues, inputs, ref: { reason: card.why, serial: String(card.serial) }, pairCompared, compared };
+}
+
+/** Noir returns its scoped ID (Poseidon2 over BN254) and the two packed messages. */
 function checkCardOutputs(rn, res, scope, scopeSig, code, issues, name) {
   const rv = res.returnValue;
   if (BigInt(rv.nullifier) !== chunked(rn.p2, limbs(scopeSig, 120, 18))) issues.push(`${name}: nullifier is not the hash of the canonical scope signature`);

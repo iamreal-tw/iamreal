@@ -1,5 +1,5 @@
 // Guarantees of the card proof circuit that rest, or used to rest, on a line
-// inside a library: item 4 of the findings ("找到的問題") in circuits/REVIEW.md.
+// inside a library: item 4 of the findings ("找到的問題") in circuits/noir/REVIEW.md.
 // A library upgrade can drop such a line without any other test noticing.
 // Each test here fails if its line is gone; tests/counterfactual/ removes each
 // line in a copy and checks that. Run both before changing a library version.
