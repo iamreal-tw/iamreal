@@ -201,25 +201,23 @@ const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
     return check(round.outcome === "ok", `the Worker's schedule mirrored ${body}'s CRL number ${crlNumbers[body]} (${round.outcome})`) ? 204 : 500;
   },
 };
-/** GET /__app-test/feedback (3.): each feedback kept, and its screenshots. */
-const keptFeedback = async (): Promise<string> => {
+/** Each feedback kept, and its screenshots, as read by GET /__app-test/feedback (3.). */
+const keptFeedback = async () => {
   const kept = (await worker.connectionLog()).filter((o) => o.key.startsWith("feedback/"));
-  return JSON.stringify(
-    kept
-      .filter((o) => o.key.endsWith(".json") && !o.key.endsWith("/state.json"))
-      .map((o) => {
-        const own = `${o.key.slice(0, -".json".length)}/`;
-        const screenshots = kept.filter((s) => s.key.startsWith(own) && s.contentType?.startsWith("image/") === true).sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
-        return { key: o.key, feedback: o.entry, screenshots: screenshots.map((s) => ({ type: s.contentType, base64: b64(s.bytes) })) };
-      }),
-  );
+  return kept
+    .filter((o) => o.key.endsWith(".json") && !o.key.endsWith("/state.json"))
+    .map((o) => {
+      const own = `${o.key.slice(0, -".json".length)}/`;
+      const screenshots = kept.filter((s) => s.key.startsWith(own) && s.contentType?.startsWith("image/") === true).sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
+      return { key: o.key, feedback: o.entry, screenshots: screenshots.map((s) => ({ type: s.contentType, base64: b64(s.bytes) })) };
+    });
 };
 const front = await startWorkerSite({
   issuers,
   settings: SETTINGS,
   own: async (req, res, path) => {
     if (req.method === "GET" && path === "/__app-test/feedback") {
-      res.writeHead(200, { "Content-Type": "application/json" }).end(await keptFeedback());
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(await keptFeedback()));
       return true;
     }
     const answer = APP_TEST[path];
@@ -285,6 +283,10 @@ try {
   });
   rmSync(join(out, "backend.json"));
   const passed = check(ended === 0, `the command ended with ${ended}`);
+  if (passed && iosWithoutRecords) {
+    // XCTest also exits 0 when the feedback case was skipped.
+    check((await keptFeedback()).some(({ screenshots }) => screenshots.length > 0), "the iOS feedback test stored feedback with a screenshot");
+  }
   if (passed && noRecords) {
     check((await worker.proofLog.kept()).count === 0, "no record was accepted");
   }

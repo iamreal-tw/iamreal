@@ -42,11 +42,16 @@ extension CardProofTests {
                 XCTAssertEqual(model.pinText, typed, "the card has not yet answered VERIFY")
             }
         }
+        var askedForState = false
+        asked.beforeCardState = { [unowned model] in
+            askedForState = true
+            XCTAssertTrue(model.pinText.isEmpty, "the PIN field must be empty before asking for the card's state")
+        }
 
         try await signs(model)
         XCTAssertTrue(sawVERIFY)
+        XCTAssertTrue(askedForState)
         XCTAssertEqual(model.screen.step, .confirm)
-        XCTAssertTrue(model.pinText.isEmpty, "the field is cleared once both signatures are ready")
     }
 
     /// The PIN kept on the accounts for another tap goes with the card's signatures, five minutes after the card signed, and the
