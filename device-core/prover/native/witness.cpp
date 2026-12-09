@@ -1,8 +1,12 @@
 // Included once per generated circuit. Headers shared by the two
 // calculators are included before the anonymous namespace.
+#include <atomic>
 #include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <gmp.h>
 #include <iomanip>
 #include <iostream>
@@ -10,6 +14,8 @@
 #include <memory>
 #include <mutex>
 #include <sstream>
+#include <string>
+#include <sys/types.h>
 #include <thread>
 #include <vector>
 #include "fr.hpp"
