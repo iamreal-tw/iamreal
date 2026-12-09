@@ -65,6 +65,14 @@ const card = (accounts: Record<string, { username: string; from: string; to: str
   ...more,
 });
 
+for (const { scoped_id: scopedId, content } of v.scoped_id_format as { scoped_id: string; content: string | null }[]) {
+  test(`declaration summary scoped ID at the format boundary (${content === null ? "rejected" : "accepted"})`, () => {
+    const summary = () => declarationSummary("production", [{ scopedId, date: d("2026-01-01"), changes: [{ platform: "threads", kind: "first", username: "alice" }] }]);
+    if (content === null) assert.throws(summary, /scoped_id/);
+    else assert.equal(summary(), content);
+  });
+}
+
 describe("writing a row", () => {
   test("platforms in ascending order of their ID, whatever order they are given in; a platform without a span is not written", () => {
     const row = declarationSummaryWriter("test")(

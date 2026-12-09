@@ -127,7 +127,7 @@ one `LF` (`0x0A`).
 
 | Field | Format |
 |---|---|
-| `scoped_id` | 52 characters, in the one accepted spelling ([`scoped-id.md`](scoped-id.md)) |
+| `scoped_id` | The canonical spelling of a value below 2^248 ([`scoped-id.md`](scoped-id.md)) |
 | `first` | The date of the card's first valid record |
 | `last_card_proof` | The card's last card proof ("A card's history") |
 | `accounts` | The card's spans, below |
@@ -248,3 +248,5 @@ summary of a proof log with records of two is specified with retiring.
   everything, a record that changes no span, an account declared again
   after it was withdrawn, two platforms, cards in the order of their first
   valid record, invalid records, and the empty proof log.
+- `scoped_id_format` gives the summary at 2^248 minus one and a rejected
+  scoped ID equal to 2^248, with `content` set to null for rejection.

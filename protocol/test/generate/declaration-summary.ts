@@ -132,12 +132,20 @@ if (differs) {
   process.exit(1);
 }
 
+const scopedIds: Json = JSON.parse(readFileSync(new URL("../../../spec/vectors/scoped-id.json", import.meta.url), "utf8"));
+const largestId: string = scopedIds.encoding.find((c: Json) => c.label === "2^248 - 1").scoped_id;
+const outOfRangeId: string = scopedIds.invalid.find((c: Json) => c.reason === "value equal to 2^248").scoped_id;
+
 const vectors = {
   spec: "declaration-summary",
   status: "draft",
   rules_version: ruleVectors.rules_version,
   note:
-    "For spec/declaration-summary.md. Written by protocol/test/generate/declaration-summary.ts. `rules_version` is the version number of the record rules the results of record-rules.json were computed by. Each of `summaries` is the declaration summary of the first `count` events of the case of record-rules.json named by `record_rules_case`, with that case's results: only the valid ones are read, each with its kinds, and the entry of its list for a platform is the `username` a span opens with. `proof_log` is the case's. `content` is the whole file as text; the file is its UTF-8 encoding, all ASCII. `cards` is its rows as JSON, in the order of the file: `scoped_id`, `first`, `last_card_proof`, and `accounts`, the spans of each platform with a span, in the order they opened, `to` null while a span is open.",
+    "For spec/declaration-summary.md. Written by protocol/test/generate/declaration-summary.ts. `rules_version` is the version number of the record rules the results of record-rules.json were computed by. Each of `summaries` is the declaration summary of the first `count` events of the case of record-rules.json named by `record_rules_case`, with that case's results: only the valid ones are read, each with its kinds, and the entry of its list for a platform is the `username` a span opens with. `proof_log` is the case's. `content` is the whole file as text; the file is its UTF-8 encoding, all ASCII. `cards` is its rows as JSON, in the order of the file: `scoped_id`, `first`, `last_card_proof`, and `accounts`, the spans of each platform with a span, in the order they opened, `to` null while a span is open. `scoped_id_format` gives the output for a boundary scoped ID, or null when it must be rejected.",
+  scoped_id_format: [
+    { scoped_id: largestId, content: `{"scoped_id":"${largestId}","first":"2026-01-01","last_card_proof":"2026-01-01","accounts":{"threads":[{"username":"alice","from":"2026-01-01","to":null}]}}\n` },
+    { scoped_id: outOfRangeId, content: null },
+  ],
   summaries: out,
 };
 writeFileSync(new URL("../../../spec/vectors/declaration-summary.json", import.meta.url), `${JSON.stringify(vectors, null, 2)}\n`);
