@@ -24,6 +24,13 @@ testing = []
 # What `testing` makes `pub` stays private. The library of an app that
 # goes out is built without it.
 test-issuers = []
+# The WASI reactor used by the desktop browser benchmark.
+browser-bench = []
+
+[[example]]
+name = "browser-proof"
+crate-type = ["cdylib"]
+required-features = ["browser-bench"]
 
 [dependencies]
 iamreal-device-checks = { path = "../checks" }

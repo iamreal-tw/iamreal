@@ -2,6 +2,12 @@
 // Cross-builds supply the library built for their target through the same
 // variable.
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("wasi")
+        && std::env::var_os("CARGO_FEATURE_BROWSER_BENCH").is_some()
+    {
+        // The browser benchmark uses the circom WASM witness calculator.
+        return;
+    }
     println!("cargo:rerun-if-env-changed=IAMREAL_NATIVE_WITNESS_DIR");
     let dir = std::env::var("IAMREAL_NATIVE_WITNESS_DIR").expect(
         "run prover/native/build.sh and set IAMREAL_NATIVE_WITNESS_DIR (see device-core/README.md)",
