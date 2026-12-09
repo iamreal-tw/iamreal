@@ -437,6 +437,7 @@ Object.assign(CHANGES, {
 // that can only read, the command and the address written in test/workflows.ts.
 const R = "reverify.yml";
 const REVERIFY_RUN = "        run: bash .github/workflows/reverify.sh test https://test-data.iamreal.tw/\n";
+const REVERIFY_NOTIFY = "      - name: Notify maintainer of repeated proof randomness\n";
 Object.assign(CHANGES, {
   "reverify 1 triggered by a push to main too": [replace(R, "  workflow_dispatch:\n", "  workflow_dispatch:\n  push:\n    branches:\n      - main\n")],
   "reverify 2 triggered by a pull request too": [replace(R, "  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n")],
@@ -454,6 +455,7 @@ Object.assign(CHANGES, {
   "reverify 14 a run cancelling the one before": [replace(R, "  group: reverify\n  cancel-in-progress: false\n", "  group: reverify\n  cancel-in-progress: true\n")],
   "reverify 15 an action at a tag": [replace(R, `      - uses: actions/setup-go@${ACTIONS["actions/setup-go"]!.sha} # ${ACTIONS["actions/setup-go"]!.version}\n`, "      - uses: actions/setup-go@v7\n")],
   "reverify 16 the production proof log running before its site is there": [replace(R, "  production:\n    if: false\n", "  production:\n")],
+  "reverify 17 the notification runs even without a warning": [replace(R, REVERIFY_NOTIFY + "        if: steps.reverify.outputs.repeated-randomness == 'true'\n", REVERIFY_NOTIFY)],
 });
 
 const OC = OFFSITE_COPY_WORKFLOW;
@@ -1798,11 +1800,13 @@ test("reverify.sh: prints how many records and how long, each record that is not
   // Record the arguments and simulate iamreal-verify's output and exit status.
   const fake = join(dir, "fake-verify");
   writeFileSync(fake, '#!/usr/bin/env bash\nprintf \'%s\\n\' "$@" > "$RUNNER_TEMP/args"\ncat "$FAKE_STDOUT"\necho "iamreal-verify: $FAKE_STDERR" >&2\nexit "$FAKE_EXIT"\n', { mode: 0o755 });
+  const stepOutput = join(dir, "github-output");
   const run = (stdout: string, stderr: string, exit: number, args = ["test", "https://test-data.iamreal.tw/"]) => {
     writeFileSync(join(dir, "stdout"), stdout);
+    writeFileSync(stepOutput, "");
     return spawnSync("bash", [join(WORKFLOWS_DIR, REVERIFY_SCRIPT), ...args], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH, RUNNER_TEMP: dir, IAMREAL_VERIFY: fake, FAKE_STDOUT: join(dir, "stdout"), FAKE_STDERR: stderr, FAKE_EXIT: String(exit) },
+      env: { PATH: process.env.PATH, RUNNER_TEMP: dir, IAMREAL_VERIFY: fake, FAKE_STDOUT: join(dir, "stdout"), FAKE_STDERR: stderr, FAKE_EXIT: String(exit), GITHUB_OUTPUT: stepOutput },
     });
   };
   const state = "\nscope iamreal-test:public:0__________\n  cards:\n    E59ECJ4HET5FATK5W27W376YSBYA54YAQMTWD2AXHH8BQB9A74J0  last card proof 2026-11-25  ordinal 1\n      threads alice\n";
@@ -1812,18 +1816,27 @@ test("reverify.sh: prints how many records and how long, each record that is not
   assert.equal(passed.status, 0, passed.stderr);
   assert.match(passed.stdout, new RegExp(`^log file: valid\nrecords: 2\nfingerprint: ${"ab".repeat(32)}\nreverify: the test proof log at https://test-data\\.iamreal\\.tw/ passed: exit code 0, \\d+ seconds\n$`));
   assert.match(passed.stderr, /every fingerprint is the proof log's/);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
   assert.deepEqual(readFileSync(join(dir, "args"), "utf8").split("\n").slice(0, 8), [
     "-spartan-verify", join(dir, "spartan-verify/release/spartan-verify"), "-vk-dir", join(dir, "card-proof/vk"),
     "-proof-log", "test", "-data", "https://test-data.iamreal.tw/",
   ]);
 
+  const warning = "warning: repeated proof randomness: ipa_proof_outer.delta in records 1, 2";
+  const repeated = run("log file: valid\nrecords: 2\nfingerprint: ab\n", warning, 0);
+  assert.equal(repeated.status, 0);
+  assert.match(repeated.stdout, /passed: exit code 0/);
+  assert.ok(repeated.stderr.includes(warning));
+  assert.equal(readFileSync(stepOutput, "utf8"), "repeated-randomness=true\n");
+
   // A record that is not valid: which, and why; the job fails.
-  const invalid = run(`log file: valid\nrecords: 3\nfingerprint: ${"cd".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 invalid proof (spartan-verify rejected)\n  3 invalid daily_limit\n${state}`, "card-state/2026-11-26.jsonl: card x is different", 1);
+  const invalid = run(`log file: valid\nrecords: 3\nfingerprint: ${"cd".repeat(32)}\n\nrecords:\n  1 valid threads first\n  2 invalid proof (spartan-verify rejected)\n  3 invalid daily_limit\n${state}`, `${warning}\ncard-state/2026-11-26.jsonl: card x is different`, 1);
   assert.equal(invalid.status, 1);
   assert.match(invalid.stdout, /^records: 3\n/m);
   assert.match(invalid.stdout, /^  2 invalid proof \(spartan-verify rejected\)\n  3 invalid daily_limit\nreverify: the test proof log at \S+ DID NOT PASS .*: exit code 1, \d+ seconds\n$/m);
   assert.doesNotMatch(invalid.stdout, /1 valid|scope|alice/);
   assert.match(invalid.stderr, /card x is different/);
+  assert.equal(readFileSync(stepOutput, "utf8"), "");
 
   // A proof log that is broken: the line and the code.
   const broken = run("log file: broken at line 1001: directory (a file is missing)\n", "", 1);

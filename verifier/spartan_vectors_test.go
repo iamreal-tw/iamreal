@@ -113,6 +113,7 @@ func TestSpartanProofVectors(t *testing.T) {
 	}{
 		{"changed bit", "changed-bit.proof", false},
 		{"short", "short.proof", false},
+		{"independent proof", "independent.proof", true},
 		{"reuse key", "valid.proof", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
