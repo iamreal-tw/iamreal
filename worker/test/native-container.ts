@@ -12,7 +12,6 @@ export async function startNativeContainer(out: string, inputs: {
   verifier?: string;
   verdictTimeoutSeconds?: number;
   verifierThreads?: number;
-  verifierRetryBudgetSeconds?: number;
 } = {}) {
   const artifacts = inputs.artifacts ?? process.env.IAMREAL_CARD_PROOF_BUILD;
   const command = inputs.verifier ?? process.env.IAMREAL_SPARTAN_VERIFY;
@@ -30,7 +29,6 @@ export async function startNativeContainer(out: string, inputs: {
   ];
   if (inputs.verdictTimeoutSeconds !== undefined) args.push("--verdict-timeout", String(inputs.verdictTimeoutSeconds));
   if (inputs.verifierThreads !== undefined) args.push("--verifier-threads", String(inputs.verifierThreads));
-  if (inputs.verifierRetryBudgetSeconds !== undefined) args.push("--local-verifier-retry-budget", String(inputs.verifierRetryBudgetSeconds));
   const child = spawn("python3", args, { stdio: ["ignore", "pipe", "inherit"] });
   const ended = new Promise<void>((resolve) => child.once("close", () => resolve()));
   const close = async (): Promise<void> => {

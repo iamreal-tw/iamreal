@@ -21,12 +21,12 @@ CIRCUITS = {
 
 
 class Verifier:
-    def __init__(self, command, keys, verdict_timeout, threads, retry_budget=None):
+    def __init__(self, command, keys, verdict_timeout, threads, report_errors):
         self.command = command
         self.keys = keys
         self.verdict_timeout = verdict_timeout
         self.threads = str(threads)
-        self.retry_budget = retry_budget
+        self.report_errors = report_errors
         self.child = None
         self.digest = None
 
@@ -41,76 +41,74 @@ class Verifier:
                 child.stdin.close()
             child.stdout.close()
 
-    def exchange(self, timeout, deadline, frame=None):
+    def exchange(self, timeout, expected, key_state, frame=None):
         child = self.child
-        stage = "key load" if frame is None else "verdict"
-        if deadline is not None:
-            timeout = min(timeout, deadline - monotonic())
-            if timeout <= 0:
-                raise TimeoutError(f"spartan-verify {stage} has no time left")
+        started = monotonic()
+        stage = "key load" if frame is None else "writing frame"
+        timer_sent_kill = False
+
+        def kill_stalled_child():
+            nonlocal timer_sent_kill
+            if child.poll() is None:
+                timer_sent_kill = True
+                child.kill()
+
         # Cover the pipe write as well as the response. Killing a stalled process
-        # breaks both pipes and lets the next attempt start with a clean process.
-        timed_out = False
-
-        def stop_stalled_child():
-            nonlocal timed_out
-            timed_out = True
-            child.kill()
-
-        timer = Timer(timeout, stop_stalled_child)
+        # breaks both pipes and lets the next request start with a clean process.
+        timer = Timer(timeout, kill_stalled_child)
         timer.start()
         try:
             if frame is not None:
                 child.stdin.write(frame)
                 child.stdin.flush()
+                stage = "waiting for verdict"
             reply = child.stdout.readline(9)
-        except OSError:
-            if not timed_out:
-                raise
-            reply = b""
+            if reply in expected:
+                return reply
+            outcome = "EOF" if not reply else "unexpected response"
+        except OSError as error:
+            outcome = type(error).__name__
         finally:
             timer.cancel()
             timer.join()
-        if timed_out:
-            raise TimeoutError(f"spartan-verify {stage} timed out")
-        return reply
+        if timer_sent_kill:
+            child.wait()
+        raise OSError(
+            f"spartan-verify {stage}: {outcome}; key={key_state} pid={child.pid} "
+            f"timer_sent_kill={timer_sent_kill} exit={child.poll()} elapsed={monotonic() - started:.3f}s"
+        )
 
     def verify(self, digest, body):
-        # The iOS runner may retry the read-only operation after a lost verdict.
-        # Both attempts, including reloading the key, share one deadline.
-        deadline = monotonic() + self.retry_budget if self.retry_budget is not None else None
-        attempts = 1 if deadline is None else 2
-        for attempt in range(attempts):
-            try:
-                return self.verify_once(digest, body, deadline)
-            except OSError as error:
-                self.close()
-                if attempt + 1 == attempts or monotonic() >= deadline:
-                    raise
-                print(f"Local verifier: {error}; restarting once", file=sys.stderr, flush=True)
-
-    def verify_once(self, digest, body, deadline):
         proof_bytes, input_count = CIRCUITS[digest]
-        if self.child is None or self.digest != digest or self.child.poll() is not None:
-            # Two loaded keys can exceed the memory budget. Reap the old
-            # verifier before loading the requested key.
+        key_state = "reused"
+        try:
+            if self.child is None or self.digest != digest or self.child.poll() is not None:
+                if self.digest is None:
+                    key_state = "started"
+                else:
+                    key_state = "restarted" if self.digest == digest else "switched"
+                # Two loaded keys can exceed the memory budget. Reap the old
+                # verifier before loading the requested key.
+                self.close()
+                self.child = subprocess.Popen(
+                    [self.command, self.keys / (digest + ".vk"), digest,
+                     str(proof_bytes), str(input_count)],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    env=dict(os.environ, RAYON_NUM_THREADS=self.threads),
+                )
+                began = monotonic()
+                self.exchange(20, (b"ready\n",), key_state)
+                self.digest = digest
+                if self.report_errors:
+                    print(f"Local verifier: key load ready; key={key_state} digest={digest} "
+                          f"pid={self.child.pid} elapsed={monotonic() - began:.3f}s", file=sys.stderr, flush=True)
+            frame = struct.pack(">II", proof_bytes, input_count) + body
+            return self.exchange(self.verdict_timeout, (b"valid\n", b"invalid\n"), key_state, frame)
+        except OSError:
             self.close()
-            self.child = subprocess.Popen(
-                [self.command, self.keys / (digest + ".vk"), digest,
-                 str(proof_bytes), str(input_count)],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                env=dict(os.environ, RAYON_NUM_THREADS=self.threads),
-            )
-            if self.exchange(20, deadline) != b"ready\n":
-                raise OSError("spartan-verify failed to load the key")
-            self.digest = digest
-        frame = struct.pack(">II", proof_bytes, input_count) + body
-        verdict = self.exchange(self.verdict_timeout, deadline, frame)
-        if verdict not in (b"valid\n", b"invalid\n"):
-            raise OSError("spartan-verify returned no verdict")
-        return verdict
+            raise
 
 
 KEY_BYTES = 20
@@ -166,7 +164,7 @@ class ProofHandler(BaseHTTPRequestHandler):
         try:
             verdict = self.server.verifier.verify(digest, body)
         except OSError as error:
-            if self.server.report_verifier_errors:
+            if self.server.verifier.report_errors:
                 print(f"Local verifier: {error}", file=sys.stderr, flush=True)
             self.reply(503)
             return
@@ -216,21 +214,17 @@ def main():
     parser.add_argument("--tree-builder", default="/usr/local/bin/iamreal-crl-root")
     parser.add_argument("--verdict-timeout", type=int, default=10)
     parser.add_argument("--verifier-threads", type=int, default=1)
-    parser.add_argument("--local-verifier-retry-budget", type=int)
     parser.add_argument("--report-verifier-errors", action="store_true")
     args = parser.parse_args()
     if args.verdict_timeout < 1:
         parser.error("--verdict-timeout must be positive")
     if args.verifier_threads < 1:
         parser.error("--verifier-threads must be positive")
-    if args.local_verifier_retry_budget is not None and args.local_verifier_retry_budget <= args.verdict_timeout:
-        parser.error("--local-verifier-retry-budget must exceed --verdict-timeout")
     signal.signal(signal.SIGTERM, stop)
     # HTTPServer serializes warm-process requests, including key changes.
     with ProofServer((args.listen, args.port), ProofHandler) as server:
         server.verifier = Verifier(args.verifier, args.keys, args.verdict_timeout, args.verifier_threads,
-                                   args.local_verifier_retry_budget)
-        server.report_verifier_errors = args.report_verifier_errors
+                                   args.report_verifier_errors)
         server.tree_builder = args.tree_builder
         try:
             print(server.server_port, flush=True)

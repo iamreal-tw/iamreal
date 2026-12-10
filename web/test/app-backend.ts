@@ -207,9 +207,9 @@ const keptFeedback = async () => {
 const container = noRecords ? undefined : await startNativeContainer(out, {
   artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
   verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
-  // On the shared simulator host, leave room to reload the verifier and retry
-  // an unanswered frame once before the app's 30-second request timeout.
-  ...(onIosSimulator ? { verdictTimeoutSeconds: 14, verifierThreads: 4, verifierRetryBudgetSeconds: 27 } : {}),
+  // The functional iOS verifier shares the simulator's host. The Linux
+  // image tests exercise the deployed CPU limit and verifier deadline.
+  ...(onIosSimulator ? { verdictTimeoutSeconds: 20, verifierThreads: 4 } : {}),
 });
 const front = await startWorkerSite({
   proofContainerUrl: container?.origin,
