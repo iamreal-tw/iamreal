@@ -2,7 +2,6 @@
 
 import { inThisHalf, check } from "./run.ts";
 import { site } from "./server.ts";
-import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
 import { page } from "./browser.ts";
 
 export const tryStep = async (label: string, f: () => Promise<void>) => {
@@ -17,15 +16,6 @@ export const tryStep = async (label: string, f: () => Promise<void>) => {
     console.log(`   (the screen: ${JSON.stringify(screen.slice(0, 600))}; the Worker's last refusals: ${JSON.stringify(site.refusals.slice(-3))})`);
   }
 };
-
-export async function tryRecordStep(label: string, f: () => Promise<void>): Promise<void> {
-  if (!inThisHalf()) return;
-  if (CARD_PROOF_FLOW_PAUSE !== null) {
-    console.log(`SKIP ${label} (${CARD_PROOF_FLOW_PAUSE})`);
-    return;
-  }
-  await tryStep(label, f);
-}
 
 /** The short ID of the card's page each card proof done went to. */
 export const shown: string[] = [];

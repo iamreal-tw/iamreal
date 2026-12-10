@@ -1,14 +1,17 @@
 # worker/：後端
 
-**這個目錄讓人檢查的事：規則有照做。** 這裡是 Cloudflare 上的後端（ADR-0023），一個 Worker 專案。紀錄規則、場合字串這些算法在 [`protocol/`](../protocol)，這裡只引用它，不引用這個程式庫的其他目錄。
+**這個目錄讓人檢查的事：規則有照做。** 這裡是 Cloudflare 上的後端（ADR-0023），一個 Worker 專案。紀錄規則、場合字串這些算法在 [`protocol/`](../protocol)，Container 使用 `verifier/spartan-verify` 驗證、`device-core/checks` 建樹。
 
 這份說明只保留總覽、單獨執行的方式和索引；其餘各節的內容在 [`docs/`](docs) 底下，每一節各有一份檔案，只寫程式裡讀不出來的事：維護者照著做的步驟、量到的數字、為什麼這樣做。後端現在做了什麼，看 `src/` 各檔開頭的說明和 `test/`；介面在 [`docs/api/`](../docs/api)。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡附上連到那份檔案的連結；`test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
 
 ## 單獨執行
 
-需要 Node 22、pnpm 和 Python 3。瀏覽器測試的路徑清單、紀錄規則和 Go 的逐筆比對，以及用 Go 讀取 Worker 寫出的紀錄，都需要 Go。Container 的向量及假卡寫入測試需要 Docker 和重建的驗證金鑰。在程式庫根目錄安裝套件，再到這個目錄執行。 [驗證證明的重跑步驟](docs/proof-verification.md#重跑)
+需要 Node 22、pnpm、Python 3 和 Rust 1.99.1。瀏覽器測試的路徑清單、紀錄規則和 Go 的逐筆比對，以及用 Go 讀取 Worker 寫出的紀錄，都需要 Go。Container 的向量及假卡寫入測試需要 Docker 和重建的驗證金鑰。在程式庫根目錄安裝套件並建好本機測試用的建樹指令，再到這個目錄執行。 [驗證證明的重跑步驟](docs/proof-verification.md#重跑)
 
 ```sh
+cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
+  -p iamreal-device-checks --bin iamreal-crl-root
+cd worker
 pnpm dev         # 在本機的 workerd 啟動 Worker
 pnpm test        # 測試
 pnpm typecheck   # 型別檢查

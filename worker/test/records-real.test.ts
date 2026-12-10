@@ -28,7 +28,7 @@ interface CardProof {
 const cardProofs = JSON.parse(readFileSync(join(CARD_PROOF_TESTDATA, "card-proofs.json"), "utf8")) as CardProof[];
 const crl = (name: string): Uint8Array => new Uint8Array(readFileSync(join(CARD_PROOF_TESTDATA, "crl", name)));
 
-describe("thirteen card proofs with real proofs, from the challenge to the proof log", { skip: "circom proof verification and CRL tree in the Worker Container (#1324, #1325)" }, () => {
+describe("thirteen card proofs with real proofs, from the challenge to the proof log", { skip: "restore the thirteen fixture cases with Spartan2 proofs before #1328" }, () => {
   let worker: TestWorker;
   before(async () => {
     // card-proofs.json has a card proof refused with daily_limit: it was made with the limit of a day at 3, the production site's.
@@ -140,7 +140,7 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
       const build = spawnSync("go", ["build", "-tags", "iamrealtest,iamrealnoir", "-o", command, "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), encoding: "utf8" });
       assert.equal(build.status, 0, build.stderr);
       const verify = () => {
-        // Re-enable archive rebuilding in #1325 when the mirror publishes the new roots.
+        // These Noir proofs use the old tree roots.
         const run = spawnSync(command, ["-crl-trust-index", "-bb", bb!, "-crs", join(out, "crs"), "-proof-log", "test", "-json", "-test-issuers", CARD_PROOF_TESTDATA, "-data", join(out, "data")], { encoding: "utf8" });
         assert.equal(run.status, 0, `${run.stdout.slice(0, 2000)}\n${run.stderr}`);
         const verified = JSON.parse(run.stdout) as { valid: boolean; results: { seq: number; valid: boolean }[] };

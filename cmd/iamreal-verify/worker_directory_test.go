@@ -59,10 +59,8 @@ func TestWorkerDirectory(t *testing.T) {
 // the test adds the other derived files from derived/ (including the
 // rebuilt card states, the CRL index and patches) for full re-verification.
 // issuers/ holds the two keys that sign the archive's CRLs (issuer-G2.der,
-// issuer-G3.der, SubjectPublicKeyInfo). The default invocation checks the CRL
-// transfers and rebuilding. The second reads the published Noir index to
-// verify the records, their lists, card states and summaries during migration.
-// The two sets of results have the prefixes rebuilt and verify, respectively.
+// issuer-G3.der, SubjectPublicKeyInfo). It verifies the records against
+// the roots rebuilt from those CRLs.
 //
 // data/ is served by a local HTTP server, as the data domain serves the
 // bucket, so that the command reads it as it reads a URL: each issuer
@@ -87,14 +85,11 @@ func TestWorkerData(t *testing.T) {
 	if err := os.CopyFS(data, os.DirFS(filepath.Join(dir, "derived"))); err != nil {
 		t.Fatal(err)
 	}
-	runOnWorkerData(t, dir, "rebuilt")
-	// The mirror still publishes Noir roots. Re-enable default verification of
-	// those records in #1325. The first run still downloads and applies patches.
-	runOnWorkerData(t, dir, "verify", "-crl-trust-index")
+	runOnWorkerData(t, dir)
 }
 
-// Serve the published files, run the verifier and keep its output under prefix.
-func runOnWorkerData(t *testing.T, dir, prefix string, flags ...string) {
+// Serve the published files and keep the verifier output.
+func runOnWorkerData(t *testing.T, dir string) {
 	t.Helper()
 	var keys []crl.NamedKey
 	for _, name := range []string{"G2", "G3"} {
@@ -112,9 +107,9 @@ func runOnWorkerData(t *testing.T, dir, prefix string, flags ...string) {
 	defer srv.Close()
 	var out, errOut bytes.Buffer
 	mk := func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }
-	code := run(append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-proof-log", "test", "-json"}, append(flags, "-data", srv.URL+"/")...),
+	code := run([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-proof-log", "test", "-json", "-data", srv.URL + "/"},
 		&out, &errOut, deps{mk, openArchive(func() ([]crl.NamedKey, error) { return keys, nil })})
-	for name, text := range map[string]string{prefix + ".json": out.String(), prefix + ".txt": errOut.String(), prefix + ".code": strconv.Itoa(code)} {
+	for name, text := range map[string]string{"verify.json": out.String(), "verify.txt": errOut.String(), "verify.code": strconv.Itoa(code)} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}

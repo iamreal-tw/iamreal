@@ -45,6 +45,7 @@ final class CardProofTests: XCTestCase {
     var facesAsked: [String] = []
     /// Of each card proof of a model that keeps one, not a withdrawal: what was asked of the card after it, the last one last.
     var askings: [Asking] = []
+    var checkFirstCardOrder = false
     /// The card's image does not come, for as long as this is set.
     var imageHeld = false
     var screens: Set<AnyCancellable> = []
@@ -100,7 +101,7 @@ final class CardProofTests: XCTestCase {
     /// cardholder starts it (#736, 定了的, 9 to 14), and goes through the
     /// screens of that route.
     func testACardDeclaresComesAgainSwitchesAndWithdraws() async throws {
-        let worker = try TestBackend.load(skipMessage: "Worker proof log flow pending #1324 and #1325")
+        let worker = try TestBackend.load()
         offline = nil
         try openFixture(worker)
         try await backend.setClock(now)

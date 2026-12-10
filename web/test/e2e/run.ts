@@ -1,9 +1,7 @@
-// A fake card goes through the real browser flow and WASM. The standalone
-// verifier checks the submission while the Worker still uses the old
-// verifier and publishes old CRL roots (#1324, #1325).
+// Fake cards go through the browser WASM, standalone verification and Worker intake.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, extname, join } from "node:path";
@@ -31,8 +29,8 @@ import { makeWorld, mirror, testIssuerKeys } from "../fixtures/world.ts";
 import { Browser } from "./cdp.ts";
 import { CONTENT_SECURITY_POLICY } from "./headers.ts";
 import { assertFreshProofRandomness } from "./spartan-randomness.ts";
-import { CARD_PROOF_FLOW_PAUSE } from "./skip-flow.ts";
-import { localProofContainer, startWorkerSite } from "./worker-site.ts";
+import { startNativeContainer } from "../../../worker/test/native-container.ts";
+import { startWorkerSite } from "./worker-site.ts";
 import { serveProvingKeys } from "./proving-key-files.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -291,10 +289,19 @@ for (const { name, scenario } of cases) {
   }
 }
 
-if (CARD_PROOF_FLOW_PAUSE) console.log(`SKIP ${CARD_PROOF_FLOW_PAUSE}`);
-else await checkWorkerRecords();
+const runtime = mkdtempSync(join(out, "record-verifier-"));
+try {
+  const container = await startNativeContainer(runtime, { artifacts, verifier: verify });
+  try {
+    await checkWorkerRecords(container.origin);
+  } finally {
+    await container.close();
+  }
+} finally {
+  rmSync(runtime, { recursive: true, force: true });
+}
 
-async function checkWorkerRecords(): Promise<void> {
+async function checkWorkerRecords(proofContainerUrl: string): Promise<void> {
   const issuerKeys = await testIssuerKeys();
   const testIssuers = (["G2", "G3"] as const).map(name => {
     const { bits, modulus } = issuerKeys[name];
@@ -306,7 +313,7 @@ async function checkWorkerRecords(): Promise<void> {
   let fixture: string;
   const site = await startWorkerSite({
     issuers: testIssuers,
-    proofContainerUrl: localProofContainer(),
+    proofContainerUrl,
     async own(req, res, path) {
       if (await serveProvingKeys(req, res, path)) return true;
       if (path === "/__fixture.json") {

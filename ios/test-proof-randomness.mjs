@@ -1,5 +1,5 @@
-// After building the simulator app and spartan-verify:
-// node ios/test-proof-randomness.mjs <destination> [derived data path]
+// After building the simulator app:
+// node ios/test-proof-randomness.mjs <destination> [xctestrun] [result directory]
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -7,11 +7,13 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nativeProofFixture } from "../web/test/fixtures/native-proof-randomness.mjs";
 
-const [destination, derivedData = "build"] = process.argv.slice(2);
+const [destination, xctestrun, resultDirectory] = process.argv.slice(2);
 assert.ok(destination, "give an Xcode simulator destination");
 const ios = fileURLToPath(new URL(".", import.meta.url));
-const artifacts = resolve(process.env.IAMREAL_CARD_PROOF_BUILD ?? resolve(ios, "build/core/circuit"));
-const verifier = resolve(process.env.IAMREAL_SPARTAN_VERIFY ?? resolve(ios, "build/core/verifier/release/spartan-verify"));
+const artifact = resolve(process.env.IAMREAL_IOS_PROOF_ARTIFACT ?? resolve(ios, "../web/test-output/ios-masks"));
+const build = xctestrun
+  ? ["-xctestrun", resolve(xctestrun)]
+  : ["-project", "IamrealApp.xcodeproj", "-scheme", "IamrealApp", "-derivedDataPath", "build"];
 const spec = readFileSync(new URL("../spec/proof-verification.md", import.meta.url), "utf8");
 const out = new URL("../web/test-output/proof-randomness-ios/", import.meta.url);
 
@@ -34,6 +36,7 @@ function assertMasksChanged(first, second) {
 
 mkdirSync(new URL("../web/test-output/", import.meta.url), { recursive: true });
 mkdirSync(out);
+const frames = [];
 try {
   for (const [bits, test] of [["2048", "testG2"], ["4096", "testG3"]]) {
     const circuit = `card_proof_rs${bits}`;
@@ -46,8 +49,8 @@ try {
     writeFileSync(new URL(`${circuit}.json`, out), JSON.stringify({ ...fixture, verificationKeyHash: digest }));
 
     execFileSync("xcodebuild", [
-      "-project", "IamrealApp.xcodeproj", "-scheme", "IamrealApp",
-      "-destination", destination, "-derivedDataPath", derivedData,
+      ...build, "-destination", destination,
+      ...(resultDirectory ? ["-resultBundlePath", resolve(resultDirectory, `ios-mask-${test}.xcresult`)] : []),
       "-parallel-testing-enabled", "NO", "-test-iterations", "2", "-test-repetition-relaunch-enabled", "YES",
       `-only-testing:IamrealAppTests/ProofRandomnessTests/${test}`,
       "test-without-building",
@@ -55,19 +58,15 @@ try {
     const files = readdirSync(out).filter((name) => name.startsWith(`${circuit}-`) && name.endsWith(".proof"));
     assert.equal(files.length, 2, `${circuit}: expected proofs from two distinct app processes`);
     const proofs = files.map((file) => readFileSync(new URL(file, out)));
-    const header = Buffer.alloc(8);
-    header.writeUInt32BE(Number(proofBytes), 0);
-    header.writeUInt32BE(Number(count), 4);
-    const frames = proofs.map((proof) => {
+    for (const proof of proofs) {
       assert.equal(proof.length, Number(proofBytes));
-      return Buffer.concat([header, proof, inputs]);
-    });
-    const verdicts = execFileSync(verifier, [resolve(artifacts, bits, "verifying.key"), digest, proofBytes, count],
-      { input: Buffer.concat(frames), encoding: "utf8" });
-    assert.equal(verdicts, "ready\nvalid\nvalid\n", circuit);
+      frames.push({ circuit, body: Buffer.concat([proof, inputs]).toString("base64"), expected: "valid" });
+    }
     assertMasksChanged(...proofs);
-    console.log(`ok     ${circuit} iOS simulator: both proofs verified and every Hyrax row commitment changed`);
+    console.log(`ok     ${circuit} iOS simulator: every Hyrax row commitment changed, two proofs saved for verification`);
   }
+  mkdirSync(artifact, { recursive: true });
+  writeFileSync(resolve(artifact, "masks.json"), JSON.stringify({ proofsMade: frames.length, frames }));
 } finally {
   rmSync(out, { recursive: true });
 }

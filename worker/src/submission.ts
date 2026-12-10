@@ -6,9 +6,8 @@
 // carry `device_id` (ADR-0039), which is no part of the record.
 import { platformsOf } from "iamreal-protocol/platforms.ts";
 import { type RecordAccount, type RecordFields, fieldsProblem } from "iamreal-protocol/record.ts";
-import { lookupScope } from "iamreal-protocol/scope.ts";
+import { type ProofLog as ProofLogKind, lookupScope } from "iamreal-protocol/scope.ts";
 import { type Json, parseJson } from "./json.ts";
-import type { ProofLogKind } from "./settings.ts";
 
 /** The keys of the body whose values are strings, as the document spells them, and the field each is. */
 const STRINGS = [

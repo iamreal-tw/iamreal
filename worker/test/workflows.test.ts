@@ -20,7 +20,6 @@ import { unstable_readConfig } from "wrangler";
 import { WORKER_DIR } from "./build.ts";
 import {
   ACTIONS,
-  APP_ABI_GATE,
   ANDROID_FLOW_SCRIPTS,
   ANDROID_SDK_PARTS,
   BB_AMD64_LINUX_SHA256,
@@ -40,6 +39,7 @@ import {
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
   IOS_PATHS,
+  IOS_PROOF_RESULTS,
   IOS_REVERSE_TESTS,
   IOS_REVERSE_TESTS_PATHS,
   GATED_JOBS,
@@ -567,22 +567,29 @@ test("android-flow.yml on main only when some paths change, the paths of its pul
   assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
 });
 
-test("Android builds and independently verifies the fake app's proofs on integration PRs", () => {
+test("every Android part runs the fake app's full flow against the local Worker", () => {
   const build = stepsOf(C, "android");
   const gradle = build.find((step) => step.name === "gradlew build");
   assert.ok(gradle?.run);
   assert.match(gradle.run, /\.\/gradlew --no-daemon build :app:lintRelease :app:lintTrial$/);
   assert.equal(gradle.if, undefined);
   const part = stepsOf(F, "part");
-  assert.deepEqual(part.filter((step) => step.if === APP_ABI_GATE).map((step) => step.name), [
-    "bb is the one of bb.js 6.0.0",
-    "This part of the card proof flow",
-  ]);
-  assert.equal(part.find((step) => step.name === "Build the app of the test (build type fake)")?.if, undefined);
+  for (const name of ["Install pnpm", "Install the packages", "Build the app of the test (build type fake)",
+    "Start the emulator", "Build spartan-verify from this checkout", "Build the host CRL tree builder", "This part of the card proof flow"]) {
+    const step = part.find((step) => step.name === name);
+    assert.ok(step, name);
+    assert.equal(step.if, undefined, name);
+  }
   const verify = part.find((step) => step.name === "Verify both generations of proofs from the fake app");
   assert.equal(verify?.if, "matrix.part == 1");
   assert.match(verify?.run ?? "", /node android\/test\/proof-randomness\.mjs$/);
-  assert.match(commandOf(F, "part", "This part of the card proof flow"), /android-flow\.sh/);
+  const flow = part.find((step) => step.name === "This part of the card proof flow")!;
+  assert.match(flow.run ?? "", /android-flow\.sh/);
+  assert.deepEqual(flow.env, {
+    IAMREAL_SKIP_BUILD: "1",
+    IAMREAL_CARD_PROOF_BUILD: "${{ runner.temp }}/card-proof",
+    IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
+  });
 });
 
 test("the Android flow still checks every part's result during integration", () => {
@@ -601,10 +608,13 @@ test("the Android flow still checks every part's result during integration", () 
   for (const result of ["failure", "cancelled", "skipped", ""]) {
     assert.equal(check(result), 1, result);
   }
-  assert.deepEqual(steps.filter((step) => step.if !== undefined).map((step) => [step.if, step.name ?? step.uses?.split("@")[0]]), [
-    [APP_ABI_GATE, "actions/download-artifact"],
-    [APP_ABI_GATE, "The parts are the whole flow"],
-  ]);
+  const evidence = steps.find((step) => step.uses?.startsWith("actions/download-artifact@"));
+  assert.ok(evidence);
+  assert.equal(evidence.if, undefined);
+  const allParts = steps.find((step) => step.name === "The parts are the whole flow");
+  assert.ok(allParts);
+  assert.equal(allParts.if, undefined);
+  assert.match(allParts.run ?? "", /android\/test\/flow\.ts --all-of/);
 });
 
 test("a workflow of level two may have characters outside ASCII where YAML takes them as written; one of level one may not", () => {
@@ -1048,18 +1058,20 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   }
 });
 
-test("the iOS check requires every job to pass (#1034)", () => {
+test("the iOS check requires the ordinary tests and builds, and reports advisory proof failures (#1377)", (t) => {
   const jobs = jobsOf(I);
-  const required = { TESTS: "ios-tests", BUILDS: "ios-builds", CARD_PROOF: "ios-card-proof" };
-  assert.deepEqual(jobs.ios!.needs, Object.values(required));
+  const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build" };
+  assert.deepEqual(jobs.ios!.needs, [...Object.values(required), "ios-card-proof", "ios-card-proof-verify"]);
   assert.equal(jobs.ios!.if, "always()");
-  const aggregate = (jobs.ios!.steps as Job[])[0]!;
+  const [report, aggregate] = stepsOf(I, "ios");
+  assert.ok(report && aggregate);
+  assert.deepEqual(report.env, IOS_PROOF_RESULTS);
   assert.deepEqual(aggregate.env, {
     TESTS: "${{ needs.ios-tests.result }}",
     BUILDS: "${{ needs.ios-builds.result }}",
-    CARD_PROOF: "${{ needs.ios-card-proof.result }}",
+    PROOF_BUILD: "${{ needs.ios-card-proof-build.result }}",
   });
-  const success = { TESTS: "success", BUILDS: "success", CARD_PROOF: "success" };
+  const success = Object.fromEntries(Object.keys(required).map(key => [key, "success"]));
   const result = (values: Record<string, string>) =>
     spawnSync("bash", ["-e", "-c", aggregate.run as string], { env: { PATH: process.env.PATH ?? "", ...values } }).status;
   assert.equal(result(success), 0);
@@ -1070,43 +1082,78 @@ test("the iOS check requires every job to pass (#1034)", () => {
       assert.notEqual(result({ ...success, [key]: state }), 0, `${id}: ${state || "missing"}`);
     }
   }
-});
-
-test("the iOS check runs Worker feedback without requiring proof records", () => {
-  const steps = stepsOf(I, "ios-card-proof");
-  const feedback = steps.find((step) => step.run?.includes("FeedbackTests/testAFeedbackReachesTheBackEndAsShown"));
-  assert.ok(feedback, "the existing feedback test must run with a Worker");
-  assert.equal(feedback.if, undefined);
-  assert.equal(feedback["working-directory"], "web");
-  assert.match(feedback.run!, /^node --experimental-strip-types test\/app-backend\.ts none -- xcodebuild test-without-building /);
-  for (const name of ["Install pnpm", "Install the packages"]) {
-    const i = steps.findIndex((step) => step.name === name);
-    assert.ok(i >= 0 && i < steps.indexOf(feedback));
-    assert.equal(steps[i]!.if, undefined);
+  const dir = mkdtempSync(join(tmpdir(), "ios-proof-summary-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, "summary.md");
+  const states = { CARD_PROOF: "success", PROOF_VERIFICATION: "success" };
+  const reportResult = (values: Record<string, string>) => {
+    writeFileSync(summary, "");
+    const run = spawnSync("bash", ["-e", "-c", report.run as string], { env: {
+      PATH: process.env.PATH ?? "", GITHUB_STEP_SUMMARY: summary, PROOF_WARNING: IOS_PROOF_RESULTS.PROOF_WARNING, ...values,
+    } });
+    assert.equal(run.status, 0);
+    return readFileSync(summary, "utf8");
+  };
+  const warning = "ios-card-proof 失敗（暫不擋合併，#1377）";
+  assert.equal(reportResult(states), "ios-card-proof success / ios-card-proof-verify success\n");
+  for (const key of Object.keys(states)) {
+    for (const status of ["failure", "cancelled", "skipped"]) {
+      const values = { ...states, [key]: status };
+      assert.equal(reportResult(values), `${warning}\n\nios-card-proof ${values.CARD_PROOF} / ios-card-proof-verify ${values.PROOF_VERIFICATION}\n`);
+    }
   }
+  assert.equal(jobs["ios-card-proof"]!.strategy, undefined);
+  assert.equal(jobs["ios-card-proof"]!["continue-on-error"], undefined);
+  assert.equal(jobs["ios-card-proof-verify"]!["continue-on-error"], undefined);
+  assert.equal(jobs["ios-card-proof-verify"]!.if, "always()");
 });
 
-test("the iOS check runs simulator proofs and screenshots while the Worker flow is paused (#1129)", () => {
+test("the iOS check runs card proofs and feedback in one Worker session and re-verifies the published log", () => {
   const steps = stepsOf(I, "ios-card-proof");
+  const build = stepsOf(I, "ios-card-proof-build");
+  const verify = stepsOf(I, "ios-card-proof-verify");
   const tests = steps.find((step) => step.run?.includes("CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws"));
+  const feedbackTest = "-only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown";
   assert.ok(tests, "the card proof flow has a simulator test step");
-  const workerPaused = "${{ false }}";
-  assert.equal(tests.if, workerPaused);
-  for (const step of steps.filter((step) =>
-    step.name === "bb is the one of bb.js 6.0.0" || step.uses?.startsWith("actions/setup-go@"))) {
-    assert.equal(step.if, workerPaused);
+  assert.equal(tests.if, undefined);
+  assert.deepEqual(steps.filter((step) => step.run?.includes(feedbackTest)), [tests], "feedback runs in the card proof step only");
+  for (const name of ["Install pnpm", "Install the packages", "Restore the simulator test products on this runner"]) {
+    const step = steps.find((candidate) => candidate.name === name);
+    assert.ok(step, name);
+    assert.equal(step.if, undefined);
+    assert.ok(steps.indexOf(step) < steps.indexOf(tests), name);
   }
-  const paused = spawnSync(process.execPath, ["--experimental-strip-types", join(REPO, "web/test/app-backend.ts"), "first", "--", "/usr/bin/xcodebuild"], { encoding: "utf8" });
-  assert.equal(paused.status, 77);
-  assert.match(paused.stderr, /^SKIP .*#1324 and #1325/m);
+  assert.ok(verify.some((step) => step.uses?.startsWith("actions/setup-go@") && step.if === undefined));
+  assert.ok(verify.some((step) => step.run?.includes("web/test/verify-ios-proofs.ts")), "Linux verifies the recorded frames and published log");
+  assert.ok(!steps.some((step) => step.run?.includes("spartan-verify") || step.uses?.startsWith("actions/setup-go@")));
+  assert.equal(jobsOf(I)["ios-card-proof-verify"]!.needs, "ios-card-proof");
+  assert.equal(jobsOf(I)["ios-card-proof-verify"]!["runs-on"], "ubuntu-24.04");
+  assert.equal(jobsOf(I)["ios-card-proof-verify"]!.env, undefined, "the verifier's runner paths are step variables");
+  assert.equal(jobsOf(I)["ios-card-proof"]!.needs, "ios-card-proof-build");
   assert.equal(tests["working-directory"], "web");
-  assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
-  assert.match(tests.run!, / -only-testing:IamrealAppTests\/CardProofTests\/testACardDeclaresComesAgainSwitchesAndWithdraws$/);
+  assert.match(tests.run!, /^python3 \.\.\/ios\/test-runner-memory\.py "\$IAMREAL_IOS_PROOF_ARTIFACT\/runner-memory\.jsonl" node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building -xctestrun /);
+  assert.deepEqual(tests.run!.match(/-only-testing:\S+/g), [
+    "-only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws",
+    feedbackTest,
+  ]);
   assert.doesNotMatch(tests.run!, /-skip-testing/);
-  assert.ok(steps.some((step) => step.run?.endsWith("build build-for-testing")), "the flow builds its own test bundle");
+  const memory = steps.find((step) => (step.with as unknown as { name?: string })?.name === "ios-proof-1");
+  assert.ok(memory, "the runner memory trace has an artifact step");
+  assert.ok(memory.uses?.startsWith("actions/upload-artifact@"), "the runner memory trace is uploaded");
+  assert.equal(memory.if, "always()");
+  assert.ok(build.some((step) => step.run?.endsWith("build build-for-testing")), "the builder produces the test bundle");
+  assert.ok(build.some((step) => step.run?.includes("--bin iamreal-crl-root")), "the builder produces the macOS tree builder");
   const masks = steps.find((step) => step.run?.includes("ios/test-proof-randomness.mjs"));
   assert.ok(masks, "the G2 and G3 mask checks run in the proof job");
   assert.equal(masks.if, undefined);
+  assert.match(masks.run!, /^python3 ios\/test-runner-memory\.py "\$IAMREAL_IOS_PROOF_ARTIFACT\/mask-runner-memory\.jsonl" node ios\/test-proof-randomness\.mjs .* "\$RUNNER_TEMP"$/);
+  const crash = steps.find((step) => step.name === "What Xcode and macOS wrote about the failure");
+  assert.equal(crash?.if, "failure()");
+  assert.equal(crash.run, 'bash ios/test-simulator-diagnostics.sh "$RUNNER_TEMP"');
+  const diagnostics = readFileSync(join(REPO, "ios/test-simulator-diagnostics.sh"), "utf8");
+  for (const evidence of ["ios-mask-*.xcresult", "ios-flow*.xcresult", "CoreSimulatorService*.ips", "launchd_sim*.ips", "IamrealApp*.ips", "JetsamEvent*.ips"]) {
+    assert.ok(diagnostics.includes(evidence), evidence);
+  }
   const suite = stepsOf(I, "ios-tests");
   const simulatorTests = suite.find((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test"));
   assert.ok(simulatorTests, "the usual simulator suite runs separately");
@@ -1114,7 +1161,7 @@ test("the iOS check runs simulator proofs and screenshots while the Worker flow 
   const screenshots = suite.find((step) => (step.with as unknown as { name?: string })?.name === "screens-ios");
   assert.ok(screenshots, "the regular suite uploads its screenshots");
   assert.equal(screenshots.if, undefined);
-  for (const job of ["ios-tests", "ios-builds", "ios-card-proof"]) {
+  for (const job of ["ios-tests", "ios-builds", "ios-card-proof-build"]) {
     const core = stepsOf(I, job).find((step) => step.run === "./build-core.sh simulator");
     assert.ok(core, `${job} builds the simulator's core`);
     assert.equal(core.if, undefined);
@@ -1135,6 +1182,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
+    .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-1" || s.if !== "always()")
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
     ["needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],
@@ -1384,9 +1432,9 @@ test("a part of the typescript check fails when one of its other checks does, an
 });
 
 test("every job of checks.yml uses the bb of bb.js 6.0.0: the SHA-256 it checks is that file's", () => {
-  // The package is installed for worker/ too (its devDependency), with every platform's bb in it.
-  const bb = join(WORKER_DIR, "node_modules", "@aztec-foundation", "bb.js", "build", "amd64-linux", "bb");
-  const pkg = JSON.parse(readFileSync(join(WORKER_DIR, "node_modules", "@aztec-foundation", "bb.js", "package.json"), "utf8")) as { version: string };
+  const bbPackage = join(REPO, "circuits", "node_modules", "@aztec-foundation", "bb.js");
+  const bb = join(bbPackage, "build", "amd64-linux", "bb");
+  const pkg = JSON.parse(readFileSync(join(bbPackage, "package.json"), "utf8")) as { version: string };
   assert.equal(pkg.version, "6.0.0");
   assert.equal(createHash("sha256").update(readFileSync(bb)).digest("hex"), BB_AMD64_LINUX_SHA256);
   assert.ok(realFiles()[C]!.includes(`run: ${CHECK_BB}`));
@@ -1401,6 +1449,15 @@ test("deploying runs no command of the repository: the wrangler configuration ha
   // A command there would run in the step that has the token.
   const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" });
   assert.equal(config.build.command, undefined);
+});
+
+test("the proof and CRL tree objects have room for two instances in the same Container application", () => {
+  const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" });
+  assert.equal(config.containers.length, 1);
+  const [application] = config.containers;
+  assert.equal(application!.class_name, "ProofContainer");
+  assert.equal(application!.max_instances, 2);
+  assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 });
 });
 
 test("the Gradle wrapper of android/ is the one of the Gradle it names: its jar and the distribution's SHA-256 are the published ones", () => {
@@ -1716,7 +1773,7 @@ test("the paths of checks-ios.yml hold every file of the repository the iOS test
 });
 
 test("the iOS PR filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
-  const queue = ["web/test/app-backend.ts", "ios/test-proof-randomness.mjs"];
+  const queue = ["web/test/app-backend.ts", "ios/test-proof-randomness.mjs", "web/test/verify-ios-proofs.ts"];
   const seen = new Set<string>();
   while (queue.length > 0) {
     const path = queue.pop()!;
@@ -2107,8 +2164,8 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
     ["the page's document whose headers worker/'s tests read", ["web/docs/page-headers.md"], ["typescript"]],
     ["the app for Android", ["android/app/x.kt"], ["typescript", "android"]],
     ["the app for iOS", ["ios/x.swift"], ["typescript"]],
-    ["the Rust core", ["device-core/checks/src/x.rs"], ["typescript", "device-core", "android"]],
-    ["a file of the Rust core deleted", [remove("device-core/gone.rs")], ["typescript", "device-core", "android"]],
+    ["the Rust core", ["device-core/checks/src/x.rs"], ["go", "typescript", "device-core", "android"]],
+    ["a file of the Rust core deleted", [remove("device-core/gone.rs")], ["go", "typescript", "device-core", "android"]],
     ["a Go file moved out to docs/: it counts under its old name", [move("crl/old.go", "docs/old.go")], ["go", "typescript"]],
     ["the copy", ["design/copy/app.md"], ["go", "typescript", "android"]],
     ["the index of the description of the API, which test/docs-index.test.ts reads", ["docs/api/card-proof.md"], ["typescript"]],

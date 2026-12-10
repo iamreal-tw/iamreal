@@ -30,7 +30,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import type { Page } from "./e2e/cdp.ts";
-import { CARD_PROOF_FLOW_PAUSE } from "./e2e/skip-flow.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(web, "..");
@@ -313,22 +312,8 @@ function run(cwd: string, command: string, args: readonly string[], env: Readonl
 }
 const node = (cwd: string, args: readonly string[], env?: Readonly<Record<string, string>>): void => run(cwd, process.execPath, ["--experimental-strip-types", ...args], env);
 
-// Proof acceptance and the resulting card, faces and profile-link screens
-// need the live verifier. The earlier screens are exercised by the UI tests.
-const RECORD_SCREENS = new Set([
-  "single-6-your-card",
-  "single-refresh-6-your-card",
-  "first-6-faces",
-  "withdraw-mismatch-6-withdrawn",
-  "single-7-hang",
-]);
-
 function expectedScreens(group: Group): string[] {
-  return listed().filter(({ group: listedGroup, file }) =>
-    listedGroup === group && (
-      group !== "card-proof" || CARD_PROOF_FLOW_PAUSE === null || !RECORD_SCREENS.has(CARD_PROOF[file]!)
-    ),
-  ).map(({ file }) => file);
+  return listed().filter(({ group: listedGroup }) => listedGroup === group).map(({ file }) => file);
 }
 
 /** Copies the group's files from where a test left them. `from` gives a file's name there. */
@@ -341,8 +326,7 @@ const TAKE: Readonly<Record<Group, (out: string, lastRun: boolean) => void | Pro
   "card-proof": (out, lastRun) => {
     if (!lastRun) node(web, ["test/e2e/ui.ts"]);
     copy("card-proof", join(web, "test-output", "ui"), out, (file) => {
-      const taken = CARD_PROOF_FLOW_PAUSE !== null && file === "card-proof-web-5-progress-desktop.png"
-        ? "independent-5-progress" : CARD_PROOF[file];
+      const taken = CARD_PROOF[file];
       if (taken === undefined) throw new Error(`${file} is in design/screens/README.md and not in CARD_PROOF`);
       // Each half of the test leaves its own (test/e2e/ui.ts): a screen is in one of them.
       const of = ["1", "2"].map((half) => join(half, "screens", `${taken}.png`)).filter((f) => existsSync(join(web, "test-output", "ui", f)));
@@ -394,7 +378,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { groups, out, lastRun } = readArgs(process.argv.slice(2));
   mkdirSync(out, { recursive: true });
   for (const group of groups) {
-    if (group === "card-proof" && CARD_PROOF_FLOW_PAUSE !== null) console.log(`SKIP screenshots after record acceptance (${CARD_PROOF_FLOW_PAUSE})`);
     const files = expectedScreens(group);
     // What an earlier run left is not what this one took.
     for (const file of files) rmSync(join(out, file), { force: true });

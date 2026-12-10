@@ -1,0 +1,28 @@
+{
+  "index_lines": [
+    "{\"issuer\":\"G3\",\"crl_number\":\"10\",\"this_update\":\"2026-11-20T00:00:00Z\",\"next_update\":\"-\",\"crl_date\":\"2026-11-20\",\"sha256\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"root\":\"3333333333333333333333333333333333333333333333333333333333333333\"}",
+    "{\"issuer\":\"G2\",\"crl_number\":\"99\",\"this_update\":\"2026-11-20T00:00:00Z\",\"next_update\":\"-\",\"crl_date\":\"2026-11-20\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"root\":\"1111111111111111111111111111111111111111111111111111111111111111\"}",
+    "{\"issuer\":\"G3\",\"crl_number\":\"9\",\"this_update\":\"2026-11-20T00:00:00Z\",\"next_update\":\"-\",\"crl_date\":\"2026-11-20\",\"sha256\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"root\":\"2222222222222222222222222222222222222222222222222222222222222222\"}",
+    "{\"issuer\":\"G3\",\"crl_number\":\"10\",\"this_update\":\"2026-11-20T00:00:00Z\",\"next_update\":\"-\",\"crl_date\":\"2026-11-20\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"root\":\"4444444444444444444444444444444444444444444444444444444444444444\"}",
+    "{\"issuer\":\"G3\",\"crl_number\":\"11\",\"this_update\":\"2026-11-20T00:00:00Z\",\"next_update\":\"-\",\"crl_date\":\"2026-11-20\",\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"root\":\"-not_usable_collision\"}",
+    "{\"issuer\":\"G2\",\"crl_number\":\"98\",\"this_update\":\"2026-11-20T00:00:00Z\",\"next_update\":\"-\",\"crl_date\":\"2026-11-20\",\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"root\":\"5555555555555555555555555555555555555555555555555555555555555555\"}"
+  ],
+  "sorted_sha256": [
+    "1111111111111111111111111111111111111111111111111111111111111111",
+    "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "3333333333333333333333333333333333333333333333333333333333333333",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  ],
+  "newest_roots": {
+    "G2": [
+      "1111111111111111111111111111111111111111111111111111111111111111",
+      "5555555555555555555555555555555555555555555555555555555555555555"
+    ],
+    "G3": [
+      "4444444444444444444444444444444444444444444444444444444444444444",
+      "3333333333333333333333333333333333333333333333333333333333333333"
+    ]
+  }
+}

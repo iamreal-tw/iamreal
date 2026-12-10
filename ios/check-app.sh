@@ -32,7 +32,7 @@
 # - nothing in the app links AdSupport or AppTrackingTransparency, the app
 #   embeds no framework and the project names no Swift package;
 # - the sources (App/) do not read identifierForVendor and write nothing to
-#   a log or to standard output, and neither do the sources of device-core/
+#   a log or to standard output, and neither do the libraries of device-core/
 #   (so a release build logs nothing of its own);
 # - the sources reach C only through App/Bridge.h: it is the app's
 #   bridging header includes only the core, the public-key mapping helper
@@ -338,10 +338,13 @@ forbidden "the address the app was opened with read (#92)" "$sources" \
   "$B(onContinueUserActivity|handlesExternalEvents|NSUserActivity|NSUserActivityTypeBrowsingWeb|webpageURL|userActivity|URLContexts|openURLContexts|launchOptions|connectionOptions|UIApplicationDelegateAdaptor|UIApplicationDelegate|UIWindowSceneDelegate|UISceneDelegate|CFBundleURLTypes)([^A-Za-z0-9_]|\$)"
 forbidden "C reached another way than App/Bridge.h" "$sources" \
   "@_silgen_name|@_cdecl|@_extern|$B(dlsym|dlopen|bbapi)"
+# The standalone CRL builder writes its binary result to stdout. Cargo links
+# the checks library into the app and builds this entry point only as a binary.
+host_crl_builder="$repo/device-core/checks/src/bin/iamreal-crl-root.rs"
+core_logging="$B(println|eprintln|print|eprint|dbg)!|$B(stdout|stderr)\\(\\)"
 for crate in checks prover; do
-  forbidden "the core writes to standard output" "$repo/device-core/$crate/src" \
-    "$B(println|eprintln|print|eprint|dbg)!" \
-    "$B(stdout|stderr)\\(\\)"
+  found=$(find "$repo/device-core/$crate/src" -type f ! -path "$host_crl_builder" -exec grep -nH -E -- "$core_logging" {} + || true)
+  [ -z "$found" ] || problem "the core writes to standard output: $(printf '%s\n' "$found" | head -n 1)"
 done
 
 # C only through the expected headers in App/Bridge.h.

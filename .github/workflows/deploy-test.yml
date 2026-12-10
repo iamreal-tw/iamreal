@@ -48,7 +48,7 @@ jobs:
         run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
-      - name: Build the proof Container
+      - name: Build the proof and CRL tree Container
         run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" && node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" "iamreal-proof-verifier:$GITHUB_SHA" && docker save "iamreal-proof-verifier:$GITHUB_SHA" -o "$RUNNER_TEMP/proof-container.tar"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

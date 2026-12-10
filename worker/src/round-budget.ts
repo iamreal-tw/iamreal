@@ -24,7 +24,7 @@
 export const ROUND_CPU_MS: number = 300_000;
 
 /**
- * What a round keeps back for one more file: 2.5 minutes, for the tree of
+ * What a round keeps back for one more file: 2.5 minutes, originally for the tree of
  * the largest CRL. MOICA's G2 CRL (341,055 entries on 2026-11-19) took 27
  * to 29 seconds in the local workerd (README.md, "清冊鏡像量到的"). How
  * much longer it takes on Cloudflare is not measured yet; all that is known

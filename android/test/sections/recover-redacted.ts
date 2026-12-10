@@ -42,7 +42,11 @@ export async function recoverRedacted(): Promise<void> {
       check(wholeScreen().some(text => text.includes("alice.e")), "the second platform is visible");
       press(say("accounts.refresh"));
       await tap();
-      await waitNode(n => n.id === "declare", "both accounts are ready to declare");
+      await waitText(say("app_sign.confirm_title"), "confirm both accounts", 120_000);
+      // The account-display notice can push the confirmation button below the fold.
+      if (!field("declare").enabled) {
+        await waitNode(n => n.id === "declare" && n.enabled, "both accounts are ready to declare");
+      }
       emulator.tap(field("declare"));
     }
     await waitText(say("stops.account_redacted"), "the update was refused", 120_000);

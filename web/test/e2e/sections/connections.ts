@@ -3,7 +3,6 @@
 import { check, HALF } from "../tools/run.ts";
 import { COMPONENT, PAGE_ORIGIN, worker, component } from "../tools/server.ts";
 import { browser, previews, sharedTo, PROFILE_ORIGIN, windowCalls, threadsUrl, windows } from "../tools/browser.ts";
-import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
 import { unusedWindows } from "./after-the-pin.ts";
 
 {
@@ -18,7 +17,7 @@ import { unusedWindows } from "./after-the-pin.ts";
   // Nor are the tabs 分享到 Threads opened: each asked for Threads' page to post from, and nothing else.
   const shareSessions = new Set(sharedTo.map((r) => r.sessionId));
   const shareRequests = browser.requests.filter((r) => shareSessions.has(r.sessionId) && !/^(about|data):/.test(r.url)); // data: the pictures of Chrome's own page of a site not found
-  check(shareRequests.length === sharedTo.length && sharedTo.length === (HALF === "1" && CARD_PROOF_FLOW_PAUSE === null ? 2 : 0), `the tabs opened to share asked for Threads' page to post from, once each ${JSON.stringify(shareRequests.map((r) => r.url.slice(0, 60)))}`);
+  check(shareRequests.length === sharedTo.length && sharedTo.length === (HALF === "1" ? 2 : 0), `the tabs opened to share asked for Threads' page to post from, once each ${JSON.stringify(shareRequests.map((r) => r.url.slice(0, 60)))}`);
   const ours = browser.requests.filter((r) => ["page", "worker", "iframe"].includes(r.targetType) && !previewSessions.has(r.sessionId) && !shareSessions.has(r.sessionId) && !ofCardPage(r));
   const outside = ours.filter((r) => {
     // Not a connection: about:, and the pictures in Chrome's own page of a frame that did not load (Threads' on the card's page).

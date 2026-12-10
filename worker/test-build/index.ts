@@ -53,7 +53,6 @@ import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
 import { FACES_KEY, type FaceFields, type Setting } from "../src/face-list.ts";
 import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
-import { EngineError } from "../src/engine.ts";
 import { ForStudio } from "../src/for-studio.ts";
 import worker from "../src/index.ts";
 import type { FileBucket } from "../src/proof-log-files.ts";
@@ -136,27 +135,79 @@ const feedbackMail = {
 
 declare const __IAMREAL_TEST_PROOF_CONTAINER__: string;
 
-const testProofContainer = {
-  getByName() {
+declare const __IAMREAL_TEST_MOICA__: string;
+declare const __IAMREAL_TEST_REQUEST_TIMING__: boolean;
+
+function requestTiming(phase: string, details: Record<string, unknown> = {}): void {
+  console.log(`app-backend timing ${JSON.stringify({ phase, atMs: Date.now(), ...details })}`);
+}
+
+let containerRequest = 0;
+
+const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
+  getByName(name: string) {
     return {
       async fetch(request: Request): Promise<Response> {
-        const target = new URL(new URL(request.url).pathname, __IAMREAL_TEST_PROOF_CONTAINER__);
-        return fetch(target, {
-          method: request.method,
-          headers: request.headers,
-          body: await request.arrayBuffer(),
-          redirect: "manual",
-        });
+        const path = new URL(request.url).pathname;
+        const tree = path === "/crl-tree";
+        if (name !== (tree ? "crl-tree" : "proof")) throw new Error(`Unexpected Container ${name} for ${path}`);
+        const origin = __IAMREAL_TEST_PROOF_CONTAINER__ || (tree ? __IAMREAL_TEST_MOICA__ : "");
+        if (!origin) return binding.getByName(name).fetch(request);
+        const body = await request.arrayBuffer();
+        let headers = request.headers;
+        const id = __IAMREAL_TEST_REQUEST_TIMING__ ? String(++containerRequest) : undefined;
+        if (id !== undefined) {
+          headers = new Headers(headers);
+          headers.set("x-iamreal-test-container-id", id);
+          headers.set("x-iamreal-test-dispatched-ms", String(Date.now()));
+          requestTiming("container_dispatch", { containerId: id, operation: tree ? "tree" : "proof" });
+        }
+        try {
+          const response = await fetch(new URL(path, origin), {
+            method: request.method,
+            headers,
+            body,
+            redirect: "manual",
+            signal: request.signal,
+          });
+          if (id !== undefined) requestTiming("container_answer", { containerId: id, status: response.status });
+          return response;
+        } catch (error) {
+          if (id !== undefined) requestTiming("container_error", { containerId: id });
+          throw error;
+        }
       },
     };
   },
-} as unknown as Env["PROOF_CONTAINER"];
+}) as unknown as Env["PROOF_CONTAINER"];
+
+// Hold one CRL listing after its round has read the index.
+let crlListing: "armed" | "held" | "off" = "off";
+function mirrorBucket(bucket: R2Bucket): R2Bucket {
+  return new Proxy(bucket, {
+    get(target, property) {
+      if (property === "list") return async (options: R2ListOptions) => {
+        if (options.prefix === "crl/" && crlListing === "armed") {
+          crlListing = "held";
+          const deadline = Date.now() + 15_000;
+          while (crlListing === "held") {
+            if (Date.now() > deadline) throw new Error("the test kept the CRL listing held");
+            await scheduler.wait(10);
+          }
+        }
+        return target.list(options);
+      };
+      const value = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
 
 const testEnv = (env: Env): Env => ({
   ...env,
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
-  ...(__IAMREAL_TEST_PROOF_CONTAINER__ && { PROOF_CONTAINER: testProofContainer }),
+  PROOF_CONTAINER: testProofContainer(env.PROOF_CONTAINER),
   ...(connectionLogFails !== false && { CONNECTION_LOG: failingBucket(env.CONNECTION_LOG, connectionLogFails) }),
   ...(proofLogOverloaded && { PROOF_LOG: overloadedNamespace(env.PROOF_LOG) as Env["PROOF_LOG"] }),
   FEEDBACK_MAIL: feedbackMail,
@@ -174,7 +225,7 @@ const testEnv = (env: Env): Env => ({
 const STAND_IN: ApiParts = {
   verifier: {
     async verify(_circuit, proof) {
-      if (proof[0] === 2) throw new EngineError("the stand-in verifier does not start on this proof", true);
+      if (proof[0] === 2) throw new Error("the stand-in verifier does not start on this proof");
       if (proof[0] === 3) setTestClock(now().getTime() + 1);
       return proof[0] !== 1;
     },
@@ -637,9 +688,13 @@ export class ProofLog extends DeployedProofLog {
     sql.exec("INSERT INTO ballots_counted VALUES (1, '2026-12-02')");
   }
 
-  /** Drops the table of when each CRL was first told: the object is then as one made by a build that did not have it yet. */
+  /** Restores the layout of a build that did not keep CRL arrivals or file digests. */
   testDropCrlArrivals(): void {
-    this.ctx.storage.sql.exec("DROP TABLE crl_arrivals");
+    this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      sql.exec("DROP TABLE crl_file_arrivals");
+      sql.exec("ALTER TABLE newest_crls DROP COLUMN sha256");
+    });
   }
 
   /**
@@ -992,6 +1047,9 @@ export default {
    * Anything else is the Worker's.
    */
   async fetch(incoming, deployedEnv, ctx): Promise<Response> {
+    const id = __IAMREAL_TEST_REQUEST_TIMING__ ? incoming.headers.get("x-iamreal-test-request-id") : null;
+    const timed = id !== null && /^\d{1,12}$/.test(id);
+    if (timed) requestTiming("workerd_received", { id });
     const request = await withWholeBody(incoming);
     const { pathname } = new URL(request.url);
     const route = `${request.method} ${pathname}`;
@@ -1242,12 +1300,25 @@ export default {
       await testProofLogOf(env).testSetBucketFault((await request.json()) as BucketFault);
       return done();
     }
+    if (route === "GET /__test/crl-listing") return json(crlListing);
+    if (route === "PUT /__test/crl-listing") {
+      crlListing = await request.text() === "hold" ? "armed" : "off";
+      return done();
+    }
     if (route === "GET /__test/newest-crls") return json(await proofLogOf(env).newestCrls());
     if (standIn && isApiPath(pathname)) return api(request, env, STAND_IN, (work) => ctx.waitUntil(work));
-    return worker.fetch(request, env, ctx);
+    if (!timed) return worker.fetch(request, env, ctx);
+    const response = await worker.fetch(request, env, ctx);
+    requestTiming("workerd_answer", { id, status: response.status });
+    return response;
   },
   /** The schedule, with the settings the test replaced. */
   async scheduled(controller, deployedEnv): Promise<void> {
-    return worker.scheduled(controller, testEnv(deployedEnv));
+    if (__IAMREAL_TEST_REQUEST_TIMING__) requestTiming("schedule_begin");
+    try {
+      await worker.scheduled(controller, testEnv({ ...deployedEnv, DATA: mirrorBucket(deployedEnv.DATA) }));
+    } finally {
+      if (__IAMREAL_TEST_REQUEST_TIMING__) requestTiming("schedule_end");
+    }
   },
 } satisfies ExportedHandler<Env>;

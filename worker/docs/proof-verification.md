@@ -2,6 +2,10 @@
 
 Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公開輸入交給 Container。Container 執行獨立驗證也使用的 `spartan-verify`。Worker 讀到回應結尾後，逐位元組比對 `valid\n` 或 `invalid\n`，只保留最多 8 個位元組。驗證成立才進入紀錄寫入流程。證明驗不過回 `400 proof`，逾時、斷線及格式錯誤等驗證服務問題會阻止寫入。 [證明驗證規格](../../spec/proof-verification.md)
 
+測試網站用同一個私有 Container application、同一個映像和同一個 `ProofContainer` Durable Object class。固定名稱 `proof` 的物件處理驗證並保留已載入的金鑰，`crl-tree` 的物件用自己的實例算清冊樹根。兩個實例各用 1 vCPU、3 GiB 記憶體、4,000 MB 磁碟，設定最多同時兩個。兩邊各自按需啟動，閒置五分鐘後停止。 [Cloudflare Container 實例路由](https://developers.cloudflare.com/containers/configuration/scaling-and-routing/)
+
+iOS 的完整過卡測試在同一台 runner 跑模擬器和原生 HTTP 驗證服務。測試先送一份無效的 G3 封包載入金鑰，再啟動 App 的過卡測試。本機驗證程式用四條 Rayon 執行緒，判定期限為 20 秒。在 macOS arm64 以一份有效 G3 假卡證明量三次，載入金鑰後，一條執行緒花 0.76–0.80 秒，四條花 0.25–0.27 秒。Linux 映像容量測試使用一條執行緒、映像的 10 秒驗證時限與 Worker 的 35 秒請求期限。
+
 ### 載入金鑰與驗一份證明
 
 2026-12-09 在 macOS 27.2.1（arm64）用釘住版本的 Rust CLI 量測。檔案快取已暖，Rayon 使用一個執行緒。每代啟動三個新行程，每個行程將同一份有效的假卡證明驗五次。載入時間從啟動行程計到 `ready`，含讀檔、核對金鑰 SHA-256、反序列化及計算 transcript 摘要。驗證時間從送出一筆計到收到判定，含 CLI 傳輸和公開輸入比對。峰值 RSS 以行程的最大值為準。
@@ -50,13 +54,40 @@ for bits in 2048 4096; do
   python3 worker/test/measure-verifier.py "$verifier" "$key" "${digest%% *}" "$fixture"
 done
 
-python3 worker/test/measure-container.py "$verifier" "$keys" \
-  "$build/card-proof/2048/empty" "$build/card-proof/4096/empty" 2 4 6 8
+python3 worker/test/container-capacity.py "$build/card-proof" 2 4 6 8 --verifier "$verifier"
 ```
 
-要用和 CI 一樣的 Docker 資源限制驗證向量及寫入，先建映像，再啟動測試。這兩步只用本機 Docker。 [Linux 映像測試](../test/check-container.sh)
+要用和 CI 一樣的 Docker 資源限制驗證向量、假卡寫入及與 Go 的清冊索引逐位元組比對，先建映像，再啟動測試。這兩步只用本機 Docker。 [Linux 映像測試](../test/check-container.sh)
 
 ```sh
 node --experimental-strip-types worker/scripts/build-container.ts "$keys" iamreal-proof-verifier:check
 worker/test/check-container.sh iamreal-proof-verifier:check "$build/card-proof/4096/empty"
+```
+
+### 建樹時送出證明
+
+測試金鑰簽出一份 340,000 筆、16,659,075 位元組的 G2 假清冊。鏡像用的讀取程式驗章、整理並打包成 6,800,000 位元組。每輪先驗一份 G3 假卡證明載入金鑰，再驗同一份證明。送完建樹輸入後等 200 毫秒，每隔 50 毫秒送出一筆證明，順序是三筆 G3 和一筆 G2。
+
+隔離前的 Linux Docker 對照用單一實例，限制 1 vCPU、2 GiB。兩輪建樹分別是 19.11 秒和 36.11 秒。第一輪四份證明都通過，最慢 25.84 秒。第二輪四筆都等到 35 秒逾時。共用單執行緒服務時，建樹的時間會加在每筆排隊的驗證前面。 [19.11 秒的對照](https://github.com/iamreal-tw/iamreal/actions/runs/48328454809/job/148395944313) · [36.11 秒的對照](https://github.com/iamreal-tw/iamreal/actions/runs/48331460372/job/148404893878)
+
+隔離後的 Linux CI 從同一映像啟動兩個 Docker 實例，各限 1 vCPU、2 GiB。測試要求樹根成功回傳，四筆證明都在建樹期間送出，而且全在 35 秒內取得有效判定。每個實例各記 cgroup 記憶體峰值，包含檔案快取。Cloudflare 映像啟動及實際綁定的時間另由部署環境量測。
+
+隔離後在 macOS arm64 以兩個原生 HTTP 服務量一輪，建樹耗時 24.43 秒。G3 首筆含載入金鑰是 6.22 秒，暖金鑰是 0.76 秒。四份併發證明各花 0.77、1.46、2.15、7.15 秒，都在樹根回傳前驗完。以 50 毫秒取樣服務與子行程的合計 RSS，驗證端峰值 1,211.6 MiB，建樹端峰值 52.6 MiB。
+
+重跑時先照上一節重建金鑰及建置映像，再產生假清冊的建樹輸入。下列命令只經本機 loopback。
+
+```sh
+node --experimental-strip-types worker/test/container-capacity-fixture.ts "$build/tree.bin"
+python3 worker/test/container-capacity.py "$build/card-proof" 4 \
+  --image iamreal-proof-verifier:check --tree-keys "$build/tree.bin"
+```
+
+用原生指令量測時，沿用上面的 `verifier`，另建本機的建樹指令。
+
+```sh
+cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
+  -p iamreal-device-checks --bin iamreal-crl-root
+python3 worker/test/container-capacity.py "$build/card-proof" 4 4 4 \
+  --verifier "$verifier" --tree-builder device-core/target/release/iamreal-crl-root \
+  --tree-keys "$build/tree.bin"
 ```

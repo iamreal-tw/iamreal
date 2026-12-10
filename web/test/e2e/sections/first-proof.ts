@@ -9,18 +9,16 @@ import { check, EXAMPLE, EXAMPLE_NAME, THREADS, THREADS_NAME, inThisHalf, web } 
 import { A, C, at, K, count } from "../tools/copy.ts";
 import { main, DAILY_LIMIT } from "../tools/cards.ts";
 import { component, PAGE_ORIGIN, PAGE } from "../tools/server.ts";
-import { today } from "../tools/days.ts";
 import { page, previews, browser, windowCalls, threadsUrl } from "../tools/browser.ts";
 import { componentCount, challengeCount } from "../tools/counts.ts";
 import { blockedClick, messageText, step, whereText, stepLine } from "../tools/screen.ts";
 import { rowsOnScreen, typeRows, waitConfirm, type AccountsSeen, openEdit, waitAccounts } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { rewrite } from "../tools/intercept.ts";
-import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
-import { tryStep, tryRecordStep } from "../tools/try-step.ts";
+import { tryStep } from "../tools/try-step.ts";
 import { hangActions } from "../tools/done.ts";
 import { chooseFaces } from "../tools/faces.ts";
-import { toAccounts, toAccountsWithPrior, checkAccountsNotes, checkRows, checkConfirm, finish, checkDeclared, lastLine, backAtTheBeginning } from "../tools/proof.ts";
+import { toAccounts, checkAccountsNotes, checkRows, checkConfirm, finish, checkDeclared, lastLine, backAtTheBeginning } from "../tools/proof.ts";
 
 component.card = main.spec();
 
@@ -85,7 +83,7 @@ await tryStep("a blocked window on the second signature", async () => {
   check(componentCount("MakeSignature") === signs, "a blocked second window sends no signature request");
 });
 
-await tryRecordStep("first declaration accepted, faces and profile link", async () => {
+await tryStep("first declaration accepted, faces and profile link", async () => {
   await finish({
     label: "first",
     button: C.confirm.button_declare,
@@ -111,19 +109,12 @@ const linkedDesignerFace = "glass-day";
 await tryStep("show the current declaration, edit and go back, then confirm an unchanged list", async () => {
   // The server's table names the platforms otherwise: the screen writes the page's own names (src/platforms.ts).
   const seenConfig: any[] = [];
-  const paths = ["*/api/v1/config"];
-  if (CARD_PROOF_FLOW_PAUSE !== null) paths.push("*/api/v1/card-state");
-  const undoConfig = await rewrite(paths, (b, url) => {
-    if (url.endsWith("/config")) b.platforms.forEach((r: Record<string, string>) => { r.display_name = "Not " + r.display_name; });
-    else {
-      b.last_card_proof = today();
-      b.proofs_on_last_date = 1;
-      b.platforms[THREADS] = { current: "alice", last_declared: "alice", switch_count: 0 };
-    }
+  const undoConfig = await rewrite("*/api/v1/config", (b) => {
+    b.platforms.forEach((r: Record<string, string>) => { r.display_name = "Not " + r.display_name; });
   }, seenConfig);
   let st: AccountsSeen;
   try {
-    if (CARD_PROOF_FLOW_PAUSE !== null) await page.goto("about:blank");
+
     await page.goto(`${PAGE}#face=${linkedDesignerFace}`);
     st = await toAccounts({ screenshots: "refresh", samePage: true });
   } finally {
@@ -144,9 +135,9 @@ await tryStep("show the current declaration, edit and go back, then confirm an u
   await page.clickButton(A.refresh);
   checkConfirm("refresh", await waitConfirm(), [[THREADS, THREADS_NAME, at("alice"), [K.unchanged]]], C.confirm.button_refresh);
   await screenshot("refresh-5-confirm");
-  if (CARD_PROOF_FLOW_PAUSE !== null) await page.eval("history.replaceState(null, '', location.pathname)");
+
 });
-await tryRecordStep("write the unchanged list (the first submission dropped, then 再試一次)", async () => {
+await tryStep("write the unchanged list (the first submission dropped, then 再試一次)", async () => {
   await finish({
     label: "refresh",
     button: C.confirm.button_refresh,
@@ -160,13 +151,13 @@ await tryRecordStep("write the unchanged list (the first submission dropped, the
 
 // Another account on the day of the first declaration is a switch like any other (ADR-0018).
 await tryStep("confirm a switch on the day of the first declaration (@alice to @alicia)", async () => {
-  await toAccountsWithPrior({ last: today(), proofs: 2, accounts: { [THREADS]: { name: "alice", switches: 0 } } });
+  await toAccounts();
   await typeRows({ [THREADS]: "alicia" });
   const c = await waitConfirm();
   checkConfirm("same-day switch", c, [[THREADS, THREADS_NAME, at("alicia"), [fill(K.switch, { previous: at("alice") }), fill(C.confirm.uses_switch, { switches_left: 4 })]]], C.confirm.button_declare);
   await screenshot("same-day-switch-5-confirm");
 });
-await tryRecordStep("a switch on the day of the first declaration is recorded", async () => {
+await tryStep("a switch on the day of the first declaration is recorded", async () => {
   await finish({
     label: "same-day switch",
     button: C.confirm.button_declare,
@@ -177,7 +168,7 @@ await tryRecordStep("a switch on the day of the first declaration is recorded", 
 });
 
 await tryStep("3 records today: step 4 keeps the list, says so, and offers the card's page, 重新放上連結 and 回到開頭", async () => {
-  const st = await toAccountsWithPrior({ last: today(), proofs: DAILY_LIMIT, accounts: { [THREADS]: { name: "alicia", switches: 1 } } });
+  const st = await toAccounts();
   check(st.state === "daily_limit" && st.mode === "declared" && JSON.stringify(st.lead) === JSON.stringify([A.declared_now]) && st.last === lastLine(0), `step 4: ${st.state} ${JSON.stringify(st.lead)} ${st.last}`);
   check(JSON.stringify(st.current) === JSON.stringify([[THREADS_NAME, at("alicia")]]), `3 records today: what the card declares ${JSON.stringify(st.current)}`);
   check((await page.text("[data-daily-limit]")) === fill(C.stops.daily_limit, { daily_limit: DAILY_LIMIT }), "step 4: the sentence of 3 records today, with the Worker's limit");

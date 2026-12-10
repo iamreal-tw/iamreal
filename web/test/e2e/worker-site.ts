@@ -35,19 +35,16 @@ import { type StartOptions, type TestSettings, type TestWorker, startWorker } fr
 
 export type { TestWorker };
 
-/** The real container verifier is supplied when the integrated proof tests run. */
-export function localProofContainer(): string {
-  const origin = process.env.IAMREAL_PROOF_CONTAINER_URL;
-  if (!origin || !/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) || new URL(origin).port === "61161") {
-    throw new Error("set IAMREAL_PROOF_CONTAINER_URL to the local test verifier");
-  }
-  return origin;
-}
-
 /** The paths of the data domain (docs/api/card-proof.md, "Public files"): the CRL archive and the log directory. */
 const DATA_PATHS = /^\/(crl|proof-log)\//;
 
 const DATA_TYPES: Readonly<Record<string, string>> = { jsonl: "application/jsonl", crl: "application/pkix-crl", txt: "text/plain" };
+
+const TIMED_PATHS = new Set([
+  "/api/v1/config", "/api/v1/counts", "/api/v1/challenges", "/api/v1/records", "/api/v1/card-state", "/api/v1/card-page",
+  "/api/v1/card-image", "/api/v1/card-face", "/api/v1/account-display", "/api/v1/faces", "/api/v1/face-preview", "/api/v1/feedback",
+  "/__app-test/crl", "/__app-test/check-threads", "/__app-test/redact-threads", "/__app-test/clock", "/__app-test/paused",
+]);
 
 export interface WorkerSite {
   /** The Worker behind the server: its clock, its schedule, its fake MOICA, the files of its bucket. */
@@ -73,6 +70,7 @@ export interface WorkerSiteOptions extends StartOptions {
    * asked, and returns true; or returns false and leaves it to them.
    */
   readonly own?: (req: IncomingMessage, res: ServerResponse, path: string) => boolean | Promise<boolean>;
+  readonly recordAnswer?: (body: Buffer, status: number, answer: Buffer) => void;
 }
 
 /** The settings a test makes, over the limit of a day of the back end here (at the top). */
@@ -80,7 +78,7 @@ const withClientsLimit = (settings: TestSettings = {}): TestSettings => ({ TEST_
 
 /** Starts the Worker's test build and the server in front of it. */
 export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<WorkerSite> {
-  const { own, ...start } = options;
+  const { own, recordAnswer, ...start } = options;
   const started = await startWorker({ ...start, settings: withClientsLimit(start.settings) });
   const worker: TestWorker = {
     ...started,
@@ -93,11 +91,18 @@ export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<
   const syncClock = async (): Promise<void> => {
     if (ahead !== null) await worker.setClock(new Date(Date.now() + ahead));
   };
+  let requestNumber = 0;
   const server: Server = createServer(async (req, res) => {
     const path = (req.url ?? "/").split("?")[0]!;
     const began = performance.now();
+    const id = options.requestTiming ? String(++requestNumber) : undefined;
+    const timing = (phase: string, details: Record<string, unknown> = {}) => {
+      if (id !== undefined) console.log(`app-backend timing ${JSON.stringify({ phase, id, atMs: Date.now(), ...details })}`);
+    };
+    if (id !== undefined) timing("front_received", { method: req.method, route: TIMED_PATHS.has(path) ? path : DATA_PATHS.test(path) ? "data" : "other" });
     res.once("close", () => {
       const ms = Math.round(performance.now() - began);
+      timing("front_closed", { elapsedMs: ms, status: res.writableFinished ? res.statusCode : null });
       if (!res.writableFinished || ms >= 10_000 || (path.startsWith("/crl/") && res.statusCode >= 400)) {
         const result = res.writableFinished ? `HTTP ${res.statusCode}` : "closed without an answer";
         console.warn(`local Worker: ${req.method} ${path}: ${result} after ${ms} ms`);
@@ -118,9 +123,13 @@ export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string" && !["host", "connection", "content-length"].includes(k)) headers[k] = v;
       await syncClock();
+      if (id !== undefined) headers["x-iamreal-test-request-id"] = id;
+      timing("front_dispatch");
       const answer = await worker.fetch(req.url ?? "/", { method: req.method, headers, redirect: "manual", ...(chunks.length > 0 && { body: Buffer.concat(chunks) }) });
+      timing("front_worker_answer", { status: answer.status });
       if (answer.status === 404) notFound.push(`${req.method} ${path}`);
       const body = Buffer.from(await answer.arrayBuffer());
+      if (recordAnswer && req.method === "POST" && path === "/api/v1/records") recordAnswer(Buffer.concat(chunks), answer.status, body);
       if (path.startsWith("/api/") && answer.status >= 400) {
         let error: string | undefined;
         try {

@@ -11,7 +11,7 @@ import { open, buttonTexts, waitStep } from "../tools/screen.ts";
 import { readCard } from "../tools/steps.ts";
 import { typeRows, waitConfirm, waitDoneOrMessage } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
-import { tryStep, tryRecordStep } from "../tools/try-step.ts";
+import { tryStep } from "../tools/try-step.ts";
 import { checkNoReport, tooManyOn } from "../tools/turned-away.ts";
 import { toAccounts } from "../tools/proof.ts";
 
@@ -101,7 +101,7 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
   }
 });
 
-await tryRecordStep("card proofs resumed and the Worker writes a record", async () => {
+await tryStep("card proofs resumed and the Worker writes a record", async () => {
   component.card = pausedCard.spec();
   // Resumed: a card proof is made as ever.
   await setPaused(false);

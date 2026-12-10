@@ -276,6 +276,11 @@ pub fn build_tree(
     combine(split_bits, &groups, &parts, target, hash)
 }
 
+/// Builds only the root of the Tom-256 revocation tree.
+pub fn revocation_tree_root(keys: &mut [Key]) -> Result<Fe, TreeError> {
+    Ok(build_part(keys, 0, None, &mut Poseidon7)?.root)
+}
+
 /// Builds a Tom-256 revocation tree in four independent subtrees.
 pub fn build_revocation_tree(keys: &[Key], target: Key) -> Result<TreeResult, TreeError> {
     const SPLIT_BITS: usize = 2;

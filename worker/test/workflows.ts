@@ -273,6 +273,7 @@ export const BROWSER_PATHS: readonly string[] = [
   "design/**",
   "spec/**",
   "worker/**",
+  "device-core/**",
   "studio/**",
   "verifier/**",
   "prooflog/**",
@@ -316,6 +317,7 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "web/circuits/**",
   "web/scripts/fetch-crs.mjs",
   "web/test/app-backend.ts",
+  "web/test/verify-ios-proofs.ts",
   "web/test/e2e/redacted-slot.ts",
   "web/test/e2e/worker-site.ts",
   "web/test/fixtures/**",
@@ -377,6 +379,8 @@ export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
     "worker/test/crls.ts",
     "worker/test/face-pictures.ts",
     "worker/test/harness.ts",
+    "worker/test/native-container.ts",
+    "worker/test/ios-proof-recording.ts",
   ];
   return [path];
 });
@@ -497,7 +501,7 @@ type Screens = keyof typeof SCREENS;
  * The job that says on a pull request where its screens are, exactly. The
  * two of them are the only jobs of a pull request's checks with a token that
  * can write, so each has what a job with such a token must have: no checkout, no action, no code
- * of the pull request; nothing the job before it made, only that it passed;
+ * of the pull request; no outputs from another job, only GitHub's job results;
  * and permission for pull requests alone ("If you specify the access for any
  * of these permissions, all of those that are not specified are set to
  * none", https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions).
@@ -510,11 +514,18 @@ type Screens = keyof typeof SCREENS;
  */
 export const SCREENS_COMMENT_RUN =
   'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
-// The full Worker-backed Android flow awaits #1324 and #1325.
-export const APP_ABI_GATE = "github.base_ref != 'integration/proof-migration'";
+export const IOS_PROOF_RESULTS = {
+  CARD_PROOF: "${{ needs.ios-card-proof.result }}",
+  PROOF_VERIFICATION: "${{ needs.ios-card-proof-verify.result }}",
+  PROOF_WARNING: String.raw`ios-card-proof \0345\0244\0261\0346\0225\0227\0357\0274\0210\0346\0232\0253\0344\0270\0215\0346\0223\0213\0345\0220\0210\0344\0275\0265\0357\0274\0214#1377\0357\0274\0211`,
+};
+export const IOS_SCREENS_COMMENT_RUN = String.raw`if [ "$SCREENSHOTS" != success ]; then BODY="[iOS workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"; fi; if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then BODY=$(printf '%b\n\n%s\n\nmacOS %s / Ubuntu %s' "$PROOF_WARNING" "$BODY" "$CARD_PROOF" "$PROOF_VERIFICATION"); fi; ${SCREENS_COMMENT_RUN}`;
+const sameRepositoryPullRequest = "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
 const screensComment = (kind: Screens): YamlMap => ({
-  needs: SCREENS[kind].job,
-  if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
+  needs: kind === "ios" ? ["ios", "ios-tests", "ios-card-proof", "ios-card-proof-verify"] : SCREENS[kind].job,
+  if: kind === "ios"
+    ? `always() && !cancelled() && ${sameRepositoryPullRequest} && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')`
+    : sameRepositoryPullRequest,
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "5",
   permissions: { "pull-requests": "write" },
@@ -526,8 +537,9 @@ const screensComment = (kind: Screens): YamlMap => ({
         NUMBER: "${{ github.event.pull_request.number }}",
         MARK: `<!-- screens-${kind} -->`,
         BODY: `${SCREENS[kind].what} at \${{ github.event.pull_request.head.sha }}: [screens-${kind}](\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md).`,
+        ...(kind === "ios" ? { SCREENSHOTS: "${{ needs.ios-tests.result }}", ...IOS_PROOF_RESULTS } : {}),
       },
-      run: SCREENS_COMMENT_RUN,
+      run: kind === "ios" ? IOS_SCREENS_COMMENT_RUN : SCREENS_COMMENT_RUN,
     },
   ],
 });
@@ -656,7 +668,7 @@ export const DEPLOY_JOBS: YamlMap = {
       { run: "pnpm install --frozen-lockfile" },
       { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
       { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
-      { name: "Build the proof Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$GITHUB_SHA\" && docker save \"iamreal-proof-verifier:$GITHUB_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
+      { name: "Build the proof and CRL tree Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$GITHUB_SHA\" && docker save \"iamreal-proof-verifier:$GITHUB_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
       { uses: uses("actions/upload-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
       step("actions/upload-artifact"),
       { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
@@ -1313,10 +1325,17 @@ export const GO_PATHS: readonly string[] = [
   "worker/container.Dockerfile",
   "worker/container.Dockerfile.dockerignore",
   "worker/scripts/build-container.ts",
+  "device-core/**",
   "worker/src/proof-container.ts",
+  "worker/src/container-tree.ts",
+  "worker/src/mirror.ts",
   "worker/src/verify.ts",
   "worker/test/check-container.sh",
   "worker/test/container-verifier.test.ts",
+  "worker/test/crl-testdata.test.ts",
+  "worker/test/crls.ts",
+  "worker/test/container-capacity.py",
+  "worker/test/container-capacity-fixture.ts",
   "worker/test/records-spartan.test.ts",
   "worker/wrangler.jsonc",
   "circuits/card-proof/**",
@@ -1501,8 +1520,8 @@ const OFFSITE_COPY_JOBS: YamlMap = {
  * changes the file and whoever reviews the change to see.
  *
  * The paths are the android job's own (what the app is built from), and what
- * starts the flow: web/test/app-backend.ts, what it imports of web/test/, and
- * the scripts of the workflow. Of design/copy/, the two files the app carries
+ * starts the flow: the test backend and its native Container harness, and the
+ * scripts of the workflow. Of design/copy/, the two files the app carries
  * and the flow reads, not the directory: the rest is the website's pages,
  * and what only the app's unit tests read (the android job's). Not the back end (worker/ and what it
  * imports): most of its changes are not the app's, and main's run, which has
@@ -1515,6 +1534,8 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
   ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
   "verifier/spartan-verify/**",
   "web/test/app-backend.ts",
+  "worker/container-verify.py",
+  "worker/test/native-container.ts",
   "web/test/e2e/redacted-slot.ts",
   "worker/test/access.ts",
   "web/test/e2e/worker-site.ts",

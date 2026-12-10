@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { afterEach, test } from "node:test";
-import type { NewestCrls } from "../src/crl-index.ts";
+import { type NewestCrls, newestCrls, readIndex } from "../src/crl-index.ts";
 import { makeCrl, testIssuers } from "./crls.ts";
 import { sha256Hex } from "./proofs.ts";
 
@@ -30,8 +30,9 @@ interface Parts {
   readonly timeoutMs: number;
   readonly catchUpMs: number;
   readonly issuers: ReturnType<typeof testIssuers>;
-  readonly hash: (inputs: readonly Uint8Array[]) => Uint8Array;
-  readonly tell: (newest: NewestCrls) => Promise<void>;
+  readonly buildTree: (keys: { words: Uint32Array }) => Promise<Uint8Array>;
+  readonly beginTree: () => Promise<void>;
+  readonly tell: () => Promise<void>;
 }
 const MIRROR: string = "../src/mirror.ts";
 const { crlMirrorInWorker } = (await import(MIRROR)) as { crlMirrorInWorker: (parts: Parts) => Mirror };
@@ -59,10 +60,10 @@ class Bucket {
   index(): string {
     return new TextDecoder().decode(this.objects.get(INDEX)?.bytes ?? new Uint8Array());
   }
-  async get(key: string): Promise<{ etag: string; text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> } | null> {
+  async get(key: string): Promise<{ etag: string; customMetadata?: Record<string, string>; text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> } | null> {
     const object = this.objects.get(key);
     if (!object) return null;
-    return { etag: object.etag, text: async () => new TextDecoder().decode(object.bytes), arrayBuffer: async () => object.bytes.slice().buffer as ArrayBuffer };
+    return { etag: object.etag, customMetadata: object.customMetadata, text: async () => new TextDecoder().decode(object.bytes), arrayBuffer: async () => object.bytes.slice().buffer as ArrayBuffer };
   }
   async head(key: string): Promise<object | null> {
     return this.objects.get(key) ?? null;
@@ -104,14 +105,14 @@ function mirrorOver(bucket: Bucket, served: Record<string, Uint8Array>, told: { 
     timeoutMs: 5000,
     catchUpMs: 60_000,
     issuers: testIssuers(),
-    hash: (inputs) => {
-      const h = createHash("sha256");
-      for (const input of inputs) h.update(input);
-      const digest = new Uint8Array(h.digest());
+    beginTree: async () => {},
+    buildTree: async ({ words }) => {
+      const digest = new Uint8Array(createHash("sha256").update(words).digest());
       digest[0] = 0;
       return digest;
     },
-    tell: async (newest) => {
+    tell: async () => {
+      const newest = newestCrls(readIndex(bucket.index()));
       const index = bucket.index();
       for (const crl of [...newest.G2, ...newest.G3]) if (!index.includes(`"root":"${crl.root}"`)) told.unlisted.push(`CRL number ${crl.crlNumber}`);
       told.known = newest;

@@ -43,9 +43,9 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
 | 步驟 | 指令 | 前一步 |
 |---|---|---|
 | `install` | 根目錄的 `pnpm install --frozen-lockfile` | |
-| `android-setup`（`--local-android`） | `device-core/` 的 `rustup target add aarch64-linux-android x86_64-linux-android`、`./fetch-crs.sh` | `install` |
+| `android-setup`（`--local-android`） | 安裝 Rust target、準備 Android 的電路與金鑰、建置 `iamreal-crl-root` 和 `spartan-verify` | `install` |
 | `android`（`--local-android`） | `web/` 的 `node --experimental-strip-types ../android/test/flow.ts`（測試的八份一份接一份，測試自己建置 `fake` 的安裝檔） | `android-setup` |
-| `ios-setup` | `device-core/` 的 `rustup target add aarch64-apple-ios-sim`，`ios/` 的 `./build-core.sh simulator` | `install` |
+| `ios-setup` | `device-core/` 的 `rustup target add aarch64-apple-ios-sim`，`ios/` 的 `./build-core.sh simulator`，再編本機的建樹與驗證指令 | `install` |
 | `ios` | `web/` 的 `node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test …`（`ios/` 的全部測試，包括 `CardProofTests`） | `ios-setup` |
 | `android`（沒有加 `--local-android`） | 讀 `android-flow` 在同一個提交的結果，最多等 120 分鐘 | |
 
@@ -82,7 +82,7 @@ PR 或別的分支上的執行，名稱相同也不算。符合的不只一筆�
 
 ## 怎麼安裝
 
-這台電腦要有 iOS 的測試需要的工具（`ios/README.md`：Xcode、rustup、Node 22、pnpm、Go、`bb` 6.0.0），和登入了維護者帳號的 [`gh`](https://cli.github.com/)：讀 Android 的結果、寫 commit status 和開 issue，用的都是 `gh` 的權杖。要能退回全部在電腦上跑，還要有 Android 的測試需要的工具（`android/README.md`：JDK 17、Android SDK、一個 AVD）；平常用不到，先裝好才來得及用。
+這台電腦要有 iOS 的測試需要的工具（`ios/README.md`：Xcode、rustup、Node 22、pnpm、Go、Python 3），和登入了維護者帳號的 [`gh`](https://cli.github.com/)：讀 Android 的結果、寫 commit status 和開 issue，用的都是 `gh` 的權杖。要能退回全部在電腦上跑，還要有 Android 的測試需要的工具（`android/README.md`：JDK 17、Android SDK、一個 AVD）；平常用不到，先裝好才來得及用。
 
 1. 另外 clone 一份程式庫給排程用，不和開發用的工作目錄共用：排程每次啟動時會把它切到 `origin/main`（[`run.sh`](run.sh)：有一次執行正在跑時什麼都不做，否則 `git fetch`、`git checkout --detach origin/main`，再執行 `full-flow.ts`；`full-flow.ts` 自己不切換提交）
 
@@ -115,7 +115,6 @@ PR 或別的分支上的執行，名稱相同也不算。符合的不只一筆�
      <key>EnvironmentVariables</key>
      <dict>
        <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-       <key>IAMREAL_BB</key><string>/path/to/bb</string>
        <key>ANDROID_HOME</key><string>/path/to/android-sdk</string>
        <key>JAVA_HOME</key><string>/path/to/jdk-17</string>
        <key>ANDROID_SERIAL</key><string>emulator-5580</string>
@@ -140,7 +139,6 @@ launchd 每 3600 秒啟動一次 `run.sh`（`StartInterval`）。上一次執行
 
 | 變數 | 意思 |
 |---|---|
-| `IAMREAL_BB` | `bb` 6.0.0 的路徑（`verifier/README.md`）。必填，腳本開始之前就檢查這個檔在不在：指到這份 clone 的 `node_modules` 裡的那一份時，先在 clone 裡執行一次 `pnpm install --frozen-lockfile` |
 | `ANDROID_HOME`、`JAVA_HOME` | 只有加了 `--local-android` 才會用到，下面的 `ANDROID_SERIAL`、`IAMREAL_FULL_FLOW_AVD` 也一樣。值和建置 `android/` 時相同 |
 | `ANDROID_SERIAL` | Android 的測試用的模擬器，`emulator-<埠>`，測試只對這一台下指令（[`android/README.md`「模擬器」](../../android/docs/install-by-cable.md#模擬器)的第二台做法） |
 | `IAMREAL_FULL_FLOW_AVD` | 沒有設定時，`android` 那一步用已經開著的模擬器。設定之後，`ANDROID_SERIAL` 的模擬器如果沒有開著，腳本就在那個埠啟動這個 AVD（`-skin 1080x2280 -timezone Asia/Taipei -no-window -no-audio`；測試不用聲音，不帶 `-no-audio` 時模擬器開機要等 Mac 的音訊，音訊沒有回應就開不起來，[#873](https://github.com/iamreal-tw/iamreal/issues/873)），測試結束後關閉；已經開著就直接用，結束後不關 |

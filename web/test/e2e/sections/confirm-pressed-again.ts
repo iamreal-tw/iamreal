@@ -11,7 +11,6 @@ import { confirmPin } from "../tools/steps.ts";
 import { waitAccounts } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
 import { intercept } from "../tools/intercept.ts";
-import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
 import { tryStep } from "../tools/try-step.ts";
 import { toPin, backAtTheBeginning } from "../tools/proof.ts";
 
@@ -53,7 +52,7 @@ await tryStep("確認卡片 pressed again while the card is confirmed: one signa
     check((await messageText()) === "", `pressed again: no message "${await messageText()}"`);
     await release();
     const st = await waitAccounts();
-    check(st.state === (CARD_PROOF_FLOW_PAUSE === null ? "declared" : "never"), `step 4 after the answer: ${st.state}`);
+    check(st.state === "declared", `step 4 after the answer: ${st.state}`);
     await sleep(1000);
     check(componentCount("MakeSignature") === signs + 1 && cardStateCount() === states + 1, "the first confirmation, once: one signature, one card-state");
   } finally {

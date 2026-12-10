@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { RUN_HOURS, taiwanDate } from "../clock.ts";
 import { check, out, results, failures, HALF } from "../tools/run.ts";
 import { MACHINE_START, testNow, firstDay } from "../tools/cards.ts";
-import { component, worker, site } from "../tools/server.ts";
+import { component, worker, site, container } from "../tools/server.ts";
 import { browser } from "../tools/browser.ts";
 import { shown } from "../tools/try-step.ts";
 
@@ -17,5 +17,6 @@ await browser.close();
 await component.stop();
 writeFileSync(join(out, "worker.log"), worker.logLines().join("\n"));
 await site.close();
+await container.close();
 console.log(failures ? `\nhalf ${HALF}: ${failures} check(s) failed` : `\nhalf ${HALF}: all checks passed`);
 process.exit(failures ? 1 : 0);
