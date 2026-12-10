@@ -256,8 +256,12 @@ final class CountingBackend: Backend {
         submitted.append(body)
         try request("records")
         if submitFails { throw BackendFailure(code: "network", requestID: nil) }
-        if let submissionReply { return submissionReply }
-        let answer = try await backend.submit(body)
+        let answer: Data
+        if let submissionReply {
+            answer = submissionReply
+        } else {
+            answer = try await backend.submit(body)
+        }
         let receivedAt = Date()
         await submitAnswered?(answer, receivedAt)
         return answer
