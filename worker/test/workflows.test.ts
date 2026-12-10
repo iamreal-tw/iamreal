@@ -1072,7 +1072,7 @@ test("the iOS check requires every job to pass (#1034)", () => {
   assert.equal(result(success), 0);
   for (const [key, id] of Object.entries(required)) {
     assert.ok(jobs[id], `${id} must be defined`);
-    assert.equal(jobs[id]!.if, undefined, `${id} must run whenever the workflow runs`);
+    assert.equal(jobs[id]!.if, id === "ios-card-proof-verify" ? "always()" : undefined);
     for (const state of ["failure", "cancelled", "skipped", ""]) {
       assert.notEqual(result({ ...success, [key]: state }), 0, `${id}: ${state || "missing"}`);
     }
@@ -1108,7 +1108,7 @@ test("the iOS check runs card proofs and feedback in one Worker session and re-v
     feedbackTest,
   ]);
   assert.doesNotMatch(tests.run!, /-skip-testing/);
-  const memory = steps.find((step) => (step.with as unknown as { name?: string })?.name === "ios-proof-1");
+  const memory = steps.find((step) => (step.with as unknown as { name?: string })?.name === "ios-proof-${{ matrix.trial }}");
   assert.ok(memory, "the runner memory trace has an artifact step");
   assert.ok(memory.uses?.startsWith("actions/upload-artifact@"), "the runner memory trace is uploaded");
   assert.equal(memory.if, "always()");
@@ -1145,7 +1145,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
-    .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-1" || s.if !== "always()")
+    .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-${{ matrix.trial }}" || s.if !== "always()")
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
     ["needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],

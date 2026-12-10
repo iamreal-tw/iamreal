@@ -368,6 +368,20 @@ jobs:
 
   ios-card-proof:
     needs: ios-card-proof-build
+    strategy:
+      fail-fast: false
+      matrix:
+        trial:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+          - 9
+          - 10
     runs-on: xcode-27
     timeout-minutes: 75
     env:
@@ -397,18 +411,18 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Proof masks change across simulator app launches
         env:
-          IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-1
+          IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-${{ matrix.trial }}
         run: node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17" ios/build/Build/Products/*.xctestrun
       - name: Run the card proof flow with the local Worker
         working-directory: web
         env:
-          IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-1
+          IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-${{ matrix.trial }}
         run: python3 ../ios/test-runner-memory.py "$IAMREAL_IOS_PROOF_ARTIFACT/runner-memory.jsonl" node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building -xctestrun ../ios/build/Build/Products/*.xctestrun -resultBundlePath "$RUNNER_TEMP/ios-flow" -destination "platform=iOS Simulator,name=iPhone 17" -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws -only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ios-proof-1
-          path: ${{ runner.temp }}/ios-proof-1
+          name: ios-proof-${{ matrix.trial }}
+          path: ${{ runner.temp }}/ios-proof-${{ matrix.trial }}
           if-no-files-found: ignore
           retention-days: 30
       # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
@@ -419,7 +433,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: ios-card-proof-failure
+          name: ios-card-proof-failure-${{ matrix.trial }}
           path: ${{ runner.temp }}/ios-failure
           if-no-files-found: ignore
           retention-days: 7
@@ -427,6 +441,7 @@ jobs:
 
   ios-card-proof-verify:
     needs: ios-card-proof
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -435,8 +450,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ios-proof-1
-          path: ${{ runner.temp }}/ios-evidence/ios-proof-1
+          pattern: 'ios-proof-[0-9]*'
+          path: ${{ runner.temp }}/ios-evidence
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4
@@ -462,7 +477,7 @@ jobs:
         env:
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
           IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
-        run: node --experimental-strip-types web/test/verify-ios-proofs.ts "$RUNNER_TEMP/ios-evidence" 1 2>&1 | tee "$RUNNER_TEMP/ios-verification.txt"
+        run: node --experimental-strip-types web/test/verify-ios-proofs.ts "$RUNNER_TEMP/ios-evidence" 10 2>&1 | tee "$RUNNER_TEMP/ios-verification.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
