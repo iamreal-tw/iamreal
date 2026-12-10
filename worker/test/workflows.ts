@@ -30,7 +30,7 @@
 // its screens can write to pull requests, run none of its code, and are
 // written here exactly: `screensComment`); every action one of a short list
 // at a fixed commit; no pull_request_target; only cache.yml can save a
-// cache, and only on a push to main; the checks main requires are there
+// cache, and only on a push to an allowed branch; the checks main requires are there
 // under their ids; the paths they run by are the lists written here.
 //
 // What it is not: a replacement for reading every line of a change to
@@ -40,7 +40,7 @@
 //   repository's code, by design, with no secret and a token that can only
 //   read. Who changes them and who reviews the change read each line;
 // - what the commands of cache.yml leave in the caches it saves: they run
-//   the code of main (the builds of device-core/ and android/), and every
+//   the code of the branch pushed (the builds of device-core/ and android/), and every
 //   later check that restores a cache builds on what that run left in it;
 // - what the scripts the two Android uploads run do (android-version.sh,
 //   android-sign.sh, play-upload.sh): test/upload-android.test.ts runs them,
@@ -540,8 +540,8 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
 /**
  * The caches (#203, ADR-0029).
  *
- * Who may write one: only cache.yml, which runs on pushes to main and on
- * nothing else. What holds the others to that is `cache-mode`, at the top of
+ * Who may write one: only cache.yml, which runs on pushes to main and, until
+ * #1328, integration/proof-migration. The others are held to `cache-mode`, at the top of
  * every workflow: `read` "allows cache restores but prevents cache saves",
  * `none` "prevents all cache access"
  * (https://github.blog/changelog/2026-09-10-control-github-actions-cache-access-with-cache-mode),
@@ -559,8 +559,9 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  *
  * Under that, GitHub scopes a cache to the branch of the run that made it:
  * "Workflow runs can restore caches created in either the current branch or
- * the default branch (usually `main`)", and a cache a pull request's run
- * makes "can only be restored by re-runs of the pull request"
+ * the default branch (usually `main`)". Pull requests can also read their
+ * base branch's caches. A cache created by a pull request run can only be
+ * restored by reruns of that pull request.
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
  *
  * The actions follow the mode, so that the file says what it does:
@@ -1077,10 +1078,10 @@ export const REVERIFY_JOBS: YamlMap = {
 };
 
 /**
- * How cache.yml is triggered and its concurrency group: pushes to main, one
- * run at a time, none cancelled. The group's name is no other workflow's.
+ * Cache writers are triggered by pushes to these branches only. Remove the
+ * integration branch when #1328 merges it into main.
  */
-export const CACHE_ON: Yaml = { push: { branches: ["main"] } };
+export const CACHE_ON: Yaml = { push: { branches: ["main", "integration/proof-migration"] } };
 /**
  * upload-android.yml (#175, ADR-0036) and upload-android-test.yml
  * (#483): build an app of Android, the production app (tw.iamreal.app) and
@@ -1712,10 +1713,8 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   const on = events(doc.on);
   if (on.length === 0 || on.includes("")) p("on is not an event, a list of events or a map of them");
   if (on.includes("pull_request_target")) p("triggered by pull_request_target");
-  // Whatever saves a cache runs on pushes to main and nothing else: on any other event (a pull
-  // request, a merge group, a run started by hand on a branch) the code that runs before the
-  // save is not main's.
-  if (cacheMode(f) === "write" && !same(doc.on, CACHE_ON)) p(`saves a cache and is not triggered by a push to main only: ${JSON.stringify(doc.on)}`);
+  // Limit cache writers to pushes on the explicitly listed base branches.
+  if (cacheMode(f) === "write" && !same(doc.on, CACHE_ON)) p(`saves a cache outside the allowed push triggers: ${JSON.stringify(doc.on)}`);
   if (!isMap(doc.jobs) || Object.keys(doc.jobs).length === 0) return [...problems, "no jobs"];
   const jobs = doc.jobs;
 
