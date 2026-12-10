@@ -62,11 +62,13 @@
 //
 // The apps do not import worker/ (CLAUDE.md); what they share with this
 // file is backend.json and HTTP.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpus, loadavg } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { IncomingMessage } from "node:http";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
@@ -104,6 +106,57 @@ const check = (ok: boolean, what: string): boolean => {
   return ok;
 };
 const b64 = (b: Uint8Array): string => Buffer.from(b).toString("base64");
+
+/** Sample at a lower rate than the requests. `ps` runs outside Node and reports no arguments. */
+function sampleRunnerTiming(): () => void {
+  const loop = monitorEventLoopDelay({ resolution: 20 });
+  loop.enable();
+  const processNames = new Set([
+    "workerd", "Python", "python3", "spartan-verify", "iamreal-crl-root", "xcodebuild", "Simulator", "IamrealApp",
+    "cargo", "rustc", "swift-frontend",
+  ]);
+  const hostCpu = () => {
+    const times = cpus().map(cpu => cpu.times);
+    return {
+      total: times.reduce((sum, time) => sum + time.user + time.nice + time.sys + time.irq + time.idle, 0),
+      idle: times.reduce((sum, time) => sum + time.idle, 0),
+    };
+  };
+  let previous = hostCpu();
+  let previousSample = performance.now();
+  let stopped = false;
+  const timer = setInterval(() => {
+    const atMs = Date.now();
+    const sampled = performance.now();
+    const host = hostCpu();
+    const totalTicks = host.total - previous.total;
+    const busy = totalTicks > 0 ? Math.round(100 * (1 - (host.idle - previous.idle) / totalTicks)) : null;
+    console.log(`app-backend timing ${JSON.stringify({ phase: "runner_sample", atMs, nodePid: process.pid,
+      intervalMs: Math.round(sampled - previousSample), eventLoopMaxMs: +(loop.max / 1e6).toFixed(2),
+      eventLoopP99Ms: +(loop.percentile(99) / 1e6).toFixed(2), cpuBusyPercent: busy, loadAverage: loadavg() })}`);
+    previous = host;
+    previousSample = sampled;
+    loop.reset();
+    execFile("ps", ["-axo", "pid=,ppid=,pcpu=,comm="], { timeout: 2_000 }, (error, stdout) => {
+      if (stopped) return;
+      const processes = stdout.split("\n").flatMap(line => {
+        const columns = /^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(.+?)\s*$/.exec(line);
+        if (columns === null) return [];
+        const pid = Number(columns[1]);
+        const name = basename(columns[4]!);
+        if (pid !== process.pid && !processNames.has(name)) return [];
+        return [{ pid, parent: Number(columns[2]), name, psCpuPercent: Number(columns[3]) }];
+      });
+      console.log(`app-backend timing ${JSON.stringify({ phase: "process_sample", atMs: Date.now(), requestedAtMs: atMs,
+        ...(error ? { unavailable: true } : { processes }) })}`);
+    });
+  }, 5_000);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    loop.disable();
+  };
+}
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -209,10 +262,11 @@ const container = noRecords ? undefined : await startNativeContainer(out, {
   verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
   // The functional iOS verifier shares the simulator's host. The Linux
   // image tests exercise the deployed CPU limit and verifier deadline.
-  ...(onIosSimulator ? { verdictTimeoutSeconds: 20, verifierThreads: 4 } : {}),
+  ...(onIosSimulator ? { verdictTimeoutSeconds: 20, verifierThreads: 4, requestTiming: true } : {}),
 });
 const front = await startWorkerSite({
   proofContainerUrl: container?.origin,
+  requestTiming: onIosSimulator,
   issuers,
   settings: SETTINGS,
   own: async (req, res, path) => {
@@ -291,11 +345,12 @@ try {
   console.log(`listening on ${front.origin}`);
   console.log(`running ${command.join(" ")}`);
   // Not spawnSync: the front server answers the command from this process.
+  const stopSampling = onIosSimulator ? sampleRunnerTiming() : undefined;
   const ended = await new Promise<number | string>((done) => {
     const child = spawn(command[0]!, command.slice(1), { stdio: "inherit" });
     child.on("error", (e) => done(e.message));
     child.on("exit", (code, signal) => done(code ?? signal ?? "nothing"));
-  });
+  }).finally(() => stopSampling?.());
   const passed = check(ended === 0, `the command ended with ${ended}`);
   if (passed && onIosSimulator) {
     // XCTest can exit successfully after skipping the case.
@@ -335,8 +390,10 @@ try {
 } catch (e) {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {
-  if (failures !== 0) {
-    for (const line of worker.logLines()) if (line.includes('"event":"internal_error"')) console.error(line);
+  if (onIosSimulator || failures !== 0) {
+    for (const line of worker.logLines()) {
+      if ((onIosSimulator && line.startsWith("app-backend timing ")) || (failures !== 0 && line.includes('"event":"internal_error"'))) console.error(line);
+    }
   }
   rmSync(join(out, "backend.json"), { force: true });
   await Promise.all([front.close(), container?.close()]);
@@ -345,4 +402,10 @@ try {
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
 // What the command passed with, but somebody should look at: android/test/card-proof.ts writes it.
 if (existsSync(warning)) console.log(`\n${"!".repeat(80)}\nWARNING: ${readFileSync(warning, "utf8")}\n${"!".repeat(80)}`);
+if (onIosSimulator) {
+  // Flush the buffered Workerd events before exiting when CI captures a pipe.
+  await Promise.all([process.stdout, process.stderr].map(stream => new Promise<void>(resolve => {
+    stream.write("", () => resolve());
+  })));
+}
 process.exit(failures === 0 ? 0 : 1);

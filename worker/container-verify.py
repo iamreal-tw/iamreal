@@ -4,6 +4,7 @@ import argparse
 from contextlib import suppress
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
 from pathlib import Path
 import signal
 from socketserver import TCPServer
@@ -11,7 +12,7 @@ import struct
 import subprocess
 import sys
 from threading import Timer
-from time import monotonic
+from time import monotonic, time_ns
 
 # spec/proof-verification.md. Each entry is (proof bytes, public input count).
 CIRCUITS = {
@@ -122,6 +123,12 @@ class ProofServer(HTTPServer):
         TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
+    def get_request(self):
+        connection = super().get_request()
+        if self.report_request_timing:
+            self.accepted_ms = time_ns() // 1_000_000
+        return connection
+
 
 class ProofHandler(BaseHTTPRequestHandler):
     def setup(self):
@@ -133,7 +140,40 @@ class ProofHandler(BaseHTTPRequestHandler):
         # the verifier, including for malformed and failed requests.
         pass
 
+    def trace(self, phase, **details):
+        if self.request_timing is not None:
+            event = dict(phase=phase, atMs=time_ns() // 1_000_000, **self.request_timing, **details)
+            print(f"app-backend timing {json.dumps(event, separators=(',', ':'))}", file=sys.stderr, flush=True)
+
+    def handle_one_request(self):
+        self.request_timing = None
+        self.timing_status = None
+        try:
+            super().handle_one_request()
+        finally:
+            if self.request_timing is not None:
+                self.trace("python_finished", status=self.timing_status,
+                           serviceMs=round((monotonic() - self.timing_started) * 1_000, 2))
+
+    def parse_request(self):
+        parsed = super().parse_request()
+        if parsed and self.server.report_request_timing:
+            identifier = self.headers.get("x-iamreal-test-container-id", "")
+            dispatched = self.headers.get("x-iamreal-test-dispatched-ms", "")
+            # Only diagnostic numbers and an operation name are logged. The
+            # difference includes loopback delivery and time in the accept queue.
+            self.request_timing = dict(
+                containerId=identifier if identifier.isascii() and identifier.isdecimal() and len(identifier) <= 12 else None,
+                operation="tree" if self.path == "/crl-tree" else "proof" if self.path.startswith("/verify/") else "other",
+            )
+            self.timing_started = monotonic()
+            accepted = self.server.accepted_ms
+            self.trace("python_received", acceptedAtMs=accepted,
+                       dispatchToAcceptMs=accepted - int(dispatched) if dispatched.isascii() and dispatched.isdecimal() and len(dispatched) <= 15 else None)
+        return parsed
+
     def reply(self, status, body=b""):
+        self.timing_status = status
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -161,6 +201,7 @@ class ProofHandler(BaseHTTPRequestHandler):
         if len(body) != expected:
             self.reply(400)
             return
+        self.trace("python_body")
         try:
             verdict = self.server.verifier.verify(digest, body)
         except OSError as error:
@@ -187,6 +228,7 @@ class ProofHandler(BaseHTTPRequestHandler):
         if len(keys) != size:
             self.reply(400)
             return
+        self.trace("python_body")
         try:
             result = subprocess.run(
                 [self.server.tree_builder], input=keys, stdout=subprocess.PIPE,
@@ -215,6 +257,7 @@ def main():
     parser.add_argument("--verdict-timeout", type=int, default=10)
     parser.add_argument("--verifier-threads", type=int, default=1)
     parser.add_argument("--report-verifier-errors", action="store_true")
+    parser.add_argument("--report-request-timing", action="store_true")
     args = parser.parse_args()
     if args.verdict_timeout < 1:
         parser.error("--verdict-timeout must be positive")
@@ -226,6 +269,7 @@ def main():
         server.verifier = Verifier(args.verifier, args.keys, args.verdict_timeout, args.verifier_threads,
                                    args.report_verifier_errors)
         server.tree_builder = args.tree_builder
+        server.report_request_timing = args.report_request_timing
         try:
             print(server.server_port, flush=True)
             server.serve_forever()

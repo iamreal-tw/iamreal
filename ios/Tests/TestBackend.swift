@@ -55,7 +55,7 @@ struct TestBackend {
         request.httpMethod = "PUT"
         request.httpBody = Data(shortID.utf8)
         let (data, response) = try await URLSession.shared.data(for: request)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, String(decoding: data, as: UTF8.self))
+        try requireNoContent(response, for: "redact Threads", detail: String(decoding: data, as: UTF8.self))
     }
 
     func checkThreads(_ shortID: String, current: String?, kind: String, switches: Int) async throws {
@@ -63,7 +63,7 @@ struct TestBackend {
         request.httpMethod = "PUT"
         request.httpBody = try JSONSerialization.data(withJSONObject: ["shortId": shortID, "current": current ?? NSNull(), "kind": kind, "switches": switches] as [String: Any])
         let (data, response) = try await URLSession.shared.data(for: request)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, String(decoding: data, as: UTF8.self))
+        try requireNoContent(response, for: "check the Threads state after \(kind)", detail: String(decoding: data, as: UTF8.self))
     }
 
     /// From now on the Worker's clock shows `time`.
@@ -73,6 +73,21 @@ struct TestBackend {
         request.httpBody = Data(ISO8601DateFormatter().string(from: time).utf8)
         let (_, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+    }
+
+    private func requireNoContent(_ response: URLResponse, for step: String, detail: String = "") throws {
+        let status = (response as? HTTPURLResponse)?.statusCode
+        if status != 204 { throw StateCheckFailed(step: step, status: status, detail: detail) }
+    }
+
+    private struct StateCheckFailed: LocalizedError {
+        let step: String
+        let status: Int?
+        let detail: String
+
+        var errorDescription: String? {
+            "\(step) expected HTTP 204, got \(status.map(String.init) ?? "no HTTP status")\(detail.isEmpty ? "" : " (\(detail))")"
+        }
     }
 
     /// From now on the maintainer has stopped taking card proofs, or taken

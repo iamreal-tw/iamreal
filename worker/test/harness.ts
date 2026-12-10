@@ -571,6 +571,8 @@ const DEPLOYED_PROOF_LOG_OBJECT = String(unstable_readConfig({ config: join(WORK
 export interface StartOptions {
   /** Loopback address of the verifier server for the real proof vectors. */
   readonly proofContainerUrl?: string;
+  /** Timestamp the app harness's requests in Node and in the test Worker. */
+  readonly requestTiming?: boolean;
   /** How long the mirror waits for the fake MOICA, in milliseconds. The deployed build waits minutes (src/target.ts). */
   readonly crlTimeoutMs?: number;
   /** Override the build deadline to exercise timeout without a minute-long wait. */
@@ -737,8 +739,9 @@ function decoded(answer: WorkerAnswer): Buffer {
  * 500; a redirect to the same origin is followed as fetch follows one, and one to another origin, which would leave the
  * local workerd, is an error.
  */
-async function toWorker(connections: Connections, entry: URL, input: string, init: RequestInit = {}): Promise<Response> {
+async function toWorker(connections: Connections, entry: URL, input: string, init: RequestInit = {}, requestTiming = false): Promise<Response> {
   const first = new Request(new URL(input, entry), init);
+  const timingId = requestTiming ? first.headers.get("x-iamreal-test-request-id") : null;
   let target = new URL(first.url);
   let method = first.method;
   let body = first.body === null ? undefined : Buffer.from(await first.arrayBuffer());
@@ -759,9 +762,16 @@ async function toWorker(connections: Connections, entry: URL, input: string, ini
       "mf-disable-pretty-error": "true",
       ...(body !== undefined && { "content-length": String(body.length) }),
     };
+    const dispatched = timingId === null ? 0 : performance.now();
     const answer = await connections.roundTrip(method, `${target.pathname}${target.search}`, headers, body, init.signal ?? undefined);
+    const received = timingId === null ? 0 : performance.now();
     const bytes = decoded(answer);
     const encoding = answer.headers.get("content-encoding");
+    if (timingId !== null) {
+      console.log(`app-backend timing ${JSON.stringify({ phase: "worker_body", id: timingId, atMs: Date.now(), status: answer.status,
+        roundTripMs: +(received - dispatched).toFixed(2), decodeMs: +(performance.now() - received).toFixed(2),
+        encodedBytes: answer.bytes.length, decodedBytes: bytes.length })}`);
+    }
     if (encoding !== null) {
       answer.headers.delete("content-encoding");
       answer.headers.set("mf-content-encoding", encoding);
@@ -815,7 +825,15 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const server = createTestHarness({ root: run, workers: [{ configPath: "wrangler.jsonc", env: "test", prebuiltWorkerDir: dir }, ...(options.alongside ?? [])] });
   let url: URL;
   try {
-    buildWorker("test", dir, { moica: moica.origin, proofContainerUrl: options.proofContainerUrl, crlTreeTimeoutMs: options.crlTreeTimeoutMs, issuers: options.issuers ?? testIssuers(), crlTimeoutMs: options.crlTimeoutMs ?? 2000, crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS });
+    buildWorker("test", dir, {
+      moica: moica.origin,
+      proofContainerUrl: options.proofContainerUrl,
+      requestTiming: options.requestTiming,
+      crlTreeTimeoutMs: options.crlTreeTimeoutMs,
+      issuers: options.issuers ?? testIssuers(),
+      crlTimeoutMs: options.crlTimeoutMs ?? 2000,
+      crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS,
+    });
     ({ url } = await server.listen());
   } catch (e) {
     await moica.close();
@@ -840,7 +858,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   };
   const connections = new Connections(url);
   /** A request to the Worker (`toWorker`): the harness's own to `/__test/…`, and those of `fetch` below, which also keeps the challenges it is given. */
-  const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(connections, url, input, init);
+  const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(connections, url, input, init, options.requestTiming);
   let settings: TestSettings = {};
   const proofLogObject = (): { name: string } => ({ name: settings.PROOF_LOG_OBJECT_NAME ?? DEPLOYED_PROOF_LOG_OBJECT });
   /** The objects the settings named before and no longer do, that `switchProofLog` has yet to start with settings that make them replaced ones. */

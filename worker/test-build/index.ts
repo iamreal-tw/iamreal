@@ -136,6 +136,13 @@ const feedbackMail = {
 declare const __IAMREAL_TEST_PROOF_CONTAINER__: string;
 
 declare const __IAMREAL_TEST_MOICA__: string;
+declare const __IAMREAL_TEST_REQUEST_TIMING__: boolean;
+
+function requestTiming(phase: string, details: Record<string, unknown> = {}): void {
+  console.log(`app-backend timing ${JSON.stringify({ phase, atMs: Date.now(), ...details })}`);
+}
+
+let containerRequest = 0;
 
 const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
   getByName(name: string) {
@@ -146,13 +153,29 @@ const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
         if (name !== (tree ? "crl-tree" : "proof")) throw new Error(`Unexpected Container ${name} for ${path}`);
         const origin = __IAMREAL_TEST_PROOF_CONTAINER__ || (tree ? __IAMREAL_TEST_MOICA__ : "");
         if (!origin) return binding.getByName(name).fetch(request);
-        return fetch(new URL(path, origin), {
-          method: request.method,
-          headers: request.headers,
-          body: await request.arrayBuffer(),
-          redirect: "manual",
-          signal: request.signal,
-        });
+        const body = await request.arrayBuffer();
+        let headers = request.headers;
+        const id = __IAMREAL_TEST_REQUEST_TIMING__ ? String(++containerRequest) : undefined;
+        if (id !== undefined) {
+          headers = new Headers(headers);
+          headers.set("x-iamreal-test-container-id", id);
+          headers.set("x-iamreal-test-dispatched-ms", String(Date.now()));
+          requestTiming("container_dispatch", { containerId: id, operation: tree ? "tree" : "proof" });
+        }
+        try {
+          const response = await fetch(new URL(path, origin), {
+            method: request.method,
+            headers,
+            body,
+            redirect: "manual",
+            signal: request.signal,
+          });
+          if (id !== undefined) requestTiming("container_answer", { containerId: id, status: response.status });
+          return response;
+        } catch (error) {
+          if (id !== undefined) requestTiming("container_error", { containerId: id });
+          throw error;
+        }
       },
     };
   },
@@ -1024,6 +1047,9 @@ export default {
    * Anything else is the Worker's.
    */
   async fetch(incoming, deployedEnv, ctx): Promise<Response> {
+    const id = __IAMREAL_TEST_REQUEST_TIMING__ ? incoming.headers.get("x-iamreal-test-request-id") : null;
+    const timed = id !== null && /^\d{1,12}$/.test(id);
+    if (timed) requestTiming("workerd_received", { id });
     const request = await withWholeBody(incoming);
     const { pathname } = new URL(request.url);
     const route = `${request.method} ${pathname}`;
@@ -1281,10 +1307,18 @@ export default {
     }
     if (route === "GET /__test/newest-crls") return json(await proofLogOf(env).newestCrls());
     if (standIn && isApiPath(pathname)) return api(request, env, STAND_IN, (work) => ctx.waitUntil(work));
-    return worker.fetch(request, env, ctx);
+    if (!timed) return worker.fetch(request, env, ctx);
+    const response = await worker.fetch(request, env, ctx);
+    requestTiming("workerd_answer", { id, status: response.status });
+    return response;
   },
   /** The schedule, with the settings the test replaced. */
   async scheduled(controller, deployedEnv): Promise<void> {
-    return worker.scheduled(controller, testEnv({ ...deployedEnv, DATA: mirrorBucket(deployedEnv.DATA) }));
+    if (__IAMREAL_TEST_REQUEST_TIMING__) requestTiming("schedule_begin");
+    try {
+      await worker.scheduled(controller, testEnv({ ...deployedEnv, DATA: mirrorBucket(deployedEnv.DATA) }));
+    } finally {
+      if (__IAMREAL_TEST_REQUEST_TIMING__) requestTiming("schedule_end");
+    }
   },
 } satisfies ExportedHandler<Env>;

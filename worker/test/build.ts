@@ -19,6 +19,7 @@ export interface TestBuildValues {
   /** The fake MOICA's origin. */
   readonly moica: string;
   readonly proofContainerUrl?: string;
+  readonly requestTiming?: boolean;
   readonly issuers: readonly IssuerKey[];
   /** How long the mirror waits for the fake MOICA, in milliseconds. */
   readonly crlTimeoutMs: number;
@@ -39,6 +40,8 @@ export function buildWorker(kind: "deploy" | "test", outDir: string, values?: Te
       "#target:./test-build/target.ts",
       "--define",
       `__IAMREAL_TEST_PROOF_CONTAINER__:${JSON.stringify(values!.proofContainerUrl ?? "")}`,
+      "--define",
+      `__IAMREAL_TEST_REQUEST_TIMING__:${values!.requestTiming === true}`,
       "--define",
       `__IAMREAL_TEST_MOICA__:${JSON.stringify(values!.moica)}`,
       "--define",
