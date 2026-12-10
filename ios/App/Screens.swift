@@ -743,7 +743,7 @@ struct Screens {
         let cannotDelete = copy("app_sign.cannot_delete")
         let hiddenWithdrawal = consequence.rows.contains { $0.kind == "withdraw" && $0.username.isEmpty }
         let kept = hiddenWithdrawal ? "accounts.redacted_withdraw_kept" : empty ? "app_sign.withdraw_kept" : "app_sign.kept_forever"
-        let points = [copy("app_sign.private"), copy(kept, ["cannot_delete": cannotDelete])]
+        let points = [copy("confirm.no_identity"), copy(kept, ["cannot_delete": cannotDelete])]
         var blocks: [Block] = [.title(copy(empty ? "app_sign.confirm_title_withdraw" : "app_sign.confirm_title"))]
         let button: String
         if let single, consequence.rows.count == 1, let only = consequence.rows.first, !only.username.isEmpty {

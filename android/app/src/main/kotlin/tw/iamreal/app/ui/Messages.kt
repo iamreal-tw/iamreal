@@ -462,7 +462,7 @@ internal class Messages(private val c: Copy) {
             empty -> "app_sign.withdraw_kept"
             else -> "app_sign.kept_forever"
         }
-        val notes = listOf(Note(c.say("app_sign.private")), Note(c.say(kept, "cannot_delete" to cannotDelete), cannotDelete))
+        val notes = listOf(Note(c.say("confirm.no_identity")), Note(c.say(kept, "cannot_delete" to cannotDelete), cannotDelete))
         val only = if (single != null && q.rows.size == 1 && q.rows[0].username.isNotEmpty()) q.rows[0] else null
         if (only != null) {
             val account = Platforms.handle(only.platform, only.username)

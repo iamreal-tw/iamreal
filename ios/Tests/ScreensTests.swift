@@ -732,7 +732,7 @@ final class ScreensTests: XCTestCase {
     private func points(_ does: [String] = [], withdrawing: Bool = false) -> Block {
         let cannotDelete = copy("app_sign.cannot_delete")
         return .notes(
-            does + [copy("app_sign.private"), copy(withdrawing ? "app_sign.withdraw_kept" : "app_sign.kept_forever", ["cannot_delete": cannotDelete])],
+            does + [copy("confirm.no_identity"), copy(withdrawing ? "app_sign.withdraw_kept" : "app_sign.kept_forever", ["cannot_delete": cannotDelete])],
             bold: cannotDelete)
     }
 
@@ -755,7 +755,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(screen.cancel?.action, .restart)
         // Under the frame, not in it.
         XCTAssertEqual(Array(screen.texts.suffix(6)), [
-            copy("app_sign.private"), copy("app_sign.kept_forever", ["cannot_delete": copy("app_sign.cannot_delete")]),
+            copy("confirm.no_identity"), copy("app_sign.kept_forever", ["cannot_delete": copy("app_sign.cannot_delete")]),
             copy("app_sign.agree_publish", ["terms_of_use": copy("confirm.terms_of_use"), "privacy_statement": copy("confirm.privacy_statement")]),
             copy("common.back"), copy("app_sign.button_publish_proof"), copy("common.cancel"),
         ])
@@ -835,7 +835,7 @@ final class ScreensTests: XCTestCase {
             "島民編號", "7K2Q9FM4XD 開頭",
             "拿掉之後，原本的紀錄還在：看得出這張卡片寫過這個帳號。",
             "這些帳號會公開列在同一張島民證明上。確認裡面沒有你不想被認出來的帳號。",
-            copy("app_sign.private"), keptForever,
+            copy("confirm.no_identity"), keptForever,
             copy("app_sign.agree_publish", ["terms_of_use": copy("confirm.terms_of_use"), "privacy_statement": copy("confirm.privacy_statement")]),
             "上一步", "送出這份帳號清單",
             "取消",

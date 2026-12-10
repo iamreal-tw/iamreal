@@ -554,11 +554,11 @@ describe("confirm (step 5)", () => {
   const rowsOf = (cq: Consequence) => cv(cq).rows.map((r) => [r.name, r.id, r.account, r.lines.map(t)]);
   const pointsOf = (v: { points: Sentence[] }) => v.points.map(t);
   const POINTS = [
-    COPY.app_sign.private,
+    COPY.confirm.no_identity,
     "公開之後無法刪除。即使之後改帳號或停用島民證明，已公開的紀錄也會永久保留。",
   ];
   const POINTS_WITHDRAW = [
-    COPY.app_sign.private,
+    COPY.confirm.no_identity,
     "公開之後無法刪除。停用後，任何人還是看得到這張島民證明寫過哪些帳號。",
   ];
   const framedOf = (v: ConfirmView) => ({ sentence: v.framed!.sentence, account: v.framed!.account, facts: v.framed!.facts.map((f) => [f.label, t(f.value)]) });

@@ -168,6 +168,7 @@
     "withdraw": "拿掉"
   },
   "confirm": {
+    "no_identity": "紀錄裡沒有姓名、身分證字號和憑證序號。以現在的加密技術，Threads、政府、就連我們自己，都查不出這是誰的卡片。",
     "intro": "按下後，會公開這張卡片的帳號清單：",
     "intro_withdraw_all": "按下後，這張島民證明不再寫著任何帳號：",
     "linked_redacted": "遮蔽前下載過證明紀錄的人，看得出原本的帳號和 {account} 用的是同一張自然人憑證。",
@@ -391,7 +392,7 @@
     "stays": "PIN 碼、姓名、憑證和簽章，都不會傳送到伺服器。",
     "button_sign": "感應卡片，開始簽署",
     "button_publish": "感應卡片，簽署並公開",
-    "private": "紀錄裡沒有姓名、身分證字號和憑證序號。以現在的加密技術，Threads、政府、就連我們自己，都查不出這是誰的卡片。",
+    "private": "公開的資訊不含姓名、身分證字號和自然人憑證卡號。",
     "cannot_delete": "公開之後無法刪除。",
     "kept_forever": "{cannot_delete}即使之後改帳號或停用島民證明，已公開的紀錄也會永久保留。",
     "agree_sign": "簽署即表示你同意{terms_of_use}，並接受{privacy_statement}。",

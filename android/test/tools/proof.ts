@@ -210,7 +210,7 @@ async function confirmScreen(p: Proof, at: string): Promise<string> {
     switch: [say("confirm.linked", { previous: `@${p.current}`, account }) + say("confirm.uses_switch", { switches_left: 4 })],
     withdraw: [say("app_sign.withdraw_search", { account })],
   }[p.does];
-  const points = [...does, say("app_sign.private"), say(empty ? "app_sign.withdraw_kept" : "app_sign.kept_forever", { cannot_delete: cannotDelete })];
+  const points = [...does, say("confirm.no_identity"), say(empty ? "app_sign.withdraw_kept" : "app_sign.kept_forever", { cannot_delete: cannotDelete })];
   const button = { get: say("app_sign.button_publish_proof"), update: say("app_sign.button_publish_proof"), switch: say("confirm.button_switch", { account }), withdraw: say("confirm.button_withdraw", { account }) }[p.does];
   shows(s, "the confirmation", [at, say(empty ? "confirm.intro_withdraw_all" : "app_sign.confirm_intro"), say("app_sign.date"), p.date, say("confirm.short_id_label"), ...points, say(empty ? "app_sign.agree_withdraw" : "app_sign.agree_publish", { terms_of_use: say("confirm.terms_of_use"), privacy_statement: say("confirm.privacy_statement") }), button, say("common.back"), say("common.cancel")]);
   check(points.every((t, i) => i === 0 || s.indexOf(t) > s.indexOf(points[i - 1]!)), "the confirmation: first what this one does, then what is so of every record");

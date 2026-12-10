@@ -201,7 +201,7 @@ extension CardProofTests {
             "@alice",
             "簽署日期", CardProofFlow.dateInTaiwan(now),
             "島民編號", "\(shortID) 開頭",
-            say("app_sign.private"),
+            say("confirm.no_identity"),
             say("app_sign.kept_forever", ["cannot_delete": say("app_sign.cannot_delete")]),
             say("app_sign.agree_publish", ["terms_of_use": say("confirm.terms_of_use"), "privacy_statement": say("confirm.privacy_statement")]),
             "上一步",

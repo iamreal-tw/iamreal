@@ -704,7 +704,7 @@ export function confirmView(cq: Consequence, single: string | null, shortId: str
   const agree = empty ? a.agree_withdraw : a.agree_publish;
   const hiddenWithdrawal = cq.rows.some(r => r.kind === "withdraw" && r.username === "");
   const kept = hiddenWithdrawal ? COPY.accounts.redacted_withdraw_kept : empty ? a.withdraw_kept : a.kept_forever;
-  const points = [say(a.private), say(kept, { cannot_delete: a.cannot_delete })];
+  const points = [say(c.no_identity), say(kept, { cannot_delete: a.cannot_delete })];
   const only = single !== null && cq.rows.length === 1 && cq.rows[0]!.username !== "" ? cq.rows[0]! : null;
   if (only !== null) {
     const account = handle(only.platform, only.username);

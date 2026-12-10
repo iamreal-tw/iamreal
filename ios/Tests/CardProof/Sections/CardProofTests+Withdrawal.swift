@@ -53,7 +53,7 @@ extension CardProofTests {
             "簽署日期", CardProofFlow.dateInTaiwan(now),
             "島民編號", "\(shortID) 開頭",
             say("app_sign.withdraw_search", ["account": "@carol.tw"]),
-            say("app_sign.private"),
+            say("confirm.no_identity"),
             say("app_sign.withdraw_kept", ["cannot_delete": say("app_sign.cannot_delete")]),
             "停用即表示你接受隱私權說明。",
             "上一步",
