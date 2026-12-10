@@ -94,15 +94,6 @@ const given = split === 3 ? process.argv[2]! : "";
 const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
 const onIosSimulator = basename(command[0] ?? "") === "xcodebuild";
-const iosVerifierVariants = {
-  A: { verifierThreads: 4, iosVerifierLifetime: "resident" },
-  B: { verifierThreads: 1, iosVerifierLifetime: "resident" },
-  C: { verifierThreads: 4, iosVerifierLifetime: "per-request" },
-  D: { verifierThreads: 1, iosVerifierLifetime: "per-request" },
-} as const;
-const variant = process.env.IAMREAL_IOS_VERIFIER_VARIANT ?? "A";
-if (onIosSimulator && !Object.hasOwn(iosVerifierVariants, variant)) throw new Error(`unknown iOS verifier variant: ${variant}`);
-const iosVerifier = onIosSimulator ? iosVerifierVariants[variant as keyof typeof iosVerifierVariants] : undefined;
 const noRecords = !onIosSimulator && process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
 if (given === "" || command.length === 0 || (noRecords && kinds.length !== 0)) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
@@ -269,9 +260,9 @@ const keptFeedback = async () => {
 const container = noRecords ? undefined : await startNativeContainer(out, {
   artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
   verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
-  // The functional iOS verifier shares the simulator's host. The Linux
-  // image tests exercise the deployed CPU limit and verifier deadline.
-  ...(iosVerifier ? { ...iosVerifier, verdictTimeoutSeconds: 20, requestTiming: true } : {}),
+  // The simulator and its verifier share the runner's three cores. Keep the
+  // key loaded between requests, with one Rayon thread for verification.
+  ...(onIosSimulator ? { verdictTimeoutSeconds: 20, verifierThreads: 1, requestTiming: true } : {}),
 });
 const front = await startWorkerSite({
   proofContainerUrl: container?.origin,
@@ -327,7 +318,7 @@ try {
   }
   console.log("the local CRL index and both CRL files are ready");
 
-  if (container && iosVerifier?.iosVerifierLifetime !== "per-request") {
+  if (container) {
     // Both fake cards use G3. Load the key while preparing the test server so
     // cold verifier setup does not compete with the simulator's first proof.
     const g3 = CIRCUITS.card_proof_rs4096;

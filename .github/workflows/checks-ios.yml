@@ -324,18 +324,6 @@ jobs:
         run: ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
 
   ios-card-proof:
-    strategy:
-      fail-fast: false
-      matrix:
-        variant:
-          - A
-          - B
-          - C
-          - D
-        trial:
-          - 1
-          - 2
-          - 3
     runs-on: xcode-27
     # A cold build and mask checks took 45 minutes in #1345 before the Worker flow.
     timeout-minutes: 75
@@ -389,24 +377,16 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build the host CRL tree builder
         run: cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
-      - name: Prepare card proof measurements
-        run: mkdir -p "$RUNNER_TEMP/ios-card-proof-memory"
       - name: Run the card proof flow with the local Worker
         working-directory: web
-        shell: bash
-        env:
-          IAMREAL_IOS_VERIFIER_VARIANT: ${{ matrix.variant }}
-        run: python3 ../ios/test-runner-memory.py "$RUNNER_TEMP/ios-card-proof-memory/memory.jsonl" node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws -only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown 2>&1 | tee "$RUNNER_TEMP/ios-card-proof-trial.log"
-      - name: Collect card proof timings
-        if: always()
-        run: if [ -f "$RUNNER_TEMP/ios-card-proof-trial.log" ]; then grep -E '^(ios verifier verdict |iOS first card timing |app memory |Local verifier.*(key load|waiting for verdict)|ok +the command ended with|FAIL +the command ended with|all passed$)' "$RUNNER_TEMP/ios-card-proof-trial.log" > "$RUNNER_TEMP/ios-card-proof-memory/timing.log" || true; fi
+        run: python3 ../ios/test-runner-memory.py "$RUNNER_TEMP/ios-card-proof-memory.jsonl" node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws -only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ios-card-proof-memory-${{ matrix.variant }}-${{ matrix.trial }}
-          path: ${{ runner.temp }}/ios-card-proof-memory
+          name: ios-card-proof-memory
+          path: ${{ runner.temp }}/ios-card-proof-memory.jsonl
           if-no-files-found: ignore
-          retention-days: 30
+          retention-days: 7
       # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
       # have made-up cards and accounts only; anyone can download these.
       - name: What Xcode and macOS wrote about the failure
@@ -415,7 +395,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: ios-card-proof-failure-${{ matrix.variant }}-${{ matrix.trial }}
+          name: ios-card-proof-failure
           path: ${{ runner.temp }}/ios-failure
           if-no-files-found: ignore
           retention-days: 7

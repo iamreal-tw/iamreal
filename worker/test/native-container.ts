@@ -12,7 +12,6 @@ export async function startNativeContainer(out: string, inputs: {
   verifier?: string;
   verdictTimeoutSeconds?: number;
   verifierThreads?: number;
-  iosVerifierLifetime?: "resident" | "per-request";
   requestTiming?: boolean;
 } = {}) {
   const artifacts = inputs.artifacts ?? process.env.IAMREAL_CARD_PROOF_BUILD;
@@ -25,13 +24,10 @@ export async function startNativeContainer(out: string, inputs: {
     symlinkSync(resolve(artifacts, row.issuer === "G2" ? "2048" : "4096", "verifying.key"), join(keys, `${row.verificationKeySha256}.vk`));
   }
 
-  const args = inputs.iosVerifierLifetime === undefined
-    ? ["-I", join(WORKER_DIR, "container-verify.py")]
-    : ["-BI", join(WORKER_DIR, "test", "ios-proof-verifier.py"), inputs.iosVerifierLifetime];
-  args.push(
+  const args = ["-I", join(WORKER_DIR, "container-verify.py"),
     "--listen", "127.0.0.1", "--port", "0", "--verifier", verifier,
     "--keys", keys, "--tree-builder", CRL_ROOT_COMMAND, "--report-verifier-errors",
-  );
+  ];
   if (inputs.verdictTimeoutSeconds !== undefined) args.push("--verdict-timeout", String(inputs.verdictTimeoutSeconds));
   if (inputs.verifierThreads !== undefined) args.push("--verifier-threads", String(inputs.verifierThreads));
   if (inputs.requestTiming) args.push("--report-request-timing");
