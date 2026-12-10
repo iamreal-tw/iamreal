@@ -50,14 +50,25 @@ node --experimental-strip-types web/test/generate/ios-card-proof.ts
 
 PR 觸發 `ios` 檢查時，彙總工作要求遮罩檢查、首筆送出和 Linux 重驗都通過。首筆流程從啟動開始，涵蓋停止收過卡與恢復、第一次公開和首張卡的請求與顯示順序。Linux 逐份驗證四份遮罩證明、兩份送件證明（停止收件時的送件和恢復後收下的首筆），也驗 G3 負對照，再用 Go 的 `iamreal-verify` 從原始清冊獨立重驗一筆公開紀錄。
 
-[`ios-card-proof-nightly.yml`](../../.github/workflows/ios-card-proof-nightly.yml) 在台灣時間每天 02:23 跑完整流程，也可手動觸發。Linux 會獨立重驗九筆公開紀錄。排程失敗由 GitHub Actions 通知維護者，失敗紀錄、記憶體取樣和診斷在執行頁。
+[`ios-card-proof-nightly.yml`](../../.github/workflows/ios-card-proof-nightly.yml) 要等 #1328 併回預設分支 `main`，才會在台灣時間每天 02:23 排程執行，也從那時起才可手動觸發。這之前完整九段只在本機跑。#1328 切換前，維護者要在自己的電腦上跑一次完整流程，並把結果附在 #1328。
 
-**改到過卡核心時，以及每次上傳 app 前，都要在本機跑完整流程。** 在 Apple 晶片的 Mac 上準備上面列的建置工具、`go.mod` 指定的 Go、Node.js 22.23.4 和 pnpm 10.16.1。從程式庫根目錄執行以下指令。測試用本機的 Worker、原生驗證器和 Go 獨立驗證。
+排程會跑完整九段，由 Linux 獨立重驗九筆公開紀錄。失敗紀錄、記憶體取樣和診斷在執行頁。合併後，維護者要在 GitHub Actions 把這個工作流程停用、再啟用一次，排程的失敗通知才會寄給維護者。見[通知信寄給誰](../../.github/docs/outside-check.md#通知信寄給誰)。
+
+**改到過卡核心時，以及每次上傳 app 前，都要在本機跑完整流程。** 在 Apple 晶片的 Mac 上準備上面列的建置工具、`go.mod` 指定的 Go、Node.js 22.23.4 和 pnpm 10.16.1。從程式庫根目錄執行以下指令。指令沿用 `xcode-select -p` 所選的 Xcode，確認版本是 27.2 才開始建置。測試用本機的 Worker、原生驗證器和 Go 獨立驗證。
 
 ```sh
 (
   set -eu
-  export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+  unset DEVELOPER_DIR
+  if ! xcode_dir=$(xcode-select -p); then
+    printf '%s\n' '請先用 xcode-select 選取 Xcode 27.2，再重新執行。' >&2
+    exit 1
+  fi
+  if ! xcode_version=$(xcodebuild -version) || [ "$(printf '%s\n' "$xcode_version" | sed -n '1p')" != "Xcode 27.2" ]; then
+    printf '完整流程需要 Xcode 27.2。目前選取的開發工具路徑為 %s。\n%s\n' "$xcode_dir" "$xcode_version" >&2
+    printf '%s\n' '請用 xcode-select 選取 Xcode 27.2，再重新執行。' >&2
+    exit 1
+  fi
   pnpm install --frozen-lockfile
   (cd device-core && rustup toolchain install && rustup target add aarch64-apple-ios-sim)
   (cd ios && ./build-core.sh simulator)
