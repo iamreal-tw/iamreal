@@ -1,6 +1,6 @@
 ## 怎麼單獨執行和測試
 
-需要 Node 22、pnpm 10、Python 3.11 及 rustup。瀏覽器測試可用 `CHROME` 指定無頭測試使用的 Chrome。
+需要 Node 22、pnpm 10、Python 3.11、Go 及 rustup。瀏覽器測試可用 `CHROME` 指定無頭測試使用的 Chrome。
 
 從程式庫根目錄執行：
 
@@ -10,6 +10,8 @@ circuits/card-proof/rebuild.sh "$PWD/card-proof-build"
 export IAMREAL_CIRCOM_ARTIFACTS="$PWD/card-proof-build"
 cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
 export IAMREAL_SPARTAN_VERIFY="$PWD/verifier/spartan-verify/target/release/spartan-verify"
+export IAMREAL_CARD_PROOF_BUILD="$IAMREAL_CIRCOM_ARTIFACTS"
+cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
 pnpm --dir web build:wasm
 pnpm --dir web typecheck
 pnpm --dir web test
@@ -68,7 +70,7 @@ node --experimental-strip-types test/generate/records-response.ts
 
 `test/e2e/run.ts` 用假卡、已簽章的假清冊和本機 API 跑過卡流程。測試從送出的紀錄重建公開輸入，交給本樹的 `spartan-verify`。原始輸入應驗過，改了宣告碼應驗不過。可以在指令後加 `G2` 或 `G3` 單獨驗一代。
 
-目前用假 API 接住紀錄。由 Worker 驗證、寫入及公布紀錄的案例等 #1324、#1325。解除 `test/e2e/skip-flow.ts` 的暫停後，用 `IAMREAL_PROOF_CONTAINER_URL` 指到本機測試 Container 的 `http://127.0.0.1:<埠>`，用 `IAMREAL_SPARTAN_KEY_DIR` 指到 `verifier/spartan-verify/rebuild-keys.sh` 產生的 `vk/`。PIN、取消、錯誤畫面、可獨立取得的截圖照常測試。
+整合測試會另外啟動本機 Worker 和映像內同一支 HTTP 服務。Worker 從兩代已簽章的假清冊建樹，驗證及寫入瀏覽器送來的證明。畫面測試會公布證明紀錄，並用 Go 的 `iamreal-verify` 和獨立驗證器重驗。若把 Rust 產物建到別處，用 `IAMREAL_CRL_ROOT` 指到建樹指令。
 
 ### 畫面、橋接和後端（`pnpm test:ui`）
 

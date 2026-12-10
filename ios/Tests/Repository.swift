@@ -6,10 +6,15 @@ import XCTest
 /// spec/vectors/ in place, as the tests of the other implementations do,
 /// rather than a copy.
 enum Repository {
-    static let root = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent() // Tests
-        .deletingLastPathComponent() // ios
-        .deletingLastPathComponent()
+    static let root: URL = {
+        if let checkout = ProcessInfo.processInfo.environment["IAMREAL_TEST_REPOSITORY"] {
+            return URL(fileURLWithPath: checkout, isDirectory: true)
+        }
+        return URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // ios
+            .deletingLastPathComponent()
+    }()
 
     static func data(_ path: String) throws -> Data {
         try Data(contentsOf: root.appendingPathComponent(path))

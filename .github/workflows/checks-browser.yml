@@ -42,6 +42,7 @@ on:
       - design/**
       - spec/**
       - worker/**
+      - device-core/**
       - studio/**
       - verifier/**
       - prooflog/**
@@ -71,6 +72,7 @@ on:
       - design/**
       - spec/**
       - worker/**
+      - device-core/**
       - studio/**
       - verifier/**
       - prooflog/**
@@ -107,10 +109,6 @@ concurrency:
   # On main the run that is going finishes, and the newest push waits for it (GitHub keeps one waiting in a group).
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  # bb 6.0.0, as in checks.yml; the job checks its SHA-256 before using it.
-  IAMREAL_BB: ${{ github.workspace }}/worker/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
-
 jobs:
   # The three tests in three parts at the same time, each on a machine of its
   # own (#1034): the two halves of test:ui, and the other two tests. The
@@ -125,7 +123,7 @@ jobs:
           - test:ui:2
           - test:e2e test:worker
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       # The runner image installs Google Chrome there (actions/runner-images,
       # images/ubuntu/scripts/build/install-google-chrome.sh, sets CHROME_BIN=/usr/bin/google-chrome).
@@ -146,8 +144,6 @@ jobs:
       - name: Install pnpm
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - run: pnpm install --frozen-lockfile
-      - name: bb is the one of bb.js 6.0.0
-        run: echo "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130  $IAMREAL_BB" | sha256sum --check --strict
       - name: Chrome
         run: '"$CHROME" --version'
       # The runner has no typeface with Chinese, and without one the screens are boxes.
@@ -166,14 +162,19 @@ jobs:
         env:
           IAMREAL_CIRCOM_ARTIFACTS: ${{ runner.temp }}/card-proof
         run: sh web/scripts/build-wasm.sh
-      - name: Build the independent verifier
-        if: contains(matrix.tests, 'test:e2e')
+      - name: Build the verifier for the Worker and proof log replay
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify
         run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+      - name: Build the CRL tree builder for the Worker
+        run: cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       - name: The tests of this part, one after the other
         working-directory: web
         env:
           TESTS: ${{ matrix.tests }}
           IAMREAL_CIRCOM_ARTIFACTS: ${{ runner.temp }}/card-proof
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
         run: for test in $TESTS; do pnpm run "$test" || exit 1; done
       # The UI halves and the visitor/feedback tests take the screenshots.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -225,9 +226,10 @@ jobs:
           pattern: screens-web-part-*
           path: web/test-output
           merge-multiple: true
+      - name: Build the CRL tree builder for visitor screenshots
+        run: rustup toolchain install 1.99.1 --profile minimal && cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       - name: The screens of design/screens/README.md, with the ones the tests above took
         working-directory: web
-        # screens.ts checks the images expected in the current UI mode (#1324, #1325).
         run: pnpm screens web --last-run --out "$RUNNER_TEMP/screens-web"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

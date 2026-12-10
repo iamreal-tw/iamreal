@@ -10,14 +10,14 @@ import { waitStep, buttons } from "../tools/screen.ts";
 import { pinGone, readListShown } from "../tools/steps.ts";
 import { typeRows, waitConfirm, waitDoneOrMessage } from "../tools/accounts.ts";
 import { rewrite, intercept } from "../tools/intercept.ts";
-import { tryStep, tryRecordStep } from "../tools/try-step.ts";
+import { tryStep } from "../tools/try-step.ts";
 import { tally, previewsInAll, checkDone, doneSeen } from "../tools/done.ts";
 import { permitExpired, pickForNext } from "../tools/faces.ts";
 import { toAccounts, finish } from "../tools/proof.ts";
 
 // Other cards: the same account declared by two cards; answers the page cannot read, or never got.
 const other = await makeCard({ serial: "0990567890abcdef1234567890abcdef" });
-await tryRecordStep("one card declares @zoe (account_cards 1): no sentence about other cards", async () => {
+await tryStep("one card declares @zoe (account_cards 1): no sentence about other cards", async () => {
   component.card = fresh.spec();
   const st = await toAccounts();
   check(st.state === "never", `a new card: ${st.state}`);
@@ -25,7 +25,7 @@ await tryRecordStep("one card declares @zoe (account_cards 1): no sentence about
   await waitConfirm();
   await finish({ label: "@zoe, one card", button: C.confirm.button_declare, card: [[THREADS_NAME, at("zoe")]], record: [[THREADS_NAME, at("zoe"), [K.first]]], faces: permitExpired });
 });
-await tryRecordStep("a second card declares @zoe (account_cards 2): the sentence about other cards", async () => {
+await tryStep("a second card declares @zoe (account_cards 2): the sentence about other cards", async () => {
   component.card = other.spec();
   await toAccounts();
   await typeRows({ [EXAMPLE]: "z-1", [THREADS]: "zoe" });
@@ -65,7 +65,7 @@ await tryStep("the card refuses the PIN at the second signature: back to step 2 
   check((await recordCount()) === records, "the second signature, wrong PIN: no record was written");
   component.card = other.spec();
 });
-await tryRecordStep("the answer's kinds the page cannot read: the sentence that says so", async () => {
+await tryStep("the answer's kinds the page cannot read: the sentence that says so", async () => {
   component.card = other.spec();
   await toAccounts();
   await page.clickButton(A.refresh);
@@ -89,7 +89,7 @@ await tryRecordStep("the answer's kinds the page cannot read: the sentence that 
   check(seen.length === 1 && Array.isArray(seen[0].kinds), "the server's answer had kinds; the page got a kind it does not know");
 });
 
-await tryRecordStep("a 201 whose body the page cannot read: a card proof done, not a failure", async () => {
+await tryStep("a 201 whose body the page cannot read: a card proof done, not a failure", async () => {
   component.card = other.spec();
   await toAccounts();
   await page.clickButton(A.refresh);
@@ -112,7 +112,7 @@ await tryRecordStep("a 201 whose body the page cannot read: a card proof done, n
   }
 });
 
-await tryRecordStep("the answer to the submission lost, the record appended: 再試一次 gets challenge_used, the card's state shows the list (the real server)", async () => {
+await tryStep("the answer to the submission lost, the record appended: 再試一次 gets challenge_used, the card's state shows the list (the real server)", async () => {
   component.card = fresh.spec();
   await toAccounts();
   await page.clickButton(A.refresh);
@@ -152,7 +152,7 @@ await tryRecordStep("the answer to the submission lost, the record appended: 再
 
 // The card's state says the account is @zoe.tw (changed on its way): step 5 says @zoe.tw is withdrawn, the proof log
 // records @zoe. With everything withdrawn there is no island proof to say it on: one screen does, then the card's page.
-await tryRecordStep("everything withdrawn, recorded otherwise than step 5 said: one screen says so, then the card's page", async () => {
+await tryStep("everything withdrawn, recorded otherwise than step 5 said: one screen says so, then the card's page", async () => {
   component.card = fresh.spec();
   const undo = await rewrite("*/api/v1/card-state", (b) => {
     b.platforms.threads.current = "zoe.tw";

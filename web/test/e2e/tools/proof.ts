@@ -15,8 +15,7 @@ import { waitStep, step1Links, whereText, stepLine, buttonTexts, open, blockedCl
 import { items, READ_KEYS, readListShown, readCard, listsSeen, listInOrder, confirmPin, pinGone, lastCardProofGone } from "./steps.ts";
 import { type AccountsSeen, waitAccounts, type RowSeen, type ConfirmSeen, waitDoneOrMessage, AFTER_SUBMISSION } from "./accounts.ts";
 import { screenshot } from "./screenshots.ts";
-import { intercept, rewrite } from "./intercept.ts";
-import { CARD_PROOF_FLOW_PAUSE } from "../skip-flow.ts";
+import { intercept } from "./intercept.ts";
 import { shown } from "./try-step.ts";
 import { checkReport } from "./turned-away.ts";
 import { type DoneExpected, type DoneOptions, type DoneSeen, storageNow, tally, previewsInAll, chosenInAll, doneSeen, checkDone, cardFaceNow, lastTimings } from "./done.ts";
@@ -53,27 +52,6 @@ export async function toRead(o: { screenshots?: string } = {}): Promise<void> {
     "step 2: before 讀取卡片 is pressed, the buttons are seen without scrolling",
   );
   if (o.screenshots) await screenshot(`${o.screenshots}-2-read`);
-}
-
-/** Give UI-only checks the state their earlier integrated submissions would have created. */
-export async function toAccountsWithPrior(o: {
-  last: string;
-  proofs?: number;
-  accounts: Record<string, { name: string; switches: number; withdrawn?: boolean }>;
-  screenshots?: string;
-}): Promise<AccountsSeen> {
-  const undo = CARD_PROOF_FLOW_PAUSE === null ? undefined : await rewrite("*/api/v1/card-state", (body) => {
-    body.last_card_proof = o.last;
-    body.proofs_on_last_date = o.proofs ?? 1;
-    for (const [platform, { name, switches, withdrawn }] of Object.entries(o.accounts)) {
-      body.platforms[platform] = { current: withdrawn ? null : name, last_declared: name, switch_count: switches };
-    }
-  });
-  try {
-    return await toAccounts({ screenshots: o.screenshots });
-  } finally {
-    await undo?.();
-  }
 }
 
 /** The page's clock, until it is set again, as if it were `ms` after the midnight in Taiwan that ends the test's day `n` (before it: negative). */

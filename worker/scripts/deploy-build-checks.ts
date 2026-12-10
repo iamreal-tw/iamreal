@@ -4,8 +4,7 @@
 // the pages write (`PAGE_ADDRESSES`), the link preview's image at the path
 // with its hash (`checkOgImagePath`), and nothing of the test build:
 // no other key, no fake MOICA, no switch for the clock; none of these is a
-// setting (ADR-0028); and its other modules are the proof verifier's files
-// with their SHA-256 (engine-files.ts).
+// setting (ADR-0028); the Worker has no additional bundle modules.
 //
 // And the configuration it is uploaded with gives an invocation the CPU
 // time a round of the CRL mirror counts on (`checkCpuLimit`), and has
@@ -47,7 +46,6 @@ import { ADMIN_HOSTS } from "../src/headers.ts";
 import { ROUND_CPU_MS } from "../src/round-budget.ts";
 import { APP_STORE, GOOGLE_PLAY } from "../src/pages/face.ts";
 import { GOOGLE_PLAY_TEST } from "../src/pages/no-app.ts";
-import { WASM_FILE, WASM_SHA256 } from "./engine-files.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import { PROOF_DIR, type ProofPage, checkProofPage, readProofPage } from "./proof-page.ts";
 import { COUNT_FILE, DECK_FILE, DEMO_FILE, FAVICON_FILE, FEEDBACK_SCRIPT_FILE, FONT_FILES, MORE_FILE, OG_IMAGE_FILE, OG_IMAGE_SOURCE, RUN_WORKER_FIRST, SITE_FILES, SITE_REDIRECTS, fontSource, ogImagePath, siteHeaders } from "./site-files.ts";
@@ -125,11 +123,6 @@ export function bindingsIn(output: string): Record<string, string> {
  * files), and the measurement's build (measure-build/, whose doors write records no one verified: measure/README.md).
  */
 export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "__IAMREAL_TEST", "/__test/", "setTestClock", "testClock", "test-build", "crl-paths", "/g2/complete.crl", "local-build", "measure-build", "/__measure/", "MEASURE_KEY", "testAccessCerts"];
-
-/** The proof verifier's files, by the name they are imported by, and their SHA-256. */
-export function engineFiles(): Record<string, string> {
-  return { [WASM_FILE]: WASM_SHA256,  };
-}
 
 /**
  * The addresses the pages and their headers write, each as the code has it
@@ -233,7 +226,7 @@ export const PAGE_ADDRESSES: readonly string[] = [
 export function checkAddresses(b: BuildContents): void {
   assert.deepEqual(
     urlsIn(b.code),
-    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, "http://container", "http://container/health"].sort(),
+    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
     "the deploy build may contact the internal Container, MOICA, and the page destinations",
   );
 }
@@ -254,21 +247,9 @@ export function checkOgImagePath(b: BuildContents): void {
   assert.deepEqual([...new Set(paths)], [ogImagePath()], `every path of ${OG_IMAGE_FILE} in the deploy build has the hash of design/screens/og-image.png: run scripts/site-files.ts after changing the image`);
 }
 
-/**
- * The one run as long as a key that is not a key: the G2 point of
- * Barretenberg's CRS, 128 bytes written as hex in src/barretenberg.ts. It
- * is known here by the SHA-256 of the file bb.js downloads it as
- * (README.md, "WASM 檔和驗證金鑰從哪裡來").
- */
-const CRS_G2_SHA256 = "01797bfc4de5a96f0e516a9ea4537d18786dc30cb991aca4274c95822b69c32f";
-export const isCrsPoint = (run: string): boolean => /^[0-9a-f]{256}$/.test(run) && createHash("sha256").update(Buffer.from(run, "hex")).digest("hex") === CRS_G2_SHA256;
-
 export function checkKeys(b: BuildContents): void {
   const runs = keySizedRuns(b.code);
-  assert.deepEqual(runs.filter((run) => !isCrsPoint(run)), moduliInSpec().sort(), "the issuer keys in the deploy build are exactly the two of spec/vectors/issuers.json");
-  // Counted without leaving out repeats: the loader holds the point in one
-  // place, and a second copy would be code nobody has looked at.
-  assert.equal(everyKeySizedRun(b.code).filter(isCrsPoint).length, 1, "the deploy build holds the CRS point exactly once");
+  assert.deepEqual(runs, moduliInSpec().sort(), "the issuer keys in the deploy build are exactly the two of spec/vectors/issuers.json");
   for (const s of ["PRIVATE KEY", "PUBLIC KEY", "BEGIN CERTIFICATE", "pkcs8", "spki"]) assert.ok(!b.code.includes(s), `the deploy build contains ${JSON.stringify(s)}`);
 }
 
@@ -303,9 +284,9 @@ export function checkBindings(wranglerOutput: string): void {
   );
 }
 
-/** Check the CRL mirror's Poseidon2 module and exclude other bundle modules. */
-export function checkEngineFiles(b: BuildContents): void {
-  assert.deepEqual(b.files, engineFiles(), "the deploy build bundles only the CRL mirror's Poseidon2 module");
+/** The verifier and tree builder run in the Container. */
+export function checkBundleModules(b: BuildContents): void {
+  assert.deepEqual(b.files, {}, "the deploy build bundles no additional modules");
 }
 
 const WRANGLER_CONFIG = join(REPO, "worker", "wrangler.jsonc");
@@ -764,7 +745,7 @@ export function checkDeployBuild(dir: string, wranglerOutput: string): void {
   checkKeys(b);
   checkNothingOfTheTestBuild(b);
   checkBindings(wranglerOutput);
-  checkEngineFiles(b);
+  checkBundleModules(b);
   checkCpuLimit(configuredCpuMs());
   checkSiteFiles(configuredSites());
   checkClearedOn(configuredClearedOn());

@@ -32,7 +32,7 @@
 # What keeps its runs safe is this file: nothing here refers to a secret,
 # the token can only read, and caches can only be restored, never saved
 # (cache-mode: read, which the cache service enforces whatever a step runs;
-# cache.yml, on pushes to main, is what saves), so a run writes nothing
+# cache.yml saves on pushes to the listed branches), so a run writes nothing
 # another run reads; and a change to this file is read line by line before
 # it is merged (CONTRIBUTING.md). worker/test/workflows.test.ts checks this
 # file against the rules in worker/test/workflows.ts.
@@ -71,7 +71,7 @@ env:
   # bb 6.0.0, the native executable that comes in the package
   # @aztec-foundation/bb.js 6.0.0 (pnpm-lock.yaml), for Linux on x86-64. Each
   # job checks its SHA-256 before using it (the value: worker/test/workflows.ts).
-  IAMREAL_BB: ${{ github.workspace }}/worker/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
+  IAMREAL_BB: ${{ github.workspace }}/circuits/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
   # wrangler sends Cloudflare no usage report and asks npm for no newer version (worker/README.md, on packages).
   WRANGLER_SEND_METRICS: "false"
   WRANGLER_HIDE_BANNER: "true"
@@ -93,7 +93,7 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       CHECKS: "go typescript device-core android"
-      GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** worker/container-verify.py worker/container.Dockerfile worker/container.Dockerfile.dockerignore worker/scripts/build-container.ts worker/src/proof-container.ts worker/src/verify.ts worker/test/check-container.sh worker/test/container-verifier.test.ts worker/test/records-spartan.test.ts worker/wrangler.jsonc circuits/card-proof/** circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
+      GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** worker/container-verify.py worker/container.Dockerfile worker/container.Dockerfile.dockerignore worker/scripts/build-container.ts device-core/** worker/src/proof-container.ts worker/src/container-tree.ts worker/src/mirror.ts worker/src/verify.ts worker/test/check-container.sh worker/test/container-verifier.test.ts worker/test/crl-testdata.test.ts worker/test/crls.ts worker/test/container-capacity.py worker/test/container-capacity-fixture.ts worker/test/records-spartan.test.ts worker/wrangler.jsonc circuits/card-proof/** circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
       TYPESCRIPT_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes protocol/** worker/** studio/** web/** design/** docs/api/card-proof.md docs/api/card-proof/** docs/developers.md docs/playbooks/restore-redacted-account.md spec/** cmd/** crl/** prooflog/** verifier/** android/** ios/** device-core/** .github/workflows/** .github/full-flow/** .github/docs/** circuits/**"
       DEVICE_CORE_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes device-core/** spec/** crl/testdata/** web/circuits/** verifier/vk/** .github/workflows/cache.yml circuits/card-proof/** circuits/sha256.sh verifier/spartan-verify/**"
       ANDROID_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes android/** device-core/** circuits/card-proof/** circuits/sha256.sh spec/proof-verification.md spec/vectors/** design/fonts/** design/copy/** design/motion/** design/screens/proof-og-image.png docs/api/card-proof/** .github/workflows/cache.yml .github/workflows/gradle-retry.sh"
@@ -152,6 +152,8 @@ jobs:
         run: cargo +1.99.1 test --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
       - name: Test the Linux proof Container with one vCPU and 2 GiB
         run: node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" iamreal-proof-verifier:ci && worker/test/check-container.sh iamreal-proof-verifier:ci "$RUNNER_TEMP/card-proof/4096/empty"
+      - name: Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL
+        run: node --experimental-strip-types worker/test/container-capacity-fixture.ts "$RUNNER_TEMP/tree.bin" && python3 worker/test/container-capacity.py "$RUNNER_TEMP/card-proof" 4 --image iamreal-proof-verifier:ci --tree-keys "$RUNNER_TEMP/tree.bin"
       - name: Test the Go verifier against the shared proof vectors
         env:
           CGO_ENABLED: "0"
@@ -203,6 +205,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: bb is the one of bb.js 6.0.0
         run: echo "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130  $IAMREAL_BB" | sha256sum --check --strict
+      - name: Build the CRL tree builder for the local Worker tests
+        run: rustup toolchain install 1.99.1 --profile minimal && cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       - name: The other checks of this part, one after the other
         env:
           CHECKS: ${{ matrix.checks }}
@@ -253,11 +257,11 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/registry
-          key: device-core-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh') }}
+          key: device-core-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'circuits/card-proof/**', 'circuits/sha256.sh') }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target
-          key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'device-core/checks/**', 'device-core/prover/**') }}
+          key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'device-core/checks/**', 'device-core/prover/**') }}
       - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
         run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
       - name: Install m4 and zlib for the host witness and key loader
@@ -310,7 +314,7 @@ jobs:
   # with curl and checks every SHA-256 before installing.
   # cargo's registry, the three directories of device-core/target/ it builds
   # into, and Gradle's caches and wrapper are restored from the caches
-  # cache.yml saved on main, for exactly the files hashed in the keys (no
+  # cache.yml saved on the base or default branch, for exactly the files hashed in the keys (no
   # restore-keys); with no cache the job builds everything, as before. The
   # keys of target/ hash device-core/'s own sources too, as in the job above
   # (#838). Gradle

@@ -1,7 +1,7 @@
 // Runs the card proof flow of the app, or one part of it (parts.ts), and says
 // whether the parts together are the whole flow (#1034). Run from web/:
 //
-//   IAMREAL_BB=<bb 6.0.0> node --experimental-strip-types ../android/test/flow.ts [<part>]
+//   node --experimental-strip-types ../android/test/flow.ts [<part>]
 //   IAMREAL_ANDROID_NO_RECORDS=1 node --experimental-strip-types ../android/test/flow.ts [<part>]
 //   node --experimental-strip-types ../android/test/flow.ts --all-of <directory>
 //
@@ -25,10 +25,16 @@ import { fileURLToPath } from "node:url";
 import { type Done, NO_RECORD_PARTS, PARTS, plan, wrongWithAll } from "./parts.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const web = join(here, "..", "..", "web");
+const repo = join(here, "..", "..");
+const web = join(repo, "web");
 const out = join(here, "..", "test-output");
 const noRecords = process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
 const parts = noRecords ? NO_RECORD_PARTS : PARTS;
+const env = {
+  ...process.env,
+  IAMREAL_CARD_PROOF_BUILD: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "android/build/card-proof"),
+  IAMREAL_SPARTAN_VERIFY: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "verifier/spartan-verify/target/release/spartan-verify"),
+};
 
 /** The command of a part, run in web/. */
 const command = (part: number): string[] => {
@@ -44,7 +50,7 @@ function run(part: number): boolean {
   }
   console.log(`\n=== part ${part} of ${PARTS.length}: ${sections.join(", ")}`);
   const began = Date.now();
-  const r = spawnSync("node", command(part), { cwd: web, stdio: "inherit" });
+  const r = spawnSync("node", command(part), { cwd: web, env, stdio: "inherit" });
   console.log(`=== part ${part} of ${PARTS.length} ended with ${r.status ?? r.signal ?? r.error?.message} after ${Math.round((Date.now() - began) / 1000)} seconds`);
   return r.status === 0;
 }

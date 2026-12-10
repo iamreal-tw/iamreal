@@ -70,12 +70,13 @@
       // admin's domain test-admin.iamreal.tw (ADMIN below), which are set in the dashboard (ADR-0029).
       "workers_dev": false,
       "preview_urls": false,
+      // The proof and crl-tree objects use separate instances of this image.
       "containers": [{
         "class_name": "ProofContainer",
         "image": "./container.Dockerfile",
         "image_build_context": "..",
         "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 4000 },
-        "max_instances": 1
+        "max_instances": 2
       }],
       // The CRL mirror, every hour.
       "triggers": { "crons": ["0 * * * *"] },

@@ -12,7 +12,7 @@ import { open, step, waitStep, buttons, messageText, whereText, stepLine } from 
 import { readCard, items, readListShown, lastCardProofGone, pinGone } from "../tools/steps.ts";
 import { typeRows, waitConfirm } from "../tools/accounts.ts";
 import { screenshot } from "../tools/screenshots.ts";
-import { tryStep, tryRecordStep } from "../tools/try-step.ts";
+import { tryStep } from "../tools/try-step.ts";
 import { backAtTheBeginning, toAccounts, toRead, finish } from "../tools/proof.ts";
 
 // From here to the card proof after the PIN's wait ran out, one page load: 取消, 上一步 and
@@ -22,7 +22,7 @@ let samePage: { timeOrigin: number; wasmFetches: number } | null = null;
 const wasmFetchCount = () => browser.requests.filter((r) => r.url.endsWith(reactor)).length;
 const visit = () => page.eval<string | null>(`sessionStorage.getItem(${JSON.stringify(VISIT_ID_KEY)})`);
 
-await tryRecordStep("back from the card's page: the beginning, with nothing of the card proof that was done", async () => {
+await tryStep("back from the card's page: the beginning, with nothing of the card proof that was done", async () => {
   check((await page.eval<string>("location.pathname")).startsWith("/p/"), "the last card proof left the tab on the card's page");
   await page.eval("history.back()");
   await page.waitFor(`location.href === ${JSON.stringify(PAGE)} || null`, "the card proof page again");
@@ -102,7 +102,7 @@ await tryStep("the PIN's wait runs out: back to step 1", async () => {
   check(componentCount("MakeSignature") === signs, "no second signature");
 });
 
-await tryRecordStep("the same page after 取消, 上一步 and the wait: a card proof", async () => {
+await tryStep("the same page after 取消, 上一步 and the wait: a card proof", async () => {
   await toAccounts({ samePage: true });
   await page.clickButton(A.refresh);
   await waitConfirm();

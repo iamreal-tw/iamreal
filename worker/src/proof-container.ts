@@ -1,12 +1,14 @@
 import { DurableObject } from "cloudflare:workers";
+import { TREE_URL, containerTreeBuilder } from "./container-tree.ts";
 import { containerVerifier, type ProofVerifier } from "./verify.ts";
 
 const PORT = 8080;
 const IDLE_MS = 5 * 60 * 1_000;
 const START_TIMEOUT_MS = 20_000;
 const VERIFY_TIMEOUT_MS = 35_000;
+const TREE_PORT_TIMEOUT_MS = 45_000;
 
-/** This object owns the Container. It has no path from the public router. */
+/** Each named object manages its own private instance of the proof image. */
 export class ProofContainer extends DurableObject<Env> {
   private starting?: Promise<void>;
   private listening = false;
@@ -29,7 +31,7 @@ export class ProofContainer extends DurableObject<Env> {
       headers: { "Content-Type": "application/octet-stream" },
       body: await request.arrayBuffer(),
       redirect: "manual",
-      signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+      signal: AbortSignal.timeout(request.url === TREE_URL ? TREE_PORT_TIMEOUT_MS : VERIFY_TIMEOUT_MS),
     });
   }
 
@@ -55,4 +57,8 @@ export class ProofContainer extends DurableObject<Env> {
 
 export function proofVerifierOf(env: Env): ProofVerifier {
   return containerVerifier((request) => env.PROOF_CONTAINER.getByName("proof").fetch(request));
+}
+
+export function crlTreeBuilderOf(env: Env, timeoutMs: number) {
+  return containerTreeBuilder((request) => env.PROOF_CONTAINER.getByName("crl-tree").fetch(request), timeoutMs);
 }

@@ -991,7 +991,7 @@ final class CardProofModel: ObservableObject {
 
     // ---------------------------------------------------------------------------
 
-    private func run(_ step: @escaping () async -> Void) {
+    private func run(_ step: @escaping @MainActor () async -> Void) {
         guard work == nil else { return }
         leftWithPIN = false
         workNumber += 1
@@ -1823,13 +1823,19 @@ final class CardProofModel: ObservableObject {
             reset()
             self.route = route
             fromReminder = nil
-            // Set again from today, as last chosen.
-            await deps.reminders.cardProofDone(
-                validUntil: done.accounts.isEmpty ? nil : done.notAfter.flatMap(Screens.dateOfCertificateTime).flatMap(Day.init(iso:)))
             finished = (done, single)
             after = .going
             // Kept for the home screen, in the place of what was; then the rest of it asked for (#736, 定了的, 6 and 7).
-            if let kept = deps.kept, kept.keep(done) { askForCard(kept) }
+            if let kept = deps.kept, kept.keep(done) {
+                await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
+                    askForCard(kept) { started.resume() }
+                }
+            }
+            flow.countDone()
+            // The card can arrive while the system schedules the reminder. Keep this step active until the reminder is set
+            // so that neither another card proof nor the home screen's reminder controls can get ahead of it.
+            await deps.reminders.cardProofDone(
+                validUntil: done.accounts.isEmpty ? nil : done.notAfter.flatMap(Screens.dateOfCertificateTime).flatMap(Day.init(iso:)))
             // Everything withdrawn: no card to show and no link to hang. The home screen says so; before it, what the
             // server recorded, when that is not what step 5 said (card-proof.md, 停用島民證明之後).
             if done.accounts.isEmpty {
@@ -2217,10 +2223,10 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The server asked what the card is now, and for its image.
-    private func askForCard(_ kept: KeptProofs) {
+    private func askForCard(_ kept: KeptProofs, requestsStarted: (() -> Void)? = nil) {
         askingForCard += 1
         Task {
-            await kept.refresh()
+            await kept.refresh(requestsStarted: requestsStarted)
             askingForCard -= 1
         }
     }

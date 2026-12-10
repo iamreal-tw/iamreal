@@ -3,11 +3,11 @@
 import { check } from "../tools/run.ts";
 import { worker, PAGE_ORIGIN } from "../tools/server.ts";
 import { recordCount } from "../tools/counts.ts";
-import { tryRecordStep } from "../tools/try-step.ts";
+import { tryStep } from "../tools/try-step.ts";
 
 // The Worker restarted ----------
 
-await tryRecordStep("the Worker restarted", async () => {
+await tryStep("the Worker restarted", async () => {
   // The whole Worker and its Durable Object stop and start again: what they stored and the bucket's files stay,
   // and the clock is set again with the next request.
   const before = await recordCount();

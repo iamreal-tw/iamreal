@@ -1360,7 +1360,6 @@ final class CardProofFlow {
         do { try live() } catch { throw fail(error) }
         phase = .done
         self.submission = nil
-        attempt?.step("done")
         return Done(
             date: String(challenge.prefix(10)),
             shortID: shortID,
@@ -1369,6 +1368,11 @@ final class CardProofFlow {
             answer: Answer.read(response, rows: chosen.rows),
             notAfter: notAfter,
             card: faceCard)
+    }
+
+    /// Count the successful submission after the model starts asking for the card.
+    func countDone() {
+        attempt?.step("done")
     }
 
     /// Drops everything. The flow cannot continue.

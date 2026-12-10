@@ -7,7 +7,7 @@ import { page } from "../tools/browser.ts";
 import { setDay } from "../tools/days.ts";
 import { type AccountsSeen, waitConfirm } from "../tools/accounts.ts";
 import { rewrite } from "../tools/intercept.ts";
-import { tryRecordStep } from "../tools/try-step.ts";
+import { tryStep } from "../tools/try-step.ts";
 import { toAccounts, checkDeclared, checkConfirm, finish } from "../tools/proof.ts";
 
 // Day 3 -----------------------------------------------------------------------------
@@ -17,7 +17,7 @@ await setDay(3);
 // The card's state says the Threads account is @dave already (changed on its way): the screen
 // says nothing changes. The proof log records a switch from @bob, and the first screen after it says that what was
 // recorded is not what step 5 said.
-await tryRecordStep("a list the screen called unchanged, recorded as a switch (the card's state wrong): kind_mismatch", async () => {
+await tryStep("a list the screen called unchanged, recorded as a switch (the card's state wrong): kind_mismatch", async () => {
   // A state the rules can produce (the device does not read one they cannot): as if the card had switched to @dave.
   const undo = await rewrite("*/api/v1/card-state", (b) => {
     b.platforms.threads.current = "dave";

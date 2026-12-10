@@ -7,7 +7,7 @@ pnpm run deploy:test
 部署分三段，本機和 GitHub Actions 走同一段程式（[`scripts/deploy.ts`](../scripts/deploy.ts)）：
 
 1. **過卡的頁面**（`buildSite`）：核對通用參數（沒有就下載），把 `web/` 測試網站的建置做到 `site/proof/`，檢查它（[Static Assets](pages-and-files.md#static-assets)）。不帶權杖；下載通用參數是唯一可能送出的請求。
-2. **打包**（`buildDeploy`）先核對清冊鏡像的 Poseidon2 WASM，打包並檢查 Worker。建置映像時，另核對兩把驗證金鑰的 SHA-256。 [映像建置與金鑰重建](proof-verification.md#重跑)
+2. **打包**（`buildDeploy`）打包並檢查 Worker。建置映像時會編譯驗證與建樹的指令，並核對兩把驗證金鑰的 SHA-256。 [映像建置與金鑰重建](proof-verification.md#重跑)
 3. **上傳**先推送已建置的 Container 映像，從 Docker 取得該儲存庫的 manifest 摘要。暫存的 Wrangler 設定以 `@sha256:…` 指定映像，`--no-bundle` 上傳已打包的 Worker。只有這一段的 wrangler 指令帶權杖。
 
 打包和上傳這兩段的 wrangler 指令共用的參數：

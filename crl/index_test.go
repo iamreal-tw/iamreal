@@ -2,6 +2,7 @@ package crl
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,53 @@ import (
 	"strings"
 	"testing"
 )
+
+// Reverse the independent archive order to check the two roots the
+// live server would select. Re-verification itself uses historical roots.
+func TestCrlIndexOrderVectors(t *testing.T) {
+	var vector struct {
+		IndexLines []string            `json:"index_lines"`
+		SortedSHA  []string            `json:"sorted_sha256"`
+		Newest     map[string][]string `json:"newest_roots"`
+	}
+	data, err := os.ReadFile("../spec/vectors/crl-index-order.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &vector); err != nil {
+		t.Fatal(err)
+	}
+	var lines []IndexLine
+	for _, text := range vector.IndexLines {
+		parsed, err := ParseIndex([]byte(text + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, parsed...)
+	}
+	SortIndex(lines)
+	var digests []string
+	for _, line := range lines {
+		digests = append(digests, line.SHA256)
+	}
+	if !slices.Equal(digests, vector.SortedSHA) {
+		t.Fatalf("order: got %v, want %v", digests, vector.SortedSHA)
+	}
+	for issuer, want := range vector.Newest {
+		var roots []string
+		for _, line := range slices.Backward(lines) {
+			if line.Issuer == issuer && line.Usable() {
+				roots = append(roots, line.Root)
+				if len(roots) == 2 {
+					break
+				}
+			}
+		}
+		if !slices.Equal(roots, want) {
+			t.Errorf("%s: got %v, want %v", issuer, roots, want)
+		}
+	}
+}
 
 func testKeys(t testing.TB) []NamedKey {
 	return []NamedKey{{"G3", testIssuerKey(t)}}

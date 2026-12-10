@@ -1,8 +1,8 @@
 // The back end and the card the apps' card proof tests run against
 // (android/, ios/): the Worker (worker/) in the local workerd, a fake MOICA,
 // a card made of test keys. It runs the command it is given, a platform's
-// tests in a simulator, then has Go's iamreal-verify re-verify the proof log
-// those tests wrote. Nothing real: throwaway issuer keys, a throwaway card.
+// tests in a simulator, then exports the proof log for independent verification.
+// Nothing real: throwaway issuer keys, a throwaway card.
 //
 //   node --experimental-strip-types test/app-backend.ts <kinds> -- <command> [arguments]
 //
@@ -50,28 +50,36 @@
 //      private_key   the card's key (PKCS #1 RSAPrivateKey, DER, base64)
 //      pin           the card's PIN
 //      second        another card, of the same PIN: its certificates and private_key, and the certificates it had before, expired
-// 5. Runs the command. It must exit 0.
-// 6. In no-records mode, checks the proof log stayed empty. Otherwise,
-//    moves the Worker’s clock to the midnight after the latest time it was
+// 5. Runs the command. It must exit 0. The iOS run must also leave one
+//    feedback entry with a screenshot.
+// 6. In Android's no-records mode, checks the proof log stayed empty. Otherwise,
+//    moves the Worker's clock to the midnight after the latest time it was
 //    set to, has it publish the proof log, copies the bucket and runs
-//    cmd/iamreal-verify on it (built with the tags iamrealtest,iamrealnoir, for the
-//    throwaway issuer keys; the native bb named by IAMREAL_BB verifies
+//    cmd/iamreal-verify on it (built with the iamrealtest tag, for the
+//    throwaway issuer keys; the local Spartan2 verifier verifies
 //    every proof): the proof log is valid, every record is, and the kinds are
-//    <kinds>.
+//    <kinds>. With IAMREAL_IOS_PROOF_ARTIFACT and xcodebuild
+//    test-without-building, the iOS harness exports the frames and published
+//    log for a separate Linux job.
 //
 // The apps do not import worker/ (CLAUDE.md); what they share with this
 // file is backend.json and HTTP.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { cpus, loadavg } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import type { IncomingMessage } from "node:http";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
 import { makeCrl } from "./fixtures/crls.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
+import { startNativeContainer } from "../../worker/test/native-container.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { startIosProofRecording } from "../../worker/test/ios-proof-recording.ts";
 import { redactThreads, threadsState } from "./e2e/redacted-slot.ts";
 import { startWorkerSite } from "./e2e/worker-site.ts";
 
@@ -88,23 +96,14 @@ const split = process.argv.indexOf("--");
 const given = split === 3 ? process.argv[2]! : "";
 const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
-const ios = basename(command[0] ?? "") === "xcodebuild";
-const iosWithoutRecords = ios && given === "none";
-const noRecords = iosWithoutRecords || process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
+const onIosSimulator = basename(command[0] ?? "") === "xcodebuild";
+const artifact = process.env.IAMREAL_IOS_PROOF_ARTIFACT;
+const iosProofArtifact = onIosSimulator && command[1] === "test-without-building" && artifact ? resolve(artifact) : undefined;
+const noRecords = !onIosSimulator && process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
 if (given === "" || command.length === 0 || (noRecords && kinds.length !== 0)) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
   process.exit(2);
 }
-if (ios && !iosWithoutRecords) {
-  console.error("SKIP iOS Worker card proof flow pending #1324 and #1325");
-  process.exit(77);
-}
-const BB = process.env.IAMREAL_BB;
-if (!noRecords && BB === undefined) {
-  console.error("IAMREAL_BB is not set: the bb 6.0.0 that iamreal-verify verifies the proofs with (verifier/README.md)");
-  process.exit(2);
-}
-
 let failures = 0;
 const check = (ok: boolean, what: string): boolean => {
   console.log(`${ok ? "ok    " : "FAIL  "} ${what}`);
@@ -112,6 +111,57 @@ const check = (ok: boolean, what: string): boolean => {
   return ok;
 };
 const b64 = (b: Uint8Array): string => Buffer.from(b).toString("base64");
+
+/** Sample at a lower rate than the requests. `ps` runs outside Node and reports no arguments. */
+function sampleRunnerTiming(): () => void {
+  const loop = monitorEventLoopDelay({ resolution: 20 });
+  loop.enable();
+  const processNames = new Set([
+    "workerd", "Python", "python3", "spartan-verify", "iamreal-crl-root", "xcodebuild", "Simulator", "IamrealApp",
+    "cargo", "rustc", "swift-frontend",
+  ]);
+  const hostCpu = () => {
+    const times = cpus().map(cpu => cpu.times);
+    return {
+      total: times.reduce((sum, time) => sum + time.user + time.nice + time.sys + time.irq + time.idle, 0),
+      idle: times.reduce((sum, time) => sum + time.idle, 0),
+    };
+  };
+  let previous = hostCpu();
+  let previousSample = performance.now();
+  let stopped = false;
+  const timer = setInterval(() => {
+    const atMs = Date.now();
+    const sampled = performance.now();
+    const host = hostCpu();
+    const totalTicks = host.total - previous.total;
+    const busy = totalTicks > 0 ? Math.round(100 * (1 - (host.idle - previous.idle) / totalTicks)) : null;
+    console.log(`app-backend timing ${JSON.stringify({ phase: "runner_sample", atMs, nodePid: process.pid,
+      intervalMs: Math.round(sampled - previousSample), eventLoopMaxMs: +(loop.max / 1e6).toFixed(2),
+      eventLoopP99Ms: +(loop.percentile(99) / 1e6).toFixed(2), cpuBusyPercent: busy, loadAverage: loadavg() })}`);
+    previous = host;
+    previousSample = sampled;
+    loop.reset();
+    execFile("ps", ["-axo", "pid=,ppid=,pcpu=,comm="], { timeout: 2_000 }, (error, stdout) => {
+      if (stopped) return;
+      const processes = stdout.split("\n").flatMap(line => {
+        const columns = /^\s*(\d+)\s+(\d+)\s+([\d.]+)\s+(.+?)\s*$/.exec(line);
+        if (columns === null) return [];
+        const pid = Number(columns[1]);
+        const name = basename(columns[4]!);
+        if (pid !== process.pid && !processNames.has(name)) return [];
+        return [{ pid, parent: Number(columns[2]), name, psCpuPercent: Number(columns[3]) }];
+      });
+      console.log(`app-backend timing ${JSON.stringify({ phase: "process_sample", atMs: Date.now(), requestedAtMs: atMs,
+        ...(error ? { unavailable: true } : { processes }) })}`);
+    });
+  }, 5_000);
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    loop.disable();
+  };
+}
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -212,7 +262,16 @@ const keptFeedback = async () => {
       return { key: o.key, feedback: o.entry, screenshots: screenshots.map((s) => ({ type: s.contentType, base64: b64(s.bytes) })) };
     });
 };
+const recording = iosProofArtifact ? await startIosProofRecording() : undefined;
+const container = noRecords || recording ? undefined : await startNativeContainer(out, {
+  artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
+  verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
+  ...(onIosSimulator ? { verdictTimeoutSeconds: 20, verifierThreads: 4, requestTiming: true } : {}),
+});
 const front = await startWorkerSite({
+  proofContainerUrl: recording?.origin ?? container?.origin,
+  recordAnswer: recording?.recordAnswer,
+  requestTiming: onIosSimulator,
   issuers,
   settings: SETTINGS,
   own: async (req, res, path) => {
@@ -225,11 +284,15 @@ const front = await startWorkerSite({
     res.writeHead(await answer(await bodyOf(req))).end();
     return true;
   },
+}).catch(async (error: unknown) => {
+  await Promise.all([container?.close(), recording?.close()]);
+  throw error;
 });
 // The tests' paths use it once the server is listening, after this line.
 const worker = front.worker;
 
-async function prepareCardProofs(): Promise<void> {
+try {
+  await worker.setClock(start);
   worker.moica.serve("G2", crls.G2);
   worker.moica.serve("G3", crls.G3);
   const round = await worker.runSchedule();
@@ -259,12 +322,23 @@ async function prepareCardProofs(): Promise<void> {
     }
   }
   console.log("the local CRL index and both CRL files are ready");
-}
 
-try {
-  await worker.setClock(start);
-  // The iOS feedback test only needs the Worker and its feedback storage.
-  if (!iosWithoutRecords) await prepareCardProofs();
+  if (container) {
+    // Both fake cards use G3. Load the key while preparing the test server so
+    // cold verifier setup does not compete with the simulator's first proof.
+    const g3 = CIRCUITS.card_proof_rs4096;
+    const began = performance.now();
+    const probe = await fetch(`${container.origin}/verify/${g3.verificationKeySha256}`, {
+      method: "POST",
+      body: new Uint8Array(g3.proofLength + 32 * g3.publicInputCount),
+      redirect: "error",
+      signal: AbortSignal.timeout(35_000),
+    });
+    const verdict = await probe.text();
+    const elapsed = Math.round(performance.now() - began);
+    if (probe.status !== 200 || verdict !== "invalid\n") throw new Error(`the local G3 verifier did not reject the startup probe (HTTP ${probe.status} after ${elapsed} ms)`);
+    console.log(`the local G3 verifier rejected the startup probe after ${elapsed} ms`);
+  }
 
   // 4. What the tests read ---------------------------------------------------------
   writeFileSync(
@@ -276,46 +350,51 @@ try {
   console.log(`listening on ${front.origin}`);
   console.log(`running ${command.join(" ")}`);
   // Not spawnSync: the front server answers the command from this process.
+  const stopSampling = onIosSimulator ? sampleRunnerTiming() : undefined;
   const ended = await new Promise<number | string>((done) => {
     const child = spawn(command[0]!, command.slice(1), { stdio: "inherit" });
     child.on("error", (e) => done(e.message));
     child.on("exit", (code, signal) => done(code ?? signal ?? "nothing"));
-  });
-  rmSync(join(out, "backend.json"));
+  }).finally(() => stopSampling?.());
   const passed = check(ended === 0, `the command ended with ${ended}`);
-  if (passed && iosWithoutRecords) {
-    // XCTest also exits 0 when the feedback case was skipped.
-    check((await keptFeedback()).some(({ screenshots }) => screenshots.length > 0), "the iOS feedback test stored feedback with a screenshot");
+  if (passed && onIosSimulator) {
+    // XCTest can exit successfully after skipping the case.
+    const feedback = await keptFeedback();
+    check(feedback.length === 1 && feedback[0]?.screenshots.length === 1, "the iOS feedback test stored exactly one feedback with a screenshot");
   }
   if (passed && noRecords) {
     check((await worker.proofLog.kept()).count === 0, "no record was accepted");
   }
-  if (passed && !noRecords) {
+  if (passed && (container || recording)) {
     // 6. Published, and re-verified ---------------------------------------------------
     const midnight = new Date(Math.floor((clock.getTime() + TAIWAN_MS) / DAY_MS + 1) * DAY_MS - TAIWAN_MS + 5_000);
     await worker.setClock(midnight);
     await worker.proofLog.runAlarm();
-    const data = join(out, "data");
+    const audit = iosProofArtifact ?? out;
+    const data = join(audit, "data");
     for (const f of await worker.files()) {
+      if (recording && !f.key.startsWith("crl/") && !f.key.startsWith("proof-log/")) continue;
       mkdirSync(dirname(join(data, f.key)), { recursive: true });
       writeFileSync(join(data, f.key), f.bytes);
     }
-    const issuersDir = join(out, "issuers");
+    const issuersDir = join(audit, "issuers");
     mkdirSync(issuersDir);
     writeFileSync(join(issuersDir, "issuer-G2.der"), issuerKeys.G2.spki);
     writeFileSync(join(issuersDir, "issuer-G3.der"), issuerKeys.G3.spki);
-    // bb verify reads only the first G1 point of the CRS, (1, 2) (spec/proof-verification.md, "The CRS").
-    const crs = join(out, "crs");
-    mkdirSync(crs);
-    const point = Buffer.alloc(64);
-    point[31] = 1;
-    point[63] = 2;
-    writeFileSync(join(crs, "bn254_g1.dat"), point);
-    // Re-enable rebuilding the archive in #1325 when the mirror publishes the new roots.
-    console.log("SKIP rebuilding the Go archive from Noir CRLs (#1325); verifying against the published index");
+    if (recording) {
+      const log = await recording.log(kinds, issuers);
+      writeFileSync(join(audit, "submissions.json"), JSON.stringify(log));
+      console.log(`recorded all ${log.submissionsSent} iOS submissions for Linux verification`);
+    }
+  }
+  if (passed && container) {
+    const data = join(out, "data");
+    const issuersDir = join(out, "issuers");
     const verify = join(out, "iamreal-verify");
-    execFileSync("go", ["build", "-tags", "iamrealtest,iamrealnoir", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
-    const run = spawnSync(verify, ["-crl-trust-index", "-bb", BB!, "-crs", crs, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
+    execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+    const run = spawnSync(verify, ["-spartan-verify", container.verifier, "-vk-dir", container.keys,
+      "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
+    if (run.error) throw run.error;
     writeFileSync(join(out, "verify.json"), run.stdout);
     writeFileSync(join(out, "verify.txt"), run.stderr);
     if (check(run.status === 0, `iamreal-verify ended with ${run.status}${run.status === 0 ? "" : `: ${run.stderr.slice(-2000)}`}`)) {
@@ -327,10 +406,22 @@ try {
 } catch (e) {
   check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
 } finally {
-  await front.close();
+  if (onIosSimulator || failures !== 0) {
+    for (const line of worker.logLines()) {
+      if ((onIosSimulator && line.startsWith("app-backend timing ")) || (failures !== 0 && line.includes('"event":"internal_error"'))) console.error(line);
+    }
+  }
+  rmSync(join(out, "backend.json"), { force: true });
+  await Promise.all([front.close(), container?.close(), recording?.close()]);
 }
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
 // What the command passed with, but somebody should look at: android/test/card-proof.ts writes it.
 if (existsSync(warning)) console.log(`\n${"!".repeat(80)}\nWARNING: ${readFileSync(warning, "utf8")}\n${"!".repeat(80)}`);
+if (onIosSimulator) {
+  // Flush the buffered Workerd events before exiting when CI captures a pipe.
+  await Promise.all([process.stdout, process.stderr].map(stream => new Promise<void>(resolve => {
+    stream.write("", () => resolve());
+  })));
+}
 process.exit(failures === 0 ? 0 : 1);
