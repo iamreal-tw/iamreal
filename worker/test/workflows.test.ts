@@ -1099,6 +1099,7 @@ test("the iOS check runs card proofs and feedback in one Worker session and re-v
   assert.ok(!steps.some((step) => step.run?.includes("spartan-verify") || step.uses?.startsWith("actions/setup-go@")));
   assert.equal(jobsOf(I)["ios-card-proof-verify"]!.needs, "ios-card-proof");
   assert.equal(jobsOf(I)["ios-card-proof-verify"]!["runs-on"], "ubuntu-24.04");
+  assert.equal(jobsOf(I)["ios-card-proof-verify"]!.env, undefined, "the verifier's runner paths are step variables");
   assert.equal(jobsOf(I)["ios-card-proof"]!.needs, "ios-card-proof-build");
   assert.equal(tests["working-directory"], "web");
   assert.match(tests.run!, /^python3 \.\.\/ios\/test-runner-memory\.py "\$IAMREAL_IOS_PROOF_ARTIFACT\/runner-memory\.jsonl" node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building -xctestrun /);

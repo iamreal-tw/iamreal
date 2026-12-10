@@ -430,9 +430,6 @@ jobs:
     needs: ios-card-proof
     runs-on: ubuntu-24.04
     timeout-minutes: 75
-    env:
-      IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
-      IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -456,13 +453,16 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1
       - name: Rebuild and check the verifier keys
-        run: circuits/card-proof/rebuild.sh "$IAMREAL_CARD_PROOF_BUILD" --artifacts-only
+        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" --artifacts-only
       - name: Build spartan-verify from this checkout
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify
         run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
       - name: Verify the simulator's submissions, mask proofs and published log
         shell: bash
+        env:
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
         run: node --experimental-strip-types web/test/verify-ios-proofs.ts "$RUNNER_TEMP/ios-evidence" 1 2>&1 | tee "$RUNNER_TEMP/ios-verification.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
