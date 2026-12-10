@@ -2,15 +2,15 @@
 
 島民證明公開哪些 Threads 帳號由同一張卡片宣告，以及每次宣告的日期。這些資料可能讓讀者認出持卡人。我們要檢查一個更精確的問題：**讀者已經看得到這些欄位，也可能持有候選人的憑證；多拿到證明的位元組後，能不能再辨認是哪一張卡片？**
 
-本文區分兩個結論。固定實作的 Keccak、同一組成立的公開輸入，且私有遮罩獨立均勻時，任何讓末端遮罩矩陣滿秩的證明位元組，在任兩個合法見證下出現的機率相同。這也適用於拿到這些位元組的量子讀者。在可程式化的經典隨機預言機裡，另有一個高效率的模擬器，只用八個公開欄位及驗證金鑰就能產生第九個欄位 `proof`。第 3.5 節列出這兩個結論的條件，第 5 節列出兩代金鑰及三個裝置端的核對結果。
+在下述條件下，就算日後能破解 Tom-256，證明本身也不會在匿名編號等公開欄位之外，多提供能辨認卡片的線索。固定實作的 Keccak，誠實出證使用獨立均勻的遮罩時，只要遮罩矩陣滿秩，證明位元組的分布就只由公開輸入 x 和固定的驗證金鑰決定。只用這些公開資料就能取樣，這個方法要算 Tom-256 的離散對數。這個分布結論對經典和量子讀者都成立。可程式化的經典隨機預言機另提供高效率模擬。第 3.5 節說明兩個結論的條件，第 5 節列出實作核對的結果。
 
-匿名編號本來就公開。能用 Shor 演算法攻破 Tom-256 離散對數的量子電腦也能攻破 RSA-2048，所需資源各有不同。在上述滿秩和亂數條件下，歷史紀錄的 `proof` 欄位仍不會多透露使用了哪張卡片。持有候選卡片憑證的人屆時可從公鑰重算匿名編號，連到公開的證明紀錄。所有公開平台共用一個場合、一個編號。[Shor 的量子演算法](https://arxiv.org/abs/quant-ph/9508027) · [公開平台共用場合的決定](../adr/0017-public-platforms-share-one-scope.md)
+Shor 演算法能解 Tom-256 的離散對數，也能分解 RSA-2048。兩種運算需要的資源不同。若日後能分解 RSA-2048，持有某張卡片憑證的人就能從公鑰重算匿名編號，連到公開的證明紀錄。所有公開平台共用一個場合和一個編號。[Shor 的量子演算法](https://arxiv.org/abs/quant-ph/9508027) · [公開平台共用場合的決定](../adr/0017-public-platforms-share-one-scope.md)
 
 ## 1. 模擬器可以知道什麼
 
 取一筆確有有效見證的紀錄。見證包括憑證及發證者簽章、卡片公鑰、卡片對場合字串和宣告碼的兩個簽章、憑證序號、清冊的缺席路徑及電路內部的計算值。島民證明的紀錄會長期公開，發證機關又持有候選憑證的公鑰。如果把一次過卡拆成三份證明，用公開的公鑰承諾 K 把它們連起來，就還要說明持有候選公鑰的人能從 K 得知什麼。為此，我們在同一份電路裡用憑證中的卡片公鑰核對兩個簽章，一次過卡只出一份證明。公鑰承諾 K 和宣告碼簽章的雜湊都不需要公開。PIN 是裝置送給卡片的資料，電路不需要它。[單份電路的理由](../adr/0013-one-proof-per-card-proof.md) · [整卡電路](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/circuits/card-proof/card.circom#L59-L83)
 
-這個分支使用一般的 R1CS，證明裡沒有 relaxed R1CS 的錯誤向量。電路的指派含常數 1、公開輸入 x 和私有輔助值。只有常數 1 和 x 在見證承諾之外，私有輔助值都放進 W。[指派的分法](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/device-core/prover/src/proof/assignment.rs#L72-L94) · [一般 R1CS](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/r1cs/mod.rs#L883-L898) · [證明欄位](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L162-L175)
+釘住的 Spartan2 版本使用一般的 R1CS，證明裡沒有 relaxed R1CS 的錯誤向量。電路的指派含常數 1、公開輸入 x 和私有輔助值。只有常數 1 和 x 在見證承諾之外，私有輔助值都放進 W。[指派的分法](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/device-core/prover/src/proof/assignment.rs#L72-L94) · [一般 R1CS](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/r1cs/mod.rs#L883-L898) · [證明欄位](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L162-L175)
 
 | 紀錄欄位 | 讀者已經知道什麼 | 如何進入證明的公開陳述 |
 |---|---|---|
@@ -43,7 +43,7 @@
 
 將見證向量排成矩陣 W。Hyrax 對第 i 列送出 Dᵢ = Σⱼ WᵢⱼGⱼ + ρᵢH。固定任何 W，只要 ρᵢ 均勻，從 ρᵢ 到 Dᵢ 就是 F 到群的雙射，因為 H 的階是 q。各列的 ρᵢ 獨立，所以模擬器可直接抽取同樣多個獨立均勻群點。內、外兩層又各以獨立亂數對該層的整個遮罩向量做一次相同形式的承諾，因此即使先公開承諾，遮罩仍有原來的條件分布。這一步的分布等式與求離散對數要花多少時間無關。[Hyrax 承諾，定理 7](https://eprint.iacr.org/2017/1132.pdf) · [列承諾](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/pcs/hyrax_pc.rs#L167-L215) · [外層遮罩承諾](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L527-L539)
 
-兩代每份證明取 3,298 個私有純量。四個新增見證值、2,048 個列盲因子、63＋44 個逐輪遮罩、兩個遮罩承諾盲因子，以及三次 IPA 的 63＋44＋1,024 個向量座標和六個純量，分別重新取樣。每次將 64 個位元組約減到 F。若底層位元組獨立均勻，每次距均勻純量的統計距離至多 q/2⁵¹²，故單份證明換成這種取樣增加的距離至多 3,298·q/2⁵¹²，兩個見證的實驗都換時加兩次。實際亂數產生器的偽隨機性是另外的計算性假設。三次 IPA 的 `z_beta` 各公開一次取樣約減得到的純量。對理想均勻純量的資訊理論結果不能直接套成對實際亂數來源的統計保證。[純量取樣](https://github.com/privacy-scaling-explorations/halo2curves/blob/4b7a69e6a3f1878b150c212d73ec82a3210c29f9/derive/src/field/mod.rs#L392-L396) · [IPA 回答](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/pcs/ipa.rs#L159-L189)
+兩代每份證明取 3,298 個私有純量。四個新增見證值、2,048 個列盲因子、63＋44 個逐輪遮罩、兩個遮罩承諾盲因子，以及三次 IPA 的 63＋44＋1,024 個向量座標和六個純量，分別重新取樣。每次將 64 個位元組約減到 F。若底層位元組獨立均勻，每次距均勻純量的統計距離至多 q/2⁵¹²，因此，整份證明換成這種取樣增加的距離至多 3,298·q/2⁵¹²。實際亂數產生器的偽隨機性是另外的計算性假設。三次 IPA 的 `z_beta` 各公開一次取樣約減得到的純量。對理想均勻純量的資訊理論結果不能直接套成對實際亂數來源的統計保證。[純量取樣](https://github.com/privacy-scaling-explorations/halo2curves/blob/4b7a69e6a3f1878b150c212d73ec82a3210c29f9/derive/src/field/mod.rs#L392-L396) · [IPA 回答](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/pcs/ipa.rs#L159-L189)
 
 模擬器以 `R1CSSNARK` 起始，依序吸收 `vk`、`public_values` 和 `comm_W_rest`，再導出外層的挑戰向量 τ。這裡 `public_values` 是第 1 節的整個有序向量。驗證端從 VK 檢查向量長度及應有的承諾。接著才吸收外層的遮罩承諾。[證明器入口](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L228-L253) · [驗證器還原順序](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L254-L309) · [公開輸入及列承諾](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/r1cs/mod.rs#L820-L872)
 
@@ -88,7 +88,7 @@ E = Ē + η₀u₀ + η₁u₁ + η₂u₂ + η₃u₃
 
 在實作裡，驗證者用 Keccak256 從抄本重算 e。每次 IPA 先加入協定標記，吸收實例的 D 和 v，再吸收 δ 和 β。向量 h 從先前挑戰導出，實例編碼省略它；兩個遮罩 IPA 另逐項核對證明裡的向量。最後一次 IPA 之前還吸收 `poly_com`。每次取挑戰時，已吸收的位元組、域標記、輪號、前一個狀態和挑戰標籤共同決定查詢，用末位 0、1 分開取兩個 32 位元組輸出，串接後映入 F。[IPA 實例的抄本編碼](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/pcs/ipa.rs#L77-L88) · [Keccak 挑戰](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/keccak.rs#L27-L99)
 
-#### 固定 Keccak，滿秩的證明位元組與見證無關
+#### 固定 Keccak 時，只用公開輸入取樣滿秩的證明
 
 固定電路、VK、成立的公開輸入 x 和整個實作的挑戰函數，包括抄本編碼、Keccak、狀態更新及映入純量體。每次都用誠實裝置和理想的獨立均勻遮罩。列承諾、遮罩承諾和逐輪多項式在給定已送出的訊息後，仍有第 3.1、3.2 節的公開分布。對這段抄本套固定函數，下一個挑戰就已決定，無須假定它均勻。
 
@@ -99,13 +99,15 @@ zδ H = δ + eD − Σⱼ zⱼGⱼ
 zβ H = β + (ev − ⟨z,h⟩)Gₛ
 ```
 
-所以整次 IPA 在公開實例給定後，分布與合法開啟無關。唯一性只給出公開取樣的方式，若照這個順序取樣還得求離散對數。[IPA 出證與驗證等式](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/pcs/ipa.rs#L154-L235)
+所以整次 IPA 可以只用公開實例取樣。先抽 δ、β，從抄本取 e，再抽 z，最後用兩條等式求出 zδ、zβ。取樣時可先求出承諾用的其他生成元相對 H 的離散對數，並記下均勻群點各是 H 的幾倍，再從兩個等式算出回答。[IPA 出證與驗證等式](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/provider/pcs/ipa.rs#L154-L235)
 
-外層到達 α₀α₁α₂ ≠ 0 時，可以先抽 a、b、c，用它們算 vₒ，先送外層 IPA，再把三值吸收進抄本。當 eq(τ,xᵣ) 非零，已送出的 vₒ 會限制 ab−c，兩個見證下三值都受同一限制。eq 為零時 vₒ 由前綴決定。此時 u₃ 仍均勻。內層到達 η₃ ≠ 0 時，先抽 E、算 vᵢ 並送內層 IPA，再用 E 做最後一次 Hyrax 開啟。若 M(1−y₀) 非零，看到 vᵢ 就決定 E。係數為零時 vᵢ 由前綴決定。這個順序保留兩個內積和四個尾值的聯合分布。[外層出證順序](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L539-L586) · [內層與證明組裝](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L639-L700)
+外層到達 α₀α₁α₂ ≠ 0 時，可以先抽 a、b、c，用它們算 vₒ，先送外層 IPA，再把三值吸收進抄本。當 eq(τ,xᵣ) 非零，已送出的 vₒ 會限制 ab−c，這個限制只用公開值就能算出。eq 為零時 vₒ 由前綴決定。此時 u₃ 仍均勻。內層到達 η₃ ≠ 0 時，先抽 E、算 vᵢ 並送內層 IPA，再用 E 做最後一次 Hyrax 開啟。若 M(1−y₀) 非零，看到 vᵢ 就決定 E。係數為零時 vᵢ 由前綴決定。這個順序保留兩個內積和四個尾值的聯合分布。[外層出證順序](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L539-L586) · [內層與證明組裝](https://github.com/0xVikasRushi/Spartan2/blob/0578977f/src/zk_spartan.rs#L639-L700)
 
-令 pₓ 為誠實出證時，外層 α₀α₁α₂ = 0，或外層滿秩而內層 η₃ = 0 的機率。機率只對這次出證的理想亂數取。兩個合法見證在首次失秩前的公開前綴有同一分布，因此 pₓ 相同。每一份滿秩的證明位元組在兩個實驗中出現的機率相同，兩個完整分布的總變差距離至多 pₓ。讀者可從一份歷史證明重算四個係數，逐份判斷滿秩。對收到經典位元組且有相同外部資訊的量子讀者，後續量子運算也不能放大這個區分差距。[量子態的跡距離，Watrous 第 3 章](https://jhwatrous.github.io/TQI.3.pdf)
+把這些步驟接起來，取樣器只用 x、VK 和實作的挑戰函數，依抄本順序取樣，再依固定格式寫出證明。取樣器遇到外層 α₀α₁α₂ = 0，或外層滿秩而內層 η₃ = 0，就停止。令 pₓ 為這個失秩機率，機率只對理想的出證亂數取。直到第一次失秩，取樣器每一步都和誠實出證有相同的公開分布。因此，滿秩的每份證明位元組出現的機率，以及 pₓ，都只由公開資料決定。只保留滿秩的結果，就得到以滿秩為條件的證明分布。若把取樣器的停止也算成一個結果，與完整的誠實出證分布相比，總變差距離至多 pₓ。
 
-固定 Keccak 的 pₓ 取決於它作用在實際可到達的出證前綴上的結果。前綴有高熵仍不足以給出這個機率的界，目前沒有證明它對每組 x 都可忽略。失秩只表示這個遮罩論證在該抄本上失去保證。這裡的見證不可區分性固定了 x，公開輸入本身能提供的身分線索見第 4 節。
+讀者可從歷史證明重算四個係數，逐份判斷是否滿秩。滿秩的位元組在 x 之外不提供卡片資訊，這個分布等式也適用於收到經典位元組的量子讀者。能求離散對數的讀者可以自己從公開資料做同樣的取樣。這個取樣方式要算離散對數，且滿秩的結果可能要重抽多次。下一節的高效率模擬使用可程式化的經典 ROM。x 內的匿名編號在同一場合已能指向同一張卡片，僅比較同一個 x 的兩個見證，很難回答讀者能從證明多知道什麼。公開欄位本身能提供的身分線索見第 4 節。[量子態的跡距離，Watrous 第 3 章](https://jhwatrous.github.io/TQI.3.pdf)
+
+固定 Keccak 的 pₓ 取決於它在實際可到達的出證前綴上的輸出。可以用一個充分條件來找上界。對第 3.3 節的每個相關挑戰座標，先固定抽本輪遮罩前的可到達前綴，並假定先前這些座標都避開了 0、1。若能對每輪尚未抽出的遮罩，給出下一個座標落在 0 或 1 的機率上界，且對這些前綴一律成立，就能把各輪的上界相加，約束 pₓ。前綴有高熵仍不足以證明這些上界。目前對實際的 Keccak 尚無可用的失秩機率上界。失秩的證明不在上述保證內。
 
 #### 可程式化的經典 ROM 中可高效率模擬
 
@@ -119,13 +121,15 @@ zβ H = β + (ev − ⟨z,h⟩)Gₛ
 
 知道公鑰和場合字串時，合法簽章已唯一確定，條件資訊熵為零。保護來自算出簽章的困難度。若讀者沒有候選卡片對該場合的簽章，也算不出它，在 SHA-256 的隨機預言機模型中，讀者查中該簽章組成的輸入前，編號看起來是均勻的 248 位元。比較兩張候選卡還需它們的雜湊輸入不同。對一個指定的 248 位元輸出，理想雜湊的通用原像搜尋約用 2²⁴⁸ 次經典查詢或 2¹²⁴ 次量子查詢。任意原像未必是合法卡片的簽章，這些數字也不能當作持卡人身分的安全強度。[匿名編號算法](../../spec/scoped-id.md#computation) · [Grover 的量子搜尋](https://arxiv.org/abs/quant-ph/9605043)
 
-只攻破 Tom-256 離散對數會破壞承諾的綁定性，驗證成功便不足以擔保持卡。在第 3.5 節的條件下，已經公開的誠實 `proof` 仍不洩漏憑證、公鑰或簽章。能用 Shor 演算法攻破 Tom-256 離散對數的量子電腦也能攻破 RSA-2048，兩者所需的資源可以不同。屆時，持有某張卡片憑證的人可以從其中的 RSA 公鑰重算卡片對場合字串的簽章，再重算匿名編號，與永久公開的紀錄比對。這包括發證機關，以及曾取得該卡片憑證的單位。已經取得該場合簽章的人今天就能做同樣的比對。[Shor 的量子演算法](https://arxiv.org/abs/quant-ph/9508027) · [匿名編號算法](../../spec/scoped-id.md) · [拿到卡片和 PIN 的後果](../adr/0004-scoped-ids-and-proofs-are-public.md)
+攻破 Tom-256 的離散對數會破壞承諾的綁定性，驗證成功便不足以擔保持卡。在第 3.5 節的條件下，已經公開的誠實 `proof` 仍不會比公開輸入多透露憑證、公鑰或簽章。只針對 Tom-256 的經典攻擊不影響 RSA。[承諾的隱藏和綁定](#2-假設及適用範圍)
+
+Shor 演算法能解 Tom-256 的離散對數，也能分解 RSA-2048。兩者需要的量子資源不同，能解 Tom-256 離散對數的機器未必足以分解 RSA-2048。評估長期風險時，把這兩種能力可能在相近時期出現一併考慮。一旦 RSA-2048 能被分解，持有某張卡片憑證的人就可以從其中的 RSA 公鑰重算卡片對場合字串的簽章，再重算匿名編號，與永久公開的證明紀錄比對。這包括發證機關，以及曾取得該卡片憑證的單位。已經取得該場合簽章的人今天就能做同樣的比對。[Shor 的量子演算法](https://arxiv.org/abs/quant-ph/9508027) · [匿名編號算法](../../spec/scoped-id.md) · [拿到卡片和 PIN 的後果](../adr/0004-scoped-ids-and-proofs-are-public.md)
 
 所有公開平台已經共用一個場合和一個匿名編號。用同一張卡片宣告的公開平台帳號，今天就能連在一起。重算簽章另外讓持有候選憑證的人把該卡對到公開的證明紀錄，也能在取得其他場合的編號時比對是否為同一張卡。測試的證明紀錄用另一個場合，其他服務也可用各自的場合。公開欄位另有自己的線索，例如發證代別、過卡當天的效期和未廢止條件可縮小候選憑證的範圍。[ADR-0017](../adr/0017-public-platforms-share-one-scope.md) · [場合字串](../../spec/scope.md#accepted-scopes)
 
 ## 5. 程式在哪裡滿足假設
 
-程式連結固定在整合分支的 `dcd0d5ad` 與上游 Spartan2 的 `0578977f`。兩份獨立審查用既有重建檔核對了 G2、G3。兩份 R1CS、兩把證明金鑰（PK）與兩把驗證金鑰（VK）的 SHA-256 均與釘住的值相符。每代 PK 與 VK 的基點、矩陣逐位元組一致，PK 末尾的摘要等於對應 VK 的 SHA3-256。重建方式與 SHA-256 見公開規格。[重建指令](../../circuits/card-proof/README.md) · [釘住的產物摘要](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/circuits/card-proof/artifacts.sha256) · [驗證規格](../../spec/proof-verification.md#circuits-and-proving-system)
+程式連結固定在整合分支的 `dcd0d5ad` 與上游 Spartan2 的 `0578977f`。兩份獨立審查均讀取既有的 G2、G3 驗證金鑰（VK），確認 SHA-256 符合釘住的值，並核對下表的形狀、遮罩列、見證欄及補零。其中一份另外重算兩份 R1CS 和兩把證明金鑰（PK）的 SHA-256，也逐位元組比對各代 PK 和 VK 的基點及矩陣。摘要都符合釘住的值，基點和矩陣相同，PK 末尾的摘要也等於對應 VK 的 SHA3-256。另一份獨立重算兩把 VK 的全部生成元，逐一比對相符，包括遮罩用的 H。[重建指令](../../circuits/card-proof/README.md) · [釘住的產物摘要](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/circuits/card-proof/artifacts.sha256) · [驗證規格](../../spec/proof-verification.md#circuits-and-proving-system)
 
 | 金鑰中的形狀 | G2 | G3 |
 |---|---:|---:|
@@ -152,13 +156,13 @@ zβ H = β + (ev − ⟨z,h⟩)Gₛ
 | **出證失敗或重送不沿用遮罩** | 原生在進證明器之前就把題目記為用過，並在出證前依裝置記憶體選執行緒數。瀏覽器只消耗一次準備好的狀態。重新送出時沿用原紀錄的 proof。固定 x 時，以新亂數再出證仍可使用第 3 節的分布論證。若有人能改清冊樹根或日期，再看出證是否成功，看到的是另一個陳述的結果。一次簽章只算一次證明的規則也限制這種觀測。[原生題目](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/device-core/prover/src/session.rs#L815-L866) · [選擇執行緒](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/device-core/prover/src/proof.rs#L17-L22) · [Android 出證與重送](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/android/app/src/main/kotlin/tw/iamreal/app/flow/CardProof.kt#L1297-L1325) · [iOS 出證與重送](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/ios/App/CardProofFlow.swift#L1298-L1352) · [網頁重送](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/web/src/flow.ts#L1362-L1371) · [規則](../../spec/device-checks.md#one-proof-for-the-cards-signatures) |
 | **測試和每天的獨立驗證能發現重複** | 原生測試用兩個行程出證，比對 Hyrax 各列。瀏覽器的 G2、G3 端到端測試比對同一公開陳述的兩份證明，檢查各列、遮罩承諾及三次 IPA 的 δ、β、zβ。測試只固定頁面的帳號鹽，出證 worker 仍用自己的 Web Crypto。每天的獨立驗證也掃描這些欄位是否重複。這些檢查可發現重用，亂數品質仍依賴前述來源。[原生測試](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/device-core/prover/tests/proof.rs#L705-L783) · [瀏覽器情境](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/web/test/e2e/run.ts#L280-L286) · [測試用的帳號鹽](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/web/test/e2e/run.ts#L173-L181) · [欄位比對](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/web/test/e2e/spartan-randomness.ts#L24-L65) · [獨立驗證監測](https://github.com/iamreal-tw/iamreal/blob/dcd0d5ad/cmd/iamreal-verify/randomness_spartan.go#L223-L255) |
 
-審查也逐欄解碼 G2、G3 各兩份假卡證明，讀到檔案末端。每代的兩份證明有相同的預期 x，兩個可選承諾、`blind_vars` 均缺省，電路挑戰為空。相同位置的列承諾、遮罩承諾及三次 IPA 的 δ、β、zβ 全都不同。用正式的驗證指令和對應 VK 驗證，四份都通過。改一個位元、換公開輸入、少一個位元組的三個 G2 案例均被拒絕。[驗證測試向量](../../spec/vectors/spartan-verify/) · [公開輸入驗證規格](../../spec/proof-verification.md#test-vectors)
+比對 PK 與 VK 的那份審查也逐欄解碼 G2、G3 各兩份假卡證明，讀到檔案末端。每代的兩份證明有相同的預期 x，兩個可選承諾、`blind_vars` 均缺省，電路挑戰為空。相同位置的列承諾、遮罩承諾及三次 IPA 的 δ、β、zβ 全都不同。用正式的驗證指令和對應 VK 驗證，四份都通過。改一個位元、換公開輸入、少一個位元組的三個 G2 案例均被拒絕。[驗證測試向量](../../spec/vectors/spartan-verify/) · [公開輸入驗證規格](../../spec/proof-verification.md#test-vectors)
 
 **尚待核對的部分。** 仍需在三種實際裝置上，比對送出的請求和公開的證明紀錄中 `proof` 的位元組，再比對後端和獨立驗證端重建的 x。本次已核對原始碼、金鑰與假卡測試向量。實機亂數品質及發布檔的來源仍是信任前提，人工密碼學稽核也還沒做。[整卡論證的審查紀錄](spartan2-zero-knowledge-2026-12-08.md#12-月-10-日的整卡金鑰與實作核對)
 
 ## 6. 請審查的問題
 
-1. **整筆紀錄。** 第 3.5 節按抄本時序給出的聯合分布，是否還有未計入的相依性？固定 Keccak 時，能否對實際可到達的前綴給出 pₓ 的上界？多筆共用同一預言機、依序取代的經典模擬，是否漏計了哪個條件或中止事件？
+1. **整筆紀錄。** 第 3.5 節按抄本時序給出的聯合分布，是否還有未計入的相依性？固定 Keccak 時，能否對實際可到達的前綴證明上述逐輪的機率條件，或直接給出 pₓ 的上界？多筆共用同一預言機、依序取代的經典模擬，是否漏計了哪個條件或中止事件？
 2. **七次方 Poseidon 的輪數。** 清冊樹在 Tom-256 純量體用寬度 3 和 4、8 個完整輪加 46 個部分輪，從容量位置取輸出。#1307 引用約 2¹⁶³ 次體運算的攻擊估計。對這兩個具體實例，估計適用到哪一類攻擊？相對 128 位元目標的約 35 位元餘裕是否足夠？本文沒有獨立驗證這個估計。
 3. **葉、分支與空節點。** 葉為 H₃(key,1,1)，分支為 H₂(left,right)，空節點為 0。除了各自抗碰撞，還需要跨寬度難以撞到同值、難以讓非空節點得到 0。不同寬度和不同常數是否足以支持這兩點？是否需要顯式種類標記？
 4. **體的選擇。** 設 p 為這裡跑 Poseidon 的體模數（即上文的 q）。p−1 有多個小因數，對子空間類攻擊的成本有何影響？上述三個樹的問題關係到清冊非成員證明的健全性。本文沒有從零知識模擬推得這些性質。[遷移規格列出的審查問題與參數](https://github.com/iamreal-tw/iamreal/issues/1307)
