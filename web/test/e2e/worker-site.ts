@@ -70,6 +70,7 @@ export interface WorkerSiteOptions extends StartOptions {
    * asked, and returns true; or returns false and leaves it to them.
    */
   readonly own?: (req: IncomingMessage, res: ServerResponse, path: string) => boolean | Promise<boolean>;
+  readonly recordAnswer?: (body: Buffer, status: number, answer: Buffer) => void;
 }
 
 /** The settings a test makes, over the limit of a day of the back end here (at the top). */
@@ -77,7 +78,7 @@ const withClientsLimit = (settings: TestSettings = {}): TestSettings => ({ TEST_
 
 /** Starts the Worker's test build and the server in front of it. */
 export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<WorkerSite> {
-  const { own, ...start } = options;
+  const { own, recordAnswer, ...start } = options;
   const started = await startWorker({ ...start, settings: withClientsLimit(start.settings) });
   const worker: TestWorker = {
     ...started,
@@ -128,6 +129,7 @@ export async function startWorkerSite(options: WorkerSiteOptions = {}): Promise<
       timing("front_worker_answer", { status: answer.status });
       if (answer.status === 404) notFound.push(`${req.method} ${path}`);
       const body = Buffer.from(await answer.arrayBuffer());
+      if (recordAnswer && req.method === "POST" && path === "/api/v1/records") recordAnswer(Buffer.concat(chunks), answer.status, body);
       if (path.startsWith("/api/") && answer.status >= 400) {
         let error: string | undefined;
         try {

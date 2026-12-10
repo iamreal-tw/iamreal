@@ -169,6 +169,7 @@ final class CountingBackend: Backend {
     var submissionReply: Data?
     var submitAnswered: (@MainActor (Data) -> Void)?
     var measuresProofMemory = false
+    var requestStarted: ((String) -> Void)?
     /// Waited for before an answer goes to the app, but a record's: for a test to hold the answers back.
     var hold: (@MainActor (String) async -> Void)?
     /// The record does not reach the server: as a phone that lost the network.
@@ -194,6 +195,7 @@ final class CountingBackend: Backend {
 
     /// Counts a request to `path`, and throws what the test turns it away with.
     private func request(_ path: String) throws {
+        requestStarted?(path)
         lock.lock()
         defer { lock.unlock() }
         counted[path, default: 0] += 1
@@ -215,11 +217,13 @@ final class CountingBackend: Backend {
     }
 
     func crlIndex() async throws -> Data {
+        requestStarted?("crl/index.jsonl")
         let answer = try await backend.crlIndex()
         await hold?("crl/index.jsonl")
         return answer
     }
     func crl(sha256: String) async throws -> Data {
+        requestStarted?("crl")
         let answer = try await backend.crl(sha256: sha256)
         await hold?("crl")
         return answer

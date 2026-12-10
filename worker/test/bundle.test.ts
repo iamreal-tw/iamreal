@@ -86,6 +86,13 @@ test("the deploy build holds nothing of the test build", () => {
   checkNothingOfTheTestBuild(deploy);
 });
 
+test("neither deploy environment can opt into the local iOS proof recorder", () => {
+  const recorder = /IAMREAL_IOS_PROOF_ARTIFACT|ios-proof-recording|startIosProofRecording/;
+  assert.doesNotMatch(deploy.code, recorder);
+  assert.doesNotMatch(testBuild.code, recorder);
+  assert.doesNotMatch(readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8"), recorder);
+});
+
 test("the test environment's only settings are the proof log's object, the data bucket, the connection log's bucket, the ten per-IP limits, the counts' object and how many counts a minute holds, the site-wide limit's object and its number, the object of the admin's switch that stops taking card proofs, how many feedback a day holds, the mail of new feedback and its two addresses, the object's name, which proof log it is, the date it was last cleared on, the most records of a card a day, whether card proofs are taken, the name of a rebuild asked for, the app domain and the admin's domain", () => {
   checkBindings(deploy.output);
   // Not the files of Static Assets: with a binding to them the Worker could read and send them itself.

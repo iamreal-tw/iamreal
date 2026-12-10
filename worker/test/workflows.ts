@@ -317,6 +317,8 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "web/circuits/**",
   "web/scripts/fetch-crs.mjs",
   "web/test/app-backend.ts",
+  "web/test/verify-ios-proofs.ts",
+  "web/test/e2e/ios-proof-recording.ts",
   "web/test/e2e/redacted-slot.ts",
   "web/test/e2e/worker-site.ts",
   "web/test/fixtures/**",

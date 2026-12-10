@@ -28,7 +28,7 @@ export { testIssuers } from "./crls.ts";
 /** The same Rust binary built into the image. Ordinary Worker tests need no Docker. */
 export const CRL_ROOT_COMMAND = process.env.IAMREAL_CRL_ROOT ?? join(WORKER_DIR, "../device-core/target/release/iamreal-crl-root");
 
-function sendTreeRoot(req: IncomingMessage, res: ServerResponse): void {
+export function sendTreeRoot(req: IncomingMessage, res: ServerResponse): void {
   const child = spawn(CRL_ROOT_COMMAND, { stdio: ["pipe", "pipe", "ignore"] });
   const chunks: Buffer[] = [];
   child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));

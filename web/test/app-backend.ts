@@ -1,8 +1,8 @@
 // The back end and the card the apps' card proof tests run against
 // (android/, ios/): the Worker (worker/) in the local workerd, a fake MOICA,
 // a card made of test keys. It runs the command it is given, a platform's
-// tests in a simulator, then has Go's iamreal-verify re-verify the proof log
-// those tests wrote. Nothing real: throwaway issuer keys, a throwaway card.
+// tests in a simulator, then exports the proof log for independent verification.
+// Nothing real: throwaway issuer keys, a throwaway card.
 //
 //   node --experimental-strip-types test/app-backend.ts <kinds> -- <command> [arguments]
 //
@@ -58,7 +58,8 @@
 //    cmd/iamreal-verify on it (built with the iamrealtest tag, for the
 //    throwaway issuer keys; the local Spartan2 verifier verifies
 //    every proof): the proof log is valid, every record is, and the kinds are
-//    <kinds>.
+//    <kinds>. The iOS harness exports the frames and published log for a
+//    separate Linux job instead of loading a verifier on the simulator host.
 //
 // The apps do not import worker/ (CLAUDE.md); what they share with this
 // file is backend.json and HTTP.
@@ -66,7 +67,7 @@ import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { IncomingMessage } from "node:http";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
@@ -77,6 +78,7 @@ import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
 import { startNativeContainer } from "../../worker/test/native-container.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { startIosProofRecording } from "./e2e/ios-proof-recording.ts";
 import { redactThreads, threadsState } from "./e2e/redacted-slot.ts";
 import { startWorkerSite } from "./e2e/worker-site.ts";
 
@@ -94,6 +96,7 @@ const given = split === 3 ? process.argv[2]! : "";
 const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
 const onIosSimulator = basename(command[0] ?? "") === "xcodebuild";
+const iosProofArtifact = onIosSimulator ? resolve(process.env.IAMREAL_IOS_PROOF_ARTIFACT ?? join(out, "ios-proofs")) : undefined;
 const noRecords = !onIosSimulator && process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
 if (given === "" || command.length === 0 || (noRecords && kinds.length !== 0)) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
@@ -257,15 +260,14 @@ const keptFeedback = async () => {
       return { key: o.key, feedback: o.entry, screenshots: screenshots.map((s) => ({ type: s.contentType, base64: b64(s.bytes) })) };
     });
 };
-const container = noRecords ? undefined : await startNativeContainer(out, {
+const recording = iosProofArtifact ? await startIosProofRecording() : undefined;
+const container = noRecords || recording ? undefined : await startNativeContainer(out, {
   artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
   verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
-  // The simulator and its verifier share the runner's three cores. Keep the
-  // key loaded between requests, with one Rayon thread for verification.
-  ...(onIosSimulator ? { verdictTimeoutSeconds: 20, verifierThreads: 1, requestTiming: true } : {}),
 });
 const front = await startWorkerSite({
-  proofContainerUrl: container?.origin,
+  proofContainerUrl: recording?.origin ?? container?.origin,
+  recordAnswer: recording?.recordAnswer,
   requestTiming: onIosSimulator,
   issuers,
   settings: SETTINGS,
@@ -280,7 +282,7 @@ const front = await startWorkerSite({
     return true;
   },
 }).catch(async (error: unknown) => {
-  await container?.close();
+  await Promise.all([container?.close(), recording?.close()]);
   throw error;
 });
 // The tests' paths use it once the server is listening, after this line.
@@ -360,20 +362,31 @@ try {
   if (passed && noRecords) {
     check((await worker.proofLog.kept()).count === 0, "no record was accepted");
   }
-  if (passed && container) {
+  if (passed && (container || recording)) {
     // 6. Published, and re-verified ---------------------------------------------------
     const midnight = new Date(Math.floor((clock.getTime() + TAIWAN_MS) / DAY_MS + 1) * DAY_MS - TAIWAN_MS + 5_000);
     await worker.setClock(midnight);
     await worker.proofLog.runAlarm();
-    const data = join(out, "data");
+    const audit = iosProofArtifact ?? out;
+    const data = join(audit, "data");
     for (const f of await worker.files()) {
+      if (recording && !f.key.startsWith("crl/") && !f.key.startsWith("proof-log/")) continue;
       mkdirSync(dirname(join(data, f.key)), { recursive: true });
       writeFileSync(join(data, f.key), f.bytes);
     }
-    const issuersDir = join(out, "issuers");
+    const issuersDir = join(audit, "issuers");
     mkdirSync(issuersDir);
     writeFileSync(join(issuersDir, "issuer-G2.der"), issuerKeys.G2.spki);
     writeFileSync(join(issuersDir, "issuer-G3.der"), issuerKeys.G3.spki);
+    if (recording) {
+      const log = await recording.log(kinds, issuers);
+      writeFileSync(join(audit, "submissions.json"), JSON.stringify(log));
+      console.log(`recorded all ${log.submissionsSent} iOS submissions for Linux verification`);
+    }
+  }
+  if (passed && container) {
+    const data = join(out, "data");
+    const issuersDir = join(out, "issuers");
     const verify = join(out, "iamreal-verify");
     execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
     const run = spawnSync(verify, ["-spartan-verify", container.verifier, "-vk-dir", container.keys,
@@ -396,7 +409,7 @@ try {
     }
   }
   rmSync(join(out, "backend.json"), { force: true });
-  await Promise.all([front.close(), container?.close()]);
+  await Promise.all([front.close(), container?.close(), recording?.close()]);
 }
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);

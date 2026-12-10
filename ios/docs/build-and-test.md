@@ -27,19 +27,18 @@ xcodebuild test -project IamrealApp.xcodeproj -scheme IamrealApp \
 
 要在模擬器上看畫面：用 Xcode 打開 `IamrealApp.xcodeproj` 按執行，或 `xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/IamrealApp.app` 再 `xcrun simctl launch booted tw.iamreal.app.dev`。
 
-### 在模擬器驗證兩代證明
+### 在模擬器產生兩代證明
 
-在程式庫根目錄執行。先依上節建好模擬器核心，再建測試和驗證指令。
+在程式庫根目錄執行。先依上節建好模擬器核心，再建測試。
 
 ```sh
 xcodebuild -project ios/IamrealApp.xcodeproj -scheme IamrealApp \
   -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ios/build build-for-testing
-CARGO_TARGET_DIR="$PWD/ios/build/core/verifier" cargo +1.99.1 build --locked --release \
-  --manifest-path verifier/spartan-verify/Cargo.toml
+export IAMREAL_IOS_PROOF_ARTIFACT="$PWD/web/test-output/ios-audit/ios-proof-1"
 node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
 ```
 
-測試讀 `spec/vectors/` 的假憑證、清冊和簽章。每一代在兩次獨立的 app 行程各算一份，交給本樹的 `spartan-verify` 對公開輸入驗證，再逐列比較 Hyrax 的承諾值。
+測試讀 `spec/vectors/` 的假憑證、清冊和簽章。每一代在兩次獨立的 app 行程各算一份，逐列比較 Hyrax 的承諾值，再把四份證明和公開輸入存進 `masks.json` 供 Linux 驗證。
 
 ### 用假卡片過卡
 
@@ -49,15 +48,18 @@ node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
 node --experimental-strip-types web/test/generate/ios-card-proof.ts
 ```
 
-完整流程需要 Go 和根目錄的 pnpm 套件。先依上節建好模擬器和驗證指令，再從程式庫根目錄建本機的建樹指令。假卡過卡和意見回饋共用同一個本機 Worker，驗證和建樹走映像使用的 HTTP 服務。
+完整流程需要根目錄的 pnpm 套件。先依上節建好模擬器的測試，再從程式庫根目錄建本機的建樹指令。假卡過卡和意見回饋共用同一個本機 Worker。測試後端沿用 Worker 的欄位與公開輸入檢查，把 App 送出的證明交給 Linux 驗證。
 
 ```sh
 cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
   -p iamreal-device-checks --bin iamreal-crl-root
 cd web
-node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- \
-  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
-  -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build
+python3 ../ios/test-runner-memory.py "$IAMREAL_IOS_PROOF_ARTIFACT/runner-memory.jsonl" \
+  node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- \
+  xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
+  -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO \
+  -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws \
+  -only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown
 ```
 
 兩份過卡測試要同時跑時（各在自己的工作樹），各用一台模擬器：兩份都用 `name=iPhone 17` 指定時，會在同一台模擬器上安裝和執行 app，互相干擾。另外建一台，用它的識別碼指定：
@@ -69,7 +71,19 @@ xcrun simctl list devices | grep iamreal-iPhone17-2   # 之後用這個查
 
 在 `xcodebuild` 指令裡，把 `-destination` 換成 `"id=<識別碼>"`。後端的埠由系統分配，`backend.json` 和 `-derivedDataPath` 都在各自的工作樹裡，兩份不共用埠和輸出的目錄。上面沒有後端的 `xcodebuild test` 也一樣用 `id=` 指定。
 
-完整流程用該腳本產生測試的發證金鑰和一張假卡片，起 Worker 的測試建置（`worker/test/harness.ts`）和假的內政部，鏡像清冊，把位址、假卡片的憑證和金鑰寫到 `web/test-output/app/backend.json`，跑後面的指令；指令成功之後讓 Worker 公布證明紀錄，用 Go 的 `iamreal-verify`（`-tags iamrealtest`，`spartan-verify` 驗證每一份證明，也從原始清冊重建樹根）獨立驗證，並比對證明紀錄裡每一筆在 Threads 的種類是第一個參數寫的那幾種。腳本也上架兩張測試用的卡面（`測試卡面甲`、`測試卡面乙`，各在一個分類）和第二張假卡片（換新卡用，另有一張過期的憑證）。
+完整流程用該腳本產生測試發證金鑰和假卡片，把假卡資料暫寫在 `web/test-output/app/backend.json`。測試完成後，上面的證明產物目錄會有送件證明、公開輸入、假清冊和公開紀錄。把 `ios-proof-1` 目錄交給 Linux，從程式庫根目錄用下列指令驗證。Linux 需要 Go 和根目錄的 pnpm 套件。
+
+```sh
+audit=$(mktemp -d)
+export IAMREAL_CARD_PROOF_BUILD="$audit/circuit"
+export IAMREAL_SPARTAN_VERIFY="$audit/verifier/release/spartan-verify"
+circuits/card-proof/rebuild.sh "$IAMREAL_CARD_PROOF_BUILD" --artifacts-only
+CARGO_TARGET_DIR="$audit/verifier" cargo +1.99.1 build --locked --release \
+  --manifest-path verifier/spartan-verify/Cargo.toml
+node --experimental-strip-types web/test/verify-ios-proofs.ts /path/to/ios-audit 1
+```
+
+Linux 比對送件數與收到的證明數，驗四份遮罩證明和 G3 負對照，再由 Go 的 `iamreal-verify` 從原始清冊獨立重驗九筆公開紀錄。CI 把模擬器的測試 bundle 打包給下一個 macOS job，最後的 iOS 檢查要求模擬器過卡和 Linux 驗證都通過。
 
 測試從畫面那一層操作（按畫面上有的按鈕、在欄位打字），「卡片」換成 `Tests/FakeCard.swift`，「後端」是真的 `HTTPBackend` 連本機的 Worker，核心、證明都是真的：
 
@@ -154,7 +168,7 @@ gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.c
 
 ## 證明的遮罩
 
-先在 `ios/` 用 `xcodebuild ... build-for-testing` 建置模擬器的測試，然後在程式庫根目錄執行：
+依上面的「在模擬器產生兩代證明」建好測試，然後在程式庫根目錄執行。
 
 ```sh
 node ios/test-proof-randomness.mjs 'platform=iOS Simulator,name=iPhone 17'
