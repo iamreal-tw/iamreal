@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { containerVerifier } from "../src/verify.ts";
+import { startNativeContainer } from "./native-container.ts";
 
 const vectors = new URL("../../spec/vectors/spartan-verify/", import.meta.url);
 const proof = (name: string) => new Uint8Array(readFileSync(new URL(name, vectors)));
@@ -89,6 +91,44 @@ test("the Worker cancels an oversized verdict without draining its stream", asyn
   assert.equal(cancelled, true);
 });
 
+test("the iOS harness resends a stalled verification frame once, and still needs a verdict", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-verifier-retry-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const command = join(dir, "verifier");
+  const attempts = join(dir, "attempts");
+  writeFileSync(command, `#!/usr/bin/env python3
+from pathlib import Path
+import sys
+import time
+
+attempts = Path(__file__).with_name("attempts")
+size = 8 + int(sys.argv[3]) + 32 * int(sys.argv[4])
+print("ready", flush=True)
+while frame := sys.stdin.buffer.read(size):
+    tag = str(frame[8])
+    requests = attempts.read_text() if attempts.exists() else ""
+    attempts.write_text(requests + tag)
+    if tag == "2" or (tag == "0" and tag not in requests):
+        time.sleep(60)
+    print("invalid" if tag == "1" else "valid", flush=True)
+`, { mode: 0o700 });
+  const native = await startNativeContainer(dir, {
+    artifacts: dir, verifier: command, verdictTimeoutSeconds: 1, verifierRetryBudgetSeconds: 5,
+  });
+  t.after(() => native.close());
+
+  const verifier = verifierAt(endpoint(native.origin));
+  const payload = proof("valid.proof");
+  const fields = inputs("public-inputs.bin");
+  payload[0] = 0;
+  assert.equal(await verifier.verify(circuit, payload, fields), true);
+  payload[0] = 1;
+  assert.equal(await verifier.verify(circuit, payload, fields), false);
+  payload[0] = 2;
+  await assert.rejects(verifier.verify(circuit, payload, fields));
+  assert.equal(readFileSync(attempts, "utf8"), "00122");
+});
+
 function fieldsOf(bytes: Uint8Array): Uint8Array[] {
   return Array.from({ length: bytes.length / 32 }, (_, i) => bytes.slice(i * 32, (i + 1) * 32));
 }
@@ -102,14 +142,18 @@ function endpoint(url: string): URL {
   return result;
 }
 
-test("the HTTP verifier agrees with the shared Spartan2 vectors", { skip: !origin }, async () => {
-  const base = endpoint(origin!);
-  const verifier = containerVerifier(async (request) => fetch(new URL(new URL(request.url).pathname, base), {
+function verifierAt(base: URL) {
+  return containerVerifier(async (request) => fetch(new URL(new URL(request.url).pathname, base), {
     method: request.method,
     headers: request.headers,
     body: await request.arrayBuffer(),
     redirect: "error",
   }));
+}
+
+test("the HTTP verifier agrees with the shared Spartan2 vectors", { skip: !origin }, async () => {
+  const base = endpoint(origin!);
+  const verifier = verifierAt(base);
   const valid = proof("valid.proof");
   const fields = inputs("public-inputs.bin");
   assert.equal(await verifier.verify(circuit, valid, fields), true);

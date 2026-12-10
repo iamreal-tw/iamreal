@@ -221,7 +221,8 @@ jobs:
   ios-tests:
     needs: changes
     runs-on: xcode-27
-    timeout-minutes: 45
+    # A cold Rust build and XCTest each took about 20 minutes, before the six-minute check-app tests.
+    timeout-minutes: 55
     steps:
       - name: Wait until the runner reaches github.com
         run: for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1
