@@ -41,6 +41,12 @@ final class Asking {
     static let shortestLimitMs = 500.0
     /// How long the answers are held back at most: less than `until` waits, so that what is said first is what the app did not ask for.
     static let heldAtMostSeconds = 8.0
+    /// The first proof checks ordering. This only ends the case if a held answer prevents progress.
+    private static let firstCardTimeoutSeconds = 120.0
+
+    private struct FirstCardTimeout: Error, CustomStringConvertible {
+        let description: String
+    }
 
     /// The card's image is asked for too.
     let image: Bool
@@ -58,7 +64,7 @@ final class Asking {
     private var answeredImage: (data: Data, at: TimeInterval)?
     private var held: [(what: String, go: CheckedContinuation<Void, Never>)] = []
     private var over = false
-    private let display = AsyncStream<Void>.makeStream()
+    private let display = AsyncThrowingStream<Void, Error>.makeStream()
 
     init(image: Bool, thumbnailsBefore: Int, firstStarts: CardRequestStarts? = nil) {
         self.image = image
@@ -66,13 +72,18 @@ final class Asking {
         self.firstStarts = firstStarts
         answeredAt = firstStarts?.count ?? 0
         left = image ? ["card-page", "card-image"] : ["card-page"]
-        // The first proof checks order using the held answers. Its image can
-        // take as long as the test allows for the complete flow.
-        guard firstStarts == nil else { return }
+        let limit = firstStarts == nil ? Self.heldAtMostSeconds : Self.firstCardTimeoutSeconds
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.heldAtMostSeconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
             guard let self, !self.over else { return }
-            XCTFail("the app did not ask for \(self.left.sorted()) in \(Int(Self.heldAtMostSeconds)) s of the submission's answer; meanwhile it had no answer to \(self.held.map(\.what))")
+            if let firstStarts = self.firstStarts {
+                let events = firstStarts.since(self.answeredAt)
+                let description = "first card check did not finish in \(Int(limit)) s; events: \(events), " +
+                    "requests still missing: \(self.left.sorted()), answers held: \(self.held.map(\.what)), image received: \(self.answeredImage != nil)"
+                self.display.continuation.finish(throwing: FirstCardTimeout(description: description))
+            } else {
+                XCTFail("the app did not ask for \(self.left.sorted()) in \(Int(limit)) s of the submission's answer; meanwhile it had no answer to \(self.held.map(\.what))")
+            }
             self.releaseAnswers()
         }
     }
@@ -124,7 +135,7 @@ final class Asking {
     }
 
     func waitUntilShown() async throws {
-        for await _ in display.stream {}
+        for try await _ in display.stream {}
         try Task.checkCancellation()
     }
 
