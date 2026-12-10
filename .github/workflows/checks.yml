@@ -32,7 +32,7 @@
 # What keeps its runs safe is this file: nothing here refers to a secret,
 # the token can only read, and caches can only be restored, never saved
 # (cache-mode: read, which the cache service enforces whatever a step runs;
-# cache.yml, on pushes to main, is what saves), so a run writes nothing
+# cache.yml saves on pushes to the listed branches), so a run writes nothing
 # another run reads; and a change to this file is read line by line before
 # it is merged (CONTRIBUTING.md). worker/test/workflows.test.ts checks this
 # file against the rules in worker/test/workflows.ts.
@@ -253,11 +253,11 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/registry
-          key: device-core-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh') }}
+          key: device-core-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'circuits/card-proof/**', 'circuits/sha256.sh') }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target
-          key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'device-core/checks/**', 'device-core/prover/**') }}
+          key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'device-core/checks/**', 'device-core/prover/**') }}
       - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
         run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
       - name: Install m4 and zlib for the host witness and key loader
@@ -310,7 +310,7 @@ jobs:
   # with curl and checks every SHA-256 before installing.
   # cargo's registry, the three directories of device-core/target/ it builds
   # into, and Gradle's caches and wrapper are restored from the caches
-  # cache.yml saved on main, for exactly the files hashed in the keys (no
+  # cache.yml saved on the base or default branch, for exactly the files hashed in the keys (no
   # restore-keys); with no cache the job builds everything, as before. The
   # keys of target/ hash device-core/'s own sources too, as in the job above
   # (#838). Gradle

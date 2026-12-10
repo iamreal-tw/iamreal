@@ -660,7 +660,7 @@ for (const check of REQUIRED_CHECKS) {
   }
 }
 
-// The caches (#203): only cache.yml, on pushes to main, may save one; checks.yml and checks-ios.yml only restore;
+// The caches (#203): only cache.yml, on pushes to the listed branches, may save one; checks.yml and checks-ios.yml only restore;
 // the other workflows use none. Each change here must be turned away for the reason given, not
 // only because a job is no longer the one written in test/workflows.ts.
 const K = "cache.yml";
@@ -678,7 +678,7 @@ const cacheStep = (action: string, cache: { readonly path: string; readonly key:
 };
 const GO_BUILD = "      - run: go build ./...\n";
 const AFTER_CHECKOUT = "          persist-credentials: false\n";
-const NOT_ONLY_MAIN = /^cache\.yml: saves a cache and is not triggered by a push to main only/;
+const CACHE_TRIGGER_PROBLEM = /^cache\.yml: saves a cache outside the allowed push triggers/;
 const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   "150 a job of checks.yml with the action that also saves": {
     changes: [replace(C, GO_BUILD, `${cacheStep("actions/cache", REGISTRY)}${GO_BUILD}`)],
@@ -702,22 +702,26 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   },
   "155 cache.yml also on pull_request, where a pull request's code would run before the save": {
     changes: [replace(K, "on:\n  push:\n", "on:\n  pull_request:\n  push:\n")],
-    problem: NOT_ONLY_MAIN,
+    problem: CACHE_TRIGGER_PROBLEM,
   },
   "156 cache.yml on a push to any branch": {
-    changes: [replace(K, "  push:\n    branches:\n      - main\n", "  push:\n")],
-    problem: NOT_ONLY_MAIN,
+    changes: [(files) => void (files[K] = files[K]!.replace(/    branches:\n(?:      - [^\n]+\n)+/, ""))],
+    problem: CACHE_TRIGGER_PROBLEM,
   },
   "157 cache.yml also on merge_group, whose branch holds a pull request's change": {
     changes: [replace(K, "on:\n", `on:\n${MERGE_GROUP}`)],
-    problem: NOT_ONLY_MAIN,
+    problem: CACHE_TRIGGER_PROBLEM,
   },
   "158 cache.yml also started by hand, on any branch": {
     changes: [replace(K, "on:\n", "on:\n  workflow_dispatch:\n")],
-    problem: NOT_ONLY_MAIN,
+    problem: CACHE_TRIGGER_PROBLEM,
+  },
+  "cache.yml also on a push to a different integration branch": {
+    changes: [replace(K, "      - main\n", "      - main\n      - integration/other\n")],
+    problem: CACHE_TRIGGER_PROBLEM,
   },
   "160 a secret in cache.yml, which the step that saves would hold": {
-    changes: [replace(K, "    timeout-minutes: 30\n", `    timeout-minutes: 30\n    env:\n      T: ${SECRET}\n`)],
+    changes: [replace(K, "    timeout-minutes: 45\n", `    timeout-minutes: 45\n    env:\n      T: ${SECRET}\n`)],
     problem: /^the lines with "secrets" in them are /,
   },
   "161 cache.yml with a token that can write": {
@@ -729,7 +733,7 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     problem: /^cache\.yml: permissions is not exactly contents: read/,
   },
   "163 a job of cache.yml with its own permissions": {
-    changes: [replace(K, "    timeout-minutes: 30\n", "    timeout-minutes: 30\n    permissions:\n      contents: write\n")],
+    changes: [replace(K, "    timeout-minutes: 45\n", "    timeout-minutes: 45\n    permissions:\n      contents: write\n")],
     problem: /^cache\.yml: job cache-device-core: permissions other than read/,
   },
   // cache-mode: what the cache service lets a job do, whatever its steps are.
@@ -2492,6 +2496,19 @@ test("the device-core check verifies C proofs using both rebuilt circuits and th
     IAMREAL_NATIVE_WITNESS_DIR: "${{ runner.temp }}/card-proof/native",
     IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
   });
+});
+
+test("the device-core cache builds with the same native witness as the check", () => {
+  for (const name of ["Rebuild and check the G2 and G3 circuit artifacts", "Build the native circom witness calculators", "cargo clippy"]) {
+    assert.equal(commandOf(K, "cache-device-core", name), commandOf(C, "device-core", name));
+  }
+  const checkClippy = stepsOf(C, "device-core").find((step) => step.name === "cargo clippy")!;
+  const cacheSteps = stepsOf(K, "cache-device-core");
+  for (const name of ["cargo clippy", "cargo test, built and not run", "cargo build, the library the test c_link links"]) {
+    assert.deepEqual(cacheSteps.find((step) => step.name === name)?.env, checkClippy.env);
+  }
+  const saved = cacheSteps.filter((step) => step.uses?.startsWith("actions/cache")).map((step) => step.with);
+  assert.deepEqual(saved, [REGISTRY, TARGET]);
 });
 
 test("the android check runs when anything it uses changes: every file and directory its Gradle scripts and build-native.sh name is in its list, with all of android/ and device-core/", () => {
