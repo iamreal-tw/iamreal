@@ -3,6 +3,34 @@ import XCTest
 
 // The section withdraws of the test of the four kinds.
 extension CardProofTests {
+    func testTheHomeButtonWorksWhileTheWithdrawalReminderIsScheduling() async throws {
+        try await keepsTheCardsProof()
+        let model = makeModel(keeping: true, recordBody: Data("{}".utf8))
+        asked.cardStateAnswer = cardHas("alice")
+        try await tapCard(model, for: .withdraw)
+        XCTAssertEqual(model.screen.step, .confirm)
+        let enabled = await reminders.turnOn(interval: .suggested, time: .evening)
+        XCTAssertTrue(enabled)
+        let scheduledBefore = notifier.scheduled.count
+        let (released, release) = AsyncStream<Void>.makeStream()
+        notifier.beforeScheduleReturns = { for await _ in released { break } }
+        defer { release.finish() }
+
+        asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","kinds":[{"platform":"threads","kind":"withdraw","username":"alice","account_cards":null}]}"#.utf8)
+        pass(1)
+        model.perform(.declare)
+        let submission = model.work
+        try await until("the reminder is being scheduled and the withdrawal returned home") {
+            notifier.scheduled.count > scheduledBefore && model.screen.step == .home
+        }
+        let get = try XCTUnwrap(model.screen.buttons.first { $0.label == "取得我的島民證明" && $0.enabled })
+        model.perform(get.action)
+        try await until("one tap starts another card proof while the reminder is still scheduling") { model.screen.step == .card }
+        release.finish()
+        await submission?.value
+        while let work = model.work { await work.value }
+    }
+
     /// 停用 @carol.tw 的島民證明 of the settings: two screens, the confirmation the last, then the home screen as without an
     /// island proof.
     func withdraws() async throws {

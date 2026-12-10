@@ -1005,6 +1005,13 @@ final class CardProofModel: ObservableObject {
         }
     }
 
+    /// The submission's screens can be used while its reminder finishes. Its task must not clear the next step's work.
+    private func finishSubmissionWork(_ number: Int) {
+        guard number == workNumber else { return }
+        workNumber += 1
+        work = nil
+    }
+
     /// What is going on does not go on: `run` and what it does look at the number.
     private func dropWork() {
         workNumber += 1
@@ -1811,6 +1818,7 @@ final class CardProofModel: ObservableObject {
 
     private func submit() async {
         guard let flow, let status else { return }
+        let number = workNumber
         screen = route?.direct == true && signsDirectly && !flow.handedOver ? read(.running(reached: tapList.known + 1)) : screens.progress(reached: 1, stop: nil)
         do {
             let done = try await flow.submit()
@@ -1839,6 +1847,7 @@ final class CardProofModel: ObservableObject {
             // server recorded, when that is not what step 5 said (card-proof.md, 停用島民證明之後).
             if done.accounts.isEmpty {
                 withdrawnNote = screens.withdrawnNote(single: single)
+                finishSubmissionWork(number)
                 if done.answer.mismatches.isEmpty {
                     goHome()
                 } else {
@@ -1865,10 +1874,12 @@ final class CardProofModel: ObservableObject {
                 goingOn = false
             }
             if screens.recorded(done, single: single) != nil {
+                finishSubmissionWork(number)
                 after = .recorded
                 redraw()
             } else {
                 await afterRecorded()
+                finishSubmissionWork(number)
             }
             await reminder
         } catch {

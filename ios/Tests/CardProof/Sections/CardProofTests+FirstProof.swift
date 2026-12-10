@@ -8,7 +8,7 @@ extension CardProofTests {
         func cardImage(shortID: String, ordinal: Int) async throws -> Data { Data() }
     }
 
-    func testAskingForTheCardDoesNotWaitForReminderScheduling() async throws {
+    func testTheCardAndNextStepDoNotWaitForReminderScheduling() async throws {
         let model = makeModel(keeping: true, recordBody: Data("{}".utf8), pageBackend: ReminderCardPages())
         let enabled = await reminders.turnOn(interval: .suggested, time: .evening)
         XCTAssertTrue(enabled)
@@ -23,10 +23,16 @@ extension CardProofTests {
         let before = pagesAsked.count
         pass(1)
         model.perform(button.action)
+        let submission = model.work
         try await until("the reminder is being scheduled") { notifier.scheduled.count > scheduledBefore }
         XCTAssertEqual(pagesAsked.dropFirst(before).sorted(), ["card-image", "card-page"], "both card requests started before reminder scheduling could finish")
         XCTAssertEqual(notifier.asked, 1, "scheduling after submission did not request permission again")
+        try await until("the next step is available") { model.screen.buttons.contains { $0.label == "下一步" && $0.enabled } }
+        let next = try XCTUnwrap(model.screen.buttons.first { $0.label == "下一步" && $0.enabled })
+        model.perform(next.action)
+        try await until("one tap advances while the reminder is still scheduling") { model.screen.step == .yours }
         release.finish()
+        await submission?.value
         while let work = model.work { await work.value }
     }
 
