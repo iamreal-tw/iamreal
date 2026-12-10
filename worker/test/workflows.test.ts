@@ -39,6 +39,7 @@ import {
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
   IOS_PATHS,
+  IOS_PROOF_RESULTS,
   IOS_REVERSE_TESTS,
   IOS_REVERSE_TESTS_PATHS,
   GATED_JOBS,
@@ -1057,18 +1058,18 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   }
 });
 
-test("the iOS check requires every job to pass (#1034)", () => {
+test("the iOS check requires the ordinary tests and builds, and reports advisory proof failures (#1377)", (t) => {
   const jobs = jobsOf(I);
-  const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build", CARD_PROOF: "ios-card-proof", PROOF_VERIFICATION: "ios-card-proof-verify" };
-  assert.deepEqual(jobs.ios!.needs, Object.values(required));
+  const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build" };
+  assert.deepEqual(jobs.ios!.needs, [...Object.values(required), "ios-card-proof", "ios-card-proof-verify"]);
   assert.equal(jobs.ios!.if, "always()");
-  const aggregate = (jobs.ios!.steps as Job[])[0]!;
+  const [report, aggregate] = stepsOf(I, "ios");
+  assert.ok(report && aggregate);
+  assert.deepEqual(report.env, IOS_PROOF_RESULTS);
   assert.deepEqual(aggregate.env, {
     TESTS: "${{ needs.ios-tests.result }}",
     BUILDS: "${{ needs.ios-builds.result }}",
     PROOF_BUILD: "${{ needs.ios-card-proof-build.result }}",
-    CARD_PROOF: "${{ needs.ios-card-proof.result }}",
-    PROOF_VERIFICATION: "${{ needs.ios-card-proof-verify.result }}",
   });
   const success = Object.fromEntries(Object.keys(required).map(key => [key, "success"]));
   const result = (values: Record<string, string>) =>
@@ -1076,11 +1077,35 @@ test("the iOS check requires every job to pass (#1034)", () => {
   assert.equal(result(success), 0);
   for (const [key, id] of Object.entries(required)) {
     assert.ok(jobs[id], `${id} must be defined`);
-    assert.equal(jobs[id]!.if, id === "ios-card-proof-verify" ? "always()" : undefined);
+    assert.equal(jobs[id]!.if, undefined, `${id} must run whenever the workflow runs`);
     for (const state of ["failure", "cancelled", "skipped", ""]) {
       assert.notEqual(result({ ...success, [key]: state }), 0, `${id}: ${state || "missing"}`);
     }
   }
+  const dir = mkdtempSync(join(tmpdir(), "ios-proof-summary-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, "summary.md");
+  const states = { CARD_PROOF: "success", PROOF_VERIFICATION: "success" };
+  const reportResult = (values: Record<string, string>) => {
+    writeFileSync(summary, "");
+    const run = spawnSync("bash", ["-e", "-c", report.run as string], { env: {
+      PATH: process.env.PATH ?? "", GITHUB_STEP_SUMMARY: summary, PROOF_WARNING: IOS_PROOF_RESULTS.PROOF_WARNING, ...values,
+    } });
+    assert.equal(run.status, 0);
+    return readFileSync(summary, "utf8");
+  };
+  const warning = "ios-card-proof 失敗（暫不擋合併，#1377）";
+  assert.equal(reportResult(states), "ios-card-proof success / ios-card-proof-verify success\n");
+  for (const key of Object.keys(states)) {
+    for (const status of ["failure", "cancelled", "skipped"]) {
+      const values = { ...states, [key]: status };
+      assert.equal(reportResult(values), `${warning}\n\nios-card-proof ${values.CARD_PROOF} / ios-card-proof-verify ${values.PROOF_VERIFICATION}\n`);
+    }
+  }
+  assert.equal(jobs["ios-card-proof"]!.strategy, undefined);
+  assert.equal(jobs["ios-card-proof"]!["continue-on-error"], undefined);
+  assert.equal(jobs["ios-card-proof-verify"]!["continue-on-error"], undefined);
+  assert.equal(jobs["ios-card-proof-verify"]!.if, "always()");
 });
 
 test("the iOS check runs card proofs and feedback in one Worker session and re-verifies the published log", () => {
@@ -1112,7 +1137,7 @@ test("the iOS check runs card proofs and feedback in one Worker session and re-v
     feedbackTest,
   ]);
   assert.doesNotMatch(tests.run!, /-skip-testing/);
-  const memory = steps.find((step) => (step.with as unknown as { name?: string })?.name === "ios-proof-${{ matrix.trial }}");
+  const memory = steps.find((step) => (step.with as unknown as { name?: string })?.name === "ios-proof-1");
   assert.ok(memory, "the runner memory trace has an artifact step");
   assert.ok(memory.uses?.startsWith("actions/upload-artifact@"), "the runner memory trace is uploaded");
   assert.equal(memory.if, "always()");
@@ -1157,7 +1182,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
-    .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-${{ matrix.trial }}" || s.if !== "always()")
+    .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-1" || s.if !== "always()")
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
     ["needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],

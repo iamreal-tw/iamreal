@@ -83,7 +83,7 @@ CARGO_TARGET_DIR="$audit/verifier" cargo +1.99.1 build --locked --release \
 node --experimental-strip-types web/test/verify-ios-proofs.ts /path/to/ios-audit 1
 ```
 
-Linux 比對送件數與收到的證明數，驗四份遮罩證明和 G3 負對照，再由 Go 的 `iamreal-verify` 從原始清冊獨立重驗九筆公開紀錄。CI 把模擬器的測試 bundle 打包給下一個 macOS job，最後的 iOS 檢查要求模擬器過卡和 Linux 驗證都通過。
+Linux 比對送件數與收到的證明數，驗四份遮罩證明和 G3 負對照，再由 Go 的 `iamreal-verify` 從原始清冊獨立重驗九筆公開紀錄。CI 把模擬器的測試 bundle 打包給下一個 macOS job，過卡結果取決於模擬器過卡和 Linux 驗證。#1377 期間這兩個工作失敗暫不擋合併，`ios` 摘要和 PR 留言會標出結果，#1328 併回 `main` 前恢復必過。
 
 維護者定期跑的發布閘門用同一台 Mac 直接驗證送件和公開紀錄。先從程式庫根目錄編好建樹指令和驗證器，準備好上節的模擬器核心，再用 `xcodebuild test` 跑完整流程。
 

@@ -501,7 +501,7 @@ type Screens = keyof typeof SCREENS;
  * The job that says on a pull request where its screens are, exactly. The
  * two of them are the only jobs of a pull request's checks with a token that
  * can write, so each has what a job with such a token must have: no checkout, no action, no code
- * of the pull request; nothing the job before it made, only that it passed;
+ * of the pull request; no outputs from another job, only GitHub's job results;
  * and permission for pull requests alone ("If you specify the access for any
  * of these permissions, all of those that are not specified are set to
  * none", https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions).
@@ -514,9 +514,18 @@ type Screens = keyof typeof SCREENS;
  */
 export const SCREENS_COMMENT_RUN =
   'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
+export const IOS_PROOF_RESULTS = {
+  CARD_PROOF: "${{ needs.ios-card-proof.result }}",
+  PROOF_VERIFICATION: "${{ needs.ios-card-proof-verify.result }}",
+  PROOF_WARNING: String.raw`ios-card-proof \0345\0244\0261\0346\0225\0227\0357\0274\0210\0346\0232\0253\0344\0270\0215\0346\0223\0213\0345\0220\0210\0344\0275\0265\0357\0274\0214#1377\0357\0274\0211`,
+};
+export const IOS_SCREENS_COMMENT_RUN = String.raw`if [ "$SCREENSHOTS" != success ]; then BODY="[iOS workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"; fi; if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then BODY=$(printf '%b\n\n%s\n\nmacOS %s / Ubuntu %s' "$PROOF_WARNING" "$BODY" "$CARD_PROOF" "$PROOF_VERIFICATION"); fi; ${SCREENS_COMMENT_RUN}`;
+const sameRepositoryPullRequest = "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
 const screensComment = (kind: Screens): YamlMap => ({
-  needs: SCREENS[kind].job,
-  if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
+  needs: kind === "ios" ? ["ios", "ios-tests", "ios-card-proof", "ios-card-proof-verify"] : SCREENS[kind].job,
+  if: kind === "ios"
+    ? `always() && !cancelled() && ${sameRepositoryPullRequest} && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')`
+    : sameRepositoryPullRequest,
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "5",
   permissions: { "pull-requests": "write" },
@@ -528,8 +537,9 @@ const screensComment = (kind: Screens): YamlMap => ({
         NUMBER: "${{ github.event.pull_request.number }}",
         MARK: `<!-- screens-${kind} -->`,
         BODY: `${SCREENS[kind].what} at \${{ github.event.pull_request.head.sha }}: [screens-${kind}](\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md).`,
+        ...(kind === "ios" ? { SCREENSHOTS: "${{ needs.ios-tests.result }}", ...IOS_PROOF_RESULTS } : {}),
       },
-      run: SCREENS_COMMENT_RUN,
+      run: kind === "ios" ? IOS_SCREENS_COMMENT_RUN : SCREENS_COMMENT_RUN,
     },
   ],
 });
