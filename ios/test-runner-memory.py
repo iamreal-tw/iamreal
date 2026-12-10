@@ -82,6 +82,7 @@ def main():
     if not args.command:
         parser.error("a test command is required")
 
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
     lock = threading.Lock()
     with args.output.open("w", buffering=1) as trace:

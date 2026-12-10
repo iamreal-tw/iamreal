@@ -10,7 +10,7 @@ extension CardProofTests {
     /// it do when it is first drawn.
     /// `keeping`: the model keeps the island proof of a card proof done (KeptProofs, in `keptStore`); the others' home
     /// screen is the introduction whatever was done before.
-    func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false, expectNoProof: Bool = false, recordBody: Data? = nil) -> CardProofModel {
+    func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false, expectNoProof: Bool = false, recordBody: Data? = nil, pageBackend: CardPageBackend? = nil) -> CardProofModel {
         let backend = self.backend!
         let asked = CountingBackend(backendClient)
         let starts = CardRequestStarts()
@@ -22,7 +22,7 @@ extension CardProofTests {
         if keeping {
             asked.measuresProofMemory = true
             asked.requestStarted = starts.record
-            asked.submitAnswered = { [unowned self] in self.submissionAnswered($0, starts: starts) }
+            asked.submitAnswered = { [unowned self] in self.submissionAnswered($0, receivedAt: $1, starts: starts) }
             asked.hold = hold
         }
         if let before = self.asked { submitted += before.submitted }
@@ -50,7 +50,7 @@ extension CardProofTests {
             flow.recordsRequest = { _, _, _, _, _, _ in recordBody }
         }
         let kept = keeping ? KeptProofs(store: keptStore, backend: RecordingPages(
-                backend: backendClient,
+                backend: pageBackend ?? backendClient,
                 recorder: Recorder(asked: { [unowned self] in
                     starts.record($0)
                     self.pagesAsked.append($0)
@@ -58,6 +58,7 @@ extension CardProofTests {
                 }, hold: hold),
                 fails: { [unowned self] in self.pagesFail },
                 redacted: { [unowned self] in self.pageRedacted },
+                sending: { [unowned self] in self.askings.last?.sending($0) },
                 imageAnswered: { [unowned self] in self.askings.last?.imageAnswered($0) })) : nil
         let model = CardProofModel(CardProofModel.Dependencies(
             flow: flow,
@@ -125,13 +126,17 @@ extension CardProofTests {
 
     /// The server's answer to a submission, as it goes to the app: what the app is to ask of the card now. `card-page`, and the
     /// image where the phone has none of the version the answer gives.
-    private func submissionAnswered(_ body: Data, starts: CardRequestStarts) {
+    private func submissionAnswered(_ body: Data, receivedAt: Date, starts: CardRequestStarts) {
         let answer = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
         let kinds = (answer?["kinds"] as? [[String: Any]] ?? []).compactMap { $0["kind"] as? String }
         // Everything withdrawn: there is no card to ask for.
         if !kinds.isEmpty, kinds.allSatisfy({ $0 == "withdraw" }) { return }
         let kept = keptStore.proof
         let hasImage = kept?.cardImage != nil && kept?.cardImageOf == answer?["card_image_version"] as? String
+        if checkFirstCardOrder {
+            Asking.trace("submit-received", at: receivedAt)
+            Asking.trace("submit-delivered")
+        }
         askings.append(Asking(image: !hasImage, thumbnailsBefore: Answers.thumbnails,
                               firstStarts: checkFirstCardOrder ? starts : nil))
     }

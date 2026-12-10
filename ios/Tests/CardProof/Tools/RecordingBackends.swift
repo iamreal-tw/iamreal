@@ -79,6 +79,8 @@ struct RecordingPages: CardPageBackend {
     let recorder: Recorder
     let fails: @MainActor () -> Bool
     let redacted: @MainActor () -> Bool
+    /// After the simulated network delay, just before calling the HTTP backend.
+    var sending: @MainActor (String) -> Void = { _ in }
     /// Told the card's image as it goes to the app.
     let imageAnswered: @MainActor (Data) -> Void
 
@@ -86,6 +88,7 @@ struct RecordingPages: CardPageBackend {
         try await recorder.answer("card-page") {
             try await Answers.wait(300)
             if await fails() { throw BackendFailure(code: "network", requestID: nil) }
+            sending("card-page")
             let page = try await backend.cardPage(shortID: shortID)
             guard await redacted() else { return page }
             var object = try XCTUnwrap(JSONSerialization.jsonObject(with: page) as? [String: Any])
@@ -103,6 +106,7 @@ struct RecordingPages: CardPageBackend {
     @MainActor func cardImage(shortID: String, ordinal: Int) async throws -> Data {
         let image = try await recorder.answer("card-image") {
             try await Answers.wait(1_000)
+            sending("card-image")
             return try await backend.cardImage(shortID: shortID, ordinal: ordinal)
         }
         await imageAnswered(image)

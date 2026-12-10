@@ -1,5 +1,5 @@
 // After building the simulator app:
-// node ios/test-proof-randomness.mjs <destination> [xctestrun]
+// node ios/test-proof-randomness.mjs <destination> [xctestrun] [result directory]
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { nativeProofFixture } from "../web/test/fixtures/native-proof-randomness.mjs";
 
-const [destination, xctestrun] = process.argv.slice(2);
+const [destination, xctestrun, resultDirectory] = process.argv.slice(2);
 assert.ok(destination, "give an Xcode simulator destination");
 const ios = fileURLToPath(new URL(".", import.meta.url));
 const artifact = resolve(process.env.IAMREAL_IOS_PROOF_ARTIFACT ?? resolve(ios, "../web/test-output/ios-masks"));
@@ -50,6 +50,7 @@ try {
 
     execFileSync("xcodebuild", [
       ...build, "-destination", destination,
+      ...(resultDirectory ? ["-resultBundlePath", resolve(resultDirectory, `ios-mask-${test}.xcresult`)] : []),
       "-parallel-testing-enabled", "NO", "-test-iterations", "2", "-test-repetition-relaunch-enabled", "YES",
       `-only-testing:IamrealAppTests/ProofRandomnessTests/${test}`,
       "test-without-building",

@@ -167,7 +167,7 @@ final class CountingBackend: Backend {
     var beforeSubmit: (() async throws -> Void)?
     /// Told the server's answer to a record, before the app has it.
     var submissionReply: Data?
-    var submitAnswered: (@MainActor (Data) -> Void)?
+    var submitAnswered: (@MainActor (Data, Date) -> Void)?
     var measuresProofMemory = false
     var requestStarted: ((String) -> Void)?
     /// Waited for before an answer goes to the app, but a record's: for a test to hold the answers back.
@@ -258,7 +258,8 @@ final class CountingBackend: Backend {
         if submitFails { throw BackendFailure(code: "network", requestID: nil) }
         if let submissionReply { return submissionReply }
         let answer = try await backend.submit(body)
-        await submitAnswered?(answer)
+        let receivedAt = Date()
+        await submitAnswered?(answer, receivedAt)
         return answer
     }
 }

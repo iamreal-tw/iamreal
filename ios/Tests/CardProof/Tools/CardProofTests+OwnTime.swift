@@ -58,6 +58,7 @@ final class Asking {
     private var answeredImage: (data: Data, at: TimeInterval)?
     private var held: [(what: String, go: CheckedContinuation<Void, Never>)] = []
     private var over = false
+    private let display = AsyncStream<Void>.makeStream()
 
     init(image: Bool, thumbnailsBefore: Int, firstStarts: CardRequestStarts? = nil) {
         self.image = image
@@ -65,17 +66,22 @@ final class Asking {
         self.firstStarts = firstStarts
         answeredAt = firstStarts?.count ?? 0
         left = image ? ["card-page", "card-image"] : ["card-page"]
+        // The first proof checks order using the held answers. Its image can
+        // take as long as the test allows for the complete flow.
+        guard firstStarts == nil else { return }
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.heldAtMostSeconds * 1_000_000_000))
             guard let self, !self.over else { return }
             XCTFail("the app did not ask for \(self.left.sorted()) in \(Int(Self.heldAtMostSeconds)) s of the submission's answer; meanwhile it had no answer to \(self.held.map(\.what))")
-            self.end()
+            self.releaseAnswers()
         }
     }
 
     /// The app asks for `what`, as it comes in.
     func asked(_ what: String) {
-        guard !over, left.remove(what) != nil, left.isEmpty else { return }
+        guard !over, left.remove(what) != nil else { return }
+        if firstStarts != nil { Self.trace("\(what)-task-resumed") }
+        guard left.isEmpty else { return }
         askedMs = (ProcessInfo.processInfo.systemUptime - submitted) * 1_000
         if let firstStarts, image {
             XCTAssertEqual(firstStarts.since(answeredAt).sorted(), ["card-image", "card-page"],
@@ -84,8 +90,16 @@ final class Asking {
             held.removeAll { $0.what == "card-image" }
             for one in imageAnswer { one.go.resume() }
         } else {
-            end()
+            releaseAnswers()
         }
+    }
+
+    func sending(_ what: String) {
+        if firstStarts != nil, !over { Self.trace("\(what)-http-start") }
+    }
+
+    static func trace(_ event: String, at time: Date = Date()) {
+        print("iOS first card timing event=\(event) atMs=\(Int64(time.timeIntervalSince1970 * 1_000))")
     }
 
     /// Returns once the answer to `what` may go.
@@ -103,10 +117,18 @@ final class Asking {
     func shows(_ data: Data?) {
         guard shownMs == nil, let answeredImage, data == answeredImage.data else { return }
         shownMs = (ProcessInfo.processInfo.systemUptime - answeredImage.at) * 1_000
-        if firstStarts != nil { end() }
+        if firstStarts != nil {
+            releaseAnswers()
+            display.continuation.finish()
+        }
     }
 
-    private func end() {
+    func waitUntilShown() async throws {
+        for await _ in display.stream {}
+        try Task.checkCancellation()
+    }
+
+    func releaseAnswers() {
         over = true
         let waiting = held
         held = []

@@ -1117,6 +1117,14 @@ test("the iOS check runs card proofs and feedback in one Worker session and re-v
   const masks = steps.find((step) => step.run?.includes("ios/test-proof-randomness.mjs"));
   assert.ok(masks, "the G2 and G3 mask checks run in the proof job");
   assert.equal(masks.if, undefined);
+  assert.match(masks.run!, /^python3 ios\/test-runner-memory\.py "\$IAMREAL_IOS_PROOF_ARTIFACT\/mask-runner-memory\.jsonl" node ios\/test-proof-randomness\.mjs .* "\$RUNNER_TEMP"$/);
+  const crash = steps.find((step) => step.name === "What Xcode and macOS wrote about the failure");
+  assert.equal(crash?.if, "failure()");
+  assert.equal(crash.run, 'bash ios/test-simulator-diagnostics.sh "$RUNNER_TEMP"');
+  const diagnostics = readFileSync(join(REPO, "ios/test-simulator-diagnostics.sh"), "utf8");
+  for (const evidence of ["ios-mask-*.xcresult", "ios-flow*.xcresult", "CoreSimulatorService*.ips", "launchd_sim*.ips", "IamrealApp*.ips", "JetsamEvent*.ips"]) {
+    assert.ok(diagnostics.includes(evidence), evidence);
+  }
   const suite = stepsOf(I, "ios-tests");
   const simulatorTests = suite.find((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test"));
   assert.ok(simulatorTests, "the usual simulator suite runs separately");
