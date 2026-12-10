@@ -230,6 +230,7 @@ extension CardProofTests {
         let first = try XCTUnwrap(askings.first)
         XCTAssertEqual(Answers.thumbnails, first.thumbnailsBefore, "the thumbnails on the screen came before the submission's answer: none after it")
         XCTAssertTrue(first.image)
+        print("iOS first card timing askedMs=\(first.askedMs ?? .infinity) shownMs=\(first.shownMs ?? .infinity) limitMs=\(Asking.firstLimitMs)")
         XCTAssertLessThan(first.askedMs ?? .infinity, Asking.firstLimitMs, "the first time: the card was asked for soon after the submission's answer")
         XCTAssertLessThan(first.shownMs ?? .infinity, Asking.firstLimitMs, "the first time: the card was shown soon after its image came")
         try await choosesTheFirstFace(model)
