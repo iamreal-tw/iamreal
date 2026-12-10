@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CIRCUITS, type CircuitName } from "iamreal-protocol/circuits.ts";
 import { startNativeContainer } from "../../worker/test/native-container.ts";
-import type { IosProofLog, ProofFrame } from "./e2e/ios-proof-recording.ts";
+import type { IosProofLog, ProofFrame } from "../../worker/test/ios-proof-recording.ts";
 
 const expectedKinds = ["first", "refresh", "refresh", "refresh", "switch", "first", "withdraw", "switch", "withdraw"];
 const [evidence, count] = process.argv.slice(2);

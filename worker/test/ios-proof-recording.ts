@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { type AddressInfo } from "node:net";
 import { CIRCUITS, CIRCUIT_NAMES, type CircuitName } from "iamreal-protocol/circuits.ts";
-import { recordVerifies } from "../../../worker/src/record-proof.ts";
-import { readSubmission } from "../../../worker/src/submission.ts";
-import type { IssuerKey } from "../../../worker/src/issuers.ts";
-import { sendTreeRoot } from "../../../worker/test/harness.ts";
+import { recordVerifies } from "../src/record-proof.ts";
+import { readSubmission } from "../src/submission.ts";
+import type { IssuerKey } from "../src/issuers.ts";
+import { sendTreeRoot } from "./harness.ts";
 
 export interface ProofFrame {
   readonly circuit: CircuitName;

@@ -78,7 +78,6 @@ on:
       - web/scripts/fetch-crs.mjs
       - web/test/app-backend.ts
       - web/test/verify-ios-proofs.ts
-      - web/test/e2e/ios-proof-recording.ts
       - web/test/e2e/redacted-slot.ts
       - web/test/e2e/worker-site.ts
       - web/test/fixtures/**
@@ -112,6 +111,7 @@ on:
       - worker/test/face-pictures.ts
       - worker/test/harness.ts
       - worker/test/native-container.ts
+      - worker/test/ios-proof-recording.ts
       - protocol/**
       - studio/package.json
       - circuits/package.json
@@ -153,7 +153,6 @@ on:
       - web/scripts/fetch-crs.mjs
       - web/test/app-backend.ts
       - web/test/verify-ios-proofs.ts
-      - web/test/e2e/ios-proof-recording.ts
       - web/test/e2e/redacted-slot.ts
       - web/test/e2e/worker-site.ts
       - web/test/fixtures/**

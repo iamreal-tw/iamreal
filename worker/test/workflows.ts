@@ -318,7 +318,6 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "web/scripts/fetch-crs.mjs",
   "web/test/app-backend.ts",
   "web/test/verify-ios-proofs.ts",
-  "web/test/e2e/ios-proof-recording.ts",
   "web/test/e2e/redacted-slot.ts",
   "web/test/e2e/worker-site.ts",
   "web/test/fixtures/**",
@@ -381,6 +380,7 @@ export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
     "worker/test/face-pictures.ts",
     "worker/test/harness.ts",
     "worker/test/native-container.ts",
+    "worker/test/ios-proof-recording.ts",
   ];
   return [path];
 });

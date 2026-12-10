@@ -58,8 +58,9 @@
 //    cmd/iamreal-verify on it (built with the iamrealtest tag, for the
 //    throwaway issuer keys; the local Spartan2 verifier verifies
 //    every proof): the proof log is valid, every record is, and the kinds are
-//    <kinds>. The iOS harness exports the frames and published log for a
-//    separate Linux job instead of loading a verifier on the simulator host.
+//    <kinds>. With IAMREAL_IOS_PROOF_ARTIFACT and xcodebuild
+//    test-without-building, the iOS harness exports the frames and published
+//    log for a separate Linux job.
 //
 // The apps do not import worker/ (CLAUDE.md); what they share with this
 // file is backend.json and HTTP.
@@ -78,7 +79,7 @@ import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
 import { startNativeContainer } from "../../worker/test/native-container.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
-import { startIosProofRecording } from "./e2e/ios-proof-recording.ts";
+import { startIosProofRecording } from "../../worker/test/ios-proof-recording.ts";
 import { redactThreads, threadsState } from "./e2e/redacted-slot.ts";
 import { startWorkerSite } from "./e2e/worker-site.ts";
 
@@ -96,7 +97,8 @@ const given = split === 3 ? process.argv[2]! : "";
 const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
 const onIosSimulator = basename(command[0] ?? "") === "xcodebuild";
-const iosProofArtifact = onIosSimulator ? resolve(process.env.IAMREAL_IOS_PROOF_ARTIFACT ?? join(out, "ios-proofs")) : undefined;
+const artifact = process.env.IAMREAL_IOS_PROOF_ARTIFACT;
+const iosProofArtifact = onIosSimulator && command[1] === "test-without-building" && artifact ? resolve(artifact) : undefined;
 const noRecords = !onIosSimulator && process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
 if (given === "" || command.length === 0 || (noRecords && kinds.length !== 0)) {
   console.error("usage: app-backend.ts <kinds, or none> -- <command> [arguments]");
@@ -264,6 +266,7 @@ const recording = iosProofArtifact ? await startIosProofRecording() : undefined;
 const container = noRecords || recording ? undefined : await startNativeContainer(out, {
   artifacts: process.env.IAMREAL_CARD_PROOF_BUILD ?? join(repo, "ios/build/core/circuit"),
   verifier: process.env.IAMREAL_SPARTAN_VERIFY ?? join(repo, "ios/build/core/verifier/release/spartan-verify"),
+  ...(onIosSimulator ? { verdictTimeoutSeconds: 20, verifierThreads: 4, requestTiming: true } : {}),
 });
 const front = await startWorkerSite({
   proofContainerUrl: recording?.origin ?? container?.origin,
