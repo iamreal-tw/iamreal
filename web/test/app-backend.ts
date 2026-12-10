@@ -9,6 +9,7 @@
 // <kinds> is what the command's card proofs are to leave in the proof log, one
 // record after the other, each the kind on Threads: for example
 // `first,refresh,switch,withdraw`; `none` when they are to leave no record.
+// For iOS, `first` selects the first-record case in the Worker fixture.
 //
 // 1. Makes throwaway issuer keys (G2, G3), a card with a signing and an
 //    encryption certificate, and a CRL of each issuer (test/fixtures/).
@@ -50,8 +51,9 @@
 //      private_key   the card's key (PKCS #1 RSAPrivateKey, DER, base64)
 //      pin           the card's PIN
 //      second        another card, of the same PIN: its certificates and private_key, and the certificates it had before, expired
-// 5. Runs the command. It must exit 0. The iOS run must also leave one
-//    feedback entry with a screenshot.
+//      first_record_only  whether the iOS fixture selects the first-record test
+// 5. Runs the command. It must exit 0. The full iOS run must also leave one
+//    feedback entry with a screenshot. The iOS first-record case leaves none.
 // 6. In Android's no-records mode, checks the proof log stayed empty. Otherwise,
 //    moves the Worker's clock to the midnight after the latest time it was
 //    set to, has it publish the proof log, copies the bucket and runs
@@ -97,6 +99,7 @@ const given = split === 3 ? process.argv[2]! : "";
 const kinds = given === "none" ? [] : given.split(",");
 const command = split === 3 ? process.argv.slice(split + 1) : [];
 const onIosSimulator = basename(command[0] ?? "") === "xcodebuild";
+const firstRecordOnly = onIosSimulator && given === "first";
 const artifact = process.env.IAMREAL_IOS_PROOF_ARTIFACT;
 const iosProofArtifact = onIosSimulator && command[1] === "test-without-building" && artifact ? resolve(artifact) : undefined;
 const noRecords = !onIosSimulator && process.env.IAMREAL_ANDROID_NO_RECORDS === "1";
@@ -343,7 +346,7 @@ try {
   // 4. What the tests read ---------------------------------------------------------
   writeFileSync(
     join(out, "backend.json"),
-    JSON.stringify({ origin: front.origin, now: start.toISOString(), issuers: issuers.map((i) => ({ issuer: i.name, modulus: i.modulus })), certificates: [b64(encryption), b64(signing)], signing: 1, private_key: b64(privateKey), pin: PIN, second }),
+    JSON.stringify({ origin: front.origin, now: start.toISOString(), issuers: issuers.map((i) => ({ issuer: i.name, modulus: i.modulus })), certificates: [b64(encryption), b64(signing)], signing: 1, private_key: b64(privateKey), pin: PIN, second, first_record_only: firstRecordOnly }),
   );
 
   // 5. The tests -------------------------------------------------------------------
@@ -358,9 +361,13 @@ try {
   }).finally(() => stopSampling?.());
   const passed = check(ended === 0, `the command ended with ${ended}`);
   if (passed && onIosSimulator) {
-    // XCTest can exit successfully after skipping the case.
     const feedback = await keptFeedback();
-    check(feedback.length === 1 && feedback[0]?.screenshots.length === 1, "the iOS feedback test stored exactly one feedback with a screenshot");
+    if (firstRecordOnly) {
+      check(feedback.length === 0, "the first-record test did not send feedback");
+    } else {
+      // XCTest can exit successfully after skipping the case.
+      check(feedback.length === 1 && feedback[0]?.screenshots.length === 1, "the iOS feedback test stored exactly one feedback with a screenshot");
+    }
   }
   if (passed && noRecords) {
     check((await worker.proofLog.kept()).count === 0, "no record was accepted");

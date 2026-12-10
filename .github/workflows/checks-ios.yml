@@ -3,9 +3,9 @@
 # the production app and the test app for an iPhone the way upload-ios.yml
 # and upload-ios-test.yml do (ios/README.md). The iOS proof flow builds and
 # runs its simulator tests on separate Mac jobs, and Linux verifies the proofs.
-# The ios job requires the ordinary suite, archives and proof build to pass.
-# The two proof test jobs are advisory during #1377. Require both again
-# before #1328 merges into main.
+# The ios job requires the ordinary suite, archives, proof build, first-record
+# flow and Linux verification to pass. ios-card-proof-nightly.yml runs the
+# complete flow separately (#1377).
 #
 # The reverse tests run check-app-test.sh on the simulator's Debug build
 # and check-archive-test.sh on each archive. On pull requests, the changes
@@ -401,11 +401,11 @@ jobs:
         env:
           IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-1
         run: python3 ios/test-runner-memory.py "$IAMREAL_IOS_PROOF_ARTIFACT/mask-runner-memory.jsonl" node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17" ios/build/Build/Products/*.xctestrun "$RUNNER_TEMP"
-      - name: Run the card proof flow with the local Worker
+      - name: Submit the first record with the local Worker
         working-directory: web
         env:
           IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-1
-        run: python3 ../ios/test-runner-memory.py "$IAMREAL_IOS_PROOF_ARTIFACT/runner-memory.jsonl" node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building -xctestrun ../ios/build/Build/Products/*.xctestrun -resultBundlePath "$RUNNER_TEMP/ios-flow" -destination "platform=iOS Simulator,name=iPhone 17" -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws -only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown
+        run: python3 ../ios/test-runner-memory.py "$IAMREAL_IOS_PROOF_ARTIFACT/runner-memory.jsonl" node --experimental-strip-types test/app-backend.ts first -- xcodebuild test-without-building -xctestrun ../ios/build/Build/Products/*.xctestrun -resultBundlePath "$RUNNER_TEMP/ios-flow" -destination "platform=iOS Simulator,name=iPhone 17" -parallel-testing-enabled NO -only-testing:IamrealAppTests/CardProofTests/testAFirstRecordIsAccepted
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -429,7 +429,9 @@ jobs:
 
   ios-card-proof-verify:
     needs: ios-card-proof
-    if: always()
+    # Leave evidence from a failed test available for verification, but skip
+    # verification if the recording job never ran.
+    if: always() && (needs.ios-card-proof.result == 'success' || needs.ios-card-proof.result == 'failure')
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -465,7 +467,7 @@ jobs:
         env:
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
           IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
-        run: node --experimental-strip-types web/test/verify-ios-proofs.ts "$RUNNER_TEMP/ios-evidence" 1 2>&1 | tee "$RUNNER_TEMP/ios-verification.txt"
+        run: node --experimental-strip-types web/test/verify-ios-proofs.ts "$RUNNER_TEMP/ios-evidence" 1 first-record 2>&1 | tee "$RUNNER_TEMP/ios-verification.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -490,14 +492,15 @@ jobs:
         env:
           CARD_PROOF: ${{ needs.ios-card-proof.result }}
           PROOF_VERIFICATION: ${{ needs.ios-card-proof-verify.result }}
-          PROOF_WARNING: ios-card-proof \0345\0244\0261\0346\0225\0227\0357\0274\0210\0346\0232\0253\0344\0270\0215\0346\0223\0213\0345\0220\0210\0344\0275\0265\0357\0274\0214#1377\0357\0274\0211
-        run: if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then printf '%b\n\n' "$PROOF_WARNING" >> "$GITHUB_STEP_SUMMARY"; fi; printf 'ios-card-proof %s / ios-card-proof-verify %s\n' "$CARD_PROOF" "$PROOF_VERIFICATION" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: The simulator tests, archives and proof build passed
+        run: printf 'ios-card-proof %s / ios-card-proof-verify %s\n' "$CARD_PROOF" "$PROOF_VERIFICATION" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Require the simulator tests, archives, proof build, first record and Linux verification
         env:
           TESTS: ${{ needs.ios-tests.result }}
           BUILDS: ${{ needs.ios-builds.result }}
           PROOF_BUILD: ${{ needs.ios-card-proof-build.result }}
-        run: echo "ios-tests ended with $TESTS, ios-builds with $BUILDS, ios-card-proof-build with $PROOF_BUILD" && [ "$TESTS" = success ] && [ "$BUILDS" = success ] && [ "$PROOF_BUILD" = success ]
+          CARD_PROOF: ${{ needs.ios-card-proof.result }}
+          PROOF_VERIFICATION: ${{ needs.ios-card-proof-verify.result }}
+        run: echo "ios-tests ended with $TESTS, ios-builds with $BUILDS, ios-card-proof-build with $PROOF_BUILD" && [ "$TESTS" = success ] && [ "$BUILDS" = success ] && [ "$PROOF_BUILD" = success ] && [ "$CARD_PROOF" = success ] && [ "$PROOF_VERIFICATION" = success ]
 
   # Says on the pull request where its screens are: one comment, changed in
   # place on each push. The one job of this file whose token can write, and
@@ -526,5 +529,4 @@ jobs:
           SCREENSHOTS: ${{ needs.ios-tests.result }}
           CARD_PROOF: ${{ needs.ios-card-proof.result }}
           PROOF_VERIFICATION: ${{ needs.ios-card-proof-verify.result }}
-          PROOF_WARNING: ios-card-proof \0345\0244\0261\0346\0225\0227\0357\0274\0210\0346\0232\0253\0344\0270\0215\0346\0223\0213\0345\0220\0210\0344\0275\0265\0357\0274\0214#1377\0357\0274\0211
-        run: if [ "$SCREENSHOTS" != success ]; then BODY="[iOS workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"; fi; if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then BODY=$(printf '%b\n\n%s\n\nmacOS %s / Ubuntu %s' "$PROOF_WARNING" "$BODY" "$CARD_PROOF" "$PROOF_VERIFICATION"); fi; id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi
+        run: if [ "$SCREENSHOTS" != success ]; then BODY="[iOS workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"; fi; if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then BODY=$(printf '%s\n\nios-card-proof %s / ios-card-proof-verify %s' "$BODY" "$CARD_PROOF" "$PROOF_VERIFICATION"); fi; id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi

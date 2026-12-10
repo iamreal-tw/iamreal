@@ -15,7 +15,7 @@ xcodebuild test -project IamrealApp.xcodeproj -scheme IamrealApp \
 - `build-core.sh` 透過 `circuits/card-proof/rebuild.sh --artifacts-only` 重建並核對產物，接著針對 iOS 目標編譯見證程式和 GMP，並以 `cargo build --locked --release` 編出裝置核心。Xcode 從 `ios/build/core/` 讀原生輔助函式庫和附帶的證明產物，從 `device-core/target/` 讀 Rust 函式庫。
 - 模擬器和手機共用 `ios/build/core/circuit/` 的電路產物。可用 `IAMREAL_CARD_PROOF_BUILD` 指定另一份同樣格式的重建目錄，腳本仍會核對封裝的檔案。變更電路後，清掉原本的 `ios/build/core/circuit/` 再重跑。
 - `xcodebuild test` 建置 app、跑 `check-app.sh`、在模擬器上跑 `Tests/`。
-- 拉取請求的檢查（`.github/workflows/checks-ios.yml`）用 `rustup toolchain install` 裝 `rust-toolchain.toml` 的那一版。上面的模擬器測試和截圖、假卡過卡，以及手機建置是各自的工作。假卡過卡先建好模擬器測試，交給同版 Xcode 執行遮罩檢查和 Worker 完整流程，再交給 Linux 重驗。手機建置用 `-configuration Release build` 建一次，最後照上傳的做法做正式 app 和測試 app 給手機的 archive、跑 `check-archive-test.sh`（[上傳到 TestFlight](upload-to-testflight.md)）。`check-app-test.sh` 和 `check-archive-test.sh` 在拉取請求上只有改到相關的檔才跑，合併後 `main` 上的檢查有跑的時候每次都跑（[`build-checks.md`](build-checks.md) 最後一段）。所需的工作都通過才算通過。觸發條件與 runner、Xcode、模擬器的來源見 `.github/docs/README.md`。
+- 拉取請求的檢查（`.github/workflows/checks-ios.yml`）用 `rustup toolchain install` 裝 `rust-toolchain.toml` 的那一版。上面的模擬器測試和截圖、假卡過卡，以及手機建置是各自的工作。假卡過卡先建好模擬器測試，交給同版 Xcode 執行遮罩檢查和假卡的首筆送出，再交給 Linux 重驗。手機建置用 `-configuration Release build` 建一次，最後照上傳的做法做正式 app 和測試 app 給手機的 archive、跑 `check-archive-test.sh`（[上傳到 TestFlight](upload-to-testflight.md)）。`check-app-test.sh` 和 `check-archive-test.sh` 在拉取請求上只有改到相關的檔才跑，合併後 `main` 上的檢查有跑的時候每次都跑（[`build-checks.md`](build-checks.md) 最後一段）。所需的工作都通過才算通過。觸發條件與 runner、Xcode、模擬器的來源見 `.github/docs/README.md`。
 
 照上傳的做法做給手機的 archive，再測 `check-archive.sh`（版本和 build 的數字是檢查用的那一組）：
 
@@ -48,19 +48,34 @@ node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17"
 node --experimental-strip-types web/test/generate/ios-card-proof.ts
 ```
 
-完整流程需要根目錄的 pnpm 套件。先依上節建好模擬器的測試，再從程式庫根目錄建本機的建樹指令。假卡過卡和意見回饋共用同一個本機 Worker。測試後端沿用 Worker 的欄位與公開輸入檢查，把 App 送出的證明交給 Linux 驗證。
+PR 觸發 `ios` 檢查時，彙總工作要求遮罩檢查、首筆送出和 Linux 重驗都通過。首筆流程從啟動開始，涵蓋停止收過卡與恢復、第一次公開和首張卡的請求與顯示順序。Linux 逐份驗證四份遮罩證明、兩份送件證明（停止收件時的送件和恢復後收下的首筆），也驗 G3 負對照，再用 Go 的 `iamreal-verify` 從原始清冊獨立重驗一筆公開紀錄。
+
+[`ios-card-proof-nightly.yml`](../../.github/workflows/ios-card-proof-nightly.yml) 在台灣時間每天 02:23 跑完整流程，也可手動觸發。Linux 會獨立重驗九筆公開紀錄。排程失敗由 GitHub Actions 通知維護者，失敗紀錄、記憶體取樣和診斷在執行頁。
+
+**改到過卡核心時，以及每次上傳 app 前，都要在本機跑完整流程。** 在 Apple 晶片的 Mac 上準備上面列的建置工具、`go.mod` 指定的 Go、Node.js 22.23.4 和 pnpm 10.16.1。從程式庫根目錄執行以下指令。測試用本機的 Worker、原生驗證器和 Go 獨立驗證。
 
 ```sh
-cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
-  -p iamreal-device-checks --bin iamreal-crl-root
-cd web
-python3 ../ios/test-runner-memory.py "$IAMREAL_IOS_PROOF_ARTIFACT/runner-memory.jsonl" \
+(
+  set -eu
+  export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+  pnpm install --frozen-lockfile
+  (cd device-core && rustup toolchain install && rustup target add aarch64-apple-ios-sim)
+  (cd ios && ./build-core.sh simulator)
+  cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
+    -p iamreal-device-checks --bin iamreal-crl-root
+  cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml \
+    --target-dir ios/build/core/verifier
+  unset IAMREAL_IOS_PROOF_ARTIFACT
+  cd web
   node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- \
-  xcodebuild test-without-building -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
-  -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO \
-  -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws \
-  -only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown
+  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
+    -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build -parallel-testing-enabled NO \
+    -only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws \
+    -only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown
+)
 ```
+
+本機重驗的結果在 `web/test-output/app/verify.json` 和 `verify.txt`。上傳仍以同一提交的 [`full-flow` 狀態](../../.github/docs/full-flow.md)為準。
 
 兩份過卡測試要同時跑時（各在自己的工作樹），各用一台模擬器：兩份都用 `name=iPhone 17` 指定時，會在同一台模擬器上安裝和執行 app，互相干擾。另外建一台，用它的識別碼指定：
 
@@ -71,7 +86,7 @@ xcrun simctl list devices | grep iamreal-iPhone17-2   # 之後用這個查
 
 在 `xcodebuild` 指令裡，把 `-destination` 換成 `"id=<識別碼>"`。後端的埠由系統分配，`backend.json` 和 `-derivedDataPath` 都在各自的工作樹裡，兩份不共用埠和輸出的目錄。上面沒有後端的 `xcodebuild test` 也一樣用 `id=` 指定。
 
-完整流程用該腳本產生測試發證金鑰和假卡片，把假卡資料暫寫在 `web/test-output/app/backend.json`。測試完成後，上面的證明產物目錄會有送件證明、公開輸入、假清冊和公開紀錄。把 `ios-proof-1` 目錄交給 Linux，從程式庫根目錄用下列指令驗證。Linux 需要 Go 和根目錄的 pnpm 套件。
+要重驗 CI 的產物，把執行頁的 `ios-proof-1` artifact 解壓到 `web/test-output/ios-audit/ios-proof-1`。在 Linux 的程式庫根目錄裝好 Go、Rust 1.99.1 和根目錄的 pnpm 套件後，執行：
 
 ```sh
 audit=$(mktemp -d)
@@ -80,27 +95,14 @@ export IAMREAL_SPARTAN_VERIFY="$audit/verifier/release/spartan-verify"
 circuits/card-proof/rebuild.sh "$IAMREAL_CARD_PROOF_BUILD" --artifacts-only
 CARGO_TARGET_DIR="$audit/verifier" cargo +1.99.1 build --locked --release \
   --manifest-path verifier/spartan-verify/Cargo.toml
-node --experimental-strip-types web/test/verify-ios-proofs.ts /path/to/ios-audit 1
+node --experimental-strip-types web/test/verify-ios-proofs.ts web/test-output/ios-audit 1 full
 ```
 
-Linux 比對送件數與收到的證明數，驗四份遮罩證明和 G3 負對照，再由 Go 的 `iamreal-verify` 從原始清冊獨立重驗九筆公開紀錄。CI 把模擬器的測試 bundle 打包給下一個 macOS job，過卡結果取決於模擬器過卡和 Linux 驗證。#1377 期間這兩個工作失敗暫不擋合併，`ios` 摘要和 PR 留言會標出結果，#1328 併回 `main` 前恢復必過。
-
-維護者定期跑的發布閘門用同一台 Mac 直接驗證送件和公開紀錄。先從程式庫根目錄編好建樹指令和驗證器，準備好上節的模擬器核心，再用 `xcodebuild test` 跑完整流程。
-
-```sh
-cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
-  -p iamreal-device-checks --bin iamreal-crl-root
-cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml \
-  --target-dir ios/build/core/verifier
-cd web
-node --experimental-strip-types test/app-backend.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- \
-  xcodebuild test -project ../ios/IamrealApp.xcodeproj -scheme IamrealApp \
-  -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath ../ios/build
-```
+重驗 PR 的首筆流程時，最後一個參數改成 `first-record`。
 
 測試從畫面那一層操作（按畫面上有的按鈕、在欄位打字），「卡片」換成 `Tests/FakeCard.swift`，「後端」是真的 `HTTPBackend` 連本機的 Worker，核心、證明都是真的：
 
-- 每一條路各走一次。主要的畫面和預期的逐句相同；每一個畫面的每一句都在 `design/copy/` 的 `card-proof.md`、`app.md` 或 `home.md` 裡；每一步寫的步數照[來意和步數](status.md#來意和步數)。設定的三行由測試直接開始那個來意，按下去送出哪個來意在 `ScreensTests` 測。證明紀錄是 first、refresh、refresh、refresh、switch、first、withdraw，照時間是：
+- 每一條路各走一次。主要的畫面和預期的逐句相同；每一個畫面的每一句都在 `design/copy/` 的 `card-proof.md`、`app.md` 或 `home.md` 裡；每一步寫的步數照[來意和步數](status.md#來意和步數)。設定的三行由測試直接開始那個來意，按下去送出哪個來意在 `ScreensTests` 測。完整流程留下九筆紀錄，依序是 `first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw`。前七筆的流程如下：
   - 第一天：在主畫面按「取得我的島民證明」，經過六個畫面（感應卡片、填帳號、簽署、確認公開、選一張卡面、放到 Threads 個人檔案），按「完成」之後回到有島民證明的主畫面，標題是「你的島民證明完成了」
   - 同一天，手機沒有記著島民證明（換一份空的儲存）、但卡片已經有帳號：填另一個帳號，和卡片的現況對不上，「你的 Threads 帳號」有三個選擇，按「更新島民證明」，再感應一次，到「確認公開」；回到主畫面時手機已經記住這一張。接著從卡面頁換卡面（下面「選卡面」那一項）
   - 隔天：在主畫面按「更新島民證明」，一個畫面，感應一次，簽完直接公開（下面「更新」那一項）；設定的「把島民證明改到別的 Threads 帳號」，四個畫面，先測試一次填的帳號就是卡片現在的帳號（回到「你的 Threads 帳號」、再感應一次、按「取消」）；換新卡（下面「換了新的自然人憑證」那一項），新的卡片取得它自己的島民證明；設定的「停用 @carol.tw 的島民證明」，共 2 步（這裡在「確認停用」按一次「上一步」，所以之後寫共 3 步），回到主畫面的介紹，最上面說明島民證明已經停用，開始下一次過卡之後，這段說明就不再出現

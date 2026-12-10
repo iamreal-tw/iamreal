@@ -517,9 +517,8 @@ export const SCREENS_COMMENT_RUN =
 export const IOS_PROOF_RESULTS = {
   CARD_PROOF: "${{ needs.ios-card-proof.result }}",
   PROOF_VERIFICATION: "${{ needs.ios-card-proof-verify.result }}",
-  PROOF_WARNING: String.raw`ios-card-proof \0345\0244\0261\0346\0225\0227\0357\0274\0210\0346\0232\0253\0344\0270\0215\0346\0223\0213\0345\0220\0210\0344\0275\0265\0357\0274\0214#1377\0357\0274\0211`,
 };
-export const IOS_SCREENS_COMMENT_RUN = String.raw`if [ "$SCREENSHOTS" != success ]; then BODY="[iOS workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"; fi; if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then BODY=$(printf '%b\n\n%s\n\nmacOS %s / Ubuntu %s' "$PROOF_WARNING" "$BODY" "$CARD_PROOF" "$PROOF_VERIFICATION"); fi; ${SCREENS_COMMENT_RUN}`;
+export const IOS_SCREENS_COMMENT_RUN = String.raw`if [ "$SCREENSHOTS" != success ]; then BODY="[iOS workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"; fi; if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then BODY=$(printf '%s\n\nios-card-proof %s / ios-card-proof-verify %s' "$BODY" "$CARD_PROOF" "$PROOF_VERIFICATION"); fi; ${SCREENS_COMMENT_RUN}`;
 const sameRepositoryPullRequest = "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
 const screensComment = (kind: Screens): YamlMap => ({
   needs: kind === "ios" ? ["ios", "ios-tests", "ios-card-proof", "ios-card-proof-verify"] : SCREENS[kind].job,
@@ -575,7 +574,7 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
  *
  * The actions follow the mode, so that the file says what it does:
- * android-flow.yml, checks.yml, checks-browser.yml and checks-ios.yml (`read`) use only `actions/cache/restore`,
+ * android-flow.yml, checks.yml, checks-browser.yml, checks-ios.yml and ios-card-proof-nightly.yml (`read`) use only `actions/cache/restore`,
  * which "works similarly to the `cache` action except that it doesn't have a
  * post step to save the cache" (https://github.com/actions/cache/blob/v6.1.0/restore/README.md);
  * a workflow with `none` uses no cache action. A step that is not permitted
@@ -586,7 +585,10 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * a new one too, must say `none`.
  */
 export const CACHE_WORKFLOW = "cache.yml";
-export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [CACHE_WORKFLOW]: "write" };
+export const IOS_NIGHTLY_WORKFLOW = "ios-card-proof-nightly.yml";
+const IOS_NIGHTLY_ON: Yaml = { schedule: [{ cron: "23 18 * * *" }], workflow_dispatch: null };
+
+export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
 const cacheMode = (file: string): "read" | "write" | "none" => CACHE_MODE[file] ?? "none";
 /** The action each mode is written with. `actions/cache/save` is in no list: nothing here needs it. */
 const CACHE_ACTION = { read: "actions/cache/restore", write: "actions/cache" } as const;
@@ -1559,7 +1561,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * A file with a secret or a token that can write is turned away here, so it
  * can only be of level one.
  */
-export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
+export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
 export const LEVEL_TWO: readonly string[] = [ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
@@ -1687,6 +1689,14 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (!same(doc.concurrency, { group: "offsite-copy", "cancel-in-progress": "false" })) p("off-site copies can overlap or cancel a running copy");
       if (!same(doc.env, { TEST_FINGERPRINT_BRANCH: "ots-trial-redactions", PRODUCTION_FINGERPRINT_BRANCH: "main" })) p("unexpected independent fingerprint branch settings");
       if (!same(doc.jobs, OFFSITE_COPY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
+      continue;
+    }
+    if (f === IOS_NIGHTLY_WORKFLOW) {
+      if (!same(doc.on, IOS_NIGHTLY_ON)) p(`not triggered by its daily schedule and by hand only: ${JSON.stringify(doc.on)}`);
+      if (!same(doc.concurrency, { group: "ios-card-proof-nightly-${{ github.ref }}", "cancel-in-progress": "false" })) p("nightly runs can overlap or cancel a running flow on the same ref");
+      if (!same(doc.env, { DEVELOPER_DIR: IOS_DEVELOPER_DIR })) p("the env at the top is not the one in test/workflows.ts");
+      if (!isMap(doc.jobs) || !same(Object.keys(doc.jobs), ["ios-card-proof-build", "ios-card-proof", "ios-card-proof-verify"])) p("the nightly workflow must run exactly the three iOS proof jobs");
+      for (const x of levelTwoProblems(f, doc, checkPaths)) p(x);
       continue;
     }
     if (LEVEL_ONE.includes(f)) {
