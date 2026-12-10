@@ -332,11 +332,7 @@ jobs:
       WRANGLER_HIDE_BANNER: "true"
     steps:
       - name: Record the hosted runner hardware and macOS version
-        run: |
-          echo 'xcode-27 standard GitHub-hosted Apple Silicon'
-          sysctl hw.memsize hw.ncpu hw.model || true
-          sw_vers
-          uname -m
+        run: echo 'xcode-27 standard GitHub-hosted Apple Silicon' && (sysctl hw.memsize hw.ncpu hw.model || true) && sw_vers && uname -m
       - name: Wait until the runner reaches github.com
         run: for attempt in $(seq 1 30); do curl --silent --show-error --head --output /dev/null --max-time 10 https://github.com && exit 0; sleep 10; done; exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

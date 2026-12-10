@@ -1099,7 +1099,8 @@ test("the iOS check runs card proofs and feedback in one Worker session and re-v
   ]);
   assert.doesNotMatch(tests.run!, /-skip-testing/);
   const memory = steps.find((step) => (step.with as unknown as { name?: string })?.name === "ios-card-proof-memory");
-  assert.ok(memory?.uses?.startsWith("actions/upload-artifact@"), "the runner memory trace is uploaded");
+  assert.ok(memory, "the runner memory trace has an artifact step");
+  assert.ok(memory.uses?.startsWith("actions/upload-artifact@"), "the runner memory trace is uploaded");
   assert.equal(memory.if, "always()");
   assert.ok(steps.some((step) => step.run?.endsWith("build build-for-testing")), "the flow builds its own test bundle");
   const masks = steps.find((step) => step.run?.includes("ios/test-proof-randomness.mjs"));
