@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 @testable import IamrealApp
@@ -137,6 +138,20 @@ final class MemoryCRLNumbers: CRLNumbers {
     }
 }
 
+/// Read the test process directly at the proof boundaries, even if the host's ps is delayed.
+func recordProofMemory(_ phase: String) {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) { data in
+        data.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    guard result == KERN_SUCCESS else { return }
+    let atMs = Int64(Date().timeIntervalSince1970 * 1_000)
+    print("app memory \(phase) atMs=\(atMs) pid=\(getpid()) rssBytes=\(info.resident_size) footprintBytes=\(info.phys_footprint)")
+}
+
 /// A back end that counts the requests on their way to the real one; a test can turn them away, and hold their answers back.
 final class CountingBackend: Backend {
     private let backend: Backend
@@ -153,6 +168,7 @@ final class CountingBackend: Backend {
     /// Told the server's answer to a record, before the app has it.
     var submissionReply: Data?
     var submitAnswered: (@MainActor (Data) -> Void)?
+    var measuresProofMemory = false
     /// Waited for before an answer goes to the app, but a record's: for a test to hold the answers back.
     var hold: (@MainActor (String) async -> Void)?
     /// The record does not reach the server: as a phone that lost the network.
@@ -232,6 +248,7 @@ final class CountingBackend: Backend {
     }
     func submit(_ body: Data) async throws -> Data {
         try await beforeSubmit?()
+        if measuresProofMemory { recordProofMemory("submit") }
         submitted.append(body)
         try request("records")
         if submitFails { throw BackendFailure(code: "network", requestID: nil) }

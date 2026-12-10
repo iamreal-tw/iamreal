@@ -1092,12 +1092,15 @@ test("the iOS check runs card proofs and feedback in one Worker session and re-v
   }
   assert.ok(steps.some((step) => step.uses?.startsWith("actions/setup-go@") && step.if === undefined));
   assert.equal(tests["working-directory"], "web");
-  assert.match(tests.run!, /^node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
+  assert.match(tests.run!, /^python3 \.\.\/ios\/test-runner-memory\.py "\$RUNNER_TEMP\/ios-card-proof-memory\.jsonl" node --experimental-strip-types test\/app-backend\.ts first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw -- xcodebuild test-without-building /);
   assert.deepEqual(tests.run!.match(/-only-testing:\S+/g), [
     "-only-testing:IamrealAppTests/CardProofTests/testACardDeclaresComesAgainSwitchesAndWithdraws",
     feedbackTest,
   ]);
   assert.doesNotMatch(tests.run!, /-skip-testing/);
+  const memory = steps.find((step) => (step.with as unknown as { name?: string })?.name === "ios-card-proof-memory");
+  assert.ok(memory?.uses?.startsWith("actions/upload-artifact@"), "the runner memory trace is uploaded");
+  assert.equal(memory.if, "always()");
   assert.ok(steps.some((step) => step.run?.endsWith("build build-for-testing")), "the flow builds its own test bundle");
   const masks = steps.find((step) => step.run?.includes("ios/test-proof-randomness.mjs"));
   assert.ok(masks, "the G2 and G3 mask checks run in the proof job");
@@ -1130,6 +1133,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
+    .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-card-proof-memory" || s.if !== "always()")
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
     ["needs.changes.outputs.reverse-tests != 'false'", "./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app"],

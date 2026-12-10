@@ -19,6 +19,7 @@ extension CardProofTests {
             while what == "card-image", self.imageHeld { try? await Task.sleep(nanoseconds: 20_000_000) }
         }
         if keeping {
+            asked.measuresProofMemory = true
             asked.submitAnswered = { [unowned self] in self.submissionAnswered($0) }
             asked.hold = hold
         }
@@ -28,6 +29,14 @@ extension CardProofTests {
         reminderStore = MemoryReminderStore()
         reminders = Reminders(store: reminderStore, notifier: notifier, clock: { [unowned self] in self.now })
         var flow = flowDependencies(card: card)
+        if keeping {
+            let generate = flow.recordsRequest
+            flow.recordsRequest = { session, files, accounts, challenge, scope, declaration in
+                recordProofMemory("prove_begin")
+                defer { recordProofMemory("prove_return") }
+                return try generate(session, files, accounts, challenge, scope, declaration)
+            }
+        }
         if expectNoProof {
             flow.recordsRequest = { _, _, _, _, _, _ in
                 XCTFail("proof generation was called for a redacted current declaration")
