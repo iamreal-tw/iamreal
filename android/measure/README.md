@@ -1,6 +1,6 @@
 # Android 實機證明量測
 
-這個 debug APK 可在只有畫面操作權限的 Android 手機上，用假卡片量算證明的時間、記憶體和執行緒數。識別碼是 `tw.iamreal.app.measure`，使用 Android 的 debug 簽章。支援 Android 10 以上的 `arm64-v8a` 裝置。
+這個 debug APK 可在只有畫面操作權限的 Android 手機上，用假卡片量算證明的時間、記憶體和執行緒數。識別碼是 `tw.iamreal.app.measure`，使用 Android 的 debug 簽章。支援 Android 10 以上的 `arm64-v8a` 裝置。這是維護者專用的 debug 量測工具，畫面文字放在量測模組的 `strings.xml`。
 
 ## 建置和操作
 
@@ -21,4 +21,4 @@ APK 帶著現有假卡測試使用的憑證、簽章、假清冊、見證資料�
 
 時間以 `SystemClock.elapsedRealtimeNanos()` 計。金鑰檢查階段解壓並對映一次以核對雜湊，出證階段再解壓並對映一次，並包含見證生成、組請求和解除對映。總時間含階段間寫入的紀錄。記憶體使用 `/proc/self/status` 的 `VmHWM`，是量測行程一生中最高的 RSS。量測程式在階段進出時保存該值，行程若在階段中被終止，畫面顯示最後記下的峰值和已完成階段。Android 回報低記憶體終止時，畫面會標明原因。
 
-遮罩摘要是證明裡 2,048 個 Hyrax 列承諾序列的 SHA-256 前 8 個位元組。它供操作時比對同代的證明樣本。畫面上的完成狀態表示核心產生了長度和公開欄位符合該測試向量的證明。[模擬器上逐列檢查的方法](../../ios/test-proof-randomness.mjs)
+遮罩摘要是證明裡 2,048 個 Hyrax 列承諾序列的 SHA-256 前 8 個位元組。它供操作時比對同代的證明樣本。畫面顯示完成前，量測服務會核對發證者（`issuer`）、清冊樹根（`smt_root`）、電路識別碼（`circuit`）、證明長度及 Hyrax 列承諾序列的格式。量測服務沒有呼叫驗證器。[模擬器上逐列檢查的方法](../../ios/test-proof-randomness.mjs)
