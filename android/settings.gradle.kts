@@ -42,3 +42,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "iamreal-android"
 include(":app")
+if (providers.gradleProperty("iamreal.measurement").orNull == "true") {
+    include(":measure")
+}

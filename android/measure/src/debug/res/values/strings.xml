@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title">證明量測</string>
+    <string name="g2">發證金鑰 G2（RSA-2048）</string>
+    <string name="g3">發證金鑰 G3（RSA-4096）</string>
+    <string name="force_single">強制單執行緒</string>
+    <string name="start">開始量測</string>
+    <string name="cannot_save">無法儲存量測資料</string>
+    <string name="run_heading">第 %1$d 次  %2$s（%3$s）</string>
+    <string name="default_mode">預設</string>
+    <string name="device">%1$s · Android %2$s</string>
+    <string name="total_memory">裝置記憶體 %1$,.0f MiB</string>
+    <string name="threads">%1$d 條執行緒（估計可用 %2$,.0f MiB）</string>
+    <string name="peak">RSS 峰值 %1$,.1f MiB（VmHWM）</string>
+    <string name="last_peak">最後記下的 RSS 峰值 %1$,.1f MiB（VmHWM）</string>
+    <string name="no_peak">無 RSS 峰值資料</string>
+    <string name="stage_seconds">%1$s  %2$.3f 秒</string>
+    <string name="mask">遮罩摘要 %1$s</string>
+    <string name="load">載入假卡資料</string>
+    <string name="certificate">檢查憑證</string>
+    <string name="crl">檢查廢止清冊</string>
+    <string name="tree">建樹</string>
+    <string name="artifacts">準備與檢查金鑰</string>
+    <string name="challenge">檢查題目</string>
+    <string name="proof">解壓金鑰與出證</string>
+    <string name="summary">檢查產物與計算摘要</string>
+    <string name="total">合計</string>
+    <string name="launch">啟動量測行程</string>
+    <string name="success">完成出證</string>
+    <string name="running">進行中 · %1$s</string>
+    <string name="failure">失敗 · %1$s\n%2$s</string>
+    <string name="interrupted">上次未完成 · %1$s\n%2$s</string>
+    <string name="start_failed">量測行程無法啟動</string>
+    <string name="out_of_memory">記憶體不足</string>
+    <string name="core_error">裝置核心錯誤 %1$d</string>
+    <string name="low_memory_exit">系統因記憶體不足結束行程</string>
+    <string name="crash_exit">量測行程當機</string>
+    <string name="signaled_exit">行程遭訊號終止</string>
+    <string name="user_exit">行程遭停止</string>
+    <string name="unknown_exit">系統未提供終止原因</string>
+</resources>
