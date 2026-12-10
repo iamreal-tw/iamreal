@@ -6,7 +6,7 @@
 // heading as the page's heading and its code block as the text (a blank line
 // a new paragraph, a line that starts with · an item of a list, the lines of
 // one paragraph on lines of their own). What the copy says under the blocks:
-// the links of sections 6, 8, 13 and 15, the bold of sections 2 and 4, and the
+// the links of sections 3–9, 12, 13 and 15, the bold of sections 2 and 4, and the
 // ids of section 12, which the feedback page links to, and of section 16,
 // which the designers' studio links to (design/copy/studio.md), are in those
 // sections' files. Every page's foot links here (home.md, 頁尾), and so do the
@@ -32,7 +32,7 @@ import { DESIGNERS } from "./privacy/16-designers.ts";
 import type { Section } from "./privacy/section.ts";
 
 /** The day of the last change of any section: the line of design/copy/privacy/README.md, 最後修改. */
-const UPDATED = "最後修改：2026-12-07";
+const UPDATED = "最後修改：2026-12-10";
 
 /** Sections 2 to 16, in the page's order. */
 const SECTIONS: readonly Section[] = [

@@ -554,11 +554,11 @@ describe("confirm (step 5)", () => {
   const rowsOf = (cq: Consequence) => cv(cq).rows.map((r) => [r.name, r.id, r.account, r.lines.map(t)]);
   const pointsOf = (v: { points: Sentence[] }) => v.points.map(t);
   const POINTS = [
-    "公開的資訊不含姓名、身分證字號和自然人憑證卡號。",
+    "紀錄裡沒有姓名、身分證字號和憑證序號。以現在的加密技術，Threads、政府、就連我們自己，都查不出這是誰的卡片。",
     "公開之後無法刪除。即使之後改帳號或停用島民證明，已公開的紀錄也會永久保留。",
   ];
   const POINTS_WITHDRAW = [
-    "公開的資訊不含姓名、身分證字號和自然人憑證卡號。",
+    "紀錄裡沒有姓名、身分證字號和憑證序號。以現在的加密技術，Threads、政府、就連我們自己，都查不出這是誰的卡片。",
     "公開之後無法刪除。停用後，任何人還是看得到這張島民證明寫過哪些帳號。",
   ];
   const framedOf = (v: ConfirmView) => ({ sentence: v.framed!.sentence, account: v.framed!.account, facts: v.framed!.facts.map((f) => [f.label, t(f.value)]) });

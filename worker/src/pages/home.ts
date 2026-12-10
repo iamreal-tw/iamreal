@@ -39,7 +39,7 @@ const QUESTIONS: readonly Question[] = ["personal-data", "government", "not-a-tr
 /** The link preview (home.md, 連結被貼出去時的預覽): its title, the <title>, and the headline followed by the sentence under it. */
 const TITLE = "島民證明";
 const TAB_TITLE = "島民證明｜iamreal.tw";
-const DESCRIPTION = "在 Threads 上證明你是台灣人。用自然人憑證簽署一張島民證明，放到 Threads 個人檔案上，不必公開姓名和身分證字號。";
+const DESCRIPTION = "在 Threads 上證明你是台灣人。用自然人憑證簽署一張島民證明，放到 Threads 個人檔案上。這張證明不會透露你的姓名、身分證字號；以現在的加密技術，也查不出是哪一張卡片。";
 
 /** The fixed example of the drawings (home.md): the first screen's card, and the day every example card was signed on. */
 const EXAMPLE = { account: "alice", shortId: "7K2Q9FM4XD", ordinal: 128 } as const;
@@ -117,7 +117,7 @@ export function homePage(site: Site, numbers: HomeNumbers, faces: ExampleFaces):
 <div class="in">
 <div class="copy">
 <h1 class="headline"><span class="line">在 Threads 上</span><span class="line">證明你是台灣人</span></h1>
-<p class="lede">用自然人憑證簽署一張島民證明，放到 Threads 個人檔案上，不必公開姓名和身分證字號。</p>
+<p class="lede">用自然人憑證簽署一張島民證明，放到 Threads 個人檔案上。這張證明不會透露你的姓名、身分證字號；以現在的加密技術，也查不出是哪一張卡片。</p>
 <p class="actions">${BUTTON}</p>
 </div>
 <div class="side">
@@ -200,6 +200,8 @@ ${proofCard({ account: c.account, checkedOn: SIGNED, ordinal: c.ordinal }, { fac
 <div><dt>不會公開</dt><dd>你的姓名、身分證字號</dd></div>
 <div><dt>會公開</dt><dd>你填的 Threads 帳號、取得證明的日期</dd></div>
 </dl>
+<p>以現在的加密技術，Threads、政府、甚至就連我們自己，都查不出一張島民證明背後是哪一張卡片。</p>
+<p class="more"><a href="/faq#security">了解更多</a></p>
 <p class="more"><a href="/how">怎麼做到的</a></p>
 </div>
 </div>

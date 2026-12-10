@@ -113,14 +113,17 @@ describe("the FAQ", () => {
     }
     // An answer answers the question: it sends no one to another page of the site or another question to read on (faq.md, at the top).
     // Its links go out of the site; a link to a feature of the site, the one other kind faq.md allows, would be named here.
-    // The one exception faq.md writes: 島民證明服務安全嗎？ ends with a link to /how (#713).
+    // The exceptions faq.md writes: the government answer links to the security answer,
+    // and the security answer ends with a link to /how.
     for (const q of questions) {
       for (const { words, href } of faqLinks(q.answer)) {
         if (q.id === "security" && href === "/how") assert.equal(words, "島民證明如何運作");
+        else if (q.id === "government" && href === "/faq#security") assert.equal(words, "了解更多");
         else assert.match(href, /^https:\/\/(?![^/]*iamreal\.tw)/, `${q.question}: ${words} goes to ${href}, not out of the site`);
       }
     }
-    assert.deepEqual(faqLinks(faqByQuestion("島民證明服務安全嗎？").answer).map((l) => l.href), ["https://github.com/iamreal-tw/iamreal", "/how"]);
+    assert.deepEqual(faqLinks(faqByQuestion("政府會知道我是哪個帳號嗎？").answer).map((l) => l.href), ["/faq#security"]);
+    assert.deepEqual(faqLinks(faqByQuestion("島民證明服務安全嗎？").answer).map((l) => l.href), ["https://github.com/iamreal-tw/iamreal", "https://grca.nat.gov.tw/download/gpki_CP_v2.0.3.pdf", "/how"]);
 
     // Three questions made one (#713): 誰可以用？ in 怎麼用; their ids are gone from the page. The question of the
     // politics in 誰在做, after 誰在做島民證明？; the question of someone else's account, #713's words.
@@ -900,7 +903,7 @@ function howPictures(): { picture: string[]; told: string }[] {
 }
 
 describe("how it works", () => {
-  test("every sentence of how.md, in order, with its two pictures where it places them, then the foot; its title the <h1> and each section's heading an <h2>; the two things anyone can check a numbered list; the nine limits, each led by its first sentence in bold; its seven links, to the source and the proof log, the privacy statement, the government's certificate policy and the three ways on, and no button to get one; the preview; counted", async () => {
+  test("every sentence of how.md, in order, with its two pictures where it places them, then the foot; its title the <h1> and each section's heading an <h2>; the two things anyone can check a numbered list; the nine limits, each led by its first sentence in bold; its seven links, including the security answer; no button to get one; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/how");
     const page = await res.text();
@@ -955,7 +958,7 @@ describe("how it works", () => {
       ["1. ", "程式碼", "https://github.com/iamreal-tw/iamreal"],
       ["1. ", "證明紀錄", "/proof-log"],
       ["4. ", "隱私權說明", "/privacy"],
-      ["6. ", "政府的憑證政策", "https://grca.nat.gov.tw/download/gpki_CP_v2.0.3.pdf"],
+      ["6. ", "了解更多", "/faq#security"],
       ["7. ", "如何驗證證明紀錄", "/verify"],
       ["7. ", "用島民證明開發服務", "/developers"],
       ["7. ", "GitHub 原始碼", "https://github.com/iamreal-tw/iamreal"],
