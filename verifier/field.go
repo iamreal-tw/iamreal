@@ -9,9 +9,6 @@ import (
 // FieldModulus is the scalar field modulus used by the verifier.
 var FieldModulus = new(big.Int).Set(recordFieldModulus)
 
-// noirFieldModulus is the modulus of the frozen Noir reference circuit.
-var noirFieldModulus, _ = new(big.Int).SetString("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001", 16)
-
 // Field stores a public input as a 32-byte big-endian integer. CheckField
 // checks the range specified in spec/proof-verification.md.
 type Field [32]byte

@@ -1,8 +1,6 @@
-//go:build iamrealnoir
-
 package main
 
-// The published proof log of spec/vectors/record.json through the command:
+// The published proof log of spec/vectors/record-circom.json through the command:
 // the log directories of "generated_proof_log", written from the names and
 // lines the vectors give, and the fingerprint files of "fingerprint_files".
 
@@ -23,7 +21,11 @@ import (
 )
 
 type recordVectors struct {
-	Tokens    map[string]string `json:"tokens"`
+	Tokens map[string]struct {
+		Block  string
+		Repeat int
+		Suffix string
+	} `json:"tokens"`
 	ProofLogs []struct {
 		ProofLog string `json:"proof_log"`
 		Records  []struct {
@@ -66,7 +68,7 @@ type recordVectors struct {
 
 func loadVectors(t *testing.T) *recordVectors {
 	t.Helper()
-	b, err := os.ReadFile("../../spec/vectors/record.json")
+	b, err := os.ReadFile("../../spec/vectors/record-circom.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +81,7 @@ func loadVectors(t *testing.T) *recordVectors {
 
 func (v *recordVectors) sub(s string) string {
 	for k, val := range v.Tokens {
-		s = strings.ReplaceAll(s, k, val)
+		s = strings.ReplaceAll(s, k, strings.Repeat(val.Block, val.Repeat)+val.Suffix)
 	}
 	return s
 }

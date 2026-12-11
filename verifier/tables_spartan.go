@@ -1,5 +1,3 @@
-//go:build !iamrealnoir
-
 package verifier
 
 // MaxProofLength is the longest proof in the accepted circuit table.

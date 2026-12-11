@@ -30,16 +30,16 @@ before(async () => {
 after(() => worker.close());
 
 // Without go this is skipped on a developer's machine; where it must run (CI, which GitHub Actions sets, or
-// IAMREAL_BB), a missing go is a failure, as in sequence.test.ts.
+// IAMREAL_SPARTAN_VERIFY), a missing go is a failure, as in sequence.test.ts.
 const hasGo = spawnSync("go", ["version"]).status === 0;
-const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_BB);
+const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_SPARTAN_VERIFY);
 const LAST_FILE_BEFORE = 2 * LINES_PER_FILE;
 const LAST_PUBLISHED = LAST_FILE_BEFORE + 3;
 const MINUTE = "public, max-age=60";
 
 describe("a proof log published over three days, re-verified by Go's iamreal-verify as it runs by default", { skip: !hasGo && !goRequired ? "go is not installed" : false }, () => {
   test("it passes: every record valid, every fingerprint and list the proof log's, every card of the card state file the same", async () => {
-    assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this must run here");
+    assert.ok(hasGo, "go is not installed, and CI or IAMREAL_SPARTAN_VERIFY is set: this must run here");
     await freshProofLog(worker);
     const root = await publishG3(worker);
     /** Writes records until the proof log has `upTo`: each a first card proof of a new card that declares `@alice`, 20 at a time. */

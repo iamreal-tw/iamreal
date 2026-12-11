@@ -1,5 +1,3 @@
-//go:build !iamrealnoir
-
 package main
 
 // Reading a log directory that the back end wrote (worker/, the full

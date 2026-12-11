@@ -1,5 +1,3 @@
-//go:build iamrealnoir
-
 package main
 
 // Re-verifying what is published on a data domain (ADR-0027): the proof log
@@ -93,7 +91,7 @@ func dataFiles(n int, fps string) map[string][]byte {
 func runData(t *testing.T, source string, extra ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	args := append([]string{"-bb", "bb", "-crs", "crs", "-data", source}, extra...)
+	args := append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-data", source}, extra...)
 	code := run(args, &out, &errOut, fakeDeps(allVerify{}, everyRoot{}))
 	return code, out.String(), errOut.String()
 }
@@ -202,7 +200,7 @@ func TestHashListUpToTheCount(t *testing.T) {
 // (crl/patches/), and the test log of testdata/.
 func testDataDomain(t *testing.T) map[string][]byte {
 	t.Helper()
-	proofLogFile, err := os.ReadFile(filepath.Join("testdata", "proof-log.jsonl"))
+	proofLogFile, err := os.ReadFile(filepath.Join(spartanFixtures, "proof-log.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +216,7 @@ func testDataDomain(t *testing.T) map[string][]byte {
 	files["proof-log/"+fingerprintsFileName] = fmt.Appendf(nil, `{"date":"2026-11-24","count":3,"fingerprint":"%s"`+emptyRedactionsFields+`}`+"\n", fp)
 	// The card state file the server writes with that line: the states
 	// after the three records, by the rules with the archive of testdata/.
-	crls, _, err := openArchive(testIssuerKeys)(crlFiles{dir: filepath.Join("testdata", "archive")}, true, nil)
+	crls, _, err := openArchive(spartanFixtureIssuerKeys)(crlFiles{dir: filepath.Join(spartanFixtures, "archive")}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +229,7 @@ func testDataDomain(t *testing.T) map[string][]byte {
 	files["proof-log/card-state/2026-11-24.jsonl"] = prooflog.CardStateFile(x.CardRows())
 	read := map[string][]byte{}
 	for _, name := range []string{crlA, crlB, crlC, crl.IndexFileName} {
-		b, err := os.ReadFile(filepath.Join("testdata", "archive", name))
+		b, err := os.ReadFile(filepath.Join(spartanFixtures, "archive", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -254,20 +252,16 @@ func testPatchB2C(b, c []byte) string {
 func runDataArchive(t *testing.T, source string, extra ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	args := append([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-data", source}, extra...)
+	args := append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-proof-log", "test", "-data", source}, extra...)
 	mk := func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }
-	code := run(args, &out, &errOut, deps{mk, openArchive(testIssuerKeys)})
+	code := run(args, &out, &errOut, deps{mk, openArchive(spartanFixtureIssuerKeys)})
 	return code, out.String(), errOut.String()
 }
 
-// Rebuilding the three nonempty CRLs yields different roots from the
-// frozen Noir index. The command must report all three differences and
-// check the records against the rebuilt roots.
-func checkRebuiltNoirArchive(t *testing.T, code int, diagnostics string) {
+func checkRebuiltArchive(t *testing.T, code int, diagnostics string) {
 	t.Helper()
-	const summary = "3 difference(s) between index.jsonl and the CRL files; continuing with the index rebuilt from the files"
-	if code != exitInvalid || strings.Count(diagnostics, "the index differs from the files:") != 3 || !strings.Contains(diagnostics, summary) {
-		t.Fatalf("incomplete archive rebuild: exit %d\n%s", code, diagnostics)
+	if code != exitAllValid || !strings.Contains(diagnostics, "rebuilding") || strings.Contains(diagnostics, "the index differs from the files:") {
+		t.Fatalf("archive rebuild: exit %d\n%s", code, diagnostics)
 	}
 }
 
@@ -275,7 +269,7 @@ func TestDataCRLArchive(t *testing.T) {
 	files := testDataDomain(t)
 	archived := map[string][]byte{}
 	for _, name := range []string{crlA, crlB, crlC} {
-		b, err := os.ReadFile(filepath.Join("testdata", "archive", name))
+		b, err := os.ReadFile(filepath.Join(spartanFixtures, "archive", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -288,26 +282,12 @@ func TestDataCRLArchive(t *testing.T) {
 	// first of each issuer key; C from its patch.
 	srv := serveData(t, files)
 	code, out, errOut := runDataArchive(t, srv.URL)
-	checkRebuiltNoirArchive(t, code, errOut)
-	for seq := 1; seq <= 3; seq++ {
-		if !strings.Contains(out, fmt.Sprintf("  %d invalid root\n", seq)) {
-			t.Errorf("missing result for record %d: %s", seq, out)
+	checkRebuiltArchive(t, code, errOut)
+	for _, r := range allValid {
+		if !strings.Contains(out, "  "+r+"\n") {
+			t.Errorf("no %q", r)
 		}
 	}
-	if !strings.Contains(errOut, "rebuilding") {
-		t.Errorf("missing rebuilding diagnostic: %s", errOut)
-	}
-	t.Run("published Noir roots", func(t *testing.T) {
-		skipNoirRootComparison(t)
-		for _, r := range allValid {
-			if !strings.Contains(out, "  "+r+"\n") {
-				t.Errorf("no %q", r)
-			}
-		}
-		if code != exitAllValid {
-			t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
-		}
-	})
 	var asked []string
 	for _, p := range srv.paths() {
 		if strings.HasPrefix(p, "GET crl/") {
@@ -319,7 +299,7 @@ func TestDataCRLArchive(t *testing.T) {
 	}
 	// The same output as with the archive in a directory, read whole.
 	dirCode, dirOut, dirDiagnostics := runDataArchive(t, writeDir(t, files, "-"))
-	checkRebuiltNoirArchive(t, dirCode, dirDiagnostics)
+	checkRebuiltArchive(t, dirCode, dirDiagnostics)
 	if dirOut != out {
 		t.Errorf("a directory gives\n%s", dirOut)
 	}
@@ -375,7 +355,7 @@ func TestDataErrors(t *testing.T) {
 		{"-data", "ftp://example.org/"},
 	} {
 		var out, errOut bytes.Buffer
-		if code := run(append([]string{"-bb", "bb", "-crs", "crs"}, args...), &out, &errOut, fakeDeps(allVerify{}, everyRoot{})); code != exitError {
+		if code := run(append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk"}, args...), &out, &errOut, fakeDeps(allVerify{}, everyRoot{})); code != exitError {
 			t.Errorf("%v: exit %d\n%s", args, code, errOut.String())
 		}
 	}
