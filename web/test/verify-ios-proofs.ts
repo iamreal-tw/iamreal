@@ -10,10 +10,13 @@ import { CIRCUITS, type CircuitName } from "iamreal-protocol/circuits.ts";
 import { startNativeContainer } from "../../worker/test/native-container.ts";
 import type { IosProofLog, ProofFrame } from "../../worker/test/ios-proof-recording.ts";
 
-const expectedKinds = ["first", "refresh", "refresh", "refresh", "switch", "first", "withdraw", "switch", "withdraw"];
-const [evidence, count] = process.argv.slice(2);
+const [evidence, count, mode] = process.argv.slice(2);
 const trials = Number(count);
-assert.ok(evidence && Number.isSafeInteger(trials) && trials > 0, "usage: verify-ios-proofs.ts <artifact directory> <trial count>");
+assert.ok(evidence && Number.isSafeInteger(trials) && trials > 0 && (mode === "first-record" || mode === "full"),
+  "usage: verify-ios-proofs.ts <artifact directory> <trial count> <first-record|full>");
+const expectedKinds = mode === "first-record"
+  ? ["first"]
+  : ["first", "refresh", "refresh", "refresh", "switch", "first", "withdraw", "switch", "withdraw"];
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const read = (directory: string, name: string): string => readFileSync(join(directory, name), "utf8");
 const zero: CircuitName = "card_proof_rs4096";

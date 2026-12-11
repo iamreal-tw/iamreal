@@ -21,6 +21,8 @@ struct TestBackend {
     /// The card's key: PKCS #1 RSAPrivateKey, DER.
     let privateKey: Data
     let pin: String
+    /// The harness runs either the first-record test or the full flow against this Worker.
+    let firstRecordOnly: Bool
     /// Another card, of the same PIN; `expired`: the certificate it had before.
     let second: (certificates: [Data], expired: [Data], privateKey: Data)
 
@@ -45,6 +47,7 @@ struct TestBackend {
             signing: try XCTUnwrap(json["signing"] as? Int),
             privateKey: try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(json["private_key"] as? String))),
             pin: try XCTUnwrap(json["pin"] as? String),
+            firstRecordOnly: json["first_record_only"] as? Bool ?? false,
             second: (
                 certificates: try XCTUnwrap(second["certificates"] as? [String]).map { try XCTUnwrap(Data(base64Encoded: $0)) },
                 expired: try XCTUnwrap(second["expired"] as? [String]).map { try XCTUnwrap(Data(base64Encoded: $0)) },

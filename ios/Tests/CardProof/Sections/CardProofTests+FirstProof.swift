@@ -1,7 +1,7 @@
 import XCTest
 @testable import IamrealApp
 
-// The section declares of the test of the four kinds.
+// The first declaration, shared by the first-record and full-flow tests.
 extension CardProofTests {
     private struct ReminderCardPages: CardPageBackend {
         func cardPage(shortID: String) async throws -> Data { Data(#"{"cards":[],"daily_limit":3}"#.utf8) }
@@ -43,7 +43,7 @@ extension CardProofTests {
     }
 
     /// The first time: the six screens, then the home screen with the card (#736, 定了的, 9).
-    func declares() async throws {
+    func declares(throughFirstRecordOnly: Bool) async throws {
         // As the app starts: the screen is drawn, and nothing has been pressed.
         let model = makeModel(opened: false, keeping: true)
         XCTAssertEqual(asked.configRequests, 0)
@@ -279,6 +279,8 @@ extension CardProofTests {
         print("iOS first card timing askedMs=\(first.askedMs ?? .infinity) shownMs=\(first.shownMs ?? .infinity)")
         XCTAssertNotNil(first.askedMs, "both requests started before the test released the image response")
         XCTAssertNotNil(first.shownMs, "the image appeared while the card-page answer was held")
+        // Both tests check the first card's request and display order before leaving this step.
+        if throughFirstRecordOnly { return }
         try await choosesTheFirstFace(model)
         // The link, to hang on the profile: the last screen.
         XCTAssertEqual(model.screen.step, .hang)

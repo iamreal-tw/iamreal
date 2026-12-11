@@ -140,16 +140,19 @@ test("rerun-ios.sh: the aggregate and comment are ignored, but the Linux verifie
   assert.equal(rerun(t, { jobs }).reran, false);
 });
 
-test("rerun-ios.sh: it recognizes the original macOS jobs without retrying the split proof flow", (t) => {
-  const named = /\(\[("[^\]]+")\] - map\(\.name\)/.exec(readFileSync(SCRIPT, "utf8"));
-  assert.deepEqual(named?.[1]!.split(", ").map((n) => JSON.parse(n) as string), ["ios-tests", "ios-builds", "ios-card-proof"]);
+test("rerun-ios.sh: retries untaken jobs in the split proof flow and preserves real failures", (t) => {
   assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] === IOS_RUNNER).map(([name]) => name),
     ["ios-tests", "ios-builds", "ios-card-proof-build", "ios-card-proof"]);
   const common = [CHANGES, on(JOB, "success"), on(BUILDS, "success"), CHECK, SKIPPED];
   const proofBuild = { ...JOB, name: "ios-card-proof-build" };
+  const proofSkipped = { ...SKIPPED, name: "ios-card-proof" };
   const verifierSkipped = { ...SKIPPED, name: "ios-card-proof-verify" };
-  assert.equal(rerun(t, { jobs: [...common, proofBuild, { ...SKIPPED, name: "ios-card-proof" }, verifierSkipped] }).reran, false);
-  assert.equal(rerun(t, { jobs: [...common, on(proofBuild, "success"), PROOF, verifierSkipped] }).reran, false);
+  assert.equal(rerun(t, { jobs: [...common, proofBuild, proofSkipped, verifierSkipped] }).reran, true);
+  assert.equal(rerun(t, { jobs: [...common, on(proofBuild, "success"), PROOF, verifierSkipped] }).reran, true);
+  assert.equal(rerun(t, { jobs: [...common, proofBuild, proofSkipped] }).reran, false);
+  assert.equal(rerun(t, { jobs: [...common, proofBuild, proofSkipped, on(verifierSkipped, "failure")] }).reran, false);
+  assert.equal(rerun(t, { jobs: [...common, on(proofBuild, "cancelled"), proofSkipped, verifierSkipped] }).reran, false);
+  assert.equal(rerun(t, { jobs: [...common, on(proofBuild, "success"), proofSkipped, verifierSkipped] }).reran, false);
 });
 
 test("rerun-ios.sh: any other run is left as it is", (t) => {
