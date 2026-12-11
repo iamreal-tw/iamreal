@@ -1561,7 +1561,7 @@ const OFFSITE_COPY_JOBS: YamlMap = {
  */
 export const ANDROID_FLOW_WORKFLOW = "android-flow.yml";
 export const ANDROID_FLOW_PARTS = PARTS.map((_, index) => String(index + 1));
-export const ANDROID_FLOW_INPUT_SCRIPT = "android-flow-inputs.sh";
+export const ANDROID_FLOW_INPUT_SCRIPT = "android-flow.inputs.sh";
 export const ANDROID_FLOW_INPUTS = {
   "build-app": "android-fake-app",
   "build-tools": "android-test-tools",

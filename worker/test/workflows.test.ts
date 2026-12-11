@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
@@ -580,9 +580,11 @@ test("every Android part runs the fake app's full flow against the local Worker"
     const step = part.find((step) => step.name === name);
     assert.ok(step, name);
     assert.equal(step.if, undefined, name);
+    assert.equal(step["continue-on-error"], undefined, name);
   }
   const verify = part.find((step) => step.name === "Verify both generations of proofs from the fake app");
   assert.equal(verify?.if, "matrix.part == 1");
+  assert.equal(verify?.["continue-on-error"], undefined);
   assert.match(verify?.run ?? "", /node android\/test\/proof-randomness\.mjs$/);
   assert.deepEqual(verify?.env, {
     IAMREAL_CARD_PROOF_BUILD: "${{ runner.temp }}/android-fake-app",
@@ -607,6 +609,15 @@ test("the Android parts use the checked artifacts from their two producers in th
   const part = stepsOf(F, "part");
   const checkout = (steps: Step[]) => steps.find((s) => s.uses?.startsWith("actions/checkout@"));
   assert.deepEqual(checkout(part)?.with, { "persist-credentials": "false" });
+  const prepare = part.find((s) => s.id === "downloads");
+  assert.ok(prepare);
+  assert.equal(prepare.run, `bash .github/workflows/${ANDROID_FLOW_INPUT_SCRIPT} prepare-download`);
+  assert.equal(prepare.if, undefined);
+  assert.equal(prepare["continue-on-error"], undefined);
+  assert.deepEqual(prepare.env, {
+    APP_ARTIFACT_ID: "${{ needs.build-app.outputs.artifact-id }}",
+    TOOLS_ARTIFACT_ID: "${{ needs.build-tools.outputs.artifact-id }}",
+  });
   const verifyIndex = part.findIndex((s) => s.name === "Verify and install the test inputs");
   assert.ok(verifyIndex >= 0 && verifyIndex < part.findIndex((s) => s.name === "Start the emulator"));
   const verify = part[verifyIndex]!;
@@ -614,6 +625,7 @@ test("the Android parts use the checked artifacts from their two producers in th
   assert.equal(verify["continue-on-error"], undefined);
   assert.equal(verify.run, `bash .github/workflows/${ANDROID_FLOW_INPUT_SCRIPT} verify`);
   assert.deepEqual(verify.env, {
+    DOWNLOAD_DIR: "${{ steps.downloads.outputs.directory }}",
     APP_SHA256: "${{ needs.build-app.outputs.sha256 }}",
     TOOLS_SHA256: "${{ needs.build-tools.outputs.sha256 }}",
   });
@@ -641,6 +653,7 @@ test("the Android parts use the checked artifacts from their two producers in th
   assert.equal(downloads.length, Object.keys(ANDROID_FLOW_INPUTS).length);
   for (const [i, [job, artifact]] of Object.entries(ANDROID_FLOW_INPUTS).entries()) {
     assert.equal(jobs[job]!.needs, undefined);
+    assert.equal(jobs[job]!.if, jobs.part!.if, job);
     assert.deepEqual(jobs[job]!.outputs, {
       "artifact-id": "${{ steps.upload.outputs.artifact-id }}",
       sha256: "${{ steps.digest.outputs.sha256 }}",
@@ -662,10 +675,12 @@ test("the Android parts use the checked artifacts from their two producers in th
     const download = downloads[i]!;
     assert.deepEqual(download.with, {
       "artifact-ids": `\${{ needs.${job}.outputs.artifact-id }}`,
-      path: `\${{ runner.temp }}/${artifact}`,
+      path: `\${{ steps.downloads.outputs.directory }}/${artifact}`,
       "merge-multiple": "true",
     });
     assert.equal(download.if, undefined);
+    assert.equal(download["continue-on-error"], undefined);
+    assert.ok(part.indexOf(prepare) < part.indexOf(download));
     assert.ok(part.indexOf(download) < verifyIndex);
   }
 });
@@ -703,24 +718,68 @@ test("Android parts install only the verified APK and run read-only test tools",
   };
   const checksums = { APP_SHA256: stage("app"), TOOLS_SHA256: stage("tools") };
   rmSync(join(dir, apk));
+  const ids = { APP_ARTIFACT_ID: "123", TOOLS_ARTIFACT_ID: "456" };
+  for (const id of Object.keys(ids)) {
+    writeFileSync(output, "");
+    assert.equal(run("prepare-download", { ...ids, [id]: "" }).status, 1, id);
+    assert.equal(readFileSync(output, "utf8"), "");
+    assert.equal(existsSync(join(dir, apk)), false);
+  }
+  const prepare = run("prepare-download", ids);
+  assert.equal(prepare.status, 0, prepare.stderr);
+  const match = /^directory=(.+)\n$/.exec(readFileSync(output, "utf8"));
+  assert.ok(match);
+  const downloadDir = match[1]!;
+  assert.equal(dirname(downloadDir), dir);
+  for (const artifact of Object.values(ANDROID_FLOW_INPUTS)) {
+    const destination = join(downloadDir, artifact);
+    assert.deepEqual(readdirSync(destination), []);
+    rmSync(destination, { recursive: true });
+    renameSync(join(dir, artifact), destination);
+  }
+  const inputs = { ...checksums, DOWNLOAD_DIR: downloadDir };
+  const rejectsLayout = () => {
+    const result = run("verify", inputs);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /unexpected Android artifact layout/i);
+    assert.equal(existsSync(join(dir, apk)), false);
+    for (const artifact of Object.values(ANDROID_FLOW_INPUTS)) assert.equal(existsSync(join(dir, artifact)), false);
+  };
+  const extra = join(downloadDir, "android-fake-app/2048/.extra");
+  const link = join(downloadDir, "android-test-tools/extra");
+  writeFileSync(extra, "extra");
+  rejectsLayout();
+  rmSync(extra);
+  symlinkSync("spartan-verify", link);
+  rejectsLayout();
+  rmSync(link);
+  mkdirSync(extra);
+  rejectsLayout();
+  rmSync(extra, { recursive: true });
   for (const [source, file] of sources) {
-    const input = join(dir, file);
+    const input = join(downloadDir, file);
     assert.equal(readFileSync(input, "utf8"), source);
     writeFileSync(input, "tampered");
-    const corrupt = run("verify", checksums);
+    const corrupt = run("verify", inputs);
     assert.equal(corrupt.status, 1, file);
     assert.match(corrupt.stderr, /SHA-256 mismatch/);
     rmSync(input);
-    assert.equal(run("verify", checksums).status, 1, file);
-    assert.equal(existsSync(join(dir, apk)), false);
+    rejectsLayout();
     writeFileSync(input, source);
   }
-  assert.equal(run("verify", { ...checksums, TOOLS_SHA256: "" }).status, 1);
-  const verified = run("verify", checksums);
+  const verifier = join(downloadDir, "android-test-tools/spartan-verify");
+  const verifierSource = "spartan-verify/release/spartan-verify";
+  rmSync(verifier);
+  symlinkSync(join(dir, verifierSource), verifier);
+  rejectsLayout();
+  rmSync(verifier);
+  writeFileSync(verifier, verifierSource);
+  assert.equal(run("verify", { ...inputs, TOOLS_SHA256: "" }).status, 1);
+  const verified = run("verify", inputs);
   assert.equal(verified.status, 0, verified.stderr);
   assert.equal(readFileSync(join(dir, apk), "utf8"), apk);
   assert.equal(statSync(join(dir, apk)).mode & 0o777, 0o444);
-  for (const [, file] of sources) assert.equal(statSync(join(dir, file)).mode & 0o777, file.startsWith("android-test-tools/") ? 0o555 : 0o444);
+  for (const [, file] of sources.slice(1)) assert.equal(statSync(join(dir, file)).mode & 0o777, file.startsWith("android-test-tools/") ? 0o555 : 0o444);
 });
 
 test("the Android flow still checks every part's result during integration", () => {
@@ -731,6 +790,7 @@ test("the Android flow still checks every part's result during integration", () 
   const status = steps[0]!;
   assert.equal(status.name, "Every part passed");
   assert.equal(status.if, undefined);
+  assert.equal(status["continue-on-error"], undefined);
   assert.deepEqual(status.env, { RESULT: "${{ needs.part.result }}" });
   const check = (result: string) => spawnSync("bash", ["-e", "-c", status.run!], {
     env: { PATH: process.env.PATH ?? "", RESULT: result },
@@ -742,9 +802,11 @@ test("the Android flow still checks every part's result during integration", () 
   const evidence = steps.find((step) => step.uses?.startsWith("actions/download-artifact@"));
   assert.ok(evidence);
   assert.equal(evidence.if, undefined);
+  assert.equal(evidence["continue-on-error"], undefined);
   const allParts = steps.find((step) => step.name === "The parts are the whole flow");
   assert.ok(allParts);
   assert.equal(allParts.if, undefined);
+  assert.equal(allParts["continue-on-error"], undefined);
   assert.match(allParts.run ?? "", /android\/test\/flow\.ts --all-of/);
 });
 

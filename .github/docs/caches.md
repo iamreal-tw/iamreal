@@ -2,9 +2,9 @@
 
 證明系統遷移期間，推到 `integration/proof-migration` 也會填快取。以它為 base 的 PR 能還原該分支上鍵與版本相同的快取。兩個分支各有自己的執行佇列，共用整個程式庫的容量上限。#1328 併回 `main` 時，從 `cache.yml` 和 `worker/test/workflows.ts` 移除暫時的分支條件。[GitHub 的快取範圍規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)
 
-`device-core`、`android`、`ios-tests`、`ios-builds`、`ios-card-proof` 五個工作還原目標分支或 `main` 的 cargo 快取。PR 沒有動到鍵裡的檔時（下面「存什麼、鍵是什麼」），可沿用 cargo 判定仍有效的產物；`android` 另外還原 Gradle 的快取，Gradle 和它的依賴不必下載。`part`（`android-flow.yml`）還原的是和 `android` 相同的六份快取。測試、`cargo clippy` 對 `device-core/` 兩個 crate 的檢查，和 Android 的 lint 每次照跑。
+`device-core`、`android`、`ios-tests`、`ios-builds`、`ios-card-proof` 五個工作還原目標分支或 `main` 的 cargo 快取。PR 沒有動到鍵裡的檔時（下面「存什麼、鍵是什麼」），可沿用 cargo 判定仍有效的產物；`android` 另外還原 Gradle 的快取，Gradle 和它的依賴不必下載。`build-app`（`android-flow.yml`）還原的是和 `android` 相同的六份快取。測試、`cargo clippy` 對 `device-core/` 兩個 crate 的檢查，和 Android 的 lint 每次照跑。
 
-PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔時，`target/` 不會還原，這四個工作和 `part`（`android-flow.yml`）都從頭編 `device-core/`。上傳 app 的四個工作流程（`upload-*.yml`）不用快取，每次都從頭編（`cache-mode: none`）。
+PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔時，`target/` 不會還原，這些工作和 `build-app`（`android-flow.yml`）都從頭編 `device-core/`。上傳 app 的四個工作流程（`upload-*.yml`）不用快取，每次都從頭編（`cache-mode: none`）。
 
 **快取裡沒有編好的 `device-core/` 時，編它要花多少時間。** 下表是 2026-12-02 量的，當時還沒有 #838 的改動。PR 沒有動 `device-core/` 時，省下的時間大約是「編 `device-core/`」那一欄，再扣掉還原快取的時間：
 
@@ -80,7 +80,7 @@ PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔�
 
 `fetch-zig.sh`、`zig.sha256` 不在鍵裡：Zig 只做最後的連結，輸出在 Gradle 的建置目錄，那裡不快取。`android` 的六份快取，除了 `target/` 的三份多了 `device-core/` 的原始碼以外，鍵都用同一組檔：Rust 的依賴改了，Gradle 的快取也換新的鍵，反過來也一樣；分開算會多一組要對齊的清單，換來的只是少下載一次。`checks.yml`、`checks-ios.yml`、`android-flow.yml` 和 `ios-card-proof-nightly.yml` 的還原鍵各自與 `cache.yml` 的儲存鍵逐字相同。鍵裡的每個檔都要在程式庫裡（`hashFiles` 碰到不存在的路徑不會報錯，只是少算一個檔），`worker/test/workflows.test.ts` 會核對。
 
-- **不設 `restore-keys`。** 鍵要完全相同才還原，不然就當沒有快取：換了依賴或工具鏈的 PR 不會拿到替舊的 `Cargo.lock` 或舊的 Rust 編的 `target/`。代價是這種 PR 的 `device-core`、`android`、`part`（`android-flow.yml`）、`ios-tests`、`ios-builds`、`ios-card-proof` 從零編，合併後 `cache.yml` 才存新的鍵。改了 `checks/`、`prover/` 的 PR 也一樣，連依賴的套件都重編：照上面 #203 的表，`device-core` 和 `android` 比依賴有快取時各多花不到 1 分鐘。
+- **不設 `restore-keys`。** 鍵要完全相同才還原，不然就當沒有快取：換了依賴或工具鏈的 PR 不會拿到替舊的 `Cargo.lock` 或舊的 Rust 編的 `target/`。代價是這種 PR 的 `device-core`、`android`、`build-app`（`android-flow.yml`）、`ios-tests`、`ios-builds`、`ios-card-proof` 從零編，合併後 `cache.yml` 才存新的鍵。改了 `checks/`、`prover/` 的 PR 也一樣，連依賴的套件都重編：照上面 #203 的表，`device-core` 和 `android` 比依賴有快取時各多花不到 1 分鐘。
 - **同一個鍵只存一次。** 「You cannot change the contents of an existing cache」（GitHub 的 Dependency caching 那一頁）；鍵已經有快取時 `cache.yml` 還原它、編完、不再存。`target/` 的鍵含 `device-core/` 自己的原始碼，所以同一個鍵的內容也不需要更新。Gradle 的快取也停在第一次存的樣子；改了建置腳本就是新的鍵，所以裡面的程式庫和編好的建置腳本是這個鍵的那一版。
 - **`cache.yml` 和檢查編的是相同的東西**：`cache-device-core` 和 `device-core` 使用相同的 circom 重建指令和 `IAMREAL_NATIVE_WITNESS_DIR`。寫入快取時用 `cargo test --no-run` 只編測試，另外多一步 `cargo build --lib`：測試 `c_link` 執行時會叫 cargo 編這一份函式庫，`cargo test --no-run` 不會編它。`cache-android` 和 `android` 的步驟相同：同樣的 SDK、同樣的 JDK 17、同一行 `./gradlew --no-daemon build`（都經過 `gradle-retry.sh`，[Gradle 拿不到外掛或程式庫時重跑](gradle-retry.md)），測試和 lint 也照跑；`cache-android` 只在最後多一步刪掉鎖檔和 `gc.properties`。`cache-ios` 在同一種 runner 上、用同一個 Xcode 跑 `ios-builds` 裡編 `device-core/` 的四個步驟（`ios-tests` 和 `ios-card-proof` 只跑給模擬器的步驟），不建置 app；iOS 還原 Rust 快取後仍重建電路產物和原生見證程式，cargo 會依原生函式庫的修改時間判定是否重編 prover。各工作流程分別列出建置步驟。改動建置指令時同步核對寫入與還原兩端。
 - **沒有快取就重新下載和建置**：第一次、換了鍵、被刪掉的時候。`actions/cache/restore` 的 `fail-on-cache-miss` 預設是 `false`，這裡不設。Gradle 解析外掛或程式庫失敗時會重試，並留下失敗模組的下載診斷，見[Gradle 的來源與重試診斷](gradle-retry.md)。快取 7 天沒人讀會被刪（「GitHub will remove any cache entries that have not been accessed in over 7 days」），整個程式庫超過 10 GB 時從最久沒用的開始刪（[Usage limits and eviction policy](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)）；被刪之後要等該分支下一次推送才會再存。
