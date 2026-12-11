@@ -10,21 +10,18 @@
 //    The directory is removed when this ends.
 // 2. `buildDeploy`: the deploy build into a temporary directory, checked.
 //    All of this runs before the deploy token is read. wrangler runs twice:
-//    - as a command, to bundle: a child process whose environment has no
-//      token and none of the shell's `CLOUDFLARE_*`, `CF_*`, `WRANGLER_*`
-//      (deploy.ts, `wranglerEnv`);
+//    - as a command, to bundle: a child process with deployment variables
+//      filtered out (deploy.ts, `wranglerEnv`);
 //    - as a library in this process, to read wrangler.jsonc for one of the
 //      checks (deploy-build-checks.ts, `configuredCpuMs`). This process has
 //      the shell's environment as it is; that code reads the file and
 //      sends nothing.
 // 3. Rebuild the proving and verifying keys and build the Container image
-//    before reading credentials. Publish the proving keys to their own bucket, then
-//    push the prebuilt image and upload the Worker (`uploadArgs`). The
-//    Worker token and account ID are given to the wrangler command as
-//    CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in its environment.
-//    They are never put into this process's own environment; wrangler's
-//    library stays loaded in it but is not called again. Check the two
-//    public proving key downloads after the Worker upload.
+//    before reading .env.local. Build children have deployment variables
+//    filtered out but run as the same user who can read that file. The key
+//    uploader also reads wrangler.jsonc to reject a DATA bucket collision.
+//    Publish the keys, check the unauthenticated downloads, then push the
+//    image and upload the Worker. Check the public downloads again afterward.
 //
 // `pnpm run deploy:test --dry-run` checks the Worker upload locally.
 import { randomUUID } from "node:crypto";
@@ -32,14 +29,20 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { WORKER_DIR, WRANGLER, buildDeploy, buildSite, deployTokenOf, envFileValue, pushedContainerReference, uploadArgs, wranglerEnv } from "./deploy.ts";
 import { buildContainerImage } from "./build-container.ts";
 import { PROOF_DIR } from "./proof-page.ts";
-import { packProvingKeys, runProvingKeyChecks, uploadProvingKeys } from "./proving-keys.ts";
-import { PROVING_KEY_STORAGE } from "iamreal-protocol/circuits.ts";
-import { SITE_HOSTS } from "../src/settings.ts";
+import { packProvingKeys, uploadProvingKeys } from "./proving-keys.ts";
 
 const ENV_FILE = join(WORKER_DIR, "..", ".env.local");
+const PROVING_KEYS_SCRIPT = fileURLToPath(new URL("./proving-keys.ts", import.meta.url));
+
+function checkPublicProvingKeys(packed: string): void {
+  const check = spawnSync(process.execPath, ["--experimental-strip-types", PROVING_KEYS_SCRIPT, "check", "test", packed],
+    { cwd: WORKER_DIR, stdio: "inherit", env: wranglerEnv(process.env) });
+  if (check.status !== 0) throw new Error("The public proving key check failed", { cause: check.error });
+}
 
 // The environment is always the test one: the only argument passed on is --dry-run.
 const extra = process.argv.slice(2);
@@ -52,6 +55,7 @@ const dir = mkdtempSync(join(tmpdir(), "iamreal-deploy-"));
 const draft = extra.includes("--dry-run");
 const build = join(dir, "worker-build");
 const entry = join(build, "index.js");
+const packed = join(dir, "proving-keys");
 const config = join(WORKER_DIR, `wrangler-upload-${randomUUID()}.jsonc`);
 let status = 1;
 try {
@@ -66,7 +70,6 @@ try {
     const rebuilt = spawnSync(join(WORKER_DIR, "../verifier/spartan-verify/rebuild-keys.sh"), [keys],
       { cwd: WORKER_DIR, stdio: "inherit", env: wranglerEnv(process.env) });
     if (rebuilt.status !== 0) throw new Error("Failed to rebuild the card proof keys", { cause: rebuilt.error });
-    const packed = join(dir, "proving-keys");
     await packProvingKeys(keys, packed);
     const image = `iamreal-proof-verifier:local-${randomUUID()}`;
     await buildContainerImage(join(keys, "vk"), image);
@@ -78,6 +81,7 @@ try {
       accessKeyId: envFileValue(envFile, "R2_PROVING_KEYS_ACCESS_KEY_ID", ".env.local"),
       secretAccessKey: envFileValue(envFile, "R2_PROVING_KEYS_SECRET_ACCESS_KEY", ".env.local"),
     });
+    checkPublicProvingKeys(packed);
     const env = wranglerEnv(process.env, token);
     const push = spawnSync(WRANGLER, ["containers", "push", image, "--env-file=/dev/null"],
       { cwd: WORKER_DIR, stdio: "inherit", env });
@@ -95,7 +99,7 @@ try {
     r = spawnSync(WRANGLER, uploadArgs(entry, config), { cwd: WORKER_DIR, stdio: "inherit", env });
   }
   status = r.status ?? 1;
-  if (!draft && status === 0 && await runProvingKeyChecks(`https://${SITE_HOSTS.test}`, PROVING_KEY_STORAGE.test.origin)) status = 1;
+  if (!draft && status === 0) checkPublicProvingKeys(packed);
 } finally {
   rmSync(config, { force: true });
   rmSync(dir, { recursive: true, force: true });

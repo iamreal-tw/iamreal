@@ -2,8 +2,7 @@
 // (README.md, "部署之後不插卡的檢查"). It only sends GET requests, to the
 // site, data domain and proving key domain, and prints a line for each thing checked:
 //
-//   node --experimental-strip-types test/site-check.ts
-//   node --experimental-strip-types test/site-check.ts https://test.iamreal.tw https://test-data.iamreal.tw
+//   IAMREAL_PROVING_KEYS_DIR=/path/to/proving-keys node --experimental-strip-types test/site-check.ts
 //
 // - every kind of page the Worker makes answers with its status and with
 //   the headers of src/headers.ts, says it is a test log's with the date
@@ -28,7 +27,7 @@
 // - the data domain lets the pages of every site, the site's own among them,
 //   read it from a browser (CORS).
 // - both gzip proving keys can be read from the site origin and match the
-//   uncompressed lengths and SHA-256 digests pinned by the browser.
+//   gzip SHA-256 digests recorded by the deployment build.
 //
 // On the local Worker of `pnpm local` (scripts/local.ts) the data domain is
 // the site's own origin, and the same command checks it:
@@ -57,8 +56,8 @@ import { OG_IMAGE_PATH } from "../src/pages/og-image-path.ts";
 import { testProofLogLine } from "./copy.ts";
 import { newestCrls, readIndex } from "../src/crl-index.ts";
 import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, PROOF_LOG_PAGE_REVALIDATE, SCRIPT_PAGE_HEADERS, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS } from "../src/headers.ts";
-import { PROVING_KEYS, PROVING_KEY_STORAGE, provingKeyPath } from "iamreal-protocol/circuits.ts";
-import { checkProvingKey, type ProvingKey } from "../scripts/proving-keys.ts";
+import { PROVING_KEY_ORIGINS, provingKeyPath } from "iamreal-protocol/circuits.ts";
+import { checkProvingKey, readPackedProvingKeys, type PackedProvingKey } from "../scripts/proving-keys.ts";
 
 /** Sends a GET for a path of the site or of the data domain, with these request headers if any; redirects are not followed. */
 export type Reader = (path: string, headers?: Readonly<Record<string, string>>) => Promise<Response>;
@@ -91,7 +90,7 @@ function headersProblem(res: Response, want: Readonly<Record<string, string>>): 
  * site is the local Worker of `pnpm local`, whose data domain is its own
  * origin; the two lines about Cloudflare's running of the proof log are left out.
  */
-export async function checkSite(parts: { site: Reader; data: Reader; keys: Reader; today: string; clearedOn: string; siteOrigin?: string; local?: boolean; provingKeys?: readonly ProvingKey[] }): Promise<CheckLine[]> {
+export async function checkSite(parts: { site: Reader; data: Reader; keys: Reader; today: string; clearedOn: string; siteOrigin?: string; local?: boolean; provingKeys: readonly PackedProvingKey[] }): Promise<CheckLine[]> {
   const siteOrigin = parts.siteOrigin ?? "https://test.iamreal.tw";
   // Every request for the site is sent as a browser sends it: what stands between the Worker and the visitor may
   // answer a request that accepts HTML otherwise than one that does not say (README.md, "Cloudflare 上看過的").
@@ -252,7 +251,7 @@ export async function checkSite(parts: { site: Reader; data: Reader; keys: Reade
     return null;
   });
   if (parts.local !== true) {
-    for (const key of parts.provingKeys ?? Object.values(PROVING_KEYS)) {
+    for (const key of parts.provingKeys) {
       await check(`the proving key domain: GET ${provingKeyPath(key)}`, async () => {
         await checkProvingKey(parts.keys, siteOrigin, key);
         return null;
@@ -286,13 +285,16 @@ export async function runSiteCheck(site: string, data: string): Promise<number> 
   const { unstable_readConfig } = await import("wrangler");
   const config = join(fileURLToPath(new URL("..", import.meta.url)), "wrangler.jsonc");
   const clearedOn = String(unstable_readConfig({ config, env: "test" }, { hideWarnings: true }).vars.TEST_PROOF_LOG_CLEARED_ON);
-  const reader = (origin: string): Reader => (path, headers) => fetch(new URL(path, origin), { redirect: "manual", headers: { ...headers }, signal: AbortSignal.timeout(300_000) });
+  const reader = (origin: string): Reader => (path, headers) => fetch(new URL(path, origin), { redirect: "manual", cache: "no-store", headers: { ...headers }, signal: AbortSignal.timeout(300_000) });
   const today = formatDay(taiwanDay(Date.now()));
   // The data domain at the site's own origin: the local Worker of `pnpm local`.
   const local = new URL(site).origin === new URL(data).origin;
+  const packed = process.env.IAMREAL_PROVING_KEYS_DIR;
+  if (!local && !packed) throw new Error("Set IAMREAL_PROVING_KEYS_DIR to the deployment's proving-keys artifact directory");
+  const provingKeys = local ? [] : readPackedProvingKeys(packed!);
   console.log(`${site} and ${data}, ${today} in Taiwan; wrangler.jsonc says the test log was last cleared on ${clearedOn}`);
   if (local) console.log("the data domain is the site's own origin (pnpm local): skipping CORS, daily publication and the deployed proving keys");
-  const lines = await checkSite({ site: reader(site), data: reader(data), keys: reader(PROVING_KEY_STORAGE.test.origin), today, clearedOn, siteOrigin: new URL(site).origin, local });
+  const lines = await checkSite({ site: reader(site), data: reader(data), keys: reader(PROVING_KEY_ORIGINS.test), provingKeys, today, clearedOn, siteOrigin: new URL(site).origin, local });
   for (const line of lines) console.log(`${line.ok ? "ok    " : "FAIL  "} ${line.what}`);
   const failures = lines.filter((l) => !l.ok).length;
   console.log(failures ? `${failures} check(s) failed` : "all checks passed");

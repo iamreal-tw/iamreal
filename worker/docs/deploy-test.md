@@ -8,7 +8,7 @@ pnpm run deploy:test
 
 1. **過卡的頁面**（`buildSite`）：建置固定版本的 Spartan2 和見證計算器，再把 `web/` 測試網站的建置做到 `site/proof/`，檢查它（[Static Assets](pages-and-files.md#static-assets)）。這一步不用部署憑證。
 2. **打包**（`buildDeploy`）打包並檢查 Worker。建置映像時會編譯驗證與建樹的指令，並核對兩把驗證金鑰的 SHA-256。 [映像建置與金鑰重建](proof-verification.md#重跑)
-3. **上傳**先發布兩把網頁版的證明金鑰，再推送已建置的 Container 映像。從 Docker 取得該儲存庫的 manifest 摘要。暫存的 Wrangler 設定以 `@sha256:…` 指定映像，`--no-bundle` 上傳已打包的 Worker。Worker 上傳成功後，再從證明金鑰網域下載兩把金鑰並核對。
+3. **上傳**先發布兩把網頁版的證明金鑰。從公開網域以無憑證的請求驗過兩把金鑰，才推送已建置的 Container 映像並部署 Worker。從 Docker 取得該儲存庫的 manifest 摘要。暫存的 Wrangler 設定以 `@sha256:…` 指定映像，`--no-bundle` 上傳已打包的 Worker。Worker 上傳成功後，再複查一次兩把金鑰。
 
 打包和上傳這兩段的 wrangler 指令共用的參數：
 
@@ -16,18 +16,18 @@ pnpm run deploy:test
 - `--experimental-provision=false`：wrangler 不問 Cloudflare 儲存桶在不在；為什麼要帶，見[下一節](first-deploy-measurements.md#第一次部署量到的)。
 - `--env-file=/dev/null`：wrangler 4.160.1 啟動時會把工作目錄的 `.env`、`.env.local`、`.env.test`、`.env.test.local` 讀進自己的環境變數，除非 `--env-file` 指定別的檔（`wrangler-dist/cli.js`：`args["env-file"] ?? getDefaultEnvFiles(args.env)`，再交給 `loadDotEnv`）。這樣的檔可以設 `CLOUDFLARE_API_BASE_URL`，把權杖送到別的主機（用假權杖和本機監聽的伺服器試過，請求帶著 `Authorization: Bearer <權杖>` 送到了那裡）。指到 `/dev/null` 就一個也不讀（`test/deploy.test.ts`）。
 
-本機用 [`scripts/deploy-test.ts`](../scripts/deploy-test.ts)。建置頁面與 Worker 後，指令在新的暫存目錄從原始碼重建證明與驗證金鑰、封裝兩把證明金鑰、建好 Container 映像。接著讀程式庫根目錄的 `.env.local`，先用 R2 憑證上傳金鑰，再用 `CLOUDFLARE_API_TOKEN_TEST` 部署 Worker。操作的兩組憑證和安裝步驟見[維護者的設定](#證明金鑰的儲存桶憑證)。
+本機用 [`scripts/deploy-test.ts`](../scripts/deploy-test.ts)。建置頁面與 Worker 後，指令在新的暫存目錄從原始碼重建證明與驗證金鑰、封裝兩把證明金鑰、建好 Container 映像。接著讀程式庫根目錄的 `.env.local`，先用 R2 憑證上傳金鑰，無憑證驗過公開下載才用 `CLOUDFLARE_API_TOKEN_TEST` 部署 Worker，成功後再驗一次。操作的兩組憑證和安裝步驟見[維護者的設定](#證明金鑰的儲存桶憑證)。
 
-本機部署把 Wrangler 的權杖和帳號編號放在上傳子程序的環境。指令會過濾 shell 原有的 `CLOUDFLARE_*`、`CF_*`、`WRANGLER_*`。建置時的 Wrangler 設定檢查在讀 `.env.local` 以前做完。上傳腳本也會核對金鑰桶和 `DATA` 是否分開。`--dry-run` 建置頁面，打包並檢查 Worker，在本機驗證上傳指令。這個模式不用憑證、也不用建 Container 或封裝證明金鑰。
+本機建置與 `.env.local` 使用同一個作業系統使用者。建置程序和檢查程序的子程序環境會過濾 shell 原有的 `CLOUDFLARE_*`、`CF_*`、`WRANGLER_*`、`R2_PROVING_KEYS_*`。部署腳本等建置好才讀 `.env.local`，但同一使用者的程式可自行讀取該檔。建置憑證隔離只在 GitHub Actions 的 `build` 工作成立。上傳腳本會讀 Wrangler 設定，核對金鑰桶與 `DATA` 分開。`--dry-run` 建置頁面，打包並檢查 Worker，在本機驗證上傳指令。這個模式不用憑證、也不用建 Container 或封裝證明金鑰。
 
 ### 從 GitHub Actions 部署
 
 合併到 `main` 時，[`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 部署測試環境（ADR-0029）。兩個工作：
 
 1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：核對見證計算器的 SHA-256，建置並檢查過卡的頁面、打包並檢查 Worker，另外從原始碼重建兩組金鑰和 Container 映像。交給上傳工作的成品有 `worker-build`、`proof-page`、`proof-container` 和 `proving-keys`。這四份成品都來自同一次執行。
-2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、拿回四份成品（頁面放到 `worker/site/proof/`），載入映像，發布證明金鑰，按摘要上傳 Worker，最後檢查證明金鑰網域的兩把金鑰。
+2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、拿回四份成品（頁面放到 `worker/site/proof/`），載入映像，發布證明金鑰，公開下載驗過兩把金鑰後按摘要上傳 Worker，最後再檢查兩把金鑰。
 
-Worker 上傳步驟使用程式庫的 Actions secrets `CLOUDFLARE_API_TOKEN_TEST`、`CLOUDFLARE_ACCOUNT_ID`，交給 Wrangler 時的名稱是 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。只限測試金鑰桶的 R2 憑證來自 `test` environment，只交給發布證明金鑰的步驟。部署後的檢查只讀公開網址。
+Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和共用的 `CLOUDFLARE_ACCOUNT_ID`，交給 Wrangler 時的名稱是 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。只限測試金鑰桶的 R2 憑證來自 `test` environment，只交給發布證明金鑰的步驟。部署後的檢查只讀公開網址。
 
 **執行紀錄裡不印儀表板上的值。** Worker 的設定上一次是在儀表板改的，而且這次上傳會蓋掉或拿掉儀表板上的東西時，`wrangler deploy` 上傳前會印出儀表板上的設定和 `wrangler.jsonc` 差在哪裡；這次上傳會拿掉的變數，名稱和值都印。執行紀錄是公開的，誤設成一般變數的密鑰就這樣被印出來過（[#903](https://github.com/iamreal-tw/iamreal/issues/903)，[簽許可的密鑰](face-list.md#簽許可的密鑰)「類型選錯會怎樣」）。wrangler 4.160.1 沒有只關掉這一段的選項（`WRANGLER_LOG=error` 會連其他警告一起關掉），所以上傳的那一行把 wrangler 的輸出（標準輸出和錯誤輸出）接到一段 `awk`（[`scripts/deploy.ts`](../scripts/deploy.ts) 的 `hidingRemoteValues`）：
 
@@ -39,6 +39,7 @@ Worker 上傳步驟使用程式庫的 Actions secrets `CLOUDFLARE_API_TOKEN_TEST
 - 釘在 commit 上的五個 action（清單在 [`test/workflows.ts`](../test/workflows.ts) 的 `ACTIONS`）
 - npm 上的 pnpm 10.16.1：沒有核對雜湊
 - `pnpm-lock.yaml` 裡的套件，包括 wrangler：pnpm 核對 lockfile 記的雜湊，所以換來源換不了內容，但 lockfile 本身就是提交的一部分
+- 金鑰發布步驟會執行 `worker/scripts/proving-keys.ts` 及它匯入的模組，包括 `proving-key-buckets.ts`、`iamreal-protocol/circuits.ts`、`worker/src/settings.ts`、Wrangler 的設定解析器和 Node 內建模組。它讀取同次建置的 `gzip.sha256` 和 gzip 檔，並呼叫執行環境的 curl。審查時一併看這些程式、設定及其依賴。R2 憑證由 stdin 交給 curl。
 - `pnpm-workspace.yaml`：安裝時一定會讀，設定能改裝進來的套件（例如 `patchedDependencies` 加一個 `patches/` 的修補，在 `--ignore-scripts --ignore-pnpmfile` 之下照樣套到 wrangler 上，試過）。
 - `worker/site/`：Static Assets 的檔案。`pages.css`、`copy.js`、`count.js`、`deck.js`、`demo.js`、`feedback.js`、`more.js`、`favicon.ico`、`fonts/`、`og-image.png`、`_headers`、`_redirects` 不在 `build` 工作交出來的東西裡，是 `deploy` 工作從自己的 checkout 上傳的；`_headers` 和 `_redirects` 決定這些檔案帶什麼標頭、哪些網址轉到哪裡。`build` 工作的檢查核對過同一個 commit 的這十二個檔（`checkSiteFiles`）。`proof/` 底下的過卡頁面是 `build` 工作建置、檢查過再交過來的（`checkProofPages`）
 - `build` 工作從鎖檔安裝網頁的建置套件，編譯固定版本的 Spartan2、Circom，核對見證計算器的 SHA-256，再用 Vite 建置過卡頁面。`build` 工作無部署權杖，證明金鑰由獨立的網域提供。
@@ -49,9 +50,9 @@ Worker 上傳步驟使用程式庫的 Actions secrets `CLOUDFLARE_API_TOKEN_TEST
 
 ### 證明金鑰的儲存桶憑證
 
-R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的 R2 憑證無法覆寫公布的證明紀錄與清冊。金鑰檔若被換掉，瀏覽器核對雜湊後會拒絕使用。桶名與網域集中在 [`protocol/src/circuits.ts`](../../protocol/src/circuits.ts) 的證明金鑰儲存設定。若建立時改名，在第一次部署前更新該處並重產 `worker/site/_headers`，同步更新網址文件與建置測試。
+R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的 R2 憑證無法覆寫公布的證明紀錄與清冊。金鑰檔若被換掉，瀏覽器核對雜湊後會拒絕使用。桶名設定在 [`worker/scripts/proving-key-buckets.ts`](../scripts/proving-key-buckets.ts)，網域設定在 [`protocol/src/circuits.ts`](../../protocol/src/circuits.ts)。若建立時改名，在第一次部署前更新對應設定。若網域有改，重產 `worker/site/_headers`，同步更新網址文件與建置測試。部署程式無法辨識誤發的跨桶憑證，直接 R2 權限靠維護者建立並核對每把憑證只限單一金鑰桶的 `Object Read & Write`。既有 Worker Editor 權杖仍可部署經 `DATA` binding 間接影響資料桶的程式。
 
-部署以 `gzip -n` 封裝自己從原始碼重建並對過 `circuits/card-proof/artifacts.sha256` 的兩把金鑰。上傳前核對未壓縮長度與 SHA-256，依雜湊命名為 `proving-keys/<SHA-256>.key.gz`。物件使用 `Content-Type: application/gzip`、`Cache-Control: public, max-age=31536000, immutable`，省略 `Content-Encoding`。已有相符的物件就沿用，內容或標頭不符時停下。新檔用 S3 的條件式寫入（`If-None-Match: *`）。換金鑰後繼續保留舊檔，供已載入的頁面和退回舊版使用。金鑰桶不設到期規則。上傳需要支援 SigV4 和 `%header{}` 的 curl（7.84 以上）。
+部署以 `gzip -n` 封裝自己從原始碼重建並對過 `circuits/card-proof/artifacts.sha256` 的兩把金鑰。建置時解壓並核對未壓縮長度與 SHA-256，依未壓縮雜湊命名為 `proving-keys/<SHA-256>.key.gz`。物件使用 `Content-Type: application/gzip`、`Cache-Control: public, max-age=31536000, immutable`，省略 `Content-Encoding`。建置把壓縮檔本身的 SHA-256 寫進 `gzip.sha256`，隨同一份 `proving-keys` artifact 交接。上傳前、查驗既有物件和公開下載都用這份清單驗整個壓縮檔。已有物件的壓縮位元組與標頭都相符才沿用。新檔用 S3 的條件式寫入（`If-None-Match: *`）。換金鑰後繼續保留舊檔，供已載入的頁面和退回舊版使用。金鑰桶不設到期規則。上傳需要支援 SigV4 和 `%header{}` 的 curl（7.84 以上）。用相同的 gzip 實作與版本重跑，才能沿用已發布的位元組。Actions 的封裝步驟會印出 `gzip --version`。本機部署要用同一版本的 gzip；若本機編出的 gzip 與已發布物件不同，部署會停在金鑰檢查。
 
 #### 維護者設定測試金鑰桶
 
@@ -59,7 +60,7 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 2. 開該桶的 **Settings → Custom Domains → Add**，輸入 `test-keys.iamreal.tw`，確認 DNS 記錄並連接。等自訂網域顯示 **Active**。在 **Object Lifecycle Rules** 確認金鑰檔沒有到期規則。
 3. 在同一設定頁的 **CORS Policy → Add CORS policy** 儲存 `[{"AllowedOrigins":["https://test.iamreal.tw"],"AllowedMethods":["GET"]}]`。本機真卡片模式由本機 Worker 轉送，所以這裡只填測試網站的來源。
 4. 回 **R2 Object Storage → Overview → Manage R2 API tokens → Create Account API token**，分別為 GitHub 和本機各建一把。**Permissions** 選 **Object Read & Write**，在 **Specify bucket(s)** 選 **Apply to specific buckets only**，只選 `iamreal-test-keys`。建立後保存 **Access Key ID**、**Secret Access Key**。 [Cloudflare R2 憑證文件](https://developers.cloudflare.com/r2/api/tokens/)
-5. 在 GitHub 程式庫 **Settings → Environments → test → Environment secrets** 新增 `R2_PROVING_KEYS_ACCESS_KEY_ID_TEST` 和 `R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST`。若 `test` 還未建立，新增該 environment 並允許 `main` 自動部署。Worker 的 `CLOUDFLARE_API_TOKEN_TEST` 和共用的 `CLOUDFLARE_ACCOUNT_ID` 可沿用既有的程式庫 secrets。Worker 權杖維持原有權限。
+5. 在 GitHub 程式庫 **Settings → Environments → test → Environment secrets** 新增 `R2_PROVING_KEYS_ACCESS_KEY_ID_TEST` 和 `R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST`。若 `test` 還未建立，新增該 environment。在 **Deployment branches and tags** 選 **Selected branches and tags**，只新增 **Branch** 類型的 `main` 規則。把 Worker 的 `CLOUDFLARE_API_TOKEN_TEST` 搬到同一個 `test` environment，確認可部署後刪掉同名的舊 repository secret。共用的 `CLOUDFLARE_ACCOUNT_ID` 可以留在程式庫的 Actions secrets。Worker 權杖維持原有權限。
 6. 維護者電腦用另一把測試金鑰桶憑證，程式庫根目錄的 `.env.local` 使用以下變數。
 
    ```text
@@ -81,8 +82,10 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 
 #### 接上正式網站的部署
 
-整合分支目前沒有正式網站的部署工作流程或 Wrangler 環境。接上時照 ADR-0029，讓標籤指向已通過測試網站部署的提交，並保留 `production` environment 的維護者核准關卡。
+整合分支目前沒有正式網站的部署工作流程或 Wrangler 環境。正式接線另開票處理。
 
-1. 在無憑證的建置工作，一律從原始碼重建，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts pack <重建目錄> <輸出目錄>`，把封裝結果交給同一次執行的上傳工作。
-2. 在已核准的工作，只有下列上傳步驟收到正式金鑰桶的兩個 secrets 和帳號編號。執行 `node --experimental-strip-types worker/scripts/proving-keys.ts upload production <封裝目錄>`，等兩把金鑰都發布或確認已存在才上傳引用它們的 Worker。
-3. Worker 上傳後，在無憑證的步驟執行 `node --experimental-strip-types worker/scripts/proving-keys.ts check production`。它會帶 `https://iamreal.tw` 的 Origin 讀 `https://keys.iamreal.tw`，並測試其他網站的 Origin 讀不到 CORS 授權。
+1. 依 ADR-0029，用指向已部署過測試網站之提交的版本標籤觸發。正式上傳工作使用 `production` environment，須保留維護者核准。第一次部署正式 Container 前，按 #1352 收回兩把測試部署權杖對共用帳號的暫時 `Containers Edit`。
+2. 在無部署憑證的 `build` 工作，以 Vite `production` mode 建置過卡頁面，生成正式的 Static Assets `_headers`（`siteHeaders("production")`）。部署前驗證頁面使用正式資料網域和金鑰網域，CSP 的 `connect-src` 包含 `https://data.iamreal.tw` 和 `https://keys.iamreal.tw`。
+3. 同一個建置工作從原始碼重建金鑰，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts pack <重建目錄> <輸出目錄>`，把兩個 gzip 和 `gzip.sha256` 交給同一次執行的上傳工作。
+4. 正式工作核准後，僅在發布金鑰步驟讀取該環境的 R2 憑證與帳號編號，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts upload production <封裝目錄>`。
+5. 執行無憑證的 `node --experimental-strip-types worker/scripts/proving-keys.ts check production <封裝目錄>`，驗過兩把金鑰才上傳 Worker。上傳成功後用同一指令再複查一次。檢查帶 `https://iamreal.tw` 的 Origin 讀取正式金鑰網域。

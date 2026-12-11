@@ -32,6 +32,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkClearedOn, checkDeployBuild, checkProofPages, configuredClearedOn, configuredProofPages } from "./deploy-build-checks.ts";
 import { PROOF_DIR, buildProofPage, prepareProofWasm } from "./proof-page.ts";
+import { deployEnvironment } from "./deploy-environment.ts";
 
 export const WORKER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -224,15 +225,12 @@ export const hidingRemoteValues = (command: string): string => `set -o pipefail;
 /**
  * The environment wrangler runs in: the shell's, without any variable that
  * tells wrangler or Cloudflare's client where to send requests or who it is
- * (`CLOUDFLARE_*`, `CF_*`, `WRANGLER_*`), plus the ones set here. So a
+ * (`CLOUDFLARE_*`, `CF_*`, `WRANGLER_*`, `R2_PROVING_KEYS_*`), plus the ones set here. So a
  * `CLOUDFLARE_API_BASE_URL` or another token left in the shell does not
  * reach wrangler; with `token`, the only credential is that one.
  */
 export function wranglerEnv(shell: Readonly<Record<string, string | undefined>>, token?: DeployToken): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(shell)) {
-    if (value !== undefined && !/^(CLOUDFLARE_|CF_|WRANGLER_)/i.test(name)) env[name] = value;
-  }
+  const env = deployEnvironment(shell);
   Object.assign(env, WRANGLER_QUIET);
   if (token) {
     env.CLOUDFLARE_API_TOKEN = token.token;

@@ -35,6 +35,7 @@ import { runSiteCheck } from "../test/site-check.ts";
 import { WORKER_DIR } from "./deploy.ts";
 import { prepareContainerKeys } from "./build-container.ts";
 import { prepareProofWasm } from "./proof-page.ts";
+import { deployEnvironment } from "./deploy-environment.ts";
 
 const WEB_DIR = join(WORKER_DIR, "..", "web");
 const args = process.argv.slice(2);
@@ -58,7 +59,8 @@ const site = join(data, "site");
 rmSync(site, { recursive: true, force: true });
 cpSync(join(WORKER_DIR, "site"), site, { recursive: true, filter: (source) => source !== join(WORKER_DIR, "site", "proof") });
 const vite = join(WEB_DIR, "node_modules", ".bin", "vite");
-const built = spawnSync(vite, ["build", "--mode", "localcard", "--outDir", join(site, "proof"), "--emptyOutDir", "--logLevel", "warn"], { cwd: WEB_DIR, stdio: "inherit" });
+const built = spawnSync(vite, ["build", "--mode", "localcard", "--outDir", join(site, "proof"), "--emptyOutDir", "--logLevel", "warn"],
+  { cwd: WEB_DIR, stdio: "inherit", env: deployEnvironment() });
 if (built.status !== 0) throw new Error("vite build --mode localcard in web/ failed");
 
 console.log("3/5 the Worker (local-build/index.ts, wrangler.jsonc's test environment)");

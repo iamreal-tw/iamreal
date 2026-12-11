@@ -1,6 +1,6 @@
 ## 三種用真元件的建置
 
-用內政部的發證金鑰和真的元件（`http://localhost:61161`）的建置有三種，都不含假卡片和測試金鑰（`test/build.test.ts` 逐一檢查）。差在簽哪一份證明紀錄的場合字串、清冊存檔從哪裡下載、第 7 步的連結寫哪個網域、頁面上有沒有測試的證明紀錄的標示：
+用內政部的發證金鑰和真的元件（`http://localhost:61161`）的建置有三種，都不含假卡片和測試金鑰（`test/build.test.ts` 逐一檢查）。差在簽哪一份證明紀錄的場合字串、清冊存檔和證明金鑰從哪裡下載、第 7 步的連結寫哪個網域、頁面上有沒有測試的證明紀錄的標示：
 
 | | 正式 | 測試網站 | 本機真卡片 |
 |---|---|---|---|
@@ -10,7 +10,8 @@
 | 卡片簽的場合字串 | 公開的證明紀錄的 `iamreal:public:0_______________` | 測試的證明紀錄的 `iamreal-test:public:0__________` | 測試的證明紀錄的 `iamreal-test:public:0__________` |
 | 裝置認得的平台 | `threads` | `threads`（#309） | `threads`（#309） |
 | 資料網域（`DATA_ORIGIN`） | `https://data.iamreal.tw` | `https://test-data.iamreal.tw` | 空字串：頁面自己的網域，本機的 Worker 在 `/crl/…` 提供清冊（`worker/local-build/`） |
-| 伺服器送的 CSP `connect-src` | `'self' https://data.iamreal.tw` | `'self' https://test-data.iamreal.tw` | `'self' https://test-data.iamreal.tw`（測試網站的那一份；頁面只連自己的網域） |
+| 證明金鑰網域（`PROVING_KEY_ORIGIN`） | `https://keys.iamreal.tw` | `https://test-keys.iamreal.tw` | 空字串。由本機 Worker 從測試金鑰網域轉送 |
+| 伺服器送的 CSP `connect-src` | `'self' https://data.iamreal.tw https://keys.iamreal.tw` | `'self' https://test-data.iamreal.tw https://test-keys.iamreal.tw` | 使用測試網站的標頭，頁面從同來源讀檔 |
 | 第 7 步的連結（`SITE_DOMAIN`） | `iamreal.tw/p/<短編號>` | `test.iamreal.tw/p/<短編號>` | `iamreal.tw/p/<短編號>`（本機的網址不寫進連結，照正式的） |
 | app 網域的連結（`APP_LINK`）和第 1 步之前的分路頁 | 沒有（`app.iamreal.tw` 上線時才有），過卡從第 1 步開始 | `https://test-app.iamreal.tw/`（ADR-0036、`design/copy/app-domain.md`）：過卡從分路頁開始 | 沒有：兩個 app 連的是測試網站，不是這台電腦（ADR-0036「app 網域跟著連的網站」），過卡從第 1 步開始 |
 | 測試的證明紀錄的標示 | 沒有 | 每一頁最上面：`測試的證明紀錄　不定期清空，上次清空：<日期>`（`design/copy/test-site.md`） | 沒有 |

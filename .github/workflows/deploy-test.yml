@@ -51,7 +51,7 @@ jobs:
       - name: Build the proof and CRL tree Container
         run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" && node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" "iamreal-proof-verifier:$GITHUB_SHA" && docker save "iamreal-proof-verifier:$GITHUB_SHA" -o "$RUNNER_TEMP/proof-container.tar"
       - name: Pack the rebuilt web proving keys
-        run: node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"
+        run: gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: proving-keys
@@ -119,6 +119,8 @@ jobs:
           R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}
           R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}
         run: node --experimental-strip-types worker/scripts/proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"
+      - name: Check the public web proving keys before deploying
+        run: node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"
       # The build's index.js and the modules next to it, as they are (--no-bundle), with the
       # bindings of wrangler.jsonc. The arguments are uploadArgs of worker/scripts/deploy.ts;
       # --env-file=/dev/null keeps wrangler from loading a .env file of the checkout.
@@ -133,4 +135,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: set -e -o pipefail; [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ ]]; image="iamreal-proof-verifier:$GITHUB_SHA"; repository="registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push "$image" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests "\n"}}' "$repository:$GITHUB_SHA"); reference=$(printf '%s\n' "$digests" | awk -v prefix="$repository@" 'index($0, prefix) == 1'); if ! [[ "$reference" == "$repository@"* && "${reference#*@}" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf "%s\n" "Expected one manifest digest for the pushed proof Container" >&2; exit 1; fi; sed "s|\"\./container\.Dockerfile\"|\"$reference\"|" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq "\"$reference\"" wrangler-upload.jsonc; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/worker-build/index.js" --no-bundle --config wrangler-upload.jsonc --env test --experimental-provision=false --env-file=/dev/null 2>&1 | awk '!hidden && /differs from the remote configuration/ { hidden = 1; print; fflush(); next } !hidden { print; fflush(); next } { gsub(/\033\[[0-9;]*m/, "") } /^ *Uploading the Worker will override the remote configuration/ { hidden = 0; print; fflush(); next } { if ($0 ~ /^[ +~-]*$/ || $0 ~ /^[ +~-]*([A-Za-z0-9_.-]+:[ ])?[{[]$/ || $0 ~ /^[ +~-]*[]}],?$/) print; else if (match($0, /^[ +~-]*[A-Za-z0-9_.-]+:[ ]/)) print substr($0, 1, RLENGTH) "(value not shown)"; else print "  (line not shown)"; fflush() }'
       - name: Check the published web proving keys
-        run: node --experimental-strip-types worker/scripts/proving-keys.ts check test
+        run: node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"

@@ -37,8 +37,7 @@ export function provingKeyPath(key: { keySha256: string }): string {
 export const PRODUCTION_PROVING_KEY_ORIGIN = "https://keys.iamreal.tw";
 export const TEST_PROVING_KEY_ORIGIN = "https://test-keys.iamreal.tw";
 
-/** Dedicated R2 buckets and their public domains. The browser bundles only its target's origin. */
-export const PROVING_KEY_STORAGE = {
-  production: { bucket: "iamreal-keys", origin: PRODUCTION_PROVING_KEY_ORIGIN },
-  test: { bucket: "iamreal-test-keys", origin: TEST_PROVING_KEY_ORIGIN },
+export const PROVING_KEY_ORIGINS = {
+  production: PRODUCTION_PROVING_KEY_ORIGIN,
+  test: TEST_PROVING_KEY_ORIGIN,
 } as const;

@@ -30,7 +30,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PROVING_KEY_STORAGE } from "iamreal-protocol/circuits.ts";
+import { PROVING_KEY_ORIGINS } from "iamreal-protocol/circuits.ts";
+import { deployEnvironment } from "./deploy-environment.ts";
 import { DATA_ORIGINS } from "../src/headers.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import type { ProofLogKind } from "./site-files.ts";
@@ -43,7 +44,7 @@ export const PROOF_DIR = join(WORKER_DIR, "site", "proof");
 
 /** Builds the pinned Spartan2 reactor and circom witness calculators. */
 export function prepareProofWasm(): void {
-  const r = spawnSync("sh", [join(WEB_DIR, "scripts", "build-wasm.sh")], { cwd: WEB_DIR, stdio: "inherit" });
+  const r = spawnSync("sh", [join(WEB_DIR, "scripts", "build-wasm.sh")], { cwd: WEB_DIR, stdio: "inherit", env: deployEnvironment() });
   if (r.status !== 0) throw new Error("web/scripts/build-wasm.sh failed", { cause: r.error });
 }
 
@@ -66,7 +67,7 @@ export function buildProofPage(outDir: string, clearedOn: string): void {
   const r = spawnSync(vite, ["build", "--mode", "testsite", "--outDir", outDir, "--emptyOutDir", "--logLevel", "warn"], {
     cwd: WEB_DIR,
     encoding: "utf8",
-    env: { ...process.env, IAMREAL_TEST_PROOF_LOG_CLEARED_ON: clearedOn },
+    env: { ...deployEnvironment(), IAMREAL_TEST_PROOF_LOG_CLEARED_ON: clearedOn },
   });
   if (r.status !== 0) throw new Error(`vite build --mode testsite in web/:\n${r.stdout}\n${r.stderr}${r.error ? `\n${r.error.message}` : ""}`);
 }
@@ -136,7 +137,7 @@ export function checkProofPage(page: ProofPage | null, kind: ProofLogKind, clear
   for (const s of TEST_ONLY) assert.ok(!code.includes(s), `the card proof page contains ${JSON.stringify(s)}`);
   // The component, the data and proving key domains, and the site's app link.
   const dataOrigin = DATA_ORIGINS[kind];
-  const keyOrigin = PROVING_KEY_STORAGE[kind].origin;
+  const keyOrigin = PROVING_KEY_ORIGINS[kind];
   const appOrigin = appHost === null ? null : `https://${appHost}`;
   const addresses = new Set([...code.matchAll(/https?:\/\/[A-Za-z0-9.-]+(?::\d+)?/g)].map((m) => m[0]));
   for (const address of addresses) {

@@ -1,4 +1,4 @@
-import { PROVING_KEYS, PROVING_KEY_STORAGE, provingKeyPath } from "iamreal-protocol/circuits.ts";
+import { PROVING_KEYS, PROVING_KEY_ORIGINS, provingKeyPath } from "iamreal-protocol/circuits.ts";
 
 const KEY_PATHS = new Set(Object.values(PROVING_KEYS).map(provingKeyPath));
 
@@ -6,7 +6,7 @@ const KEY_PATHS = new Set(Object.values(PROVING_KEYS).map(provingKeyPath));
 export async function localProvingKey(request: Request, upstream = fetch): Promise<Response | null> {
   const { pathname } = new URL(request.url);
   if (request.method !== "GET" || !KEY_PATHS.has(pathname)) return null;
-  const response = await upstream(new URL(pathname, PROVING_KEY_STORAGE.test.origin), { redirect: "manual" });
+  const response = await upstream(new URL(pathname, PROVING_KEY_ORIGINS.test), { redirect: "manual" });
   if (response.status !== 200 || response.headers.get("Content-Type") !== "application/gzip" || response.headers.has("Content-Encoding")) {
     await response.body?.cancel();
     return new Response(null, { status: response.status === 404 ? 404 : 502 });

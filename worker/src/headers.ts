@@ -8,7 +8,7 @@
 // the Worker's code, with the headers of site/_headers, which
 // scripts/site-files.ts writes from the values here.
 import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
-import { PROVING_KEY_STORAGE } from "iamreal-protocol/circuits.ts";
+import { PROVING_KEY_ORIGINS } from "iamreal-protocol/circuits.ts";
 
 /** Sent with every response. */
 export const EVERY_RESPONSE: Readonly<Record<string, string>> = {
@@ -124,7 +124,7 @@ export const ADMIN_SITE_FILE_HEADERS: Readonly<Record<string, string>> = {
  */
 export function proofPageHeaders(kind: ProofLogKind): Readonly<Record<string, string>> {
   return {
-    "Content-Security-Policy": `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' ${DATA_ORIGINS[kind]} ${PROVING_KEY_STORAGE[kind].origin}; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "Content-Security-Policy": `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' ${DATA_ORIGINS[kind]} ${PROVING_KEY_ORIGINS[kind]}; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
   };
 }

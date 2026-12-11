@@ -134,18 +134,25 @@ const UPLOAD_RUN = "        run: set -e -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
-test("the deploy publishes this run's proving keys before the Worker, then checks them without credentials", () => {
+test("the deploy checks this run's public proving keys without credentials before and after the Worker upload", () => {
   const build = stepsOf(D, "build");
   const deploy = stepsOf(D, "deploy");
   assert.ok(build.some((s) => s.run?.includes('proving-keys.ts pack "$RUNNER_TEMP/card-proof"')));
   const names = deploy.map((s) => s.name);
   const upload = names.indexOf("Publish the web proving keys");
-  assert.ok(upload >= 0 && upload < names.indexOf("Upload to iamreal-test"));
+  assert.deepEqual(names.slice(upload), [
+    "Publish the web proving keys",
+    "Check the public web proving keys before deploying",
+    "Upload to iamreal-test",
+    "Check the published web proving keys",
+  ]);
   assert.equal(jobsOf(D).deploy!.environment, "test");
   assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
   assert.equal(deploy[upload]!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"');
-  assert.equal(names.at(-1), "Check the published web proving keys");
-  assert.equal(deploy.at(-1)!.env, undefined);
+  for (const check of [deploy[upload + 1], deploy.at(-1)]) {
+    assert.equal(check!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"');
+    assert.equal(check!.env, undefined);
+  }
 });
 const GO_JOB = "  go:\n";
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";

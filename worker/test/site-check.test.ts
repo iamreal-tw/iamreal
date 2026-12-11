@@ -3,6 +3,7 @@
 // thing it is for makes it fail. The data domain is the simulated R2 bucket,
 // with the CORS rule the maintainer set on the real one: GET from every origin.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,9 +18,9 @@ import { type Reader, checkSite } from "./site-check.ts";
 const CLEARED_ON = "2026-11-20";
 const SITE_ORIGIN = "https://test.iamreal.tw";
 const FIXTURE_KEYS = [
-  { keyBytes: 5, keySha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", raw: "hello" },
-  { keyBytes: 5, keySha256: "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7", raw: "world" },
-] as const;
+  { keySha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", raw: "hello" },
+  { keySha256: "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7", raw: "world" },
+].map((key) => ({ ...key, gzipSha256: createHash("sha256").update(gzipSync(key.raw)).digest("hex") }));
 const KEY_HEADERS = {
   "Content-Type": "application/gzip",
   "Access-Control-Allow-Origin": SITE_ORIGIN,
@@ -102,23 +103,25 @@ test("downloads both proving keys and rejects missing, inaccessible or invalid g
     const path = provingKeyPath(key);
     await failsOnly({ keys: keyWith(path, () => new Response(null, { status: 404 })) }, `the proving key domain: GET ${path}`, /HTTP 404/);
   }
-  const path = provingKeyPath(FIXTURE_KEYS[0]);
+  const path = provingKeyPath(FIXTURE_KEYS[0]!);
   const cases = [
     ["hello", { "Access-Control-Allow-Origin": "https://example.com" }, /Access-Control-Allow-Origin/],
     ["hello", { "Access-Control-Allow-Origin": "*" }, /Access-Control-Allow-Origin/],
     ["hello", { "Cache-Control": "public, max-age=31536000" }, /Cache-Control/],
     ["hello", { "Content-Type": "application/octet-stream" }, /gzip HTTP metadata/],
     ["hello", { "Content-Encoding": "gzip" }, /gzip HTTP metadata/],
-    ["hi", {}, /uncompressed length/],
-    ["world", {}, /uncompressed SHA-256/],
+    ["hi", {}, /gzip SHA-256/],
+    ["world", {}, /gzip SHA-256/],
   ] as const;
   for (const [raw, headers, reason] of cases) {
     const reader = keyWith(path, () => new Response(new Uint8Array(gzipSync(raw)), { headers: { ...KEY_HEADERS, ...headers } }));
     await failsOnly({ keys: reader }, `the proving key domain: GET ${path}`, reason);
   }
-  await failsOnly({
-    keys: keyWith(path, () => new Response("not gzip", { headers: KEY_HEADERS })),
-  }, `the proving key domain: GET ${path}`, /header check/);
+  for (const gzip of [gzipSync("hello", { level: 1 }), Buffer.concat([gzipSync("hello"), Buffer.from([0])])]) {
+    await failsOnly({
+      keys: keyWith(path, () => new Response(new Uint8Array(gzip), { headers: KEY_HEADERS })),
+    }, `the proving key domain: GET ${path}`, /gzip SHA-256/);
+  }
   await failsOnly({
     keys: keyWith(path, (headers) => headers?.Origin === "https://example.com"
       ? new Response()
