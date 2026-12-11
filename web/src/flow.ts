@@ -90,7 +90,7 @@ import type { AbsenceProof } from "./crl/tree.ts";
 import { type IssuerKey, rsaVerify } from "./issuers.ts";
 import { ArtifactError, CIRCUITS } from "./prover/artifacts.ts";
 import { circuitInputs, circuitOf, expectedPublicInputs, wipeInputs } from "./prover/inputs.ts";
-import type { Prover } from "./prover/prover.ts";
+import type { KeyDownloadProgress, Prover } from "./prover/prover.ts";
 import { checkChallenge, currentTime } from "iamreal-protocol/challenge.ts";
 import { type Day, formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { type Account, type SaltedAccount, declarationCode } from "iamreal-protocol/declaration-code.ts";
@@ -210,6 +210,7 @@ export interface FlowDeps {
   onIdle?: (stop: Stop) => void;
   /** Each thing the flow has done, for the screen's lists (Progress). Not called once the flow stopped. Stays on the device. */
   onProgress?: (step: Progress) => void;
+  onKeyDownload?: (progress: KeyDownloadProgress) => void;
   /** How long the PIN may wait between the two signatures; IDLE_MS unless a test shortens it. */
   idleMs?: number;
   /**
@@ -231,7 +232,7 @@ export interface FlowDeps {
 }
 
 /** The step of the counts' table each thing done is (spec/counts.md, "Steps"). */
-const STEP_OF: Readonly<Record<Progress, Step>> = {
+const STEP_OF: Readonly<Partial<Record<Progress, Step>>> = {
   component: "component",
   certificates: "certificates",
   certificate: "certificate",
@@ -271,7 +272,9 @@ export const HELD_CHALLENGE_MS = 3 * 60_000;
  *   the checks that need no signature (checksDone()):
  *     config         the server answered its CRL age bound and its platform table
  *     circuit        the witness calculator matched its SHA-256
+ *     prepared       the witness calculator and proving key are ready
  *     engine         the proof engine is ready and the proving key passed its SHA-256 check
+ *     crl_started    the request for the CRL index starts
  *     crl            the CRL was fetched and checked
  *     tree           the tree was built, and the serial number is not in it
  *   proceed():
@@ -279,7 +282,7 @@ export const HELD_CHALLENGE_MS = 3 * 60_000;
  *     signed         the card signed the declaration code, and it verified
  *     proved         the proof was made and passed the device's own check
  */
-export type Progress = "component" | "certificates" | "certificate" | "config" | "circuit" | "engine" | "crl" | "tree" | "challenge" | "signed" | "proved";
+export type Progress = "component" | "certificates" | "certificate" | "config" | "circuit" | "prepared" | "engine" | "crl_started" | "crl" | "tree" | "challenge" | "signed" | "proved";
 
 /**
  * What the cardholder picks once the card's state is known: for every
@@ -533,7 +536,8 @@ export class CardProofFlow {
   /** Tells the screen and the counts a thing is done, unless the flow stopped. */
   private progress(step: Progress): void {
     if (this.stopped) return;
-    this.reached(STEP_OF[step]);
+    const counted = STEP_OF[step];
+    if (counted !== undefined) this.reached(counted);
     this.deps.onProgress?.(step);
   }
 
@@ -826,12 +830,17 @@ export class CardProofFlow {
         progress("config");
         const keyP = engineP.then(() => {
           this.work.signal.throwIfAborted();
-          return this.deps.prover.loadKey(circuit, this.work.signal);
+          return this.deps.prover.loadKey(circuit, this.work.signal, (download) => {
+            if (this.work.signal.aborted || bg.failed) return;
+            this.deps.onKeyDownload?.(download);
+          });
         });
-        keyP.catch(() => undefined); // Report key failures after the CRL and circuit checks.
+        // Preserve the order in which failures are reported below.
+        Promise.all([circuitP, keyP]).then(() => progress("prepared"), () => undefined);
         bg.held = await this.askEarly();
         this.work.signal.throwIfAborted();
         const maxAgeDays = crlMaxAge(config.crlMaxAgeDays);
+        progress("crl_started");
         const crl = await this.timed("crl", loadCrl({ fetch: this.deps.dataFetch, issuer, today, maxAgeDays, store: this.deps.store }), "crl");
         progress("crl");
         this.work.signal.throwIfAborted();

@@ -8,6 +8,7 @@
 import type { AcceptedKind } from "../api.ts";
 import type { CardStatus, Consequence, ConsequenceRow, Done, Progress, SlotStatus, Stop } from "../flow.ts";
 import { KNOWN_PLATFORMS, SITE_DOMAIN, cardPath, handle, hangPath, presentationOf } from "../platforms.ts";
+import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, type Values, fill } from "./copy.ts";
 
 export interface Sentence {
@@ -221,16 +222,14 @@ export interface ListItem {
 
 /**
  * Step 2, reading the card (design/copy/card-proof.md, step 2). The
- * engine does several of these at once after the card is read (config,
- * circuit and engine for the server; crl and tree for the CRL); the list
- * shows them in this order.
+ * file preparation and CRL checks run independently after the card is read.
  */
 export const READ_ITEMS: readonly ListItem[] = [
   { key: "component", doneWhen: ["component"] },
   { key: "reader", doneWhen: ["certificates"] },
   { key: "certificate", doneWhen: ["certificates"] },
   { key: "check", doneWhen: ["certificate"] },
-  { key: "server", doneWhen: ["config", "circuit", "engine"] },
+  { key: "download", doneWhen: ["config", "prepared", "crl_started"] },
   { key: "crl", doneWhen: ["crl", "tree"] },
 ];
 
@@ -256,8 +255,7 @@ export function readItemOf(stop: Stop): number | null {
       return null;
     case "certificate":
       return stop.problem === "no_certificate" ? 2 : 3;
-    // The page needs the proof engine, witness calculator and proving key.
-    // It gets those assets and the config (the CRL age bound, the platform table) from the server.
+    // This row includes config, the proof engine, the witness calculator and the proving key.
     case "artifact":
     case "engine":
     case "server":
@@ -291,6 +289,23 @@ export function itemStates(items: readonly ListItem[], seen: ReadonlySet<Progres
     }
   }
   return out;
+}
+
+/** The CRL check can start or finish while the files are still being prepared. */
+export function readItemStates(seen: ReadonlySet<Progress>, o: { running: boolean; stoppedAt: number | null; allDone?: boolean }): ItemState[] {
+  const states = itemStates(READ_ITEMS, seen, o);
+  const crl = READ_ITEMS.length - 1;
+  if (!o.allDone && o.stoppedAt !== crl) {
+    states[crl] = seen.has("tree") ? "done" : o.running && seen.has("crl_started") ? "now" : "";
+  }
+  return states;
+}
+
+export function downloadDetails({ received, total }: KeyDownloadProgress): string {
+  const mb = Math.floor(received / 100_000) / 10;
+  return total === null
+    ? fill(COPY.read.downloaded, { received: mb })
+    : fill(COPY.read.downloaded_total, { received: mb, total: Math.floor(total / 100_000) / 10 });
 }
 
 /**

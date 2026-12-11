@@ -39,6 +39,8 @@ import {
   pinView,
   progressButtons,
   readItemOf,
+  readItemStates,
+  downloadDetails,
   rowLines,
   stopMessage,
   switchView,
@@ -226,16 +228,16 @@ describe("stops", () => {
 
 describe("the lists of steps 2 and 5", () => {
   const states = (seen: Progress[], o: { running?: boolean; stoppedAt?: number | null; allDone?: boolean } = {}): ItemState[] =>
-    itemStates(READ_ITEMS, new Set(seen), { running: o.running ?? true, stoppedAt: o.stoppedAt ?? null, allDone: o.allDone });
+    readItemStates(new Set(seen), { running: o.running ?? true, stoppedAt: o.stoppedAt ?? null, allDone: o.allDone });
 
   test("the labels are the copy's, in its order", () => {
     assert.deepEqual(
       READ_ITEMS.map((i) => (COPY.read as Record<string, string>)[i.key]),
-      ["連上內政部的元件", "找到讀卡機和卡片", "讀取卡片", "檢查卡片", "連線", "確認這張卡片沒有被停用"],
+      ["連上內政部的元件", "找到讀卡機和卡片", "讀取卡片", "檢查卡片", "下載簽署島民證明所需的檔案", "確認這張卡片沒有被停用"],
     );
     assert.deepEqual(
       PROGRESS_ITEMS.map((i) => (COPY.progress as Record<string, string>)[i.key]),
-      ["連線", "卡片確認", "正在這台裝置上計算，大約 10 到 30 秒", "送出"],
+      ["連線", "卡片確認", "正在這台裝置上計算證明", "送出"],
     );
   });
 
@@ -246,12 +248,19 @@ describe("the lists of steps 2 and 5", () => {
     assert.deepEqual(states([], { running: false }), ["", "", "", "", "", ""]);
   });
 
-  test("things done at once: an item shows done only after every item above it", () => {
-    // The CRL and the tree are done before the server's three things.
-    const crlFirst: Progress[] = ["component", "certificates", "certificate", "crl", "tree", "config"];
-    assert.deepEqual(states(crlFirst), ["done", "done", "done", "done", "now", ""]);
-    assert.deepEqual(states([...crlFirst, "engine", "circuit"]), ["done", "done", "done", "done", "done", "done"]);
+  test("the files and CRL checks can be in progress or complete independently", () => {
+    const connecting: Progress[] = ["component", "certificates", "certificate", "config"];
+    assert.deepEqual(states([...connecting, "prepared"]), ["done", "done", "done", "done", "now", ""]);
+    const reading: Progress[] = [...connecting, "crl_started"];
+    assert.deepEqual(states(reading), ["done", "done", "done", "done", "now", "now"]);
+    assert.deepEqual(states([...reading, "crl", "tree"]), ["done", "done", "done", "done", "now", "done"]);
+    assert.deepEqual(states([...reading, "prepared"]), ["done", "done", "done", "done", "done", "now"]);
     assert.deepEqual(states([], { allDone: true }), ["done", "done", "done", "done", "done", "done"]);
+  });
+
+  test("download details use received compressed bytes and omit an unknown total", () => {
+    assert.equal(downloadDetails({ received: 18_000_000, total: 44_000_000 }), "已下載 18 MB，共 44 MB");
+    assert.equal(downloadDetails({ received: 1_299_999, total: null }), "已下載 1.2 MB");
   });
 
   test("stopped: the item stopped at, nothing after it; an item above it not done shows nothing", () => {

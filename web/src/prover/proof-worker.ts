@@ -3,6 +3,7 @@ import { fieldBytes } from "iamreal-protocol/field.ts";
 import { dataOriginFetch, FILE_TIMEOUT_MS } from "../api.ts";
 import type { CircuitName } from "../issuers.ts";
 import { ArtifactError, CIRCUITS, provingKeyPath } from "./artifacts.ts";
+import type { KeyDownloadProgress } from "./prover.ts";
 import { copyInto, type Reactor, startReactor } from "./wasm.ts";
 import type { Reply } from "./worker-call.ts";
 
@@ -16,9 +17,31 @@ async function downloadKey(reactor: Reactor, name: CircuitName, origin: string):
   const path = provingKeyPath(name);
   const { keyBytes } = CIRCUITS[name];
   try {
+    const report = (progress: KeyDownloadProgress): void => self.postMessage({ progress });
     const response = await dataOriginFetch(origin, { cache: "default" })(path, { method: "GET", signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
     if (!response.ok || !response.body) throw new Error("missing key");
-    const reader = response.body.pipeThrough(new DecompressionStream("gzip")).getReader();
+    const length = Number(response.headers.get("Content-Length"));
+    const encoding = response.headers.get("Content-Encoding");
+    // Fetch decodes a transport encoding before handing us the bytes.
+    let total = (!encoding || encoding === "identity") && Number.isSafeInteger(length) && length > 0 ? length : null;
+    let receivedBytes = 0;
+    let lastReported = 0;
+    report({ received: 0, total });
+    const compressed = response.body.pipeThrough(new TransformStream<Uint8Array<ArrayBuffer>, BufferSource>({
+      transform(chunk, controller) {
+        receivedBytes += chunk.byteLength;
+        if (total !== null && receivedBytes > total) total = null;
+        if (receivedBytes - lastReported >= 1_000_000) {
+          lastReported = receivedBytes;
+          report({ received: receivedBytes, total });
+        }
+        controller.enqueue(chunk);
+      },
+      flush() {
+        report({ received: receivedBytes, total: total === receivedBytes ? total : null });
+      },
+    }));
+    const reader = compressed.pipeThrough(new DecompressionStream("gzip")).getReader();
     try {
       const key = reactor.key_alloc(keyBytes) >>> 0;
       let received = 0;

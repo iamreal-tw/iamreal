@@ -55,6 +55,7 @@ import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
+import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
 import { categoryOfFace, FaceChoosing } from "./face-choosing.ts";
 import { button, el, oneLine, replace, sentence } from "./dom.ts";
@@ -81,6 +82,7 @@ import {
   confirmSteps,
   confirmView,
   doneView,
+  downloadDetails,
   editListView,
   faceFailure,
   facesExpired,
@@ -90,6 +92,7 @@ import {
   pinView,
   progressButtons,
   readItemOf,
+  readItemStates,
   stopMessage,
   switchView,
 } from "./messages.ts";
@@ -207,25 +210,39 @@ const textButton = (label: string | DocumentFragment, onClick: (ev: MouseEvent) 
  * in words; a stop's reason under the item where it stopped. The check mark
  * of a done item is drawn by style.css, in ink.
  */
-function taskList(group: "read" | "progress", items: readonly ListItem[]): { node: HTMLElement; render: (states: ItemState[], why?: { at: number; message: Message }) => void } {
+function taskList(group: "read" | "progress", items: readonly ListItem[]) {
   const labels = COPY[group] as Record<string, string>;
   const rows = items.map((item) => {
     const st = el("span", { class: "st" });
-    const li = el("li", { class: "task", attrs: { "data-item": item.key, "data-state": "" } }, el("span", { class: "mark", attrs: { "aria-hidden": "true" } }), el("span", { class: "label" }, labels[item.key]!), st);
-    return { li, st };
+    const detail = el("span", { class: "task-detail" });
+    detail.hidden = true;
+    const label = labels[item.key]!;
+    const li = el("li", { class: "task", attrs: { "data-item": item.key, "data-state": "" } }, el("span", { class: "mark", attrs: { "aria-hidden": "true" } }), el("span", { class: "label" }, label), st, detail);
+    return { li, st, detail, label, key: item.key };
   });
   const node = el("ol", { class: "tasks", attrs: { "data-list": group } }, ...rows.map((r) => r.li));
+  const announcement = el("div", { class: "task-announcement", attrs: { role: "status" } });
   const words: Record<ItemState, string> = { "": "", now: COPY.common.working, done: COPY.common.done, halt: COPY.common.halted };
   return {
     node,
-    render: (states, why) => {
+    announcement,
+    detail(key: string, text: string): void {
+      const row = rows.find((r) => r.key === key)!;
+      row.detail.textContent = text;
+      row.detail.hidden = text === "";
+    },
+    render(states: ItemState[], why?: { at: number; message: Message }): void {
+      const changes: string[] = [];
       for (const [i, r] of rows.entries()) {
         const state = states[i] ?? "";
+        if (state && state !== r.li.dataset.state) changes.push(`${r.label} ${words[state]}`);
         r.li.dataset.state = state;
         replace(r.st, words[state]);
         r.li.querySelector(".why")?.remove();
         if (why && why.at === i) r.li.append(el("div", { class: "why", attrs: { "data-why": "" } }, ...messageNodes(why.message)));
       }
+      // Bytes and seconds update outside this live region.
+      if (changes.length > 0) announcement.textContent = changes.join("\n");
     },
   };
 }
@@ -278,7 +295,7 @@ export function startApp(o: AppOptions): void {
   let startConfig: Config | null = null;
 
 
-  function newFlow(redactedChoice?: RedactedChoice): CardProofFlow {
+  function newFlow(redactedChoice?: RedactedChoice, onKeyDownload?: (progress: KeyDownloadProgress) => void): CardProofFlow {
     flow?.cancel();
     const f = createCardProof({
       card,
@@ -288,6 +305,7 @@ export function startApp(o: AppOptions): void {
       onTiming: o.onTiming,
       onIdle: (stop) => flow === f && before(stopMessage(stop)),
       onProgress: (step) => flow === f && onProgress?.(step),
+      onKeyDownload: (progress) => { if (flow === f) onKeyDownload?.(progress); },
     });
     flow = f;
     return f;
@@ -458,7 +476,7 @@ export function startApp(o: AppOptions): void {
       replace(buttons, back, readButton);
     };
     idle(c.read_card);
-    list.render(itemStates(READ_ITEMS, seen, { running: false, stoppedAt: null }));
+    list.render(readItemStates(seen, { running: false, stoppedAt: null }));
     // Before read.read_card is pressed, only what to do and the button: a list of things not started is not there to
     // be pressed instead (card-proof.md, step 2). Once pressed, it stays, through a stop and another try.
     list.node.hidden = true;
@@ -476,8 +494,9 @@ export function startApp(o: AppOptions): void {
       message.show(null);
       list.node.hidden = false;
       seen = new Set();
-      const f = newFlow(o.redactedChoice);
-      const render = (): void => list.render(itemStates(READ_ITEMS, seen, { running: true, stoppedAt: null }));
+      list.detail("download", "");
+      const f = newFlow(o.redactedChoice, (download) => list.detail("download", downloadDetails(download)));
+      const render = (): void => list.render(readItemStates(seen, { running: true, stoppedAt: null }));
       onProgress = (step) => {
         seen.add(step);
         render();
@@ -492,14 +511,14 @@ export function startApp(o: AppOptions): void {
         if (retryable(f, e)) {
           // A blocked window: nothing reached the card; the same button again.
           message.show(stopMessage(e.stop));
-          list.render(itemStates(READ_ITEMS, new Set(), { running: false, stoppedAt: null }));
+          list.render(readItemStates(new Set(), { running: false, stoppedAt: null }));
           list.node.hidden = true;
           idle(c.read_card);
           return;
         }
         const stop = stopOf(e);
-        const at = readItemOf(stop) ?? firstNotDone(itemStates(READ_ITEMS, seen, { running: false, stoppedAt: null }));
-        list.render(itemStates(READ_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: stopMessage(stop) });
+        const at = readItemOf(stop) ?? firstNotDone(readItemStates(seen, { running: false, stoppedAt: null }));
+        list.render(readItemStates(seen, { running: false, stoppedAt: at }), { at, message: stopMessage(stop) });
         // Another try reads the card again: a new card proof (reading needs no PIN).
         idle(c.read_again);
       };
@@ -511,7 +530,7 @@ export function startApp(o: AppOptions): void {
             await card.release();
             if (flow !== f) return;
             onProgress = null;
-            list.render(itemStates(READ_ITEMS, seen, { running: false, stoppedAt: null, allDone: true }));
+            list.render(readItemStates(seen, { running: false, stoppedAt: null, allDone: true }));
             back.disabled = false;
             replace(buttons, back, primary(COPY.common.next, () => pin(f, r.name, o.redactedChoice)));
           }, stopped);
@@ -520,7 +539,7 @@ export function startApp(o: AppOptions): void {
       );
     }
 
-    show(2, el("section", { class: "step", attrs: { "data-step": "read" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.insert), message.node, list.node, buttons));
+    show(2, el("section", { class: "step", attrs: { "data-step": "read" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.insert), message.node, list.node, list.announcement, buttons));
     message.show(o.why ?? null);
     if (readButton) {
       const button: HTMLButtonElement = readButton;
@@ -1065,8 +1084,31 @@ export function startApp(o: AppOptions): void {
     const list = taskList("progress", PROGRESS_ITEMS);
     const buttons = el("div", { class: "actions", attrs: { "data-progress-actions": "" } });
     const seen = new Set<Progress>();
+    let elapsed: { key: string; started: number; timer: ReturnType<typeof setInterval> } | null = null;
+    const showElapsed = (key: string, started: number): void => {
+      list.detail(key, fill(c.elapsed, { seconds: Math.floor((performance.now() - started) / 1000) }));
+    };
+    const stopElapsed = (): void => {
+      if (!elapsed) return;
+      clearInterval(elapsed.timer);
+      showElapsed(elapsed.key, elapsed.started);
+      elapsed = null;
+    };
     const render = (): void => {
-      list.render(itemStates(PROGRESS_ITEMS, seen, { running: true, stoppedAt: null }));
+      const states = itemStates(PROGRESS_ITEMS, seen, { running: true, stoppedAt: null });
+      list.render(states);
+      const key = PROGRESS_ITEMS[states.indexOf("now")]?.key;
+      if (key === elapsed?.key) return;
+      stopElapsed();
+      if (key === "compute" || key === "submit") {
+        const started = performance.now();
+        showElapsed(key, started);
+        const timer = setInterval(() => {
+          if (flow !== f || !list.node.isConnected) stopElapsed();
+          else showElapsed(key, started);
+        }, 1000);
+        elapsed = { key, started, timer };
+      }
     };
     onProgress = (step) => {
       seen.add(step);
@@ -1078,6 +1120,7 @@ export function startApp(o: AppOptions): void {
     const finish = (work: Promise<Done>): void => {
       work.then(
         async (done) => {
+          stopElapsed();
           if (flow !== f) return;
           await card.release();
           if (flow !== f) return;
@@ -1085,6 +1128,7 @@ export function startApp(o: AppOptions): void {
           doneScreen(done, single);
         },
         async (e) => {
+          stopElapsed();
           if (flow !== f) return;
           await card.release();
           if (flow !== f) return;
@@ -1123,7 +1167,7 @@ export function startApp(o: AppOptions): void {
                     return void list.render(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: stopMessage({ code: "card", card: "popup_blocked" }) });
                   }
                   replace(buttons);
-                  list.render(itemStates(PROGRESS_ITEMS, seen, { running: true, stoppedAt: null }));
+                  render();
                   onProgress = (step) => {
                     seen.add(step);
                     render();
@@ -1135,7 +1179,7 @@ export function startApp(o: AppOptions): void {
         },
       );
     };
-    show(5, el("section", { class: "step", attrs: { "data-step": "progress" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.keep_open), list.node, buttons), confirmSteps(cq));
+    show(5, el("section", { class: "step", attrs: { "data-step": "progress" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.keep_open), list.node, list.announcement, buttons), confirmSteps(cq));
     finish(f.proceed(cq.accounts));
   }
 

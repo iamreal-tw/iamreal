@@ -2302,11 +2302,11 @@ describe("what the flow tells the screen as it goes (onProgress)", () => {
     await s.flow.readCard();
     await s.flow.checksDone();
     assert.deepEqual(s.progress.slice(0, 3), ["component", "certificates", "certificate"]);
-    assert.deepEqual([...s.progress.slice(3)].sort(), ["circuit", "config", "crl", "engine", "tree"]);
+    assert.deepEqual([...s.progress.slice(3)].sort(), ["circuit", "config", "crl", "crl_started", "engine", "prepared", "tree"]);
     assert.ok(s.progress.indexOf("config") < s.progress.indexOf("crl") && s.progress.indexOf("crl") < s.progress.indexOf("tree"), "in each chain, in its order");
     const cq = await toChosenFromRead(s);
     await s.flow.proceed(cq.accounts);
-    assert.deepEqual(s.progress.slice(8), ["challenge", "signed", "proved"]);
+    assert.deepEqual(s.progress.slice(10), ["challenge", "signed", "proved"]);
   });
 
   test("a revoked card: the CRL, but no tree; the screen hears nothing more once the flow stopped", async () => {

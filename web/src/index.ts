@@ -61,6 +61,7 @@ export function createCardProof(opts: {
   onTiming?: FlowDeps["onTiming"];
   onIdle?: FlowDeps["onIdle"];
   onProgress?: FlowDeps["onProgress"];
+  onKeyDownload?: FlowDeps["onKeyDownload"];
   /** What `config` answered when the card proof started (askToStart). */
   startConfig?: Config | null;
 }): CardProofFlow {
@@ -80,6 +81,7 @@ export function createCardProof(opts: {
     onTiming: opts.onTiming,
     onIdle: opts.onIdle,
     onProgress: opts.onProgress,
+    onKeyDownload: opts.onKeyDownload,
     idleMs: IDLE_LIMIT_MS,
     startConfig: opts.startConfig ?? null,
     counts: pageCounts(),

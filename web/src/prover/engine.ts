@@ -3,7 +3,7 @@ import type { Fetch } from "../api.ts";
 import type { CircuitName } from "../issuers.ts";
 import { CIRCUITS, fetchChecked } from "./artifacts.ts";
 import type { ProofRequest } from "./proof-worker.ts";
-import type { ProofResult, Prover, ThreadMode } from "./prover.ts";
+import type { KeyDownloadProgress, ProofResult, Prover, ThreadMode } from "./prover.ts";
 import { copyInto, REACTOR_PATH, startReactor } from "./wasm.ts";
 import type { WitnessRequest } from "./witness-worker.ts";
 import { workerCall, workerSession } from "./worker-call.ts";
@@ -79,14 +79,14 @@ class Engine implements Prover {
     await this.circuit(name);
   }
 
-  async loadKey(name: CircuitName, signal: AbortSignal): Promise<void> {
+  async loadKey(name: CircuitName, signal: AbortSignal, onDownload?: (progress: KeyDownloadProgress) => void): Promise<void> {
     const module = await reactorModule(this.opts.fetch);
     const worker = workerSession(
       () => new Worker(new URL("./proof-worker.ts", import.meta.url), { type: "module" }),
       signal,
     );
     try {
-      await this.time("key", worker.call<null>({ prepare: { name, module, dataOrigin: this.opts.dataOrigin } } satisfies ProofRequest));
+      await this.time("key", worker.call<null, KeyDownloadProgress>({ prepare: { name, module, dataOrigin: this.opts.dataOrigin } } satisfies ProofRequest, [], onDownload));
       this.keys.set(signal, { name, worker });
     } catch (error) {
       worker.close();
