@@ -17,3 +17,19 @@ export const CIRCUITS = {
 
 export type CircuitName = keyof typeof CIRCUITS;
 export const CIRCUIT_NAMES = Object.keys(CIRCUITS) as CircuitName[];
+
+// The browser and deployment checks use the same uncompressed lengths and digests.
+export const PROVING_KEYS = {
+  card_proof_rs2048: {
+    keyBytes: 507_637_274,
+    keySha256: "bee591ddab9fd9090989aa7daf8928f92bea5d39d69d45d961f5a7f425c48f12",
+  },
+  card_proof_rs4096: {
+    keyBytes: 618_502_234,
+    keySha256: "3217b764d89861d100ba4d68430f4f2a2defb7b8a710ca7583500bf2192cf1d8",
+  },
+} as const;
+
+export function provingKeyPath(key: { keySha256: string }): string {
+  return `/proving-keys/${key.keySha256}.key.gz`;
+}

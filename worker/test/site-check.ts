@@ -27,6 +27,8 @@
 //   cleared on;
 // - the data domain lets the pages of every site, the site's own among them,
 //   read it from a browser (CORS).
+// - both gzip proving keys can be read from the site origin and match the
+//   uncompressed lengths and SHA-256 digests pinned by the browser.
 //
 // On the local Worker of `pnpm local` (scripts/local.ts) the data domain is
 // the site's own origin, and the same command checks it:
@@ -36,7 +38,8 @@
 // Two lines are about Cloudflare's running of the proof log, not about the
 // build, and are left out there: CORS (the page reads the files from its own
 // origin), and the daily publication (a local proof log publishes only at a
-// midnight the command was running over).
+// midnight the command was running over). The local page uses the deployed
+// test data domain for proving keys, so the local check leaves them out.
 //
 // What it cannot see, sending only GET: whether a card proof would be taken.
 // A paused proof log and one whose object knows no CRL yet answer every GET as
@@ -54,6 +57,8 @@ import { OG_IMAGE_PATH } from "../src/pages/og-image-path.ts";
 import { testProofLogLine } from "./copy.ts";
 import { newestCrls, readIndex } from "../src/crl-index.ts";
 import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, PROOF_LOG_PAGE_REVALIDATE, SCRIPT_PAGE_HEADERS, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS } from "../src/headers.ts";
+import { PROVING_KEYS, provingKeyPath } from "iamreal-protocol/circuits.ts";
+import { checkProvingKey, type ProvingKey } from "../scripts/proving-keys.ts";
 
 /** Sends a GET for a path of the site or of the data domain, with these request headers if any; redirects are not followed. */
 export type Reader = (path: string, headers?: Readonly<Record<string, string>>) => Promise<Response>;
@@ -86,7 +91,7 @@ function headersProblem(res: Response, want: Readonly<Record<string, string>>): 
  * site is the local Worker of `pnpm local`, whose data domain is its own
  * origin; the two lines about Cloudflare's running of the proof log are left out.
  */
-export async function checkSite(parts: { site: Reader; data: Reader; today: string; clearedOn: string; siteOrigin?: string; local?: boolean }): Promise<CheckLine[]> {
+export async function checkSite(parts: { site: Reader; data: Reader; today: string; clearedOn: string; siteOrigin?: string; local?: boolean; provingKeys?: readonly ProvingKey[] }): Promise<CheckLine[]> {
   const siteOrigin = parts.siteOrigin ?? "https://test.iamreal.tw";
   // Every request for the site is sent as a browser sends it: what stands between the Worker and the visitor may
   // answer a request that accepts HTML otherwise than one that does not say (README.md, "Cloudflare 上看過的").
@@ -246,6 +251,14 @@ export async function checkSite(parts: { site: Reader; data: Reader; today: stri
     }
     return null;
   });
+  if (parts.local !== true) {
+    for (const key of parts.provingKeys ?? Object.values(PROVING_KEYS)) {
+      await check(`the data domain: GET ${provingKeyPath(key)}`, async () => {
+        await checkProvingKey(parts.data, siteOrigin, key);
+        return null;
+      });
+    }
+  }
 
   // The data domain: the last line of the fingerprint file is what the API answers. A proof log that was
   // not published yet (the day its object first ran, or the day it was cleared) has no file and no date.
@@ -273,12 +286,12 @@ export async function runSiteCheck(site: string, data: string): Promise<number> 
   const { unstable_readConfig } = await import("wrangler");
   const config = join(fileURLToPath(new URL("..", import.meta.url)), "wrangler.jsonc");
   const clearedOn = String(unstable_readConfig({ config, env: "test" }, { hideWarnings: true }).vars.TEST_PROOF_LOG_CLEARED_ON);
-  const reader = (origin: string): Reader => (path, headers) => fetch(new URL(path, origin), { redirect: "manual", headers: { ...headers } });
+  const reader = (origin: string): Reader => (path, headers) => fetch(new URL(path, origin), { redirect: "manual", headers: { ...headers }, signal: AbortSignal.timeout(300_000) });
   const today = formatDay(taiwanDay(Date.now()));
   // The data domain at the site's own origin: the local Worker of `pnpm local`.
   const local = new URL(site).origin === new URL(data).origin;
   console.log(`${site} and ${data}, ${today} in Taiwan; wrangler.jsonc says the test log was last cleared on ${clearedOn}`);
-  if (local) console.log("the data domain is the site's own origin (pnpm local): CORS and the daily publication are not checked");
+  if (local) console.log("the data domain is the site's own origin (pnpm local): skipping CORS, daily publication and the deployed proving keys");
   const lines = await checkSite({ site: reader(site), data: reader(data), today, clearedOn, siteOrigin: new URL(site).origin, local });
   for (const line of lines) console.log(`${line.ok ? "ok    " : "FAIL  "} ${line.what}`);
   const failures = lines.filter((l) => !l.ok).length;

@@ -134,6 +134,16 @@ const UPLOAD_RUN = "        run: set -e -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
+test("the deploy publishes this run's proving keys before the Worker, then checks them without credentials", () => {
+  const build = stepsOf(D, "build");
+  const deploy = stepsOf(D, "deploy");
+  assert.ok(build.some((s) => s.run?.includes('proving-keys.ts pack "$RUNNER_TEMP/card-proof"')));
+  const names = deploy.map((s) => s.name);
+  const upload = names.indexOf("Publish the web proving keys");
+  assert.ok(upload >= 0 && upload < names.indexOf("Upload to iamreal-test"));
+  assert.equal(names.at(-1), "Check the published web proving keys");
+  assert.equal(deploy.at(-1)!.env, undefined);
+});
 const GO_JOB = "  go:\n";
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";
 /** How checks.yml is triggered by the merge queue (#180), as written there. */
@@ -175,7 +185,7 @@ const CHANGES: Record<string, Change[]> = {
     replace(D, UPLOAD_ENV, `${UPLOAD_ENV}          NODE_OPTIONS: --require ./scripts/anything.cjs\n          CLOUDFLARE_API_BASE_URL: https://example.invalid/client/v4\n`),
   ],
   "08 BASH_ENV at the top": [replace(D, "jobs:\n", "env:\n  BASH_ENV: scripts/anything.sh\n\njobs:\n")],
-  "09 the last step's run continued on the next line": [(f) => void (f[D] = f[D]!.replace(/(fflush\(\) \}'\n)$/, "$1          ; node scripts/anything.js\n"))],
+  "09 the Worker's upload command continued on the next line": [replace(D, "fflush() }'\n", "fflush() }'\n          ; node scripts/anything.js\n")],
   "10 a quoted key \"uses\" with a tag": [replace(D, DOWNLOAD, '      - "uses": actions/download-artifact@v8\n')],
   "11 'uses :' with a space, a tag": [replace(D, DOWNLOAD, "      - uses : actions/download-artifact@v8\n")],
   "12 a flow mapping - { uses: x@tag }": [replace(D, DOWNLOAD, `      - { uses: some/action@main }\n${DOWNLOAD}`)],
@@ -305,7 +315,7 @@ const CHANGES: Record<string, Change[]> = {
   "334 the studio's upload going on when wrangler fails": [replace(S, "--env-file=/dev/null 2>&1", "--env-file=/dev/null || true 2>&1")],
   "420 the upload without pipefail, so that a failed upload is a step that passed": [replace(D, "run: set -e -o pipefail; ", "run: set -e; ")],
   "421 the studio's upload without pipefail": [replace(S, "else set -o pipefail; ", "else ")],
-  "422 the upload printing the values of the Worker's settings at Cloudflare": [(f) => void (f[D] = f[D]!.replace(/ 2>&1 \| awk '.*'\n$/, "\n"))],
+  "422 the upload printing the values of the Worker's settings at Cloudflare": [(f) => void (f[D] = f[D]!.replace(/ 2>&1 \| awk '.*'\n/, "\n"))],
   "423 the studio's upload printing them": [(f) => void (f[S] = f[S]!.replace(/ 2>&1 \| awk '.*'; fi\n$/, "; fi\n"))],
   "424 the upload's errors not through the filter": [replace(D, "--env-file=/dev/null 2>&1 | awk", "--env-file=/dev/null | awk")],
   "426 the studio's upload's errors not through the filter": [replace(S, "--env-file=/dev/null 2>&1 | awk", "--env-file=/dev/null | awk")],

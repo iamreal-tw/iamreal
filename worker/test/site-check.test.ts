@@ -7,6 +7,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { gzipSync } from "node:zlib";
+import { provingKeyPath } from "iamreal-protocol/circuits.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CRL_TIME, freshProofLog, publishCrl, tw } from "./records.ts";
 import { type Reader, checkSite } from "./site-check.ts";
@@ -14,6 +16,11 @@ import { type Reader, checkSite } from "./site-check.ts";
 /** The date the pages of this test's proof log say it was last cleared on: the test's own, not wrangler.jsonc's. It is the day the proof log's object first runs. */
 const CLEARED_ON = "2026-11-20";
 const SITE_ORIGIN = "https://test.iamreal.tw";
+const FIXTURE_KEYS = [
+  { keyBytes: 5, keySha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", raw: "hello" },
+  { keyBytes: 5, keySha256: "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7", raw: "world" },
+] as const;
+const KEY_HEADERS = { "Content-Type": "application/gzip", "Access-Control-Allow-Origin": "*" };
 
 let worker: TestWorker;
 let proofFiles: string;
@@ -40,13 +47,18 @@ after(async () => {
 const site: Reader = (path, headers) => worker.fetch(path, { redirect: "manual", headers: { ...headers } });
 /** The data domain: the files of the bucket, with the headers they were stored with, readable from the pages of every site. */
 const data: Reader = async (path, headers) => {
+  const key = FIXTURE_KEYS.find((key) => provingKeyPath(key) === path);
+  if (key) {
+    assert.equal(headers?.Origin, SITE_ORIGIN);
+    return new Response(new Uint8Array(gzipSync(key.raw)), { headers: KEY_HEADERS });
+  }
   const file = (await worker.files(path.slice(1))).find((f) => `/${f.key}` === path);
   if (file === undefined) return new Response(null, { status: 404 });
   return new Response(new Blob([new Uint8Array(file.bytes)]), { headers: { "Cache-Control": file.cacheControl ?? "", ...(headers?.Origin !== undefined && { "Access-Control-Allow-Origin": "*" }) } });
 };
 
 type Parts = Parameters<typeof checkSite>[0];
-const AS_DEPLOYED: Parts = { site, data, today: "2026-11-21", clearedOn: CLEARED_ON };
+const AS_DEPLOYED: Parts = { site, data, today: "2026-11-21", clearedOn: CLEARED_ON, provingKeys: FIXTURE_KEYS };
 /** What each failing line is about: its text up to the problem. */
 const failed = async (parts: Partial<Parts>): Promise<string[]> => (await checkSite({ ...AS_DEPLOYED, ...parts })).filter((l) => !l.ok).map((l) => l.what);
 /** The site, with the answer for one path changed. */
@@ -70,9 +82,31 @@ async function failsOnly(parts: Partial<Parts>, line: string, saying?: RegExp): 
 test("every check passes on the Worker as it is deployed, with a card proof page and CRLs of both issuer keys", async () => {
   const lines = await checkSite(AS_DEPLOYED);
   assert.deepEqual(lines.filter((l) => !l.ok), []);
-  assert.equal(lines.length, 36, "a line for each thing checked");
+  assert.equal(lines.length, 38, "a line for each thing checked");
   // The day after, before the alarm of midnight has run, the last line is yesterday's: that passes too.
   assert.deepEqual(await failed({ today: "2026-11-22" }), []);
+});
+
+test("downloads both proving keys and rejects missing, inaccessible or invalid gzip files", async () => {
+  for (const key of FIXTURE_KEYS) {
+    const path = provingKeyPath(key);
+    await failsOnly({ data: dataWith(path, () => new Response(null, { status: 404 })) }, `the data domain: GET ${path}`, /HTTP 404/);
+  }
+  const path = provingKeyPath(FIXTURE_KEYS[0]);
+  const cases = [
+    ["hello", { "Access-Control-Allow-Origin": "https://example.com" }, /Access-Control-Allow-Origin/],
+    ["hello", { "Content-Type": "application/octet-stream" }, /gzip HTTP metadata/],
+    ["hello", { "Content-Encoding": "gzip" }, /gzip HTTP metadata/],
+    ["hi", {}, /uncompressed length/],
+    ["world", {}, /uncompressed SHA-256/],
+  ] as const;
+  for (const [raw, headers, reason] of cases) {
+    const reader = dataWith(path, () => new Response(new Uint8Array(gzipSync(raw)), { headers: { ...KEY_HEADERS, ...headers } }));
+    await failsOnly({ data: reader }, `the data domain: GET ${path}`, reason);
+  }
+  await failsOnly({
+    data: dataWith(path, () => new Response("not gzip", { headers: KEY_HEADERS })),
+  }, `the data domain: GET ${path}`, /header check/);
 });
 
 test("a CRL older than 3 days fails, and so does an issuer key without a usable CRL", async () => {
