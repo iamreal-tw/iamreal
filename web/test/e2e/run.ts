@@ -53,12 +53,12 @@ const rootVectors: { name: string; root: string }[] = JSON.parse(
   readFileSync(new URL("../../../spec/vectors/revocation-tree-poseidon7.json", import.meta.url), "utf8"),
 ).crls;
 
-type Scenario = "good" | "repeat" | "replaced" | "no-entropy" | "cancel-witness" | "bad-key" | "stalled-key" | "bad-reactor";
+type Scenario = "good" | "repeat" | "replaced" | "no-entropy" | "cancel-witness" | "cached-key" | "bad-key" | "short-key" | "stalled-key" | "bad-reactor";
 const cases: { name: IssuerName; scenario: Scenario }[] = (issuers as IssuerName[]).flatMap(name => [
   { name, scenario: "good" }, { name, scenario: "repeat" },
 ]);
 const testIssuer = cases[0]!.name;
-for (const scenario of ["replaced", "no-entropy", "cancel-witness", "bad-key", "stalled-key", "bad-reactor"] as const) cases.push({ name: testIssuer, scenario });
+for (const scenario of ["replaced", "no-entropy", "cancel-witness", "cached-key", "bad-key", "short-key", "stalled-key", "bad-reactor"] as const) cases.push({ name: testIssuer, scenario });
 const worlds = new Map<IssuerName, Awaited<ReturnType<typeof makeWorld>>>();
 const first = new Map<IssuerName, Submission>();
 const clock = Date.now();
@@ -86,7 +86,7 @@ for (const { name, scenario } of cases) {
     pin: "123456",
     clock,
     issuers: world.issuers.map(issuer => ({ ...issuer, modulus: issuer.modulus.toString(16) })),
-    runs: scenario === "bad-key" ? [{ threads: "alice" }, { threads: "alice" }] : [{ threads: scenario === "replaced" ? "bob" : "alice" }],
+    runs: [{ threads: scenario === "replaced" ? "bob" : "alice" }],
     cancelWitness: scenario === "cancel-witness",
   });
   let keyDownloads = 0;
@@ -98,9 +98,12 @@ for (const { name, scenario } of cases) {
       res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
       res.setHeader("Cache-Control", "no-store");
       if (path === "/__fixture.json") return void res.writeHead(200, { "Content-Type": "application/json" }).end(fixture);
+      if (scenario === "cached-key" && path === "/__prime-key") return void res.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html><title>Prime the key cache</title>");
       if (path === provingKeyPath(circuitName)) {
         keyDownloads++;
-        res.writeHead(200, { "Content-Type": "application/gzip", ...(scenario === "bad-key" && { "Cache-Control": "public, max-age=31536000, immutable" }) });
+        const cacheable = scenario === "cached-key" || scenario === "bad-key" || scenario === "short-key";
+        res.writeHead(200, { "Content-Type": "application/gzip", ...(cacheable && { "Cache-Control": "public, max-age=31536000, immutable" }) });
+        if (scenario === "short-key") return void res.end(gzipSync(Buffer.alloc(1024)));
         if (scenario === "stalled-key") {
           res.once("close", () => { keyClosed = true; });
           res.write(gzipSync(Buffer.alloc(1024)).subarray(0, -8));
@@ -109,7 +112,8 @@ for (const { name, scenario } of cases) {
         const key = join(artifacts, String(issuer.bits), "proving.key");
         // Keep the length and gzip format valid while changing the digest.
         const file = createReadStream(key);
-        const raw = scenario === "bad-key" ? Readable.from((async function* () {
+        const corrupt = scenario === "bad-key" || (scenario === "cached-key" && keyDownloads === 1);
+        const raw = corrupt ? Readable.from((async function* () {
           let first = true;
           for await (const chunk of file) {
             if (first) chunk[0] ^= 1;
@@ -195,6 +199,21 @@ for (const { name, scenario } of cases) {
         }
       };
     ` });
+    if (scenario === "cached-key") {
+      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+        window.keyCacheModes = [];
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message, options) {
+          if (message.prepare) window.keyCacheModes.push(message.prepare.cache);
+          return post.call(this, message, options);
+        };
+      ` });
+      await page.goto(origin + "/__prime-key");
+      const path = JSON.stringify(provingKeyPath(circuitName));
+      const size = await page.eval<number>(`fetch(${path}, { credentials: "omit", cache: "default" }).then(async (response) => (await response.arrayBuffer()).byteLength)`);
+      assert.ok(size > 0);
+      assert.equal(keyDownloads, 1, "the HTTP cache holds the corrupt response before the flow starts");
+    }
     await page.goto(origin);
     const result = await page.waitFor<{
       error?: string;
@@ -205,15 +224,15 @@ for (const { name, scenario } of cases) {
       storage: { localStorage: Record<string, string>; sessionStorage: number; indexedDB: string[]; caches: string[]; cookies: string };
     }>("window.iamrealProofReport", "browser proof report", 300_000);
     assert.equal(result.error, undefined);
-    if (scenario === "bad-key" || scenario === "stalled-key" || scenario === "bad-reactor") {
+    if (scenario === "bad-key" || scenario === "short-key" || scenario === "stalled-key" || scenario === "bad-reactor") {
       const path = scenario === "bad-reactor" ? "/spartan/browser_proof.wasm" : provingKeyPath(circuitName);
       const stopped = { stop: { code: "artifact", path }, signed: 0 };
-      assert.deepEqual(result.results.map(({ stop, signed }) => ({ stop, signed })), scenario === "bad-key" ? [stopped, stopped] : [stopped]);
+      assert.deepEqual(result.results.map(({ stop, signed }) => ({ stop, signed })), [stopped]);
       assert.equal(backend.log.some(r => r.path === "/api/v1/card-state"), false);
       assert.equal(backend.submissions.length, 0);
-      assert.equal(keyDownloads, scenario === "bad-reactor" ? 0 : 1);
+      const expectedDownloads = scenario === "bad-reactor" ? 0 : scenario === "stalled-key" ? 1 : 2;
+      assert.equal(keyDownloads, expectedDownloads);
       if (scenario === "stalled-key") assert.equal(keyClosed, true);
-      if (scenario === "bad-key") console.log(`ok ${name}: the cached key is checked again and rejected without a second download`);
       console.log(`ok ${name}: ${scenario} stops the flow before the card signs`);
       continue;
     }
@@ -241,7 +260,7 @@ for (const { name, scenario } of cases) {
     assert.equal(result.engine?.mode.threads, 1);
     assert.deepEqual(result.violations, []);
     assert.deepEqual(unmatched, []);
-    assert.equal(keyDownloads, 1);
+    assert.equal(keyDownloads, scenario === "cached-key" ? 2 : 1);
     const { localStorage, ...storage } = result.storage;
     assert.match(localStorage[DEVICE_ID_KEY]!, /^[0-9a-f]{32}\.\d{4}-\d{2}-\d{2}$/);
     assert.equal(localStorage[STORAGE_KEY_PREFIX + name], "4242");
@@ -276,6 +295,10 @@ for (const { name, scenario } of cases) {
     ], { input: concatBytes(frame(publicInputs), frame(badInputs)), encoding: "utf8", timeout: 120_000 });
     assert.equal(verdicts, "ready\nvalid\ninvalid\n");
     console.log(`ok ${name}: spartan-verify accepted the browser proof and rejected a changed declaration code`);
+    if (scenario === "cached-key") {
+      assert.deepEqual(await page.eval<string[]>("window.keyCacheModes"), ["default", "reload"]);
+      console.log(`ok ${name}: one cache-bypassing download recovered from a corrupt cached key`);
+    }
     if (scenario === "good") first.set(name, record);
     if (scenario === "repeat") {
       const { proof: _first, ...same } = first.get(name)!;

@@ -7,18 +7,20 @@ import type { KeyDownloadProgress } from "./prover.ts";
 import { copyInto, type Reactor, startReactor } from "./wasm.ts";
 import type { Reply } from "./worker-call.ts";
 
+export type KeyCache = "default" | "reload";
+
 export type ProofRequest =
-  | { prepare: { name: CircuitName; module: WebAssembly.Module; dataOrigin: string } }
+  | { prepare: { name: CircuitName; module: WebAssembly.Module; dataOrigin: string; cache: KeyCache } }
   | { prove: { witness: Uint8Array<ArrayBuffer>; expected: bigint[] } };
 
 let prepared: { name: CircuitName; reactor: Reactor } | undefined;
 
-async function downloadKey(reactor: Reactor, name: CircuitName, origin: string): Promise<void> {
+async function downloadKey(reactor: Reactor, name: CircuitName, origin: string, cache: KeyCache): Promise<void> {
   const path = provingKeyPath(name);
   const { keyBytes } = CIRCUITS[name];
   try {
     const report = (progress: KeyDownloadProgress): void => self.postMessage({ progress });
-    const response = await dataOriginFetch(origin, { cache: "default" })(path, { method: "GET", signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
+    const response = await dataOriginFetch(origin, { cache })(path, { method: "GET", signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
     if (!response.ok || !response.body) throw new Error("missing key");
     const length = Number(response.headers.get("Content-Length"));
     const encoding = response.headers.get("Content-Encoding");
@@ -48,18 +50,19 @@ async function downloadKey(reactor: Reactor, name: CircuitName, origin: string):
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        if (value.length > keyBytes - received) throw new Error("oversized key");
+        if (value.length > keyBytes - received) throw new ArtifactError(path, "oversized key", true);
         new Uint8Array(reactor.memory.buffer, key + received, value.length).set(value);
         if (!reactor.key_update(value.length)) throw new Error("could not hash key chunk");
         received += value.length;
       }
-      if (received !== keyBytes) throw new Error("truncated key");
+      if (received !== keyBytes) throw new ArtifactError(path, "truncated key", true);
       const digest = copyInto(reactor, bytesOfHex(CIRCUITS[name].keySha256));
-      if (!reactor.key_check(digest)) throw new Error("proving key digest differs");
+      if (!reactor.key_check(digest)) throw new ArtifactError(path, "proving key digest differs", true);
     } finally {
       void reader.cancel().catch(() => {});
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ArtifactError) throw error;
     throw new ArtifactError(path, "could not load proving key");
   }
 }
@@ -67,14 +70,14 @@ async function downloadKey(reactor: Reactor, name: CircuitName, origin: string):
 self.onmessage = async ({ data }: MessageEvent<ProofRequest>) => {
   const send = (reply: Reply<Uint8Array | null>, transfer: Transferable[] = []) => self.postMessage(reply, { transfer });
   if ("prepare" in data) {
-    const { name, module, dataOrigin } = data.prepare;
+    const { name, module, dataOrigin, cache } = data.prepare;
     try {
       const reactor = await startReactor(module);
-      await downloadKey(reactor, name, dataOrigin);
+      await downloadKey(reactor, name, dataOrigin, cache);
       prepared = { name, reactor };
       send({ result: null });
     } catch (error) {
-      send({ error: true, ...(error instanceof ArtifactError && { artifact: error.path }) });
+      send(error instanceof ArtifactError ? { error: true, artifact: error.path, ...(error.integrity && { integrity: true }) } : { error: true });
     }
     return;
   }

@@ -11,6 +11,7 @@ import { CardError } from "../src/card/card.ts";
 import { FakeCard } from "../src/card/fake.ts";
 import { HipkiCard } from "../src/card/hipki.ts";
 import { PinHolder } from "../src/card/pin-holder.ts";
+import type { TreeBuilder } from "../src/crl/build.ts";
 import { keyAt } from "../src/crl/crl.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
 import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
@@ -39,6 +40,7 @@ interface Setup {
   backend: FakeBackend;
   /** The data domain (ADR-0027): the CRL archive's files, and nothing else. */
   data: FakeBackend;
+  dataRequests: { path: string; signal: AbortSignal | undefined }[];
   card: FakeCard;
   flow: CardProofFlow;
   store: ReturnType<typeof memoryStore>;
@@ -115,6 +117,7 @@ async function setup(o: {
   card?: { triesLeft?: number; silentTries?: boolean };
   /** Until it settles, the CRL's files are not answered. */
   crlHeld?: Promise<void>;
+  treeBuilder?: TreeBuilder;
   /** How long the flow's clock moves while each timed step runs, in milliseconds; not at all by default. */
   takes?: { crl?: number; tree?: number; proved?: number };
 } = {}): Promise<Setup> {
@@ -179,6 +182,7 @@ async function setup(o: {
   const timers: { at: number; f: () => void; done: boolean }[] = [];
   let crlTaken = false;
   let beforeCrl: string[] | null = null;
+  const dataRequests: Setup["dataRequests"] = [];
   const idleStops: Stop[] = [];
   const progress: Progress[] = [];
   const flow = new CardProofFlow(
@@ -189,6 +193,7 @@ async function setup(o: {
       knownPlatforms: new Set(o.knownPlatforms ?? ["test-example", "threads"]),
       fetch: gatedFetch,
       dataFetch: async (path, init) => {
+        dataRequests.push({ path, signal: init?.signal });
         beforeCrl ??= backend.log.map((r) => `${r.method} ${r.path}`);
         await o.crlHeld;
         const res = await data.fetch(path, init);
@@ -203,7 +208,7 @@ async function setup(o: {
       store,
       card,
       prover,
-      startTreeBuilder: async () => ({
+      startTreeBuilder: async () => o.treeBuilder ?? ({
         build: async (keys, count, serial) => {
           await Promise.resolve();
           now += o.takes?.tree ?? 0;
@@ -236,7 +241,7 @@ async function setup(o: {
       }
     }
   };
-  return { w, backend, data, card, flow, store, backgroundStop, proveCalls, advance, fireTimers, idleStops, progress, prover, hold, counted, counts, idStorage, beforeCrl: () => beforeCrl };
+  return { w, backend, data, dataRequests, card, flow, store, backgroundStop, proveCalls, advance, fireTimers, idleStops, progress, prover, hold, counted, counts, idStorage, beforeCrl: () => beforeCrl };
 }
 
 /** A slot of the card-state answer (docs/api/card-proof.md): empty unless the test says otherwise. */
@@ -1592,34 +1597,102 @@ describe("proving key preparation alongside the CRL checks", () => {
     }
   });
 
-  for (const revoked of [false, true]) {
-    test(`an early key failure ${revoked ? "leaves the revoked card's reason" : "is reported after the CRL checks"}`, async () => {
-      let releaseCrl!: () => void;
-      const crlHeld = new Promise<void>((resolve) => { releaseCrl = resolve; });
-      const w = await makeWorld();
-      const s = await setup({ world: w, crlHeld, ...(revoked && { crls: [{ serials: [w.serial], crlNumber: 100n, thisUpdate: CRL_TIME }] }) });
-      const path = provingKeyPath("card_proof_rs4096");
-      let keyFailed = false;
-      s.prover.loadKey = async () => {
-        keyFailed = true;
-        throw new ArtifactError(path, "could not load proving key");
-      };
-      try {
-        await s.flow.readCard();
-        await until(() => keyFailed && s.beforeCrl() !== null, "the key failed while the CRL was held");
-        releaseCrl();
-        const stop: Stop = revoked ? { code: "revoked" } : { code: "artifact", path };
-        assert.deepEqual(await stopOf(s.flow.checksDone()), stop);
-        assert.deepEqual(await s.backgroundStop, stop);
-        assert.equal(s.progress.includes("engine"), false);
-        assert.equal(s.card.signed.length, 0);
-        assertNoCardState(s);
-      } finally {
-        s.flow.cancel();
-        releaseCrl();
-      }
+  test("the first key failure stops the pending CRL even if it would revoke the card", async () => {
+    let releaseCrl!: () => void;
+    const crlHeld = new Promise<void>((resolve) => { releaseCrl = resolve; });
+    const w = await makeWorld();
+    const s = await setup({ world: w, crlHeld, crls: [{ serials: [w.serial], crlNumber: 100n, thisUpdate: CRL_TIME }] });
+    const path = provingKeyPath("card_proof_rs4096");
+    let rejectKey!: (error: Error) => void;
+    s.prover.loadKey = () => new Promise<void>((_resolve, reject) => { rejectKey = reject; });
+    try {
+      await s.flow.readCard();
+      await until(() => !!rejectKey && s.dataRequests.length === 1, "both requests are pending");
+      rejectKey(new ArtifactError(path, "could not load proving key"));
+      const stop: Stop = { code: "artifact", path };
+      assert.deepEqual(await settledWithin(s.flow.checksDone()), stop);
+      assert.deepEqual(await s.backgroundStop, stop);
+      assert.equal(s.dataRequests[0]?.signal?.aborted, true);
+      releaseCrl();
+      await until(() => s.data.log.length > 0, "the fake server eventually delivers the index anyway");
+      assert.deepEqual(s.dataRequests.map((request) => request.path), ["/crl/index.jsonl"]);
+      assert.equal(s.store.get("G3"), null);
+      assertNoCardState(s);
+    } finally {
+      s.flow.cancel();
+      releaseCrl();
+    }
+  });
+
+  test("a failing witness calculator immediately aborts the key and the running tree worker", async () => {
+    let rejectTree!: (error: Error) => void;
+    let treeClosed = false;
+    const s = await setup({ treeBuilder: {
+      build: () => new Promise((_resolve, reject) => { rejectTree = reject; }),
+      close: () => {
+        treeClosed = true;
+        rejectTree?.(new Error("tree closed"));
+      },
+    } });
+    let rejectCircuit!: (error: Error) => void;
+    s.prover.preloadCircuit = () => new Promise<void>((_resolve, reject) => { rejectCircuit = reject; });
+    let keySignal: AbortSignal | undefined;
+    s.prover.loadKey = (_name, signal) => new Promise<void>((_resolve, reject) => {
+      keySignal = signal;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     });
-  }
+    try {
+      await s.flow.readCard();
+      await until(() => keySignal !== undefined && !!rejectTree, "key download and tree work are pending");
+      const path = CIRCUITS.card_proof_rs4096.path;
+      rejectCircuit(new ArtifactError(path, "SHA-256 is not the expected one"));
+      const stop: Stop = { code: "artifact", path };
+      assert.deepEqual(await settledWithin(s.flow.checksDone()), stop);
+      assert.deepEqual(await s.backgroundStop, stop);
+      assert.equal(keySignal?.aborted, true);
+      assert.equal(treeClosed, true);
+      assertNoCardState(s);
+    } finally {
+      s.flow.cancel();
+    }
+  });
+
+  test("a failing tree worker reports its operation and aborts the key", async () => {
+    let rejectTree!: (error: Error) => void;
+    const s = await setup({ treeBuilder: {
+      build: () => new Promise((_resolve, reject) => { rejectTree = reject; }),
+      close: () => undefined,
+    } });
+    let keySignal: AbortSignal | undefined;
+    s.prover.loadKey = (_name, signal) => new Promise<void>((_resolve, reject) => {
+      keySignal = signal;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    try {
+      await s.flow.readCard();
+      await until(() => keySignal !== undefined && !!rejectTree, "key download and tree work are pending");
+      rejectTree(new Error("tree worker failed"));
+      const stop: Stop = { code: "engine", operation: "tree", detail: "tree worker failed" };
+      assert.deepEqual(await settledWithin(s.flow.checksDone()), stop);
+      assert.deepEqual(await s.backgroundStop, stop);
+      assert.equal(keySignal?.aborted, true);
+      assertNoCardState(s);
+    } finally {
+      s.flow.cancel();
+    }
+  });
+
+  test("cancelling at the end of CRL verification leaves the remembered number unchanged", async () => {
+    const s = await setup({ remembered: { G3: 99n } });
+    s.store.get = (issuer) => {
+      s.flow.cancel();
+      return s.store.values[issuer] ?? null;
+    };
+    await s.flow.readCard();
+    assert.deepEqual(await stopOf(s.flow.checksDone()), { code: "state" });
+    assert.equal(s.store.values.G3, 99n);
+    assertNoCardState(s);
+  });
 
   test("cancelling with both requests pending aborts the key without signing or reporting a failure", async () => {
     let releaseCrl!: () => void;
@@ -2931,8 +3004,8 @@ describe("the counts the page sends (spec/counts.md; ADR-0032, ADR-0039)", () =>
     await stopOf(toChosen(s));
     const counted = await sent(s);
     assert.deepEqual(counted.filter((c) => c.event === "duration" && c.step === "proved"), []);
-    // The CRL was done before the engine failed: its duration was sent.
-    assert.deepEqual(counted.filter((c) => c.event === "duration" && c.step === "crl").map((c) => c.took), ["1s_3s"]);
+    // The engine fails before the CRL checks can finish.
+    assert.deepEqual(counted.filter((c) => c.event === "duration" && c.step === "crl"), []);
   });
 
   for (const countsAre of ["failing", "held"] as const) {
