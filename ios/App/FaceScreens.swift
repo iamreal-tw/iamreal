@@ -102,6 +102,8 @@ extension Screens {
     /// again today (#900, 5).
     func facesPage(_ state: FaceState) -> Screen {
         var picker = facePage(state)
+        // The failure can arrive before choosing finishes. Show it when Back is available again.
+        if state.goingOn { picker.failed = [] }
         // Nothing other than the card's face picked: nothing to choose, nor to read the card for.
         let other = state.picked != nil && state.picked != state.face?.code && !state.goingOn
         let back = Button(label: copy("common.back"), action: .back, enabled: !state.goingOn)

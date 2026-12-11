@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import Vision
 import XCTest
@@ -965,6 +966,33 @@ final class FacesTests: XCTestCase {
         XCTAssertFalse(lands(model), "not chosen")
         XCTAssertEqual(faces.asked.count, asked, "nothing more is sent")
         XCTAssertEqual(store.proof?.face?.code, "black-bear")
+    }
+
+    func testAFaceFailureIsNeverShownWhileChoosingIsInProgress() async throws {
+        let requestID = "5d0b7e3a9c2f4e61"
+        let faces = Faces()
+        faces.chooseFails = BackendFailure(code: "rate_limited", requestID: requestID)
+        let model = model(faces, Pages(proofsToday: 1), store: keptWithPermit(), clock: Clock())
+        model.perform(.allFaces)
+        try await until("the list") { model.screen.faces?.tiles.count == 3 }
+        model.perform(.pickFace("glass-white"))
+
+        var published: [Screen] = []
+        // Combine calls this before replacing the screen, so also record the last screen after choosing finishes.
+        let changes = model.objectWillChange.sink { _ in published.append(model.screen) }
+        defer { changes.cancel() }
+        model.perform(.chooseFace)
+        try await until("the failure is shown and Back is available") {
+            model.screen.texts.contains { $0.contains(requestID) } &&
+                model.screen.buttons.contains { $0.action == .back && $0.enabled }
+        }
+        published.append(model.screen)
+
+        let working = copy("common.working")
+        XCTAssertTrue(published.contains { $0.buttons.contains { $0.label == working } })
+        XCTAssertFalse(published.contains { screen in
+            screen.texts.contains { $0.contains(requestID) } && screen.buttons.contains { $0.label == working }
+        }, "The failure and the in-progress button must never be published together")
     }
 
     /// 上一步 before the server has drawn the preview: the home screen, and the picture that comes late is not kept
