@@ -824,6 +824,11 @@ export class CardProofFlow {
         // The maintainer stopped taking card proofs since step 1 asked (docs/api/card-proof.md, `paused`): before the PIN.
         if (config.paused) throw new FlowStop({ code: "server", server: "paused", status: 200, ...(config.pauseReason === "proof_untrusted" && { proofUntrusted: true }) });
         progress("config");
+        const keyP = engineP.then(() => {
+          this.work.signal.throwIfAborted();
+          return this.deps.prover.loadKey(circuit, this.work.signal);
+        });
+        keyP.catch(() => undefined); // Report key failures after the CRL and circuit checks.
         bg.held = await this.askEarly();
         this.work.signal.throwIfAborted();
         const maxAgeDays = crlMaxAge(config.crlMaxAgeDays);
@@ -837,8 +842,7 @@ export class CardProofFlow {
         if (result.inTree) throw new FlowStop({ code: "revoked" });
         progress("tree");
         await circuitP;
-        await engineP;
-        await this.deps.prover.loadKey(circuit, this.work.signal);
+        await keyP;
         this.work.signal.throwIfAborted();
         progress("engine");
         bg.done = { tree: result.proof, crlNumber: crl.crlNumber, crlDate: crl.crlDay, maxAgeDays, platforms: config.platforms.filter((r) => this.deps.knownPlatforms.has(r.platform)) };

@@ -15,7 +15,7 @@ import { keyAt } from "../src/crl/crl.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
 import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
 import type { IssuerName } from "../src/issuers.ts";
-import { ArtifactError, CIRCUITS } from "../src/prover/artifacts.ts";
+import { ArtifactError, CIRCUITS, provingKeyPath } from "../src/prover/artifacts.ts";
 import type { Prover } from "../src/prover/prover.ts";
 import { memoryStore } from "../src/storage.ts";
 import { readCount } from "iamreal-protocol/counts.ts";
@@ -388,7 +388,10 @@ describe("the maintainer stopped taking card proofs (config's paused, #105)", ()
   const THREADS_ROW = { platform: "threads", display_name: "Threads", username_format: "[a-z0-9._]{1,30}" };
   test("config says paused while the card is read: stopped before the PIN, under the server's item; nothing signed, no card-state", async () => {
     const s = await setup({ backend: { config: { paused: true, crl_max_age_days: 3, platforms: [THREADS_ROW] } } });
+    const keys: string[] = [];
+    s.prover.loadKey = async (name) => { keys.push(name); };
     assert.deepEqual(await readAndWait(s), { code: "server", server: "paused", status: 200 });
+    assert.deepEqual(keys, []);
     assert.equal(s.card.signed.length, 0);
     assertNoCardState(s);
   });
@@ -1543,6 +1546,109 @@ describe("cancel() while a step waits: nothing is written, nothing is sent", () 
     assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "state" });
     assert.equal(s.backend.submissions.length, 0);
     assertNothingHeld(s.flow, "cancelled");
+  });
+});
+
+describe("proving key preparation alongside the CRL checks", () => {
+  test("only the card's key, after config, with the CRL checks and the PIN still gated", async () => {
+    let releaseCrl!: () => void;
+    const s = await setup({ crlHeld: new Promise<void>((resolve) => { releaseCrl = resolve; }) });
+    const keys: string[] = [];
+    let releaseKey!: () => void;
+    const keyHeld = new Promise<void>((resolve) => { releaseKey = resolve; });
+    s.prover.loadKey = async (name) => {
+      keys.push(name);
+      await keyHeld;
+    };
+    const releaseConfig = s.hold("/api/v1/config");
+    const releaseChallenge = s.hold("/api/v1/challenges");
+    try {
+      await s.flow.readCard();
+      await untilRequested(s, "/api/v1/config");
+      assert.deepEqual(keys, []);
+      releaseConfig();
+      await until(() => keys.length > 0, "the key starts while the challenge is pending");
+      assert.deepEqual(keys, ["card_proof_rs4096"]);
+      assert.equal(s.beforeCrl(), null);
+      releaseChallenge();
+      await until(() => s.beforeCrl() !== null, "the CRL request starts while the key is loading");
+      assert.deepEqual(s.beforeCrl(), ["GET /api/v1/config", "POST /api/v1/challenges"]);
+      releaseCrl();
+      await until(() => s.progress.includes("tree"), "the tree is built while the key is loading");
+      assert.equal(s.flow.phase, "checking");
+      assert.equal(s.progress.includes("engine"), false);
+      assert.equal(s.card.signed.length, 0);
+      assertNoCardState(s);
+      releaseKey();
+      await s.flow.checksDone();
+      assert.equal(s.flow.phase, "ready_for_pin");
+      assert.deepEqual(keys, ["card_proof_rs4096"]);
+    } finally {
+      s.flow.cancel();
+      releaseConfig();
+      releaseChallenge();
+      releaseCrl();
+      releaseKey();
+    }
+  });
+
+  for (const revoked of [false, true]) {
+    test(`an early key failure ${revoked ? "leaves the revoked card's reason" : "is reported after the CRL checks"}`, async () => {
+      let releaseCrl!: () => void;
+      const crlHeld = new Promise<void>((resolve) => { releaseCrl = resolve; });
+      const w = await makeWorld();
+      const s = await setup({ world: w, crlHeld, ...(revoked && { crls: [{ serials: [w.serial], crlNumber: 100n, thisUpdate: CRL_TIME }] }) });
+      const path = provingKeyPath("card_proof_rs4096");
+      let keyFailed = false;
+      s.prover.loadKey = async () => {
+        keyFailed = true;
+        throw new ArtifactError(path, "could not load proving key");
+      };
+      try {
+        await s.flow.readCard();
+        await until(() => keyFailed && s.beforeCrl() !== null, "the key failed while the CRL was held");
+        releaseCrl();
+        const stop: Stop = revoked ? { code: "revoked" } : { code: "artifact", path };
+        assert.deepEqual(await stopOf(s.flow.checksDone()), stop);
+        assert.deepEqual(await s.backgroundStop, stop);
+        assert.equal(s.progress.includes("engine"), false);
+        assert.equal(s.card.signed.length, 0);
+        assertNoCardState(s);
+      } finally {
+        s.flow.cancel();
+        releaseCrl();
+      }
+    });
+  }
+
+  test("cancelling with both requests pending aborts the key without signing or reporting a failure", async () => {
+    let releaseCrl!: () => void;
+    const s = await setup({ crlHeld: new Promise<void>((resolve) => { releaseCrl = resolve; }) });
+    let keySignal: AbortSignal | undefined;
+    s.prover.loadKey = async (_name, signal) => {
+      keySignal = signal;
+      await new Promise<never>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    };
+    try {
+      await s.flow.readCard();
+      await until(() => keySignal !== undefined && s.beforeCrl() !== null, "both requests are pending");
+      const checking = stopOf(s.flow.checksDone());
+      const progress = s.progress.slice();
+      s.flow.cancel();
+      assert.equal(keySignal?.aborted, true);
+      releaseCrl();
+      assert.deepEqual(await checking, { code: "state" });
+      assert.deepEqual(s.progress, progress);
+      assert.equal(s.counted.some((event) => event.event === "stop"), false);
+      assert.equal(s.card.signed.length, 0);
+      assertNoCardState(s);
+      assertNothingHeld(s.flow, "cancelled during the checks");
+    } finally {
+      s.flow.cancel();
+      releaseCrl();
+    }
   });
 });
 
