@@ -213,11 +213,13 @@ abstract class VectorCardProofFixture {
         forward: () -> Long = clock,
         scheduleHeld: (Long, (() -> Unit)?) -> Unit = { _, _ -> },
         heldExpired: (CardProof) -> Unit = {},
+        interruptedProof: InterruptedProof? = null,
+        proofRequest: (() -> ByteArray)? = null,
     ) = CardProof(
         object : CardProof.Deps {
             override fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray {
                 proofRequests++
-                return super.recordsRequest(session, files, accounts, challenge, scope, code)
+                return proofRequest?.invoke() ?: super.recordsRequest(session, files, accounts, challenge, scope, code)
             }
             override fun accountRandom(bytes: ByteArray) = randomForCard(bytes)
             override val backend = Backend(server.site, server.site)
@@ -226,6 +228,7 @@ abstract class VectorCardProofFixture {
             override fun openSession() = TestingCore.sessionOpen(issuers.toString().toByteArray())
             override fun proofFiles(issuer: String) = testProofFiles(issuer, proofCache.root)
             override fun now() = clock()
+            override val interruptedProof = interruptedProof
             override fun elapsed() = forward()
             override fun scheduleHeld(ms: Long, look: (() -> Unit)?) = scheduleHeld.invoke(ms, look)
             override fun heldExpired(f: CardProof) = heldExpired.invoke(f)

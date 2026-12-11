@@ -181,6 +181,7 @@ final class CardProofModel: ObservableObject {
     /// Why the card proof before ended on the home screen, or did not start: what it held was held too long, the card refused the PIN, the
     /// server could not be asked. Said until the next one starts.
     private var ended: Notice?
+    private var showInterruptedProof: Bool
     /// The card proof done last withdrew every account: the home screen says so until the next one starts. Not kept on the phone.
     private var withdrawnNote: Notice?
     /// The card proof done last left an account: what it did, which the home screen says that day until the next one starts, and
@@ -292,6 +293,7 @@ final class CardProofModel: ObservableObject {
 
     init(_ deps: Dependencies) {
         self.deps = deps
+        showInterruptedProof = deps.flow.interruptedProof?.consume() == true
         pictures = FacePictures(deps.faces, clock: deps.flow.clock)
         screens = Screens(copy: deps.copy, appCopy: deps.appCopy, host: deps.site.host ?? "", storePage: deps.storePage != nil)
         shown = Screen(step: .unavailable, blocks: [])
@@ -397,12 +399,16 @@ final class CardProofModel: ObservableObject {
         // The signatures have been held for five minutes: back to the start, whatever was pressed.
         if flow?.expireIfHeldTooLong() == true { return }
         switch action {
+        case .dismissInterruptedProof:
+            showInterruptedProof = false
+            redraw()
         case .start(let intent):
             // Not from a screen that stands in the place of the home screen.
             guard deps.canReadCards(), !version.stops else { return }
             begin(intent)
         case .newCard:
             guard work == nil, flow == nil, deps.canReadCards(), !version.stops else { return }
+            showInterruptedProof = false
             reset()
             screen = screens.newCard()
         case .getWithThisCard: getWithThisCard()
@@ -564,7 +570,8 @@ final class CardProofModel: ObservableObject {
         // The home screen, in the place of step 1 (#736, 定了的, 2): what step 1 said, around the introduction or the kept card.
         let state = Screens.HomeState(
             notice: notice, pauseReason: pauseReason, updateFrom: updateFrom, ended: ended, withdrawn: withdrawnNote, finished: justFinished, cardLands: cardLands, busy: startTurnedAway, starting: starting != nil,
-            reminder: reminderScreens.home(deps.reminders), today: Self.taiwanDay(deps.flow.clock()), display: deps.kept?.display)
+            reminder: reminderScreens.home(deps.reminders), today: Self.taiwanDay(deps.flow.clock()), display: deps.kept?.display,
+            interruptedProof: showInterruptedProof)
         return screens.home(deps.kept?.proof, state)
     }
 
@@ -618,7 +625,10 @@ final class CardProofModel: ObservableObject {
     private func begin(_ intent: Intent) {
         if let kept = deps.kept?.proof, kept.redacted == true, let left = kept.switchesLeft {
             switch intent {
-            case .update, .face: showRedacted(kept.shortID, left: left); return
+            case .update, .face:
+                showInterruptedProof = false
+                showRedacted(kept.shortID, left: left)
+                return
             default: break
             }
         }
@@ -631,6 +641,7 @@ final class CardProofModel: ObservableObject {
         }
         let waiting = starting != nil
         guard waiting || work == nil else { return }
+        showInterruptedProof = false
         screens.retryingRedactedAccount = intent == .switchAccount && (screen.step == .confirm || screen.step == .redacted)
         starting = intent
         reset()

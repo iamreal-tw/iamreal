@@ -3,6 +3,52 @@ import XCTest
 
 // The tests of a card that leaves and a panel that is closed.
 extension CardProofTests {
+    func testTheInterruptedProofNoticeClearsOnDismissalOrStartingAgain() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = InterruptedProof(directory: directory)
+        let title = Copy.bundled("app")("interrupted_proof.title")
+
+        store.start(at: now)
+        let firstLaunch = makeModel(opened: false, interruptedProof: store)
+        XCTAssertEqual(firstLaunch.screen.texts.first, title)
+        let close = try XCTUnwrap(firstLaunch.screen.warnings.first?.button)
+        firstLaunch.perform(close.action)
+        XCTAssertFalse(firstLaunch.screen.texts.contains(title))
+        XCTAssertFalse(makeModel(opened: false, interruptedProof: store).screen.texts.contains(title))
+
+        store.start(at: now)
+        let secondLaunch = makeModel(opened: false, interruptedProof: store)
+        XCTAssertEqual(secondLaunch.screen.texts.first, title)
+        try await press(Copy.bundled("app")("home.get"), in: secondLaunch)
+        XCTAssertEqual(secondLaunch.screen.step, .card)
+        try await press(try XCTUnwrap(secondLaunch.screen.cancel?.label), in: secondLaunch)
+        XCTAssertEqual(secondLaunch.screen.step, .home)
+        XCTAssertFalse(secondLaunch.screen.texts.contains(title))
+    }
+
+    func testAnOrdinaryCalculationFailureRemovesTheMarkerBeforeRestart() async throws {
+        try await onTheLastDay()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = InterruptedProof(directory: directory)
+        let marker = directory.appendingPathComponent("proof-in-progress")
+        let model = makeModel(interruptedProof: store, beforeProof: {
+            let text = try? String(contentsOf: marker, encoding: .utf8)
+            XCTAssertEqual(text?.split(separator: "\n").first, "proving")
+            throw DeviceCore.Failure(code: IDC_ERR_INTERNAL)
+        })
+        try await toConfirmation(model)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        try await press("公開島民證明", in: model)
+        XCTAssertEqual(model.screen.texts.first, Copy.bundled()("progress.title"))
+        XCTAssertTrue(asked.submitted.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertFalse(store.consume())
+    }
+
     // The card leaves, the panel is closed (#172) -------------------------------------------------
 
     /// Whether 回報問題 is on `screen`.

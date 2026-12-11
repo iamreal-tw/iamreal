@@ -115,7 +115,8 @@ extension CardProofModel {
             openSession: { try DeviceCore.Session(AppEnvironment.proofLog) },
             proofFiles: BundledFile.proofFiles(for:),
             counts: Counts.ofThisDevice(backend: backend),
-            beginCRLDownload: beginCRLDownload)
+            beginCRLDownload: beginCRLDownload,
+            interruptedProof: InterruptedProof())
         return CardProofModel(CardProofModel.Dependencies(
             flow: flow,
             copy: copy,

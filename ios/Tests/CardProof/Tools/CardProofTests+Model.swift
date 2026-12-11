@@ -10,7 +10,7 @@ extension CardProofTests {
     /// it do when it is first drawn.
     /// `keeping`: the model keeps the island proof of a card proof done (KeptProofs, in `keptStore`); the others' home
     /// screen is the introduction whatever was done before.
-    func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false, expectNoProof: Bool = false, recordBody: Data? = nil, pageBackend: CardPageBackend? = nil) -> CardProofModel {
+    func makeModel(opened: Bool = true, card: Card? = nil, canReadCards: Bool = true, minApp: MinApp = .ok, storePage: URL? = nil, keeping: Bool = false, expectNoProof: Bool = false, recordBody: Data? = nil, pageBackend: CardPageBackend? = nil, interruptedProof: InterruptedProof? = nil, beforeProof: (() throws -> Void)? = nil) -> CardProofModel {
         let backend = self.backend!
         let asked = CountingBackend(backendClient)
         let starts = CardRequestStarts()
@@ -31,6 +31,7 @@ extension CardProofTests {
         reminderStore = MemoryReminderStore()
         reminders = Reminders(store: reminderStore, notifier: notifier, clock: { [unowned self] in self.now })
         var flow = flowDependencies(card: card, starts: keeping ? starts : nil)
+        flow.interruptedProof = interruptedProof
         if keeping {
             let generate = flow.recordsRequest
             flow.recordsRequest = { session, files, accounts, challenge, scope, declaration in
@@ -48,6 +49,13 @@ extension CardProofTests {
         }
         if let recordBody {
             flow.recordsRequest = { _, _, _, _, _, _ in recordBody }
+        }
+        if let beforeProof {
+            let request = flow.recordsRequest
+            flow.recordsRequest = { session, files, accounts, challenge, scope, declaration in
+                try beforeProof()
+                return try request(session, files, accounts, challenge, scope, declaration)
+            }
         }
         let kept = keeping ? KeptProofs(store: keptStore, backend: RecordingPages(
                 backend: pageBackend ?? backendClient,

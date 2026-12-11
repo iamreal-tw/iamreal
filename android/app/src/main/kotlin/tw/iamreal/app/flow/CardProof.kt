@@ -131,6 +131,8 @@ class CardProof(
         /** The phone's clock, in milliseconds since 1970. */
         fun now(): Long
 
+        val interruptedProof: InterruptedProof? get() = null
+
         /** The app's own build, the `versionCode` (spec/min-app.md). */
         val appBuild: Int
 
@@ -1293,12 +1295,17 @@ class CardProof(
         } catch (_: DeviceCoreException) {
             fail(Stop("artifact"))
         }
-        live()
+        val scope = scopeSignature ?: throw Stop("cancelled")
+        val code = codeSignature ?: throw Stop("cancelled")
+        val requestChallenge = challenge.toByteArray()
+        keep {
+            deps.interruptedProof?.let {
+                proofMarked = true
+                it.start(deps.now())
+            }
+        }
         val record = try {
-            deps.recordsRequest(
-                session, files,
-                accounts, challenge.toByteArray(), scopeSignature ?: throw Stop("cancelled"), codeSignature ?: throw Stop("cancelled"),
-            )
+            deps.recordsRequest(session, files, accounts, requestChallenge, scope, code)
         } catch (e: DeviceCoreException) {
             fail(
                 when (e.code) {
@@ -1306,6 +1313,8 @@ class CardProof(
                     else -> Stop("engine")
                 },
             )
+        } finally {
+            clearProofMarker()
         }
         // The proof holds everything the server needs: the certificate and the signatures are needed by no one.
         val status = status!!
@@ -1352,6 +1361,15 @@ class CardProof(
 
     // The end --------------------------------------------------------------------------
 
+    private var proofMarked = false
+
+    @Synchronized
+    private fun clearProofMarker() {
+        if (!proofMarked) return
+        deps.interruptedProof?.clear()
+        proofMarked = false
+    }
+
     /** Drops everything, as [cancel], unless the record was handed over: then false, and the card proof goes on. */
     fun giveUp(): Boolean {
         synchronized(this) {
@@ -1377,6 +1395,7 @@ class CardProof(
     @Synchronized
     private fun drop() {
         ended = true
+        clearProofMarker()
         dropSecrets()
         status = null
         cardState = null

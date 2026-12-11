@@ -5,12 +5,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
 import tw.iamreal.app.card.CardException
 import tw.iamreal.app.card.PinSource
 import tw.iamreal.app.core.DeviceCore
+import tw.iamreal.app.core.DeviceCoreException
 import tw.iamreal.app.card.TapCancel
 import tw.iamreal.app.ui.Copy
 import tw.iamreal.app.ui.Messages
@@ -30,6 +33,47 @@ class OneTapTest : VectorCardProofFixture() {
     private val states = "POST /api/v1/card-state"
     private val records = "POST /api/v1/records"
     private val today = declared.getString("challenge").substring(0, 10)
+
+    @get:Rule
+    val interruptedProofFiles = TemporaryFolder()
+
+    @Test
+    fun `the marker exists only in the calculation and is removed on return failure or cancellation`() {
+        val directory = interruptedProofFiles.root
+        val markerFile = File(directory, "proof-in-progress")
+        val store = InterruptedProof(directory)
+        for (outcome in listOf("done", "engine", "cancelled")) {
+            val server = server()
+            lateinit var attempt: CardProof
+            attempt = flow(server, VectorCard(), interruptedProof = store, proofRequest = {
+                assertEquals("proving\n$now\n", markerFile.readText())
+                when (outcome) {
+                    "engine" -> throw DeviceCoreException(DeviceCoreException.INTERNAL)
+                    "cancelled" -> {
+                        attempt.cancel()
+                        assertFalse(markerFile.exists())
+                        throw Stop("cancelled")
+                    }
+                    else -> declared.toString().toByteArray()
+                }
+            })
+            attempt.connected()
+            attempt.signBoth(typed(), alice, events)
+            assertFalse(markerFile.exists())
+            if (outcome == "done") {
+                attempt.declare(object : CardProof.Events {
+                    override fun done(item: CardProof.Item) {
+                        if (item == CardProof.Item.PROVED) assertFalse(markerFile.exists())
+                    }
+                })
+                assertTrue(server.lines.contains(records))
+            } else {
+                assertEquals(outcome, stopOf { attempt.declare(events) }.code)
+                assertFalse(server.lines.contains(records))
+            }
+            assertFalse(InterruptedProof(directory).consume())
+        }
+    }
 
     /** The card's state with [account] on Threads, last signed 10 days before the vectors' day. */
     private fun stateWith(account: String, more: String = "") =

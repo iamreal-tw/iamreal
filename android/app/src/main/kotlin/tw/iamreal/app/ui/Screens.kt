@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -130,7 +131,12 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
             }
             // The home screen (design/copy/app.md, "主畫面"): it scrolls by itself.
             // From its top when the reminder's notification opens the app: what it says stands there, above where it was scrolled to; so when a start was stopped.
-            if (home) key(m.kept == null, r.openings, m.startsStopped) { Home(m, r, outside, landing, top) }
+            if (home) key(m.kept == null, r.openings, m.startsStopped) {
+                Home(m, r, outside, landing) {
+                    if (m.showInterruptedProof) InterruptedProofNotice(r.app, m::dismissInterruptedProof)
+                    top()
+                }
+            }
             if (facesPage) FacesPage(m, outside, if (m.step == Step.HOME) top else ({}))
             // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
             if (!home && !facesPage) key(m.step, m.hangFromLimit, m.hangFromHome) {
@@ -183,6 +189,18 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
 }
 
 /** Above the home screen: every account was withdrawn, and the link on the profile can be taken down; the frame of the reminder's note. */
+@Composable
+private fun InterruptedProofNotice(copy: Copy, close: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(Colours.stop, RoundedCornerShape(6.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Subhead(copy.say("interrupted_proof.title"), Modifier.semantics { heading() })
+        Body(copy.say("interrupted_proof.body"))
+        Button(copy.say("interrupted_proof.close"), Modifier.fillMaxWidth(), onClick = close)
+    }
+}
+
 @Composable
 private fun Withdrawn(lines: List<String>) = Column(
     Modifier.fillMaxWidth().background(Colours.soft, RoundedCornerShape(Type.radiusPanel)).padding(16.dp).testTag("home-withdrawn"),

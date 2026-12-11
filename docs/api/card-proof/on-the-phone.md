@@ -18,6 +18,13 @@ ID (ADR-0039).
 **Never kept**: the PIN, the certificate and any field of it, the public
 key, the signatures, the whole scoped ID.
 
+While a proof is being calculated, the app keeps a local marker with the
+calculation state and its start time. Returning from the calculation or
+cancelling it removes the marker before any submission. If the process ends
+with the marker still present, the next launch consumes it and shows a
+notice. The marker contains no card or account data and is excluded from
+backups.
+
 ### The reminder
 
 Four values: whether the reminder is on or off, the interval the cardholder

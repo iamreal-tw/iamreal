@@ -344,8 +344,9 @@ struct Notice: Equatable {
     var text: String
     var button: Button?
     var stop = false
+    var title: String? = nil
 
-    var texts: [String] { [text] + (button.map { [$0.label] } ?? []) }
+    var texts: [String] { (title.map { [$0] } ?? []) + [text] + (button.map { [$0.label] } ?? []) }
 }
 
 /// The face an update is for, above its steps (design/copy/card-proof.md, 你的島民證明和卡面, app).
@@ -558,6 +559,7 @@ struct Button: Equatable {
 
 /// What a button does. CardProofModel.perform does it.
 enum Action: Equatable {
+    case dismissInterruptedProof
     /// A card proof, from the home screen, the settings or the page of faces, with what it is for.
     case start(Intent)
     /// Back one screen.

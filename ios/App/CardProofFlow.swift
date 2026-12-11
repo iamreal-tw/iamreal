@@ -99,6 +99,8 @@ final class CardProofFlow {
         /// Asks the system for time to finish the download and returns the operation that releases it.
         var beginCRLDownload: @MainActor () -> (@MainActor () -> Void) = { {} }
 
+        var interruptedProof: InterruptedProof? = nil
+
         var recordsRequest: (DeviceCore.Session, DeviceCore.ProofFiles, Data, Data, Data, Data) throws -> Data = { session, files, accounts, challenge, scope, declaration in
             try session.recordsRequest(files, accounts: accounts, challenge: challenge, scopeSignature: scope, declarationCodeSignature: declaration)
         }
@@ -1316,6 +1318,11 @@ final class CardProofFlow {
             let body: Data
             do {
                 let request = deps.recordsRequest
+                if let marker = deps.interruptedProof {
+                    proofMarked = true
+                    marker.start(at: deps.clock())
+                }
+                defer { clearProofMarker() }
                 body = try await Self.background {
                     try request(session, files, accounts, Data(challenge.utf8), scopeSignature.bytes, codeSignature.bytes)
                 }
@@ -1379,6 +1386,14 @@ final class CardProofFlow {
     func cancel() {
         cancelled = true
         end()
+    }
+
+    private var proofMarked = false
+
+    private func clearProofMarker() {
+        guard proofMarked else { return }
+        deps.interruptedProof?.clear()
+        proofMarked = false
     }
 
     /// The submission `body`, the core's, carrying the card proof device ID
@@ -1446,6 +1461,7 @@ final class CardProofFlow {
 
     private func end() {
         phase = .stopped
+        clearProofMarker()
         dropSecrets()
         breakOff?()
         cardState = nil
