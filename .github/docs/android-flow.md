@@ -4,7 +4,7 @@
 
 第一份另用假卡標準答案算兩代證明，由同一提交建出的 `spartan-verify` 驗證。八份各自啟動本機 Worker 和 Container 的 HTTP 服務，建樹並驗證送出的證明。每份公布後，Go 由原始清冊重建樹根並逐筆驗證。彙總工作再核對八份的段落是否涵蓋整張流程表。 [#1324](https://github.com/iamreal-tw/iamreal/issues/1324) · [#1325](https://github.com/iamreal-tw/iamreal/issues/1325)
 
-- **建置成品限同一次執行使用。** `build-app` 完整重建並比對兩代電路，再用產物組裝假卡 APK。`build-tools` 同時建 Linux 上的 `spartan-verify`、`iamreal-crl-root`、`iamreal-verify`。兩個工作各交出 artifact ID 和 SHA-256。八份先確認兩個 ID 都有值，再下載到各自新建的暫存目錄。兩組成品的目錄、固定檔名、一般檔案類型和 SHA-256 全部核對成功後，才把唯讀的 APK、驗證金鑰和工具放到測試使用的位置。只重跑失敗的分片時，沿用同次執行先前成功建置的成品。成品保留 14 天，過期後要重跑所有工作
+- **八份測試共用同一次執行的建置成品。** `build-app` 先還原並核對兩代電路的產物，缺少或不符就完整重建，再組裝假卡 APK。`build-tools` 同時建 Linux 上的 `spartan-verify`、`iamreal-crl-root`、`iamreal-verify`。兩個工作各交出 artifact ID 和 SHA-256。八份先確認兩個 ID 都有值，再下載到各自新建的暫存目錄。兩組成品的目錄、固定檔名、一般檔案類型和 SHA-256 全部核對成功後，才把唯讀的 APK、驗證金鑰和工具放到測試使用的位置。只重跑失敗的分片時，沿用同次執行先前成功建置的成品。成品保留 14 天，過期後要重跑所有工作
 - **少一份就不算通過。** `android-flow` 這個工作等八份（`part`）都結束才跑，有一份失敗、取消或被跳過，它就失敗，不會跟著被跳過（`if: always()`）。每一份通過時留下一個檔，寫它做過哪些段落；`android-flow` 再把八個檔合起來，和 `android/test/parts.ts` 的表比對，少一份、少一段、多一段、重複一段，都算失敗（`android/test/flow.ts` 的 `--all-of`）。一份失敗時，其他的照樣跑完，一次就看得到每一份的問題；重跑時可以只重跑失敗的工作
 - **份數寫在 `android/test/parts.ts`。** 工作流程裡的份數要和它相同，不同時必要檢查 `typescript` 不會通過。這個程式庫的所有工作同時最多用 20 台 runner，其中 macOS 最多 5 台（GitHub Free，[Actions limits](https://docs.github.com/en/actions/reference/limits)），八份會占用其中八台；常常要排隊時，把份數改少
 - **它不連測試網站和正式網站，也沒有真的資料。** 卡片、憑證和發證機關的金鑰在測試開始時產生，後端是同一台 runner 上的 Worker（`web/test/app-backend.ts`），測試會關掉模擬器的網路，只留後端的那一個埠。留下的 log 和截圖裡是假卡片的假姓名

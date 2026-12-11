@@ -236,9 +236,11 @@ export const ACTIONS: Readonly<Record<string, { readonly sha: string; readonly v
   "actions/upload-artifact": { sha: "cf430e030ddbb5b0abf93d22962f4752f3646cd9", version: "v7.0.2" },
   "actions/download-artifact": { sha: "9000827ccba6bdab643e8b6fd33ac0654aef8333", version: "v8.0.2" },
   // One repository, one commit: `actions/cache` restores and has a step after the job that saves;
-  // `actions/cache/restore` only restores. Which workflow may use which: CACHE_MODE, below.
+  // `actions/cache/restore` only restores, and `actions/cache/save` only saves.
+  // Which workflow may use which: CACHE_MODE, below.
   "actions/cache": { sha: "55cc8345863c7cc4c66a329aec7e433d2d1c52a9", version: "v6.1.0" },
   "actions/cache/restore": { sha: "55cc8345863c7cc4c66a329aec7e433d2d1c52a9", version: "v6.1.0" },
+  "actions/cache/save": { sha: "55cc8345863c7cc4c66a329aec7e433d2d1c52a9", version: "v6.1.0" },
 };
 
 /**
@@ -315,6 +317,7 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "design/screens/proof-og-image.png",
   "docs/api/card-proof/**",
   "web/circuits/**",
+  "web/scripts/build-wasm.sh",
   "web/test/app-backend.ts",
   "web/test/verify-ios-proofs.ts",
   "web/test/e2e/redacted-slot.ts",
@@ -585,8 +588,7 @@ const IOS_NIGHTLY_ON: Yaml = { schedule: [{ cron: "23 18 * * *" }], workflow_dis
 
 export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
 const cacheMode = (file: string): "read" | "write" | "none" => CACHE_MODE[file] ?? "none";
-/** The action each mode is written with. `actions/cache/save` is in no list: nothing here needs it. */
-const CACHE_ACTION = { read: "actions/cache/restore", write: "actions/cache" } as const;
+const CACHE_RESTORE = "actions/cache/restore";
 
 /**
  * The steps that make a runner ready to build the Android app, in the build
@@ -1428,10 +1430,10 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
  * The device-core job: the Rust, circom witness build inputs, and files
  * that the tests read.
  */
-export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml"];
+export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "web/scripts/build-wasm.sh"];
 const ANDROID_UNIT_TEST_PATHS: readonly string[] = ["design/tokens.json", "design/face-contract.json", "design/screens/proof-og-image-over.png"];
 /** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
-export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "spec/proof-verification.md", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, ...ANDROID_UNIT_TEST_PATHS];
+export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "spec/proof-verification.md", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, ...ANDROID_UNIT_TEST_PATHS, "web/scripts/build-wasm.sh"];
 /** A list of patterns for each required check, by the check's name. */
 export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */
@@ -1507,7 +1509,7 @@ function cacheProblems(file: string, text: string): string[] {
     const action = /uses: (actions\/cache(?:\/[\w.-]+)*)@/.exec(l)?.[1] ?? "actions/cache";
     const p = (s: string): number => problems.push(`${file}: line ${i + 1}: uses ${action}${s}`);
     if (mode === "none") p(": this workflow may use no cache");
-    else if (mode === "read" && action !== CACHE_ACTION.read) p(", which saves a cache: this workflow may only restore one");
+    else if (mode === "read" && action !== CACHE_RESTORE) p(", which saves a cache: this workflow may only restore one");
   }
   return problems;
 }
