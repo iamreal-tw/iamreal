@@ -39,7 +39,7 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 - 釘在 commit 上的五個 action（清單在 [`test/workflows.ts`](../test/workflows.ts) 的 `ACTIONS`）
 - npm 上的 pnpm 10.16.1：沒有核對雜湊
 - `pnpm-lock.yaml` 裡的套件，包括 wrangler：pnpm 核對 lockfile 記的雜湊，所以換來源換不了內容，但 lockfile 本身就是提交的一部分
-- 金鑰發布步驟會執行 `worker/scripts/proving-keys.ts` 及它匯入的模組，包括 `proving-key-buckets.ts`、`iamreal-protocol/circuits.ts`、`worker/src/settings.ts`、Wrangler 的設定解析器和 Node 內建模組。它讀取同次建置的 `gzip.sha256` 和 gzip 檔，並呼叫執行環境的 curl、Python 3 和 `check-proving-key-gzip.py`（只用標準函式庫）。審查時一併看這些程式、設定及其依賴。R2 憑證由 stdin 交給 curl。
+- 金鑰發布步驟會執行 `worker/scripts/proving-keys.ts` 及它匯入的模組，包括 `proving-key-buckets.ts`、`iamreal-protocol/circuits.ts`、`worker/src/site-hosts.ts`、Wrangler 的設定解析器和 Node 內建模組。它讀取同次建置的 `gzip.sha256` 和 gzip 檔，並呼叫執行環境的 curl、Python 3 和 `check-proving-key-gzip.py`（只用標準函式庫）。審查時一併看這些程式、設定及其依賴。R2 憑證由 stdin 交給 curl。
 - `pnpm-workspace.yaml`：安裝時一定會讀，設定能改裝進來的套件（例如 `patchedDependencies` 加一個 `patches/` 的修補，在 `--ignore-scripts --ignore-pnpmfile` 之下照樣套到 wrangler 上，試過）。
 - `worker/site/`：Static Assets 的檔案。`pages.css`、`copy.js`、`count.js`、`deck.js`、`demo.js`、`feedback.js`、`more.js`、`favicon.ico`、`fonts/`、`og-image.png`、`_headers`、`_redirects` 不在 `build` 工作交出來的東西裡，是 `deploy` 工作從自己的 checkout 上傳的；`_headers` 和 `_redirects` 決定這些檔案帶什麼標頭、哪些網址轉到哪裡。`build` 工作的檢查核對過同一個 commit 的這十二個檔（`checkSiteFiles`）。`proof/` 底下的過卡頁面是 `build` 工作建置、檢查過再交過來的（`checkProofPages`）
 - `build` 工作從鎖檔安裝網頁的建置套件，編譯固定版本的 Spartan2、Circom，核對見證計算器的 SHA-256，再用 Vite 建置過卡頁面。`build` 工作無部署權杖，證明金鑰由獨立的網域提供。

@@ -33,6 +33,7 @@ import { fileURLToPath } from "node:url";
 import { PROVING_KEY_ORIGINS } from "iamreal-protocol/circuits.ts";
 import { deployEnvironment } from "./deploy-environment.ts";
 import { DATA_ORIGINS } from "../src/headers.ts";
+import { SITE_HOSTS } from "../src/site-hosts.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import type { ProofLogKind } from "./site-files.ts";
 
@@ -111,9 +112,6 @@ const TEST_ONLY: readonly string[] = ["the card signs 31 bytes", "__IAMREAL_TEST
 const MARK = "測試的證明紀錄";
 /** The scope string of each kind of proof log (spec/scope.md). */
 const SCOPES: Readonly<Record<ProofLogKind, string>> = { production: "iamreal:public:0_______________", test: "iamreal-test:public:0__________" };
-/** The domain of each kind of proof log's site (ADR-0028; src/settings.ts, `SITE_HOSTS`, which a script of Node cannot import). */
-const SITE_HOSTS: Readonly<Record<ProofLogKind, string>> = { production: "iamreal.tw", test: "test.iamreal.tw" };
-
 /**
  * Throws unless `page` is the card proof page of a site of that kind of
  * proof log, built with `clearedOn` as the date beside its mark, and with the

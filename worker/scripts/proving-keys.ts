@@ -8,7 +8,8 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { fileURLToPath } from "node:url";
 import { PROVING_KEYS, PROVING_KEY_ORIGINS, provingKeyPath } from "iamreal-protocol/circuits.ts";
-import { SITE_HOSTS, type ProofLogKind } from "../src/settings.ts";
+import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
+import { SITE_HOSTS } from "../src/site-hosts.ts";
 import { PROVING_KEY_BUCKETS } from "./proving-key-buckets.ts";
 
 type ProvingKey = { readonly keyBytes: number; readonly keySha256: string };
