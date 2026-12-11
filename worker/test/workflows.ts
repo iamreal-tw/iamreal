@@ -1563,7 +1563,13 @@ const OFFSITE_COPY_JOBS: YamlMap = {
  * no paths, has them all.
  */
 export const ANDROID_FLOW_WORKFLOW = "android-flow.yml";
-export const ANDROID_FLOW_SCRIPTS: readonly string[] = ["android-emulator.sh", "android-flow.sh"];
+export const ANDROID_FLOW_PARTS = PARTS.map((_, index) => String(index + 1));
+export const ANDROID_FLOW_INPUT_SCRIPT = "android-flow.inputs.sh";
+export const ANDROID_FLOW_INPUTS = {
+  "build-app": "android-fake-app",
+  "build-tools": "android-test-tools",
+} as const;
+export const ANDROID_FLOW_SCRIPTS: readonly string[] = [ANDROID_FLOW_INPUT_SCRIPT, "android-emulator.sh", "android-flow.sh"];
 export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
 export const ANDROID_FLOW_PATHS: readonly string[] = [
   ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),

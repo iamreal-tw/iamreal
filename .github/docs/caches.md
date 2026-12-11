@@ -2,7 +2,7 @@
 
 證明系統遷移期間，推到 `integration/proof-migration` 也會填快取。以它為 base 的 PR 能還原該分支上鍵與版本相同的快取。兩個分支各有自己的執行佇列，共用整個程式庫的容量上限。#1328 併回 `main` 時，從 `cache.yml` 和 `worker/test/workflows.ts` 移除暫時的分支條件。[GitHub 的快取範圍規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)
 
-`device-core`、`android`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原目標分支或 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android` 也還原 Gradle 的快取，`part`（`android-flow.yml`）和 `android` 還原相同的六份快取。
+`device-core`、`android`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原目標分支或 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android` 也還原 Gradle 的快取，`build-app`（`android-flow.yml`）和 `android` 還原相同的六份快取。
 
 五份 `target/` 快取只存依賴的產物與指紋。每個讀取工作都從自己的 checkout 建置 `checks` 和 `prover`。只改兩個 crate 的原始碼仍用同一個鍵，改它們的 `Cargo.toml` 則會換鍵。測試、`cargo clippy` 和 Android 的 lint 每次照跑。四個上傳 app 的工作流程（`upload-*.yml`）每次從頭編（`cache-mode: none`）。
 
