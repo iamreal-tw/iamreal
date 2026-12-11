@@ -755,6 +755,10 @@ internal class Model(
             override fun openSession() = wiring.openSession()
             override fun proofFiles(issuer: String) = this@Model.proofFiles(issuer)
             override fun proofBudget() = this@Model.proofBudget()
+            override fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray {
+                wiring.beforeProof()
+                return super.recordsRequest(session, files, accounts, challenge, scope, code)
+            }
             override fun now() = System.currentTimeMillis()
             override fun elapsed() = SystemClock.elapsedRealtime()
             override fun scheduleHeld(ms: Long, look: (() -> Unit)?) {

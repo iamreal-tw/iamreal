@@ -201,7 +201,7 @@ export async function interruptions(): Promise<void> {
   // Leave the same marker the native calculation writes, without depending on the time the proof takes.
   const restartWithMarker = async () => {
     emulator.shell(`am force-stop ${APP}`);
-    emulator.shell(`run-as ${APP} sh -c 'mkdir -p no_backup && printf "proving\\n1800000000000\\n" > no_backup/proof-in-progress'`);
+    emulator.shell(`run-as ${APP} sh -c 'mkdir -p no_backup && printf "proving\\n" > no_backup/proof-in-progress'`);
     emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     await waitText(title, "the interrupted proof notice", 20_000);
   };

@@ -1298,14 +1298,13 @@ class CardProof(
         val scope = scopeSignature ?: throw Stop("cancelled")
         val code = codeSignature ?: throw Stop("cancelled")
         val requestChallenge = challenge.toByteArray()
+        val marker = deps.interruptedProof?.attempt()
         keep {
-            deps.interruptedProof?.let {
-                proofMarked = true
-                it.start(deps.now())
-            }
+            proofMarker = marker
         }
         val record = try {
-            deps.recordsRequest(session, files, accounts, requestChallenge, scope, code)
+            val calculate = { deps.recordsRequest(session, files, accounts, requestChallenge, scope, code) }
+            if (marker == null) calculate() else marker.calculating(calculate)
         } catch (e: DeviceCoreException) {
             fail(
                 when (e.code) {
@@ -1313,8 +1312,6 @@ class CardProof(
                     else -> Stop("engine")
                 },
             )
-        } finally {
-            clearProofMarker()
         }
         // The proof holds everything the server needs: the certificate and the signatures are needed by no one.
         val status = status!!
@@ -1361,14 +1358,7 @@ class CardProof(
 
     // The end --------------------------------------------------------------------------
 
-    private var proofMarked = false
-
-    @Synchronized
-    private fun clearProofMarker() {
-        if (!proofMarked) return
-        deps.interruptedProof?.clear()
-        proofMarked = false
-    }
+    private var proofMarker: InterruptedProof.Attempt? = null
 
     /** Drops everything, as [cancel], unless the record was handed over: then false, and the card proof goes on. */
     fun giveUp(): Boolean {
@@ -1395,7 +1385,8 @@ class CardProof(
     @Synchronized
     private fun drop() {
         ended = true
-        clearProofMarker()
+        proofMarker?.cancel()
+        proofMarker = null
         dropSecrets()
         status = null
         cardState = null

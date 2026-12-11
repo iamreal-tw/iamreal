@@ -1318,13 +1318,14 @@ final class CardProofFlow {
             let body: Data
             do {
                 let request = deps.recordsRequest
-                if let marker = deps.interruptedProof {
-                    proofMarked = true
-                    marker.start(at: deps.clock())
-                }
-                defer { clearProofMarker() }
+                let marker = deps.interruptedProof?.attempt()
+                proofMarker = marker
                 body = try await Self.background {
-                    try request(session, files, accounts, Data(challenge.utf8), scopeSignature.bytes, codeSignature.bytes)
+                    let calculate = {
+                        try request(session, files, accounts, Data(challenge.utf8), scopeSignature.bytes, codeSignature.bytes)
+                    }
+                    if let marker { return try marker.calculating(calculate) }
+                    return try calculate()
                 }
             } catch let failure as DeviceCore.Failure where failure.code == IDC_ERR_INPUT {
                 throw Stop.cardSignature
@@ -1388,13 +1389,7 @@ final class CardProofFlow {
         end()
     }
 
-    private var proofMarked = false
-
-    private func clearProofMarker() {
-        guard proofMarked else { return }
-        deps.interruptedProof?.clear()
-        proofMarked = false
-    }
+    private var proofMarker: InterruptedProof.Attempt?
 
     /// The submission `body`, the core's, carrying the card proof device ID
     /// (docs/api/card-proof.md, `device_id`): a member the server writes in
@@ -1461,7 +1456,8 @@ final class CardProofFlow {
 
     private func end() {
         phase = .stopped
-        clearProofMarker()
+        proofMarker?.cancel()
+        proofMarker = nil
         dropSecrets()
         breakOff?()
         cardState = nil

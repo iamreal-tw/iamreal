@@ -24,6 +24,8 @@ internal class Wiring(
     val appBuild: Int,
     /** Told when the app's screen comes to the front and leaves it: a card is read only in between. */
     val front: ReadsInFront? = null,
+    /** The emulator's fake card can hold the calculation at its entry point. */
+    val beforeProof: () -> Unit = {},
 ) {
     /** The site as links on the screen write it: without the scheme. */
     val domain: String get() = site.substringAfter("://")

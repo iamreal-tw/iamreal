@@ -8,9 +8,13 @@ extension CardProofTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = InterruptedProof(directory: directory)
+        let storage = directory.appendingPathComponent("proof-calculation", isDirectory: true)
+        try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
+        let marker = storage.appendingPathComponent("proof-in-progress")
+        let markerData = Data("proving\n".utf8)
         let title = Copy.bundled("app")("interrupted_proof.title")
 
-        store.start(at: now)
+        try markerData.write(to: marker)
         let firstLaunch = makeModel(opened: false, interruptedProof: store)
         XCTAssertEqual(firstLaunch.screen.texts.first, title)
         let close = try XCTUnwrap(firstLaunch.screen.warnings.first?.button)
@@ -18,7 +22,7 @@ extension CardProofTests {
         XCTAssertFalse(firstLaunch.screen.texts.contains(title))
         XCTAssertFalse(makeModel(opened: false, interruptedProof: store).screen.texts.contains(title))
 
-        store.start(at: now)
+        try markerData.write(to: marker)
         let secondLaunch = makeModel(opened: false, interruptedProof: store)
         XCTAssertEqual(secondLaunch.screen.texts.first, title)
         try await press(Copy.bundled("app")("home.get"), in: secondLaunch)
@@ -34,10 +38,10 @@ extension CardProofTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = InterruptedProof(directory: directory)
-        let marker = directory.appendingPathComponent("proof-in-progress")
+        let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
         let model = makeModel(interruptedProof: store, beforeProof: {
             let text = try? String(contentsOf: marker, encoding: .utf8)
-            XCTAssertEqual(text?.split(separator: "\n").first, "proving")
+            XCTAssertEqual(text, "proving\n")
             throw DeviceCore.Failure(code: IDC_ERR_INTERNAL)
         })
         try await toConfirmation(model)
@@ -47,6 +51,69 @@ extension CardProofTests {
         XCTAssertTrue(asked.submitted.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
         XCTAssertFalse(store.consume())
+    }
+
+    func testTheMarkerIsGoneAtSuccessfulSubmission() async throws {
+        try await onTheLastDay()
+        let shared = ProcessInfo.processInfo.environment["IAMREAL_INTERRUPTED_PROOF_TEST"]
+        let directory = shared.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { if shared == nil { try? FileManager.default.removeItem(at: directory) } }
+        let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
+        let store = InterruptedProof(directory: directory)
+        let model = makeModel(interruptedProof: store, beforeProof: {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        })
+        try await toConfirmation(model)
+        asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":1,"card_image_version":"0123456789ab","kinds":[{"platform":"threads","kind":"first","username":"bob","account_cards":1}]}"#.utf8)
+        asked.requestStarted = { what in
+            if what == "records" { XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path)) }
+        }
+        try await press("公開島民證明", in: model)
+        XCTAssertEqual(asked.submitted.count, 1)
+        let restarted = makeModel(opened: false, interruptedProof: InterruptedProof(directory: directory))
+        XCTAssertFalse(restarted.screen.texts.contains(Copy.bundled("app")("interrupted_proof.title")))
+    }
+
+    // These two tests are run in separate app processes by test-proof-interruption.mjs.
+    func testHoldProofForProcessTermination() async throws {
+        let directory = try proofRendezvous()
+        try await onTheLastDay()
+        let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
+        let model = makeModel(interruptedProof: InterruptedProof(directory: directory), beforeProof: {
+            let text = try String(contentsOf: marker, encoding: .utf8)
+            guard text == "proving\n" else { throw CardProofFlow.Stop.state }
+            try Data().write(to: directory.appendingPathComponent("held"), options: .atomic)
+            // The host should be terminated while this calculation is still held.
+            Thread.sleep(forTimeInterval: 90)
+            XCTFail("the test host was not terminated during calculation")
+            throw CardProofFlow.Stop.state
+        })
+        try await toConfirmation(model)
+        try await press("公開島民證明", in: model)
+    }
+
+    func testNoticeAfterAnInterruptedProcess() async throws {
+        let directory = try proofRendezvous()
+        let title = Copy.bundled("app")("interrupted_proof.title")
+        let model = makeModel(opened: false, interruptedProof: InterruptedProof(directory: directory))
+        XCTAssertEqual(model.screen.texts.first, title)
+        let close = try XCTUnwrap(model.screen.warnings.first?.button)
+        model.perform(close.action)
+        XCTAssertFalse(model.screen.texts.contains(title))
+    }
+
+    func testNoNoticeAfterACompletedOrConsumedProof() throws {
+        let directory = try proofRendezvous()
+        let model = makeModel(opened: false, interruptedProof: InterruptedProof(directory: directory))
+        XCTAssertFalse(model.screen.texts.contains(Copy.bundled("app")("interrupted_proof.title")))
+    }
+
+    private func proofRendezvous() throws -> URL {
+        guard let path = ProcessInfo.processInfo.environment["IAMREAL_INTERRUPTED_PROOF_TEST"] else {
+            throw XCTSkip("run with test-proof-interruption.mjs to terminate the simulator test host")
+        }
+        return URL(fileURLWithPath: path, isDirectory: true)
     }
 
     // The card leaves, the panel is closed (#172) -------------------------------------------------

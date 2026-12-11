@@ -46,7 +46,7 @@ class OneTapTest : VectorCardProofFixture() {
             val server = server()
             lateinit var attempt: CardProof
             attempt = flow(server, VectorCard(), interruptedProof = store, proofRequest = {
-                assertEquals("proving\n$now\n", markerFile.readText())
+                assertEquals("proving\n", markerFile.readText())
                 when (outcome) {
                     "engine" -> throw DeviceCoreException(DeviceCoreException.INTERNAL)
                     "cancelled" -> {
