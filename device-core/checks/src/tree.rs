@@ -229,6 +229,16 @@ pub fn combine(
     target: Key,
     hash: &mut impl TreeHash,
 ) -> Result<TreeResult, TreeError> {
+    combine_with_count(split_bits, parts, target, hash).map(|(result, _)| result)
+}
+
+/// Also returns the key count accumulated at the root for the browser reactor.
+pub fn combine_with_count(
+    split_bits: usize,
+    parts: &[Part],
+    target: Key,
+    hash: &mut impl TreeHash,
+) -> Result<(TreeResult, usize), TreeError> {
     if split_bits >= usize::BITS as usize || parts.len() != 1 << split_bits {
         return Err(TreeError::Hash);
     }
@@ -250,7 +260,7 @@ pub fn combine(
         }
         levels[level] = nodes;
     }
-    let root = levels[0][0].0;
+    let (root, count) = levels[0][0];
 
     // The top levels of the target's path.
     let mut siblings = vec![ZERO; DEPTH];
@@ -286,7 +296,7 @@ pub fn combine(
             part.end.ok_or(TreeError::Hash)?
         }
     };
-    Ok(match end {
+    let result = match end {
         PathEnd::InTree => TreeResult::InTree { root },
         PathEnd::Empty => TreeResult::Absent(AbsenceProof {
             root,
@@ -302,7 +312,8 @@ pub fn combine(
             old_key: key.to_fe(),
             old_value: fe_of_u64(1),
         }),
-    })
+    };
+    Ok((result, count))
 }
 
 /// Builds the tree in `2^split_bits` parts, one after the other, with one

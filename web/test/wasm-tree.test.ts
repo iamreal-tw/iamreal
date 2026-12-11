@@ -3,6 +3,7 @@ import { test, type TestContext } from "node:test";
 import { createTreeBuilder, treeSplitBits } from "../src/crl/wasm-tree.ts";
 import type { TreeRequest } from "../src/crl/tree-worker.ts";
 import { TREE_DEPTH, TREE_PART_BYTES } from "../src/crl/tree.ts";
+import { fakeTreePart } from "./fixtures/tree-part.ts";
 
 class TestWorker {
   request?: TreeRequest;
@@ -22,6 +23,11 @@ class TestWorker {
 
   reply(data: unknown) {
     this.onmessage?.({ data });
+  }
+
+  replyPart() {
+    assert.equal(this.request?.kind, "part");
+    this.reply({ result: fakeTreePart(this.request) });
   }
 }
 
@@ -79,11 +85,11 @@ test("only the target subtree receives the target and the join waits for all wor
     started.map(({ request }) => request?.kind === "part" && [...request.keys]),
     [[...words(4)], [...words(9, 5)], [...words(2)], [...words(3, 15)]],
   );
-  for (const id of [2, 0, 3, 1]) started[id]!.reply({ result: new ArrayBuffer(TREE_PART_BYTES) });
+  for (const id of [2, 0, 3, 1]) started[id]!.replyPart();
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.ok(started.slice(0, 4).every((worker) => worker.terminated));
   assert.equal(started[4]?.request?.kind, "join");
-  started[4]!.reply({ result: revoked });
+  started[4]!.reply({ result: { tree: revoked, count: 6 } });
   assert.deepEqual(await result, revoked);
   assert.ok(started[4]!.terminated);
 });
@@ -117,7 +123,7 @@ test("closing the builder stops every subtree and prevents the join", async (t) 
   const { started } = workers(t);
   const builder = createTreeBuilder(module, () => 2);
   const result = builder.build(words(0, 1, 2, 3), 4, 1n);
-  started[0]!.reply({ result: new ArrayBuffer(TREE_PART_BYTES) });
+  started[0]!.replyPart();
   builder.close();
   builder.close();
   await assert.rejects(result, { name: "AbortError" });
@@ -133,6 +139,10 @@ test("unreadable subtree responses cancel the whole build", async (t) => {
     [null, /WASM worker reply could not be read/],
     [{ unknown: true }, /WASM worker reply could not be read/],
     [{ progress: 1 }, /WASM worker reply could not be read/],
+    [{ error: "true" }, /WASM worker reply could not be read/],
+    [{ error: true, artifact: "unexpected" }, /WASM worker reply could not be read/],
+    [{ error: true, integrity: true }, /WASM worker reply could not be read/],
+    [{ error: true, unknown: true }, /WASM worker reply could not be read/],
     [{ result: new ArrayBuffer(0) }, /invalid revocation subtree/],
     [{ result: revoked }, /invalid revocation subtree/],
   ] as const) {
@@ -142,6 +152,31 @@ test("unreadable subtree responses cancel the whole build", async (t) => {
     await assert.rejects(result, expected);
     assert.equal(started.length, first + 2);
     assert.ok(started.every((worker) => worker.terminated));
+  }
+});
+
+test("subtree fields must match the sent keys and target", async (t) => {
+  const { started } = workers(t);
+  const builder = createTreeBuilder(module, () => 1);
+  for (const [group, offset, byte] of [
+    [0, TREE_PART_BYTES - 32, 0], // Drops the key count.
+    [0, TREE_PART_BYTES - 1, 0], // Omits the target's path end.
+    [0, TREE_PART_BYTES - 1, 1], // Claims the target's singleton is empty.
+    [0, TREE_PART_BYTES - 33, 0], // Drops the singleton key.
+    [1, TREE_PART_BYTES - 1, 1], // Claims a path in the group without the target.
+    [1, 31, 1], // Gives an empty group a nonzero root.
+    [1, 63, 1], // Supplies siblings without a target.
+  ] as const) {
+    const first = started.length;
+    const pending = builder.build(words(2), 1, 2n);
+    const worker = started[first + group]!;
+    assert.equal(worker.request?.kind, "part");
+    const part = fakeTreePart(worker.request);
+    new Uint8Array(part)[offset] = byte;
+    worker.reply({ result: part });
+    await assert.rejects(pending, /invalid revocation subtree/);
+    assert.equal(started.length, first + 2);
+    assert.ok(started.every((w) => w.terminated));
   }
 });
 
@@ -171,13 +206,26 @@ test("closing after all subtrees have replied terminates the join and ignores a 
   const { started } = workers(t);
   const builder = createTreeBuilder(module, () => 1);
   const result = builder.build(words(0, 1), 2, 0n);
-  started[0]!.reply({ result: new ArrayBuffer(TREE_PART_BYTES) });
-  started[1]!.reply({ result: new ArrayBuffer(TREE_PART_BYTES) });
+  started[0]!.replyPart();
+  started[1]!.replyPart();
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(started[2]?.request?.kind, "join");
   builder.close();
-  started[2]!.reply({ result: revoked });
+  started[2]!.reply({ result: { tree: revoked, count: 2 } });
   await assert.rejects(result, { name: "AbortError" });
+  assert.ok(started.every((worker) => worker.terminated));
+});
+
+test("join must report the total number of keys in the parts", async (t) => {
+  const { started } = workers(t);
+  const builder = createTreeBuilder(module, () => 1);
+  const result = builder.build(words(0, 1), 2, 0n);
+  started[0]!.replyPart();
+  started[1]!.replyPart();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(started[2]?.request?.kind, "join");
+  started[2]!.reply({ result: { tree: revoked, count: 1 } });
+  await assert.rejects(result, /invalid revocation tree key count/);
   assert.ok(started.every((worker) => worker.terminated));
 });
 

@@ -1,9 +1,13 @@
+// These checks catch programming and transfer errors. The workers run this page's own code
+// and use a WASM module checked against a pinned digest, so this is not a defense against a malicious worker.
+// The proof and its verification by the backend are the final revocation check.
+import { bigintOfBytes } from "iamreal-protocol/bytes.ts";
 import type { Fetch } from "../api.ts";
 import { reactorModule } from "../prover/engine.ts";
 import { workerCall } from "../prover/worker-call.ts";
 import type { TreeBuilder } from "./build.ts";
-import { KEY_WORDS } from "./crl.ts";
-import type { TreeRequest } from "./tree-worker.ts";
+import { KEY_WORDS, keyAt } from "./crl.ts";
+import type { TreeJoinResult, TreeRequest } from "./tree-worker.ts";
 import { TREE_DEPTH, TREE_PART_BYTES, type AbsenceProof, type TreeResult } from "./tree.ts";
 
 type SplitBits = 0 | 1 | 2 | 3;
@@ -55,16 +59,26 @@ export function createTreeBuilder(
         }
         const groups = partitionKeys(keys, count, splitBits);
         const targetGroup = Number(serial & BigInt(groups.length - 1));
-        const parts = await Promise.all(groups.map((group, index) =>
-          callTreeWorker({
-            kind: "part", module, keys: group, splitBits, serial: index === targetGroup ? serial : undefined,
-          }, group.buffer, work.signal),
-        ));
+        const parts = await Promise.all(groups.map(async (group, index) => {
+          const groupCount = group.length / KEY_WORDS;
+          const singleton = groupCount === 1 ? keyAt(group, 0) : undefined;
+          const target = index === targetGroup ? serial : undefined;
+          const part = await callTreeWorker({
+            kind: "part", module, keys: group, splitBits, serial: target,
+          }, group.buffer, work.signal);
+          if (!validPart(part, groupCount, singleton, target, splitBits)) {
+            throw new Error("invalid revocation subtree");
+          }
+          return part;
+        }));
         work.signal.throwIfAborted();
         // Each subtree worker is terminated before its call resolves.
         const input = new Uint8Array(parts.length * TREE_PART_BYTES);
         parts.forEach((part, index) => input.set(new Uint8Array(part), index * TREE_PART_BYTES));
-        return await callTreeWorker({ kind: "join", module, input, splitBits, serial }, input.buffer, work.signal);
+        const joined = await callTreeWorker({ kind: "join", module, input, splitBits, serial }, input.buffer, work.signal);
+        // The parts partitioned exactly count keys and each part's count was checked above.
+        if (joined.count !== count) throw new Error("invalid revocation tree key count");
+        return joined.tree;
       } finally {
         work.abort();
         lifetime.signal.removeEventListener("abort", close);
@@ -75,7 +89,32 @@ export function createTreeBuilder(
   };
 }
 
-type TreeReplies = { tree: TreeResult; part: ArrayBuffer; join: TreeResult };
+type TreeReplies = { tree: TreeResult; part: ArrayBuffer; join: TreeJoinResult };
+
+function validPart(part: ArrayBuffer, count: number, singleton: bigint | undefined, target: bigint | undefined, splitBits: SplitBits): boolean {
+  const bytes = new Uint8Array(part);
+  // Part::write in device-core/checks/src/tree.rs defines this field order.
+  const endKeyOffset = (TREE_DEPTH + 1) * 32;
+  const singletonOffset = endKeyOffset + 32;
+  const metadata = bytes.subarray(singletonOffset + 32);
+  const tag = metadata[31];
+  if (new DataView(part, metadata.byteOffset).getUint32(0, true) !== count ||
+      metadata.subarray(4, 31).some((byte) => byte !== 0)) return false;
+  if (count === 0 && bytes.subarray(0, 32).some((byte) => byte !== 0)) return false;
+  if (bigintOfBytes(bytes.subarray(singletonOffset, metadata.byteOffset)) !== (singleton ?? 0n)) return false;
+
+  // Only the target's path may have siblings, starting at the split level.
+  const unusedSiblingsEnd = target === undefined || count < 2 ? endKeyOffset : (splitBits + 1) * 32;
+  if (bytes.subarray(32, unusedSiblingsEnd).some((byte) => byte !== 0)) return false;
+  const endKey = bigintOfBytes(bytes.subarray(endKeyOffset, singletonOffset));
+  if (tag !== 3 && endKey !== 0n) return false;
+  if (target === undefined) return tag === 0;
+  if (count === 0) return tag === 1;
+  if (count === 1) return singleton === target ? tag === 2 : tag === 3 && endKey === singleton;
+  const groupMask = (1n << BigInt(splitBits)) - 1n;
+  return tag === 1 || tag === 2 || (tag === 3 && endKey !== target &&
+    endKey < (1n << BigInt(KEY_WORDS * 32)) && ((endKey ^ target) & groupMask) === 0n);
+}
 
 function isTreeResult(value: unknown): value is TreeResult {
   if (!value || typeof value !== "object" || !("inTree" in value)) return false;
@@ -94,7 +133,9 @@ function isTreeResult(value: unknown): value is TreeResult {
 const validReply: { [K in keyof TreeReplies]: (value: unknown) => value is TreeReplies[K] } = {
   tree: isTreeResult,
   part: (value): value is ArrayBuffer => value instanceof ArrayBuffer && value.byteLength === TREE_PART_BYTES,
-  join: isTreeResult,
+  join: (value): value is TreeJoinResult => !!value && typeof value === "object" &&
+    "count" in value && typeof value.count === "number" && Number.isSafeInteger(value.count) &&
+    "tree" in value && isTreeResult(value.tree),
 };
 
 async function callTreeWorker<K extends TreeRequest["kind"]>(

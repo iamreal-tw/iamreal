@@ -15,7 +15,7 @@ mod reactor {
         issuers::IssuerName,
         key::Key,
         poseidon7::Poseidon7,
-        tree::{DEPTH, PART_FIELDS, Part, TreeResult, build_part, build_tree, combine},
+        tree::{DEPTH, PART_FIELDS, Part, TreeResult, build_part, build_tree, combine_with_count},
     };
     use sha2::{Digest, Sha256};
     use spartan2::{provider::T256HyraxEngine, r1cs::SplitR1CSInstance};
@@ -192,20 +192,24 @@ mod reactor {
         split_bits: usize,
         target: *const [u8; KEY_BYTES],
         output: *mut [Fe; DEPTH + 4],
+        count_out: *mut [u8; 4],
     ) -> u32 {
         if !(1..=3).contains(&split_bits) {
             return 0;
         }
         // SAFETY: The worker wrote 2^split_bits parts in prefix order and a
-        // separate 20-byte target. The result buffer does not alias either.
+        // separate 20-byte target. The tree output and count buffers are disjoint.
         let input = unsafe { std::slice::from_raw_parts(input, 1 << split_bits) };
         let target = Key::from_unsigned(unsafe { &*target }).expect("20 bytes");
         let Ok(parts) = input.iter().map(Part::read).collect::<Result<Vec<_>, _>>() else {
             return 0;
         };
-        let Ok(result) = combine(split_bits, &parts, target, &mut Poseidon7) else {
+        let Ok((result, count)) = combine_with_count(split_bits, &parts, target, &mut Poseidon7)
+        else {
             return 0;
         };
+        // SAFETY: The worker reserved four bytes after the tree output.
+        unsafe { *count_out = (count as u32).to_le_bytes() };
         write_tree(result, unsafe { &mut *output })
     }
 

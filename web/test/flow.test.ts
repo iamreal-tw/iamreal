@@ -14,7 +14,7 @@ import { PinHolder } from "../src/card/pin-holder.ts";
 import type { TreeBuilder } from "../src/crl/build.ts";
 import { keyAt } from "../src/crl/crl.ts";
 import type { TreeRequest } from "../src/crl/tree-worker.ts";
-import { TREE_PART_BYTES } from "../src/crl/tree.ts";
+import { TREE_DEPTH, TREE_PART_BYTES } from "../src/crl/tree.ts";
 import { createTreeBuilder } from "../src/crl/wasm-tree.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
 import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
@@ -29,6 +29,7 @@ import { declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { type BackendOptions, FakeBackend } from "./fixtures/backend.ts";
 import { IDP } from "./fixtures/crls.ts";
 import { makeKey } from "./fixtures/der-build.ts";
+import { fakeTreePart } from "./fixtures/tree-part.ts";
 import { withoutRandomIds } from "./random-ids.ts";
 import { type World, makeWorld, mirror, randomSerials } from "./fixtures/world.ts";
 
@@ -1697,10 +1698,16 @@ describe("proving key preparation alongside the CRL checks", () => {
   });
 
   for (const split of [0, 1, 2] as const) {
-    for (const [label, reply] of [
-      ["an incomplete absence proof", { result: { inTree: false } }],
-      ["only progress", { progress: 1 }],
-    ] as const) {
+    for (const { label, reply, failPart = false } of [
+      { label: "an incomplete absence proof", reply: { result: { inTree: false } } },
+      { label: "only progress", reply: { progress: 1 } },
+      { label: "an invalid error artifact", reply: { error: true, artifact: { toString: 0, valueOf: 0 } } },
+      ...(split === 0 ? [] : [{
+        label: "a same-sized subtree missing its count and path end",
+        reply: { result: new ArrayBuffer(TREE_PART_BYTES) },
+        failPart: true,
+      }]),
+    ]) {
       test(`${1 << split} tree workers stop at the CRL check after receiving ${label}`, async (t) => {
         const module = new WebAssembly.Module(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
         const started: FakeTreeWorker[] = [];
@@ -1709,7 +1716,15 @@ describe("proving key preparation alongside the CRL checks", () => {
           terminated = false;
           constructor() { started.push(this); }
           postMessage(request: TreeRequest) {
-            const data = request.kind === "part" ? { result: new ArrayBuffer(TREE_PART_BYTES) } : reply;
+            let data: unknown = reply;
+            if (request.kind === "part" && !(failPart && request.serial !== undefined)) {
+              data = { result: fakeTreePart(request) };
+            } else if (request.kind === "join" && failPart) {
+              const tree = { inTree: false, proof: {
+                root: 0n, siblings: Array<bigint>(TREE_DEPTH).fill(0n), oldKey: 0n, oldValue: 0n, isOld0: true,
+              } };
+              data = { result: { tree, count: 0 } };
+            }
             queueMicrotask(() => this.onmessage?.({ data }));
           }
           terminate() { this.terminated = true; }
@@ -1720,7 +1735,12 @@ describe("proving key preparation alongside the CRL checks", () => {
           if (current) Object.defineProperty(globalThis, "Worker", current);
           else Reflect.deleteProperty(globalThis, "Worker");
         });
-        const s = await setup({ treeBuilder: createTreeBuilder(module, () => split) });
+        const world = await makeWorld();
+        const s = await setup({
+          world,
+          crls: failPart ? [{ serials: [world.serial], crlNumber: 100n, thisUpdate: CRL_TIME }] : undefined,
+          treeBuilder: createTreeBuilder(module, () => split),
+        });
         try {
           await s.flow.readCard();
           const stop = await settledWithin(s.flow.checksDone());
@@ -1730,7 +1750,7 @@ describe("proving key preparation alongside the CRL checks", () => {
           assert.equal(s.flow.phase, "stopped");
           assert.equal(s.progress.includes("tree"), false);
           assert.equal(s.card.signed.length, 0);
-          assert.equal(started.length, split === 0 ? 1 : (1 << split) + 1);
+          assert.equal(started.length, split === 0 ? 1 : (1 << split) + Number(!failPart));
           assert.ok(started.every((worker) => worker.terminated));
         } finally {
           s.flow.cancel();

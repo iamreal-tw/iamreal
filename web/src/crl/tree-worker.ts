@@ -10,7 +10,13 @@ export type TreeRequest = { module: WebAssembly.Module } & (
   | { kind: "join"; input: Uint8Array; splitBits: number; serial: bigint }
 );
 
+export interface TreeJoinResult {
+  tree: TreeResult;
+  count: number;
+}
+
 const KEY_BYTES = KEY_WORDS * 4;
+const TREE_RESULT_BYTES = (TREE_DEPTH + 4) * 32;
 
 function writeKeys(reactor: Reactor, keys: Uint32Array, count: number, serial?: bigint): number {
   const size = count * KEY_BYTES;
@@ -38,7 +44,7 @@ function readTree(reactor: Reactor, output: number, status: number): TreeResult 
 }
 
 self.onmessage = async ({ data }: MessageEvent<TreeRequest>) => {
-  const send = (reply: Reply<TreeResult | ArrayBuffer>, transfer: Transferable[] = []) => self.postMessage(reply, { transfer });
+  const send = (reply: Reply<TreeResult | TreeJoinResult | ArrayBuffer>, transfer: Transferable[] = []) => self.postMessage(reply, { transfer });
   try {
     const reactor = await startReactor(data.module);
     if (data.kind === "part") {
@@ -53,11 +59,22 @@ self.onmessage = async ({ data }: MessageEvent<TreeRequest>) => {
       return;
     }
 
-    const output = reactor.alloc((TREE_DEPTH + 4) * 32) >>> 0;
-    const status = data.kind === "tree"
-      ? reactor.tree(writeKeys(reactor, data.keys, data.count, data.serial), data.count, output)
-      : reactor.tree_join(copyInto(reactor, data.input), data.splitBits, copyInto(reactor, bytesOfBigint(data.serial, KEY_BYTES)), output);
-    send({ result: readTree(reactor, output, status) });
+    if (data.kind === "tree") {
+      const output = reactor.alloc(TREE_RESULT_BYTES) >>> 0;
+      const status = reactor.tree(writeKeys(reactor, data.keys, data.count, data.serial), data.count, output);
+      send({ result: readTree(reactor, output, status) });
+      return;
+    }
+
+    const output = reactor.alloc(TREE_RESULT_BYTES + 4) >>> 0;
+    const countOutput = output + TREE_RESULT_BYTES;
+    const status = reactor.tree_join(
+      copyInto(reactor, data.input), data.splitBits,
+      copyInto(reactor, bytesOfBigint(data.serial, KEY_BYTES)), output, countOutput,
+    );
+    const tree = readTree(reactor, output, status);
+    const count = new DataView(reactor.memory.buffer).getUint32(countOutput, true);
+    send({ result: { tree, count } });
   } catch {
     send({ error: true });
   }
