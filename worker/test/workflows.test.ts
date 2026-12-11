@@ -1427,8 +1427,8 @@ const CIRCUIT_CACHE_FALLBACK = "steps.circuit-artifacts.outcome != 'success'";
 const CIRCUIT_CACHE_SCRIPT = "python3 circuits/card-proof/artifact-cache.py";
 const CIRCUIT_CACHE_DIR = '"$RUNNER_TEMP/circuit-artifact-cache"';
 const CIRCUIT_BUILD = '"$RUNNER_TEMP/card-proof"';
-const CIRCUIT_CACHE_CLEANUP = `rm -rf -- ${CIRCUIT_CACHE_DIR} && `;
-const CIRCUIT_CACHE_REBUILD = `${CIRCUIT_CACHE_CLEANUP}circuits/card-proof/rebuild.sh ${CIRCUIT_BUILD}`;
+const CIRCUIT_CACHE_CLEANUP = `if [ -d ${CIRCUIT_CACHE_DIR} ] && [ ! -L ${CIRCUIT_CACHE_DIR} ]; then chmod -R u+w ${CIRCUIT_CACHE_DIR} || true; fi; rm -rf -- ${CIRCUIT_CACHE_DIR} || true`;
+const CIRCUIT_CACHE_REBUILD = `${CIRCUIT_CACHE_CLEANUP}; circuits/card-proof/rebuild.sh ${CIRCUIT_BUILD}`;
 const CLEAN_CIRCUIT_CHECKOUT = "steps.circuit-checkout.outputs.clean == 'true'";
 const circuitCacheHit = (group: string): string =>
   `steps.circuit-${group}.outcome == 'success' && steps.circuit-${group}.outputs.cache-hit == 'true'`;
@@ -1520,9 +1520,13 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
           assert.equal(stage.run, `${CIRCUIT_CACHE_SCRIPT} stage ${CIRCUIT_CACHE_DIR} ${group} ${CIRCUIT_BUILD}`);
           assert.equal(stage.if, `steps.missing.outputs.${group} == 'true'`);
         }
-        const rebuild = steps.filter((step) => step.run === CIRCUIT_CACHE_REBUILD);
+        const cleanup = steps.findIndex((step) => step.run === CIRCUIT_CACHE_CLEANUP);
+        const prerequisites = steps.findIndex((step) => step.name === "Install the circuit build prerequisites");
+        const rebuild = steps.filter((step) => step.run === `circuits/card-proof/rebuild.sh ${CIRCUIT_BUILD}`);
+        assert.ok(cleanup > steps.indexOf(inspect) && cleanup < prerequisites);
         assert.equal(rebuild.length, 1);
         assert.equal(rebuild[0]!.if, "steps.circuit-checkout.outputs.clean != 'true' || steps.missing.outputs.rebuild == 'true'");
+        assert.equal(steps[cleanup]!.if, rebuild[0]!.if);
         continue;
       }
       assert.equal(install.length, 1);
@@ -1753,7 +1757,7 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
         .map((step) => {
           if (job !== "ios-card-proof-verify" || step.if !== CIRCUIT_CACHE_FALLBACK) return step;
           const { if: _condition, ...rebuild } = step;
-          return { ...rebuild, run: rebuild.run!.slice(CIRCUIT_CACHE_CLEANUP.length) };
+          return { ...rebuild, run: rebuild.run!.slice(CIRCUIT_CACHE_CLEANUP.length + 2) };
         }),
     });
     assert.deepEqual(withoutFlowSelection(definition), withoutFlowSelection(jobsOf(I)[job]!));

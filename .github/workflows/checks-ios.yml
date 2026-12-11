@@ -466,7 +466,7 @@ jobs:
         run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" vk
       - name: Rebuild and check the verifier keys
         if: steps.circuit-artifacts.outcome != 'success'
-        run: rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" && circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" --artifacts-only
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" --artifacts-only
       - name: Build spartan-verify from this checkout
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify

@@ -293,7 +293,7 @@ jobs:
         run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk vk witness
       - name: Rebuild and check the G2 and G3 circuit artifacts
         if: steps.circuit-artifacts.outcome != 'success'
-        run: rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" && circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
       - name: Build the native circom witness calculators
         run: device-core/prover/native/build.sh "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/card-proof/native"
       - name: Build spartan-verify from this checkout
@@ -415,7 +415,7 @@ jobs:
         run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk witness
       - name: Rebuild and check the G2 and G3 circuit artifacts
         if: steps.circuit-artifacts.outcome != 'success'
-        run: rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" && circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
       - name: gradlew build
         working-directory: android
         env:
