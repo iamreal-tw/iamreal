@@ -1,8 +1,6 @@
-//go:build iamrealnoir
-
 package prooflog_test
 
-// Tests against spec/vectors/record.json (the proof log fingerprints, "files"
+// Tests against spec/vectors/record-circom.json (the proof log fingerprints, "files"
 // and the published proof log) and spec/vectors/record-rules.json. Every case
 // runs as a subtest.
 
@@ -23,8 +21,12 @@ import (
 
 func TestVectorsRecordFiles(t *testing.T) {
 	var v struct {
-		Tokens map[string]string `json:"tokens"`
-		Files  []struct {
+		Tokens map[string]struct {
+			Block  string
+			Repeat int
+			Suffix string
+		} `json:"tokens"`
+		Files []struct {
 			Name        string `json:"name"`
 			ProofLog    string `json:"proof_log"`
 			Content     string `json:"content"`
@@ -34,12 +36,12 @@ func TestVectorsRecordFiles(t *testing.T) {
 			Code        string `json:"code"`
 		} `json:"files"`
 	}
-	load(t, "record.json", &v)
+	load(t, "record-circom.json", &v)
 	for _, f := range v.Files {
 		t.Run(f.Name, func(t *testing.T) {
 			content := f.Content
 			for k, val := range v.Tokens {
-				content = strings.ReplaceAll(content, k, val)
+				content = strings.ReplaceAll(content, k, strings.Repeat(val.Block, val.Repeat)+val.Suffix)
 			}
 			records, fingerprint, broken := prooflog.ReadFile([]byte(content), proofLogOf(t, f.ProofLog))
 			if !f.Valid {
@@ -180,7 +182,7 @@ func accountsOf(list []account) []verifier.Account {
 func caseRecords(t *testing.T, c rulesCase) ([]*verifier.Record, fakeProofs, fakeArchive) {
 	t.Helper()
 	r := proofLogOf(t, c.ProofLog)
-	proof := base64.StdEncoding.EncodeToString(make([]byte, verifier.ProofLength))
+	proof := base64.StdEncoding.EncodeToString(make([]byte, verifier.MaxProofLength))
 	proofs := fakeProofs{}
 	archive := fakeArchive{}
 	var records []*verifier.Record

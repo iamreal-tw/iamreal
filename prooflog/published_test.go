@@ -1,5 +1,3 @@
-//go:build !iamrealnoir
-
 package prooflog_test
 
 // Tests against spec/vectors/record-circom.json: the proof log fingerprint

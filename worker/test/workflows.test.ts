@@ -1468,26 +1468,31 @@ test("the TypeScript check installs only the application workspaces and runs wit
     "pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker");
 });
 
-test("the Go check installs the frozen bb and verifies its SHA-256 before the tagged tests", () => {
+test("the Go check tests every Go package with the rebuilt keys and native verifier", () => {
   const go = jobsOf(C).go!;
-  const env = go.env as Job | undefined;
-  assert.equal(env?.IAMREAL_BB, "${{ github.workspace }}/circuits/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb");
   assert.equal(go["continue-on-error"], undefined);
-  const frozenDigests = readFileSync(join(REPO, "circuits", "noir", "bb.sha256"), "utf8");
-  const digest = /^([0-9a-f]{64})  amd64-linux\/bb$/m.exec(frozenDigests)?.[1];
-  assert.ok(digest, "the frozen Linux bb digest is missing");
+  assert.doesNotMatch(JSON.stringify(go), /\b(?:IAMREAL_BB|bb\.js|iamrealnoir)\b/);
+  assert.equal(commandOf(C, "go", "Install pnpm"), INSTALL_PNPM);
+  assert.equal(commandOf(C, "go", "Install the TypeScript workspace packages"),
+    commandOf(C, "typescript-parts", "Install the TypeScript workspace packages"));
 
   const steps = go.steps as Job[];
-  const install = steps.findIndex((step) => step.run === "pnpm install --frozen-lockfile");
-  const check = steps.findIndex((step) => step.run === `echo "${digest}  $IAMREAL_BB" | sha256sum --check --strict`);
-  const tagged = steps.findIndex((step) => step.run === "go test -count=1 -tags iamrealtest,iamrealnoir ./...");
-  assert.ok(install >= 0 && install < check && check < tagged, "install, SHA-256 check, then tagged tests");
-  for (const index of [install, check, tagged]) {
-    const step = steps[index]!;
-    assert.equal(step.if, undefined);
-    assert.equal(step["continue-on-error"], undefined);
-    assert.equal((step.env as Job | undefined)?.IAMREAL_BB, undefined);
+  const rebuild = steps.findIndex((step) => step.run === 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"');
+  const native = steps.findIndex((step) => step.name === "Test spartan-verify against the shared proof vectors");
+  const container = steps.findIndex((step) => step.name === "Test the Linux proof Container with one vCPU and 2 GiB");
+  const capacity = steps.findIndex((step) => step.name === "Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL");
+  const tagged = steps.findIndex((step) => step.run === "go test -count=1 -tags iamrealtest ./...");
+  assert.ok(rebuild >= 0 && rebuild < native && native < container && container < capacity && capacity < tagged);
+  assert.match(String(steps[container]!.run), /&& worker\/test\/check-container\.sh /);
+  for (const index of [rebuild, native, container, capacity, tagged]) {
+    assert.equal(steps[index]!.if, undefined);
+    assert.equal(steps[index]!["continue-on-error"], undefined);
   }
+  assert.deepEqual(steps[tagged]!.env, {
+    CGO_ENABLED: "0",
+    IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
+    IAMREAL_SPARTAN_KEY_DIR: "${{ runner.temp }}/card-proof/vk",
+  });
 });
 
 test("deploying runs no command of the repository: the wrangler configuration has no build command", () => {
@@ -1612,7 +1617,7 @@ function workspacePackages(): Map<string, string> {
  * at run time (wrangler, which bundles the Worker from worker/ and reads
  * worker/wrangler.jsonc and worker/site/: all of worker/ is in the paths;
  * iamreal-verify reads only the directories the test hands it); npm packages (the lockfile stands for them); the tools on the runner
- * (Chrome, Go, bb). So this is one more reminder, not the list: whoever
+ * (Chrome, Go, Rust). So this is one more reminder, not the list: whoever
  * makes the tests use another directory adds it to the paths.
  */
 /**
@@ -1724,16 +1729,16 @@ const hasGo = ((): boolean => {
   return r.error === undefined && r.status === 0;
 })();
 // Without Go the test of the Go packages is skipped, on a computer. Where the
-// whole check is expected (CI, which GitHub Actions sets, or IAMREAL_BB, set
+// whole check is expected (CI, which GitHub Actions sets, or IAMREAL_SPARTAN_VERIFY, set
 // where the tests that run bb and Go are meant to run) a missing Go fails it
 // instead of skipping it.
-const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_BB);
+const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_SPARTAN_VERIFY);
 
 test(
   "the browser tests run when the Go programs they build change: the directories of those packages and of every package they import are in the paths",
   { skip: !hasGo && !goRequired ? "go is not installed: the Go packages the browser tests build are not looked at" : false },
   () => {
-    assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this check must run here");
+    assert.ok(hasGo, "go is not installed, and CI or IAMREAL_SPARTAN_VERIFY is set: this check must run here");
     const { goPackages } = readBrowserTests();
     // The one Go program they build re-verifies what the Worker published (#69).
     assert.deepEqual([...goPackages], ["./cmd/iamreal-verify"], "the check read the Go builds");
@@ -2209,6 +2214,7 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
     ["another workflow", [".github/workflows/checks-ios.yml"], ["typescript"]],
     ["the workflow that saves the caches the device-core and android jobs restore", [".github/workflows/cache.yml"], ["typescript", "device-core", "android"]],
     ["the Worker", ["worker/src/x.ts"], ["typescript"]],
+    ["the proof helper imported by the Container CRL tests", ["worker/test/proofs.ts"], ["go", "typescript"]],
     ["the real Worker proof test", ["worker/test/records-real.test.ts"], ["go", "typescript"]],
     ["the Worker test build", ["worker/test-build/index.ts"], ["go", "typescript"]],
     ["reading a card proof submission", ["worker/src/submission.ts"], ["go", "typescript"]],
@@ -2475,7 +2481,7 @@ function goPackagePatterns(): string[] {
 const skipWithoutGo = (what: string): { skip: string | false } => ({ skip: !hasGo && !goRequired ? `go is not installed: ${what}` : false });
 
 test("the go check runs when anything it uses changes: every directory with a Go package, and every file their sources name, is in its list", skipWithoutGo("the Go packages are not looked at"), () => {
-  assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this check must run here");
+  assert.ok(hasGo, "go is not installed, and CI or IAMREAL_SPARTAN_VERIFY is set: this check must run here");
   const list = CHECK_PATHS.go!;
   const dirs = goDirectories(goPackagePatterns());
   for (const d of ["verifier", "cmd/iamreal-verify", "crl", "prooflog"]) assert.ok(dirs.includes(d), `the check found ${d}`);
@@ -2528,7 +2534,7 @@ test(
   "the typescript check runs when the Go programs its tests build, test and run change: their packages' directories, and what those sources name, are in its list",
   skipWithoutGo("the Go packages the tests of worker/ and web/ use are not looked at"),
   () => {
-    assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this check must run here");
+    assert.ok(hasGo, "go is not installed, and CI or IAMREAL_SPARTAN_VERIFY is set: this check must run here");
     const list = CHECK_PATHS.typescript!;
     const { goPackages } = namedByTypeScript(trackedFiles("protocol", "worker", "studio", "web"));
     const dirs = goDirectories([...goPackages]);

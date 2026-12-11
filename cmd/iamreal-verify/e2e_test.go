@@ -1,4 +1,4 @@
-//go:build iamrealtest && !iamrealnoir
+//go:build iamrealtest
 
 package main
 

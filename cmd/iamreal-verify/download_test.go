@@ -1,5 +1,3 @@
-//go:build iamrealnoir
-
 package main
 
 // What can go wrong between the command and a data domain: files that grow
@@ -137,7 +135,7 @@ func TestDataCRLNotItsName(t *testing.T) {
 	// whole (C is given by its patch from B, and its file not asked for).
 	var names []string
 	for _, name := range []string{crlA, crlB} {
-		b, err := os.ReadFile(filepath.Join("testdata", "archive", name))
+		b, err := os.ReadFile(filepath.Join(spartanFixtures, "archive", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -236,13 +234,7 @@ func TestDataTempDirOnError(t *testing.T) {
 		t.Errorf("left %v", d)
 	}
 	code, _, diagnostics := runDataArchive(t, served.URL)
-	checkRebuiltNoirArchive(t, code, diagnostics)
-	t.Run("published Noir roots", func(t *testing.T) {
-		skipNoirRootComparison(t)
-		if code != exitAllValid {
-			t.Errorf("exit %d", code)
-		}
-	})
+	checkRebuiltArchive(t, code, diagnostics)
 	if d := crlTempDirs(t, tmp); len(d) != 0 {
 		t.Errorf("left %v", d)
 	}
@@ -254,7 +246,7 @@ func TestDataTempDirOnInterrupt(t *testing.T) {
 		t.Skip("builds the command")
 	}
 	cmd := filepath.Join(t.TempDir(), "iamreal-verify")
-	if out, err := exec.Command("go", "build", "-tags", "iamrealnoir", "-o", cmd, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", cmd, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	files := testDataDomain(t)
@@ -280,20 +272,14 @@ func TestDataTempDirOnInterrupt(t *testing.T) {
 	t.Cleanup(srv.Close)
 	t.Cleanup(func() { close(release) })
 	tmp := t.TempDir()
-	// The verifier is made before any CRL is downloaded, so the command
-	// needs a bb that says its version and the CRS file: a stand-in bb, and
-	// the 64 bytes of verifier/README.md.
+	// The verifier is initialized before any CRL is downloaded. The command
+	// checks the version of the stand-in and opens keys lazily.
 	tools := t.TempDir()
-	bb := filepath.Join(tools, "bb")
-	if err := os.WriteFile(bb, []byte("#!/bin/sh\necho "+verifier.BBVersion+"\n"), 0o755); err != nil {
+	binary := filepath.Join(tools, "spartan-verify")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\necho "+verifier.SpartanVerifyVersion+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	g1 := make([]byte, 64)
-	g1[31], g1[63] = 1, 2
-	if err := os.WriteFile(filepath.Join(tools, verifier.CRSFile), g1, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	c := exec.Command(cmd, "-bb", bb, "-crs", tools, "-proof-log", "test", "-data", srv.URL+"/")
+	c := exec.Command(cmd, "-spartan-verify", binary, "-vk-dir", tools, "-proof-log", "test", "-data", srv.URL+"/")
 	c.Env = append(os.Environ(), "TMPDIR="+tmp)
 	var errOut bytes.Buffer
 	c.Stderr = &errOut
@@ -351,13 +337,7 @@ func TestDataCRLsOneAtATime(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	code, out, errOut := runDataArchive(t, srv.URL+"/")
-	checkRebuiltNoirArchive(t, code, errOut)
-	t.Run("published Noir roots", func(t *testing.T) {
-		skipNoirRootComparison(t)
-		if code != exitAllValid {
-			t.Fatalf("exit %d\n%s", code, errOut)
-		}
-	})
+	checkRebuiltArchive(t, code, errOut)
 	crls := 0
 	for p := range files {
 		if strings.HasSuffix(p, ".crl") {
@@ -410,7 +390,7 @@ func TestDataCRLsOneAtATime(t *testing.T) {
 		}
 	}
 	codeDir, outDir, errDir := runDataArchive(t, dir)
-	checkRebuiltNoirArchive(t, codeDir, errDir)
+	checkRebuiltArchive(t, codeDir, errDir)
 	if codeDir != code || outDir != out {
 		t.Errorf("a directory: exit %d\n%s\n%s\nthe URL: exit %d\n%s", codeDir, outDir, errDir, code, out)
 	}
@@ -421,8 +401,8 @@ func TestDataCRLsOneAtATime(t *testing.T) {
 		}
 		urlCode, a, urlDiagnostics := runDataArchive(t, srv.URL+"/", extra...)
 		dirCode, b, dirDiagnostics := runDataArchive(t, dir, extra...)
-		checkRebuiltNoirArchive(t, urlCode, urlDiagnostics)
-		checkRebuiltNoirArchive(t, dirCode, dirDiagnostics)
+		checkRebuiltArchive(t, urlCode, urlDiagnostics)
+		checkRebuiltArchive(t, dirCode, dirDiagnostics)
 		if a != b || a == "" {
 			t.Errorf("-json %v: the URL and the directory print different results:\n%s\n%s", json, a, b)
 		}

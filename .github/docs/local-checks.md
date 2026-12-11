@@ -29,4 +29,4 @@ node --experimental-strip-types --test test/workflows.test.ts
 
 瀏覽器字型用的測試在 `worker/test/workflows.test.ts`。測試讀兩個工作流程的快取鍵和指令，用替身核對命中時只驗雜湊、離線安裝，未命中時下載釘住的版本，套件損毀或四次下載都失敗時停在測試之前。在 `worker/` 單獨跑：`node --experimental-strip-types --test --test-concurrency=1 --test-name-pattern='#998' test/workflows.test.ts`。
 
-`worker/` 的 `pnpm test` 也包括它們。`changed-paths.sh` 的測試要有 `bash` 和 `git`。`paths` 清單的測試要有 `go` 才完整：沒有 `go` 時，檢查 Go 套件的那一項跳過，其他照查；設了 `CI`（GitHub Actions 會設）或 `IAMREAL_BB` 時沒有 `go`，那一項是失敗，不是跳過。這些規則防手誤和明顯的改動，不能代替逐行看（`CONTRIBUTING.md`「部署會執行到的東西」）。
+`worker/` 的 `pnpm test` 也包括它們。`changed-paths.sh` 的測試要有 `bash` 和 `git`。`paths` 清單的測試要有 `go` 才完整：沒有 `go` 時，檢查 Go 套件的那一項跳過，其他照查；設了 `CI`（GitHub Actions 會設）或 `IAMREAL_SPARTAN_VERIFY` 時沒有 `go`，那一項是失敗，不是跳過。這些規則防手誤和明顯的改動，不能代替逐行看（`CONTRIBUTING.md`「部署會執行到的東西」）。

@@ -1,5 +1,3 @@
-//go:build !iamrealnoir
-
 package verifier_test
 
 import (
@@ -13,7 +11,7 @@ import (
 )
 
 func TestSpartanRecordFormat(t *testing.T) {
-	raw, err := os.ReadFile("../spec/vectors/record.json")
+	raw, err := os.ReadFile("../spec/vectors/record-circom.json")
 	if err != nil {
 		t.Fatal(err)
 	}
