@@ -570,12 +570,21 @@ test("android-flow.yml on main only when some paths change, the paths of its pul
   assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
 });
 
+test("the Android check builds all APKs and runs lint and JVM tests in their two parts (#1379)", () => {
+  for (const [job, name, args] of [
+    ["android-apk", "gradlew build", "build :app:lintRelease :app:lintTrial -x :app:test"],
+    ["android-jvm", "gradlew test", ":app:test"],
+  ] as const) {
+    const gradle = stepsOf(C, job).find((step) => step.name === name);
+    assert.ok(gradle);
+    assert.equal(gradle["working-directory"], "android");
+    assert.equal(gradle.run, `JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon ${args}`);
+    assert.equal(gradle.if, undefined);
+    assert.equal(gradle["continue-on-error"], undefined);
+  }
+});
+
 test("every Android part runs the fake app's full flow against the local Worker", () => {
-  const build = stepsOf(C, "android");
-  const gradle = build.find((step) => step.name === "gradlew build");
-  assert.ok(gradle?.run);
-  assert.match(gradle.run, /\.\/gradlew --no-daemon build :app:lintRelease :app:lintTrial$/);
-  assert.equal(gradle.if, undefined);
   const part = stepsOf(F, "part");
   for (const name of ["Install pnpm", "Install the packages", "Start the emulator", "This part of the card proof flow"]) {
     const step = part.find((step) => step.name === name);
@@ -821,6 +830,39 @@ test("a workflow of level two may have characters outside ASCII where YAML takes
 
 // A change to the text of one job of checks.yml, from its id to the next job's.
 const inJob = (text: string, job: string, change: (job: string) => string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), change);
+
+test("the required Android check passes only when both parts succeed (#1379)", () => {
+  const android = jobsOf(C).android!;
+  assert.deepEqual(android.needs, ["changes", "android-apk", "android-jvm"]);
+  const [guard] = stepsOf(C, "android");
+  assert.ok(guard);
+  assert.deepEqual(guard.env, {
+    APK: "${{ needs.android-apk.result }}",
+    JVM: "${{ needs.android-jvm.result }}",
+  });
+  const run = (env: Record<string, string>) =>
+    spawnSync("bash", ["-e", "-c", guard.run!], { env: { PATH: process.env.PATH ?? "", ...env } }).status;
+  const success = { APK: "success", JVM: "success" };
+  assert.equal(run(success), 0);
+  for (const part of Object.keys(success)) {
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
+      assert.equal(run({ ...success, [part]: result }), 1, `${part}: ${result || "missing"}`);
+    }
+  }
+});
+
+for (const [description, original, replacement, problem] of [
+  ["JVM part absent from needs", "      - android-jvm\n", "", "does not wait for both Android parts and changes"],
+  ["JVM result ignored", ' && [ "$JVM" = success ]', "", "does not require both Android parts to succeed"],
+] as const) {
+  test(`turned away: Android aggregation with ${description} (#1379)`, () => {
+    const files = realFiles();
+    files[C] = inJob(files[C]!, "android", (job) => job.replace(original, replacement));
+    assert.notEqual(files[C], realFiles()[C], "the change was not made");
+    assert.ok(workflowProblems(files).includes(`${C}: job android: ${problem}`));
+  });
+}
+
 for (const [job, output] of Object.entries(GATED_JOBS)) {
   const IF = `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
   const ifProblem = `${C}: job ${job}: its if is not ${IF}`;
@@ -864,6 +906,7 @@ test("checks.yml compares the endpoints of the event and gives every check its p
   for (const job of Object.keys(GATED_JOBS)) {
     const first = (jobsOf(C)[job]!.steps as Record<string, Yaml>[])[0]!;
     if (job === "typescript") assert.equal(first.name, "Every part passed");
+    else if (job === "android") assert.equal(first.name, "Both Android parts passed");
     else assert.equal(first.uses, checkout!.uses, job);
   }
 });
@@ -1329,7 +1372,11 @@ test("each job restores its exact Rust target archives from the corresponding ca
   }
 
   const readers: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
-    [C]: { "device-core": ["device-core-target"], android: androidTargetCaches },
+    [C]: {
+      "device-core": ["device-core-target"],
+      "android-apk": androidTargetCaches,
+      "android-jvm": ["android-target-host"],
+    },
     "android-flow.yml": { "build-app": androidTargetCaches },
     [I]: { "ios-tests": ["ios-target"], "ios-builds": ["ios-target"], "ios-card-proof-build": ["ios-target"] },
     [IOS_NIGHTLY_WORKFLOW]: { "ios-card-proof-build": ["ios-target"] },
@@ -1454,10 +1501,26 @@ test("every restored cache key matches a key saved by cache.yml", () => {
   }
 });
 
+test("the Android parts share the writer's exact Gradle, registry and host target caches (#1379)", () => {
+  const writer = stepsOf(K, "cache-android");
+  assert.match(commandOf(K, "cache-android", "gradlew build"), /\.\/gradlew --no-daemon build$/);
+  const stored = cachesIn(writer.filter((step) => step.uses?.startsWith("actions/cache@")));
+  const shared = ["~/.cargo/registry", "~/.gradle/caches", "~/.gradle/wrapper", "device-core/target/release"];
+  const targets = ["device-core/target/aarch64-linux-android", "device-core/target/x86_64-linux-android"];
+  assert.deepEqual(stored.map((cache) => cache.path).sort(), [...shared, ...targets].sort());
+  for (const [job, paths] of [
+    ["android-apk", [...shared, ...targets]],
+    ["android-jvm", shared],
+  ] as const) {
+    const restored = cachesIn(stepsOf(C, job)).filter((cache) => !cache.path.startsWith("${{ runner.temp }}"));
+    assert.deepEqual(restored, stored.filter((cache) => paths.includes(cache.path)), job);
+  }
+});
+
 test("only the Android build jobs use the native input caches, and only cache-android saves them (#1379)", () => {
   const cross = ["gmp-arm64-v8a", "gmp-x86_64", "witness-arm64-v8a", "witness-x86_64"];
   const consumers: Record<string, Record<string, string[]>> = {
-    [C]: { android: cross },
+    [C]: { "android-apk": cross },
     [F]: { "build-app": cross },
     [K]: { "cache-android": cross },
   };
@@ -1710,7 +1773,7 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
   const writer = "cache-circuit-artifacts";
   const groups = ["pk", "vk", "witness"];
   const consumers: Record<string, Record<string, string[]>> = {
-    [C]: { android: ["pk", "witness"], "device-core": groups },
+    [C]: { "android-apk": ["pk", "witness"], "android-jvm": ["pk", "witness"], "device-core": groups },
     [F]: { "build-app": groups },
     [I]: { "ios-card-proof-verify": ["vk"] },
     [K]: { "cache-device-core": groups, "cache-android": ["pk", "witness"] },

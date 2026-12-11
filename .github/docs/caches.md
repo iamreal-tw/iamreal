@@ -2,7 +2,7 @@
 
 證明系統遷移期間，推到 `integration/proof-migration` 也會填快取。以它為 base 的 PR 能還原該分支上鍵與版本相同的快取。兩個分支各有自己的執行佇列，共用整個程式庫的容量上限。#1328 併回 `main` 時，從 `cache.yml` 和 `worker/test/workflows.ts` 移除暫時的分支條件。[GitHub 的快取範圍規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)
 
-`device-core`、`android`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原目標分支或 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android` 也還原 Gradle 的快取，`build-app`（`android-flow.yml`）和 `android` 還原相同的六份快取。
+`device-core`、`android-apk`、`android-jvm`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原目標分支或 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android-apk` 和 `build-app`（`android-flow.yml`）還原相同的六份 Cargo／Gradle 快取。`android-jvm` 用同鍵還原 Cargo registry、Host target、Gradle caches 和 wrapper。兩份 Android 交叉編譯 target 由 `android-apk` 和 `build-app` 使用。
 
 五份 `target/` 快取只存依賴的產物與指紋。每個讀取工作都從自己的 checkout 建置 `checks` 和 `prover`。只改兩個 crate 的原始碼仍用同一個鍵，改它們的 `Cargo.toml` 則會換鍵。測試、`cargo clippy` 和 Android 的 lint 每次照跑。四個上傳 app 的工作流程（`upload-*.yml`）每次從頭編（`cache-mode: none`）。
 
@@ -41,7 +41,7 @@
 |---|---|---|---|
 | `device-core` | `device-core-cargo-registry` | `~/.cargo/registry` | `Cargo.lock` 列的套件，下載和解開之後的樣子 |
 | | `device-core-target` | `device-core/target` | Clippy、測試和函式庫建置使用的編譯依賴 |
-| `android` | `android-cargo-registry` | `~/.cargo/registry` | 同上，Android 的建置用到的那些 |
+| Android 建置與測試 | `android-cargo-registry` | `~/.cargo/registry` | 同上，Android 的建置用到的那些 |
 | | `android-target-host` | `device-core/target/release` | JVM 測試用的編譯依賴，和兩個 Android 目標的依賴建置腳本與程序巨集 |
 | | `android-target-aarch64-linux-android` | `device-core/target/aarch64-linux-android` | 手機目標的編譯依賴 |
 | | `android-target-x86_64-linux-android` | `device-core/target/x86_64-linux-android` | 模擬器目標的編譯依賴 |
@@ -69,11 +69,11 @@
 - `gradle/verification-metadata.xml`：Gradle 下載的每個檔的 SHA-256，換了任何一個版本，這個檔就變
 - `gradle/wrapper/gradle-wrapper.properties`：哪一版 Gradle
 
-`fetch-zig.sh` 和 `zig.sha256` 只決定最後連結的工具，輸出留在 Gradle 的建置目錄。`android` 的六份快取雜湊同一組檔，所以改 Rust 依賴或改 Gradle 建置設定都會換六個鍵。`checks.yml`、`checks-ios.yml`、`android-flow.yml` 和 `ios-card-proof-nightly.yml` 的還原鍵各自與 `cache.yml` 的儲存鍵逐字相同。`worker/test/workflows.test.ts` 核對鍵中的路徑都存在，也確認五份 `target/` 的鍵涵蓋目標、工具鏈、依賴、features 和 profile。
+`fetch-zig.sh` 和 `zig.sha256` 只決定最後連結的工具，輸出留在 Gradle 的建置目錄。Android 的六份 Cargo／Gradle 快取雜湊同一組檔，所以改 Rust 依賴或改 Gradle 建置設定都會換六個鍵。`checks.yml`、`checks-ios.yml`、`android-flow.yml` 和 `ios-card-proof-nightly.yml` 的還原鍵各自與 `cache.yml` 的儲存鍵逐字相同。`worker/test/workflows.test.ts` 核對鍵中的路徑都存在，也確認五份 `target/` 的鍵涵蓋目標、工具鏈、依賴、features 和 profile。
 
 - **精確比對。** 鍵要完全相同才還原。換了依賴或工具鏈的 PR 會從頭編，合併後 `cache.yml` 才存新的鍵。`worker/test/workflows.ts` 會擋下 `restore-keys`。
 - **同一個鍵只存一次。** `cache.yml` 在命中時還原快取，照常執行建置。同一鍵的快取保留第一次存下的內容。三個寫入工作都在建置後執行 `cargo clean --release -p iamreal-device-checks -p iamreal-device-core`，按快取涵蓋的目標清除 workspace 的函式庫、測試執行檔、建置腳本產物和指紋。iOS 另外清獨立的 `target/test-issuers`。因此還原的兩個 crate 都由 Cargo 從讀取端的 checkout 建置。[GitHub 的快取命中與未命中規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-hits-and-misses)
-- **填快取的建置。** `cache-device-core` 和 `device-core` 使用相同的 circom 重建指令和 `IAMREAL_NATIVE_WITNESS_DIR`。寫入端用 `cargo test --no-run` 編測試，再用 `cargo build --lib` 編出 `c_link` 要連結的函式庫，填齊兩種建置需要的依賴。`cache-android` 和 `android` 用同樣的 SDK、JDK 17 跑 `./gradlew --no-daemon build`。檢查端在同一個指令另加 `:app:lintRelease :app:lintTrial`，兩邊都經過重試腳本。`cache-ios` 在同一種 runner 上用同版 Xcode 編給模擬器和 iPhone 的 Rust 函式庫，填入它們用的依賴。改動建置指令時同步核對寫入與還原兩端。[Gradle 拿不到外掛或程式庫時重跑](gradle-retry.md)
+- **填快取的建置。** `cache-device-core` 和 `device-core` 使用相同的 circom 重建指令和 `IAMREAL_NATIVE_WITNESS_DIR`。寫入端用 `cargo test --no-run` 編測試，再用 `cargo build --lib` 編出 `c_link` 要連結的函式庫，填齊兩種建置需要的依賴。`cache-android` 用同樣的 SDK 和 JDK 17 跑完整的 `./gradlew --no-daemon build`，填入兩個 Android ABI、Host、JVM 測試及 lint 的依賴。檢查端拆到兩台 runner，由 `android-apk` 加跑 release 和 trial 的完整 lint，`android-jvm` 跑 JVM 測試。寫入端和兩個檢查工作都經過同一支重試腳本。`cache-ios` 在同一種 runner 上用同版 Xcode 編給模擬器和 iPhone 的 Rust 函式庫，填入它們用的依賴。改動建置指令時同步核對寫入與還原兩端。[Gradle 拿不到外掛或程式庫時重跑](gradle-retry.md)
 - **沒有快取就重新下載和建置**：第一次、換了鍵、被刪掉的時候。`actions/cache/restore` 的 `fail-on-cache-miss` 預設是 `false`，這裡不設。Gradle 解析外掛或程式庫失敗時會重試，並留下失敗模組的下載診斷，見[Gradle 的來源與重試診斷](gradle-retry.md)。快取 7 天沒人讀會被刪（「GitHub will remove any cache entries that have not been accessed in over 7 days」），整個程式庫超過 10 GB 時從最久沒用的開始刪（[Usage limits and eviction policy](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)）；被刪之後要等該分支下一次推送才會再存。
 
 **大小。** 2026-12-11 的三個工作從 log 的 `Cache Size` 量到這組壓縮大小，封存時仍含 workspace 產物。五份 `target/` 合計 852,637,550 bytes（約 0.85 GB），十份合計約 1.61 GB。[device-core](https://github.com/iamreal-tw/iamreal/actions/runs/48705434524/job/149715394511)、[Android](https://github.com/iamreal-tw/iamreal/actions/runs/48714165803/job/149744591727)、[iOS](https://github.com/iamreal-tw/iamreal/actions/runs/48714165724/job/149744551827)
@@ -117,7 +117,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 | 工作 | 還原組別 |
 |---|---|
-| `checks.yml` 的 `android`、`cache.yml` 的 `cache-android` | PK、Witness |
+| `checks.yml` 的 `android-apk` 和 `android-jvm`、`cache.yml` 的 `cache-android` | PK、Witness |
 | `checks.yml` 的 `device-core`、`android-flow.yml` 的 `build-app`、`cache.yml` 的 `cache-device-core` | PK、VK、Witness |
 | `checks-ios.yml` 的 `ios-card-proof-verify`（Linux） | VK |
 
@@ -135,7 +135,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 | 工作 | 還原 | 儲存 |
 |---|---|---|
-| `checks.yml` 的 `android` | 兩個 Android ABI | 無 |
+| `checks.yml` 的 `android-apk` | 兩個 Android ABI | 無 |
 | `android-flow.yml` 的 `build-app` | 兩個 Android ABI | 無 |
 | `cache.yml` 的 `cache-android` | 兩個 Android ABI | 同一工作內未命中的鍵 |
 

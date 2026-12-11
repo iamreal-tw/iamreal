@@ -1268,8 +1268,18 @@ export const SECRET_LINES: readonly string[] = [
  */
 export const REQUIRED_CHECKS: readonly string[] = ["go", "typescript", "device-core", "android"];
 
-/** The required checks and TypeScript parts, each with the changes output that decides whether it runs. */
-export const GATED_JOBS: Readonly<Record<string, string>> = { go: "go", "typescript-parts": "typescript", typescript: "typescript", "device-core": "device-core", android: "android" };
+const ANDROID_PARTS = ["android-apk", "android-jvm"] as const;
+const ANDROID_AGGREGATE_STEP: YamlMap = {
+  name: "Both Android parts passed",
+  env: { APK: "${{ needs.android-apk.result }}", JVM: "${{ needs.android-jvm.result }}" },
+  run: 'printf \'android-apk %s / android-jvm %s\\n\' "$APK" "$JVM" && [ "$APK" = success ] && [ "$JVM" = success ]',
+};
+
+/** Each required check and build part uses this output of the changes job. */
+export const GATED_JOBS: Readonly<Record<string, string>> = {
+  go: "go", "typescript-parts": "typescript", typescript: "typescript", "device-core": "device-core",
+  "android-apk": "android", "android-jvm": "android", android: "android",
+};
 
 /** always() lets the check run if changes fails. Only an explicit false from a successful changes job allows a skip. */
 const gatedIf = (output: string): string => `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
@@ -1824,6 +1834,20 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
       if (!isMap(job)) p(`no job ${check}, a check main requires`);
       else if (job.name !== undefined) p(`job ${check}: a name, so the check reports under it and not as ${check}`);
     }
+    const android = jobs.android;
+    if (isMap(android)) {
+      if (!same(android.needs, [CHANGES_JOB, ...ANDROID_PARTS])) p("job android: does not wait for both Android parts and changes");
+      if (!same(android.steps, [ANDROID_AGGREGATE_STEP]) || android["continue-on-error"] !== undefined) {
+        p("job android: does not require both Android parts to succeed");
+      }
+    }
+    for (const part of ANDROID_PARTS) {
+      const job = jobs[part];
+      if (!isMap(job)) p(`no job ${part}, a part of the Android check`);
+      else if (job.needs !== CHANGES_JOB || job["continue-on-error"] !== undefined) {
+        p(`job ${part}: must run independently after changes and report its own result`);
+      }
+    }
     // A job GitHub skips counts as a check that passed. Require the tests to
     // run when changes failed or was skipped, regardless of any path outputs.
     for (const [name, output] of Object.entries(GATED_JOBS)) {
@@ -1856,7 +1880,12 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   if (f === CHECKS_WORKFLOW) {
     for (const x of pathsProblems(checkPaths)) p(x);
     // A file hashed into the key of a cache a job restores: a change to it changes what the job restores, so the job runs.
-    for (const [check, list] of Object.entries(checkPaths)) for (const file of new Set(hashedIn(jobs[check]))) if (!matchesPaths(list, file)) p(`${check}: ${file} is in the key of a cache the job restores, and not in the list`);
+    for (const [check, list] of Object.entries(checkPaths)) {
+      const checkJobs = check === "android" ? [check, ...ANDROID_PARTS] : [check];
+      for (const file of new Set(checkJobs.flatMap((name) => hashedIn(jobs[name])))) {
+        if (!matchesPaths(list, file)) p(`${check}: ${file} is in the key of a cache the job restores, and not in the list`);
+      }
+    }
   } else if (paths !== undefined) {
     for (const file of new Set(hashedIn(jobs))) if (!matchesPaths(paths, file)) p(`${file} is in the key of a cache a job restores, and not in the paths`);
   }
