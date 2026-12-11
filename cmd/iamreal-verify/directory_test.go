@@ -417,32 +417,3 @@ func TestDirectoryRecoveryUnfixedRestore(t *testing.T) {
 		t.Fatalf("exit %d: %s", status, message)
 	}
 }
-
-func TestRecoveryEarlierPublicationWithRedactions(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("testdata/redacted")); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, fingerprintsFileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	later, err := parseFingerprintLine(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	later.Count++
-	later.Date, _ = verifier.ParseDate("2026-11-25")
-	later.Fingerprint = prooflog.NextFingerprint(later.Fingerprint, longProofLog()[3].Hash())
-	independent := t.TempDir()
-	writeTestFile(t, independent, fingerprintsFileName, append(bytes.Clone(raw), later.line()...))
-	var out, diagnostics bytes.Buffer
-	d := fakeDeps(allVerify{}, everyRoot{})
-	d.archive = openArchive(testIssuerKeys)
-	// Re-enable archive rebuilding in #1317 when these proofs use the new roots.
-	status := run([]string{"-crl-trust-index", "-bb", "bb", "-crs", "crs", "-proof-log", "test", "-crl-archive", "testdata/archive", "-recovery-fingerprints", filepath.Join(independent, fingerprintsFileName), dir}, &out, &diagnostics, d)
-	msg := diagnostics.String()
-	if status != 0 || !strings.Contains(msg, "independent redaction prefix checked: 3 lines") {
-		t.Fatalf("exit %d: %s %s", status, msg, out.String())
-	}
-}

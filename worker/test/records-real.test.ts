@@ -26,20 +26,28 @@ interface CardProof {
 }
 
 const cardProofs = JSON.parse(readFileSync(join(CARD_PROOF_TESTDATA, "card-proofs.json"), "utf8")) as CardProof[];
+const proofContainerUrl = process.env.IAMREAL_PROOF_CONTAINER_URL;
+const spartan = process.env.IAMREAL_SPARTAN_VERIFY;
+const keys = process.env.IAMREAL_SPARTAN_KEY_DIR;
 const crl = (name: string): Uint8Array => new Uint8Array(readFileSync(join(CARD_PROOF_TESTDATA, "crl", name)));
 
-describe("thirteen card proofs with real proofs, from the challenge to the proof log", { skip: "restore the thirteen fixture cases with Spartan2 proofs before #1328" }, () => {
+describe("thirteen card proofs with real proofs, from the challenge to the proof log", { skip: !proofContainerUrl && "requires the proof Container (test/check-container.sh)" }, () => {
   let worker: TestWorker;
   before(async () => {
+    assert.ok(spartan && keys, "set IAMREAL_SPARTAN_VERIFY and IAMREAL_SPARTAN_KEY_DIR");
+    const url = new URL(proofContainerUrl!);
+    assert.equal(url.protocol, "http:");
+    assert.equal(url.hostname, "127.0.0.1");
+    assert.notEqual(url.port, "61161");
     // card-proofs.json has a card proof refused with daily_limit: it was made with the limit of a day at 3, the production site's.
-    worker = await startWorker({ issuers: cardProofIssuers(), settings: { TEST_DAILY_LIMIT: "3" } });
+    worker = await startWorker({ issuers: cardProofIssuers(), proofContainerUrl: url.origin, settings: { TEST_DAILY_LIMIT: "3" } });
     // MOICA publishes A (G2) and B (G3) on 2026-11-20, C (G3) on 2026-11-21.
     worker.moica.serve("G2", crl("A-G2.crl"));
     worker.moica.serve("G3", crl("B-G3.crl"));
     await worker.setClock(new Date("2026-11-20T09:00:00+08:00"));
     assert.equal((await worker.runSchedule()).outcome, "ok");
   });
-  after(() => worker.close());
+  after(() => worker?.close());
 
   test("each is answered as card-proofs.json says, and a proof submitted with another list is `proof`", async () => {
     assert.equal(cardProofs.length, 13);
@@ -107,13 +115,9 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
     });
   });
 
-  // The proof log the test above wrote, published, and re-verified by the command as anyone runs it: built from
-  // cmd/iamreal-verify, with the native `bb` verifying every proof again. Its one option beyond the default reading is
-  // the test build's `-test-issuers`, for the throwaway keys the testdata's cards and CRLs are signed by.
-  const bb = process.env.IAMREAL_BB;
-  const hasGo = spawnSync("go", ["version"]).status === 0;
-  test("published at the next midnight, the proof log passes Go's iamreal-verify with the native bb: every proof, the published roots, the card state file", { skip: bb === undefined ? "IAMREAL_BB is not set" : false }, async () => {
-    assert.ok(hasGo, "IAMREAL_BB is set and go is not installed: this must run here");
+  // The command re-verifies the same published files an external reader
+  // sees. The test build's -test-issuers accepts the synthetic issuers.
+  test("published at the next midnight, every Spartan2 proof, rebuilt root and card state passes independent Go verification", async () => {
     await worker.setClock(new Date("2026-11-25T00:00:05+08:00"));
     await worker.proofLog.runAlarm();
     const files = await worker.files();
@@ -130,22 +134,17 @@ describe("thirteen card proofs with real proofs, from the challenge to the proof
         mkdirSync(dirname(join(out, "data", f.key)), { recursive: true });
         writeFileSync(join(out, "data", f.key), f.bytes);
       }
-      // bb verify reads only the first G1 point of the CRS, (1, 2) (spec/proof-verification.md, "The CRS").
-      mkdirSync(join(out, "crs"));
-      const point = Buffer.alloc(64);
-      point[31] = 1;
-      point[63] = 2;
-      writeFileSync(join(out, "crs", "bn254_g1.dat"), point);
       const command = join(out, "iamreal-verify");
-      const build = spawnSync("go", ["build", "-tags", "iamrealtest,iamrealnoir", "-o", command, "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), encoding: "utf8" });
+      const build = spawnSync("go", ["build", "-tags", "iamrealtest", "-o", command, "./cmd/iamreal-verify"], { cwd: join(WORKER_DIR, ".."), encoding: "utf8" });
       assert.equal(build.status, 0, build.stderr);
       const verify = () => {
-        // These Noir proofs use the old tree roots.
-        const run = spawnSync(command, ["-crl-trust-index", "-bb", bb!, "-crs", join(out, "crs"), "-proof-log", "test", "-json", "-test-issuers", CARD_PROOF_TESTDATA, "-data", join(out, "data")], { encoding: "utf8" });
+        const run = spawnSync(command, ["-spartan-verify", spartan!, "-vk-dir", keys!, "-proof-log", "test",
+          "-json", "-test-issuers", CARD_PROOF_TESTDATA, "-data", join(out, "data")], { encoding: "utf8" });
         assert.equal(run.status, 0, `${run.stdout.slice(0, 2000)}\n${run.stderr}`);
         const verified = JSON.parse(run.stdout) as { valid: boolean; results: { seq: number; valid: boolean }[] };
         assert.equal(verified.valid, true);
         assert.deepEqual(verified.results.map((r) => [r.seq, r.valid]), Array.from({ length: 11 }, (_, i) => [i + 1, true]));
+        assert.match(run.stderr, /rebuilding the CRL archive.s index from its CRLs/);
         assert.match(run.stderr, /fingerprints\.jsonl: [1-5] line\(s\), every fingerprint is the proof log's/);
         assert.match(run.stderr, /hashes\/: 1 list\(s\), every list is the proof log's/);
         assert.ok(run.stderr.includes("card-state/2026-11-25.jsonl: count 11 of fingerprints.jsonl, 11 record(s) re-verified: 2 card(s) the same, 0 skipped\n"), run.stderr);

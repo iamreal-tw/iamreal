@@ -1,18 +1,9 @@
-//go:build iamrealtest && iamrealnoir
+//go:build iamrealtest && !iamrealnoir
 
 package main
 
-// The test log of testdata/ through the command with its real proofs,
-// checked by bb, and the CRL archive of testdata/. The issuer keys of the
-// test proofs reach the verifier through verifier.NewWithIssuers, which
-// exists only with the build tag iamrealtest:
-//
-//	IAMREAL_BB=<bb 6.0.0> go test -tags iamrealtest ./cmd/iamreal-verify
-//
-// Without IAMREAL_BB the test is skipped. IAMREAL_CRS may name a directory
-// holding bn254_g1.dat; without it the test writes that file (the point
-// (1, 2)) itself, and verifier.New checks its SHA-256 either way.
-
+// The synthetic test log through the public CLI and native Spartan2
+// verifier. The iamrealtest build recognizes synthetic issuer keys.
 import (
 	"encoding/json"
 	"math/big"
@@ -21,24 +12,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/iamreal-tw/iamreal/crl"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
+func nativeSpartanFlags(t *testing.T) []string {
+	t.Helper()
+	bin := os.Getenv("IAMREAL_SPARTAN_VERIFY")
+	keys := os.Getenv("IAMREAL_SPARTAN_KEY_DIR")
+	if bin == "" || keys == "" {
+		t.Skip("set IAMREAL_SPARTAN_VERIFY and IAMREAL_SPARTAN_KEY_DIR")
+	}
+	return []string{"-spartan-verify", bin, "-vk-dir", keys}
+}
+
 func TestEndToEnd(t *testing.T) {
-	bb := os.Getenv("IAMREAL_BB")
-	if bb == "" {
-		t.Skip("IAMREAL_BB is not set: no bb to run")
-	}
-	crs := os.Getenv("IAMREAL_CRS")
-	if crs == "" {
-		crs = t.TempDir()
-		point := make([]byte, 64)
-		point[31], point[63] = 1, 2
-		if err := os.WriteFile(filepath.Join(crs, verifier.CRSFile), point, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	keys, err := testIssuerKeys()
+	args := nativeSpartanFlags(t)
+	keys, err := spartanFixtureIssuerKeys()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,43 +37,24 @@ func TestEndToEnd(t *testing.T) {
 		moduli[k.Name] = k.Key.N
 	}
 	mk := func(cfg verifier.Config) (proofVerifier, error) { return verifier.NewWithIssuers(cfg, moduli) }
-	runArchiveCases(t, mk, "-bb", bb, "-crs", crs)
+	runArchiveCases(t, mk, args...)
 
 	// With the issuer keys compiled into the program, every proof fails.
-	proofLogFile := filepath.Join("testdata", "proof-log.jsonl")
-	a := []string{"-bb", bb, "-crs", crs, "-proof-log", "test", "-crl-archive", filepath.Join("testdata", "archive"), proofLogFile}
+	proofLogFile := filepath.Join(spartanFixtures, "proof-log.jsonl")
+	a := append(args, "-proof-log", "test", "-crl-archive", filepath.Join(spartanFixtures, "archive"), proofLogFile)
 	var out, errOut strings.Builder
 	prod := func(cfg verifier.Config) (proofVerifier, error) { return verifier.New(cfg) }
-	if code := run(a, &out, &errOut, deps{prod, openArchive(testIssuerKeys)}); code != exitInvalid ||
+	if code := run(a, &out, &errOut, deps{prod, openArchive(spartanFixtureIssuerKeys)}); code != exitInvalid ||
 		strings.Count(out.String(), "invalid proof") != 3 {
 		t.Errorf("MOICA's keys: exit %d\n%s\n%s", code, out.String(), errOut.String())
 	}
 }
 
 func TestRedactedDirectory(t *testing.T) {
-	bb := os.Getenv("IAMREAL_BB")
-	if bb == "" {
-		t.Skip("IAMREAL_BB is not set")
-	}
-	crs := t.TempDir()
-	point := make([]byte, 64)
-	point[31], point[63] = 1, 2
-	if err := os.WriteFile(filepath.Join(crs, verifier.CRSFile), point, 0600); err != nil {
-		t.Fatal(err)
-	}
-	keys, err := testIssuerKeys()
-	if err != nil {
-		t.Fatal(err)
-	}
-	moduli := map[string]*big.Int{}
-	for _, k := range keys {
-		moduli[k.Name] = k.Key.N
-	}
-	verify := func(cfg verifier.Config) (proofVerifier, error) { return verifier.NewWithIssuers(cfg, moduli) }
-	// Re-enable archive rebuilding in #1317 when these proofs use the new roots.
-	args := []string{"-crl-trust-index", "-json", "-bb", bb, "-crs", crs, "-proof-log", "test", "-crl-archive", "testdata/archive"}
+	args := append(nativeSpartanFlags(t), "-json", "-proof-log", "test",
+		"-crl-archive", filepath.Join(spartanFixtures, "archive"), "-test-issuers", spartanFixtures)
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("testdata/redacted")); err != nil {
+	if err := os.CopyFS(dir, os.DirFS(filepath.Join(spartanFixtures, "redacted"))); err != nil {
 		t.Fatal(err)
 	}
 	history := filepath.Join(dir, "redactions.jsonl")
@@ -105,7 +76,7 @@ func TestRedactedDirectory(t *testing.T) {
 				t.Fatal(err)
 			}
 			var out, diagnostics strings.Builder
-			code := run(append(args, dir), &out, &diagnostics, deps{verify, openArchive(testIssuerKeys)})
+			code := run(append(args, dir), &out, &diagnostics, deps{newVerifier, openArchive(crl.MOICAKeys)})
 			var result jsonReport
 			if err := json.Unmarshal([]byte(out.String()), &result); err != nil {
 				t.Fatalf("%v: %s", err, diagnostics.String())

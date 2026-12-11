@@ -1,17 +1,6 @@
 //go:build ignore
 
-// Writes the data of the Worker's test with real proofs
-// (worker/test/records-real.test.ts): CRLs
-// signed by throwaway issuer keys, and card proofs with real proofs against
-// their roots, each made for a challenge the test has the Worker issue.
-// Run from the repository root:
-//
-//	go run -tags iamrealnoir ./cmd/iamreal-verify/testdata/card-proofs/generate.go -bb <bb> -crs <dir>
-//
-// The proofs are made by cmd/iamreal-verify/testdata/make-proofs.mjs, with
-// the test helpers of circuits/. The CRS directory needs the 2^18-point
-// bn254_g1.dat that bb prove reads. Each run makes new keys, so every file
-// changes. The private keys are not kept. See README.md.
+// Rebuilds the synthetic Spartan2 fixtures. Run from the repository root.
 package main
 
 import (
@@ -34,14 +23,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iamreal-tw/iamreal/cmd/iamreal-verify/testdata/fixturegen"
 	"github.com/iamreal-tw/iamreal/crl"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
-const (
-	dir   = "cmd/iamreal-verify/testdata/card-proofs"
-	scope = "iamreal-test:public:0__________"
-)
+const scope = "iamreal-test:public:0__________"
 
 var circuits = map[string]string{"G2": "card_proof_rs2048", "G3": "card_proof_rs4096"}
 
@@ -118,43 +105,35 @@ type inAccount struct {
 	Salt     string `json:"salt"`
 }
 
-func accountsOf(list []string) []inAccount {
+func accountsOf(caseIndex int, list []string) []inAccount {
 	in := []inAccount{}
 	for _, a := range list {
 		p, u, _ := strings.Cut(a, ":")
-		var random [16]byte
-		if _, err := rand.Read(random[:]); err != nil {
-			fatal(err)
-		}
-		salt := verifier.EncodeBase32(random[:])
+		random := fixturegen.Bytes(fmt.Sprintf("worker-card-proofs/salt/%d/%s", caseIndex+1, a), 16)
+		salt := verifier.EncodeBase32(random)
 		in = append(in, inAccount{p, u, salt})
 	}
 	return in
 }
 
 func main() {
-	bb := flag.String("bb", "", "bb 6.0.0")
-	crs := flag.String("crs", "", "directory with the 2^18-point bn254_g1.dat")
+	build := flag.String("build", "", "directory from circuits/card-proof/rebuild.sh")
+	reactor := flag.String("reactor", "web/spartan/browser_proof.wasm", "project's browser proving reactor")
+	outDir := flag.String("out", "cmd/iamreal-verify/testdata/card-proofs", "output directory")
 	flag.Parse()
-	if *crs == "" {
+	if *build == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
-	// Before anything is written: an empty or missing bb is what
-	// $(circuits/noir/find-bb.sh) gives when its SHA-256 check fails.
-	if fi, err := os.Stat(*bb); err != nil || !fi.Mode().IsRegular() {
-		log.Fatalf("bb %q is not a file (see the message of circuits/noir/find-bb.sh)", *bb)
-	}
-	// Compare the single-leaf Noir vector before replacing any fixture (#1317).
-	key, _ := crl.KeyFromInt(big.NewInt(5))
-	single, err := crl.NewTree([]crl.Key{key})
-	if err != nil || single.RootHex() != "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32" {
-		log.Fatal("these Noir proofs require the matching tree; run the pinned checkout in README.md")
-	}
-	if work, err = os.MkdirTemp("", "iamreal-card-proofs-"); err != nil {
+	var err error
+	if work, err = os.MkdirTemp("", "iamreal-worker-card-proofs-"); err != nil {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(work)
+	dir := filepath.Join(work, "fixtures")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		fatal(err)
+	}
 
 	keys := map[string]*rsa.PrivateKey{}
 	certs := map[string]*x509.Certificate{}
@@ -162,7 +141,7 @@ func main() {
 		name string
 		bits int
 	}{{"G2", 2048}, {"G3", 4096}} {
-		k, err := rsa.GenerateKey(rand.Reader, is.bits)
+		k, err := fixturegen.RSAKey("worker-card-proofs/issuer/"+is.name, is.bits)
 		if err != nil {
 			fatal(err)
 		}
@@ -180,7 +159,6 @@ func main() {
 	cards := map[string][]byte{"G2": serials(r, 1)[0], "G3": serials(r, 1)[0]}
 
 	crlDir := filepath.Join(dir, "crl")
-	os.RemoveAll(crlDir)
 	if err := os.MkdirAll(crlDir, 0o755); err != nil {
 		fatal(err)
 	}
@@ -233,7 +211,7 @@ func main() {
 			fatal(err)
 		}
 		in.Issuers[name] = inIssuer{k.N.BitLen(), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p8}))}
-		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name])}
+		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name]), "key_pem": cardPEM(name)}
 	}
 	randoms := make([][]byte, len(proofs))
 	for i, p := range proofs {
@@ -241,26 +219,24 @@ func main() {
 		if err != nil {
 			fatal(err)
 		}
-		randoms[i] = make([]byte, 16)
-		rand.Read(randoms[i])
+		randoms[i] = fixturegen.Bytes(fmt.Sprintf("worker-card-proofs/challenge/%d", i+1), 16)
 		date := at.Format("2006-01-02") // at is written in Taiwan time
 		var revoked []string
 		for _, s := range sets[crls[p.crl].serials] {
 			revoked = append(revoked, hex.EncodeToString(s))
 		}
-		accounts := accountsOf(p.accounts)
+		accounts := accountsOf(i, p.accounts)
 		in.Records = append(in.Records, inRecord{circuits[p.issuer], p.issuer, accounts,
 			date + "." + verifier.EncodeBase32(randoms[i]), revoked})
 	}
 	j, _ := json.Marshal(in)
 	write(filepath.Join(work, "input.json"), j)
-	cmd := exec.Command("node", "cmd/iamreal-verify/testdata/make-proofs.mjs", *bb, *crs, work)
+	cmd := exec.Command("node", "--experimental-strip-types", "cmd/iamreal-verify/testdata/make-proofs.mjs", *build, *reactor, work)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		fatal(err)
 	}
 	var out struct {
-		Commit  string `json:"circuits_commit"`
 		Records []struct {
 			SMTRoot         string `json:"smt_root"`
 			DeclarationCode string `json:"declaration_code"`
@@ -309,7 +285,7 @@ func main() {
 				vk = c.VKSHA256
 			}
 		}
-		scopedID, err := verifier.NoirScopedIDText(f)
+		scopedID, err := verifier.ScopedIDText(f)
 		if err != nil {
 			fatal(err)
 		}
@@ -331,11 +307,25 @@ func main() {
 		fatal(err)
 	}
 	write(filepath.Join(dir, "card-proofs.json"), append(j, '\n'))
-	write(filepath.Join(dir, "circuits-commit"), []byte(out.Commit+"\n"))
+	if err := fixturegen.Publish(dir, *outDir); err != nil {
+		fatal(err)
+	}
 	fmt.Fprintf(os.Stderr, "roots: A %s, B = C %s\n", roots[0], roots[1])
 }
 
 var work string
+
+func cardPEM(issuer string) string {
+	key, err := fixturegen.RSAKey("worker-card-proofs/card/"+issuer, 2048)
+	if err != nil {
+		fatal(err)
+	}
+	p8, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p8}))
+}
 
 func fatal(v ...any) {
 	os.RemoveAll(work)

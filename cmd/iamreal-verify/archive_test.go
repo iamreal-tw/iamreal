@@ -1,16 +1,14 @@
-//go:build iamrealnoir
+//go:build !iamrealnoir
 
 package main
 
 // The test log and CRL archive of testdata/ (see its README.md) with the
 // real archive and a fake proof verifier. e2e_test.go runs the same with the
-// real verifier and bb.
+// real verifier and Spartan2.
 
 import (
 	"bytes"
-	"crypto/rsa"
 	"crypto/sha256"
-	"crypto/x509"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,25 +20,7 @@ import (
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
-// testIssuerKeys reads the throwaway issuer keys of testdata/, named G2 and
-// G3. Only tests use them.
-func testIssuerKeys() ([]crl.NamedKey, error) {
-	var out []crl.NamedKey
-	for _, name := range []string{"G2", "G3"} {
-		der, err := os.ReadFile(filepath.Join("testdata", "issuer-"+name+".der"))
-		if err != nil {
-			return nil, err
-		}
-		k, err := x509.ParsePKIXPublicKey(der)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, crl.NamedKey{Name: name, Key: k.(*rsa.PublicKey)})
-	}
-	return out, nil
-}
-
-// archiveCase is a copy of testdata/archive changed by edit, and what the
+// archiveCase is a copy of testdata/spartan/archive changed by edit, and what the
 // command gives with it.
 type archiveCase struct {
 	name       string
@@ -53,14 +33,6 @@ type archiveCase struct {
 	// the command reports; it then continues with the rebuilt index.
 	diffs int
 }
-
-const (
-	crlA = "G2-2026111605.crl"
-	crlB = "G3-2026112005.crl"
-	crlC = "G3-2026112105.crl"
-)
-
-var allValid = []string{"1 valid threads first", "2 valid test-example first, threads first", "3 valid test-example withdraw, threads refresh"}
 
 func archiveCases() []archiveCase {
 	return []archiveCase{
@@ -194,11 +166,11 @@ func editIndex(t *testing.T, dir string, f func([]byte) []byte) {
 	}
 }
 
-// copyTestArchive copies testdata/archive into a new directory.
+// copyTestArchive copies testdata/spartan/archive into a new directory.
 func copyTestArchive(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	files, err := filepath.Glob(filepath.Join("testdata", "archive", "*"))
+	files, err := filepath.Glob(filepath.Join(spartanFixtures, "archive", "*"))
 	if err != nil || len(files) != 4 {
 		t.Fatalf("%v %v", files, err)
 	}
@@ -207,56 +179,36 @@ func copyTestArchive(t *testing.T) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		os.WriteFile(filepath.Join(dir, filepath.Base(f)), b, 0o600)
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(f)), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return dir
 }
 
-func skipNoirRootComparison(t *testing.T) {
-	t.Helper()
-	t.Skip("the frozen fixtures retain their Noir roots; TestSpartanCommand checks the rebuilt Spartan2 roots")
-}
-
 // runArchiveCases runs every case with the proof verifier mk makes.
 func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, error), args ...string) {
-	proofLogFile, err := os.ReadFile(filepath.Join("testdata", "proof-log.jsonl"))
+	proofLogFile, err := os.ReadFile(filepath.Join(spartanFixtures, "proof-log.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range archiveCases() {
 		t.Run(c.name, func(t *testing.T) {
 			dir := copyTestArchive(t)
-			if !c.trustIndex {
-				// Start the diagnostic cases with a matching index, then apply the
-				// case's edit. The proof records still refer to their Noir roots.
-				keys, err := testIssuerKeys()
-				if err != nil {
-					t.Fatal(err)
-				}
-				index := crl.FormatIndex(mustBuild(t, dir, keys))
-				if err := os.WriteFile(filepath.Join(dir, crl.IndexFileName), index, 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
 			if c.edit != nil {
 				c.edit(t, dir)
 			}
 			path := filepath.Join(t.TempDir(), "proof-log.jsonl")
-			os.WriteFile(path, proofLogFile, 0o600)
+			if err := os.WriteFile(path, proofLogFile, 0o600); err != nil {
+				t.Fatal(err)
+			}
 			a := append(append([]string{"-proof-log", "test", "-crl-archive", dir}, args...), path)
 			if c.trustIndex {
 				a = append([]string{"-crl-trust-index"}, a...)
 			}
 			var out, errOut bytes.Buffer
-			code := run(a, &out, &errOut, deps{mk, openArchive(testIssuerKeys)})
+			code := run(a, &out, &errOut, deps{mk, openArchive(spartanFixtureIssuerKeys)})
 			t.Run("exit status", func(t *testing.T) {
-				if !c.trustIndex && c.exit == exitAllValid {
-					// Rebuilt roots cannot validate the frozen records yet.
-					if code != exitInvalid {
-						t.Fatalf("mismatched Noir roots: exit %d, want %d", code, exitInvalid)
-					}
-					skipNoirRootComparison(t)
-				}
 				if code != c.exit {
 					t.Fatalf("exit %d, want %d\n%s\n%s", code, c.exit, out.String(), errOut.String())
 				}
@@ -281,9 +233,6 @@ func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, erro
 				t.Errorf("%d differences reported, want %d:\n%s", reported, c.diffs, errOut.String())
 			}
 			t.Run("record results", func(t *testing.T) {
-				if !c.trustIndex {
-					skipNoirRootComparison(t)
-				}
 				var got []string
 				for _, l := range strings.Split(out.String(), "\n") {
 					if strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "   ") && strings.Contains(l, "valid") {
@@ -299,13 +248,13 @@ func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, erro
 }
 
 func TestArchive(t *testing.T) {
-	runArchiveCases(t, func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }, "-bb", "bb", "-crs", "crs")
+	runArchiveCases(t, func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }, "-spartan-verify", "spartan-verify", "-vk-dir", "vk")
 }
 
-// The index of testdata/archive is the one its files give.
+// The index of testdata/spartan/archive is the one its files give.
 func TestArchiveIndex(t *testing.T) {
-	dir := filepath.Join("testdata", "archive")
-	keys, err := testIssuerKeys()
+	dir := filepath.Join(spartanFixtures, "archive")
+	keys, err := spartanFixtureIssuerKeys()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,18 +271,11 @@ func TestArchiveIndex(t *testing.T) {
 		t.Fatalf("rebuilt %d lines, published %d", len(rebuilt), len(published))
 	}
 	for i, line := range rebuilt {
-		ref := published[i]
-		// Nonempty usable roots are the only field on which the two versions disagree.
-		zero := strings.Repeat("0", 64)
-		if line.Usable() && ref.Usable() && line.Root != zero && ref.Root != zero {
-			line.Root = ref.Root
-		}
-		if line != ref {
-			t.Errorf("line %d: rebuilt %s, published %s", i+1, rebuilt[i].Line(), ref.Line())
+		if ref := published[i]; line != ref {
+			t.Errorf("line %d: rebuilt %s, published %s", i+1, line.Line(), ref.Line())
 		}
 	}
 	t.Run("nonempty published roots", func(t *testing.T) {
-		skipNoirRootComparison(t)
 		if got := crl.FormatIndex(rebuilt); !bytes.Equal(got, want) {
 			t.Errorf("index\n%s\nwant\n%s", got, want)
 		}
