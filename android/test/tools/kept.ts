@@ -41,4 +41,5 @@ export const reminderStored = async (): Promise<string> => await emulator.shell(
 export const storedDay = async (): Promise<string | undefined> => /<string name="day">([0-9-]+)<\/string>/.exec(await reminderStored())?.[1];
 
 /** The names of what the phone stores of the reminder. */
-export const reminderNames = async (): Promise<string> => [...(await reminderStored()).matchAll(/name="([a-z]+)"/g)].map((m) => m[1]!).sort().join(",");
+export const namesOfReminder = (stored: string): string => [...stored.matchAll(/name="([a-z]+)"/g)].map((m) => m[1]!).sort().join(",");
+export const reminderNames = async (): Promise<string> => namesOfReminder(await reminderStored());

@@ -165,10 +165,10 @@ import { PIN, backend, backendFile, setClocks } from "./tools/backend.ts";
 import { APP_COPY, weeksAfter } from "./tools/copy.ts";
 import { countsChecked } from "./tools/counts.ts";
 import { HANDLE, island, ownProof, shortIds } from "./tools/island.ts";
-import { KEPT_IMAGE, KEPT_PREFS, REMINDER_FILE, keptFiles, reminderNames, reminderStored } from "./tools/kept.ts";
+import { KEPT_IMAGE, KEPT_PREFS, REMINDER_FILE, keptFiles, namesOfReminder, reminderStored } from "./tools/kept.ts";
 import { APP, DEVICE_PORT, NO_RECORDS, PART, PLAN, android, check, emulator, failures, out, saveFailure } from "./tools/run.ts";
 import { DENSITY, DESIGN_SCREENS, STATUS_BAR, demoStatusBar, designCapture, designSize, testSize } from "./tools/screenshots.ts";
-import { asked, askings, askingsChecked, front, server, userAgents, waitingTaps } from "./tools/server.ts";
+import { asked, askings, askingsChecked, checkSubmissionRedaction, front, server, userAgents, waitingTaps } from "./tools/server.ts";
 
 /** The sections gone through, in order. */
 const gone: SectionName[] = [];
@@ -266,17 +266,23 @@ try {
 
   // What the app left on the emulator: the highest CRL number it used and the card proof device ID, the island proof where this part ends with
   // one, and nothing else. No PIN, no file of a card proof. The reminder's file holds its four things; turned off, only that it was asked about.
-  const proofFiles = PLAN.ends.startsWith("@") ? await keptFiles() : [];
-  await check((await keptFiles()).length === proofFiles.length && proofFiles.includes(KEPT_PREFS) === PLAN.ends.startsWith("@") && proofFiles.every((f) => f === KEPT_PREFS || f === KEPT_IMAGE), `the phone keeps ${PLAN.ends.startsWith("@") ? "the island proof" : "no island proof"} at the end: ${JSON.stringify(await keptFiles())}`);
+  const keepsProof = PLAN.ends.startsWith("@");
+  const proofFiles = await keptFiles();
+  const expectedProof = keepsProof ? proofFiles.includes(KEPT_PREFS) && proofFiles.every((f) => f === KEPT_PREFS || f === KEPT_IMAGE) : proofFiles.length === 0;
+  await check(expectedProof, `the phone keeps ${keepsProof ? "the island proof" : "no island proof"} at the end: ${JSON.stringify(proofFiles)}`);
+  const allowedProofFiles = keepsProof ? proofFiles : [];
   const stored = (await emulator.shell(`find /data/data/${APP} -type f`)).split("\n").map((l) => l.trim()).filter(Boolean).filter((f) => f !== REMINDER_FILE).sort();
-  await check(JSON.stringify(stored) === JSON.stringify([`/data/data/${APP}/shared_prefs/card_proof_device_id.xml`, `/data/data/${APP}/shared_prefs/highest_crl_number.xml`, ...proofFiles].sort()), `the app's storage holds the CRL numbers it used and the card proof device ID${proofFiles.length === 0 ? "" : ", the island proof"}, and nothing else: ${JSON.stringify(stored)}`);
+  await check(JSON.stringify(stored) === JSON.stringify([`/data/data/${APP}/shared_prefs/card_proof_device_id.xml`, `/data/data/${APP}/shared_prefs/highest_crl_number.xml`, ...allowedProofFiles].sort()), `the app's storage holds the CRL numbers it used and the card proof device ID${allowedProofFiles.length === 0 ? "" : ", the island proof"}, and nothing else: ${JSON.stringify(stored)}`);
   const kept = await emulator.shell(`cat /data/data/${APP}/shared_prefs/card_proof_device_id.xml`);
   const keptIds = [...kept.matchAll(/>([0-9a-f]{32})\.(\d{4}-\d{2}-\d{2})</g)];
   await check(keptIds.length === 1 && (kept.match(/[0-9a-f]{32}/g) ?? []).length === 1, `the card proof device ID is kept once, with the date it was made on, and no other: ${kept.replace(/\s+/g, " ")}`);
-  if (PLAN.ends === "off") await check(await reminderNames() === "asked" && !/<int|<long|<boolean/.test(await reminderStored()), `the reminder's file, turned off, holds only that it was asked about: ${await reminderStored()}`);
-  else await check(await reminderNames() === (PLAN.ends === "new" ? "" : "day,interval,on,time"), `the reminder's file holds ${PLAN.ends === "new" ? "nothing" : "its four things only"}: ${await reminderStored()}`);
+  const reminder = await reminderStored();
+  const names = namesOfReminder(reminder);
+  if (PLAN.ends === "off") await check(names === "asked" && !/<int|<long|<boolean/.test(reminder), `the reminder's file, turned off, holds only that it was asked about: ${reminder}`);
+  else await check(names === (PLAN.ends === "new" ? "" : "day,interval,on,time"), `the reminder's file holds ${PLAN.ends === "new" ? "nothing" : "its four things only"}: ${reminder}`);
   await check((await emulator.shell(`grep -r -l ${PIN} /data/data/${APP} /sdcard 2>/dev/null; true`)).trim() === "", "the PIN is in no file of the app's or of the shared storage");
 } catch (e) {
+  await checkSubmissionRedaction();
   await check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
   if (failures > 5) await saveFailure();
 } finally {
@@ -294,6 +300,7 @@ try {
   for (const res of waitingTaps) res.writeHead(204).end();
   front.closeAllConnections();
   await new Promise((r) => front.close(r));
+  await checkSubmissionRedaction();
 }
 
 // With every check passed, app-backend.ts goes on to iamreal-verify. What this part went through is read with the other parts' (flow.ts, --all-of).

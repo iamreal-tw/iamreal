@@ -35,18 +35,20 @@ export async function pullDown(shortId: string): Promise<void> {
   await pull();
   for (let i = 0; i < 100 && pages() === before; i++) await sleep(100);
   if (pages() !== before) await sleep(1_500);
+  const nodes = await visible();
+  const files = await keptFiles();
   await check(pages() === before + 1, `pulled down: card-page asked once (${pages() - before})`);
-  await check((await visible()).some((n) => n.id === "home-card"), "pulled down: the card stays");
-  await check((await keptFiles()).includes(KEPT_PREFS), "pulled down: what is kept stays");
+  await check(nodes.some((n) => n.id === "home-card"), "pulled down: the card stays");
+  await check(files.includes(KEPT_PREFS), "pulled down: what is kept stays");
 
   // With adb's root, under names the app does not look for, and the owner and the mode they had.
-  const files = await keptFiles();
   for (const f of files) await emulator.shell(`cp -p ${f} /data/local/tmp/`);
   failNext.set("POST /api/v1/card-page", { status: 404, code: "proof_unknown", requestId: "5d0b7e3a9c2f4e61" });
   before = pages();
   await pull();
   await waitText(HOME_GET, "the introduction, the server having no such card", 20_000);
-  await check(pages() === before + 1 && (await keptFiles()).length === 0, `the server has no card page for ${shortId} any more: nothing of it is left on the phone (${JSON.stringify(await keptFiles())})`);
+  const left = await keptFiles();
+  await check(pages() === before + 1 && left.length === 0, `the server has no card page for ${shortId} any more: nothing of it is left on the phone (${JSON.stringify(left)})`);
 
   await emulator.shell(`am force-stop ${APP}`);
   for (const f of files) {

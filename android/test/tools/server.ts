@@ -205,6 +205,17 @@ export const hold = async (held: string): Promise<void> => {
   res.writeHead(200, { "Content-Type": "application/json" }).end(held);
 };
 
+let submissionRedaction: ReturnType<typeof toBackend> | undefined;
+
+/** Checks the redaction from the test flow, where failure diagnostics can use adb in sequence. */
+export async function checkSubmissionRedaction(): Promise<void> {
+  const pending = submissionRedaction;
+  submissionRedaction = undefined;
+  if (pending === undefined) return;
+  const result = await pending.catch(() => undefined);
+  await check(result?.status === 204, "the visible account was redacted before submission");
+}
+
 export const front = createServer(async (req, res) => {
   const number = ++requestNumber;
   noted(`#${number} ${req.method} ${req.url}`);
@@ -248,8 +259,8 @@ export const front = createServer(async (req, res) => {
     if (line === SUBMISSION && server.redactBeforeSubmit !== null) {
       const shortId = server.redactBeforeSubmit;
       server.redactBeforeSubmit = null;
-      const result = await toBackend("PUT", "/__app-test/redact-threads", shortId);
-      await check(result.status === 204, "the visible account was redacted before submission");
+      submissionRedaction = toBackend("PUT", "/__app-test/redact-threads", shortId);
+      await submissionRedaction;
     }
     if (line === "POST /api/v1/records" && server.dropNextRecord) {
       server.dropNextRecord = false;

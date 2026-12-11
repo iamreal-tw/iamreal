@@ -23,7 +23,8 @@ export async function anotherCardThenCancel(): Promise<void> {
   await waitNode((n) => n.id === "card-start", "感應卡片, after 取消 on the panel");
   {
     const s = textsOf(await visible());
-    await check((await waitUntil(() => waitingTaps.length === 0)) && !s.includes(PANEL) && !s.includes(say("common.halted")) && !FIRST_ITEMS.some((x) => s.includes(x)), "感應卡片: 取消 on the panel gives the tap up and leaves the screen as it was");
+    const cancelled = await waitUntil(() => waitingTaps.length === 0);
+    await check(cancelled && waitingTaps.length === 0 && !s.includes(PANEL) && !s.includes(say("common.halted")) && !FIRST_ITEMS.some((x) => s.includes(x)), "感應卡片: 取消 on the panel gives the tap up and leaves the screen as it was");
   }
   // The wrong card: 換一張卡片, before any PIN.
   await firstTap(secondCard);
@@ -37,7 +38,10 @@ export async function anotherCardThenCancel(): Promise<void> {
   await waitText(PANEL, "the panel of the signing");
   await press(say("common.cancel"));
   await atSign("用自然人憑證簽署, after 取消 on the panel");
-  await check((await waitUntil(() => waitingTaps.length === 0)) && (await field("pin")).text.length === PIN.length && !textsOf(await visible()).includes(say("common.halted")), "用自然人憑證簽署: 取消 on the panel gives the tap up, the PIN still in its field");
+  const cancelled = await waitUntil(() => waitingTaps.length === 0);
+  const pin = await field("pin");
+  const words = textsOf(await visible());
+  await check(cancelled && waitingTaps.length === 0 && pin.text.length === PIN.length && !words.includes(say("common.halted")), "用自然人憑證簽署: 取消 on the panel gives the tap up, the PIN still in its field");
   // Another card than the one that was read.
   await pressSign();
   await hold(otherCard);

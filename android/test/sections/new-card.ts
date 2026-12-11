@@ -64,7 +64,8 @@ async function newCard(account: string, date: string): Promise<string> {
   await check(recordsSent() === before, "an update with another card that has the same account: nothing was sent");
   await press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
-  await check(recordsSent() === before && (await emulator.shell(`cat ${KEPT_PREFS}`)).includes(`>${shortId}<`), "取消: nothing was sent, and the phone still keeps the new card's island proof");
+  const prefsAfterCancel = await emulator.shell(`cat ${KEPT_PREFS}`);
+  await check(recordsSent() === before && prefsAfterCancel.includes(`>${shortId}<`), "取消: nothing was sent, and the phone still keeps the new card's island proof");
   return shortId;
 }
 

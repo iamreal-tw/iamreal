@@ -101,12 +101,11 @@ export async function accountToSign(account = "alice"): Promise<void> {
     await emulator.type(account);
     await hideKeyboard();
   }
-  // In the background: `input tap` ends once the app has handled the tap, and the app asks this process whether NFC is on as it does
-  // (FakeCard.nfcOn), which cannot answer while it waits for the command.
+  // Run the tap in the background while the app handles it and asks the test server about NFC.
   const next = await find((n) => n.text === say("common.next"), "the button 下一步");
   await emulator.shell(`input tap ${next.x} ${next.y} > /dev/null 2>&1 &`);
   if (server.phoneNfcOn) return void (await atSign("用自然人憑證簽署"));
-  // Nor while it reads the screen: the app takes NFC to be on when it has no answer in 2 seconds.
+  // Give the NFC check time to update the signing screen.
   await sleep(4_000);
   await waitText(say("app_pin.nfc_off"), "用自然人憑證簽署, NFC turned off", 20_000);
 }

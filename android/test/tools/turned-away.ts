@@ -33,9 +33,10 @@ export async function turnedAwayAtStart(): Promise<void> {
     // The island proof kept: the sentence right above the main button, 分享到 Threads; 更新島民證明 stays to be pressed again.
     await shows(s, `the home screen, the start turned away (${status}),`, [say("before.busy"), app("home.share"), HOME_UPDATE]);
     await check(s.indexOf(say("before.busy")) === s.indexOf(app("home.share")) - 1, `the home screen, ${status}: the sentence is right above the main button`);
-    await check((asked.get("GET /api/v1/config?start") ?? 0) === starts + 1, `the home screen, ${status}: 更新島民證明 asked config with the mark of a start, once`);
     await sleep(1_000);
-    await check(waitingTaps.length === 0 && server.taps === tapsBefore && !anyStep(textsOf(await visible())), `the home screen, ${status}: still the home screen, and the app does not wait for a card`);
+    const words = textsOf(await visible());
+    await check((asked.get("GET /api/v1/config?start") ?? 0) === starts + 1, `the home screen, ${status}: 更新島民證明 asked config with the mark of a start, once`);
+    await check(waitingTaps.length === 0 && server.taps === tapsBefore && !anyStep(words), `the home screen, ${status}: still the home screen, and the app does not wait for a card`);
     if (status === 503) {
       await shot("busy-1-before");
       await designShot("card-proof-app-1-busy-phone.png");

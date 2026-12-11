@@ -49,11 +49,10 @@ exit 1
       reject(error);
     }
   }));
-  try {
-    assert.equal(await emulator.shell("slow command"), "ready\n");
-  } finally {
-    await responding;
-  }
+  const [reply, response] = await Promise.allSettled([emulator.shell("slow command"), responding]);
+  if (response.status === "rejected") throw response.reason;
+  if (reply.status === "rejected") throw reply.reason;
+  assert.equal(reply.value, "ready\n");
 });
 
 test("the workflow whose runs full-flow.ts asks for is android-flow.yml, and it is there", () => {

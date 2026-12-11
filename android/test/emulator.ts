@@ -282,7 +282,7 @@ export class Emulator {
     await this.shell(`input tap ${node.x} ${node.y}`);
   }
 
-  /** Taps, and returns what an accessibility service is sent in the seconds after it, one event a line: what a screen reader goes by. */
+  /** Starts the accessibility listener before tapping and returns the captured events, one per line. */
   tapListening(node: { x: number; y: number }): Promise<string> {
     const events = "/data/local/tmp/iamreal-events.txt";
     return this.shell(`(timeout 8 uiautomator events > ${events} 2>/dev/null & sleep 4; input tap ${node.x} ${node.y}; wait); cat ${events}; rm ${events}`);

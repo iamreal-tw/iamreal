@@ -181,7 +181,7 @@ async function pinField(p: Proof): Promise<void> {
   await typePin("12345");
   await pressSign();
   const invalid = await waitScreen(say("app_pin.pin_format"), "the sentence for a PIN no card takes", 10_000);
-  await check(invalid.some(signButton) && (await field("pin")).text === "" && waitingTaps.length === 0, "用自然人憑證簽署: with a PIN of 5 characters, no card is asked for, and the field is empty");
+  await check(invalid.some(signButton) && invalid.find((n) => n.id === "pin")?.text === "" && waitingTaps.length === 0, "用自然人憑證簽署: with a PIN of 5 characters, no card is asked for, and the field is empty");
   await press(say("common.back"));
   await waitText(BEFORE, "the account before the PIN again, from the signing", 10_000);
   await check((await field("account-threads")).text === p.account, `用自然人憑證簽署: 上一步 goes back to the account, "${p.account}" still in the field`);
@@ -317,11 +317,13 @@ export async function cardProof(p: Proof): Promise<string> {
   if (p.start === undefined) await atHome("the home screen");
   if (p.thorough) await introduction();
   // The challenge the start asks for (#553) turned away: that is no stop, and the tap asks for its own first.
+  const challenge = "POST /api/v1/challenges";
   if (p.turnedAway) {
     await turnedAwayAtStart();
-    away("POST /api/v1/challenges", 429, "rate_limited");
+    away(challenge, 429, "rate_limited");
   }
-  const challengesAtStart = asked.get("POST /api/v1/challenges") ?? 0;
+  const challengesAtStart = asked.get(challenge) ?? 0;
+  const askedOnce = (): boolean => (asked.get(challenge) ?? 0) - challengesAtStart === 1 && (turnAway.get(challenge) ?? []).length === 0;
   await (p.start ?? startFromHome)();
 
   // The card, then the account.
@@ -338,7 +340,7 @@ export async function cardProof(p: Proof): Promise<string> {
 
   // What is signed, and the PIN.
   await signScreen(p, signAt);
-  await check(await waitUntil(() => (asked.get("POST /api/v1/challenges") ?? 0) - challengesAtStart === 1 && (turnAway.get("POST /api/v1/challenges") ?? []).length === 0), `the start asked for a challenge before a PIN is typed${p.turnedAway ? ", and was turned away" : ""}`);
+  await check(await waitUntil(askedOnce), `the start asked for a challenge before a PIN is typed${p.turnedAway ? ", and was turned away" : ""}`);
   if (p.thorough) await pinField(p);
   await typePin();
   if (p.thorough) {
@@ -350,12 +352,14 @@ export async function cardProof(p: Proof): Promise<string> {
     await check(!s.some((t) => t.includes(PIN)), "用自然人憑證簽署: the PIN typed is not on the screen");
     await check(!s.includes(say("app_pin.need_pin")) && !s.includes(say("app_pin.pin_format")), "用自然人憑證簽署: with a PIN typed, no 請輸入 PIN 碼。 and no sentence of the PIN's form");
   }
+  const sign = await field("sign");
+  await check(askedOnce(), "the start asked for exactly one challenge up to the signing tap");
   if (p.turnedAway) {
     // The challenge is in hand before the panel opens: the start's was turned away, and so is the one asked for now. Nothing
     // was signed, the PIN was not handed to a card and is kept; the button again asks for a challenge, then the tap.
     const handed = pinsHanded;
-    away("POST /api/v1/challenges", 429, "rate_limited");
-    await pressSign();
+    away(challenge, 429, "rate_limited");
+    await emulator.tap(sign);
     await waitText(say("stops.too_many"), "用自然人憑證簽署: the challenge turned away", 60_000);
     await sleep(1_000);
     const s = await wholeScreen();
@@ -372,7 +376,7 @@ export async function cardProof(p: Proof): Promise<string> {
   const answerState = p.thorough ? holdAnswer("POST /api/v1/card-state") : undefined;
   const answerRecord = p.interrupted ? holdAnswer("POST /api/v1/records") : undefined;
   if (p.turnedAway) await press(say("progress.retry"));
-  else await pressSign();
+  else await emulator.tap(sign);
   if (p.thorough) {
     await waitText(PANEL, "the panel of the signing");
     await hold(await card(6_000));

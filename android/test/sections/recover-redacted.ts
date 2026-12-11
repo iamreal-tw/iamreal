@@ -6,7 +6,7 @@ import { KEPT_IMAGE, KEPT_PREFS, keptFiles } from "../tools/kept.ts";
 import { typeAccount } from "../tools/proof.ts";
 import { APP, check, emulator } from "../tools/run.ts";
 import { field, press, shot, toTop, visible, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
-import { CARD_IMAGE, CARD_PAGE, failNext, server } from "../tools/server.ts";
+import { CARD_IMAGE, CARD_PAGE, checkSubmissionRedaction, failNext, server } from "../tools/server.ts";
 import { HOME_GET, HOME_UPDATE, pinAndTap, tap } from "../tools/steps.ts";
 import { pull } from "./pull-down.ts";
 
@@ -49,7 +49,7 @@ export async function recoverRedacted(): Promise<void> {
       }
       await emulator.tap(await field("declare"));
     }
-    await waitText(say("stops.account_redacted"), "the update was refused", 120_000);
+    await waitText(say("stops.account_redacted"), "the update was refused", 120_000).finally(checkSubmissionRedaction);
     if (!twoPlatforms) await shot("kept-account-refused");
     server.secondVisiblePlatform = false;
     await press(say("accounts.switch"));

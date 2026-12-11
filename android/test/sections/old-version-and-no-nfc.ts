@@ -48,11 +48,11 @@ export async function oldVersionAndNoNfc(): Promise<void> {
   // Make the two requests overlap: the foreground refresh shows the update gate while the start's own answer is still held.
   const config = "GET /api/v1/config";
   const startConfig = "GET /api/v1/config?start";
+  const before = await emulatorNow();
+  const started = Date.now();
   const configBefore = asked.get(config) ?? 0;
   const startBefore = asked.get(startConfig) ?? 0;
   const countsBefore = countsSent.length;
-  const before = await emulatorNow();
-  const started = Date.now();
   const releaseConfig = holdAnswer(config);
   const releaseStart = holdAnswer(startConfig);
   try {

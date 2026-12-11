@@ -197,7 +197,7 @@ export async function facesFromHome(shortId: string): Promise<void> {
   await atHome("the home screen, after the system's back on the page of faces", 10_000);
   await press(app("home.faces"));
   await waitText(say("app_faces.use_after_check"), "the page of faces again", 20_000);
-  // The list is asked for again, and this process answers: not `find`, which keeps it from answering while it looks.
+  // The list is asked for again. Wait for the categories to load before picking a face.
   await emulator.tap(await waitNode((n) => n.id === `faces-category-${FACES.light.category}`, "the second category"));
   await emulator.tap(await waitNode((n) => n.id === `face-${FACES.light.code}`, `the face ${FACES.light.code}`));
   await waitText(faceLine(FACES.light.name), "the line of the face picked", 20_000);
@@ -254,7 +254,8 @@ export async function facesFromHome(shortId: string): Promise<void> {
     await shows(s, "the page of faces, the permit refused,", [say("app_faces.use_after_check"), faceLine(FACES.dark.name)]);
     await check(![say("faces.use"), say("faces.expired"), say("app_faces.not_changed")].some((x) => s.includes(x)), "the permit refused: the update is offered, and nothing says an error");
   }
-  await check(faceChoices.length === sent + 1 && await keptPermit() === undefined, "the server refused the permit of before the last record, once, and the phone deleted it");
+  const permitAfterRefusal = await keptPermit();
+  await check(faceChoices.length === sent + 1 && permitAfterRefusal === undefined, "the server refused the permit of before the last record, once, and the phone deleted it");
   await check((await emulator.shell(`cat ${KEPT_PREFS}`)).includes(`>${FACES.light.code}<`), "the card is as it was");
   await check(!(await useButton()).enabled, "the card at the day's limit: the page says so before a card is read, and the button cannot be pressed");
   await check(pages() === before + 1, `the page of faces asked card-page once, when it had no permit any more (${pages() - before})`);

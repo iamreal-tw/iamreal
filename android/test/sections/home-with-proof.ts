@@ -49,12 +49,12 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
 
   // A reused WebView activity can still show its previous intent while loading the new page.
   const page = `GET /p/${o.shortId}`;
+  const card = await find((n) => n.id === "home-card", "the card of the home screen");
   const previousAnswer = sentAt.get(page) ?? 0;
-  await emulator.tap(await find((n) => n.id === "home-card", "the card of the home screen"));
+  await emulator.tap(card);
   await check(await waitUntil(async () => {
-    if ((sentAt.get(page) ?? 0) <= previousAnswer || answered.get(page) !== 200) return false;
     const foreground = (await onTop()).split("\n").find((line) => /mResumedActivity:\s+ActivityRecord\{/.test(line));
-    return foreground?.includes(APP) === false;
+    return (sentAt.get(page) ?? 0) > previousAnswer && answered.get(page) === 200 && foreground?.includes(APP) === false;
   }), "the home screen: the card opens its page in the browser");
   await backHome();
 

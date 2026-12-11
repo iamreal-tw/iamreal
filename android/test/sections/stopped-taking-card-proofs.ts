@@ -81,7 +81,8 @@ export async function stoppedTakingCardProofs(): Promise<void> {
     await shows(s, "challenges paused, 用自然人憑證簽署,", [SIGN, say("stops.paused"), say("accounts.restart")]);
     await check(s.some((t) => new RegExp(`^${say("stops.request_id", { request_id: "[0-9A-Za-z-]+" })}$`).test(t)), "challenges paused: the request ID under the sentence");
     for (const a of [say("progress.retry"), say("app_read.pin_again"), say("app_read.tap_again"), say("common.back"), say("stops.report")]) await check(!s.includes(a), `challenges paused: the signing does not offer or say "${a}"`);
-    await check(pinsHanded === handed && waitingTaps.length === 0 && !(await visible()).some(signButton), "challenges paused: no card was asked for, no PIN handed over, and no button for a tap");
+    const nodes = await visible();
+    await check(pinsHanded === handed && waitingTaps.length === 0 && !nodes.some(signButton), "challenges paused: no card was asked for, no PIN handed over, and no button for a tap");
     await shot("paused-3-challenges");
     // The app opened again: the home screen says so.
     await emulator.shell(`am force-stop ${APP}`);
