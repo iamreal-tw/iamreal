@@ -1,4 +1,4 @@
-"""Stage or verify the three Linux CI archives of rebuilt circuit artifacts."""
+"""Stage or verify the Linux CI circuit archives and their installed files."""
 
 import argparse
 import hashlib
@@ -133,6 +133,7 @@ def inspect(cache):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("verify-installed").add_argument("build", type=Path)
     for command in ("inspect", "install", "stage"):
         arguments = commands.add_parser(command)
         arguments.add_argument("cache", type=Path)
@@ -144,6 +145,10 @@ def main():
             arguments.add_argument("build", type=Path)
     args = parser.parse_args()
     try:
+        if args.command == "verify-installed":
+            files = {path: digest for group in GROUPS for path, digest in expected_files(group).items()}
+            verify(args.build, files)
+            return
         if args.command != "inspect" and args.cache.is_symlink():
             raise ValueError(f"{args.cache}: expected a cache directory")
         if args.command == "inspect":

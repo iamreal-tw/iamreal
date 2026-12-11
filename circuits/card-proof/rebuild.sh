@@ -1,11 +1,14 @@
 #!/bin/sh
-# Use a new directory for a rebuild or verified cache inputs for --proofs-only.
-# The caller must verify PK, VK and witness files before using --proofs-only.
+# Use a new directory for a rebuild or installed cache inputs for --proofs-only.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?supply a new output directory}
 case ${2-} in
-    --proofs-only) ;;
+    --proofs-only)
+        # Reserve exit 78 for rejected inputs so CI can retry from source.
+        python3 "$here/artifact-cache.py" verify-installed "$out" || exit 78
+        trap 'if [ "$?" -eq 78 ]; then exit 1; fi' EXIT
+        ;;
     ''|--artifacts-only) mkdir "$out" ;;
     *) echo "usage: rebuild.sh <directory> [--artifacts-only | --proofs-only]" >&2; exit 2 ;;
 esac

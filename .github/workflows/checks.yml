@@ -226,7 +226,8 @@ jobs:
         run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"
       - name: Generate and verify fresh proofs from the cached circuit artifacts
         if: steps.circuit-artifacts.outcome == 'success'
-        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" --proofs-only
+        # Exit 78 means the installed files failed verification before proof generation.
+        run: result=0; verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" --proofs-only || result=$?; case "$result" in 0) ;; 78) rm -rf -- "$RUNNER_TEMP/card-proof" && verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof" ;; *) exit "$result" ;; esac
       - name: Build the host verifier for the Container tests
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify

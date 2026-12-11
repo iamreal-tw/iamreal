@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
@@ -1989,6 +1989,68 @@ test("a circuit archive is used only when every requested file is present and ve
   assert.equal(statSync(join(output, "2048/proving.key")).mode & 0o777, 0o444);
 });
 
+test("both proofs-only entry points reject a same-size corrupt witness before preparing tools (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-proofs-only-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const checkout = join(dir, "checkout");
+  const output = join(dir, "card-proof");
+  const circuits = "circuits/card-proof";
+  const entries = [`${circuits}/rebuild.sh`, "verifier/spartan-verify/rebuild-keys.sh"];
+  const write = (path: string, bytes: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
+  };
+  for (const file of [...entries, `${circuits}/artifact-cache.py`]) {
+    write(join(checkout, file), readFileSync(join(REPO, file), "utf8"));
+    chmodSync(join(checkout, file), 0o755);
+  }
+  write(join(checkout, circuits, "toolchain.py"), 'import sys\nprint("toolchain", *sys.argv[2:])\nsys.exit(78)\n');
+  const fresh = "valid fixture\n";
+  const changed = "wrong fixture\n";
+  assert.equal(Buffer.byteLength(changed), Buffer.byteLength(fresh));
+  const digest = createHash("sha256").update(fresh).digest("hex");
+  const files = ["2048", "4096"].map((bits) => {
+    const name = `card_proof_rs${bits}`;
+    const cpp = ["calcwit.cpp", "calcwit.hpp", "circom.hpp", "fr.cpp", "fr.hpp", `${name}.cpp`]
+      .map((file) => `${bits}/${name}_cpp/${file}`);
+    for (const file of [...cpp, `${bits}/${name}_cpp/${name}.dat`, `${bits}/${name}_js/${name}.wasm`,
+      `${bits}/${name}_js/witness_calculator.js`, `${bits}/proving.key`, `${bits}/verifying.key`]) {
+      write(join(output, file), fresh);
+    }
+    const vk = `| \`${name}\` | ${bits === "2048" ? "`G2` | 23" : "`G3` | 40"} | 100 | \`${digest}\` |`;
+    return { cpp, vk, artifacts: ["dat", "wasm", "proving.key"].map((suffix) => `${name}.${suffix}`) };
+  });
+  const manifest = (paths: string[]) => paths.map((file) => `${digest}  ${file}`).join("\n") + "\n";
+  write(join(checkout, circuits, "artifacts.sha256"), manifest(files.flatMap((f) => f.artifacts)));
+  write(join(checkout, circuits, "witness-cpp.sha256"), manifest(files.flatMap((f) => f.cpp)));
+  write(join(checkout, "spec/proof-verification.md"), files.map((f) => f.vk).join("\n") + "\n");
+  write(join(checkout, "web/scripts/build-wasm.sh"), `calculator_sha256=${digest}\n`);
+
+  const wrapper = join(output, "2048/card_proof_rs2048_js/witness_calculator.js");
+  write(wrapper, changed);
+  for (const entry of entries) {
+    const rejected = spawnSync("sh", [entry, output, "--proofs-only"], { cwd: checkout, encoding: "utf8" });
+    assert.match(rejected.stderr, /witness_calculator\.js: got [a-f0-9]+, expected/);
+    assert.equal(rejected.status, 78);
+    assert.equal(rejected.stdout, "");
+  }
+  const step = commandOf(C, "go-container", "Generate and verify fresh proofs from the cached circuit artifacts");
+  const runStep = () => spawnSync("bash", ["-e", "-c", step], {
+    cwd: checkout, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir },
+  });
+  write(wrapper, fresh);
+  const toolchainFailure = runStep();
+  assert.equal(toolchainFailure.status, 1, toolchainFailure.stderr);
+  assert.equal(toolchainFailure.stdout.trim(), "toolchain --zkid-only");
+  assert.ok(existsSync(wrapper));
+  write(wrapper, changed);
+  const fallback = runStep();
+  assert.match(fallback.stderr, /witness_calculator\.js: got [a-f0-9]+, expected/);
+  assert.equal(fallback.status, 78, "the cold toolchain failure must propagate");
+  assert.equal(fallback.stdout.trim(), "toolchain");
+  assert.ok(!existsSync(wrapper));
+});
+
 test("the iOS check requires the ordinary tests, builds and both proof jobs (#1377)", (t) => {
   const jobs = jobsOf(I);
   const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build", CARD_PROOF: "ios-card-proof", PROOF_VERIFICATION: "ios-card-proof-verify" };
@@ -2453,7 +2515,7 @@ test("the Go parts retain the Go, Rust, Container and capacity checks (#1379)", 
   ]);
   checkTail(container, {
     name: "Generate and verify fresh proofs from the cached circuit artifacts",
-    run: `verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} --proofs-only`,
+    run: `result=0; verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} --proofs-only || result=$?; case "$result" in 0) ;; 78) rm -rf -- ${CIRCUIT_BUILD} && verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} ;; *) exit "$result" ;; esac`,
   }, [
     {
       name: "Build the host verifier for the Container tests",
