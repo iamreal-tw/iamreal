@@ -1,7 +1,6 @@
 dist/
 # Browser prover and witness calculators, built by scripts/build-wasm.sh.
 spartan/
-crs/
 # Test runs: fixtures, proofs, browser profiles.
 test-output/
 # Where the Go back end's `pnpm local` kept its proof log and CRL mirror, before

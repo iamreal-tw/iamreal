@@ -256,8 +256,8 @@ export function readItemOf(stop: Stop): number | null {
       return null;
     case "certificate":
       return stop.problem === "no_certificate" ? 2 : 3;
-    // The circuit and the CRS are the page's files from the server; the proof engine
-    // starts with the CRS. The config (the CRL age bound, the platform table) is the server's.
+    // The page needs the proof engine, witness calculator and proving key.
+    // It gets those assets and the config (the CRL age bound, the platform table) from the server.
     case "artifact":
     case "engine":
     case "server":

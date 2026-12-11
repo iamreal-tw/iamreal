@@ -439,10 +439,6 @@ export const PNPM_VERSION = "10.16.1";
 /** How every job installs pnpm: from npm's registry, named here so no `.npmrc` can point elsewhere, running no install script. */
 export const INSTALL_PNPM = `npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@${PNPM_VERSION}`;
 
-/** The SHA-256 of build/amd64-linux/bb in the package @aztec-foundation/bb.js 6.0.0: bb 6.0.0 for Linux on x86-64 (test/workflows.test.ts checks it against the installed package). */
-export const BB_AMD64_LINUX_SHA256 = "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130";
-export const CHECK_BB = `echo "${BB_AMD64_LINUX_SHA256}  $IAMREAL_BB" | sha256sum --check --strict`;
-
 /**
  * The script every job that runs Gradle runs it through, from android/:
  * it runs Gradle again when it failed resolving a plugin or a library,

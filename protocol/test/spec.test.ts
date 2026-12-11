@@ -11,7 +11,7 @@ import { fieldBytes, pack31 } from "../src/field.ts";
 import { minAppVerdict } from "../src/min-app.ts";
 import { platformsOf } from "../src/platforms.ts";
 import { lookupScope, scopeOf } from "../src/scope.ts";
-import { parseScopedId, scopedIdText } from "../src/noir-scoped-id.ts";
+import { parseScopedId, scopedIdText } from "./noir-scoped-id.ts";
 import * as v2 from "../src/scoped-id.ts";
 import { readShortIdInUrl, shortId } from "../src/scoped-id.ts";
 import { isAnyUsername, isPlatformId, parseUsernameFormat } from "../src/username-format.ts";

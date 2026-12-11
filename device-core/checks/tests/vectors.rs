@@ -1,17 +1,21 @@
 //! The algorithms of spec/ against spec/vectors/, the same files the Go and
 //! TypeScript tests read. What needs Poseidon2 is in prover/tests/.
 
+#[path = "common/noir_scoped_id.rs"]
+mod noir_scoped_id;
+
 use iamreal_device_checks::base32;
 use iamreal_device_checks::challenge::{check_challenge, current_time, parse_challenge};
 use iamreal_device_checks::date::Date;
 use iamreal_device_checks::declaration_code::{
     Account, PreimageError, declaration_code, declaration_preimage,
 };
-use iamreal_device_checks::field::{Fe, MODULUS, fe_of_u64, is_field_element, pack31};
+use iamreal_device_checks::field::{Fe, fe_of_u64, pack31};
 use iamreal_device_checks::hash::Sha256;
 use iamreal_device_checks::scope::{ProofLog, accepts, scope_string};
+use iamreal_device_checks::scoped_id;
 use iamreal_device_checks::username_format::{UsernameFormat, is_any_username, is_platform_id};
-use iamreal_device_checks::{noir_scoped_id, scoped_id};
+use noir_scoped_id::{MODULUS, is_field_element};
 use scoped_id::{read_short_id_in_url, short_id};
 use serde_json::Value;
 
