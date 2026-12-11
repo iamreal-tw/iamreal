@@ -20,13 +20,13 @@ async function firstWithTheCardsAccount(username: string): Promise<void> {
   await pinAndTap();
   await waitText(say("app_sign.confirm_title"), "the confirmation", 120_000);
   // Four steps: no face to choose, and no link to put on a profile again.
-  shows(wholeScreen(), "the confirmation, the account typed is the card's own,", [step(4, 4), say("app_sign.button_publish_proof")]);
-  toTop();
-  check(framed() === framedAs(`@${username}`), "the confirmation, the account typed is the card's own: the frame has it");
-  check(server.taps - tapsBefore === 2 && recordsSent() === sent, "the account typed is the card's own: the card held to the phone twice, nothing sent");
-  press(say("common.cancel"));
+  await shows(await wholeScreen(), "the confirmation, the account typed is the card's own,", [step(4, 4), say("app_sign.button_publish_proof")]);
+  await toTop();
+  await check(await framed() === framedAs(`@${username}`), "the confirmation, the account typed is the card's own: the frame has it");
+  await check(server.taps - tapsBefore === 2 && recordsSent() === sent, "the account typed is the card's own: the card held to the phone twice, nothing sent");
+  await press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
-  check(recordsSent() === sent && waitingTaps.length === 0, "取消 of the confirmation: no record was sent");
+  await check(recordsSent() === sent && waitingTaps.length === 0, "取消 of the confirmation: no record was sent");
 }
 
 /**
@@ -45,33 +45,33 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
       await getToSign("alice");
       await pinAndTap();
       await waitText(say(used ? "accounts.redacted_exhausted" : "accounts.redacted_current"), "stopped before generating a proof", 120_000);
-      check(wholeScreen().includes(say("accounts.redacted_original")), "the old account cannot be entered again");
-      check(wholeScreen().includes(say("accounts.switch")) === !used, "a switch is offered only when available");
-      if (!dailyLimit) shot(used ? "redacted-exhausted" : "redacted-current");
+      await check((await wholeScreen()).includes(say("accounts.redacted_original")), "the old account cannot be entered again");
+      await check((await wholeScreen()).includes(say("accounts.switch")) === !used, "a switch is offered only when available");
+      if (!dailyLimit) await shot(used ? "redacted-exhausted" : "redacted-current");
       if (used === 0) {
-        press(say("accounts.switch"));
+        await press(say("accounts.switch"));
         await waitNode(node => node.id === "account-threads", "the replacement account field");
-        typeAccount("bob");
-        press(say("common.next"));
+        await typeAccount("bob");
+        await press(say("common.next"));
       } else {
-        press(say("confirm.button_withdraw_all"));
+        await press(say("confirm.button_withdraw_all"));
       }
       if (dailyLimit) server.redactedDailyLimitOn = island.day;
       await pinAndTap();
       if (dailyLimit) {
         await waitText(say("stops.daily_limit", { daily_limit: 3 }), "the replacement reached the daily limit", 120_000);
-        check(!wholeScreen().includes(say("common.next")) && recordsSent() === sent, "the exhausted attempt cannot sign or submit");
-        press(say("accounts.restart"));
+        await check(!(await wholeScreen()).includes(say("common.next")) && recordsSent() === sent, "the exhausted attempt cannot sign or submit");
+        await press(say("accounts.restart"));
         await atHome("the daily limit ends the replacement");
         continue;
       }
       await waitText(say(used ? "app_sign.confirm_title_withdraw" : "app_sign.confirm_title"), "a fresh tap leads to confirmation", 120_000);
       if (!used) {
         const warning = say("confirm.linked_redacted", { account: "@bob" }) + say("confirm.uses_switch", { switches_left: 4 });
-        find(node => node.text === warning, "the new name is linked to the old records and consumes a switch");
+        await find(node => node.text === warning, "the new name is linked to the old records and consumes a switch");
       }
-      check(recordsSent() === sent, "nothing submitted before confirmation");
-      press(say("common.cancel"));
+      await check(recordsSent() === sent, "nothing submitted before confirmation");
+      await press(say("common.cancel"));
       await atHome("cancelled withdrawal", 20_000);
     } finally {
       server.currentRedactedSwitchCount = null;
@@ -83,12 +83,12 @@ export async function nextDayWithTheCardsAccount(): Promise<void> {
   await pinAndTap();
   await waitText(say("app_sign.confirm_title"), "the confirmation after a redacted withdrawal", 120_000);
   const warning = say("confirm.linked_redacted", { account: "@alice" }) + say("confirm.uses_switch", { switches_left: 4 });
-  find(node => node.text === warning, "the linkage and the cost of the switch");
-  shot("switch-after-redacted-withdrawal");
-  press(say("common.back"));
-  find(node => node.text === say("accounts.row_no_switches_yet", { switches_left: 5 }), "the withdrawn slot's remaining switches");
-  shot("accounts-after-redacted-withdrawal");
-  press(say("common.cancel"));
+  await find(node => node.text === warning, "the linkage and the cost of the switch");
+  await shot("switch-after-redacted-withdrawal");
+  await press(say("common.back"));
+  await find(node => node.text === say("accounts.row_no_switches_yet", { switches_left: 5 }), "the withdrawn slot's remaining switches");
+  await shot("accounts-after-redacted-withdrawal");
+  await press(say("common.cancel"));
   await atHome("the home screen after cancelling the switch", 20_000);
-  check(recordsSent() === sent, "cancelling the switch sent no record");
+  await check(recordsSent() === sent, "cancelling the switch sent no record");
 }

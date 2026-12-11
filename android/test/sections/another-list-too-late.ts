@@ -16,36 +16,36 @@ export async function anotherListTooLate(account: string): Promise<void> {
     await atHome("the home screen", 10_000);
     const sent = recordsSent();
     server.cardStateFromBefore = true;
-    startFromHome();
+    await startFromHome();
     await pinAndTap();
     await waitText(UPDATE_ACCOUNTS, "the accounts, the card has no account", 120_000);
-    const later = clockFromHere();
+    const later = await clockFromHere();
     const handed = pinsHanded;
     const another = async (): Promise<void> => {
-      emulator.tap(field("account-threads"));
-      emulator.type("carol");
-      hideKeyboard();
-      press(say("common.next"));
+      await emulator.tap(await field("account-threads"));
+      await emulator.type("carol");
+      await hideKeyboard();
+      await press(say("common.next"));
     };
     if (where === "the app left on the accounts") {
       await awayAndBack();
       await waitText(UPDATE_ACCOUNTS, `${where}: the accounts again`, 20_000);
       await another();
       await atSign(`${where}: the PIN's field, not the panel`);
-      check(field("pin").text === "" && waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, `${where}: the PIN is to be typed again, and nothing was handed over or sent`);
-      later(6 * 60);
+      await check((await field("pin")).text === "" && waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, `${where}: the PIN is to be typed again, and nothing was handed over or sent`);
+      await later(6 * 60);
     } else if (where === "the panel of another tap") {
       await another();
       await waitText(PANEL, where, 20_000);
-      later(4 * 60 + 35);
+      await later(4 * 60 + 35);
     } else {
-      later(5 * 60 + 5);
+      await later(5 * 60 + 5);
     }
     await waitText(say("app_before.before_confirm_idle"), `${where}: the home screen with the sentence of the signatures' 5 minutes`, 20_000);
-    if (where === "the accounts as the card has them") shot("expired-before-confirmation");
+    if (where === "the accounts as the card has them") await shot("expired-before-confirmation");
     await waitUntil(() => waitingTaps.length === 0);
-    check(waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, `${where}, the signatures' 5 minutes over: no tap waits, no PIN handed over, nothing sent`);
-    later(0);
-    check(cardTold(account).test(find((n) => n.id === "home-card", "the card of the home screen").description), `${where}, the signatures' 5 minutes over: the phone still keeps the island proof of ${account}`);
+    await check(waitingTaps.length === 0 && pinsHanded === handed && recordsSent() === sent, `${where}, the signatures' 5 minutes over: no tap waits, no PIN handed over, nothing sent`);
+    await later(0);
+    await check(cardTold(account).test((await find((n) => n.id === "home-card", "the card of the home screen")).description), `${where}, the signatures' 5 minutes over: the phone still keeps the island proof of ${account}`);
   }
 }

@@ -17,32 +17,32 @@ export const FACES = {
 /** The line under the card: the face's name and credit, a full-width space between them. */
 export const faceLine = (name: string): string => `${name}\u3000${name === FACES.dark.name ? "測試設計師" : "島民證明提供"}`;
 /** The categories' tabs on the screen (each reads as its name), left to right. */
-export const categoryTabs = (): Node[] => visible().filter((n) => n.id.startsWith("faces-category-")).sort((a, b) => a.left - b.left);
+export const categoryTabs = async (): Promise<Node[]> => (await visible()).filter((n) => n.id.startsWith("faces-category-")).sort((a, b) => a.left - b.left);
 /** The button of the page of faces. At the bottom of the screen, where `find` takes nothing for being there whole. */
 export const useButton = (): Promise<Node> => waitNode((n) => n.id === "faces-use", "the button of the page of faces");
 export const faceRequests = (): { previews: number; chosen: number } => ({ previews: asked.get("POST /api/v1/face-preview") ?? 0, chosen: asked.get("POST /api/v1/card-face") ?? 0 });
 
 /** The same VIEW intent as an app link. The fake build has no verified domain filter. */
-export function openFaceLink(code: string): void {
-  openAppAddress(`https://test-app.iamreal.tw/faces/${code}`);
+export async function openFaceLink(code: string): Promise<void> {
+  await openAppAddress(`https://test-app.iamreal.tw/faces/${code}`);
 }
 
-export function openAppAddress(address: string): void {
+export async function openAppAddress(address: string): Promise<void> {
   const quoted = `'${address.replaceAll("'", "'\\''")}'`;
-  emulator.shell(`am start -W -a android.intent.action.VIEW -d ${quoted} -n ${APP}/tw.iamreal.app.MainActivity`);
+  await emulator.shell(`am start -W -a android.intent.action.VIEW -d ${quoted} -n ${APP}/tw.iamreal.app.MainActivity`);
 }
 
 /** The server answering as on an ordinary network, how long after the submission's answer the card and the thumbnails had all come (#880). */
-function soonAfterTheSubmission(): void {
+async function soonAfterTheSubmission(): Promise<void> {
   const submitted = sentAt.get(SUBMISSION)!;
   const ms = Math.max(...pictureLines.map((line) => (sentAt.get(line) ?? Infinity) - submitted));
   console.log(`#880 Android: the card and the thumbnails came ${ms} ms after the submission's answer`);
   for (const line of [CARD_PAGE, "GET /api/v1/faces", ...pictureLines]) {
     console.log(`   ${line.slice(0, 40)}: asked ${askedAt.get(line)! - submitted} ms after it, answered after ${sentAt.get(line)! - submitted} ms, of which the back end here ${tookMs.get(line)} ms`);
   }
-  check(pictureLines.every((line) => !line.startsWith("GET") || sentAt.get(line)! < submitted), "選一張卡面: the thumbnails came before the submission");
+  await check(pictureLines.every((line) => !line.startsWith("GET") || sentAt.get(line)! < submitted), "選一張卡面: the thumbnails came before the submission");
   const own = askings.at(-1)!.ms ?? Infinity;
-  check(own < FIRST_MS, `選一張卡面, the first time: the app asked for the card within ${FIRST_MS} ms of the submission's answer (${own} ms)`);
+  await check(own < FIRST_MS, `選一張卡面, the first time: the app asked for the card within ${FIRST_MS} ms of the submission's answer (${own} ms)`);
   server.slow = false;
 }
 
@@ -54,33 +54,33 @@ function soonAfterTheSubmission(): void {
 export async function firstFace(o: { name: string; pick?: typeof FACES.dark; linked?: typeof FACES.light; design?: string }): Promise<void> {
   console.log(`\n選一張卡面 (${o.name})`);
   await waitNode((n) => n.id.startsWith("face-"), "the faces of the first category", 20_000);
-  if (server.slow) soonAfterTheSubmission();
+  if (server.slow) await soonAfterTheSubmission();
   if (o.linked !== undefined) await waitText(faceLine(o.linked.name), "the first picker previews the linked face", 20_000);
   const before = faceRequests();
-  shot(`first-face-${o.name}`);
+  await shot(`first-face-${o.name}`);
   {
-    const s = textsOf(visible());
-    shows(s, "選一張卡面", [step(5), say("app_sign.face_title"), say("app_sign.face_use")]);
-    check(![say("common.back"), say("faces.title"), say("faces.all"), say("faces.use"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "選一張卡面: no 上一步, and nothing of step 6 yet");
-    check((await useButton()).enabled, "選一張卡面: the card's own face can be gone on with");
+    const s = textsOf(await visible());
+    await shows(s, "選一張卡面", [step(5), say("app_sign.face_title"), say("app_sign.face_use")]);
+    await check(![say("common.back"), say("faces.title"), say("faces.all"), say("faces.use"), say("faces.unavailable"), say("app_faces.not_changed"), say("hang.copy")].some((x) => s.includes(x)), "選一張卡面: no 上一步, and nothing of step 6 yet");
+    await check((await useButton()).enabled, "選一張卡面: the card's own face can be gone on with");
   }
   if (o.pick !== undefined) {
     const f = o.pick;
     // The faces slid to the side: the next category.
-    const { width, height } = emulator.size();
-    emulator.shell(`input swipe ${Math.floor(width * 0.85)} ${Math.floor(height * 0.75)} ${Math.floor(width * 0.1)} ${Math.floor(height * 0.75)} 250`);
+    const { width, height } = await emulator.size();
+    await emulator.shell(`input swipe ${Math.floor(width * 0.85)} ${Math.floor(height * 0.75)} ${Math.floor(width * 0.1)} ${Math.floor(height * 0.75)} 250`);
     // The first category has both faces, the next one only this one.
-    await waitUntil(() => !visible().some((n) => n.id === `face-${FACES.light.code}`));
-    emulator.tap(await waitNode((n) => n.id === `face-${f.code}` && n.left >= 0 && n.right <= width, `the face ${f.code}, slid to`));
+    await waitUntil(async () => !(await visible()).some((n) => n.id === `face-${FACES.light.code}`));
+    await emulator.tap(await waitNode((n) => n.id === `face-${f.code}` && n.left >= 0 && n.right <= width, `the face ${f.code}, slid to`));
     await waitText(faceLine(f.name), "the line of the face previewed", 20_000);
     await waitText(say("faces.designer_notice"), "the notice before the designer face is chosen");
-    shot("first-face-designer-notice");
+    await shot("first-face-designer-notice");
     await sleep(5_000);
-    check(faceRequests().chosen === before.chosen, "選一張卡面: a face pressed is only previewed, nothing is sent");
+    await check(faceRequests().chosen === before.chosen, "選一張卡面: a face pressed is only previewed, nothing is sent");
   }
   if (o.design !== undefined) await designShot(o.design);
-  emulator.tap(await useButton());
+  await emulator.tap(await useButton());
   await waitNode((n) => n.id === "hang-copy", "放到 Threads 個人檔案", 20_000);
   const sent = faceRequests().chosen - before.chosen;
-  check(sent === (o.pick === undefined ? 0 : 1), o.pick === undefined ? "選這張卡面 with the card's own face: nothing is chosen" : `選這張卡面 chose the face, once (${sent})`);
+  await check(sent === (o.pick === undefined ? 0 : 1), o.pick === undefined ? "選這張卡面 with the card's own face: nothing is chosen" : `選這張卡面 chose the face, once (${sent})`);
 }

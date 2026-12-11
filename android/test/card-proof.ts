@@ -165,10 +165,10 @@ import { PIN, backend, backendFile, setClocks } from "./tools/backend.ts";
 import { APP_COPY, weeksAfter } from "./tools/copy.ts";
 import { countsChecked } from "./tools/counts.ts";
 import { HANDLE, island, ownProof, shortIds } from "./tools/island.ts";
-import { KEPT_IMAGE, KEPT_PREFS, REMINDER_FILE, keptFiles, reminderNames, reminderStored } from "./tools/kept.ts";
+import { KEPT_IMAGE, KEPT_PREFS, REMINDER_FILE, keptFiles, namesOfReminder, reminderStored } from "./tools/kept.ts";
 import { APP, DEVICE_PORT, NO_RECORDS, PART, PLAN, android, check, emulator, failures, out, saveFailure } from "./tools/run.ts";
 import { DENSITY, DESIGN_SCREENS, STATUS_BAR, demoStatusBar, designCapture, designSize, testSize } from "./tools/screenshots.ts";
-import { asked, askings, askingsChecked, front, server, userAgents, waitingTaps } from "./tools/server.ts";
+import { asked, askings, askingsChecked, checkSubmissionRedaction, front, server, userAgents, waitingTaps } from "./tools/server.ts";
 
 /** The sections gone through, in order. */
 const gone: SectionName[] = [];
@@ -210,38 +210,37 @@ const RUN: Record<SectionName, () => Promise<void>> = {
 /** The emulator's setting for the keyboard on the screen, before the test changed it. */
 let imeBefore = "";
 try {
-  await new Promise<void>((r) => front.listen(0, "127.0.0.1", r));
-  server.port = (front.address() as AddressInfo).port;
-
   // 3. The app ---------------------------------------------------------------------
   if (process.env.IAMREAL_SKIP_BUILD === undefined) {
     console.log("building the app (build type fake)");
     execFileSync(join(android, "gradlew"), ["-q", ":app:assembleFake"], { cwd: android, stdio: "inherit" });
   }
-  emulator.adb("root");
-  emulator.adb("wait-for-device");
-  emulator.adb("install", "-r", join(android, "app", "build", "outputs", "apk", "fake", "app-fake.apk"));
+  await new Promise<void>((r) => front.listen(0, "127.0.0.1", r));
+  server.port = (front.address() as AddressInfo).port;
+  await emulator.adb("root");
+  await emulator.adb("wait-for-device");
+  await emulator.adb("install", "-r", join(android, "app", "build", "outputs", "apk", "fake", "app-fake.apk"));
   // A phone's density, no keyboard drawn over the screen, the clock left alone.
-  imeBefore = emulator.shell("settings get secure show_ime_with_hard_keyboard").trim();
-  emulator.shell(`wm density ${DENSITY}; settings put secure show_ime_with_hard_keyboard 0; settings put global auto_time 0`);
+  imeBefore = (await emulator.shell("settings get secure show_ime_with_hard_keyboard")).trim();
+  await emulator.shell(`wm density ${DENSITY}; settings put secure show_ime_with_hard_keyboard 0; settings put global auto_time 0`);
   // No network but the port forwarded below: what the app opens in a browser (Threads) is asked of no one.
-  emulator.shell("svc wifi disable; svc data disable");
+  await emulator.shell("svc wifi disable; svc data disable");
   // The emulator's clock is the back end's.
   await setClocks(new Date(backend.now));
-  emulator.shell(`pm clear ${APP}`);
-  emulator.adb("reverse", `tcp:${DEVICE_PORT}`, `tcp:${server.port}`);
-  emulator.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard");
+  await emulator.shell(`pm clear ${APP}`);
+  await emulator.adb("reverse", `tcp:${DEVICE_PORT}`, `tcp:${server.port}`);
+  await emulator.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard");
   // The reminder's days are the phone's: the test's are Taiwan's.
-  if (emulator.shell("getprop persist.sys.timezone").trim() !== "Asia/Taipei") throw new Error("the emulator's time zone is not Asia/Taipei (android/README.md, \"模擬器\")");
+  if ((await emulator.shell("getprop persist.sys.timezone")).trim() !== "Asia/Taipei") throw new Error("the emulator's time zone is not Asia/Taipei (android/README.md, \"模擬器\")");
   // The splash on a screen of design/screens/'s size: 844 between the system's bars (Android 10's navigation bar is 48 dp).
   if (DESIGN_SCREENS !== undefined) await designSize(STATUS_BAR + 844 + 48);
   // The splash first: the name and the site of app.json, for 1.2 seconds, which may be over before the screen can be read from here.
   // The test's build writes what the first screen had on it (Emulator.firstScreen, #983).
   {
-    emulator.shell(`am force-stop ${APP}; am start -n ${APP}/tw.iamreal.app.MainActivity`);
-    const seen = emulator.firstScreen(APP);
-    if (DESIGN_SCREENS !== undefined && seen.includes(APP_COPY.splash.site)) designCapture("app-splash-phone.png", 844);
-    check(seen.includes(APP_COPY.splash.site) && seen.includes(APP_COPY.splash.name), `the app opens on the splash: ${APP_COPY.splash.name} │ ${APP_COPY.splash.site} (${JSON.stringify(seen)})`);
+    await emulator.shell(`am force-stop ${APP}; am start -n ${APP}/tw.iamreal.app.MainActivity`);
+    const seen = await emulator.firstScreen(APP);
+    if (DESIGN_SCREENS !== undefined && seen.includes(APP_COPY.splash.site)) await designCapture("app-splash-phone.png", 844);
+    await check(seen.includes(APP_COPY.splash.site) && seen.includes(APP_COPY.splash.name), `the app opens on the splash: ${APP_COPY.splash.name} │ ${APP_COPY.splash.site} (${JSON.stringify(seen)})`);
     if (DESIGN_SCREENS !== undefined) await testSize();
   }
 
@@ -257,44 +256,51 @@ try {
   }
 
   // What the app's requests say of the phone: nothing. Not Android's own User-Agent, which names the model and the version.
-  check(JSON.stringify([...userAgents]) === JSON.stringify(["iamreal"]), `every request of the app to the API and the CRL archive calls itself "iamreal" and nothing more: ${JSON.stringify([...userAgents])}`);
+  await check(JSON.stringify([...userAgents]) === JSON.stringify(["iamreal"]), `every request of the app to the API and the CRL archive calls itself "iamreal" and nothing more: ${JSON.stringify([...userAgents])}`);
 
-  askingsChecked();
-  countsChecked(shortIds);
+  await askingsChecked();
+  await countsChecked(shortIds);
   // The short ID goes to the API in the bodies of requests only (ADR-0016), never in an address.
   const inAddress = [...asked.keys()].filter((l) => / \/api\//.test(l) && shortIds.some((id) => l.includes(id)));
-  check(inAddress.length === 0, `no request of the app to the API has a short ID in its address: ${JSON.stringify(inAddress)}`);
+  await check(inAddress.length === 0, `no request of the app to the API has a short ID in its address: ${JSON.stringify(inAddress)}`);
 
   // What the app left on the emulator: the highest CRL number it used and the card proof device ID, the island proof where this part ends with
   // one, and nothing else. No PIN, no file of a card proof. The reminder's file holds its four things; turned off, only that it was asked about.
-  const proofFiles = PLAN.ends.startsWith("@") ? keptFiles() : [];
-  check(keptFiles().length === proofFiles.length && proofFiles.includes(KEPT_PREFS) === PLAN.ends.startsWith("@") && proofFiles.every((f) => f === KEPT_PREFS || f === KEPT_IMAGE), `the phone keeps ${PLAN.ends.startsWith("@") ? "the island proof" : "no island proof"} at the end: ${JSON.stringify(keptFiles())}`);
-  const stored = emulator.shell(`find /data/data/${APP} -type f`).split("\n").map((l) => l.trim()).filter(Boolean).filter((f) => f !== REMINDER_FILE).sort();
-  check(JSON.stringify(stored) === JSON.stringify([`/data/data/${APP}/shared_prefs/card_proof_device_id.xml`, `/data/data/${APP}/shared_prefs/highest_crl_number.xml`, ...proofFiles].sort()), `the app's storage holds the CRL numbers it used and the card proof device ID${proofFiles.length === 0 ? "" : ", the island proof"}, and nothing else: ${JSON.stringify(stored)}`);
-  const kept = emulator.shell(`cat /data/data/${APP}/shared_prefs/card_proof_device_id.xml`);
+  const keepsProof = PLAN.ends.startsWith("@");
+  const proofFiles = await keptFiles();
+  const expectedProof = keepsProof ? proofFiles.includes(KEPT_PREFS) && proofFiles.every((f) => f === KEPT_PREFS || f === KEPT_IMAGE) : proofFiles.length === 0;
+  await check(expectedProof, `the phone keeps ${keepsProof ? "the island proof" : "no island proof"} at the end: ${JSON.stringify(proofFiles)}`);
+  const allowedProofFiles = keepsProof ? proofFiles : [];
+  const stored = (await emulator.shell(`find /data/data/${APP} -type f`)).split("\n").map((l) => l.trim()).filter(Boolean).filter((f) => f !== REMINDER_FILE).sort();
+  await check(JSON.stringify(stored) === JSON.stringify([`/data/data/${APP}/shared_prefs/card_proof_device_id.xml`, `/data/data/${APP}/shared_prefs/highest_crl_number.xml`, ...allowedProofFiles].sort()), `the app's storage holds the CRL numbers it used and the card proof device ID${allowedProofFiles.length === 0 ? "" : ", the island proof"}, and nothing else: ${JSON.stringify(stored)}`);
+  const kept = await emulator.shell(`cat /data/data/${APP}/shared_prefs/card_proof_device_id.xml`);
   const keptIds = [...kept.matchAll(/>([0-9a-f]{32})\.(\d{4}-\d{2}-\d{2})</g)];
-  check(keptIds.length === 1 && (kept.match(/[0-9a-f]{32}/g) ?? []).length === 1, `the card proof device ID is kept once, with the date it was made on, and no other: ${kept.replace(/\s+/g, " ")}`);
-  if (PLAN.ends === "off") check(reminderNames() === "asked" && !/<int|<long|<boolean/.test(reminderStored()), `the reminder's file, turned off, holds only that it was asked about: ${reminderStored()}`);
-  else check(reminderNames() === (PLAN.ends === "new" ? "" : "day,interval,on,time"), `the reminder's file holds ${PLAN.ends === "new" ? "nothing" : "its four things only"}: ${reminderStored()}`);
-  check(emulator.shell(`grep -r -l ${PIN} /data/data/${APP} /sdcard 2>/dev/null; true`).trim() === "", "the PIN is in no file of the app's or of the shared storage");
+  await check(keptIds.length === 1 && (kept.match(/[0-9a-f]{32}/g) ?? []).length === 1, `the card proof device ID is kept once, with the date it was made on, and no other: ${kept.replace(/\s+/g, " ")}`);
+  const reminder = await reminderStored();
+  const names = namesOfReminder(reminder);
+  if (PLAN.ends === "off") await check(names === "asked" && !/<int|<long|<boolean/.test(reminder), `the reminder's file, turned off, holds only that it was asked about: ${reminder}`);
+  else await check(names === (PLAN.ends === "new" ? "" : "day,interval,on,time"), `the reminder's file holds ${PLAN.ends === "new" ? "nothing" : "its four things only"}: ${reminder}`);
+  await check((await emulator.shell(`grep -r -l ${PIN} /data/data/${APP} /sdcard 2>/dev/null; true`)).trim() === "", "the PIN is in no file of the app's or of the shared storage");
 } catch (e) {
-  check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
-  if (failures > 5) saveFailure();
+  await checkSubmissionRedaction();
+  await check(false, e instanceof Error ? (e.stack ?? e.message) : String(e));
+  if (failures > 5) await saveFailure();
 } finally {
   // The emulator as it was: its own clock, network, density and keyboard setting, the port no longer forwarded, adb not root.
   try {
-    emulator.shell(`date @${Math.floor(Date.now() / 1000)}; settings put global auto_time 1; svc wifi enable; svc data enable`);
-    emulator.shell(`wm size reset; wm density reset; am force-stop ${APP}`);
-    demoStatusBar(false);
-    if (/^[01]$/.test(imeBefore)) emulator.shell(`settings put secure show_ime_with_hard_keyboard ${imeBefore}`);
-    emulator.adb("reverse", "--remove", `tcp:${DEVICE_PORT}`);
-    emulator.adb("unroot");
+    await emulator.shell(`date @${Math.floor(Date.now() / 1000)}; settings put global auto_time 1; svc wifi enable; svc data enable`);
+    await emulator.shell(`wm size reset; wm density reset; am force-stop ${APP}`);
+    await demoStatusBar(false);
+    if (/^[01]$/.test(imeBefore)) await emulator.shell(`settings put secure show_ime_with_hard_keyboard ${imeBefore}`);
+    await emulator.adb("reverse", "--remove", `tcp:${DEVICE_PORT}`);
+    await emulator.adb("unroot");
   } catch {
     // The emulator is gone: nothing to put back.
   }
   for (const res of waitingTaps) res.writeHead(204).end();
   front.closeAllConnections();
   await new Promise((r) => front.close(r));
+  await checkSubmissionRedaction();
 }
 
 // With every check passed, app-backend.ts goes on to iamreal-verify. What this part went through is read with the other parts' (flow.ts, --all-of).
