@@ -30,10 +30,10 @@
 
    - **coding agent** 看到 `running` 時等待完成，記下 `records` 的進度。看到 `refused` 時記下 `reason`；筆數或指紋核對失敗會保留舊表。名稱沒換或進度停住時，留下 API 回應和最後進度，交給營運者查。
    - **營運者** 在後端未回報這次名稱的 `swapped` 時維持停收，依錯誤核對指紋檔和紀錄檔或查重建紀錄。排除原因後，用新名稱觸發重建。
-5. **營運者** 確認重建結果的 `swapped`，並確認卡片狀態檔已寫回儲存桶。換表可能早於寫檔。記下實際寫出的 `proof-log/card-state/<日期>.jsonl`，日期是重建所用公布點的日期。正式或測試環境可手動觸發對應的 [`reverify`](../../.github/docs/reverify.md)，帶回執行連結。隔離環境，或排程預設已讀到下一個公布日時，用 `iamreal-verify` 指定新環境的資料網域及要比的檔案日期。先照[下載說明](../../cmd/iamreal-verify/README.md#下載)準備 `bb` 和 `crs`，設定 `kind`（`test` 或 `production`）、`data` 和 `state_date`。
+5. **營運者** 確認重建結果的 `swapped`，並確認卡片狀態檔已寫回儲存桶。換表可能早於寫檔。記下實際寫出的 `proof-log/card-state/<日期>.jsonl`，日期是重建所用公布點的日期。對應環境的工作啟用時，可手動觸發 [`reverify`](../../.github/docs/reverify.md)，帶回執行連結。若在隔離環境操作，或排程已讀到下一個公布日，從程式庫根目錄執行下列指令。先依[安裝說明](../../cmd/iamreal-verify/README.md#安裝)建置 `iamreal-verify` 和 `spartan-verify`，準備驗證金鑰並設定 `spartan` 和 `keys`。在同一個 shell 設定 `kind`（`test` 或 `production`）、`data`（新環境的資料網域或保存同一公布點的本機目錄）與 `state_date`（重建所用的 `YYYY-MM-DD`）。
 
    ```sh
-   iamreal-verify -bb "$bb" -crs "$crs" -proof-log "$kind" \
+   ./iamreal-verify -spartan-verify "$spartan" -vk-dir "$keys" -proof-log "$kind" \
      -data "$data" -card-state "$state_date"
    ```
 6. **coding agent** 對照這次重建和重驗的日期與公布筆數。確認獨立驗證以 0 結束，且摘要列出重建後的卡片狀態檔路徑和公布筆數，並顯示 `card(s) the same, 0 skipped`。早期檔案與較新公布的紀錄比對時可能跳過狀態已變的卡片。若有跳過，先維持停收，再以同一公布點的一整套資料重驗。若檔案還沒寫出、比對跳過卡片、檔案有差異或重驗沒跑完，把日期、執行連結和錯誤交回營運者。
