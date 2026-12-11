@@ -188,7 +188,15 @@ const RUN: Record<SectionName, () => Promise<void>> = {
   settingsWithProof,
   homeWithProof: homeAndPage,
   recoverRedacted,
-  leftAnUpdate: () => leftAnUpdate(HANDLE.alice),
+  leftAnUpdate: async () => {
+    const runs = process.env.GITHUB_ACTIONS === "true" ? 10 : 1;
+    for (let run = 1; run <= runs; run++) {
+      const before = failures;
+      await leftAnUpdate(HANDLE.alice);
+      if (failures !== before) throw new Error(`leftAnUpdate run ${run}/${runs} failed`);
+      console.log(`ok     leftAnUpdate run ${run}/${runs}`);
+    }
+  },
   updateTurnedAway,
   facesFromHome: () => facesFromHome(island.shortId),
   atDailyLimit: () => atDailyLimit(HANDLE.alice),
