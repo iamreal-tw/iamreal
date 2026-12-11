@@ -1,5 +1,3 @@
-//go:build iamrealnoir
-
 package main
 
 // Comparing the declaration summary of a date with the one written from the

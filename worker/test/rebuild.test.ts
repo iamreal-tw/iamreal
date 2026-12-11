@@ -316,7 +316,7 @@ describe("an object that has nothing", () => {
       const latest = JSON.parse(new TextDecoder().decode(fp.bytes).trimEnd().split("\n").at(-1)!);
       assert.deepEqual([latest.date, latest.redactions], [date, fixed]);
       await t.test(`Go verifies the directory on ${date}`, () => {
-        if (!hasGo && !process.env.CI && !process.env.IAMREAL_BB) return;
+        if (!hasGo && !process.env.CI && !process.env.IAMREAL_SPARTAN_VERIFY) return;
         const parent = join(WORKER_DIR, "test-output");
         mkdirSync(parent, { recursive: true });
         const out = mkdtempSync(join(parent, "redactions-"));

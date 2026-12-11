@@ -89,7 +89,7 @@ jobs:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       CHECKS: "go typescript device-core android"
-      GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** worker/container-verify.py worker/container.Dockerfile worker/container.Dockerfile.dockerignore worker/scripts/build-container.ts device-core/** worker/src/proof-container.ts worker/src/container-tree.ts worker/src/mirror.ts worker/src/verify.ts protocol/src/** worker/src/admin/access.ts worker/src/admin/index.ts worker/src/admin/redactions.ts worker/src/admin/routes.ts worker/src/api.ts worker/src/card-proofs-switch.ts worker/src/card-table.ts worker/src/crl-index.ts worker/src/crl-patch.ts worker/src/crl-time.ts worker/src/crl.ts worker/src/index.ts worker/src/issuers.ts worker/src/json.ts worker/src/proof-log-files.ts worker/src/proof-log.ts worker/src/rate-limit.ts worker/src/rebuild.ts worker/src/record-proof.ts worker/src/redaction-write.ts worker/src/round-budget.ts worker/src/settings.ts worker/src/submission.ts worker/src/views.ts worker/scripts/deploy.ts worker/scripts/site-files.ts worker/test-build/** worker/test/access.ts worker/test/build.ts worker/test/harness.ts worker/test/records-real.test.ts worker/test/records.ts worker/test/check-container.sh worker/test/container-verifier.test.ts worker/test/crl-testdata.test.ts worker/test/crls.ts worker/test/container-capacity.py worker/test/container-capacity-fixture.ts worker/test/records-spartan.test.ts worker/wrangler.jsonc circuits/card-proof/** circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
+      GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** worker/container-verify.py worker/container.Dockerfile worker/container.Dockerfile.dockerignore worker/scripts/build-container.ts device-core/** worker/src/proof-container.ts worker/src/container-tree.ts worker/src/mirror.ts worker/src/verify.ts protocol/src/** worker/src/admin/access.ts worker/src/admin/index.ts worker/src/admin/redactions.ts worker/src/admin/routes.ts worker/src/api.ts worker/src/card-proofs-switch.ts worker/src/card-table.ts worker/src/crl-index.ts worker/src/crl-patch.ts worker/src/crl-time.ts worker/src/crl.ts worker/src/index.ts worker/src/issuers.ts worker/src/json.ts worker/src/proof-log-files.ts worker/src/proof-log.ts worker/src/rate-limit.ts worker/src/rebuild.ts worker/src/record-proof.ts worker/src/redaction-write.ts worker/src/round-budget.ts worker/src/settings.ts worker/src/submission.ts worker/src/views.ts worker/scripts/deploy.ts worker/scripts/site-files.ts worker/test-build/** worker/test/access.ts worker/test/build.ts worker/test/harness.ts worker/test/records-real.test.ts worker/test/records.ts worker/test/proofs.ts worker/test/check-container.sh worker/test/container-verifier.test.ts worker/test/crl-testdata.test.ts worker/test/crls.ts worker/test/container-capacity.py worker/test/container-capacity-fixture.ts worker/test/records-spartan.test.ts worker/wrangler.jsonc circuits/card-proof/** circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
       TYPESCRIPT_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes protocol/** worker/** studio/** web/** design/** docs/api/card-proof.md docs/api/card-proof/** docs/developers.md docs/playbooks/restore-redacted-account.md spec/** cmd/** crl/** prooflog/** verifier/** android/** ios/** device-core/** .github/workflows/** .github/full-flow/** .github/docs/** circuits/**"
       DEVICE_CORE_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes device-core/** spec/** crl/testdata/** web/circuits/** verifier/vk/** .github/workflows/cache.yml circuits/card-proof/** circuits/sha256.sh verifier/spartan-verify/**"
       ANDROID_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes android/** device-core/** circuits/card-proof/** circuits/sha256.sh spec/proof-verification.md spec/vectors/** design/fonts/** design/copy/** design/motion/** design/screens/proof-og-image.png docs/api/card-proof/** .github/workflows/cache.yml .github/workflows/gradle-retry.sh"
@@ -107,9 +107,6 @@ jobs:
     if: always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.go == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      # bb 6.0.0 from the frozen comparison workspace, for the tagged Go tests.
-      IAMREAL_BB: ${{ github.workspace }}/circuits/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
     steps:
       - name: The changes job succeeded
         env:
@@ -128,18 +125,14 @@ jobs:
           package-manager-cache: false
       - name: Install pnpm
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
-      - name: Install the packages (for bb)
-        run: pnpm install --frozen-lockfile
-      - name: bb is the one of bb.js 6.0.0
-        run: echo "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130  $IAMREAL_BB" | sha256sum --check --strict
+      - name: Install the TypeScript workspace packages
+        run: pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker
       - run: go build ./...
         env:
           CGO_ENABLED: "0"
       - run: go vet -tags iamrealtest ./...
-      - run: go vet -tags iamrealtest,iamrealnoir ./...
       - name: gofmt -l . prints nothing
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
-      - run: go test -count=1 -tags iamrealtest,iamrealnoir ./...
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
       - name: Rebuild the Spartan2 verification keys
@@ -153,12 +146,12 @@ jobs:
         run: node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" iamreal-proof-verifier:ci && worker/test/check-container.sh iamreal-proof-verifier:ci "$RUNNER_TEMP/card-proof/4096/empty"
       - name: Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL
         run: node --experimental-strip-types worker/test/container-capacity-fixture.ts "$RUNNER_TEMP/tree.bin" && python3 worker/test/container-capacity.py "$RUNNER_TEMP/card-proof" 4 --image iamreal-proof-verifier:ci --tree-keys "$RUNNER_TEMP/tree.bin"
-      - name: Test the Go verifier against the shared proof vectors
+      - name: Test all Go packages with the Spartan2 verifier
         env:
           CGO_ENABLED: "0"
           IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
           IAMREAL_SPARTAN_KEY_DIR: ${{ runner.temp }}/card-proof/vk
-        run: go test -count=1 -tags iamrealtest ./verifier ./cmd/iamreal-verify ./prooflog
+        run: go test -count=1 -tags iamrealtest ./...
 
   # The typescript check, in three parts at the same time, each on a machine of
   # its own (#1070). A part runs its share of worker/'s test files

@@ -1,5 +1,3 @@
-//go:build !iamrealnoir
-
 package main
 
 // The test log and CRL archive of testdata/ (see its README.md) with the
@@ -243,6 +241,32 @@ func runArchiveCases(t *testing.T, mk func(verifier.Config) (proofVerifier, erro
 					t.Errorf("records\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(c.records, "\n"))
 				}
 			})
+			if c.name == "full" {
+				t.Run("final state", func(t *testing.T) {
+					// The first card keeps Threads. The second card withdraws
+					// its test-example account and refreshes Threads.
+					const want = `scope iamreal-test:public:0__________
+  cards:
+    ST0XDT76DKS3RSKQC386T4VYZYGD4PK0G5BNH96V9Z7ZFSNQC400  last card proof 2026-11-24  ordinal 2
+      threads alice
+    T4WAG0EV2DKP3H4E5PGH9EA6P1C0RCWJXRJGG0A54KEN6R5NM400  last card proof 2026-11-16  ordinal 1
+      threads alice
+  accounts:
+    threads alice
+      ST0XDT76DKS3RSKQC386T4VYZYGD4PK0G5BNH96V9Z7ZFSNQC400  last card proof 2026-11-24
+      T4WAG0EV2DKP3H4E5PGH9EA6P1C0RCWJXRJGG0A54KEN6R5NM400  last card proof 2026-11-16
+redacted declarations: 0
+pending redaction lines: 0
+`
+					_, state, ok := strings.Cut(out.String(), "\nscope ")
+					if !ok {
+						t.Fatalf("no scope in output:\n%s", out.String())
+					}
+					if got := "scope " + state; got != want {
+						t.Errorf("final state:\n%s\nwant:\n%s", got, want)
+					}
+				})
+			}
 		})
 	}
 }

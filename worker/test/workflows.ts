@@ -1308,7 +1308,7 @@ export const EVERY_CHECK_PATHS: readonly string[] = [
 /**
  * The go job: every directory with a Go package, what their tests read
  * (the vectors and the specifications they quote, the copy), and the package.json files
- * `pnpm install --frozen-lockfile` compares the lockfile with (bb comes from it).
+ * `pnpm install --frozen-lockfile` compares with the lockfile.
  * The Container step also exercises the Worker test build, record submission,
  * publication and redaction through the shared protocol code.
  */
@@ -1362,6 +1362,7 @@ export const GO_PATHS: readonly string[] = [
   "worker/test/harness.ts",
   "worker/test/records-real.test.ts",
   "worker/test/records.ts",
+  "worker/test/proofs.ts",
   "worker/test/check-container.sh",
   "worker/test/container-verifier.test.ts",
   "worker/test/crl-testdata.test.ts",

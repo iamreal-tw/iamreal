@@ -220,9 +220,9 @@ describe("the 100th record fills a log file", () => {
   });
 
   // Go's re-verifying command reads the directory. Without go this is skipped on a developer's machine; where it
-  // must run (CI, which GitHub Actions sets, or IAMREAL_BB), a missing go is a failure, as in sequence.test.ts.
+  // must run (CI, which GitHub Actions sets, or IAMREAL_SPARTAN_VERIFY), a missing go is a failure, as in sequence.test.ts.
   const hasGo = spawnSync("go", ["version"]).status === 0;
-  const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_BB);
+  const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_SPARTAN_VERIFY);
 
   test("a second file follows the first", async (t) => {
     await fillTo(root, 2 * LINES_PER_FILE + 1);
@@ -235,7 +235,7 @@ describe("the 100th record fills a log file", () => {
 
     await t.test("Go's iamreal-verify reads the directory the Worker wrote", async () => {
       if (!hasGo && !goRequired) return;
-      assert.ok(hasGo, "go is not installed, and CI or IAMREAL_BB is set: this must run here");
+      assert.ok(hasGo, "go is not installed, and CI or IAMREAL_SPARTAN_VERIFY is set: this must run here");
       // The bucket's log directory, copied to a directory of its own.
       mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
       const out = mkdtempSync(join(WORKER_DIR, "test-output", "directory-"));

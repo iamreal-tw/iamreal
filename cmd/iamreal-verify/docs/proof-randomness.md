@@ -39,8 +39,6 @@ Go 依向量的長度前綴和 `Option` 標籤定位欄位，讀取範圍限在�
 
 兩代假卡向量各存 2,048 列的見證承諾。G2 有 23 項公開輸入，G3 有 40 項。外層 sumcheck 有 21 輪，每輪存 3 個係數。內層有 22 輪，每輪存 2 個係數。每層後依序是 IPA 證明和公開實例，其中 `z_vec` 與 `b_vec` 的長度都是該層的輪數乘每輪的係數數量。最後的見證 IPA 有 1,024 項 `z_vec`。[假卡向量](../../../spec/vectors/spartan-verify/README.md) · [壓縮係數](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/polys/univariate.rs#L23-L32) · [IPA 的序列化欄位](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/provider/pcs/ipa.rs#L119-L130)
 
-以 `iamrealnoir` 建置的對照指令仍依[凍結格式的欄位](../../../spec/vectors/proof-randomness.json)比對 Gemini、Libra commitment 和 Libra:Sum。
-
 [rows]: https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/provider/pcs/hyrax_pc.rs#L167-L215
 [reblind]: https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/bellpepper/zk_r1cs.rs#L488-L579
 [outer-mask]: https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/zk_spartan.rs#L528-L539

@@ -1,5 +1,3 @@
-//go:build !iamrealnoir
-
 package prooflog_test
 
 import (

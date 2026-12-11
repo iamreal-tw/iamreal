@@ -1,5 +1,3 @@
-//go:build !iamrealnoir
-
 package main
 
 import (
@@ -9,11 +7,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/iamreal-tw/iamreal/crl"
+	"github.com/iamreal-tw/iamreal/prooflog"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
@@ -160,6 +160,82 @@ func TestSpartanProofRandomnessEmptyPublished(t *testing.T) {
 		!strings.HasSuffix(stderr.String(), "iamreal-verify: proof randomness: 0 verified, 0 checked, 0 retransmitted, 0 incomplete, 0 warnings\n") {
 		t.Fatalf("exit %d\n%s\n%s", code, &out, &stderr)
 	}
+}
+
+func TestSpartanProofRandomnessOutput(t *testing.T) {
+	first, independent, _ := randomnessFixtures(t, "g3-", "production")
+	proofs := [][]byte{first, independent}
+	for _, record := range readSpartanProofLog(t)[1:] {
+		proof, err := record.ProofBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		proofs = append(proofs, proof)
+	}
+	records, _, broken := prooflog.ReadFile(sameDay(t), verifier.Production)
+	if broken != nil || len(records) != len(proofs) {
+		t.Fatalf("expected %d records, got %d: %v", len(proofs), len(records), broken)
+	}
+	makeLog := func() []byte {
+		var file []byte
+		for i, record := range records {
+			record.Proof = base64.StdEncoding.EncodeToString(proofs[i])
+			file = append(file, record.Line()...)
+		}
+		return file
+	}
+
+	assertJSON := func(t *testing.T, file []byte, wantWarnings []string) {
+		t.Helper()
+		code, stdout, stderr := runWith(t, file, allVerify{}, everyRoot{}, "-json")
+		var report jsonReport
+		if code != exitAllValid || json.Unmarshal([]byte(stdout), &report) != nil ||
+			strings.Contains(stdout, "randomness") || !report.Valid || len(report.Results) != len(proofs) {
+			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		}
+		for _, result := range report.Results {
+			if !result.Valid {
+				t.Errorf("record %d is invalid: %s", result.Seq, result.Reason)
+			}
+		}
+		if got := randomnessWarnings(stderr); !slices.Equal(got, wantWarnings) {
+			t.Fatalf("warnings: %q, want %q\n%s", got, wantWarnings, stderr)
+		}
+		wantSummary := "iamreal-verify: proof randomness: 4 verified, 4 checked, 0 retransmitted, 0 incomplete, " +
+			strconv.Itoa(len(wantWarnings)) + " warnings\n"
+		if !strings.HasSuffix(stderr, wantSummary) {
+			t.Fatalf("missing summary %q:\n%s", wantSummary, stderr)
+		}
+	}
+	t.Run("independent proofs", func(t *testing.T) { assertJSON(t, makeLog(), nil) })
+
+	// The four source proofs are independent. Repeat selected fields in the
+	// G3 layout to exercise diagnostics with the proof verifier stub.
+	copy(proofs[2][10:43], proofs[0][10:43]) // comm_W_rest[0]
+	copy(proofs[3][10:43], proofs[0][10:43])
+	copy(proofs[3][80097:80130], proofs[1][80097:80130]) // eval_arg.ipa.delta
+	copy(proofs[2][80130:80163], proofs[1][80130:80163]) // eval_arg.ipa.beta
+	file := makeLog()
+	wantWarnings := []string{
+		"comm_W_rest[0] in records 1, 3, 4",
+		"eval_arg.ipa.delta in records 2, 4",
+		"eval_arg.ipa.beta in records 2, 3",
+	}
+	t.Run("warnings with successful JSON output", func(t *testing.T) { assertJSON(t, file, wantWarnings) })
+	t.Run("warnings with invalid roots in text output", func(t *testing.T) {
+		code, stdout, stderr := runWith(t, file, allVerify{}, nil)
+		if code != exitInvalid || strings.Contains(stdout, "randomness") {
+			t.Fatalf("exit %d\n%s\n%s", code, stdout, stderr)
+		}
+		for seq := 1; seq <= len(proofs); seq++ {
+			if line := "  " + strconv.Itoa(seq) + " invalid root\n"; !strings.Contains(stdout, line) {
+				t.Errorf("stdout lacks %q:\n%s", line, stdout)
+			}
+		}
+		if got := randomnessWarnings(stderr); !slices.Equal(got, wantWarnings) {
+			t.Errorf("warnings: %q, want %q\n%s", got, wantWarnings, stderr)
+		}
+	})
 }
 
 // These three fixed-width fields are metadata. They have no effect on
