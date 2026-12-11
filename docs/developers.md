@@ -192,11 +192,11 @@ for (const card of cardsToDisplay(summary, ownerSettings, "threads", "alice")) {
 
 ### 獨立驗證
 
-你可以下載公開的證明紀錄、遮蔽紀錄及清冊存檔，從第 1 筆紀錄起重算。請依[安裝說明](../cmd/iamreal-verify/README.md#安裝)建置 `iamreal-verify` 與 `spartan-verify` 並準備驗證金鑰，再依[下載與驗證說明](../cmd/iamreal-verify/README.md#下載)選擇正式或測試的證明紀錄。工具會驗章並重建清冊索引，使用 Spartan2 驗證每筆紀錄的零知識證明，依紀錄規則算出各張卡片的現況。
+你可以下載公開的證明紀錄、遮蔽紀錄及清冊存檔，從第 1 筆紀錄起重算證明紀錄的指紋。請依[安裝說明](../cmd/iamreal-verify/README.md#安裝)建置 `iamreal-verify` 與 `spartan-verify` 並準備驗證金鑰，再依[下載與驗證說明](../cmd/iamreal-verify/README.md#下載)選擇正式或測試的證明紀錄。驗證工具會驗證廢止清冊的簽章、重建清冊索引、使用 Spartan2 驗證每筆紀錄的零知識證明，並依紀錄規則算出各張卡片的現況。
 
 獨立驗證會回報每筆紀錄有效、無效（附代碼），或有效且某個平台的帳號已遮蔽。已遮蔽的名額種類取自遮蔽紀錄。遮蔽紀錄與紀錄檔不一致，或已公布的遮蔽紀錄雜湊與指紋檔不符時，驗證工具會回報 `redactions`。
 
-若只要核對某一份清冊的樹根，請依[清冊索引的核對步驟](../crl/README.md#核對公布的清冊索引)下載原檔並重算。從資料網域完整驗證時，若對應日期的宣告總覽已公布，工具也會[比對宣告總覽](../cmd/iamreal-verify/README.md#宣告總覽)。
+若只要核對某一份清冊的樹根，請依[清冊索引的核對步驟](../crl/README.md#核對公布的清冊索引)下載原檔並重算。從資料網域完整驗證時，若對應日期的宣告總覽已公布，驗證工具也會[比對宣告總覽](../cmd/iamreal-verify/README.md#宣告總覽)。
 
 ## 呈現的建議
 

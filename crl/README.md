@@ -1,12 +1,12 @@
 # crl/：從內政部的廢止清冊重建樹根
 
-任何人都可以用內政部的廢止清冊重建樹根，核對公布的索引或證明紀錄。現行電路使用稀疏 Merkle 樹，節點以 Tom-256 純量體上的七次方 Poseidon（Poseidon7）計算。清冊的可用條件、建樹及不在樹中的證明格式，見[廢止清冊規格](../spec/revocation-tree.md)。
+任何人都可以用內政部的廢止清冊重建樹根，核對公布的索引或證明紀錄。現行電路使用稀疏 Merkle 樹，節點以 Tom-256 純量體上的七次方 Poseidon（Poseidon7）計算。清冊的可用條件、建樹方式及「不在樹裡」的證明格式，見[廢止清冊規格](../spec/revocation-tree.md)。
 
 這裡的程式不引用這個程式庫的其他目錄。指令在 [`cmd/iamreal-crl/`](../cmd/iamreal-crl)，只引用 `crl/`。用來驗清冊簽章的兩張發證憑證直接放在這裡（`MOICA2.cer`、`MOICA-G3.cer`），測試會檢查它們的 SHA-256 和模數等於 [`spec/issuers.md`](../spec/issuers.md) 與 `spec/vectors/issuers.json`。
 
 ## 單獨執行
 
-編譯指令需要 Go 1.26。請在程式庫根目錄執行以下指令。
+編譯 `iamreal-crl` 需要 Go 1.26。請在程式庫根目錄執行以下指令。
 
 ```sh
 go build -o iamreal-crl ./cmd/iamreal-crl
@@ -39,13 +39,13 @@ go build -o iamreal-crl ./cmd/iamreal-crl
    | `keys` | 樹裡的鍵數（同一個序號列兩次算一個鍵） |
    | `hashes`、`build_time` | 建樹的雜湊次數及該次 `Tree` 呼叫所用的時間，包含清冊的簽章與可用條件檢查 |
 
-3. 核對清冊的發證金鑰與紀錄的 `issuer` 是否相同，並將 `root` 與紀錄的 `smt_root` 比對。紀錄題目中的日期須介於清冊日期的前 1 天與後 3 天之間，包含起訖日。若最新清冊的樹根不同，可從存檔查找符合條件的舊清冊。見[樹根的認定規則](../spec/revocation-tree.md#which-roots-a-record-may-use)。
+3. 核對清冊的發證金鑰與紀錄的 `issuer` 是否相同，並將 `root` 與紀錄的 `smt_root` 比對。紀錄題目中的日期須介於清冊日期的前 1 天與後 3 天之間，包含起訖日。若最新清冊的樹根不同，可依[樹根的認定規則](../spec/revocation-tree.md#which-roots-a-record-may-use)從存檔查找符合條件的舊清冊。
 
-清冊可用時，指令印出 `usable yes` 並以 0 結束。清冊不可用時，指令印出 `usable no` 和原因代碼，將說明寫入標準錯誤，並以 1 結束。若檔案無法解析為 DER 格式的 `CertificateList`，輸出仍包含 `sha256`、`usable` 及 `reason`。讀不到檔案或選項錯誤等情況以 2 結束。
+清冊可用時，指令印出 `usable yes`，結束代碼為 0。清冊不可用時，指令印出 `usable no` 和原因代碼，並將說明寫入標準錯誤，結束代碼為 1。若檔案無法解析為 DER 格式的 `CertificateList`，輸出仍包含 `sha256`、`usable` 及 `reason`。讀不到檔案或選項錯誤等情況的結束代碼為 2。
 
 ### 核對公布的清冊索引
 
-從 `https://data.iamreal.tw/crl/index.jsonl` 保存一份索引。測試環境的索引位於 `https://test-data.iamreal.tw/crl/index.jsonl`。請從保存的索引選一列可用清冊，該列的 `root` 為 64 位小寫十六進位數字。若核對測試環境，請將範例中的 `data` 改為 `https://test-data.iamreal.tw`。執行時依序輸入同一列的 `issuer`、`sha256` 及 `root`，以空格隔開。
+請從 `https://data.iamreal.tw/crl/index.jsonl` 下載並保存索引。測試環境的索引位於 `https://test-data.iamreal.tw/crl/index.jsonl`。請從保存的索引選一列可用清冊，該列的 `root` 為 64 個小寫十六進位數字。若核對測試環境，請將範例中的 `data` 改為 `https://test-data.iamreal.tw`。執行時依序輸入同一列的 `issuer`、`sha256` 及 `root`，以空格隔開。
 
 ```sh
 (
@@ -61,7 +61,7 @@ go build -o iamreal-crl ./cmd/iamreal-crl
 )
 ```
 
-結束代碼為 0 時，表示該列的 SHA-256 與樹根都與原檔重算結果相符。索引的公開欄位未標示建樹演算法，請以重算結果核對。清冊鏡像偵測到索引的建樹演算法有變更時，會從保存的原檔重建樹根。要逐列核對整份索引，可保存同一份索引與它列出的所有清冊原檔，再依[存檔索引](#存檔索引)重建及比對。
+結束代碼為 0，表示該列的 SHA-256 與樹根都與原檔重算結果相符。索引的公開欄位未標示建樹演算法，請以重算結果核對索引列出的樹根。清冊鏡像偵測到索引的建樹演算法有變更時，會從保存的原檔重建樹根。若要逐列核對整份索引，請保留下載的索引及該份索引所列的所有清冊原檔，再依[存檔索引](#存檔索引)重建及比對。
 
 ### 不可用的原因代碼
 
@@ -83,7 +83,7 @@ go build -o iamreal-crl ./cmd/iamreal-crl
 
 代碼在程式裡是 `crl.Reason…` 常數，清單是 `crl.Reasons`。
 
-**舊版量測（Poseidon2）。** 先前在 M1 Max 上用 `crl.NewTree` 從頭計算雜湊，G3（約 17.6 萬筆）建樹約 5 秒、記憶體約 110 MB。G2（約 34 萬筆）約 10 秒、約 200 MB。現行的單份清冊建樹時間可從 `iamreal-crl check` 的 `build_time` 取得。
+**舊版量測（Poseidon2）。** 先前在 M1 Max 上用 `crl.NewTree` 從頭計算雜湊，G3（約 17.6 萬筆）建樹約 5 秒、記憶體約 110 MB。G2（約 34 萬筆）建樹約 10 秒、記憶體約 200 MB。現行的單份清冊建樹時間可從 `iamreal-crl check` 的 `build_time` 取得。
 
 ### 重用雜湊
 
@@ -95,7 +95,7 @@ go build -o iamreal-crl ./cmd/iamreal-crl
 - `crl.Indexer` 替每把發證金鑰各留一個建樹器；`crl.BuildIndex`、`crl.RebuildArchive`（和 `iamreal-crl index`、`iamreal-verify`）用它。`crl.NewTree`、`crl.IndexFile` 不重用，留著當對照：測試拿每一份的結果和它們比（`reuse_test.go`）
 - 順序不影響結果，只影響省多少：兩份清冊離得越遠，相同的節點越少。從網址讀時照索引的順序（同一把金鑰、照清冊編號），目錄照檔名的順序
 
-**舊版量測（Poseidon2）。** 2026-11-26 在 M1 Max 上為測試網站的 58 份清冊（G2、G3 各 29 份）建立索引。每把金鑰的第一份清冊都從頭建樹，連同解析、驗章和檢查，G2 耗時 11.2 秒，G3 耗時 5.7 秒。其後每份清冊的處理時間中位數為 0.33 秒。重用雜湊後，58 份清冊建立索引的總時間從 531 秒降為 32.6 秒。要量測現行演算法重建整份索引的時間，請以本機清冊存檔執行 `iamreal-crl index` 並記錄執行時間。
+**舊版量測（Poseidon2）。** 2026-11-26 的測試在 M1 Max 上為測試網站的 58 份清冊（G2、G3 各 29 份）建立索引。每把金鑰的第一份清冊都從頭建樹，連同解析、驗章和檢查，G2 耗時 11.2 秒，G3 耗時 5.7 秒。其後每份清冊的處理時間中位數為 0.33 秒。重用雜湊後，58 份清冊建立索引的總時間從 531 秒降為 32.6 秒。要量測現行演算法重建整份索引的時間，請以本機清冊存檔執行 `iamreal-crl index` 並記錄執行時間。
 
 ### 算「不在樹裡」的證明
 
@@ -121,7 +121,7 @@ rebuilt_index=$(mktemp)
 ./iamreal-crl index "$archive" > "$rebuilt_index"
 ```
 
-結束代碼為 0，或為 1 且指令已列出各不可用的清冊時，可用 `diff -u "$archive/index.jsonl" "$rebuilt_index"` 比對兩份索引。若出現其他錯誤，請先確認存檔完整。
+結束代碼為 0，或為 1 且指令已列出每一份不可用的清冊時，可用 `diff -u "$archive/index.jsonl" "$rebuilt_index"` 比對兩份索引。若出現其他錯誤，請先確認存檔完整。
 
 `index` 讀目錄裡的每個檔案（不讀子目錄、名字以 `.` 開頭的檔案和 `index.jsonl` 本身），用兩把發證金鑰試簽章，每個檔案印一行，可用或不可用都印：
 
@@ -181,7 +181,7 @@ rebuilt_index=$(mktemp)
 | `tree.go` | 樹（circomlib 的稀疏 Merkle 樹，七次方 Poseidon）、樹根、「不在樹裡」的證明 |
 | `issuers.go`、`MOICA2.cer`、`MOICA-G3.cer` | 兩把發證金鑰 |
 | `poseidon7.go` | 清冊用的七次方 Poseidon。用 `go generate ./crl` 從 `spec/vectors/` 複製兩種寬度的參數。測試會逐位元組比對副本與原檔。重算參數的指令和 SHA-256 在[清冊規格](../spec/revocation-tree.md#tree) |
-| `poseidon2/` | 凍結 Noir 對照所用的舊版 Poseidon2。`constants.go` 由 `spec/vectors/poseidon2-constants.json` 產生 |
+| `poseidon2/` | 凍結的 Noir 對照所用的舊版 Poseidon2。`constants.go` 由 `spec/vectors/poseidon2-constants.json` 產生 |
 | `internal/crltest/` | 寫自製清冊的程式；`makecrl/` 寫一份內政部大小的自製清冊，用來量時間；`makelarge/` 寫下載上限 32 MiB 之內最壞的幾種檔，用來量讀一份的時間和記憶體（[清冊鏡像量到的](../worker/docs/schedule.md#清冊鏡像量到的)、[讀清冊的記憶體](../web/docs/crl-memory.md)、`device-core/README.md`「讀清冊的記憶體」） |
 | `testdata/` | 自製的小清冊、測試發證金鑰的公鑰、`expected.json`（每份可不可用、原因代碼、樹根）。`worker/`、`web/`、`device-core/` 的測試讀同一份 |
 | `testdata/times/` | 時間用各種寫法寫的自製清冊，和 `expected.json`（每份在存檔索引裡的那一行，照規格「Times」）。最後十六份不是時間：九份（`oid-*`）是延伸欄位的 OID（規格「Object identifiers」），七份是元素後面多了東西：`expected.json` 的格式只有這個目錄寫得出「不是 DER」，所以放在這裡。`worker/`、`web/`、`device-core/` 的測試讀同一份 |
@@ -206,7 +206,7 @@ go test ./crl/...
 
 ### 凍結的 Noir 對照測試
 
-舊版 Poseidon2 的共用標準答案包括 `spec/vectors/poseidon2-constants.json` 的常數及置換，與 `spec/vectors/poseidon2.json` 的雜湊、匿名編號、樹根及不在樹中的證明。舊版套件也會與 `math/big` 寫成的參考實作比對。見 [`poseidon2/reference_test.go`](poseidon2/reference_test.go)。
+舊版 Poseidon2 的共用標準答案包括 `spec/vectors/poseidon2-constants.json` 的常數及置換，與 `spec/vectors/poseidon2.json` 的雜湊、匿名編號、樹根及「不在樹裡」的證明。測試也會將舊版套件算出的值與 [`poseidon2/reference_test.go`](poseidon2/reference_test.go) 中以 `math/big` 撰寫的參考實作結果比對。
 
 ### 重新產生自製清冊
 
