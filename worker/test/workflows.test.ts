@@ -275,7 +275,7 @@ const CHANGES: Record<string, Change[]> = {
   "139 checks.yml asking for an OIDC token": [replace(C, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  id-token: write\n")],
   // Downloads that fail (#825): apt-get and the runner's network are tried again, and Gradle is told whether its cache was restored.
   "145 an env on another step of checks.yml": [replace(C, "      - name: cargo fmt --check\n", "      - name: cargo fmt --check\n        env:\n          RUSTFLAGS: -A warnings\n")],
-  // Skipping by path (#206): a required check runs through the changes job, always in the merge queue, and fails when that job fails.
+  // Skipping by path (#206, #1379): the changes job chooses which checks to run.
   "217 the changes job with an action that is not GitHub's, in place of the checkout": [replace(C, CHANGES_CHECKOUT, `      - uses: dorny/paths-filter@${SHA} # v3.0.2\n`)],
   "218 the changes job with an action that is not GitHub's, after the checkout": [replace(C, CHANGES_CHECKOUT, `${CHANGES_CHECKOUT}      - uses: tj-actions/changed-files@${SHA} # v46.0.5\n`)],
   "224 a path less in a list the changes job is given": [replace(C, " cmd/** crl/** prooflog/**", " crl/** prooflog/**")],
@@ -821,20 +821,18 @@ test("a workflow of level two may have characters outside ASCII where YAML takes
 
 // A change to the text of one job of checks.yml, from its id to the next job's.
 const inJob = (text: string, job: string, change: (job: string) => string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), change);
-const CHANGES_STEP = '      - name: The changes job succeeded\n        env:\n          CHANGES_RESULT: ${{ needs.changes.result }}\n        run: test "$CHANGES_RESULT" = success\n';
 for (const [job, output] of Object.entries(GATED_JOBS)) {
-  const IF = `always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.${output} == 'true')`;
+  const IF = `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
   const ifProblem = `${C}: job ${job}: its if is not ${IF}`;
-  const stepProblem = `${C}: job ${job}: its first step is not the one that fails unless the changes job succeeded`;
   const cases: Record<string, [(job: string) => string, string]> = {
     "without always(), so that it is skipped, and passes, when the changes job fails": [(t) => t.replace("    if: always() && ", "    if: "), ifProblem],
     "without an if": [(t) => t.replace(/    if: .*\n/, ""), ifProblem],
-    "by another job's output": [(t) => t.replace(`outputs.${output} ==`, "outputs.other =="), ifProblem],
+    "by another job's output": [(t) => t.replace(`outputs.${output} !=`, "outputs.other !="), ifProblem],
     "not when the changes job did not succeed": [(t) => t.replace("needs.changes.result != 'success' || ", ""), ifProblem],
-    "without the step that fails unless the changes job succeeded": [(t) => t.replace(CHANGES_STEP, ""), stepProblem],
-    "with that step after another": [(t) => t.replace(CHANGES_STEP, `      - run: "true"\n${CHANGES_STEP}`), stepProblem],
-    "with that step and continue-on-error": [(t) => t.replace(CHANGES_STEP, `${CHANGES_STEP}        continue-on-error: true\n`), stepProblem],
-    "with that step testing another result": [(t) => t.replace('test "$CHANGES_RESULT" = success', 'test "$CHANGES_RESULT" != x'), stepProblem],
+    "always running in the merge queue": [(t) => t.replace("|| needs.changes.outputs.", "|| github.event_name == 'merge_group' || needs.changes.outputs."), ifProblem],
+    "skipped if its output is missing": [(t) => t.replace("!= 'false'", "== 'true'"), ifProblem],
+    "running when the changes job says to skip": [(t) => t.replace("!= 'false'", "== 'false'"), ifProblem],
+    "skipped when a failed changes job already said to skip": [(t) => t.replace("!= 'success' ||", "!= 'success' &&"), ifProblem],
     "not needing the changes job": [(t) => (t.includes("    needs: changes\n") ? t.replace("    needs: changes\n", "") : t.replace("      - changes\n", "")), `${C}: job ${job}: does not need changes`],
   };
   for (const [name, [change, problem]] of Object.entries(cases)) {
@@ -846,6 +844,26 @@ for (const [job, output] of Object.entries(GATED_JOBS)) {
     });
   }
 }
+
+test("checks.yml compares the endpoints of the event and gives every check its path decision (#1379)", () => {
+  const changes = jobsOf(C)[CHANGES_JOB]!;
+  const env = changes.env as Record<string, Yaml>;
+  assert.equal(env.EVENT_NAME, "${{ github.event_name }}");
+  assert.equal(env.BASE_SHA, "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}");
+  assert.equal(env.HEAD_SHA, "${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}");
+  assert.deepEqual(changes.outputs, Object.fromEntries(REQUIRED_CHECKS.map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
+  const [checkout, paths] = changes.steps as Record<string, Yaml>[];
+  assert.equal(checkout!.uses, `actions/checkout@${ACTIONS["actions/checkout"]!.sha}`);
+  assert.deepEqual(checkout!.with, { "persist-credentials": "false", "fetch-depth": "0" });
+  assert.equal(paths!.id, "paths");
+  assert.equal(paths!.run, `bash ${CHANGED_PATHS_SCRIPT}`);
+
+  for (const job of Object.keys(GATED_JOBS)) {
+    const first = (jobsOf(C)[job]!.steps as Record<string, Yaml>[])[0]!;
+    if (job === "typescript") assert.equal(first.name, "Every part passed");
+    else assert.equal(first.uses, checkout!.uses, job);
+  }
+});
 
 const withoutJob = (text: string, job: string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), "\n");
 for (const check of REQUIRED_CHECKS) {
@@ -2502,12 +2520,13 @@ function listsOfTheChangesJob(file: string = C, checks: readonly string[] = REQU
   return lists;
 }
 
-test("changed-paths.sh, with the lists the changes job is given: a check runs when the pull request changes a file of its list, and every check runs in the merge queue", (t) => {
+test("changed-paths.sh uses the checks' path lists for both pull requests and merge groups", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-changed-paths-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const gitEnv = {
     PATH: process.env.PATH ?? "",
     HOME: dir,
+    TMPDIR: dir,
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "a",
@@ -2633,13 +2652,37 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
   git("clean", "--quiet", "-fd");
   head = fork;
 
-  // The merge queue: every check, and no commit is looked at.
-  const queue = run({ EVENT_NAME: "merge_group", BASE_SHA: "", HEAD_SHA: "" });
-  assert.equal(queue.status, 0, queue.log);
-  assert.deepEqual(queue.outputs, every("true"));
-  // Any other event too: only pull_request skips. `head` here changes nothing of any list.
+  const queue = { EVENT_NAME: "merge_group", BASE_SHA: base };
+  git("checkout", "--quiet", "--force", "-B", "queue", base);
+  write("web/page.ts", "3\n");
+  const webOnly = commit("a PR that changes only the web page");
+  const webGroup = run({ ...queue, HEAD_SHA: webOnly });
+  assert.equal(webGroup.status, 0, webGroup.log);
+  assert.deepEqual(webGroup.outputs, { ...every("false"), typescript: "true" }, webGroup.log);
+
+  git("checkout", "--quiet", "--force", "-B", "queue", base);
+  write("android/queued.kt", "1\n");
+  commit("an earlier PR in the merge group changes Android");
+  git("cherry-pick", webOnly);
+  const mixedGroup = run({ ...queue, HEAD_SHA: git("rev-parse", "HEAD") });
+  assert.equal(mixedGroup.status, 0, mixedGroup.log);
+  assert.deepEqual(mixedGroup.outputs, { ...every("false"), typescript: "true", android: "true" }, mixedGroup.log);
+
+  // Exercise a pair with an earlier merge base, so using the PR's three-dot diff would miss the deletion.
+  git("checkout", "--quiet", "--force", "-B", "other", fork);
+  write("web/page.ts", "3\n");
+  const divergentGroup = run({ ...queue, HEAD_SHA: commit("web without the base's Android file") });
+  assert.equal(divergentGroup.status, 0, divergentGroup.log);
+  assert.deepEqual(divergentGroup.outputs, { ...every("false"), typescript: "true", android: "true" }, divergentGroup.log);
+
+  // Other events run every check even with no commits to compare.
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }).outputs, every("false"));
   assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: base, HEAD_SHA: head }).outputs, every("true"));
+  for (const event of ["push", "workflow_dispatch"]) {
+    const other = run({ EVENT_NAME: event });
+    assert.equal(other.status, 0, other.log);
+    assert.deepEqual(other.outputs, every("true"), other.log);
+  }
 
   // The changes job of checks-ios.yml (#1084): the same script, with its one list. The reverse test steps
   // run when the pull request changes a file of that list, and on every other event.
@@ -2683,13 +2726,19 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "false" });
   for (const event of ["push", "workflow_dispatch"]) assert.deepEqual(run({ EVENT_NAME: event, BASE_SHA: "", HEAD_SHA: "" }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "true" }, event);
 
-  // What goes wrong stops the script, so that the changes job fails and the required checks with it.
+  // A bad comparison fails the changes job. The job conditions then run every check.
   const pr = { EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head };
+  const unavailable = "0123456789abcdef0123456789abcdef01234567";
   const { ANDROID_PATHS: _android, ...withoutAndroid } = lists;
   const failures: [string, Record<string, string>, Record<string, string>?][] = [
-    ["a base commit that is not there", { ...pr, BASE_SHA: "0123456789abcdef0123456789abcdef01234567" }],
+    ["a base commit that is not there", { ...pr, BASE_SHA: unavailable }],
     ["no base commit", { ...pr, BASE_SHA: "" }],
     ["no head commit", { ...pr, HEAD_SHA: "" }],
+    ["a merge group with neither endpoint", { EVENT_NAME: "merge_group" }],
+    ["a merge group with no base SHA", { ...queue, BASE_SHA: "", HEAD_SHA: webOnly }],
+    ["a merge group with no head SHA", { ...queue, HEAD_SHA: "" }],
+    ["a merge group with an unavailable base commit", { ...queue, BASE_SHA: unavailable, HEAD_SHA: webOnly }],
+    ["a merge group with an unavailable head commit", { ...queue, HEAD_SHA: unavailable }],
     ["no event name", { ...pr, EVENT_NAME: "" }],
     ["a pattern with one star", { ...pr, ANDROID_PATHS: "android/** web/*.ts" }],
     ["a pattern with ** in the middle", { ...pr, GO_PATHS: "cmd/**/x.go" }],

@@ -1266,20 +1266,16 @@ export const SECRET_LINES: readonly string[] = [
  */
 export const REQUIRED_CHECKS: readonly string[] = ["go", "typescript", "device-core", "android"];
 
-/** The jobs of checks.yml that run by what a pull request changed, each with the output of the changes job it runs by: the required checks, and the parts the typescript check waits for. */
+/** The required checks and TypeScript parts, each with the changes output that decides whether it runs. */
 export const GATED_JOBS: Readonly<Record<string, string>> = { go: "go", "typescript-parts": "typescript", typescript: "typescript", "device-core": "device-core", android: "android" };
 
-/** The `if` of such a job. always(): without it GitHub skips the job when the changes job failed or was skipped, and a skipped job is a check that passed. */
-const gatedIf = (output: string): string => `always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.${output} == 'true')`;
-
-/** Its first step: the job runs when the changes job did not succeed, and fails here. */
-const CHANGES_SUCCEEDED_STEP: YamlMap = { name: "The changes job succeeded", env: { CHANGES_RESULT: "${{ needs.changes.result }}" }, run: 'test "$CHANGES_RESULT" = success' };
+/** always() lets the check run if changes fails. Only an explicit false from a successful changes job allows a skip. */
+const gatedIf = (output: string): string => `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
 
 /**
- * Skipping by path (#206). On a pull request each required check runs only
- * when the pull request changes a file its list below names; in the merge
- * queue all four always run, so a file missing from a list cannot turn main
- * red. When "A job is skipped by a conditional", "The job reports "Success""
+ * Skipping by path (#206, #1379). On a pull request or a merge group, each
+ * check runs when a changed file matches its list, or when changes cannot
+ * decide. When "A job is skipped by a conditional", "The job reports "Success""
  * (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks).
  *
  * The lists have the format of BROWSER_PATHS and IOS_PATHS and are matched
@@ -1799,16 +1795,14 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
       if (!isMap(job)) p(`no job ${check}, a check main requires`);
       else if (job.name !== undefined) p(`job ${check}: a name, so the check reports under it and not as ${check}`);
     }
-    // A job GitHub skips counts as a check that passed. So each of these jobs always runs when
-    // the changes job did not succeed, and its first step fails then: a pull request cannot be
-    // merged without its tests because the job that decides which to run failed or was skipped.
+    // A job GitHub skips counts as a check that passed. Require the tests to
+    // run when changes failed or was skipped, regardless of any path outputs.
     for (const [name, output] of Object.entries(GATED_JOBS)) {
       const job = jobs[name];
       if (!isMap(job)) continue;
       const needs = typeof job.needs === "string" ? [job.needs] : Array.isArray(job.needs) ? job.needs : [];
       if (!needs.includes(CHANGES_JOB)) p(`job ${name}: does not need ${CHANGES_JOB}`);
       if (job.if !== gatedIf(output)) p(`job ${name}: its if is not ${gatedIf(output)}`);
-      if (!Array.isArray(job.steps) || !same(job.steps[0], CHANGES_SUCCEEDED_STEP)) p(`job ${name}: its first step is not the one that fails unless the ${CHANGES_JOB} job succeeded`);
     }
   }
 
