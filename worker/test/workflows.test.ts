@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
@@ -134,7 +134,7 @@ const UPLOAD_RUN = "        run: set -e -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
-const GO_JOB = "  go:\n    needs: changes\n";
+const GO_JOB = "  go:\n";
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";
 /** How checks.yml is triggered by the merge queue (#180), as written there. */
 const MERGE_GROUP = "  merge_group:\n    types:\n      - checks_requested\n";
@@ -267,7 +267,7 @@ const CHANGES: Record<string, Change[]> = {
   "449 the job that comments waiting for a part alone": [replace(B, "  comment-web:\n    needs: browser\n", "  comment-web:\n    needs: browser-tests\n")],
   // The merge queue (#180): checks.yml also runs on merge_group, and nothing else does.
   "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  push:\n", `on:\n${MERGE_GROUP}  push:\n`)],
-  "135 a job of checks.yml renamed, so the check the ruleset of main requires never reports": [replace(C, GO_JOB, "  golang:\n    needs: changes\n")],
+  "135 a job of checks.yml renamed, so the check the ruleset of main requires never reports": [replace(C, GO_JOB, "  golang:\n")],
   "136 a job of checks.yml given a name, which is the name its check reports": [replace(C, GO_JOB, `${GO_JOB}    name: Go\n`)],
   // The typescript check in parts (#1070): every part runs, each its own share, and the check passes only when all did.
   "462 the typescript check running the tests itself, with no parts": [replace(C, "    strategy:\n      fail-fast: false\n", "")],
@@ -831,6 +831,37 @@ test("a workflow of level two may have characters outside ASCII where YAML takes
 // A change to the text of one job of checks.yml, from its id to the next job's.
 const inJob = (text: string, job: string, change: (job: string) => string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), change);
 
+test("the required Go check passes only when both parts succeed (#1379)", () => {
+  assert.deepEqual(jobsOf(C).go!.needs, ["changes", "go-tests", "go-container"]);
+  const [guard] = stepsOf(C, "go");
+  assert.ok(guard);
+  assert.deepEqual(guard.env, {
+    TESTS: "${{ needs.go-tests.result }}",
+    CONTAINER: "${{ needs.go-container.result }}",
+  });
+  const run = (env: Record<string, string>) =>
+    spawnSync("bash", ["-e", "-c", guard.run!], { env: { PATH: process.env.PATH ?? "", ...env } }).status;
+  const success = { TESTS: "success", CONTAINER: "success" };
+  assert.equal(run(success), 0);
+  for (const part of Object.keys(success)) {
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
+      assert.equal(run({ ...success, [part]: result }), 1, `${part}: ${result || "missing"}`);
+    }
+  }
+});
+
+for (const [description, original, replacement, problem] of [
+  ["Container part absent from needs", "      - go-container\n", "", "does not wait for both Go parts and changes"],
+  ["Container result ignored", ' && [ "$CONTAINER" = success ]', "", "does not require both Go parts to succeed"],
+] as const) {
+  test(`turned away: Go aggregation with ${description} (#1379)`, () => {
+    const files = realFiles();
+    files[C] = inJob(files[C]!, "go", (job) => job.replace(original, replacement));
+    assert.notEqual(files[C], realFiles()[C], "the change was not made");
+    assert.ok(workflowProblems(files).includes(`${C}: job go: ${problem}`));
+  });
+}
+
 test("the required Android check passes only when both parts succeed (#1379)", () => {
   const android = jobsOf(C).android!;
   assert.deepEqual(android.needs, ["changes", "android-apk", "android-jvm"]);
@@ -907,6 +938,7 @@ test("checks.yml compares the endpoints of the event and gives every check its p
     const first = (jobsOf(C)[job]!.steps as Record<string, Yaml>[])[0]!;
     if (job === "typescript") assert.equal(first.name, "Every part passed");
     else if (job === "android") assert.equal(first.name, "Both Android parts passed");
+    else if (job === "go") assert.equal(first.name, "Both Go parts passed");
     else assert.equal(first.uses, checkout!.uses, job);
   }
 });
@@ -1773,7 +1805,10 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
   const writer = "cache-circuit-artifacts";
   const groups = ["pk", "vk", "witness"];
   const consumers: Record<string, Record<string, string[]>> = {
-    [C]: { "android-apk": ["pk", "witness"], "android-jvm": ["pk", "witness"], "device-core": groups },
+    [C]: {
+      "go-tests": ["vk"], "go-container": groups,
+      "android-apk": ["pk", "witness"], "android-jvm": ["pk", "witness"], "device-core": groups,
+    },
     [F]: { "build-app": groups },
     [I]: { "ios-card-proof-verify": ["vk"] },
     [K]: { "cache-device-core": groups, "cache-android": ["pk", "witness"] },
@@ -1866,7 +1901,9 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       assert.ok(steps.indexOf(install[0]!) > steps.indexOf(checkout));
       assert.equal(install[0]!.if, [CLEAN_CIRCUIT_CHECKOUT, ...readGroups.map(circuitCacheHit)].join(" && "));
       assert.equal(install[0]!.run, `${CIRCUIT_CACHE_SCRIPT} install ${CIRCUIT_CACHE_DIR} ${CIRCUIT_BUILD} ${readGroups.join(" ")}`);
-      const rebuild = CIRCUIT_CACHE_REBUILD + (file === I ? " --artifacts-only" : "");
+      const rebuild = file === C && job.startsWith("go-")
+        ? `${CIRCUIT_CACHE_CLEANUP}; verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD}`
+        : CIRCUIT_CACHE_REBUILD + (file === I ? " --artifacts-only" : "");
       const fallback = steps[steps.indexOf(install[0]!) + 1]!;
       assert.equal(fallback.if, CIRCUIT_CACHE_FALLBACK);
       assert.equal(fallback.run, rebuild);
@@ -1950,6 +1987,68 @@ test("a circuit archive is used only when every requested file is present and ve
   assert.equal(hit.status, 0, hit.stderr);
   assert.equal(readFileSync(join(output, "2048/proving.key"), "utf8"), genuine);
   assert.equal(statSync(join(output, "2048/proving.key")).mode & 0o777, 0o444);
+});
+
+test("both proofs-only entry points reject a same-size corrupt witness before preparing tools (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-proofs-only-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const checkout = join(dir, "checkout");
+  const output = join(dir, "card-proof");
+  const circuits = "circuits/card-proof";
+  const entries = [`${circuits}/rebuild.sh`, "verifier/spartan-verify/rebuild-keys.sh"];
+  const write = (path: string, bytes: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
+  };
+  for (const file of [...entries, `${circuits}/artifact-cache.py`]) {
+    write(join(checkout, file), readFileSync(join(REPO, file), "utf8"));
+    chmodSync(join(checkout, file), 0o755);
+  }
+  write(join(checkout, circuits, "toolchain.py"), 'import sys\nprint("toolchain", *sys.argv[2:])\nsys.exit(78)\n');
+  const fresh = "valid fixture\n";
+  const changed = "wrong fixture\n";
+  assert.equal(Buffer.byteLength(changed), Buffer.byteLength(fresh));
+  const digest = createHash("sha256").update(fresh).digest("hex");
+  const files = ["2048", "4096"].map((bits) => {
+    const name = `card_proof_rs${bits}`;
+    const cpp = ["calcwit.cpp", "calcwit.hpp", "circom.hpp", "fr.cpp", "fr.hpp", `${name}.cpp`]
+      .map((file) => `${bits}/${name}_cpp/${file}`);
+    for (const file of [...cpp, `${bits}/${name}_cpp/${name}.dat`, `${bits}/${name}_js/${name}.wasm`,
+      `${bits}/${name}_js/witness_calculator.js`, `${bits}/proving.key`, `${bits}/verifying.key`]) {
+      write(join(output, file), fresh);
+    }
+    const vk = `| \`${name}\` | ${bits === "2048" ? "`G2` | 23" : "`G3` | 40"} | 100 | \`${digest}\` |`;
+    return { cpp, vk, artifacts: ["dat", "wasm", "proving.key"].map((suffix) => `${name}.${suffix}`) };
+  });
+  const manifest = (paths: string[]) => paths.map((file) => `${digest}  ${file}`).join("\n") + "\n";
+  write(join(checkout, circuits, "artifacts.sha256"), manifest(files.flatMap((f) => f.artifacts)));
+  write(join(checkout, circuits, "witness-cpp.sha256"), manifest(files.flatMap((f) => f.cpp)));
+  write(join(checkout, "spec/proof-verification.md"), files.map((f) => f.vk).join("\n") + "\n");
+  write(join(checkout, "web/scripts/build-wasm.sh"), `calculator_sha256=${digest}\n`);
+
+  const wrapper = join(output, "2048/card_proof_rs2048_js/witness_calculator.js");
+  write(wrapper, changed);
+  for (const entry of entries) {
+    const rejected = spawnSync("sh", [entry, output, "--proofs-only"], { cwd: checkout, encoding: "utf8" });
+    assert.match(rejected.stderr, /witness_calculator\.js: got [a-f0-9]+, expected/);
+    assert.equal(rejected.status, 78);
+    assert.equal(rejected.stdout, "");
+  }
+  const step = commandOf(C, "go-container", "Generate and verify fresh proofs from the cached circuit artifacts");
+  const runStep = () => spawnSync("bash", ["-e", "-c", step], {
+    cwd: checkout, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir },
+  });
+  write(wrapper, fresh);
+  const toolchainFailure = runStep();
+  assert.equal(toolchainFailure.status, 1, toolchainFailure.stderr);
+  assert.equal(toolchainFailure.stdout.trim(), "toolchain --zkid-only");
+  assert.ok(existsSync(wrapper));
+  write(wrapper, changed);
+  const fallback = runStep();
+  assert.match(fallback.stderr, /witness_calculator\.js: got [a-f0-9]+, expected/);
+  assert.equal(fallback.status, 78, "the cold toolchain failure must propagate");
+  assert.equal(fallback.stdout.trim(), "toolchain");
+  assert.ok(!existsSync(wrapper));
 });
 
 test("the iOS check requires the ordinary tests, builds and both proof jobs (#1377)", (t) => {
@@ -2360,31 +2459,78 @@ test("the TypeScript check installs only the application workspaces and runs wit
     "pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker");
 });
 
-test("the Go check tests every Go package with the rebuilt keys and native verifier", () => {
-  const go = jobsOf(C).go!;
-  assert.equal(go["continue-on-error"], undefined);
-  assert.doesNotMatch(JSON.stringify(go), /\b(?:IAMREAL_BB|bb\.js|iamrealnoir)\b/);
-  assert.equal(commandOf(C, "go", "Install pnpm"), INSTALL_PNPM);
-  assert.equal(commandOf(C, "go", "Install the TypeScript workspace packages"),
-    commandOf(C, "typescript-parts", "Install the TypeScript workspace packages"));
-
-  const steps = go.steps as Job[];
-  const rebuild = steps.findIndex((step) => step.run === 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"');
-  const native = steps.findIndex((step) => step.name === "Test spartan-verify against the shared proof vectors");
-  const container = steps.findIndex((step) => step.name === "Test the Linux proof Container with one vCPU and 2 GiB");
-  const capacity = steps.findIndex((step) => step.name === "Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL");
-  const tagged = steps.findIndex((step) => step.run === "go test -count=1 -tags iamrealtest ./...");
-  assert.ok(rebuild >= 0 && rebuild < native && native < container && container < capacity && capacity < tagged);
-  assert.match(String(steps[container]!.run), /&& worker\/test\/check-container\.sh /);
-  for (const index of [rebuild, native, container, capacity, tagged]) {
-    assert.equal(steps[index]!.if, undefined);
-    assert.equal(steps[index]!["continue-on-error"], undefined);
+test("the Go parts retain the Go, Rust, Container and capacity checks (#1379)", () => {
+  const tests = stepsOf(C, "go-tests");
+  const container = stepsOf(C, "go-container");
+  for (const job of ["go-tests", "go-container"]) {
+    const go = jobsOf(C)[job]!;
+    assert.equal(go["continue-on-error"], undefined);
+    assert.equal(go["timeout-minutes"], "30");
+    assert.doesNotMatch(JSON.stringify(go), /\b(?:IAMREAL_BB|bb\.js|iamrealnoir)\b/);
+    assert.equal(commandOf(C, job, "Install pnpm"), INSTALL_PNPM);
+    assert.equal(commandOf(C, job, "Install the TypeScript workspace packages"),
+      commandOf(C, "typescript-parts", "Install the TypeScript workspace packages"));
   }
-  assert.deepEqual(steps[tagged]!.env, {
-    CGO_ENABLED: "0",
-    IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
-    IAMREAL_SPARTAN_KEY_DIR: "${{ runner.temp }}/card-proof/vk",
+
+  const build = { run: "go build ./...", env: { CGO_ENABLED: "0" } };
+  assert.deepEqual(tests.find((step) => step.run === build.run), build);
+  assert.deepEqual(tests.find((step) => step.run === "go vet -tags iamrealtest ./..."), {
+    run: "go vet -tags iamrealtest ./...",
   });
+  assert.deepEqual(tests.find((step) => step.name === "gofmt -l . prints nothing"), {
+    name: "gofmt -l . prints nothing",
+    run: 'test -z "$(gofmt -l . | tee /dev/stderr)"',
+  });
+
+  const verifierTarget = { CARGO_TARGET_DIR: "${{ runner.temp }}/spartan-verify" };
+  const checkTail = (steps: Step[], prepare: Step, checks: Job[]) => {
+    const install = steps.findIndex((step) => step.id === "circuit-artifacts");
+    assert.ok(install >= 0);
+    assert.deepEqual(steps.slice(install + 2), [
+      {
+        ...prepare,
+        if: "steps.circuit-artifacts.outcome == 'success'",
+      },
+      ...checks,
+    ]);
+  };
+  checkTail(tests, {
+    name: "Expose the verified cached keys by digest",
+    run: `verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} --link-keys-only`,
+  }, [
+    {
+      name: "Test spartan-verify against the shared proof vectors",
+      env: { ...verifierTarget, IAMREAL_SPARTAN_VECTOR_KEY: "${{ runner.temp }}/card-proof/2048/verifying.key" },
+      run: "cargo +1.99.1 test --locked --release --manifest-path verifier/spartan-verify/Cargo.toml",
+    },
+    {
+      name: "Test all Go packages with the Spartan2 verifier",
+      env: {
+        CGO_ENABLED: "0",
+        IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
+        IAMREAL_SPARTAN_KEY_DIR: "${{ runner.temp }}/card-proof/vk",
+      },
+      run: "go test -count=1 -tags iamrealtest ./...",
+    },
+  ]);
+  checkTail(container, {
+    name: "Generate and verify fresh proofs from the cached circuit artifacts",
+    run: `result=0; verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} --proofs-only || result=$?; case "$result" in 0) ;; 78) rm -rf -- ${CIRCUIT_BUILD} && verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} ;; *) exit "$result" ;; esac`,
+  }, [
+    {
+      name: "Build the host verifier for the Container tests",
+      env: verifierTarget,
+      run: "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml",
+    },
+    {
+      name: "Test the Linux proof Container with one vCPU and 2 GiB",
+      run: 'node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" iamreal-proof-verifier:ci && worker/test/check-container.sh iamreal-proof-verifier:ci "$RUNNER_TEMP/card-proof/4096/empty"',
+    },
+    {
+      name: "Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL",
+      run: 'node --experimental-strip-types worker/test/container-capacity-fixture.ts "$RUNNER_TEMP/tree.bin" && python3 worker/test/container-capacity.py "$RUNNER_TEMP/card-proof" 4 --image iamreal-proof-verifier:ci --tree-keys "$RUNNER_TEMP/tree.bin"',
+    },
+  ]);
 });
 
 test("deploying runs no command of the repository: the wrangler configuration has no build command", () => {

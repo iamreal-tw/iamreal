@@ -95,10 +95,10 @@ def audit_npm(item):
     return archive
 
 
-def prepare(directory):
+def prepare(directory, zkid_only=False):
     directory.mkdir(parents=True, exist_ok=False)
     crates = {}
-    for project in REVISIONS:
+    for project in ("zkid",) if zkid_only else REVISIONS:
         target = directory / project
         checkout(target, project)
         for entry in tomllib.loads((target / "Cargo.lock").read_text())["package"]:
@@ -108,11 +108,13 @@ def prepare(directory):
             elif source and not re.fullmatch(r"git\+https://github\.com/[^#]+#[0-9a-f]{40}", source):
                 raise ValueError(f"unlocked crate: {source}")
 
-    packages = {}
-    for name, version, integrity in yarn_records(directory / "zkid/wallet-unit-poc/circom/yarn.lock"):
-        packages.setdefault(name, set()).add((version, integrity))
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(audit_crate, crates.items()))
+        if zkid_only:
+            return
+        packages = {}
+        for name, version, integrity in yarn_records(directory / "zkid/wallet-unit-poc/circom/yarn.lock"):
+            packages.setdefault(name, set()).add((version, integrity))
         archives = dict(filter(None, pool.map(audit_npm, packages.items())))
     if archives.keys() != INCLUDES.keys():
         raise ValueError("expected circuit libraries missing from the upstream yarn.lock")
@@ -131,4 +133,6 @@ def prepare(directory):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    prepare(parser.parse_args().directory.resolve())
+    parser.add_argument("--zkid-only", action="store_true")
+    args = parser.parse_args()
+    prepare(args.directory.resolve(), args.zkid_only)
