@@ -18,7 +18,7 @@ import { platformsOf } from "iamreal-protocol/platforms.ts";
 import { RULES_VERSION, type RecordResult } from "iamreal-protocol/record-rules.ts";
 import { MemoryRules, type OutputScope } from "iamreal-protocol/rules-memory.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
-import { parseScopedId } from "iamreal-protocol/noir-scoped-id.ts";
+import { parseScopedId } from "../../protocol/test/noir-scoped-id.ts";
 import { WORKER_DIR } from "./build.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { cardState, freshProofLog } from "./records.ts";

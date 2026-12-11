@@ -1,5 +1,5 @@
 // The requests to the server (docs/api/card-proof.md). Every path is on the
-// page's own origin, except the CRL archive's, which is on the data domain
+// page's own origin, except the CRL archive and proving key on the data domain
 // (dataOriginFetch). Each response is read strictly, and what the device then
 // does with each value is in the README's table. Nothing here reports a
 // failure of the device's own checks to the server: what is told of one is
@@ -15,12 +15,9 @@
 //                    submission) after verifying one proof, well under a
 //                    second; 30 s leaves room for a slow network and stays
 //                    far inside the 5 minutes the PIN may wait (flow.ts).
-//   FILE_TIMEOUT_MS  the mirror's index and CRL, the circuits, the CRS. The
-//                    largest are G2's CRL (16.9 MB) and the CRS (8 MiB),
-//                    fetched together with a circuit (0.8 MB) when the card
-//                    is read: about 26 MB, which 5 minutes allow down to
-//                    about 0.7 Mbit/s. They are all fetched before the first
-//                    signature, so nothing secret waits on them.
+//   FILE_TIMEOUT_MS  the mirror's index, the CRL, the WASM modules and the
+//                    compressed proving key. These are fetched before the
+//                    first signature, so nothing secret waits on them.
 import { type Account, type SaltedAccount, validCommitment } from "iamreal-protocol/declaration-code.ts";
 import { type Day, parseDay } from "iamreal-protocol/date.ts";
 import type { PlatformRow } from "iamreal-protocol/platforms.ts";
@@ -30,7 +27,7 @@ import { isAnyUsername, isPlatformId, parseUsernameFormat } from "iamreal-protoc
 
 /** The time limit of a request with a small JSON answer (see above). */
 export const API_TIMEOUT_MS = 30_000;
-/** The time limit of a static file: the CRL, the circuits, the CRS (see above). */
+/** The time limit for fetching static files (see above). */
 export const FILE_TIMEOUT_MS = 5 * 60_000;
 
 /** `fetch` restricted to the page's own origin. Tests pass a fake. `signal` aborts the request (its time limit). */

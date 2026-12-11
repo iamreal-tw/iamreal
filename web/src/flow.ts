@@ -8,7 +8,7 @@ import { encodeBase32 } from "iamreal-protocol/base32.ts";
 //   readCard()        read certificates (no PIN); check them; start the
 //                     checks that need no signature: the server's config
 //                     (CRL age bound, platform table), a challenge, CRL,
-//                     tree, circuit, CRS
+//                     tree, witness calculator, proof engine, proving key
 //   checksDone()      resolves when every one of those passed; until then
 //                     the screen shows no PIN field (`phase` is "checking")
 //   confirmCard(pin)  card signs the scope string; scoped ID; card state;
@@ -33,11 +33,11 @@ import { encodeBase32 } from "iamreal-protocol/base32.ts";
 //
 // The card is asked for its first signature only after every check that
 // needs no signature has passed: the certificate, the CRL (downloaded and
-// verified), the tree, the serial number not in it, the circuit and CRS
-// hashes. A card that fails one of them stops before any request carries
-// its scoped ID; otherwise the server would see a scoped ID that asked for
-// its state and then went silent, and could match that with the CRL its
-// mirror served (ADR-0015, ADR-0016).
+// verified), the tree, the serial number not in it, and the digests of the
+// witness calculator, proof engine WASM and proving key. A card that fails
+// one of them stops before any request carries its scoped ID. Otherwise the
+// server could match a scoped ID that asked for its state and then went
+// silent with the CRL its mirror served (ADR-0015, ADR-0016).
 //
 // Between the two signatures the PIN stays in this object while the
 // cardholder reads and picks. If the second signature is not made within
@@ -136,7 +136,7 @@ export type Stop =
   | { code: "blocked"; reason: "switch_limit" | "empty" | "daily_limit"; platform?: string; recordsPerDay?: number }
   /** The second signature was not made within IDLE_MS of the first: the PIN, the certificate and the signature were dropped. */
   | { code: "idle" }
-  /** A circuit or CRS file did not match its SHA-256, or could not be fetched. */
+  /** A proving asset could not be fetched or did not match its SHA-256. */
   | { code: "artifact"; path: string }
   /** The proof engine could not start or prove. */
   | { code: "engine"; detail: string }
@@ -270,8 +270,8 @@ export const HELD_CHALLENGE_MS = 3 * 60_000;
  *     certificate    one certificate passed the checks on the device
  *   the checks that need no signature (checksDone()):
  *     config         the server answered its CRL age bound and its platform table
- *     circuit        the circuit file matched its SHA-256
- *     engine         the proof engine is ready (the CRS matched its SHA-256)
+ *     circuit        the witness calculator matched its SHA-256
+ *     engine         the proof engine is ready and the proving key passed its SHA-256 check
  *     crl            the CRL was fetched and checked
  *     tree           the tree was built, and the serial number is not in it
  *   proceed():
