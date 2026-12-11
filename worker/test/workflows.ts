@@ -547,9 +547,9 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
 /**
  * The caches (#203, ADR-0029).
  *
- * Who may write one: only cache.yml, which runs on pushes to main and, until
- * #1328, integration/proof-migration. The others are held to `cache-mode`, at the top of
- * every workflow: `read` "allows cache restores but prevents cache saves",
+ * Who may write one: only cache.yml, which runs on pushes to main. The others
+ * are held to `cache-mode`, at the top of every workflow: `read` "allows
+ * cache restores but prevents cache saves",
  * `none` "prevents all cache access"
  * (https://github.blog/changelog/2026-09-10-control-github-actions-cache-access-with-cache-mode),
  * and "Access is enforced with scoped cache tokens, so a job cannot restore
@@ -1086,11 +1086,8 @@ export const REVERIFY_JOBS: YamlMap = {
   production: { if: "false", ...reverifyJob("production") },
 };
 
-/**
- * Cache writers are triggered by pushes to these branches only. Remove the
- * integration branch when #1328 merges it into main.
- */
-export const CACHE_ON: Yaml = { push: { branches: ["main", "integration/proof-migration"] } };
+/** Cache writers are triggered only by pushes to main. */
+export const CACHE_ON: Yaml = { push: { branches: ["main"] } };
 /**
  * upload-android.yml (#175, ADR-0036) and upload-android-test.yml
  * (#483): build an app of Android, the production app (tw.iamreal.app) and
@@ -1774,7 +1771,7 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   const on = events(doc.on);
   if (on.length === 0 || on.includes("")) p("on is not an event, a list of events or a map of them");
   if (on.includes("pull_request_target")) p("triggered by pull_request_target");
-  // Limit cache writers to pushes on the explicitly listed base branches.
+  // Limit cache writers to pushes to main.
   if (cacheMode(f) === "write" && !same(doc.on, CACHE_ON)) p(`saves a cache outside the allowed push triggers: ${JSON.stringify(doc.on)}`);
   if (!isMap(doc.jobs) || Object.keys(doc.jobs).length === 0) return [...problems, "no jobs"];
   const jobs = doc.jobs;
