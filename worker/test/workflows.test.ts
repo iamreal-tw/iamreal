@@ -632,7 +632,7 @@ test("the Android parts use the checked artifacts from their two producers in th
   });
 
   const build = stepsOf(F, "build-app");
-  const rebuild = build.findIndex((s) => s.run === 'circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"');
+  const rebuild = build.findIndex((s) => s.run === CIRCUIT_CACHE_REBUILD);
   const assemble = build.findIndex((s) => s.run?.endsWith("./gradlew --no-daemon :app:assembleFake"));
   assert.ok(rebuild >= 0 && assemble > rebuild);
   assert.equal(build[rebuild]!.if, CIRCUIT_CACHE_FALLBACK);
@@ -1427,6 +1427,11 @@ const CIRCUIT_CACHE_FALLBACK = "steps.circuit-artifacts.outcome != 'success'";
 const CIRCUIT_CACHE_SCRIPT = "python3 circuits/card-proof/artifact-cache.py";
 const CIRCUIT_CACHE_DIR = '"$RUNNER_TEMP/circuit-artifact-cache"';
 const CIRCUIT_BUILD = '"$RUNNER_TEMP/card-proof"';
+const CIRCUIT_CACHE_CLEANUP = `rm -rf -- ${CIRCUIT_CACHE_DIR} && `;
+const CIRCUIT_CACHE_REBUILD = `${CIRCUIT_CACHE_CLEANUP}circuits/card-proof/rebuild.sh ${CIRCUIT_BUILD}`;
+const CLEAN_CIRCUIT_CHECKOUT = "steps.circuit-checkout.outputs.clean == 'true'";
+const circuitCacheHit = (group: string): string =>
+  `steps.circuit-${group}.outcome == 'success' && steps.circuit-${group}.outputs.cache-hit == 'true'`;
 const isCircuitArchive = (step: Step): boolean => {
   const cache = step.with as unknown as Cache | undefined;
   return Boolean(step.uses?.startsWith("actions/cache") &&
@@ -1490,29 +1495,43 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
           saved.set(group, cache);
         } else {
           assert.equal(step.id, `circuit-${group}`);
+          assert.equal(step["timeout-minutes"], "5");
           if (!isWriter) assert.deepEqual(cache, saved.get(group));
         }
       }
+      const checkout = steps.find((step) => step.id === "circuit-checkout")!;
+      assert.match(checkout.run!, /git status --porcelain --untracked-files=no/);
+      assert.match(checkout.run!, /git restore --source=HEAD --staged --worktree/);
+      assert.equal(checkout.if, undefined);
+      const restores = archives.slice(0, readGroups.length);
+      assert.ok(restores.every((step) => steps.indexOf(step) < steps.indexOf(checkout)));
       if (isWriter) {
         assert.equal(install.length, 0);
+        const inspect = steps.find((step) => step.id === "missing")!;
+        assert.equal(inspect.if, CLEAN_CIRCUIT_CHECKOUT);
+        assert.ok(steps.indexOf(inspect) > steps.indexOf(checkout));
         for (const group of groups) {
           const restore = archives.find((step) => step.id === `circuit-${group}`)!;
           assert.deepEqual(restore.with, saved.get(group));
+          const env = inspect.env as unknown as Record<string, string>;
+          assert.equal(env[`${group.toUpperCase()}_HIT`], `\${{ ${circuitCacheHit(group)} }}`);
+          assert.equal(env[`${group.toUpperCase()}_KEY`], `\${{ steps.circuit-${group}.outputs.cache-primary-key }}`);
           const stage = steps.find((step) => step.id === `stage-${group}`)!;
           assert.equal(stage.run, `${CIRCUIT_CACHE_SCRIPT} stage ${CIRCUIT_CACHE_DIR} ${group} ${CIRCUIT_BUILD}`);
           assert.equal(stage.if, `steps.missing.outputs.${group} == 'true'`);
         }
-        const rebuild = steps.filter((step) => step.run === `circuits/card-proof/rebuild.sh ${CIRCUIT_BUILD}`);
+        const rebuild = steps.filter((step) => step.run === CIRCUIT_CACHE_REBUILD);
         assert.equal(rebuild.length, 1);
-        assert.equal(rebuild[0]!.if, "steps.missing.outputs.rebuild == 'true'");
+        assert.equal(rebuild[0]!.if, "steps.circuit-checkout.outputs.clean != 'true' || steps.missing.outputs.rebuild == 'true'");
         continue;
       }
       assert.equal(install.length, 1);
       assert.equal(install[0]!.id, "circuit-artifacts");
       assert.equal(install[0]!["continue-on-error"], "true");
-      assert.equal(install[0]!.if, readGroups.map((group) => `steps.circuit-${group}.outputs.cache-hit == 'true'`).join(" && "));
+      assert.ok(steps.indexOf(install[0]!) > steps.indexOf(checkout));
+      assert.equal(install[0]!.if, [CLEAN_CIRCUIT_CHECKOUT, ...readGroups.map(circuitCacheHit)].join(" && "));
       assert.equal(install[0]!.run, `${CIRCUIT_CACHE_SCRIPT} install ${CIRCUIT_CACHE_DIR} ${CIRCUIT_BUILD} ${readGroups.join(" ")}`);
-      const rebuild = `circuits/card-proof/rebuild.sh ${CIRCUIT_BUILD}${file === I ? " --artifacts-only" : ""}`;
+      const rebuild = CIRCUIT_CACHE_REBUILD + (file === I ? " --artifacts-only" : "");
       const fallback = steps[steps.indexOf(install[0]!) + 1]!;
       assert.equal(fallback.if, CIRCUIT_CACHE_FALLBACK);
       assert.equal(fallback.run, rebuild);
@@ -1535,6 +1554,19 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
   assert.equal(checked["continue-on-error"], undefined);
 });
 
+test("the C++ witness checksum list covers exactly both generations' six source files (#1379)", () => {
+  const paths = readFileSync(join(REPO, "circuits/card-proof/witness-cpp.sha256"), "utf8")
+    .split("\n").filter((line) => line.trim()).map((line) => {
+      const entry = /^[a-f0-9]{64}  (\S+)$/.exec(line);
+      assert.ok(entry, line);
+      return entry[1]!;
+    });
+  const expected = ["2048", "4096"].flatMap((bits) =>
+    ["calcwit.cpp", "calcwit.hpp", `card_proof_rs${bits}.cpp`, "circom.hpp", "fr.cpp", "fr.hpp"]
+      .map((file) => `${bits}/card_proof_rs${bits}_cpp/${file}`));
+  assert.deepEqual(paths.sort(), expected.sort());
+});
+
 test("a circuit archive is used only when every requested file is present and verified (#1379)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-circuit-cache-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -1553,10 +1585,7 @@ test("a circuit archive is used only when every requested file is present and ve
     write(join(build, bits, "proving.key"), bytes);
     return `${createHash("sha256").update(bytes).digest("hex")}  card_proof_rs${bits}.proving.key`;
   });
-  write(join(checkout, "circuits/card-proof/artifacts.sha256"), manifest.join("\n") + "\n");
-  write(join(checkout, "circuits/card-proof/witness-cpp.sha256"), "");
-  write(join(checkout, "spec/proof-verification.md"), "");
-  write(join(checkout, "web/scripts/build-wasm.sh"), "");
+  write(join(checkout, "circuits/card-proof/artifacts.sha256"), manifest.join("\n  \n") + "\n");
   write(join(build, "tools/not-an-artifact"), "only part of the full rebuild");
   const run = (...args: string[]) => spawnSync("python3", [helper, ...args], { cwd: checkout, encoding: "utf8" });
   const install = () => run("install", cache, output, "pk");
@@ -1719,11 +1748,12 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
       ...source,
       steps: (source.steps as Step[]).filter(step =>
         !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts") &&
-        !(job === "ios-card-proof-verify" && (isCircuitArchive(step) || step.id === "circuit-artifacts")))
+        !(job === "ios-card-proof-verify" &&
+          (isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
         .map((step) => {
           if (job !== "ios-card-proof-verify" || step.if !== CIRCUIT_CACHE_FALLBACK) return step;
           const { if: _condition, ...rebuild } = step;
-          return rebuild;
+          return { ...rebuild, run: rebuild.run!.slice(CIRCUIT_CACHE_CLEANUP.length) };
         }),
     });
     assert.deepEqual(withoutFlowSelection(definition), withoutFlowSelection(jobsOf(I)[job]!));
@@ -3131,7 +3161,7 @@ test("the device-core check verifies C proofs using both rebuilt circuits and th
     "cargo test, including C proofs for G2 and G3",
   ].includes(step.name));
   assert.deepEqual(proofSteps.map((step) => [step.if, step.run]), [
-    [CIRCUIT_CACHE_FALLBACK, 'circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"'],
+    [CIRCUIT_CACHE_FALLBACK, CIRCUIT_CACHE_REBUILD],
     [undefined, 'device-core/prover/native/build.sh "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/card-proof/native"'],
     [undefined, "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml"],
     [undefined, "cargo test --locked --release -- --test-threads=1"],

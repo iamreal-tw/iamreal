@@ -451,18 +451,22 @@ jobs:
         run: rustup toolchain install 1.99.1
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-vk
+        timeout-minutes: 5
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/vk
           key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Check tracked checkout files after restoring circuit artifacts
+        id: circuit-checkout
+        run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
       - name: Verify and install the cached circuit artifacts
         id: circuit-artifacts
-        if: steps.circuit-vk.outputs.cache-hit == 'true'
+        if: steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-vk.outcome == 'success' && steps.circuit-vk.outputs.cache-hit == 'true'
         continue-on-error: true
         run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" vk
       - name: Rebuild and check the verifier keys
         if: steps.circuit-artifacts.outcome != 'success'
-        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" --artifacts-only
+        run: rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" && circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" --artifacts-only
       - name: Build spartan-verify from this checkout
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify

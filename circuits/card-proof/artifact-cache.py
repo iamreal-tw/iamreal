@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import os
 import re
-import shutil
 import stat
 import tempfile
 from pathlib import Path
@@ -18,15 +17,18 @@ DIGEST = r"[0-9a-f]{64}"
 
 def manifest(name):
     return {path: digest for digest, path in (
-        line.split() for line in (HERE / name).read_text().splitlines()
+        line.split() for line in (HERE / name).read_text().splitlines() if line.strip()
     )}
 
 
 def expected_files(group):
-    artifacts = manifest("artifacts.sha256")
-    cpp = manifest("witness-cpp.sha256")
-    spec = (ROOT / "spec/proof-verification.md").read_text()
-    wasm_build = (ROOT / "web/scripts/build-wasm.sh").read_text()
+    if group == "vk":
+        spec = (ROOT / "spec/proof-verification.md").read_text()
+    else:
+        artifacts = manifest("artifacts.sha256")
+    if group == "witness":
+        cpp = manifest("witness-cpp.sha256")
+        wasm_build = (ROOT / "web/scripts/build-wasm.sh").read_text()
     files = {}
     for bits, issuer in (("2048", "G2"), ("4096", "G3")):
         name = f"card_proof_rs{bits}"
@@ -102,13 +104,7 @@ def stage(build, cache, group):
         archive = Path(staging) / group
         place_files(build, archive, files)
         verify(archive, files)
-        destination = cache / group
-        # A failed or partial restore may have left files at the cache path.
-        if destination.is_symlink() or destination.is_file():
-            destination.unlink()
-        elif destination.exists():
-            shutil.rmtree(destination)
-        archive.rename(destination)
+        archive.rename(cache / group)
 
 
 def inspect(cache):
@@ -124,8 +120,8 @@ def inspect(cache):
                 raise ValueError(f"{cache}: expected a cache directory")
             verify(cache / group, expected_files(group))
         except (OSError, ValueError, KeyError) as error:
-            print(f"::warning::The exact {group} cache restored above failed verification: {error}. "
-                  "Delete that cache key to replace it.")
+            key = os.environ[f"{group.upper()}_KEY"]
+            print(f"::warning::The exact {group} cache {key} failed verification: {error}")
             rebuild = True
     if rebuild:
         outputs.append("rebuild=true")
