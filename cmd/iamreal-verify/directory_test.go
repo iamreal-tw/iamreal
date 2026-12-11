@@ -1,5 +1,3 @@
-//go:build iamrealnoir
-
 package main
 
 // Reading a published log directory, its record hash lists and its
@@ -24,14 +22,14 @@ import (
 // longProofLog is a valid proof log of 201 records with placeholder proofs:
 // every record a first declaration of its own card, dated 2026-11-16.
 var longProofLog = sync.OnceValue(func() []*verifier.Record {
-	proof := base64.StdEncoding.EncodeToString(make([]byte, verifier.ProofLength))
+	proof := base64.StdEncoding.EncodeToString(make([]byte, verifier.MaxProofLength))
 	var out []*verifier.Record
 	for seq := uint64(1); seq <= 201; seq++ {
 		var f verifier.Field
 		rand.Read(f[1:])
 		random := make([]byte, 16)
 		rand.Read(random)
-		scopedID, err := verifier.NoirScopedIDText(f)
+		scopedID, err := verifier.ScopedIDText(f)
 		if err != nil {
 			panic(err)
 		}
@@ -141,7 +139,7 @@ func published(n int) map[string][]byte {
 func runDir(t *testing.T, dir string, extra ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	args := append([]string{"-bb", "bb", "-crs", "crs", "-crl-archive", "archive"}, extra...)
+	args := append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-crl-archive", "archive"}, extra...)
 	code := run(append(args, dir), &out, &errOut, fakeDeps(allVerify{}, everyRoot{}))
 	return code, out.String(), errOut.String()
 }
@@ -376,7 +374,7 @@ func TestRedactionsLargerThanOneProofLogFile(t *testing.T) {
 func TestDirectoryRecoveryRedactions(t *testing.T) {
 	dir := writePublished(t, nil, fingerprintEntry("2026-11-16", 0))
 	full := t.TempDir()
-	fp, err := os.ReadFile("testdata/redacted/fingerprints.jsonl")
+	fp, err := os.ReadFile(spartanFixtures + "/redacted/fingerprints.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,11 +398,11 @@ func TestDirectoryRecoveryRedactions(t *testing.T) {
 func TestDirectoryRecoveryUnfixedRestore(t *testing.T) {
 	dir := t.TempDir()
 	anchor := t.TempDir()
-	fp, err := os.ReadFile("testdata/redacted/fingerprints.jsonl")
+	fp, err := os.ReadFile(spartanFixtures + "/redacted/fingerprints.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	history, err := os.ReadFile("testdata/redacted/redactions.jsonl")
+	history, err := os.ReadFile(spartanFixtures + "/redacted/redactions.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}

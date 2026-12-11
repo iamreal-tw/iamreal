@@ -1,5 +1,3 @@
-//go:build !iamrealnoir
-
 package verifier
 
 import "math/big"

@@ -1,5 +1,3 @@
-//go:build !iamrealnoir
-
 package verifier_test
 
 import (
@@ -7,9 +5,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,32 +122,118 @@ func testSpartanProofVectors(t *testing.T, binary, keyDir, prefix string, proofL
 	if err := v.VerifyRecord(&record); err != nil {
 		t.Fatalf("independent proof: %v", err)
 	}
-	if fixture.Issuer == "G3" {
-		return
+	// Test both circuits against each public input and the fields that
+	// reconstruct them. The unchanged proof already passed above.
+	proof := read("valid.proof")
+	reject := func(t *testing.T, err error) {
+		t.Helper()
+		var rejection *verifier.Rejection
+		if !errors.As(err, &rejection) {
+			t.Errorf("expected proof rejection, got %v", err)
+		}
 	}
-	for _, tc := range []struct {
-		name, file string
-		wantValid  bool
-	}{
-		{"changed bit", "changed-bit.proof", false},
-		{"short", "short.proof", false},
-		{"reuse key", "valid.proof", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			record.Proof = base64.StdEncoding.EncodeToString(read(tc.file))
-			err := v.VerifyRecord(&record)
-			var rejection *verifier.Rejection
-			if tc.wantValid && err != nil || !tc.wantValid && !errors.As(err, &rejection) {
-				t.Fatalf("valid=%t, got %v", tc.wantValid, err)
-			}
+	for i, input := range inputs {
+		t.Run(fmt.Sprintf("public input %d changed", i), func(t *testing.T) {
+			changed := slices.Clone(inputs)
+			next := new(big.Int).Add(input.BigInt(), big.NewInt(1))
+			next.Mod(next, verifier.FieldModulus)
+			changed[i], _ = verifier.FieldFromBigInt(next)
+			reject(t, v.VerifyProof(circuit, proof, changed))
 		})
 	}
-	changed := read("changed-input.bin")
-	for i := range inputs {
-		inputs[i] = verifier.Field(changed[i*32 : (i+1)*32])
+	t.Run("public input range and count", func(t *testing.T) {
+		high := slices.Clone(inputs)
+		high[circuit.Limbs], _ = verifier.FieldFromBigInt(verifier.FieldModulus)
+		reject(t, v.VerifyProof(circuit, proof, high))
+		reject(t, v.VerifyProof(circuit, proof, inputs[:len(inputs)-1]))
+		reject(t, v.VerifyProof(circuit, proof, append(slices.Clone(inputs), verifier.Field{})))
+	})
+
+	otherCircuit := verifier.AcceptedCircuits()[0]
+	if circuit == otherCircuit {
+		otherCircuit = verifier.AcceptedCircuits()[1]
 	}
-	var rejection *verifier.Rejection
-	if err := v.VerifyProof(circuit, read("valid.proof"), inputs); !errors.As(err, &rejection) {
-		t.Fatalf("changed public input: expected a rejection, got %v", err)
+	changes := []struct {
+		name   string
+		change func(*verifier.Record)
+	}{
+		{"issuer and circuit", func(r *verifier.Record) { r.Issuer, r.Circuit = otherCircuit.Issuer, otherCircuit.VKSHA256 }},
+		{"issuer", func(r *verifier.Record) { r.Issuer = otherCircuit.Issuer }},
+		{"circuit", func(r *verifier.Record) { r.Circuit = otherCircuit.VKSHA256 }},
+		{"unregistered circuit", func(r *verifier.Record) { r.Circuit = strings.Repeat("ab", 32) }},
+		{"root", func(r *verifier.Record) { r.SMTRoot = strings.Repeat("0", 63) + "1" }},
+		{"challenge date", func(r *verifier.Record) { r.Challenge = "2026-11-17" + r.Challenge[10:] }},
+		{"challenge randomness", func(r *verifier.Record) { r.Challenge = r.Challenge[:11] + strings.Repeat("0", 26) }},
+		{"scoped ID", func(r *verifier.Record) { r.ScopedID = strings.Repeat("0", 52) }},
+		{"scope", func(r *verifier.Record) {
+			otherLog := verifier.Test
+			if proofLog == verifier.Test {
+				otherLog = verifier.Production
+			}
+			r.ScopeString = verifier.Scopes(otherLog)[0].String
+		}},
+		{"account list", func(r *verifier.Record) {
+			if len(r.Accounts) == 0 {
+				r.Accounts = []verifier.Account{{Platform: "threads", Username: "alice", Salt: strings.Repeat("0", 26)}}
+			} else {
+				r.Accounts = nil
+			}
+		}},
+	}
+	for _, tc := range changes {
+		t.Run(tc.name, func(t *testing.T) {
+			changed := *parsed
+			tc.change(&changed)
+			reject(t, v.VerifyRecord(&changed))
+		})
+	}
+	t.Run("proof encoding", func(t *testing.T) {
+		reject(t, v.VerifyProof(circuit, proof[:len(proof)-1], inputs))
+		reject(t, v.VerifyProof(circuit, append(slices.Clone(proof), 0), inputs))
+		for _, offset := range []int{0, len(proof) / 2, len(proof) - 1} {
+			changed := slices.Clone(proof)
+			changed[offset] ^= 1
+			reject(t, v.VerifyProof(circuit, changed, inputs))
+		}
+		rng := rand.NewChaCha8([32]byte{1})
+		malformed := make([]byte, len(proof))
+		for range 40 {
+			rng.Read(malformed)
+			reject(t, v.VerifyProof(circuit, malformed, inputs))
+		}
+		if err := v.VerifyRecord(parsed); err != nil {
+			t.Fatalf("valid proof after rejections: %v", err)
+		}
+	})
+
+	t.Run("missing or changed key", func(t *testing.T) {
+		for _, want := range []string{"No such file", "SHA-256 mismatch"} {
+			fresh, err := verifier.NewWithIssuers(verifier.Config{SpartanVerify: binary, KeyDir: loadedKeys}, moduli)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { fresh.Close() })
+			err = fresh.VerifyRecord(parsed)
+			var rejection *verifier.Rejection
+			if err == nil || errors.As(err, &rejection) || !strings.Contains(err.Error(), want) {
+				t.Errorf("key load: %v, want infrastructure error containing %q", err, want)
+			}
+			if want == "No such file" {
+				if err := os.WriteFile(keyPath, []byte("wrong key"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	})
+
+	// Keep the committed negative vectors in the Go/native interface test.
+	if fixture.Issuer == "G2" {
+		reject(t, v.VerifyProof(circuit, read("changed-bit.proof"), inputs))
+		reject(t, v.VerifyProof(circuit, read("short.proof"), inputs))
+		changed := read("changed-input.bin")
+		for i := range inputs {
+			inputs[i] = verifier.Field(changed[i*32 : (i+1)*32])
+		}
+		reject(t, v.VerifyProof(circuit, proof, inputs))
 	}
 }

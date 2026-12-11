@@ -8,7 +8,6 @@
 | `spartan/issuer-G2.der`、`spartan/issuer-G3.der` | 合成發證金鑰的公鑰，同一把金鑰簽憑證與清冊 |
 | `spartan/proof-log.jsonl` | 未遮蔽的三筆紀錄，使用測試場合 `iamreal-test:public:0__________` |
 | `spartan/redacted/` | 遮蔽 Threads 帳號後的三筆紀錄、雜湊清單、遮蔽紀錄、指紋與卡片狀態 |
-| `archive/`、`proof-log.jsonl`、`redacted/`、根目錄的 `issuer-*.der` 與 `circuits-commit` | 凍結的 Noir 夾具，供仍帶 `iamrealnoir` 的測試使用 |
 | `card-proofs/` | 給 Worker 的十三案，見[產生方式](card-proofs/README.md#怎麼產生的) |
 
 ## 存檔
