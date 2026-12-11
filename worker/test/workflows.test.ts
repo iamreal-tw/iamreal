@@ -1458,6 +1458,28 @@ test("the TypeScript check installs only the application workspaces and runs wit
     "pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker");
 });
 
+test("the Go check installs the frozen bb and verifies its SHA-256 before the tagged tests", () => {
+  const go = jobsOf(C).go!;
+  const env = go.env as Job | undefined;
+  assert.equal(env?.IAMREAL_BB, "${{ github.workspace }}/circuits/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb");
+  assert.equal(go["continue-on-error"], undefined);
+  const frozenDigests = readFileSync(join(REPO, "circuits", "noir", "bb.sha256"), "utf8");
+  const digest = /^([0-9a-f]{64})  amd64-linux\/bb$/m.exec(frozenDigests)?.[1];
+  assert.ok(digest, "the frozen Linux bb digest is missing");
+
+  const steps = go.steps as Job[];
+  const install = steps.findIndex((step) => step.run === "pnpm install --frozen-lockfile");
+  const check = steps.findIndex((step) => step.run === `echo "${digest}  $IAMREAL_BB" | sha256sum --check --strict`);
+  const tagged = steps.findIndex((step) => step.run === "go test -count=1 -tags iamrealtest,iamrealnoir ./...");
+  assert.ok(install >= 0 && install < check && check < tagged, "install, SHA-256 check, then tagged tests");
+  for (const index of [install, check, tagged]) {
+    const step = steps[index]!;
+    assert.equal(step.if, undefined);
+    assert.equal(step["continue-on-error"], undefined);
+    assert.equal((step.env as Job | undefined)?.IAMREAL_BB, undefined);
+  }
+});
+
 test("deploying runs no command of the repository: the wrangler configuration has no build command", () => {
   // wrangler runs `build.command` before it uploads, with --no-bundle too: getEntry
   // (src/deployment-bundle/entry.ts in wrangler 4.160.1) calls runCustomBuild whatever the flag,
