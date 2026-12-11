@@ -7,15 +7,15 @@ import { asked, failNext } from "../tools/server.ts";
 import { HOME_GET, atHome } from "../tools/steps.ts";
 
 /** Pulls the home screen down from its top with one continuous touch. */
-export const pull = (): void => {
-  const { width, height } = emulator.size();
+export const pull = async (): Promise<void> => {
+  const { width, height } = await emulator.size();
   const x = width >> 1;
   const from = Math.round(height * 0.3);
   const middle = Math.round(height * 0.5);
   const to = Math.round(height * 0.7);
   // Android 10's input swipe stops sending MOVE when its duration elapses, even if it spent
   // that time waiting for the app to handle earlier events. Send both moves before lifting (#983).
-  emulator.shell([
+  await emulator.shell([
     `input motionevent DOWN ${x} ${from}`,
     `input motionevent MOVE ${x} ${middle}`,
     `input motionevent MOVE ${x} ${to}`,
@@ -32,27 +32,27 @@ export async function pullDown(shortId: string): Promise<void> {
   await atHome("the home screen", 10_000);
   const pages = (): number => asked.get("POST /api/v1/card-page") ?? 0;
   let before = pages();
-  pull();
+  await pull();
   for (let i = 0; i < 100 && pages() === before; i++) await sleep(100);
   if (pages() !== before) await sleep(1_500);
-  check(pages() === before + 1, `pulled down: card-page asked once (${pages() - before})`);
-  check(visible().some((n) => n.id === "home-card"), "pulled down: the card stays");
-  check(keptFiles().includes(KEPT_PREFS), "pulled down: what is kept stays");
+  await check(pages() === before + 1, `pulled down: card-page asked once (${pages() - before})`);
+  await check((await visible()).some((n) => n.id === "home-card"), "pulled down: the card stays");
+  await check((await keptFiles()).includes(KEPT_PREFS), "pulled down: what is kept stays");
 
   // With adb's root, under names the app does not look for, and the owner and the mode they had.
-  const files = keptFiles();
-  for (const f of files) emulator.shell(`cp -p ${f} /data/local/tmp/`);
+  const files = await keptFiles();
+  for (const f of files) await emulator.shell(`cp -p ${f} /data/local/tmp/`);
   failNext.set("POST /api/v1/card-page", { status: 404, code: "proof_unknown", requestId: "5d0b7e3a9c2f4e61" });
   before = pages();
-  pull();
+  await pull();
   await waitText(HOME_GET, "the introduction, the server having no such card", 20_000);
-  check(pages() === before + 1 && keptFiles().length === 0, `the server has no card page for ${shortId} any more: nothing of it is left on the phone (${JSON.stringify(keptFiles())})`);
+  await check(pages() === before + 1 && (await keptFiles()).length === 0, `the server has no card page for ${shortId} any more: nothing of it is left on the phone (${JSON.stringify(await keptFiles())})`);
 
-  emulator.shell(`am force-stop ${APP}`);
+  await emulator.shell(`am force-stop ${APP}`);
   for (const f of files) {
     const copy = `/data/local/tmp/${f.split("/").at(-1)}`;
-    emulator.shell(`cp -p ${copy} ${f} && restorecon ${f}; rm ${copy}`);
+    await emulator.shell(`cp -p ${copy} ${f} && restorecon ${f}; rm ${copy}`);
   }
-  emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
   await waitNode((n) => n.id === "home-card", "the home screen with the island proof put back", 20_000);
 }

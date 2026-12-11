@@ -7,7 +7,7 @@ import { island } from "../tools/island.ts";
 import { KEPT_IMAGE, KEPT_NAMES, KEPT_PREFS, REMINDER_FILE, cardRequests, keptFiles } from "../tools/kept.ts";
 import { onTop } from "../tools/phone.ts";
 import { APP, DEVICE_PORT, NAME, SITE, check, emulator, waitUntil } from "../tools/run.ts";
-import { find, press, shot, shows, textsOf, toTop, visible, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
+import { find, press, shot, shows, textsOf, toTop, visible, waitNode, waitScreen, waitText, wholeScreen } from "../tools/screen.ts";
 import { designShot } from "../tools/screenshots.ts";
 import { answered, failNext, ownerDisplayBodies, server, sentAt } from "../tools/server.ts";
 import { HOME_GET, HOME_TITLE, HOME_UPDATE, THREADS, anyStep, atHome, homeSaysDone } from "../tools/steps.ts";
@@ -23,88 +23,88 @@ async function homeWithProof(o: { shortId: string; account: string; shared: stri
   await atHome("the home screen, after 完成", 10_000);
   const told = cardTold(o.account);
   {
-    shot("home-kept");
+    await shot("home-kept");
     await designShot("app-home-kept-phone.png");
-    const card = find((n) => n.id === "home-card", "the card of the home screen");
-    check(told.test(card.description), `the home screen's card reads as the card's sentence, its ordinal and its day: ${card.description}`);
-    const s = wholeScreen();
-    shows(s, "the home screen with an island proof,", [app("home.checked_today"), app("home.share"), HOME_UPDATE, app("home.hang"), app("home.remind"), weeksAfter(today, 12)]);
-    check(!anyStep(s) && ![HOME_TITLE, HOME_GET].some((x) => s.includes(x)), "the home screen with an island proof: no introduction, no step");
+    const card = await find((n) => n.id === "home-card", "the card of the home screen");
+    await check(told.test(card.description), `the home screen's card reads as the card's sentence, its ordinal and its day: ${card.description}`);
+    const s = await wholeScreen();
+    await shows(s, "the home screen with an island proof,", [app("home.checked_today"), app("home.share"), HOME_UPDATE, app("home.hang"), app("home.remind"), weeksAfter(today, 12)]);
+    await check(!anyStep(s) && ![HOME_TITLE, HOME_GET].some((x) => s.includes(x)), "the home screen with an island proof: no introduction, no step");
   }
 
   // What the phone keeps: the public content, outside the backups (BackupTest), and the image only as the server drew it.
   {
-    const files = keptFiles();
+    const files = await keptFiles();
     const image = answered.get("POST /api/v1/card-image") === 200;
-    check(JSON.stringify(files) === JSON.stringify(image ? [KEPT_IMAGE, KEPT_PREFS] : [KEPT_PREFS]), `the phone keeps the island proof in its file${image ? " and the card's image" : ""} only: ${JSON.stringify(files)}`);
+    await check(JSON.stringify(files) === JSON.stringify(image ? [KEPT_IMAGE, KEPT_PREFS] : [KEPT_PREFS]), `the phone keeps the island proof in its file${image ? " and the card's image" : ""} only: ${JSON.stringify(files)}`);
     // Everything else the app keeps is what it kept before (the end of this test): the island proof is all that was added.
-    const all = emulator.shell(`find /data/data/${APP} -type f`).split("\n").map((l) => l.trim()).filter(Boolean).filter((f) => f !== REMINDER_FILE).sort();
+    const all = (await emulator.shell(`find /data/data/${APP} -type f`)).split("\n").map((l) => l.trim()).filter(Boolean).filter((f) => f !== REMINDER_FILE).sort();
     const allowed = [`/data/data/${APP}/shared_prefs/card_proof_device_id.xml`, `/data/data/${APP}/shared_prefs/highest_crl_number.xml`, ...files].sort();
-    check(JSON.stringify(all) === JSON.stringify(allowed), `the app's storage holds what it held before and the island proof, and nothing else: ${JSON.stringify(all)}`);
-    const prefs = emulator.shell(`cat ${KEPT_PREFS}`);
+    await check(JSON.stringify(all) === JSON.stringify(allowed), `the app's storage holds what it held before and the island proof, and nothing else: ${JSON.stringify(all)}`);
+    const prefs = await emulator.shell(`cat ${KEPT_PREFS}`);
     const names = [...prefs.matchAll(/name="([^"]+)"/g)].map((m) => m[1]!);
-    check(names.every((n) => KEPT_NAMES.has(n)) && prefs.includes(`>${o.shortId}<`) && prefs.includes(`>${o.account.slice(1)}<`), `it holds the short ID, the account, the island proof's other public values and the permit to choose a face only: ${names.join(",")}`);
-    check(![PIN, NAME, ...backend.certificates.map((c) => c.slice(0, 16))].some((x) => prefs.includes(x)), "it holds no PIN, no name and nothing of the certificate");
+    await check(names.every((n) => KEPT_NAMES.has(n)) && prefs.includes(`>${o.shortId}<`) && prefs.includes(`>${o.account.slice(1)}<`), `it holds the short ID, the account, the island proof's other public values and the permit to choose a face only: ${names.join(",")}`);
+    await check(![PIN, NAME, ...backend.certificates.map((c) => c.slice(0, 16))].some((x) => prefs.includes(x)), "it holds no PIN, no name and nothing of the certificate");
   }
 
   // A reused WebView activity can still show its previous intent while loading the new page.
   const page = `GET /p/${o.shortId}`;
   const previousAnswer = sentAt.get(page) ?? 0;
-  emulator.tap(find((n) => n.id === "home-card", "the card of the home screen"));
-  check(await waitUntil(() => {
+  await emulator.tap(await find((n) => n.id === "home-card", "the card of the home screen"));
+  await check(await waitUntil(async () => {
     if ((sentAt.get(page) ?? 0) <= previousAnswer || answered.get(page) !== 200) return false;
-    const foreground = onTop().split("\n").find((line) => /mResumedActivity:\s+ActivityRecord\{/.test(line));
+    const foreground = (await onTop()).split("\n").find((line) => /mResumedActivity:\s+ActivityRecord\{/.test(line));
     return foreground?.includes(APP) === false;
   }), "the home screen: the card opens its page in the browser");
   await backHome();
 
   // 分享到 Threads: Threads's composer (its web intent, outside the app: the emulator has no Threads) with the sentence and, on the line
   // under it, the card's address with its preview's version; no count (spec/counts.md).
-  press(app("home.share"));
+  await press(app("home.share"));
   await sleep(2_000);
-  check(onTop().includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(o.shared)}`), "the home screen: 分享到 Threads opens Threads's composer with the text filled in");
+  await check((await onTop()).includes(`dat=https://www.threads.com/intent/post?text=${encodeURIComponent(o.shared)}`), "the home screen: 分享到 Threads opens Threads's composer with the text filled in");
   await backHome();
 
   // The share symbol beside it: the system's share sheet, with the same text (Android 10 shows the text it is given at its top).
-  emulator.tap(find((n) => n.description === say("app_done.share_other"), "the share symbol"));
-  const sheet = await waitText(o.shared, "the share sheet with the sentence and the card's address", 20_000);
-  check(/act=android\.intent\.action\.CHOOSER/.test(emulator.shell("dumpsys activity activities")), "the home screen: the share symbol opens the system's share sheet");
-  check(sheet.text === o.shared && textsOf(visible()).filter((t) => t.includes(SITE)).length === 1, "the home screen: what is shared is the sentence with the card's ordinal and its Threads account, and the card's address with its preview's version");
-  emulator.shell("input keyevent KEYCODE_BACK");
+  await emulator.tap(await find((n) => n.description === say("app_done.share_other"), "the share symbol"));
+  const sheet = await waitScreen(o.shared, "the share sheet with the sentence and the card's address", 20_000);
+  await check(/act=android\.intent\.action\.CHOOSER/.test(await emulator.shell("dumpsys activity activities")), "the home screen: the share symbol opens the system's share sheet");
+  await check(sheet.some((n) => n.text === o.shared) && textsOf(sheet).filter((t) => t.includes(SITE)).length === 1, "the home screen: what is shared is the sentence with the card's ordinal and its Threads account, and the card's address with its preview's version");
+  await emulator.shell("input keyevent KEYCODE_BACK");
   await backHome();
 
   // 放到 Threads 個人檔案上: step 6 for the account kept, out of the count; 完成 leads back here.
   {
-    press(app("home.hang"));
+    await press(app("home.hang"));
     await waitText(OPEN, "step 6 from the home screen", 10_000);
-    const s = wholeScreen();
-    shows(s, "step 6 from the home screen,", wholeHang(o.account));
-    check(!anyStep(s) && ![say("common.next"), say("common.back"), app("settings.open")].some((x) => s.includes(x)), "step 6 from the home screen: no step, no 下一步, 上一步 or 設定");
-    press(say("common.done"));
+    const s = await wholeScreen();
+    await shows(s, "step 6 from the home screen,", wholeHang(o.account));
+    await check(!anyStep(s) && ![say("common.next"), say("common.back"), app("settings.open")].some((x) => s.includes(x)), "step 6 from the home screen: no step, no 下一步, 上一步 or 設定");
+    await press(say("common.done"));
     await atHome("the home screen, after 完成", 10_000);
   }
-  emulator.shell("input keyevent KEYCODE_BACK");
+  await emulator.shell("input keyevent KEYCODE_BACK");
   await sleep(1_500);
-  check(!new RegExp(`mResumedActivity.*${APP.replaceAll(".", "\\.")}/`).test(onTop()), "the home screen: the system's back leaves the app");
+  await check(!new RegExp(`mResumedActivity.*${APP.replaceAll(".", "\\.")}/`).test(await onTop()), "the home screen: the system's back leaves the app");
 
   // Opened again, with no network at all: the card, and nothing asked that carries the short ID.
   const before = cardRequests();
-  emulator.adb("reverse", "--remove", `tcp:${DEVICE_PORT}`);
+  await emulator.adb("reverse", "--remove", `tcp:${DEVICE_PORT}`);
   try {
-    emulator.shell(`am force-stop ${APP}`);
-    emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+    await emulator.shell(`am force-stop ${APP}`);
+    await emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     await atHome("the app opened again without a network", 20_000);
-    check(told.test(find((n) => n.id === "home-card", "the card, offline").description), "the app opened again without a network shows the island proof kept");
+    await check(told.test((await find((n) => n.id === "home-card", "the card, offline")).description), "the app opened again without a network shows the island proof kept");
     await homeSaysDone(undefined, "the app opened again");
     await sleep(2_000);
   } finally {
-    emulator.adb("reverse", `tcp:${DEVICE_PORT}`, `tcp:${o.port}`);
+    await emulator.adb("reverse", `tcp:${DEVICE_PORT}`, `tcp:${o.port}`);
   }
-  emulator.shell(`am force-stop ${APP}`);
-  emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await emulator.shell(`am force-stop ${APP}`);
+  await emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
   await atHome("the app opened again", 20_000);
   await sleep(2_000);
-  check(cardRequests() === before, `opening the app asks nothing of the card: ${cardRequests() - before} requests`);
+  await check(cardRequests() === before, `opening the app asks nothing of the card: ${cardRequests() - before} requests`);
 }
 
 /** The card's page at the Worker, and the home screen with the island proof, which shares its address. */
@@ -112,69 +112,69 @@ export async function homeAndPage(): Promise<void> {
   const { shortId, account } = island;
   const page = await toBackend("GET", `/p/${shortId}`);
   const html = page.text;
-  check(page.status === 200 && html.includes(account), `the Worker's page of the card, /p/${shortId}, lists ${account}`);
+  await check(page.status === 200 && html.includes(account), `the Worker's page of the card, /p/${shortId}, lists ${account}`);
   // The card's ordinal as its page writes it, on the card (第 N 張): design/copy/proof-page.md section 1.
   const ordinal = /<p class="card-ordinal">第 ([0-9,]+) 張<\/p>/.exec(html)?.[1] ?? "";
-  check(ordinal !== "", `the card's page writes its ordinal, 第 ${ordinal} 張`);
+  await check(ordinal !== "", `the card's page writes its ordinal, 第 ${ordinal} 張`);
   // The address shared carries the version of the card page's preview, as the answer gave it: the page's own.
   const version = new RegExp(`<meta property="og:image" content="[^"]*/${shortId}/card\\.png\\?v=([0-9a-f]+)">`).exec(html)?.[1];
-  check(version !== undefined, "the card's page has an image of its own, whose version the link shared carries");
+  await check(version !== undefined, "the card's page has an image of its own, whose version the link shared carries");
   // The sentence names the account the card declares on Threads, as the card writes it.
   const text = `${say("done.share_text", { ordinal, platform: THREADS, account })}\nhttp://${SITE}/p/${shortId}?v=${version}`;
   await homeWithProof({ shortId, account, shared: text, port: server.port });
   await displayNotices();
   server.cardDisplayRedacted = true;
   try {
-    toTop();
-    pull();
+    await toTop();
+    await pull();
     await waitText(say("display_stop.redacted"), "the redacted proof is kept", 20_000);
-    check(!wholeScreen().includes("@alice"), "the redacted card has no old name");
-    find(n => n.text === say("display_stop.redacted"), "the public redaction notice");
-    shot("account-redacted");
+    await check(!(await wholeScreen()).includes("@alice"), "the redacted card has no old name");
+    await find(n => n.text === say("display_stop.redacted"), "the public redaction notice");
+    await shot("account-redacted");
   } finally {
     server.cardDisplayRedacted = false;
   }
-  toTop();
-  pull();
+  await toTop();
+  await pull();
   await waitText(app("home.share"), "the restored proof can be shared", 20_000);
 }
 
 async function displayNotices(): Promise<void> {
   const failure = { status: 503, code: "busy", requestId: "5d0b7e3a9c2f4e61" };
-  const saved = emulator.shell(`cat ${KEPT_PREFS}`);
+  const saved = await emulator.shell(`cat ${KEPT_PREFS}`);
   const owner = say("display_stop.owner_hidden");
   server.cardDisplayBlocked = true;
   try {
     failNext.set("POST /api/v1/card-page", failure);
-    pull();
+    await pull();
     await waitText(say("display_stop.after_unavailable"), "the retained proof's display status was unavailable", 20_000);
-    emulator.tap(await waitNode((n) => n.id === "kept-display-retry", "retry display status"));
+    await emulator.tap(await waitNode((n) => n.id === "kept-display-retry", "retry display status"));
     await waitText(owner, "the owner has stopped display of the retained proof", 20_000);
     await waitText(say("display_stop.replacement_card"), "the shared replacement-card instructions");
-    shot("owner-display-stopped");
-    check(!wholeScreen().includes(app("home.share")), "the hidden proof is not offered for sharing");
-    check(emulator.shell(`cat ${KEPT_PREFS}`) === saved, "a display stop leaves the proof and permit in storage unchanged");
+    await shot("owner-display-stopped");
+    await check(!(await wholeScreen()).includes(app("home.share")), "the hidden proof is not offered for sharing");
+    await check(await emulator.shell(`cat ${KEPT_PREFS}`) === saved, "a display stop leaves the proof and permit in storage unchanged");
 
     const previously = ownerDisplayBodies.length;
     failNext.set("POST /api/v1/account-display", failure);
     server.ownerDisplayBlocked = true;
-    press(HOME_UPDATE);
+    await press(HOME_UPDATE);
     await waitText(say("display_stop.before_unavailable"), "the account lookup failed at the signing screen", 20_000);
-    check(find((n) => n.id === "sign", "the signing button remains available").enabled, "a lookup failure does not block signing");
-    toTop();
-    emulator.tap(find((n) => n.id === "before-display-retry", "retry the public account lookup"));
+    await check((await find((n) => n.id === "sign", "the signing button remains available")).enabled, "a lookup failure does not block signing");
+    await toTop();
+    await emulator.tap(await find((n) => n.id === "before-display-retry", "retry the public account lookup"));
     await waitText(say("display_stop.before_hidden"), "the shared notice before signing", 20_000);
     await waitText(say("display_stop.replacement_card"), "the replacement-card instructions before signing");
-    check(JSON.stringify(ownerDisplayBodies.slice(previously)) === '[{"account":"alice"}]', "the retry sends only the account");
-    shot("owner-display-before-signing");
-    press(say("common.cancel"));
+    await check(JSON.stringify(ownerDisplayBodies.slice(previously)) === '[{"account":"alice"}]', "the retry sends only the account");
+    await shot("owner-display-before-signing");
+    await press(say("common.cancel"));
     await atHome("the card remains after cancelling", 20_000);
   } finally {
     server.cardDisplayBlocked = false;
     server.ownerDisplayBlocked = false;
   }
-  toTop();
-  pull();
+  await toTop();
+  await pull();
   await waitText(app("home.share"), "an unset account has the usual home screen again", 20_000);
-  check(!wholeScreen().includes(owner), "removing the setting clears the display notice");
+  await check(!(await wholeScreen()).includes(owner), "removing the setting clears the display notice");
 }

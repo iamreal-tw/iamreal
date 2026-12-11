@@ -14,12 +14,47 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
+import { Emulator } from "../../android/test/emulator.ts";
 import { type Done, NO_RECORD_PARTS, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
 import { WORKER_DIR } from "./build.ts";
 import { ANDROID_FLOW_COPY, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, jobsIn, matchesPaths, type Yaml } from "./workflows.ts";
 
 const REPO = join(WORKER_DIR, "..");
 const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
+
+test("the test can handle other work while adb waits for the emulator", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-adb-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const adb = join(dir, "adb");
+  const ready = join(dir, "ready");
+  writeFileSync(adb, `#!/bin/sh
+i=0
+while [ "$i" -lt 100 ]; do
+  if [ -f "$(dirname "$0")/ready" ]; then
+    echo ready
+    exit 0
+  fi
+  sleep 0.02
+  i=$((i + 1))
+done
+exit 1
+`, { mode: 0o755 });
+
+  const emulator = new Emulator(adb, "emulator-5554");
+  const responding = new Promise<void>((resolve, reject) => setImmediate(() => {
+    try {
+      writeFileSync(ready, "");
+      resolve();
+    } catch (error) {
+      reject(error);
+    }
+  }));
+  try {
+    assert.equal(await emulator.shell("slow command"), "ready\n");
+  } finally {
+    await responding;
+  }
+});
 
 test("the workflow whose runs full-flow.ts asks for is android-flow.yml, and it is there", () => {
   assert.equal(ANDROID_WORKFLOW, `.github/workflows/${ANDROID_FLOW_WORKFLOW}`);

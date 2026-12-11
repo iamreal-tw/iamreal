@@ -21,50 +21,50 @@ async function newCard(account: string, date: string): Promise<string> {
   const username = account.slice(1);
   await pressInSettings(account, app("settings.new_card"));
   await waitNode((n) => n.id === "new-card", "換了新的自然人憑證", 10_000);
-  shot("new-card");
+  await shot("new-card");
   {
-    const s = wholeScreen();
+    const s = await wholeScreen();
     const platform = { platform: THREADS };
-    shows(s, "換了新的自然人憑證", [say("app_new_card.title"), say("app_new_card.intro"), say("app_new_card.same_account", platform), say("app_new_card.link", platform), say("app_new_card.old_stays"), say("app_new_card.renewed"), say("app_new_card.button"), say("common.cancel")]);
-    check(!anyStep(s), "換了新的自然人憑證: no step");
+    await shows(s, "換了新的自然人憑證", [say("app_new_card.title"), say("app_new_card.intro"), say("app_new_card.same_account", platform), say("app_new_card.link", platform), say("app_new_card.old_stays"), say("app_new_card.renewed"), say("app_new_card.button"), say("common.cancel")]);
+    await check(!anyStep(s), "換了新的自然人憑證: no step");
   }
   const [sent, tapsBefore, doneBefore, handed] = [recordsSent(), server.taps, countsOfDone(), pinsHanded];
   server.toAsk = { proof: "new-card", lines: [CARD_PAGE, CARD_IMAGE] };
-  emulator.tap(field("new-card"));
+  await emulator.tap(await field("new-card"));
   await firstTap(secondCard);
   await waitNode((n) => n.id === "card-name", "the name of the new card", 60_000);
-  press(say("common.next"));
+  await press(say("common.next"));
   await waitText(BEFORE, "the account before the PIN");
-  check(field("account-threads").text === username, `the new card: ${account} is in the field, to be changed or not`);
-  hideKeyboard();
-  press(say("common.next"));
+  await check((await field("account-threads")).text === username, `the new card: ${account} is in the field, to be changed or not`);
+  await hideKeyboard();
+  await press(say("common.next"));
   await pinAndTap(secondCard);
   await waitText(say("app_sign.confirm_title"), "the confirmation of the new card's island proof", 120_000);
-  const s = wholeScreen();
-  shows(s, "the confirmation of the new card's island proof", [CONFIRM, say("app_sign.button_publish_proof")]);
+  const s = await wholeScreen();
+  await shows(s, "the confirmation of the new card's island proof", [CONFIRM, say("app_sign.button_publish_proof")]);
   const opening = new RegExp(`^${say("confirm.short_id", { short_id: "([0-9A-Z]{10})" })}$`);
   const shortId = s.map((t) => opening.exec(t)?.[1]).find((x) => x !== undefined) ?? "";
-  emulator.tap(field("declare"));
+  await emulator.tap(await field("declare"));
   await recorded({ name: "new-card", does: "get", account: username, newImage: true }, { tapsBefore, taps: 2, handed: handed + 1, recordsBefore: sent, doneBefore });
   await firstFace({ name: "new-card" });
   await hangStep({ name: "new-card", at: step(6), shortId, account, replaces: true });
-  press(say("common.done"));
+  await press(say("common.done"));
   await atHome("the home screen, after 完成", 10_000);
   await homeSaysDone(app("home.finished_got"), "the new card");
-  check(emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${shortId}<`), "the phone keeps the new card's island proof");
-  check(storedDay() === weeksAfter(date, 12), `the reminder is of the new card's island proof: ${storedDay()}`);
+  await check((await emulator.shell(`cat ${KEPT_PREFS}`)).includes(`>${shortId}<`), "the phone keeps the new card's island proof");
+  await check(await storedDay() === weeksAfter(date, 12), `the reminder is of the new card's island proof: ${await storedDay()}`);
 
   // The old card, which has the same account: not the island proof the screen said, so nothing is sent.
   const before = recordsSent();
-  startFromHome();
+  await startFromHome();
   await pinAndTap();
   await waitNode((n) => n.id === "another-accounts", "the accounts of the old card", 120_000);
-  shot("another-card-accounts");
-  shows(wholeScreen(), "the accounts of the old card,", [say("accounts.title_single", { platform: THREADS }), say("app_new_card.another_accounts"), say("accounts.declared_now"), account, say("accounts.refresh"), say("common.cancel")]);
-  check(recordsSent() === before, "an update with another card that has the same account: nothing was sent");
-  press(say("common.cancel"));
+  await shot("another-card-accounts");
+  await shows(await wholeScreen(), "the accounts of the old card,", [say("accounts.title_single", { platform: THREADS }), say("app_new_card.another_accounts"), say("accounts.declared_now"), account, say("accounts.refresh"), say("common.cancel")]);
+  await check(recordsSent() === before, "an update with another card that has the same account: nothing was sent");
+  await press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
-  check(recordsSent() === before && emulator.shell(`cat ${KEPT_PREFS}`).includes(`>${shortId}<`), "取消: nothing was sent, and the phone still keeps the new card's island proof");
+  await check(recordsSent() === before && (await emulator.shell(`cat ${KEPT_PREFS}`)).includes(`>${shortId}<`), "取消: nothing was sent, and the phone still keeps the new card's island proof");
   return shortId;
 }
 
@@ -72,6 +72,6 @@ async function newCard(account: string, date: string): Promise<string> {
 export async function anotherShortId(): Promise<void> {
   const before = island.shortId;
   const second = await newCard(HANDLE.bob, island.day);
-  check(second !== "" && second !== before, `the new card has a short ID of its own: ${second}`);
+  await check(second !== "" && second !== before, `the new card has a short ID of its own: ${second}`);
   keeps(second, HANDLE.bob);
 }

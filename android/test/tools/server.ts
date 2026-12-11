@@ -99,7 +99,7 @@ const ANSWERS_IN: readonly (readonly [RegExp, number])[] = [
 ];
 /**
  * From the submission's answer until the app asked for what it shows of the card ([Asking]) and, while [slow], until what 你的島民證明 is
- * made of was answered: the screen is not read meanwhile. Reading it holds up this process for seconds, the answers with it.
+ * made of was answered. The screen wait starts once the card's requests and answers have reached that point.
  */
 export let pictures: Promise<void> | undefined;
 
@@ -169,14 +169,14 @@ async function heldBack(line: string): Promise<void> {
  */
 export const FIRST_MS = 1_000;
 /** What this part's card proofs asked of the card: each of them, and how long after its submission's answer. */
-export function askingsChecked(): void {
+export async function askingsChecked(): Promise<void> {
   console.log(`#880 Android: asked for the card after the submission's answer, in ms: ${askings.map((a) => `${a.proof} ${a.ms ?? "never"}`).join(", ") || "no card proof"}`);
   const ended = PLAN.proofs.filter((p) => p.asks !== undefined);
   const names = (of: { name: string }[]): string => of.map((p) => p.name).join(", ");
-  check(askings.map((a) => a.proof).join(", ") === names(ended), `${ended.length} card proofs ended with a card to show (${askings.map((a) => a.proof).join(", ")})`);
+  await check(askings.map((a) => a.proof).join(", ") === names(ended), `${ended.length} card proofs ended with a card to show (${askings.map((a) => a.proof).join(", ")})`);
   const withImage = askings.filter((a) => a.image).map((a) => a.proof).join(", ");
   const images = ended.filter((p) => p.asks === "page and image");
-  check(withImage === names(images), `${images.length} of them asked for the card's image (${withImage})`);
+  await check(withImage === names(images), `${images.length} of them asked for the card's image (${withImage})`);
 }
 let requestNumber = 0;
 /** When each answer was sent, by `METHOD /path?query`: the last one. */
@@ -249,7 +249,7 @@ export const front = createServer(async (req, res) => {
       const shortId = server.redactBeforeSubmit;
       server.redactBeforeSubmit = null;
       const result = await toBackend("PUT", "/__app-test/redact-threads", shortId);
-      check(result.status === 204, "the visible account was redacted before submission");
+      await check(result.status === 204, "the visible account was redacted before submission");
     }
     if (line === "POST /api/v1/records" && server.dropNextRecord) {
       server.dropNextRecord = false;

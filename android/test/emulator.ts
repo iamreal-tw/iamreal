@@ -2,8 +2,12 @@
 // serial, and the screen read with `uiautomator dump`, the way
 // web/test/e2e/cdp.ts reads a page. Nothing here is linked into the app,
 // and nothing is ever sent to a device that is not an emulator.
-import { execFileSync } from "node:child_process";
-import { crc32, deflateSync } from "node:zlib";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+import { crc32, deflate } from "node:zlib";
+
+const runFile = promisify(execFile);
+const compress = promisify(deflate);
 
 export interface Node {
   text: string;
@@ -68,18 +72,20 @@ export class Emulator {
     return new Emulator(adb, running[0]!);
   }
 
-  adb(...args: string[]): string {
-    return execFileSync(this.#adb, ["-s", this.serial, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
+  // The test server runs in this process. Let it handle requests while adb waits on the emulator.
+  async adb(...args: string[]): Promise<string> {
+    const { stdout } = await runFile(this.#adb, ["-s", this.serial, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
+    return stdout;
   }
 
-  shell(command: string): string {
+  shell(command: string): Promise<string> {
     return this.adb("shell", command);
   }
 
   /** The size of the screen in pixels. */
-  size(): { width: number; height: number } {
+  async size(): Promise<{ width: number; height: number }> {
     if (this.#height === 0) {
-      const m = /(\d+)x(\d+)\s*$/.exec(this.shell("wm size").trim());
+      const m = /(\d+)x(\d+)\s*$/.exec((await this.shell("wm size")).trim());
       if (!m) throw new Error("no screen size");
       this.#width = Number(m[1]);
       this.#height = Number(m[2]);
@@ -101,25 +107,25 @@ export class Emulator {
    * its activity is neither made again nor paused, so a tap it waits for goes on. Afterwards the app must have drawn ([#drawn]), or
    * this throws.
    */
-  redrawIfLost(app: string): boolean {
-    let line = this.#readLostLine(app);
+  async redrawIfLost(app: string): Promise<boolean> {
+    let line = await this.#readLostLine(app);
     // Not in front: looked at again once it is. By then it may have a surface again; it is laid out, and counted, all the same.
-    if (line === "" || line === this.#lastLostLine || !this.#drawState(app).resumed) return false;
+    if (line === "" || line === this.#lastLostLine || !(await this.#drawState(app)).resumed) return false;
     const from = Date.now();
     // Again if the new surface is lost as well, while the computer is still as busy.
     for (let i = 0; i < 5 && line !== this.#lastLostLine; i++) {
       this.#lastLostLine = line;
       this.lostWindows++;
-      const before = this.#layOut(app);
+      const before = await this.#layOut(app);
       for (let n = 0; n < 20 && line === this.#lastLostLine; n++) {
-        const drawn = this.#drawn(app, before);
+        const drawn = await this.#drawn(app, before);
         // Read after the frames: a surface lost while they were counted is not one the app is drawn on.
-        line = this.#readLostLine(app);
+        line = await this.#readLostLine(app);
         if (drawn && line === this.#lastLostLine) {
           this.redrawMs += Date.now() - from;
           return true;
         }
-        this.shell("sleep 0.5");
+        await this.shell("sleep 0.5");
       }
     }
     throw new Error(`the system gave up the window of ${app}, and it was not drawn again after it was laid out anew: ${line}`);
@@ -129,58 +135,58 @@ export class Emulator {
    * The words of the first screen `app` drew since it was started, as the test's build writes them to the log
    * (app/src/fake/, FirstScreen.kt): however long reading the screen takes here. Empty if there are none after `ms`.
    */
-  firstScreen(app: string, ms = 60_000): string[] {
-    for (const until = Date.now() + ms; Date.now() < until; execFileSync("sleep", ["0.1"])) {
-      const line = this.shell(`p=$(pidof ${app}) && logcat -d -v raw --pid=$p -s iamreal.first:I | grep '^\\['; true`).trim();
+  async firstScreen(app: string, ms = 60_000): Promise<string[]> {
+    for (const until = Date.now() + ms; Date.now() < until; await sleep(100)) {
+      const line = (await this.shell(`p=$(pidof ${app}) && logcat -d -v raw --pid=$p -s iamreal.first:I | grep '^\\['; true`)).trim();
       if (line !== "") return JSON.parse(line.split("\n")[0]!) as string[];
     }
     return [];
   }
 
   /** The last line of the log by which the system gave up the surface of `app` after a frame had waited too long for a buffer, "" if there is none. Not one that timed out itself (-110): the system keeps that surface. */
-  #readLostLine(app: string): string {
-    const log = this.shell(`p=$(pidof ${app}) && logcat -d -v threadtime --pid=$p -s OpenGLRenderer:W | grep -E 'dequeueBuffer failed|reserveNext failed'; true`).split("\n").map((l) => l.trim());
+  async #readLostLine(app: string): Promise<string> {
+    const log = (await this.shell(`p=$(pidof ${app}) && logcat -d -v threadtime --pid=$p -s OpenGLRenderer:W | grep -E 'dequeueBuffer failed|reserveNext failed'; true`)).split("\n").map((l) => l.trim());
     return log.findLast((l, i) => /reserveNext failed, error = (?!-110 )/.test(l) && /dequeueBuffer failed, error = -110;/.test(log[i - 1] ?? "")) ?? "";
   }
 
   /** Lays every window out anew: the screen one pixel lower for a second, then as it was. Returns how many frames `app` had before it was as it was. */
-  #layOut(app: string): number {
-    const sizes = this.shell("wm size");
+  async #layOut(app: string): Promise<number> {
+    const sizes = await this.shell("wm size");
     const set = /Override size: (\d+)x(\d+)/.exec(sizes);
     const now = set ?? /Physical size: (\d+)x(\d+)/.exec(sizes);
     if (!now) throw new Error("no screen size");
-    this.shell(`wm size ${now[1]}x${Number(now[2]) - 1}; sleep 1`);
-    const frames = this.#frames(app);
-    this.shell(`wm size ${set ? `${set[1]}x${set[2]}` : "reset"}; sleep 1`);
+    await this.shell(`wm size ${now[1]}x${Number(now[2]) - 1}; sleep 1`);
+    const frames = await this.#frames(app);
+    await this.shell(`wm size ${set ? `${set[1]}x${set[2]}` : "reset"}; sleep 1`);
     return frames;
   }
 
   /** Whether the app is in front, and whether it has something to draw that no frame is coming for: what a window without a surface is left with. */
-  #drawState(app: string): { resumed: boolean; stuck: boolean } {
-    const dump = this.shell(`dumpsys activity ${app}`);
+  async #drawState(app: string): Promise<{ resumed: boolean; stuck: boolean }> {
+    const dump = await this.shell(`dumpsys activity ${app}`);
     // The view's flags end in I (invalidated) and D (dirty): View.toString.
     const invalidated = /AndroidComposeView\{\S+ \S+ \S*I\S? /.test(dump);
     return { resumed: /mResumed=true/.test(dump), stuck: invalidated && /mTraversalScheduled=false/.test(dump) };
   }
 
   /** How many frames of `app` the system has drawn. */
-  #frames(app: string): number {
-    return Number(/Total frames rendered: (\d+)/.exec(this.shell(`dumpsys gfxinfo ${app}`))?.[1] ?? "0");
+  async #frames(app: string): Promise<number> {
+    return Number(/Total frames rendered: (\d+)/.exec(await this.shell(`dumpsys gfxinfo ${app}`))?.[1] ?? "0");
   }
 
   /** Whether what is on the screen is the app as it is now: it was drawn since it had `before` frames, and nothing is left to draw. */
-  #drawn(app: string, before: number): boolean {
-    return this.#frames(app) > before && !this.#drawState(app).stuck;
+  async #drawn(app: string, before: number): Promise<boolean> {
+    return await this.#frames(app) > before && !(await this.#drawState(app)).stuck;
   }
 
   /** Every node on the screen that has a text, a name or a description (the system's choice of files names its files so). */
-  dump(): Node[] {
+  async dump(): Promise<Node[]> {
     let xml = "";
     for (let i = 0; i < 10 && !xml.includes("<hierarchy"); i++) {
       // A window that is only coming up has nothing to read for a moment.
-      if (i > 0) execFileSync("sleep", ["1"]);
+      if (i > 0) await sleep(1_000);
       try {
-        xml = this.adb("exec-out", "uiautomator", "dump", "/dev/tty");
+        xml = await this.adb("exec-out", "uiautomator", "dump", "/dev/tty");
       } catch {
         xml = "";
       }
@@ -202,8 +208,13 @@ export class Emulator {
   }
 
   /** The screen as a PNG. */
-  screenshot(): Buffer {
-    return execFileSync(this.#adb, ["-s", this.serial, "exec-out", "screencap", "-p"], { maxBuffer: 64 << 20 });
+  screenshot(): Promise<Buffer> {
+    return this.#capture("-p");
+  }
+
+  async #capture(...args: string[]): Promise<Buffer> {
+    const { stdout } = await runFile(this.#adb, ["-s", this.serial, "exec-out", "screencap", ...args], { encoding: "buffer", maxBuffer: 64 << 20 });
+    return stdout;
   }
 
   /**
@@ -211,8 +222,8 @@ export class Emulator {
    * Made from screencap's raw pixels: its header (width, height and pixel format, then on Android 11 and later the colour space)
    * and the pixels, four bytes each, of which the fourth is dropped. Each row is written unfiltered.
    */
-  screenshotRgb(): Buffer {
-    const { raw, width, height, header } = this.#screencap();
+  async screenshotRgb(): Promise<Buffer> {
+    const { raw, width, height, header } = await this.#screencap();
     const rows = Buffer.alloc(height * (1 + width * 3));
     for (let y = 0; y < height; y++) {
       let to = y * (1 + width * 3) + 1;
@@ -235,12 +246,12 @@ export class Emulator {
     ihdr.writeUInt32BE(width, 0);
     ihdr.writeUInt32BE(height, 4);
     ihdr.set([8, 2, 0, 0, 0], 8);
-    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", await compress(rows)), chunk("IEND", Buffer.alloc(0))]);
   }
 
   /** The screen's pixels, as they are now. */
-  pixels(): Pixels {
-    const { raw, width, height, header } = this.#screencap();
+  async pixels(): Promise<Pixels> {
+    const { raw, width, height, header } = await this.#screencap();
     return {
       width,
       height,
@@ -252,8 +263,8 @@ export class Emulator {
   }
 
   /** screencap's raw pixels: its header (width, height and pixel format, then on Android 11 and later the colour space), then four bytes a pixel. */
-  #screencap(): { raw: Buffer; width: number; height: number; header: number } {
-    const raw = execFileSync(this.#adb, ["-s", this.serial, "exec-out", "screencap"], { maxBuffer: 64 << 20 });
+  async #screencap(): Promise<{ raw: Buffer; width: number; height: number; header: number }> {
+    const raw = await this.#capture();
     const [width, height, format] = [raw.readUInt32LE(0), raw.readUInt32LE(4), raw.readUInt32LE(8)];
     // RGBA_8888 or RGBX_8888, Android's PixelFormat 1 and 2.
     if (format !== 1 && format !== 2) throw new Error(`screencap's pixels are of format ${format}, not RGBA_8888 or RGBX_8888`);
@@ -263,48 +274,48 @@ export class Emulator {
   }
 
   /** A long press: held for most of a second. */
-  longPress(node: { x: number; y: number }): void {
-    this.shell(`input swipe ${node.x} ${node.y} ${node.x} ${node.y} 800`);
+  async longPress(node: { x: number; y: number }): Promise<void> {
+    await this.shell(`input swipe ${node.x} ${node.y} ${node.x} ${node.y} 800`);
   }
 
-  tap(node: { x: number; y: number }): void {
-    this.shell(`input tap ${node.x} ${node.y}`);
+  async tap(node: { x: number; y: number }): Promise<void> {
+    await this.shell(`input tap ${node.x} ${node.y}`);
   }
 
   /** Taps, and returns what an accessibility service is sent in the seconds after it, one event a line: what a screen reader goes by. */
-  tapListening(node: { x: number; y: number }): string {
+  tapListening(node: { x: number; y: number }): Promise<string> {
     const events = "/data/local/tmp/iamreal-events.txt";
     return this.shell(`(timeout 8 uiautomator events > ${events} 2>/dev/null & sleep 4; input tap ${node.x} ${node.y}; wait); cat ${events}; rm ${events}`);
   }
 
   /** Moves what is on the screen up by about a third of it. */
-  scrollDown(): void {
-    const { width, height } = this.size();
-    this.shell(`input swipe ${width >> 1} ${Math.round(height * 0.7)} ${width >> 1} ${Math.round(height * 0.3)} 300`);
+  async scrollDown(): Promise<void> {
+    const { width, height } = await this.size();
+    await this.shell(`input swipe ${width >> 1} ${Math.round(height * 0.7)} ${width >> 1} ${Math.round(height * 0.3)} 300`);
   }
 
   /** Moves what is on the screen down by about a third of it. */
-  scrollUp(): void {
-    const { width, height } = this.size();
-    this.shell(`input swipe ${width >> 1} ${Math.round(height * 0.3)} ${width >> 1} ${Math.round(height * 0.7)} 300`);
+  async scrollUp(): Promise<void> {
+    const { width, height } = await this.size();
+    await this.shell(`input swipe ${width >> 1} ${Math.round(height * 0.3)} ${width >> 1} ${Math.round(height * 0.7)} 300`);
   }
 
   /** Moves what is on the screen up by `pixels`, and no further: slow enough that it does not go on by itself. */
-  scrollBy(pixels: number): void {
-    const { width, height } = this.size();
+  async scrollBy(pixels: number): Promise<void> {
+    const { width, height } = await this.size();
     const from = Math.round(height * 0.8);
-    this.shell(`input swipe ${width >> 1} ${from} ${width >> 1} ${from - Math.round(pixels)} 2000`);
+    await this.shell(`input swipe ${width >> 1} ${from} ${width >> 1} ${from - Math.round(pixels)} 2000`);
   }
 
   /** Types into the field that has the focus. Letters, digits, `.` and `_` only. */
-  type(text: string): void {
+  async type(text: string): Promise<void> {
     if (!/^[A-Za-z0-9._@]+$/.test(text)) throw new Error("not typed: only letters, digits, ., _ and @");
-    this.shell(`input text ${text}`);
+    await this.shell(`input text ${text}`);
   }
 
   /** Deletes `n` characters before the end of the field that has the focus. */
-  erase(n: number): void {
-    if (n > 0) this.shell(`input keyevent 123 ${Array(n).fill("67").join(" ")}`);
+  async erase(n: number): Promise<void> {
+    if (n > 0) await this.shell(`input keyevent 123 ${Array(n).fill("67").join(" ")}`);
   }
 }
 

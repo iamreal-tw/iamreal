@@ -22,8 +22,8 @@ export async function updateTurnedAway(): Promise<void> {
     date: today,
   });
   await homeSaysDone(app("home.finished_updated"), "更新島民證明");
-  check(storedDay() === weeksAfter(today, 12), `the card proof set the reminder again, 12 weeks on: ${storedDay()}`);
-  emulator.shell(`am force-stop ${APP}; am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await check(await storedDay() === weeksAfter(today, 12), `the card proof set the reminder again, 12 weeks on: ${await storedDay()}`);
+  await emulator.shell(`am force-stop ${APP}; am start -n ${APP}/tw.iamreal.app.MainActivity`);
   await atHome("the next launch after a successful update");
-  check(!textsOf(visible()).includes(app("interrupted_proof.title")), "a successful calculation leaves no notice at launch");
+  await check(!textsOf(await visible()).includes(app("interrupted_proof.title")), "a successful calculation leaves no notice at launch");
 }
