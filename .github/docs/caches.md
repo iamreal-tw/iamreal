@@ -1,6 +1,6 @@
 ## 快取（#203、#838、#1380）
 
-`device-core`、`android`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android` 也還原 Gradle 的快取，`build-app`（`android-flow.yml`）和 `android` 還原相同的六份快取。
+`device-core`、`android-apk`、`android-jvm`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android-apk` 和 `build-app`（`android-flow.yml`）還原相同的六份 Cargo／Gradle 快取。`android-jvm` 用同鍵還原 Cargo registry、Host target、Gradle caches 和 wrapper。兩份 Android 交叉編譯 target 由 `android-apk` 和 `build-app` 使用。
 
 五份 `target/` 快取只存依賴的產物與指紋。每個讀取工作都從自己的 checkout 建置 `checks` 和 `prover`。只改兩個 crate 的原始碼仍用同一個鍵，改它們的 `Cargo.toml` 則會換鍵。測試、`cargo clippy` 和 Android 的 lint 每次照跑。四個上傳 app 的工作流程（`upload-*.yml`）每次從頭編（`cache-mode: none`）。
 
@@ -39,7 +39,7 @@
 |---|---|---|---|
 | `device-core` | `device-core-cargo-registry` | `~/.cargo/registry` | `Cargo.lock` 列的套件，下載和解開之後的樣子 |
 | | `device-core-target` | `device-core/target` | Clippy、測試和函式庫建置使用的編譯依賴 |
-| `android` | `android-cargo-registry` | `~/.cargo/registry` | 同上，Android 的建置用到的那些 |
+| Android 建置與測試 | `android-cargo-registry` | `~/.cargo/registry` | 同上，Android 的建置用到的那些 |
 | | `android-target-host` | `device-core/target/release` | JVM 測試用的編譯依賴，和兩個 Android 目標的依賴建置腳本與程序巨集 |
 | | `android-target-aarch64-linux-android` | `device-core/target/aarch64-linux-android` | 手機目標的編譯依賴 |
 | | `android-target-x86_64-linux-android` | `device-core/target/x86_64-linux-android` | 模擬器目標的編譯依賴 |
@@ -67,11 +67,11 @@
 - `gradle/verification-metadata.xml`：Gradle 下載的每個檔的 SHA-256，換了任何一個版本，這個檔就變
 - `gradle/wrapper/gradle-wrapper.properties`：哪一版 Gradle
 
-`fetch-zig.sh` 和 `zig.sha256` 只決定最後連結的工具，輸出留在 Gradle 的建置目錄。`android` 的六份快取雜湊同一組檔，所以改 Rust 依賴或改 Gradle 建置設定都會換六個鍵。`checks.yml`、`checks-ios.yml`、`android-flow.yml` 和 `ios-card-proof-nightly.yml` 的還原鍵各自與 `cache.yml` 的儲存鍵逐字相同。`worker/test/workflows.test.ts` 核對鍵中的路徑都存在，也確認五份 `target/` 的鍵涵蓋目標、工具鏈、依賴、features 和 profile。
+`fetch-zig.sh` 和 `zig.sha256` 只決定最後連結的工具，輸出留在 Gradle 的建置目錄。Android 的六份 Cargo／Gradle 快取雜湊同一組檔，所以改 Rust 依賴或改 Gradle 建置設定都會換六個鍵。`checks.yml`、`checks-ios.yml`、`android-flow.yml` 和 `ios-card-proof-nightly.yml` 的還原鍵各自與 `cache.yml` 的儲存鍵逐字相同。`worker/test/workflows.test.ts` 核對鍵中的路徑都存在，也確認五份 `target/` 的鍵涵蓋目標、工具鏈、依賴、features 和 profile。
 
 - **精確比對。** 鍵要完全相同才還原。換了依賴或工具鏈的 PR 會從頭編，合併後 `cache.yml` 才存新的鍵。`worker/test/workflows.ts` 會擋下 `restore-keys`。
 - **同一個鍵只存一次。** `cache.yml` 在命中時還原快取，照常執行建置。同一鍵的快取保留第一次存下的內容。三個寫入工作都在建置後執行 `cargo clean --release -p iamreal-device-checks -p iamreal-device-core`，按快取涵蓋的目標清除 workspace 的函式庫、測試執行檔、建置腳本產物和指紋。iOS 另外清獨立的 `target/test-issuers`。因此還原的兩個 crate 都由 Cargo 從讀取端的 checkout 建置。[GitHub 的快取命中與未命中規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-hits-and-misses)
-- **填快取的建置。** `cache-device-core` 和 `device-core` 使用相同的 circom 重建指令和 `IAMREAL_NATIVE_WITNESS_DIR`。寫入端用 `cargo test --no-run` 編測試，再用 `cargo build --lib` 編出 `c_link` 要連結的函式庫，填齊兩種建置需要的依賴。`cache-android` 和 `android` 用同樣的 SDK、JDK 17 跑 `./gradlew --no-daemon build`。檢查端在同一個指令另加 `:app:lintRelease :app:lintTrial`，兩邊都經過重試腳本。`cache-ios` 在同一種 runner 上用同版 Xcode 編給模擬器和 iPhone 的 Rust 函式庫，填入它們用的依賴。改動建置指令時同步核對寫入與還原兩端。[Gradle 拿不到外掛或程式庫時重跑](gradle-retry.md)
+- **填快取的建置。** `cache-device-core` 和 `device-core` 使用相同的 circom 重建指令和 `IAMREAL_NATIVE_WITNESS_DIR`。寫入端用 `cargo test --no-run` 編測試，再用 `cargo build --lib` 編出 `c_link` 要連結的函式庫，填齊兩種建置需要的依賴。`cache-android` 用同樣的 SDK 和 JDK 17 跑完整的 `./gradlew --no-daemon build`，填入兩個 Android ABI、Host、JVM 測試及 lint 的依賴。檢查端拆到兩台 runner，由 `android-apk` 加跑 release 和 trial 的完整 lint，`android-jvm` 跑 JVM 測試。寫入端和兩個檢查工作都經過同一支重試腳本。`cache-ios` 在同一種 runner 上用同版 Xcode 編給模擬器和 iPhone 的 Rust 函式庫，填入它們用的依賴。改動建置指令時同步核對寫入與還原兩端。[Gradle 拿不到外掛或程式庫時重跑](gradle-retry.md)
 - **沒有快取就重新下載和建置**：第一次、換了鍵、被刪掉的時候。`actions/cache/restore` 的 `fail-on-cache-miss` 預設是 `false`，這裡不設。Gradle 解析外掛或程式庫失敗時會重試，並留下失敗模組的下載診斷，見[Gradle 的來源與重試診斷](gradle-retry.md)。快取 7 天沒人讀會被刪（「GitHub will remove any cache entries that have not been accessed in over 7 days」），整個程式庫超過 10 GB 時從最久沒用的開始刪（[Usage limits and eviction policy](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)）；被刪之後要等該分支下一次推送才會再存。
 
 **大小。** 2026-12-11 的三個工作從 log 的 `Cache Size` 量到這組壓縮大小，封存時仍含 workspace 產物。五份 `target/` 合計 852,637,550 bytes（約 0.85 GB），十份合計約 1.61 GB。[device-core](https://github.com/iamreal-tw/iamreal/actions/runs/48705434524/job/149715394511)、[Android](https://github.com/iamreal-tw/iamreal/actions/runs/48714165803/job/149744591727)、[iOS](https://github.com/iamreal-tw/iamreal/actions/runs/48714165724/job/149744551827)
@@ -105,7 +105,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 兩個 Android 目標每次 `gradlew build` 都會用到，除錯版也會編兩個目標。被擠掉的快取會讓下一次檢查從頭建置。
 
-`worker/test/workflows.ts` 擋下的改動：任何一個檔的 `cache-mode` 和上表不同或沒寫，新的工作流程不是 `none`，工作層級設了 `cache-mode` 或任何工作流程設了 `restore-keys`；`read` 的工作用會存快取的 `actions/cache` 或 `actions/cache/save`；`deploy-test.yml`、`deploy-studio-test.yml`、`checks-circuits.yml`、四個上傳 app 的工作流程或新的工作流程用任何一種快取的 action（測試對每一個 `upload-*.yml` 各試一次，之後新增的也算）；`cache.yml` 由表中允許的分支推送以外的事件觸發、引用 secret、權限不是恰好 `contents: read`；工作還原的快取，鍵裡有不在那個工作的路徑清單裡的檔。`worker/test/workflows.test.ts` 核對每個工作還原的 `target/` 路徑和對應的儲存鍵，以及每個寫入工作最後的清理指令。建置步驟的其他內容由改的人和審查的人逐行看。
+`worker/test/workflows.ts` 擋下的改動：任何一個檔的 `cache-mode` 和上表不同或沒寫，新的工作流程不是 `none`，工作層級設了 `cache-mode` 或任何工作流程設了 `restore-keys`；`read` 的工作用會存快取的 `actions/cache` 或 `actions/cache/save`；`deploy-test.yml`、`deploy-studio-test.yml`、`checks-circuits.yml`、四個上傳 app 的工作流程或新的工作流程用任何一種快取的 action（測試對每一個 `upload-*.yml` 各試一次，之後新增的也算）；`cache.yml` 由推到 `main` 以外的事件觸發、引用 secret、權限不是恰好 `contents: read`；工作還原的快取，鍵裡有不在那個工作的路徑清單裡的檔。`worker/test/workflows.test.ts` 核對每個工作還原的 `target/` 路徑和對應的儲存鍵，以及每個寫入工作最後的清理指令。建置步驟的其他內容由改的人和審查的人逐行看。
 
 怎麼部署、上傳那一步還信任什麼：[從 GitHub Actions 部署](../../worker/docs/deploy-test.md#從-github-actions-部署)。
 
@@ -115,9 +115,9 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 | 工作 | 還原組別 |
 |---|---|
-| `checks.yml` 的 `android`、`cache.yml` 的 `cache-android` | PK、Witness |
-| `checks.yml` 的 `device-core`、`android-flow.yml` 的 `build-app`、`cache.yml` 的 `cache-device-core` | PK、VK、Witness |
-| `checks-ios.yml` 的 `ios-card-proof-verify`（Linux） | VK |
+| `checks.yml` 的 `android-apk` 和 `android-jvm`、`cache.yml` 的 `cache-android` | PK、Witness |
+| `checks.yml` 的 `device-core` 和 `go-container`、`android-flow.yml` 的 `build-app`、`cache.yml` 的 `cache-device-core` | PK、VK、Witness |
+| `checks.yml` 的 `go-tests`、`checks-ios.yml` 的 `ios-card-proof-verify`（Linux） | VK |
 
 鍵含格式版號、組別、寫入端 runner 標籤和架構、Node 版本及重建輸入的雜湊。兩個存 Cargo 或 Gradle 快取的工作等寫入工作結束後，走同一套還原流程。PR 及合併佇列的檢查唯讀。各組先還原到 runner 暫存的獨立目錄，每組最多五分鐘。還原後先檢查 checkout 的受版控檔。若有變動，記錄檔名、還原這些檔並走重建。需要的組別都精確命中，且相對路徑、一般檔案類型和 SHA-256 全部吻合後，才把檔案以唯讀權限放到建置使用的位置。期望值取自 checkout 的 `artifacts.sha256`、`witness-cpp.sha256`、`spec/proof-verification.md` 和 `web/scripts/build-wasm.sh`。
 
@@ -125,7 +125,29 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 遇到新鍵、快取被逐出、還原失敗、超時或內容不符，工作先嘗試讓還原的各組目錄可寫並刪除，再照原本的指令重建。即使清理失敗，仍執行重建。`ios-card-proof-verify` 的重建仍用 `--artifacts-only`。精確命中但驗證失敗時，寫入工作會記下組別、鍵和原因。若三組都精確命中但有一組驗不過，寫入工作會重建一次，這次沒有組別能存，讀取端仍各自回退，直到維護者刪除壞項或升格式版號。
 
+`go-tests` 只需 VK 和測試自帶的向量。`go-container` 每次產生並驗證兩代電路的 leaf、empty 共四份證明，再跑 Container 和容量測試。快取命中時，`--proofs-only` 先重新核對已安裝的 PK、VK 和 Witness，再從釘版的 zkID 編譯證明工具。證明和它的公開輸入都不存進快取。任一組還原、安裝驗證或使用前驗證失敗時，該工作以 `rebuild-keys.sh` 完整重建。
+
 `checks-circuits` 每次從原始碼重建，也核對 `witness-cpp.sha256`。部署、簽章、四條商店上傳和 `reverify` 都不讀這三份快取。`worker/test/workflows.test.ts` 核對讀寫範圍、精確鍵、唯讀和重建條件。要量收益時，在同類 runner 比較同一路徑的冷、熱執行，記錄快取大小、還原／驗證／重建耗時、排隊、整次執行牆鐘與 runner 分鐘，也看既有快取有沒有被逐出。
+
+## Android 的 GMP 和 witness 函式庫（#1379）
+
+每個 Android ABI（`arm64-v8a`、`x86_64`）各存兩份。GMP 存 `libgmp.a` 和生成的 `gmp.h`。Witness 存 `libiamreal_witness.a`。兩份都附檔案的 SHA-256。建置時仍從 checkout 編譯 `key_mapping.c`、Rust 核心和 JNI，並依原來的設定連結安裝檔。JVM 測試用的 Host 函式庫每次從頭建置。
+
+| 工作 | 還原 | 儲存 |
+|---|---|---|
+| `checks.yml` 的 `android-apk` | 兩個 Android ABI | 無 |
+| `android-flow.yml` 的 `build-app` | 兩個 Android ABI | 無 |
+| `cache.yml` 的 `cache-android` | 兩個 Android ABI | 同一工作內未命中的鍵 |
+
+GMP 的精確鍵含 ABI、runner 的系統和架構、NDK 釘住的版本、API 及建置腳本的內容。GMP 腳本裡釘住版本和封存檔校驗值。Witness 的鍵另含 GMP 鍵、`witness-cpp.sha256` 和 `device-core/prover/native/` 下所有檔案的路徑及雜湊，包含生成 C++ 之前會先找到的本地標頭。NDK 由官方 SDK 安裝釘住的版本。同版本號但內容不同的 NDK 不在防護範圍。鍵雜湊的是檔案內容，腳本遺失執行位元會在冷建置時發現。
+
+四份快取的鍵都納入同一組工作流程檔（`checks.yml`、`android-flow.yml`、`cache.yml`）與 `gradle-retry.sh`，涵蓋工作流程設定的編譯環境。改其中任何一個檔案都會換掉四個鍵，下一次 `cache.yml` 存好新鍵後即可恢復命中。
+
+`android/build-native.sh` 在 Gradle 建置當下檢查一份固定的外部編譯變數清單，例如 `CFLAGS`、`CXXFLAGS`、`CPPFLAGS`、`LDFLAGS`、`CC_FOR_BUILD` 和 `CONFIG_SITE`。其中任何一個有設定（即使是空字串），腳本會記錄變數名、照原設定從頭編譯，並略過這次的讀取和暫存。
+
+還原只寫進 runner 暫存目錄，每組最多一分鐘。精確命中後核對檔名、一般檔案類型和 SHA-256。要用 witness 函式庫時，也核對這次建置的電路 C++ 原始碼。通過的檔案複製到另一個暫存目錄，以唯讀權限交給建置腳本。單組沒命中、還原出錯或驗不過時，照常編譯該組。封存由寫入端從真實建置產生，驗證依據是寫入端附的雜湊。若有雜湊相符但無法連結的壞項，維護者刪除該鍵或升格式版號，再由寫入端建立。部署、簽章和四條商店上傳工作都從頭建置。工作範圍、精確還原和驗證回退由 `worker/test/workflows.test.ts` 核對。
+
+寫入工作只在獨立目錄暫存未命中的組別。建置通過後才把新封存移到空的還原路徑儲存，讓儲存和還原的 cache version 使用同一條路徑。已有封存的目錄不會被覆蓋。
 
 ## 瀏覽器截圖的中文字型（#998）
 

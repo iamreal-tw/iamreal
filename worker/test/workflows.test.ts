@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
@@ -134,7 +134,7 @@ const UPLOAD_RUN = "        run: set -e -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
-const GO_JOB = "  go:\n    needs: changes\n";
+const GO_JOB = "  go:\n";
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";
 /** How checks.yml is triggered by the merge queue (#180), as written there. */
 const MERGE_GROUP = "  merge_group:\n    types:\n      - checks_requested\n";
@@ -267,7 +267,7 @@ const CHANGES: Record<string, Change[]> = {
   "449 the job that comments waiting for a part alone": [replace(B, "  comment-web:\n    needs: browser\n", "  comment-web:\n    needs: browser-tests\n")],
   // The merge queue (#180): checks.yml also runs on merge_group, and nothing else does.
   "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  push:\n", `on:\n${MERGE_GROUP}  push:\n`)],
-  "135 a job of checks.yml renamed, so the check the ruleset of main requires never reports": [replace(C, GO_JOB, "  golang:\n    needs: changes\n")],
+  "135 a job of checks.yml renamed, so the check the ruleset of main requires never reports": [replace(C, GO_JOB, "  golang:\n")],
   "136 a job of checks.yml given a name, which is the name its check reports": [replace(C, GO_JOB, `${GO_JOB}    name: Go\n`)],
   // The typescript check in parts (#1070): every part runs, each its own share, and the check passes only when all did.
   "462 the typescript check running the tests itself, with no parts": [replace(C, "    strategy:\n      fail-fast: false\n", "")],
@@ -275,11 +275,11 @@ const CHANGES: Record<string, Change[]> = {
   "139 checks.yml asking for an OIDC token": [replace(C, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  id-token: write\n")],
   // Downloads that fail (#825): apt-get and the runner's network are tried again, and Gradle is told whether its cache was restored.
   "145 an env on another step of checks.yml": [replace(C, "      - name: cargo fmt --check\n", "      - name: cargo fmt --check\n        env:\n          RUSTFLAGS: -A warnings\n")],
-  // Skipping by path (#206): a required check runs through the changes job, always in the merge queue, and fails when that job fails.
+  // Skipping by path (#206, #1379): the changes job chooses which checks to run.
   "217 the changes job with an action that is not GitHub's, in place of the checkout": [replace(C, CHANGES_CHECKOUT, `      - uses: dorny/paths-filter@${SHA} # v3.0.2\n`)],
   "218 the changes job with an action that is not GitHub's, after the checkout": [replace(C, CHANGES_CHECKOUT, `${CHANGES_CHECKOUT}      - uses: tj-actions/changed-files@${SHA} # v46.0.5\n`)],
   "224 a path less in a list the changes job is given": [replace(C, " cmd/** crl/** prooflog/**", " crl/** prooflog/**")],
-  "225 a path more in a list the changes job is given": [replace(C, ' .github/workflows/cache.yml .github/workflows/gradle-retry.sh web/scripts/build-wasm.sh"\n', ' .github/workflows/cache.yml .github/workflows/gradle-retry.sh web/scripts/build-wasm.sh docs/**"\n')],
+  "225 a path more in a list the changes job is given": [replace(C, " .github/workflows/gradle-retry.sh ", " .github/workflows/gradle-retry.sh docs/** ")],
   "230 no changes job": [replace(C, "  changes:\n", "  other:\n")],
   // checks-circuits.yml (#247): like checks-browser.yml, and its one job exactly as written in test/workflows.ts.
   "301 checks-circuits.yml on every pull request": [replace(CIRCUITS_WORKFLOW, "    paths:\n", "    paths-ignore:\n")],
@@ -570,12 +570,21 @@ test("android-flow.yml on main only when some paths change, the paths of its pul
   assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
 });
 
+test("the Android check builds all APKs and runs lint and JVM tests in their two parts (#1379)", () => {
+  for (const [job, name, args] of [
+    ["android-apk", "gradlew build", "build :app:lintRelease :app:lintTrial -x :app:test"],
+    ["android-jvm", "gradlew test", ":app:test"],
+  ] as const) {
+    const gradle = stepsOf(C, job).find((step) => step.name === name);
+    assert.ok(gradle);
+    assert.equal(gradle["working-directory"], "android");
+    assert.equal(gradle.run, `JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon ${args}`);
+    assert.equal(gradle.if, undefined);
+    assert.equal(gradle["continue-on-error"], undefined);
+  }
+});
+
 test("every Android part runs the fake app's full flow against the local Worker", () => {
-  const build = stepsOf(C, "android");
-  const gradle = build.find((step) => step.name === "gradlew build");
-  assert.ok(gradle?.run);
-  assert.match(gradle.run, /\.\/gradlew --no-daemon build :app:lintRelease :app:lintTrial$/);
-  assert.equal(gradle.if, undefined);
   const part = stepsOf(F, "part");
   for (const name of ["Install pnpm", "Install the packages", "Start the emulator", "This part of the card proof flow"]) {
     const step = part.find((step) => step.name === name);
@@ -821,20 +830,82 @@ test("a workflow of level two may have characters outside ASCII where YAML takes
 
 // A change to the text of one job of checks.yml, from its id to the next job's.
 const inJob = (text: string, job: string, change: (job: string) => string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), change);
-const CHANGES_STEP = '      - name: The changes job succeeded\n        env:\n          CHANGES_RESULT: ${{ needs.changes.result }}\n        run: test "$CHANGES_RESULT" = success\n';
+
+test("the required Go check passes only when both parts succeed (#1379)", () => {
+  assert.deepEqual(jobsOf(C).go!.needs, ["changes", "go-tests", "go-container"]);
+  const [guard] = stepsOf(C, "go");
+  assert.ok(guard);
+  assert.deepEqual(guard.env, {
+    TESTS: "${{ needs.go-tests.result }}",
+    CONTAINER: "${{ needs.go-container.result }}",
+  });
+  const run = (env: Record<string, string>) =>
+    spawnSync("bash", ["-e", "-c", guard.run!], { env: { PATH: process.env.PATH ?? "", ...env } }).status;
+  const success = { TESTS: "success", CONTAINER: "success" };
+  assert.equal(run(success), 0);
+  for (const part of Object.keys(success)) {
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
+      assert.equal(run({ ...success, [part]: result }), 1, `${part}: ${result || "missing"}`);
+    }
+  }
+});
+
+for (const [description, original, replacement, problem] of [
+  ["Container part absent from needs", "      - go-container\n", "", "does not wait for both Go parts and changes"],
+  ["Container result ignored", ' && [ "$CONTAINER" = success ]', "", "does not require both Go parts to succeed"],
+] as const) {
+  test(`turned away: Go aggregation with ${description} (#1379)`, () => {
+    const files = realFiles();
+    files[C] = inJob(files[C]!, "go", (job) => job.replace(original, replacement));
+    assert.notEqual(files[C], realFiles()[C], "the change was not made");
+    assert.ok(workflowProblems(files).includes(`${C}: job go: ${problem}`));
+  });
+}
+
+test("the required Android check passes only when both parts succeed (#1379)", () => {
+  const android = jobsOf(C).android!;
+  assert.deepEqual(android.needs, ["changes", "android-apk", "android-jvm"]);
+  const [guard] = stepsOf(C, "android");
+  assert.ok(guard);
+  assert.deepEqual(guard.env, {
+    APK: "${{ needs.android-apk.result }}",
+    JVM: "${{ needs.android-jvm.result }}",
+  });
+  const run = (env: Record<string, string>) =>
+    spawnSync("bash", ["-e", "-c", guard.run!], { env: { PATH: process.env.PATH ?? "", ...env } }).status;
+  const success = { APK: "success", JVM: "success" };
+  assert.equal(run(success), 0);
+  for (const part of Object.keys(success)) {
+    for (const result of ["failure", "cancelled", "skipped", ""]) {
+      assert.equal(run({ ...success, [part]: result }), 1, `${part}: ${result || "missing"}`);
+    }
+  }
+});
+
+for (const [description, original, replacement, problem] of [
+  ["JVM part absent from needs", "      - android-jvm\n", "", "does not wait for both Android parts and changes"],
+  ["JVM result ignored", ' && [ "$JVM" = success ]', "", "does not require both Android parts to succeed"],
+] as const) {
+  test(`turned away: Android aggregation with ${description} (#1379)`, () => {
+    const files = realFiles();
+    files[C] = inJob(files[C]!, "android", (job) => job.replace(original, replacement));
+    assert.notEqual(files[C], realFiles()[C], "the change was not made");
+    assert.ok(workflowProblems(files).includes(`${C}: job android: ${problem}`));
+  });
+}
+
 for (const [job, output] of Object.entries(GATED_JOBS)) {
-  const IF = `always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.${output} == 'true')`;
+  const IF = `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
   const ifProblem = `${C}: job ${job}: its if is not ${IF}`;
-  const stepProblem = `${C}: job ${job}: its first step is not the one that fails unless the changes job succeeded`;
   const cases: Record<string, [(job: string) => string, string]> = {
     "without always(), so that it is skipped, and passes, when the changes job fails": [(t) => t.replace("    if: always() && ", "    if: "), ifProblem],
     "without an if": [(t) => t.replace(/    if: .*\n/, ""), ifProblem],
-    "by another job's output": [(t) => t.replace(`outputs.${output} ==`, "outputs.other =="), ifProblem],
+    "by another job's output": [(t) => t.replace(`outputs.${output} !=`, "outputs.other !="), ifProblem],
     "not when the changes job did not succeed": [(t) => t.replace("needs.changes.result != 'success' || ", ""), ifProblem],
-    "without the step that fails unless the changes job succeeded": [(t) => t.replace(CHANGES_STEP, ""), stepProblem],
-    "with that step after another": [(t) => t.replace(CHANGES_STEP, `      - run: "true"\n${CHANGES_STEP}`), stepProblem],
-    "with that step and continue-on-error": [(t) => t.replace(CHANGES_STEP, `${CHANGES_STEP}        continue-on-error: true\n`), stepProblem],
-    "with that step testing another result": [(t) => t.replace('test "$CHANGES_RESULT" = success', 'test "$CHANGES_RESULT" != x'), stepProblem],
+    "always running in the merge queue": [(t) => t.replace("|| needs.changes.outputs.", "|| github.event_name == 'merge_group' || needs.changes.outputs."), ifProblem],
+    "skipped if its output is missing": [(t) => t.replace("!= 'false'", "== 'true'"), ifProblem],
+    "running when the changes job says to skip": [(t) => t.replace("!= 'false'", "== 'false'"), ifProblem],
+    "skipped when a failed changes job already said to skip": [(t) => t.replace("!= 'success' ||", "!= 'success' &&"), ifProblem],
     "not needing the changes job": [(t) => (t.includes("    needs: changes\n") ? t.replace("    needs: changes\n", "") : t.replace("      - changes\n", "")), `${C}: job ${job}: does not need changes`],
   };
   for (const [name, [change, problem]] of Object.entries(cases)) {
@@ -846,6 +917,39 @@ for (const [job, output] of Object.entries(GATED_JOBS)) {
     });
   }
 }
+
+test("checks.yml compares the endpoints of the event and gives every check its path decision (#1379)", () => {
+  const changes = jobsOf(C)[CHANGES_JOB]!;
+  assert.equal(changes["continue-on-error"], undefined);
+  const env = changes.env as Record<string, Yaml>;
+  assert.equal(env.EVENT_NAME, "${{ github.event_name }}");
+  assert.equal(env.BASE_SHA, "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}");
+  assert.equal(env.HEAD_SHA, "${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}");
+  assert.equal(env.MERGE_GROUP_PATH_EXEMPTIONS, "");
+  assert.deepEqual(changes.outputs, Object.fromEntries(REQUIRED_CHECKS.map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
+  const [checkout, paths] = changes.steps as Record<string, Yaml>[];
+  assert.equal(checkout!.uses, `actions/checkout@${ACTIONS["actions/checkout"]!.sha}`);
+  assert.deepEqual(checkout!.with, { "persist-credentials": "false", "fetch-depth": "0" });
+  assert.equal(paths!.id, "paths");
+  assert.equal(paths!.run, `bash ${CHANGED_PATHS_SCRIPT}`);
+  assert.equal(paths!["continue-on-error"], undefined);
+
+  for (const job of Object.keys(GATED_JOBS)) {
+    const first = (jobsOf(C)[job]!.steps as Record<string, Yaml>[])[0]!;
+    if (job === "typescript") assert.equal(first.name, "Every part passed");
+    else if (job === "android") assert.equal(first.name, "Both Android parts passed");
+    else if (job === "go") assert.equal(first.name, "Both Go parts passed");
+    else assert.equal(first.uses, checkout!.uses, job);
+  }
+});
+
+test("each push to main has its own complete checks run", () => {
+  const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
+  assert.deepEqual(doc.concurrency, {
+    group: "checks-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
+    "cancel-in-progress": "${{ github.event_name != 'push' }}",
+  });
+});
 
 const withoutJob = (text: string, job: string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), "\n");
 for (const check of REQUIRED_CHECKS) {
@@ -1300,7 +1404,11 @@ test("each job restores its exact Rust target archives from the corresponding ca
   }
 
   const readers: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
-    [C]: { "device-core": ["device-core-target"], android: androidTargetCaches },
+    [C]: {
+      "device-core": ["device-core-target"],
+      "android-apk": androidTargetCaches,
+      "android-jvm": ["android-target-host"],
+    },
     "android-flow.yml": { "build-app": androidTargetCaches },
     [I]: { "ios-tests": ["ios-target"], "ios-builds": ["ios-target"], "ios-card-proof-build": ["ios-target"] },
     [IOS_NIGHTLY_WORKFLOW]: { "ios-card-proof-build": ["ios-target"] },
@@ -1404,6 +1512,8 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   const caches = Object.keys(CACHE_MODE).flatMap(cachesOf);
   assert.ok(caches.length > 0);
   for (const cache of caches) {
+    // The Android native key step reads its inputs directly and skips a target on an I/O error.
+    if (/^\$\{\{ steps\.native-keys\.outputs\.(gmp|witness)-(arm64-v8a|x86_64) \}\}$/.test(cache.key)) continue;
     const hashed = cacheInputs(cache.key);
     assert.ok(hashed.length > 0, cache.key);
     for (const f of hashed) {
@@ -1421,6 +1531,259 @@ test("every restored cache key matches a key saved by cache.yml", () => {
       assert.ok(savedKeys.has(key), `${file}: no cache.yml key matches ${key}`);
     }
   }
+});
+
+test("the Android parts share the writer's exact Gradle, registry and host target caches (#1379)", () => {
+  const writer = stepsOf(K, "cache-android");
+  assert.match(commandOf(K, "cache-android", "gradlew build"), /\.\/gradlew --no-daemon build$/);
+  const stored = cachesIn(writer.filter((step) => step.uses?.startsWith("actions/cache@")));
+  const shared = ["~/.cargo/registry", "~/.gradle/caches", "~/.gradle/wrapper", "device-core/target/release"];
+  const targets = ["device-core/target/aarch64-linux-android", "device-core/target/x86_64-linux-android"];
+  assert.deepEqual(stored.map((cache) => cache.path).sort(), [...shared, ...targets].sort());
+  for (const [job, paths] of [
+    ["android-apk", [...shared, ...targets]],
+    ["android-jvm", shared],
+  ] as const) {
+    const restored = cachesIn(stepsOf(C, job)).filter((cache) => !cache.path.startsWith("${{ runner.temp }}"));
+    assert.deepEqual(restored, stored.filter((cache) => paths.includes(cache.path)), job);
+  }
+});
+
+test("only the Android build jobs use the native input caches, and only cache-android saves them (#1379)", () => {
+  const cross = ["gmp-arm64-v8a", "gmp-x86_64", "witness-arm64-v8a", "witness-x86_64"];
+  const consumers: Record<string, Record<string, string[]>> = {
+    [C]: { "android-apk": cross },
+    [F]: { "build-app": cross },
+    [K]: { "cache-android": cross },
+  };
+  for (const [file, text] of Object.entries(realFiles())) {
+    for (const [job, definition] of Object.entries(jobsIn(text))) {
+      const groups = consumers[file]?.[job] ?? [];
+      const writer = file === K && job === "cache-android";
+      const steps = (definition.steps ?? []) as Step[];
+      const cacheSteps = steps.filter((step) => {
+        const cache = step.with as unknown as Cache | undefined;
+        return Boolean(step.uses?.startsWith("actions/cache") &&
+          (cache?.path?.includes("/android-native-") || cache?.key?.includes("steps.native-keys.outputs.")));
+      });
+      const restores = cacheSteps.filter((step) => step.uses?.startsWith("actions/cache/restore@"));
+      const saves = cacheSteps.filter((step) => step.uses?.startsWith("actions/cache/save@"));
+      assert.equal(restores.length, groups.length, `${file}/${job}: restores`);
+      assert.equal(saves.length, writer ? groups.length : 0, `${file}/${job}: saves`);
+      assert.equal(cacheSteps.length, restores.length + saves.length, `${file}/${job}: explicit cache actions`);
+      for (const group of groups) {
+        const key = "${{ steps.native-keys.outputs." + group + " }}";
+        const restore = restores.find((step) => step.id === "native-" + group);
+        assert.ok(restore, `${file}/${job}: restore ${group}`);
+        assert.deepEqual(restore.with, { path: "${{ runner.temp }}/android-native-restore/" + group, key });
+        assert.equal(Number(restore["timeout-minutes"]), 1);
+        assert.equal(String(restore["continue-on-error"]), "true");
+        assert.equal(restore.if, `steps.native-keys.outputs.${group} != ''`);
+        if (writer) {
+          const save = saves.find((step) => (step.with as unknown as Cache).key === key);
+          assert.ok(save, group);
+          // Actions includes the paths in the cache version as well as matching the key.
+          assert.deepEqual(save.with, restore.with);
+          const miss = `steps.native-keys.outputs.${group} != '' && steps.native-${group}.outcome == 'success' && steps.native-${group}.outputs.cache-hit != 'true'`;
+          assert.equal(save.if, `${miss} && steps.native-archives.outputs.${group} == 'true'`);
+          const build = steps.find((step) => step.name === "gradlew build");
+          const env = build?.env as unknown as Record<string, string> | undefined;
+          assert.equal(env?.["MISS_" + group.toUpperCase().replaceAll("-", "_")], "${{ " + miss + " }}");
+        }
+      }
+      const readEnv = "IAMREAL_ANDROID_NATIVE_INPUTS";
+      const writeEnv = "IAMREAL_ANDROID_NATIVE_CACHE_STAGE";
+      const envOf = (step: Step): Record<string, string> => (step.env ?? {}) as unknown as Record<string, string>;
+      const readers = steps.filter((step) => Object.hasOwn(envOf(step), readEnv));
+      const writers = steps.filter((step) => Object.hasOwn(envOf(step), writeEnv));
+      assert.equal(readers.length, groups.length ? 1 : 0, `${file}/${job}: build using verified inputs`);
+      assert.equal(writers.length, writer ? 1 : 0, `${file}/${job}: stage native inputs`);
+      if (groups.length) {
+        const keys = steps.find((step) => step.id === "native-keys");
+        assert.equal(keys?.run, 'python3 android/native-cache.py keys "$ANDROID_HOME/ndk/29.0.14206865"');
+        const checkoutGuard = steps.find((step) => step.id === "circuit-checkout");
+        assert.ok(keys && checkoutGuard);
+        for (const restore of [...restores, ...steps.filter(isCircuitArchive)]) {
+          assert.ok(steps.indexOf(keys) < steps.indexOf(restore));
+          assert.ok(steps.indexOf(restore) < steps.indexOf(checkoutGuard));
+        }
+        const prepare = steps.find((step) => step.id === "native-inputs");
+        assert.ok(prepare);
+        assert.equal(prepare.if, "steps.circuit-checkout.outputs.clean == 'true'");
+        assert.equal(String(prepare["continue-on-error"]), "true");
+        assert.ok(steps.indexOf(prepare) < steps.indexOf(readers[0]!));
+        assert.equal(envOf(readers[0]!)[readEnv], "${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}");
+        assert.deepEqual(envOf(prepare), Object.fromEntries(groups.map((group) => [
+          "HIT_" + group.toUpperCase().replaceAll("-", "_"),
+          "${{ steps.native-" + group + ".outcome == 'success' && steps.native-" + group + ".outputs.cache-hit == 'true' }}",
+        ])));
+      }
+    }
+    if (!consumers[file]) assert.doesNotMatch(text, /IAMREAL_ANDROID_NATIVE_(INPUTS|CACHE_STAGE)|IAMREAL_PREBUILT_(GMP_DIR|WITNESS)/, file);
+  }
+});
+
+test("Android native cache keys track shared workflow inputs and local witness headers (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-keys-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const workflowInputs = ["checks.yml", "android-flow.yml", "cache.yml", "gradle-retry.sh"]
+    .map((name) => `.github/workflows/${name}`);
+  const inputs = [
+    "android/native-cache.py", "android/build-native.sh", "android/app/build.gradle.kts",
+    "android/install-ci-host-deps.sh", "circuits/sha256.sh", "circuits/card-proof/witness-cpp.sha256",
+    "device-core/prover/native", ...workflowInputs,
+  ];
+  for (const input of inputs) {
+    const destination = join(dir, input);
+    mkdirSync(dirname(destination), { recursive: true });
+    cpSync(join(REPO, input), destination, { recursive: true });
+  }
+  mkdirSync(join(dir, "ndk"));
+  writeFileSync(join(dir, "ndk/source.properties"), "Pkg.Revision = 29.0.14206865\n");
+  const output = join(dir, "output");
+  const keys = () => {
+    writeFileSync(output, "");
+    execFileSync("python3", ["android/native-cache.py", "keys", "ndk"], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output } });
+    return Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("=", 2)));
+  };
+  const before = keys();
+  assert.deepEqual(Object.keys(before), ["gmp-arm64-v8a", "witness-arm64-v8a", "gmp-x86_64", "witness-x86_64"]);
+  for (const input of workflowInputs) {
+    const file = join(dir, input);
+    const original = readFileSync(file, "utf8");
+    writeFileSync(file, original + "\n# Changed build environment\n");
+    const changed = keys();
+    assert.deepEqual(Object.keys(changed), Object.keys(before));
+    for (const group of Object.keys(before)) {
+      assert.notEqual(changed[group], before[group], `${input} must invalidate ${group}`);
+    }
+    writeFileSync(file, original);
+  }
+  writeFileSync(join(dir, "device-core/prover/native/calcwit.hpp"), "// A local header found before the generated one.\n");
+  const after = keys();
+  for (const abi of ["arm64-v8a", "x86_64"]) {
+    assert.equal(after[`gmp-${abi}`], before[`gmp-${abi}`]);
+    assert.notEqual(after[`witness-${abi}`], before[`witness-${abi}`]);
+  }
+});
+
+test("Android native builds bypass reading and staging caches when the Gradle step sets CFLAGS (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-env-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = "android/build-native.sh";
+  const ndk = join(dir, "ndk");
+  const host = process.platform === "darwin" ? "darwin-x86_64" : "linux-x86_64";
+  const llvm = join(ndk, "toolchains/llvm/prebuilt", host, "bin");
+  const prepared = join(dir, "prepared");
+  const write = (path: string, contents: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, contents, { mode: 0o755 });
+  };
+  write(join(dir, script), readFileSync(join(REPO, script), "utf8"));
+  write(join(dir, "device-core/prover/native/build.sh"), [
+    "#!/bin/sh",
+    "set -eu",
+    'printf "GMP input: %s\\n" "${IAMREAL_PREBUILT_GMP_DIR:-}"',
+    'printf "Witness input: %s\\n" "${IAMREAL_PREBUILT_WITNESS:-}"',
+    'mkdir "$2"',
+    "",
+  ].join("\n"));
+  write(join(dir, "bin/cargo"), [
+    "#!/bin/sh",
+    'printf "Cargo tools: %s,%s,%s,%s\\n" "${CC-unset}" "${CXX-unset}" "${AR-unset}" "${RANLIB-unset}"',
+    "",
+  ].join("\n"));
+  write(join(dir, "bin/python3"), "#!/bin/sh\nprintf 'Staged inputs\\n'\n");
+  for (const name of ["aarch64-linux-android29-clang", "aarch64-linux-android29-clang++"]) {
+    write(join(llvm, name), "#!/bin/sh\nexit 0\n");
+  }
+  mkdirSync(join(prepared, "arm64-v8a/gmp"), { recursive: true });
+  write(join(prepared, "arm64-v8a/witness/libiamreal_witness.a"), "witness archive");
+  const run = (env: Record<string, string>) => execFileSync("sh", [script, "arm64-v8a", "29", "output"], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { PATH: join(dir, "bin") + ":" + (process.env.PATH ?? ""), ANDROID_NDK_ROOT: ndk, ...env },
+  });
+  const cold = run({});
+  assert.match(cold, /^GMP input: $/m);
+  assert.match(cold, /^Witness input: $/m);
+  assert.match(cold, /^Cargo tools: unset,unset,unset,unset$/m);
+  const cacheEnv = { IAMREAL_ANDROID_NATIVE_INPUTS: prepared, IAMREAL_ANDROID_NATIVE_CACHE_STAGE: join(dir, "stage") };
+  const warm = run(cacheEnv);
+  assert.ok(warm.includes(`GMP input: ${join(prepared, "arm64-v8a/gmp")}`));
+  assert.ok(warm.includes(`Witness input: ${join(prepared, "arm64-v8a/witness/libiamreal_witness.a")}`));
+  assert.match(warm, /^Staged inputs$/m);
+  for (const CFLAGS of ["-O0", ""]) {
+    const output = run({ ...cacheEnv, CFLAGS });
+    assert.match(output, /bypassing the native cache because CFLAGS is set/);
+    assert.match(output, /^GMP input: $/m);
+    assert.match(output, /^Witness input: $/m);
+    assert.doesNotMatch(output, /^Staged inputs$/m);
+  }
+});
+
+test("verified Android native inputs survive an independent cache miss or bad archive (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-cache-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const helper = "android/native-cache.py";
+  const cache = join(dir, "restore");
+  const staging = join(dir, "stage");
+  const build = join(dir, "build");
+  const circuits = join(dir, "circuits");
+  const output = join(dir, "output");
+  const write = (path: string, contents: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, contents);
+  };
+  const source = "2048/card_proof_rs2048_cpp/fr.cpp";
+  const generated = "the checked witness source\n";
+  write(join(dir, helper), readFileSync(join(REPO, helper), "utf8"));
+  write(join(dir, "circuits/card-proof/witness-cpp.sha256"), `${createHash("sha256").update(generated).digest("hex")}  ${source}\n`);
+  write(join(circuits, source), generated);
+  write(join(build, "gmp/install/include/gmp.h"), "gmp header");
+  write(join(build, "gmp/install/lib/libgmp.a"), "gmp archive");
+  write(join(build, "libiamreal_witness.a"), "witness archive");
+  const stage = (gmp: boolean, witness: boolean) => execFileSync("python3", [helper, "stage", staging, "arm64-v8a", build, circuits], {
+    cwd: dir, env: { ...process.env, MISS_GMP_ARM64_V8A: String(gmp), MISS_WITNESS_ARM64_V8A: String(witness) },
+  });
+  stage(true, true);
+  execFileSync("python3", [helper, "publish", staging, cache], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output } });
+  assert.deepEqual(readFileSync(output, "utf8").trim().split("\n"), ["gmp-arm64-v8a=true", "witness-arm64-v8a=true"]);
+  stage(true, false);
+  assert.deepEqual(readdirSync(staging), ["gmp-arm64-v8a"]);
+  writeFileSync(output, "");
+  execFileSync("python3", [helper, "publish", staging, cache], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output } });
+  assert.equal(readFileSync(output, "utf8"), "");
+  const prepare = (gmp: boolean, witness: boolean) => {
+    writeFileSync(output, "");
+    execFileSync("python3", [helper, "prepare", cache, circuits], {
+      cwd: dir,
+      env: {
+        PATH: process.env.PATH ?? "",
+        GITHUB_OUTPUT: output,
+        HIT_GMP_ARM64_V8A: String(gmp),
+        HIT_WITNESS_ARM64_V8A: String(witness),
+      },
+    });
+    return join(readFileSync(output, "utf8").trim().replace(/^directory=/, ""), "arm64-v8a");
+  };
+  const hit = prepare(true, true);
+  const gmp = "gmp/lib/libgmp.a";
+  const witness = "witness/libiamreal_witness.a";
+  assert.equal(readFileSync(join(hit, gmp), "utf8"), "gmp archive");
+  assert.equal(statSync(join(hit, gmp)).mode & 0o777, 0o444);
+  assert.equal(readFileSync(join(hit, witness), "utf8"), "witness archive");
+  assert.equal(statSync(join(hit, witness)).mode & 0o777, 0o444);
+  assert.ok(!existsSync(join(prepare(false, true), gmp)));
+  writeFileSync(join(cache, "witness-arm64-v8a/libiamreal_witness.a"), "corruption");
+  const bad = prepare(true, true);
+  assert.ok(existsSync(join(bad, gmp)));
+  assert.ok(!existsSync(join(bad, witness)));
+  writeFileSync(join(cache, "witness-arm64-v8a/libiamreal_witness.a"), "witness archive");
+  writeFileSync(join(circuits, source), "different witness input");
+  const different = prepare(true, true);
+  assert.ok(existsSync(join(different, gmp)));
+  assert.ok(!existsSync(join(different, witness)));
 });
 
 const CIRCUIT_CACHE_FALLBACK = "steps.circuit-artifacts.outcome != 'success'";
@@ -1442,7 +1805,10 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
   const writer = "cache-circuit-artifacts";
   const groups = ["pk", "vk", "witness"];
   const consumers: Record<string, Record<string, string[]>> = {
-    [C]: { android: ["pk", "witness"], "device-core": groups },
+    [C]: {
+      "go-tests": ["vk"], "go-container": groups,
+      "android-apk": ["pk", "witness"], "android-jvm": ["pk", "witness"], "device-core": groups,
+    },
     [F]: { "build-app": groups },
     [I]: { "ios-card-proof-verify": ["vk"] },
     [K]: { "cache-device-core": groups, "cache-android": ["pk", "witness"] },
@@ -1535,7 +1901,9 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       assert.ok(steps.indexOf(install[0]!) > steps.indexOf(checkout));
       assert.equal(install[0]!.if, [CLEAN_CIRCUIT_CHECKOUT, ...readGroups.map(circuitCacheHit)].join(" && "));
       assert.equal(install[0]!.run, `${CIRCUIT_CACHE_SCRIPT} install ${CIRCUIT_CACHE_DIR} ${CIRCUIT_BUILD} ${readGroups.join(" ")}`);
-      const rebuild = CIRCUIT_CACHE_REBUILD + (file === I ? " --artifacts-only" : "");
+      const rebuild = file === C && job.startsWith("go-")
+        ? `${CIRCUIT_CACHE_CLEANUP}; verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD}`
+        : CIRCUIT_CACHE_REBUILD + (file === I ? " --artifacts-only" : "");
       const fallback = steps[steps.indexOf(install[0]!) + 1]!;
       assert.equal(fallback.if, CIRCUIT_CACHE_FALLBACK);
       assert.equal(fallback.run, rebuild);
@@ -1619,6 +1987,68 @@ test("a circuit archive is used only when every requested file is present and ve
   assert.equal(hit.status, 0, hit.stderr);
   assert.equal(readFileSync(join(output, "2048/proving.key"), "utf8"), genuine);
   assert.equal(statSync(join(output, "2048/proving.key")).mode & 0o777, 0o444);
+});
+
+test("both proofs-only entry points reject a same-size corrupt witness before preparing tools (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-proofs-only-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const checkout = join(dir, "checkout");
+  const output = join(dir, "card-proof");
+  const circuits = "circuits/card-proof";
+  const entries = [`${circuits}/rebuild.sh`, "verifier/spartan-verify/rebuild-keys.sh"];
+  const write = (path: string, bytes: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, bytes);
+  };
+  for (const file of [...entries, `${circuits}/artifact-cache.py`]) {
+    write(join(checkout, file), readFileSync(join(REPO, file), "utf8"));
+    chmodSync(join(checkout, file), 0o755);
+  }
+  write(join(checkout, circuits, "toolchain.py"), 'import sys\nprint("toolchain", *sys.argv[2:])\nsys.exit(78)\n');
+  const fresh = "valid fixture\n";
+  const changed = "wrong fixture\n";
+  assert.equal(Buffer.byteLength(changed), Buffer.byteLength(fresh));
+  const digest = createHash("sha256").update(fresh).digest("hex");
+  const files = ["2048", "4096"].map((bits) => {
+    const name = `card_proof_rs${bits}`;
+    const cpp = ["calcwit.cpp", "calcwit.hpp", "circom.hpp", "fr.cpp", "fr.hpp", `${name}.cpp`]
+      .map((file) => `${bits}/${name}_cpp/${file}`);
+    for (const file of [...cpp, `${bits}/${name}_cpp/${name}.dat`, `${bits}/${name}_js/${name}.wasm`,
+      `${bits}/${name}_js/witness_calculator.js`, `${bits}/proving.key`, `${bits}/verifying.key`]) {
+      write(join(output, file), fresh);
+    }
+    const vk = `| \`${name}\` | ${bits === "2048" ? "`G2` | 23" : "`G3` | 40"} | 100 | \`${digest}\` |`;
+    return { cpp, vk, artifacts: ["dat", "wasm", "proving.key"].map((suffix) => `${name}.${suffix}`) };
+  });
+  const manifest = (paths: string[]) => paths.map((file) => `${digest}  ${file}`).join("\n") + "\n";
+  write(join(checkout, circuits, "artifacts.sha256"), manifest(files.flatMap((f) => f.artifacts)));
+  write(join(checkout, circuits, "witness-cpp.sha256"), manifest(files.flatMap((f) => f.cpp)));
+  write(join(checkout, "spec/proof-verification.md"), files.map((f) => f.vk).join("\n") + "\n");
+  write(join(checkout, "web/scripts/build-wasm.sh"), `calculator_sha256=${digest}\n`);
+
+  const wrapper = join(output, "2048/card_proof_rs2048_js/witness_calculator.js");
+  write(wrapper, changed);
+  for (const entry of entries) {
+    const rejected = spawnSync("sh", [entry, output, "--proofs-only"], { cwd: checkout, encoding: "utf8" });
+    assert.match(rejected.stderr, /witness_calculator\.js: got [a-f0-9]+, expected/);
+    assert.equal(rejected.status, 78);
+    assert.equal(rejected.stdout, "");
+  }
+  const step = commandOf(C, "go-container", "Generate and verify fresh proofs from the cached circuit artifacts");
+  const runStep = () => spawnSync("bash", ["-e", "-c", step], {
+    cwd: checkout, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir },
+  });
+  write(wrapper, fresh);
+  const toolchainFailure = runStep();
+  assert.equal(toolchainFailure.status, 1, toolchainFailure.stderr);
+  assert.equal(toolchainFailure.stdout.trim(), "toolchain --zkid-only");
+  assert.ok(existsSync(wrapper));
+  write(wrapper, changed);
+  const fallback = runStep();
+  assert.match(fallback.stderr, /witness_calculator\.js: got [a-f0-9]+, expected/);
+  assert.equal(fallback.status, 78, "the cold toolchain failure must propagate");
+  assert.equal(fallback.stdout.trim(), "toolchain");
+  assert.ok(!existsSync(wrapper));
 });
 
 test("the iOS check requires the ordinary tests, builds and both proof jobs (#1377)", (t) => {
@@ -1819,7 +2249,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
 
 test("the reader reads the part of YAML the workflows are written in, values as written", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
-  assert.deepEqual(doc.on, { pull_request: null, merge_group: { types: ["checks_requested"] } });
+  assert.deepEqual(doc.on, { pull_request: null, merge_group: { types: ["checks_requested"] }, push: { branches: ["main"] } });
   assert.equal(Object.keys(doc.jobs as object)[0], CHANGES_JOB);
   const browserDoc = readYaml(realFiles()[B]!) as Record<string, Yaml>;
   // `paths`: a list of strings under pull_request, each as written (`**` is no special character in YAML here).
@@ -2029,31 +2459,78 @@ test("the TypeScript check installs only the application workspaces and runs wit
     "pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker");
 });
 
-test("the Go check tests every Go package with the rebuilt keys and native verifier", () => {
-  const go = jobsOf(C).go!;
-  assert.equal(go["continue-on-error"], undefined);
-  assert.doesNotMatch(JSON.stringify(go), /\b(?:IAMREAL_BB|bb\.js|iamrealnoir)\b/);
-  assert.equal(commandOf(C, "go", "Install pnpm"), INSTALL_PNPM);
-  assert.equal(commandOf(C, "go", "Install the TypeScript workspace packages"),
-    commandOf(C, "typescript-parts", "Install the TypeScript workspace packages"));
-
-  const steps = go.steps as Job[];
-  const rebuild = steps.findIndex((step) => step.run === 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"');
-  const native = steps.findIndex((step) => step.name === "Test spartan-verify against the shared proof vectors");
-  const container = steps.findIndex((step) => step.name === "Test the Linux proof Container with one vCPU and 2 GiB");
-  const capacity = steps.findIndex((step) => step.name === "Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL");
-  const tagged = steps.findIndex((step) => step.run === "go test -count=1 -tags iamrealtest ./...");
-  assert.ok(rebuild >= 0 && rebuild < native && native < container && container < capacity && capacity < tagged);
-  assert.match(String(steps[container]!.run), /&& worker\/test\/check-container\.sh /);
-  for (const index of [rebuild, native, container, capacity, tagged]) {
-    assert.equal(steps[index]!.if, undefined);
-    assert.equal(steps[index]!["continue-on-error"], undefined);
+test("the Go parts retain the Go, Rust, Container and capacity checks (#1379)", () => {
+  const tests = stepsOf(C, "go-tests");
+  const container = stepsOf(C, "go-container");
+  for (const job of ["go-tests", "go-container"]) {
+    const go = jobsOf(C)[job]!;
+    assert.equal(go["continue-on-error"], undefined);
+    assert.equal(go["timeout-minutes"], "30");
+    assert.doesNotMatch(JSON.stringify(go), /\b(?:IAMREAL_BB|bb\.js|iamrealnoir)\b/);
+    assert.equal(commandOf(C, job, "Install pnpm"), INSTALL_PNPM);
+    assert.equal(commandOf(C, job, "Install the TypeScript workspace packages"),
+      commandOf(C, "typescript-parts", "Install the TypeScript workspace packages"));
   }
-  assert.deepEqual(steps[tagged]!.env, {
-    CGO_ENABLED: "0",
-    IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
-    IAMREAL_SPARTAN_KEY_DIR: "${{ runner.temp }}/card-proof/vk",
+
+  const build = { run: "go build ./...", env: { CGO_ENABLED: "0" } };
+  assert.deepEqual(tests.find((step) => step.run === build.run), build);
+  assert.deepEqual(tests.find((step) => step.run === "go vet -tags iamrealtest ./..."), {
+    run: "go vet -tags iamrealtest ./...",
   });
+  assert.deepEqual(tests.find((step) => step.name === "gofmt -l . prints nothing"), {
+    name: "gofmt -l . prints nothing",
+    run: 'test -z "$(gofmt -l . | tee /dev/stderr)"',
+  });
+
+  const verifierTarget = { CARGO_TARGET_DIR: "${{ runner.temp }}/spartan-verify" };
+  const checkTail = (steps: Step[], prepare: Step, checks: Job[]) => {
+    const install = steps.findIndex((step) => step.id === "circuit-artifacts");
+    assert.ok(install >= 0);
+    assert.deepEqual(steps.slice(install + 2), [
+      {
+        ...prepare,
+        if: "steps.circuit-artifacts.outcome == 'success'",
+      },
+      ...checks,
+    ]);
+  };
+  checkTail(tests, {
+    name: "Expose the verified cached keys by digest",
+    run: `verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} --link-keys-only`,
+  }, [
+    {
+      name: "Test spartan-verify against the shared proof vectors",
+      env: { ...verifierTarget, IAMREAL_SPARTAN_VECTOR_KEY: "${{ runner.temp }}/card-proof/2048/verifying.key" },
+      run: "cargo +1.99.1 test --locked --release --manifest-path verifier/spartan-verify/Cargo.toml",
+    },
+    {
+      name: "Test all Go packages with the Spartan2 verifier",
+      env: {
+        CGO_ENABLED: "0",
+        IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
+        IAMREAL_SPARTAN_KEY_DIR: "${{ runner.temp }}/card-proof/vk",
+      },
+      run: "go test -count=1 -tags iamrealtest ./...",
+    },
+  ]);
+  checkTail(container, {
+    name: "Generate and verify fresh proofs from the cached circuit artifacts",
+    run: `result=0; verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} --proofs-only || result=$?; case "$result" in 0) ;; 78) rm -rf -- ${CIRCUIT_BUILD} && verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD} ;; *) exit "$result" ;; esac`,
+  }, [
+    {
+      name: "Build the host verifier for the Container tests",
+      env: verifierTarget,
+      run: "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml",
+    },
+    {
+      name: "Test the Linux proof Container with one vCPU and 2 GiB",
+      run: 'node --experimental-strip-types worker/scripts/build-container.ts "$RUNNER_TEMP/card-proof/vk" iamreal-proof-verifier:ci && worker/test/check-container.sh iamreal-proof-verifier:ci "$RUNNER_TEMP/card-proof/4096/empty"',
+    },
+    {
+      name: "Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL",
+      run: 'node --experimental-strip-types worker/test/container-capacity-fixture.ts "$RUNNER_TEMP/tree.bin" && python3 worker/test/container-capacity.py "$RUNNER_TEMP/card-proof" 4 --image iamreal-proof-verifier:ci --tree-keys "$RUNNER_TEMP/tree.bin"',
+    },
+  ]);
 });
 
 test("deploying runs no command of the repository: the wrangler configuration has no build command", () => {
@@ -2481,7 +2958,7 @@ test("the committed comparison table has a circom verdict for every case: checks
 // Skipping by path (#206): the lists of the four required checks, the script that reads them, and
 // what each check uses.
 
-test("the lists of the required checks: one for each, every one with the paths every check has, in the two forms the script reads", () => {
+test("the required checks each have a path list with the common paths and supported patterns", () => {
   const files = realFiles();
   const withList = (check: string, list: readonly string[]): CheckLists => ({ ...CHECK_PATHS, [check]: list });
   const without = (check: string, path: string): CheckLists => {
@@ -2502,7 +2979,7 @@ test("the lists of the required checks: one for each, every one with the paths e
     "no list for a check": Object.fromEntries(Object.entries(CHECK_PATHS).filter(([c]) => c !== "android")),
   })) {
     const problems = workflowProblems(files, lists);
-    assert.ok(problems.some((x) => /is not in the list|not a path or <directory>|not one for each required check/.test(x)), `${what}: ${problems.join("; ")}`);
+    assert.ok(problems.some((x) => /is not in the list|invalid path pattern|not one for each required check/.test(x)), `${what}: ${problems.join("; ")}`);
   }
   // A file hashed into the key of a job's caches changes what the job restores: a pull request
   // that changes it runs the job. Each altered list leaves out one such file.
@@ -2707,12 +3184,13 @@ function listsOfTheChangesJob(file: string = C, checks: readonly string[] = REQU
   return lists;
 }
 
-test("changed-paths.sh, with the lists the changes job is given: a check runs when the pull request changes a file of its list, and every check runs in the merge queue", (t) => {
+test("changed-paths.sh uses the checks' path lists for both pull requests and merge groups", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-changed-paths-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const gitEnv = {
     PATH: process.env.PATH ?? "",
     HOME: dir,
+    TMPDIR: dir,
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "a",
@@ -2758,30 +3236,63 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
     mkdirSync(dirname(join(repo, to)), { recursive: true });
     renameSync(join(repo, from), join(repo, to));
   };
-  // Each case: what the pull request does (a path is a file written), and the checks that run. The
-  // expected checks are written out here, not worked out from the lists.
-  const cases: [string, Op[], string[]][] = [
-    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md", ".github/pull_request_template.md"], []],
+  // Each case gives the operations, the PR checks, and the merge group checks if they differ.
+  const cases: [string, Op[], string[], string[]?][] = [
+    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md"], [], ALL],
+    ["the GitHub PR template", [".github/pull_request_template.md"], ["typescript"]],
+    ...["README.md", "readme", "ReadMe.rst"].map((file): [string, Op[], string[]] => [
+      `a GitHub front-page override named ${file}`, [`.github/${file}`], ["typescript"],
+    ]),
     ["the workflows' README and the files of docs/ it lists, whose index worker/'s tests read", [".github/docs/README.md", ".github/docs/caches.md"], ["typescript"]],
-    ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], []],
+    ["a new document that the workflow index must list", [".github/docs/new.md"], ["typescript"]],
+    ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], [], ALL],
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
     ["go.mod", ["go.mod"], ALL],
-    ["a go.mod that is not the root's", ["docs/go.mod"], []],
+    ["a Go file at the root", ["new.go"], ["go", "typescript"]],
+    ["a Go file in a previously unlisted directory", ["docs/review/new.go"], ["go", "typescript"]],
+    ["the legacy Cargo config at the root", [".cargo/config"], [], ALL],
+    ["a Go vendor manifest", ["vendor/modules.txt"], [], ALL],
+    ["a Cargo workspace at the root", ["Cargo.toml"], [], ALL],
+    ["Git checkout attributes in a subdirectory", ["design/.gitattributes"], ALL],
+    ["a nested module that changes which packages Go finds", ["docs/review/go.mod"], ["go"]],
+    ["a non-Go file in that directory", ["docs/review/new.go.md"], [], ALL],
+    ["a go.mod that is not the root's", ["docs/go.mod"], ["go"]],
     ["the lockfile", ["pnpm-lock.yaml"], ALL],
     ["the workflow", [".github/workflows/checks.yml"], ALL],
     ["the script", [".github/workflows/changed-paths.sh"], ALL],
     ["the rules", ["worker/test/workflows.ts"], ALL],
     ["another workflow", [".github/workflows/checks-ios.yml"], ["typescript"]],
     ["the workflow that saves the caches the device-core and android jobs restore", [".github/workflows/cache.yml"], ["typescript", "device-core", "android"]],
-    ["the Worker", ["worker/src/x.ts"], ["typescript"]],
+    ["the Worker", ["worker/src/x.ts"], ["go", "typescript"]],
     ["the proof helper imported by the Container CRL tests", ["worker/test/proofs.ts"], ["go", "typescript"]],
     ["the real Worker proof test", ["worker/test/records-real.test.ts"], ["go", "typescript"]],
+    ["the script that runs the Container integration tests", ["worker/test/check-container.sh"], ["go", "typescript"]],
     ["the Worker test build", ["worker/test-build/index.ts"], ["go", "typescript"]],
     ["reading a card proof submission", ["worker/src/submission.ts"], ["go", "typescript"]],
     ["verifying the declaration in a card proof", ["worker/src/record-proof.ts"], ["go", "typescript"]],
     ["the protocol's account checks and proof log format", ["protocol/src/record.ts"], ["go", "typescript"]],
     ["the proof log's publication", ["worker/src/proof-log.ts"], ["go", "typescript"]],
     ["applying an admin redaction", ["worker/src/admin/redactions.ts"], ["go", "typescript"]],
+    ...[
+      "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts",
+      "worker/scripts/deploy-build-checks.ts", "worker/scripts/face-css.ts",
+      "worker/scripts/issuers-in-spec.ts", "worker/scripts/proof-page.ts",
+      "worker/site/_headers", "worker/tsconfig.json",
+    ].map((file): [string, Op[], string[]] => [`a Container integration input at ${file}`, [file], ["go", "typescript"]]),
+    ["a font enumerated by the Worker build", ["design/fonts/web/font.woff2"], ["go", "typescript", "android"]],
+    ...[".npmrc", ".pnpmfile.cjs", ".pnpmfile.js", ".pnpmfile.mjs"].map((file): [string, Op[], string[]] => [
+      `a package config outside the workspace at ${file}`, [`docs/review/${file}`], ["typescript"],
+    ]),
+    ...[".pnpmfile.js", ".pnpmfile.mjs"].map((file): [string, Op[], string[]] => [
+      `a root pnpm hook at ${file}`, [file], ["go", "typescript"],
+    ]),
+    ["a pnpm patch file", ["patches/dependency.patch"], ["go", "typescript"]],
+    ...["rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml"].map((file): [string, Op[], string[]] => [
+      `a workspace-wide Rust lint or formatting config at ${file}`, [file], ["device-core"],
+    ]),
+    ["the Android theme tokens", ["design/tokens.json"], ["typescript", "android"]],
+    ["the face geometry contract shared with the Worker", ["design/face-contract.json"], ["go", "typescript", "android"]],
+    ["the reference crop for Android card tests", ["design/screens/proof-og-image-over.png"], ["typescript", "android"]],
     ["the page", ["web/src/x.ts"], ["typescript"]],
     ["the page's document whose headers worker/'s tests read", ["web/docs/page-headers.md"], ["typescript"]],
     ["the app for Android", ["android/app/x.kt"], ["typescript", "android"]],
@@ -2795,21 +3306,24 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
     ["a specification", ["spec/record-rules.md"], ["go", "typescript", "device-core"]],
     ["the old browser circuits", ["web/circuits/x.json"], ["typescript", "device-core"]],
     ["the circom circuit artifacts", ["circuits/card-proof/artifacts.sha256"], ["go", "typescript", "device-core", "android"]],
-    ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], []],
-    ["a document and the Worker", ["docs/b.md", "worker/src/x.ts"], ["typescript"]],
+    ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], [], ALL],
+    ["an unclassified file after a known Worker path", ["worker/src/x.ts", "zzz/unclassified.md"], ["go", "typescript"], ALL],
+    ["each path is known to a different check", ["clippy.toml", "web/src/x.ts"], ["typescript", "device-core"]],
     ...ROOT_FILES.map((f): [string, Op[], string[]] => [`${f} at the root`, [f], ALL]),
-    ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], []],
+    ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], [], ALL],
     ["nothing", [], []],
   ];
   let head = fork;
-  for (const [what, ops, runs] of cases) {
+  for (const [what, ops, runs, queueRuns = runs] of cases) {
     git("checkout", "--quiet", "--force", "-B", "pr", fork);
     git("clean", "--quiet", "-fd");
     for (const op of ops) typeof op === "string" ? write(op, "changed\n") : op();
     head = ops.length === 0 ? fork : commit(what);
-    const r = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head });
-    assert.equal(r.status, 0, `${what}: ${r.log}`);
-    assert.deepEqual(r.outputs, Object.fromEntries(ALL.map((c) => [c, String(runs.includes(c))])), `${what}: ${r.log}`);
+    for (const [event, eventBase, expected] of [["pull_request", base, runs], ["merge_group", fork, queueRuns]] as const) {
+      const r = run({ EVENT_NAME: event, BASE_SHA: eventBase, HEAD_SHA: head });
+      assert.equal(r.status, 0, `${event}, ${what}: ${r.log}`);
+      assert.deepEqual(r.outputs, Object.fromEntries(ALL.map((c) => [c, String(expected.includes(c))])), `${event}, ${what}: ${r.log}`);
+    }
     // The rules' own reading of the lists says the same.
     const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`], { cwd: repo, env: gitEnv, encoding: "utf8" }).split("\0").filter(Boolean);
     assert.deepEqual(
@@ -2825,26 +3339,62 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
   git("clean", "--quiet", "-fd");
   write("spec/x\n::error::made up.md", "changed\n");
   write("docs/y\n::add-mask::z.md", "changed\n");
-  const odd = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: commit("file names with a new line") });
-  assert.equal(odd.status, 0, odd.log);
-  assert.deepEqual(odd.outputs, { go: "true", typescript: "true", "device-core": "true", android: "false" });
-  assert.deepEqual(
-    odd.log.split("\n").filter((l) => !/^(go|typescript|device-core|android): (runs|skipped) \(/.test(l) && l !== ""),
-    [],
-    odd.log,
-  );
-  assert.ok(!/[^\x20-\x7e\n]/.test(odd.log) && odd.log.includes("spec/x"), odd.log);
+  const oddHead = commit("file names with a new line");
+  const oddPR = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: oddHead });
+  const oddGroup = run({ EVENT_NAME: "merge_group", BASE_SHA: fork, HEAD_SHA: oddHead });
+  assert.deepEqual(oddPR.outputs, { go: "true", typescript: "true", "device-core": "true", android: "false" });
+  assert.deepEqual(oddGroup.outputs, every("true"));
+  for (const [odd, path] of [[oddPR, "spec/x"], [oddGroup, "docs/y"]] as const) {
+    assert.equal(odd.status, 0, odd.log);
+    assert.deepEqual(
+      odd.log.split("\n").filter((l) => !/^(go|typescript|device-core|android): (runs|skipped) \(/.test(l) && l !== ""),
+      [],
+      odd.log,
+    );
+    assert.ok(!/[^\x20-\x7e\n]/.test(odd.log) && odd.log.includes(path), odd.log);
+  }
   git("checkout", "--quiet", "--force", "-B", "pr", fork);
   git("clean", "--quiet", "-fd");
   head = fork;
 
-  // The merge queue: every check, and no commit is looked at.
-  const queue = run({ EVENT_NAME: "merge_group", BASE_SHA: "", HEAD_SHA: "" });
-  assert.equal(queue.status, 0, queue.log);
-  assert.deepEqual(queue.outputs, every("true"));
-  // Any other event too: only pull_request skips. `head` here changes nothing of any list.
+  const queue = { EVENT_NAME: "merge_group", BASE_SHA: base };
+  git("checkout", "--quiet", "--force", "-B", "queue", base);
+  write("docs/explicitly-ignored.md", "1\n");
+  const ignoredHead = commit("a single path explicitly ignored by the merge queue");
+  const ignored = run({ ...queue, HEAD_SHA: ignoredHead, MERGE_GROUP_PATH_EXEMPTIONS: "docs/explicitly-ignored.md" });
+  assert.equal(ignored.status, 0, ignored.log);
+  assert.deepEqual(ignored.outputs, every("false"), ignored.log);
+
+  git("checkout", "--quiet", "--force", "-B", "queue", base);
+  write("web/page.ts", "3\n");
+  const webOnly = commit("a PR that changes only the web page");
+  const webGroup = run({ ...queue, HEAD_SHA: webOnly });
+  assert.equal(webGroup.status, 0, webGroup.log);
+  assert.deepEqual(webGroup.outputs, { ...every("false"), typescript: "true" }, webGroup.log);
+
+  git("checkout", "--quiet", "--force", "-B", "queue", base);
+  write("android/queued.kt", "1\n");
+  commit("an earlier PR in the merge group changes Android");
+  git("cherry-pick", webOnly);
+  const mixedGroup = run({ ...queue, HEAD_SHA: git("rev-parse", "HEAD") });
+  assert.equal(mixedGroup.status, 0, mixedGroup.log);
+  assert.deepEqual(mixedGroup.outputs, { ...every("false"), typescript: "true", android: "true" }, mixedGroup.log);
+
+  // Exercise a pair with an earlier merge base, so using the PR's three-dot diff would miss the deletion.
+  git("checkout", "--quiet", "--force", "-B", "other", fork);
+  write("web/page.ts", "3\n");
+  const divergentGroup = run({ ...queue, HEAD_SHA: commit("web without the base's Android file") });
+  assert.equal(divergentGroup.status, 0, divergentGroup.log);
+  assert.deepEqual(divergentGroup.outputs, { ...every("false"), typescript: "true", android: "true" }, divergentGroup.log);
+
+  // Other events run every check even with no commits to compare.
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }).outputs, every("false"));
   assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: base, HEAD_SHA: head }).outputs, every("true"));
+  for (const event of ["push", "workflow_dispatch"]) {
+    const other = run({ EVENT_NAME: event });
+    assert.equal(other.status, 0, other.log);
+    assert.deepEqual(other.outputs, every("true"), other.log);
+  }
 
   // The changes job of checks-ios.yml (#1084): the same script, with its one list. The reverse test steps
   // run when the pull request changes a file of that list, and on every other event.
@@ -2888,16 +3438,24 @@ test("changed-paths.sh, with the lists the changes job is given: a check runs wh
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "false" });
   for (const event of ["push", "workflow_dispatch"]) assert.deepEqual(run({ EVENT_NAME: event, BASE_SHA: "", HEAD_SHA: "" }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "true" }, event);
 
-  // What goes wrong stops the script, so that the changes job fails and the required checks with it.
+  // A bad comparison fails the changes job. The job conditions then run every check.
   const pr = { EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head };
+  const unavailable = "0123456789abcdef0123456789abcdef01234567";
   const { ANDROID_PATHS: _android, ...withoutAndroid } = lists;
   const failures: [string, Record<string, string>, Record<string, string>?][] = [
-    ["a base commit that is not there", { ...pr, BASE_SHA: "0123456789abcdef0123456789abcdef01234567" }],
+    ["a base commit that is not there", { ...pr, BASE_SHA: unavailable }],
     ["no base commit", { ...pr, BASE_SHA: "" }],
     ["no head commit", { ...pr, HEAD_SHA: "" }],
+    ["a merge group with neither endpoint", { EVENT_NAME: "merge_group" }],
+    ["a merge group with no base SHA", { ...queue, BASE_SHA: "", HEAD_SHA: webOnly }],
+    ["a merge group with no head SHA", { ...queue, HEAD_SHA: "" }],
+    ["a merge group with an unavailable base commit", { ...queue, BASE_SHA: unavailable, HEAD_SHA: webOnly }],
+    ["a merge group with an unavailable head commit", { ...queue, HEAD_SHA: unavailable }],
     ["no event name", { ...pr, EVENT_NAME: "" }],
     ["a pattern with one star", { ...pr, ANDROID_PATHS: "android/** web/*.ts" }],
     ["a pattern with ** in the middle", { ...pr, GO_PATHS: "cmd/**/x.go" }],
+    ["a basename pattern with a directory", { ...pr, GO_PATHS: "**/cmd/example.go" }],
+    ["an unsupported suffix pattern", { ...pr, GO_PATHS: "**/*.kt" }],
     ["a pattern for everything", { ...pr, GO_PATHS: "**" }],
     ["a pattern that goes up", { ...pr, GO_PATHS: "cmd/../docs/**" }],
     ["a pattern that starts by going up", { ...pr, GO_PATHS: "../x" }],

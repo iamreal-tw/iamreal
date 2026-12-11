@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# What the files a pull request changes call for: run by the changes job of
-# checks.yml, which decides which required checks run (#206), and by the one
+# What changed files call for: run by the changes job of
+# checks.yml, which decides which required checks run (#206, #1379), and by the one
 # of checks-ios.yml, which decides whether the simulator and archive jobs run their
 # reverse tests (#1084). The only place either is decided. Plain bash and git.
 #
 # Reads from the environment (the env of the changes job):
 #   EVENT_NAME          the event's name
 #   BASE_SHA, HEAD_SHA  on pull_request: the tip of the base branch and the
-#                       pull request's head
+#                       pull request's head; on merge_group: the base and
+#                       head of the whole merge group
 #   CHECKS              the names of what is decided, separated by spaces,
 #                       each of lowercase letters and `-`: the required
 #                       checks in checks.yml; in checks-ios.yml
@@ -17,23 +18,22 @@
 #                       in capitals, `-` as `_`): its list, patterns
 #                       separated by spaces: the lists of
 #                       worker/test/workflows.ts
+#   MERGE_GROUP_PATH_EXEMPTIONS  exact paths, separated by spaces, exempt from
+#                              the merge group's unknown-path fallback
 #   GITHUB_OUTPUT       where `<check>=true` or `<check>=false` is written
 #
-# On any event other than pull_request (the merge queue's merge_group, a push
-# to main, a run started by hand) every check is `true`. On pull_request a
-# check is `true` when a file the pull request changes matches a pattern of
-# its list. The changed files are those of `git diff BASE...HEAD`: the pull
-# request's head against its merge base with the base branch, as GitHub's
-# own `paths` filter does ("three-dot diffs for pull requests", workflow
-# syntax, on.<event>.paths). A renamed file counts under both names.
+# On pull_request, diff BASE...HEAD to compare the PR's head with its merge
+# base, as GitHub's paths filter does. On merge_group, diff BASE..HEAD to
+# compare the two trees and include every PR in the group. A merge group
+# with any path outside all check lists and the explicit exemptions runs
+# every check. Otherwise a check runs when a changed path matches its list.
+# Renames count under both names. Other events run every check.
 #
 # A pattern is matched against the whole path from the repository's root,
-# and is one of two forms: a path (that file only), or `<directory>/**`
-# (every file under it). Any other pattern stops the script, as does
-# anything else that goes wrong: the changes job then fails, and what waits
-# for it fails with it instead of being skipped (every required check of
-# checks.yml; in checks-ios.yml ios-tests and ios-builds are skipped, and the check ios
-# fails for that).
+# as a literal path, `<directory>/**`, `**/<basename>` or `**/*.go`.
+# The last two also match at the root. Invalid patterns, missing SHAs and diff errors fail
+# the changes job. checks.yml then runs every required check. In
+# checks-ios.yml ios-tests and ios-builds are skipped, and the ios check fails.
 set -euf -o pipefail
 export LC_ALL=C
 
@@ -45,48 +45,97 @@ for check in $checks; do
   esac
 done
 
-if [ "$EVENT_NAME" != pull_request ]; then
+run_all() {
+  local check
   for check in $checks; do
     echo "$check=true" >> "$GITHUB_OUTPUT"
-    echo "$check: runs ($EVENT_NAME: every check runs)"
+    echo "$check: runs ($1)"
   done
-  exit 0
-fi
+}
+
+paths_env_name() {
+  printf '%s_PATHS' "$1" | tr 'a-z-' 'A-Z_'
+}
+
+path_matches() {
+  case "$2" in
+    '**/*.go') case "$1" in *.go) return 0 ;; esac ;;
+    '**/'*) [ "${1##*/}" = "${2#\*\*/}" ] && return 0 ;;
+    */'**') case "$1" in "${2%/\*\*}"/*) return 0 ;; esac ;;
+    *) [ "$1" = "$2" ] && return 0 ;;
+  esac
+  return 1
+}
+
+case "$EVENT_NAME" in
+  pull_request) range="${BASE_SHA:?}...${HEAD_SHA:?}" ;;
+  merge_group) range="${BASE_SHA:?}..${HEAD_SHA:?}" ;;
+  *)
+    run_all "$EVENT_NAME: every check runs"
+    exit 0
+    ;;
+esac
 
 changed=$(mktemp)
-git diff --name-only --no-renames -z "${BASE_SHA:?}...${HEAD_SHA:?}" > "$changed"
+trap 'rm -f -- "$changed"' EXIT
+git diff --name-only --no-renames -z --end-of-options "$range" -- > "$changed"
 
+all_patterns=
 for check in $checks; do
-  name=$(printf %s "$check" | tr 'a-z-' 'A-Z_')_PATHS
-  patterns=${!name}
+  name=$(paths_env_name "$check")
+  patterns=${!name-}
   [ -n "$patterns" ] || { echo "$name is empty" >&2; exit 1; }
   for pattern in $patterns; do
-    # As pathsProblems of worker/test/workflows.ts: parts of letters, digits, `.`, `_`, `-`,
-    # with one `/` between them, none of them `.` or `..`, then `/**` or nothing.
-    case "/${pattern%/\*\*}/" in
-      *[!A-Za-z0-9._/-]* | *//* | */./* | */../*) echo "$name: a pattern that is not a path or <directory>/**" >&2; exit 1 ;;
+    # As pathsProblems of worker/test/workflows.ts. A **/ prefix only accepts
+    # a basename and the one Go suffix pattern.
+    path=${pattern%/\*\*}
+    case "$pattern" in
+      '**/*.go') continue ;;
+      '**/'*)
+        path=${pattern#\*\*/}
+        case "$path" in */*) echo "$name: invalid path pattern: $pattern" >&2; exit 1 ;; esac
+        ;;
+    esac
+    case "/$path/" in
+      *[!A-Za-z0-9._/-]* | *//* | */./* | */../*) echo "$name: invalid path pattern: $pattern" >&2; exit 1 ;;
     esac
   done
+  all_patterns="$all_patterns $patterns"
+done
+
+if [ "$EVENT_NAME" = merge_group ]; then
+  while IFS= read -r -d '' file; do
+    for pattern in $all_patterns; do
+      if path_matches "$file" "$pattern"; then continue 2; fi
+    done
+    for ignored in ${MERGE_GROUP_PATH_EXEMPTIONS-}; do
+      if [ "$file" = "$ignored" ]; then continue 2; fi
+    done
+    run_all "unclassified merge group path: $(printf %s "$file" | tr -c '[:print:]' '?')"
+    exit 0
+  done < "$changed"
+fi
+
+for check in $checks; do
+  name=$(paths_env_name "$check")
+  patterns=${!name}
   why=
   while IFS= read -r -d '' file; do
     for pattern in $patterns; do
-      directory=${pattern%/\*\*}
-      if [ "$directory" = "$pattern" ]; then
-        if [ "$file" = "$pattern" ]; then why="$file"; fi
-      else
-        case "$file" in "$directory"/*) why="$file" ;; esac
+      if path_matches "$file" "$pattern"; then
+        why="$file"
+        break 2
       fi
-      if [ -n "$why" ]; then break 2; fi
     done
   done < "$changed"
   if [ -n "$why" ]; then
     echo "$check=true" >> "$GITHUB_OUTPUT"
-    # A file's name is the pull request's to choose. Every character of it outside printable
+    # A file's name is the contributor's to choose. Every character of it outside printable
     # ASCII is printed as `?`: a name with a new line and `::` in it must not put a line of its
     # own in the log, where the runner reads workflow commands.
     echo "$check: runs ($(printf %s "$why" | tr -c '[:print:]' '?') matches $pattern)"
   else
     echo "$check=false" >> "$GITHUB_OUTPUT"
-    echo "$check: skipped (the pull request changes no file of $name)"
+    echo "$check: skipped (no changed file matches $name)"
   fi
 done

@@ -1265,27 +1265,42 @@ export const SECRET_LINES: readonly string[] = [
  */
 export const REQUIRED_CHECKS: readonly string[] = ["go", "typescript", "device-core", "android"];
 
-/** The jobs of checks.yml that run by what a pull request changed, each with the output of the changes job it runs by: the required checks, and the parts the typescript check waits for. */
-export const GATED_JOBS: Readonly<Record<string, string>> = { go: "go", "typescript-parts": "typescript", typescript: "typescript", "device-core": "device-core", android: "android" };
+const ANDROID_PARTS = ["android-apk", "android-jvm"] as const;
+const ANDROID_AGGREGATE_STEP: YamlMap = {
+  name: "Both Android parts passed",
+  env: { APK: "${{ needs.android-apk.result }}", JVM: "${{ needs.android-jvm.result }}" },
+  run: 'printf \'android-apk %s / android-jvm %s\\n\' "$APK" "$JVM" && [ "$APK" = success ] && [ "$JVM" = success ]',
+};
+const GO_PARTS = ["go-tests", "go-container"] as const;
+const GO_AGGREGATE_STEP: YamlMap = {
+  name: "Both Go parts passed",
+  env: { TESTS: "${{ needs.go-tests.result }}", CONTAINER: "${{ needs.go-container.result }}" },
+  run: 'printf \'go-tests %s / go-container %s\\n\' "$TESTS" "$CONTAINER" && [ "$TESTS" = success ] && [ "$CONTAINER" = success ]',
+};
+const SPLIT_CHECKS = {
+  go: { parts: GO_PARTS, label: "Go", aggregate: GO_AGGREGATE_STEP },
+  android: { parts: ANDROID_PARTS, label: "Android", aggregate: ANDROID_AGGREGATE_STEP },
+} as const;
 
-/** The `if` of such a job. always(): without it GitHub skips the job when the changes job failed or was skipped, and a skipped job is a check that passed. */
-const gatedIf = (output: string): string => `always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.${output} == 'true')`;
+/** Each required check and build part uses this output of the changes job. */
+export const GATED_JOBS: Readonly<Record<string, string>> = {
+  "go-tests": "go", "go-container": "go", go: "go",
+  "typescript-parts": "typescript", typescript: "typescript", "device-core": "device-core",
+  "android-apk": "android", "android-jvm": "android", android: "android",
+};
 
-/** Its first step: the job runs when the changes job did not succeed, and fails here. */
-const CHANGES_SUCCEEDED_STEP: YamlMap = { name: "The changes job succeeded", env: { CHANGES_RESULT: "${{ needs.changes.result }}" }, run: 'test "$CHANGES_RESULT" = success' };
+/** always() lets the check run if changes fails. Only an explicit false from a successful changes job allows a skip. */
+const gatedIf = (output: string): string => `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
 
 /**
- * Skipping by path (#206). On a pull request each required check runs only
- * when the pull request changes a file its list below names; in the merge
- * queue all four always run, so a file missing from a list cannot turn main
- * red. When "A job is skipped by a conditional", "The job reports "Success""
+ * Skipping by path (#206, #1379). On a pull request or a merge group, each
+ * check runs when a changed file matches its list. All checks run when
+ * changes fails or a merge group contains an unclassified path. When "A
+ * job is skipped by a conditional", "The job reports "Success""
  * (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks).
  *
- * The lists have the format of BROWSER_PATHS and IOS_PATHS and are matched
- * the same way: a pattern matches the whole path from the repository's root,
- * and `**` matches any characters, `/` included. Only two forms are written
- * here, and `pathsProblems` turns away any other: a path with no wildcard
- * (that one file), and `<directory>/**` (every file under it). The lists are
+ * The lists accept a literal path, `<directory>/**`, a basename anywhere
+ * in the tree and the suffix pattern for Go files. The lists are
  * given to the changes job as its env, each joined with spaces, and
  * .github/workflows/changed-paths.sh reads them from there: there is no
  * second copy. test/workflows.test.ts checks that each list holds what its
@@ -1302,10 +1317,11 @@ export const EVERY_CHECK_PATHS: readonly string[] = [
   "pnpm-workspace.yaml",
   "go.mod",
   "go.sum",
+  "**/.gitattributes",
   ...ROOT_FILES_PATHS,
 ];
 /**
- * The go job: every directory with a Go package, what their tests read
+ * The go job: all Go files, every directory with a Go package, what their tests read
  * (the vectors and the specifications they quote, the copy), and the package.json files
  * `pnpm install --frozen-lockfile` compares with the lockfile.
  * The Container step also exercises the Worker test build, record submission,
@@ -1313,16 +1329,26 @@ export const EVERY_CHECK_PATHS: readonly string[] = [
  */
 export const GO_PATHS: readonly string[] = [
   ...EVERY_CHECK_PATHS,
+  "**/*.go",
+  "**/go.mod",
+  ".pnpmfile.js",
+  ".pnpmfile.mjs",
+  "patches/**",
   "cmd/**",
   "crl/**",
   "prooflog/**",
   "verifier/**",
   "spec/**",
   "design/copy/**",
+  "design/face-contract.json",
+  "design/fonts/web/**",
   "worker/container-verify.py",
   "worker/container.Dockerfile",
   "worker/container.Dockerfile.dockerignore",
   "worker/scripts/build-container.ts",
+  "worker/src/**",
+  "worker/site/**",
+  "worker/tsconfig.json",
   "device-core/**",
   "worker/src/proof-container.ts",
   "worker/src/container-tree.ts",
@@ -1354,6 +1380,10 @@ export const GO_PATHS: readonly string[] = [
   "worker/src/submission.ts",
   "worker/src/views.ts",
   "worker/scripts/deploy.ts",
+  "worker/scripts/deploy-build-checks.ts",
+  "worker/scripts/face-css.ts",
+  "worker/scripts/issuers-in-spec.ts",
+  "worker/scripts/proof-page.ts",
   "worker/scripts/site-files.ts",
   "worker/test-build/**",
   "worker/test/access.ts",
@@ -1371,6 +1401,8 @@ export const GO_PATHS: readonly string[] = [
   "worker/test/records-spartan.test.ts",
   "worker/wrangler.jsonc",
   "circuits/card-proof/**",
+  "circuits/sha256.sh",
+  "web/scripts/build-wasm.sh",
   "circuits/package.json",
   "protocol/package.json",
   "studio/package.json",
@@ -1380,15 +1412,20 @@ export const GO_PATHS: readonly string[] = [
 /**
  * The typescript job: the four packages, what their tests read, the Go
  * programs worker/'s tests build and run, and android/, ios/, device-core/,
- * circuits/ and the workflows, which test/workflows.test.ts reads, and
- * .github/docs/ (the workflows' README and the files it lists), which
- * test/docs-index.test.ts reads. That is every directory of the repository
- * but docs/, of which the tests read docs/api/card-proof.md and the files of
+ * circuits/ and .github/, which the workflow and documentation tests read.
+ * The tests also forbid package configuration files across the repository.
+ * In docs/ the tests read docs/api/card-proof.md and the files of
  * docs/api/card-proof/ (test/docs-index.test.ts; where the card is on its image)
  * and the example in docs/developers.md (test/display-stops.test.ts).
  */
 export const TYPESCRIPT_PATHS: readonly string[] = [
   ...EVERY_CHECK_PATHS,
+  "**/*.go",
+  "**/.npmrc",
+  "**/.pnpmfile.cjs",
+  "**/.pnpmfile.js",
+  "**/.pnpmfile.mjs",
+  "patches/**",
   "protocol/**",
   "worker/**",
   "studio/**",
@@ -1406,15 +1443,17 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   ".github/workflows/**",
   ".github/full-flow/**",
   ".github/docs/**",
+  ".github/**",
   "circuits/**",
 ];
 /**
  * The device-core job: the Rust, circom witness build inputs, and files
  * that the tests read.
  */
-export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "verifier/spartan-verify/**", "web/scripts/build-wasm.sh"];
+export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "web/scripts/build-wasm.sh"];
+const ANDROID_UNIT_TEST_PATHS: readonly string[] = ["design/tokens.json", "design/face-contract.json", "design/screens/proof-og-image-over.png"];
 /** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
-export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "spec/proof-verification.md", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, "web/scripts/build-wasm.sh"];
+export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "spec/proof-verification.md", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, ...ANDROID_UNIT_TEST_PATHS, "web/scripts/build-wasm.sh"];
 /** A list of patterns for each required check, by the check's name. */
 export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */
@@ -1428,7 +1467,11 @@ export function matchesPaths(patterns: readonly string[], path: string): boolean
   for (const pattern of patterns) {
     const exclude = pattern.startsWith("!");
     const p = exclude ? pattern.slice(1) : pattern;
-    const matches = p.endsWith("/**") ? path.startsWith(p.slice(0, -2)) : path === p;
+    let matches: boolean;
+    if (p === "**/*.go") matches = path.endsWith(".go");
+    else if (p.startsWith("**/")) matches = path.split("/").at(-1) === p.slice(3);
+    else if (p.endsWith("/**")) matches = path.startsWith(p.slice(0, -2));
+    else matches = path === p;
     if (matches) included = !exclude;
   }
   return included;
@@ -1445,7 +1488,10 @@ export function pathsProblems(lists: CheckLists, isDirectory: (path: string) => 
   const problems: string[] = [];
   if (!same(Object.keys(lists).sort(), [...REQUIRED_CHECKS].sort())) problems.push(`the lists are not one for each required check: ${Object.keys(lists).join(", ")}`);
   for (const [check, list] of Object.entries(lists)) {
-    for (const p of list) if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*(\/\*\*)?$/.test(p) || p.split("/").some((part) => part === "." || part === "..")) problems.push(`${check}: not a path or <directory>/**: ${p}`);
+    for (const p of list) {
+      const valid = p === "**/*.go" || /^\*\*\/[A-Za-z0-9._-]+$/.test(p) || /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*(\/\*\*)?$/.test(p);
+      if (!valid || p.split("/").some((part) => part === "." || part === "..")) problems.push(`${check}: invalid path pattern: ${p}`);
+    }
     for (const p of list) if (!p.endsWith("/**") && isDirectory(p)) problems.push(`${check}: a directory without /**: ${p}`);
     for (const p of EVERY_CHECK_PATHS) if (!list.includes(p)) problems.push(`${check}: ${p} is not in the list`);
   }
@@ -1571,7 +1617,7 @@ export const ANDROID_FLOW_INPUTS = {
 export const ANDROID_FLOW_SCRIPTS: readonly string[] = [ANDROID_FLOW_INPUT_SCRIPT, "android-emulator.sh", "android-flow.sh"];
 export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
 export const ANDROID_FLOW_PATHS: readonly string[] = [
-  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
+  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p) && !ANDROID_UNIT_TEST_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
   "verifier/spartan-verify/**",
   "web/test/app-backend.ts",
   "worker/container-verify.py",
@@ -1798,16 +1844,30 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
       if (!isMap(job)) p(`no job ${check}, a check main requires`);
       else if (job.name !== undefined) p(`job ${check}: a name, so the check reports under it and not as ${check}`);
     }
-    // A job GitHub skips counts as a check that passed. So each of these jobs always runs when
-    // the changes job did not succeed, and its first step fails then: a pull request cannot be
-    // merged without its tests because the job that decides which to run failed or was skipped.
+    for (const [check, { parts, label, aggregate }] of Object.entries(SPLIT_CHECKS)) {
+      const job = jobs[check];
+      if (isMap(job)) {
+        if (!same(job.needs, [CHANGES_JOB, ...parts])) p(`job ${check}: does not wait for both ${label} parts and changes`);
+        if (!same(job.steps, [aggregate]) || job["continue-on-error"] !== undefined) {
+          p(`job ${check}: does not require both ${label} parts to succeed`);
+        }
+      }
+      for (const part of parts) {
+        const job = jobs[part];
+        if (!isMap(job)) p(`no job ${part}, a part of the ${label} check`);
+        else if (job.needs !== CHANGES_JOB || job["continue-on-error"] !== undefined) {
+          p(`job ${part}: must run independently after changes and report its own result`);
+        }
+      }
+    }
+    // A job GitHub skips counts as a check that passed. Require the tests to
+    // run when changes failed or was skipped, regardless of any path outputs.
     for (const [name, output] of Object.entries(GATED_JOBS)) {
       const job = jobs[name];
       if (!isMap(job)) continue;
       const needs = typeof job.needs === "string" ? [job.needs] : Array.isArray(job.needs) ? job.needs : [];
       if (!needs.includes(CHANGES_JOB)) p(`job ${name}: does not need ${CHANGES_JOB}`);
       if (job.if !== gatedIf(output)) p(`job ${name}: its if is not ${gatedIf(output)}`);
-      if (!Array.isArray(job.steps) || !same(job.steps[0], CHANGES_SUCCEEDED_STEP)) p(`job ${name}: its first step is not the one that fails unless the ${CHANGES_JOB} job succeeded`);
     }
   }
 
@@ -1832,7 +1892,13 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   if (f === CHECKS_WORKFLOW) {
     for (const x of pathsProblems(checkPaths)) p(x);
     // A file hashed into the key of a cache a job restores: a change to it changes what the job restores, so the job runs.
-    for (const [check, list] of Object.entries(checkPaths)) for (const file of new Set(hashedIn(jobs[check]))) if (!matchesPaths(list, file)) p(`${check}: ${file} is in the key of a cache the job restores, and not in the list`);
+    for (const [check, list] of Object.entries(checkPaths)) {
+      const split = Object.entries(SPLIT_CHECKS).find(([name]) => name === check)?.[1];
+      const checkJobs = [check, ...(split?.parts ?? [])];
+      for (const file of new Set(checkJobs.flatMap((name) => hashedIn(jobs[name])))) {
+        if (!matchesPaths(list, file)) p(`${check}: ${file} is in the key of a cache the job restores, and not in the list`);
+      }
+    }
   } else if (paths !== undefined) {
     for (const file of new Set(hashedIn(jobs))) if (!matchesPaths(paths, file)) p(`${file} is in the key of a cache a job restores, and not in the paths`);
   }

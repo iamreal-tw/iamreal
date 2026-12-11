@@ -13,6 +13,6 @@ export async function pressInSettings(account: string, row: string): Promise<voi
   await atHome("the home screen", 10_000);
   await pressBar(app("settings.open"));
   await waitText(app("settings.back"), "the settings");
-  shows(wholeScreen(), "the settings with an island proof,", keptRows(account));
-  press(row);
+  await shows(await wholeScreen(), "the settings with an island proof,", keptRows(account));
+  await press(row);
 }
