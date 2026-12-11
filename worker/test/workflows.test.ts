@@ -279,7 +279,7 @@ const CHANGES: Record<string, Change[]> = {
   "217 the changes job with an action that is not GitHub's, in place of the checkout": [replace(C, CHANGES_CHECKOUT, `      - uses: dorny/paths-filter@${SHA} # v3.0.2\n`)],
   "218 the changes job with an action that is not GitHub's, after the checkout": [replace(C, CHANGES_CHECKOUT, `${CHANGES_CHECKOUT}      - uses: tj-actions/changed-files@${SHA} # v46.0.5\n`)],
   "224 a path less in a list the changes job is given": [replace(C, " cmd/** crl/** prooflog/**", " crl/** prooflog/**")],
-  "225 a path more in a list the changes job is given": [replace(C, ' .github/workflows/cache.yml .github/workflows/gradle-retry.sh"\n', ' .github/workflows/cache.yml .github/workflows/gradle-retry.sh docs/**"\n')],
+  "225 a path more in a list the changes job is given": [replace(C, " .github/workflows/gradle-retry.sh ", " .github/workflows/gradle-retry.sh docs/** ")],
   "230 no changes job": [replace(C, "  changes:\n", "  other:\n")],
   // checks-circuits.yml (#247): like checks-browser.yml, and its one job exactly as written in test/workflows.ts.
   "301 checks-circuits.yml on every pull request": [replace(CIRCUITS_WORKFLOW, "    paths:\n", "    paths-ignore:\n")],
@@ -847,6 +847,7 @@ for (const [job, output] of Object.entries(GATED_JOBS)) {
 
 test("checks.yml compares the endpoints of the event and gives every check its path decision (#1379)", () => {
   const changes = jobsOf(C)[CHANGES_JOB]!;
+  assert.equal(changes["continue-on-error"], undefined);
   const env = changes.env as Record<string, Yaml>;
   assert.equal(env.EVENT_NAME, "${{ github.event_name }}");
   assert.equal(env.BASE_SHA, "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}");
@@ -857,12 +858,21 @@ test("checks.yml compares the endpoints of the event and gives every check its p
   assert.deepEqual(checkout!.with, { "persist-credentials": "false", "fetch-depth": "0" });
   assert.equal(paths!.id, "paths");
   assert.equal(paths!.run, `bash ${CHANGED_PATHS_SCRIPT}`);
+  assert.equal(paths!["continue-on-error"], undefined);
 
   for (const job of Object.keys(GATED_JOBS)) {
     const first = (jobsOf(C)[job]!.steps as Record<string, Yaml>[])[0]!;
     if (job === "typescript") assert.equal(first.name, "Every part passed");
     else assert.equal(first.uses, checkout!.uses, job);
   }
+});
+
+test("each push to main has its own complete checks run", () => {
+  const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
+  assert.deepEqual(doc.concurrency, {
+    group: "checks-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
+    "cancel-in-progress": "${{ github.event_name != 'push' }}",
+  });
 });
 
 const withoutJob = (text: string, job: string): string => text.replace(new RegExp(`\\n  ${job}:\\n(?: {4}.*\\n|\\n| {2}#.*\\n)*`), "\n");
@@ -1632,7 +1642,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
 
 test("the reader reads the part of YAML the workflows are written in, values as written", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
-  assert.deepEqual(doc.on, { pull_request: null, merge_group: { types: ["checks_requested"] } });
+  assert.deepEqual(doc.on, { pull_request: null, merge_group: { types: ["checks_requested"] }, push: { branches: ["main"] } });
   assert.equal(Object.keys(doc.jobs as object)[0], CHANGES_JOB);
   const browserDoc = readYaml(realFiles()[B]!) as Record<string, Yaml>;
   // `paths`: a list of strings under pull_request, each as written (`**` is no special character in YAML here).
@@ -2315,7 +2325,7 @@ test("the lists of the required checks: one for each, every one with the paths e
     "no list for a check": Object.fromEntries(Object.entries(CHECK_PATHS).filter(([c]) => c !== "android")),
   })) {
     const problems = workflowProblems(files, lists);
-    assert.ok(problems.some((x) => /is not in the list|not a path or <directory>|not one for each required check/.test(x)), `${what}: ${problems.join("; ")}`);
+    assert.ok(problems.some((x) => /is not in the list|invalid path pattern|not one for each required check/.test(x)), `${what}: ${problems.join("; ")}`);
   }
   // A file hashed into the key of a job's caches changes what the job restores: a pull request
   // that changes it runs the job. Each altered list leaves out one such file.
@@ -2575,27 +2585,57 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   // Each case: what the pull request does (a path is a file written), and the checks that run. The
   // expected checks are written out here, not worked out from the lists.
   const cases: [string, Op[], string[]][] = [
-    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md", ".github/pull_request_template.md"], []],
+    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md"], []],
+    ["the GitHub PR template", [".github/pull_request_template.md"], ["typescript"]],
+    ...["README.md", "readme", "ReadMe.rst"].map((file): [string, Op[], string[]] => [
+      `a GitHub front-page override named ${file}`, [`.github/${file}`], ["typescript"],
+    ]),
     ["the workflows' README and the files of docs/ it lists, whose index worker/'s tests read", [".github/docs/README.md", ".github/docs/caches.md"], ["typescript"]],
+    ["a new document that the workflow index must list", [".github/docs/new.md"], ["typescript"]],
     ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], []],
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
     ["go.mod", ["go.mod"], ALL],
-    ["a go.mod that is not the root's", ["docs/go.mod"], []],
+    ["a Go file at the root", ["new.go"], ["go"]],
+    ["a Go file in a previously unlisted directory", ["docs/review/new.go"], ["go"]],
+    ["a nested module that changes which packages Go finds", ["docs/review/go.mod"], ["go"]],
+    ["a non-Go file in that directory", ["docs/review/new.go.md"], []],
+    ["a go.mod that is not the root's", ["docs/go.mod"], ["go"]],
     ["the lockfile", ["pnpm-lock.yaml"], ALL],
     ["the workflow", [".github/workflows/checks.yml"], ALL],
     ["the script", [".github/workflows/changed-paths.sh"], ALL],
     ["the rules", ["worker/test/workflows.ts"], ALL],
     ["another workflow", [".github/workflows/checks-ios.yml"], ["typescript"]],
     ["the workflow that saves the caches the device-core and android jobs restore", [".github/workflows/cache.yml"], ["typescript", "device-core", "android"]],
-    ["the Worker", ["worker/src/x.ts"], ["typescript"]],
+    ["the Worker", ["worker/src/x.ts"], ["go", "typescript"]],
     ["the proof helper imported by the Container CRL tests", ["worker/test/proofs.ts"], ["go", "typescript"]],
     ["the real Worker proof test", ["worker/test/records-real.test.ts"], ["go", "typescript"]],
+    ["the script that runs the Container integration tests", ["worker/test/check-container.sh"], ["go", "typescript"]],
     ["the Worker test build", ["worker/test-build/index.ts"], ["go", "typescript"]],
     ["reading a card proof submission", ["worker/src/submission.ts"], ["go", "typescript"]],
     ["verifying the declaration in a card proof", ["worker/src/record-proof.ts"], ["go", "typescript"]],
     ["the protocol's account checks and proof log format", ["protocol/src/record.ts"], ["go", "typescript"]],
     ["the proof log's publication", ["worker/src/proof-log.ts"], ["go", "typescript"]],
     ["applying an admin redaction", ["worker/src/admin/redactions.ts"], ["go", "typescript"]],
+    ...[
+      "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts",
+      "worker/scripts/deploy-build-checks.ts", "worker/scripts/face-css.ts",
+      "worker/scripts/issuers-in-spec.ts", "worker/scripts/proof-page.ts",
+      "worker/site/_headers", "worker/tsconfig.json",
+    ].map((file): [string, Op[], string[]] => [`a Container integration input at ${file}`, [file], ["go", "typescript"]]),
+    ["a font enumerated by the Worker build", ["design/fonts/web/font.woff2"], ["go", "typescript", "android"]],
+    ...[".npmrc", ".pnpmfile.cjs", ".pnpmfile.js", ".pnpmfile.mjs"].map((file): [string, Op[], string[]] => [
+      `a package config outside the workspace at ${file}`, [`docs/review/${file}`], ["typescript"],
+    ]),
+    ...[".pnpmfile.js", ".pnpmfile.mjs"].map((file): [string, Op[], string[]] => [
+      `a root pnpm hook at ${file}`, [file], ["go", "typescript"],
+    ]),
+    ["a pnpm patch file", ["patches/dependency.patch"], ["go", "typescript"]],
+    ...["rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml"].map((file): [string, Op[], string[]] => [
+      `a workspace-wide Rust lint or formatting config at ${file}`, [file], ["device-core"],
+    ]),
+    ["the Android theme tokens", ["design/tokens.json"], ["typescript", "android"]],
+    ["the face geometry contract shared with the Worker", ["design/face-contract.json"], ["go", "typescript", "android"]],
+    ["the reference crop for Android card tests", ["design/screens/proof-og-image-over.png"], ["typescript", "android"]],
     ["the page", ["web/src/x.ts"], ["typescript"]],
     ["the page's document whose headers worker/'s tests read", ["web/docs/page-headers.md"], ["typescript"]],
     ["the app for Android", ["android/app/x.kt"], ["typescript", "android"]],
@@ -2610,7 +2650,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["the old browser circuits", ["web/circuits/x.json"], ["typescript", "device-core"]],
     ["the circom circuit artifacts", ["circuits/card-proof/artifacts.sha256"], ["go", "typescript", "device-core", "android"]],
     ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], []],
-    ["a document and the Worker", ["docs/b.md", "worker/src/x.ts"], ["typescript"]],
+    ["a document and the Worker", ["docs/b.md", "worker/src/x.ts"], ["go", "typescript"]],
     ...ROOT_FILES.map((f): [string, Op[], string[]] => [`${f} at the root`, [f], ALL]),
     ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], []],
     ["nothing", [], []],
@@ -2621,9 +2661,11 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     git("clean", "--quiet", "-fd");
     for (const op of ops) typeof op === "string" ? write(op, "changed\n") : op();
     head = ops.length === 0 ? fork : commit(what);
-    const r = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head });
-    assert.equal(r.status, 0, `${what}: ${r.log}`);
-    assert.deepEqual(r.outputs, Object.fromEntries(ALL.map((c) => [c, String(runs.includes(c))])), `${what}: ${r.log}`);
+    for (const [event, eventBase] of [["pull_request", base], ["merge_group", fork]] as const) {
+      const r = run({ EVENT_NAME: event, BASE_SHA: eventBase, HEAD_SHA: head });
+      assert.equal(r.status, 0, `${event}, ${what}: ${r.log}`);
+      assert.deepEqual(r.outputs, Object.fromEntries(ALL.map((c) => [c, String(runs.includes(c))])), `${event}, ${what}: ${r.log}`);
+    }
     // The rules' own reading of the lists says the same.
     const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`], { cwd: repo, env: gitEnv, encoding: "utf8" }).split("\0").filter(Boolean);
     assert.deepEqual(
@@ -2742,6 +2784,8 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["no event name", { ...pr, EVENT_NAME: "" }],
     ["a pattern with one star", { ...pr, ANDROID_PATHS: "android/** web/*.ts" }],
     ["a pattern with ** in the middle", { ...pr, GO_PATHS: "cmd/**/x.go" }],
+    ["a basename pattern with a directory", { ...pr, GO_PATHS: "**/cmd/example.go" }],
+    ["an unsupported suffix pattern", { ...pr, GO_PATHS: "**/*.kt" }],
     ["a pattern for everything", { ...pr, GO_PATHS: "**" }],
     ["a pattern that goes up", { ...pr, GO_PATHS: "cmd/../docs/**" }],
     ["a pattern that starts by going up", { ...pr, GO_PATHS: "../x" }],

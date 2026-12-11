@@ -1278,11 +1278,8 @@ const gatedIf = (output: string): string => `always() && (needs.changes.result !
  * decide. When "A job is skipped by a conditional", "The job reports "Success""
  * (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks).
  *
- * The lists have the format of BROWSER_PATHS and IOS_PATHS and are matched
- * the same way: a pattern matches the whole path from the repository's root,
- * and `**` matches any characters, `/` included. Only two forms are written
- * here, and `pathsProblems` turns away any other: a path with no wildcard
- * (that one file), and `<directory>/**` (every file under it). The lists are
+ * The lists accept a literal path, `<directory>/**`, a basename anywhere
+ * in the tree and the suffix pattern for Go files. The lists are
  * given to the changes job as its env, each joined with spaces, and
  * .github/workflows/changed-paths.sh reads them from there: there is no
  * second copy. test/workflows.test.ts checks that each list holds what its
@@ -1302,7 +1299,7 @@ export const EVERY_CHECK_PATHS: readonly string[] = [
   ...ROOT_FILES_PATHS,
 ];
 /**
- * The go job: every directory with a Go package, what their tests read
+ * The go job: all Go files, every directory with a Go package, what their tests read
  * (the vectors and the specifications they quote, the copy), and the package.json files
  * `pnpm install --frozen-lockfile` compares with the lockfile.
  * The Container step also exercises the Worker test build, record submission,
@@ -1310,16 +1307,26 @@ export const EVERY_CHECK_PATHS: readonly string[] = [
  */
 export const GO_PATHS: readonly string[] = [
   ...EVERY_CHECK_PATHS,
+  "**/*.go",
+  "**/go.mod",
+  ".pnpmfile.js",
+  ".pnpmfile.mjs",
+  "patches/**",
   "cmd/**",
   "crl/**",
   "prooflog/**",
   "verifier/**",
   "spec/**",
   "design/copy/**",
+  "design/face-contract.json",
+  "design/fonts/web/**",
   "worker/container-verify.py",
   "worker/container.Dockerfile",
   "worker/container.Dockerfile.dockerignore",
   "worker/scripts/build-container.ts",
+  "worker/src/**",
+  "worker/site/**",
+  "worker/tsconfig.json",
   "device-core/**",
   "worker/src/proof-container.ts",
   "worker/src/container-tree.ts",
@@ -1351,6 +1358,10 @@ export const GO_PATHS: readonly string[] = [
   "worker/src/submission.ts",
   "worker/src/views.ts",
   "worker/scripts/deploy.ts",
+  "worker/scripts/deploy-build-checks.ts",
+  "worker/scripts/face-css.ts",
+  "worker/scripts/issuers-in-spec.ts",
+  "worker/scripts/proof-page.ts",
   "worker/scripts/site-files.ts",
   "worker/test-build/**",
   "worker/test/access.ts",
@@ -1377,15 +1388,19 @@ export const GO_PATHS: readonly string[] = [
 /**
  * The typescript job: the four packages, what their tests read, the Go
  * programs worker/'s tests build and run, and android/, ios/, device-core/,
- * circuits/ and the workflows, which test/workflows.test.ts reads, and
- * .github/docs/ (the workflows' README and the files it lists), which
- * test/docs-index.test.ts reads. That is every directory of the repository
- * but docs/, of which the tests read docs/api/card-proof.md and the files of
+ * circuits/ and .github/, which the workflow and documentation tests read.
+ * The tests also forbid package configuration files across the repository.
+ * In docs/ the tests read docs/api/card-proof.md and the files of
  * docs/api/card-proof/ (test/docs-index.test.ts; where the card is on its image)
  * and the example in docs/developers.md (test/display-stops.test.ts).
  */
 export const TYPESCRIPT_PATHS: readonly string[] = [
   ...EVERY_CHECK_PATHS,
+  "**/.npmrc",
+  "**/.pnpmfile.cjs",
+  "**/.pnpmfile.js",
+  "**/.pnpmfile.mjs",
+  "patches/**",
   "protocol/**",
   "worker/**",
   "studio/**",
@@ -1403,15 +1418,17 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   ".github/workflows/**",
   ".github/full-flow/**",
   ".github/docs/**",
+  ".github/**",
   "circuits/**",
 ];
 /**
  * The device-core job: the Rust, circom witness build inputs, and files
  * that the tests read.
  */
-export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "verifier/spartan-verify/**"];
+export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml"];
+const ANDROID_UNIT_TEST_PATHS: readonly string[] = ["design/tokens.json", "design/face-contract.json", "design/screens/proof-og-image-over.png"];
 /** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
-export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "spec/proof-verification.md", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`];
+export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "spec/proof-verification.md", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, ...ANDROID_UNIT_TEST_PATHS];
 /** A list of patterns for each required check, by the check's name. */
 export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */
@@ -1425,7 +1442,11 @@ export function matchesPaths(patterns: readonly string[], path: string): boolean
   for (const pattern of patterns) {
     const exclude = pattern.startsWith("!");
     const p = exclude ? pattern.slice(1) : pattern;
-    const matches = p.endsWith("/**") ? path.startsWith(p.slice(0, -2)) : path === p;
+    let matches: boolean;
+    if (p === "**/*.go") matches = path.endsWith(".go");
+    else if (p.startsWith("**/")) matches = path.split("/").at(-1) === p.slice(3);
+    else if (p.endsWith("/**")) matches = path.startsWith(p.slice(0, -2));
+    else matches = path === p;
     if (matches) included = !exclude;
   }
   return included;
@@ -1442,7 +1463,10 @@ export function pathsProblems(lists: CheckLists, isDirectory: (path: string) => 
   const problems: string[] = [];
   if (!same(Object.keys(lists).sort(), [...REQUIRED_CHECKS].sort())) problems.push(`the lists are not one for each required check: ${Object.keys(lists).join(", ")}`);
   for (const [check, list] of Object.entries(lists)) {
-    for (const p of list) if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*(\/\*\*)?$/.test(p) || p.split("/").some((part) => part === "." || part === "..")) problems.push(`${check}: not a path or <directory>/**: ${p}`);
+    for (const p of list) {
+      const valid = p === "**/*.go" || /^\*\*\/[A-Za-z0-9._-]+$/.test(p) || /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*(\/\*\*)?$/.test(p);
+      if (!valid || p.split("/").some((part) => part === "." || part === "..")) problems.push(`${check}: invalid path pattern: ${p}`);
+    }
     for (const p of list) if (!p.endsWith("/**") && isDirectory(p)) problems.push(`${check}: a directory without /**: ${p}`);
     for (const p of EVERY_CHECK_PATHS) if (!list.includes(p)) problems.push(`${check}: ${p} is not in the list`);
   }
@@ -1568,7 +1592,7 @@ export const ANDROID_FLOW_INPUTS = {
 export const ANDROID_FLOW_SCRIPTS: readonly string[] = [ANDROID_FLOW_INPUT_SCRIPT, "android-emulator.sh", "android-flow.sh"];
 export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
 export const ANDROID_FLOW_PATHS: readonly string[] = [
-  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
+  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p) && !ANDROID_UNIT_TEST_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
   "verifier/spartan-verify/**",
   "web/test/app-backend.ts",
   "worker/container-verify.py",

@@ -27,8 +27,8 @@
 # under both names. On pushes, manual runs and other events, every check runs.
 #
 # A pattern is matched against the whole path from the repository's root,
-# and is one of two forms: a path (that file only), or `<directory>/**`
-# (every file under it). Invalid patterns, missing SHAs and diff errors fail
+# as a literal path, `<directory>/**`, `**/<basename>` or `**/*.go`.
+# The last two also match at the root. Invalid patterns, missing SHAs and diff errors fail
 # the changes job. checks.yml then runs every required check. In
 # checks-ios.yml ios-tests and ios-builds are skipped, and the ios check fails.
 set -euf -o pipefail
@@ -63,21 +63,29 @@ for check in $checks; do
   patterns=${!name-}
   [ -n "$patterns" ] || { echo "$name is empty" >&2; exit 1; }
   for pattern in $patterns; do
-    # As pathsProblems of worker/test/workflows.ts: parts of letters, digits, `.`, `_`, `-`,
-    # with one `/` between them, none of them `.` or `..`, then `/**` or nothing.
-    case "/${pattern%/\*\*}/" in
-      *[!A-Za-z0-9._/-]* | *//* | */./* | */../*) echo "$name: a pattern that is not a path or <directory>/**" >&2; exit 1 ;;
+    # As pathsProblems of worker/test/workflows.ts. A **/ prefix only accepts
+    # a basename and the one Go suffix pattern.
+    path=${pattern%/\*\*}
+    case "$pattern" in
+      '**/*.go') continue ;;
+      '**/'*)
+        path=${pattern#\*\*/}
+        case "$path" in */*) echo "$name: invalid path pattern: $pattern" >&2; exit 1 ;; esac
+        ;;
+    esac
+    case "/$path/" in
+      *[!A-Za-z0-9._/-]* | *//* | */./* | */../*) echo "$name: invalid path pattern: $pattern" >&2; exit 1 ;;
     esac
   done
   why=
   while IFS= read -r -d '' file; do
     for pattern in $patterns; do
-      directory=${pattern%/\*\*}
-      if [ "$directory" = "$pattern" ]; then
-        if [ "$file" = "$pattern" ]; then why="$file"; fi
-      else
-        case "$file" in "$directory"/*) why="$file" ;; esac
-      fi
+      case "$pattern" in
+        '**/*.go') case "$file" in *.go) why="$file" ;; esac ;;
+        '**/'*) if [ "${file##*/}" = "${pattern#\*\*/}" ]; then why="$file"; fi ;;
+        */'**') case "$file" in "${pattern%/\*\*}"/*) why="$file" ;; esac ;;
+        *) if [ "$file" = "$pattern" ]; then why="$file"; fi ;;
+      esac
       if [ -n "$why" ]; then break 2; fi
     done
   done < "$changed"
