@@ -1,13 +1,12 @@
 # 用真的證明走完整條路的測試資料
 
-給 `worker/test/records-real.test.ts` 用（Go 的舊後端刪掉之前是它的 `e2e_test.go`）：廢止清冊、十三次過卡的請求，每一次都帶真的證明。發證金鑰和卡片金鑰都是當場產生的拋棄式金鑰，私鑰沒有留下；憑證和清冊是合成的。**沒有任何真實憑證或清冊的內容。** 兩把發證金鑰只在測試裡注入：Worker 的測試建置（`worker/test/build.ts`）、獨立驗證指令經由 `verifier.NewWithIssuers`（只在建置標籤 `iamrealtest` 下存在）；部署的 Worker 和正式的執行檔不認得它們。
+供 `worker/test/records-real.test.ts` 使用。廢止清冊、憑證與金鑰都是合成的，十三次過卡各帶一份 Spartan2 證明。Worker 的測試建置與加了 `iamrealtest` 的 Go 驗證指令接受這兩把發證金鑰。
 
 | 檔案 | 內容 |
 |---|---|
 | `crl/` | 三份清冊，測試由假的內政部伺服器提供給鏡像 |
 | `issuer-G2.der`、`issuer-G3.der` | 兩把測試用發證金鑰的公鑰（SubjectPublicKeyInfo）。同一把金鑰簽卡片的憑證和清冊 |
 | `card-proofs.json` | 十三次過卡：後端的時鐘（台灣時間）、題目的 16 個亂數位元組、送出的內容（`POST /api/v1/records` 的請求，帶整份帳號清單）、預期的回應（成功時每個平台的種類，失敗時錯誤代碼） |
-| `circuits-commit` | 產生測試資料時電路原始碼的提交 |
 | `generate.go` | 產生上面這些檔案的程式 |
 
 ## 清冊
@@ -48,21 +47,10 @@ G2 的卡的清冊 A 是 2026-11-20 的，所以 G2 的過卡都在 11-23 以前
 
 ## 怎麼產生的
 
-重做這組 Noir 測試資料時，在另一個工作目錄使用提交 `73085d1cf731393a011700a39caf8c4f7c78777a`。這個版本的電路與 Go 建樹程式都使用 Poseidon2。
+依[共用步驟](../README.md#怎麼產生的)建好電路和瀏覽器證明器，再從程式庫根目錄執行：
 
 ```sh
-git worktree add --detach ../iamreal-noir-fixtures 73085d1cf731393a011700a39caf8c4f7c78777a
-cd ../iamreal-noir-fixtures
+go run ./cmd/iamreal-verify/testdata/card-proofs/generate.go -build "$PWD/card-proof-build"
 ```
 
-需要 `circuits/` 的測試程式（`tests/lib/`）和公布的電路檔（`web/circuits/`，`circuits/noir/rebuild.sh` 從原始碼重編、逐位元組比對的那兩個檔）、`bb` 6.0.0、放 2^18 個點 `bn254_g1.dat` 的通用參數目錄（`bb prove` 要用）。在程式庫的根目錄：
-
-```
-pnpm install
-bb=$(circuits/noir/find-bb.sh)
-go run ./cmd/iamreal-verify/testdata/card-proofs/generate.go -bb "$bb" -crs <通用參數目錄>
-```
-
-證明由 `cmd/iamreal-verify/testdata/make-proofs.mjs` 做（同一支程式，見那裡的 `README.md`；宣告碼由它照 `spec/declaration-code.md` 算），不寫任何東西到 `circuits/`、`web/circuits/` 裡。`generate.go` 確認 `circuits/` 的參考樹和 `crl/` 算出的樹根相同、`make-proofs.mjs` 的宣告碼和 `verifier.DeclarationCode` 相同，每一次過卡都是測試的證明紀錄裡格式正確的紀錄。全部約 25 秒（十三份證明）。
-
-每次執行的金鑰、題目和證明都不同，測試照樣通過。
+兩份產生器共用 `make-proofs.mjs`。種子固定，十三筆證明、題目、開啟值、清冊及公鑰都能重跑。Go 分別核對每筆紀錄的宣告碼、樹根及格式，完成後才寫入此目錄。加 `-out` 可把第二次的結果寫到另一個目錄比對。
