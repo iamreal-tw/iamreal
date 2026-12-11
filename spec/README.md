@@ -65,3 +65,4 @@ states and are tested against the same answers.
   as a big-endian bit string and cut into 5-bit groups from the most
   significant bit; a final short group is padded with zero bits on the right.
 - **Text encoding**: UTF-8. Line separator is a single `0x0A`.
+

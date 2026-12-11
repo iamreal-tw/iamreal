@@ -133,3 +133,4 @@ ANDROID_SERIAL=emulator-5554 node android/test/proof-randomness.mjs
 ```
 
 測試在兩個新行程各算一次，對照同一組公開輸入驗證兩份證明。G2、G3 各跑一組。
+
