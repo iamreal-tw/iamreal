@@ -64,9 +64,9 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
 
    ```sh
    go build -o "$work/iamreal-crl" ./cmd/iamreal-crl
-   status=0
-   "$work/iamreal-crl" index "$restore_dir/crl" > "$work/crl-index.jsonl" || status=$?
-   printf 'index exit code: %s\n' "$status"
+   index_status=0
+   "$work/iamreal-crl" index "$restore_dir/crl" > "$work/crl-index.jsonl" || index_status=$?
+   printf 'index exit code: %s\n' "$index_status"
    ```
 
    結束碼 0 時可採用索引。結束碼 1 且輸出顯示有不可用的清冊時，索引仍有全部的列。先確認每個不可用的原因，再採用索引並做下一步的完整驗證。其他錯誤先查清楚。
@@ -75,14 +75,13 @@ Cloudflare 帳號或放正本的資料儲存桶拿不回來，須靠[副本與�
    cp "$work/crl-index.jsonl" "$restore_dir/crl/index.jsonl"
    ```
 
-3. **coding agent** 照[驗證工具的準備方式](../../verifier/README.md)設定 `bb` 和 `crs` 為已核對的 `bb` 執行檔及通用參數目錄的絕對路徑。在程式庫根目錄建置驗證工具，把 `restore_dir` 設為取回資料的絕對路徑，從第 1 筆完整驗證。
+3. **coding agent** 在程式庫根目錄依[安裝說明](../../cmd/iamreal-verify/README.md#安裝)建置 `spartan-verify`、準備驗證金鑰並設定 `spartan` 和 `keys`。沿用先前建置的 `"$work/iamreal-verify"` 與指向工作副本的 `restore_dir`，從第 1 筆完整驗證。
 
    ```sh
-   go build -o "$work/iamreal-verify" ./cmd/iamreal-verify
-   status=0
-   "$work/iamreal-verify" -bb "$bb" -crs "$crs" -proof-log "$kind" \
-     -recovery-fingerprints "$independent" -data "$restore_dir" || status=$?
-   printf 'verification exit code: %s\n' "$status"
+   verify_status=0
+   "$work/iamreal-verify" -spartan-verify "$spartan" -vk-dir "$keys" -proof-log "$kind" \
+     -recovery-fingerprints "$independent" -data "$restore_dir" || verify_status=$?
+   printf 'verification exit code: %s\n' "$verify_status"
    ```
 
    測試演練用 `-proof-log test` 與測試環境的指紋檔。確認每筆紀錄的結果、`every fingerprint is the proof log's`，以及輸出的筆數與指紋。交接給尚未公開的新桶的紀錄檔須剛好包含已核對的筆數；獨立驗證會略過該筆數之後的紀錄，空物件重建會讀取放進桶裡的紀錄。需要較早的公布點時，保留現行檔案經核對的前綴，以免取回舊版時把已遮蔽的名稱帶回。雜湊清單和卡片狀態檔未抄到副本，首次核對可能因此以 1 結束；逐項確認錯誤只有預期缺少的衍生檔。必須看到 `independent redaction prefix checked`；它核對完整獨立檔最後一行的遮蔽行數和雜湊。遮蔽前綴核對失敗時先依第 4 步的隔離遮蔽程序補做，再回到本步驟。其他錯誤或可能還有未固定且未抄到的遮蔽時，維持停收與停止公開，向營運者核對處置紀錄。核對不到這次選定的公布指紋、檔案有缺或有無效紀錄時，記下範圍和輸出，交給營運者，先維持停收。
