@@ -56,9 +56,9 @@ export const tomorrow = dayAfter(1);
 /**
  * A request of the test's own to the back end (app-backend.ts), on a connection of its own.
  */
-export function toBackend(method: string, path: string, body?: string): Promise<{ status: number; text: string }> {
+export function toBackend(method: string, path: string, body?: string, signal?: AbortSignal): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
-    const req = httpRequest(`${backend.origin}${path}`, { method, agent: false }, (res) => {
+    const req = httpRequest(`${backend.origin}${path}`, { method, agent: false, signal }, (res) => {
       const chunks: Buffer[] = [];
       res.on("data", (c: Buffer) => chunks.push(c));
       res.on("end", () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") }));

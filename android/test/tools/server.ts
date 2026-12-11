@@ -259,7 +259,7 @@ export const front = createServer(async (req, res) => {
     if (line === SUBMISSION && server.redactBeforeSubmit !== null) {
       const shortId = server.redactBeforeSubmit;
       server.redactBeforeSubmit = null;
-      submissionRedaction = toBackend("PUT", "/__app-test/redact-threads", shortId);
+      submissionRedaction = toBackend("PUT", "/__app-test/redact-threads", shortId, AbortSignal.timeout(60_000));
       await submissionRedaction;
     }
     if (line === "POST /api/v1/records" && server.dropNextRecord) {
